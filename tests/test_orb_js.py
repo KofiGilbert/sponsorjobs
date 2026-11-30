@@ -109,6 +109,8 @@ def test_mood_reads_the_bar(bar, want):
     ({}, "idle"), ({"offline": True, "mood": "needs"}, "offline"), ({"celebrating": True, "thinking": True}, "celebrating"),
     ({"thinking": True, "mood": "needs"}, "thinking"), ({"mood": "needs", "attention": True}, "needs"),
     ({"mood": "working"}, "working"), ({"attention": True, "sleeping": True}, "attention"), ({"sleeping": True}, "sleeping"),
+    ({"writing": True}, "writing"), ({"writing": True, "mood": "working"}, "writing"),
+    ({"writing": True, "mood": "needs"}, "needs"), ({"writing": True, "celebrating": True}, "celebrating"),
 ])
 def test_one_state_most_important_first(s, want):
     script = "const C=require(process.argv[1]);console.log(JSON.stringify(C.state(JSON.parse(process.argv[2]))))"

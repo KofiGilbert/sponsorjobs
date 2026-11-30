@@ -161,3 +161,15 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
   .orb-root[data-state="working"] .orb-ring { opacity: .6; }
   .orb-root.is-talking .orb-ball { transform: none; }
 }
+
+/* ---------------------------------------------------------------- the writing scene
+   (2026-11-29) A short looping video of the Orb writing on its clipboard (made from the owner's
+   picture, cut out with no glow and no shadow) replaces the drawn ball while a resume is tailored. */
+.orb-scene { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain;
+  pointer-events: none; }
+.orb-root[data-state="writing"] .orb { width: 104px; height: 107px; }
+.orb-root[data-state="writing"] .orb-scene { display: block; }
+.orb-root[data-state="writing"] .orb-ball,
+.orb-root[data-state="writing"] .orb-glow,
+.orb-root[data-state="writing"] .orb-ring,
+.orb-root[data-state="writing"] .orb-dots { display: none; }

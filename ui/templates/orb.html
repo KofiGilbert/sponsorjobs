@@ -50,6 +50,9 @@
         <path class="orb-mouth" d="M41.5 64 Q50 71.5 58.5 64" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/>
         <ellipse class="orb-mouth-o" cx="50" cy="66" rx="5" ry="4" fill="#1F1452" stroke="#ffffff" stroke-width="2.4"/>
       </svg>
+      <!-- the writing scene (2026-11-29): plays while a resume is being tailored (data-state="writing") -->
+      <video class="orb-scene" id="orbWrite" src="{{ url_for('static', filename='orb/writing.webm') }}"
+             muted loop playsinline preload="auto" aria-hidden="true"></video>
       <span class="orb-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="orb-badge" id="orbBadge" aria-hidden="true" hidden></span>
     </button>
