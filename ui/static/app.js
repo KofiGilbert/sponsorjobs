@@ -3938,10 +3938,12 @@
   }
   async function withWorking(fn, label) {
     const w = working(label);
+    // the Orb plays its writing scene while the builder works (Kofi, 2026-11-29)
+    if (typeof orbWriting === "function") orbWriting(+1);
     // A failure the outage screen already explains (no key, limit reached, offline) is not
     // repeated as a chat bubble: the person read the same sentence twice (2026-10-07).
     try { await fn(); } catch (e) { if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(e.message)}</span>`); }
-    finally { w.remove(); }
+    finally { w.remove(); if (typeof orbWriting === "function") orbWriting(-1); }
   }
 
   /* ---------------------------------------------------------------- state -> UI */
@@ -17048,6 +17050,9 @@
     if (r && r.size) shell.celebrate(r.size);
   }
   function orbTyping() { return Date.now() - ORB.typingAt < 20000; }
+  // How many builder steps are running (withWorking): above zero the Orb shows its writing scene.
+  function orbWriting(step) { ORB.writing = Math.max(0, (ORB.writing || 0) + step); orbPush(); }
+  window.orbWriting = orbWriting;
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
@@ -17101,6 +17106,7 @@
     const state = OrbCore ? OrbCore.state({
       offline: navigator.onLine === false, celebrating: flash === "celebrating",
       thinking: typeof AGENT !== "undefined" && AGENT.busy, mood, attention: flash === "attention",
+      writing: (ORB.writing || 0) > 0,
       sleeping: !!(ORB.cfg && ORB.cfg.quiet) && !bubble,
     }) : "idle";
     // (2026-11-27) what the Orb must not cover in the app itself: the chat's input box (a nudge's

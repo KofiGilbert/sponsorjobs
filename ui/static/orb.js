@@ -104,6 +104,15 @@
     } catch { /* no audio: fine */ }
   }
 
+  // ---------------------------------------------------------------- the writing scene
+  // Plays only while it shows (a paused video costs nothing); starts from its first frame each time.
+  const writeVid = $("#orbWrite");
+  function scene(on) {
+    if (!writeVid) return;
+    if (on && writeVid.paused) { try { writeVid.currentTime = 0; } catch { /* fine */ } writeVid.play().catch(() => { /* fine */ }); }
+    else if (!on && !writeVid.paused) writeVid.pause();
+  }
+
   // ---------------------------------------------------------------- what to show
   function L(k, f) { return (data.labels && data.labels[k]) || f; }
   function apply(d) {
@@ -114,6 +123,7 @@
     root.dataset.side = place.side === "left" ? "left" : "right";
     root.dataset.vert = place.vert === "down" ? "down" : "up";
     root.dataset.state = data.state || "idle";
+    scene(root.dataset.state === "writing");
     const n = Number(data.count) || 0;
     badge.hidden = !n || !!data.bubble;
     badge.textContent = n > 9 ? "9+" : String(n);
