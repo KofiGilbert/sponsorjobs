@@ -268,9 +268,9 @@ def borrows_from_sibling(before: str, candidate: str, siblings) -> bool:
 
 
 # The same claim REWORDED (``near_duplicate``). A real page (2026-11-30) showed one project
-# with "Built an open-source job-hunt app that tailors resumes to each posting and reports which
-# keywords it covers" and "Built an open-source job-hunt app in Python and TypeScript that
-# compares a resume to each posting's keywords and reports coverage gaps": no long shared run of
+# with "Built an open-source budgeting app that sorts each transaction and reports monthly
+# totals" and "Built an open-source budgeting app in Python that sorts every transaction into
+# a category and reports totals": no long shared run of
 # words, so ``same_fact`` let both through. Two bullets whose stemmed content words mostly
 # coincide state one claim, whatever the connecting words.
 NEAR_DUP_OVERLAP = 0.7   # this share of the shorter bullet's content words is on the other...

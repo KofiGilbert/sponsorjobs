@@ -2,8 +2,8 @@
 (Kofi, 2026-11-30).
 
 A freshly tailored page showed ONE project with FOUR bullets, two of them the other two
-reworded ("Built an open-source ... app that tailors ..." and "Built an open-source ... app in
-Python and TypeScript that compares ..."), while the person had nine public repositories. Three
+reworded (the same app described twice in different words), while the person had several
+public repositories. Three
 things let it through:
 
 * the one-page fit dropped projects down to ONE ("one always stays") before it trimmed project

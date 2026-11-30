@@ -3564,9 +3564,9 @@ def assemble_cv(
 
     # ONE CLAIM, ONE BULLET, PAGE-WIDE (Kofi, 2026-11-30): the passes above each check a bullet
     # against its own entry, so a reword, a put-back saved bullet or a polish could still leave
-    # the same claim twice on the page ("Built an open-source job-hunt app that tailors resumes"
-    # beside "Built an open-source job-hunt app ... that compares a resume to each posting's
-    # keywords"). The later copy goes; a page that comes out short is filled once more and
+    # the same claim twice on the page ("Built an open-source budgeting app that sorts each
+    # transaction" beside "Built an open-source budgeting app ... that sorts every transaction
+    # into a category"). The later copy goes; a page that comes out short is filled once more and
     # checked again.
     if result and result.ok and result.pages == 1 and _dedupe_page_bullets(used, strict_jobs=True):
         result = compile_tex(render_cv(preamble, used, sections, probe=True, headings=headings),
