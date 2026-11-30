@@ -104,13 +104,24 @@
     } catch { /* no audio: fine */ }
   }
 
-  // ---------------------------------------------------------------- the writing scene
-  // Plays only while it shows (a paused video costs nothing); starts from its first frame each time.
-  const writeVid = $("#orbWrite");
+  // ---------------------------------------------------------------- the writing scenes
+  // Entering "writing": the get-to-work clip plays once, then the writing loop takes over (same frame,
+  // so the hand-over is seamless). Leaving it: both pause (a paused video costs nothing).
+  const getVid = $("#orbGetwork"), writeVid = $("#orbWrite");
+  let sceneOn = false;
+  function showOnly(v) { for (const x of [getVid, writeVid]) if (x) x.classList.toggle("is-on", x === v); }
+  function playFrom0(v) { if (!v) return; try { v.currentTime = 0; } catch { /* fine */ } v.play().catch(() => { /* fine */ }); }
+  if (getVid) getVid.addEventListener("ended", () => { if (sceneOn) { showOnly(writeVid); playFrom0(writeVid); } });
   function scene(on) {
-    if (!writeVid) return;
-    if (on && writeVid.paused) { try { writeVid.currentTime = 0; } catch { /* fine */ } writeVid.play().catch(() => { /* fine */ }); }
-    else if (!on && !writeVid.paused) writeVid.pause();
+    if (on === sceneOn) return;
+    sceneOn = on;
+    if (on) {
+      if (getVid) { showOnly(getVid); playFrom0(getVid); }
+      else { showOnly(writeVid); playFrom0(writeVid); }
+    } else {
+      for (const x of [getVid, writeVid]) if (x && !x.paused) x.pause();
+      showOnly(null);
+    }
   }
 
   // ---------------------------------------------------------------- what to show

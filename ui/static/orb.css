@@ -167,8 +167,10 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
    picture, cut out with no glow and no shadow) replaces the drawn ball while a resume is tailored. */
 .orb-scene { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain;
   pointer-events: none; }
-.orb-root[data-state="writing"] .orb { width: 104px; height: 107px; }
-.orb-root[data-state="writing"] .orb-scene { display: block; }
+/* the clips' shared frame is 858x776 px with the ball ~315 px across: 160 px wide keeps the ball at
+   about the drawn ball's size and leaves room for the board's sweep */
+.orb-root[data-state="writing"] .orb { width: 160px; height: 145px; }
+.orb-root[data-state="writing"] .orb-scene.is-on { display: block; }
 .orb-root[data-state="writing"] .orb-ball,
 .orb-root[data-state="writing"] .orb-glow,
 .orb-root[data-state="writing"] .orb-ring,

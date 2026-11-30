@@ -50,7 +50,11 @@
         <path class="orb-mouth" d="M41.5 64 Q50 71.5 58.5 64" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/>
         <ellipse class="orb-mouth-o" cx="50" cy="66" rx="5" ry="4" fill="#1F1452" stroke="#ffffff" stroke-width="2.4"/>
       </svg>
-      <!-- the writing scene (2026-11-29): plays while a resume is being tailored (data-state="writing") -->
+      <!-- the writing scenes (2026-11-30): while a resume is tailored (data-state="writing") the Orb
+           first gets to work once (takes the pen from behind its ear, draws the board over its shoulder),
+           then writes in a loop. Both clips share one frame so the hand-over is seamless. -->
+      <video class="orb-scene" id="orbGetwork" src="{{ url_for('static', filename='orb/getwork.webm') }}"
+             muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbWrite" src="{{ url_for('static', filename='orb/writing.webm') }}"
              muted loop playsinline preload="auto" aria-hidden="true"></video>
       <span class="orb-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
