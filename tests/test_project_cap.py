@@ -44,10 +44,34 @@ _WORK = [
 ]
 
 
+# More of each job's own work: no two bullets on a page make the same claim
+# (filler.near_duplicate), so every role has its own.
+_MORE = [
+    "Set up row-level access rules in the warehouse so each sales region sees only its own accounts, closing an audit finding.",
+    "Replaced a spreadsheet of supplier prices with a Postgres table and a small API that buyers query from their own tools.",
+    "Built a churn model in scikit-learn that flagged at-risk subscribers a month early, which the retention team now uses weekly.",
+    "Automated the quarterly board deck with Python so the numbers refresh from the warehouse instead of being pasted by hand.",
+    "Profiled slow dashboard queries and added materialized views, bringing the executive dashboard load time under ten seconds.",
+    "Interviewed store managers to define a shrinkage metric, then shipped a Tableau view they check every Monday morning.",
+    "Mapped claims codes from three insurers into one schema so billing could reconcile payments without manual lookups.",
+    "Ran an A/B test of checkout copy with the growth team and wrote up the lift and its confidence interval for leadership.",
+    "Containerized the ingestion jobs with Docker and moved them to Kubernetes, removing the single server that kept failing.",
+    "Documented every source table in a data catalog with owners and freshness checks, cutting analyst questions by half.",
+    "Built a forecasting notebook for weekly freight volume that planners use to book trucks two weeks ahead.",
+    "Cleaned a decade of shipment records, fixing duplicated carrier names and missing weights before the pricing review.",
+    "Wrote a Spark job that rolls up billions of click events into hourly session tables for the product analysts.",
+    "Partnered with legal to delete customer records on request within thirty days, with an audit log for each deletion.",
+    "Set up Looker explores for the support team so they can see ticket volume by product without filing a data request.",
+    "Mentored two junior analysts through their first production pipelines with paired reviews and a weekly check-in.",
+]
+_ALL_WORK = _WORK + _MORE
+_ORGS = ["Acme Bank", "Beacon Health", "Cobalt Retail", "Delta Freight"]
+
+
 def _role(org, title, dates, n=6):
+    start = _ORGS.index(org) * 6 if org in _ORGS else 0
     return {"org": org, "location": "Chicago, IL", "roles": [{"title": title, "dates": dates, "bullets": [
-        f"At {org}, {_WORK[(i + len(org)) % len(_WORK)][0].lower()}{_WORK[(i + len(org)) % len(_WORK)][1:]}"
-        for i in range(n)]}]}
+        _ALL_WORK[(start + i) % len(_ALL_WORK)] for i in range(n)]}]}
 
 
 def _project(name, tools, bullets, dates=""):
@@ -176,9 +200,9 @@ def test_the_chat_naming_four_projects_pins_them(tmp_path):
 
 # --------------------------------------------------------------------------- the cut order
 def test_overflow_cuts_projects_before_any_job_bullet():
-    """One cut at a time on a page at the selection's budgets: the least relevant project goes,
-    then project bullets down to one, and only then a job bullet; no job goes below two while a
-    course, a skills item, a skills line or a school can still go."""
+    """One cut at a time on a page at the selection's budgets: project bullets go down to one
+    each (two projects always stay, PROJECTS_MIN), and only then a job bullet; no job goes below
+    two while a course, a skills item, a skills line or a school can still go."""
     page = select_roles_for_jd(normalize_profile(_senior()), JD)
     page["skills"]["Extra"] = "Excel, Word"                         # 5 lines
     trims: list = []
@@ -190,30 +214,36 @@ def test_overflow_cuts_projects_before_any_job_bullet():
             break
     first_job = next(i for i, t in enumerate(trims) if t["section"] == "experience")
     assert all(t["section"] == "projects" for t in trims[:first_job])
-    # The less relevant of the two goes first; the most relevant stays, down to one bullet.
-    assert (trims[0]["kind"], trims[0]["label"]) == ("project", "Stream Monitor")
-    assert _names(page) == ["Pipeline Kit"]
-    assert shapes[first_job - 1][:2] == (1, [1])
+    # Both projects stay (two is the floor); the less relevant one gives up a bullet first.
+    assert not any(t["kind"] == "project" for t in trims)
+    assert (trims[0]["kind"], trims[0]["label"]) == ("bullet", "Stream Monitor")
+    assert _names(page) == ["Pipeline Kit", "Stream Monitor"]
+    assert shapes[first_job - 1][:2] == (2, [1, 1])
     below_two = next((i for i, s in enumerate(shapes) if min(s[2]) < 2), len(shapes))
     assert all(min(s[2]) >= 2 for s in shapes[:below_two])
     kinds_before = {t["kind"] for t in trims[:below_two]}
     assert "skills_line" in kinds_before                          # a skills line went first
 
 
-def test_making_room_for_the_staircase_takes_a_project_before_giving_up():
-    page = select_roles_for_jd(normalize_profile(_senior()), JD)
-    trims: list = []
-    cuts = _Cuts(trims, (), {})
-    order = sorted(ranked_roles(page), key=lambda x: x[0])
-    undo = []
-    while (u := A._make_room(page, cuts, order, older_roles=False)) is not None:
-        undo.append(u)
-    assert len(page["projects"]) == 1 and len(page["projects"][0]["bullets"]) == 1
-    assert any(t["kind"] == "project" and t.get("room") for t in trims)
-    assert len(page["skills"]) == A.SKILL_LINES_FLOOR
-    for u in reversed(undo):
-        u()
-    assert len(page["projects"]) == 2 and trims == []
+def test_making_room_for_the_staircase_keeps_two_projects():
+    """Room for the staircase comes from project bullets (down to one each) and skills lines;
+    a student's third project may go, but two projects always stay (PROJECTS_MIN)."""
+    for prof, n_before in ((_senior(), 2), (_student(), 3)):
+        page = select_roles_for_jd(normalize_profile(prof), JD)
+        assert len(page["projects"]) == n_before
+        trims: list = []
+        cuts = _Cuts(trims, (), {})
+        order = sorted(ranked_roles(page), key=lambda x: x[0])
+        undo = []
+        while (u := A._make_room(page, cuts, order, older_roles=False)) is not None:
+            undo.append(u)
+        assert len(page["projects"]) == 2
+        assert all(len(p["bullets"]) == 1 for p in page["projects"])
+        assert any(t["kind"] == "project" for t in trims) == (n_before > 2)
+        assert len(page["skills"]) <= max(A.SKILL_LINES_FLOOR, len(prof["skills"]))
+        for u in reversed(undo):
+            u()
+        assert len(page["projects"]) == n_before and trims == []
 
 
 # --------------------------------------------------------------------------- the real page

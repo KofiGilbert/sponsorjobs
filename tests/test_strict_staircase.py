@@ -453,6 +453,21 @@ _WORDS = ("ledger invoice freight pallet roster audit queue ticket vendor budget
           "invoice2 margin quote tender contract renewal intake triage escalation handoff").split()
 
 
+_MARKS = "abcdfghknoprtuvwyz"
+
+
+def _cycle_word(n: int) -> str:
+    """The n-th word the plan writer uses: the list in order, plural on every other pass. A later
+    pass swaps each word's first letter for its own, keeping every length: the same words again
+    would restate an earlier bullet (filler.same_fact, near_duplicate), and the page's last check
+    takes a restated bullet off."""
+    cycle = n // len(_WORDS)
+    w = _WORDS[n % len(_WORDS)]
+    if cycle:
+        w = _MARKS[(cycle - 1) % len(_MARKS)] + w[1:]
+    return w + ("s" if cycle % 2 else "")
+
+
 class _PlanWriter(FakeLLM):
     """Writes each planned bullet to its window from words no other bullet uses."""
 
@@ -465,7 +480,7 @@ class _PlanWriter(FakeLLM):
         verbs = ["Reviewed", "Prepared", "Organized", "Checked", "Updated", "Mapped", "Sorted"]
         out = verbs[self.n % len(verbs)]
         while len(out) < (lo + hi) // 2 - 12:
-            out += " " + _WORDS[self.n % len(_WORDS)] + ("s" if self.n // len(_WORDS) % 2 else "")
+            out += " " + _cycle_word(self.n)
             self.n += 1
         return out + " each week."
 

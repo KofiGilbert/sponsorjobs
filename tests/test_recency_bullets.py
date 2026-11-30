@@ -73,7 +73,7 @@ def _counts(profile: dict) -> list[int]:
 
 def _role(org, dates, n, words="Delivered"):
     return {"org": org, "location": "Chicago, IL", "roles": [{"title": "Analyst", "dates": dates,
-            "bullets": [f"{words} {org} result number {i} for the team." for i in range(n)]}]}
+            "bullets": [f"{words} {org} result {org[:3].lower()}-{i} for the team." for i in range(n)]}]}
 
 
 # --------------------------------------------------------------------------- no layout ladder
@@ -319,10 +319,10 @@ def test_make_room_cuts_older_material_in_kofis_order_and_can_undo():
         # The oldest role keeps two (Kofi, 2026-11-10: it used to go down to one).
         ([2, 2, 2, 2], [1, 1], 5),      # (3) skills lines beyond the minimum (4)
         ([2, 2, 2, 2], [1, 1], 4),
-        # (4) Projects before jobs (Kofi, 2026-11-24): the least relevant project, one stays.
-        ([2, 2, 2, 2], [1], 4),
+        # (4) Projects before jobs (Kofi, 2026-11-24), but two projects always stay
+        # (PROJECTS_MIN, 2026-11-30): with two on the page, none goes.
     ]
-    assert len(trims) == 8 and page["summary"] == "Analyst." and len(page["experience"]) == 4
+    assert len(trims) == 7 and page["summary"] == "Analyst." and len(page["experience"]) == 4
     for u in reversed(undo):
         u()
     assert page == whole and trims == []
@@ -368,9 +368,10 @@ def test_on_a_near_full_page_the_recent_roles_still_get_three_by_trimming_older_
     assert res.trims and all(t["kind"] == "bullet" or t.get("room") for t in res.trims)
     assert all(t["section"] == "projects" or t.get("staircase") or t.get("room") for t in res.trims)
     assert all(len(p["bullets"]) >= 1 for p in res.profile_used["projects"])
-    # Projects go before jobs (Kofi, 2026-11-24): the least relevant project may go whole, and
-    # one always stays.
-    assert 1 <= len(res.profile_used["projects"]) <= 2
+    # Projects go before jobs (Kofi, 2026-11-24), but two always stay (2026-11-30), each with
+    # at most two bullets.
+    assert len(res.profile_used["projects"]) == 2
+    assert all(len(p["bullets"]) <= A.PROJECT_BULLETS_MAX for p in res.profile_used["projects"])
 
 
 @requires_latex

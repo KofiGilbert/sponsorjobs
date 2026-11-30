@@ -237,16 +237,24 @@ def test_a_thin_profile_is_not_trimmed_into_a_half_page(template_source, fake_ll
     the page is short and selection dropped material, the builder must bring the person's own
     material back rather than ship the hole."""
     from tailoring.assembler import _count_material, assemble_cv
+    # Each role's own work: no two bullets on a page make the same claim (filler.near_duplicate).
+    firsts = [
+        "Built reporting pipelines in SQL for the finance team, cutting the monthly close from ten days to four.",
+        "Automated the weekly sales forecast in Python, saving 200 analyst hours a year.",
+        "Designed a Tableau view of store returns that regional managers review every Monday.",
+        "Cleaned a decade of supplier records, removing duplicate vendors before a pricing audit.",
+        "Mapped claims codes from three insurers into one schema so billing could reconcile payments.",
+    ]
+    extras = {1: ["Led a cross-functional project with 3 teams that shipped a customer dashboard "
+                  "adopted by 40 managers within a quarter.",
+                  "Mentored two junior analysts, both promoted within the year."],
+              3: ["Ran a pricing experiment with the growth team and wrote up its lift for leadership.",
+                  "Trained the support desk to answer billing questions from a shared query library."]}
     roles = []
     for i in range(5):
         roles.append({"org": f"Company {i}", "title": f"Analyst {i}", "location": "Accra, GH",
                       "start": f"Jan 20{10 + i}", "end": f"Dec 20{10 + i}",
-                      "bullets": [f"Built reporting pipelines in SQL for team {i}, cutting the monthly "
-                                  f"close from ten days to four and saving {i + 1}00 analyst hours a year."]
-                                 + ([f"Led a cross-functional project with {i + 2} teams that shipped a "
-                                     "customer dashboard adopted by 40 managers within a quarter.",
-                                     "Mentored two junior analysts, both promoted within the year."]
-                                    if i in (1, 3) else [])})
+                      "bullets": [firsts[i]] + extras.get(i, [])})
     profile = {"identity": {"name": "Test Person", "email": "t@example.com", "phone": "555-0100",
                             "location": "Chicago, IL"},
                "education": [{"school": "DePaul University", "degree": "MBA, Business Analytics",

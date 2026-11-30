@@ -93,8 +93,9 @@ class _LeavesTheTopSlotEmpty:
         class _W(_PlanWriter):
             def write_experience(self, roles, jd_text="", current=None, only=None, feedback=None):
                 out = super().write_experience(roles, jd_text, current, only, feedback)
-                if only is None:
-                    out[0][0] = roles[0]["saved"][0]      # its one saved bullet is on the page
+                # Its one saved bullet is on the page, in every answer (a rewrite of that slot
+                # would free the saved bullet to fill the hole).
+                out[0][0] = roles[0]["saved"][0]
                 out[0][-1] = ""
                 return out
         return _W()

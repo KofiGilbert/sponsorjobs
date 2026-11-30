@@ -267,12 +267,58 @@ def borrows_from_sibling(before: str, candidate: str, siblings) -> bool:
                for sib in siblings or ())
 
 
+# The same claim REWORDED (``near_duplicate``). A real page (2026-11-30) showed one project
+# with "Built an open-source budgeting app that sorts each transaction and reports monthly
+# totals" and "Built an open-source budgeting app in Python that sorts every transaction into
+# a category and reports totals": no long shared run of
+# words, so ``same_fact`` let both through. Two bullets whose stemmed content words mostly
+# coincide state one claim, whatever the connecting words.
+NEAR_DUP_OVERLAP = 0.7   # this share of the shorter bullet's content words is on the other...
+NEAR_DUP_JACCARD = 0.45  # ...and this share of both bullets' content words together
+NEAR_DUP_MIN_WORDS = 4   # a bullet with fewer content words is too short to judge this way
+
+
+def _dup_stems(text: str) -> set[str]:
+    """Content stems for ``near_duplicate``: ``fact_stems`` with a trailing "e" dropped too, so
+    "score", "scored" and "scores" (or "resume" and "resumes") are one word."""
+    out = set()
+    for s in fact_stems(text):
+        s = s.rstrip(".,;:")
+        if len(s) > 4 and s.endswith("e"):
+            s = s[:-1]
+        if s:
+            out.add(s)
+    return out
+
+
+def near_duplicate(a: str, b: str) -> bool:
+    """True when two bullets make the same claim: ``same_fact`` (a shared clause, or the same
+    distinctive figures), or the same claim reworded, most of their stemmed content words in
+    common (``NEAR_DUP_OVERLAP`` of the shorter one and ``NEAR_DUP_JACCARD`` of both). Two
+    bullets that each state a number the other does not are two facts (a build and its result)."""
+    a, b = str(a or ""), str(b or "")
+    if not a.strip() or not b.strip():
+        return False
+    if same_fact(a, b):
+        return True
+    na, nb = _numbers(a), _numbers(b)
+    if na - nb and nb - na:
+        return False
+    sa, sb = _dup_stems(a), _dup_stems(b)
+    if min(len(sa), len(sb)) < NEAR_DUP_MIN_WORDS:
+        return False
+    shared = len(sa & sb)
+    return (shared / min(len(sa), len(sb)) >= NEAR_DUP_OVERLAP
+            and shared / len(sa | sb) >= NEAR_DUP_JACCARD)
+
+
 def dedupe_bullets(bullets: list) -> list:
     """``bullets`` with any bullet that repeats an EARLIER one in the same entry dropped
-    (``same_fact``). Order kept; the first wording of a fact wins."""
+    (``near_duplicate``: the same fact, or the same claim reworded). Order kept; the first
+    wording of a claim wins."""
     out: list = []
     for b in bullets or []:
-        if isinstance(b, str) and any(isinstance(k, str) and same_fact(b, k) for k in out):
+        if isinstance(b, str) and any(isinstance(k, str) and near_duplicate(b, k) for k in out):
             continue
         out.append(b)
     return out
