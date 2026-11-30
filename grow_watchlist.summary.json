@@ -1,949 +1,1062 @@
 {
- "probed": 1396,
- "skipped": 104,
- "hits": 39,
+ "probed": 1424,
+ "skipped": 76,
+ "hits": 45,
  "new_boards": [
   {
-   "company": "Hasbro Inc",
-   "ats": "greenhouse",
-   "board_id": "hasbro",
+   "company": "Acelero Inc",
+   "ats": "workday",
+   "board_id": "acelero.wd1/AceleroLearningCareers",
    "jobs": 95,
-   "url": "https://boards-api.greenhouse.io/v1/boards/hasbro/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Jump Cloud",
-   "ats": "lever",
-   "board_id": "jumpcloud",
-   "jobs": 34,
-   "url": "https://api.lever.co/v0/postings/jumpcloud?mode=json",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "John A Martin Structural Engineers",
-   "ats": "workday",
-   "board_id": "structural.wd12/STRUCTURALTECHNOLOGIESCAREERS",
-   "jobs": 45,
-   "url": "https://structural.wd12.myworkdayjobs.com/STRUCTURALTECHNOLOGIESCAREERS",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Mohegan Sun Tribal Gaming Authorit",
-   "ats": "workday",
-   "board_id": "mohegan.wd1/Mohegan",
-   "jobs": 194,
-   "url": "https://mohegan.wd1.myworkdayjobs.com/Mohegan",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Murad Llc",
-   "ats": "greenhouse",
-   "board_id": "murad",
-   "jobs": 1,
-   "url": "https://boards-api.greenhouse.io/v1/boards/murad/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Muzinich Co Inc",
-   "ats": "workday",
-   "board_id": "muzinich.wd5/muzinichcareers",
-   "jobs": 1,
-   "url": "https://muzinich.wd5.myworkdayjobs.com/muzinichcareers",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Panic Button Llc",
-   "ats": "greenhouse",
-   "board_id": "panicbutton",
-   "jobs": 4,
-   "url": "https://boards-api.greenhouse.io/v1/boards/panicbutton/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Performance Architects Inc",
-   "ats": "lever",
-   "board_id": "performance-architects",
-   "jobs": 1,
-   "url": "https://api.lever.co/v0/postings/performance-architects?mode=json",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Qventus Inc",
-   "ats": "greenhouse",
-   "board_id": "qventus",
-   "jobs": 15,
-   "url": "https://boards-api.greenhouse.io/v1/boards/qventus/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Schnucks",
-   "ats": "workday",
-   "board_id": "schnucks.wd5/SchnucksCareers",
-   "jobs": 250,
-   "url": "https://schnucks.wd5.myworkdayjobs.com/SchnucksCareers",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Tatari Inc",
-   "ats": "greenhouse",
-   "board_id": "tatari",
-   "jobs": 36,
-   "url": "https://boards-api.greenhouse.io/v1/boards/tatari/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Travix Usa Llc",
-   "ats": "greenhouse",
-   "board_id": "travix",
-   "jobs": 5,
-   "url": "https://boards-api.greenhouse.io/v1/boards/travix/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Yougov America Inc",
-   "ats": "workday",
-   "board_id": "yougov.wd103/YouGov_External_Careers",
-   "jobs": 42,
-   "url": "https://yougov.wd103.myworkdayjobs.com/YouGov_External_Careers",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0
-  },
-  {
-   "company": "Ceros Inc",
-   "ats": "greenhouse",
-   "board_id": "ceros",
-   "jobs": 3,
-   "url": "https://boards-api.greenhouse.io/v1/boards/ceros/jobs",
-   "verified": "2026-11-29",
+   "url": "https://acelero.wd1.myworkdayjobs.com/AceleroLearningCareers",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
    "h1b_approvals": 2,
-   "perm_certs": 1
+   "perm_certs": 0
   },
   {
-   "company": "B Riley Securities Inc",
-   "ats": "greenhouse",
-   "board_id": "brileysecurities",
-   "jobs": 3,
-   "url": "https://boards-api.greenhouse.io/v1/boards/brileysecurities/jobs",
-   "verified": "2026-11-29",
+   "company": "Acrisure Technology Group Llc",
+   "ats": "workday",
+   "board_id": "acrisure.wd1/Acrisure",
+   "jobs": 207,
+   "url": "https://acrisure.wd1.myworkdayjobs.com/Acrisure",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0
   },
   {
-   "company": "Brookfield Properties Usa Llc",
+   "company": "Adaptive Financial Consulting Inc",
+   "ats": "greenhouse",
+   "board_id": "adaptivefinancialconsulting",
+   "jobs": 19,
+   "url": "https://boards-api.greenhouse.io/v1/boards/adaptivefinancialconsulting/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Amli Management Company",
+   "ats": "workday",
+   "board_id": "amli.wd5/AMLI_Careers",
+   "jobs": 29,
+   "url": "https://amli.wd5.myworkdayjobs.com/AMLI_Careers",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Ansa Biotechnologies Inc",
+   "ats": "greenhouse",
+   "board_id": "ansabiotechnologies",
+   "jobs": 8,
+   "url": "https://boards-api.greenhouse.io/v1/boards/ansabiotechnologies/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Arcaea Llc",
+   "ats": "greenhouse",
+   "board_id": "arcaea",
+   "jobs": 1,
+   "url": "https://boards-api.greenhouse.io/v1/boards/arcaea/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Arcana Analytics Inc",
+   "ats": "greenhouse",
+   "board_id": "arcanaanalytics",
+   "jobs": 29,
+   "url": "https://boards-api.greenhouse.io/v1/boards/arcanaanalytics/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Artefact Usa Inc",
+   "ats": "greenhouse",
+   "board_id": "artefact",
+   "jobs": 85,
+   "url": "https://boards-api.greenhouse.io/v1/boards/artefact/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Avantiico Inc",
+   "ats": "greenhouse",
+   "board_id": "avantiico",
+   "jobs": 2,
+   "url": "https://boards-api.greenhouse.io/v1/boards/avantiico/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Avid Group Llc",
+   "ats": "workday",
+   "board_id": "avid.wd5/AVID",
+   "jobs": 15,
+   "url": "https://avid.wd5.myworkdayjobs.com/AVID",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Aypa Power Enterprise Llc",
+   "ats": "greenhouse",
+   "board_id": "aypapower",
+   "jobs": 14,
+   "url": "https://boards-api.greenhouse.io/v1/boards/aypapower/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Ballard Spahr Llp",
+   "ats": "workday",
+   "board_id": "ballardspahr.wd5/Ballard_Spahr_LLP",
+   "jobs": 15,
+   "url": "https://ballardspahr.wd5.myworkdayjobs.com/Ballard_Spahr_LLP",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Benchmark Investments Llc",
+   "ats": "workday",
+   "board_id": "benchmark.wd1/PGH_Careers",
+   "jobs": 1235,
+   "url": "https://benchmark.wd1.myworkdayjobs.com/PGH_Careers",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Better Mortgage Corporation",
+   "ats": "ashby",
+   "board_id": "better-mortgage",
+   "jobs": 2,
+   "url": "https://api.ashbyhq.com/posting-api/job-board/better-mortgage",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Betterment Holdings Inc",
+   "ats": "greenhouse",
+   "board_id": "betterment",
+   "jobs": 22,
+   "url": "https://boards-api.greenhouse.io/v1/boards/betterment/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Blank Street Inc",
+   "ats": "greenhouse",
+   "board_id": "blankstreet",
+   "jobs": 106,
+   "url": "https://boards-api.greenhouse.io/v1/boards/blankstreet/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Blur Studio Inc",
+   "ats": "greenhouse",
+   "board_id": "blurstudio",
+   "jobs": 2,
+   "url": "https://boards-api.greenhouse.io/v1/boards/blurstudio/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Bluescope Construction Inc",
+   "ats": "workday",
+   "board_id": "bluescope.wd3/careers",
+   "jobs": 24,
+   "url": "https://bluescope.wd3.myworkdayjobs.com/careers",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Boostlingo Llc",
+   "ats": "greenhouse",
+   "board_id": "boostlingo",
+   "jobs": 10,
+   "url": "https://boards-api.greenhouse.io/v1/boards/boostlingo/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Brenntag North America Inc",
+   "ats": "workday",
+   "board_id": "brenntag.wd3/brenntag_jobs",
+   "jobs": 372,
+   "url": "https://brenntag.wd3.myworkdayjobs.com/brenntag_jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Brookfield Properties Usa Ii Llc",
    "ats": "workday",
    "board_id": "brookfield.wd5/brookfieldproperties",
-   "jobs": 191,
+   "jobs": 185,
    "url": "https://brookfield.wd5.myworkdayjobs.com/brookfieldproperties",
-   "verified": "2026-11-29",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Clear Channel Outdoor Llc",
-   "ats": "workday",
-   "board_id": "clearchanneloutdoor.wd5/CCO",
-   "jobs": 121,
-   "url": "https://clearchanneloutdoor.wd5.myworkdayjobs.com/CCO",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Goal Investment Group Inc",
-   "ats": "greenhouse",
-   "board_id": "goal",
-   "jobs": 4,
-   "url": "https://boards-api.greenhouse.io/v1/boards/goal/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Healthlink Dimensions Llc",
-   "ats": "greenhouse",
-   "board_id": "healthlink",
-   "jobs": 28,
-   "url": "https://boards-api.greenhouse.io/v1/boards/healthlink/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Eisenhower Medical Center",
-   "ats": "workday",
-   "board_id": "eisenhower.wd1/Eisenhower_Careers",
-   "jobs": 211,
-   "url": "https://eisenhower.wd1.myworkdayjobs.com/Eisenhower_Careers",
-   "verified": "2026-11-29",
-   "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0
   },
   {
-   "company": "Jefferson County Board Of Educatio",
-   "ats": "workday",
-   "board_id": "jefferson.wd5/External",
-   "jobs": 19,
-   "url": "https://jefferson.wd5.myworkdayjobs.com/External",
-   "verified": "2026-11-29",
-   "cap_exempt": 1,
+   "company": "Built Robotics Inc",
+   "ats": "ashby",
+   "board_id": "built-robotics",
+   "jobs": 7,
+   "url": "https://api.ashbyhq.com/posting-api/job-board/built-robotics",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0
   },
   {
-   "company": "Spencer Stuart Star Us Inc",
-   "ats": "workday",
-   "board_id": "spencerstuart.wd5/Spencer_Stuart_External_Careers",
-   "jobs": 32,
-   "url": "https://spencerstuart.wd5.myworkdayjobs.com/Spencer_Stuart_External_Careers",
-   "verified": "2026-11-29",
+   "company": "California Academy Of Sciences",
+   "ats": "greenhouse",
+   "board_id": "californiaacademyofsciences",
+   "jobs": 12,
+   "url": "https://boards-api.greenhouse.io/v1/boards/californiaacademyofsciences/jobs",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 6,
+   "h1b_approvals": 2,
    "perm_certs": 0
   },
   {
-   "company": "American Public Health Association",
+   "company": "Care Access Research Llc",
    "ats": "greenhouse",
-   "board_id": "americanpublichealthassociation",
-   "jobs": 13,
-   "url": "https://boards-api.greenhouse.io/v1/boards/americanpublichealthassociation/jobs",
-   "verified": "2026-11-29",
+   "board_id": "careaccess",
+   "jobs": 35,
+   "url": "https://boards-api.greenhouse.io/v1/boards/careaccess/jobs",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0
   },
   {
-   "company": "Barbarian Group Llc",
-   "ats": "greenhouse",
-   "board_id": "barbarian",
-   "jobs": 2,
-   "url": "https://boards-api.greenhouse.io/v1/boards/barbarian/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Culture Amp Inc",
-   "ats": "greenhouse",
-   "board_id": "cultureamp",
-   "jobs": 27,
-   "url": "https://boards-api.greenhouse.io/v1/boards/cultureamp/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Dart",
+   "company": "Composecure Llc",
    "ats": "workday",
-   "board_id": "dart.wd1/DART",
-   "jobs": 9,
-   "url": "https://dart.wd1.myworkdayjobs.com/DART",
-   "verified": "2026-11-29",
+   "board_id": "composecure.wd504/CompoSecure-Careers",
+   "jobs": 44,
+   "url": "https://composecure.wd504.myworkdayjobs.com/CompoSecure-Careers",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0
   },
   {
-   "company": "Drive My Way Inc.",
+   "company": "Crossno Kaye Inc",
    "ats": "greenhouse",
-   "board_id": "drive",
-   "jobs": 2,
-   "url": "https://boards-api.greenhouse.io/v1/boards/drive/jobs",
-   "verified": "2026-11-29",
+   "board_id": "crossnokaye",
+   "jobs": 7,
+   "url": "https://boards-api.greenhouse.io/v1/boards/crossnokaye/jobs",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0
   },
   {
-   "company": "Jackson Lewis P C",
-   "ats": "workday",
-   "board_id": "jacksonlewis.wd1/JacksonLewisLawyerCareers",
-   "jobs": 99,
-   "url": "https://jacksonlewis.wd1.myworkdayjobs.com/JacksonLewisLawyerCareers",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "Slice",
-   "ats": "greenhouse",
-   "board_id": "slice",
-   "jobs": 20,
-   "url": "https://boards-api.greenhouse.io/v1/boards/slice/jobs",
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
-  },
-  {
-   "company": "The Crossroads Group Inc",
+   "company": "Crossroads Church",
    "ats": "workday",
    "board_id": "crossroads.wd108/Crossroads_Joblistings",
    "jobs": 23,
    "url": "https://crossroads.wd108.myworkdayjobs.com/Crossroads_Joblistings",
-   "verified": "2026-11-29",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Curemd Inc",
+   "ats": "workday",
+   "board_id": "curemd.wd1/CureMD",
+   "jobs": 50,
+   "url": "https://curemd.wd1.myworkdayjobs.com/CureMD",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Cuyana Inc",
+   "ats": "greenhouse",
+   "board_id": "cuyana",
+   "jobs": 1,
+   "url": "https://boards-api.greenhouse.io/v1/boards/cuyana/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Dh Pace Company Inc",
+   "ats": "greenhouse",
+   "board_id": "dhpace",
+   "jobs": 408,
+   "url": "https://boards-api.greenhouse.io/v1/boards/dhpace/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
+  },
+  {
+   "company": "Dotmatics Inc",
+   "ats": "greenhouse",
+   "board_id": "dotmatics",
+   "jobs": 43,
+   "url": "https://boards-api.greenhouse.io/v1/boards/dotmatics/jobs",
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0
   }
  ],
- "duplicates": 9,
+ "duplicates": 14,
  "rejected": [
   {
-   "company": "Fmc Lithium Usa Corp",
-   "board": "workday:fmc \u2014 fmc.wd12.myworkdayjobs.com/FMC identifies as 'FMC AAMX FMC Agroquimica de Mexico, S. de R.L. de C.V. / AABR FMC Quimica do Brasil Ltda.'; needs 1 of ['lithium'] to be 'Fmc Lithium Usa Corp'"
+   "company": "Action Imports Lp",
+   "board": "greenhouse:action \u2014 board is named 'Action Garage Doors'; needs 2 of ['action', 'imports'] to be 'Action Imports Lp'"
   },
   {
-   "company": "Global Civil Solutions Llc",
-   "board": "workday:global \u2014 global.wd1.myworkdayjobs.com/globalpartnerscareers identifies as 'globalpartnerscareers Global GP LLC / Global Montello Group Corp'; needs 1 of ['civil'] to be 'Global Civil Solutions Llc'"
+   "company": "Action Behavior Centers Llc",
+   "board": "greenhouse:action \u2014 board is named 'Action Garage Doors'; needs 2 of ['action', 'behavior', 'centers'] to be 'Action Behavior Centers Llc'"
   },
   {
-   "company": "Golden State Renaissance Ventures",
-   "board": "greenhouse:goldenstate \u2014 board is named 'Golden State'; needs 2 of ['golden', 'renaissance'] to be 'Golden State Renaissance Ventures'"
+   "company": "Adams Grain Company",
+   "board": "workday:adams \u2014 adams.wd1.myworkdayjobs.com/ASU identifies as 'ASU Adams State University'; needs 2 of ['adams', 'grain'] to be 'Adams Grain Company'"
   },
   {
-   "company": "Guilford Group Llc",
-   "board": "workday:guilford \u2014 guilford.wd1.myworkdayjobs.com/Guilford_Careers identifies as 'Guilford Careers Guilford College'; needs 1 of ['guilford'] to be 'Guilford Group Llc'"
+   "company": "Adventhealth Polk North Inc D/B/A Adventhealth Heart Of Florida",
+   "board": "workday:adventhealth \u2014 adventhealth.wd12.myworkdayjobs.com/AH_External_Career_Site identifies as 'AH External Career Site 1103 Team Member Services'; needs 2 of ['adventhealth', 'polk', 'adventhealth', 'heart'] to be 'Adventhealth Polk North Inc D/B/A Adventhealth Heart Of Florida'"
   },
   {
-   "company": "Healthplanone Llc",
-   "board": "workday:healthplanone \u2014 healthplanone.wd1.myworkdayjobs.com robots.txt disallows its career site(s) ['HPONE']; not crawled"
+   "company": "Adventhealth Ransom Memorial Inc D/B/A Adventhealth Ottawa",
+   "board": "workday:adventhealth \u2014 adventhealth.wd12.myworkdayjobs.com/AH_External_Career_Site identifies as 'AH External Career Site 1103 Team Member Services'; needs 2 of ['adventhealth', 'ransom', 'memorial', 'adventhealth', 'ottawa'] to be 'Adventhealth Ransom Memorial Inc D/B/A Adventhealth Ottawa'"
   },
   {
-   "company": "International Peace Institute",
-   "board": "greenhouse:international \u2014 board is named 'UpWork International'; needs 2 of ['peace', 'institute'] to be 'International Peace Institute'"
+   "company": "Aec Controls Inc",
+   "board": "greenhouse:aec \u2014 board is named 'AEC'; needs 1 of ['controls'] to be 'Aec Controls Inc'"
   },
   {
-   "company": "International Well Building Inst",
-   "board": "greenhouse:international \u2014 board is named 'UpWork International'; needs 2 of ['well', 'building'] to be 'International Well Building Inst'"
+   "company": "Aec On Site Inc",
+   "board": "greenhouse:aec \u2014 board is named 'AEC'; needs 1 of ['site'] to be 'Aec On Site Inc'"
   },
   {
-   "company": "John Lee Insurance Agency Llc",
-   "board": "greenhouse:agency \u2014 board is named 'Meridial'; needs 1 of ['agency'] to be 'John Lee Insurance Agency Llc'"
+   "company": "Aes Alamitos Llc",
+   "board": "workday:aes \u2014 aes.wd1.myworkdayjobs.com/AES_US identifies as 'AES US'; needs 1 of ['alamitos'] to be 'Aes Alamitos Llc'"
   },
   {
-   "company": "Japan Electric Power Info Ctr Usa",
-   "board": "greenhouse:japan \u2014 board is named 'Mirakl - Japan'; needs 2 of ['electric', 'info'] to be 'Japan Electric Power Info Ctr Usa'"
+   "company": "Aes Alamitos Llc",
+   "board": "workday:aes \u2014 aes.wd1.myworkdayjobs.com/AES_ANDES identifies as 'AES ANDES'; needs 1 of ['alamitos'] to be 'Aes Alamitos Llc'"
   },
   {
-   "company": "Koch Heat Transfer Company Lp",
-   "board": "greenhouse:koch \u2014 board is named 'Koch Mechanical'; needs 2 of ['koch', 'heat', 'transfer'] to be 'Koch Heat Transfer Company Lp'"
+   "company": "Aes Alamitos Llc",
+   "board": "workday:aes \u2014 aes.wd1.myworkdayjobs.com/AES_MCAC identifies as 'AES MCAC'; needs 1 of ['alamitos'] to be 'Aes Alamitos Llc'"
   },
   {
-   "company": "Lafayette Health Ventures Inc",
-   "board": "greenhouse:lafayette \u2014 board is named 'LaFayette Veterinary Clinic'; needs 1 of ['lafayette'] to be 'Lafayette Health Ventures Inc'"
+   "company": "Afresh Technologies Inc D/B/A Afre",
+   "board": "greenhouse:afresh \u2014 board is named 'Afresh'; needs 2 of ['afresh', 'afre'] to be 'Afresh Technologies Inc D/B/A Afre'"
   },
   {
-   "company": "Magna Exteriors Belvidere A Divsio",
-   "board": "workday:magna \u2014 magna.wd3.myworkdayjobs.com/Magna identifies as 'Magna Magna International Inc. / Magna Assembly Systems de Mexico, S.A. de C.V.'; needs 2 of ['magna', 'exteriors', 'belvidere', 'divsio'] to be 'Magna Exteriors Belvidere A Divsio'"
+   "company": "Aguila Elementary School District 63",
+   "board": "greenhouse:aguila \u2014 board is named 'Aguila International Services, S. DE R. L DE C.V.'; needs 2 of ['aguila', 'elementary', 'school', 'district'] to be 'Aguila Elementary School District 63'"
   },
   {
-   "company": "Martin Flyer Jewelry Llc",
-   "board": "workday:martin \u2014 martin.wd1.myworkdayjobs.com/MPHC identifies as \"MPHC Martin's Point Health Care\"; needs 2 of ['flyer', 'jewelry'] to be 'Martin Flyer Jewelry Llc'"
+   "company": "Air Lease Corp",
+   "board": "greenhouse:air \u2014 board is named 'Air'; needs 1 of ['lease'] to be 'Air Lease Corp'"
   },
   {
-   "company": "Mercy Mgt Of Southeastern Pennsylv",
-   "board": "workday:mercy \u2014 mercy.wd1.myworkdayjobs.com/mercycareers identifies as 'mercycareers MHM Support Services'; needs 2 of ['mercy', 'southeastern', 'pennsylv'] to be 'Mercy Mgt Of Southeastern Pennsylv'"
+   "company": "Air Protein Inc",
+   "board": "greenhouse:air \u2014 board is named 'Air'; needs 1 of ['protein'] to be 'Air Protein Inc'"
   },
   {
-   "company": "Meridian Staffing Services Llc",
-   "board": "greenhouse:meridian \u2014 board is named 'Meridian'; needs 2 of ['meridian', 'staffing'] to be 'Meridian Staffing Services Llc'"
+   "company": "Air Methods Corp",
+   "board": "greenhouse:air \u2014 board is named 'Air'; needs 1 of ['methods'] to be 'Air Methods Corp'"
   },
   {
-   "company": "Nasdaq Private Market Llc",
-   "board": "greenhouse:nasdaq \u2014 board is named 'Nasdaq'; needs 2 of ['nasdaq', 'private', 'market'] to be 'Nasdaq Private Market Llc'"
+   "company": "Air Liquide Large Industries U S Lp",
+   "board": "greenhouse:air \u2014 board is named 'Air'; needs 2 of ['liquide', 'large'] to be 'Air Liquide Large Industries U S Lp'"
   },
   {
-   "company": "National Power Llc",
-   "board": "greenhouse:national \u2014 board is named 'NATIONAL'; needs 1 of ['power'] to be 'National Power Llc'"
+   "company": "Ais Operating Co Inc",
+   "board": "workday:ais \u2014 ais.wd102.myworkdayjobs.com/Careers identifies as 'Careers Advanced Wireless Network Company Limited / MIMO Tech Company Limited'; needs 1 of ['operating'] to be 'Ais Operating Co Inc'"
   },
   {
-   "company": "New England Research Insts Inc",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['england', 'insts'] to be 'New England Research Insts Inc'"
+   "company": "Ais Operating Co Inc",
+   "board": "workday:ais \u2014 ais.wd102.myworkdayjobs.com/job-expo identifies as 'job expo Triple T Broadband Public Company Limited / Advanced Wireless Network Company Limited'; needs 1 of ['operating'] to be 'Ais Operating Co Inc'"
   },
   {
-   "company": "New Honey Art Center Inc",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['honey', 'center'] to be 'New Honey Art Center Inc'"
+   "company": "Alameda Alliance For Health",
+   "board": "greenhouse:alameda \u2014 board is named 'Alameda Veterinary Clinic'; needs 1 of ['alameda'] to be 'Alameda Alliance For Health'"
   },
   {
-   "company": "Open Plan Systems Llc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/OPEN identifies as 'OPEN Open SAS'; needs 2 of ['open', 'plan'] to be 'Open Plan Systems Llc'"
+   "company": "Allcare Plus Pharmacy Inc",
+   "board": "greenhouse:allcare \u2014 board is named 'All Care Animal Hospital'; needs 2 of ['allcare', 'plus', 'pharmacy'] to be 'Allcare Plus Pharmacy Inc'"
   },
   {
-   "company": "Open Plan Systems Llc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/Neos-SDI identifies as 'Neos SDI Neos SDI'; needs 2 of ['open', 'plan'] to be 'Open Plan Systems Llc'"
+   "company": "Alliance Bankcard Svces",
+   "board": "greenhouse:alliance \u2014 board is named 'Alliance'; needs 2 of ['bankcard', 'svces'] to be 'Alliance Bankcard Svces'"
   },
   {
-   "company": "Open Plan Systems Llc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/ADLERE identifies as 'ADLERE ADLERE'; needs 2 of ['open', 'plan'] to be 'Open Plan Systems Llc'"
+   "company": "Alliance Bankcard Svces",
+   "board": "workday:alliance \u2014 alliance.wd3.myworkdayjobs.com/nissanjobs identifies as 'nissanjobs Nissan North America, Inc. (NNA) / NR Finance Services, S.A. de. C.V (NRFS) / Nissan Mexicana, S.A. De C. V.(NMEX)'; needs 2 of ['bankcard', 'svces'] to be 'Alliance Bankcard Svces'"
   },
   {
-   "company": "Orange Smiles Pllc",
-   "board": "workday:orange \u2014 orange.wd3.myworkdayjobs.com/Orange_Career identifies as 'Orange Career ORANGE BELGIUM SA'; needs 2 of ['orange', 'smiles'] to be 'Orange Smiles Pllc'"
+   "company": "Allina Hlth Sys",
+   "board": "workday:allina \u2014 allina.wd5.myworkdayjobs.com/External identifies as 'External AHS Allina Health System'; needs 2 of ['allina', 'hlth'] to be 'Allina Hlth Sys'"
   },
   {
-   "company": "Philips Invivo Corporation",
-   "board": "workday:philips \u2014 philips.wd3.myworkdayjobs.com/jobs-and-careers identifies as 'jobs and careers 2131 Shinagawa Offic / NL9A NL Best Industrial'; needs 2 of ['philips', 'invivo'] to be 'Philips Invivo Corporation'"
+   "company": "Alliance Sports Group L P D/B/A Alliance Consumer Group",
+   "board": "greenhouse:alliance \u2014 board is named 'Alliance'; needs 2 of ['sports', 'lpdba', 'consumer'] to be 'Alliance Sports Group L P D/B/A Alliance Consumer Group'"
   },
   {
-   "company": "Proto Homes Llc",
-   "board": "greenhouse:proto \u2014 board is named 'Proto'; needs 2 of ['proto', 'homes'] to be 'Proto Homes Llc'"
+   "company": "Alliance Sports Group L P D/B/A Alliance Consumer Group",
+   "board": "workday:alliance \u2014 alliance.wd3.myworkdayjobs.com/nissanjobs identifies as 'nissanjobs Nissan North America, Inc. (NNA) / NR Finance Services, S.A. de. C.V (NRFS) / Nissan Mexicana, S.A. De C. V.(NMEX)'; needs 2 of ['sports', 'lpdba', 'consumer'] to be 'Alliance Sports Group L P D/B/A Alliance Consumer Group'"
   },
   {
-   "company": "Rti Laboratories Inc",
-   "board": "greenhouse:rti \u2014 board is named 'Real-Time Innovations'; needs 1 of ['laboratories'] to be 'Rti Laboratories Inc'"
+   "company": "Allied Administrators Inc",
+   "board": "greenhouse:allied \u2014 board is named 'Allied Mechanical'; needs 1 of ['administrators'] to be 'Allied Administrators Inc'"
   },
   {
-   "company": "Sfc Sealing Technology Inc",
-   "board": "workday:sfc \u2014 sfc.wd3.myworkdayjobs.com/SFCCareerSite identifies as 'SFC Career Site SFC Securities and Futures Commission'; needs 1 of ['sealing'] to be 'Sfc Sealing Technology Inc'"
+   "company": "American Advisors Group",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['advisors'] to be 'American Advisors Group'"
   },
   {
-   "company": "Shepherd Therapeutics Llc",
-   "board": "workday:shepherd \u2014 shepherd.wd5.myworkdayjobs.com/ShepherdCenter identifies as 'Shepherd Center LE1000 Shepherd Center, Inc.'; needs 1 of ['shepherd'] to be 'Shepherd Therapeutics Llc'"
+   "company": "American Bancard Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['bancard'] to be 'American Bancard Llc'"
   },
   {
-   "company": "Snc Lavalin Engineers & Constructo",
-   "board": "workday:snc \u2014 snc.wd1.myworkdayjobs.com/SNC_External_Career_Site identifies as 'SNC External Career Site Sierra Nevada Corporation'; needs 2 of ['lavalin', 'constructo'] to be 'Snc Lavalin Engineers & Constructo'"
+   "company": "American Addiction Centers",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['addiction', 'centers'] to be 'American Addiction Centers'"
   },
   {
-   "company": "Space Metrics Inc",
-   "board": "greenhouse:space \u2014 board is named 'Space Programs'; needs 2 of ['space', 'metrics'] to be 'Space Metrics Inc'"
+   "company": "American Chrome Chicago Company",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['chrome'] to be 'American Chrome Chicago Company'"
   },
   {
-   "company": "Sterling National Bank",
-   "board": "greenhouse:sterling \u2014 board is named 'Sterling Brands'; needs 2 of ['sterling', 'bank'] to be 'Sterling National Bank'"
+   "company": "American Board Of Foot And Ankle Surgery Inc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['board', 'foot', 'ankle', 'surgery'] to be 'American Board Of Foot And Ankle Surgery Inc'"
   },
   {
-   "company": "Sulzer Chemtech Usa Inc",
-   "board": "workday:sulzer \u2014 sulzer.wd502.myworkdayjobs.com/SulzerJobs identifies as 'Sulzer Jobs E123 Sulzer Management AG / E210 Sulzer Pumpen (Deutschland) GmbH'; needs 2 of ['sulzer', 'chemtech'] to be 'Sulzer Chemtech Usa Inc'"
+   "company": "American Enterprise Institute For",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['institute'] to be 'American Enterprise Institute For'"
   },
   {
-   "company": "Structural Engrg & Design Inc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/STRUCTURALTECHNOLOGIESCAREERS identifies as 'STRUCTURALTECHNOLOGIESCAREERS 5 Structural Technologies, LLC / 18 Structural Technologies Strongpoint, LLC / 2 Structural Group, Inc'; needs 2 of ['structural', 'engrg'] to be 'Structural Engrg & Design Inc'"
+   "company": "American Corporate Svcs Law Offices Inc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['offices'] to be 'American Corporate Svcs Law Offices Inc'"
   },
   {
-   "company": "Structural Engrg & Design Inc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/VSLCIVILCAREERS identifies as 'VSLCIVILCAREERS 5 Structural Technologies, LLC'; needs 2 of ['structural', 'engrg'] to be 'Structural Engrg & Design Inc'"
+   "company": "American Edu And Trans Svcs Corp",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['trans'] to be 'American Edu And Trans Svcs Corp'"
   },
   {
-   "company": "Structural Engrg & Design Inc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/VECTORCONSTRUCTION identifies as 'VECTORCONSTRUCTION 34 SVC Group Inc / 33 Vector Construction Inc'; needs 2 of ['structural', 'engrg'] to be 'Structural Engrg & Design Inc'"
+   "company": "American Federation Of Ramallah Pa",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['federation', 'ramallah'] to be 'American Federation Of Ramallah Pa'"
   },
   {
-   "company": "Structural Engrg & Design Inc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/STRUCTURALGROUPCAREERS identifies as 'STRUCTURALGROUPCAREERS 2 Structural Group, Inc'; needs 2 of ['structural', 'engrg'] to be 'Structural Engrg & Design Inc'"
+   "company": "American Fedration Of Ramallah Palestine",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['fedration', 'ramallah', 'palestine'] to be 'American Fedration Of Ramallah Palestine'"
   },
   {
-   "company": "Svb Leerink Llc",
-   "board": "workday:svb \u2014 svb.wd5.myworkdayjobs.com/firstcitizensindia identifies as 'firstcitizensindia SIG - India Global Delivery Center'; needs 1 of ['leerink'] to be 'Svb Leerink Llc'"
+   "company": "American Future Technology Corp",
+   "board": "greenhouse:future \u2014 board is named 'Future'; needs 1 of ['future'] to be 'American Future Technology Corp'"
   },
   {
-   "company": "Sunrise Senior Living Mgt Inc",
-   "board": "greenhouse:sunrise \u2014 board is named 'Sunrise Management'; needs 2 of ['senior', 'living'] to be 'Sunrise Senior Living Mgt Inc'"
+   "company": "American Future Technology Corp",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['future'] to be 'American Future Technology Corp'"
   },
   {
-   "company": "Sunrise Senior Living Mgt Inc",
-   "board": "workday:sunrise \u2014 sunrise.wd3.myworkdayjobs.com robots.txt disallows its career site(s) ['Sunrise']; not crawled"
+   "company": "American Industrial Construction Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['construction'] to be 'American Industrial Construction Llc'"
   },
   {
-   "company": "Structural Technologies Solns Llc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/STRUCTURALTECHNOLOGIESCAREERS identifies as 'STRUCTURALTECHNOLOGIESCAREERS 5 Structural Technologies, LLC / 18 Structural Technologies Strongpoint, LLC / 2 Structural Group, Inc'; needs 2 of ['structural', 'solns'] to be 'Structural Technologies Solns Llc'"
+   "company": "American Intl Puti Bodhi Dharma So",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['puti', 'bodhi', 'dharma'] to be 'American Intl Puti Bodhi Dharma So'"
   },
   {
-   "company": "Structural Technologies Solns Llc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/VSLCIVILCAREERS identifies as 'VSLCIVILCAREERS 5 Structural Technologies, LLC'; needs 2 of ['structural', 'solns'] to be 'Structural Technologies Solns Llc'"
+   "company": "American Intl Relocation Solitions Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['relocation', 'solitions'] to be 'American Intl Relocation Solitions Llc'"
   },
   {
-   "company": "Structural Technologies Solns Llc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/VECTORCONSTRUCTION identifies as 'VECTORCONSTRUCTION 34 SVC Group Inc / 33 Vector Construction Inc'; needs 2 of ['structural', 'solns'] to be 'Structural Technologies Solns Llc'"
+   "company": "American Planning Association",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['planning', 'association'] to be 'American Planning Association'"
   },
   {
-   "company": "Structural Technologies Solns Llc",
-   "board": "workday:structural \u2014 structural.wd12.myworkdayjobs.com/STRUCTURALGROUPCAREERS identifies as 'STRUCTURALGROUPCAREERS 2 Structural Group, Inc'; needs 2 of ['structural', 'solns'] to be 'Structural Technologies Solns Llc'"
+   "company": "American Precious Metals Exchange Inc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['precious', 'metals', 'exchange'] to be 'American Precious Metals Exchange Inc'"
   },
   {
-   "company": "T D Williamson Inc",
-   "board": "workday:tdwilliamson \u2014 tdwilliamson.wd1.myworkdayjobs.com/TDWCareers identifies as 'TDW Careers 01 TDW (US), Inc. / 53 TDW India'; needs 1 of ['williamson'] to be 'T D Williamson Inc'"
+   "company": "American Precision Industries Inc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['precision'] to be 'American Precision Industries Inc'"
   },
   {
-   "company": "The Global Alliance For Tb Drug De",
-   "board": "workday:global \u2014 global.wd1.myworkdayjobs.com/globalpartnerscareers identifies as 'globalpartnerscareers Global GP LLC / Global Montello Group Corp'; needs 1 of ['drug'] to be 'The Global Alliance For Tb Drug De'"
+   "company": "American Programming Co Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['programming'] to be 'American Programming Co Llc'"
   },
   {
-   "company": "The Testing Consultancy Us Corpora",
-   "board": "greenhouse:testing \u2014 board is named '[DO NOT USE  - TEST [Training Use Only]]'; needs 2 of ['testing', 'corpora'] to be 'The Testing Consultancy Us Corpora'"
+   "company": "American Precision Industries Inc D/B/A Portescap Altra Industries",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['precision', 'portescap', 'altra'] to be 'American Precision Industries Inc D/B/A Portescap Altra Industries'"
   },
   {
-   "company": "The Health Care Authority For Bapt",
-   "board": "workday:health \u2014 health.wd105.myworkdayjobs.com/External identifies as 'External Ministry of Health'; needs 2 of ['care', 'authority', 'bapt'] to be 'The Health Care Authority For Bapt'"
+   "company": "American Society For Engrg Ed",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['society', 'engrg'] to be 'American Society For Engrg Ed'"
   },
   {
-   "company": "The Health Care Authority For Bapt",
-   "board": "workday:healthcare \u2014 healthcare.wd1.myworkdayjobs.com/Search identifies as 'Search IND KCI Medical India Private limited / CAN Solventum Canada Limited'; needs 2 of ['care', 'authority', 'bapt'] to be 'The Health Care Authority For Bapt'"
+   "company": "American Society For Testing & Mat",
+   "board": "greenhouse:testing \u2014 board is named '[DO NOT USE  - TEST [Training Use Only]]'; needs 2 of ['society', 'testing'] to be 'American Society For Testing & Mat'"
   },
   {
-   "company": "The Health Care Authority For Bapt",
-   "board": "workday:healthcare \u2014 healthcare.wd1.myworkdayjobs.com/private identifies as 'private GBR KCI Medical Limited (UK) / CHE KCI Medical GmbH / AUS KCI Medical Australia Pty Ltd'; needs 2 of ['care', 'authority', 'bapt'] to be 'The Health Care Authority For Bapt'"
+   "company": "American Society For Testing & Mat",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['society', 'testing'] to be 'American Society For Testing & Mat'"
   },
   {
-   "company": "Trinity Tech Usa Inc",
-   "board": "workday:trinity \u2014 trinity.wd1.myworkdayjobs.com/Trinity_University identifies as 'Trinity University Trinity University'; needs 1 of ['trinity'] to be 'Trinity Tech Usa Inc'"
+   "company": "American Spraytech, Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['spraytech'] to be 'American Spraytech, Llc'"
   },
   {
-   "company": "Universal City Dev Partners Ltd Db",
-   "board": "greenhouse:universal \u2014 board is named 'Universal'; needs 1 of ['city'] to be 'Universal City Dev Partners Ltd Db'"
+   "company": "American Tours Intl Llc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['tours'] to be 'American Tours Intl Llc'"
   },
   {
-   "company": "Universal Ensco Inc",
-   "board": "greenhouse:universal \u2014 board is named 'Universal'; needs 1 of ['ensco'] to be 'Universal Ensco Inc'"
+   "company": "American Water Works Svcs Co Inc",
+   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 2 of ['water', 'works'] to be 'American Water Works Svcs Co Inc'"
   },
   {
-   "company": "Worldwide Printing And Distributio",
-   "board": "workday:worldwide \u2014 worldwide.wd1.myworkdayjobs.com/External identifies as 'External Worldwide Clinical Trials Holdings, Inc.'; needs 2 of ['printing', 'distributio'] to be 'Worldwide Printing And Distributio'"
+   "company": "Animal Healthcare Ctr Inc",
+   "board": "greenhouse:animalhealthcare \u2014 board is named 'Animal HealthCare Center'; needs 1 of ['animal'] to be 'Animal Healthcare Ctr Inc'"
   },
   {
-   "company": "Yale New Haven Hlth Svcs Corporati",
-   "board": "workday:yale \u2014 yale.wd1.myworkdayjobs.com robots.txt disallows its career site(s) ['temporary_career_site', 'terminated_layoff_external_career_site', 'external_career_site_postdoc', 'external_career_site']; not crawled"
+   "company": "Ansa Biotechnologies Inc",
+   "board": "greenhouse:ansa \u2014 board is named 'Ansa'; needs 2 of ['ansa', 'biotechnologies'] to be 'Ansa Biotechnologies Inc'"
   },
   {
-   "company": "Ace Dental06 Pc",
-   "board": "workday:ace \u2014 ace.wd5.myworkdayjobs.com robots.txt disallows its career site(s) ['careers']; not crawled"
+   "company": "Apex Digital Inc",
+   "board": "greenhouse:apex \u2014 board is named 'Apex Eye'; needs 1 of ['apex'] to be 'Apex Digital Inc'"
   },
   {
-   "company": "American Elements",
-   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['elements'] to be 'American Elements'"
+   "company": "Apex Process Consultants Llc",
+   "board": "greenhouse:apex \u2014 board is named 'Apex Eye'; needs 2 of ['apex', 'process'] to be 'Apex Process Consultants Llc'"
   },
   {
-   "company": "Arrow Systems Inc",
+   "company": "Applied Software Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Applied Data Systems Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Applied Microarrays Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Applied Research Works Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Applied Value Technologies Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Aptos Llc",
+   "board": "workday:aptos \u2014 aptos.wd108.myworkdayjobs.com robots.txt disallows its career site(s) ['Revionics', 'Aptos']; not crawled"
+  },
+  {
+   "company": "Applied Water Mgmt Inc",
+   "board": "workday:applied \u2014 applied.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['Applied']; not crawled"
+  },
+  {
+   "company": "Arrow Automation Engineering Inc",
    "board": "workday:arrow \u2014 arrow.wd1.myworkdayjobs.com robots.txt disallows its career site(s) ['AC', 'ec']; not crawled"
   },
   {
-   "company": "Astound Commerce Corp",
-   "board": "greenhouse:astoundcommerce \u2014 board is named 'Global Career Website'; needs 1 of ['astound', 'commerce'] to be 'Astound Commerce Corp'"
+   "company": "Arrow International Llc Formerly Arrow International Inc",
+   "board": "workday:arrow \u2014 arrow.wd1.myworkdayjobs.com robots.txt disallows its career site(s) ['AC', 'ec']; not crawled"
   },
   {
-   "company": "Astound Commerce Corp",
-   "board": "workday:astound \u2014 astound.wd108.myworkdayjobs.com/Astound_Careers identifies as 'Astound Careers Grande Communications Networks LLC / RCN Telecom Services of Illinois,LLC'; needs 2 of ['astound', 'commerce'] to be 'Astound Commerce Corp'"
+   "company": "Associated Testing Laboratories Inc",
+   "board": "greenhouse:testing \u2014 board is named '[DO NOT USE  - TEST [Training Use Only]]'; needs 1 of ['testing'] to be 'Associated Testing Laboratories Inc'"
   },
   {
-   "company": "Clear Channel Outdoor Llc",
-   "board": "greenhouse:clear \u2014 board is named 'CLEAR - Corporate'; needs 2 of ['channel', 'outdoor'] to be 'Clear Channel Outdoor Llc'"
+   "company": "Aura Technical Services Inc",
+   "board": "greenhouse:aura \u2014 board is named 'Aura'; needs 2 of ['aura', 'technical'] to be 'Aura Technical Services Inc'"
   },
   {
-   "company": "Excel Security Corp",
-   "board": "greenhouse:excel \u2014 board is named 'Excel Learning Center'; needs 1 of ['excel'] to be 'Excel Security Corp'"
+   "company": "Automated Business Designs Inc",
+   "board": "greenhouse:automated \u2014 board is named 'Automated Mechanical'; needs 2 of ['automated', 'designs'] to be 'Automated Business Designs Inc'"
   },
   {
-   "company": "Global Outdoors Inc",
-   "board": "workday:global \u2014 global.wd1.myworkdayjobs.com/globalpartnerscareers identifies as 'globalpartnerscareers Global GP LLC / Global Montello Group Corp'; needs 1 of ['outdoors'] to be 'Global Outdoors Inc'"
+   "company": "Avani Marble Granite Inc",
+   "board": "greenhouse:avani \u2014 board is named 'Avani Media'; needs 2 of ['avani', 'marble', 'granite'] to be 'Avani Marble Granite Inc'"
   },
   {
-   "company": "Gravity Well Llc",
-   "board": "greenhouse:gravity \u2014 board is named 'Gravity'; needs 2 of ['gravity', 'well'] to be 'Gravity Well Llc'"
+   "company": "Avani Marble & Granite Inc",
+   "board": "greenhouse:avani \u2014 board is named 'Avani Media'; needs 2 of ['avani', 'marble', 'granite'] to be 'Avani Marble & Granite Inc'"
   },
   {
-   "company": "Greater Phoenix Collaborative Care",
-   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/AllOpenings identifies as 'All Openings Collaborative Solutions, LLC (USA) / Collaborative Solutions Australia Pty Ltd (AUS)'; needs 2 of ['collaborative', 'care'] to be 'Greater Phoenix Collaborative Care'"
+   "company": "Axis Builders Llc",
+   "board": "workday:axis \u2014 axis.wd3.myworkdayjobs.com/External_Career_Site identifies as 'External Career Site Axis Communications Inc'; needs 2 of ['axis', 'builders'] to be 'Axis Builders Llc'"
   },
   {
-   "company": "Greater Phoenix Collaborative Care",
-   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/Collaborative_Solutions identifies as 'Collaborative Solutions Collaborative Solutions, LLC (USA) / Collaborative Solutions Australia Pty Ltd (AUS)'; needs 2 of ['collaborative', 'care'] to be 'Greater Phoenix Collaborative Care'"
+   "company": "Axis Technical Grp Llc",
+   "board": "workday:axis \u2014 axis.wd3.myworkdayjobs.com/External_Career_Site identifies as 'External Career Site Axis Communications Inc'; needs 2 of ['axis', 'technical'] to be 'Axis Technical Grp Llc'"
   },
   {
-   "company": "Greater Phoenix Collaborative Care",
-   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/SalesOpenings identifies as 'Sales Openings Collaborative Solutions, LLC (USA) / Collaborative Solutions Australia Pty Ltd (AUS)'; needs 2 of ['collaborative', 'care'] to be 'Greater Phoenix Collaborative Care'"
+   "company": "Baltimore City Public Schools",
+   "board": "greenhouse:public \u2014 board is named 'Public'; needs 2 of ['city', 'public', 'schools'] to be 'Baltimore City Public Schools'"
   },
   {
-   "company": "Hec Pharm Usa Inc",
-   "board": "workday:hec \u2014 hec.wd5.myworkdayjobs.com/Hilcorp_Energy_Company identifies as 'Hilcorp Energy Company Hilcorp Energy LLC'; needs 1 of ['pharm'] to be 'Hec Pharm Usa Inc'"
+   "company": "Baltimore City Public Schools",
+   "board": "workday:baltimorecity \u2014 baltimorecity.wd1.myworkdayjobs.com/External identifies as 'External Mayor and City Council of Baltimore'; needs 2 of ['city', 'public', 'schools'] to be 'Baltimore City Public Schools'"
   },
   {
-   "company": "Hec Pharm Usa Inc",
-   "board": "workday:hec \u2014 hec.wd5.myworkdayjobs.com/Harvest_Midstream identifies as 'Harvest Midstream Harvest Midstream Company'; needs 1 of ['pharm'] to be 'Hec Pharm Usa Inc'"
+   "company": "Baltimore City Public Schools",
+   "board": "workday:baltimorecity \u2014 baltimorecity.wd1.myworkdayjobs.com/EPFL_External identifies as 'EPFL External Mayor and City Council of Baltimore'; needs 2 of ['city', 'public', 'schools'] to be 'Baltimore City Public Schools'"
   },
   {
-   "company": "Hec Pharm Usa Inc",
-   "board": "workday:hec \u2014 hec.wd5.myworkdayjobs.com/CollegeRecruiting identifies as 'College Recruiting Hilcorp Energy LLC'; needs 1 of ['pharm'] to be 'Hec Pharm Usa Inc'"
+   "company": "Beam Longest And Neff L L C",
+   "board": "greenhouse:beam \u2014 board is named 'Bridge to Enter Advanced Mathematics (BEAM)'; needs 2 of ['beam', 'longest', 'neff'] to be 'Beam Longest And Neff L L C'"
   },
   {
-   "company": "Hec Pharm Usa Inc",
-   "board": "workday:hec \u2014 hec.wd5.myworkdayjobs.com/HVI_Careers identifies as 'HVI Careers Hilcorp Ventures, Inc. / JDH Capital Company'; needs 1 of ['pharm'] to be 'Hec Pharm Usa Inc'"
+   "company": "Bestcare Highland Llc",
+   "board": "greenhouse:bestcare \u2014 board is named 'Best Care Pet Hospital'; needs 2 of ['bestcare', 'highland'] to be 'Bestcare Highland Llc'"
   },
   {
-   "company": "Hec Pharm Usa Inc",
-   "board": "workday:hec \u2014 hec.wd5.myworkdayjobs.com/HVIConfidential identifies as 'HVI Confidential Hilcorp Ventures, Inc.'; needs 1 of ['pharm'] to be 'Hec Pharm Usa Inc'"
+   "company": "Bestcare Highland Llc",
+   "board": "workday:bestcare \u2014 bestcare.wd1.myworkdayjobs.com/bestcare identifies as 'bestcare CO125 Nebraska Methodist Hospital / CO500 Nebraska Methodist Health System'; needs 2 of ['bestcare', 'highland'] to be 'Bestcare Highland Llc'"
   },
   {
-   "company": "Imc Companies Llc",
-   "board": "greenhouse:imc \u2014 board is named 'IMC'; needs 1 of ['companies'] to be 'Imc Companies Llc'"
+   "company": "Blue Stone Bk Llc",
+   "board": "greenhouse:bluestone \u2014 board is named 'Bluestone Physician Services'; needs 1 of ['blue', 'stone'] to be 'Blue Stone Bk Llc'"
   },
   {
-   "company": "Health Level Inc",
-   "board": "workday:health \u2014 health.wd105.myworkdayjobs.com/External identifies as 'External Ministry of Health'; needs 1 of ['level'] to be 'Health Level Inc'"
+   "company": "Boku Identity Inc",
+   "board": "greenhouse:boku \u2014 board is named 'Boku'; needs 2 of ['boku', 'identity'] to be 'Boku Identity Inc'"
   },
   {
-   "company": "International United Business Inc",
-   "board": "greenhouse:international \u2014 board is named 'UpWork International'; needs 1 of ['business'] to be 'International United Business Inc'"
+   "company": "Boingo Wirelesss Inc",
+   "board": "greenhouse:boingo \u2014 board is named 'Boingo'; needs 2 of ['boingo', 'wirelesss'] to be 'Boingo Wirelesss Inc'"
   },
   {
-   "company": "Merit Roofing Systems Inc",
-   "board": "workday:merit \u2014 merit.wd503.myworkdayjobs.com/Merit identifies as 'Merit 200 Merit Maquiladora Mexico, S. DE R.L. DE C.V. / 100 Merit Medical Systems, Inc.'; needs 2 of ['merit', 'roofing'] to be 'Merit Roofing Systems Inc'"
+   "company": "Brevan Howard Us Investment Mgt",
+   "board": "workday:brevanhoward \u2014 brevanhoward.wd3.myworkdayjobs.com robots.txt disallows its career site(s) ['BH_ExternalCareers']; not crawled"
   },
   {
-   "company": "New York State Electric Gas Corp",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 1 of ['electric'] to be 'New York State Electric Gas Corp'"
+   "company": "Brightview Companies Llc",
+   "board": "workday:brightview \u2014 brightview.wd501.myworkdayjobs.com robots.txt disallows its career site(s) ['External']; not crawled"
   },
   {
-   "company": "New Heart Music Ministries",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['heart', 'music', 'ministries'] to be 'New Heart Music Ministries'"
+   "company": "Broadway Pediatrics Mdpc",
+   "board": "greenhouse:broadway \u2014 board is named 'Broadway Veterinary Clinic'; needs 2 of ['broadway', 'pediatrics', 'mdpc'] to be 'Broadway Pediatrics Mdpc'"
   },
   {
-   "company": "New Thai Elephant Inc",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['thai', 'elephant'] to be 'New Thai Elephant Inc'"
+   "company": "Brown Llc",
+   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/staff-careers-brown identifies as 'staff careers brown Brown University'; needs 1 of ['brown'] to be 'Brown Llc'"
   },
   {
-   "company": "New York Veterinary Associate P C",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['veterinary', 'associate'] to be 'New York Veterinary Associate P C'"
+   "company": "Brown Llc",
+   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/brown-staff-waiver identifies as 'brown staff waiver Brown University'; needs 1 of ['brown'] to be 'Brown Llc'"
   },
   {
-   "company": "Red Comma Media Inc",
-   "board": "workday:red \u2014 red.wd1.myworkdayjobs.com/VV identifies as 'VV LE004 V Cruises US, LLC'; needs 1 of ['comma'] to be 'Red Comma Media Inc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/brookfieldproperties identifies as 'brookfieldproperties LyvWell Apartments LLC / Brookfield Properties (USA) LLC / GGP Services Inc.'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Rayonier Advanced Materials Inc",
-   "board": "workday:rayonier \u2014 rayonier.wd501.myworkdayjobs.com/Rayonier_Careers identifies as 'Rayonier Careers Rayonier Operating Company LLC'; needs 2 of ['rayonier', 'materials'] to be 'Rayonier Advanced Materials Inc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/brookfield identifies as 'brookfield Brookfield Asset Manager (UK) Holdco Limited / Brookfield Asset Management Private Institutional Capital Adviser (Private Equity) LP. / Brookfield HRS TS LP'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Sky Bird Travel Tours Inc",
-   "board": "workday:sky \u2014 sky.wd3.myworkdayjobs.com robots.txt disallows its career site(s) ['sky_careers', 'broadbean_external', 'TUX']; not crawled"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/lyvwellapartments identifies as 'lyvwellapartments LyvWell Apartments LLC'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Taylor Roth & Co Pllc",
-   "board": "workday:taylor \u2014 taylor.wd1.myworkdayjobs.com/External identifies as 'External Navitor, Inc. / Precision Press Inc / Taylor DM Brands Inc'; needs 2 of ['taylor', 'roth'] to be 'Taylor Roth & Co Pllc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/bpandc identifies as 'bpandc Clearbrook Group Services Inc.'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Texas Teachers Of Tomorrow Llc",
-   "board": "greenhouse:tomorrow \u2014 board is named 'Tomorrow.io'; needs 2 of ['teachers', 'tomorrow'] to be 'Texas Teachers Of Tomorrow Llc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/ggp identifies as 'ggp GGP Services Inc.'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Williams Drug Llc",
-   "board": "workday:williams \u2014 williams.wd5.myworkdayjobs.com/External identifies as 'External 100 Williams WPC-I, LLC.'; needs 2 of ['williams', 'drug'] to be 'Williams Drug Llc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/bgre identifies as 'bgre Brookfield Properties (USA) LLC'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Williams Drug Llc",
-   "board": "workday:williams \u2014 williams.wd5.myworkdayjobs.com/PowerExternal identifies as 'Power External 100 Williams WPC-I, LLC.'; needs 2 of ['williams', 'drug'] to be 'Williams Drug Llc'"
+   "company": "Brookfield Asset Management Reinsurance Advisor Llc",
+   "board": "workday:brookfield \u2014 brookfield.wd5.myworkdayjobs.com/maymonthomes identifies as 'maymonthomes BSFR Property Management LLC'; needs 2 of ['brookfield', 'reinsurance', 'advisor'] to be 'Brookfield Asset Management Reinsurance Advisor Llc'"
   },
   {
-   "company": "Worldwide Languages",
-   "board": "workday:worldwide \u2014 worldwide.wd1.myworkdayjobs.com/External identifies as 'External Worldwide Clinical Trials Holdings, Inc.'; needs 1 of ['languages'] to be 'Worldwide Languages'"
+   "company": "Brown Surgical Associates",
+   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/staff-careers-brown identifies as 'staff careers brown Brown University'; needs 1 of ['brown'] to be 'Brown Surgical Associates'"
   },
   {
-   "company": "Zoll Lifevest Holdings",
-   "board": "workday:zoll \u2014 zoll.wd5.myworkdayjobs.com/ZOLLMedicalCorp identifies as 'ZOLL Medical Corp ZMC-US MA ZOLL Medical Corporation / ZMC-US CMS ZOLL Services LLC'; needs 2 of ['zoll', 'lifevest'] to be 'Zoll Lifevest Holdings'"
+   "company": "Brown Surgical Associates",
+   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/brown-staff-waiver identifies as 'brown staff waiver Brown University'; needs 1 of ['brown'] to be 'Brown Surgical Associates'"
   },
   {
-   "company": "Bethany Lutheran College",
-   "board": "workday:bethany \u2014 bethany.wd10.myworkdayjobs.com/bethanycareers identifies as 'bethanycareers BCS Bethany Care Society'; needs 2 of ['bethany', 'lutheran'] to be 'Bethany Lutheran College'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/External_Careers identifies as 'External Careers SECURE IC - France'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Coldwater Direct Llc",
-   "board": "greenhouse:coldwater \u2014 board is named 'Coldwater Veterinary Hospital '; needs 2 of ['coldwater', 'direct'] to be 'Coldwater Direct Llc'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/Univ_Careers identifies as 'Univ Careers'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Dickinson State University",
-   "board": "workday:dickinson \u2014 dickinson.wd108.myworkdayjobs.com/Jobs identifies as 'Jobs DC101 Dickinson College'; needs 1 of ['dickinson'] to be 'Dickinson State University'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/University_CST identifies as 'University CST'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "East Baton Rouge Parish Schl Board",
-   "board": "greenhouse:baton \u2014 board is named 'Baton (A Ryder Technology Lab)'; needs 2 of ['baton', 'rouge', 'parish', 'schl', 'board'] to be 'East Baton Rouge Parish Schl Board'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/University_Talent_Intern identifies as 'University Talent Intern'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Fairview Heights Medical Group S C",
-   "board": "greenhouse:fairviewheights \u2014 board is named 'Fairview Heights Animal Clinic'; needs 1 of ['fairview', 'heights'] to be 'Fairview Heights Medical Group S C'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/University_Talent identifies as 'University Talent'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Geisinger Commonwealth School Of M",
-   "board": "workday:geisinger \u2014 geisinger.wd5.myworkdayjobs.com/GeisingerExternal identifies as 'Geisinger External GMC Geisinger Medical Center / GWV Geisinger Wyoming Valley Medical Center'; needs 2 of ['geisinger', 'commonwealth', 'school'] to be 'Geisinger Commonwealth School Of M'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/University_Talent_NCG identifies as 'University Talent NCG'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Geisinger Commonwealth School Of M",
-   "board": "workday:geisinger \u2014 geisinger.wd5.myworkdayjobs.com/GeisingerVolunteer identifies as 'Geisinger Volunteer GLH Geisinger Lewistown Hospital / GMC Geisinger Medical Center / GWV Geisinger Wyoming Valley Medical Center'; needs 2 of ['geisinger', 'commonwealth', 'school'] to be 'Geisinger Commonwealth School Of M'"
+   "company": "Cadence Translate Inc",
+   "board": "workday:cadence \u2014 cadence.wd1.myworkdayjobs.com/OpenEye_Careers identifies as 'Open Eye Careers OPENEYE US'; needs 2 of ['cadence', 'translate'] to be 'Cadence Translate Inc'"
   },
   {
-   "company": "Geisinger Commonwealth School Of M",
-   "board": "workday:geisinger \u2014 geisinger.wd5.myworkdayjobs.com/CCHCExternal identifies as 'CCHC External CCHC Caring Community Health Center'; needs 2 of ['geisinger', 'commonwealth', 'school'] to be 'Geisinger Commonwealth School Of M'"
+   "company": "Cabinetworks Group Mighigan Llc",
+   "board": "workday:cabinetworksgroup \u2014 cabinetworksgroup.wd1.myworkdayjobs.com/cabinetworksgroupcareers identifies as 'cabinetworksgroupcareers Cabinetworks Group Middlefield, LLC / Cabinetworks Group, Inc. / Smart LLC'; needs 2 of ['cabinetworks', 'mighigan'] to be 'Cabinetworks Group Mighigan Llc'"
   },
   {
-   "company": "Inmar Youtech Llc",
-   "board": "workday:inmar \u2014 inmar.wd1.myworkdayjobs.com/inmarcareers identifies as 'inmarcareers'; needs 2 of ['inmar', 'youtech'] to be 'Inmar Youtech Llc'"
+   "company": "California Coast Credit Union",
+   "board": "greenhouse:coast \u2014 board is named 'Coast'; needs 2 of ['coast', 'credit', 'union'] to be 'California Coast Credit Union'"
   },
   {
-   "company": "Hummingbird Technologies Inc",
-   "board": "workday:hummingbird \u2014 hummingbird.wd1.myworkdayjobs.com/hummingbird identifies as 'hummingbird Hummingbird Healthcare Inc.'; needs 1 of ['hummingbird'] to be 'Hummingbird Technologies Inc'"
+   "company": "Camp Champions Tx Llc",
+   "board": "greenhouse:camp \u2014 board is named 'CAMP'; needs 2 of ['camp', 'champions'] to be 'Camp Champions Tx Llc'"
   },
   {
-   "company": "Jackson Hewitt Tax Service Inc",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Careers identifies as 'Jackson Careers Jackson National Life Insurance'; needs 2 of ['jackson', 'hewitt'] to be 'Jackson Hewitt Tax Service Inc'"
+   "company": "Capital Impact Advisors Llc",
+   "board": "greenhouse:impact \u2014 board is named 'impact.com'; needs 1 of ['impact'] to be 'Capital Impact Advisors Llc'"
   },
   {
-   "company": "Jackson Hewitt Tax Service Inc",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/PPMA_Careers identifies as 'PPMA Careers PPM America'; needs 2 of ['jackson', 'hewitt'] to be 'Jackson Hewitt Tax Service Inc'"
+   "company": "Carrier Johnson Inc",
+   "board": "workday:carrier \u2014 carrier.wd5.myworkdayjobs.com/jobs identifies as 'jobs C01 Carrier Corporation / 3217 Carrier M\u00e9xico, S.A. de C.V.'; needs 2 of ['carrier', 'johnson'] to be 'Carrier Johnson Inc'"
   },
   {
-   "company": "Jackson Hewitt Tax Service Inc",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Campus identifies as 'Jackson Campus Jackson National Life Insurance'; needs 2 of ['jackson', 'hewitt'] to be 'Jackson Hewitt Tax Service Inc'"
+   "company": "Carrier Johnson Inc",
+   "board": "workday:carrier \u2014 carrier.wd5.myworkdayjobs.com/kgs_jobs identifies as 'kgs jobs 2207 Carrier Japan Corporation'; needs 2 of ['carrier', 'johnson'] to be 'Carrier Johnson Inc'"
   },
   {
-   "company": "Jackson Hewitt Tax Service Inc",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Careers_2 identifies as 'Jackson Careers 2 Jackson National Life Insurance'; needs 2 of ['jackson', 'hewitt'] to be 'Jackson Hewitt Tax Service Inc'"
+   "company": "Carrier Johnson Inc",
+   "board": "workday:carrier \u2014 carrier.wd5.myworkdayjobs.com/Union_Workers_Career_Page identifies as 'Union Workers Career Page C01 Carrier Corporation'; needs 2 of ['carrier', 'johnson'] to be 'Carrier Johnson Inc'"
   },
   {
-   "company": "Orange Info Tech Solutions Inc",
-   "board": "workday:orange \u2014 orange.wd3.myworkdayjobs.com/Orange_Career identifies as 'Orange Career ORANGE BELGIUM SA'; needs 2 of ['orange', 'info'] to be 'Orange Info Tech Solutions Inc'"
+   "company": "Cgf Anesthesiology Assoc Pc",
+   "board": "workday:cgf \u2014 cgf.wd10.myworkdayjobs.com/CG identifies as 'CG CGC Canaccord Genuity Corp.'; needs 2 of ['anesthesiology', 'assoc'] to be 'Cgf Anesthesiology Assoc Pc'"
   },
   {
-   "company": "Osu Dental Faculty Practice Assn I",
-   "board": "workday:osu \u2014 osu.wd1.myworkdayjobs.com/OSUCareers identifies as 'OSU Careers The Ohio State University'; needs 2 of ['faculty', 'practice', 'assn'] to be 'Osu Dental Faculty Practice Assn I'"
+   "company": "Charles Komar Sons Inc",
+   "board": "greenhouse:charles \u2014 board is named 'charles'; needs 2 of ['komar', 'sons'] to be 'Charles Komar Sons Inc'"
   },
   {
-   "company": "Osu Dental Faculty Practice Assn I",
-   "board": "workday:osu \u2014 osu.wd1.myworkdayjobs.com/OSUEventJobs identifies as 'OSU Event Jobs The Ohio State University'; needs 2 of ['faculty', 'practice', 'assn'] to be 'Osu Dental Faculty Practice Assn I'"
+   "company": "Charles A Manganaro Consulting Engineers Pc",
+   "board": "greenhouse:charles \u2014 board is named 'charles'; needs 1 of ['manganaro'] to be 'Charles A Manganaro Consulting Engineers Pc'"
   },
   {
-   "company": "Rbc Bank Georgia Na",
-   "board": "workday:rbc \u2014 rbc.wd3.myworkdayjobs.com robots.txt disallows its career site(s) ['RBCEARLYTALENT1', 'RBCGLOBAL1', 'ExternalPrivatePosting', 'ExternalPrivatePostingStudents']; not crawled"
+   "company": "Charles Ross Son Co",
+   "board": "greenhouse:charles \u2014 board is named 'charles'; needs 1 of ['ross'] to be 'Charles Ross Son Co'"
   },
   {
-   "company": "Saks Fifth Ave Llc",
-   "board": "workday:saks \u2014 saks.wd1.myworkdayjobs.com/careers_at_saks identifies as 'careers at saks 060 SAKS & CO LLC'; needs 2 of ['saks', 'fifth'] to be 'Saks Fifth Ave Llc'"
+   "company": "Charles River Community Htlh Inc",
+   "board": "greenhouse:charles \u2014 board is named 'charles'; needs 2 of ['river', 'community', 'htlh'] to be 'Charles River Community Htlh Inc'"
   },
   {
-   "company": "Rehabilitation Institute Of Chicag",
-   "board": "greenhouse:rehabilitation \u2014 board is named 'WellPower - Rehabilitation Services'; needs 2 of ['institute', 'chicag'] to be 'Rehabilitation Institute Of Chicag'"
+   "company": "Chatham Capital Holdings Inc",
+   "board": "workday:chatham \u2014 chatham.wd12.myworkdayjobs.com/ChathamUniversity identifies as 'Chatham University CP01 Chatham University'; needs 1 of ['chatham'] to be 'Chatham Capital Holdings Inc'"
   },
   {
-   "company": "Spencer Stuart Star Us Inc",
-   "board": "greenhouse:spencer \u2014 board is named 'Spencer Animal Hospital'; needs 2 of ['spencer', 'stuart', 'star'] to be 'Spencer Stuart Star Us Inc'"
+   "company": "Citi Fox Inc",
+   "board": "workday:citi \u2014 citi.wd5.myworkdayjobs.com robots.txt disallows its career site(s) ['2', 'Citi_Early_Careers_Events_Site']; not crawled"
   },
   {
-   "company": "American Colors Inc",
-   "board": "workday:american \u2014 american.wd1.myworkdayjobs.com/AU identifies as 'AU American University'; needs 1 of ['colors'] to be 'American Colors Inc'"
+   "company": "Citi Development & Construction In",
+   "board": "workday:citi \u2014 citi.wd5.myworkdayjobs.com robots.txt disallows its career site(s) ['2', 'Citi_Early_Careers_Events_Site']; not crawled"
   },
   {
-   "company": "Asi Oil Tools Inc",
-   "board": "greenhouse:asi \u2014 board is named 'ASI Hastings'; needs 1 of ['tools'] to be 'Asi Oil Tools Inc'"
+   "company": "City And County Of San Francisco D",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'county'] to be 'City And County Of San Francisco D'"
   },
   {
-   "company": "Brown Immigration Law Pc Llo",
-   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/staff-careers-brown identifies as 'staff careers brown Brown University'; needs 2 of ['brown', 'immigration'] to be 'Brown Immigration Law Pc Llo'"
+   "company": "City And County Of San Francisco D",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'county'] to be 'City And County Of San Francisco D'"
   },
   {
-   "company": "Brown Immigration Law Pc Llo",
-   "board": "workday:brown \u2014 brown.wd5.myworkdayjobs.com/brown-staff-waiver identifies as 'brown staff waiver Brown University'; needs 2 of ['brown', 'immigration'] to be 'Brown Immigration Law Pc Llo'"
+   "company": "City And County Of San Francisco D",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'county'] to be 'City And County Of San Francisco D'"
   },
   {
-   "company": "Coke Management Group Llc",
-   "board": "workday:coke \u2014 coke.wd1.myworkdayjobs.com/coca-cola-careers identifies as 'coca cola careers 0801 The Coca-Cola Company / 0101 Coca-Cola North America / 1506 Coca-Cola Central East & West Africa Limited'; needs 1 of ['coke'] to be 'Coke Management Group Llc'"
+   "company": "City Of Huntsville Utilities",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'huntsville', 'utilities'] to be 'City Of Huntsville Utilities'"
   },
   {
-   "company": "Evergreen Center Inc",
-   "board": "workday:evergreen \u2014 evergreen.wd501.myworkdayjobs.com/Evergreen_Careers identifies as 'Evergreen Careers Evergreen Healthcare Partners, Inc.'; needs 2 of ['evergreen', 'center'] to be 'Evergreen Center Inc'"
+   "company": "City Of Huntsville Utilities",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'huntsville', 'utilities'] to be 'City Of Huntsville Utilities'"
   },
   {
-   "company": "General Cigar Company Inc",
-   "board": "greenhouse:general \u2014 board is named 'General Interest '; needs 1 of ['cigar'] to be 'General Cigar Company Inc'"
+   "company": "City Of Huntsville Utilities",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'huntsville', 'utilities'] to be 'City Of Huntsville Utilities'"
   },
   {
-   "company": "Indiana Municipal Power Agency",
-   "board": "greenhouse:agency \u2014 board is named 'Meridial'; needs 2 of ['municipal', 'agency'] to be 'Indiana Municipal Power Agency'"
+   "company": "City Of Hope Medical Group Inc",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'hope'] to be 'City Of Hope Medical Group Inc'"
   },
   {
-   "company": "Jackson Lewis P C",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Careers identifies as 'Jackson Careers Jackson National Life Insurance'; needs 2 of ['jackson', 'lewis'] to be 'Jackson Lewis P C'"
+   "company": "City Of Hope Medical Group Inc",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'hope'] to be 'City Of Hope Medical Group Inc'"
   },
   {
-   "company": "Jackson Lewis P C",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/PPMA_Careers identifies as 'PPMA Careers PPM America'; needs 2 of ['jackson', 'lewis'] to be 'Jackson Lewis P C'"
+   "company": "City Of Hope Medical Group Inc",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'hope'] to be 'City Of Hope Medical Group Inc'"
   },
   {
-   "company": "Jackson Lewis P C",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Campus identifies as 'Jackson Campus Jackson National Life Insurance'; needs 2 of ['jackson', 'lewis'] to be 'Jackson Lewis P C'"
+   "company": "City Of Syracuse",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'syracuse'] to be 'City Of Syracuse'"
   },
   {
-   "company": "Jackson Lewis P C",
-   "board": "workday:jackson \u2014 jackson.wd1.myworkdayjobs.com/Jackson_Careers_2 identifies as 'Jackson Careers 2 Jackson National Life Insurance'; needs 2 of ['jackson', 'lewis'] to be 'Jackson Lewis P C'"
+   "company": "City Of Syracuse",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'syracuse'] to be 'City Of Syracuse'"
   },
   {
-   "company": "Magna Mirrors Of America Inc",
-   "board": "workday:magna \u2014 magna.wd3.myworkdayjobs.com/Magna identifies as 'Magna Magna International Inc. / Magna Assembly Systems de Mexico, S.A. de C.V.'; needs 2 of ['magna', 'mirrors'] to be 'Magna Mirrors Of America Inc'"
+   "company": "City Of Syracuse",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'syracuse'] to be 'City Of Syracuse'"
   },
   {
-   "company": "Mhi Rj Aviation Inc",
-   "board": "greenhouse:mhi \u2014 board is named 'Myers-Holum'; needs 1 of ['aviation'] to be 'Mhi Rj Aviation Inc'"
+   "company": "City Of Keene New Hampshire",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'keene'] to be 'City Of Keene New Hampshire'"
   },
   {
-   "company": "New Cyberian Systems Inc",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 1 of ['cyberian'] to be 'New Cyberian Systems Inc'"
+   "company": "City Of Keene New Hampshire",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'keene'] to be 'City Of Keene New Hampshire'"
   },
   {
-   "company": "New Star Realty Inc",
-   "board": "greenhouse:new \u2014 board is named 'Sonja Inc.  '; needs 2 of ['star', 'realty'] to be 'New Star Realty Inc'"
+   "company": "City Of Keene New Hampshire",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'keene'] to be 'City Of Keene New Hampshire'"
   },
   {
-   "company": "Oklahoma Investment Group Llc",
-   "board": "greenhouse:oklahoma \u2014 board is named 'Virtual Preparatory Academy of Oklahoma'; needs 1 of ['investment'] to be 'Oklahoma Investment Group Llc'"
+   "company": "City Of Memphis, Tennessee",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CityUS identifies as 'City US City BES, LLC'; needs 2 of ['city', 'memphis'] to be 'City Of Memphis, Tennessee'"
   },
   {
-   "company": "Pace Packaging Llc",
-   "board": "workday:pace \u2014 pace.wd1.myworkdayjobs.com/Orion identifies as 'Orion Pace Industries, Inc.'; needs 2 of ['pace', 'packaging'] to be 'Pace Packaging Llc'"
+   "company": "City Of Memphis, Tennessee",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CBES identifies as 'CBES City BES, LLC'; needs 2 of ['city', 'memphis'] to be 'City Of Memphis, Tennessee'"
   },
   {
-   "company": "Open Concept Architecture Inc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/OPEN identifies as 'OPEN Open SAS'; needs 2 of ['open', 'concept', 'architecture'] to be 'Open Concept Architecture Inc'"
+   "company": "City Of Memphis, Tennessee",
+   "board": "workday:city \u2014 city.wd1.myworkdayjobs.com/CFM identifies as 'CFM City Facilities Management (MA) LLC'; needs 2 of ['city', 'memphis'] to be 'City Of Memphis, Tennessee'"
   },
   {
-   "company": "Open Concept Architecture Inc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/Neos-SDI identifies as 'Neos SDI Neos SDI'; needs 2 of ['open', 'concept', 'architecture'] to be 'Open Concept Architecture Inc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/ClarkExternal identifies as 'Clark External Clark Construction Group, LLC / Altura, LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "Open Concept Architecture Inc",
-   "board": "workday:open \u2014 open.wd103.myworkdayjobs.com/ADLERE identifies as 'ADLERE ADLERE'; needs 2 of ['open', 'concept', 'architecture'] to be 'Open Concept Architecture Inc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/Atkinson identifies as 'Atkinson Guy F. Atkinson Construction, LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "Peak Technical Services Inc",
-   "board": "greenhouse:peak \u2014 board is named 'Peak Physical Therapy - Upstream'; needs 2 of ['peak', 'technical'] to be 'Peak Technical Services Inc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/ShirleyExternal identifies as 'Shirley External Shirley Contracting Company, LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "Roka Sports Inc",
-   "board": "greenhouse:roka \u2014 board is named 'ROKA'; needs 2 of ['roka', 'sports'] to be 'Roka Sports Inc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/C3MExternal identifies as 'C3 M External Clark Construction Group, LLC / C3M Power Systems LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "Tec Building Systems Llc",
-   "board": "greenhouse:tec \u2014 board is named 'Tidewater Eye Centers'; needs 1 of ['building'] to be 'Tec Building Systems Llc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/SNTech identifies as 'SN Tech Clark Construction Group, LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "Trinity Holding Inc",
-   "board": "workday:trinity \u2014 trinity.wd1.myworkdayjobs.com/Trinity_University identifies as 'Trinity University Trinity University'; needs 1 of ['trinity'] to be 'Trinity Holding Inc'"
+   "company": "Clark Bros Inc",
+   "board": "workday:clark \u2014 clark.wd503.myworkdayjobs.com/Edgemoor identifies as 'Edgemoor Clark Construction Group, LLC'; needs 2 of ['clark', 'bros'] to be 'Clark Bros Inc'"
   },
   {
-   "company": "The Grace And Mercy Foundation Inc",
-   "board": "workday:mercy \u2014 mercy.wd1.myworkdayjobs.com/mercycareers identifies as 'mercycareers MHM Support Services'; needs 2 of ['mercy', 'foundation'] to be 'The Grace And Mercy Foundation Inc'"
+   "company": "Coinbase Custody Trust Company Llc",
+   "board": "greenhouse:coinbase \u2014 board is named 'Coinbase'; needs 2 of ['coinbase', 'custody', 'trust'] to be 'Coinbase Custody Trust Company Llc'"
   },
   {
-   "company": "Urban Heights Constructions Llc",
-   "board": "workday:urban \u2014 urban.wd115.myworkdayjobs.com/Urban-Careers identifies as 'Urban Careers The Urban Institute'; needs 2 of ['urban', 'heights', 'constructions'] to be 'Urban Heights Constructions Llc'"
+   "company": "Collaborative Fund Managment Llc",
+   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/AllOpenings identifies as 'All Openings Collaborative Solutions, LLC (USA)'; needs 2 of ['collaborative', 'fund', 'managment'] to be 'Collaborative Fund Managment Llc'"
   },
   {
-   "company": "Web Team Associates",
-   "board": "workday:web \u2014 web.wd1.myworkdayjobs.com/ExternalCareerSite identifies as 'External Career Site Endurance International Group (India) Private Limited / Newfold Digital Philippines Inc. / Hostgator Brasil Ltda.'; needs 1 of ['team'] to be 'Web Team Associates'"
+   "company": "Collaborative Fund Managment Llc",
+   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/Collaborative_Solutions identifies as 'Collaborative Solutions Collaborative Solutions, LLC (USA)'; needs 2 of ['collaborative', 'fund', 'managment'] to be 'Collaborative Fund Managment Llc'"
   },
   {
-   "company": "Web Team Associates",
-   "board": "workday:web \u2014 web.wd1.myworkdayjobs.com/DN1 identifies as 'DN1 Dreamscape Networks International Pte. Ltd. / PT Dreamscape Networks Indonesia'; needs 1 of ['team'] to be 'Web Team Associates'"
+   "company": "Collaborative Fund Managment Llc",
+   "board": "workday:collaborative \u2014 collaborative.wd1.myworkdayjobs.com/SalesOpenings identifies as 'Sales Openings Collaborative Solutions, LLC (USA) / Collaborative Solutions Australia Pty Ltd (AUS)'; needs 2 of ['collaborative', 'fund', 'managment'] to be 'Collaborative Fund Managment Llc'"
   },
   {
-   "company": "Web Team Associates",
-   "board": "workday:web \u2014 web.wd1.myworkdayjobs.com/HostGator identifies as 'Host Gator Hostgator Brasil Ltda.'; needs 1 of ['team'] to be 'Web Team Associates'"
+   "company": "Compass Health Systems Pa",
+   "board": "workday:compass \u2014 compass.wd501.myworkdayjobs.com/Radian_External_Career_Site identifies as 'Radian External Career Site Radian Group'; needs 1 of ['compass'] to be 'Compass Health Systems Pa'"
   },
   {
-   "company": "Abacus Accounting Group Inc",
-   "board": "greenhouse:abacus \u2014 board is named 'ABACUS'; needs 2 of ['abacus', 'accounting'] to be 'Abacus Accounting Group Inc'"
+   "company": "Connect Care Llc",
+   "board": "workday:connect \u2014 connect.wd1.myworkdayjobs.com/ztsystemscareers identifies as 'ztsystemscareers ZT Group Intl, Inc. dba ZT Systems'; needs 2 of ['connect', 'care'] to be 'Connect Care Llc'"
   },
   {
-   "company": "Able Home Health Care Llc",
-   "board": "greenhouse:able \u2014 board is named 'Able'; needs 2 of ['able', 'home', 'care'] to be 'Able Home Health Care Llc'"
+   "company": "Cornell Scott Hill Hlth Corp",
+   "board": "workday:cornell \u2014 cornell.wd1.myworkdayjobs.com/CCECareerPage identifies as 'CCE Career Page Cornell Univ (NYS Colleges & Exper Sta)'; needs 2 of ['cornell', 'scott', 'hill', 'hlth'] to be 'Cornell Scott Hill Hlth Corp'"
+  },
+  {
+   "company": "Corp Accountability",
+   "board": "greenhouse:corp \u2014 board is named 'Z - PVCC Internal Job Board (Approval Needed for Use)'; needs 1 of ['accountability'] to be 'Corp Accountability'"
+  },
+  {
+   "company": "Cornerstone Home Lending Inc",
+   "board": "greenhouse:cornerstone \u2014 board is named 'Cornerstone Child Development Center'; needs 2 of ['home', 'lending'] to be 'Cornerstone Home Lending Inc'"
+  },
+  {
+   "company": "Cornerstone Home Lending Inc",
+   "board": "workday:cornerstone \u2014 cornerstone.wd501.myworkdayjobs.com/CornerstoneResearch_Careers identifies as 'Cornerstone Research Careers Cornerstone Research US'; needs 2 of ['home', 'lending'] to be 'Cornerstone Home Lending Inc'"
+  },
+  {
+   "company": "Crescent City Schools",
+   "board": "greenhouse:crescent \u2014 board is named 'Crescent'; needs 2 of ['crescent', 'city', 'schools'] to be 'Crescent City Schools'"
+  },
+  {
+   "company": "Ctca Administrative Services Llc",
+   "board": "workday:ctca \u2014 ctca.wd1.myworkdayjobs.com/CancerCenter_Careers identifies as 'Cancer Center Careers WRM Western Regional Medical Center / SEM Southeastern Regional Medical Center'; needs 1 of ['ctca'] to be 'Ctca Administrative Services Llc'"
+  },
+  {
+   "company": "Deepwater Corrosion Services Inc",
+   "board": "workday:deepwater \u2014 deepwater.wd1.myworkdayjobs.com/GlobalExternalCareerSite identifies as 'Global External Career Site 00044 Transocean Deepwater Inc. / 00612 Transocean International Resources, Limited'; needs 2 of ['deepwater', 'corrosion'] to be 'Deepwater Corrosion Services Inc'"
+  },
+  {
+   "company": "Deepwater Corrosion Services Inc",
+   "board": "workday:deepwater \u2014 deepwater.wd1.myworkdayjobs.com/PrivateExternalCareerSite identifies as 'Private External Career Site 00648 Sedco Forex International Limited, Australia / 00044 Transocean Deepwater Inc. / 10124 Transocean Norway Operations AS'; needs 2 of ['deepwater', 'corrosion'] to be 'Deepwater Corrosion Services Inc'"
+  },
+  {
+   "company": "Deepwater Corrosion Services Inc",
+   "board": "workday:deepwater \u2014 deepwater.wd1.myworkdayjobs.com/BrazilExternalCareerSite identifies as 'Brazil External Career Site 00117 Transocean Brasil Ltda.'; needs 2 of ['deepwater', 'corrosion'] to be 'Deepwater Corrosion Services Inc'"
+  },
+  {
+   "company": "Deepwater Corrosion Services Inc",
+   "board": "workday:deepwater \u2014 deepwater.wd1.myworkdayjobs.com/NorwayExternalCareerSite identifies as 'Norway External Career Site 00550 Transocean Services AS / 10124 Transocean Norway Operations AS'; needs 2 of ['deepwater', 'corrosion'] to be 'Deepwater Corrosion Services Inc'"
+  },
+  {
+   "company": "Deepwater Corrosion Services Inc",
+   "board": "workday:deepwater \u2014 deepwater.wd1.myworkdayjobs.com/DD1PrivateExternalCareerSite identifies as 'DD1 Private External Career Site 00007 Transocean Offshore Deepwater Drilling Inc'; needs 2 of ['deepwater', 'corrosion'] to be 'Deepwater Corrosion Services Inc'"
+  },
+  {
+   "company": "Dickinson Corp",
+   "board": "workday:dickinson \u2014 dickinson.wd108.myworkdayjobs.com/Jobs identifies as 'Jobs DC101 Dickinson College'; needs 1 of ['dickinson'] to be 'Dickinson Corp'"
+  },
+  {
+   "company": "Dig Inn Restaurant Group Llc",
+   "board": "greenhouse:diginn \u2014 board is named 'DIG INN Support'; needs 1 of ['restaurant'] to be 'Dig Inn Restaurant Group Llc'"
+  },
+  {
+   "company": "Directv Latin America Llc",
+   "board": "workday:directv \u2014 directv.wd1.myworkdayjobs.com/Careers identifies as 'Careers DIRECTV, LLC'; needs 2 of ['directv', 'latin'] to be 'Directv Latin America Llc'"
+  },
+  {
+   "company": "Dna Electronics Inc",
+   "board": "greenhouse:dna \u2014 board is named 'DNA'; needs 1 of ['electronics'] to be 'Dna Electronics Inc'"
+  },
+  {
+   "company": "Dover Brook Associates Inc",
+   "board": "workday:dover \u2014 dover.wd103.myworkdayjobs.com/Dover identifies as 'Dover Knappco, LLC / Hill Phoenix, Inc. / Engineered Controls International, LLC'; needs 2 of ['dover', 'brook'] to be 'Dover Brook Associates Inc'"
+  },
+  {
+   "company": "Drake Cement Llc",
+   "board": "workday:drake \u2014 drake.wd108.myworkdayjobs.com/DrakeCareers identifies as 'Drake Careers Drake University'; needs 2 of ['drake', 'cement'] to be 'Drake Cement Llc'"
   }
  ],
  "throttled": 0,
  "partial": 0,
  "stopped": "exhausted",
  "per_ats": {
-  "greenhouse": 15,
-  "lever": 2,
-  "workday": 13
+  "ashby": 2,
+  "greenhouse": 17,
+  "workday": 12
  },
  "requeued": 0,
  "waited": 0.0,
  "blocked": [
   {
-   "company": "Ipfs Corporation",
-   "host": "ipfs.wd501.myworkdayjobs.com",
+   "company": "Attends Healthcare Products Inc",
+   "host": "attends.wd501.myworkdayjobs.com",
    "why": "HTTP 401"
   },
   {
-   "company": "Booking Com Usa Inc",
-   "host": "booking.wd3.myworkdayjobs.com",
+   "company": "Butterflymx Inc",
+   "host": "butterflymx.wd501.myworkdayjobs.com",
    "why": "HTTP 401"
   },
   {
-   "company": "Stephens College",
-   "host": "stephens.wd1.myworkdayjobs.com",
+   "company": "Castlelake L P",
+   "host": "castlelake.wd1.myworkdayjobs.com",
    "why": "HTTP 401"
   },
   {
-   "company": "3Pillar Global Inc",
-   "host": "3pillar.wd1.myworkdayjobs.com",
+   "company": "Coinbase Custody Trust Company Llc",
+   "host": "coinbase.wd5.myworkdayjobs.com",
+   "why": "HTTP 401"
+  },
+  {
+   "company": "Coterra Energy Co",
+   "host": "coterra.wd5.myworkdayjobs.com",
+   "why": "HTTP 401"
+  },
+  {
+   "company": "Desri Project Management Svcs Llc",
+   "host": "desri.wd1.myworkdayjobs.com",
    "why": "HTTP 401"
   }
  ],
- "cap_exempt_hits": 3,
- "requests": 47819,
+ "cap_exempt_hits": 0,
+ "requests": 47274,
  "rate_limited": 0,
  "server_errors": 0,
  "cooldowns": 0,
  "deferred": 0,
- "refusals": 4,
+ "refusals": 6,
  "robots_denied": {},
- "minutes": 77.1,
+ "minutes": 75.7,
  "before": 1798,
- "after": 2451,
+ "after": 2475,
  "before_ats": {
   "amazonjobs": 1,
   "ashby": 47,
@@ -956,98 +1069,50 @@
  },
  "after_ats": {
   "amazonjobs": 1,
-  "ashby": 61,
-  "greenhouse": 1134,
+  "ashby": 63,
+  "greenhouse": 1149,
   "lever": 71,
   "recruitee": 2,
   "smartrecruiters": 158,
   "workable": 4,
-  "workday": 1020
+  "workday": 1027
  },
- "new_jobs": 93709,
+ "new_jobs": 95292,
  "left_out": [
   {
    "ats": "workday",
-   "board_id": "muzinich.wd5/muzinichcareers",
-   "company": "Muzinich Co Inc",
-   "url": "https://muzinich.wd5.myworkdayjobs.com/muzinichcareers",
-   "jobs": 1,
-   "verified": "2026-11-29",
+   "board_id": "avid.wd5/AVID",
+   "company": "Avid Group Llc",
+   "url": "https://avid.wd5.myworkdayjobs.com/AVID",
+   "jobs": 15,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 0
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "travix",
-   "company": "Travix Usa Llc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/travix/jobs",
-   "jobs": 5,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 0
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "goal",
-   "company": "Goal Investment Group Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/goal/jobs",
-   "jobs": 4,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 0
-  },
-  {
-   "ats": "workday",
-   "board_id": "eisenhower.wd1/Eisenhower_Careers",
-   "company": "Eisenhower Medical Center",
-   "url": "https://eisenhower.wd1.myworkdayjobs.com/Eisenhower_Careers",
-   "jobs": 211,
-   "verified": "2026-11-29",
-   "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
    "us_jobs": 0
   },
   {
-   "ats": "workday",
-   "board_id": "jefferson.wd5/External",
-   "company": "Jefferson County Board Of Educatio",
-   "url": "https://jefferson.wd5.myworkdayjobs.com/External",
-   "jobs": 19,
-   "verified": "2026-11-29",
-   "cap_exempt": 1,
-   "h1b_approvals": 2,
-   "perm_certs": 0,
-   "us_jobs": 0
-  },
-  {
-   "ats": "workday",
-   "board_id": "dart.wd1/DART",
-   "company": "Dart",
-   "url": "https://dart.wd1.myworkdayjobs.com/DART",
-   "jobs": 9,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 0
-  },
-  {
    "ats": "greenhouse",
-   "board_id": "drive",
-   "company": "Drive My Way Inc.",
-   "url": "https://boards-api.greenhouse.io/v1/boards/drive/jobs",
+   "board_id": "blurstudio",
+   "company": "Blur Studio Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/blurstudio/jobs",
    "jobs": 2,
-   "verified": "2026-11-29",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 0
+  },
+  {
+   "ats": "workday",
+   "board_id": "bluescope.wd3/careers",
+   "company": "Bluescope Construction Inc",
+   "url": "https://bluescope.wd3.myworkdayjobs.com/careers",
+   "jobs": 24,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
    "us_jobs": 0
   },
   {
@@ -1065,268 +1130,340 @@
  ],
  "evidence": [
   {
-   "ats": "greenhouse",
-   "board_id": "hasbro",
-   "company": "Hasbro Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/hasbro/jobs",
+   "ats": "workday",
+   "board_id": "acelero.wd1/AceleroLearningCareers",
+   "company": "Acelero Inc",
+   "url": "https://acelero.wd1.myworkdayjobs.com/AceleroLearningCareers",
    "jobs": 95,
-   "verified": "2026-11-29",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 55
-  },
-  {
-   "ats": "lever",
-   "board_id": "jumpcloud",
-   "company": "Jump Cloud",
-   "url": "https://api.lever.co/v0/postings/jumpcloud?mode=json",
-   "jobs": 34,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 41
   },
   {
    "ats": "workday",
-   "board_id": "structural.wd12/STRUCTURALTECHNOLOGIESCAREERS",
-   "company": "John A Martin Structural Engineers",
-   "url": "https://structural.wd12.myworkdayjobs.com/STRUCTURALTECHNOLOGIESCAREERS",
-   "jobs": 45,
-   "verified": "2026-11-29",
+   "board_id": "acrisure.wd1/Acrisure",
+   "company": "Acrisure Technology Group Llc",
+   "url": "https://acrisure.wd1.myworkdayjobs.com/Acrisure",
+   "jobs": 207,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 34
-  },
-  {
-   "ats": "workday",
-   "board_id": "mohegan.wd1/Mohegan",
-   "company": "Mohegan Sun Tribal Gaming Authorit",
-   "url": "https://mohegan.wd1.myworkdayjobs.com/Mohegan",
-   "jobs": 194,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 187
+   "us_jobs": 112
   },
   {
    "ats": "greenhouse",
-   "board_id": "murad",
-   "company": "Murad Llc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/murad/jobs",
-   "jobs": 1,
-   "verified": "2026-11-29",
+   "board_id": "adaptivefinancialconsulting",
+   "company": "Adaptive Financial Consulting Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/adaptivefinancialconsulting/jobs",
+   "jobs": 19,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 5
+  },
+  {
+   "ats": "workday",
+   "board_id": "amli.wd5/AMLI_Careers",
+   "company": "Amli Management Company",
+   "url": "https://amli.wd5.myworkdayjobs.com/AMLI_Careers",
+   "jobs": 29,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 29
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "ansabiotechnologies",
+   "company": "Ansa Biotechnologies Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/ansabiotechnologies/jobs",
+   "jobs": 8,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 7
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "arcaea",
+   "company": "Arcaea Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/arcaea/jobs",
+   "jobs": 1,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
    "perm_certs": 0,
    "us_jobs": 1
   },
   {
    "ats": "greenhouse",
-   "board_id": "panicbutton",
-   "company": "Panic Button Llc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/panicbutton/jobs",
-   "jobs": 4,
-   "verified": "2026-11-29",
+   "board_id": "arcanaanalytics",
+   "company": "Arcana Analytics Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/arcanaanalytics/jobs",
+   "jobs": 29,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 4
-  },
-  {
-   "ats": "lever",
-   "board_id": "performance-architects",
-   "company": "Performance Architects Inc",
-   "url": "https://api.lever.co/v0/postings/performance-architects?mode=json",
-   "jobs": 1,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 1
+   "us_jobs": 6
   },
   {
    "ats": "greenhouse",
-   "board_id": "qventus",
-   "company": "Qventus Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/qventus/jobs",
-   "jobs": 15,
-   "verified": "2026-11-29",
+   "board_id": "artefact",
+   "company": "Artefact Usa Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/artefact/jobs",
+   "jobs": 85,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 6
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "avantiico",
+   "company": "Avantiico Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/avantiico/jobs",
+   "jobs": 2,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 2
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "aypapower",
+   "company": "Aypa Power Enterprise Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/aypapower/jobs",
+   "jobs": 14,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
    "perm_certs": 0,
    "us_jobs": 12
   },
   {
    "ats": "workday",
-   "board_id": "schnucks.wd5/SchnucksCareers",
-   "company": "Schnucks",
-   "url": "https://schnucks.wd5.myworkdayjobs.com/SchnucksCareers",
-   "jobs": 250,
-   "verified": "2026-11-29",
+   "board_id": "ballardspahr.wd5/Ballard_Spahr_LLP",
+   "company": "Ballard Spahr Llp",
+   "url": "https://ballardspahr.wd5.myworkdayjobs.com/Ballard_Spahr_LLP",
+   "jobs": 15,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 4,
+   "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 36
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "tatari",
-   "company": "Tatari Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/tatari/jobs",
-   "jobs": 36,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 31
+   "us_jobs": 7
   },
   {
    "ats": "workday",
-   "board_id": "yougov.wd103/YouGov_External_Careers",
-   "company": "Yougov America Inc",
-   "url": "https://yougov.wd103.myworkdayjobs.com/YouGov_External_Careers",
-   "jobs": 42,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 4,
-   "perm_certs": 0,
-   "us_jobs": 3
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "ceros",
-   "company": "Ceros Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/ceros/jobs",
-   "jobs": 3,
-   "verified": "2026-11-29",
+   "board_id": "benchmark.wd1/PGH_Careers",
+   "company": "Benchmark Investments Llc",
+   "url": "https://benchmark.wd1.myworkdayjobs.com/PGH_Careers",
+   "jobs": 1235,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
    "h1b_approvals": 2,
-   "perm_certs": 1,
-   "us_jobs": 3
+   "perm_certs": 0,
+   "us_jobs": 524
+  },
+  {
+   "ats": "ashby",
+   "board_id": "better-mortgage",
+   "company": "Better Mortgage Corporation",
+   "url": "https://api.ashbyhq.com/posting-api/job-board/better-mortgage",
+   "jobs": 2,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 1
   },
   {
    "ats": "greenhouse",
-   "board_id": "brileysecurities",
-   "company": "B Riley Securities Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/brileysecurities/jobs",
-   "jobs": 3,
-   "verified": "2026-11-29",
+   "board_id": "betterment",
+   "company": "Betterment Holdings Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/betterment/jobs",
+   "jobs": 22,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 3
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 22
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "blankstreet",
+   "company": "Blank Street Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/blankstreet/jobs",
+   "jobs": 106,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 44
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "boostlingo",
+   "company": "Boostlingo Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/boostlingo/jobs",
+   "jobs": 10,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 10
+  },
+  {
+   "ats": "workday",
+   "board_id": "brenntag.wd3/brenntag_jobs",
+   "company": "Brenntag North America Inc",
+   "url": "https://brenntag.wd3.myworkdayjobs.com/brenntag_jobs",
+   "jobs": 372,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 151
   },
   {
    "ats": "workday",
    "board_id": "brookfield.wd5/brookfieldproperties",
-   "company": "Brookfield Properties Usa Llc",
+   "company": "Brookfield Properties Usa Ii Llc",
    "url": "https://brookfield.wd5.myworkdayjobs.com/brookfieldproperties",
-   "jobs": 191,
-   "verified": "2026-11-29",
+   "jobs": 185,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 164
-  },
-  {
-   "ats": "workday",
-   "board_id": "clearchanneloutdoor.wd5/CCO",
-   "company": "Clear Channel Outdoor Llc",
-   "url": "https://clearchanneloutdoor.wd5.myworkdayjobs.com/CCO",
-   "jobs": 121,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 113
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "healthlink",
-   "company": "Healthlink Dimensions Llc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/healthlink/jobs",
-   "jobs": 28,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 17
-  },
-  {
-   "ats": "workday",
-   "board_id": "spencerstuart.wd5/Spencer_Stuart_External_Careers",
-   "company": "Spencer Stuart Star Us Inc",
-   "url": "https://spencerstuart.wd5.myworkdayjobs.com/Spencer_Stuart_External_Careers",
-   "jobs": 32,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 6,
+   "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 157
+  },
+  {
+   "ats": "ashby",
+   "board_id": "built-robotics",
+   "company": "Built Robotics Inc",
+   "url": "https://api.ashbyhq.com/posting-api/job-board/built-robotics",
+   "jobs": 7,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 3
   },
   {
    "ats": "greenhouse",
-   "board_id": "americanpublichealthassociation",
-   "company": "American Public Health Association",
-   "url": "https://boards-api.greenhouse.io/v1/boards/americanpublichealthassociation/jobs",
-   "jobs": 13,
-   "verified": "2026-11-29",
+   "board_id": "californiaacademyofsciences",
+   "company": "California Academy Of Sciences",
+   "url": "https://boards-api.greenhouse.io/v1/boards/californiaacademyofsciences/jobs",
+   "jobs": 12,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 13
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 12
   },
   {
    "ats": "greenhouse",
-   "board_id": "barbarian",
-   "company": "Barbarian Group Llc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/barbarian/jobs",
-   "jobs": 2,
-   "verified": "2026-11-29",
+   "board_id": "careaccess",
+   "company": "Care Access Research Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/careaccess/jobs",
+   "jobs": 35,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 2
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 34
+  },
+  {
+   "ats": "workday",
+   "board_id": "composecure.wd504/CompoSecure-Careers",
+   "company": "Composecure Llc",
+   "url": "https://composecure.wd504.myworkdayjobs.com/CompoSecure-Careers",
+   "jobs": 44,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 44
   },
   {
    "ats": "greenhouse",
-   "board_id": "cultureamp",
-   "company": "Culture Amp Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/cultureamp/jobs",
-   "jobs": 27,
-   "verified": "2026-11-29",
+   "board_id": "crossnokaye",
+   "company": "Crossno Kaye Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/crossnokaye/jobs",
+   "jobs": 7,
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 16
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "slice",
-   "company": "Slice",
-   "url": "https://boards-api.greenhouse.io/v1/boards/slice/jobs",
-   "jobs": 20,
-   "verified": "2026-11-29",
-   "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
-   "us_jobs": 1
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 5
   },
   {
    "ats": "workday",
    "board_id": "crossroads.wd108/Crossroads_Joblistings",
-   "company": "The Crossroads Group Inc",
+   "company": "Crossroads Church",
    "url": "https://crossroads.wd108.myworkdayjobs.com/Crossroads_Joblistings",
    "jobs": 23,
-   "verified": "2026-11-29",
+   "verified": "2026-11-30",
    "cap_exempt": 0,
-   "h1b_approvals": 1,
-   "perm_certs": 1,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
    "us_jobs": 23
+  },
+  {
+   "ats": "workday",
+   "board_id": "curemd.wd1/CureMD",
+   "company": "Curemd Inc",
+   "url": "https://curemd.wd1.myworkdayjobs.com/CureMD",
+   "jobs": 50,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 5
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "cuyana",
+   "company": "Cuyana Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/cuyana/jobs",
+   "jobs": 1,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 1
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "dhpace",
+   "company": "Dh Pace Company Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/dhpace/jobs",
+   "jobs": 408,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 293
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "dotmatics",
+   "company": "Dotmatics Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/dotmatics/jobs",
+   "jobs": 43,
+   "verified": "2026-11-30",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 11
   },
   {
    "ats": "workday",
@@ -1338,7 +1475,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 7
+   "us_jobs": 9
   },
   {
    "ats": "workday",
@@ -1350,7 +1487,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 12
+   "us_jobs": 7
   },
   {
    "ats": "greenhouse",
@@ -1362,7 +1499,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 49
+   "us_jobs": 48
   },
   {
    "ats": "workday",
@@ -1374,7 +1511,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 1,
-   "us_jobs": 19
+   "us_jobs": 18
   },
   {
    "ats": "workday",
@@ -1386,7 +1523,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 25
+   "us_jobs": 24
   },
   {
    "ats": "workday",
@@ -1398,7 +1535,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 60
+   "us_jobs": 59
   },
   {
    "ats": "workday",
@@ -1410,7 +1547,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 1,
-   "us_jobs": 68
+   "us_jobs": 70
   },
   {
    "ats": "workday",
@@ -1422,7 +1559,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 1,
-   "us_jobs": 94
+   "us_jobs": 93
   },
   {
    "ats": "workday",
@@ -1446,7 +1583,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 262
+   "us_jobs": 258
   },
   {
    "ats": "workday",
@@ -1482,7 +1619,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 2,
-   "us_jobs": 62
+   "us_jobs": 56
   },
   {
    "ats": "workday",
@@ -1506,7 +1643,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 16,
    "perm_certs": 1,
-   "us_jobs": 55
+   "us_jobs": 54
   },
   {
    "ats": "workday",
@@ -1530,7 +1667,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 179
+   "us_jobs": 181
   },
   {
    "ats": "workday",
@@ -1542,7 +1679,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 32
+   "us_jobs": 33
   },
   {
    "ats": "greenhouse",
@@ -1554,7 +1691,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 10,
-   "us_jobs": 452
+   "us_jobs": 449
   },
   {
    "ats": "greenhouse",
@@ -1638,7 +1775,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 63
+   "us_jobs": 58
   },
   {
    "ats": "workday",
@@ -1650,7 +1787,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 140
+   "us_jobs": 148
   },
   {
    "ats": "workday",
@@ -1662,7 +1799,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 1,
-   "us_jobs": 12
+   "us_jobs": 11
   },
   {
    "ats": "greenhouse",
@@ -1686,7 +1823,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 16,
    "perm_certs": 0,
-   "us_jobs": 31
+   "us_jobs": 32
   },
   {
    "ats": "workday",
@@ -1710,7 +1847,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 16,
    "perm_certs": 0,
-   "us_jobs": 172
+   "us_jobs": 167
   },
   {
    "ats": "greenhouse",
@@ -1722,7 +1859,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 12,
    "perm_certs": 2,
-   "us_jobs": 5
+   "us_jobs": 4
   },
   {
    "ats": "workday",
@@ -1734,7 +1871,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 15,
    "perm_certs": 0,
-   "us_jobs": 23
+   "us_jobs": 24
   },
   {
    "ats": "workday",
@@ -1746,7 +1883,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 3,
-   "us_jobs": 60
+   "us_jobs": 59
   },
   {
    "ats": "greenhouse",
@@ -1782,7 +1919,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 44
+   "us_jobs": 43
   },
   {
    "ats": "workday",
@@ -1794,7 +1931,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 226
+   "us_jobs": 222
   },
   {
    "ats": "greenhouse",
@@ -1806,7 +1943,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 47
+   "us_jobs": 46
   },
   {
    "ats": "greenhouse",
@@ -1818,7 +1955,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 1,
-   "us_jobs": 383
+   "us_jobs": 378
   },
   {
    "ats": "workday",
@@ -1842,7 +1979,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 19
+   "us_jobs": 18
   },
   {
    "ats": "greenhouse",
@@ -1878,7 +2015,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 8
+   "us_jobs": 7
   },
   {
    "ats": "workday",
@@ -1902,7 +2039,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 4,
-   "us_jobs": 21
+   "us_jobs": 22
   },
   {
    "ats": "workday",
@@ -1926,7 +2063,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 542
+   "us_jobs": 556
   },
   {
    "ats": "workday",
@@ -1950,7 +2087,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 1,
-   "us_jobs": 492
+   "us_jobs": 470
   },
   {
    "ats": "workday",
@@ -1962,7 +2099,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 1,
-   "us_jobs": 60
+   "us_jobs": 56
   },
   {
    "ats": "workday",
@@ -1974,7 +2111,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 6,
-   "us_jobs": 271
+   "us_jobs": 249
   },
   {
    "ats": "workday",
@@ -2010,7 +2147,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 14,
    "perm_certs": 0,
-   "us_jobs": 128
+   "us_jobs": 126
   },
   {
    "ats": "workday",
@@ -2022,7 +2159,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 3,
-   "us_jobs": 91
+   "us_jobs": 100
   },
   {
    "ats": "workday",
@@ -2034,7 +2171,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 98
+   "us_jobs": 99
   },
   {
    "ats": "workday",
@@ -2082,7 +2219,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 1
+   "us_jobs": null
   },
   {
    "ats": "workday",
@@ -2094,7 +2231,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 30
+   "us_jobs": 29
   },
   {
    "ats": "workday",
@@ -2106,7 +2243,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 2,
-   "us_jobs": 38
+   "us_jobs": 39
   },
   {
    "ats": "workday",
@@ -2118,7 +2255,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 34
+   "us_jobs": 33
   },
   {
    "ats": "workday",
@@ -2190,7 +2327,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 2,
-   "us_jobs": 104
+   "us_jobs": 101
   },
   {
    "ats": "workday",
@@ -2226,7 +2363,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 38
+   "us_jobs": 39
   },
   {
    "ats": "workday",
@@ -2238,7 +2375,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 404
+   "us_jobs": 400
   },
   {
    "ats": "workday",
@@ -2250,7 +2387,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 0,
-   "us_jobs": 63
+   "us_jobs": 62
   },
   {
    "ats": "workday",
@@ -2262,7 +2399,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 0,
-   "us_jobs": 79
+   "us_jobs": 76
   },
   {
    "ats": "workday",
@@ -2274,7 +2411,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 0,
-   "us_jobs": 27
+   "us_jobs": 25
   },
   {
    "ats": "workday",
@@ -2298,7 +2435,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 0,
-   "us_jobs": 39
+   "us_jobs": 37
   },
   {
    "ats": "workday",
@@ -2322,7 +2459,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 12,
    "perm_certs": 0,
-   "us_jobs": 41
+   "us_jobs": 42
   },
   {
    "ats": "workday",
@@ -2334,7 +2471,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 12,
    "perm_certs": 0,
-   "us_jobs": 11
+   "us_jobs": 9
   },
   {
    "ats": "workday",
@@ -2346,7 +2483,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 12,
    "perm_certs": 0,
-   "us_jobs": 75
+   "us_jobs": 73
   },
   {
    "ats": "workday",
@@ -2394,7 +2531,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 19
+   "us_jobs": 22
   },
   {
    "ats": "workday",
@@ -2418,7 +2555,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 211
+   "us_jobs": 205
   },
   {
    "ats": "workday",
@@ -2442,7 +2579,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 5
+   "us_jobs": 4
   },
   {
    "ats": "workday",
@@ -2478,7 +2615,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 168
+   "us_jobs": 167
   },
   {
    "ats": "greenhouse",
@@ -2514,7 +2651,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 51
+   "us_jobs": 49
   },
   {
    "ats": "workday",
@@ -2526,7 +2663,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 89
+   "us_jobs": 83
   },
   {
    "ats": "workday",
@@ -2550,7 +2687,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 333
+   "us_jobs": 332
   },
   {
    "ats": "greenhouse",
@@ -2574,7 +2711,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 259
+   "us_jobs": 268
   },
   {
    "ats": "workday",
@@ -2610,7 +2747,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 29
+   "us_jobs": 28
   },
   {
    "ats": "workday",
@@ -2634,7 +2771,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 104
+   "us_jobs": 100
   },
   {
    "ats": "greenhouse",
@@ -2658,7 +2795,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 29
+   "us_jobs": 28
   },
   {
    "ats": "greenhouse",
@@ -2670,7 +2807,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 93
+   "us_jobs": 98
   },
   {
    "ats": "workday",
@@ -2682,7 +2819,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 11,
    "perm_certs": 0,
-   "us_jobs": 45
+   "us_jobs": 46
   },
   {
    "ats": "workday",
@@ -2706,7 +2843,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 3,
-   "us_jobs": 174
+   "us_jobs": 173
   },
   {
    "ats": "workday",
@@ -2742,7 +2879,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 1,
-   "us_jobs": 599
+   "us_jobs": 605
   },
   {
    "ats": "workday",
@@ -2754,7 +2891,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 1,
-   "us_jobs": 62
+   "us_jobs": 60
   },
   {
    "ats": "workday",
@@ -2766,7 +2903,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 153
+   "us_jobs": 145
   },
   {
    "ats": "workday",
@@ -2778,7 +2915,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 49
+   "us_jobs": 50
   },
   {
    "ats": "workday",
@@ -2814,7 +2951,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 141
+   "us_jobs": 143
   },
   {
    "ats": "workday",
@@ -2826,7 +2963,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 105
+   "us_jobs": 106
   },
   {
    "ats": "workday",
@@ -2838,7 +2975,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 63
+   "us_jobs": 68
   },
   {
    "ats": "greenhouse",
@@ -2862,7 +2999,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 91
+   "us_jobs": 90
   },
   {
    "ats": "greenhouse",
@@ -2874,7 +3011,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 2,
-   "us_jobs": 6
+   "us_jobs": 7
   },
   {
    "ats": "workday",
@@ -2886,7 +3023,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 395
+   "us_jobs": 392
   },
   {
    "ats": "greenhouse",
@@ -2898,7 +3035,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 204
+   "us_jobs": 205
   },
   {
    "ats": "workday",
@@ -2922,7 +3059,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 970
+   "us_jobs": 973
   },
   {
    "ats": "workday",
@@ -2946,7 +3083,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 166
+   "us_jobs": 160
   },
   {
    "ats": "workday",
@@ -2958,7 +3095,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 9
+   "us_jobs": 10
   },
   {
    "ats": "greenhouse",
@@ -2994,7 +3131,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 11
+   "us_jobs": 12
   },
   {
    "ats": "workday",
@@ -3006,7 +3143,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 1418
+   "us_jobs": 1416
   },
   {
    "ats": "workday",
@@ -3018,7 +3155,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 14
+   "us_jobs": 13
   },
   {
    "ats": "workday",
@@ -3030,7 +3167,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 10,
    "perm_certs": 0,
-   "us_jobs": 114
+   "us_jobs": 113
   },
   {
    "ats": "workday",
@@ -3042,7 +3179,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 30
+   "us_jobs": 29
   },
   {
    "ats": "workday",
@@ -3054,7 +3191,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 38
+   "us_jobs": 39
   },
   {
    "ats": "workday",
@@ -3066,7 +3203,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 102
+   "us_jobs": 101
   },
   {
    "ats": "workday",
@@ -3078,7 +3215,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 1,
-   "us_jobs": 118
+   "us_jobs": 119
   },
   {
    "ats": "greenhouse",
@@ -3090,7 +3227,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 2
+   "us_jobs": 1
   },
   {
    "ats": "workday",
@@ -3114,7 +3251,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 13,
    "perm_certs": 1,
-   "us_jobs": 15
+   "us_jobs": 12
   },
   {
    "ats": "workday",
@@ -3126,7 +3263,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 88
+   "us_jobs": 90
   },
   {
    "ats": "workday",
@@ -3138,7 +3275,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 107
+   "us_jobs": 104
   },
   {
    "ats": "workday",
@@ -3258,7 +3395,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 9,
    "perm_certs": 0,
-   "us_jobs": 21
+   "us_jobs": 19
   },
   {
    "ats": "workday",
@@ -3318,7 +3455,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 1,
-   "us_jobs": 48
+   "us_jobs": 44
   },
   {
    "ats": "workday",
@@ -3330,7 +3467,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 1,
-   "us_jobs": 10
+   "us_jobs": 9
   },
   {
    "ats": "workday",
@@ -3342,7 +3479,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 23
+   "us_jobs": 24
   },
   {
    "ats": "workday",
@@ -3354,7 +3491,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 83
+   "us_jobs": 82
   },
   {
    "ats": "workday",
@@ -3366,7 +3503,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 39
+   "us_jobs": 33
   },
   {
    "ats": "workday",
@@ -3378,7 +3515,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 34
+   "us_jobs": 31
   },
   {
    "ats": "greenhouse",
@@ -3402,7 +3539,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 763
+   "us_jobs": 764
   },
   {
    "ats": "greenhouse",
@@ -3414,7 +3551,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 3,
-   "us_jobs": 10
+   "us_jobs": 11
   },
   {
    "ats": "workday",
@@ -3426,7 +3563,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 2,
-   "us_jobs": 453
+   "us_jobs": 455
   },
   {
    "ats": "workday",
@@ -3438,7 +3575,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 1117
+   "us_jobs": 1121
   },
   {
    "ats": "workday",
@@ -3450,7 +3587,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 12
+   "us_jobs": 13
   },
   {
    "ats": "greenhouse",
@@ -3462,7 +3599,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 14
+   "us_jobs": 13
   },
   {
    "ats": "workday",
@@ -3474,7 +3611,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 5,
-   "us_jobs": 305
+   "us_jobs": 315
   },
   {
    "ats": "workday",
@@ -3510,7 +3647,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 18
+   "us_jobs": 17
   },
   {
    "ats": "workday",
@@ -3570,7 +3707,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 1,
-   "us_jobs": 172
+   "us_jobs": 173
   },
   {
    "ats": "workday",
@@ -3594,7 +3731,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 377
+   "us_jobs": 371
   },
   {
    "ats": "workday",
@@ -3606,7 +3743,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 91
+   "us_jobs": 93
   },
   {
    "ats": "workday",
@@ -3618,7 +3755,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 360
+   "us_jobs": 362
   },
   {
    "ats": "greenhouse",
@@ -3642,7 +3779,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 69
+   "us_jobs": 57
   },
   {
    "ats": "workday",
@@ -3702,7 +3839,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 2,
-   "us_jobs": 5
+   "us_jobs": 4
   },
   {
    "ats": "lever",
@@ -3714,7 +3851,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 1,
-   "us_jobs": 12
+   "us_jobs": 11
   },
   {
    "ats": "workday",
@@ -3730,18 +3867,6 @@
   },
   {
    "ats": "workday",
-   "board_id": "benchmark.wd1/PGH_Careers",
-   "company": "Benchmark Electronics Inc",
-   "url": "https://benchmark.wd1.myworkdayjobs.com/PGH_Careers",
-   "jobs": 1275,
-   "verified": "2026-11-13",
-   "cap_exempt": 0,
-   "h1b_approvals": 8,
-   "perm_certs": 0,
-   "us_jobs": 532
-  },
-  {
-   "ats": "workday",
    "board_id": "dukeenergy.wd1/Search",
    "company": "Duke Energy Business Services Llc",
    "url": "https://dukeenergy.wd1.myworkdayjobs.com/Search",
@@ -3750,7 +3875,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 45
+   "us_jobs": 50
   },
   {
    "ats": "workday",
@@ -3762,7 +3887,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 36
+   "us_jobs": 39
   },
   {
    "ats": "workday",
@@ -3774,7 +3899,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 60
+   "us_jobs": 63
   },
   {
    "ats": "workday",
@@ -3822,7 +3947,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 275
+   "us_jobs": 277
   },
   {
    "ats": "workday",
@@ -3834,7 +3959,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 26
+   "us_jobs": 22
   },
   {
    "ats": "greenhouse",
@@ -3870,7 +3995,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 69
+   "us_jobs": 62
   },
   {
    "ats": "workday",
@@ -3882,7 +4007,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 12
+   "us_jobs": 13
   },
   {
    "ats": "workday",
@@ -3894,7 +4019,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 1,
-   "us_jobs": 35
+   "us_jobs": 36
   },
   {
    "ats": "workday",
@@ -3930,7 +4055,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 2,
-   "us_jobs": 220
+   "us_jobs": 231
   },
   {
    "ats": "workday",
@@ -4014,7 +4139,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 74
+   "us_jobs": 73
   },
   {
    "ats": "workday",
@@ -4098,7 +4223,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 15
+   "us_jobs": 14
   },
   {
    "ats": "workday",
@@ -4110,7 +4235,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 62
+   "us_jobs": 51
   },
   {
    "ats": "workday",
@@ -4158,7 +4283,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 342
+   "us_jobs": 337
   },
   {
    "ats": "greenhouse",
@@ -4170,7 +4295,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 54
+   "us_jobs": 53
   },
   {
    "ats": "greenhouse",
@@ -4230,7 +4355,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 61
+   "us_jobs": 62
   },
   {
    "ats": "greenhouse",
@@ -4266,7 +4391,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 3
+   "us_jobs": 4
   },
   {
    "ats": "lever",
@@ -4314,7 +4439,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 94
+   "us_jobs": 93
   },
   {
    "ats": "greenhouse",
@@ -4374,7 +4499,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 61
+   "us_jobs": 62
   },
   {
    "ats": "greenhouse",
@@ -4386,7 +4511,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 4,
-   "us_jobs": 70
+   "us_jobs": 72
   },
   {
    "ats": "greenhouse",
@@ -4398,7 +4523,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 30
+   "us_jobs": 29
   },
   {
    "ats": "greenhouse",
@@ -4422,7 +4547,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 5
+   "us_jobs": 6
   },
   {
    "ats": "lever",
@@ -4446,7 +4571,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 16
+   "us_jobs": 14
   },
   {
    "ats": "workday",
@@ -4458,7 +4583,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 130
+   "us_jobs": 129
   },
   {
    "ats": "greenhouse",
@@ -4518,7 +4643,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 1
+   "us_jobs": 2
   },
   {
    "ats": "workday",
@@ -4542,7 +4667,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 74
+   "us_jobs": 73
   },
   {
    "ats": "lever",
@@ -4602,7 +4727,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 116
+   "us_jobs": 114
   },
   {
    "ats": "greenhouse",
@@ -4618,6 +4743,18 @@
   },
   {
    "ats": "workday",
+   "board_id": "structural.wd12/STRUCTURALTECHNOLOGIESCAREERS",
+   "company": "Structural Technologies Llc",
+   "url": "https://structural.wd12.myworkdayjobs.com/STRUCTURALTECHNOLOGIESCAREERS",
+   "jobs": 59,
+   "verified": "2026-11-15",
+   "cap_exempt": 0,
+   "h1b_approvals": 5,
+   "perm_certs": 1,
+   "us_jobs": 34
+  },
+  {
+   "ats": "workday",
    "board_id": "sulzer.wd502/SulzerJobs",
    "company": "Sulzer Pumps Us Inc",
    "url": "https://sulzer.wd502.myworkdayjobs.com/SulzerJobs",
@@ -4626,7 +4763,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 112
+   "us_jobs": 113
   },
   {
    "ats": "greenhouse",
@@ -4710,7 +4847,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 177
+   "us_jobs": 178
   },
   {
    "ats": "workday",
@@ -4722,7 +4859,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 1,
-   "us_jobs": 107
+   "us_jobs": 111
   },
   {
    "ats": "greenhouse",
@@ -4770,7 +4907,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 2,
-   "us_jobs": 7
+   "us_jobs": 6
   },
   {
    "ats": "workday",
@@ -4794,7 +4931,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 60
+   "us_jobs": 59
   },
   {
    "ats": "workday",
@@ -4806,7 +4943,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 70
+   "us_jobs": 68
   },
   {
    "ats": "workday",
@@ -4866,7 +5003,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 1558
+   "us_jobs": 1550
   },
   {
    "ats": "workday",
@@ -4878,7 +5015,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 3
+   "us_jobs": 2
   },
   {
    "ats": "workday",
@@ -4890,7 +5027,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 423
+   "us_jobs": 422
   },
   {
    "ats": "workday",
@@ -4902,7 +5039,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 165
+   "us_jobs": 163
   },
   {
    "ats": "workday",
@@ -4914,7 +5051,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 81
+   "us_jobs": 84
   },
   {
    "ats": "workday",
@@ -4926,7 +5063,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 6,
    "perm_certs": 0,
-   "us_jobs": 25
+   "us_jobs": 26
   },
   {
    "ats": "greenhouse",
@@ -4950,7 +5087,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 239
+   "us_jobs": 235
   },
   {
    "ats": "greenhouse",
@@ -4986,7 +5123,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 57
+   "us_jobs": 56
   },
   {
    "ats": "workday",
@@ -4998,7 +5135,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 96
+   "us_jobs": 98
   },
   {
    "ats": "greenhouse",
@@ -5010,7 +5147,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 380
+   "us_jobs": 391
   },
   {
    "ats": "ashby",
@@ -5034,7 +5171,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 22
+   "us_jobs": 21
   },
   {
    "ats": "workday",
@@ -5046,7 +5183,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 78
+   "us_jobs": 79
   },
   {
    "ats": "greenhouse",
@@ -5058,7 +5195,7 @@
    "cap_exempt": 1,
    "h1b_approvals": 1,
    "perm_certs": 0,
-   "us_jobs": 7
+   "us_jobs": 5
   },
   {
    "ats": "greenhouse",
@@ -5106,7 +5243,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 10
+   "us_jobs": 9
   },
   {
    "ats": "workday",
@@ -5118,7 +5255,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 285
+   "us_jobs": 283
   },
   {
    "ats": "workday",
@@ -5142,7 +5279,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 2
+   "us_jobs": 4
   },
   {
    "ats": "greenhouse",
@@ -5178,7 +5315,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 17
+   "us_jobs": 18
   },
   {
    "ats": "greenhouse",
@@ -5190,7 +5327,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 117
+   "us_jobs": 116
   },
   {
    "ats": "greenhouse",
@@ -5262,7 +5399,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 24
+   "us_jobs": 22
   },
   {
    "ats": "greenhouse",
@@ -5274,7 +5411,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 6
+   "us_jobs": 5
   },
   {
    "ats": "workday",
@@ -5286,7 +5423,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 39
+   "us_jobs": 38
   },
   {
    "ats": "workday",
@@ -5334,7 +5471,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 38
+   "us_jobs": 37
   },
   {
    "ats": "workday",
@@ -5382,7 +5519,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 861
+   "us_jobs": 853
   },
   {
    "ats": "greenhouse",
@@ -5490,7 +5627,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 34
+   "us_jobs": 35
   },
   {
    "ats": "greenhouse",
@@ -5526,7 +5663,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 44
+   "us_jobs": 42
   },
   {
    "ats": "workday",
@@ -5538,7 +5675,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 44
+   "us_jobs": 42
   },
   {
    "ats": "workday",
@@ -5574,7 +5711,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 153
+   "us_jobs": 148
   },
   {
    "ats": "ashby",
@@ -5622,7 +5759,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 36
+   "us_jobs": 37
   },
   {
    "ats": "greenhouse",
@@ -5634,7 +5771,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 26
+   "us_jobs": 31
   },
   {
    "ats": "greenhouse",
@@ -5658,7 +5795,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 573
+   "us_jobs": 572
   },
   {
    "ats": "greenhouse",
@@ -5694,7 +5831,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 20
+   "us_jobs": 23
   },
   {
    "ats": "workday",
@@ -5706,7 +5843,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 18
+   "us_jobs": 15
   },
   {
    "ats": "greenhouse",
@@ -5778,7 +5915,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 37
+   "us_jobs": 35
   },
   {
    "ats": "workday",
@@ -5790,7 +5927,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 145
+   "us_jobs": 148
   },
   {
    "ats": "greenhouse",
@@ -5886,7 +6023,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 30
+   "us_jobs": 32
   },
   {
    "ats": "greenhouse",
@@ -5994,7 +6131,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 8,
    "perm_certs": 0,
-   "us_jobs": 17
+   "us_jobs": 18
   },
   {
    "ats": "greenhouse",
@@ -6054,7 +6191,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 19
+   "us_jobs": 18
   },
   {
    "ats": "workday",
@@ -6066,7 +6203,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 29
+   "us_jobs": 28
   },
   {
    "ats": "greenhouse",
@@ -6090,7 +6227,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 5
+   "us_jobs": 6
   },
   {
    "ats": "greenhouse",
@@ -6114,7 +6251,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 1,
-   "us_jobs": 147
+   "us_jobs": 144
   },
   {
    "ats": "workday",
@@ -6126,7 +6263,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 7,
    "perm_certs": 0,
-   "us_jobs": 58
+   "us_jobs": 53
   },
   {
    "ats": "workday",
@@ -6174,7 +6311,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 1,
-   "us_jobs": 5
+   "us_jobs": 4
   },
   {
    "ats": "workday",
@@ -6186,7 +6323,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 44
+   "us_jobs": 53
   },
   {
    "ats": "greenhouse",
@@ -6210,7 +6347,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 79
+   "us_jobs": 80
   },
   {
    "ats": "workday",
@@ -6234,7 +6371,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 56
+   "us_jobs": 55
   },
   {
    "ats": "greenhouse",
@@ -6330,7 +6467,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 23
+   "us_jobs": 24
   },
   {
    "ats": "greenhouse",
@@ -6342,7 +6479,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 9
+   "us_jobs": 8
   },
   {
    "ats": "greenhouse",
@@ -6354,7 +6491,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 10
+   "us_jobs": 9
   },
   {
    "ats": "greenhouse",
@@ -6366,7 +6503,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 14
+   "us_jobs": 13
   },
   {
    "ats": "ashby",
@@ -6402,7 +6539,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 76
+   "us_jobs": 77
   },
   {
    "ats": "workday",
@@ -6414,7 +6551,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 42
+   "us_jobs": 33
   },
   {
    "ats": "greenhouse",
@@ -6450,7 +6587,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 303
+   "us_jobs": 302
   },
   {
    "ats": "greenhouse",
@@ -6510,7 +6647,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 8
+   "us_jobs": 10
   },
   {
    "ats": "greenhouse",
@@ -6534,7 +6671,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 5
+   "us_jobs": 6
   },
   {
    "ats": "greenhouse",
@@ -6582,7 +6719,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 141
+   "us_jobs": 136
   },
   {
    "ats": "workday",
@@ -6594,7 +6731,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 28
+   "us_jobs": 30
   },
   {
    "ats": "ashby",
@@ -6618,7 +6755,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 87
+   "us_jobs": 79
   },
   {
    "ats": "greenhouse",
@@ -6642,7 +6779,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 19
+   "us_jobs": 20
   },
   {
    "ats": "greenhouse",
@@ -6654,7 +6791,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 55
+   "us_jobs": 54
   },
   {
    "ats": "greenhouse",
@@ -6666,7 +6803,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 47
+   "us_jobs": 48
   },
   {
    "ats": "greenhouse",
@@ -6738,7 +6875,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 605
+   "us_jobs": 606
   },
   {
    "ats": "greenhouse",
@@ -6834,7 +6971,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 13
+   "us_jobs": 12
   },
   {
    "ats": "greenhouse",
@@ -6858,7 +6995,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 213
+   "us_jobs": 217
   },
   {
    "ats": "greenhouse",
@@ -6870,7 +7007,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 1,
    "perm_certs": 1,
-   "us_jobs": 34
+   "us_jobs": 32
   },
   {
    "ats": "lever",
@@ -6882,7 +7019,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 40
+   "us_jobs": 41
   },
   {
    "ats": "greenhouse",
@@ -6894,7 +7031,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 15
+   "us_jobs": 16
   },
   {
    "ats": "workday",
@@ -6906,7 +7043,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 8
+   "us_jobs": 9
   },
   {
    "ats": "greenhouse",
@@ -6930,7 +7067,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 75
+   "us_jobs": 72
   },
   {
    "ats": "greenhouse",
@@ -6954,7 +7091,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 14
+   "us_jobs": 13
   },
   {
    "ats": "greenhouse",
@@ -7026,7 +7163,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 171
+   "us_jobs": 177
   },
   {
    "ats": "greenhouse",
@@ -7038,7 +7175,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 9
+   "us_jobs": 8
   },
   {
    "ats": "greenhouse",
@@ -7050,7 +7187,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 48
+   "us_jobs": 50
   },
   {
    "ats": "greenhouse",
@@ -7074,7 +7211,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 2
+   "us_jobs": null
   },
   {
    "ats": "workday",
@@ -7098,7 +7235,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 1149
+   "us_jobs": 1145
   },
   {
    "ats": "greenhouse",
@@ -7110,7 +7247,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 49
+   "us_jobs": 47
   },
   {
    "ats": "greenhouse",
@@ -7134,7 +7271,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 16
+   "us_jobs": 15
   },
   {
    "ats": "workday",
@@ -7182,7 +7319,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 123
+   "us_jobs": 121
   },
   {
    "ats": "greenhouse",
@@ -7218,7 +7355,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 17
+   "us_jobs": 18
   },
   {
    "ats": "greenhouse",
@@ -7242,7 +7379,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 137
+   "us_jobs": 136
   },
   {
    "ats": "greenhouse",
@@ -7266,7 +7403,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 2
   },
   {
    "ats": "workday",
@@ -7278,7 +7415,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 7
+   "us_jobs": 5
   },
   {
    "ats": "workday",
@@ -7290,7 +7427,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 9
+   "us_jobs": 8
   },
   {
    "ats": "greenhouse",
@@ -7314,7 +7451,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 551
+   "us_jobs": 549
   },
   {
    "ats": "greenhouse",
@@ -7326,7 +7463,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 16
+   "us_jobs": 14
   },
   {
    "ats": "greenhouse",
@@ -7338,7 +7475,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 5
   },
   {
    "ats": "workday",
@@ -7362,7 +7499,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 15
+   "us_jobs": 14
   },
   {
    "ats": "greenhouse",
@@ -7410,7 +7547,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 41
+   "us_jobs": 42
   },
   {
    "ats": "workday",
@@ -7422,7 +7559,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 41
+   "us_jobs": 40
   },
   {
    "ats": "greenhouse",
@@ -7482,7 +7619,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 74
+   "us_jobs": 76
   },
   {
    "ats": "workday",
@@ -7494,7 +7631,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 12
+   "us_jobs": 11
   },
   {
    "ats": "greenhouse",
@@ -7506,7 +7643,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 109
+   "us_jobs": 107
   },
   {
    "ats": "greenhouse",
@@ -7554,7 +7691,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 3
   },
   {
    "ats": "ashby",
@@ -7578,7 +7715,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 29
+   "us_jobs": 28
   },
   {
    "ats": "workday",
@@ -7602,7 +7739,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 112
+   "us_jobs": 111
   },
   {
    "ats": "greenhouse",
@@ -7614,7 +7751,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 11
+   "us_jobs": 14
   },
   {
    "ats": "greenhouse",
@@ -7686,7 +7823,19 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 370
+   "us_jobs": 372
+  },
+  {
+   "ats": "workday",
+   "board_id": "spencerstuart.wd5/Spencer_Stuart_External_Careers",
+   "company": "Spencer Stuart Star Us Inc D B A Kincentric",
+   "url": "https://spencerstuart.wd5.myworkdayjobs.com/Spencer_Stuart_External_Careers",
+   "jobs": 31,
+   "verified": "2026-11-24",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 0,
+   "us_jobs": 2
   },
   {
    "ats": "workday",
@@ -7710,7 +7859,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 0,
-   "us_jobs": 129
+   "us_jobs": 130
   },
   {
    "ats": "workday",
@@ -7722,7 +7871,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 0,
    "perm_certs": 2,
-   "us_jobs": 173
+   "us_jobs": 171
   },
   {
    "ats": "ashby",
@@ -7794,7 +7943,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 4
+   "us_jobs": 3
   },
   {
    "ats": "lever",
@@ -7842,7 +7991,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 3
+   "us_jobs": 2
   },
   {
    "ats": "greenhouse",
@@ -7866,7 +8015,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 20
+   "us_jobs": 19
   },
   {
    "ats": "workday",
@@ -7902,7 +8051,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 29
+   "us_jobs": 28
   },
   {
    "ats": "greenhouse",
@@ -7914,7 +8063,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 31
+   "us_jobs": 32
   },
   {
    "ats": "greenhouse",
@@ -7974,7 +8123,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 242
+   "us_jobs": 246
   },
   {
    "ats": "greenhouse",
@@ -7994,18 +8143,6 @@
    "company": "Covera Health Inc",
    "url": "https://api.ashbyhq.com/posting-api/job-board/covera-health",
    "jobs": 6,
-   "verified": "2026-11-25",
-   "cap_exempt": 0,
-   "h1b_approvals": 3,
-   "perm_certs": 0,
-   "us_jobs": 3
-  },
-  {
-   "ats": "greenhouse",
-   "board_id": "crossnokaye",
-   "company": "Crossno & Kaye Inc",
-   "url": "https://boards-api.greenhouse.io/v1/boards/crossnokaye/jobs",
-   "jobs": 7,
    "verified": "2026-11-25",
    "cap_exempt": 0,
    "h1b_approvals": 3,
@@ -8034,7 +8171,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 73
+   "us_jobs": 74
   },
   {
    "ats": "workday",
@@ -8094,7 +8231,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 10
+   "us_jobs": 11
   },
   {
    "ats": "greenhouse",
@@ -8106,7 +8243,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 103
+   "us_jobs": 102
   },
   {
    "ats": "workday",
@@ -8130,7 +8267,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 36
+   "us_jobs": 35
   },
   {
    "ats": "greenhouse",
@@ -8142,7 +8279,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 7
+   "us_jobs": 6
   },
   {
    "ats": "lever",
@@ -8202,7 +8339,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 17
+   "us_jobs": 18
   },
   {
    "ats": "workday",
@@ -8262,7 +8399,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 1
+   "us_jobs": 2
   },
   {
    "ats": "greenhouse",
@@ -8322,7 +8459,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 513
+   "us_jobs": 512
   },
   {
    "ats": "greenhouse",
@@ -8358,7 +8495,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 209
+   "us_jobs": 205
   },
   {
    "ats": "greenhouse",
@@ -8370,7 +8507,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 10
+   "us_jobs": 9
   },
   {
    "ats": "greenhouse",
@@ -8406,7 +8543,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 30
+   "us_jobs": 29
   },
   {
    "ats": "greenhouse",
@@ -8442,7 +8579,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 5
+   "us_jobs": 6
   },
   {
    "ats": "greenhouse",
@@ -8454,7 +8591,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 9
+   "us_jobs": 8
   },
   {
    "ats": "workday",
@@ -8466,7 +8603,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 5,
    "perm_certs": 0,
-   "us_jobs": 286
+   "us_jobs": 287
   },
   {
    "ats": "greenhouse",
@@ -8490,7 +8627,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 28
+   "us_jobs": 27
   },
   {
    "ats": "greenhouse",
@@ -8502,7 +8639,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 10
+   "us_jobs": 11
   },
   {
    "ats": "greenhouse",
@@ -8538,7 +8675,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 890
+   "us_jobs": 888
   },
   {
    "ats": "greenhouse",
@@ -8562,7 +8699,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 103
+   "us_jobs": 99
   },
   {
    "ats": "workday",
@@ -8586,7 +8723,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 3,
    "perm_certs": 0,
-   "us_jobs": 42
+   "us_jobs": 43
   },
   {
    "ats": "greenhouse",
@@ -8610,7 +8747,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 17
+   "us_jobs": 16
   },
   {
    "ats": "greenhouse",
@@ -8682,7 +8819,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 2,
    "perm_certs": 1,
-   "us_jobs": 154
+   "us_jobs": 159
   },
   {
    "ats": "greenhouse",
@@ -8742,7 +8879,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 1,
    "perm_certs": 1,
-   "us_jobs": 140
+   "us_jobs": 138
   },
   {
    "ats": "greenhouse",
@@ -8790,7 +8927,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 1,
    "perm_certs": 1,
-   "us_jobs": 22
+   "us_jobs": 21
   },
   {
    "ats": "greenhouse",
@@ -8838,7 +8975,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 1,
    "perm_certs": 1,
-   "us_jobs": 19
+   "us_jobs": 20
   },
   {
    "ats": "greenhouse",
@@ -8850,7 +8987,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 1,
    "perm_certs": 1,
-   "us_jobs": 38
+   "us_jobs": 37
   },
   {
    "ats": "workday",
@@ -8886,7 +9023,7 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 148
+   "us_jobs": 151
   },
   {
    "ats": "workday",
@@ -8898,7 +9035,223 @@
    "cap_exempt": 0,
    "h1b_approvals": 4,
    "perm_certs": 0,
-   "us_jobs": 6
+   "us_jobs": 7
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "hasbro",
+   "company": "Hasbro Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/hasbro/jobs",
+   "jobs": 95,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 56
+  },
+  {
+   "ats": "lever",
+   "board_id": "jumpcloud",
+   "company": "Jump Cloud",
+   "url": "https://api.lever.co/v0/postings/jumpcloud?mode=json",
+   "jobs": 34,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 3
+  },
+  {
+   "ats": "workday",
+   "board_id": "mohegan.wd1/Mohegan",
+   "company": "Mohegan Sun Tribal Gaming Authorit",
+   "url": "https://mohegan.wd1.myworkdayjobs.com/Mohegan",
+   "jobs": 194,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 192
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "murad",
+   "company": "Murad Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/murad/jobs",
+   "jobs": 1,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 1
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "panicbutton",
+   "company": "Panic Button Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/panicbutton/jobs",
+   "jobs": 4,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 4
+  },
+  {
+   "ats": "lever",
+   "board_id": "performance-architects",
+   "company": "Performance Architects Inc",
+   "url": "https://api.lever.co/v0/postings/performance-architects?mode=json",
+   "jobs": 1,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 1
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "qventus",
+   "company": "Qventus Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/qventus/jobs",
+   "jobs": 15,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 11
+  },
+  {
+   "ats": "workday",
+   "board_id": "schnucks.wd5/SchnucksCareers",
+   "company": "Schnucks",
+   "url": "https://schnucks.wd5.myworkdayjobs.com/SchnucksCareers",
+   "jobs": 250,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 41
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "tatari",
+   "company": "Tatari Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/tatari/jobs",
+   "jobs": 36,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 31
+  },
+  {
+   "ats": "workday",
+   "board_id": "yougov.wd103/YouGov_External_Careers",
+   "company": "Yougov America Inc",
+   "url": "https://yougov.wd103.myworkdayjobs.com/YouGov_External_Careers",
+   "jobs": 42,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 4,
+   "perm_certs": 0,
+   "us_jobs": 3
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "ceros",
+   "company": "Ceros Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/ceros/jobs",
+   "jobs": 3,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 2,
+   "perm_certs": 1,
+   "us_jobs": 4
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "brileysecurities",
+   "company": "B Riley Securities Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/brileysecurities/jobs",
+   "jobs": 3,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 3
+  },
+  {
+   "ats": "workday",
+   "board_id": "clearchanneloutdoor.wd5/CCO",
+   "company": "Clear Channel Outdoor Llc",
+   "url": "https://clearchanneloutdoor.wd5.myworkdayjobs.com/CCO",
+   "jobs": 121,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 109
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "healthlink",
+   "company": "Healthlink Dimensions Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/healthlink/jobs",
+   "jobs": 28,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 17
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "americanpublichealthassociation",
+   "company": "American Public Health Association",
+   "url": "https://boards-api.greenhouse.io/v1/boards/americanpublichealthassociation/jobs",
+   "jobs": 13,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 13
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "barbarian",
+   "company": "Barbarian Group Llc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/barbarian/jobs",
+   "jobs": 2,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 2
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "cultureamp",
+   "company": "Culture Amp Inc",
+   "url": "https://boards-api.greenhouse.io/v1/boards/cultureamp/jobs",
+   "jobs": 27,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 16
+  },
+  {
+   "ats": "greenhouse",
+   "board_id": "slice",
+   "company": "Slice",
+   "url": "https://boards-api.greenhouse.io/v1/boards/slice/jobs",
+   "jobs": 20,
+   "verified": "2026-11-29",
+   "cap_exempt": 0,
+   "h1b_approvals": 1,
+   "perm_certs": 1,
+   "us_jobs": 1
   }
  ]
 }
