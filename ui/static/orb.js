@@ -104,25 +104,64 @@
     } catch { /* no audio: fine */ }
   }
 
-  // ---------------------------------------------------------------- the writing scenes
-  // Entering "writing": the get-to-work clip plays once, then the writing loop takes over (same frame,
-  // so the hand-over is seamless). Leaving it: both pause (a paused video costs nothing).
-  const getVid = $("#orbGetwork"), writeVid = $("#orbWrite");
-  let sceneOn = false;
-  function showOnly(v) { for (const x of [getVid, writeVid]) if (x) x.classList.toggle("is-on", x === v); }
-  function playFrom0(v) { if (!v) return; try { v.currentTime = 0; } catch { /* fine */ } v.play().catch(() => { /* fine */ }); }
-  if (getVid) getVid.addEventListener("ended", () => { if (sceneOn) { showOnly(writeVid); playFrom0(writeVid); } });
-  function scene(on) {
-    if (on === sceneOn) return;
-    sceneOn = on;
-    if (on) {
-      if (getVid) { showOnly(getVid); playFrom0(getVid); }
-      else { showOnly(writeVid); playFrom0(writeVid); }
-    } else {
-      for (const x of [getVid, writeVid]) if (x && !x.paused) x.pause();
-      showOnly(null);
+  // ---------------------------------------------------------------- the scenes (2026-11-30)
+  // Loops: rest, write, sleep. Once: getwork -> write, doze -> sleep, wake -> whatever is wanted.
+  // Writing (the app's "writing" state): get to work once, then write. Idle for DOZE_MS with no
+  // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
+  // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
+  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake") };
+  const DOZE_MS = (window.__orbDozeMs | 0) || 90000;                        // tests may shorten it
+  const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let cur = "", ready = false, dozing = false, poked = false, dozeTimer = null;
+  function show(name) {
+    cur = name;
+    for (const [k, v] of Object.entries(V)) {
+      if (!v) continue;
+      const on = k === name;
+      v.classList.toggle("is-on", on);
+      if (!on && !v.paused) v.pause();
     }
+    const v = V[name];
+    if (!v) return;
+    try { v.currentTime = 0; } catch { /* fine */ }
+    if (reduceMotion && v.loop) return;                       // reduced motion: the loop's first frame, still
+    v.play().catch(() => { /* fine */ });
   }
+  function wanted() {
+    if (data.state === "writing") return "writing";
+    if (dozing || (data.state === "sleeping" && !poked)) return "sleeping";
+    return "rest";
+  }
+  function update() {
+    if (!ready) return;
+    if (cur === "getwork" || cur === "doze" || cur === "wake") return;   // a one-shot clip finishes first
+    const w = wanted();
+    if (w === "writing") { if (cur !== "write") show(cur === "sleep" ? "wake" : "getwork"); }
+    else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
+    else if (cur === "sleep") show("wake");
+    else if (cur !== "rest") show("rest");
+    armDoze();
+  }
+  function armDoze() {
+    clearTimeout(dozeTimer);
+    if (cur !== "rest" || dozing || data.state !== "idle" || data.bubble) return;
+    dozeTimer = setTimeout(() => { dozing = true; update(); }, DOZE_MS);
+  }
+  function wakeUp() { dozing = false; poked = data.state === "sleeping"; update(); }
+  for (const k of ["getwork", "doze", "wake"]) {
+    if (V[k]) V[k].addEventListener("ended", () => {
+      if (cur !== k) return;
+      if (k === "getwork" && wanted() === "writing") { show("write"); return; }
+      if (k === "doze" && wanted() === "sleeping") { show("sleep"); return; }
+      cur = ""; update();
+    });
+  }
+  if (V.rest) V.rest.addEventListener("loadeddata", () => {
+    if (ready) return;
+    ready = true; root.classList.add("has-scenes"); update(); report();
+  }, { once: true });
+  ball.addEventListener("pointerenter", () => { if (!dozing && cur === "rest") armDoze(); });
+  function isAsleep() { return cur === "sleep" || cur === "doze"; }
 
   // ---------------------------------------------------------------- what to show
   function L(k, f) { return (data.labels && data.labels[k]) || f; }
@@ -133,8 +172,11 @@
     const place = data.place || {};
     root.dataset.side = place.side === "left" ? "left" : "right";
     root.dataset.vert = place.vert === "down" ? "down" : "up";
+    const prevState = root.dataset.state;
     root.dataset.state = data.state || "idle";
-    scene(root.dataset.state === "writing");
+    if (prevState !== root.dataset.state && root.dataset.state !== "sleeping") poked = false;
+    if (data.state !== "idle" && data.state !== "sleeping") dozing = false;   // something happens: wake from a doze
+    update();
     const n = Number(data.count) || 0;
     badge.hidden = !n || !!data.bubble;
     badge.textContent = n > 9 ? "9+" : String(n);
@@ -192,6 +234,7 @@
   ball.addEventListener("pointercancel", endPress);
   ball.addEventListener("click", (e) => {
     if (dragged) { dragged = false; e.preventDefault(); return; }
+    if (ready && isAsleep()) { e.preventDefault(); wakeUp(); return; }      // a poke wakes it, nothing else
     if (e.detail === 0) { S.event({ kind: "open", how: "key" }); return; }     // Enter or Space
     if (e.detail >= 2) { clearTimeout(clickTimer); clickTimer = null; S.reset(); S.event({ kind: "reset" }); return; }
     clearTimeout(clickTimer);

@@ -50,13 +50,16 @@
         <path class="orb-mouth" d="M41.5 64 Q50 71.5 58.5 64" fill="none" stroke="#ffffff" stroke-width="3.6" stroke-linecap="round"/>
         <ellipse class="orb-mouth-o" cx="50" cy="66" rx="5" ry="4" fill="#1F1452" stroke="#ffffff" stroke-width="2.4"/>
       </svg>
-      <!-- the writing scenes (2026-11-30): while a resume is tailored (data-state="writing") the Orb
-           first gets to work once (takes the pen from behind its ear, draws the board over its shoulder),
-           then writes in a loop. Both clips share one frame so the hand-over is seamless. -->
-      <video class="orb-scene" id="orbGetwork" src="{{ url_for('static', filename='orb/getwork.webm') }}"
-             muted playsinline preload="auto" aria-hidden="true"></video>
-      <video class="orb-scene" id="orbWrite" src="{{ url_for('static', filename='orb/writing.webm') }}"
-             muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <!-- the Orb's scenes (2026-11-30): short transparent clips made from the owner-approved Orb
+           design. Loops: rest, write, sleep. Once: getwork (pen from behind the ear, board drawn over
+           the shoulder), doze (falls asleep), wake (poked awake). All share one frame so hand-overs are
+           seamless. ui/static/orb.js picks which one shows; without them the drawn ball shows. -->
+      <video class="orb-scene" id="orbRest" src="{{ url_for('static', filename='orb/rest.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbGetwork" src="{{ url_for('static', filename='orb/getwork.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbWrite" src="{{ url_for('static', filename='orb/writing.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbDoze" src="{{ url_for('static', filename='orb/doze.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbSleep" src="{{ url_for('static', filename='orb/sleep.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbWake" src="{{ url_for('static', filename='orb/wake.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <span class="orb-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="orb-badge" id="orbBadge" aria-hidden="true" hidden></span>
     </button>
