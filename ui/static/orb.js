@@ -156,10 +156,15 @@
       cur = ""; update();
     });
   }
-  if (V.rest) V.rest.addEventListener("loadeddata", () => {
+  function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();
-  }, { once: true });
+  }
+  // A cached clip can finish loading before this script listens, so check readyState as well.
+  if (V.rest) {
+    V.rest.addEventListener("loadeddata", scenesReady, { once: true });
+    queueMicrotask(() => { if (V.rest.readyState >= 2) scenesReady(); });   // after the whole script has set up
+  }
   ball.addEventListener("pointerenter", () => { if (!dozing && cur === "rest") armDoze(); });
   function isAsleep() { return cur === "sleep" || cur === "doze"; }
 
