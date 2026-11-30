@@ -31,12 +31,18 @@ _WORK = [
     "Trained six analysts on SQL window functions and code review, and wrote the team's style guide for queries, which new hires now read during their first week on the job.",
     "Automated the monthly board deck numbers with a tested Python job, replacing a two day spreadsheet process with a reviewed pull request that finance signs off each month.",
     "Set up on call runbooks and dashboards for the data platform, halving the time to resolve pipeline incidents and cutting repeat incidents by adding a short post review.",
+    "Profiled the slowest executive dashboard queries and added materialized views, bringing load time under ten seconds for every regional sales leader each Monday.",
+    "Mapped claims codes from three insurers into one shared schema so billing could reconcile payments without manual lookups, removing a week of month end spreadsheet work.",
 ]
+# Each role its own facts: no two bullets on a page make the same claim (filler.near_duplicate),
+# so the same sentence under two employers would be taken off the page as a repeat.
+_START = {"Acme Bank": 0, "Beacon Health": 3, "Cobalt Retail": 6, "Delta Freight": 9}
 
 
 def _role(org, title, dates, n):
+    start = _START.get(org, len(org))
     return {"org": org, "location": "Chicago, IL", "roles": [{"title": title, "dates": dates, "bullets": [
-        f"At {org}: {_WORK[(i + len(org)) % len(_WORK)]}" for i in range(n)]}]}
+        f"At {org}: {_WORK[(start + i) % len(_WORK)]}" for i in range(n)]}]}
 
 
 LONG = {

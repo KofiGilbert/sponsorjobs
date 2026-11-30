@@ -192,6 +192,9 @@ def test_the_one_page_shrink_cuts_a_figureless_bullet_before_a_figured_project_o
 def test_a_figureless_project_goes_before_a_figured_one():
     from tailoring.assembler import _shrink_once
     p = _google_profile()
+    # Three projects (two always stay, assembler.PROJECTS_MIN): the figured one is last.
+    p["projects"].insert(1, {"title": "Shelf Tracker", "bullets": [
+        "Made a phone app that logs pantry items by barcode and reminds before they expire."]})
     p["projects"].append(p["projects"].pop(0))            # the figured project is now last
     for e in p["projects"] + p["experience"]:
         for r in e.get("roles") or [e]:
@@ -199,7 +202,11 @@ def test_a_figureless_project_goes_before_a_figured_one():
     p["skills"] = {"A": "SQL"}
     trims: list = []
     assert _shrink_once(p, trims)
-    assert [x["title"] for x in p["projects"]] == ["Last-Mile Operations Simulator"]
+    assert len(p["projects"]) == 2
+    assert "Last-Mile Operations Simulator" in [x["title"] for x in p["projects"]]
+    # Two projects is the floor: the next cut is not a project.
+    assert _shrink_once(p, trims)
+    assert len(p["projects"]) == 2
 
 
 def test_a_result_in_small_numbers_counts_as_a_figure_for_the_cuts():

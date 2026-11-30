@@ -7478,8 +7478,10 @@ class WebIntake:
         points of on-time delivery ... about 10 drivers") as a repeat of its build bullet, the
         page went out with one, and saving that page wrote the loss into the saved profile
         (Kofi's Google build, 2026-11-10). A bullet comes back only under the same project, in
-        its own place, and only when it is not the same fact as one already there."""
-        from tailoring.filler import same_fact
+        its own place, and only when it is not the same claim as one already there, reworded or
+        not (``near_duplicate``: the saved page holds the TAILORED wording, so a same-words test
+        brought the original back beside its own reword, 2026-11-30)."""
+        from tailoring.filler import near_duplicate
         key = lambda p: re.sub(r"\s*\(.*$", "", str(p.get("title") or p.get("org") or "")).strip().lower()
         mine = {key(p): p for p in (self.essentials.get("projects") or []) if isinstance(p, dict)}
         back: list[str] = []
@@ -7490,7 +7492,7 @@ class WebIntake:
             have = [str(b) for b in p.get("bullets") or []]
             out = list(have)
             for n, b in enumerate(str(x) for x in mine[key(p)].get("bullets") or []):
-                if b.strip() and b not in out and not any(same_fact(b, h) for h in out):
+                if b.strip() and b not in out and not any(near_duplicate(b, h) for h in out):
                     out.insert(min(n, len(out)), b)
                     back.append(b)
             p["bullets"] = out

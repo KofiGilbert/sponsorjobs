@@ -694,6 +694,14 @@ def _terms(text: str) -> set:
 PROJECTS_MAX = 3
 PROJECTS_MAX_EXPERIENCED = 2
 EXPERIENCED_YEARS = 3.0
+# A page with a Projects section shows at least this many when the person has them (Kofi,
+# 2026-11-30): one project alone reads as a gap, so the fit trims project bullets and then job
+# bullets before it takes the page below two projects.
+PROJECTS_MIN = 2
+# A project carries at most this many bullets (1 or 2 is normal). A project is supporting
+# evidence: room the page has left goes to the jobs' staircase, never to piling bullets onto one
+# project. The project's other bullets are listed as cut to fit, with Put back.
+PROJECT_BULLETS_MAX = 2
 # Internships, co-ops, placements and the like do not count toward years of work: a student
 # with two summer internships is still early career, and their projects carry the page.
 _INTERNSHIP = re.compile(r"\b(?:intern|interns|internship|internships|co-?op|placement student|"
@@ -776,28 +784,76 @@ def _cap_projects(out: dict, source: dict, jd_terms: set, pinned=(), keep=(),
     back = {n for n, p in enumerate(projects) if put_back(p)} - chosen
     room = max(0, project_cap(source) - len(chosen))
     stay = chosen | back | set([n for n in order if n not in chosen | back][:room])
-    kept, capped = [], []
+    kept, capped, bullets_capped = [], [], []
     for n, p in enumerate(projects):
         if n in stay:
+            p, gone = _cap_project_bullets(p, jd_terms, keep)
+            bullets_capped += gone
             kept.append(dict(p, _rel=rel[n]))
         else:
             capped.append((n, p))
     out["projects"] = kept
     if report is not None:
         report["projects_capped"] = capped
+        report["project_bullets_capped"] = bullets_capped
         if capped and report.get("shown"):
             gone = {project_id(p) for _n, p in capped}
             report["shown"] = [i for i in report["shown"] if i not in gone]
 
 
+def _cap_project_bullets(p: dict, jd_terms: set, keep=()) -> tuple[dict, list]:
+    """``p`` (a copy when anything changes) holding at most ``PROJECT_BULLETS_MAX`` bullets,
+    the best for the job kept in the person's order: no bullet that restates a kept one
+    (``filler.near_duplicate``), then the most job terms, then one with a figure, then the
+    earlier. A bullet the person put back (its trim id in ``keep``) always stays. Returns
+    (project, [(label, index, text)] of the bullets left out)."""
+    from .filler import has_figure, near_duplicate
+    keep = set(keep or ())
+    gone: list = []
+    roles = p.get("roles") if isinstance(p.get("roles"), list) else None
+    out = dict(p)
+    new_roles = []
+    for r in (roles if roles is not None else [p]):
+        if not isinstance(r, dict) or not isinstance(r.get("bullets"), list):
+            new_roles.append(r)
+            continue
+        bl = list(r["bullets"])
+        label = entry_label(p, r)
+        back = [i for i, b in enumerate(bl) if trim_id("bullet", label, str(b)) in keep]
+        if len(bl) <= PROJECT_BULLETS_MAX and not any(
+                near_duplicate(str(bl[i]), str(bl[j])) for i in range(len(bl)) for j in range(i)):
+            new_roles.append(r)
+            continue
+        rank = sorted((i for i in range(len(bl)) if i not in back),
+                      key=lambda i: (-len(jd_terms & _terms(str(bl[i]))),
+                                     not has_figure(str(bl[i])), i))
+        chosen = list(back)
+        for i in rank:
+            if len(chosen) >= max(PROJECT_BULLETS_MAX, len(back)):
+                break
+            if any(near_duplicate(str(bl[i]), str(bl[j])) for j in chosen):
+                continue
+            chosen.append(i)
+        gone += [(label, i, str(bl[i])) for i in range(len(bl)) if i not in chosen]
+        new_roles.append(dict(r, bullets=[bl[i] for i in sorted(chosen)]))
+    if roles is not None:
+        out["roles"] = new_roles
+    else:
+        out = new_roles[0]
+    return out, gone
+
+
 def capped_project_trims(report: dict | None) -> list:
-    """The projects the cap left out, as cut-to-fit records (kind ``project``, Put back)."""
+    """The projects the cap left out, and the project bullets past ``PROJECT_BULLETS_MAX``, as
+    cut-to-fit records (kind ``project`` or ``bullet``, Put back)."""
     import copy
     out: list = []
     cuts = _Cuts(out, (), None)
     for n, p in (report or {}).get("projects_capped") or []:
         label = entry_label(p)
         cuts.add("project", "projects", label, label, index=n, entry=copy.deepcopy(p), cap=True)
+    for label, i, text in (report or {}).get("project_bullets_capped") or []:
+        cuts.add("bullet", "projects", label, text, index=i, cap=True)
     return out
 
 
@@ -1073,6 +1129,7 @@ def _select_with_choices(profile: dict, jd_text: str, choices: dict, max_roles: 
         shown = [i for i in shown if i not in gone]
     if report is not None:
         report["projects_capped"] = capped.get("projects_capped") or []
+        report["project_bullets_capped"] = capped.get("project_bullets_capped") or []
         applied = set()
         for i, why in excluded.items():
             if i in base_ids and why.get("rule"):
@@ -1321,6 +1378,57 @@ def _dedupe_entry_bullets(profile: dict) -> int:
         kept = dedupe_bullets(holder["bullets"])
         dropped += len(holder["bullets"]) - len(kept)
         holder["bullets"][:] = kept
+    return dropped
+
+
+def _dedupe_page_bullets(profile: dict, strict_jobs: bool = False) -> list[str]:
+    """No two bullets ANYWHERE on the page make the same claim (``filler.near_duplicate``: the
+    same fact, or the same claim reworded), in place. Read in order of weight: the jobs, most
+    recent first, then projects, then activities; the later copy goes. When the later copy is
+    its entry's only bullet, the earlier copy goes instead if its entry keeps another bullet;
+    when neither can go without emptying an entry, both stay. Returns the bullets dropped.
+
+    ``strict_jobs``: a job's bullet is dropped for another job bullet only when it is the same
+    fact (``filler.same_fact``), not merely alike in wording: the fill and the plan writer
+    already refuse a job bullet that restates its siblings, and the staircase they built is not
+    taken apart for a resemblance. Every project and activity bullet is held to the reworded
+    test against everything on the page."""
+    from .filler import near_duplicate, same_fact
+    holders: list = []
+    for _rank, _e, r in sorted(ranked_roles(profile), key=lambda x: x[0]):
+        if isinstance(r.get("bullets"), list):
+            holders.append(r["bullets"])
+    jobs = list(holders)
+
+    def alike(b, bl, x, h) -> bool:
+        if strict_jobs and any(h is j for j in jobs) and any(bl is j for j in jobs):
+            return same_fact(b, x)
+        return near_duplicate(b, x)
+    for bl, section, _label, _lead in _role_lists(profile):
+        if section != "experience" and not any(bl is h for h in holders):
+            holders.append(bl)
+    dropped: list[str] = []
+    seen: list = []                          # (holder, bullet) already on the page
+    for bl in holders:
+        i = 0
+        while i < len(bl):
+            b = bl[i]
+            twin = next(((h, x) for h, x in seen if isinstance(b, str) and isinstance(x, str)
+                         and alike(b, bl, x, h)), None)
+            if twin is None:
+                seen.append((bl, b))
+                i += 1
+                continue
+            h, x = twin
+            if len(bl) > 1:
+                dropped.append(str(bl.pop(i)))
+                continue
+            at = next((k for k, y in enumerate(h) if y is x), None)
+            if at is not None and len(h) > 1 and h is not bl:
+                dropped.append(str(h.pop(at)))
+                seen = [s for s in seen if not (s[0] is h and s[1] is x)]
+                seen.append((bl, b))
+            i += 1
     return dropped
 
 
@@ -1598,12 +1706,13 @@ def _project_cut_order(projects: list) -> list[int]:
 
 
 def _drop_project(profile: dict, cuts: "_Cuts", room: bool = False):
-    """Drop the least relevant project (``_project_cut_order``), one always staying; a project
-    the person put back or leads with is never the one. Returns a function that undoes it (the
-    cut is in ``cuts``, marked ``room`` when asked), or None when no project may go."""
+    """Drop the least relevant project (``_project_cut_order``), ``PROJECTS_MIN`` (2) always
+    staying; a project the person put back or leads with is never the one. Returns a function
+    that undoes it (the cut is in ``cuts``, marked ``room`` when asked), or None when no project
+    may go."""
     import copy
     projects = profile.get("projects") or []
-    if len(projects) <= 1:
+    if len(projects) <= PROJECTS_MIN:
         return None
     idx = next((i for i in _project_cut_order(projects) if isinstance(projects[i], dict)
                 and not projects[i].get("_lead")
@@ -1674,8 +1783,8 @@ def _shrink_once(profile: dict, trims: list | None = None, keep=None,
             return True
 
     # 2. PROJECTS BEFORE JOBS (Kofi, 2026-11-24): the projects past the cap are already out
-    # (``_cap_projects``); next the least relevant project goes (one always stays), then project
-    # bullets down to one each, and only then an experience bullet. The project is marked
+    # (``_cap_projects``); next the least relevant project goes (``PROJECTS_MIN``, two, always
+    # stay), then project bullets down to one each, and only then an experience bullet. The project is marked
     # ``room``: when the jobs cannot use all the room it made (their material runs dry), the
     # restore pass at the end puts it back if it fits, so the page is never left short for it.
     if _drop_project(profile, cuts, room=True):
@@ -2992,7 +3101,7 @@ def _make_room(profile: dict, cuts: "_Cuts", order: list, older_roles: bool = Tr
     the order Kofi set (2026-11-06): (1) an older role's bullets beyond two, oldest role first
     (skipped with ``older_roles`` off, for the strict staircase's own steps); (2) a project's
     bullets beyond one, last project first; (3) a skills line beyond the template's minimum
-    (``SKILL_LINES_FLOOR``); then (4) the least relevant project, one always staying, and (5) a
+    (``SKILL_LINES_FLOOR``); then (4) the least relevant project, ``PROJECTS_MIN`` staying, and (5) a
     project's figured bullets beyond one. The oldest role keeps ``OLDEST_FLOOR`` bullets (Kofi, 2026-11-10:
     it used to go down to one). Never a whole role, never the summary, never type or margins. The cut is recorded in ``cuts`` (Put
     back, marked ``room`` so ``_restore_room`` can try it again at the end) and a cut the
@@ -3049,8 +3158,8 @@ def _make_room(profile: dict, cuts: "_Cuts", order: list, older_roles: bool = Tr
                 skills.update(before)
                 forget(rec)
             return undo
-    # (4) Projects before jobs (Kofi, 2026-11-24): the least relevant project goes (one always
-    # stays), then (5) a project's figured bullets beyond one, before a role's step is given up.
+    # (4) Projects before jobs (Kofi, 2026-11-24): the least relevant project goes (two always
+    # stay), then (5) a project's figured bullets beyond one, before a role's step is given up.
     u = _drop_project(profile, cuts, room=True)
     if u:
         return u
@@ -3224,6 +3333,9 @@ def assemble_cv(
     fact_anchor = normalize_profile(facts) if isinstance(facts, dict) else _cp.deepcopy(full_profile)
     fact_fixes: list = restore_facts(full_profile, fact_anchor, where="build") if facts else []
     _dedupe_entry_bullets(full_profile)      # one fact, one bullet, per entry
+    # ...and one claim, one bullet, across the person's whole material (a project that restates
+    # a job's bullet, reworded or not, loses that bullet before anything is measured).
+    _dedupe_page_bullets(full_profile, strict_jobs=True)
     # A Skills line shows skills: no degree, certification or years of experience, no "BI"
     # beside "Power BI", no "CI" and "CD" for CI/CD (tailoring/linefit.clean_skill_block).
     # At most ``skill_cap`` Skills lines (linefit.SKILL_LINES_MAX unless the template's manifest
@@ -3449,6 +3561,25 @@ def assemble_cv(
             bullet_notes = list(dict.fromkeys(list(bullet_notes) + list(notes3)))
             if more:
                 result = polish(result)
+
+    # ONE CLAIM, ONE BULLET, PAGE-WIDE (Kofi, 2026-11-30): the passes above each check a bullet
+    # against its own entry, so a reword, a put-back saved bullet or a polish could still leave
+    # the same claim twice on the page ("Built an open-source job-hunt app that tailors resumes"
+    # beside "Built an open-source job-hunt app ... that compares a resume to each posting's
+    # keywords"). The later copy goes; a page that comes out short is filled once more and
+    # checked again.
+    if result and result.ok and result.pages == 1 and _dedupe_page_bullets(used, strict_jobs=True):
+        result = compile_tex(render_cv(preamble, used, sections, probe=True, headings=headings),
+                             workdir, jobname=f"{jobname}-dedupe")
+        if (result.ok and result.pages == 1 and result.fill_ratio is not None
+                and result.fill_ratio < FILL_GOAL):
+            result, more, more_notes = fill_page(result)
+            added += more
+            bullet_notes = list(dict.fromkeys(list(bullet_notes) + list(more_notes)))
+            if _dedupe_page_bullets(used, strict_jobs=True):
+                result = compile_tex(render_cv(preamble, used, sections, probe=True,
+                                               headings=headings),
+                                     workdir, jobname=f"{jobname}-dedupe")
 
     # The grow, fill and restore passes compile under side jobnames (-full, -fill, -restore).
     # Whatever won must also exist under the REAL jobname, because that is the file the app serves (/api/cv.pdf?job=...);

@@ -734,6 +734,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   jobs' staircase (5, 4, 3, 2) first. A project the person names in the chat ("use these 4
   projects"), adds from GitHub, switches on, or puts back stays past the cap
   (tailoring/assembler.py `project_cap`, `_cap_projects`, `_shrink_once`).
+- 2026-11-30: **At least 2 projects, at most 2 bullets each, no claim twice.** A page with a
+  Projects section shows at least 2 when the person has 2 or more (the most relevant to the job);
+  the fit trims project bullets, then job bullets, but never takes the page below 2 projects
+  (`PROJECTS_MIN`). A project carries at most 2 bullets (`PROJECT_BULLETS_MAX`); the rest are in
+  "cut to fit" with Put back, and spare room goes to the jobs' staircase. No two bullets anywhere
+  on the page may make the same claim, reworded or not (tailoring/filler.py `near_duplicate`,
+  assembler `_dedupe_page_bullets`). Seen: one project with four bullets, two of them the other
+  two reworded, while the person had nine repositories.
 - 2026-11-25: **Recorded interview: full-window stage, device choice, less text** (owner: "do they
   squeeze the video in the middle like we have, or use the entire screen?", "every text must earn
   its place"). The session (device check to All done) left the 880px card for one stage that fills
