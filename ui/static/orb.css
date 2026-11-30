@@ -168,8 +168,8 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
    one frame; the view keeps the ball at about the drawn ball's size. --scene-w/h are set below. */
 .orb-scene { display: none; position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain;
   pointer-events: none; }
-/* shared frame 864x814 px, ball ~316 px across: 164x155 keeps the ball near the drawn ball's ~60 px */
-.orb-root { --scene-w: 164px; --scene-h: 155px; }
+/* shared frame 794x690 px, ball ~316 px across: 151x131 keeps the ball near the drawn ball's ~60 px */
+.orb-root { --scene-w: 151px; --scene-h: 131px; }
 .orb-root.has-scenes .orb { width: var(--scene-w); height: var(--scene-h); }
 .orb-root.has-scenes .orb-scene.is-on { display: block; }
 .orb-root.has-scenes .orb-ball,
