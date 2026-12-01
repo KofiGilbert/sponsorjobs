@@ -52,10 +52,11 @@
       </svg>
       <!-- the Orb's scenes (2026-11-30): short transparent clips made from the owner-approved Orb
            design. Loops: rest, write, sleep. Once: getwork (pen from behind the ear, board drawn over
-           the shoulder), doze (falls asleep), wake (poked awake). All share one frame so hand-overs are
+           the shoulder), putaway (the same moves backwards when the work ends), doze (falls asleep), wake (poked awake). All share one frame so hand-overs are
            seamless. ui/static/orb.js picks which one shows; without them the drawn ball shows. -->
       <video class="orb-scene" id="orbRest" src="{{ url_for('static', filename='orb/rest.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbGetwork" src="{{ url_for('static', filename='orb/getwork.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbPutaway" src="{{ url_for('static', filename='orb/putaway.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbWrite" src="{{ url_for('static', filename='orb/writing.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbDoze" src="{{ url_for('static', filename='orb/doze.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbSleep" src="{{ url_for('static', filename='orb/sleep.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>

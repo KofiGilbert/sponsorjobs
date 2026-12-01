@@ -105,11 +105,11 @@
   }
 
   // ---------------------------------------------------------------- the scenes (2026-11-30)
-  // Loops: rest, write, sleep. Once: getwork -> write, doze -> sleep, wake -> whatever is wanted.
+  // Loops: rest, write, sleep. Once: getwork -> write, putaway -> rest, doze -> sleep, wake -> whatever is wanted.
   // Busy (the app's "writing", "working" or "thinking" state): get to work once, then write. Idle for DOZE_MS with no
   // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
   // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
-  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch") };
+  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), putaway: $("#orbPutaway"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch") };
   const DOZE_MS = (window.__orbDozeMs | 0) || 90000;                        // tests may shorten it
   // (2026-11-30, Kofi) idle life: now and then, while resting, he unfolds an arm and scratches his head
   const SCRATCH_MIN = (window.__orbScratchMs | 0) || 25000, SCRATCH_SPREAD = 25000;
@@ -139,15 +139,38 @@
   }
   function update() {
     if (!ready) return;
-    if (cur === "getwork" || cur === "doze" || cur === "wake") return;   // a one-shot clip finishes first
+    if (cur === "getwork" || cur === "putaway" || cur === "doze" || cur === "wake") return;   // a one-shot clip finishes first
     if (cur === "scratch" && wanted() !== "writing") return;                // a scratch finishes first (work interrupts it)
     const w = wanted();
+    if (w !== "writing" && cur === "write" && V.putaway) { putAwaySoon(); return; }   // the work ended: put away first
     if (w === "writing") { if (cur !== "write") show(cur === "sleep" ? "wake" : "getwork"); }
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
     else if (cur !== "rest") show("rest");
     armDoze();
     armScratch();
+  }
+  // (2026-12-01, Kofi) put away: when the work ends he flips the board back over his head, puts the pen
+  // behind his ear and folds his arms (get-to-work played backwards), instead of a cut to rest. He first
+  // finishes the writing pass: the clip starts only where writing.webm is in its first frame's pose (same
+  // gaze, no tongue), so there is no jump; at most about 7.3 s after the work ends. PUT_AT: those moments
+  // in writing.webm, in seconds (mid-loop poses differ in gaze or show the tongue, measured 2026-12-01).
+  const PUT_AT = [[0, 0.26], [7.58, 99]];
+  let putWait = false;
+  function putAwaySoon() {
+    if (putWait) return;
+    putWait = true;
+    const v = V.write;
+    const go = () => { putWait = false; if (cur === "write" && wanted() !== "writing") show("putaway"); };
+    const guard = setTimeout(go, 9000);                     // a hidden view may stop giving frames
+    const tick = () => {
+      if (!putWait) return;
+      if (cur !== "write" || wanted() === "writing") { putWait = false; clearTimeout(guard); return; }   // work came back
+      const t = v.currentTime;
+      if (v.paused || PUT_AT.some(([a, b]) => t >= a && t <= b)) { clearTimeout(guard); go(); return; }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else setTimeout(tick, 40);
+    };
+    tick();
   }
   function armScratch() {
     clearTimeout(scratchTimer);
@@ -163,10 +186,15 @@
     dozeTimer = setTimeout(() => { dozing = true; update(); }, DOZE_MS);
   }
   function wakeUp() { dozing = false; poked = data.state === "sleeping"; update(); }
-  for (const k of ["getwork", "doze", "wake"]) {
+  for (const k of ["getwork", "putaway", "doze", "wake"]) {
     if (V[k]) V[k].addEventListener("ended", () => {
       if (cur !== k) return;
       if (k === "getwork" && wanted() === "writing") { show("write"); return; }
+      if (k === "getwork" && V.putaway) { show("putaway"); return; }   // the work ended mid get-to-work: same pose, put away
+      if (k === "putaway") {
+        if (wanted() === "writing") { show("getwork"); return; }       // work came back: same pose, get to work again
+        show("rest"); update(); return;                                // ends in the rest pose; update dozes if due
+      }
       if (k === "doze" && wanted() === "sleeping") { show("sleep"); return; }
       cur = ""; update();
     });
