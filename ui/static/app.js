@@ -1431,6 +1431,8 @@
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
     // (2026-11-26, the owner) the bar names the same item the pointer is on
     if (needs && g && g.label) return needsLine(needs, g.label);
+    // (2026-12-01) the job page, the form not open yet: the pointer is on Apply, and the bar says so
+    if (!needs && !filled && g && g.where === "start") return T("fill.startHere", "This is the job page. Click Apply to start your application");
     if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)
                               : T("fill.doneNone", "Nothing new to fill here");
     return T("fill.doneSome", "Filled {f} of {t}. {n} need you").replace("{f}", filled).replace("{t}", filled + needs).replace("{n}", needs);

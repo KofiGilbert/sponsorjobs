@@ -388,6 +388,28 @@ async function run(o) {
     assert(retry.walked === 1 && v.fugitive === "No", "tried again when asked " + JSON.stringify([retry, v]));
   }
 
+  // ---- (2026-12-01, a Workday job page) Apply on a page with no form is the START of the
+  // application: the pointer says so, never "Your turn: check and submit", and Apply is not
+  // outlined as the site's Submit. A real one-page form whose button says Apply still rests on it.
+  {
+    const b = await chromium.launch();
+    const page = await b.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.setContent(`<header><input type="text" placeholder="Search jobs"></header>
+      <main><h1>Example Analyst</h1><button id="apply">Apply</button><p>${"About the role. ".repeat(80)}</p></main>`);
+    await page.evaluate(CORE); await page.evaluate(POINTER);
+    const end = await page.evaluate("(async () => window.TailorAutofill.guideEnd())()");
+    await page.waitForTimeout(500);
+    const st = await page.evaluate("window.TailorPointer.state()");
+    const outlined = await page.evaluate("!!document.querySelector('#apply.tailor-submit-hint')");
+    await page.setContent(`<form><label>Full name <input id="n" type="text" value="Avery Example"></label><button id="apply2">Apply</button></form>`);
+    await page.evaluate(CORE); await page.evaluate(POINTER);
+    const end2 = await page.evaluate("(async () => window.TailorAutofill.guideEnd())()");
+    await b.close();
+    assert(end.where === "start" && st && st.label === "Click Apply to start your application", "job page: start, not submit " + JSON.stringify([end, st]));
+    assert(!outlined, "Apply on a job page is not outlined as Submit");
+    assert(end2.where === "submit", "a form's own Apply still rests as Submit " + JSON.stringify(end2));
+  }
+
   // ---- reduced motion: no glide, still in order ---------------------------------------------
   const rr = await run({ reduced: true });
   const fm = rr.moves.filter((m) => /^(Clicking|Needs you)/.test(m.label));
