@@ -488,7 +488,14 @@ async function createWindow() {
 
   win.on("resize", () => { layoutPane(); if (orb) orb.layout(); });
   win.webContents.on("zoom-changed", () => setTimeout(() => { layoutPane(); if (orb) orb.layout(); }, 50));
-  win.webContents.on("did-start-loading", () => { if (orb) orb.set({ visible: false }); });
+  // Hide the Orb only while the app page itself navigates (a reload). "did-start-loading" also
+  // fired for frames inside the page (the resume's PDF preview), and the page never re-sent
+  // "visible" (it dedupes), so the Orb vanished after every build (2026-12-01).
+  win.webContents.on("did-start-navigation", (e, url, inPlace, isMain) => {
+    const main = e && typeof e.isMainFrame === "boolean" ? e.isMainFrame : isMain;
+    const same = e && typeof e.isSameDocument === "boolean" ? e.isSameDocument : inPlace;
+    if (main && !same && orb) orb.set({ visible: false });
+  });
   // The session cookie goes in before the app page loads, so its first request already has it.
   await session.defaultSession.cookies.set(originGuard.sessionCookie(SERVER, PORT, SESSION_TOKEN));
   await win.loadURL(SERVER + "/");
