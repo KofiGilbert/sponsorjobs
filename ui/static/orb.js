@@ -205,6 +205,22 @@
     if (wanted() === "rest") { show("rest"); armScratch(); }
     else { cur = "rest"; update(); }                                        // dozing: from rest into the doze clip
   });
+  // (2026-12-01, Kofi) "the filling started before the orb grabbed its pen and board": Autofill asks
+  // (orb_view.whenWriting) and waits for this before its first visible change. True once he is in
+  // the writing loop; false at once when there is nothing to wait for (no scenes, reduced motion);
+  // false after ms, or when the app has not called him busy within GRACE (it never will).
+  const GRACE = 1500;
+  window.__orbWhenWriting = (ms) => new Promise((resolve) => {
+    if (!ready || reduceMotion || !V.write || !V.getwork) { resolve(false); return; }
+    const t0 = Date.now(), cap = Math.max(0, Number(ms) || 0);
+    const tick = () => {
+      if (cur === "write") { resolve(true); return; }
+      const busy = wanted() === "writing" || cur === "getwork" || cur === "wake";
+      if (Date.now() - t0 >= cap || (!busy && Date.now() - t0 >= GRACE)) { resolve(false); return; }
+      setTimeout(tick, 80);
+    };
+    tick();
+  });
   function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();

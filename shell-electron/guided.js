@@ -106,6 +106,9 @@ async function walk(deps) {
     // what the site already put in the boxes we fill goes in one quick reset: the form looks empty,
     // then each box is filled once, in order (never a visible delete then type)
     if (round === 0) {
+      // (2026-12-01, Kofi) the Orb is the one filling: the first visible change waits until his pen
+      // is on the board (deps.ready, capped by the caller); the page was read and planned meanwhile
+      if (deps.ready) { try { await deps.ready(); } catch (e) { /* never in the fill's way */ } }
       for (const c of ctxs) {
         const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && ctxOf(r) === c);
         if (mine.length) await c.js(`window.TailorAutofill.resetBoxes(${q(mine)})`, 4000);

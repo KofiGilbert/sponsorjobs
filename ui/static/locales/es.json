@@ -2170,6 +2170,7 @@
   "fill.details": "Detalles",
   "fill.doneAll": "{f} rellenados. Revísalo y envíalo en el sitio",
   "fill.doneNone": "Nada nuevo que rellenar aquí",
+  "fill.reading": "Leyendo la página…",
   "fill.startHere": "Esta es la página del empleo. Haz clic en Aplicar para empezar tu solicitud",
   "fill.doneSome": "{f} de {t} rellenados. {n} te necesitan",
   "fill.needsAt": "Te necesita: {q} ({i} de {n})",

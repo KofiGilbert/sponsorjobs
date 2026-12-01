@@ -1275,12 +1275,15 @@ function forgetWalk(url) {
   for (const m of [_walkDone, _walkAsked]) for (const k of [...m.keys()]) if (k.endsWith(where)) m.delete(k);
 }
 const _walkAsked = new Map();          // the boxes the walk left for the person, per page
+// (2026-12-01) the longest the walk waits for the Orb to reach his writing pose (get-to-work is 6 s)
+const ORB_READY_MS = 7000;
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
   const pkey = finishRules.planKey(recordId, url);
   return guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
     frames: walkFrames || [],
     alive: () => !wc.isDestroyed(),
+    ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
