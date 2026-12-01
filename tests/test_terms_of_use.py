@@ -36,6 +36,9 @@ def A(tmp_path, monkeypatch):
     monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
     import ui.app as mod
     importlib.reload(mod)
+    # the portal ladder's own mode: the agent on, applying under the alias it reads
+    # (tests/test_signin_handover.py pins when that is; with the person's own email it is off)
+    monkeypatch.setattr(mod, "_portal_ladder_on", lambda host: True)
     monkeypatch.setattr(mod, "_saved_identity", lambda: {"name": "Test Person", "email": "test@example.com"})
     return mod, mod.app.test_client()
 

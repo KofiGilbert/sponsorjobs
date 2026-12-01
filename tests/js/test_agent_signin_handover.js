@@ -66,7 +66,7 @@ function setup(first, onClick, brain, o) {
   const P = { page: first, clicks: [], ticked: false, lit: [], said: [], polls: 0, opened: [], handing: "" };
   const look = () => { if (P.handing) { P.polls++; if (o.onPoll) o.onPoll(P); } };
   const wc = {
-    getURL: () => URL1, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
+    getURL: () => o.url || URL1, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
     reload: () => {}, navigationHistory: { canGoBack: () => false },
     executeJavaScript: async (expr) => {
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
@@ -86,7 +86,7 @@ function setup(first, onClick, brain, o) {
       if (expr.includes("TailorAgent.view(")) {
         look();
         const page = P.ticked ? P.page.replace("checked=false", "checked=true") : P.page;
-        return { text: "URL: " + URL1 + "\n" + page };
+        return { text: "URL: " + (o.url || URL1) + "\n" + page };
       }
       if (expr.includes("resumeInputOpen")) return false;
       if (expr.includes("TailorAgent.element(")) {
@@ -97,7 +97,7 @@ function setup(first, onClick, brain, o) {
       if (expr.includes("TailorAgent.act(")) {
         const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
         if (a.op === "click") { P.clicks.push(a.index + ":" + (/^Title: (.*)$/m.exec(P.page) || [])[1]); const next = onClick(a.index, P); if (next) P.page = next; }
-        if (a.op === "type") P.typed = (P.typed || 0) + 1;
+        if (a.op === "type") { P.typed = (P.typed || 0) + 1; (P.texts = P.texts || []).push(a.index + ":" + (a.placeholder ? "{{" + a.placeholder + "}}" : a.text)); }
         return { ok: true, note: "", changed: true };
       }
       return true;
@@ -121,13 +121,18 @@ function setup(first, onClick, brain, o) {
       gets.push(p);
       if (p.startsWith("/api/autoapply/agent/parked")) return { ok: true, parked: [] };
       if (p.startsWith("/api/inbox/status")) return { configured: o.mailbox !== false };
-      if (p.startsWith("/api/autoapply/agent/portal-account")) return { ok: true, exists: true, confirmed: false, known_account: !!o.known };
+      if (p.startsWith("/api/autoapply/agent/portal-account")) {
+        if (o.agentOff) return { ok: true, exists: false, confirmed: false, known_account: false, person_accounts: true, agent_on: false };
+        return Object.assign({ ok: true, exists: true, confirmed: false, known_account: !!o.known, email: o.email || "" },
+                             o.mailReadable === undefined ? {} : { mail_readable: o.mailReadable }, o.person ? { person_signin: true } : {},
+                             o.own === undefined ? {} : { person_accounts: !!o.own, apply_email: o.applyEmail || "" });
+      }
       return { hosts: [HOST] };
     },
     postApp: async (p, b) => {
       posts.push([p, b]);
       if (p === "/api/autoapply/agent/step") return brain(P, b, posts);
-      if (p === "/api/autoapply/agent/portal-account") return b.confirm ? { ok: true, confirmed: true } : { ok: true, created: o.created !== false };
+      if (p === "/api/autoapply/agent/portal-account") return b.confirm ? { ok: true, confirmed: true } : b.person ? { ok: true, person_signin: true } : { ok: true, created: o.created !== false };
       if (p === "/api/autoapply/agent/ask") return { ok: false, reason: "stopped" };
       return { ok: true };
     },
@@ -318,6 +323,156 @@ const SIGNIN_LINE = "Sign in to your Acme account and I'll carry on.";
     const r = await agent.run(10, { url: URL1, company: "Acme" });
     assert(r.parked && parkMsg(posts) === "Acme emailed you a code. Type it on the page, then press Continue.", parkMsg(posts));
     assert(!posts.some(([p]) => p === "/api/inbox/await"), "the inbox is never asked");
+  }
+  // ---- 9. (2026-12-01, U.S. Bank) an inbox that cannot read the account's email ---------------
+  // The SponsorJobs alias is connected, the portal account is the person's own Gmail: a reset
+  // mail would go where the app cannot read. No reset, no wait: the sign-in is the person's,
+  // with Forgot password named as theirs and where its email goes.
+  const MAIL = "person@example.com";
+  const SIGN2 = [{ op: "type", index: 4, placeholder: "portal_email", sensitive: true, text: "(secret)" },
+                 { op: "type", index: 5, placeholder: "portal_password", sensitive: true, text: "(secret)" }, { op: "click", index: 6 }];
+  const badSignin = SIGNIN_ONLY.replace("Sign In\n[4]", "Sign In\nError: Invalid credentials\n[4]");
+  const FORGOT = "Title: Forgot Password\n" + HEAD + "Forgot Password\n[4]<input type=text label=\"Email Address\" value=\"\" required>\n[5]<button role=button>Reset Password</button>\n[End of page]";
+  const onSign = (i, P) => (title(P) === "Sign In" && i === 6 ? badSignin : title(P) === "Sign In" && i === 8 ? FORGOT : "");
+  {
+    const brain = (P) => (title(P) === "My Information" || title(P) === "Forgot Password" ? stop() : ok(SIGN2));
+    const { agent, posts, progress, P } = setup(SIGNIN_ONLY, onSign, brain,
+      { mailbox: true, mailReadable: false, email: MAIL, onPoll: (P) => { if (P.handing === "sign_in" && P.polls >= 2) P.page = INSIDE; } });
+    await agent.run(11, { url: URL1, company: "Acme" });
+    assert(!P.clicks.some((c) => c.startsWith("8:")) && title(P) === "My Information", "no Forgot password, the person signed in: " + P.clicks.join(", ") + " " + title(P));
+    const line = SIGNIN_LINE + A.forgotLine(MAIL);
+    assert(line === "Sign in to your Acme account and I'll carry on. If you don't know the password, use Forgot password: the email goes to " + MAIL + ".", line);
+    assert(guides(progress).some((x) => x.message === line), "the line names Forgot password and the person's own inbox: " + JSON.stringify(guides(progress).map((x) => x.message)));
+    assert(!posts.some(([p]) => p === "/api/inbox/await") && !progress.some((x) => /Waiting for the site's email/.test(x.message || "")), "never waits for mail it cannot read");
+    const marked = posts.filter(([p, b]) => p === "/api/autoapply/agent/portal-account" && b && b.person);
+    assert(marked.length === 1 && marked[0][1].host === HOST && Object.keys(marked[0][1]).sort().join() === "host,person", "the saved password marked stale, nothing else sent: " + JSON.stringify(marked));
+  }
+  {
+    // an inbox that reads the account's own address: the reset path as before
+    const brain = (P) => (title(P) === "Forgot Password" || title(P) === "My Information" ? stop() : ok(SIGN2));
+    const { agent, posts, progress, P } = setup(SIGNIN_ONLY, onSign, brain, { mailbox: true, mailReadable: true, email: MAIL });
+    await agent.run(12, { url: URL1, company: "Acme" });
+    assert(P.clicks.some((c) => c === "8:Sign In") && title(P) === "Forgot Password", "Forgot password still used when the inbox reads it: " + P.clicks.join(", "));
+    assert(!guides(progress).length && !posts.some(([p, b]) => p === "/api/autoapply/agent/portal-account" && b && b.person), "no handover, nothing marked");
+  }
+  {
+    // the site asks to verify the account by email, the inbox cannot read it: a plain pause
+    const VERIFY = SIGNIN_ONLY.replace("Sign In\n[4]", "Sign In\nAn email has been sent to you. Please verify your account.\n[4]");
+    const { agent, posts } = setup(VERIFY, () => "", () => stop(), { mailbox: true, mailReadable: false, email: MAIL });
+    const r = await agent.run(13, { url: URL1, company: "Acme" });
+    assert(r.parked && parkMsg(posts) === "Acme emailed you a link to verify your account. Open it, then press Continue.", parkMsg(posts));
+    assert(!posts.some(([p]) => p === "/api/inbox/await"), "the inbox is never asked");
+  }
+  {
+    // the person signed in here themselves last time: handed over at once, the stale password never typed
+    const brain = (P) => (title(P) === "My Information" ? stop() : ok(SIGN2));
+    const { agent, progress, P } = setup(SIGNIN_ONLY, onSign, brain,
+      { person: true, onPoll: (P) => { if (P.handing === "sign_in" && P.polls >= 2) P.page = INSIDE; } });
+    await agent.run(14, { url: URL1, company: "Acme" });
+    assert(!P.typed && !P.clicks.length && title(P) === "My Information", "nothing typed or clicked: " + P.typed + " " + P.clicks.join(", "));
+    assert(guides(progress).length === 1 && guides(progress)[0].message === SIGNIN_LINE, "handed over with the plain line");
+  }
+  {
+    // the brain itself reaches for Forgot password: held, and the sign-in handed over
+    let n = 0;
+    const brain = (P) => (title(P) === "My Information" || ++n > 6 ? stop() : ok([{ op: "click", index: 8 }]));
+    const { agent, progress, P } = setup(SIGNIN_ONLY, onSign, brain,
+      { mailbox: true, mailReadable: false, email: MAIL, onPoll: (P) => { if (P.handing === "sign_in" && P.polls >= 2) P.page = INSIDE; } });
+    await agent.run(16, { url: URL1, company: "Acme" });
+    assert(!P.clicks.some((c) => c.startsWith("8:")), "the Forgot click was held: " + P.clicks.join(", "));
+    assert(guides(progress).some((x) => x.message === SIGNIN_LINE + A.forgotLine(MAIL)) && title(P) === "My Information", "handed over, then on: " + title(P));
+  }
+  // ---- 10. (2026-12-01, the owner) Autofill fills applications only --------------------------
+  // With the agent off (the shipped default: only Autofill's finish runs) a sign-in, sign-up or
+  // verify-email wall stops the run at once: nothing typed into the form, no Sign In / Create
+  // Account / Forgot password pressed, no portal account, no mail wait. One plain line.
+  const FIRST = "Sign in or create your Acme account first, then press Autofill.";
+  const portalPosts = (posts) => posts.filter(([p, b]) => p === "/api/autoapply/agent/portal-account" && b && (b.create || b.rotate));
+  const CHOOSER = "Title: Careers\n[Start of page]\n[1]<a>Skip to main content</a>\n[2]<button>Sign In</button>\n[3]<button>Close</button>\nSign In\n"
+    + "[4]<button>Sign in with Google</button>\n[5]<button>Sign in with email</button>\nDon't have an account?\n[6]<button>Create Account</button>\n[End of page]";
+  const JOB = "Title: Analyst\n[Start of page]\n[1]<a>Skip to main content</a>\n[2]<button>Sign In</button>\n[3]<button>Search for Jobs</button>\nAnalyst\n"
+    + "[4]<button role=button>Apply</button>\nAbout the role\n[End of page]";
+  const VERIFYPG = "Title: Verify\n[Start of page]\n[1]<button>Sign In</button>\nPlease verify your account. An email has been sent to you.\n[End of page]";
+  const LOGIN_URL = "https://" + HOST + "/en-US/Careers/login";
+  assert(A.autofillFirstLine("Acme") === FIRST && A.autofillFirstLine("") === "Sign in or create your account first, then press Autofill.", A.autofillFirstLine("Acme"));
+  assert(A.signinWall(CHOOSER, URL1) && A.signinWall(SIGNIN, URL1) && A.signinWall(create(), URL1) && A.signinWall(VERIFYPG, URL1), "the walls");
+  assert(A.signinWall(JOB, LOGIN_URL) && !A.signinWall(JOB, URL1) && !A.signinWall(INSIDE, LOGIN_URL), "the /login page is one; the job page and the application are not");
+  assert(A.authAction({ op: "click", index: 2 }, "[2]<button>Sign In</button>") && A.authAction({ op: "click", index: 5 }, "[5]<button>Sign in with email</button>")
+    && A.authAction({ op: "click", index: 8 }, "[8]<button>Forgot your password?</button>") && A.authAction({ op: "type", index: 5 }, "[5]<input type=password label=\"Password\" value=\"\">")
+    && !A.authAction({ op: "click", index: 4 }, "[4]<button role=button>Apply</button>") && !A.authAction({ op: "type", index: 4 }, "[4]<input type=text label=\"First Name\" value=\"\">"), "the actions that are the person's");
+  const offRun = async (rid, page, brain, o) => {
+    const ctx = setup(page, (i, P) => (i === 4 && title(P) === "Analyst" ? CHOOSER : ""), brain || (() => ok(TYPE3.concat([{ op: "click", index: 8 }]))), o);
+    const r = await ctx.agent.run(rid, Object.assign({ url: (o && o.url) || URL1, company: "Acme" }, (o && o.runOpts) || {}));
+    return Object.assign(ctx, { r });
+  };
+  const offChecks = (c, what) => {
+    const last = c.progress[c.progress.length - 1] || {};
+    assert(c.r.reason === "sign-in" && last.state === "stopped" && last.message === FIRST, what + ": stopped with the line: " + JSON.stringify(c.r) + " " + last.message);
+    assert(!portalPosts(c.posts).length, what + ": no portal account");
+    assert(!c.P.typed && !c.P.clicks.length, what + ": nothing typed or pressed: " + JSON.stringify(c.P.texts) + " " + c.P.clicks.join(", "));
+    assert(!c.posts.some(([p]) => p === "/api/inbox/await") && !guides(c.progress).length, what + ": no mail wait, no waiting on the person");
+    const ev = stopEvents(c.posts).pop() || {};
+    assert(ev.type === "sign_in_wall" && ev.reason === FIRST, what + ": logged: " + JSON.stringify(ev));
+  };
+  {
+    // Autofill's finish (agent off), at Workday's sign-in dialog, at its /login page, at a create form, at a verify page
+    const fin = { finish: true, resume: { entry: null, state: null, samePage: true } };
+    let c = await offRun(30, CHOOSER, null, { runOpts: fin });
+    offChecks(c, "sign-in dialog");
+    assert(c.P.lit.includes(5) && c.P.said.includes("Sign in or create your account here"), "the pointer on its way in: " + JSON.stringify({ lit: c.P.lit, said: c.P.said }));
+    assert(!steps(c.posts).length, "no AI step at a wall");
+    c = await offRun(31, SIGNIN, null, { runOpts: fin, url: LOGIN_URL });
+    offChecks(c, "/login");
+    assert(c.P.lit.includes(4), "pointed at the form: " + JSON.stringify(c.P.lit));
+    c = await offRun(32, create(), null, { runOpts: fin, workday: true });
+    offChecks(c, "create-account form");
+    c = await offRun(33, VERIFYPG, null, { runOpts: fin });
+    offChecks(c, "verify-email page");
+  }
+  {
+    // the engine says the agent is off (no finish flag): the same
+    const c = await offRun(34, SIGNIN, null, { agentOff: true });
+    offChecks(c, "agent off");
+  }
+  {
+    // on the job page the AI reaches for the header Sign In: never pressed, stopped
+    const c = await offRun(35, JOB, () => ok([{ op: "click", index: 2 }]), { runOpts: { finish: true, resume: { entry: null, state: null, samePage: true } } });
+    offChecks(c, "header Sign In");
+    assert(steps(c.posts).length === 1, "one AI step, then the stop");
+  }
+  {
+    // Apply on the job page opens the sign-in dialog: Apply is fine, the dialog stops the run
+    const c = await offRun(36, JOB, (P) => (title(P) === "Analyst" ? ok([{ op: "click", index: 4 }]) : ok([{ op: "click", index: 5 }])),
+      { runOpts: { finish: true, resume: { entry: null, state: null, samePage: true } } });
+    const last = c.progress[c.progress.length - 1] || {};
+    assert(c.P.clicks.join() === "4:Analyst" && last.message === FIRST && !portalPosts(c.posts).length, "Apply pressed, then stopped at the dialog: " + c.P.clicks.join(", ") + " " + last.message);
+  }
+  {
+    // the agent on, the alias read: the ladder as before (account made, saved sign-in typed)
+    const brain = (P) => (title(P) === "My Information" ? stop() : ok(SIGN2));
+    const { agent, posts, progress, P } = setup(SIGNIN_ONLY, (i, P) => (i === 6 ? INSIDE : ""), brain, { own: false, mailbox: true, mailReadable: true });
+    await agent.run(37, { url: URL1, company: "Acme" });
+    assert(portalPosts(posts).length === 1 && !guides(progress).length && P.clicks.join() === "6:Sign In" && title(P) === "My Information",
+      "the ladder unchanged: " + JSON.stringify(portalPosts(posts)) + " " + P.clicks.join(", "));
+    assert(JSON.stringify(P.texts) === JSON.stringify(["4:{{portal_email}}", "5:{{portal_password}}"]), JSON.stringify(P.texts));
+  }
+  {
+    // the agent on with the person's own email (no alias it reads): the account step is handed
+    // over and the run carries on; nothing typed
+    const OWN = "Sign in or create your Acme account here and I'll carry on.";
+    const { agent, posts, progress, P } = setup(SIGNIN_ONLY, onSign, (P) => (title(P) === "My Information" ? stop() : ok(SIGN2)),
+      { own: true, onPoll: (P) => { if (P.handing === "sign_in" && P.polls >= 2) P.page = INSIDE; } });
+    await agent.run(38, { url: URL1, company: "Acme" });
+    assert(guides(progress).length === 1 && guides(progress)[0].message === OWN && !portalPosts(posts).length && !P.typed && !P.clicks.length && title(P) === "My Information",
+      "own email: handed over: " + JSON.stringify(guides(progress).map((x) => x.message)) + " " + P.clicks.join(", "));
+  }
+  {
+    // the stuck-page ladder never picks an email wait the inbox cannot read
+    let n = 0;
+    const brain = () => (++n > 14 ? stop() : ok([], { done: null }));
+    const { agent, posts, progress } = setup(INSIDE, () => "", brain, { mailbox: true, mailReadable: false, email: MAIL });
+    await agent.run(15, { url: URL1, company: "Acme" });
+    assert(!progress.some((x) => /site's email/.test(JSON.stringify(x))) && !posts.some(([p]) => p === "/api/inbox/await"), "no email rung on the ladder");
   }
   console.log("ok");
   process.exit(0);

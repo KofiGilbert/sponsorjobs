@@ -2145,11 +2145,11 @@ function createAgent(deps) {
     let wcNow = null;
     const runStart = Date.now();
     feed.plan = plan; feed.cost = spent;
-    const finish = (res) => {
+    const finish = (res, keepPointer) => {
       if (fr) { fr.close(); fr = null; }
       disarmSigning(); current = null;
-      // the drawn pointer goes with the run
-      if (wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
+      // the drawn pointer goes with the run (``keepPointer``: it stays on the form the person fills)
+      if (!keepPointer && wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
       return res;
     };
     const stopped = (reason, message, extra) => {
@@ -2365,6 +2365,51 @@ function createAgent(deps) {
       history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(the person ticked the agree box)"], results: [got + "; continue"] });
       return { go: true };
     };
+    // (2026-12-01, U.S. Bank) What the engine knows about this site's account, once per site: the
+    // person applied here before (known), signed in here themselves (person: the saved password
+    // is stale), its email, and whether the connected inbox can read that email at all. A wait
+    // for a site's email (a reset, a verification link or code) is only for an inbox that reads
+    // the account's OWN address; the alias does not receive mail sent to the person's Gmail.
+    const learnMail = async (h) => {
+      const A = auth(h);
+      if (A.learned) return A;
+      A.learned = true;
+      const k = await guard(Promise.resolve(deps.getApp("/api/autoapply/agent/portal-account?host=" + encodeURIComponent(h)
+                                                        + "&record_id=" + encodeURIComponent(recordId == null ? "" : String(recordId)))), 10000, "portal")
+        .catch((e) => { if (e && e.stopped) throw e; return null; });
+      if (k) {
+        A.known = !!k.known_account && !k.confirmed;
+        A.personSignin = !!k.person_signin;
+        if (typeof k.mail_readable === "boolean") A.mailOk = k.mail_readable;
+        if (k.email) A.email = String(k.email);
+        // (2026-12-01) applying with the person's own email: the account is theirs to sign in to
+        // or create; the agent makes none, types no saved password, resets nothing, waits for no mail
+        A.own = !!k.person_accounts;
+        A.agentOff = k.agent_on === false;
+        if (k.apply_email) A.applyEmail = String(k.apply_email);
+      }
+      return A;
+    };
+    // Sign-in and account creation are the person's here: their own email (the engine says so),
+    // or Autofill's finish, which always applies with it.
+    const ownAccounts = (h) => !!opts.finish || !!auth(h).own;
+    // (2026-12-01, the owner) Autofill and its finish fill applications ONLY: the person signs in
+    // or signs up before pressing Autofill. With the agent off (the shipped default) a sign-in,
+    // create-account or verify-email wall stops the run at once: nothing typed, nothing pressed.
+    const autofillOnly = (h) => !!opts.finish || !!auth(h).agentOff;
+    const signinStop = async (wc, v, url) => {
+      const line = autofillFirstLine(opts.company);
+      const tgt = v && v.text ? (signinTarget(v.text) || buttonIndex(v.text, /^(sign ?in|log ?in) with\b/i)) : 0;
+      if (tgt) await handLight(wc, tgt, "Sign in or create your account here");
+      dlog("autofill only", "a sign-in wall on " + hostOf(url) + ": stopped");
+      logStop("sign_in_wall", { reason: line });
+      feed.close();
+      feed.push("stop", "Your turn", "sign in first", { state: "parked", detail: line });
+      progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url });
+      return finish({ ok: false, reason: "sign-in", steps: history.length }, !!tgt);
+    };
+    // May the run wait for this site's email? (sync: what learnMail found; unknown -> the mailbox)
+    const canRead = (h) => !!mailbox && !ownAccounts(h) && auth(h).mailOk !== false;
     const signinHandover = async (wc, v, url, cause) => {
       const h = hostOf(url);
       const A = auth(h);
@@ -2372,11 +2417,15 @@ function createAgent(deps) {
       A.signinTurns = (A.signinTurns || 0) + 1;
       const why = cause === "exists" ? "the site already has an account for the person's email that the app did not make"
         : cause === "known" ? "the person already applied on this site with their own account"
-          : cause === "no-inbox" ? "signing in with the saved account failed and no mailbox is connected for a password reset" : "the sign-in form came back";
+          : cause === "no-inbox" ? "signing in with the saved account failed and the inbox cannot read the account's email for a password reset"
+            : cause === "person" ? "the person signs in here themselves; the saved password is stale"
+              : cause === "own" ? "applying with the person's own email: signing in or creating the account is theirs" : "the sign-in form came back";
       dlog("handover", "sign-in on " + h + " (" + cause + ", turn " + A.signinTurns + ")");
       let cur = v;
-      // a create form: to its own Sign In form first (Workday's "Sign In" link beside it)
-      if (isCreateView(cur.text)) {
+      const own = ownAccounts(h);
+      // a create form: to its own Sign In form first (Workday's "Sign In" link beside it); with
+      // their own email the person may need to create the account, so the form stays as it is
+      if (!own && isCreateView(cur.text)) {
         const s = buttonIndex(cur.text, SIGNIN_NAME_RE);
         if (s) {
           await act(wc, fr, cur, { op: "click", index: s }, "");
@@ -2385,9 +2434,11 @@ function createAgent(deps) {
         }
       }
       let lit = signinTarget(cur.text);
-      await handLight(wc, lit, "Sign in here");
-      if (batch || A.signinTurns > 2) return { out: await park("person", signinParkLine(opts.company), { url: where() || url, signinWall: true, why }) };
-      const line = signinLine(opts.company);
+      await handLight(wc, lit, own ? "Sign in or create your account here" : "Sign in here");
+      const parkLine = own ? ownParkLine(opts.company) : signinParkLine(opts.company);
+      if (batch || A.signinTurns > 2) return { out: await park("person", parkLine, { url: where() || url, signinWall: true, why }) };
+      // the saved password failed: Forgot password is theirs to use, and its email goes to their inbox
+      const line = own ? ownLine(opts.company) : signinLine(opts.company) + (cause === "no-inbox" && A.email ? forgotLine(A.email) : "");
       feed.push("signin", "Your turn", "sign in to your account", { state: "asking", detail: line });
       progress(recordId, "guide", line, { step: feed.step, handover: "sign_in" });
       const t0 = Date.now();
@@ -2401,11 +2452,17 @@ function createAgent(deps) {
         calm = v2 && signedInView(v2.text) ? calm + 1 : 0;
         // the form drawn again, or the site's sign-in chooser loaded: the pointer follows it
         const tgt = v2 && !calm ? signinTarget(v2.text) : 0;
-        if (tgt && tgt !== lit) { lit = tgt; await handLight(wc, lit, "Sign in here"); }
+        if (tgt && tgt !== lit) { lit = tgt; await handLight(wc, lit, own ? "Sign in or create your account here" : "Sign in here"); }
       }
-      if (calm < 2) return { out: await park("person", signinParkLine(opts.company), { url: where() || url, signinWall: true, why: why + " (no sign-in in " + SIGNIN_WAIT_S + " s)" }) };
+      if (calm < 2) return { out: await park("person", parkLine, { url: where() || url, signinWall: true, why: why + " (no sign-in in " + SIGNIN_WAIT_S + " s)" }) };
       await handOff(wc);
       dlog("handover", "sign-in: the person is signed in on " + h);
+      // the saved password is stale here from now on: the next run hands the sign-in over at once
+      // (a flag only; nothing the person typed is ever read or kept)
+      if (!A.personSignin) {
+        A.personSignin = true;
+        guard(deps.postApp("/api/autoapply/agent/portal-account", { host: h, person: true }), 30000, "portal").catch(() => null);
+      }
       feed.push("signin", "Signed in", "with your own account", { state: "done" });
       progress(recordId, "running", "Thanks. Carrying on", { step: feed.step });
       // Workday lands on Candidate Home after a sign-in: the job's Apply again
@@ -2430,14 +2487,12 @@ function createAgent(deps) {
       // 1. an account the person already has: the sign-in is theirs
       if (A.person) return signinHandover(wc, v, url, "again");
       let cause = "";
-      if (A.exists && portalNew.has(h) && !A.confirmed) cause = "exists";
-      else if (!A.knownChecked) {
-        A.knownChecked = true;
-        const k = await guard(Promise.resolve(deps.getApp("/api/autoapply/agent/portal-account?host=" + encodeURIComponent(h)
-                                                          + "&record_id=" + encodeURIComponent(recordId == null ? "" : String(recordId)))), 10000, "portal")
-          .catch((e) => { if (e && e.stopped) throw e; return null; });
-        if (k && k.known_account && !k.confirmed) cause = "known";
-      }
+      await learnMail(h);
+      if (ownAccounts(h)) cause = "own";
+      else if (A.exists && portalNew.has(h) && !A.confirmed) cause = "exists";
+      else if (A.personSignin) cause = "person";
+      else if (A.forgotHeld) { A.forgotHeld = false; cause = "no-inbox"; }
+      else if (A.known && !A.knownUsed) { A.knownUsed = true; cause = "known"; }
       if (cause) return signinHandover(wc, v, url, cause);
       // 2. the brain reached for a box the protocol keeps for the person
       if (consentHint && consentHint.due) {
@@ -2620,8 +2675,8 @@ function createAgent(deps) {
       if (name === "back") return !!backTarget(wc);
       const h = hostOf(where());
       // (2026-12-01) no mailbox, no wait for mail and no reset; the person's own account is theirs
-      if ((name === "wait for the site's email" || name === "reset password") && !mailbox) return false;
-      if (/^(create account|reset password|sign in again)$/.test(name) && auth(h).person) return false;
+      if ((name === "wait for the site's email" || name === "reset password") && !canRead(h)) return false;
+      if (/^(create account|reset password|sign in again)$/.test(name) && (auth(h).person || auth(h).personSignin)) return false;
       if (name === "create account") return !!(curV && buttonIndex(curV.text, CREATE_NAME_RE)) && !auth(h).created;
       // A password reset is for an account the site HAS: never from a create form that failed
       // on its own validation (no account exists, so no reset mail can come).
@@ -2636,6 +2691,7 @@ function createAgent(deps) {
     // step, or { park: message } when every rung is used up.
     async function recover(wc, problem, o) {
       o = o || {};
+      try { await learnMail(hostOf(where())); } catch (e) { if (e && e.stopped) throw e; }   // for canDo's email rungs
       // One ladder per PAGE: whatever the problem is called, the rungs add up on the same page
       // (a skeleton that hangs, then waits, is one problem: wait for the form, reload, reopen).
       const key = hostOf(where()) + "|" + (o.hash || ladder.lastHash || "");
@@ -2831,9 +2887,15 @@ function createAgent(deps) {
           // (2026-11-19, SuccessFactors) The engine stands back on a sign-in or create-account
           // form, but its required "Country/Region of Residence" list is the person's profile
           // country, never a credential: set here, so the notice behind it can open too.
-          await setResidence(wc, recordId);
           const h = hostOf(url);
-          if (!portals.has(h)) {
+          if (opts.finish || (await learnMail(h)).agentOff) {
+            let wv = null;
+            try { wv = await view(wc, null); } catch (e) { if (e && e.stopped) throw e; wv = null; }
+            return signinStop(wc, wv, url);
+          }
+          await setResidence(wc, recordId);
+          await learnMail(h);
+          if (!portals.has(h) && !ownAccounts(h)) {      // with the person's own email: no account made here
             portals.add(h);
             feed.push("signin", "Signing in", "with your account for this site");
             progress(recordId, "running", "Signing in", { step });
@@ -2953,6 +3015,7 @@ function createAgent(deps) {
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
         runUrls.add(url);
         curV = v;
+        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) return signinStop(wc, v, url);
         // (2026-11-19, iCIMS) A required upload box still empty: the application's own resume goes
         // in through the page's file box, else through its upload button's file chooser (the
         // debugger's), never as a question. Twice in vain and the run stops: a site problem.
@@ -3103,10 +3166,12 @@ function createAgent(deps) {
         if (!forced && !mailOpened.has(hereHost) && !A.waited && !codeBox && (authHere || A.reset)
             && (VERIFY_RE.test(words) || (A.reset && !signinHere && MAILED_RE.test(words) && shape && shape.fields <= 1))) {
           A.waited = true;
-          // (2026-12-01) no mailbox connected: nothing will read that mail, the person opens it
-          if (!mailbox) {
+          // (2026-12-01) no inbox that reads this account's email: nothing will read that mail,
+          // the person opens it
+          await learnMail(hereHost);
+          if (!canRead(hereHost)) {
             return park("person", (siteName(opts.company) || "The site") + " emailed you a link" + (A.reset ? " to reset your password" : " to verify your account")
-              + ". Open it, then press Continue.", { url, signinWall: true, why: "the site sent an email link and no mailbox is connected" });
+              + ". Open it, then press Continue.", { url, signinWall: true, why: "the site sent an email link the inbox cannot read" });
           }
           forced = { done: { outcome: "await_email", reason: "link" },
                      why: A.reset ? "the site emailed a reset link" : "the site says to verify the account by email" };
@@ -3117,7 +3182,7 @@ function createAgent(deps) {
             A.created = true;
             forced = { actions: [{ op: "click", index: create }], why: "sign in failed twice: creating the account", say: "creating the account",
                        nudge: "Sign in failed twice. Create the account: {{portal_email}} and {{portal_password}} in every password box, then click Create account. Use Forgot password only if the site says the email already exists, never for a password rule." };
-          } else if (forgot && !A.reset && resetAllowed(A, v.text) && !mailbox) {
+          } else if (forgot && !A.reset && resetAllowed(A, v.text) && (await learnMail(hereHost), !canRead(hereHost))) {
             // (2026-12-01) a reset mail nobody reads: the sign-in is the person's
             const turn = await signinHandover(wc, v, url, "no-inbox");
             if (turn && turn.out) return turn.out;
@@ -3646,12 +3711,13 @@ function createAgent(deps) {
           }
           return stopped(reason, blockedMessage(reason, stillOpen(left, runAnswers, knownSeen)), { url, left });
         }
-        if (done && done.outcome === "await_email" && !mailbox) {
+        if (done && done.outcome === "await_email" && autofillOnly(hostOf(url))) return signinStop(wc, v, url);
+        if (done && done.outcome === "await_email" && (await learnMail(hostOf(url)), !canRead(hostOf(url)))) {
           // (2026-12-01) no mailbox connected (assisted-only launch): nothing reads that mail, so
           // no wait for it; the person does the step on the page
           const code = done.reason === "code";
           return park("person", (siteName(opts.company) || "The site") + " emailed you a " + (code ? "code. Type it on the page" : "link. Open it")
-            + ", then press Continue.", { url, signinWall: !!(isSigninView(v.text) || authForm(v.text)), why: "the site sent an email " + (code ? "code" : "link") + " and no mailbox is connected" });
+            + ", then press Continue.", { url, signinWall: !!(isSigninView(v.text) || authForm(v.text)), why: "the site sent an email " + (code ? "code" : "link") + " the inbox cannot read" });
         }
         if (done && done.outcome === "await_email") {
           // The site emailed a code or a link. With a mailbox connected the engine watches the
@@ -3785,6 +3851,22 @@ function createAgent(deps) {
             results.push("held: no account exists yet");
             actFails.push(failWords("held"));
             dlog("step " + step + " held: forgot password with no account");
+            break;
+          }
+          // (2026-12-01, the owner) Autofill fills applications only: a click on Sign In, Create
+          // Account, Forgot or Reset password, or typing into a password box, is the person's
+          if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index))) {
+            dlog("step " + step + " autofill only: held " + a.op + " on [" + a.index + "]");
+            return signinStop(wc, v, url);
+          }
+          // (2026-12-01, U.S. Bank) Forgot password whose mail goes to an inbox the app cannot
+          // read: held, and the sign-in is handed to the person on the next step
+          if (a.op === "click" && !v.frameOf.has(a.index) && FORGOT_NAME_RE.test(lineName(viewLine(v.text, a.index)))
+              && (await learnMail(hostOf(url)), !canRead(hostOf(url)))) {
+            auth(hostOf(url)).forgotHeld = true;
+            observations.push("Held: the reset email would go to an inbox the app cannot read. The person signs in themselves.");
+            results.push("held: the reset email cannot be read");
+            dlog("step " + step + " held: forgot password, the inbox cannot read the account's email");
             break;
           }
           const r = await act(wc, fr, v, a, opts.resumePath || "");
@@ -4495,6 +4577,34 @@ const consentParkLine = (company, account) => (siteName(company) || "This site")
   + (account ? "create your account" : "apply") + ". Tick the box I'm pointing at, then press Continue.";
 const consentPoint = (company) => "Tick this to agree to " + possessive(company, "terms");
 const signinLine = (company) => (siteName(company) ? "Sign in to your " + siteName(company) + " account" : "Sign in to your account on this site") + " and I'll carry on.";
+// The saved password failed and only the person's own inbox gets the reset mail.
+const forgotLine = (email) => " If you don't know the password, use Forgot password: the email goes to " + String(email || "").trim() + ".";
+// Autofill fills applications only (2026-12-01): the line when it meets a sign-in wall.
+const autofillFirstLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account first, then press Autofill.";
+// A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
+// ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
+// "verify your email" page, and never the application's own form.
+function signinWall(t, url) {
+  if (authForm(t) || isSigninView(t) || isCreateView(t)) return true;
+  if (insideView(t)) return false;
+  if (buttonIndex(t, /^(sign ?in|log ?in) with\b/i)) return true;
+  let path = "";
+  try { path = new URL(String(url || "")).pathname; } catch (e) { path = ""; }
+  if (/\/(login|signin|sign-in)(\/|$)/i.test(path)) return true;
+  return VERIFY_RE.test(pageWords(t));
+}
+// An action that is the person's on a sign-in wall: a click on Sign In, Create Account, Forgot or
+// Reset password (any "Sign in with ..."), or typing into a password box or a portal placeholder.
+function authAction(a, line) {
+  if (!a) return false;
+  const name = lineName(line || "");
+  if (a.op === "click") return /^\*?\[\d+\]<(button|a)\b/.test(line || "") && (SIGNIN_OFFER_RE.test(name) || CREATE_NAME_RE.test(name) || FORGOT_NAME_RE.test(name));
+  if (a.op === "type") return /type=password/.test(line || "") || /^portal_/.test(String(a.placeholder || ""));
+  return false;
+}
+// Applying with the person's own email: the whole account step is theirs.
+const ownLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here and I'll carry on.";
+const ownParkLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Continue.";
 const signinParkLine = (company) => (siteName(company) ? "Sign in to your " + siteName(company) + " account" : "Sign in to your account on this site") + ", then press Continue.";
 const createLoopLine = (company, box) => (siteName(company) ? possessive(company, "create-account form") : "The create-account form")
   .replace(/^the /, "The ") + " came back empty twice" + (box ? ": its agree box was not ticked. Tick it" : " and the site did not say why. Fill it")
@@ -5296,5 +5406,5 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
-                   agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, createLoopLine, WD_AGREE_SEL,
+                   agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
