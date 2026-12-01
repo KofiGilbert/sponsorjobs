@@ -239,3 +239,18 @@ def test_orb_works_in_every_busy_state():
     js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "orb.js").read_text()
     assert 'const BUSY = new Set(["writing", "working", "thinking"]);' in js
     assert 'if (BUSY.has(data.state)) return "writing";' in js
+
+
+def test_orb_puts_away_when_the_work_ends():
+    """(2026-12-01) When the work ends he puts the board and pen away (get-to-work backwards) instead
+    of cutting from writing to rest; it starts where the writing loop matches its first frame."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    html = (root / "ui" / "templates" / "orb.html").read_text()
+    assert (root / "ui" / "static" / "orb" / "putaway.webm").stat().st_size > 50_000
+    assert 'id="orbPutaway"' in html and "orb/putaway.webm" in html
+    assert 'putaway: $("#orbPutaway")' in js
+    assert 'if (w !== "writing" && cur === "write" && V.putaway) { putAwaySoon(); return; }' in js
+    assert 'if (k === "getwork" && V.putaway) { show("putaway"); return; }' in js
+    assert 'cur === "putaway"' in js            # a one-shot: it finishes before anything else shows
