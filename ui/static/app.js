@@ -4785,6 +4785,10 @@
 
   // The template chosen in the picker (null = server default). Drives the New CV session.
   let SELECTED_TEMPLATE = null;
+  // How this resume was started: "template" when the person chose the template in the gallery,
+  // "tailor" for Tailor & apply (the Home box, a job). The server words the projects line
+  // after the build by it.
+  let START_ENTRY = "tailor";
 
   // Restore a CV that's already in progress. The server has held it in _SESSION the whole
   // time; only the browser forgot. Without this, leaving the builder and returning wiped
@@ -4849,7 +4853,7 @@
     note.querySelector("[data-ccn-reuse]").addEventListener("click", () => {
       // A new session for the new job: the saved profile carries this resume's material, so the
       // only thing to ask for is the new description (the same template stays).
-      openBuilder(st.template || undefined);
+      openBuilder(st.template || undefined, "tailor");
     });
   }
 
@@ -4866,8 +4870,9 @@
 
   // New CV means NEW. Work in progress is reached from the sidebar entry, so this never
   // has to guess which of the two the person meant.
-  function openBuilder(template) {
+  function openBuilder(template, entry) {
     if (typeof template === "string") SELECTED_TEMPLATE = template;
+    START_ENTRY = entry || (typeof template === "string" && template ? "template" : "tailor");
     if (AGENT.on) setAgentMode(false);   // the builder's own header and composer are back
     resetBuilder();
     showView("builder");
@@ -4932,7 +4937,7 @@
     await withWorking(async () => {
       let st;
       try {
-        st = await api("/api/session/start", { jd, template: SELECTED_TEMPLATE,
+        st = await api("/api/session/start", { jd, template: SELECTED_TEMPLATE, entry: START_ENTRY,
                                                url: isLink ? undefined : held.url,
                                                source_id: isLink ? undefined : held.source_id });
       } catch (e) {

@@ -3741,6 +3741,11 @@ def start():
     jobname = "cv" + uuid.uuid4().hex[:8]
     session = WebIntake(jd, tex, llm, _memory(), _records(), WORKDIR,
                         jobname=jobname, palace_dir=PALACE_DIR, template_name=tname)
+    # How the person got here: a template they chose in the gallery, or Tailor & apply (the
+    # Home box, a job). The projects line after the build depends on it (_auto_fill_say).
+    entry = str(body.get("entry") or "")
+    session.entry = entry if entry in ("template", "tailor") else \
+        ("template" if body.get("template") else "tailor")
     job = _start_job_for(session, posting, body)
     _attach_session_job(session, job=job)   # a pasted description gets its own tracker job
     _SESSION["s"] = session
@@ -16010,6 +16015,7 @@ def start_from_job():
     # auto vs. assisted for it later.
     session.source_job = {"url": job.get("url") or "", "source": job.get("source") or "",
                           "source_id": sid}
+    session.entry = "tailor"           # Tailor & apply from the Jobs board or a Home card
     _attach_session_job(session, job={**job, "source_id": sid})
     _SESSION["s"] = session
     return jsonify(session.start())
