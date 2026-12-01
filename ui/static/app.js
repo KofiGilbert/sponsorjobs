@@ -1475,8 +1475,11 @@
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
-    const head = guideLine(r);
     const said = r.agent && r.agent.message && !r.agent.ready ? r.agent.message : "";
+    // (2026-12-01, NVIDIA) the agent stopped or paused with nothing left on the page for the
+    // person: the bar says why, in its words, never "Nothing new to fill here"
+    const stoppedWhy = said && !needs && /^(stopped|parked|guide)$/.test(String(r.agent.state || "")) ? said : "";
+    const head = stoppedWhy || guideLine(r);
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
@@ -1489,7 +1492,7 @@
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
       ] : []).concat(window.tailorShell && window.tailorShell.guideStep ? [{ label: T("fill.done", "Done"), fn: () => {
         try { window.tailorShell.guideStep("done"); } catch { /* fine */ } say(null); } }] : []),
-      details: [said, applyMessage(r)].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
+      details: [said, applyMessage(r)].filter((x) => x && x !== stoppedWhy).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
     });
     GUIDE_MSG = msg;
     say(msg());
@@ -15302,6 +15305,10 @@
       btn(T("aa.basics.anyway", "Apply anyway"), "btn-ghost", () => { bar.hidden = true; info.go(); });
       // The choice takes the keyboard: a second Enter on the row must not skip it.
       setTimeout(() => answer.focus(), 50);
+    } else if (info.state === "guide" && info.handover) {
+      // (2026-12-01) the person's turn on the page (tick the agree box, sign in): the agent
+      // watches and carries on by itself; Skip this job is the only button
+      btn(T("aa.agent.skipJob", "Skip this job"), "btn-ghost bb-skip", () => { try { window.tailorShell.agentStop(); } catch {} });
     } else if (info.state === "running") {
       btn(T("aa.stop", "Stop"), "btn-ghost bb-stop", () => { try { window.tailorShell.agentStop(); } catch {} });
     }

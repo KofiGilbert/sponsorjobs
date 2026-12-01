@@ -20007,7 +20007,35 @@ def autoapply_agent_portal_account():
     acct = _portal_account(host)
     return jsonify({"ok": True, "host": host, "exists": acct is not None,
                     "email": acct["email"] if acct else "",
-                    "confirmed": bool(acct) and _portal_confirmed(host)})
+                    "confirmed": bool(acct) and _portal_confirmed(host),
+                    "known_account": _applied_on_host(host, request.args.get("record_id"))})
+
+
+def _applied_on_host(host: str, record_id=None) -> bool:
+    """(2026-12-01, NVIDIA's Workday) Has the person already applied on this site, by another
+    application in their tracker? Then the site has an account under their own email that the app
+    never made, and the agent hands the sign-in to them instead of creating one."""
+    from submit.policy import _host
+    from submit.tracker import effective_stage
+    if not host:
+        return False
+    try:
+        skip = int(record_id) if record_id not in (None, "") else None
+    except (TypeError, ValueError):
+        skip = None
+    recs = _records()
+    try:
+        rows = recs.list(limit=2000)
+    finally:
+        recs.close()
+    for rec in rows:
+        if skip is not None and rec.get("id") == skip:
+            continue
+        data = _record_data(rec)
+        url = data.get("apply_url") or data.get("url") or data.get("posting_url") or ""
+        if url and _host(str(url)) == host and effective_stage(data) != "saved":
+            return True
+    return False
 
 
 @app.post("/api/autoapply/agent/portal-account")
