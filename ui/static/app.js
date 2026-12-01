@@ -17279,6 +17279,18 @@
     await aaFill(id, { item });
   }
   // Rows of {text, action}: the line, and its one button. "and N more" opens the Tracker.
+  // The application the person was on: a job page still loaded in the Browser, from the resume
+  // chat they last worked in. True when it took them there.
+  async function orbBackToApplication() {
+    let url = "";
+    try { url = (window.tailorShell && window.tailorShell.getState) ? (((await window.tailorShell.getState()) || {}).url || "") : ""; } catch { url = ""; }
+    if (!/^https?:\/\//i.test(url)) return false;
+    const onIt = $("#view-builder").classList.contains("is-active") && !AGENT.on;
+    if (LAST_WORK && !onIt) { if (!(await openSessionWorkspace(LAST_WORK.id))) return false; }
+    else if (!onIt) return false;
+    if (window.Panel) window.Panel.open("browser");
+    return true;
+  }
   // "U.S Bank National Association" -> "U.S Bank": the Orb talks like a person
   function orbShortCompany(name) {
     const TAIL = /[,\s]+(national association|n\.a\.|incorporated|inc\.?|corporation|corp\.?|company|co\.?|limited|ltd\.?|llc|l\.l\.c\.|plc|lp|llp|gmbh|s\.a\.|ag|holdings?)$/i;
@@ -17370,6 +17382,9 @@
       + (said ? "<br><br>" + esc(said).replace(/\n/g, "<br>") : ""));
   }
   async function orbOpenChat() {
+    // (2026-12-01, the owner) an application open in the Browser: the Orb takes you straight back
+    // to it (its resume chat, the Browser showing the application), no list in between
+    if (await orbBackToApplication()) return;
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
     openAgent();

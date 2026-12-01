@@ -28,3 +28,14 @@ def test_the_assistant_closes_the_empty_resume_panel():
 
 def test_the_orb_says_a_short_company_name():
     assert "function orbShortCompany(name)" in APP and "national association" in APP
+
+
+def test_an_open_application_is_where_the_orb_takes_you():
+    """(2026-12-01) "why can't i go back to the application page": with a job page still loaded in
+    the Browser, clicking the Orb reopens that resume chat and shows the Browser, no list first."""
+    i = APP.index("async function orbOpenChat()")
+    assert APP[i:i + 400].index("if (await orbBackToApplication()) return;") > 0
+    j = APP.index("async function orbBackToApplication()")
+    body = APP[j:j + 900]
+    assert "openSessionWorkspace(LAST_WORK.id)" in body and 'window.Panel.open("browser")' in body
+    assert "/^https?:" in body
