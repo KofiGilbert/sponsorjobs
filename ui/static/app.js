@@ -1262,6 +1262,9 @@
       if (go === "loaded") opts = Object.assign({}, opts, { loaded: true });   // the job is open already
     }
     let r = null;
+    // (2026-12-01) the bar says what is happening from the first moment: an old line (a button, a
+    // question) read as "waiting on you" kept the Orb resting until the walk's first line came
+    if (opts && opts.here) { try { say({ line: T("fill.reading", "Reading the page\u2026") }); } catch { /* the bar is optional */ } }
     try { r = await window.tailorShell.assistApply(opts); } catch { r = null; }
     // the job this application was just filled on (its page in the Browser), see the sj:pane-url check
     try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || {}).value || ""; } catch { /* fine */ }

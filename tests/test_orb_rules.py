@@ -271,6 +271,9 @@ def test_autofill_waits_for_the_orb_to_write():
     assert "const ORB_READY_MS = 7000;" in main
     assert "whenWriting(ms)" in view and "cap + 500" in view
     assert "window.__orbWhenWriting" in orb and 'cur === "write"' in orb
+    # the bar says "Reading the page" at once: a stale line with a button read as "needs you" and
+    # kept him resting for the first 5 s (live check, 2026-12-01)
+    assert 'T("fill.reading", "Reading the page' in app
 
 
 def test_orb_keeps_off_the_forms_next_button():
