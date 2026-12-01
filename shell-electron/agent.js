@@ -4570,7 +4570,14 @@ function signedInView(t) {
   if (/<input[^>]*label="[^"]*\b(code|otp|passcode|verification)\b/i.test(s)) return false;
   return !VERIFY_RE.test(pageWords(s));
 }
-const siteName = (company) => String(company || "").trim();
+// (2026-12-01, Kofi) the Orb talks like a person: "U.S Bank", not "U.S Bank National Association".
+// The legal form at the end of a company's registered name goes (repeated: "Management Company Llc").
+const LEGAL_TAIL = /[,\s]+(national association|n\.a\.|incorporated|inc\.?|corporation|corp\.?|company|co\.?|limited|ltd\.?|llc|l\.l\.c\.|plc|lp|llp|gmbh|s\.a\.|ag|holdings?)$/i;
+const siteName = (company) => {
+  let s = String(company || "").trim(), prev = "";
+  while (s && s !== prev) { prev = s; const t = s.replace(LEGAL_TAIL, "").trim(); if (t.length >= 2) s = t; }
+  return s;
+};
 const consentLine = (company, account) => (siteName(company) || "This site") + " needs you to agree to its terms to "
   + (account ? "create your account" : "apply") + ". Tick the box I'm pointing at and I'll carry on.";
 const consentParkLine = (company, account) => (siteName(company) || "This site") + " needs you to agree to its terms to "
@@ -4580,7 +4587,7 @@ const signinLine = (company) => (siteName(company) ? "Sign in to your " + siteNa
 // The saved password failed and only the person's own inbox gets the reset mail.
 const forgotLine = (email) => " If you don't know the password, use Forgot password: the email goes to " + String(email || "").trim() + ".";
 // Autofill fills applications only (2026-12-01): the line when it meets a sign-in wall.
-const autofillFirstLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account first, then press Autofill.";
+const autofillFirstLine = (company) => "I can't sign in for you. Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill and I'll fill in the rest.";
 // A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
 // "verify your email" page, and never the application's own form.

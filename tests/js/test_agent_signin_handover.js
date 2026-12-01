@@ -386,7 +386,7 @@ const SIGNIN_LINE = "Sign in to your Acme account and I'll carry on.";
   // With the agent off (the shipped default: only Autofill's finish runs) a sign-in, sign-up or
   // verify-email wall stops the run at once: nothing typed into the form, no Sign In / Create
   // Account / Forgot password pressed, no portal account, no mail wait. One plain line.
-  const FIRST = "Sign in or create your Acme account first, then press Autofill.";
+  const FIRST = "I can't sign in for you. Sign in or create your Acme account here, then press Autofill and I'll fill in the rest.";
   const portalPosts = (posts) => posts.filter(([p, b]) => p === "/api/autoapply/agent/portal-account" && b && (b.create || b.rotate));
   const CHOOSER = "Title: Careers\n[Start of page]\n[1]<a>Skip to main content</a>\n[2]<button>Sign In</button>\n[3]<button>Close</button>\nSign In\n"
     + "[4]<button>Sign in with Google</button>\n[5]<button>Sign in with email</button>\nDon't have an account?\n[6]<button>Create Account</button>\n[End of page]";
@@ -394,7 +394,7 @@ const SIGNIN_LINE = "Sign in to your Acme account and I'll carry on.";
     + "[4]<button role=button>Apply</button>\nAbout the role\n[End of page]";
   const VERIFYPG = "Title: Verify\n[Start of page]\n[1]<button>Sign In</button>\nPlease verify your account. An email has been sent to you.\n[End of page]";
   const LOGIN_URL = "https://" + HOST + "/en-US/Careers/login";
-  assert(A.autofillFirstLine("Acme") === FIRST && A.autofillFirstLine("") === "Sign in or create your account first, then press Autofill.", A.autofillFirstLine("Acme"));
+  assert(A.autofillFirstLine("Acme") === FIRST && A.autofillFirstLine("") === "I can't sign in for you. Sign in or create your account here, then press Autofill and I'll fill in the rest." && A.autofillFirstLine("Example Bank National Association") === "I can't sign in for you. Sign in or create your Example Bank account here, then press Autofill and I'll fill in the rest." && A.autofillFirstLine("Sample Management Company Llc").includes("your Sample Management account") && A.autofillFirstLine("Example Consulting Group").includes("your Example Consulting Group account"), A.autofillFirstLine("Acme"));
   assert(A.signinWall(CHOOSER, URL1) && A.signinWall(SIGNIN, URL1) && A.signinWall(create(), URL1) && A.signinWall(VERIFYPG, URL1), "the walls");
   assert(A.signinWall(JOB, LOGIN_URL) && !A.signinWall(JOB, URL1) && !A.signinWall(INSIDE, LOGIN_URL), "the /login page is one; the job page and the application are not");
   assert(A.authAction({ op: "click", index: 2 }, "[2]<button>Sign In</button>") && A.authAction({ op: "click", index: 5 }, "[5]<button>Sign in with email</button>")
