@@ -154,7 +154,7 @@ def test_the_status_line_stays_one_short_line_when_the_agent_stops():
     assert "said && !needs && /^(stopped|parked|guide)$/" in g
     s = app[app.index("  function say(msg) {"):]
     s = s[:s.index("\n  }\n")]
-    assert "line.length > 80" in s and '"bb-fill-text is-one"' in s
+    assert "line.length > 80 && !m.whole" in s and 'm.whole ? "is-whole" : "is-one"' in s
 
 
 def test_the_state_question_in_its_longer_wordings():

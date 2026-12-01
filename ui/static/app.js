@@ -1399,12 +1399,14 @@
     // (2026-11-26, the owner) one short line: a longer one keeps its first sentence, the whole
     // of it goes under Details
     let line = String(m.line);
-    if (line.length > 80) {
+    // m.whole: a line that tells the person what to do next is never cut (2026-12-01: "I can't
+    // sign in for you." showed alone, the instruction hidden under Details)
+    if (line.length > 80 && !m.whole) {
       const cut = /^(.{8,}?[.!?])\s+\S/.exec(line);
       if (cut && cut[1].length <= 90) { m.details = [line, m.details].filter(Boolean).join("\n"); line = cut[1]; }
     }
     const text = document.createElement("span");
-    text.className = "bb-fill-text is-one"; text.textContent = line;
+    text.className = "bb-fill-text " + (m.whole ? "is-whole" : "is-one"); text.textContent = line;
     bar.appendChild(text);
     for (const a of m.actions || []) {
       const b = document.createElement("button");
@@ -1486,7 +1488,7 @@
       if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "") }));
     };
     const msg = () => ({
-      line: head,
+      line: head, whole: !!stoppedWhy,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },

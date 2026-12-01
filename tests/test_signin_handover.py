@@ -178,3 +178,15 @@ def test_a_sign_in_by_the_person_marks_the_saved_password_stale(A):
     assert c.get(URL, query_string={"host": "other.wd5.myworkdayjobs.com"}).get_json()["person_signin"] is False
     # only a flag: no password, no address
     assert mod._cred(mod._portal_person_name(HOST)) == "1"
+
+
+def test_the_sign_in_stop_is_said_whole():
+    """(2026-12-01, the owner's U.S. Bank check) the Orb's bubble showed only "I can't sign in for
+    you." (the rest under Details). The stop line is never cut."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    app = (root / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "if (line.length > 80 && !m.whole)" in app and "line: head, whole: !!stoppedWhy," in app
+    assert 'm.whole ? "is-whole" : "is-one"' in app
+    assert ".bb-fill-text.is-whole" in (root / "ui" / "static" / "orb.css").read_text(encoding="utf-8")
+    assert ".bb-fill-text.is-whole" in (root / "ui" / "static" / "styles.css").read_text(encoding="utf-8")

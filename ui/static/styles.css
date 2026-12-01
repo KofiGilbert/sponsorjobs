@@ -2086,6 +2086,8 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-fill-text { flex: 1 1 auto; min-width: 0; }
 /* (2026-11-26) a run's status is one short line; the rest is under Details */
 .bb-fill .bb-fill-text.is-one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (2026-12-01) a line that tells the person what to do is shown whole, wrapped */
+.bb-fill .bb-fill-text.is-whole { white-space: normal; overflow: visible; }
 .bb-fill.is-ready { background: #15231c; color: #d6f5e3; }
 .bb-fill .btn { flex: 0 0 auto; padding: 3px 12px; }
 /* (2026-11-26) Guided fill's status line: Details is a quiet link; its text opens under the line */
