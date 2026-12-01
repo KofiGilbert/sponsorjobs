@@ -146,13 +146,15 @@ def test_the_project_offer_keeps_its_buttons(template_source, fake_llm, workdir)
     s.submit(SKELETON)
     st = s.submit(EXTRAS)
     offer = [c for c in st["cards"] if c.get("offer") == WebIntake.PROJECT_OFFER]
-    if offer:            # the job asks for skills the page does not show
-        labels = [b["label"] for b in offer[0]["buttons"]]
-        assert labels == ["Connect GitHub"]          # no GitHub known: the verdict needs it first
-        turn = s.history[-1]
-        assert turn.get("card") is offer[0] or offer[0] in (turn.get("cards") or [])
-        it = next(i for i in fake_llm.last_narrate_items if i["kind"] == "project_offer")
-        assert it["buttons_below"] == labels
+    # No projects and no GitHub known: the template floor's line (tests/test_projects_auto_fill.py)
+    # says it, with its buttons, in place of the first build's verdict.
+    assert offer
+    labels = [b["label"] for b in offer[0]["buttons"]]
+    assert labels == ["Suggest projects", "Connect GitHub"]
+    turn = s.history[-1]
+    assert turn.get("card") is offer[0] or offer[0] in (turn.get("cards") or [])
+    assert any(i["kind"] == "projects_floor" for i in fake_llm.last_narrate_items)
+    assert not any(i["kind"] == "project_offer" for i in fake_llm.last_narrate_items)
 
 
 # ------------------------------------------------------------------ the facts, exactly

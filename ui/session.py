@@ -1881,10 +1881,13 @@ class WebIntake:
                 return True
         return False
 
-    def _rank_for_job(self, login: str) -> dict:
+    def _rank_for_job(self, login: str, extra_projects=()) -> dict:
         """The person's repositories (and resume projects) judged for this job, through
         ui/repo_rank.rank with this session's cap and cache. Each repo says whether it is on the
-        resume already. The token makes the GitHub calls and goes nowhere else."""
+        resume already. The token makes the GitHub calls and goes nowhere else.
+        ``extra_projects``: the person's saved projects not on this resume yet, judged in the
+        same call on the same scale (the template floor's auto-fill, _auto_fill_projects)."""
+        from intake.links import same_title
         from ui import github_repos, repo_rank
         repos, err = [], ""
         if login:
@@ -1895,6 +1898,10 @@ class WebIntake:
             else:
                 err = str(got.get("error") or "")
         projects = self._resume_projects()
+        pname = lambda p: str(p.get("org") or p.get("title") or p.get("name") or "")
+        for p in extra_projects or ():
+            if isinstance(p, dict) and pname(p) and not any(same_title(pname(p), pname(q)) for q in projects):
+                projects.append(p)
         if err and not projects:
             return {"ok": False, "error": err}
         out = repo_rank.rank(self.llm, self.jd, repos, projects, login=login, token=self._token(),
@@ -2159,6 +2166,8 @@ class WebIntake:
             return self._apply_build(token, rec, args)
         if choice == "swap" and rec.get("kind") == "swap_project":
             return self._apply_swap(token, rec)
+        if choice == "swap" and rec.get("kind") == "swap_auto":
+            return self._apply_swap_auto(token, rec)
         if choice == "build_two" and rec.get("kind") == "build_two":
             return self._apply_build_two(token, rec)
         if choice != "add" or rec.get("kind") != "add_projects":
@@ -2171,10 +2180,27 @@ class WebIntake:
             st.update({"action_ok": False, "action_error": "Tick at least one repository first."})
             return st
         rec["used"] = True
-        got = self.add_projects([rec["entries"][k] for k in keys], source="github")
+        # A pick from the auto-fill's Swap: the chosen ones take the places of what it added.
+        removed = self._make_room(rec.get("replace") or [], len(keys)) if rec.get("replace") else []
+        got = self.add_projects([rec["entries"][k] for k in keys], source="github",
+                                fit_lines=bool(removed))
         added, skipped = got.get("added") or [], got.get("skipped") or []
+        if removed and len(added) < len(removed):
+            # Fewer went on than came off: the rest come back, so the page keeps its projects.
+            from applicant.rules import project_id
+            for name in removed[len(added):]:
+                self.session_choices.pop(project_id({"org": name}), None)
+                self._auto_added = list(self._auto_added or []) + [name]
+            removed = removed[:len(added)]
+            if self.assembled is not None:
+                self._assemble()
         msgs = []
-        if added:
+        if added and removed:
+            msgs.append(self._fact("added_projects", f"I swapped {_and_list(removed)} for "
+                                   f"{_and_list(added)} on this resume.", exact=added + removed,
+                                   added=added, removed_from_this_resume=removed,
+                                   rebuilt=self.assembled is not None))
+        elif added:
             msgs.append(self._fact("added_projects", f"I added {', '.join(added)} to this resume"
                                    + (" and your saved profile." if got.get("saved") else "."),
                                    exact=added, added=added, saved_to_profile=bool(got.get("saved")),
@@ -2201,7 +2227,8 @@ class WebIntake:
         return st
 
     @_builds("projects")
-    def add_projects(self, entries: list, source: str = "github", fit_lines: bool = False) -> dict:
+    def add_projects(self, entries: list, source: str = "github", fit_lines: bool = False,
+                     rebuild: bool = True) -> dict:
         """Add project entries the person chose (from a repo_fit card) to this resume's
         essentials and page, the brain (source ``source``) and the saved profile (section 4b),
         then rebuild the page. An entry already there by name, link or repo is skipped, so
@@ -2242,7 +2269,7 @@ class WebIntake:
         if not added:
             if self._linked_now:
                 self._linked_now = False
-                if self.assembled is not None:
+                if self.assembled is not None and rebuild:
                     self._assemble()
                 self._persist()
             return {"added": [], "skipped": skipped, "saved": False}
@@ -2252,9 +2279,10 @@ class WebIntake:
         self._brain_projects(added, source)
         # The person chose each of these for this resume: they show even past the project cap.
         self._pin_projects([e["org"] for e in added])
-        if self.assembled is not None:
+        if self.assembled is not None and rebuild:
             # A swap from the projects verdict rebuilds through the full build's fit, so the new
-            # project's lines reach the edge and the roles keep their staircase.
+            # project's lines reach the edge and the roles keep their staircase. (``rebuild``
+            # False: a build is about to run anyway, the template floor's auto-fill.)
             self._assemble(fit_lines=fit_lines)
         self._persist()
         saved = self._save_projects_to_profile(added)
@@ -2533,7 +2561,7 @@ class WebIntake:
         gh = self._github_view()
         return login or (gh.get("login") if gh.get("connected") else "") or gh.get("resume_login") or ""
 
-    def _add_top(self, n: int, login: str = "") -> dict:
+    def _add_top(self, n: int, login: str = "", names=None) -> dict:
         """Rank the person's repositories for this job and add the top ``n`` that fit (strong
         or some fit, never none or unknown; not already on the resume), through add_projects:
         the same entries and the same add as ticking them on the repo_fit card and clicking its
@@ -2555,6 +2583,8 @@ class WebIntake:
             return {"ok": False, "changed": False, "error": str(got.get("error") or ""),
                     "say": "I couldn't read your repos just now. Try again in a moment."}
         repos = [r for r in got.get("repos") or [] if isinstance(r, dict)]
+        if names:
+            return self._use_named(repos, got, [str(x) for x in names if str(x).strip()])
         fits = [r for r in repos if r.get("fit") in ("strong", "some")]
         already = [r.get("name") for r in fits if r.get("on_resume")]
         pick = [r for r in fits if not r.get("on_resume")][:n]
@@ -2571,6 +2601,64 @@ class WebIntake:
                            "why": r.get("why") or ""} for r in chosen],
                 "fewer_fit_than_asked": len(chosen) < n, "already_on_resume": already,
                 "say": say, "card": repo_fit_card(got, token)}
+
+    def _use_named(self, repos: list, got: dict, names: list) -> dict:
+        """"Use my repos X and Y": the person names which of their repositories go on this resume,
+        whatever their fit (their call). Each takes the place of a project the template floor's
+        auto-fill added, so the page keeps its projects; one already on the resume stays."""
+        from ui.repo_rank import entry_for, same_project
+
+        def hit(r, nm):
+            low = nm.strip().lower()
+            return low in (str(r.get("name") or "").lower(), str(r.get("full_name") or "").lower()) \
+                or same_project(str(r.get("display") or r.get("name") or ""), nm)
+        found, missing = [], []
+        for nm in names:
+            r = next((r for r in repos if hit(r, nm)), None)
+            if r is None:
+                missing.append(nm)
+            elif r not in found:
+                found.append(r)
+        already = [str(r.get("display") or r.get("name")) for r in found if r.get("on_resume")]
+        pick = [r for r in found if not r.get("on_resume")]
+        keep = {str(r.get("display") or r.get("name")) for r in found}
+        # What makes room: the GitHub projects on this page they did not name, the ones the
+        # auto-fill added first (``_make_room`` takes from the end).
+        used = getattr(self.assembled, "profile_used", None) or {}
+        auto = [x for x in self._auto_added or [] if x not in keep]
+        swap_out = [self._pname(p) for p in used.get("projects") or [] if isinstance(p, dict)
+                    and p.get("source") == "github" and self._pname(p) not in keep
+                    and self._pname(p) not in auto] + auto
+        removed = self._make_room(swap_out, len(pick)) if pick else []
+        res = self.add_projects([entry_for(r) for r in pick], source="github",
+                                fit_lines=bool(removed)) if pick else {}
+        added = list(res.get("added") or [])
+        if removed and len(added) < len(removed):
+            from applicant.rules import project_id
+            for name in removed[len(added):]:
+                self.session_choices.pop(project_id({"org": name}), None)
+                self._auto_added = list(self._auto_added or []) + [name]
+            removed = removed[:len(added)]
+            if self.assembled is not None:
+                self._assemble()
+        for r in repos:
+            r["on_resume"] = self._on_resume(r)
+        bits = []
+        if added:
+            bits.append(f"I added {_and_list(added)} from your GitHub"
+                        + (f" in place of {_and_list(removed)}." if removed else "."))
+        if already:
+            bits.append(f"{_and_list(already)} {'is' if len(already) == 1 else 'are'} already on it.")
+        if missing:
+            bits.append(f"I couldn't find {_and_list(missing)} among your GitHub repos.")
+        cut = self._trims_note() if (added and self.assembled is not None) else ""
+        say = " ".join(bits + ([cut] if cut else []))
+        return {"ok": bool(added or already), "changed": bool(added), "asked_for": len(names),
+                "added": [{"name": r.get("display") or r.get("name"), "fit": r.get("fit"),
+                           "why": r.get("why") or ""} for r in pick
+                          if str(r.get("display") or r.get("name")) in added],
+                "removed_from_this_resume": removed, "not_found": missing,
+                "already_on_resume": already, "say": say}
 
     def _added_line(self, n: int, chosen: list, already: list) -> str:
         """One or two plain lines: which repositories were added and why (the job skills they
@@ -5772,6 +5860,7 @@ class WebIntake:
         self._dedupe_skill_groups() # one term, one line -- no duplicate Computing/Knowledge rows
         self._apply_memory_selection()  # P1: record why these belong (reasoning only, surfaced)
         self._new_build()
+        self._auto_fill_projects()  # the template's project floor, from saved projects + GitHub
         self._terms_before_build()
         # renders a constraint-filtered copy; durable profile stays whole. fit_lines: every
         # skills line and bullet measured on the PDF and filled to the right edge (linefit.py).
@@ -5850,7 +5939,11 @@ class WebIntake:
         if saved:
             say(self.undated_projects_note())
         extra = self._light_extra()
-        cards = self._project_offer(msgs)
+        # One projects message per build: what the template floor's auto-fill did, else the
+        # first build's projects verdict (never both).
+        cards = self._auto_fill_say(msgs)
+        if cards is None:
+            cards = self._project_offer(msgs)
         chips = self._chips_card() if self._agent_on() and not e.get("unattended") else None
         if chips:
             line = self._fact("keyword_chips", self.CHIPS_LINE, exact=None,
@@ -5902,6 +5995,363 @@ class WebIntake:
         if line:
             return line
         return self._enrich_invite()
+
+    # -- the template's project floor, filled automatically (Kofi, 2026-12-01) ----------- #
+    # "The template is a promise": a template with a Projects section shows at least
+    # ``assembler.PROJECTS_MIN`` projects. Before a build, when the page would show fewer, the
+    # gap is filled from the person's saved projects and their GitHub repositories, judged
+    # together for this job in ONE ranking (ui/repo_rank.py, the session's cap and cache). Only
+    # a strong or some fit with checked bullets goes on; a saved project wins a tie. After the
+    # build ONE message says what was added, with Swap; or, when nothing fits, which projects to
+    # build (each joins the resume after its quiz); or, with no projects at all, a line that
+    # depends on how the person got here (``entry``: a template they chose, or Tailor & apply).
+    entry = "tailor"           # "template": the person chose the template; "tailor": Home/Jobs
+    _auto_fill = None          # what the last build's auto-fill did, said by _auto_fill_say
+    _auto_added: list = []     # projects the auto-fill put on this resume (Swap replaces these)
+    _floor_said = False        # the nothing-fits / no-projects line, said once per chat
+    AUTO_FITS = ("strong", "some")
+    SWAP_LABEL = "Swap"
+    SUGGEST_SEND = "Suggest projects I could build for this job"
+
+    def _projects_floor(self) -> int:
+        """How many projects the template in use promises: ``PROJECTS_MIN`` when it has a
+        Projects section, else 0."""
+        from tailoring.assembler import PROJECTS_MIN
+        return PROJECTS_MIN if "projects" in (self.sections or []) else 0
+
+    @staticmethod
+    def _pname(p: dict) -> str:
+        return str(p.get("org") or p.get("title") or p.get("name") or "").strip()
+
+    def _hidden_project(self, entry: dict) -> bool:
+        """The person took this project off this resume in this chat (a hide switch, a swap, a
+        "do not mention" constraint)."""
+        from applicant.rules import project_id
+        if self.session_choices.get(project_id(entry)) == "hide":
+            return True
+        avoid = self._avoid_token_sets()
+        return bool(avoid) and self._item_blocked(entry, avoid)
+
+    def _planned_projects(self) -> list[dict]:
+        """The person's own projects the coming build will show: on the profile, not a
+        placeholder, not taken off this resume."""
+        return [p for p in (self.profile or {}).get("projects") or []
+                if isinstance(p, dict) and not p.get("suggested") and self._pname(p)
+                and not self._hidden_project(p)]
+
+    def _saved_candidates(self, have: list) -> list[dict]:
+        """The person's saved projects (their saved profile and this chat's material) that are
+        not on this resume: real ones with bullets, never one they took off it."""
+        from intake.links import same_title
+        out: list[dict] = []
+        whole = [p for p in (self.profile or {}).get("projects") or [] if isinstance(p, dict)]
+        for p in list((self.saved_profile or {}).get("projects") or []) \
+                + list(self.essentials.get("projects") or []):
+            if not isinstance(p, dict) or p.get("suggested") or not self._pname(p):
+                continue
+            if not any(str(b.get("text") if isinstance(b, dict) else b or "").strip()
+                       for b in p.get("bullets") or []):
+                continue
+            if any(same_title(self._pname(p), self._pname(q)) for q in whole + out + list(have)):
+                continue
+            if self._hidden_project(p):
+                continue
+            out.append(dict(p))
+        return out
+
+    def _skeleton_declined(self) -> list:
+        """The declines the pre-build check reads. With GitHub known, "any projects you'd like
+        to include?" is not asked before a build from the saved profile: the build fills the
+        template's projects from the person's repositories (_auto_fill_projects), and a "no"
+        there would have kept their repositories off. Never saved as a decline."""
+        dec = list(self.essentials.get("declined", []) or [])
+        if "projects" not in dec and self._agent_on() and self._projects_floor():
+            gh = self._github_view()
+            if gh.get("login") or gh.get("resume_login"):
+                dec.append("projects")
+        return dec
+
+    def _auto_fill_projects(self) -> None:
+        """Before a build: fill the template's project floor (see above). Records what it did in
+        ``self._auto_fill`` for the message after the build. Nothing happens when the template
+        has no Projects section, the page already meets the floor, or the person said they have
+        no projects."""
+        self._auto_fill = None
+        if not self._agent_on():
+            return
+        floor = self._projects_floor()
+        if not floor:
+            return
+        have = self._planned_projects()
+        need = floor - len(have)
+        if need <= 0:
+            return
+        gh = self._github_view()
+        login = str(gh.get("login") or gh.get("resume_login") or "")
+        res = {"floor": floor, "had": len(have), "need": need, "login": login, "added": [],
+               "judged": False, "read": False, "alternatives": False, "terms": []}
+        self._auto_fill = res
+        if "projects" in (self.essentials.get("declined") or []):
+            # "I don't have projects": nothing is added behind their back (as
+            # _restore_saved_projects); the line after the build still says what the template
+            # holds, once.
+            res["declined"] = True
+            return
+        extra = self._saved_candidates(have)
+        if not login and not extra:
+            return
+        try:
+            got = self._rank_for_job(login, extra_projects=extra)
+        except Exception:      # noqa: BLE001 - nothing judged, nothing claimed
+            got = {"ok": False}
+        if not got.get("ok"):
+            return
+        from applicant.rules import project_id
+        from ui.repo_rank import entry_for
+        res["read"] = True
+        res["terms"] = list(got.get("terms") or [])
+        repos = [r for r in got.get("repos") or [] if isinstance(r, dict)]
+        res["judged"] = bool(login and repos)
+        fit_of = {self._pname({"org": p.get("name")}).lower(): p.get("fit") for p in got.get("projects") or []
+                  if isinstance(p, dict)}
+        rank_of = {"strong": 0, "some": 1}
+        cands = []
+        for i, p in enumerate(extra):
+            fit = fit_of.get(self._pname(p).lower())
+            if fit in rank_of:
+                cands.append((rank_of[fit], 0, i, "saved", p, fit))
+        for i, r in enumerate(repos):
+            if r.get("fit") not in rank_of or not r.get("bullets") or r.get("on_resume"):
+                continue
+            if self._hidden_project(entry_for(r)):
+                continue
+            cands.append((rank_of[r["fit"]], 1, i, "repo", r, r["fit"]))
+        cands.sort(key=lambda c: c[:3])            # strong before some; a saved project wins a tie
+        pick = cands[:need]
+        res["alternatives"] = any(c[3] == "repo" for c in cands[need:])
+        added = []
+        for _f, _s, _i, kind, item, fit in pick:
+            if kind != "saved":
+                continue
+            entry = dict(item)
+            self.profile.setdefault("projects", []).append(entry)
+            self.session_choices[project_id(entry)] = "show"
+            added.append({"name": self._pname(entry), "kind": "saved", "fit": fit, "terms": []})
+        repos_in = [c[4] for c in pick if c[3] == "repo"]
+        if repos_in:
+            got_add = self.add_projects([entry_for(r) for r in repos_in], source="github", rebuild=False)
+            names = set(got_add.get("added") or [])
+            for r in repos_in:
+                name = str(r.get("display") or r.get("name") or "")
+                if name in names:
+                    added.append({"name": name, "kind": "github", "fit": r.get("fit"),
+                                  "terms": list(r.get("terms") or [])[:4]})
+        res["added"] = added
+        if added:
+            self._auto_added = list(dict.fromkeys(list(self._auto_added or [])
+                                                  + [a["name"] for a in added]))
+
+    def _on_page(self, name: str) -> bool:
+        from ui.repo_rank import same_project
+        used = getattr(self.assembled, "profile_used", None) or {}
+        return any(isinstance(p, dict) and same_project(self._pname(p), name)
+                   for p in used.get("projects") or [])
+
+    def _recommend(self, n: int) -> tuple[str, dict | None]:
+        """``n`` project ideas for this job to build (ui/app._session_ideas), as one sentence and
+        the ideas card whose buttons start each build. ("", None) without ideas."""
+        if n <= 0 or not callable(self.ideas_for):
+            return "", None
+        try:
+            ideas = [i for i in (self._ideas().get("ideas") or [])
+                     if isinstance(i, dict) and str(i.get("title") or "").strip()][:n]
+        except Exception:      # noqa: BLE001
+            ideas = []
+        if not ideas:
+            return "", None
+        titles = [str(i["title"]).strip() for i in ideas]
+        one = len(titles) == 1
+        line = (f"I recommend building {_and_list(titles)}. Once you build {'it' if one else 'them'} "
+                f"and pass a short quiz, I'll add {'it' if one else 'them'} to your resume.")
+        card = None
+        if callable(self.start_build):
+            from agent.resume_chat import ideas_card
+            tok = self._offer_build(ideas)
+            if tok:
+                card = dict(ideas_card(ideas, tok, self.role or ""), offer=self.PROJECT_OFFER)
+        return line, card
+
+    def _auto_fill_say(self, msgs: list) -> list | None:
+        """After a build: ONE message for what the template floor's auto-fill did, with its
+        cards. None when it has nothing to say (the projects verdict may speak instead)."""
+        import secrets as _secrets
+        import time as _time
+        res, self._auto_fill = self._auto_fill, None
+        if not res or self.assembled is None or self.essentials.get("unattended"):
+            return None
+        if res.get("declined") and res["had"] > 0:
+            return None
+        floor, had, need = res["floor"], res["had"], res["need"]
+        added = [a for a in res.get("added") or [] if self._on_page(a["name"])]
+        gh_added = [a["name"] for a in added if a["kind"] == "github"]
+        saved_added = [a["name"] for a in added if a["kind"] == "saved"]
+        cards: list = []
+        num = self._NUM_WORDS
+        if added:
+            if saved_added and gh_added:
+                text = (f"I added {_and_list(saved_added)} from your saved projects and "
+                        f"{_and_list(gh_added)} from your GitHub, because they fit this job.")
+            elif saved_added:
+                one = len(saved_added) == 1
+                text = (f"I added {_and_list(saved_added)} from your saved projects, because "
+                        f"{'it fits' if one else 'they fit'} this job.")
+            elif len(gh_added) == 1:
+                text = f"I added your GitHub project {gh_added[0]}, which fits this job."
+            else:
+                text = (f"I added {num.get(len(gh_added), str(len(gh_added)))} of your GitHub "
+                        f"projects that fit this job: {_and_list(gh_added)}.")
+            if gh_added and res.get("alternatives"):
+                text += f" Want a different one? Click {self.SWAP_LABEL}."
+                tok = _secrets.token_urlsafe(18)
+                self.action_tokens[tok] = {"kind": "swap_auto", "replace": list(gh_added),
+                                           "login": res.get("login") or "", "used": False,
+                                           "at": _time.time()}
+                for old in list(self.action_tokens)[:-20]:
+                    self.action_tokens.pop(old, None)
+                cards.append({"type": "buttons", "offer": self.PROJECT_OFFER,
+                              "buttons": [{"label": self.SWAP_LABEL, "token": tok, "choice": "swap"}]})
+            elif gh_added:
+                text += " Want a different one? Tell me which of your GitHub projects to use."
+            rem = need - len(added)
+            if rem > 0:
+                text += (f" This template has space for {floor} projects, so there is room for "
+                         f"{num.get(rem, str(rem))} more.")
+                line, card = self._recommend(rem)
+                if line:
+                    text += " " + line
+                    if card:
+                        cards.append(card)
+            kind = "projects_auto_added"
+            exact = gh_added + saved_added
+        else:
+            if self._floor_said:
+                return None
+            gaps = self._project_gaps() or [str(t) for t in res.get("terms") or []][:2]
+            asks = self._term_words(gaps).replace(" or ", " and ")
+            none_fit = bool(res.get("judged"))
+            buttons = []
+            if had == 0:
+                lead = ("None of your GitHub projects closely match this job. " if none_fit else "")
+                if self.entry == "template":
+                    text = lead + (f"This template has space for {floor} projects, and you don't have "
+                                   + ("any that fit yet" if none_fit else "any yet")
+                                   + ", so your resume won't fully match the template. Adding "
+                                   "projects will fill that space.")
+                else:
+                    text = lead + (f"Your resume is ready. Adding at least {floor} projects would make "
+                                   "it stronger and more well-rounded. Want me to suggest some that "
+                                   "fit this job?")
+                buttons.append({"label": "Suggest projects", "send": self.SUGGEST_SEND})
+            elif none_fit:
+                text = ("None of your GitHub projects closely match this job"
+                        + (f", which asks for {asks}." if asks else "."))
+                line, card = self._recommend(need)
+                if line:
+                    text += " " + line + " Or tell me which of your GitHub projects to use instead."
+                    if card:
+                        cards.append(card)
+                else:
+                    text += (" I can help you build one for this job, or tell me which of your "
+                             "GitHub projects to use instead.")
+                    buttons.append({"label": "Build a project for this job", "send": self.BUILD_ONE_SEND})
+            else:
+                text = f"This template has space for {floor} projects, and your resume has {had}."
+                line, card = self._recommend(need)
+                if line:
+                    text += " " + line
+                    if card:
+                        cards.append(card)
+                elif res.get("login"):
+                    text += " I can help you build one for this job."
+                    buttons.append({"label": "Build a project for this job", "send": self.BUILD_ONE_SEND})
+            if not res.get("login"):
+                text += " " + CONNECT_GITHUB_LINE
+                buttons.append(dict(self.PROJECT_OFFER_CONNECT))
+            if buttons:
+                cards.insert(0, {"type": "buttons", "offer": self.PROJECT_OFFER, "buttons": buttons})
+            self._floor_said = True
+            kind, exact = "projects_floor", []
+        self._project_offered = True          # the first build's verdict never repeats this
+        self._fact(kind, text, exact=exact or None, added=exact or None,
+                   template_space=floor, projects_before=had,
+                   how_got_here=("chose this template" if self.entry == "template"
+                                 else "tailor and apply from a job"),
+                   point_to="say it in one or two plain sentences; the buttons are below")
+        msgs.append(text)
+        self._append("agent", text)
+        if cards:
+            self.history[-1]["card"] = cards[0]
+            if len(cards) > 1:
+                self.history[-1]["cards"] = cards
+        self._persist()
+        return cards
+
+    def _apply_swap_auto(self, token: str, rec: dict) -> dict:
+        """[Swap] under the auto-fill's message: the person's repositories ranked for this job,
+        as the card with checkboxes; the ones they tick take the places of the projects the
+        auto-fill added (``replace``)."""
+        from agent.resume_chat import repo_fit_card
+        rec["used"] = True
+        login = str(rec.get("login") or "") or self._github_add_login()
+        try:
+            got = self._rank_for_job(login) if login else {"ok": False}
+        except Exception:      # noqa: BLE001
+            got = {"ok": False}
+        if not got.get("ok"):
+            rec["used"] = False
+            st = self._state([])
+            st.update({"action_ok": False,
+                       "action_error": "I couldn't read your repos just now. Try again in a moment."})
+            return st
+        for r in got.get("repos") or []:
+            r["on_resume"] = self._on_resume(r)
+        alts = [r for r in got.get("repos") or [] if r.get("fit") in self.AUTO_FITS
+                and not r.get("on_resume") and r.get("bullets")]
+        replace = [n for n in rec.get("replace") or [] if self._on_page(n)]
+        self._mark_card_used(token)
+        if not alts:
+            msg = self._fact("swap_none", "None of your other GitHub projects fit this job. Tell me "
+                             "which of your GitHub projects to use, by name, and I'll put it on.")
+            self._append("agent", msg)
+            self._persist()
+            st = self._state([msg])
+            st.update({"action_ok": True})
+            return st
+        tok = self._offer(alts)
+        self.action_tokens[tok]["replace"] = replace
+        card = repo_fit_card(got, tok)
+        msg = self._fact("swap_pick", "Here are your GitHub projects, ranked for this job. Tick the "
+                         "ones you want and click Add selected to this resume, and I'll swap them in "
+                         f"for {_and_list(replace) or 'the ones I added'}.",
+                         exact=replace or None, replaces=replace)
+        self._append("agent", msg)
+        self.history[-1]["card"] = card
+        self._persist()
+        st = self._state([msg], cards=[card])
+        st.update({"action_ok": True})
+        return st
+
+    def _make_room(self, replace: list, k: int) -> list[str]:
+        """Take up to ``k`` of the auto-fill's projects (``replace``, the weakest last) off this
+        resume, so the ones the person chose take their places. Returns the names taken off."""
+        from applicant.rules import project_id
+        out = []
+        for name in list(reversed([n for n in replace or [] if self._on_page(n)]))[:max(0, k)]:
+            self.session_choices[project_id({"org": name})] = "hide"
+            out.append(name)
+        if out:
+            self._auto_added = [n for n in self._auto_added or [] if n not in out]
+        return out
 
     # -- one proactive offer after the first build (plan PR 10) ------------------------- #
     PROJECT_OFFER = "projects"
@@ -6308,7 +6758,7 @@ class WebIntake:
             # Gate the saved profile too, critical tier only under an override.
             override = bool(self.essentials.get("override"))
             missing = _missing_skeleton(*_flatten_profile(self.profile),
-                                        declined=self.essentials.get("declined", []),
+                                        declined=self._skeleton_declined(),
                                         critical_only=override)
             if missing:
                 return self._ask_missing(missing, critical=override)
@@ -6324,6 +6774,7 @@ class WebIntake:
             # reword the saved bullets toward THIS job, from a constraint-filtered COPY so a
             # 'do not mention X' never renders; the durable self.profile stays whole (restored below)
             self._new_build()
+            self._auto_fill_projects()  # the template's project floor, saved projects + GitHub
             self._change_base = change_base
             self._terms_before_build()
             self.assembled = assemble_cv(

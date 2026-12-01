@@ -287,6 +287,9 @@ def _t_add_github(ctx: AppContext, inp: dict) -> dict:
         n = int((inp or {}).get("count") or 2)
     except (TypeError, ValueError):
         n = 2
+    names = [str(x).strip() for x in (inp or {}).get("names") or [] if str(x).strip()][:MAX_ADD]
+    if names:
+        return dict(ctx.add_top(len(names), _login(ctx, inp), names=names) or {})
     return dict(ctx.add_top(max(1, min(n, MAX_ADD)), _login(ctx, inp)) or {})
 
 
@@ -378,8 +381,10 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          "each one really shows and why.",
          _t_assess_projects),
     Tool("propose_add_projects",
-         "When the person asks to add named repositories to this resume, give them a card to "
-         "confirm. This does not add anything: they confirm with the card's button.",
+         "When the person asks about putting named repositories on this resume but has not "
+         "told you to use them, give them a card to confirm. This does not add anything: they "
+         "confirm with the card's button. When they tell you to use or add named repositories, "
+         "call add_github_projects with those names instead.",
          _t_propose_add,
          schema={"type": "object", "properties": {
              "names": {"type": "array", "items": {"type": "string"},
@@ -390,9 +395,14 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          "resume, for example \"add 2 github projects\": rank their repositories for this job and "
          "add the top ones that fit (strong or some fit, never a repository that does not fit), "
          "then rebuild the resume. Returns what was added and why, and the card so they can add "
-         "others. If fewer fit than they asked for, it adds those and says so.",
+         "others. If fewer fit than they asked for, it adds those and says so. When the person "
+         "names which repositories to use (\"use my repos X and Y\"), pass them as names: those "
+         "go on whatever their fit, in place of projects that were added automatically.",
          _t_add_github, mutates=True,
          schema={"type": "object", "properties": {
+             "names": {"type": "array", "items": {"type": "string"},
+                       "description": "The repositories the person named to use on this resume, "
+                                      "only when they named them."},
              "count": {"type": "integer", "minimum": 1, "maximum": MAX_ADD,
                        "description": "How many to add: the number the person asked for, 2 if "
                                       "they gave none."},
@@ -544,7 +554,8 @@ def system_prompt(tools: dict[str, Tool], role: str = "", company: str = "",
         lines.append(
             "- When the person asks to add projects or repositories from GitHub (\"add 2 github "
             "projects\", \"use my repos\"), call add_github_projects with the number they asked "
-            "for. Never ask them to send repository links or names when GitHub is connected or a "
+            "for; when they say which ones to use by name (\"use my repos X and Y\"), call it "
+            "with those names instead. Never ask them to send repository links or names when GitHub is connected or a "
             "username is known: the tools read them. Say in one or two sentences which ones were "
             "added and why, exactly as the tool said, and if fewer fit than they asked for, say so "
             "and offer to help build a project for this job for the rest.")
