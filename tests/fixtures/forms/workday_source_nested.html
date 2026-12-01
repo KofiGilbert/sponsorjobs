@@ -1,0 +1,159 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Information (Workday nested source fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .wd-popup{position:absolute;left:10px;top:260px;width:360px;background:#fff;border:1px solid #999;z-index:5}
+  [data-automation-id='menuItem']{padding:4px 8px;cursor:pointer;display:flex;justify-content:space-between}
+  [data-automation-id='promptAriaInstruction'],[data-automation-id='promptSelectionLabel']{position:absolute;left:-9999px}
+  .wd-icon{width:12px;height:12px}
+</style></head>
+<body>
+<!-- A Workday "My Information" page (an NVIDIA application, 2026-12-01, page .../apply/useMyLastApplication):
+     the required "How Did You Hear About Us?" prompt. The field itself (formField-source, multiSelectContainer,
+     multiselectInputContainer, input#source--source with data-uxi-widget-type=selectinput and
+     enterkeyhint=search, promptSelectionLabel, promptAriaInstruction "0 items selected", promptIcon,
+     the inputAlert error) is copied from the live page's closed state. The categories are the live
+     page's: Associations, Event/Conference, Job Board, Social Media, University, Website; each shows a ">"
+     chevron.
+     ASSUMED (the open lists could not be captured without touching a live application), from Workday's
+     known structure:
+       * the open list is portalled to the end of <body>: div[data-automation-widget=wd-popup] holding
+         div[data-automation-id=activeListContainer][role=listbox];
+       * a CATEGORY is div[role=option][data-automation-id=menuItem] > div[promptOption] plus a
+         chevron-right icon, with NO promptLeafNode; a click on it replaces the list with that category's
+         own choices under a header with a back control (promptBackButton, aria-label "Back") and the
+         category's name;
+       * a LEAF is div[role=option][menuItem][aria-label="<text> not checked"] > div[promptLeafNode] >
+         (checkboxPanel > input[type=checkbox]) + div[promptOption];
+       * a click on a leaf adds a selectedItem pill (in selectedItemList, aria-label "items selected"),
+         says "1 item selected", drops the error, and closes the list;
+       * a category alone is never a value: the field stays "0 items selected" and required;
+       * Enter in the search box lists the matching LEAVES of every category, flat;
+       * Escape does not close the list; a press elsewhere or Tab does.
+     The leaves under each category are made up. Query: ?cats=<json {category: [leaves] | null}> replaces
+     the lists (null: a plain leaf on the first list), ?dead=1 makes a leaf click do nothing (a list
+     whose pick never sticks), ?label= the question. -->
+<h3 id="head">My Information</h3>
+<!-- two of the page's own text boxes, for the walk: a retry must never empty or refill them -->
+<div data-automation-id="formField-legalNameSection_firstName"><label for="name--legalName--firstName">First Name<abbr aria-hidden="true">*</abbr></label>
+  <input type="text" id="name--legalName--firstName" aria-required="true" data-automation-id="legalNameSection_firstName"></div>
+<div data-automation-id="formField-legalNameSection_lastName"><label for="name--legalName--lastName">Last Name<abbr aria-hidden="true">*</abbr></label>
+  <input type="text" id="name--legalName--lastName" aria-required="true" data-automation-id="legalNameSection_lastName"></div>
+<div id="host"></div>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+<script>
+  const h = (tag, attrs, kids) => { const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+    for (const c of kids || []) e.appendChild(c); return e; };
+  const svg = (cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("class", cls + " wd-icon"); s.setAttribute("focusable", "false"); s.setAttribute("role", "presentation");
+    s.setAttribute("viewBox", "0 0 24 24"); return s; };
+  const qs = new URLSearchParams(location.search);
+  const CATS = qs.get("cats") ? JSON.parse(qs.get("cats")) : {
+    "Associations": ["Professional Association", "Diversity Organization"],
+    "Event/Conference": ["Career Fair", "GTC", "Hackathon"],
+    "Job Board": ["LinkedIn", "Indeed", "Glassdoor", "Dice", "Handshake", "Other Job Board"],
+    "Social Media": ["LinkedIn Post", "Facebook", "Instagram", "X", "YouTube"],
+    "University": ["Career Center", "Professor", "Student Organization"],
+    "Website": ["NVIDIA Careers Website", "Search Engine", "Other Website"],
+  };
+  const LABEL = qs.get("label") || "How Did You Hear About Us?";
+  const DEAD = qs.get("dead") === "1";
+  const UID = "e8eaa86a-1b3f-4078-a753-556582b00c09";
+  const input = h("input", { enterkeyhint: "search", dir: "ltr", placeholder: "Search", "aria-invalid": "true",
+    "aria-describedby": "d8d9b160", "aria-disabled": "false", "aria-required": "true", autocomplete: "off", tabindex: "0",
+    "data-uxi-element-id": "selectinput-" + UID, "data-uxi-widget-type": "selectinput", "data-uxi-multiselect-id": UID,
+    id: "source--source", value: "" });
+  const aria = h("div", { id: "d8d9b160", "aria-hidden": "true", "data-automation-id": "promptAriaInstruction", text: "0 items selected" });
+  const icon = h("span", { "data-automation-id": "promptIcon", "data-uxi-widget-type": "selectinputicon", "aria-hidden": "true", tabindex: "-2" }, [svg("wd-icon-prompts")]);
+  const msc = h("div", { dir: "ltr", tabindex: "-1", "data-automation-id": "multiSelectContainer", id: UID, "data-uxi-widget-type": "multiselect" }, [
+    h("div", { "data-automation-id": "multiselectInputContainer", dir: "ltr" }, [
+      h("div", { "data-automation-hiddensearch": "false" }, [input, h("div", { "data-automation-id": "promptSelectionLabel" }), aria]), icon])]);
+  const alertBox = h("div", {}, [h("p", { id: "error1-source--source", "data-automation-id": "inputAlert" }, [
+    h("span", { text: "Error: " }), document.createTextNode("The field " + LABEL + " is required and must have a value.")])]);
+  document.getElementById("host").appendChild(h("div", { "data-automation-id": "formField-source", "data-fkit-id": "source--source" }, [
+    h("label", { for: "source--source" }, [h("span", { text: LABEL }, [h("abbr", { "aria-hidden": "true", text: "*" })])]),
+    h("div", {}, [h("div", {}, [h("div", {}, [msc])]), alertBox])]));
+
+  let pop = null, shows = 0; const chosen = [], opened = [], leafClicks = [];
+  function close() { if (pop) pop.remove(); pop = null; }
+  function catRow(c) {
+    const row = h("div", { role: "option", "data-automation-id": "menuItem", "aria-label": c, "aria-selected": "false", tabindex: "-1",
+                           "data-uxi-widget-type": "multiselectlistitem" },
+                  [h("div", { "data-automation-id": "promptOption", "data-automation-label": c, text: c }), svg("wd-icon-chevron-right-small")]);
+    row.addEventListener("click", () => show(c));
+    return row;
+  }
+  function leafRow(o) {
+    const box = h("input", { type: "checkbox", "data-automation-id": "checkbox", tabindex: "-1" });
+    const row = h("div", { role: "option", "data-automation-id": "menuItem", "aria-label": o + " not checked", "aria-selected": "false", tabindex: "-1",
+                           "data-uxi-widget-type": "multiselectlistitem" },
+      [h("div", { "data-automation-id": "promptLeafNode" }, [h("div", { "data-automation-id": "checkboxPanel" }, [box]),
+                                                             h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o })])]);
+    row.addEventListener("click", (e) => {
+      leafClicks.push(o);
+      if (DEAD) return;
+      if (chosen.includes(o)) return;
+      chosen.push(o); box.checked = true;
+      let list = msc.querySelector("[data-automation-id='selectedItemList']");
+      if (!list) { list = h("ul", { "data-automation-id": "selectedItemList", role: "listbox", "aria-label": "items selected" }); msc.insertBefore(list, msc.firstChild); }
+      list.appendChild(h("li", { role: "presentation" }, [h("div", { "data-automation-id": "selectedItem", role: "option", "aria-label": o, title: o },
+        [h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o }), h("span", { "data-automation-id": "DELETE_charm", "aria-label": "Delete" })])]));
+      aria.textContent = chosen.length + (chosen.length === 1 ? " item selected" : " items selected");
+      input.setAttribute("aria-invalid", "false");
+      alertBox.remove();
+      close();
+    });
+    return row;
+  }
+  // cat: a category's own list; q: a search's flat leaves; neither: the first list
+  function show(cat, q) {
+    shows++;
+    if (pop) pop.remove();
+    const lb = h("div", { "data-automation-id": "activeListContainer", role: "listbox", "aria-label": LABEL, tabindex: "0" });
+    const kids = [];
+    if (cat) {
+      opened.push(cat);
+      const back = h("div", { role: "button", tabindex: "0", "data-automation-id": "promptBackButton", "aria-label": "Back" }, [svg("wd-icon-chevron-left-small")]);
+      back.addEventListener("click", () => show(null));
+      kids.push(h("div", { "data-automation-id": "promptHeader" }, [back, h("span", { "data-automation-id": "promptTitle", text: cat })]));
+      for (const o of CATS[cat]) lb.appendChild(leafRow(o));
+    } else if (q) {
+      const ql = q.toLowerCase();
+      for (const c of Object.keys(CATS)) {
+        if (CATS[c] === null) { if (c.toLowerCase().includes(ql)) lb.appendChild(leafRow(c)); continue; }
+        for (const o of CATS[c]) if (o.toLowerCase().includes(ql)) lb.appendChild(leafRow(o));
+      }
+      if (!lb.children.length) lb.appendChild(h("div", { text: "No Items." }));
+    } else {
+      for (const c of Object.keys(CATS)) lb.appendChild(CATS[c] === null ? leafRow(c) : catRow(c));
+    }
+    kids.push(lb);
+    pop = h("div", { "data-automation-widget": "wd-popup", "data-associated-widget": UID, class: "wd-popup" }, kids);
+    document.body.appendChild(pop);
+  }
+  input.addEventListener("click", () => { if (!pop) show(null); });
+  icon.addEventListener("click", () => { if (!pop) show(null); else close(); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); show(null, input.value.trim()); }
+    if (e.key === "Tab") close();
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (pop && !pop.contains(e.target) && !msc.contains(e.target)) close();
+  });
+  // every edit of a text box (typed, emptied): a retry that refills shows here
+  const edits = {};
+  for (const id of ["name--legalName--firstName", "name--legalName--lastName"]) {
+    edits[id] = 0;
+    document.getElementById(id).addEventListener("input", () => { edits[id]++; });
+  }
+  window.fxEdits = () => Object.assign({}, edits);
+  window.fxNames = () => [document.getElementById("name--legalName--firstName").value, document.getElementById("name--legalName--lastName").value];
+  window.fxValue = () => chosen.slice();
+  window.fxOpened = () => opened.slice();
+  window.fxOpen = () => !!pop;
+  window.fxShows = () => shows;
+  window.fxLeafClicks = () => leafClicks.slice();
+  window.fxSelectedText = () => aria.textContent;
+</script>
+</body></html>

@@ -2935,10 +2935,36 @@ function qsaSafe(sel, root) {
     const isInput = tagOf(el) === "INPUT";
     const score = o.strict ? answerScorer(text) : valueScorer(text);
     let seen = [], typed = "", sawList = false;
+    const end = Date.now() + AGENT_PICK_MS;
+    const left = (ms) => Math.max(0, Math.min(ms, (_deadline || end) - Date.now(), end - Date.now()));
     try {
       await openCombo(el);
+      // (2026-12-01) a "Category > Choice" path from a nested list: level by level
+      const parts = splitPath(text);
+      if (parts.length >= 2) {
+        const r = await pathPick(el, parts, left, await settledOptions(el, left(1200)));
+        await closeCombo(el);
+        if (r.ok) { _gen++; return { ok: true, value: r.value }; }
+        return { ok: false, why: r.why === "did-not-stick" ? "did-not-stick" : "no-match", options: r.options || [], typed };
+      }
       let best = await waitBest(el, score, isInput ? 400 : WIDGET_WAIT_MS, SETTLE_MS);
       seen = agentOptionTexts(el); sawList = seen.length > 0;
+      const top = optionsFor(el);
+      if (best && isCategoryRow(best.opt, top)) {
+        // a category is no answer: its choices go back as paths for the next pick
+        const name = choiceText(best.opt);
+        const leaves = (await openCategory(el, name, listKey(top), left)).map(choiceText);
+        await closeCombo(el);
+        if (leaves.length) return { ok: false, why: "no-match", category: name, options: leaves.map((l) => name + PATH_SEP + l).slice(0, 12), typed };
+        best = null;
+      }
+      if (!best && categoriesIn(top).length) {
+        // nothing on the first list: a choice with those words under one of its categories
+        const bestText = (texts) => { let b = null; for (const t of texts) { const sc = score(t); if (sc > 0 && (!b || sc > b.sc)) b = { t, sc }; } return b ? b.t : null; };
+        const r = await leafUnder(el, top, bestText, left);
+        if (r && r.ok) { await closeCombo(el); _gen++; return { ok: true, value: r.value }; }
+        if (r) { await closeCombo(el); return { ok: false, why: r.why, options: seen.slice(0, 12), typed }; }
+      }
       if (!best && isInput) {
         for (const q of agentQueries(text)) {
           if (over()) break;
@@ -2990,6 +3016,15 @@ function qsaSafe(sel, root) {
         lastN = words.length;
         await sleep(STEP_MS * 2);
       }
+      // (2026-12-01) a nested list: every category's choices as "Category > Choice" (within this
+      // read's budget), so the brain and the person can name a choice and not a category
+      const top = optionsFor(el);
+      if (categoriesIn(top).length) {
+        const end = Date.now() + 3500;
+        const cats = categoriesIn(top).length;
+        const paths = await nestedPaths(el, top, (ms) => Math.max(0, Math.min(ms, end - Date.now())), cats);
+        words = words.concat(paths);
+      }
       if (!was) await closeCombo(el);
       return { options: words.slice(0, 60), partial: words.length > 60 };
     } finally { endBudget(base); }
@@ -3036,9 +3071,11 @@ function qsaSafe(sel, root) {
   }
   const choiceText = (o) => String(o.textContent || "").replace(/\s+/g, " ").trim();
   const listKey = (opts) => opts.map(choiceText).join("|");
+  const BACK_SEL = "[data-automation-id='backButton'], [data-automation-id='promptBackButton'], "
+    + "[data-automation-id='navigationBackButton'], [role='button'][aria-label^='back' i], button[aria-label^='back' i]";
   function backButtonFor(el) {
     const lb = listboxFor(el);
-    const all = qsaDeep("[data-automation-id='backButton']").filter(boxShown);
+    const all = qsaDeep(BACK_SEL).filter((b) => boxShown(b) && !b.contains(el));
     let node = lb;
     for (let i = 0; node && i < 4; i++, node = node.parentElement) {
       const near = all.find((b) => node.contains(b));
@@ -3077,6 +3114,9 @@ function qsaSafe(sel, root) {
     if (!top.length) return { ok: false, why: "no-list" };
     // the list as it opened is kept, so the form read does not open this dropdown again
     if (!_comboOptions.has(el)) _comboOptions.set(el, top.map(choiceText).filter(Boolean).slice(0, 40));
+    // a "Category > Choice" path the plan chose from the form read: straight to it
+    const parts = splitPath(answer);
+    if (parts.length >= 2) return pathPick(el, parts, left, top);
     const topKey = listKey(top);
     const hit = (o) => {
       try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
@@ -3119,7 +3159,163 @@ function qsaSafe(sel, root) {
         for (let i = 0; i < 20 && left(1) && listKey(optionsFor(el)) !== topKey; i++) await sleep(STEP_MS);
       } else await closeCombo(el);
     }
+    // (2026-12-01) nothing on the first list says it, and the list has categories: the choice
+    // that says the same (the person's "LinkedIn") under one of them
+    if (left(1) && categoriesIn(top).length) {
+      const r = await leafUnder(el, top, (texts) => sameSource(answer, texts), left);
+      if (r) return r;
+    }
     return { ok: false, why: "no-match" };
+  }
+
+  // ---- Nested lists (2026-12-01, an NVIDIA application on Workday) ----------------------------
+  // "How Did You Hear About Us?" opened on categories (Associations, Event/Conference, Job Board,
+  // ...), each with a ">" chevron. A click on one replaces the list with its own choices, and only
+  // one of THOSE is a value: the category alone leaves "0 items selected" and the required error.
+  // The agent pressed "Job Board" again and again ("the box does not show it") and the run went
+  // round in a loop. A category row is told apart from a choice by what the page shows (no
+  // promptLeafNode or tick box, and a chevron, aria-haspopup, or choice rows beside it). The plan
+  // sees "Category > Choice" paths (read lazily: at most two categories, the likeliest first);
+  // a path, or a choice's own name, is found under its category. Every wait is bounded by the
+  // caller's ``left`` (its own budget and the running phase's).
+  const PATH_SEP = " > ";
+  const splitPath = (t) => String(t || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean);
+  const LEAF_SEL = "[data-automation-id='promptLeafNode'], input[type='checkbox'], input[type='radio']";
+  const rowOfOption = (o) => (o.closest && o.closest("[role='option'], [data-automation-id='menuItem']")) || o;
+  const isLeafRow = (o) => !!(o.closest && o.closest("[data-automation-id='promptLeafNode']")) || qsaSafe(LEAF_SEL, rowOfOption(o)).length > 0;
+  function isCategoryRow(o, all) {
+    if (isLeafRow(o)) return false;
+    const row = rowOfOption(o);
+    const hp = String(row.getAttribute("aria-haspopup") || o.getAttribute("aria-haspopup") || "").toLowerCase();
+    if (hp && hp !== "false") return true;
+    if (qsaSafe("[class*='chevron-right'], [data-automation-id*='chevronRight' i]", row).length) return true;
+    return !!(all && all.some((x) => x !== o && isLeafRow(x)));
+  }
+  const categoriesIn = (opts) => opts.filter((o) => isCategoryRow(o, opts));
+  const _nested = new WeakMap();             // control -> Map(category -> its choices' words)
+  function nestedSeen(el) { let m = _nested.get(el); if (!m) { m = new Map(); _nested.set(el, m); } return m; }
+  // What the shell knows of the person's answers, for the form read's choice of categories to
+  // read (the plan decides the answer; this only orders what is read first).
+  let _hints = {};
+  function setHints(h) { _hints = Object.assign({}, h || {}); return true; }
+  function clickRow(o) {
+    try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
+    fire(o, "mouseover"); fire(o, "mousemove"); press(o);
+  }
+  async function stuckOn(el, o, ms) {
+    const label = optionText(o), had = promptPicked(el), until = Date.now() + ms;
+    const took = () => sameChoice(comboValue(el), label) || chosenPills(el).some((p) => sameChoice(p, label)) || promptPicked(el) > had;
+    while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); }
+    return took();
+  }
+  // The list back on its first level: the header's back control, else closed and opened again.
+  async function backToTop(el, topKey, left) {
+    if (listKey(optionsFor(el)) === topKey) return true;
+    const back = backButtonFor(el);
+    if (back) {
+      press(back);
+      for (let i = 0; i < 20 && left(1) && listKey(optionsFor(el)) !== topKey; i++) await sleep(STEP_MS);
+      if (listKey(optionsFor(el)) === topKey) return true;
+    }
+    if (!left(1)) return false;
+    await closeCombo(el);
+    await openCombo(el);
+    return listKey(await settledOptions(el, left(600))) === topKey;
+  }
+  // A category's own choices, clicked open and read ([] when the click opened nothing new).
+  async function openCategory(el, name, topKey, left) {
+    const o = optionsFor(el).find((x) => choiceText(x) === name);
+    if (!o || !left(1)) return [];
+    clickRow(o);
+    const until = Date.now() + left(1200);
+    while (Date.now() < until) {
+      await sleep(STEP_MS);
+      const now = optionsFor(el);
+      if (now.length && listKey(now) !== topKey) {
+        const leaves = await settledOptions(el, left(400));
+        nestedSeen(el).set(name, leaves.map(choiceText).filter(Boolean).slice(0, 40));
+        return leaves;
+      }
+    }
+    return [];
+  }
+  // A path ["Job Board", "LinkedIn"], level by level, on the open list ``top``. {ok, value} |
+  // {ok:false, why, options}.
+  async function pathPick(el, parts, left, top) {
+    let opts = top && top.length ? top : await settledOptions(el, left(HEARD_OPEN_MS));
+    for (let i = 0; i < parts.length; i++) {
+      const want = parts[i];
+      const o = opts.find((x) => gn(choiceText(x)) === gn(want)) || (bestOf(opts, answerScorer(want)) || {}).opt;
+      if (!o) return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      if (i === parts.length - 1) {
+        clickRow(o);
+        if (await stuckOn(el, o, left(1000))) return { ok: true, value: choiceText(o) };
+        return { ok: false, why: "did-not-stick", options: opts.map(choiceText).slice(0, 12) };
+      }
+      const leaves = await openCategory(el, choiceText(o), listKey(opts), left);
+      if (!leaves.length) return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      opts = leaves;
+    }
+    return { ok: false, why: "no-match" };
+  }
+  // The choice ``match(texts)`` names, under one of the categories of the first list ``top``:
+  // the categories already read that hold it first, then the others in the list's order, each
+  // left by its back control. {ok, value, path} | {ok:false, why} | null (not under any).
+  async function leafUnder(el, top, match, left) {
+    const topKey = listKey(top);
+    const cats = categoriesIn(top).map(choiceText);
+    const seen = nestedSeen(el);
+    const order = cats.filter((c) => seen.has(c) && match(seen.get(c))).concat(cats.filter((c) => !seen.has(c)));
+    for (const c of order) {
+      if (!left(1)) break;
+      if (!(await backToTop(el, topKey, left))) break;
+      const leaves = await openCategory(el, c, topKey, left);
+      const pick = leaves.length ? match(leaves.map(choiceText)) : null;
+      const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
+      if (lo) {
+        clickRow(lo);
+        if (await stuckOn(el, lo, left(1000))) return { ok: true, value: pick, path: c + PATH_SEP + pick };
+        return { ok: false, why: "did-not-stick" };
+      }
+    }
+    await backToTop(el, topKey, left).catch(() => false);
+    return null;
+  }
+  // The form read's choices for a nested list (the plan's options): the first list as it shows,
+  // plus "Category > Choice" for at most ``max`` categories. Which ones: for a how-did-you-hear
+  // question, the category its saved answer (else the plan's default, "Job board") points to and
+  // the one that holds the saved answer (looked for in at most six reads); else the first ones. [] when the list has no categories.
+  async function nestedPaths(el, top, left, max) {
+    const cats = categoriesIn(top).map(choiceText);
+    if (!cats.length) return [];
+    const topKey = listKey(top);
+    const heard = isHeardLabel(widgetLabel(el));
+    const hint = heard ? String(_hints.hear_about_us || "").trim() : "";
+    // with nothing saved, the plan's own default for this question (autoapply/commonsense.py
+    // HEARD_DEFAULT) points to the category read first
+    const lead = hint || (heard ? "Job board" : "");
+    const order = [...new Set((lead ? heardChoices(lead, cats) : []).concat(cats))];
+    const seen = nestedSeen(el);
+    const plain = top.filter((x) => !isCategoryRow(x, top)).map(choiceText);
+    let found = !hint || !!sameSource(hint, plain);
+    let kept = [], reads = 0;
+    for (const c of order) {
+      if (kept.length >= max && found) break;
+      let leaves = seen.get(c);
+      if (!leaves) {
+        if (reads >= 6 || !left(1) || !(await backToTop(el, topKey, left))) break;
+        reads++;
+        leaves = (await openCategory(el, c, topKey, left)).map(choiceText);
+      }
+      if (!leaves.length) continue;
+      const holds = !!hint && !found && !!sameSource(hint, leaves);
+      if (holds) { found = true; kept = [[c, leaves]].concat(kept).slice(0, max); }
+      else if (kept.length < max) kept.push([c, leaves]);
+    }
+    await backToTop(el, topKey, left).catch(() => false);
+    const out = [];
+    for (const [c, leaves] of kept) for (const l of leaves) out.push(c + PATH_SEP + l);
+    return out;
   }
 
   // ---- ARIA radio groups (and Yes/No button pairs with aria-pressed), ARIA checkboxes
@@ -3235,7 +3431,15 @@ function qsaSafe(sel, root) {
       while (Date.now() < until && (opts2.length === 0 || opts2.length !== last)) {
         last = opts2.length; await sleep(STEP_MS); opts2 = optionsFor(el);
       }
-      _comboOptions.set(el, opts2.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 40));
+      let words = opts2.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+      // (2026-12-01) a nested list: its categories AND "Category > Choice" for two of them, so
+      // the plan can name a choice (a category alone is no answer); at most 3 s of the read
+      if (categoriesIn(opts2).length) {
+        const end = Math.min(Date.now() + 3000, budget - 250);
+        const paths = await nestedPaths(el, opts2, (ms) => Math.max(0, Math.min(ms, end - Date.now())), 2);
+        words = words.concat(paths);
+      }
+      _comboOptions.set(el, words.slice(0, 40));
       await closeCombo(el);
     }
     try { await closeOpened(); } catch (e) { /* the read stands */ }
@@ -3329,6 +3533,13 @@ function qsaSafe(sel, root) {
       if (isHeardLabel(widgetLabel(el))) {
         r = await pickHeard(el, want);
         if (!r.ok && r.why === "no-list") r = await pickCombo(el, want);
+      } else if (splitPath(text).length >= 2) {
+        // (2026-12-01) a "Category > Choice" path the form read gave for a nested list
+        const end = Date.now() + HEARD_BUDGET_MS;
+        const left = (ms) => Math.max(0, Math.min(ms, end - Date.now(), _deadline ? _deadline - Date.now() : ms));
+        await openCombo(el);
+        r = await pathPick(el, splitPath(text), left, await settledOptions(el, left(HEARD_OPEN_MS)));
+        await closeCombo(el);
       } else r = await pickCombo(el, want);
       if (r.ok) { markFilled(controlOf(el)); return "filled"; }
       return "skipped";
@@ -4518,6 +4729,7 @@ function qsaSafe(sel, root) {
   async function fillAsync(payload, opts) {
     const base = startBudget("engine", opts && opts.budgetMs);
     if (opts && "pointer" in opts) _pointerOn = !!opts.pointer;
+    if (payload && payload.answers && payload.answers.hear_about_us) setHints({ hear_about_us: String(payload.answers.hear_about_us) });
     _keyOps = [];
     _searchOps = [];
     _keyGroups = [];
@@ -5139,6 +5351,10 @@ function qsaSafe(sel, root) {
   // (2026-11-26, the owner, Stripe on Greenhouse) The apply agent's guided ask reads a field the
   // way a person sees it: a react-select keeps its choice beside an empty search box, so the box's
   // own value said "not answered" and the ask never moved on. {value, kind} or null.
+  // Does the box behind ``ref`` hold an answer now (the guided walk's check after a pick)?
+  function refHolds(ref) {
+    try { const f = fieldValue(elByRef(ref)); return !!(f && f.value); } catch (e) { return false; }
+  }
   function fieldValue(el) {
     if (!el) return null;
     const kind = needsKind(el);
@@ -5634,7 +5850,7 @@ function qsaSafe(sel, root) {
     cleanLabel, readBack, fileListed, fileListing: fileListingAt, dropDuplicateFiles, dropUnsizedCopy, fileCopies, sizeReadings, sizeMatches, applyOpsAsync, leftover, pageSignature, setRefPrefix, takeFillLog,
     crossOriginFrames, comboboxes, comboValue, pickCombo, valueScorer, answerScorer, addsQualifier,
     agentPick, agentOptions, agentClickOption, agentQueries,                // the apply agent's own hands (agent_view.js)
-    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats,
+    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
     fillProgress, openCounts, lastExtract,
     // recipes: the per-system table, success detection, continue hints, corrections
     setRecipes, recipes: () => RECIPES, recipeFor, globToRe, highlightSubmit, continueButton,
@@ -5647,6 +5863,6 @@ function qsaSafe(sel, root) {
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
     siteModal, readModal, flash, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
-    fieldValue, pointNeeds, allDone,
+    fieldValue, refHolds, pointNeeds, allDone,
   };
 })();

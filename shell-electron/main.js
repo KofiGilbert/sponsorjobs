@@ -1262,11 +1262,26 @@ function forgetWalk(url) {
 const _walkAsked = new Map();          // the boxes the walk left for the person, per page
 // (2026-12-01) the longest the walk waits for the Orb to reach his writing pose (get-to-work is 6 s)
 const ORB_READY_MS = 7000;
+// (2026-12-01, an NVIDIA application on Workday) What a page's walks have done, that a reload
+// does NOT wipe (forgetWalk leaves it): the fields they filled, by their words (a later walk
+// leaves such a box alone while it holds an answer: never emptied, never refilled), and how often
+// each field's answer failed to take there (the person's after guided.MAX_TRIES). The agent's
+// recovery reloaded the page while it failed one nested list, and every walk after the reload
+// emptied and refilled every box, over and over.
+const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n) }
+function walkSeen(pkey) {
+  let w = _walkSeen.get(pkey);
+  if (!w) { w = { walked: new Set(), tries: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
+  return w;
+}
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
   const pkey = finishRules.planKey(recordId, url);
+  const seen = walkSeen(pkey);
   return guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
     frames: walkFrames || [],
+    walked: seen.walked,
+    tries: seen.tries,
     alive: () => !wc.isDestroyed(),
     ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
@@ -1553,6 +1568,10 @@ async function runAutoApplyOnPane(recordId, opts) {
     watchSnapshots(wc);
     if (opts.guided && pointer && havePayload) {
       _fillPhase = "walking the form";
+      // the saved how-did-you-hear answer orders which categories of a nested list the form read
+      // opens first (the plan still decides the answer)
+      const heard = payload && payload.answers ? String(payload.answers.hear_about_us || "") : "";
+      await wc.executeJavaScript(`window.TailorAutofill.setHints && window.TailorAutofill.setHints(${JSON.stringify({ hear_about_us: heard })})`, true).catch(() => null);
       // (2026-11-26) frames another origin serves are walked in the same pass, in sight
       fr = await openFrameSession(wc);
       if (fr) walkFrames = await prepareWalkFrames(fr);

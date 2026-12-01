@@ -2226,6 +2226,15 @@ function createAgent(deps) {
     }
     const hashes = [];
     const pageHashes = [];
+    // (2026-12-01, an NVIDIA application on Workday) The brain chose an option for "How Did You
+    // Hear About Us?" step after step and it never took (a nested list: the category it pressed
+    // is no answer); the repeats sent the run up its recovery ladder, which reloaded the page, and
+    // the page was filled again and again. A list the brain's pick or typing failed on FIELD_TRIES
+    // times on one page is the person's: left for them (outlined at the end, "Needs you"), and
+    // every later action on it is held, until the person answers it.
+    const fieldFails = new Map();          // page + question -> failed picks on it
+    const gaveUp = new Set();              // page + question: the person's now
+    let heldSteps = 0;                     // steps in a row that only touched those
     let failed = 0;
     let slowFills = 0;                   // fills that ran out of time but kept their work (never a ladder try)
     let page = (S && S.page) || 1;
@@ -3907,6 +3916,7 @@ function createAgent(deps) {
         }
         const actFails = [];
         let strategyDone = false;
+        let heldNow = 0;                     // actions on a list already left for the person
         for (const a of acts) {
           if (st.stop) return stopped("stopped", "Stopped.");
           const h = [a.op, a.index, a.sensitive ? "(secret)" : (a.text || a.option || a.direction || a.selector || "")].join("|");
@@ -3973,9 +3983,32 @@ function createAgent(deps) {
             dlog("step " + step + " held: forgot password, the inbox cannot read the account's email");
             break;
           }
+          const fq = listQuestion(v.text, a);
+          const fk = fq ? pagePath(url) + "|" + fq.toLowerCase() : "";
+          if (fk && gaveUp.has(fk) && !answeredQ(fq)) {
+            // never sent to the page, and never counted as a repeat (the ladder would reload it)
+            hashes.pop();
+            heldNow++;
+            results.push("held: left for the person");
+            observations.push("\u201c" + fq.slice(0, 80) + "\u201d is left for the person: two picks on it did not take. Never touch it again; fill the rest of the page and carry on.");
+            dlog("step " + step + " held (left for the person): " + h);
+            continue;
+          }
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          if (fk && !(r && r.ok) && !(r && r.note === "submit-guard") && !quiet) {
+            const n = (fieldFails.get(fk) || 0) + 1;
+            fieldFails.set(fk, n);
+            if (n >= FIELD_TRIES && !gaveUp.has(fk)) {
+              gaveUp.add(fk);
+              const items = await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return [{ question: fq, options: [], all_options: [], partial: false, context: "", hint: "" }]; });
+              const fresh = defer(items);
+              if (fresh.length) sayDeferred(fresh, step);
+              pendingNudges.push(deferNudge(deferredOpen()));
+              dlog("step " + step + " left for the person after " + n + " picks that did not take: " + fq.slice(0, 60));
+            }
+          }
           if (a.op === "click" && r && r.ok) {
             // (2026-11-19) for the navigation fence (offSiteVerdict)
             lastClick = v.frameOf.has(a.index) ? "" : lineName(viewLine(v.text, a.index));
@@ -4028,9 +4061,19 @@ function createAgent(deps) {
             if (why === "navigated" || (wc.getURL() || "") !== before) { results[results.length - 1] += ", page changed"; break; }
           }
         }
+        // (2026-12-01) A step that only touched what is left for the person, three times running:
+        // the brain does not let go of it, so the person is asked now (never the ladder's reload).
+        heldSteps = acts.length && heldNow === acts.length ? heldSteps + 1 : 0;
+        if (heldSteps >= 3) {
+          heldSteps = 0;
+          history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "", actions: names, results });
+          const b = await askBatch(wc, v, step, reply, url, left, "page");
+          if (b.ret) return b.ret;
+          continue;
+        }
         // The same step on the same page a third time (even with other steps between, the way a
         // sign-in loop goes round) is no progress: the ladder, before the step budget burns.
-        if (acts.length) {
+        if (acts.length && heldNow < acts.length) {
           const key = pageHash + "|" + acts.map((a) => [a.op, a.index, a.sensitive ? "(secret)" : (a.text || a.option || "")].join(":")).join(",");
           const n = (stepSeen.get(key) || 0) + 1;
           stepSeen.set(key, n);
@@ -4784,6 +4827,19 @@ function socialRefused(label, viewText) {
 const TOOL_OPS = new Set(["read_page", "find", "inspect", "list_options", "read_errors", "screenshot", "wait_for", "back", "reload", "reopen_job"]);
 // A click that moves on to the next page: the page check runs before it, once per page.
 const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|save)$/i;
+// How many failed picks on one list on one page before it is the person's (the brain's own).
+const FIELD_TRIES = 2;
+// The question of the list a select or type acts on ("" for any other action or element).
+function listQuestion(viewText, a) {
+  if (!a || (a.op !== "select" && a.op !== "type")) return "";
+  const line = String(viewText || "").split("\n").find((l) => l.replace(/^\*/, "").startsWith("[" + a.index + "]")) || "";
+  if (!/^\*?\[\d+\]<(combobox|select)\b/.test(line)) return "";
+  return lineLabel(line);
+}
+// A page's address without its query: one page of the form, whatever the site appends.
+function pagePath(u) {
+  try { const x = new URL(String(u || "")); return x.host + x.pathname; } catch (e) { return String(u || ""); }
+}
 // A view line's own words: a button's text, else a field's label.
 function lineName(line) {
   const m = /^\*?\[\d+\]<(?:button|a|input)[^>]*>([^<]*)</.exec(String(line || ""));
@@ -5525,4 +5581,5 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
-                   DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
+                   DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,
+                   FIELD_TRIES, listQuestion, pagePath };

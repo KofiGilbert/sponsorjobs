@@ -662,9 +662,31 @@ def literal_for(key: str, text: str, options) -> str | None:
         if v:
             return v
     v = match_option(text, options, strict=True)
+    if v is None:
+        v = path_option(text, options)
     if v is None and key == "@heard_about":
         v = generic_source(text, options)
     return v
+
+
+PATH_SEP = " > "
+
+
+def path_option(answer: str, options) -> str | None:
+    """A nested list's choice by its own name (2026-12-01, Workday's "How Did You Hear About Us?"
+    on an NVIDIA application: categories first, the choice under one of them). The form read gives
+    such a list's choices as "Category > Choice" paths (extension/autofill_core.js nestedPaths);
+    the saved answer "LinkedIn" is the path whose last part says the same (strict, as
+    match_option), the page then opens the category and picks it. None when no path's choice
+    does."""
+    paths = [str(o) for o in (options or []) if PATH_SEP in str(o)]
+    if not paths:
+        return None
+    leaves = [p.rsplit(PATH_SEP, 1)[1].strip() for p in paths]
+    got = match_option(answer, leaves, strict=True)
+    if got is None:
+        return None
+    return paths[leaves.index(got)]
 
 
 def _op_for(f: FormField) -> str:

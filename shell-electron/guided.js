@@ -27,7 +27,19 @@ const q = (v) => JSON.stringify(v);
 // deps: { js(expr, ms), plan(fields) -> {ok, ops, left, cost}, upload(refs, pathOf) -> {n, seen},
 //         say?(info), alive?(), done?(Set of refs filled on this page), asked?(Set of refs left for
 //         the person), notePlanned?(fields),
+//         walked?(Set of field keys an earlier walk of this page filled), tries?(Map field key ->
+//         failed tries on this page): both kept by the caller per page, across reloads,
 //         wait?(ms), timing? }
+//
+// (2026-12-01, an NVIDIA application on Workday) The page was filled again and again: the agent
+// kept failing one nested list ("How Did You Hear About Us?"), its recovery reloaded the page, a
+// reload wipes ``done``, and every walk after it emptied and refilled every box. Now:
+//   * a box an earlier walk of the page filled (``walked``, by the field's words) and that still
+//     holds an answer is left alone by every later walk (the agent's next step, after a reload,
+//     a second Autofill): never emptied, never filled again. One the site emptied is filled;
+//   * a box whose answer did not take is tried at most MAX_TRIES times on the page (``tries``,
+//     kept by the field's words, so a reload does not reset it); then it is the person's: the
+//     outline and "Needs you", never another try.
 //
 // (2026-11-26, the owner, after Lam) Nothing is ever filled out of sight:
 //   * a site window (a privacy notice) open over the page stops the walk before anything is
@@ -49,8 +61,14 @@ const q = (v) => JSON.stringify(v);
 // own place there (TailorAutofill.frameBox / pointFrom). A frame's field below the top page's fold
 // is scrolled into the person's sight first. Same-origin frames are reached by the top page's own
 // engine (its searchRoots). Nothing is ever submitted or filled out of sight.
+const MAX_TRIES = 2;
+// A field's key for ``tries``: its words and kind (a ref does not survive a reload).
+const fieldKey = (f) => String((f && f.label) || "").replace(/\s+/g, " ").trim().toLowerCase() + "|" + String((f && f.type) || "");
+
 async function walk(deps) {
   const t = Object.assign({}, TIMING, deps.timing || {});
+  const walked = deps.walked || new Set();
+  const tries = deps.tries || new Map();
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const js = deps.js;
   const top = { prefix: "", js, top: true };
@@ -78,8 +96,8 @@ async function walk(deps) {
     }
   };
   let i = 0;
-  // Round 1: every box on the page; then only boxes that came up empty since (a question that
-  // opens on an answer), at most twice more.
+  // Round 1: every box on the page (but the ones an earlier walk filled and that still hold it);
+  // then only boxes that came up empty since (a question that opens on an answer), at most twice more.
   for (let round = 0; round < 3; round++) {
     if (deps.alive && !deps.alive()) break;
     let got = [];
@@ -87,16 +105,30 @@ async function walk(deps) {
       const g = await c.js(`window.TailorAutofill.extractFormAsync(${q({ onlyEmpty: round > 0, budgetMs: 15000 })})`, 20000);
       if (Array.isArray(g)) got = got.concat(g);
     }
-    const fields = got.filter((f) => f && f.ref && !done.has(f.ref) && !asked.has(f.ref));
-    if (!fields.length) break;
-    const plan = await deps.plan(fields);
+    let fields = got.filter((f) => f && f.ref && !done.has(f.ref) && !asked.has(f.ref));
+    if (round === 0 && walked.size) {
+      const keep = [];
+      for (const f of fields) {
+        if (walked.has(fieldKey(f)) && (await ctxOf(f.ref).js(`window.TailorAutofill.refHolds(${q(f.ref)})`, 2000)) === true) { done.add(f.ref); continue; }
+        keep.push(f);
+      }
+      fields = keep;
+    }
+    // a field already tried MAX_TRIES times on this page is the person's: never planned again
+    const spent = fields.filter((f) => (tries.get(fieldKey(f)) || 0) >= MAX_TRIES);
+    fields = fields.filter((f) => !spent.includes(f));
+    if (!fields.length && !spent.length) break;
+    const plan = fields.length ? await deps.plan(fields) : { ok: true, ops: [], left: [] };
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
     // only a REQUIRED box the plan could not answer is the person's (Meriton, 2026-11-26: an
     // optional "Preferred First Name" was flagged "Needs you"); an optional one is left empty
     const required = new Set(fields.filter((f) => f.required).map((f) => f.ref));
-    const left = ((plan && plan.left) || []).map((l) => l.ref).filter((r) => r && required.has(r));
+    for (const f of spent) required.add(f.ref);
+    const left = ((plan && plan.left) || []).map((l) => l.ref).filter((r) => r && required.has(r))
+      .concat(spent.map((f) => f.ref));
+    const keyOf = new Map(fields.concat(spent).map((f) => [f.ref, fieldKey(f)]));
     const suggest = new Map(((plan && plan.left) || []).filter((l) => l && l.ref && l.suggest).map((l) => [l.ref, String(l.suggest)]));
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
@@ -104,7 +136,8 @@ async function walk(deps) {
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
     if (!refs.length) break;
     // what the site already put in the boxes we fill goes in one quick reset: the form looks empty,
-    // then each box is filled once, in order (never a visible delete then type)
+    // then each box is filled once, in order (never a visible delete then type). A box an earlier
+    // walk filled is not among them (left alone above, or empty).
     if (round === 0) {
       // (2026-12-01, Kofi) the Orb is the one filling: the first visible change waits until his pen
       // is on the board (deps.ready, capped by the caller); the page was read and planned meanwhile
@@ -156,6 +189,7 @@ async function walk(deps) {
       }
       if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
       out.order.push(ref);
+      let missed = false;
       i++;
       if (deps.say) deps.say({ guide: { i, n: i + Math.max(0, refs.length - refs.indexOf(ref) - 1) }, message: "Filling " + i });
       await cjs(`window.TailorAutofill.flash(${q(ref)}, true)`, 2000);
@@ -170,15 +204,35 @@ async function walk(deps) {
         if (op.op === "fill" && op.text) {
           typed = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
         }
+        let took = typed;
         if (typed) out.filled++;
         else {
           const rep = await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
           out.filled += (rep && rep.filled) || 0;
+          took = !!(rep && rep.filled);
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
+        if (!took && keyOf.has(ref) && !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000))) {
+          // the answer did not take: one try more on this page at most, then it is the person's
+          const k = keyOf.get(ref), n = (tries.get(k) || 0) + 1;
+          tries.set(k, n);
+          missed = true;
+          if (n >= MAX_TRIES) {
+            await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
+            done.add(ref);
+            asked.add(ref);
+            if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, "")`, 3000)) {
+              await pt("Needs you: " + name);
+              out.needs.push(name);
+              await wait(t.needs);
+            }
+            continue;
+          }
+        }
       }
       await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
       done.add(ref);
+      if (keyOf.has(ref) && !missed) walked.add(keyOf.get(ref));
       out.walked++;
       const spent = Date.now() - t0;
       if (spent < t.min) await wait(t.min - spent);
@@ -257,4 +311,4 @@ async function settledFrame(js, c) {
   }
 }
 
-module.exports = { walk, TIMING, orderAll, syncSight, bringIntoSight, frameSight };
+module.exports = { walk, TIMING, MAX_TRIES, fieldKey, orderAll, syncSight, bringIntoSight, frameSight };
