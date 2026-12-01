@@ -2170,6 +2170,7 @@
   "fill.details": "Details",
   "fill.doneAll": "Filled {f}. Check it, then submit on the site",
   "fill.doneNone": "Nothing new to fill here",
+  "fill.startHere": "This is the job page. Click Apply to start your application",
   "fill.doneSome": "Filled {f} of {t}. {n} need you",
   "fill.needsAt": "Needs you: {q} ({i} of {n})",
   "fill.prev": "Previous",

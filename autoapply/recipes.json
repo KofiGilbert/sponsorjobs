@@ -508,9 +508,6 @@
       ],
       "success_markers": [
         {
-          "text": "Congratulations"
-        },
-        {
           "text": "You have successfully submitted"
         },
         {
@@ -527,7 +524,7 @@
         }
       ],
       "multipage": true,
-      "notes": "Workday renders everything client-side behind a candidate account; the application is a multi-page wizard (My Information, My Experience, Application Questions, Voluntary Disclosures, Self Identify, Review). The last page's Next button reads 'Submit', so submit_buttons match the same navigation button only when its label says Submit. Phone device type and country code are data-automation-id='phone-device-type' / 'country-phone-code' dropdowns the person picks. Sign-in and account creation are the person's (an auth wall aborts the fill)."
+      "notes": "Workday renders everything client-side behind a candidate account; the application is a multi-page wizard (My Information, My Experience, Application Questions, Voluntary Disclosures, Self Identify, Review). The last page's Next button reads 'Submit', so submit_buttons match the same navigation button only when its label says Submit. Phone device type and country code are data-automation-id='phone-device-type' / 'country-phone-code' dropdowns the person picks. Sign-in and account creation are the person's (an auth wall aborts the fill). Candidate Home (userHome) lists past applications with status labels such as 'Thank You For Applying', so its words never count as a confirmation there: only the completed-application URL or the 'Application Submitted' dialog does (2026-12-01)."
     },
     {
       "id": "icims",

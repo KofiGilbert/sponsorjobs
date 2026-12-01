@@ -2170,6 +2170,7 @@
   "fill.details": "Detalhes",
   "fill.doneAll": "{f} preenchidos. Confira e envie no site",
   "fill.doneNone": "Nada de novo para preencher aqui",
+  "fill.startHere": "Esta é a página da vaga. Clique em Candidatar-se para começar sua candidatura",
   "fill.doneSome": "{f} de {t} preenchidos. {n} precisam de você",
   "fill.needsAt": "Precisa de você: {q} ({i} de {n})",
   "fill.prev": "Anterior",
