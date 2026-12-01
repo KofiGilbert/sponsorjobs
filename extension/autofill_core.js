@@ -5043,10 +5043,31 @@ function qsaSafe(sel, root) {
       if (sub) { injectStyle(); try { sub.classList.add("tailor-submit-hint"); } catch (e) { /* fine */ } }
     }
     if (!sub) return null;
+    // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
+    // the START of the application, not its Submit: never "Your turn: check and submit" there
+    const start = startNotSubmit(sub);
+    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = START_LABEL; }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);
     try { window.TailorPointer && window.TailorPointer.at(sub, label, { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
+    try { sub.__sjStart = start; } catch (e) { /* fine */ }
     return sub;
+  }
+  const START_LABEL = "Click Apply to start your application";
+  // An Apply-worded button with no application field anywhere on the page (a job description
+  // page): the form is not open yet. A field is a shown text box, text area, list, choice or file
+  // box that is not a site search box or part of the site's header.
+  function startNotSubmit(btn) {
+    const t = String(btn.innerText || btn.value || btn.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+    if (!/^apply\b/i.test(t)) return false;
+    const fields = qsaDeep("input, textarea, select, [role='combobox'], [role='radio'], [role='checkbox']").filter((el) => {
+      if (!shown(el)) return false;
+      const type = String(el.getAttribute("type") || "").toLowerCase();
+      if (/^(hidden|submit|button|reset|image|search)$/.test(type)) return false;
+      if (el.closest && el.closest("[role='search'], header, nav")) return false;
+      return true;
+    });
+    return fields.length === 0;
   }
   let _needsMoving = false;
   /** The current field is answered: on to the next one that needs the person, else to Submit. */
@@ -5197,7 +5218,9 @@ function qsaSafe(sel, root) {
   async function guideEnd() {
     const list = needsList();
     if (list.length) { _needsAt = -1; const r = await needsStep(1); return { where: "needs", n: list.length, label: r.label, ref: r.ref }; }
-    if (await restOnSubmit("Your turn: check and submit")) return { where: "submit", n: 0 };
+    const sub = await restOnSubmit("Your turn: check and submit");
+    if (sub && sub.__sjStart) return { where: "start", n: 0, label: START_LABEL };
+    if (sub) return { where: "submit", n: 0 };
     return { where: "none", n: 0 };
   }
 

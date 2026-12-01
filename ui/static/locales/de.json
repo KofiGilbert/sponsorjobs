@@ -2170,6 +2170,7 @@
   "fill.details": "Details",
   "fill.doneAll": "{f} ausgefüllt. Prüfe es und sende es auf der Website ab",
   "fill.doneNone": "Hier gibt es nichts Neues auszufüllen",
+  "fill.startHere": "Das ist die Stellenseite. Klicke auf Bewerben, um deine Bewerbung zu starten",
   "fill.doneSome": "{f} von {t} ausgefüllt. {n} brauchen dich",
   "fill.needsAt": "Braucht dich: {q} ({i} von {n})",
   "fill.prev": "Zurück",
