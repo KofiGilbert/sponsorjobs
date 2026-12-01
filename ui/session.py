@@ -3064,7 +3064,7 @@ class WebIntake:
             # erase the person's history: keep the durable material as it was.
             whole = dict(rendered)
             whole["experience"] = master["experience"]
-            return whole
+            return self._restore_choice_projects(whole)
 
         def _roles_of(entry: dict) -> list:
             return entry["roles"] if isinstance(entry.get("roles"), list) else [entry]
@@ -3112,25 +3112,79 @@ class WebIntake:
         return self._restore_choice_projects(whole)
 
     def _restore_choice_projects(self, whole: dict) -> dict:
-        """A project the person's choices left off this page stays in the durable profile, in
-        its own place. With no choices this changes nothing."""
-        ex = ((getattr(self.assembled, "choices_report", None) or {}).get("excluded") or {})
-        if not any(str(k).startswith("project:") for k in ex):
-            return whole
+        """A project this page left out stays in the durable profile, in its own place: one the
+        person's choices hid, and one the build cut (the project cap or the one-page fit, each
+        listed with Put back). The page is one resume; the saved profile is the person's
+        material. Saving the page's projects as the profile used to make every cut permanent:
+        an experienced person's third project went on the first build, the next went on
+        another, and the saved profile ended with one project, so the next resume built from it
+        could only show one (2026-12-01). With nothing left out this changes nothing."""
         from applicant.rules import project_id
+        from tailoring.assembler import entry_label
+        a = self.assembled
+        ex = ((getattr(a, "choices_report", None) or {}).get("excluded") or {})
+        cut = {str(t.get("label") or "").strip().lower()
+               for t in (getattr(a, "trims", None) or [])
+               if isinstance(t, dict) and t.get("kind") == "project"}
+        if not any(str(k).startswith("project:") for k in ex) and not cut:
+            return whole
         used = {project_id(p): p for p in (whole.get("projects") or []) if isinstance(p, dict)}
-        out = []
+        out, placed = [], set()
         for p in (self.profile or {}).get("projects") or []:
             if not isinstance(p, dict):
                 continue
             pid = project_id(p)
             if pid in used:
                 out.append(used[pid])
-            elif pid in ex:
+                placed.add(pid)
+            elif pid in ex or entry_label(p).strip().lower() in cut:
                 out.append(p)
+        # A project on the page the profile did not hold (never expected) is never lost here.
+        out += [p for pid, p in used.items() if pid not in placed]
         whole = dict(whole)
         whole["projects"] = out
         return whole
+
+    def _restore_saved_projects(self, base: dict) -> list[str]:
+        """The person's own projects from their intake material (essentials) that the saved
+        profile lost come back, each in its own place. The saved profile is the last page saved,
+        and a page can hold fewer projects than the person has (a cap, the one-page fit, "leave
+        X off this resume"); building the next resume from it alone left one project on a page
+        whose floor is two (``assembler.PROJECTS_MIN``), with the others still on file
+        (2026-12-01). The new resume's own selection then picks which to show for this job. A
+        placeholder suggestion never comes back, nor anything when the person said they have
+        no projects. Returns the names restored."""
+        from intake.links import same_title
+        if "projects" in (self.essentials.get("declined") or []):
+            return []
+        name = lambda p: str(p.get("org") or p.get("title") or p.get("name") or "").strip()
+        link = lambda p: str(p.get("link") or p.get("url") or "").rstrip("/").lower()
+        have = [p for p in (base.get("projects") or []) if isinstance(p, dict)]
+
+        def known(p) -> bool:
+            for q in have:
+                if p.get("repo") and p.get("repo") == q.get("repo"):
+                    return True
+                if link(p) and link(p) == link(q):
+                    return True
+                if name(p) and name(q) and same_title(name(p), name(q)):
+                    return True
+            return False
+
+        projects = list(base.get("projects") or [])
+        back: list[str] = []
+        for n, p in enumerate(self.essentials.get("projects") or []):
+            if not isinstance(p, dict) or p.get("suggested") or not name(p) or known(p):
+                continue
+            if not any(str(b).strip() for b in p.get("bullets") or []):
+                continue
+            entry = dict(p)
+            projects.insert(min(n, len(projects)), entry)
+            have.append(entry)
+            back.append(name(p))
+        if back:
+            base["projects"] = projects
+        return back
 
     # ------------------------------------------------------------------ choices (brain, Phase 5)
     # "Show one of each depending on where I am applying" (docs/applicant-brain.md, sections 6
@@ -6227,7 +6281,12 @@ class WebIntake:
                 if self.essentials.get(k):
                     v = self.essentials[k]
                     base[k] = [dict(x) for x in v if isinstance(x, dict)] if isinstance(v, list) else v
+            self._restore_saved_projects(base)
             self._restore_project_bullets(base)
+            import copy as _copy
+            # "What changed" is measured against the person's material as this build started
+            # from it: a project or bullet restored from their intake is theirs, not a change.
+            change_base = _copy.deepcopy(normalize_profile(base))
             self.profile = normalize_profile(base)
             # HARD RULE (memory: complete-cv-fills-page): the template's page-filling
             # sections are collected BEFORE the first build and never deferred to post-build
@@ -6265,8 +6324,7 @@ class WebIntake:
             # reword the saved bullets toward THIS job, from a constraint-filtered COPY so a
             # 'do not mention X' never renders; the durable self.profile stays whole (restored below)
             self._new_build()
-            import copy as _copy
-            self._change_base = _copy.deepcopy(normalize_profile(self.saved_profile))
+            self._change_base = change_base
             self._terms_before_build()
             self.assembled = assemble_cv(
                 self.template, self._render_profile(), self.jd, self.llm, self.workdir,
