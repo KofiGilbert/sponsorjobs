@@ -109,10 +109,12 @@
   // Writing (the app's "writing" state): get to work once, then write. Idle for DOZE_MS with no
   // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
   // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
-  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake") };
+  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch") };
   const DOZE_MS = (window.__orbDozeMs | 0) || 90000;                        // tests may shorten it
+  // (2026-11-30, Kofi) idle life: now and then, while resting, he unfolds an arm and scratches his head
+  const SCRATCH_MIN = (window.__orbScratchMs | 0) || 25000, SCRATCH_SPREAD = 25000;
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let cur = "", ready = false, dozing = false, poked = false, dozeTimer = null;
+  let cur = "", ready = false, dozing = false, poked = false, dozeTimer = null, scratchTimer = null;
   function show(name) {
     cur = name;
     for (const [k, v] of Object.entries(V)) {
@@ -135,12 +137,22 @@
   function update() {
     if (!ready) return;
     if (cur === "getwork" || cur === "doze" || cur === "wake") return;   // a one-shot clip finishes first
+    if (cur === "scratch" && wanted() !== "writing") return;                // a scratch finishes first (work interrupts it)
     const w = wanted();
     if (w === "writing") { if (cur !== "write") show(cur === "sleep" ? "wake" : "getwork"); }
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
     else if (cur !== "rest") show("rest");
     armDoze();
+    armScratch();
+  }
+  function armScratch() {
+    clearTimeout(scratchTimer);
+    if (!V.scratch || reduceMotion || cur !== "rest" || dozing || data.state !== "idle" || data.bubble) return;
+    scratchTimer = setTimeout(() => {
+      if (cur === "rest" && !dozing && data.state === "idle" && !data.bubble) show("scratch");
+      else armScratch();
+    }, SCRATCH_MIN + Math.random() * SCRATCH_SPREAD);
   }
   function armDoze() {
     clearTimeout(dozeTimer);
@@ -156,6 +168,12 @@
       cur = ""; update();
     });
   }
+  // after a scratch: back to rest WITHOUT restarting the doze countdown (he still falls asleep)
+  if (V.scratch) V.scratch.addEventListener("ended", () => {
+    if (cur !== "scratch") return;
+    if (wanted() === "rest") { show("rest"); armScratch(); }
+    else { cur = "rest"; update(); }                                        // dozing: from rest into the doze clip
+  });
   function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();
