@@ -230,3 +230,12 @@ def test_pick_follows_the_datas_order_within_a_kind(st):
     rows = st.nudges()
     assert rules.pick(rows, snoozed=set())["dedup_key"] == "r:old"
     assert rules.pick(rows, snoozed=set(), order={"r:best": 0, "r:old": 1})["dedup_key"] == "r:best"
+
+
+def test_orb_works_in_every_busy_state():
+    """(2026-12-01) The apply agent is "working"/"thinking", not "writing": the Orb must still
+    get to work instead of resting with folded arms."""
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "orb.js").read_text()
+    assert 'const BUSY = new Set(["writing", "working", "thinking"]);' in js
+    assert 'if (BUSY.has(data.state)) return "writing";' in js

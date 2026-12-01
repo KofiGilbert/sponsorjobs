@@ -106,7 +106,7 @@
 
   // ---------------------------------------------------------------- the scenes (2026-11-30)
   // Loops: rest, write, sleep. Once: getwork -> write, doze -> sleep, wake -> whatever is wanted.
-  // Writing (the app's "writing" state): get to work once, then write. Idle for DOZE_MS with no
+  // Busy (the app's "writing", "working" or "thinking" state): get to work once, then write. Idle for DOZE_MS with no
   // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
   // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
   const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch") };
@@ -129,8 +129,11 @@
     if (reduceMotion && v.loop) return;                       // reduced motion: the loop's first frame, still
     v.play().catch(() => { /* fine */ });
   }
+  // (2026-12-01, Kofi) any busy state plays the work scene, not only resume writing: during an
+  // application the agent's "working"/"thinking" left him resting with folded arms
+  const BUSY = new Set(["writing", "working", "thinking"]);
   function wanted() {
-    if (data.state === "writing") return "writing";
+    if (BUSY.has(data.state)) return "writing";
     if (dozing || (data.state === "sleeping" && !poked)) return "sleeping";
     return "rest";
   }
