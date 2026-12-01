@@ -136,6 +136,13 @@ const ORB_AVOID_JS = `(() => {
     if (!subs.length) subs = [...document.querySelectorAll("button, input[type='submit'], [role='button']")]
       .filter((b) => SUB.test(String(b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim()));
     for (const b of subs.slice(0, 4)) add(b.getBoundingClientRect());
+    // (2026-12-01, Workday) the button that moves the form on (Next, Continue, Save and Continue,
+    // Review) is the person's too: the Orb sat on Workday's "Save and Continue"
+    const STEP = /^(next|continue|save (and|&) continue|review|back)$/i;
+    const steps = [...document.querySelectorAll("[data-automation-id='pageFooterNextButton'], [data-automation-id='bottom-navigation-next-button'], [data-automation-id='pageFooterBackButton']")]
+      .concat([...document.querySelectorAll("button, input[type='submit'], [role='button']")]
+        .filter((b) => STEP.test(String(b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\\s+/g, " ").trim())));
+    for (const b of steps.slice(0, 4)) add(b.getBoundingClientRect());
   } catch (e) { /* not ours */ }
   return out.slice(0, 12);
 })()`;
@@ -287,6 +294,16 @@ function createOrb(deps) {
       layout();
     },
     dockedToPane() { return !!(view && state.visible && state.kind === "pane"); },
+    // (2026-12-01, Kofi) Autofill waits for the Orb to have his pen on the board before its first
+    // visible change. Resolves at once when the Orb is off, hidden or not loaded, and never later
+    // than ms (a hidden page may stop playing).
+    whenWriting(ms) {
+      const cap = Math.max(0, Math.min(num(ms, 0), 10000));
+      if (!view || !ready || !state.visible || !cap) return Promise.resolve(false);
+      const ask = view.webContents.executeJavaScript(
+        `window.__orbWhenWriting ? window.__orbWhenWriting(${cap}) : false`, true).catch(() => false);
+      return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 500))]);
+    },
     // The pane was just created above us: come back on top.
     raise() { if (view) { try { win.contentView.addChildView(view); } catch (e) { /* window gone */ } } },
     layout,

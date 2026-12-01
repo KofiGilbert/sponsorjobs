@@ -388,6 +388,23 @@ async function run(o) {
     assert(retry.walked === 1 && v.fugitive === "No", "tried again when asked " + JSON.stringify([retry, v]));
   }
 
+  // ---- (2026-12-01, Kofi) the Orb is the one filling: the walk waits for deps.ready (his pen on
+  // the board) before its first visible change, once, and never fails when ready throws
+  {
+    const b = await chromium.launch();
+    const page = await b.newPage({ viewport: { width: 1000, height: 700 } });
+    await page.goto(FIX);
+    await page.evaluate(CORE); await page.evaluate(POINTER);
+    const log = [];
+    const js = (e) => { if (/resetBoxes|walkTo/.test(e)) log.push(/resetBoxes/.test(e) ? "reset" : "walk"); return page.evaluate(`(async () => (${e}))()`); };
+    let readyN = 0;
+    await guided.walk({ js, plan: async (f) => planFor(f, {}), upload: async () => ({ n: 0, seen: [] }), wait: () => new Promise((res) => setTimeout(res, 5)),
+                        ready: async () => { readyN++; log.push("ready"); await new Promise((res) => setTimeout(res, 50)); throw new Error("orb gone"); } });
+    await b.close();
+    assert(readyN === 1, "ready asked once " + readyN);
+    assert(log[0] === "ready" && log.slice(1).every((x) => x !== "ready"), "ready before any visible change " + JSON.stringify(log.slice(0, 4)));
+  }
+
   // ---- reduced motion: no glide, still in order ---------------------------------------------
   const rr = await run({ reduced: true });
   const fm = rr.moves.filter((m) => /^(Clicking|Needs you)/.test(m.label));

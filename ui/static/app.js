@@ -1236,7 +1236,10 @@
     // the whole Autofill is the app's own: its navigations (opening the job, the country read)
     // never let the application go
     FILL_BUSY++;
-    try { return await applyInPaneRun(opts); } finally { FILL_BUSY--; }
+    // (2026-12-01, Kofi) the Orb gets to work the moment Autofill is pressed (the shell's walk waits
+    // for his pen to be on the board before its first visible change), and puts it away at the end
+    if (typeof orbWriting === "function") orbWriting(+1);
+    try { return await applyInPaneRun(opts); } finally { FILL_BUSY--; if (typeof orbWriting === "function") orbWriting(-1); }
   }
   async function applyInPaneRun(opts) {
     // (2026-11-26) The duplicate guard: an application already sent (or with evidence it was, a

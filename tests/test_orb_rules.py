@@ -254,3 +254,28 @@ def test_orb_puts_away_when_the_work_ends():
     assert 'if (w !== "writing" && cur === "write" && V.putaway) { putAwaySoon(); return; }' in js
     assert 'if (k === "getwork" && V.putaway) { show("putaway"); return; }' in js
     assert 'cur === "putaway"' in js            # a one-shot: it finishes before anything else shows
+
+
+def test_autofill_waits_for_the_orb_to_write():
+    from pathlib import Path
+    ROOT = Path(__file__).resolve().parents[1]
+    """(2026-12-01, Kofi) "the filling started before the orb grabbed its pen and board": the Orb
+    gets to work at the Autofill click, and the walk's first visible change waits for him (capped)."""
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
+    orb = (ROOT / "ui" / "static" / "orb.js").read_text(encoding="utf-8")
+    i = app.index("async function applyInPane(opts)")
+    assert "orbWriting(+1)" in app[i:i + 900] and "orbWriting(-1)" in app[i:i + 900]
+    assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null)" in main
+    assert "const ORB_READY_MS = 7000;" in main
+    assert "whenWriting(ms)" in view and "cap + 500" in view
+    assert "window.__orbWhenWriting" in orb and 'cur === "write"' in orb
+
+
+def test_orb_keeps_off_the_forms_next_button():
+    from pathlib import Path
+    ROOT = Path(__file__).resolve().parents[1]
+    """(2026-12-01) the Orb sat on Workday's "Save and Continue": the step buttons are avoided too."""
+    view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
+    assert "pageFooterNextButton" in view and "save (and|&) continue" in view
