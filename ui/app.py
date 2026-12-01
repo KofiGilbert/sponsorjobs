@@ -7201,7 +7201,11 @@ _CONFIRM_SYSTEM = (
     "server error or \"something went wrong\" page); \"closed\" when the job or posting is closed, "
     "expired, filled or no longer accepting applications; \"no\" for the application form itself "
     "with no such message, a review or next step of the form, a sign-in or account page, or a job "
-    "listing. Answer \"unsure\" when the page does not make it clear. Reply with JSON only: "
+    "listing. A candidate account page that lists the person's applications with their statuses "
+    "(\"My Applications\", \"Active (0)\", an older one marked \"Thank you for applying\") is "
+    "\"no\" unless a message on it says this application was just submitted: a status in that "
+    "list belongs to an older application. Answer \"unsure\" when the page does not make it "
+    "clear. Reply with JSON only: "
     "{\"submitted\": \"yes\" | \"error\" | \"closed\" | \"no\" | \"unsure\"}.")
 
 

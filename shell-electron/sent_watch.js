@@ -13,7 +13,14 @@
 //     a selector, a URL, words in an open dialog);
 //   * Workday's completed-application address on a Workday host;
 //   * Candidate Home (My Applications) on the same host, with no Submit button left on the page,
-//     right after a press of a Submit button on that site during this watch.
+//     right after a press of the application's Submit button on that site during this watch,
+//     and not when Candidate Home says no application is active ("Active (0)").
+//
+// (2026-12-01, a real Workday tenant) Candidate Home after a struggle with sign-in, never at
+// Review: its list of past applications read "Declined. Thank You For Applying", and a Submit
+// pressed during account setup had been noted. Both were taken as this application's Submit.
+// Now page-wide words never count on an account page (detectSuccess), a press on a sign-in /
+// account / password page is never noted, and "Active (0)" ends the Candidate Home reading.
 //
 // Pure (no Electron): tests/js/test_after_submit.js runs it under node.
 "use strict";
@@ -21,20 +28,47 @@
 const HOME_AFTER_SUBMIT_MS = 5 * 60 * 1000;     // Candidate Home counts this long after a Submit press
 const WORKDAY_HOST_RE = /(^|\.)(myworkdayjobs|myworkdaysite)\.com$/i;
 const WORKDAY_DONE_RE = /\/jobTasks\/completed\/application(\/|$)/i;
+// A press of a Submit-worded button on one of these pages is not the application's Submit
+// (2026-12-01, a real Workday tenant: a press during sign-in / account creation / email
+// verification was later read as the application's Submit).
+const AUTH_PATH_RE = /\/(log-?in|sign-?in|sign-?up|register|create-?account|verify|verification|activate|forgot-?password|reset-?password|password)(\/|$|[?#])/i;
+// Workday's wizard Submit: the bottom navigation button of the Review page (the Workday recipe's
+// submit_buttons in autoapply/recipes.json, matched by its automation id; the words must say Submit).
+const WORKDAY_SUBMIT = ["[data-automation-id='bottom-navigation-next-button']", "[data-automation-id='pageFooterNextButton']"];
 
 // What the page says, read in the page. It also arms, once per document, a note of the moment a
 // button whose words say Submit is pressed (kept in sessionStorage too, so a full navigation to
 // Candidate Home on the same site still knows). Returns
-// {url, success, phrase, home, submitShown, clickedAt}.
+// {url, success, phrase, home, active (Candidate Home's "Active (n)", -1 when not shown),
+// submitShown, clickedAt}. The note is taken only for the APPLICATION's Submit: never on a
+// sign-in / create-account / verify / password page or in a window with a password field, and on
+// Workday only for the wizard's own bottom Submit button.
 const SENT_PROBE_JS = `(() => {
   const SUBMIT_WORDS = /^(submit|submit (my |your )?application|send (my )?application)\\b/i;
+  const AUTH_PATH_RE = ${AUTH_PATH_RE};
+  const WORKDAY_HOST_RE = ${WORKDAY_HOST_RE};
+  const WORKDAY_SUBMIT = ${JSON.stringify(WORKDAY_SUBMIT)};
   const words = (el) => String((el && (el.innerText || el.value || el.getAttribute("aria-label"))) || "").replace(/\\s+/g, " ").trim();
+  const passwordShown = (root) => {
+    for (const i of root.querySelectorAll("input[type='password']")) {
+      const r = i.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) return true;
+    }
+    return false;
+  };
   if (!window.__sjSubmitWatch) {
     window.__sjSubmitWatch = true;
     const note = (e) => {
       try {
         const t = e.target && e.target.closest && e.target.closest("button, [role='button'], input[type='submit'], input[type='button']");
         if (!t || !SUBMIT_WORDS.test(words(t))) return;
+        // (2026-12-01) Only the APPLICATION's Submit: never a press on a sign-in, create-account,
+        // verify-email or password page or window.
+        if (AUTH_PATH_RE.test(location.pathname) || passwordShown(document)) return;
+        const box = t.closest("form, [role='dialog'], [role='alertdialog'], dialog, [aria-modal='true']");
+        if (box && box.querySelector("input[type='password']")) return;
+        // On Workday, only the wizard's own Submit (the Review page's bottom navigation button).
+        if (WORKDAY_HOST_RE.test(location.hostname) && !WORKDAY_SUBMIT.some((s) => { try { return !!t.closest(s); } catch (e4) { return false; } })) return;
         const at = String(Date.now());
         window.__sjSubmitAt = at;
         try { sessionStorage.setItem("__sjSubmitAt", at); } catch (e2) { /* storage off */ }
@@ -55,12 +89,15 @@ const SENT_PROBE_JS = `(() => {
   }
   const text = String((document.body && document.body.innerText) || "").slice(0, 8000);
   const home = /\\bmy applications\\b/i.test(text) && /candidate home|\\bmy tasks\\b|\\bwelcome\\b/i.test(text);
+  // Candidate Home's count of applications in progress ("Active (0)"): -1 when the page shows none.
+  const act = /\\bactive\\s*\\((\\d+)\\)/i.exec(text.replace(/\\binactive\\s*\\(\\d+\\)/ig, ""));
+  const active = act ? Number(act[1]) : -1;
   let submitShown = false;
   for (const b of document.querySelectorAll("button, [role='button'], input[type='submit']")) {
     const r = b.getBoundingClientRect();
     if (r.width > 0 && r.height > 0 && SUBMIT_WORDS.test(words(b))) { submitShown = true; break; }
   }
-  return { url: location.href, success, phrase, home, submitShown, clickedAt: at };
+  return { url: location.href, success, phrase, home, active, submitShown, clickedAt: at };
 })()`;
 
 const hostOf = (url) => { try { return (new URL(url).hostname || "").toLowerCase().replace(/^www\./, ""); } catch (e) { return ""; } };
@@ -81,7 +118,10 @@ function sentVerdict(p, o) {
   const now = Number(o.now) || Date.now();
   const since = Number(o.since) || 0;
   const readyHost = String(o.host || "").toLowerCase().replace(/^www\./, "");
-  if (p.home && !p.submitShown && host && host === readyHost
+  // "Active (0)" on Candidate Home: no application is in progress, so nothing was just sent,
+  // whatever was pressed before (2026-12-01).
+  const active = p.active == null ? -1 : Number(p.active);
+  if (p.home && !p.submitShown && active !== 0 && host && host === readyHost
       && at && at >= since - 1000 && now - at <= HOME_AFTER_SUBMIT_MS) {
     return { how: "home", phrase };
   }
