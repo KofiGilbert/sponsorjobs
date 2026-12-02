@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply (learn from your answers fixture)</title>
+<link rel="stylesheet" href="style.css"><script src="widgets.js"></script></head>
+<body>
+<!-- A made-up application step (no person's values): a question only the person can answer (a
+     text box), a list handed to them, a react-select list, a box the app fills and the person
+     corrects, a box the app fills and the person leaves, a password and a verification code box,
+     and the site's own Next. Used by tests/js/test_learn_answers.js. -->
+<nav><ol><li>My Information</li><li aria-current="step">Application Questions</li><li>Review</li></ol></nav>
+<h1>Data Analyst</h1>
+<form id="application-form" onsubmit="return false">
+  <div class="field"><label for="shift_len">Preferred work shift length *</label><input type="text" id="shift_len" name="shift_len" aria-required="true"></div>
+  <div class="field"><label for="shift">Which shift do you prefer? *</label>
+    <select id="shift" name="shift" aria-required="true"><option value="">Select...</option><option>Day</option><option>Night</option><option>Either</option></select></div>
+  <div id="team"></div>
+  <div class="field"><label for="heard">How did you hear about this job?</label><input type="text" id="heard" name="heard"></div>
+  <div class="field"><label for="years">Years of SQL experience</label><input type="text" id="years" name="years"></div>
+  <div class="field"><label for="pw">Create a password</label><input type="password" id="pw" name="pw"></div>
+  <div class="field"><label for="code">Enter the verification code we sent you</label><input type="text" id="code" name="code" autocomplete="one-time-code"></div>
+  <div class="field"><label for="acct">Account number</label><input type="text" id="acct" name="acct"></div>
+  <button type="button" id="next">Next</button>
+</form>
+<script>
+  window.fx = { team: window.FixtureWidgets.ReactSelect(document.getElementById("team"), { id: "team_q", label: "Which team would you most like to join?", options: ["Data", "Platform", "Growth"], roles: true }) };
+</script>
+</body></html>

@@ -2271,5 +2271,7 @@
   "fill.emailSelfBtn": "Lo hago yo",
   "mem.emailSteps": "Sitios que piden primero tu correo",
   "mem.emailYes": "Rellenarlo por mí",
-  "mem.emailSelf": "Lo hago yo"
+  "mem.emailSelf": "Lo hago yo",
+  "ans.learned": "Aprendida",
+  "ans.learnedTip": "La diste en una solicitud. Los formularios que preguntan lo mismo la usan."
 }

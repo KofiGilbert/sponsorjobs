@@ -2271,5 +2271,7 @@
   "fill.emailSelfBtn": "Je m'en charge",
   "mem.emailSteps": "Sites qui demandent d'abord votre e-mail",
   "mem.emailYes": "Le remplir pour moi",
-  "mem.emailSelf": "Je m'en charge"
+  "mem.emailSelf": "Je m'en charge",
+  "ans.learned": "Apprise",
+  "ans.learnedTip": "Vous l'avez donnée sur une candidature. Les formulaires qui posent la même question l'utilisent."
 }

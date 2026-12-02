@@ -909,6 +909,11 @@ def mapped_value(key: str, f: FormField, ctx: KnownContext) -> tuple | None:
     ``key`` (applicant/mapper.py), by the same rules the key's own wording gets. None when the
     key holds nothing usable here (the field is then the person's)."""
     label, t = f.label or "", (f.type or "text").lower()
+    if key.startswith("q:"):
+        # (2026-12-02, learn from your answers) the person's own answer to a question asked before
+        # in other words: used like a saved one, and a list takes only the choice that says the
+        # same (literal_for); none does: the field is theirs, never forced
+        key = key[2:]
     if key.startswith("workauth:"):
         kind = key.split(":", 1)[1]
         from applicant.expiry import EXPIRED_KINDS

@@ -2271,5 +2271,7 @@
   "fill.emailSelfBtn": "Mache ich selbst",
   "mem.emailSteps": "Seiten, die zuerst deine E-Mail wollen",
   "mem.emailYes": "Für mich ausfüllen",
-  "mem.emailSelf": "Mache ich selbst"
+  "mem.emailSelf": "Mache ich selbst",
+  "ans.learned": "Gelernt",
+  "ans.learnedTip": "Sie haben das in einer Bewerbung beantwortet. Formulare mit derselben Frage verwenden es."
 }

@@ -1438,11 +1438,29 @@ const guided = require("./guided");
 // the one shared signal (applied_watch.js onSubmitted). The engine keeps only the background
 // questions among them, as the person's own answers (autoapply/legalai.py). Never a guess.
 const _snapshots = new Map();            // webContents id -> { at, url, items }
+// (2026-12-02) Learn from your answers (learn_answers.js): what the person answers on the page is
+// saved when they move on, silently (the owner: learning and reuse are never announced).
+let _learnRecord = null;
+const learner = require("./learn_answers").create({
+  post: (path, body) => postApp(path, body),
+  recordId: () => _learnRecord,
+});
+// while the app itself fills (a fill, the agent's finish) the page notes nothing
+function holdLearn(wc) {
+  return wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.learnHold && window.TailorAutofill.learnHold(true)", true).catch(() => null);
+}
+function armLearn(wc, recordId) {
+  _learnRecord = recordId == null ? null : recordId;
+  watchSnapshots(wc);                    // its console lines reach learner.onConsole
+  learner.watch(wc);
+  wc.executeJavaScript(require("./learn_answers").ARM_JS, true).catch(() => null);
+}
 function watchSnapshots(wc) {
   if (!wc || wc.__sjSnapWatch) return;
   wc.__sjSnapWatch = true;
   wc.on("console-message", (...args) => {
     const msg = typeof args[0] === "object" && args[0] && "message" in args[0] ? args[0].message : args[2];
+    if (learner.onConsole(wc, msg)) return;
     if (typeof msg === "string" && msg.startsWith("__sj_needs__")) {
       // the item that needs the person now (autofill_core tellNeeds): the bar names the same one
       try { const d = JSON.parse(msg.slice("__sj_needs__".length)); sayNeeds(wc, d); } catch (e) { /* not ours */ }
@@ -1481,6 +1499,7 @@ async function runAutoApplyOnPane(recordId, opts) {
                          message: "The page has no size yet (" + vp.width + " wide)." };
     await wc.insertCSS(FILLED_CSS);
     await wc.executeJavaScript(autofillCore(), true);
+    await holdLearn(wc);
     const pointer = !!opts.pointer && !opts.quietPane && await pointerOn(wc);
     const page = opts.page || pageNumberFor(wc, recordId, await mainSignature(wc));
     const blocker = await wc.executeJavaScript("window.TailorAutofill.pageBlocker()", true);
@@ -1819,6 +1838,8 @@ async function runAutoApplyOnPane(recordId, opts) {
     return { ok: false, reason: "inject-failed" };
   } finally {
     if (fr) fr.close();
+    // (2026-12-02) the page is the person's now: what they answer on it is learned
+    if (!wc.isDestroyed()) armLearn(wc, recordId);
   }
 }
 
@@ -2208,6 +2229,7 @@ async function finishAfterAutofill(o, r) {
   }
   _finishMsg.delete(String(o.recordId));
   let res = null;
+  await holdLearn(wc);
   try {
     res = await agent.run(o.recordId, {
       url: o.url || wc.getURL() || "", resumePath: o.resumePath || "", lane: "assisted", autonomous: false,
@@ -2218,6 +2240,7 @@ async function finishAfterAutofill(o, r) {
     res = { ok: false, reason: "error" };
   } finally {
     await postApp("/api/autoapply/finish/end", {});
+    if (!wc.isDestroyed()) armLearn(wc, o.recordId);
   }
   const last = _finishMsg.get(String(o.recordId)) || {};
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {

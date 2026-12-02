@@ -217,9 +217,21 @@ def confirm(st: Store, label: str, key: str) -> None:
     st.log("label_confirmed", key=key if sensitivity(key) != K.EEO else "eeo")
 
 
+def own_key(key: str) -> bool:
+    """(2026-12-02, learn from your answers) A key that is one of the person's own one-question
+    answers (``q:<wording key>``): a question they answered before, in another site's words."""
+    return str(key or "").startswith(K.QUESTION_PREFIX) and len(str(key)) > len(K.QUESTION_PREFIX)
+
+
 def usable(row) -> bool:
-    """A mapping the agent answers from without asking: a real key, normal, or confirmed."""
-    if row is None or row["key"] not in KEYS:
+    """A mapping the agent answers from without asking: a real key, normal, or confirmed. One of
+    the person's own earlier answers (``own_key``) is used like a saved one when its wording is
+    normal (a self-identification or legal wording is never offered to the model)."""
+    if row is None:
+        return False
+    if own_key(row["key"]):
+        return K.sensitivity(row["key"]) == K.NORMAL
+    if row["key"] not in KEYS:
         return False
     return sensitivity(row["key"]) == K.NORMAL or bool(row["confirmed"])
 
@@ -239,12 +251,24 @@ SYSTEM = (
     "an agreement to this employer's terms).\n"
     "3. ask: a question about the person that no key fits.\n"
     "4. When unsure between a key and ask, answer ask. Never guess a legal or self-identification key.\n"
-    "5. One entry per question number."
+    "5. A q: key is a question the person answered before, in another form's words. Give it only when "
+    "the new question asks the same thing (\"How many night shifts can you work?\" is not \"Can you work "
+    "night shifts?\").\n"
+    "6. One entry per question number."
 )
 
 
-def build_payload(items: list[dict]) -> dict:
-    """The model's input: numbered labels with their options, and the key list. No values."""
+def _has_own(st: Store, key: str) -> bool:
+    """The person's own answer under this one-question key is still saved (not forgotten)."""
+    from applicant.store import ACTIVE, STORE_ANSWERS
+    return bool(st.q("SELECT 1 FROM fact WHERE person='default' AND key=? AND subject='' AND store=? AND status=?"
+                     " LIMIT 1", (key, STORE_ANSWERS, ACTIVE)))
+
+
+def build_payload(items: list[dict], own: list[dict] | None = None) -> dict:
+    """The model's input: numbered labels with their options, and the key list. No values.
+    ``own`` ([{key, question}], learned.mapper_keys) adds the person's earlier questions as keys:
+    their WORDING only, never the answer."""
     qs = []
     for n, it in enumerate(items, start=1):
         q = {"n": n, "question": clean(it.get("label"))}
@@ -252,7 +276,10 @@ def build_payload(items: list[dict]) -> dict:
         if opts:
             q["options"] = opts[:MAX_OPTIONS]
         qs.append(q)
-    return {"questions": qs, "keys": [{"key": k, "means": v} for k, v in KEYS.items()]}
+    keys = [{"key": k, "means": v} for k, v in KEYS.items()]
+    for o in own or []:
+        keys.append({"key": o["key"], "means": "asked before as: " + clean(o.get("question"))})
+    return {"questions": qs, "keys": keys}
 
 
 def guarded(st: Store, payload: dict) -> dict:
@@ -267,8 +294,10 @@ def user_text(payload: dict) -> str:
             "<keys>\n" + json.dumps(payload["keys"], ensure_ascii=False) + "\n</keys>")
 
 
-def parse(raw: str, n_items: int) -> dict[int, str]:
-    """{question number: key} from the model's reply, validated: a key not on our list is ask."""
+def parse(raw: str, n_items: int, own=()) -> dict[int, str]:
+    """{question number: key} from the model's reply, validated: a key not on our list (nor one
+    of the person's own keys offered in the call, ``own``) is ask."""
+    own = set(own or ())
     text = str(raw or "").strip()
     s, e = text.find("{"), text.rfind("}")
     if s == -1 or e == -1:
@@ -288,7 +317,7 @@ def parse(raw: str, n_items: int) -> dict[int, str]:
             continue
         k = str(x.get("key") or "").strip()
         if 1 <= n <= n_items and n not in out:
-            out[n] = k if (k in KEYS or k in (NONE, ASK)) else ASK
+            out[n] = k if (k in KEYS or k in own or k in (NONE, ASK)) else ASK
     return out
 
 
@@ -317,6 +346,14 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
     out: dict = {}
     todo: list[dict] = []
     seen: set = set()
+    # (2026-12-02) the person's own earlier questions, offered as keys: a wording cached as "ask"
+    # before an earlier answer to the same thing existed is worked out again
+    try:
+        from applicant import learned as _L
+        own = _L.mapper_keys(st)
+    except Exception:                  # noqa: BLE001 - the fixed keys only
+        own = []
+    newest_own = max((o["at"] for o in own), default=0.0)
     for it in items or []:
         label = str((it or {}).get("label") or "")
         lab = clean(label)
@@ -325,7 +362,9 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
         seen.add(lab)
         opts = list((it or {}).get("options") or [])
         row = cached(st, lab, opts if opts else None)
-        if row is not None:
+        if row is not None and own_key(row["key"]) and not _has_own(st, row["key"]):
+            row = None                 # that earlier answer was forgotten: worked out again
+        if row is not None and not (row["key"] == ASK and newest_own > float(row["updated_at"] or 0)):
             out[label] = row
             continue
         try:
@@ -342,10 +381,10 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
     if not todo or llm is None or not hasattr(llm, "map_labels"):
         return out
     todo = todo[:MAX_LABELS]
-    payload = guarded(st, build_payload(todo))
+    payload = guarded(st, build_payload(todo, own))
     raw = _call(llm, SYSTEM, user_text(payload), timeout)
     st.set_meta("mapper_calls", str(int(st.meta("mapper_calls") or 0) + 1))
-    got = parse(raw, len(todo))
+    got = parse(raw, len(todo), [o["key"] for o in own])
     if not got:
         st.log("labels_unmapped", n=len(todo))
         return out                     # nothing cached: tried again on the next page

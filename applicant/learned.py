@@ -1,0 +1,222 @@
+"""Learn from your answers (2026-12-02, the owner: "for questions we never anticipated on job boards
+we never visited before, the orb will keep learning my responses so that asking me repetitive
+questions keeps getting less and less").
+
+While Autofill is on an application page, the page engine (extension/autofill_core.js, the learn
+watch) notes every field the PERSON answers or changes: a field handed to them, an empty one, or
+one the app filled that they corrected. When they move on (the site's Next, Save and Continue or
+Submit, or the page changes) the shell sends those answers here, and each is saved in the answer
+library as the person's own answer, with where it came from: ``source = "you"`` and the source ref
+``learned:<site>|<step>``. The library's own rules then reuse it everywhere a saved answer is used:
+the same question on any site by its normalized wording, and a differently worded one through the
+label mapper (applicant/mapper.py offers the person's own one-question answers as keys).
+
+The store already keeps history: a newer answer to the same question adds a fact and marks the
+older one replaced (applicant/library.py). Forget on the memory page removes it and its history.
+
+What is never learned, whatever the page sends (the page engine refuses them first):
+* passwords, verification and one-time codes, card numbers and security codes, government ids
+  (SSN, national insurance, passport, driver's license or tax numbers), and file uploads;
+* what another store owns: contact fields (the profile), work authorization (its own profile),
+  the resume and cover letter, consents and acknowledgements (one site's terms), whether the
+  person worked or applied at THIS company, and questions about one job (``answers.is_per_job``).
+
+A voluntary self-identification answer may be learned (the owner made these visible to the AI on
+2026-11-26); the store marks it sensitive from its wording. Learning and reuse are silent (the
+owner, 2026-12-02: nothing is announced); learned answers show on the memory page with where they
+came from, and Forget removes them. Nothing here logs a value; the event log keeps counts.
+"""
+from __future__ import annotations
+
+import re
+from urllib.parse import urlsplit
+
+VIA = "learned"
+PREFIX = VIA + ":"
+MAX_ITEMS = 60
+MAX_STEP = 80
+
+# Never kept, by the words of the question or the kind of field. Mirrored in
+# extension/autofill_core.js LEARN_NEVER (the page engine refuses them before they leave the page).
+NEVER = re.compile(
+    r"pass ?word|passcode|pass ?phrase|\bpin\b|verification|verify|one[- ]?time|\botp\b|security code"
+    r"|confirmation code|access code|sms code|\bcode sent\b|captcha"
+    r"|card ?number|credit card|debit card|\bcvv\b|\bcvc\b|\bcsc\b|expiry|expiration date|\biban\b|routing number"
+    r"|account number|sort code"
+    r"|social security|\bssn\b|\bsin\b|social insurance|national insurance|\bnino?\b|national id|national identity"
+    r"|government[- ]issued|government id|passport|driver'?s? licen[cs]e (number|no|#)|licen[cs]e number"
+    r"|tax (id|identification|number|file number)|\btin\b|\bitin\b|\bein\b|\bnric\b|\bcurp\b|\baadhaa?r\b"
+    r"|\bpan (card|number)\b|identity (card|document) number|id number",
+    re.I)
+NEVER_KINDS = frozenset({"password", "file", "hidden"})
+
+
+def site_of(url: str) -> str:
+    """The site a page belongs to, as the person reads it: its host without ``www.``."""
+    try:
+        host = (urlsplit(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+    return host[4:] if host.startswith("www.") else host
+
+
+def ref_for(site: str, step: str = "") -> str:
+    """The source ref of a learned answer: ``learned:<site>|<step>``."""
+    s = re.sub(r"[|\s]+", " ", str(site or "")).strip()[:120]
+    t = re.sub(r"[|\s]+", " ", str(step or "")).strip()[:MAX_STEP]
+    return f"{PREFIX}{s}|{t}"
+
+
+def parse_ref(ref: str) -> dict | None:
+    """{site, step} of a learned answer's source ref, else None."""
+    r = str(ref or "")
+    if not r.startswith(PREFIX):
+        return None
+    site, _, step = r[len(PREFIX):].partition("|")
+    return {"site": site, "step": step}
+
+
+def never(question: str, kind: str = "") -> bool:
+    """True for a field whose answer is never kept (a password, a code, a card, an id, a file)."""
+    return str(kind or "").lower() in NEVER_KINDS or bool(NEVER.search(str(question or "")))
+
+
+def owned_elsewhere(question: str, company: str = "") -> bool:
+    """True for a question another store answers (or one job owns): never learned here."""
+    from autoapply import answers as A
+    from autoapply import commonsense, consents, workauth
+    from autoapply.planner import _LETTER, _RESUME, contact_key, worked_here_question
+    q = str(question or "")
+    if workauth.classify(q) or contact_key(q) or A.is_per_job(q, company):
+        return True
+    if _LETTER.search(q) or _RESUME.search(q):
+        return True
+    from applicant.mapper import _FURNITURE
+    if consents.is_optin(q) or consents.is_acknowledgement(q) or _FURNITURE.search(q):
+        return True                            # one site's terms, consents and account furniture
+    if worked_here_question(q, company) or commonsense.applied_question(q, company):
+        return True
+    return False
+
+
+def clean_item(it: dict) -> dict | None:
+    """One captured answer, cleaned: {question, value, kind, options, was, sensitive}, or None."""
+    from autoapply import answers as A
+    from autoapply.asks import is_eeo
+    if not isinstance(it, dict):
+        return None
+    raw = " ".join(str(it.get("question") or "").split())
+    q = (A.clean_label(raw) or raw)[:A.MAX_Q]
+    v = str(it.get("value") or "").strip()[:A.MAX_A]
+    kind = str(it.get("kind") or "text").strip().lower()[:20]
+    if len(q) < 3 or not v:
+        return None
+    opts = [" ".join(str(o).split())[:200] for o in (it.get("options") or []) if str(o or "").strip()][:40]
+    return {"question": q, "value": v, "kind": kind, "options": opts,
+            "was": str(it.get("was") or "").strip()[:A.MAX_A], "sensitive": is_eeo(q)}
+
+
+def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
+          topic_of=None, background_ask: bool = False) -> list[dict]:
+    """Save what the person answered on a page as learned answers. Returns one entry per answer
+    learned: {question, key, sensitive, correction}. An answer equal to the one already saved is
+    not learned again (nothing changed). ``topic_of(question, options)`` reads a choice question's
+    topic ("work_authorization", "background" or "other"; autoapply/legalai.py): a work
+    authorization question is the work-authorization profile's, a background question is saved the
+    way a submitted background answer is ("Background: <question>"), never while the person asked
+    to be asked those every time (``background_ask``)."""
+    from autoapply import answers as A
+    from autoapply import legalai
+    site = site_of(url)
+    ref = ref_for(site, step)
+    out: list[dict] = []
+    seen: set = set()
+    for raw in (items or [])[:MAX_ITEMS]:
+        it = clean_item(raw)
+        if it is None or never(it["question"], it["kind"]) or owned_elsewhere(it["question"], company):
+            continue
+        q, v = it["question"], it["value"]
+        if it["options"] and topic_of is not None and not it["sensitive"]:
+            try:
+                topic = topic_of(q, it["options"])
+            except Exception:                  # noqa: BLE001 - no reading: an ordinary question
+                topic = "other"
+            if topic == "work_authorization":
+                continue
+            if topic == "background":
+                if background_ask or v not in it["options"]:
+                    continue
+                q = (legalai.BG_PREFIX + q)[:A.MAX_Q]
+        key = A.normalize(q)
+        if not key or key in seen:
+            continue
+        seen.add(key)
+        cur = lib.get_key(key) if hasattr(lib, "get_key") else None
+        if cur and cur.get("source") == "you" and str(cur.get("answer") or "").strip() == v:
+            continue                           # what they gave before: nothing new to learn
+        try:
+            row = lib.save(q, v, "you", company=company, ref=ref)
+        except TypeError:                      # the legacy library (brain off) keeps no ref
+            row = lib.save(q, v, "you", company=company)
+        if row is None:
+            continue
+        out.append({"question": q, "key": row.get("key") or key, "sensitive": it["sensitive"],
+                    "correction": bool(it["was"]) and it["was"] != v})
+    return out
+
+
+def learned_keys(st) -> set:
+    """The answer-library keys whose current answer was learned on a form."""
+    from applicant import keys as K
+    from applicant.store import ACTIVE, STORE_ANSWERS
+    if st is None:
+        return set()
+    rows = st.q("SELECT key FROM fact WHERE person='default' AND store=? AND subject='' AND status=?"
+                " AND source_ref LIKE ?", (STORE_ANSWERS, ACTIVE, PREFIX + "%"))
+    return {K.library_key(r["key"]) for r in rows}
+
+
+def history(st, lkey: str) -> list[dict]:
+    """The earlier answers to one library key, newest first: [{answer, when, from}] (a
+    self-identification key gives dates only, never the values)."""
+    from applicant import keys as K
+    from applicant import page as P
+    from applicant.store import REPLACED, STORE_ANSWERS
+    if st is None or not lkey:
+        return []
+    fk = K.fact_key(lkey)
+    rows = st.q("SELECT * FROM fact WHERE person='default' AND key=? AND subject='' AND store=? AND status=?"
+                " ORDER BY id DESC", (fk, STORE_ANSWERS, REPLACED))
+    out = []
+    for r in rows:
+        hide = r["sensitivity"] == K.EEO
+        m = P.meta(r)
+        out.append({"answer": "" if hide else r["value"], "when": m["when"], "from": m["source"]})
+    return out
+
+
+def mapper_keys(st, limit: int = 40) -> list[dict]:
+    """The person's own one-question answers the label mapper may match a new wording to:
+    [{key: "q:<wording key>", question, at}], newest first. Never a self-identification or legal
+    one (those are confirmed by the person, applicant/mapper.py), never a drafted one, never one
+    the agent cannot use."""
+    from applicant import keys as K
+    from applicant.store import ACTIVE, STORE_ANSWERS
+    from autoapply import answers as A
+    from autoapply import legalai
+    if st is None:
+        return []
+    rows = st.q("SELECT key, question, value, updated_at FROM fact WHERE person='default' AND store=?"
+                " AND subject='' AND status=? AND source='you' AND key LIKE ? AND sensitivity='normal'"
+                " ORDER BY updated_at DESC, id DESC LIMIT ?", (STORE_ANSWERS, ACTIVE, K.QUESTION_PREFIX + "%",
+                                                              int(limit) * 2))
+    out = []
+    for r in rows:
+        q = str(r["question"] or "")
+        lk = K.library_key(r["key"])
+        if not q or q.startswith(legalai.BG_PREFIX) or A.unusable(lk, r["value"]):
+            continue
+        out.append({"key": r["key"], "question": A.clean_label(q) or q, "at": float(r["updated_at"] or 0)})
+        if len(out) >= limit:
+            break
+    return out

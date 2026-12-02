@@ -1,0 +1,251 @@
+"""Learn from your answers (2026-12-02, the owner: "for questions we never anticipated on job boards
+we never visited before, the orb will keep learning my responses so that asking me repetitive
+questions keeps getting less and less").
+
+What the person answers on an application page is saved when they move on (applicant/learned.py,
+POST /api/answers/learn): newest wins, history kept, Forget removes it. A later form that asks the
+same thing, on any site and in other words, is filled from it, silently (the owner: learning and
+reuse are never announced; the memory page lists learned answers with where they came from) (the normalized wording, and the
+label mapper, which offers the person's own earlier questions as keys); a list is only ever given
+the choice that says the same, else the field stays the person's. Never a password, a code, a card
+or an id. Made-up data only; offline (FakeLLM and stub models)."""
+from __future__ import annotations
+
+import importlib
+import json
+
+import pytest
+
+from applicant import learned as L
+from applicant import mapper as MP
+from applicant import migrate as M
+from llm.base import FakeLLM
+
+H = {"X-Tailor-Extension": "1"}
+URL = "https://jobs.example-ats.com/acme/apply/123"
+
+
+@pytest.fixture()
+def st(tmp_path, monkeypatch):
+    monkeypatch.delenv(M.ENV, raising=False)
+    d = tmp_path / "data"
+    d.mkdir()
+    s = M.ensure(d)
+    assert s is not None
+    yield s
+    M.forget_process_state(d)
+
+
+@pytest.fixture()
+def app(tmp_path, monkeypatch):
+    monkeypatch.delenv(M.ENV, raising=False)
+    data = tmp_path / "data"
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(data))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+    import ui.app as A
+    importlib.reload(A)
+    A._memory().save("default", {"identity": {"name": "Avery Example", "email": "avery@example.com"}}, {}, [])
+    assert A._brain() is not None
+    yield A, A.app.test_client()
+    M.forget_process_state(data)
+
+
+def _learn(c, items, url=URL, step="Application questions"):
+    r = c.post("/api/answers/learn", json={"url": url, "step": step, "items": items}, headers=H)
+    assert r.status_code == 200
+    return r.get_json()
+
+
+def _plan(c, fields, url="https://boards.example-two.com/globex/jobs/9"):
+    return c.post("/api/autoapply/plan", json={"url": url, "fields": fields}, headers=H).get_json()
+
+
+def _lib_rows(A):
+    lib = A._answer_lib()
+    try:
+        return lib.list()
+    finally:
+        lib.close()
+
+
+class _Topics:
+    """No model in these tests: a choice question's topic is "other" unless a test says so."""
+    def __init__(self, said=None):
+        self.said = said or {}
+
+    def __call__(self, q, opts):
+        return self.said.get(q, "other")
+
+
+# --------------------------------------------------------------------------- save, merge, history
+def test_saved_with_where_it_came_from_and_newest_wins_with_history(st):
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    got = L.learn(lib, [{"question": "Which shift do you prefer?", "kind": "select",
+                         "options": ["Day", "Night", "Either"], "value": "Day"}],
+                  url="https://www.jobs.example-ats.com/x", step="Questions")
+    assert [g["question"] for g in got] == ["Which shift do you prefer?"]
+    f = st.q("SELECT * FROM fact WHERE store='answers.db' AND status='active' AND question LIKE 'Which shift%'")[0]
+    assert f["source"] == "you" and f["source_ref"] == "learned:jobs.example-ats.com|Questions"
+    assert L.parse_ref(f["source_ref"]) == {"site": "jobs.example-ats.com", "step": "Questions"}
+    # the same answer again: nothing new to learn
+    assert L.learn(lib, [{"question": "Which shift do you prefer?", "value": "Day"}], url=URL) == []
+    # a newer answer on another site wins; the older one is kept as history
+    L.learn(lib, [{"question": "Which shift do you prefer? *", "value": "Either"}], url="https://other.example.org/a")
+    assert lib.lookup("Which shift do you prefer?")["answer"] == "Either"
+    key = lib.lookup("Which shift do you prefer?")["key"]
+    assert [h["answer"] for h in L.history(st, key)] == ["Day"]
+    assert key in L.learned_keys(st)
+    # Forget removes it and its history
+    assert lib.delete(key) and lib.lookup("Which shift do you prefer?") is None and L.history(st, key) == []
+
+
+def test_never_kept_passwords_codes_cards_ids_files_and_other_stores(st):
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    items = [
+        {"question": "Password", "kind": "password", "value": "hunter2-made-up"},
+        {"question": "Create a password", "kind": "text", "value": "made-up-secret"},
+        {"question": "Enter the verification code we emailed you", "kind": "text", "value": "123456"},
+        {"question": "Card number", "kind": "text", "value": "4111111111111111"},
+        {"question": "Social Security Number (SSN)", "kind": "text", "value": "000-00-0000"},
+        {"question": "Passport number", "kind": "text", "value": "X0000000"},
+        {"question": "Resume", "kind": "file", "value": "resume.pdf"},
+        {"question": "Email", "kind": "email", "value": "avery@example.com"},
+        {"question": "Are you legally authorized to work in the United States?", "kind": "radio",
+         "options": ["Yes", "No"], "value": "Yes"},
+        {"question": "Why do you want to work at Acme?", "kind": "textarea", "value": "Made-up reasons."},
+        {"question": "I agree to the terms and conditions", "kind": "checkbox", "value": "Yes"},
+    ]
+    assert L.learn(lib, items, url=URL, company="Acme") == []
+    assert lib.list() == []
+
+
+def test_self_identification_is_learned_but_marked_sensitive(st):
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    got = L.learn(lib, [{"question": "Veteran status", "kind": "select",
+                         "options": ["I am a protected veteran", "I am not a protected veteran"],
+                         "value": "I am not a protected veteran"}], url=URL)
+    assert got and got[0]["sensitive"] is True
+    f = st.q("SELECT sensitivity FROM fact WHERE store='answers.db' AND status='active'")[0]
+    assert f["sensitivity"] == "eeo"
+    assert L.mapper_keys(st) == []                      # never offered to the model as a key
+
+
+def test_background_questions_go_the_background_way_and_respect_always_ask(st):
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    q = "Have you ever been convicted of a felony?"
+    topics = _Topics({q: "background"})
+    item = {"question": q, "kind": "radio", "options": ["Yes", "No"], "value": "No"}
+    assert L.learn(lib, [item], url=URL, topic_of=topics, background_ask=True) == []
+    got = L.learn(lib, [item], url=URL, topic_of=topics)
+    assert got and got[0]["question"].startswith("Background: ")
+    assert any(r["question"] == "Background: " + q and r["answer"] == "No" for r in lib.list())
+
+
+def test_the_route_counts_and_the_memory_page_says_where(app):
+    A, c = app
+    r = _learn(c, [{"question": "Which shift do you prefer?", "kind": "select", "options": ["Day", "Night"], "value": "Night"},
+                   {"question": "Tell us about a tool you built", "kind": "textarea", "value": "A made-up CLI for notes."},
+                   {"question": "Password", "kind": "password", "value": "nope"},
+                   {"question": "Preferred work shift length", "kind": "text", "value": "8 hours", "was": "10 hours"}])
+    assert r == {"ok": True, "learned": 3, "sensitive": 0, "corrections": 1}
+    page = c.get("/api/answers?view=memory", headers=H).get_json()
+    rows = {x["question"]: x for x in page["answers"]}
+    assert rows["Which shift do you prefer?"]["learned"] is True
+    assert rows["Which shift do you prefer?"]["from"] == "You, on jobs.example-ats.com"
+    assert rows["Which shift do you prefer?"]["site"] == "jobs.example-ats.com"
+    # Remove (the row's Forget) takes it away
+    key = rows["Which shift do you prefer?"]["key"]
+    assert c.post("/api/answers/delete", json={"key": key}, headers=H).get_json()["ok"]
+    assert "Which shift do you prefer?" not in {x["question"] for x in _lib_rows(A)}
+
+
+# --------------------------------------------------------------------------- reuse
+def test_a_differently_worded_heard_question_gets_the_learned_answer(app):
+    A, c = app
+    _learn(c, [{"question": "How did you hear about us?", "kind": "text", "value": "A friend at a meetup"}])
+    r = _plan(c, [{"ref": "h", "label": "How did you learn about this role?", "type": "text", "required": True}])
+    assert [(o["ref"], o["text"]) for o in r["ops"]] == [("h", "A friend at a meetup")]
+    assert "learned" not in r["ops"][0]                  # reuse is silent (the owner, 2026-12-02)
+
+
+def test_a_new_wording_is_matched_by_meaning_through_the_mapper(app, monkeypatch):
+    A, c = app
+    _learn(c, [{"question": "Are you open to working night shifts?", "kind": "radio", "options": ["Yes", "No"],
+                "value": "Yes"}])
+
+    class Meaning(FakeLLM):
+        """A stub model: matches the new wording to the person's earlier question by its key."""
+        sent: list = []
+
+        def map_labels(self, system, user):
+            Meaning.sent.append(user)
+            qs = json.loads(user.split("<questions>\n")[1].split("\n</questions>")[0])
+            keys = json.loads(user.split("<keys>\n")[1].split("\n</keys>")[0])
+            own = [k["key"] for k in keys if k["key"].startswith("q:") and "night" in k["means"]]
+            return json.dumps({"map": [{"n": q["n"], "key": own[0] if own and "overnight" in q["question"] else "ask"}
+                                       for q in qs]})
+    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: Meaning())
+    fld = {"ref": "s", "label": "Would you be willing to work overnight shifts?", "type": "radio",
+           "options": ["Yes, I would", "No, I would not"], "required": True}
+    r = _plan(c, [fld])
+    assert [(o["ref"], o["text"]) for o in r["ops"]] == [("s", "Yes, I would")]
+    assert Meaning.sent and "asked before as: Are you open to working night shifts?" in Meaning.sent[0]
+    assert '"Yes"' not in Meaning.sent[0].split("<keys>")[1]     # the earlier answer itself never reaches the model
+    # a list without the learned value: never forced, the field stays the person's
+    fld2 = {"ref": "t", "label": "Would you be willing to work overnight shifts?", "type": "select",
+            "options": ["Weekdays only", "Weekends only"], "required": True}
+    r2 = _plan(c, [fld2])
+    assert not r2.get("ops") and [x["ref"] for x in r2["left"]] == ["t"]
+
+
+def test_a_forgotten_answer_is_not_used_through_an_old_mapping(app, monkeypatch):
+    A, c = app
+    _learn(c, [{"question": "Are you open to working night shifts?", "kind": "text", "value": "Yes"}])
+    st = A._brain()
+    own = L.mapper_keys(st)[0]["key"]               # a mapping cached to that earlier answer
+    MP.remember(st, "Would you be willing to work overnight shifts?", None, own, how="model")
+    lib = A._answer_lib()
+    try:
+        lib.delete(own[2:])
+    finally:
+        lib.close()
+    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: FakeLLM())
+    r = _plan(c, [{"ref": "s", "label": "Would you be willing to work overnight shifts?", "type": "text", "required": True}])
+    assert not r.get("ops") or all(o["ref"] != "s" for o in r["ops"])
+
+
+def test_an_ask_cached_before_the_answer_existed_is_worked_out_again(st):
+    from applicant.library import BrainLibrary
+    lab = "Would you be willing to work overnight shifts?"
+    MP.remember(st, lab, None, MP.ASK, how="model")
+    st.conn.execute("UPDATE label_map SET updated_at = updated_at - 100")
+    st.conn.commit()
+    L.learn(BrainLibrary(st), [{"question": "Are you open to working night shifts?", "value": "Yes"}], url=URL)
+    own = L.mapper_keys(st)[0]["key"]
+
+    class Stub(FakeLLM):
+        def map_labels(self, system, user):
+            return json.dumps({"map": [{"n": 1, "key": own}]})
+    got = MP.map_page(st, Stub(), [{"label": lab}])
+    assert got[lab]["key"] == own and MP.usable(got[lab])
+
+
+def test_parse_accepts_only_the_own_keys_offered():
+    assert MP.parse('{"map": [{"n": 1, "key": "q:night open shifts working"}, {"n": 2, "key": "q:made up"}]}', 2,
+                    ["q:night open shifts working"]) == {1: "q:night open shifts working", 2: "ask"}
+
+
+def test_the_mapper_never_offers_a_legal_drafted_or_background_answer(st):
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    lib.save("Do you have experience with Rust?", "Some, made up", "drafted")
+    lib.save("Background: Have you ever been convicted of a felony?", "No", "you")
+    lib.save("Which shift do you prefer?", "Day", "you")
+    keys = [k["question"] for k in L.mapper_keys(st)]
+    assert keys == ["Which shift do you prefer?"]

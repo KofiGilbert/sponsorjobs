@@ -853,3 +853,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   site's Submit with "All done. Press Submit when you're happy". Remote, hybrid or office is a
   standing preference: asked once, kept in Memory (Where you want to work, Edit / Forget), reused
   on later forms by meaning.
+- 2026-12-02 (learn from your answers): what the person answers on an application page is saved
+  when they move on and reused on later forms, SILENTLY (owner: no "Learned N answers" line, no
+  "from your earlier answer" words on the pointer or the bar). The only place it shows is the
+  memory page's Other answers: the row's meta line says where ("You, on jobs.example.com, Dec 2"),
+  a dashed "Learned" tag (the Drafted tag's grammar, with a tooltip), and the row's existing Forget
+  removes it. Self-identification answers stay behind Show as before.
