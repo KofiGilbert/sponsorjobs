@@ -161,3 +161,13 @@ def test_a_saved_self_identification_answer_on_a_list_whose_choices_were_not_rea
     for opts in (["Male", "Female", "Not Declared"], []):
         res = plan_known([FormField("g", "Please select your Gender", "select", options=opts)], KnownContext(library=Lib()))
         assert [(a.op, a.value) for a in res.actions] == [("select", "Male")], opts
+
+
+def test_the_profiles_answer_on_a_list_whose_choices_were_not_read():
+    """(2026-12-02, U.S. Bank's resumed draft: the list already said Yes, its choices were not read
+    again, the profile's No came out empty and the wrong Yes stayed)"""
+    from autoapply import workauth
+    wa = {"countries": {"US": {"status": "f1_opt", "authorized": "Yes", "sponsor_now": "No", "sponsor_future": "Yes"}}}
+    assert workauth.answer(USB_Q, wa, options=[], field_type="select") == "No"
+    guided = (ROOT / "shell-electron" / "guided.js").read_text(encoding="utf-8")
+    assert 'dbg("pre-filled " + lab' in guided and "could not be corrected" in guided       # logged: kept / correcting / couldn't

@@ -2251,6 +2251,7 @@ function createAgent(deps) {
     const addTry = (u, q) => { const m = memOf(u); if (!m || !q) return 0; const k = memKey(m, q); const n = (m.tries.get(k) || 0) + 1; m.tries.set(k, n); return n; };
     const noteHanded = (u, q, note) => { const m = memOf(u); if (m && q) m.notes.set(memKey(m, q), note); };
     // the person's own, on this page: handed over by the walk, or given up on by this run
+    let backHeld = 0;                      // back / reload / Previous the finish asked for and did not get
     const radioFixes = new Set();          // questions whose radio the run corrected once (the app's own value)
     const radioFixed = new Set();          // "question|value" the run itself set
     const theirsHere = (u, q) => !!q && !answeredQ(q) && (gaveUp.has(pagePath(u) + "|" + String(q).toLowerCase()) || !!handedNote(u, q)
@@ -3738,6 +3739,8 @@ function createAgent(deps) {
           noAsk = { hash: pageHash, n: same };
           dlog("step " + step + " needs-answers with nothing to ask (" + same + ")", "");
           if (same >= 3) {
+            // after Autofill: the page is the person's now, said plainly (never the run's own narration)
+            if (opts.finish) return handBack("Something on this page still needs you. Check the fields the site marks, then carry on.");
             return park("person", "The application wants something on this page I could not find a question for: "
               + String(reply.evaluation || "a box the page did not name").slice(0, 160) + ".", { url, left });
           }
@@ -4026,6 +4029,19 @@ function createAgent(deps) {
               dlog("step " + step + " held (answered radio): " + h);
               continue;
             }
+          }
+          // (2026-12-02, U.S. Bank: the finish went Back and forward between pages "to fix" things)
+          // Finishing after Autofill never leaves the page backwards: no back / reload tool, no
+          // press on the site's Back or Previous. Twice, and the page is handed back.
+          if (opts.finish && !quiet && (a.op === "back" || a.op === "reload"
+              || (a.op === "click" && a.index && !v.frameOf.has(a.index) && /^(back|previous|prev)( step| page)?$/i.test(lineName(viewLine(v.text, a.index)))))) {
+            hashes.pop();
+            backHeld++;
+            results.push("held: never back");
+            observations.push("Held: after Autofill you never go back a page or reload. Fix what THIS page shows, or report what the person must change (name the question and the page) and stop.");
+            dlog("step " + step + " held (no going back): " + h);
+            if (backHeld >= 2) return handBack("Before you submit, check the answers on the earlier pages yourself. I stay on this page.");
+            continue;
           }
           // The read-only tools and the page tools (section 12): an observation, never a stop.
           if (TOOL_OPS.has(a.op)) {

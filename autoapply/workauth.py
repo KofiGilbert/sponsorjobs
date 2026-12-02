@@ -733,6 +733,11 @@ def answer(question: str, wa: dict | None, *, options=(), field_type: str = "tex
     # yes/no kinds
     if ftype == "checkbox":
         return "Yes" if val else None             # an unticked box already says no
+    # (2026-12-02, U.S. Bank's resumed draft: the list already said "Yes", so its choices were not
+    # read again, the profile's answer came out empty and the wrong Yes stayed) A list whose choices
+    # were not read still gets the profile's plain Yes / No: the page picks the choice that says it.
+    if not opts and ftype in _CHOICE_TYPES:
+        return "Yes" if val else "No"
     if opts or ftype in _CHOICE_TYPES:
         sponsor_any = needs_sponsorship(wa, country, "any")
         if kind.startswith("sponsor"):

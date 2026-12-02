@@ -228,6 +228,19 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     await s4.agent.run(36, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
     assert(!s4.P.acts.some((a) => a.index === 7), "the person's own click stands " + JSON.stringify(s4.P.acts));
   }
+  // ---- 7. a filled form step starts no finish; the finish never goes back a page -------------------
+  {
+    let d = finishRules.needsFinish({ ok: false, reason: "no-fields" }, { onForm: true });
+    assert(!d.go, "a form step with nothing to fill: no finish " + JSON.stringify(d));
+    d = finishRules.needsFinish({ ok: false, reason: "no-fields" }, {});
+    assert(d.go && d.why === "job-page", "a page that is no form step: unchanged");
+    const s = setup(() => ok([{ op: "back" }]), freshMem(), { city: "Austin", picked: "x" });
+    const r = await runFinish(s);
+    assert(r && r.reason === "needs-you" && r.handed, "handed back after two tries to go back " + JSON.stringify(r));
+    assert(!s.progress.some((x) => /Looping|could not find a question/i.test(String(x.message))), "never the run's own narration");
+    const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
+    assert(steps.length <= 3 && steps.some((b) => (b.observations || []).some((o) => /never go back a page/.test(o))), "held, and told why");
+  }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; })
   .finally(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { /* temp */ } process.exit(process.exitCode || 0); });

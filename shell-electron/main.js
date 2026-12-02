@@ -2279,7 +2279,15 @@ async function finishAfterAutofill(o, r) {
   } catch (e) { invalid = 0; }
   // what the walks handed over: the report's, and the page's memory (the same page, any walk)
   const handed = [...new Set(((r && r.handed) || []).concat(handedOn(o.recordId, wc.getURL() || o.url || "")))];
-  const d = finishRules.needsFinish(r, { invalid, handed });
+  // a step of a form this run already walked (its memory exists), or one the site names as a step
+  let onForm = false;
+  try {
+    const u = wc.getURL() || o.url || "";
+    onForm = _pageStep.has(finishRules.planKey(o.recordId, u))
+      || !!(await fillKeys.capped(wc.executeJavaScript("!!(window.TailorAutofill && window.TailorAutofill.pageName && window.TailorAutofill.pageName())", true), 1500));
+    if (typeof onForm !== "boolean") onForm = false;
+  } catch (e) { onForm = false; }
+  const d = finishRules.needsFinish(r, { invalid, handed, onForm });
   console.log("[finish] " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page) }));
   // (2026-11-26) the stop log (autoapply/stoplog.py): the fast fill met a sign-in or a captcha
   if (r && (r.reason === "blocked" || r.captcha)) {

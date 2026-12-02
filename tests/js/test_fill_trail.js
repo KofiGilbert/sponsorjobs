@@ -125,6 +125,18 @@ test("a late 'nothing to say' never wipes the fill's last line waiting in the qu
   eq(seen[seen.length - 1], ["MSG One for you: how you found the job? I've pointed to it."], "the real line stays");
 });
 
+test("the same words twice in a row are one line", () => {
+  const c = clock(), seen = [];
+  const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push(words(v)) });
+  tr.step("read:1", "Reading the page"); tr.done("read:1", "Read the page");
+  tr.step("read:2", "Reading the page"); tr.done("read:2", "Read the page");
+  tr.step("a1", "Clicking Save"); tr.step("a2", "Clicking Save"); tr.step("a3", "Attached your resume");
+  c.go(30000);
+  for (const v of seen) for (let i = 1; i < v.length; i++) assert(v[i].replace(/[^a-z ]/gi, "") !== v[i - 1].replace(/[^a-z ]/gi, ""), "a repeated line " + JSON.stringify(v));
+  const last = seen[seen.length - 1];
+  assert(last.filter((x) => /Clicking Save/.test(x)).length <= 1 && last.filter((x) => /Read the page/.test(x)).length <= 1, JSON.stringify(last));
+});
+
 test("reset drops everything (the bar cleared, or the agent's own line took it)", () => {
   const c = clock(), seen = [];
   const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push(words(v)) });

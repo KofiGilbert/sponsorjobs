@@ -233,10 +233,12 @@ async function walkRun(deps) {
       const now = String((await ctxOf(r).js(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(r)}) : ""`, 2000)) || "");
       if (!now) continue;
       const m = await ctxOf(r).js(`window.TailorAutofill.answerMatches(${q(r)}, ${q(String(o.text != null ? o.text : o.value || ""))})`, 2000);
-      if ((m && m.ok) || !GROUNDED.test(String(o.from || ""))) {
+      const lab = "\u201c" + String((fields.find((f) => f.ref === r) || {}).label || r).slice(0, 50) + "\u201d";
+      const grounded = GROUNDED.test(String(o.from || ""));
+      if ((m && m.ok) || !grounded) {
         byRef.delete(r); done.add(r);
-        dbg("field " + r + ": holds \u201c" + now.slice(0, 30) + "\u201d, left as it is");
-      } else { keep.add(r); dbg("field " + r + ": holds \u201c" + now.slice(0, 30) + "\u201d, the person's material says otherwise: corrected"); }
+        dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d: kept (" + (m && m.ok ? "it matches the plan" : "the plan's answer is from " + (o.from || "?") + ", not a profile fact") + ")");
+      } else { keep.add(r); dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d, the profile (" + o.from + ") says otherwise: correcting"); }
     }
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
     if (!refs.length) break;
@@ -397,7 +399,7 @@ async function walkRun(deps) {
               // the person changes it
               if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
               // an answer already in it that the person's material contradicts, and it would not change
-              else if (keep.has(ref) && pre) { wrong = pre; Object.assign(note, { why: "This answer doesn't match your profile and I couldn't change it", why_code: "fix" }); }
+              else if (keep.has(ref) && pre) { dbg("pre-filled \u201c" + String(name).slice(0, 50) + "\u201d: could not be corrected"); wrong = pre; Object.assign(note, { why: "This answer doesn't match your profile and I couldn't change it", why_code: "fix" }); }
               notes.set(k, note);
               await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
               done.add(ref);

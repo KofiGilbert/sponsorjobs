@@ -43,6 +43,16 @@
       return done.slice(-(cur.length ? MAX - 1 : MAX)).concat(cur).map((l) => Object.assign({ text: l.text, done: l.done }, l.plain ? { plain: true } : {}));
     }
     function apply(op) {
+      // (2026-12-02: "Read the page ✓ / Read the page ✓", "Clicking Save / Clicking Save") the same
+      // words as the line before are never a second line
+      const lastLine = lines[lines.length - 1];
+      const sameWords = (a, b) => String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+      if (op.kind === "step" && lastLine && sameWords(lastLine.text, op.text)) { lastLine.key = op.key || lastLine.key; lastLine.done = false; return; }
+      if (op.kind === "done" && op.text) {
+        const mine = lines.filter((x) => !x.done && (!op.key || x.key === op.key)).pop();
+        const before = mine ? lines[lines.indexOf(mine) - 1] : lastLine;
+        if (before && before !== mine && before.done && sameWords(before.text, op.text)) { if (mine) lines.splice(lines.indexOf(mine), 1); return; }
+      }
       if (op.kind === "step") {
         for (const l of lines) l.done = true;            // a new step: the one before it finished
         lines.push({ key: op.key || "", text: String(op.text || ""), done: false });

@@ -25,6 +25,9 @@ function needsFinish(report, extra) {
   if (!report) return { go: false, why: "" };
   // the job or overview page, or a page whose form has not shown yet (Ashby's overview, a
   // single-page app still loading): the agent opens the form
+  // (2026-12-02, U.S. Bank: a finish run started on a filled form step, "job-page") a step of the
+  // form with nothing left to fill (``x.onForm``) is finished: its end line is the end
+  if (r.reason === "no-fields" && x.onForm) return { go: false, why: "" };
   if (r.reason === "not-a-form" || r.reason === "no-fields") return { go: true, why: "job-page" };
   if (HAND_BACK.has(r.reason) || r.blocker === "captcha" || r.captcha || r.wall) return { go: false, why: "" };
   if (r.submitted) return { go: false, why: "" };
