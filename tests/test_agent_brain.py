@@ -345,6 +345,9 @@ def A(tmp_path, monkeypatch):
     monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
     import ui.app as mod
     importlib.reload(mod)
+    # the portal ladder's own mode: the agent on, applying under the alias it reads
+    # (tests/test_signin_handover.py pins when that is; with the person's own email it is off)
+    monkeypatch.setattr(mod, "_portal_ladder_on", lambda host: True)
     mod._memory().save("default", {"identity": {"name": "Kofi Gilbert", "email": "kofi@example.com",
                                                 "phone": "555-100-2000"},
                                    "education": [{"school": "State University", "degree": "MS"}],
@@ -374,8 +377,9 @@ def test_portal_account_create_stores_and_get_never_returns_the_password(A):
     assert email == "kofi@example.com" and len(pw) == 16
     assert sum(ch in "!@#$%&*?" for ch in pw) == 2 and sum(ch.isalnum() for ch in pw) == 14
     g = c.get("/api/autoapply/agent/portal-account?host=acme.wd5.myworkdayjobs.com").get_json()
-    assert g == {"ok": True, "host": "acme.wd5.myworkdayjobs.com", "exists": True, "email": "kofi@example.com",
-                 "confirmed": False}
+    assert {k: g[k] for k in ("ok", "host", "exists", "email", "confirmed")} == {
+        "ok": True, "host": "acme.wd5.myworkdayjobs.com", "exists": True, "email": "kofi@example.com", "confirmed": False}
+    assert "password" not in g
     assert pw not in json.dumps(g)
     r = c.get("/api/autoapply/agent/portal-account?host=acme.wd5.myworkdayjobs.com&include_secret=1")
     assert r.status_code == 400 and pw not in r.get_data(as_text=True)

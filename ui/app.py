@@ -19339,7 +19339,9 @@ def autoapply_agent_step():
     applicant = _applicant_for(prof)                     # city, state, ZIP and country from memory too
     if _application_email():
         applicant["email"] = _application_email()       # the alias only with the agent on
-    portal = _portal_account(_host(url))
+    # the saved portal account only where the agent manages accounts (the alias it reads); with
+    # the person's own email it is never offered, so a generated or stale password is never typed
+    portal = _portal_account(_host(url)) if _portal_ladder_on(_host(url)) else None
     placeholders, values = _agent_placeholders(applicant, prof, portal)
     # A one-time code the shell took from the person's own mailbox (inbox/await): typed by the
     # brain as {{email_code}} on this step only, never seen by the model.
@@ -20017,7 +20019,103 @@ def autoapply_agent_portal_account():
     acct = _portal_account(host)
     return jsonify({"ok": True, "host": host, "exists": acct is not None,
                     "email": acct["email"] if acct else "",
-                    "confirmed": bool(acct) and _portal_confirmed(host)})
+                    "confirmed": bool(acct) and _portal_confirmed(host),
+                    "known_account": _applied_on_host(host, request.args.get("record_id")),
+                    # (2026-12-01, U.S. Bank) can the connected inbox read this account's mail?
+                    # The agent waits for a site's email (a reset, a verification) only then.
+                    "mail_readable": _mail_reads(acct["email"] if acct else _application_email()),
+                    # the person signed in here themselves: the saved password is stale
+                    "person_signin": _portal_person(host),
+                    # (2026-12-01) who signs in and creates accounts on this site while applying:
+                    # the agent only with the alias it reads; with the person's own email, them
+                    "person_accounts": not _portal_ladder_on(host),
+                    # the agent off (assisted apply): only Autofill's finish runs, and it fills
+                    # applications only; the person signs in or signs up before pressing Autofill
+                    "agent_on": _apply_agent_enabled(),
+                    "apply_email": _application_email()})
+
+
+def _portal_ladder_on(host: str) -> bool:
+    """(2026-12-01, the owner: "when I ask it to autofill, it does without telling me to reset
+    password") May the agent create a portal account, type its saved password, reset it and wait
+    for the site's email on this host? Only with the apply agent on AND the application going out
+    under the SponsorJobs alias the app reads, and never on a host where the person signed in
+    themselves. With the person's own email (assisted apply, Autofill) sign-in and account creation
+    are theirs: no generated password they never see, no reset mail to an inbox the app cannot read."""
+    if not _apply_agent_enabled() or _portal_person(host):
+        return False
+    alias = _mail_alias()
+    email = _application_email()
+    return bool(alias) and email.strip().lower() == alias.strip().lower() and _mail_reads(email)
+
+
+def _portal_person_name(host: str) -> str:
+    """PORTALME_<host> (not a secret): the person signed in on this host themselves, after the
+    agent handed the sign-in over. The saved password is stale there: the next run hands the
+    sign-in over again instead of trying it. Nothing the person typed is ever kept."""
+    return "PORTALME_" + _portal_cred_name(host)[len("PORTAL_"):]
+
+
+def _portal_person(host: str) -> bool:
+    return bool(_cred(_portal_person_name(str(host or "").strip().lower())))
+
+
+_GMAIL_DOMAINS = ("gmail.com", "googlemail.com")
+
+
+def _mail_reads(address: str) -> bool:
+    """(2026-12-01, U.S. Bank) Does the mailbox the agent reads receive mail sent to ``address``?
+    The SponsorJobs alias and an IMAP login read exactly their own address. The Gmail connection
+    is the person's own Google account, whose address the app does not hold: it counts only for
+    the person's own Gmail address. The dev mailbox reads everything. A wait for a site's email
+    to any other address could never end, so the sign-in goes to the person instead."""
+    addr = str(address or "").strip().lower()
+    if "@" not in addr:
+        return False
+    try:
+        box = _current_mailbox()
+    except Exception:            # noqa: BLE001 - no mailbox readable: the person's step
+        return False
+    if box is None:
+        return False
+    method = getattr(box, "method", "")
+    if getattr(box, "name", "") == "alias":
+        return str(getattr(box, "alias", "") or "").strip().lower() == addr
+    if method == "fake":
+        return True
+    if method == "imap":
+        return str(_cred("IMAP_EMAIL") or "").strip().lower() == addr
+    if method == "gmail":
+        own = str((_saved_identity() or {}).get("email") or "").strip().lower()
+        return addr == own and addr.rpartition("@")[2] in _GMAIL_DOMAINS
+    return False
+
+
+def _applied_on_host(host: str, record_id=None) -> bool:
+    """(2026-12-01, NVIDIA's Workday) Has the person already applied on this site, by another
+    application in their tracker? Then the site has an account under their own email that the app
+    never made, and the agent hands the sign-in to them instead of creating one."""
+    from submit.policy import _host
+    from submit.tracker import effective_stage
+    if not host:
+        return False
+    try:
+        skip = int(record_id) if record_id not in (None, "") else None
+    except (TypeError, ValueError):
+        skip = None
+    recs = _records()
+    try:
+        rows = recs.list(limit=2000)
+    finally:
+        recs.close()
+    for rec in rows:
+        if skip is not None and rec.get("id") == skip:
+            continue
+        data = _record_data(rec)
+        url = data.get("apply_url") or data.get("url") or data.get("posting_url") or ""
+        if url and _host(str(url)) == host and effective_stage(data) != "saved":
+            return True
+    return False
 
 
 @app.post("/api/autoapply/agent/portal-account")
@@ -20035,6 +20133,11 @@ def autoapply_agent_portal_account_create():
     if not host or not fill_permitted(host):
         return jsonify({"ok": False, "reason": "fill-by-hand",
                         "message": "No portal account on this site."})
+    if b.get("person"):
+        # (2026-12-01) The person signed in here themselves (the agent handed it over): the saved
+        # password is stale. Only a flag; nothing they typed is ever seen or kept.
+        _save_cred(_portal_person_name(host), "1")
+        return jsonify({"ok": True, "host": host, "person_signin": True})
     if b.get("confirm"):
         # A sign-in or an account creation on this host worked: its password is now the site's.
         if not _portal_account(host):
@@ -20057,6 +20160,9 @@ def autoapply_agent_portal_account_create():
     if not _portal_accounts_on():
         return jsonify({"ok": False, "reason": "portal_accounts_off",
                         "message": "Creating portal accounts is turned off in Applications settings."})
+    if not _portal_ladder_on(host):
+        return jsonify({"ok": False, "reason": "person-accounts",
+                        "message": "You sign in and create accounts yourself while applying with your own email."})
     existing = _portal_account(host)
     if existing and _password_weak(existing["password"]) and not _portal_confirmed(host):
         # A password saved by the old generator that most sites refuse (no digit, say), on a

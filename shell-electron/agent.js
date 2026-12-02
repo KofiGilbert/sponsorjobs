@@ -54,6 +54,10 @@ const EMAIL_RECHECK_S = Math.max(2, Number(process.env.SJ_AGENT_EMAIL_RECHECK_S)
 const MAX_LADDERS = 4;               // recovery ladders per application, then it parks
 // The guided ask (docs/apply-agent.md section 27): how often the shell looks at the outlined field.
 const GUIDE_POLL_MS = Math.max(5, Number(process.env.SJ_AGENT_GUIDE_MS) || 1000);
+// (2026-12-01) The person's turn on a sign-in wall: how long the shell watches the agree box it
+// points at, and the sign-in form it hands over, before the job parks with the same plain line.
+const CONSENT_WAIT_S = Math.max(1, Number(process.env.SJ_AGENT_CONSENT_WAIT_S) || 300);
+const SIGNIN_WAIT_S = Math.max(1, Number(process.env.SJ_AGENT_SIGNIN_WAIT_S) || 600);
 // The outline on the field the person is asked to fill, and its removal. Styles only, on the
 // element itself; what was there before is put back.
 // (2026-11-26, Vestmark) The notice to accept is a box on the page, marked for the person.
@@ -645,10 +649,11 @@ function createAgent(deps) {
   // page, the drawn pointer moves beside the element with what is being done ("Clicking: Next",
   // "Filling: First name", "Uploading resume"). Never in a quiet (Auto) run, never in a frame.
   const POINT_WORDS = { click: "Clicking", type: "Filling", select: "Choosing" };
-  async function pointAt(wc, a, line) {
+  // ``say``: the pointer's own words instead (a handover: "Tick this to agree to Acme's terms").
+  async function pointAt(wc, a, line, say) {
     if (!deps.pointerSource || (batchOn && batchOn.quiet) || !a || !POINT_WORDS[a.op] && a.op !== "upload") return false;
     const name = String(lineName(line || "") || "").replace(/\s*\*\s*$/, "").slice(0, 40);
-    const label = a.op === "upload" ? "Uploading resume" : POINT_WORDS[a.op] + (name ? ": " + name : "");
+    const label = say ? String(say).slice(0, 60) : a.op === "upload" ? "Uploading resume" : POINT_WORDS[a.op] + (name ? ": " + name : "");
     try {
       if (!(await wc.executeJavaScript("!!window.TailorPointer", true))) {
         const src = deps.pointerSource();
@@ -1743,6 +1748,14 @@ function createAgent(deps) {
     const S = (R && R.state) || null;     // the parked run's own state, when it carries on in place
     const fence = {};
     const hosts = await allowedHosts(applyUrl, fence);
+    // (2026-12-01) Is the person's mailbox connected? Without one (assisted-only launch: no inbox)
+    // nothing ever reads the site's email, so the agent never waits for one and never resets a
+    // password: the person does that step on the page. Unknown counts as connected.
+    let mailbox = true;
+    try {
+      const mb = await withTimeout(Promise.resolve(deps.getApp("/api/inbox/status")), 5000, "inbox status");
+      if (mb && typeof mb.configured === "boolean") mailbox = mb.configured;
+    } catch (e) { mailbox = true; }
     if (S && S.hosts) for (const h of S.hosts) hosts.add(h);
     // (2026-11-19) Where the run is allowed to be, as it goes: the last allowed page (a survey's
     // park returns to it), whether an aggregator's landing site was adopted, the agent's clicks
@@ -2132,11 +2145,11 @@ function createAgent(deps) {
     let wcNow = null;
     const runStart = Date.now();
     feed.plan = plan; feed.cost = spent;
-    const finish = (res) => {
+    const finish = (res, keepPointer) => {
       if (fr) { fr.close(); fr = null; }
       disarmSigning(); current = null;
-      // the drawn pointer goes with the run
-      if (wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
+      // the drawn pointer goes with the run (``keepPointer``: it stays on the form the person fills)
+      if (!keepPointer && wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
       return res;
     };
     const stopped = (reason, message, extra) => {
@@ -2227,16 +2240,20 @@ function createAgent(deps) {
     // the ask) or "captcha" | "person" (parked here, nothing to answer).
     const park = async (kind, message, extra) => {
       {
-        const t = kind === "captcha" ? "captcha" : ladderParked ? "stuck_loop" : (extra && extra.identity) ? "sign_in_wall"
+        const t = kind === "captcha" ? "captcha" : ladderParked ? "stuck_loop" : (extra && (extra.identity || extra.signinWall)) ? "sign_in_wall"
           : (kind === "questions" || kind === "terms") ? "asked_person" : "other";
         const a = extra && extra.ask;
-        logStop(t, Object.assign({ reason: lastEval || String(message || "").slice(0, 160) }, a && a.question ? { question: a.question, options: a.options || [] } : {}));
+        // (2026-12-01) a park that knows its own cause logs it, not the AI's last evaluation
+        // ("Checkbox click was refused as a consent hard limit" said nothing true about the page)
+        const why = (extra && extra.why) || lastEval || String(message || "").slice(0, 160);
+        logStop(t, Object.assign({ reason: why }, a && a.question ? { question: a.question, options: a.options || [] } : {}));
         ladderParked = false;
+        if (extra && (extra.why || extra.signinWall)) { extra = Object.assign({}, extra); delete extra.why; delete extra.signinWall; }
       }
       // (2026-11-26) After Autofill nothing is set aside to carry on by itself later: the page
       // stays as it is and the person is told what is left. Autofill again carries on from it.
       if (opts.finish) {
-        const msg = String(message || "This page needs you.").replace(/ (Do the step on the page, then )?press Continue\.?$/, "")
+        const msg = String(message || "This page needs you.").replace(/, then press Continue\.?$/, ".").replace(/ (Do the step on the page, then )?press Continue\.?$/, "")
           + " Everything I filled stays. Press Autofill again when you want me to carry on.";
         feed.close();
         feed.push("stop", "Your turn", "", { state: "parked", detail: msg });
@@ -2249,7 +2266,7 @@ function createAgent(deps) {
       if (extra && extra.pageUrl) { extra = Object.assign({}, extra); delete extra.pageUrl; }
       parked.set(String(recordId), { epoch: paneEpoch, pageUrl, opts: Object.assign({}, opts, { resume: null, mode: "single", batchAt: null, expectSig: "", expectAnswers: null, expectLines: null }), kind,
                                      state: { history, portals, portalNew, startedAt, runAnswers, runOrigins, knownSeen, eeoTried, terms, page, hosts: Array.from(hosts), adopted,
-                                              plan, spent, checkedPages, await: awaitInfo, formReached } });
+                                              plan, spent, checkedPages, await: awaitInfo, formReached, authOf } });
       if (kind === "captcha" || kind === "person") {
         await deps.postApp("/api/autoapply/agent/park", { record_id: recordId, kind, message, page_url: pageUrl, run: runOpts(opts), batch: quick }).catch(() => null);
       }
@@ -2286,6 +2303,225 @@ function createAgent(deps) {
       return stopped("ai-unavailable", (batch ? lead : "") + msg, { url: where(), ai: true });
     };
 
+    // ---- the person's turn on a sign-in wall (2026-12-01, NVIDIA and U.S. Bank on Workday) ----
+    // The agent never ticks a terms box (a hard limit) and never types a password it does not
+    // hold. Where only the person can go on, it hands over: the box or the form scrolled into
+    // view with the pointer on it, one plain line on the bar, and the shell watches the page and
+    // carries on by itself once they did it. Past the wait (or in a batch, where nobody watches)
+    // the job parks with the same line. Never "I could not find where" when it found the box.
+    let consentHint = null;              // {index, label, due}: the box the brain tried to tick, refused as a consent
+    const handJs = (wc, expr) => guard(wc.executeJavaScript(expr, true), PANE_MS, "handover").catch((e) => { if (e && e.stopped) throw e; return null; });
+    const handOff = async (wc) => {
+      await handJs(wc, HL_OFF);
+      await handJs(wc, "window.TailorPointer && window.TailorPointer.hide()");
+    };
+    const handLight = async (wc, index, say) => {
+      await handOff(wc);
+      if (!index) return;
+      await handJs(wc, HL_ON(index));
+      await pointAt(wc, { op: "click", index }, "", say);
+    };
+    const consentHandover = async (wc, v, box, url) => {
+      const h = hostOf(url);
+      const A = auth(h);
+      const account = isCreateView(v.text) || isSigninView(v.text) || !!authForm(v.text);
+      const why = "the " + (account ? "create-account" : "application") + " form needs its agree box ticked, and only the person may tick it";
+      A.consentTurns = (A.consentTurns || 0) + 1;
+      consentHint = null;
+      dlog("handover", "agree box [" + box.index + "] on " + h + " (turn " + A.consentTurns + ")");
+      await handLight(wc, box.index, consentPoint(opts.company));
+      // a second time on the same site, or a batch nobody watches: the same line, parked
+      if (batch || A.consentTurns > 2) return { out: await park("person", consentParkLine(opts.company, account), { url, signinWall: account, why }) };
+      const line = consentLine(opts.company, account);
+      feed.push("consent", "Your turn", "tick the terms box", { state: "asking", detail: line });
+      progress(recordId, "guide", line, { step: feed.step, handover: "consent" });
+      const t0 = Date.now();
+      let idx = box.index, got = "";
+      while (!got && Date.now() - t0 < CONSENT_WAIT_S * 1000) {
+        if (st.stop) { await handOff(wc); return { out: stopped("stopped", "Stopped.") }; }
+        await delay(GUIDE_POLL_MS);
+        const on = await handJs(wc, CHECKED_JS(idx));
+        if (on === true) { got = "ticked"; break; }
+        if (on === false) continue;
+        // the box is not where it was (the site drew the form again): read the page
+        let v2 = null;
+        try { v2 = await view(wc, fr); } catch (e) { if (e && e.stopped) throw e; v2 = null; }
+        if (!v2) continue;
+        const same = elementLines(v2.text).find((ln) => /^\*?\[\d+\]<checkbox\b/.test(ln) && sameLabel(boxLabel(ln), box.label));
+        if (!same) { got = "moved on"; break; }                  // the person went on by themselves
+        if (/checked=true/.test(same)) { got = "ticked"; break; }
+        const ni = Number((/^\*?\[(\d+)\]/.exec(same) || [])[1] || 0);
+        if (ni && ni !== idx) { idx = ni; await handLight(wc, idx, consentPoint(opts.company)); }
+      }
+      if (!got) return { out: await park("person", consentParkLine(opts.company, account), { url, signinWall: account, why: why + " (not ticked in " + CONSENT_WAIT_S + " s)" }) };
+      await handOff(wc);
+      A.agreed = true;
+      dlog("handover", "agree box: " + got);
+      feed.push("consent", "You agreed", "to the site's terms", { state: "done" });
+      progress(recordId, "running", "Thanks. Carrying on", { step: feed.step });
+      pendingNudges.push(account
+        ? "The person ticked the site's agree box themselves; never touch it. Fill any empty box of the form with its placeholder, then click the form's own button (Create Account) once."
+        : "The person ticked the site's agree box themselves; never touch it. Carry on with the application.");
+      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(the person ticked the agree box)"], results: [got + "; continue"] });
+      return { go: true };
+    };
+    // (2026-12-01, U.S. Bank) What the engine knows about this site's account, once per site: the
+    // person applied here before (known), signed in here themselves (person: the saved password
+    // is stale), its email, and whether the connected inbox can read that email at all. A wait
+    // for a site's email (a reset, a verification link or code) is only for an inbox that reads
+    // the account's OWN address; the alias does not receive mail sent to the person's Gmail.
+    const learnMail = async (h) => {
+      const A = auth(h);
+      if (A.learned) return A;
+      A.learned = true;
+      const k = await guard(Promise.resolve(deps.getApp("/api/autoapply/agent/portal-account?host=" + encodeURIComponent(h)
+                                                        + "&record_id=" + encodeURIComponent(recordId == null ? "" : String(recordId)))), 10000, "portal")
+        .catch((e) => { if (e && e.stopped) throw e; return null; });
+      if (k) {
+        A.known = !!k.known_account && !k.confirmed;
+        A.personSignin = !!k.person_signin;
+        if (typeof k.mail_readable === "boolean") A.mailOk = k.mail_readable;
+        if (k.email) A.email = String(k.email);
+        // (2026-12-01) applying with the person's own email: the account is theirs to sign in to
+        // or create; the agent makes none, types no saved password, resets nothing, waits for no mail
+        A.own = !!k.person_accounts;
+        A.agentOff = k.agent_on === false;
+        if (k.apply_email) A.applyEmail = String(k.apply_email);
+      }
+      return A;
+    };
+    // Sign-in and account creation are the person's here: their own email (the engine says so),
+    // or Autofill's finish, which always applies with it.
+    const ownAccounts = (h) => !!opts.finish || !!auth(h).own;
+    // (2026-12-01, the owner) Autofill and its finish fill applications ONLY: the person signs in
+    // or signs up before pressing Autofill. With the agent off (the shipped default) a sign-in,
+    // create-account or verify-email wall stops the run at once: nothing typed, nothing pressed.
+    const autofillOnly = (h) => !!opts.finish || !!auth(h).agentOff;
+    const signinStop = async (wc, v, url) => {
+      const line = autofillFirstLine(opts.company);
+      const tgt = v && v.text ? (signinTarget(v.text) || buttonIndex(v.text, /^(sign ?in|log ?in) with\b/i)) : 0;
+      if (tgt) await handLight(wc, tgt, "Sign in or create your account here");
+      dlog("autofill only", "a sign-in wall on " + hostOf(url) + ": stopped");
+      logStop("sign_in_wall", { reason: line });
+      feed.close();
+      feed.push("stop", "Your turn", "sign in first", { state: "parked", detail: line });
+      progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url });
+      return finish({ ok: false, reason: "sign-in", steps: history.length }, !!tgt);
+    };
+    // May the run wait for this site's email? (sync: what learnMail found; unknown -> the mailbox)
+    const canRead = (h) => !!mailbox && !ownAccounts(h) && auth(h).mailOk !== false;
+    const signinHandover = async (wc, v, url, cause) => {
+      const h = hostOf(url);
+      const A = auth(h);
+      A.person = true;
+      A.signinTurns = (A.signinTurns || 0) + 1;
+      const why = cause === "exists" ? "the site already has an account for the person's email that the app did not make"
+        : cause === "known" ? "the person already applied on this site with their own account"
+          : cause === "no-inbox" ? "signing in with the saved account failed and the inbox cannot read the account's email for a password reset"
+            : cause === "person" ? "the person signs in here themselves; the saved password is stale"
+              : cause === "own" ? "applying with the person's own email: signing in or creating the account is theirs" : "the sign-in form came back";
+      dlog("handover", "sign-in on " + h + " (" + cause + ", turn " + A.signinTurns + ")");
+      let cur = v;
+      const own = ownAccounts(h);
+      // a create form: to its own Sign In form first (Workday's "Sign In" link beside it); with
+      // their own email the person may need to create the account, so the form stays as it is
+      if (!own && isCreateView(cur.text)) {
+        const s = buttonIndex(cur.text, SIGNIN_NAME_RE);
+        if (s) {
+          await act(wc, fr, cur, { op: "click", index: s }, "");
+          await settle(wc, url);
+          try { cur = (await view(wc, fr)) || cur; curV = cur; } catch (e) { if (e && e.stopped) throw e; }
+        }
+      }
+      let lit = signinTarget(cur.text);
+      await handLight(wc, lit, own ? "Sign in or create your account here" : "Sign in here");
+      const parkLine = own ? ownParkLine(opts.company) : signinParkLine(opts.company);
+      if (batch || A.signinTurns > 2) return { out: await park("person", parkLine, { url: where() || url, signinWall: true, why }) };
+      // the saved password failed: Forgot password is theirs to use, and its email goes to their inbox
+      const line = own ? ownLine(opts.company) : signinLine(opts.company) + (cause === "no-inbox" && A.email ? forgotLine(A.email) : "");
+      feed.push("signin", "Your turn", "sign in to your account", { state: "asking", detail: line });
+      progress(recordId, "guide", line, { step: feed.step, handover: "sign_in" });
+      const t0 = Date.now();
+      let calm = 0, v2 = null;
+      while (calm < 2 && Date.now() - t0 < SIGNIN_WAIT_S * 1000) {
+        if (st.stop) { await handOff(wc); return { out: stopped("stopped", "Stopped.") }; }
+        await delay(GUIDE_POLL_MS);
+        try { v2 = await view(wc, fr); } catch (e) { if (e && e.stopped) throw e; v2 = null; }
+        // signed in: no password box, no code or verification step, twice in a row (a sign-in
+        // that is still loading is not the other side of it)
+        calm = v2 && signedInView(v2.text) ? calm + 1 : 0;
+        // the form drawn again, or the site's sign-in chooser loaded: the pointer follows it
+        const tgt = v2 && !calm ? signinTarget(v2.text) : 0;
+        if (tgt && tgt !== lit) { lit = tgt; await handLight(wc, lit, own ? "Sign in or create your account here" : "Sign in here"); }
+      }
+      if (calm < 2) return { out: await park("person", parkLine, { url: where() || url, signinWall: true, why: why + " (no sign-in in " + SIGNIN_WAIT_S + " s)" }) };
+      await handOff(wc);
+      dlog("handover", "sign-in: the person is signed in on " + h);
+      // the saved password is stale here from now on: the next run hands the sign-in over at once
+      // (a flag only; nothing the person typed is ever read or kept)
+      if (!A.personSignin) {
+        A.personSignin = true;
+        guard(deps.postApp("/api/autoapply/agent/portal-account", { host: h, person: true }), 30000, "portal").catch(() => null);
+      }
+      feed.push("signin", "Signed in", "with your own account", { state: "done" });
+      progress(recordId, "running", "Thanks. Carrying on", { step: feed.step });
+      // Workday lands on Candidate Home after a sign-in: the job's Apply again
+      if (!insideView(v2.text) && !buttonIndex(v2.text, /^apply\b/i) && !opts.finish) {
+        const before = wc.getURL() || "";
+        navEpoch++; paneEpoch++;
+        deps.openInPane(applyUrl);
+        await delay(400);
+        await deps.waitPaneLoad();
+        await settle(wc, before);
+      }
+      pendingNudges.push("The person signed in to their own account on this site. Carry on with the application; never sign in, create an account or reset a password here.");
+      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(the person signed in)"], results: ["signed in; continue"] });
+      return { go: true };
+    };
+    // A sign-in or create-account page: is it the person's turn? {go} (carry on), {out} (the
+    // run's result: parked or stopped) or null (the agent goes on as before).
+    const wallTurn = async (wc, v, url) => {
+      const h = hostOf(url);
+      const A = auth(h);
+      const createHere = isCreateView(v.text);
+      // 1. an account the person already has: the sign-in is theirs
+      if (A.person) return signinHandover(wc, v, url, "again");
+      let cause = "";
+      await learnMail(h);
+      if (ownAccounts(h)) cause = "own";
+      else if (A.exists && portalNew.has(h) && !A.confirmed) cause = "exists";
+      else if (A.personSignin) cause = "person";
+      else if (A.forgotHeld) { A.forgotHeld = false; cause = "no-inbox"; }
+      else if (A.known && !A.knownUsed) { A.knownUsed = true; cause = "known"; }
+      if (cause) return signinHandover(wc, v, url, cause);
+      // 2. the brain reached for a box the protocol keeps for the person
+      if (consentHint && consentHint.due) {
+        consentHint.due = false;
+        const box = agreeBox(v.text, consentHint);
+        if (box) return consentHandover(wc, v, box, url);
+      }
+      // 3. the create form came back empty after Create Account: the second time, stop
+      if (createHere && A.creates > (A.emptySeen || 0) && emptyAuthForm(v.text)) {
+        A.emptySeen = A.creates;
+        A.empties = (A.empties || 0) + 1;
+        const box = agreeBox(v.text, consentHint);
+        dlog("handover", "the create form came back empty (" + A.empties + ")" + (box ? ", agree box unticked" : ""));
+        if (A.empties >= 2) {
+          return { out: await park("person", createLoopLine(opts.company, !!box), { url, signinWall: true,
+            why: "the create-account form came back empty twice" + (box ? ": its agree box was not ticked" : "; the site did not say why") }) };
+        }
+        if (box) return consentHandover(wc, v, box, url);
+      }
+      // 4. Workday's own agree box on its create form (its automation id), unticked: the
+      //    person's, before anything is typed
+      if (createHere && !A.agreed && !A.consentTurns && !A.off) {
+        const wd = await handJs(wc, `window.TailorAgent.has({ selector: ${JSON.stringify(WD_AGREE_SEL)} })`);
+        const box = wd === true ? agreeBox(v.text, null) : null;
+        if (box) return consentHandover(wc, v, box, url);
+      }
+      return null;
+    };
+
     // ---- the recovery ladder (section 13) --------------------------------------------------
     // Replaces every "stuck, have a look" stop. One problem at a time, keyed on the page it is
     // about: (1) one nudge with the exact error and what was tried; (2) one reflection call with
@@ -2306,7 +2542,9 @@ function createAgent(deps) {
     let curV = null;                     // the current view, for the ladder's account strategies
     let noAsk = { hash: "", n: 0 };      // "needs-answers" with nothing to ask, on the same page
     let lastSignin = null;               // { host } after a click on Sign in: the next view says whether it worked
-    const authOf = new Map();            // host -> { fails, created, reset, waited }
+    // (2026-12-01) kept over a park: a Continue after a handover does not try the saved account again
+    const authOf = (S && S.authOf) || new Map();   // host -> { fails, created, reset, waited, person, ... }
+    for (const a of authOf.values()) { a.signinTurns = 0; a.consentTurns = 0; }   // a Continue is a fresh turn
     const auth = (h) => {
       if (!authOf.has(h)) authOf.set(h, { fails: 0, created: false, reset: false, waited: false,
                                           submits: 0, creates: 0, createsSeen: 0, createFails: 0, rotated: false, noAccount: false, confirmed: false, shellSignins: 0 });
@@ -2436,6 +2674,9 @@ function createAgent(deps) {
     const canDo = (wc, name) => {
       if (name === "back") return !!backTarget(wc);
       const h = hostOf(where());
+      // (2026-12-01) no mailbox, no wait for mail and no reset; the person's own account is theirs
+      if ((name === "wait for the site's email" || name === "reset password") && !canRead(h)) return false;
+      if (/^(create account|reset password|sign in again)$/.test(name) && (auth(h).person || auth(h).personSignin)) return false;
       if (name === "create account") return !!(curV && buttonIndex(curV.text, CREATE_NAME_RE)) && !auth(h).created;
       // A password reset is for an account the site HAS: never from a create form that failed
       // on its own validation (no account exists, so no reset mail can come).
@@ -2450,6 +2691,7 @@ function createAgent(deps) {
     // step, or { park: message } when every rung is used up.
     async function recover(wc, problem, o) {
       o = o || {};
+      try { await learnMail(hostOf(where())); } catch (e) { if (e && e.stopped) throw e; }   // for canDo's email rungs
       // One ladder per PAGE: whatever the problem is called, the rungs add up on the same page
       // (a skeleton that hangs, then waits, is one problem: wait for the form, reload, reopen).
       const key = hostOf(where()) + "|" + (o.hash || ladder.lastHash || "");
@@ -2645,14 +2887,21 @@ function createAgent(deps) {
           // (2026-11-19, SuccessFactors) The engine stands back on a sign-in or create-account
           // form, but its required "Country/Region of Residence" list is the person's profile
           // country, never a credential: set here, so the notice behind it can open too.
-          await setResidence(wc, recordId);
           const h = hostOf(url);
-          if (!portals.has(h)) {
+          if (opts.finish || (await learnMail(h)).agentOff) {
+            let wv = null;
+            try { wv = await view(wc, null); } catch (e) { if (e && e.stopped) throw e; wv = null; }
+            return signinStop(wc, wv, url);
+          }
+          await setResidence(wc, recordId);
+          await learnMail(h);
+          if (!portals.has(h) && !ownAccounts(h)) {      // with the person's own email: no account made here
             portals.add(h);
             feed.push("signin", "Signing in", "with your account for this site");
             progress(recordId, "running", "Signing in", { step });
             const acct = await guard(deps.postApp("/api/autoapply/agent/portal-account", { host: h, create: true }), 30000, "portal").catch(() => null);
             if (acct && acct.ok && acct.created) portalNew.add(h);
+            if (acct && acct.ok === false) auth(h).off = true;     // no portal account here: nothing to agree to for one
           }
         } else if (toolFill) {
           toolFill = false;                                   // the brain fills this page itself
@@ -2766,6 +3015,7 @@ function createAgent(deps) {
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
         runUrls.add(url);
         curV = v;
+        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) return signinStop(wc, v, url);
         // (2026-11-19, iCIMS) A required upload box still empty: the application's own resume goes
         // in through the page's file box, else through its upload button's file chooser (the
         // debugger's), never as a question. Twice in vain and the run stops: a site problem.
@@ -2905,10 +3155,24 @@ function createAgent(deps) {
           A.noAccount = false;
           guard(deps.postApp("/api/autoapply/agent/portal-account", { host: hereHost, confirm: true }), 30000, "portal").catch(() => null);
         }
+        // (2026-12-01) The person's own account, the agree box only they may tick, and a create
+        // form that keeps coming back empty: their turn on the page, or a plain stop.
+        if (authHere && !forced) {
+          const turn = await wallTurn(wc, v, url);
+          if (turn && turn.out) return turn.out;
+          if (turn && turn.go) continue;
+        }
         const codeBox = /<input[^>]*label="[^"]*\b(code|otp|passcode)\b/i.test(v.text) && !/label="[^"]*\b(zip|postal)\b/i.test(v.text);
         if (!forced && !mailOpened.has(hereHost) && !A.waited && !codeBox && (authHere || A.reset)
             && (VERIFY_RE.test(words) || (A.reset && !signinHere && MAILED_RE.test(words) && shape && shape.fields <= 1))) {
           A.waited = true;
+          // (2026-12-01) no inbox that reads this account's email: nothing will read that mail,
+          // the person opens it
+          await learnMail(hereHost);
+          if (!canRead(hereHost)) {
+            return park("person", (siteName(opts.company) || "The site") + " emailed you a link" + (A.reset ? " to reset your password" : " to verify your account")
+              + ". Open it, then press Continue.", { url, signinWall: true, why: "the site sent an email link the inbox cannot read" });
+          }
           forced = { done: { outcome: "await_email", reason: "link" },
                      why: A.reset ? "the site emailed a reset link" : "the site says to verify the account by email" };
         }
@@ -2918,6 +3182,11 @@ function createAgent(deps) {
             A.created = true;
             forced = { actions: [{ op: "click", index: create }], why: "sign in failed twice: creating the account", say: "creating the account",
                        nudge: "Sign in failed twice. Create the account: {{portal_email}} and {{portal_password}} in every password box, then click Create account. Use Forgot password only if the site says the email already exists, never for a password rule." };
+          } else if (forgot && !A.reset && resetAllowed(A, v.text) && (await learnMail(hereHost), !canRead(hereHost))) {
+            // (2026-12-01) a reset mail nobody reads: the sign-in is the person's
+            const turn = await signinHandover(wc, v, url, "no-inbox");
+            if (turn && turn.out) return turn.out;
+            continue;
           } else if (forgot && !A.reset && resetAllowed(A, v.text)) {
             A.reset = true;
             forced = { actions: [{ op: "click", index: forgot }], why: "sign in failed: resetting the password", say: "resetting the password",
@@ -3053,6 +3322,13 @@ function createAgent(deps) {
         // a written answer the engine drafted for this application: Review answers says "drafted"
         if (reply.origins) noteOrigins(runOrigins, reply);
         if (Array.isArray(reply.rejected) && reply.rejected.length) {
+          // (2026-12-01, NVIDIA) on a sign-in or create-account form, a box the brain tried to tick
+          // and the protocol kept for the person is the site's agree box: handed over next step
+          if (authForm(v.text) || isSigninView(v.text) || isCreateView(v.text)) {
+            const x = reply.rejected.find((r) => r && (agreeBox(v.text, { index: r.index, label: "" }) || {}).index === Number(r.index));
+            if (x) { consentHint = { index: x.index, label: boxLabel(viewLine(v.text, x.index)) || String(x.label || ""), due: true };
+                     dlog("step " + step + " agree box refused to the brain:", "[" + x.index + "]"); }
+          }
           if (quiet) {
             const never = reply.rejected.filter((x) => x && x.hard === "9").map((x) => String(x.label || ""));
             const need = questionsFor(v.text, left).filter((q) => never.some((n) => sameLabel(n, q)));
@@ -3260,6 +3536,16 @@ function createAgent(deps) {
             }
           }
           if (!t.accepted) {
+            // (2026-12-01, NVIDIA) the agree box found (the one the brain reached for, or the one
+            // unticked box of a create-account form): the person ticks it, the run carries on
+            {
+              const box = agreeBox(v.text, consentHint);
+              if (box) {
+                const turn = await consentHandover(wc, v, box, url);
+                if (turn && turn.out) return turn.out;
+                continue;
+              }
+            }
             // a box the page marks for the person (the ring, the pointer): never "could not find where"
             let marked = 0;
             try { marked = Number(await wc.executeJavaScript("window.TailorAutofill.needsList ? window.TailorAutofill.needsList().length : 0", true)) || 0; } catch (e) { marked = 0; }
@@ -3425,6 +3711,14 @@ function createAgent(deps) {
           }
           return stopped(reason, blockedMessage(reason, stillOpen(left, runAnswers, knownSeen)), { url, left });
         }
+        if (done && done.outcome === "await_email" && autofillOnly(hostOf(url))) return signinStop(wc, v, url);
+        if (done && done.outcome === "await_email" && (await learnMail(hostOf(url)), !canRead(hostOf(url)))) {
+          // (2026-12-01) no mailbox connected (assisted-only launch): nothing reads that mail, so
+          // no wait for it; the person does the step on the page
+          const code = done.reason === "code";
+          return park("person", (siteName(opts.company) || "The site") + " emailed you a " + (code ? "code. Type it on the page" : "link. Open it")
+            + ", then press Continue.", { url, signinWall: !!(isSigninView(v.text) || authForm(v.text)), why: "the site sent an email " + (code ? "code" : "link") + " the inbox cannot read" });
+        }
         if (done && done.outcome === "await_email") {
           // The site emailed a code or a link. With a mailbox connected the engine watches the
           // person's own inbox for THIS site's message (inbox/await, read-only, consent given in
@@ -3557,6 +3851,22 @@ function createAgent(deps) {
             results.push("held: no account exists yet");
             actFails.push(failWords("held"));
             dlog("step " + step + " held: forgot password with no account");
+            break;
+          }
+          // (2026-12-01, the owner) Autofill fills applications only: a click on Sign In, Create
+          // Account, Forgot or Reset password, or typing into a password box, is the person's
+          if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index))) {
+            dlog("step " + step + " autofill only: held " + a.op + " on [" + a.index + "]");
+            return signinStop(wc, v, url);
+          }
+          // (2026-12-01, U.S. Bank) Forgot password whose mail goes to an inbox the app cannot
+          // read: held, and the sign-in is handed to the person on the next step
+          if (a.op === "click" && !v.frameOf.has(a.index) && FORGOT_NAME_RE.test(lineName(viewLine(v.text, a.index)))
+              && (await learnMail(hostOf(url)), !canRead(hostOf(url)))) {
+            auth(hostOf(url)).forgotHeld = true;
+            observations.push("Held: the reset email would go to an inbox the app cannot read. The person signs in themselves.");
+            results.push("held: the reset email cannot be read");
+            dlog("step " + step + " held: forgot password, the inbox cannot read the account's email");
             break;
           }
           const r = await act(wc, fr, v, a, opts.resumePath || "");
@@ -4210,6 +4520,102 @@ function insideView(t) {
   if (FORGOT_NAME_RE.test(words) || VERIFY_RE.test(words) || MAILED_RE.test(words)) return false;
   return lines.filter((ln) => /^\*?\[\d+\]<(input|select|textarea|combobox|radio|checkbox|file)\b/.test(ln) && !/search=true/.test(ln)).length >= 2;
 }
+
+// ---- the person's turn on a sign-in wall (2026-12-01, NVIDIA and U.S. Bank on Workday) -------
+// Workday's own agree box on its create-account form, by its automation id (Workday's, stable
+// across tenants); unticked only.
+const WD_AGREE_SEL = "input[data-automation-id='createAccountCheckbox']:not(:checked), [data-automation-id='createAccountCheckbox'] input[type=checkbox]:not(:checked)";
+// Is the box ticked? true / false, or null when it is not on the page any more.
+const CHECKED_JS = (i) => `(() => { /*sj-checked*/ const el = window.TailorAgent.element(${Number(i)}); if (!el || !el.isConnected) return null;
+  return el.tagName === "INPUT" ? !!el.checked : el.getAttribute("aria-checked") === "true"; })()`;
+const SIGNIN_OFFER_RE = /^(sign ?in|log ?in)\b/i;
+// Where the person signs in: the form's email box, else the site's own way in by email
+// ("Sign in with email"), else its Sign In button.
+function signinTarget(t) {
+  const f = authForm(t);
+  if (f && (f.email || f.button)) return f.email || f.button;
+  return buttonIndex(t, /^(sign ?in|log ?in) with e-?mail( address)?$/i) || buttonIndex(t, SIGNIN_NAME_RE);
+}
+const boxLabel = (ln) => ((/label="([^"]*)"/.exec(String(ln || "")) || [])[1] || "").trim();
+// The box the person must tick to agree to the site's terms: the one the brain itself tried to
+// tick (``hint``: {index, label}, refused as a consent), else on a create-account form the ONE
+// box still unticked. {index, label} or null; never a box already ticked.
+function agreeBox(viewText, hint) {
+  const open = elementLines(viewText).filter((ln) => /^\*?\[\d+\]<checkbox\b/.test(ln) && /\bchecked=false\b/.test(ln));
+  const at = (ln) => ({ index: Number((/^\*?\[(\d+)\]/.exec(ln) || [])[1] || 0), label: boxLabel(ln) });
+  if (hint) {
+    const ln = open.find((x) => at(x).index === Number(hint.index))
+      || (hint.label ? open.find((x) => sameLabel(boxLabel(x), hint.label)) : null);
+    if (ln) return at(ln);
+  }
+  return isCreateView(viewText) && open.length === 1 ? at(open[0]) : null;
+}
+// A sign-in or create-account form with every box empty (Workday clears its create form after
+// a refused Create Account).
+function emptyAuthForm(t) {
+  const f = authForm(t);
+  if (!f) return false;
+  const lines = elementLines(t);
+  const valueOf = (i) => { const ln = lines.find((x) => new RegExp("^\\*?\\[" + i + "\\]<").test(x)) || ""; return (/\bvalue="([^"]*)"/.exec(ln) || [])[1]; };
+  const ids = [f.email].concat(f.passwords).filter(Boolean);
+  return ids.length > 0 && ids.every((i) => valueOf(i) === "");
+}
+// The other side of a sign-in: no password box, no code to type, no "verify your email" page.
+function signedInView(t) {
+  const s = String(t || "");
+  if (!s.trim() || /^\*?\[\d+\]<input type=password\b/m.test(s)) return false;
+  // the site still offers to sign in or create an account (Workday's header "Sign In", its
+  // "Sign in with email" chooser, a page still loading under that header): not yet
+  if (elementLines(s).some((ln) => /^\*?\[\d+\]<(button|a)\b/.test(ln) && (SIGNIN_OFFER_RE.test(lineName(ln)) || CREATE_NAME_RE.test(lineName(ln))))) return false;
+  if (/<input[^>]*label="[^"]*\b(code|otp|passcode|verification)\b/i.test(s)) return false;
+  return !VERIFY_RE.test(pageWords(s));
+}
+// (2026-12-01, Kofi) the Orb talks like a person: "U.S Bank", not "U.S Bank National Association".
+// The legal form at the end of a company's registered name goes (repeated: "Management Company Llc").
+const LEGAL_TAIL = /[,\s]+(national association|n\.a\.|incorporated|inc\.?|corporation|corp\.?|company|co\.?|limited|ltd\.?|llc|l\.l\.c\.|plc|lp|llp|gmbh|s\.a\.|ag|holdings?)$/i;
+const siteName = (company) => {
+  let s = String(company || "").trim(), prev = "";
+  while (s && s !== prev) { prev = s; const t = s.replace(LEGAL_TAIL, "").trim(); if (t.length >= 2) s = t; }
+  return s;
+};
+const consentLine = (company, account) => (siteName(company) || "This site") + " needs you to agree to its terms to "
+  + (account ? "create your account" : "apply") + ". Tick the box I'm pointing at and I'll carry on.";
+const consentParkLine = (company, account) => (siteName(company) || "This site") + " needs you to agree to its terms to "
+  + (account ? "create your account" : "apply") + ". Tick the box I'm pointing at, then press Continue.";
+const consentPoint = (company) => "Tick this to agree to " + possessive(company, "terms");
+const signinLine = (company) => (siteName(company) ? "Sign in to your " + siteName(company) + " account" : "Sign in to your account on this site") + " and I'll carry on.";
+// The saved password failed and only the person's own inbox gets the reset mail.
+const forgotLine = (email) => " If you don't know the password, use Forgot password: the email goes to " + String(email || "").trim() + ".";
+// Autofill fills applications only (2026-12-01): the line when it meets a sign-in wall.
+const autofillFirstLine = (company) => "I can't sign in for you. Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill and I'll fill in the rest.";
+// A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
+// ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
+// "verify your email" page, and never the application's own form.
+function signinWall(t, url) {
+  if (authForm(t) || isSigninView(t) || isCreateView(t)) return true;
+  if (insideView(t)) return false;
+  if (buttonIndex(t, /^(sign ?in|log ?in) with\b/i)) return true;
+  let path = "";
+  try { path = new URL(String(url || "")).pathname; } catch (e) { path = ""; }
+  if (/\/(login|signin|sign-in)(\/|$)/i.test(path)) return true;
+  return VERIFY_RE.test(pageWords(t));
+}
+// An action that is the person's on a sign-in wall: a click on Sign In, Create Account, Forgot or
+// Reset password (any "Sign in with ..."), or typing into a password box or a portal placeholder.
+function authAction(a, line) {
+  if (!a) return false;
+  const name = lineName(line || "");
+  if (a.op === "click") return /^\*?\[\d+\]<(button|a)\b/.test(line || "") && (SIGNIN_OFFER_RE.test(name) || CREATE_NAME_RE.test(name) || FORGOT_NAME_RE.test(name));
+  if (a.op === "type") return /type=password/.test(line || "") || /^portal_/.test(String(a.placeholder || ""));
+  return false;
+}
+// Applying with the person's own email: the whole account step is theirs.
+const ownLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here and I'll carry on.";
+const ownParkLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Continue.";
+const signinParkLine = (company) => (siteName(company) ? "Sign in to your " + siteName(company) + " account" : "Sign in to your account on this site") + ", then press Continue.";
+const createLoopLine = (company, box) => (siteName(company) ? possessive(company, "create-account form") : "The create-account form")
+  .replace(/^the /, "The ") + " came back empty twice" + (box ? ": its agree box was not ticked. Tick it" : " and the site did not say why. Fill it")
+  + " and create the account on the page, then press Continue.";
 
 // ---- a closed job (2026-11-02: Oracle, US Bank, Amazon) --------------------------------------
 // A posting that is gone says so in a short line of its own; a job description never does that
@@ -5007,4 +5413,5 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
+                   agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
