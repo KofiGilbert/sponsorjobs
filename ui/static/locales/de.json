@@ -2211,6 +2211,8 @@
   "bb.tailoring": "Ich passe einen Lebenslauf für diese Stelle an. Danach startet das Ausfüllen",
   "bb.useLatest": "Meinen letzten Lebenslauf verwenden",
   "fill.noPage": "Im Browser-Tab ist noch nichts geöffnet.",
+  "orb.pickUp": "Mach da weiter, wo du aufgehört hast:",
+  "orb.continue": "Weiter",
   "orb.name": "Assistent",
   "orb.setName": "Assistent",
   "orb.waitingN": "{n} Dinge warten auf dich",

@@ -2211,6 +2211,8 @@
   "bb.tailoring": "J'adapte un CV pour cette offre. Le remplissage démarre ensuite",
   "bb.useLatest": "Utiliser mon dernier CV",
   "fill.noPage": "Rien n'est encore ouvert dans l'onglet Navigateur.",
+  "orb.pickUp": "Reprends là où tu t'es arrêté :",
+  "orb.continue": "Continuer",
   "orb.name": "Assistant",
   "orb.setName": "Assistant",
   "orb.waitingN": "{n} choses vous attendent",

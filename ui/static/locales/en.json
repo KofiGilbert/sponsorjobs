@@ -2211,6 +2211,8 @@
   "bb.tailoring": "Tailoring a resume for this job. Autofill runs when it is ready",
   "bb.useLatest": "Use my latest resume",
   "fill.noPage": "Nothing is open in the Browser tab yet.",
+  "orb.pickUp": "Pick up where you left off:",
+  "orb.continue": "Continue",
   "orb.name": "Assistant",
   "orb.setName": "Assistant",
   "orb.waitingN": "{n} things wait on you",

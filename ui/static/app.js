@@ -4419,7 +4419,13 @@
     chat.appendChild(wrap); chat.scrollTop = chat.scrollHeight;
   }
 
+  // (2026-12-01, the owner) the resume chat the person last worked in: clicking the Orb offers to
+  // pick it up again, first, above what waits
+  let LAST_WORK = null;
   function applyState(st) {
+    if (st && st.session_id && !AGENT.on && (st.role || st.company)) {
+      LAST_WORK = { id: st.session_id, role: String(st.role || ""), company: String(st.company || ""), at: Date.now() };
+    }
     // The CV workspace lives in the side panel now. A NEW pdf (fresh build or
     // recompile after an edit) reveals the panel once - Claude-Code behavior: the
     // artifact appears when the work is done, and the chat stays in the center.
@@ -5191,6 +5197,9 @@
   function openAgent() {
     resetBuilder();
     setAgentMode(true);
+    // the assistant has no resume of its own: an empty "Your resume will appear here" panel beside
+    // it read as broken (2026-12-01)
+    if (window.Panel && Panel.isOpen("cv")) Panel.close();
     $("#jdGate").hidden = true;
     showView("builder");
     composerInput.focus();
@@ -17255,6 +17264,8 @@
   // the Tracker's own Apply (Autofill; never Submit), Practice opens Interview prep for that job.
   async function orbGo(act) {
     if (!act) return;
+    // "Pick up where you left off": back into that resume chat, with its resume and Apply
+    if (act.session) { await openSessionWorkspace(act.session); return; }
     if (act.do === "draft" || act.do === "panel") {
       if (!act.sid) { navTo("tracker"); return; }
       navTo("tracker");
@@ -17280,6 +17291,25 @@
     await aaFill(id, { item });
   }
   // Rows of {text, action}: the line, and its one button. "and N more" opens the Tracker.
+  // The application the person was on: a job page still loaded in the Browser, from the resume
+  // chat they last worked in. True when it took them there.
+  async function orbBackToApplication() {
+    let url = "";
+    try { url = (window.tailorShell && window.tailorShell.getState) ? (((await window.tailorShell.getState()) || {}).url || "") : ""; } catch { url = ""; }
+    if (!/^https?:\/\//i.test(url)) return false;
+    const onIt = $("#view-builder").classList.contains("is-active") && !AGENT.on;
+    if (LAST_WORK && !onIt) { if (!(await openSessionWorkspace(LAST_WORK.id))) return false; }
+    else if (!onIt) return false;
+    if (window.Panel) window.Panel.open("browser");
+    return true;
+  }
+  // "U.S Bank National Association" -> "U.S Bank": the Orb talks like a person
+  function orbShortCompany(name) {
+    const TAIL = /[,\s]+(national association|n\.a\.|incorporated|inc\.?|corporation|corp\.?|company|co\.?|limited|ltd\.?|llc|l\.l\.c\.|plc|lp|llp|gmbh|s\.a\.|ag|holdings?)$/i;
+    let s = String(name || "").trim(), prev = "";
+    while (s && s !== prev) { prev = s; const t = s.replace(TAIL, "").trim(); if (t.length >= 2) s = t; }
+    return s;
+  }
   function orbItems(items, more) {
     const box = el("div", "orb-items");
     (items || []).forEach((n, i) => {
@@ -17364,6 +17394,9 @@
       + (said ? "<br><br>" + esc(said).replace(/\n/g, "<br>") : ""));
   }
   async function orbOpenChat() {
+    // (2026-12-01, the owner) an application open in the Browser: the Orb takes you straight back
+    // to it (its resume chat, the Browser showing the application), no list in between
+    if (await orbBackToApplication()) return;
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
     openAgent();
@@ -17375,6 +17408,13 @@
     const key = (n) => (n.id != null ? "#" + n.id : n.text);
     const list = w.filter((n) => !seen.has(key(n)) && seen.add(key(n))).slice(0, 3);
     orbHideMsg(); orbPush();
+    const lw = LAST_WORK && Date.now() - LAST_WORK.at < 12 * 3600 * 1000 ? LAST_WORK : null;
+    if (lw) {
+      const co = orbShortCompany(lw.company);
+      bubble("agent", esc(OT("orb.pickUp", "Pick up where you left off:")));
+      orbItems([{ text: [co, lw.role].filter(Boolean).join(" \u00b7 "),
+                  action: { label: OT("orb.continue", "Continue"), session: lw.id } }], 0);
+    }
     if (list.length) {
       bubble("agent", esc(list.length === 1 ? OT("orb.oneWaits", "One thing waits on you:") : OT("orb.fewWait", "Here is what waits on you:")));
       orbItems(list, Math.max(0, (ORB.count || 0) - list.length));
