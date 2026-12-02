@@ -320,6 +320,9 @@ def test_a_workday_application_page_is_its_saved_jobs_page(A):
     form = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Minneapolis%2C-MN/Strategy-Lead_2026-0030353/apply/applyManually"
     assert A._page_keys(job) & A._page_keys(form)
     assert A._page_keys(job) & A._page_keys(form.replace("applyManually", "autofillWithResume"))
+    # live: the feed's link and the page write the location differently; the requisition decides
+    saved = "https://usbank.wd1.myworkdayjobs.com/US_Bank_Careers/job/Minneapolis-MN/Strategy-Lead_2026-0030353"
+    assert A._page_keys(saved) & A._page_keys(form)
     other = job.replace("Strategy-Lead_2026-0030353", "Analyst_2026-0030999")
     assert not (A._page_keys(other) & A._page_keys(form))         # another job on the same site is not
 
