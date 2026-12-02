@@ -313,6 +313,20 @@ def test_the_orb_carries_the_daily_sweep(A):
     assert not [c for c in A._orb_candidates(datetime.now()) if c["type"] == "sent"]
 
 
+def test_a_workday_application_page_is_its_saved_jobs_page(A):
+    """(2026-12-02, U.S. Bank) the application page (/en-US/... /apply/applyManually) is the same job
+    as the job page the resume was tailored for, so the Browser never offers to tailor it again."""
+    job = "https://usbank.wd1.myworkdayjobs.com/US_Bank_Careers/job/Minneapolis%2C-MN/Strategy-Lead_2026-0030353"
+    form = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Minneapolis%2C-MN/Strategy-Lead_2026-0030353/apply/applyManually"
+    assert A._page_keys(job) & A._page_keys(form)
+    assert A._page_keys(job) & A._page_keys(form.replace("applyManually", "autofillWithResume"))
+    # live: the feed's link and the page write the location differently; the requisition decides
+    saved = "https://usbank.wd1.myworkdayjobs.com/US_Bank_Careers/job/Minneapolis-MN/Strategy-Lead_2026-0030353"
+    assert A._page_keys(saved) & A._page_keys(form)
+    other = job.replace("Strategy-Lead_2026-0030353", "Analyst_2026-0030999")
+    assert not (A._page_keys(other) & A._page_keys(form))         # another job on the same site is not
+
+
 def test_two_jobs_on_one_careers_path_are_two_pages(A):
     """Live check 2026-11-26: every Instacart job is instacart.careers/job?gh_jid=<id>; the page key
     kept host + path only, so Autofill on one job said "You applied" for another, and a
