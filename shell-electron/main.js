@@ -387,7 +387,7 @@ function destroyPane() {
 //    kind Workday signs in with) are kept encrypted in the user-data folder and put back before
 //    the pane loads anything. Never the app's own 127.0.0.1 cookie.
 // 2. Saved sign-ins (signin_vault.js), like a browser's password manager: the person signs in on a
-//    job site in the pane (pane_preload.js tells us), it worked, and the app asks once to save it;
+//    job site in the pane (pane_preload.js tells us), it worked, and the app saves it (no prompt);
 //    at that site's sign-in wall Autofill then signs in for them (signin_auto.js), once, and hands
 //    any captcha, code, verify-email step or wrong password to the person. The sign-in itself lives
 //    only here, in the main process: never the engine, the model, the broker, a log or the page's
@@ -404,8 +404,7 @@ const hostOfUrl = (u) => { try { return new URL(u).hostname.toLowerCase(); } cat
 
 // --- 2a. the person's own sign-in, noticed in the pane: kept in memory until they answer
 const SIGNIN_WATCH_MS = 3 * 60 * 1000;          // a code or a verify step may take the person a while
-const SIGNIN_OFFER_MS = 10 * 60 * 1000;         // an unanswered offer is forgotten after this
-let _pendingSignin = null;                      // {host, username, password, at, timer, offered}
+let _pendingSignin = null;                      // {host, username, password, at, timer, poll}
 let _autoSigninWc = null;                       // the pane while the app itself is typing a saved sign-in
 function wipePending() {
   const p = _pendingSignin;
@@ -423,9 +422,9 @@ ipcMain.onFrom("signins:attempt", (event) => !!pane && !pane.webContents.isDestr
   const host = signinVault.hostKey(hostOfUrl(url));
   if (!host || !username || !password || username.length > signinVault.MAX_USER || password.length > signinVault.MAX_PASS) return;
   if (!/^https:/i.test(url)) return;                    // a sign-in sent over plain http is never kept
-  if (!vault.available() || vault.isNever(host)) return;
+  if (!vault.available()) return;
   wipePending();
-  const p = { host, username, password, at: Date.now(), offered: false, timer: null, poll: null };
+  const p = { host, username, password, at: Date.now(), timer: null, poll: null };
   _pendingSignin = p;
   p.timer = setTimeout(() => { if (_pendingSignin === p) wipePending(); }, SIGNIN_WATCH_MS);
   watchSigninResult(event.sender, p);
@@ -447,31 +446,30 @@ function watchSigninResult(wc, p) {
     } finally { busy = false; }
   }, 1200);
 }
+// (2026-12-02, the owner: "I don't think we need to ask, just save it") a sign-in that worked is
+// saved by itself, with no prompt and no line (like the answers the app learns); a changed password
+// replaces the saved one. Settings > Applying lists them with Remove. The company the app knows for
+// the application on the page names it there and in any line (never the host when it is known).
 function signinWorked(p) {
   signinStores();
   if (_pendingSignin !== p) return;
   _signinTries.delete(p.host);                 // their own sign-in: the next wall may try the saved one again
   if (vault.same(p.host, p.username, p.password)) { vault.touch(p.host); wipePending(); return; }
-  p.offered = true;
-  clearTimeout(p.timer);
-  p.timer = setTimeout(() => { if (_pendingSignin === p) wipePending(); }, SIGNIN_OFFER_MS);
-  if (win && !win.isDestroyed()) {
-    win.webContents.send("signins:offer", { host: p.host, site: vault.siteOf(p.host), update: vault.has(p.host),
-                                            recordId: _appCtx ? _appCtx.recordId : null });
-  }
-}
-// The person's answer on the bar: "save" | "later" | "never". site: the company the app knows.
-ipcMain.handle("signins:decide", (_e, host, choice, site) => {
-  signinStores();
-  const p = _pendingSignin;
-  const h = signinVault.hostKey(host);
-  if (choice === "never") { const ok = vault.never(h); if (p && p.host === h) wipePending(); return { ok }; }
-  if (!p || !p.offered || p.host !== h) return { ok: false, reason: "gone" };
-  let ok = true;
-  if (choice === "save") ok = vault.save(h, { username: p.username, password: p.password, site: String(site || "").slice(0, 120) });
+  const ok = vault.save(p.host, { username: p.username, password: p.password, site: companyNow() || vault.siteOf(p.host) });
+  if (debugLine) debugLine("sign-in on " + p.host + (ok ? " saved" : " not saved (no encryption)"));
   wipePending();
-  return { ok };
-});
+}
+// The company of the application in the pane (Autofill and the agent are told it), else "".
+const _companyOf = new Map();                  // record id -> company name
+function noteCompany(recordId, company) {
+  const c = String(company || "").trim();
+  if (recordId === undefined || recordId === null || recordId === "" || !c) return;
+  _companyOf.set(String(recordId), c.slice(0, 120));
+}
+function companyNow() {
+  const ctx = _appCtx || _lastCtx;
+  return ctx && ctx.recordId != null ? _companyOf.get(String(ctx.recordId)) || "" : "";
+}
 // Settings: the list (never a password), Remove, and "Sign out of all job sites"
 ipcMain.handle("signins:list", () => {
   signinStores();
@@ -1643,7 +1641,7 @@ async function runAutoApplyOnPane(recordId, opts) {
         return runAutoApplyOnPane(recordId, Object.assign({}, opts, { signedIn: true, page: 0 }));
       }
       sendProgress({ record_id: recordId || null, page, wall: "auth", filled: 0, left: [],
-                     message: si ? signinAuto.failLine(si.site || si.host, si.why) : wallMessage(page), signin_failed: !!si });
+                     message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(page), signin_failed: !!si });
       if (!opts.fromWatch) {
         armPageWatch(wc, recordId, page - 1, await mainSignature(wc));
         if (_pageWatch) _pageWatch.wallSaid = true;      // already said above
@@ -2125,7 +2123,7 @@ function armPageWatch(wc, recordId, page, sig) {
             return;
           }
           sendProgress({ record_id: recordId || null, page: st.page + 1, wall: "auth", filled: 0,
-                         left: [], message: si ? signinAuto.failLine(si.site || si.host, si.why) : wallMessage(st.page + 1), signin_failed: !!si });
+                         left: [], message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(st.page + 1), signin_failed: !!si });
         }
         return;
       }
@@ -2395,6 +2393,7 @@ async function finishAfterAutofill(o, r) {
 const _finishMsg = new Map();        // record -> the finish run's last line, for the caller's note
 
 ipcMain.handle("assist:apply", async (_e, opts) => {
+  noteCompany(opts && opts.recordId, opts && opts.company);
   _fillBusy++;
   try { return await assistApply(opts); } finally { _fillBusy--; }
 });
@@ -2518,6 +2517,7 @@ const agent = createAgent({
 });
 ipcMain.handle("agent:run", async (_e, opts) => {
   const o = opts || {};
+  noteCompany(o.recordId, o.company);
   return agent.run(o.recordId, { url: o.url, resumePath: o.resumePath, lane: o.lane, autonomous: !!o.autonomous,
                                  company: o.company || "" });
 });

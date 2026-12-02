@@ -853,9 +853,11 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   site's Submit with "All done. Press Submit when you're happy". Remote, hybrid or office is a
   standing preference: asked once, kept in Memory (Where you want to work, Edit / Forget), reused
   on later forms by meaning.
-- 2026-12-02: Saved sign-ins. After the person signs in to a job site in the Browser and it worked,
-  the bar asks once (the Orb's bubble mirrors it): "Save this sign-in for U.S. Bank? Next time I'll
-  sign in for you" with Save (the one primary), Not now and Never for this site; a toast with Save
-  when the bar is out of sight. Settings, Applying lists them as quiet surface-2 rows (company over
-  username, "Used Dec 2", Remove), never a password, and "Sign out of all job sites" asks in its own
-  row ("Sign out of every job site now?" Cancel / Sign out), never a dialog. Desktop app only.
+- 2026-12-02: Saved sign-ins. A job-site sign-in that worked in the Browser is saved by itself, with
+  no prompt and no line (the owner, after a live check: "I don't think we need to ask, just save
+  it"); a changed password replaces it. Settings, Applying lists them as quiet surface-2 rows
+  (company over username, "Used Dec 2", Remove, the only control), never a password, and "Sign out
+  of all job sites" asks in its own row ("Sign out of every job site now?" Cancel / Sign out), never
+  a dialog. Any line about a site names the company the app knows, never its host. A toast never
+  repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
+  already shows. Desktop app only.

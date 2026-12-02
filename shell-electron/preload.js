@@ -109,11 +109,8 @@ contextBridge.exposeInMainWorld("tailorShell", {
   celebrate: (size) => ipcRenderer.send("orb:celebrate", size === "big" ? "big" : "light"),
   // Is the app window in front? (an OS notification is only for a window out of sight)
   isFocused: () => ipcRenderer.invoke("app:focused"),
-  // (2026-12-02) Job-site sign-ins: the offer to save one the person just made in the Browser
-  // ({host, site, update, recordId}, never the sign-in itself), their answer ("save" | "later" |
-  // "never"), and Settings' list (no passwords), Remove and "Sign out of all job sites".
-  onSigninOffer: (cb) => ipcRenderer.on("signins:offer", (_e, d) => cb(d)),
-  signinDecide: (host, choice, site) => ipcRenderer.invoke("signins:decide", host, choice, site || ""),
+  // (2026-12-02) Job-site sign-ins (saved by themselves once they work): Settings' list (no
+  // passwords), Remove and "Sign out of all job sites".
   signinsList: () => ipcRenderer.invoke("signins:list"),
   signinRemove: (host) => ipcRenderer.invoke("signins:remove", host),
   signOutAllSites: () => ipcRenderer.invoke("signins:sign-out-all"),

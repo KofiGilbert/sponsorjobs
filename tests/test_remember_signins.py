@@ -52,3 +52,17 @@ def test_no_password_leaves_the_shell():
         if "postApp(" in line or "debugLine(" in line or "console." in line:
             assert "password" not in line.lower() or "postApp" not in line, line
             assert "cred." not in line and "p.password" not in line and "p.username" not in line, line
+
+
+def test_saved_without_a_prompt_and_no_double_ask():
+    """(2026-12-02, the owner after a live check) a sign-in that worked is saved by itself: no
+    Save / Not now / Never prompt anywhere; and a toast never repeats the bar's ask while the Orb's
+    bubble shows it (the ask showed twice at once)."""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    pre = (ROOT / "shell-electron" / "preload.js").read_text(encoding="utf-8")
+    assert "signins:offer" not in main and "signins:decide" not in main
+    assert "onSigninOffer" not in app and "signinDecide" not in pre
+    assert "vault.save(p.host" in main
+    i = app.index('T("fill.yesSent", "Yes, I sent it"), run: yes }, 12000)')
+    assert 'classList.contains("orb-on")' in app[i - 600:i]

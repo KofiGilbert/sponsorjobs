@@ -1,12 +1,13 @@
 // The Browser pane's preload (2026-12-02, saved sign-ins): notices the person signing in on a job
-// site, so the app can offer to save that sign-in once it worked (main.js onSigninAttempt).
+// site, so the app can save that sign-in once it worked, with no prompt (main.js onSigninAttempt,
+// signinWorked; the owner: "just save it").
 //
 // It runs in the preload's own isolated world (contextIsolation): the site's scripts cannot reach
 // it, and it exposes NOTHING to the page. It only listens: when a sign-in form is sent (a submit,
 // a click on its Sign In button, Enter in its boxes), it reads the email or username and the
 // password from the form and hands them to the main process over IPC, in memory only. The main
-// process keeps them in memory until the person says Save, Not now or Never; they are never sent
-// to the engine, the model, a log or a file unless saved, and then only encrypted.
+// process holds them until the sign-in worked (then saves them, encrypted) or did not (then drops
+// them); they are never sent to the engine, the model, a log, or a file other than that one.
 //
 // Not taken: a form with two different passwords (a change-password form), a password with no
 // email or username box before it, a box marked for robots, or a click on Forgot / Create /
@@ -74,7 +75,7 @@
     if (!t) return;
     const w = label(t) + " " + aid(t);
     // the person creating their own account (its Create Account button): taken too, only when
-    // both password boxes hold the same password (grab), and only saved if they say Save
+    // both password boxes hold the same password (grab), and saved once it worked
     if (/^create account\b/i.test(w) || /createAccountSubmitButton/.test(w)) { fire(true); return; }
     if (BAD.test(w)) return;
     if (!/sign ?in|log ?in|login|log on|sign on|continue|next|submit|^go\b/i.test(w) && t.type !== "submit") return;

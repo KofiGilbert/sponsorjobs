@@ -1576,7 +1576,8 @@
     if (FILL_CTX.id == null && !(o && o.profileOnly) && window.tailorShell.readPage) { await bbFillUnknown(b); return; }
     const label = b.textContent;
     b.disabled = true; b.textContent = T("aa.filling", "Filling\u2026");
-    const r = await applyInPane({ url: "", recordId: FILL_CTX.id, resumePath: FILL_CTX.cv, submit: false, here: true, finish: true });
+    const r = await applyInPane({ url: "", recordId: FILL_CTX.id, resumePath: FILL_CTX.cv, submit: false, here: true, finish: true,
+                                  company: FILL_CTX.company || "" });
     b.disabled = false; b.textContent = label;
     const bar = $("#bbFill");
     if (bar) guideSay(r);
@@ -1794,37 +1795,6 @@
       say({ line: T("bb.siteRefused", "The site did not take it yet. Check the page for what it asks"), tone: "wall" });
     });
   }
-  // (2026-12-02) Saved sign-ins: the person signed in on a job site in the Browser and it worked.
-  // Asked ONCE on the bar (the Orb's bubble mirrors it): Save, Not now, Never for this site. The
-  // sign-in itself never comes to this page; only the site's host. Out of sight, a toast with Save.
-  if (window.tailorShell && window.tailorShell.onSigninOffer) {
-    window.tailorShell.onSigninOffer((d) => {
-      if (!d || !d.host) return;
-      const ctx = d.recordId != null && FILL_CTX.id != null && String(FILL_CTX.id) === String(d.recordId) ? FILL_CTX
-        : (LAST_CTX && d.recordId != null && String(LAST_CTX.id) === String(d.recordId) ? LAST_CTX : null);
-      const co = d.site || (ctx && ctx.company) || "";
-      const line = (d.update ? T("signins.update", "Update your saved sign-in for {s}?")
-                             : T("signins.offer", "Save this sign-in for {s}? Next time I'll sign in for you")).replace("{s}", co || d.host);
-      const answer = async (choice) => {
-        say(null);
-        let r = null;
-        try { r = await window.tailorShell.signinDecide(d.host, choice, co); } catch { r = null; }
-        if (choice !== "save") return;
-        if (!r || !r.ok) { say({ line: T("signins.saveFail", "Couldn't save that sign-in on this computer"), tone: "wall" }); return; }
-        const done = d.update ? T("signins.updated", "Updated. Next time I'll sign in with it") : T("signins.saved", "Saved. Next time I'll sign in for you");
-        say({ line: done });
-        setTimeout(() => { const b = $("#bbFill"); if (b && (b.textContent || "").startsWith(done)) say(null); }, 5000);
-      };
-      GUIDE_MSG = null;
-      const bar = $("#bbFill");
-      say({ line, whole: true, actions: [{ label: T("signins.save", "Save"), primary: true, fn: () => answer("save") },
-                                         { label: T("signins.notNow", "Not now"), fn: () => answer("later") },
-                                         { label: T("signins.never", "Never for this site"), fn: () => answer("never") }] });
-      if (bar && bar.offsetParent !== null) return;
-      toast(line, { label: T("signins.save", "Save"), run: () => answer("save") }, 15000);
-    });
-  }
-
   // (2026-11-26, owner decision) a page that only asks for an email first: asked once per site
   function emailStepSay(info) {
     const es = info.email_step || {};
@@ -1866,7 +1836,9 @@
       if (bar && a.reason !== "closed") {
         say({ line, actions: [{ label: T("fill.yesSent", "Yes, I sent it"), primary: true, fn: yes },
                               { label: T("fill.notYet", "Not yet"), fn: no }] });
-        if (bar.offsetParent !== null) return;
+        // (2026-12-02) with the Orb on, the bar hides and the Orb's bubble shows this same line:
+        // no toast as well (a live check showed the ask twice at once)
+        if (bar.offsetParent !== null || document.documentElement.classList.contains("orb-on")) return;
       }
       toast(line, { label: T("fill.yesSent", "Yes, I sent it"), run: yes }, 12000);
     });
@@ -12994,9 +12966,9 @@
   $("#setAnswersOpen")?.addEventListener("click", () => { closeSettings(); openAnswers("settings"); });
   $("#setSetupOpen")?.addEventListener("click", () => { closeSettings(); openApplySetup({ origin: "settings" }); });
   $("#setMailOpen")?.addEventListener("click", () => { closeSettings(); IB_FROM = "settings"; navTo("inbox"); });
-  // ---- (2026-12-02) Saved sign-ins (desktop app only): site, username, last used and Remove for
-  // each one Autofill signs in with (never a password), and "Sign out of all job sites", asked in
-  // the row itself, never a dialog. ----
+  // ---- (2026-12-02) Saved sign-ins (desktop app only): every job-site sign-in that worked in the
+  // Browser is saved by itself (the owner: "just save it", no prompt); here are site, username, last
+  // used and Remove (never a password), and "Sign out of all job sites", asked in the row itself. ----
   async function renderSignins() {
     const row = $("#setSigninsRow"), out = $("#setSignoutRow");
     const sh = window.tailorShell;

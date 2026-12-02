@@ -3,7 +3,7 @@
 //      our own (the owner: "why should it ever expire"); a site's sign-out (its cookie deleted) and
 //      "Sign out of all job sites" clear them; the app's own cookie never kept; no encryption, no file.
 //   B. signin_vault.js: encrypted on disk (no username or password in the file's bytes), the list
-//      never carries a password, Remove, Never.
+//      never carries a password, a changed password replaces the saved one, Remove.
 //   C. signin_auto.js lines and verdicts; origin_guard's pane-only channel.
 //   D. headless Chromium on tests/fixtures/forms/workday_signin_saved.html (made-up account):
 //      the saved sign-in leaves the Create Account page by its own Sign In link, types for real,
@@ -155,15 +155,18 @@ function partB() {
   assert(v.same("usbank.wd1.myworkdayjobs.com", "pat@example.com", "Made-up-Pass1!") && !v.same("usbank.wd1.myworkdayjobs.com", "pat@example.com", "other"), "same()");
   clock = 5000; v.touch("usbank.wd1.myworkdayjobs.com");
   assert(v.list()[0].last_used === 5000, "last used");
-  assert(v.never("acme.example.com") && v.isNever("acme.example.com") && !v.isNever("usbank.wd1.myworkdayjobs.com"), "never for a site");
+  // a changed password replaces the saved one (saved by itself, no prompt)
+  assert(v.save("usbank.wd1.myworkdayjobs.com", { username: "pat@example.com", password: "Made-up-Pass2!" }), "updated");
+  assert(v.get("usbank.wd1.myworkdayjobs.com").password === "Made-up-Pass2!" && v.list()[0].site === "U.S. Bank" && v.list().length === 1,
+         "the new password, the company name kept, still one entry");
   assert(v.remove("usbank.wd1.myworkdayjobs.com") && !v.has("usbank.wd1.myworkdayjobs.com") && v.list().length === 0, "removed");
   // another app (another key) cannot read the file
   const other = vaultMod.createVault({ safe: fakeSafe(), file });
-  assert(other.list().length === 0 && !other.isNever("acme.example.com"), "unreadable without the key");
+  assert(other.list().length === 0, "unreadable without the key");
   const off = vaultMod.createVault({ safe: fakeSafe(false), file: path.join(TMP, "b", "off.bin") });
   assert(!off.save("acme.example.com", { username: "a@example.com", password: "x" }) && !fs.existsSync(path.join(TMP, "b", "off.bin")), "no encryption, nothing saved");
   assert(vaultMod.hostKey("http://www.Example.com/x") === "example.com" && vaultMod.hostKey("not a host") === "", "host keys");
-  console.log("B. vault: encrypted, no password in the list, remove, never");
+  console.log("B. vault: encrypted, no password in the list, update, remove");
 }
 
 function partC() {

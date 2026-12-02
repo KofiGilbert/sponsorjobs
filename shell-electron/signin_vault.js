@@ -1,16 +1,17 @@
 // Saved job-site sign-ins, kept like a browser's password manager (the owner, 2026-12-02).
 //
-// The person signs in on a job site in the Browser pane; the app offers once to save it; next time
-// Autofill meets that site's sign-in wall it signs in for them (signin_auto.js). What is kept:
+// The person signs in on a job site in the Browser pane and, once it worked, the app saves it (the
+// owner: "just save it", no prompt; Settings > Applying lists them with Remove); next time Autofill
+// meets that site's sign-in wall it signs in for them (signin_auto.js). What is kept:
 //
 //   ONE file in the app's user-data folder, the whole of it encrypted with Electron safeStorage
 //   (Keychain-backed on macOS). Inside: { v, sites: { host: { username, password_enc, site,
-//   saved_at, last_used } }, never: [host] }, where password_enc is the password encrypted once
+//   saved_at, last_used } } }, where password_enc is the password encrypted once
 //   more on its own, so the Settings list can be read without ever decrypting a password.
 //
 // Never in plain text on disk; never sent to the engine, the broker, the model, a log, telemetry or
 // the memory files. Without encryption (safeStorage.isEncryptionAvailable() false) nothing is
-// saved and the offer is never made.
+// saved.
 //
 // Pure apart from the injected safeStorage and fs: tests/js/test_remember_signins.js drives it.
 "use strict";
@@ -34,7 +35,7 @@ function createVault(o) {
   const fs = o.fs || fsDefault;
   const now = o.now || Date.now;
   const available = () => { try { return !!o.safe && o.safe.isEncryptionAvailable(); } catch (e) { return false; } };
-  const empty = () => ({ v: 1, sites: {}, never: [] });
+  const empty = () => ({ v: 1, sites: {} });
 
   function load() {
     if (!available()) return empty();
@@ -42,7 +43,7 @@ function createVault(o) {
     try { raw = fs.readFileSync(o.file); } catch (e) { return empty(); }
     try {
       const d = JSON.parse(o.safe.decryptString(Buffer.from(raw)));
-      return { v: 1, sites: d && typeof d.sites === "object" && d.sites ? d.sites : {}, never: Array.isArray(d && d.never) ? d.never : [] };
+      return { v: 1, sites: d && typeof d.sites === "object" && d.sites ? d.sites : {} };
     } catch (e) { return empty(); }
   }
   function store(d) {
@@ -75,7 +76,7 @@ function createVault(o) {
                site: String(e.site || "") };
     } catch (err) { return null; }
   }
-  // the same username and password as saved? (so a sign-in already saved is not offered again)
+  // the same username and password as saved? (so a sign-in already saved is only marked used)
   function same(host, username, password) {
     const g = get(host);
     return !!g && g.username === String(username || "") && g.password === String(password || "");
@@ -88,7 +89,6 @@ function createVault(o) {
     const old = d.sites[k] || {};
     d.sites[k] = { username: u, password_enc: o.safe.encryptString(p).toString("base64"),
                    site: String((c && c.site) || old.site || "").slice(0, 120), saved_at: now(), last_used: Number(old.last_used) || 0 };
-    d.never = d.never.filter((h) => h !== k);
     return store(d);
   }
   function remove(host) {
@@ -98,14 +98,6 @@ function createVault(o) {
     delete d.sites[k];
     return store(d);
   }
-  function never(host) {
-    const k = hostKey(host);
-    if (!k || !available()) return false;
-    const d = load();
-    if (!d.never.includes(k)) d.never.push(k);
-    return store(d);
-  }
-  const isNever = (host) => { const k = hostKey(host); return !!k && load().never.includes(k); };
   function touch(host) {
     const k = hostKey(host);
     const d = load();
@@ -115,7 +107,7 @@ function createVault(o) {
   }
   function siteOf(host) { const k = hostKey(host); const e = k ? load().sites[k] : null; return e ? String(e.site || "") : ""; }
 
-  return { available, list, has, get, same, save, remove, never, isNever, touch, siteOf };
+  return { available, list, has, get, same, save, remove, touch, siteOf };
 }
 
 module.exports = { createVault, hostKey, MAX_USER, MAX_PASS };
