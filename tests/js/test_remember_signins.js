@@ -265,6 +265,28 @@ async function partD() {
       assert(!r.ok && r.why === "timeout" && signinPresses === 2, "two presses at most, then timeout: " + JSON.stringify(r) + " " + signinPresses);
       await page.close();
     }
+    // 1d. (2026-12-02, live) the Create Account page's Sign In link below the fold and still moving:
+    //     clicked only once it rests, so one click switches the form
+    {
+      const { r, clicks, page, lines } = await run("?start=create&move=300", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.filter((c) => c === "signInLink").length === 1 && never(clicks), "one click on the link, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(!lines.some((l) => /once more/.test(l)), "no second click needed");
+      await page.close();
+    }
+    // 1e. a link that did not answer the first click: once more, then signed in; never a third
+    {
+      const { r, clicks, page } = await run("?start=create&deaf=1", CRED, { waitMs: 8000, linkRetryMs: 800 });
+      assert(r.ok && clicks.filter((c) => c === "signInLink").length === 2 && never(clicks), "the second click switched the form: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      const { r, clicks, page } = await run("?start=create&deaf=9", CRED, { linkRetryMs: 500, linkMs: 800 });
+      const typed = await page.evaluate("document.getElementById('input-4').value + document.getElementById('input-5').value");
+      assert(!r.ok && r.why === "stuck" && clicks.filter((c) => c === "signInLink").length === 2 && never(clicks) && typed === "",
+             "two clicks at most, then stuck, nothing typed into the create form: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(auto.failLine("U.S. Bank", r.why) === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "the stuck line");
+      await page.close();
+    }
     // 2. wrong password: one press, then the person's
     {
       const { r, clicks, page } = await run("?start=signin&pw=Another-Made-up9", CRED);

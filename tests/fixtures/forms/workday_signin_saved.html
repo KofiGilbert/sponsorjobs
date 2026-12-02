@@ -9,6 +9,9 @@
        ?lag=300   Sign In ignores a press that comes within 300 ms of the last key in the form
                   (Workday checking its boxes and drawing the button again, seen live 2026-12-02)
        ?drop=1    Sign In ignores the first press altogether (a press that was lost)
+       ?move=300  on the Create Account page the Sign In link sits below the fold and keeps moving
+                  for 300 ms after load (a banner settling), as seen live 2026-12-02
+       ?deaf=1    the Sign In link ignores its first click; ?deaf=9 ignores every click
      window.__presses counts the Sign In presses that were taken, window.__blurred whether the
      password box was left before the press.
      window.__clicks lists every automation id clicked (never Forgot or Create Account, the tests
@@ -51,7 +54,17 @@ function create() {
     + '<button type="submit" data-automation-id="createAccountSubmitButton" tabindex="-2" aria-hidden="true">Create Account</button></div></form>'
     + '<div>Already have an account?<button data-automation-id="signInLink">Sign In</button></div>'
     + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div></div>';
-  document.querySelector('[data-automation-id="signInLink"]').addEventListener("click", () => setTimeout(signin, 300));
+  const link = document.querySelector('[data-automation-id="signInLink"]');
+  let deaf = Number(q.get("deaf") || 0);
+  link.addEventListener("click", () => { if (deaf > 0) { deaf--; return; } setTimeout(signin, 300); });
+  const MOVE = Number(q.get("move") || 0);
+  if (MOVE) {
+    // below the fold, and sliding down while a banner above it settles
+    const pad = document.createElement("div"); pad.id = "pad"; pad.style.height = "900px";
+    link.parentElement.before(pad);
+    const t0 = Date.now();
+    const iv = setInterval(() => { pad.style.height = (900 + Math.min(MOVE, Date.now() - t0)) + "px"; if (Date.now() - t0 > MOVE) clearInterval(iv); }, 16);
+  }
   document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
     const pw = document.getElementById("input-5").value;
     if (pw && pw === document.getElementById("input-6").value) setTimeout(() => after("ok"), 300);

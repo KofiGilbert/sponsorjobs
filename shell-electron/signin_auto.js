@@ -24,6 +24,9 @@ const WAIT_MS = 15000;            // the result of pressing Sign In
 const LINK_MS = 4000;             // the sign-in form after the Create Account page's "Sign In" link
 const POLL_MS = 400;
 const SETTLE_MS = 500;            // after Tab out of the password box, before Sign In
+const STABLE_MS = 1500;           // at most, for a part to stop moving before it is clicked
+const STABLE_STEP_MS = 100;
+const LINK_RETRY_MS = 1500;       // the Sign In link got no answer by then: clicked once more
 const RETRY_MS = 3000;            // no answer at all to Sign In by then: pressed once more
 
 const TIMED_OUT = Symbol("timed out");
@@ -164,13 +167,31 @@ function verdict(s, baseErrors) {
 
 // ---------------------------------------------------------------------------- the steps
 const mark = (which) => `document.querySelector('[data-sj-signin="${which}"]')`;
-const centerJs = (which) => `(() => { const el = ${mark(which)}; if (!el) return null;
-  try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { el.scrollIntoView(); }
-  const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })()`;
+const scrollJs = (which) => `(() => { const el = ${mark(which)}; if (!el) return false;
+  try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { el.scrollIntoView(); } return true; })()`;
+const rectJs = (which) => `(() => { const el = ${mark(which)}; if (!el) return null;
+  const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height,
+    inView: r.top >= 0 && r.bottom <= window.innerHeight }; })()`;
 
+// A real click on a marked part. (2026-12-02, live on U.S. Bank: the Create Account page's Sign In
+// link sat below the fold, and a click right after the scroll missed it while the page was still
+// moving.) Scrolled into view, then measured until two reads ~100 ms apart agree (at most
+// STABLE_MS), scrolled again if it ended out of view, and only then clicked where it IS.
 async function realClick(driver, which) {
-  const at = await capped(driver.evalJs(centerJs(which)), CALL_MS);
-  if (!at || at === TIMED_OUT || !(at.w > 0 && at.h > 0)) return false;
+  if ((await capped(driver.evalJs(scrollJs(which)), CALL_MS)) !== true) return false;
+  let at = null, prev = null;
+  const until = Date.now() + STABLE_MS;
+  for (;;) {
+    at = await capped(driver.evalJs(rectJs(which)), CALL_MS);
+    if (!at || at === TIMED_OUT) return false;
+    const same = prev && Math.abs(at.x - prev.x) < 1 && Math.abs(at.y - prev.y) < 1 && Math.abs(at.w - prev.w) < 1 && Math.abs(at.h - prev.h) < 1;
+    if (same && at.inView) break;
+    if (Date.now() >= until) break;
+    if (same && !at.inView) { await capped(driver.evalJs(scrollJs(which)), CALL_MS); prev = null; }
+    else prev = at;
+    await sleep(STABLE_STEP_MS);
+  }
+  if (!(at.w > 0 && at.h > 0)) return false;
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }), CALL_MS);
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
   await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
@@ -205,8 +226,8 @@ async function typeInto(driver, which, text) {
   return true;
 }
 
-// cred: { username, password }. o: { waitMs?, linkMs?, pollMs?, settleMs?, retryMs?, log? }.
-// -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "typing"
+// cred: { username, password }. o: { waitMs?, linkMs?, linkRetryMs?, pollMs?, settleMs?, retryMs?, log? }.
+// -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "stuck" | "typing"
 async function signIn(driver, cred, o) {
   o = o || {};
   const t0 = Date.now();
@@ -220,13 +241,23 @@ async function signIn(driver, cred, o) {
   if (f.code) return done(false, "code");
   // a Create Account page: to its own Sign In form (never Create Account)
   if (f.kind === "create") {
-    if (!f.link || !(await realClick(driver, "link"))) return done(false, "no-form");
-    const until = Date.now() + (o.linkMs || LINK_MS);
-    do {
-      await sleep(o.pollMs || POLL_MS);
-      f = await capped(driver.evalJs(FORM_JS), CALL_MS);
-    } while ((!f || f === TIMED_OUT || f.kind !== "signin") && Date.now() < until);
-    if (!f || f === TIMED_OUT || f.kind !== "signin") return done(false, "no-form");
+    if (!f.link) return done(false, "no-form");
+    // its Sign In link: clicked, and once more if the form did not switch (two clicks at most).
+    // A link that was there and did not answer is "stuck": the person is told, never a silent pass.
+    const isForm = (x) => x && x !== TIMED_OUT && x.kind === "signin";
+    for (let n = 1; n <= 2 && !isForm(f); n++) {
+      if (n === 2) {
+        if (!f || f === TIMED_OUT || f.kind !== "create" || !f.link) break;
+        log("saved sign-in: the Sign In link got no answer, clicked once more");
+      }
+      await realClick(driver, "link");
+      const until = Date.now() + (n === 1 ? (o.linkRetryMs || LINK_RETRY_MS) : (o.linkMs || LINK_MS));
+      do {
+        await sleep(o.pollMs || POLL_MS);
+        f = await capped(driver.evalJs(FORM_JS), CALL_MS);
+      } while (!isForm(f) && Date.now() < until);
+    }
+    if (!isForm(f)) return done(false, "stuck");
     if (f.captcha) return done(false, "captcha");
   }
   if (f.kind !== "signin" || !f.pass || !f.user) return done(false, "no-form");
@@ -256,7 +287,7 @@ async function signIn(driver, cred, o) {
     await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }), CALL_MS);
     return true;
   };
-  if (!(await press())) return done(false, "no-form");
+  if (!(await press())) return done(false, "stuck");
   const t1 = Date.now();
   const until = t1 + (o.waitMs || WAIT_MS);
   let gone = 0, again = false;
@@ -295,6 +326,7 @@ function failLine(site, why) {
     case "verify": return s + " wants you to verify your email first. Do that, then press Autofill and I'll fill in the rest.";
     case "locked": return s + " says your account is locked. Sign in here once it's open again, and I'll update your saved sign-in.";
     case "timeout":
+    case "stuck":
     case "typing": return "I couldn't finish signing in to " + s + ". Press Sign In here, then Autofill.";
     default: return "Your saved " + s + " password didn't work. Sign in here and I'll update it.";
   }
