@@ -4913,6 +4913,9 @@
 
   async function resumeBuilder() {
     if (AGENT.on) setAgentMode(false);
+    // (2026-12-01, the owner) coming back to a resume chat shows its resume again, even when the
+    // panel was closed on the last visit (only the chat opened, no resume and no Apply button)
+    if (window.Panel && Panel.forgetPdf) Panel.forgetPdf();
     showView("builder");
     if (!(await restoreSession())) openBuilder();
   }
@@ -17604,6 +17607,8 @@
         railCv.classList.remove("has-doc");
       }
     },
+    // A new visit to a resume chat: its resume is revealed again on the first state
+    forgetPdf() { lastPdf = ""; },
     // A build finished (or a bullet edit recompiled): builder context; reveal ONCE
     // per new pdf so closing the panel is respected on later messages.
     noteBuild(pdfUrl) {
