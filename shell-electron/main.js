@@ -247,8 +247,9 @@ function ensurePane() {
   // small window of its own so the half-filled form stays in the pane; a window the app's own
   // click opened is never followed; anything else loads in the pane, as before.
   wc.setWindowOpenHandler(({ url }) => {
-    const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), ownBrowser: opensInOwnBrowser(url),
+    const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet });
+    if (act === "sso") { ssoGuard.window(url); return { action: "deny" }; }
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
     if (act === "external") { shell.openExternal(url); return { action: "deny" }; }
     if (act === "deny") return { action: "deny" };
@@ -292,6 +293,10 @@ function ensurePane() {
   };
   wc.on("will-navigate", onReturn);
   wc.on("will-redirect", onReturn);
+  // the page itself going to a sign-in service (a redirect from the site's own "Sign in with
+  // Google" route, a link): held there, and the bar says why (popup_policy.js ssoGuard)
+  wc.on("will-navigate", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });
+  wc.on("will-redirect", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });
   // a navigation may hand the page to a new process: what it is told about itself is sent again
   wc.on("did-navigate", () => {
     try { if (wc.debugger.isAttached()) focusEmulation.apply(wc.debugger, { quiet: isQuietPane(wc), log: emulationLog }); } catch (e) { /* gone */ }
@@ -299,39 +304,18 @@ function ensurePane() {
   return pane;
 }
 
-// Account and API-key pages open in the person's OWN browser, never the pane. Google refuses
-// sign-in (passkeys included) inside embedded browsers, and RFC 8252 says native apps must not
-// host sign-in in one: in 0.1.0 the Anthropic console opened in the pane and its Google sign-in
-// hung on "Verifying it's you". Their own browser is also where they're already signed in.
-const OWN_BROWSER_HOSTS = [
-  "console.anthropic.com", "platform.claude.com", "claude.ai",
-  "platform.openai.com", "auth.openai.com",
-  "platform.tavus.io",
-  "accounts.google.com", "appleid.apple.com", "login.microsoftonline.com", "login.live.com",
-  // Payment pages open in the person's own browser (saved cards, password managers, a real
-  // address bar), never in the in-app pane behind the Passes window (Kofi, 2026-10-23).
-  "checkout.stripe.com", "billing.stripe.com",
-];
-// Sign-in pages on a host whose other pages may open in the pane. Sign in with GitHub (the
-// device flow, ui/github_device.py) sends the person to github.com/login/device: approving there
-// belongs in their own browser, where they are already signed in to GitHub.
-const OWN_BROWSER_PATHS = [
-  ["github.com", "/login"], ["github.com", "/sessions"],
-  // Connect GitHub: the App's install page and "Choose repos on GitHub" need the person's own
-  // signed-in browser, not the in-app pane.
-  ["github.com", "/apps"], ["github.com", "/settings/installations"],
-];
+// Account, API-key and payment pages open in the person's OWN browser, never the pane (the
+// list and the reasons: popup_policy.js OWN_BROWSER_HOSTS).
+const opensInOwnBrowser = popupPolicy.opensInOwnBrowser;
 
-function opensInOwnBrowser(url) {
-  try {
-    const u = new URL(url);
-    const host = u.hostname.toLowerCase();
-    if (OWN_BROWSER_HOSTS.some((h) => host === h || host.endsWith("." + h))) return true;
-    const path = u.pathname.toLowerCase();
-    return OWN_BROWSER_PATHS.some(([h, p]) => (host === h || host === "www." + h)
-                                            && (path === p || path.startsWith(p + "/")));
-  } catch (e) { return false; }
-}
+// (2026-12-01, ZipRecruiter) A job site's "Continue with Google" (Apple, Microsoft) opens nowhere:
+// the bar says Google refuses its sign-in inside apps and offers the email form or the job in
+// the person's own browser. The app's own sign-ins (opensInOwnBrowser) are untouched.
+const ssoGuard = popupPolicy.ssoGuard({
+  openExternal: (url) => shell.openExternal(url),
+  paneUrl: () => (pane && !pane.webContents.isDestroyed() ? pane.webContents.getURL() : ""),
+  say: ({ provider }) => siteSaid({ kind: "sso", provider, recordId: _appCtx ? _appCtx.recordId : null }),
+});
 
 // ``fromAgent``: the apply agent opening a page for its own run. Anything else is the person
 // (a link, the address bar, a Fill button), and takes the browser back from a quiet Auto run.
@@ -2449,10 +2433,11 @@ ipcMain.on("support:gmail", (_e, url) => {
 // browser (the pane would sit under the sign-in screen). The page sends no URL, so nothing else opens.
 ipcMain.on("terms:open", () => { shell.openExternal("https://sponsorjobs.ai/terms.html#applying"); });
 ipcMain.handle("app:version", () => app.getVersion());
-ipcMain.on("pane:external", () => {
-  const url = pane && pane.webContents.getURL();
-  if (url && /^https?:/i.test(url)) shell.openExternal(url);
-});
+// "Open in browser" on the bar (and "Open in your browser" after a site's Google sign-in): the
+// page in the pane, never a sign-in service's own page.
+ipcMain.on("pane:external", () => { ssoGuard.openJob(); });
+// "Use email here": the bar's line goes and the keys go back to the page.
+ipcMain.on("pane:focus", () => { if (pane && !pane.webContents.isDestroyed()) pane.webContents.focus(); });
 // Typing an address creates the pane if needed. It used to require an existing pane, so the
 // first address typed into a freshly opened Browser tab was silently dropped (2026-10-08).
 ipcMain.on("pane:navigate", (_e, url) => openInPane(url));

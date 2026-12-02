@@ -14,9 +14,14 @@
 // Pure (no Electron): tests/js/test_popup_policy.js runs it under node.
 "use strict";
 
+//   sso       (2026-12-01, ZipRecruiter) a job site's "Continue with Google" (Apple, Microsoft):
+//             opened nowhere. Google refuses its sign-in inside apps, and in the person's own
+//             browser the sign-in went on without the app, with nothing to bring them back. The
+//             bar says so and offers the email form or the job in their own browser (ssoGuard).
 function decide(o) {
   o = o || {};
   if (!o.valid) return "deny";
+  if (o.idp) return "sso";
   if (o.ownBrowser) return "external";
   if (o.appDriving) return "deny";
   if (o.formHeld) return "child";
@@ -34,4 +39,85 @@ function childOptions(parent) {
   };
 }
 
-module.exports = { decide, childOptions };
+// Account and API-key pages open in the person's OWN browser, never the pane. Google refuses
+// sign-in (passkeys included) inside embedded browsers, and RFC 8252 says native apps must not
+// host sign-in in one: in 0.1.0 the Anthropic console opened in the pane and its Google sign-in
+// hung on "Verifying it's you". Their own browser is also where they're already signed in.
+// These are the app's OWN flows (the main window and the app's buttons, main.js openInPane).
+const OWN_BROWSER_HOSTS = [
+  "console.anthropic.com", "platform.claude.com", "claude.ai",
+  "platform.openai.com", "auth.openai.com",
+  "platform.tavus.io",
+  "accounts.google.com", "appleid.apple.com", "login.microsoftonline.com", "login.live.com",
+  // Payment pages open in the person's own browser (saved cards, password managers, a real
+  // address bar), never in the in-app pane behind the Passes window (Kofi, 2026-10-23).
+  "checkout.stripe.com", "billing.stripe.com",
+];
+// Sign-in pages on a host whose other pages may open in the pane. Sign in with GitHub (the
+// device flow, ui/github_device.py) sends the person to github.com/login/device: approving there
+// belongs in their own browser, where they are already signed in to GitHub.
+const OWN_BROWSER_PATHS = [
+  ["github.com", "/login"], ["github.com", "/sessions"],
+  // Connect GitHub: the App's install page and "Choose repos on GitHub" need the person's own
+  // signed-in browser, not the in-app pane.
+  ["github.com", "/apps"], ["github.com", "/settings/installations"],
+];
+const hostIs = (host, h) => host === h || host.endsWith("." + h);
+function opensInOwnBrowser(url) {
+  try {
+    const u = new URL(url);
+    const host = u.hostname.toLowerCase();
+    if (OWN_BROWSER_HOSTS.some((h) => hostIs(host, h))) return true;
+    const path = u.pathname.toLowerCase();
+    return OWN_BROWSER_PATHS.some(([h, p]) => (host === h || host === "www." + h)
+                                            && (path === p || path.startsWith(p + "/")));
+  } catch (e) { return false; }
+}
+
+// The sign-in services a job site hands its "Continue with ..." to, by name for the bar.
+const IDP_HOSTS = [["accounts.google.com", "Google"], ["appleid.apple.com", "Apple"],
+                   ["login.microsoftonline.com", "Microsoft"], ["login.live.com", "Microsoft"]];
+function idpOf(url) {
+  try {
+    const u = new URL(url);
+    if (!/^https?:$/.test(u.protocol)) return "";
+    const host = u.hostname.toLowerCase();
+    const hit = IDP_HOSTS.find(([h]) => hostIs(host, h));
+    return hit ? hit[1] : "";
+  } catch (e) { return ""; }
+}
+
+// A page IN THE PANE (a job site) that opens or goes to a sign-in service: nothing opens; the bar
+// says why and offers the job in the person's own browser. deps: {openExternal(url), paneUrl(),
+// say({provider})}. Only the pane's main frame counts as going there: a site's own Google button
+// is a frame of accounts.google.com (gsi/button) and never leaves the page.
+//   window(url)              a window the page opens: true when it was a sign-in service (held)
+//   navigate(e, url, main)   a navigation of the page (will-navigate, will-redirect): held
+//   openJob()                "Open in your browser": the job page itself, never the sign-in
+function ssoGuard(deps) {
+  const said = (provider) => { try { deps.say({ provider }); } catch (e) { /* the bar is gone */ } };
+  return {
+    window(url) {
+      const p = idpOf(url);
+      if (!p) return false;
+      said(p);
+      return true;
+    },
+    navigate(e, url, mainFrame) {
+      const main = e && typeof e.isMainFrame === "boolean" ? e.isMainFrame : mainFrame !== false;
+      const p = main ? idpOf(url) : "";
+      if (!p) return false;
+      if (e && typeof e.preventDefault === "function") e.preventDefault();
+      said(p);
+      return true;
+    },
+    openJob() {
+      const url = deps.paneUrl() || "";
+      if (!/^https?:/i.test(url) || idpOf(url)) return false;
+      deps.openExternal(url);
+      return true;
+    },
+  };
+}
+
+module.exports = { decide, childOptions, opensInOwnBrowser, idpOf, ssoGuard, OWN_BROWSER_HOSTS, IDP_HOSTS };

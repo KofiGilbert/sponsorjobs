@@ -13,4 +13,45 @@ assert(P.decide({ valid: true }) === "pane", "no application in the pane: the pa
 const c = P.childOptions({ id: 1 });
 assert(c.parent && c.parent.id === 1 && c.webPreferences.sandbox && !c.webPreferences.nodeIntegration && c.webPreferences.contextIsolation,
        "the child window is the app's, sandboxed, no node");
+
+// ---- (2026-12-01, ZipRecruiter) a job site's "Continue with Google" opens nowhere -------------
+// Made-up job URLs; the sign-in hosts are the real ones the rule names.
+const JOB = "https://www.jobsite.example/jobs/v2/data-analyst-123";
+const GSI = "https://accounts.google.com/gsi/transform?client_id=made-up";
+assert(P.idpOf(GSI) === "Google" && P.idpOf("https://appleid.apple.com/auth/authorize?x=1") === "Apple", "the provider by its host");
+assert(P.idpOf("https://login.microsoftonline.com/common/oauth2") === "Microsoft" && P.idpOf("https://login.live.com/oauth20") === "Microsoft", "Microsoft");
+assert(P.idpOf(JOB) === "" && P.idpOf("https://accounts.google.com.evil.example/x") === "" && P.idpOf("not a url") === "", "nothing else");
+assert(P.decide({ valid: true, idp: "Google", ownBrowser: true, formHeld: true }) === "sso", "a sign-in service from the pane: held, not the person's browser");
+assert(P.decide({ valid: true, idp: "Google", appDriving: true }) === "sso", "held while the app drives too");
+// the app's own flows still open in the person's own browser
+for (const u of ["https://console.anthropic.com/settings/keys", "https://checkout.stripe.com/c/pay/cs_made_up",
+                 "https://billing.stripe.com/p/session/made_up", "https://github.com/login/device", "https://github.com/apps/made-up/installations/new",
+                 "https://accounts.google.com/o/oauth2/v2/auth?client_id=made-up"]) {
+  assert(P.opensInOwnBrowser(u), "the app's own flow opens outside: " + u);
+}
+assert(P.decide({ valid: true, idp: P.idpOf("https://checkout.stripe.com/c/pay/x"), ownBrowser: P.opensInOwnBrowser("https://checkout.stripe.com/c/pay/x") }) === "external",
+       "Stripe from the pane: the person's own browser, as before");
+assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/made-up/repo"), "a job page and a repo stay in the pane");
+
+{
+  const opened = [], said = [];
+  let paneUrl = JOB;
+  const g = P.ssoGuard({ openExternal: (u) => opened.push(u), paneUrl: () => paneUrl, say: (x) => said.push(x.provider) });
+  // the site's popup
+  assert(g.window(GSI) === true && opened.length === 0 && said.join() === "Google", "a popup to Google: no openExternal, the line is sent");
+  assert(g.window(JOB + "/apply") === false && said.length === 1, "any other window is not the guard's");
+  // the page itself heading there (a redirect from the site's own sign-in route)
+  let prevented = 0;
+  const ev = (main) => ({ isMainFrame: main, preventDefault: () => { prevented++; } });
+  assert(g.navigate(ev(true), "https://appleid.apple.com/auth/authorize?x=1") === true && prevented === 1 && said[1] === "Apple", "the page going to Apple: held");
+  assert(g.navigate(ev(false), "https://accounts.google.com/gsi/button?x=1") === false && prevented === 1, "the site's own Google button frame is left alone");
+  assert(g.navigate(ev(true), JOB + "/apply") === false && prevented === 1, "the site's own pages are not held");
+  assert(g.navigate({ preventDefault: () => { prevented++; } }, GSI, true) === true && prevented === 2, "Electron's older arguments: the main frame");
+  // "Open in your browser": the job page, never the Google URL
+  assert(g.openJob() === true && opened.length === 1 && opened[0] === JOB, "the job page goes to the person's browser: " + opened.join());
+  paneUrl = GSI;
+  assert(g.openJob() === false && opened.length === 1, "a sign-in page is never handed over");
+  paneUrl = "";
+  assert(g.openJob() === false, "no page, nothing opened");
+}
 console.log("popup policy ok");

@@ -1774,6 +1774,16 @@
         return;
       }
       GUIDE_MSG = null;                              // the old needs-you line never comes back over this
+      // (2026-12-01, ZipRecruiter) the site's "Continue with Google": opened nowhere, said here
+      if (d.kind === "sso") {
+        const who = ["Google", "Apple", "Microsoft"].includes(d.provider) ? d.provider : "";
+        const line = who ? T("bb.ssoLine", "{p} doesn't allow its sign-in inside apps. Use your email on this form instead, or open this job in your browser to finish there.").replace("{p}", who)
+                         : T("bb.ssoLineAny", "That sign-in doesn't work inside apps. Use your email on this form instead, or open this job in your browser to finish there.");
+        const acts = [{ label: T("bb.ssoEmail", "Use email here"), primary: true, fn: () => { say(null); window.tailorShell.focusPane?.(); } }];
+        if (window.tailorShell.openExternal) acts.push({ label: T("bb.ssoOpen", "Open in your browser"), fn: () => { say(null); window.tailorShell.openExternal(); } });
+        say({ line, actions: acts, whole: true });
+        return;
+      }
       if (d.kind === "popup") { say({ line: T("bb.sitePopup", "The site opened its own window. Your form stays here") }); return; }
       if (d.kind === "closed") {
         say({ line: d.moved ? T("bb.jobClosedMoved", "This job is closed. I moved it to Closed") : T("bb.jobClosed", "This job is closed"), tone: "wall" });

@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // Hand the page in the pane to the person's own browser (Chrome, Safari...), for any site that
   // misbehaves in an embedded browser. Older shells lack this; the UI hides the button then.
   openExternal: () => ipcRenderer.send("pane:external"),
+  focusPane: () => ipcRenderer.send("pane:focus"),
   // A newer installer is on the releases page: {version, url}. See checkForUpdate in main.js.
   onUpdateAvailable: (cb) => ipcRenderer.on("update:available", (_e, info) => cb(info)),
   openReleasePage: (url) => ipcRenderer.send("update:open", url),
