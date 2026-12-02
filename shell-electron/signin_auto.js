@@ -1,0 +1,270 @@
+// Signing in with a saved sign-in (signin_vault.js), the way a person does it (the owner,
+// 2026-12-02): at a job site's sign-in wall, the email or username and the password are typed
+// with real keys, the form's own Sign In button is pressed with a real click, and the page is
+// watched for the result.
+//
+// The hard lines (CLAUDE.md section 7):
+//   * one try. A wrong password, a captcha, a code or MFA step, a "verify your email" step or a
+//     locked account hands the page to the person with an honest line, never a second try;
+//   * never Forgot password, never Create Account, never Sign up or a "Continue with Google";
+//     a Create Account page is left only through its own "Sign In" link;
+//   * the password is never put in a script, a log line or a result: it reaches the page only as
+//     key presses (Input.dispatchKeyEvent). Only its LENGTH is read back.
+//
+// Driver (the same shape as fill_keys.js, so the tests run it in headless Chromium):
+//   driver.evalJs(expr) -> Promise<value>      evaluate in the page's main frame
+//   driver.send(method, params) -> Promise     one DevTools command (Input.dispatch...)
+// The page-side parts are plain functions, sent as their source (FORM_JS, STATE_JS).
+"use strict";
+
+const CALL_MS = 3000;
+const WAIT_MS = 15000;            // the result of pressing Sign In
+const LINK_MS = 4000;             // the sign-in form after the Create Account page's "Sign In" link
+const POLL_MS = 400;
+
+const TIMED_OUT = Symbol("timed out");
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+function capped(p, ms) {
+  let t = null;
+  const timer = new Promise((resolve) => { t = setTimeout(() => resolve(TIMED_OUT), Math.max(1, ms)); });
+  return Promise.race([Promise.resolve(p).catch(() => null), timer]).finally(() => clearTimeout(t));
+}
+
+// ---------------------------------------------------------------------------- in the page
+// The sign-in form on the page: what kind it is and where its parts are. The parts are marked
+// (data-sj-signin = user | pass | submit | link) so the steps below can find them again.
+function signinFormPage() {
+  const shown = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) !== 0;
+  };
+  const words = (el) => String(el.innerText || el.value || el.getAttribute("aria-label") || el.textContent || "").replace(/\s+/g, " ").trim();
+  const aid = (el) => String((el.getAttribute && el.getAttribute("data-automation-id")) || "");
+  // never pressed: Forgot, Create, Sign up, another company's sign-in, Cancel, Show password
+  const BAD = /forgot|reset|create|sign ?up|register|new account|join|google|apple|microsoft|linkedin|facebook|indeed|cancel|back|close|show|hide|trouble/i;
+  const GOOD = /^(sign ?in|log ?in|login|log on|sign on|continue|next|submit|go)[.!]?$/i;
+  document.querySelectorAll("[data-sj-signin]").forEach((e) => e.removeAttribute("data-sj-signin"));
+  const captcha = [...document.querySelectorAll("iframe")].some((f) => {
+    const src = String(f.getAttribute("src") || "").toLowerCase();
+    if (!/recaptcha|hcaptcha|captcha|turnstile|arkoselabs|funcaptcha|challenges\.cloudflare/.test(src)) return false;
+    if (/[?&]size=invisible\b/.test(src) || (f.closest && f.closest(".grecaptcha-badge, .grecaptcha-logo"))) return false;
+    return shown(f);
+  });
+  const text = String((document.body && document.body.innerText) || "").slice(0, 20000);
+  const otp = [...document.querySelectorAll('input[autocomplete="one-time-code"]')].some(shown);
+  const pws = [...document.querySelectorAll('input[type="password"]')].filter((p) => shown(p) && !p.disabled);
+  const out = { kind: "none", pw: pws.length, user: false, pass: false, submit: false, link: false, captcha, code: otp };
+  const createBtn = [...document.querySelectorAll('[data-automation-id="createAccountSubmitButton"]')].some(shown);
+  if (!pws.length) {
+    out.code = otp || (/verification code|enter (the|your) code|one.?time (pass)?code|security code|we (sent|emailed|texted) (you )?a code|two.?step|two.?factor|authenticator/i.test(text)
+      && [...document.querySelectorAll('input:not([type]), input[type="text"], input[type="tel"], input[type="number"]')].some(shown));
+    return out;
+  }
+  if (pws.length >= 2 || createBtn) {
+    out.kind = "create";
+    const cands = [...document.querySelectorAll('[data-automation-id="signInLink"], button, a, [role="button"]')].filter(shown);
+    const link = cands.find((b) => aid(b) === "signInLink")
+      || cands.find((b) => /^(sign ?in|log ?in)$/i.test(words(b)) && !BAD.test(words(b)) && !/utilityButton/i.test(aid(b)))
+      || cands.find((b) => /^(sign ?in|log ?in)$/i.test(words(b)));
+    if (link) { link.setAttribute("data-sj-signin", "link"); out.link = true; }
+    return out;
+  }
+  out.kind = "signin";
+  const pass = pws[0];
+  pass.setAttribute("data-sj-signin", "pass");
+  out.pass = true;
+  // the email or username box: the nearest one before the password, in its form when it has one;
+  // never a box marked for robots (a honeypot) or a search box
+  const SKIP_TYPES = /^(hidden|password|checkbox|radio|submit|button|file|image|reset|search|range|color|date|number)$/i;
+  const robot = (el) => /robot|honeypot|bee|website|url/i.test([el.name, el.id, aid(el), el.getAttribute("aria-label"),
+    el.labels && el.labels[0] && el.labels[0].textContent].join(" "));
+  const inScope = (el) => !pass.form || el.form === pass.form;
+  const before = [...document.querySelectorAll("input")].filter((el) => !SKIP_TYPES.test(el.type || "text") && shown(el)
+    && !el.disabled && !el.readOnly && inScope(el) && !robot(el)
+    && (pass.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING));
+  const named = (el) => /user|email|e-mail|login|account|sign/i.test([el.type, el.name, el.id, el.autocomplete, aid(el)].join(" "));
+  const user = before.filter(named).pop() || before.pop() || null;
+  if (user) { user.setAttribute("data-sj-signin", "user"); out.user = true; }
+  // the form's own Sign In: Workday's automation id first, then a submit button with sign-in words,
+  // then any button with them, after the password, inside the password's form or its nearest block
+  let scope = pass.form || null;
+  if (!scope) {
+    scope = pass.parentElement;
+    for (let i = 0; scope && i < 8; i++, scope = scope.parentElement) {
+      if ([...scope.querySelectorAll('button, input[type="submit"], [role="button"]')].some((b) => shown(b) && GOOD.test(words(b)))) break;
+    }
+  }
+  scope = scope || document;
+  const btns = [...scope.querySelectorAll('button, input[type="submit"], input[type="button"], [role="button"], a[role="button"]')]
+    .filter((b) => shown(b) && !BAD.test(words(b)) && !BAD.test(aid(b)));
+  const submit = btns.find((b) => aid(b) === "signInSubmitButton")
+    || btns.find((b) => (b.type === "submit") && GOOD.test(words(b)))
+    || btns.find((b) => GOOD.test(words(b)))
+    || null;
+  if (submit) { submit.setAttribute("data-sj-signin", "submit"); out.submit = true; }
+  return out;
+}
+
+// After Sign In: what the page shows now. Never a value.
+function signinStatePage() {
+  const shown = (el) => {
+    if (!el || !el.getBoundingClientRect) return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== "hidden" && cs.display !== "none" && Number(cs.opacity) !== 0;
+  };
+  const text = String((document.body && document.body.innerText) || "").slice(0, 20000);
+  const pw = [...document.querySelectorAll('input[type="password"]')].filter(shown).length;
+  const captcha = [...document.querySelectorAll("iframe")].some((f) => {
+    const src = String(f.getAttribute("src") || "").toLowerCase();
+    if (!/recaptcha|hcaptcha|captcha|turnstile|arkoselabs|funcaptcha|challenges\.cloudflare/.test(src)) return false;
+    if (/[?&]size=invisible\b/.test(src) || (f.closest && f.closest(".grecaptcha-badge, .grecaptcha-logo"))) return false;
+    return shown(f);
+  }) || /are you (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold/i.test(text);
+  const otp = [...document.querySelectorAll('input[autocomplete="one-time-code"]')].some(shown);
+  const code = otp || (!pw && /verification code|enter (the|your) code|one.?time (pass)?code|security code|we (sent|emailed|texted) (you )?a code|two.?step|two.?factor|authenticator/i.test(text));
+  const verify = /verify your email|confirm your email|check your (email|inbox)|verification (email|link)|activate your account|we('ve| have)? sent (you )?an? (email|link)/i.test(text);
+  const locked = /account (is |has been )?(locked|disabled|suspended)|too many (failed |unsuccessful |sign.?in |login )?attempts/i.test(text);
+  const errors = [];
+  const sel = '[role="alert"], [aria-live="assertive"], [data-automation-id*="error" i], [class*="error" i], [id*="error" i]';
+  for (const el of document.querySelectorAll(sel)) {
+    if (!shown(el)) continue;
+    const t = String(el.innerText || el.textContent || "").replace(/\s+/g, " ").trim().slice(0, 200);
+    if (t && !errors.includes(t)) errors.push(t);
+    if (errors.length >= 6) break;
+  }
+  return { pw, captcha, code, verify, locked, errors };
+}
+
+const FORM_JS = "(" + signinFormPage.toString() + ")()";
+const STATE_JS = "(" + signinStatePage.toString() + ")()";
+
+// One reading of the page after Sign In -> "gone" (no password box, nothing asked), "wait", or a
+// reason to hand over: "captcha" | "locked" | "code" | "verify" | "wrong".
+function verdict(s, baseErrors) {
+  if (!s || typeof s !== "object") return "wait";
+  if (s.captcha) return "captcha";
+  if (s.locked) return "locked";
+  if (s.code) return "code";
+  if (s.verify && !s.pw) return "verify";
+  const base = new Set(baseErrors || []);
+  const fresh = (s.errors || []).filter((e) => !base.has(e));
+  if (fresh.length && s.pw) return "wrong";
+  if (!s.pw) return "gone";
+  return "wait";
+}
+
+// ---------------------------------------------------------------------------- the steps
+const mark = (which) => `document.querySelector('[data-sj-signin="${which}"]')`;
+const centerJs = (which) => `(() => { const el = ${mark(which)}; if (!el) return null;
+  try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { el.scrollIntoView(); }
+  const r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height }; })()`;
+
+async function realClick(driver, which) {
+  const at = await capped(driver.evalJs(centerJs(which)), CALL_MS);
+  if (!at || at === TIMED_OUT || !(at.w > 0 && at.h > 0)) return false;
+  await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: at.x, y: at.y }), CALL_MS);
+  await capped(driver.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
+  await capped(driver.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 }), CALL_MS);
+  return true;
+}
+
+// Into a marked box: a real click, select all and delete, then the text one key at a time.
+async function typeInto(driver, which, text) {
+  if (!(await realClick(driver, which))) return false;
+  const focused = await capped(driver.evalJs(`(() => { const el = ${mark(which)}; if (!el) return false; el.focus();
+    try { el.select(); } catch (e) {} return document.activeElement === el; })()`), CALL_MS);
+  if (focused !== true) return false;
+  const mod = process.platform === "darwin" ? 4 : 2;
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: mod, commands: ["selectAll"] }), CALL_MS);
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: mod }), CALL_MS);
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }), CALL_MS);
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 }), CALL_MS);
+  // a box that kept text through that (a site's own key handling) is emptied the way a delete does
+  await capped(driver.evalJs(`(() => { const el = ${mark(which)}; if (!el || !String(el.value || "")) return;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "");
+    try { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); } catch (e) {} })()`), CALL_MS);
+  for (const ch of String(text)) {
+    const a = await capped(driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch }), CALL_MS);
+    if (a === TIMED_OUT) return false;
+    await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch }), CALL_MS);
+  }
+  return true;
+}
+
+// cred: { username, password }. o: { waitMs?, linkMs?, pollMs?, log? }.
+// -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "typing"
+async function signIn(driver, cred, o) {
+  o = o || {};
+  const t0 = Date.now();
+  const log = o.log || (() => {});
+  const done = (ok, why) => { log("saved sign-in: " + (ok ? "signed in" : why) + " in " + (Date.now() - t0) + "ms"); return { ok, why: ok ? "" : why, ms: Date.now() - t0 }; };
+  const u = String((cred && cred.username) || ""), p = String((cred && cred.password) || "");
+  if (!u || !p) return done(false, "no-form");
+  let f = await capped(driver.evalJs(FORM_JS), CALL_MS);
+  if (!f || f === TIMED_OUT) return done(false, "no-form");
+  if (f.captcha) return done(false, "captcha");
+  if (f.code) return done(false, "code");
+  // a Create Account page: to its own Sign In form (never Create Account)
+  if (f.kind === "create") {
+    if (!f.link || !(await realClick(driver, "link"))) return done(false, "no-form");
+    const until = Date.now() + (o.linkMs || LINK_MS);
+    do {
+      await sleep(o.pollMs || POLL_MS);
+      f = await capped(driver.evalJs(FORM_JS), CALL_MS);
+    } while ((!f || f === TIMED_OUT || f.kind !== "signin") && Date.now() < until);
+    if (!f || f === TIMED_OUT || f.kind !== "signin") return done(false, "no-form");
+    if (f.captcha) return done(false, "captcha");
+  }
+  if (f.kind !== "signin" || !f.pass || !f.user) return done(false, "no-form");
+  if (!(await typeInto(driver, "user", u))) return done(false, "typing");
+  if (!(await typeInto(driver, "pass", p))) return done(false, "typing");
+  // read back: the username itself, the password only by its length
+  const back = await capped(driver.evalJs(`(() => { const a = ${mark("user")}, b = ${mark("pass")};
+    return { user: a ? String(a.value || "") : "", n: b ? String(b.value || "").length : -1 }; })()`), CALL_MS);
+  if (!back || back === TIMED_OUT || back.user.trim() !== u.trim() || back.n !== p.length) return done(false, "typing");
+  const before = await capped(driver.evalJs(STATE_JS), CALL_MS);
+  const base = before && before !== TIMED_OUT ? before.errors : [];
+  if (f.submit) {
+    if (!(await realClick(driver, "submit"))) return done(false, "no-form");
+  } else {
+    // no button of its own (a form sent with Enter): Enter in the password box
+    await capped(driver.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }), CALL_MS);
+    await capped(driver.send("Input.dispatchKeyEvent", { type: "char", key: "Enter", text: "\r", unmodifiedText: "\r" }), CALL_MS);
+    await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }), CALL_MS);
+  }
+  const until = Date.now() + (o.waitMs || WAIT_MS);
+  let gone = 0;
+  while (Date.now() < until) {
+    await sleep(o.pollMs || POLL_MS);
+    const s = await capped(driver.evalJs(STATE_JS), CALL_MS);      // a navigation in between: read again
+    const v = verdict(s === TIMED_OUT ? null : s, base);
+    if (v === "gone") { if (++gone >= 2) return done(true, ""); continue; }
+    gone = 0;
+    if (v !== "wait") return done(false, v);
+  }
+  return done(false, "timeout");
+}
+
+// ---------------------------------------------------------------------------- the words
+// The bar's line when the saved sign-in did not get through (site: the company's name, else the
+// site's host). Each hands the page to the person.
+function failLine(site, why) {
+  const s = String(site || "").trim() || "this site";
+  switch (why) {
+    case "captcha": return s + " wants to check you're a person. Do that here, then press Autofill and I'll fill in the rest.";
+    case "code": return s + " sent you a code. Enter it here, then press Autofill and I'll fill in the rest.";
+    case "verify": return s + " wants you to verify your email first. Do that, then press Autofill and I'll fill in the rest.";
+    case "locked": return s + " says your account is locked. Sign in here once it's open again, and I'll update your saved sign-in.";
+    case "timeout":
+    case "typing": return "I couldn't finish signing in to " + s + ". Sign in here, then press Autofill and I'll fill in the rest.";
+    default: return "Your saved " + s + " password didn't work. Sign in here and I'll update it.";
+  }
+}
+const SIGNED_IN_LINE = "Signed in ✓";
+
+module.exports = { signIn, verdict, failLine, FORM_JS, STATE_JS, SIGNED_IN_LINE, signinFormPage, signinStatePage };

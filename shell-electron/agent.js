@@ -2486,7 +2486,35 @@ function createAgent(deps) {
     // or signs up before pressing Autofill. With the agent off (the shipped default) a sign-in,
     // create-account or verify-email wall stops the run at once: nothing typed, nothing pressed.
     const autofillOnly = (h) => !!opts.finish || !!auth(h).agentOff;
+    // (2026-12-02, the owner) a sign-in the person saved for this site (signin_vault.js): the shell
+    // signs in with it ONCE, with real keys, and the run carries on (SIGNED_IN); a wrong password,
+    // a captcha, a code or verify-email step hands the page over with its own line. No saved
+    // sign-in (null): the stop below, unchanged. The sign-in itself never reaches this file.
+    const savedTurn = async (wc, url) => {
+      if (!deps.savedSignin) return null;
+      let r = null;
+      try { r = await guard(deps.savedSignin(wc, url || where()), 45000, "saved sign-in"); }
+      catch (e) { if (e && e.stopped) throw e; r = null; }
+      if (!r) return null;
+      if (r.ok) {
+        dlog("autofill only", "signed in on " + hostOf(url || where()) + " with the saved sign-in");
+        feed.push("signin", SIGNED_IN_LINE, "with your saved sign-in", { state: "done" });
+        progress(recordId, "running", SIGNED_IN_LINE, { step: feed.step });
+        history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(signed in with the saved sign-in)"], results: ["signed in; continue"] });
+        pendingNudges.push("The app signed in to the person's own account on this site. Carry on with the application; never sign in, create an account or reset a password here.");
+        return SIGNED_IN;
+      }
+      const line = savedSigninLine(r.site || opts.company || r.host, r.why);
+      dlog("autofill only", "the saved sign-in on " + hostOf(url || where()) + " did not go through (" + r.why + "): handed over");
+      logStop("sign_in_wall", { reason: line });
+      feed.close();
+      feed.push("stop", "Your turn", "sign in", { state: "parked", detail: line });
+      progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url: url || where(), signin_failed: true });
+      return finish({ ok: false, reason: "sign-in", steps: history.length }, false);
+    };
     const signinStop = async (wc, v, url) => {
+      const saved = await savedTurn(wc, url);
+      if (saved) return saved;
       const line = autofillFirstLine(opts.company);
       const tgt = v && v.text ? (signinTarget(v.text) || buttonIndex(v.text, /^(sign ?in|log ?in) with\b/i)) : 0;
       if (tgt) await handLight(wc, tgt, "Sign in or create your account here");
@@ -2889,7 +2917,7 @@ function createAgent(deps) {
         else feed.mark("done", "no new mail; carrying on from the page");
       }
 
-      for (let step = 1; step <= MAX_STEPS; step++) {
+      stepLoop: for (let step = 1; step <= MAX_STEPS; step++) {
         feed.step = step;
         feed.page = page;
         feed.plan = plan; feed.cost = spent;
@@ -2968,7 +2996,7 @@ function createAgent(deps) {
         // Autofill only: a sign-in or create-account wall stops the run here, before the fill, the
         // site's notices or any model step look at it.
         const only = autofillOnly(hostOf(url)) || !!(await learnMail(hostOf(url))).agentOff;
-        if (only && (sig.blocker === "auth" || (await pageNow(wc)).wall)) return wallStop(wc, url);
+        if (only && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
 
         // 1. the deterministic engine first (not on a sign-in page: the portal account goes
         //    through the brain's placeholders, never the profile fill). At the first sign-in or
@@ -2993,7 +3021,7 @@ function createAgent(deps) {
           if (opts.finish || (await learnMail(h)).agentOff) {
             let wv = null;
             try { wv = await view(wc, null); } catch (e) { if (e && e.stopped) throw e; wv = null; }
-            return signinStop(wc, wv, url);
+            { const sv = await signinStop(wc, wv, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
           }
           await setResidence(wc, recordId);
           await learnMail(h);
@@ -3117,7 +3145,7 @@ function createAgent(deps) {
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
         runUrls.add(url);
         curV = v;
-        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) return signinStop(wc, v, url);
+        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         // (2026-11-19, iCIMS) A required upload box still empty: the application's own resume goes
         // in through the page's file box, else through its upload button's file chooser (the
         // debugger's), never as a question. Twice in vain and the run stops: a site problem.
@@ -3343,7 +3371,7 @@ function createAgent(deps) {
         }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
         // and a dialog can open a beat after the click (never a model step on a sign-in wall).
-        if (only && !forced && (await pageNow(wc)).wall) return wallStop(wc, url);
+        if (only && !forced && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         const nudges = pendingNudges.splice(0);
         const last = hashes.slice(-LOOP_WINDOW);
         const repeats = (h) => last.filter((x) => x === h).length;
@@ -3815,7 +3843,7 @@ function createAgent(deps) {
           }
           return stopped(reason, blockedMessage(reason, stillOpen(left, runAnswers, knownSeen)), { url, left });
         }
-        if (done && done.outcome === "await_email" && autofillOnly(hostOf(url))) return signinStop(wc, v, url);
+        if (done && done.outcome === "await_email" && autofillOnly(hostOf(url))) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         if (done && done.outcome === "await_email" && (await learnMail(hostOf(url)), !canRead(hostOf(url)))) {
           // (2026-12-01) no mailbox connected (assisted-only launch): nothing reads that mail, so
           // no wait for it; the person does the step on the page
@@ -3961,7 +3989,7 @@ function createAgent(deps) {
           // Account, Forgot or Reset password, or typing into a password box, is the person's
           if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index))) {
             dlog("step " + step + " autofill only: held " + a.op + " on [" + a.index + "]");
-            return signinStop(wc, v, url);
+            { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
           }
           // (2026-12-01, U.S. Bank) Forgot password whose mail goes to an inbox the app cannot
           // read: held, and the sign-in is handed to the person on the next step
@@ -4024,7 +4052,7 @@ function createAgent(deps) {
             dlog("step " + step + " settle: " + why + " in " + (Date.now() - t0) + " ms");
             // Autofill only: the click opened a sign-in or create-account wall (Workday's Sign In
             // dialog, its Create Account page): the stop comes now, not after another step
-            if (why === "wall") return wallStop(wc, url);
+            if (why === "wall") { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
             if (why === "navigated" || (wc.getURL() || "") !== before) { results[results.length - 1] += ", page changed"; break; }
           }
         }
@@ -4698,6 +4726,10 @@ const signinLine = (company) => (siteName(company) ? "Sign in to your " + siteNa
 // The saved password failed and only the person's own inbox gets the reset mail.
 const forgotLine = (email) => " If you don't know the password, use Forgot password: the email goes to " + String(email || "").trim() + ".";
 // Autofill fills applications only (2026-12-01): the line when it meets a sign-in wall.
+// (2026-12-02) a saved sign-in at a wall (main.js savedSignin, signin_auto.js): the run goes on
+const SIGNED_IN = Symbol("signed in with the saved sign-in");
+const SIGNED_IN_LINE = require("./signin_auto").SIGNED_IN_LINE;
+const savedSigninLine = (site, why) => require("./signin_auto").failLine(siteName(site) || site, why);
 const autofillFirstLine = (company) => "I can't sign in for you. Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill and I'll fill in the rest.";
 // A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
@@ -5524,5 +5556,5 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
-                   agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
+                   agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, savedSigninLine, SIGNED_IN, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };

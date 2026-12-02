@@ -1952,6 +1952,23 @@
             </div>
             <button class="btn btn-ghost btn-sm" id="setSetupOpen" type="button" data-i18n="aa.open">Open</button>
           </div>
+          <!-- (2026-12-02) Job-site sign-ins, desktop app only: the ones saved for Autofill to use
+               (site, username, last used, Remove; never a password), and one way to end every
+               job-site sign-in in the Browser. -->
+          <div class="set-row set-row-block" id="setSigninsRow" hidden>
+            <div class="set-row-t">
+              <div class="set-row-n" data-i18n="set.signinsTitle">Saved sign-ins</div>
+              <div class="set-row-d" id="setSigninsDesc" data-i18n="set.signinsDesc">Job sites I sign in to for you. Kept encrypted on this computer.</div>
+            </div>
+            <div class="si-list" id="setSigninsList"></div>
+          </div>
+          <div class="set-row" id="setSignoutRow" hidden>
+            <div class="set-row-t">
+              <div class="set-row-n" data-i18n="set.signoutTitle">Sign out of all job sites</div>
+              <div class="set-row-d" id="setSignoutDesc" data-i18n="set.signoutDesc">Ends every job site sign-in in the Browser. Saved sign-ins stay.</div>
+            </div>
+            <div class="si-acts" id="setSignoutActs"></div>
+          </div>
           <div class="set-row" id="setMailRow" hidden data-assisted-only>
             <div class="set-row-t">
               <div class="set-row-n" data-i18n="set.mailTitle">Mail to your SponsorJobs address</div>
