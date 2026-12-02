@@ -111,3 +111,21 @@ def test_the_grammar_is_right_in_every_language():
     assert en["fill.needsOne"] == "One for you: {q}. I've pointed to it."
     assert en["aa.sum.needsOne"] == "1 needs you"
     assert '"aa.sum.needsOne", "1 needs you"' in APP
+
+
+def test_a_job_page_with_side_widgets_is_the_job_page():
+    """(2026-12-02, Chewy) a job-alert box and a chat widget on a job page are not the application:
+    the page ends on its own Apply button ("This is the job page. Click Apply Now to start your
+    application"), and a chat widget's frame is never filled, walked or read."""
+    i = MAIN.index("async function openFrameSession(wc) {")
+    assert "sideFrame(" in MAIN[i:i + 2000]
+    got = _bar([["guideLine", [{"filled": 0, "ok": False, "reason": "not-a-form",
+                                "guide": {"where": "start", "needs": 0, "button": "Apply Now", "verified": 0}}]]])
+    assert got[0] == "This is the job page. Click Apply Now to start your application"
+    for p in (ROOT / "ui" / "static" / "locales").glob("*.json"):
+        d = json.loads(p.read_text(encoding="utf-8"))
+        assert "{b}" in d["fill.startHereBtn"], p.stem
+    core = (ROOT / "extension" / "autofill_core.js").read_text(encoding="utf-8")
+    assert "if (sideWidget(el)) return;" in core                 # never offered to the plan
+    assert "if (jobPageOnly()) return false;" in core            # whatever system runs the site
+

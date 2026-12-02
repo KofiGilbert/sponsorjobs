@@ -2173,6 +2173,7 @@
   "fill.doneNone": "Hier gibt es nichts Neues auszufüllen",
   "fill.reading": "Lese die Seite…",
   "fill.startHere": "Das ist die Stellenseite. Klicke auf Bewerben, um deine Bewerbung zu starten",
+  "fill.startHereBtn": "Das ist die Stellenseite. Klicke auf {b}, um deine Bewerbung zu starten",
   "fill.doneSome": "{f} von {t} ausgefüllt. {n} bleiben für dich",
   "fill.doneSomeOne": "{f} von {t} ausgefüllt. Eins bleibt für dich",
   "fill.needsAt": "Braucht dich: {q} ({i} von {n})",

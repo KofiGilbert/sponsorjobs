@@ -143,10 +143,25 @@
         if (!r) continue;
         let modal = d.getAttribute("aria-modal") === "true";
         try { modal = modal || (d.tagName === "DIALOG" && d.matches(":modal")); } catch (e) { /* old engine */ }
+        if (!modal && chatPanel(d, r, vw, vh)) continue;
         if (modal || r.width * r.height >= 0.2 * vw * vh) return d;
       }
     } catch (e) { /* never in the page's way */ }
     return null;
+  }
+  // (2026-12-02, Chewy's "Scout") a chat widget's panel: not modal, pinned off the page's centre,
+  // one or two boxes to type in and no file. It never blocks the page, so it is never "read".
+  function chatPanel(d, r, vw, vh) {
+    try {
+      if (r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2) return false;
+      const boxes = [...d.querySelectorAll("input, textarea, [contenteditable='true']")].filter((x) => {
+        const t = String(x.getAttribute("type") || "").toLowerCase();
+        if (t === "file") return true;
+        if (/^(hidden|submit|button|reset|image)$/.test(t)) return false;
+        const b = x.getBoundingClientRect(); return b.width > 0 && b.height > 0;
+      });
+      return boxes.length >= 1 && boxes.length <= 2 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
+    } catch (e) { return false; }
   }
   function headOf(m) {
     try {

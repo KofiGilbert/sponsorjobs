@@ -1165,6 +1165,13 @@ async function openFrameSession(wc) {
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       const d = await applyDecision(ctx.url, "");
       if (!d.fill) continue;                               // a prohibited board's frame: hands off
+      // (2026-12-02, Chewy's "Scout") a frame pinned beside the page (a chat widget) or in its
+      // footer is not the application: never filled, walked or read (its owner tagged, then
+      // judged by the top page's layout)
+      try {
+        if (await frames.tagOwner(cdp, ctx) && await wc.executeJavaScript(
+          `window.TailorAutofill && window.TailorAutofill.sideFrame ? window.TailorAutofill.sideFrame(${JSON.stringify(ctx.prefix)}) : false`, true)) continue;
+      } catch (e) { /* judged as before */ }
       try {
         await frames.injectEngine(cdp, ctx, autofillCore());
         await frames.evalIn(cdp, ctx, `(() => { if (document.getElementById("tailor-filled-css")) return;

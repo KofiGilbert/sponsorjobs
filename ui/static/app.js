@@ -1446,7 +1446,9 @@
     const first = ((r && r.left) || []).map((x) => (typeof x === "string" ? x : (x && x.label) || "")).find(Boolean);
     if (needs && first) return needsLine(needs, first);
     // (2026-12-01) the job page, the form not open yet: the pointer is on Apply, and the bar says so
-    if (!needs && !filled && g && g.where === "start") return T("fill.startHere", "This is the job page. Click Apply to start your application");
+    // (2026-12-02, Chewy) in the page's own words: "Click Apply Now to start your application"
+    if (!needs && !filled && g && g.where === "start") return g.button ? T("fill.startHereBtn", "This is the job page. Click {b} to start your application").replace("{b}", g.button)
+                                                                       : T("fill.startHere", "This is the job page. Click Apply to start your application");
     // (2026-12-02) nothing left: the page's own button in its own words (Save and Continue, Submit)
     if (!needs && filled && g && g.button && /^(next|submit)$/.test(g.where || "")) return allFilledLine(g.button);
     if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)

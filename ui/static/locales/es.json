@@ -2173,6 +2173,7 @@
   "fill.doneNone": "Nada nuevo que rellenar aquí",
   "fill.reading": "Leyendo la página…",
   "fill.startHere": "Esta es la página del empleo. Haz clic en Aplicar para empezar tu solicitud",
+  "fill.startHereBtn": "Esta es la página del empleo. Haz clic en {b} para empezar tu solicitud",
   "fill.doneSome": "{f} de {t} rellenados. Quedan {n} para ti",
   "fill.doneSomeOne": "{f} de {t} rellenados. Queda uno para ti",
   "fill.needsAt": "Te necesita: {q} ({i} de {n})",

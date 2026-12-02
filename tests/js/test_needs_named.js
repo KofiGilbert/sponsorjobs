@@ -129,6 +129,71 @@ const pointerOn = (page, id) => page.evaluate((id) => {
              "the caret stays where the person put it");
       await page.close();
     }
+    // ---- (2026-12-02, Chewy) a job page with a job-alert box and a chat widget: the job page ------
+    // Not a form; nothing needs the person; the end rests ON "Apply Now" in its own words; the
+    // alert email and the chat box are never offered, filled, outlined, or "read".
+    {
+      const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+      const told = [];
+      page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__")) told.push(JSON.parse(t.slice(12))); });
+      await page.goto("file://" + path.join(ROOT, "tests", "fixtures", "forms", "job_page_side_widgets.html"));
+      await page.evaluate(CORE); await page.evaluate(POINTER);
+      const js = (e) => page.evaluate(`(async () => (${e}))()`);
+      const T = "window.TailorAutofill";
+      const form = await js(`${T}.applicationForm()`);
+      const labels = (await js(`${T}.extractForm({})`)).map((f) => f.label);
+      const frames = await js(`${T}.crossOriginFrames()`);
+      const modal = await js(`${T}.siteModal()`);
+      const alertRef = await js(`${T}.fieldRef(document.getElementById('alertEmail'))`);
+      const marked = await js(`${T}.markNeeds(${JSON.stringify(alertRef)})`);
+      const { gate, end } = await js(END);
+      await page.waitForTimeout(900);
+      const st = await page.evaluate(() => { const s = window.TailorPointer.state(); const t = window.TailorPointer.target();
+        const on = ["applyTop", "applyBottom"].find((id) => { const r = document.getElementById(id).getBoundingClientRect(); return t && Math.abs(t.left - r.left) < 1 && Math.abs(t.top - r.top) < 1; });
+        return { label: s && s.label, on: on || "" }; });
+      const needs = await js(`${T}.needsList()`);
+      const clicked = await page.evaluate("window.__clicked || []");
+      const alertVal = await page.evaluate("document.getElementById('alertEmail').value + '|' + document.getElementById('chatBox').value");
+      await page.close();
+      assert(form === false, "a job page is not an application form");
+      assert(!labels.some((l) => /Email address|Ask anything/i.test(l)), "the alert box and the chat box are never offered " + JSON.stringify(labels));
+      assert(frames === 0 && modal === null, "the chat widget is not a window to read " + JSON.stringify({ frames, modal }));
+      assert(marked === false && needs.length === 0 && gate.needs === 0, "nothing needs the person " + JSON.stringify({ marked, needs, gate }));
+      assert(end.where === "start" && end.button === "Apply Now" && end.label === "Click Apply Now to start your application",
+             "the end is the job page's Apply Now, in its own words " + JSON.stringify(end));
+      assert(st.on && st.label === "Click Apply Now to start your application", "the pointer rests ON Apply Now " + JSON.stringify(st));
+      assert(!told.some((d) => d.n > 0), "the bar never hears a needs-you item " + JSON.stringify(told));
+      assert(clicked.length === 0 && alertVal === "|", "nothing pressed, nothing typed " + JSON.stringify({ clicked, alertVal }));
+    }
+
+    // ---- a real one-page application (name, email, resume, "Apply") still ends on its Submit -----
+    {
+      const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+      await page.setContent(`<h1>Made-up role</h1><form id="app" onsubmit="window.__sent=1; return false">
+        <div><label for="nm">Full name *</label><input id="nm" required></div>
+        <div><label for="em">Email *</label><input id="em" type="email" required></div>
+        <div><label for="cv">Resume *</label><input id="cv" type="file" required></div>
+        <button type="submit" id="go">Apply</button></form>
+        <div id="chat" role="dialog" aria-label="Helper" style="position:fixed;right:10px;bottom:10px;width:300px;height:300px;background:#fff">
+          <h3>Helper</h3><input id="ask" aria-label="Ask anything"><button>Send</button></div>`);
+      await page.evaluate(CORE); await page.evaluate(POINTER);
+      const js = (e) => page.evaluate(`(async () => (${e}))()`);
+      const form = await js("window.TailorAutofill.applicationForm()");
+      const labels = (await js("window.TailorAutofill.extractForm({})")).map((f) => f.label);
+      await page.fill("#nm", "Avery Example"); await page.fill("#em", "avery@example.com");
+      const tmp = path.join(require("os").tmpdir(), "sj-needs-named-cv.pdf");
+      fs.writeFileSync(tmp, "%PDF-1.4 made-up");
+      await page.setInputFiles("#cv", tmp);
+      fs.unlinkSync(tmp);
+      const { gate, end } = await js(END);
+      const sent = await page.evaluate("window.__sent || 0");
+      await page.close();
+      assert(form === true, "a real application form is a form");
+      assert(labels.some((l) => /Full name/.test(l)) && labels.some((l) => /Email/.test(l)) && !labels.some((l) => /Ask anything/.test(l)),
+             "its fields are offered, the chat box is not " + JSON.stringify(labels));
+      assert(gate.needs === 0 && end.where === "submit" && end.button === "Apply", "it rests on its Apply as the Submit " + JSON.stringify({ gate, end }));
+      assert(!sent, "never sent");
+    }
   } finally {
     await browser.close();
   }

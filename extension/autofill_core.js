@@ -132,6 +132,7 @@ function qsaSafe(sel, root) {
         if (d) continue;
         const src = norm(f.getAttribute && f.getAttribute("src"));
         if (/recaptcha|hcaptcha|captcha|turnstile|arkoselabs|challenges\.cloudflare/.test(src)) continue;
+        if (sidePanel(f)) continue;                      // a chat widget's frame, pinned beside the page
         const rect = f.getBoundingClientRect ? f.getBoundingClientRect() : {};
         if (rect.width > 40 && rect.height > 40) n++;
       }
@@ -527,6 +528,120 @@ function qsaSafe(sel, root) {
   // question on an application. On a job description page these are often the only inputs, and
   // a fill once typed the person's city into Amazon's job search. Never filled, never planned.
   const SITE_SEARCH_RE = /search (for )?jobs|job search|keyword|search by (title|keyword)|find (your next )?jobs?\b/i;
+  // ---- (2026-12-02, Chewy's job page) What is not the application: the site's widgets beside it --
+  // Kofi pressed Autofill on a job description page: it ended on "1 needs you: Enter Email
+  // address" (the "Get notified for similar jobs" box) and the pointer read the site's chat
+  // widget. Decided by the page's structure, never by a site's wording:
+  //   * a box inside the page's footer / aside landmarks, in a small group (a few boxes, no file);
+  //   * a box inside a panel pinned over the page that does not block it (not modal, off the
+  //     page's centre: a chat widget), holding one or two boxes and no file;
+  //   * on a job page (an Apply-to-start button outside any form, and only a few boxes on the
+  //     whole page, none a file): a small form (one or two boxes) with its OWN button that is not
+  //     an apply button (a job alert's Submit, a "Get Started").
+  // Such a box is never offered to the plan, never filled, never counted as needing the person.
+  const APPLY_START_RE = /^(apply|apply now|apply for (this )?(job|role|position)|apply online|start (your )?application|i'?m interested)$/i;
+  const SIDE_BTN_SEL = "button, input[type='submit'], input[type='button'], [role='button']";
+  const SIDE_FIELD_SEL = "input, textarea, select, [role='combobox'], [contenteditable='true']";
+  function sideWords(b) { return String((b && (b.innerText || b.value || b.getAttribute("aria-label"))) || "").replace(/\s+/g, " ").trim(); }
+  function sideBoxes(root) {
+    return qsaSafe(SIDE_FIELD_SEL, root).filter((el) => {
+      const t = String(el.getAttribute("type") || "").toLowerCase();
+      if (/^(hidden|submit|button|reset|image)$/.test(t)) return false;
+      if (t === "file") return true;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  }
+  const smallGroup = (root, most) => { const b = sideBoxes(root); return b.length <= most && !b.some((x) => /^file$/i.test(x.getAttribute("type") || "")); };
+  // the landmark or pinned panel ``el`` sits in, when it is beside the page (not the application)
+  function sidePanel(el) {
+    if (!el || !el.closest) return null;
+    const lm = el.closest("footer, aside, [role='contentinfo'], [role='complementary']");
+    if (lm) return lm;
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    for (let n = el, i = 0; n && n.nodeType === 1 && i < 40; i++) {
+      if (n === document.body || n === document.documentElement) break;
+      let pos = "";
+      try { pos = getComputedStyle(n).position; } catch (e) { pos = ""; }
+      if (pos === "fixed") {
+        if (n.getAttribute("aria-modal") === "true") return null;
+        try { if (n.tagName === "DIALOG" && n.matches(":modal")) return null; } catch (e) { /* old engine */ }
+        const r = n.getBoundingClientRect();
+        const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
+        return centre ? null : n;
+      }
+      n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
+    }
+    return null;
+  }
+  // the page's Apply-to-start button outside any form, and whether the page has only a few boxes
+  // (memoised for a moment: extractForm asks once per box)
+  let _jobSig = null;
+  function jobSignals() {
+    const now = Date.now();
+    if (_jobSig && now - _jobSig.at < 300) return _jobSig;
+    let start = null;
+    for (const b of qsaDeep("a, " + SIDE_BTN_SEL)) {
+      // the page's own Apply, in its content: never one inside a form, a menu or the footer
+      if (!APPLY_START_RE.test(sideWords(b)) || (b.closest && b.closest("form, header, nav, footer"))) continue;
+      const r = b.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) { start = b; break; }
+    }
+    let few = false;
+    if (start) {
+      const boxes = [];
+      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !sidePanel(el)) boxes.push(el);
+      few = boxes.length <= 3 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
+    }
+    _jobSig = { at: now, start, few };
+    return _jobSig;
+  }
+  // the small group a box belongs to: its form, else the nearest wrapper that holds a button
+  function boxGroup(el) {
+    const f = el.form || (el.closest && el.closest("form"));
+    if (f) return f;
+    for (let n = el.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+      if (qsaSafe(SIDE_BTN_SEL, n).some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })) return n;
+    }
+    return null;
+  }
+  function sideForm(el) {
+    const sig = jobSignals();
+    if (!sig.start || !sig.few) return false;
+    const g = boxGroup(el);
+    if (!g || g.contains(sig.start) || !smallGroup(g, 2)) return false;
+    const btns = qsaSafe(SIDE_BTN_SEL, g).filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    // its own button moves an application on (Apply, Next, Continue): then it is a step of one
+    return btns.length > 0 && !btns.some((b) => /\bappl(y|ication)\b|^(next|continue)\b/i.test(sideWords(b)));
+  }
+  /** A box that belongs to a site widget beside the application, never to the application. */
+  function sideWidget(el) {
+    if (!el) return false;
+    const p = sidePanel(el);
+    if (p && smallGroup(p, p.matches && p.matches("footer, aside, [role='contentinfo'], [role='complementary']") ? 3 : 2)) return true;
+    return sideForm(el);
+  }
+  /** A button of such a widget (its Submit, its Send): never the page's Submit or Next. */
+  function sideButton(b) {
+    if (!b || !b.closest || APPLY_START_RE.test(sideWords(b))) return false;    // the page's own Apply
+    let g = b.form || b.closest("form");
+    if (!g) {
+      for (let n = b.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+        const k = sideBoxes(n).length;
+        if (k) { if (k <= 2) g = n; break; }                 // its own small group, never the whole page
+      }
+    }
+    if (!g) return !!sidePanel(b);
+    const boxes = sideBoxes(g);
+    return boxes.length > 0 && boxes.every(sideWidget);
+  }
+  /** A frame (by the shell's data-sj-frame tag) pinned beside the page or in its footer: a chat
+   * widget's frame, never walked or counted as the application's. */
+  function sideFrame(prefix) {
+    const f = qsaDeep("iframe[data-sj-frame], frame[data-sj-frame]").find((x) => x.getAttribute("data-sj-frame") === String(prefix));
+    return !!(f && sidePanel(f));
+  }
+
   function siteSearch(el) {
     if (!el || !el.closest) return false;
     if (el.closest('[role="search"], search, header, nav')) return true;
@@ -547,6 +662,9 @@ function qsaSafe(sel, root) {
   const PERSON_FIELD_RE = /e-?mail|phone|mobile|first name|last name|full name|legal name|\bname\b|resume|\bcv\b/i;
   function applicationForm() {
     return withRoots(() => {
+      // (2026-12-02, Chewy) a job page: its Apply button outside any form and no box of the
+      // application on it (only a job alert's, a chat's): not a form, whatever system runs the site
+      if (jobPageOnly()) return false;
       if (recipeFor()) return true;
       if (hasResumeUpload()) return true;
       // The page footer (a "get job alerts" email box, the site's language picker) is not an
@@ -561,6 +679,17 @@ function qsaSafe(sel, root) {
       if (fields.some((f) => ["radio", "select", "textarea", "file"].includes(f.type))) return true;
       return fields.filter((f) => f.type !== "checkbox").length >= 2;
     });
+  }
+  function jobPageOnly() {
+    if (!jobSignals().start) return false;
+    for (const r of searchRoots()) {
+      for (const el of sideBoxes(r)) {
+        if (el.closest("[role='search'], search, header, nav") || siteSearch(el)) continue;
+        if (/^file$/i.test(el.getAttribute("type") || "")) return false;
+        if (!sideWidget(el)) return false;
+      }
+    }
+    return true;
   }
   // The site's own button to start the application, for the "press Apply first" message.
   function applyButtonLabel() {
@@ -1879,6 +2008,7 @@ function qsaSafe(sel, root) {
       if (["radio", "hidden", "submit", "button", "reset", "password", "image"].includes(raw)) return;
       if (isWidgetInput(el)) return;                                         // listed below as a widget
       if (siteSearch(el)) return;                                            // the site's job search
+      if (sideWidget(el)) return;                                            // a job alert box, a chat widget
       if (raw === "file" && siteParseBox(el)) return;                        // the site's own "Autofill from resume"
       if (onlyEmpty && raw !== "file" && raw !== "checkbox" && String(el.value || "").trim()
           && !/^(select|choose|--|please)/i.test(String(el.value))) return;
@@ -4947,7 +5077,7 @@ function qsaSafe(sel, root) {
   const _needsSuggest = new Map();       // ref -> the suggestion for it (an acknowledgement), never committed
   function markNeeds(ref, suggest) {
     const el = elByRef(ref);
-    if (!el || filledNow(el)) return false;
+    if (!el || filledNow(el) || sideWidget(el)) return false;
     if (suggest) _needsSuggest.set(ref, String(suggest).slice(0, 120));
     try { glow(el, false); } catch (e) { return false; }
     if (!_needs.includes(ref)) _needs.push(ref);
@@ -5085,7 +5215,7 @@ function qsaSafe(sel, root) {
     let sub = qsaDeep(".tailor-submit-hint")[0];
     if (!sub) {                       // no recipe for this site: the page's own Submit by its words
       const cands = qsaDeep("button, input[type='submit'], [role='button'], a").filter((b) => shown(b)
-        && SUBMIT_WORDS.test(buttonWords(b)));
+        && SUBMIT_WORDS.test(buttonWords(b)) && !sideButton(b));
       sub = cands[cands.length - 1] || null;
       if (sub) { injectStyle(); try { sub.classList.add("tailor-submit-hint"); } catch (e) { /* fine */ } }
     }
@@ -5099,7 +5229,7 @@ function qsaSafe(sel, root) {
     if (nx && /^apply\b/i.test(buttonWords(nx))) nx = null;
     if (!nx) {
       const cands = qsaDeep("button, input[type='submit'], input[type='button'], [role='button'], a").filter((b) => shown(b)
-        && NEXT_WORDS.test(buttonWords(b)));
+        && NEXT_WORDS.test(buttonWords(b)) && !sideButton(b));
       nx = cands[cands.length - 1] || null;
     }
     return nx ? { el: nx, words: buttonWords(nx) || "Next", kind: "next" } : null;
@@ -5115,7 +5245,7 @@ function qsaSafe(sel, root) {
     // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
     // the START of the application, not its Submit: never "Your turn: check and submit" there
     const start = b.kind === "submit" && startNotSubmit(sub);
-    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = START_LABEL; }
+    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = startLabel(b.words); }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);
     try { window.TailorPointer && window.TailorPointer.at(sub, label, { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
@@ -5123,6 +5253,8 @@ function qsaSafe(sel, root) {
     return sub;
   }
   const START_LABEL = "Click Apply to start your application";
+  // the page's own words for it ("Click Apply Now to start your application")
+  function startLabel(words) { return words && APPLY_START_RE.test(words) ? "Click " + words + " to start your application" : START_LABEL; }
   // An Apply-worded button with no application field anywhere on the page (a job description
   // page): the form is not open yet. A field is a shown text box, text area, list, choice or file
   // box that is not a site search box or part of the site's header.
@@ -5137,6 +5269,7 @@ function qsaSafe(sel, root) {
       const type = String(el.getAttribute("type") || "").toLowerCase();
       if (/^(hidden|submit|button|reset|image|search)$/.test(type)) return false;
       if (el.closest && el.closest("[role='search'], header, nav")) return false;
+      if (sideWidget(el)) return false;                 // a job alert box, a chat widget
       return true;
     });
     return fields.length === 0;
@@ -5343,7 +5476,7 @@ function qsaSafe(sel, root) {
     if (list.length) { _needsAt = -1; const r = await needsStep(1); return { where: "needs", n: list.length, label: r.label, ref: r.ref }; }
     stopNeedsWatch();
     const sub = await restOnSubmit((b) => "Check it, then press " + b.words);
-    if (sub && sub.__sjStart) return { where: "start", n: 0, label: START_LABEL };
+    if (sub && sub.__sjStart) return { where: "start", n: 0, label: startLabel(sub.__sjWords), button: sub.__sjWords || "" };
     if (sub) return { where: sub.__sjKind === "next" ? "next" : "submit", n: 0, button: sub.__sjWords || "" };
     return { where: "none", n: 0 };
   }
@@ -5733,7 +5866,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    siteModal, readModal, flash, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
+    siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, pointNeeds, allDone,
   };
