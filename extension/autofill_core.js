@@ -5313,7 +5313,12 @@ function qsaSafe(sel, root) {
     doc.addEventListener("click", (e) => {
       try {
         if (e.isTrusted) return;                            // the person's own click (or a real one)
-        if (submitLike(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); window.__sjClickStopped = (window.__sjClickStopped || 0) + 1; }
+        const sb = submitLike(e.target);
+        // (2026-12-02, U.S. Bank) a job page's "Apply" with no form on the page STARTS the
+        // application and sends nothing: blocking it held the finishing agent on the job page
+        // for 34 s (three swallowed presses, then a hunt for another way in).
+        if (sb && startNotSubmit(sb)) return;
+        if (sb) { e.preventDefault(); e.stopImmediatePropagation(); window.__sjClickStopped = (window.__sjClickStopped || 0) + 1; }
       } catch (err) { /* fine */ }
     }, true);
     return true;

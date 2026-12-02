@@ -418,10 +418,19 @@ async function run(o) {
     await page.waitForTimeout(500);
     const st = await page.evaluate("window.TailorPointer.state()");
     const outlined = await page.evaluate("!!document.querySelector('#apply.tailor-submit-hint')");
+    // (2026-12-02, U.S. Bank) the Submit guard lets the agent's own press of a START Apply through
+    const startPress = await page.evaluate(`(() => { window.TailorAutofill.armSubmitGuard(); let hit = 0;
+      document.querySelector("#apply").addEventListener("click", () => { hit++; });
+      document.querySelector("#apply").click(); return { hit, stopped: window.__sjClickStopped || 0 }; })()`);
     await page.setContent(`<form><label>Full name <input id="n" type="text" value="Avery Example"></label><button id="apply2">Apply</button></form>`);
     await page.evaluate(CORE); await page.evaluate(POINTER);
     const end2 = await page.evaluate("(async () => window.TailorAutofill.guideEnd())()");
+    const formPress = await page.evaluate(`(() => { document.__sjSubmitGuard = false; window.TailorAutofill.armSubmitGuard(); let hit = 0;
+      document.querySelector("#apply2").addEventListener("click", () => { hit++; });
+      document.querySelector("#apply2").click(); return { hit, stopped: window.__sjClickStopped || 0 }; })()`);
     await b.close();
+    assert(startPress.hit === 1 && startPress.stopped === 0, "the job page's Apply is not blocked as Submit " + JSON.stringify(startPress));
+    assert(formPress.hit === 0 && formPress.stopped === 1, "a form's own Apply is still never pressed for the person " + JSON.stringify(formPress));
     assert(end.where === "start" && st && st.label === "Click Apply to start your application", "job page: start, not submit " + JSON.stringify([end, st]));
     assert(!outlined, "Apply on a job page is not outlined as Submit");
     assert(end2.where === "submit", "a form's own Apply still rests as Submit " + JSON.stringify(end2));
