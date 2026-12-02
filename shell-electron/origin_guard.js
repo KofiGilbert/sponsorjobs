@@ -47,6 +47,15 @@ function guardIpc(ipcMain, server, onRefused) {
     if (!isFromApp(event, server)) { refuse(channel, event); return undefined; }
     return fn(event, ...args);
   });
+  // (2026-12-02) The one message that comes from the Browser pane rather than the app's page: its
+  // preload (pane_preload.js) telling of a sign-in. ``accept(event)`` decides the sender (main.js:
+  // the pane's own webContents, its top frame); anything else is refused like any other.
+  ipcMain.onFrom = (channel, accept, fn) => on(channel, (event, ...args) => {
+    let ok = false;
+    try { ok = !!accept(event); } catch (e) { ok = false; }
+    if (!ok) { refuse(channel, event); return undefined; }
+    return fn(event, ...args);
+  });
   return ipcMain;
 }
 

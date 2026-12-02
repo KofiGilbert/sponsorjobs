@@ -1,0 +1,54 @@
+"""Job-site sign-ins (2026-12-02, the owner): stay signed in across restarts, and saved sign-ins.
+
+Two node scripts do the work (made-up values only):
+
+* tests/js/test_remember_signins.js: the session cookies kept encrypted and put back with their
+  flags, with no expiry of our own, following the site's own changes and sign-outs, cleared by
+  "Sign out of all job sites"; the saved sign-ins encrypted on disk with no password in the
+  Settings list; and, in headless Chromium on tests/fixtures/forms/workday_signin_saved.html, the
+  saved sign-in itself (Workday's Create Account page, its own Sign In link, real keys, its
+  click_filter Sign In), one try and a handover on a wrong password, a code, a locked account or a
+  verify-email step, a captcha left untouched, never Forgot or Create Account, the honeypot never
+  typed in, the agent's view hiding the password, and the pane's preload noticing only a sign-in.
+* tests/js/test_saved_signin_agent.js: the finishing agent at a sign-in wall: none saved, the #389
+  line word for word; saved, "Signed in" and the run carries on; failed, one try and an honest line.
+"""
+from __future__ import annotations
+
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+needs_node = pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+
+
+def _run(name: str, ok: str) -> str:
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / name)], capture_output=True, text=True, timeout=240)
+    assert out.returncode == 0, (out.stdout[-2000:] + out.stderr[-3000:])
+    assert ok in out.stdout
+    return out.stdout
+
+
+@needs_node
+def test_sessions_vault_and_the_saved_signin_on_the_page():
+    _run("test_remember_signins.js", "remember signins ok")
+
+
+@needs_node
+def test_the_finishing_agent_signs_in_once_or_hands_over():
+    _run("test_saved_signin_agent.js", "saved signin agent ok")
+
+
+def test_no_password_leaves_the_shell():
+    """The sign-in stays in the main process: the agent file never touches the vault, the engine
+    is never posted a password, and debug lines name the host and the outcome only."""
+    agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    assert "require(\"./signin_vault\")" not in agent and "vault.get(" not in agent
+    for line in main.splitlines():
+        if "postApp(" in line or "debugLine(" in line or "console." in line:
+            assert "password" not in line.lower() or "postApp" not in line, line
+            assert "cred." not in line and "p.password" not in line and "p.username" not in line, line

@@ -1794,6 +1794,37 @@
       say({ line: T("bb.siteRefused", "The site did not take it yet. Check the page for what it asks"), tone: "wall" });
     });
   }
+  // (2026-12-02) Saved sign-ins: the person signed in on a job site in the Browser and it worked.
+  // Asked ONCE on the bar (the Orb's bubble mirrors it): Save, Not now, Never for this site. The
+  // sign-in itself never comes to this page; only the site's host. Out of sight, a toast with Save.
+  if (window.tailorShell && window.tailorShell.onSigninOffer) {
+    window.tailorShell.onSigninOffer((d) => {
+      if (!d || !d.host) return;
+      const ctx = d.recordId != null && FILL_CTX.id != null && String(FILL_CTX.id) === String(d.recordId) ? FILL_CTX
+        : (LAST_CTX && d.recordId != null && String(LAST_CTX.id) === String(d.recordId) ? LAST_CTX : null);
+      const co = d.site || (ctx && ctx.company) || "";
+      const line = (d.update ? T("signins.update", "Update your saved sign-in for {s}?")
+                             : T("signins.offer", "Save this sign-in for {s}? Next time I'll sign in for you")).replace("{s}", co || d.host);
+      const answer = async (choice) => {
+        say(null);
+        let r = null;
+        try { r = await window.tailorShell.signinDecide(d.host, choice, co); } catch { r = null; }
+        if (choice !== "save") return;
+        if (!r || !r.ok) { say({ line: T("signins.saveFail", "Couldn't save that sign-in on this computer"), tone: "wall" }); return; }
+        const done = d.update ? T("signins.updated", "Updated. Next time I'll sign in with it") : T("signins.saved", "Saved. Next time I'll sign in for you");
+        say({ line: done });
+        setTimeout(() => { const b = $("#bbFill"); if (b && (b.textContent || "").startsWith(done)) say(null); }, 5000);
+      };
+      GUIDE_MSG = null;
+      const bar = $("#bbFill");
+      say({ line, whole: true, actions: [{ label: T("signins.save", "Save"), primary: true, fn: () => answer("save") },
+                                         { label: T("signins.notNow", "Not now"), fn: () => answer("later") },
+                                         { label: T("signins.never", "Never for this site"), fn: () => answer("never") }] });
+      if (bar && bar.offsetParent !== null) return;
+      toast(line, { label: T("signins.save", "Save"), run: () => answer("save") }, 15000);
+    });
+  }
+
   // (2026-11-26, owner decision) a page that only asks for an email first: asked once per site
   function emailStepSay(info) {
     const es = info.email_step || {};
@@ -12946,6 +12977,7 @@
     renderNotify();
     renderMemory();
     renderMailRow();
+    renderSignins();
   }
   function closeSettings() { if (setModal) setModal.hidden = true; ntStopPoll(); }
 
@@ -12962,6 +12994,66 @@
   $("#setAnswersOpen")?.addEventListener("click", () => { closeSettings(); openAnswers("settings"); });
   $("#setSetupOpen")?.addEventListener("click", () => { closeSettings(); openApplySetup({ origin: "settings" }); });
   $("#setMailOpen")?.addEventListener("click", () => { closeSettings(); IB_FROM = "settings"; navTo("inbox"); });
+  // ---- (2026-12-02) Saved sign-ins (desktop app only): site, username, last used and Remove for
+  // each one Autofill signs in with (never a password), and "Sign out of all job sites", asked in
+  // the row itself, never a dialog. ----
+  async function renderSignins() {
+    const row = $("#setSigninsRow"), out = $("#setSignoutRow");
+    const sh = window.tailorShell;
+    if (!row || !out || !sh || !sh.signinsList) return;
+    row.hidden = false; out.hidden = false;
+    signoutIdle();
+    const list = $("#setSigninsList");
+    let r = null;
+    try { r = await sh.signinsList(); } catch { r = null; }
+    list.innerHTML = "";
+    if (r && r.available === false) {
+      list.innerHTML = `<div class="si-empty">${esc(T("set.signinsNoKey", "Your computer's keychain is not available, so sign-ins cannot be saved here."))}</div>`;
+      return;
+    }
+    const items = (r && r.items) || [];
+    if (!items.length) {
+      list.innerHTML = `<div class="si-empty">${esc(T("set.signinsEmpty", "None yet. Sign in to a job site in the Browser and I'll offer to save it."))}</div>`;
+      return;
+    }
+    const day = (ts) => { try { return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" }); } catch { return ""; } };
+    for (const it of items) {
+      const el = document.createElement("div");
+      el.className = "si-item";
+      const used = it.last_used ? T("set.signinsUsed", "Used {d}").replace("{d}", day(it.last_used)) : T("set.signinsNotUsed", "Not used yet");
+      el.innerHTML = `<div class="si-who"><div class="si-site">${esc(it.site || it.host)}</div><div class="si-user">${esc(it.username)}</div></div>`
+        + `<div class="si-used">${esc(used)}</div>`
+        + `<button class="btn btn-ghost btn-sm" type="button">${esc(T("set.signinsRemove", "Remove"))}</button>`;
+      el.querySelector("button").addEventListener("click", async (e) => {
+        e.currentTarget.disabled = true;
+        try { await sh.signinRemove(it.host); } catch { /* the list below says what is left */ }
+        toast(T("set.signinsRemoved", "Removed"));
+        renderSignins();
+      });
+      list.appendChild(el);
+    }
+  }
+  function signoutIdle() {
+    const acts = $("#setSignoutActs"), desc = $("#setSignoutDesc");
+    if (!acts || !desc) return;
+    desc.textContent = T("set.signoutDesc", "Ends every job site sign-in in the Browser. Saved sign-ins stay.");
+    acts.innerHTML = `<button class="btn btn-ghost btn-sm" type="button">${esc(T("set.signoutBtn", "Sign out"))}</button>`;
+    acts.querySelector("button").addEventListener("click", signoutAsk);
+  }
+  function signoutAsk() {
+    const acts = $("#setSignoutActs"), desc = $("#setSignoutDesc");
+    desc.textContent = T("set.signoutAsk", "Sign out of every job site now?");
+    acts.innerHTML = `<button class="btn btn-ghost btn-sm" type="button" data-a="no">${esc(T("set.signoutNo", "Cancel"))}</button>`
+      + `<button class="btn btn-primary btn-sm" type="button" data-a="yes">${esc(T("set.signoutBtn", "Sign out"))}</button>`;
+    acts.querySelector('[data-a="no"]').addEventListener("click", signoutIdle);
+    acts.querySelector('[data-a="yes"]').addEventListener("click", async (e) => {
+      e.currentTarget.disabled = true;
+      let r = null;
+      try { r = await window.tailorShell.signOutAllSites(); } catch { r = null; }
+      signoutIdle();
+      toast(r && r.ok ? T("set.signoutDone", "Signed out of all job sites") : T("aa.fail", "Couldn't do that, try again."));
+    });
+  }
   async function renderMailRow() {
     const row = $("#setMailRow");
     if (!row || APPLY_AGENT) return;
