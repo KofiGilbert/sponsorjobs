@@ -148,8 +148,9 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .act-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #ffffff; }
 /* (2026-12-02) the fill's trail: three lines at most, the finished ones faded with a tick, the one
    now bold; a steady width so the bubble does not jump as the words change */
-.orb-bubble .bb-fill.is-trail { justify-content: flex-start; }
-.orb-bubble .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 100%; min-width: 230px; max-width: 320px;
+.orb-bubble .bb-fill.is-trail { justify-content: flex-start; flex-wrap: nowrap; align-items: flex-end; }
+.orb-bubble .bb-fill .bb-tr-act { flex: 0 0 auto; padding: 2px 9px; font-size: 11.5px; }
+.orb-bubble .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-width: 230px; max-width: 320px;
   display: flex; flex-direction: column; gap: 2px; text-align: left; }
 .orb-bubble .bb-tr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orb-bubble .bb-tr.is-done { color: rgba(255, 255, 255, .7); font-weight: 450; }

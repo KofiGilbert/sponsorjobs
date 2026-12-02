@@ -1417,7 +1417,8 @@
     const before = [...bar.querySelectorAll(".bb-tr-tx")].map((x) => x.textContent);
     bar.innerHTML = "";
     bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack", "is-trail");
-    if (Array.isArray(m.trail) && m.trail.length) { trailDraw(bar, m.trail, before); return; }
+    if (m.agentInfo) { AGENT_BAR_AT = Date.now(); aaAgentBar(m.agentInfo); return; }   // the agent's own line, in its turn
+    if (Array.isArray(m.trail) && m.trail.length) { trailDraw(bar, m.trail, before, m.actions); return; }
     if (!m.line) { bar.hidden = true; return; }
     // (2026-11-26, the owner) one short line: a longer one keeps its first sentence, the whole
     // of it goes under Details
@@ -1449,7 +1450,7 @@
   }
   // The trail on the bar (the Orb's bubble copies it): at most three lines, oldest first; a line
   // that is new since the last drawing fades in (not under reduced motion: styles.css, orb.css).
-  function trailDraw(bar, lines, before) {
+  function trailDraw(bar, lines, before, actions) {
     const ol = document.createElement("ol");
     ol.className = "bb-trail";
     for (const l of lines.slice(-3)) {
@@ -1467,13 +1468,43 @@
       ol.appendChild(li);
     }
     bar.appendChild(ol);
+    // the run's Stop, small, beside the trail (the agent finishing); never a step count or the job
+    for (const a of actions || []) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "btn btn-sm btn-ghost bb-tr-act"; b.textContent = a.label;
+      b.addEventListener("click", a.fn); bar.appendChild(b);
+    }
     bar.classList.add("is-trail");
     bar.hidden = false;
   }
   // var: say() may run before this line is reached (hoisted as undefined, never a TDZ error)
   var FILL_TRAIL = window.FillTrail ? window.FillTrail.createTrail({
-    render: (v) => (v && Array.isArray(v.lines) ? sayNow({ trail: v.lines }) : sayNow(v ? v.msg : null)),
+    render: (v) => {
+      if (v && Array.isArray(v.lines)) { sayNow({ trail: v.lines, actions: TRAIL_ACTIONS }); return; }
+      TRAIL_ACTIONS = null;
+      sayNow(v ? v.msg : null);
+    },
   }) : null;
+  var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
+  var AGENT_TRAIL_KEY = "";
+  // (2026-12-02) the finishing agent's steps on the trail: its newest step in at most 8 words, each
+  // at least 2 s like the walk's sections. True when it took the line.
+  function agentTrail(info) {
+    if (!FILL_TRAIL || !info.finish || info.state !== "running") return false;
+    const ev = feedLast(info.activity && info.activity.events);
+    const raw = ev ? String(ev.verb || "") + (ev.summary ? " " + ev.summary : "") : String(info.message || "");
+    const words = raw.replace(/[.\s]+$/, "").split(/\s+/).filter(Boolean);
+    const text = words.slice(0, 8).join(" ");
+    if (!text) return true;
+    const key = "agent:" + (ev ? String(ev.at || "") + ":" + text : text);
+    if (key === AGENT_TRAIL_KEY) return true;             // the same step told again (a feed refresh)
+    AGENT_TRAIL_KEY = key;
+    TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop
+      ? [{ label: T("aa.stop", "Stop"), fn: () => { try { window.tailorShell.agentStop(); } catch { /* fine */ } } }] : null;
+    trailChat({ op: "step", kind: "agent" }, key, text);
+    FILL_TRAIL.step(key, text);
+    return true;
+  }
   var AGENT_BAR_AT = 0;                  // the apply agent's own live line holds the bar meanwhile
   // A trail step in the person's language: shell-electron/guided.js sends what it is, not words.
   function trailText(tr) {
@@ -1494,6 +1525,7 @@
     const text = trailText(tr);
     trailChat(tr, key, text);
     if (!FILL_TRAIL || Date.now() - AGENT_BAR_AT < 15000) return;
+    if (tr.kind === "read" && tr.op !== "done") TRAIL_ACTIONS = null;
     if (tr.op === "done") FILL_TRAIL.done(key, text); else FILL_TRAIL.step(key, text);
   }
   // The same steps in the main chat, kept: a checklist like the resume builder's (bmStepsHTML),
@@ -1863,10 +1895,12 @@
       // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
       if (info.trail) { trailOn(info); return; }
       if (info.agent) {
-        // the agent's own live line takes the bar: a trail on it stops (its chat checklist stays)
-        AGENT_BAR_AT = Date.now();
-        if (FILL_TRAIL && FILL_TRAIL.busy()) FILL_TRAIL.reset();
-        aaAgentBar(info);
+        // (2026-12-02) the agent finishing after Autofill tells its steps through the same trail
+        // (no job title, no step count in the bubble); anything else it says waits for the trail
+        if (!agentTrail(info)) {
+          if (FILL_TRAIL && FILL_TRAIL.busy()) FILL_TRAIL.end({ agentInfo: info });
+          else { AGENT_BAR_AT = Date.now(); aaAgentBar(info); }
+        }
         // (2026-11-26) sent: the line says so for a moment, then the bar clears
         if (info.state === "submitted") {
           GUIDE_MSG = null;
@@ -15213,7 +15247,8 @@
           e.target.disabled = true;
           try { window.tailorShell.agentGuideNext(); } catch { /* the field stays outlined */ }
         });
-        btn(T("aa.agent.skipJob", "Skip this job"), "btn-ghost bb-skip", () => { try { window.tailorShell.agentStop(); } catch {} });
+        // (2026-12-02) after Autofill there is no job to skip: the needs line's own Previous / Next / Done
+        if (!info.finish) btn(T("aa.agent.skipJob", "Skip this job"), "btn-ghost bb-skip", () => { try { window.tailorShell.agentStop(); } catch {} });
       }
     } else if ((info.state === "ask" || info.state === "parked") && info.ask) {
       // The agent needs answers. One question shows the page's choices as buttons plus a box.

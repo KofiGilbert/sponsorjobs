@@ -1,0 +1,190 @@
+// The finish after Autofill and the fields the walk handed to the person (2026-12-02, U.S. Bank's
+// Workday "My Information": the walk handed "How Did You Hear About Us?" over after its two tries;
+// the finishing agent then typed into it, opened it, picked in it and pressed Save and Continue
+// three times for 24 steps, and ended on its own ask with "Skip this job"). Under node with a fake
+// pane and a fake brain; run by tests/test_finish_handed.py.
+//   1. finish.js: a page whose only empty field is a handed one sends no agent at all, and more
+//      pages are no reason while one is empty;
+//   2. a finish run on a page with a handed field: no action of any kind reaches that field, no
+//      Next / Save and Continue is pressed, the run hands back ("needs-you", handed) at once, and
+//      never asks with "Skip this job";
+//   3. one try cap per field across the walk and the agent: the walk's one failed try plus the
+//      agent's one = two, then the field is the person's (and its note is kept for later walks);
+//   4. no Next while a required field the agent could fill is still empty; a filled box is never
+//      typed into again.
+"use strict";
+const os = require("os");
+const fs = require("fs");
+const path = require("path");
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), "sj-finish-"));
+process.env.TMPDIR = TMP;
+process.env.SJ_AGENT_PANE_MS = "300";
+process.env.SJ_AGENT_FILL_MS = "300";
+process.env.SJ_AGENT_RETRY_MS = "20";
+const ROOT = path.join(__dirname, "..", "..");
+const { createAgent, fieldQuestion } = require(path.join(ROOT, "shell-electron", "agent.js"));
+const finishRules = require(path.join(ROOT, "shell-electron", "finish.js"));
+const guided = require(path.join(ROOT, "shell-electron", "guided.js"));
+const assert = (c, m) => { if (!c) throw new Error(m); };
+
+const HEAR_Q = "How Did You Hear About Us?";
+const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/apply/applyManually";
+const OPTS = ["Associations", "Event/Conference", "Job Boards", "Social Media", "University", "Website"];
+
+function fakePane(P) {
+  const view = () => ["My Information", "Step 1 of 6",
+    '[3]<input label="First Name" value="Avery" required>',
+    `[4]<input label="City" value="${P.city || ""}" required>`,
+    `[5]<combobox label="${HEAR_Q}" value="${P.picked ? "(filled)" : ""}" required>`,
+    "[9]<button>Save and Continue</button>"].join("\n");
+  const wc = {
+    getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
+    reload: () => { P.reloads++; },
+    navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
+    executeJavaScript: async (expr) => {
+      if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
+      if (expr.includes("__tailorQuiet.at")) return "5000|complete";
+      if (expr.includes("pageSignature")) return { labels: ["my information"] };
+      if (expr.includes("termsItems")) return [];
+      if (expr.includes("crossOriginFrames")) return 0;
+      if (expr.includes("resumeInputOpen") || expr.includes("hasResumeUpload")) return false;
+      if (expr.includes("pageShape")) return { fields: 4, buttons: 1, skeleton: false, words: 80 };
+      if (expr.includes("TailorAgent.view(")) return { text: "URL: " + URL0 + "\n" + view() };
+      if (expr.includes("TailorAutofill.leftover()")) return [].concat(P.picked ? [] : [HEAR_Q], P.city ? [] : ["City"]);
+      if (expr.includes("selectOptions(")) return null;
+      if (expr.includes("comboOptions(") || expr.includes("agentOptions(")) return { options: OPTS, partial: false };
+      if (expr.includes("chosenIs(")) return !!P.picked;
+      if (expr.includes("popupOpen(")) return false;
+      if (expr.includes("pageCheck")) return { required_empty: [].concat(P.city ? [] : ["City"], P.picked ? [] : [HEAR_Q]), errors: [] };
+      if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? "Save and Continue" : "";
+      if (expr.includes("TailorAgent.act(")) {
+        const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
+        P.acts.push(a);
+        if (a.index === 5 && a.op === "select") return { ok: false, note: "the pick did not take" };
+        if (a.index === 4 && a.op === "type") { P.city = a.text; return { ok: true }; }
+        if (a.index === 9) { P.saves++; return { ok: true }; }
+        return { ok: true };
+      }
+      return true;
+    },
+  };
+  return { webContents: wc };
+}
+
+function setup(brain, mem, P0) {
+  const P = Object.assign({ acts: [], reloads: 0, saves: 0, fills: 0, picked: "", city: "" }, P0 || {});
+  const pane = fakePane(P);
+  const posts = [], progress = [];
+  const deps = {
+    noPolling: true,
+    getPane: () => pane, openInPane: () => {}, waitPaneLoad: async () => {},
+    autofillCore: () => "", agentViewSource: () => "",
+    runAutoApplyOnPane: async () => { P.fills++; return { ok: true, filled: 0, left: [] }; },
+    sendProgress: (info) => progress.push(JSON.parse(JSON.stringify(info))),
+    acquireDebugger: () => null, frames: {},
+    applyDecision: async () => ({ fill: true, click_submit: false }),
+    isNewPage: () => false, attachResume: async () => false,
+    fieldMemory: (rid, u) => mem,
+    getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] } : { hosts: ["usbank.wd1.myworkdayjobs.com"] }),
+    postApp: async (p, b) => {
+      posts.push([p, JSON.parse(JSON.stringify(b || {}))]);
+      if (p === "/api/autoapply/agent/step") return brain(P, b, posts);
+      if (p === "/api/autoapply/agent/ask") {
+        if (b.known_only) return { ok: false, answers: {}, origins: {}, select: {}, open: (b.questions || []).map((q) => q.question) };
+        return { ok: true, id: b.id, answers: {} };
+      }
+      if (p === "/api/autoapply/agent/critic") return { ok: true, issues: [] };
+      return { ok: true };
+    },
+  };
+  return { agent: createAgent(deps), posts, progress, P };
+}
+const ok = (actions, extra) => Object.assign({ ok: true, summary: "Working on the page", actions, done: null, cost: 0.01 }, extra || {});
+const READY = ok([], { done: { outcome: "ready_to_submit" } });
+const runFinish = (s) => s.agent.run(31, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true,
+                                          finishWhy: "Some required fields are still empty", resume: { entry: null, state: null, samePage: true } });
+const freshMem = () => ({ walked: new Set(), tries: new Map(), notes: new Map() });
+const KEY = guided.fieldKey({ label: HEAR_Q, type: "select" });
+const NOTE = { why: "This list is tricky for me", why_code: "list", suggest: "Job Boards" };
+
+(async () => {
+  // ---- 1. finish.js ----------------------------------------------------------------------------
+  {
+    let d = finishRules.needsFinish({ ok: true, filled: 4, left: [HEAR_Q + "*"], handed: [HEAR_Q], next_page: true }, { invalid: 0 });
+    assert(!d.go && d.why === "handed", "only the handed field left: no agent " + JSON.stringify(d));
+    d = finishRules.needsFinish({ ok: true, filled: 4, left: [HEAR_Q, "City"], handed: [HEAR_Q] }, { invalid: 0 });
+    assert(d.go && d.why === "empty", "another empty field: the agent goes " + JSON.stringify(d));
+    d = finishRules.needsFinish({ ok: true, filled: 4, left: [], handed: [HEAR_Q], next_page: true }, { invalid: 0 });
+    assert(!d.go, "more pages are no reason while a handed field is the person's " + JSON.stringify(d));
+    d = finishRules.needsFinish({ ok: true, filled: 4, left: [], next_page: true }, { invalid: 0 });
+    assert(d.go && d.why === "pages", "unchanged without a handed field");
+    assert(fieldQuestion('[5]<combobox label="Q1" value="">', { op: "click", index: 5 }) === "Q1", "a click on a field names it");
+    assert(fieldQuestion("[9]<button>Save and Continue</button>", { op: "click", index: 9 }) === "", "a button is no field");
+  }
+
+  // ---- 2. a finish run on a page with a handed field: hands back at once, touches nothing ---------
+  {
+    const mem = freshMem();
+    mem.tries.set(KEY, 2); mem.notes.set(KEY, NOTE);
+    // the brain goes for the list every way it can, then presses Save and Continue
+    const plan = [
+      [{ op: "type", index: 5, text: "Job Boards" }],
+      [{ op: "click", index: 5 }],
+      [{ op: "list_options", index: 5 }],
+      [{ op: "select", index: 5, option: "Job Boards" }],
+      [{ op: "click", index: 9 }],
+    ];
+    let n = 0;
+    const s = setup(() => (n < plan.length ? ok(plan[n++]) : READY), mem, { city: "Austin" });
+    const r = await runFinish(s);
+    const onField = s.P.acts.filter((a) => a.index === 5);
+    assert(!onField.length, "no action reached the handed field " + JSON.stringify(onField));
+    assert(s.P.saves === 0, "Save and Continue was never pressed (" + s.P.saves + ")");
+    assert(s.P.reloads === 0, "never reloaded");
+    assert(r && r.reason === "needs-you" && r.handed, "handed back " + JSON.stringify(r));
+    assert(!s.progress.some((x) => x.state === "guide"), "never its own ask (no Skip this job)");
+    assert(s.progress.some((x) => x.state === "handover" && x.finish), "the hand-back line " + JSON.stringify(s.progress.map((x) => x.state)));
+    const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
+    assert(steps.length <= plan.length + 1, "it ended quickly: " + steps.length + " steps");
+    assert(steps.some((b) => (b.deferred || []).some((q) => /how did you hear/i.test(q))), "the brain was told it is the person's from the first step");
+  }
+
+  // ---- 3. the cap is shared: the walk's one failed try + the agent's one = the person's ------------
+  {
+    const mem = freshMem();
+    mem.tries.set(KEY, 1);                                  // the walk tried once; its second way was out of time
+    let n = 0;
+    const s = setup(() => (n++ < 6 ? ok([{ op: "select", index: 5, option: n % 2 ? "Job Boards" : "LinkedIn" }]) : READY), mem, { city: "Austin" });
+    const r = await runFinish(s);
+    const picks = s.P.acts.filter((a) => a.index === 5);
+    assert(picks.length === 1, "one more pick only (two in all with the walk's) " + JSON.stringify(picks));
+    assert(mem.tries.get(KEY) === 2, "the shared count " + JSON.stringify([...mem.tries]));
+    assert(mem.notes.get(KEY) && mem.notes.get(KEY).why_code === "list", "its note is kept for later walks " + JSON.stringify([...mem.notes]));
+    assert(r && r.reason === "needs-you", "then handed back " + JSON.stringify(r));
+    assert(s.P.saves === 0, "and no Save pressed");
+  }
+
+  // ---- 4. no Next while a field the agent can fill is empty; a filled box is never retyped ---------
+  {
+    const mem = freshMem();
+    mem.tries.set(KEY, 2); mem.notes.set(KEY, NOTE);
+    const plan = [
+      [{ op: "click", index: 9 }],                          // City still empty: held
+      [{ op: "type", index: 3, text: "Avery" }],            // First Name already holds "Avery": held
+      [{ op: "type", index: 4, text: "Austin" }],           // City: fine
+      [{ op: "click", index: 9 }],                          // only the handed field left: hands back
+    ];
+    let n = 0;
+    const s = setup(() => (n < plan.length ? ok(plan[n++]) : READY), mem);
+    const r = await runFinish(s);
+    assert(s.P.saves === 0, "Save and Continue never pressed (" + s.P.saves + ")");
+    assert(!s.P.acts.some((a) => a.index === 3), "the filled First Name was not typed into again");
+    assert(s.P.city === "Austin", "City was filled");
+    const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
+    assert(steps.some((b) => (b.observations || []).some((o) => /required fields still empty: City/.test(o))), "the brain heard City is empty");
+    assert(steps.some((b) => (b.observations || []).some((o) => /already holds an answer/.test(o))), "and that First Name is filled");
+    assert(r && r.reason === "needs-you" && r.handed, "handed back at the second Save " + JSON.stringify(r));
+  }
+  console.log("ok");
+})().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; })
+  .finally(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { /* temp */ } process.exit(process.exitCode || 0); });

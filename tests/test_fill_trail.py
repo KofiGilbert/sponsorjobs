@@ -57,12 +57,13 @@ def test_the_trail_script_loads_before_the_app():
 def test_the_bar_goes_through_the_trail_while_a_fill_runs():
     # every say() waits for the trail's last line; the trail draws through sayNow
     assert re.search(r"function say\(msg\) \{\s*if \(FILL_TRAIL && msg && !msg\.trail && FILL_TRAIL\.busy\(\)\)", APP)
-    assert "function sayNow(msg)" in APP and "trailDraw(bar, m.trail, before)" in APP
+    assert "function sayNow(msg)" in APP and "trailDraw(bar, m.trail, before, m.actions)" in APP
     # the walk's per-field "Filling 5" line is gone; the trail's events go to trailOn
     assert "if (info.trail) { trailOn(info); return; }" in APP
     assert '"Filling " + i' not in GUIDED and "deps.say({ guide:" not in GUIDED
-    # the agent's own live line takes the bar: the trail stops there
-    assert "AGENT_BAR_AT = Date.now();" in APP and "FILL_TRAIL.reset()" in APP
+    # the finishing agent tells its steps on the trail; any other agent line waits for the trail's turn
+    assert "if (!agentTrail(info)) {" in APP and "FILL_TRAIL.end({ agentInfo: info })" in APP
+    assert "if (m.agentInfo) { AGENT_BAR_AT = Date.now(); aaAgentBar(m.agentInfo); return; }" in APP
     # the Orb reads a trail as work (never as "needs you" from the word "answers")
     assert 'spin: !!bar.querySelector(".act-spin, .bb-trail")' in APP
 

@@ -2008,6 +2008,8 @@ function createAgent(deps) {
       const again = deferredOpen().filter((d) => !d.forced);
       if (again.length) await triage(wc, v, again, true);
       const open = deferredOpen();
+      // after Autofill the person answers on the page itself: the run hands back, nothing is asked here
+      if (opts.finish && open.length) return { ret: handBack((open.length === 1 ? "One question is" : open.length + " questions are") + " yours: " + open.map((d) => d.question).join("; ").slice(0, 160)) };
       if (!open.length) {
         pendingNudges.push("The questions left for the person are answered now: each has its placeholder in <left>. Fill them, then carry on.");
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "",
@@ -2235,6 +2237,22 @@ function createAgent(deps) {
     const fieldFails = new Map();          // page + question -> failed picks on it
     const gaveUp = new Set();              // page + question: the person's now
     let heldSteps = 0;                     // steps in a row that only touched those
+    // (2026-12-02, U.S. Bank's Workday: the finish typed into, opened and picked on the list the walk
+    // had just handed over, 24 steps) What the walks of a page did, shared with this run
+    // (main.js fieldMemory, guided.js): ONE try count per field across the walk and the agent, and
+    // the fields handed to the person (with their note). A handed field is never touched again.
+    const memOf = (u) => (deps.fieldMemory && recordId != null ? deps.fieldMemory(recordId, u) : null);
+    const memKey = (mem, q) => {
+      for (const k of new Set([...mem.tries.keys(), ...mem.notes.keys()])) if (sameLabel(String(k).split("|")[0], q)) return k;
+      return String(q || "").replace(/\s+/g, " ").trim().toLowerCase() + "|agent";
+    };
+    const handedNote = (u, q) => { const m = memOf(u); return m && q ? m.notes.get(memKey(m, q)) || null : null; };
+    const sharedTries = (u, q) => { const m = memOf(u); return m && q ? m.tries.get(memKey(m, q)) || 0 : 0; };
+    const addTry = (u, q) => { const m = memOf(u); if (!m || !q) return 0; const k = memKey(m, q); const n = (m.tries.get(k) || 0) + 1; m.tries.set(k, n); return n; };
+    const noteHanded = (u, q, note) => { const m = memOf(u); if (m && q) m.notes.set(memKey(m, q), note); };
+    // the person's own, on this page: handed over by the walk, or given up on by this run
+    const theirsHere = (u, q) => !!q && !answeredQ(q) && (gaveUp.has(pagePath(u) + "|" + String(q).toLowerCase()) || !!handedNote(u, q)
+                                                          || sharedTries(u, q) >= FIELD_TRIES);
     let failed = 0;
     let slowFills = 0;                   // fills that ran out of time but kept their work (never a ladder try)
     let page = (S && S.page) || 1;
@@ -2249,6 +2267,15 @@ function createAgent(deps) {
       // the drawn pointer goes with the run (``keepPointer``: it stays on the form the person fills)
       if (!keepPointer && wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
       return res;
+    };
+    // (2026-12-02) After Autofill, what is left is the person's: the run ends at once and Autofill's
+    // own end names it (main.js guideEnd: the needs line with Previous / Next / Done, the pointer
+    // on the field). Never the agent's own ask with "Skip this job", never a press on Next.
+    const handBack = (why) => {
+      feed.close();
+      feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
+      progress(recordId, "handover", why || "This one is yours.", { reason: "needs-you", steps: history.length, finish: true });
+      return finish({ ok: false, reason: "needs-you", handed: true, steps: history.length }, true);
     };
     const stopped = (reason, message, extra) => {
       if (reason !== "stopped") {
@@ -2847,6 +2874,12 @@ function createAgent(deps) {
           // from the job page.
           feed.push("resume", "Finishing", "what Autofill left", { detail: opts.finishWhy || "" });
           progress(recordId, "running", "Autofill is done. Finishing the rest");
+          // the fields the walk handed to the person: left for them from the first step (never touched)
+          try {
+            const m = memOf(pane.webContents.getURL() || "");
+            const seed = m ? [...m.notes.entries()].map(([k, n]) => Object.assign({ question: String(k).split("|")[0], options: [], all_options: [], partial: false, context: "", hint: "" }, n)) : [];
+            if (seed.length) { defer(seed); pendingNudges.push(deferNudge(deferredOpen())); }
+          } catch (e) { /* no memory: the holds below still apply */ }
         } else {
           feed.push("resume", "Carrying on", "where I paused");
           progress(recordId, "running", "Thanks. Carrying on where I paused");
@@ -3923,6 +3956,33 @@ function createAgent(deps) {
           hashes.push(h);
           names.push(a.op + " " + (a.index || "") + (a.sensitive ? " (secret)" : a.text ? " " + JSON.stringify(a.text).slice(0, 40) : a.option ? " " + a.option : a.selector ? " " + a.selector.slice(0, 40) : ""));
           const before = wc.getURL() || "";
+          // (2026-12-02) a field that is the person's (handed over, or two tries spent across the walk
+          // and this run): no action of any kind reaches it, a look included; not counted as a repeat
+          {
+            const hq = a.index && !v.frameOf.has(a.index) ? fieldQuestion(v.text, a) : "";
+            if (hq && !quiet && theirsHere(url, hq)) {
+              hashes.pop();
+              heldNow++;
+              results.push("held: the person's");
+              observations.push("\u201c" + hq.slice(0, 80) + "\u201d is left for the person: two picks on it did not take. Never touch, open or read it again; fill the rest of the page and carry on.");
+              dlog("step " + step + " held (the person's): " + h);
+              continue;
+            }
+          }
+          // (2026-12-02) a box that already holds an answer is never typed into again (after a refused
+          // Save the brain retyped the names, the postal code and the phone): only when the page's own
+          // error names that field
+          if (a.op === "type" && !quiet && a.index && !v.frameOf.has(a.index)) {
+            const line = viewLine(v.text, a.index);
+            if (/^\*?\[\d+\]<(input|textarea)\b/.test(line) && /\bvalue="(?:[^"\\]|\\.)+"/.test(line) && !/type="?password/i.test(line)
+                && !errorNames(v.text, lineLabel(line))) {
+              hashes.pop();
+              results.push("held: it already holds an answer");
+              observations.push("\u201c" + lineLabel(line).slice(0, 80) + "\u201d already holds an answer: never retype a filled box unless the page's error names it.");
+              dlog("step " + step + " held (already answered): " + h);
+              continue;
+            }
+          }
           // The read-only tools and the page tools (section 12): an observation, never a stop.
           if (TOOL_OPS.has(a.op)) {
             const obs = await runTool(wc, fr, v, a);
@@ -3935,17 +3995,33 @@ function createAgent(deps) {
           // (Section 14) Before a click that moves on (Next, Continue, Save): once per page, a
           // deterministic check that every required field has a value. Empty ones hold the
           // click and go back as an observation; the brain fills them or asks the person.
-          if (a.op === "click" && !v.frameOf.has(a.index) && !checkedPages.has(pageHash)) {
+          // (2026-12-02) Finishing after Autofill the check runs before EVERY such click: a required
+          // field still empty, or the person's, holds it (Save and Continue was pressed three times
+          // with "How did you hear" empty), and the person's ones end the run. Apply for me and Auto
+          // keep their rule (once a page; what is left for the person never holds it: the page
+          // decides, and the questions are asked together at the end).
+          const strict = !!opts.finish && !quiet;
+          if (a.op === "click" && !v.frameOf.has(a.index) && (strict || !checkedPages.has(pageHash))) {
             const name = lineName(viewLine(v.text, a.index));
             if (NEXT_RE.test(name)) {
               checkedPages.add(pageHash);
               let chk = null;
               try { chk = await wc.executeJavaScript("window.TailorAgent.pageCheck ? window.TailorAgent.pageCheck() : null", true); }
               catch (e) { if (e && e.stopped) throw e; chk = null; }
-              // (Fill-through) What is left for the person never holds the click: the page
-              // decides whether it moves on without it.
-              const mine = chk && Array.isArray(chk.required_empty)
-                ? chk.required_empty.filter((x) => !deferredOpen().some((d) => sameLabel(d.question, String(x))) && !leftEmpty(String(x))) : [];
+              const req = chk && Array.isArray(chk.required_empty) ? chk.required_empty.map(String) : [];
+              const theirs = (x) => deferredOpen().some((d) => sameLabel(d.question, x)) || theirsHere(url, x);
+              const mine = req.filter((x) => !leftEmpty(x) && !theirs(x));
+              const persons = strict ? req.filter((x) => !leftEmpty(x) && theirs(x)) : [];
+              if (!mine.length && persons.length) {
+                hashes.pop();
+                results.push("held: the person's fields are still empty");
+                dlog("step " + step + " held " + name + ": the person's fields are empty: " + persons.join(", ").slice(0, 120));
+                if (opts.finish) return handBack("Waiting on you for " + persons.join("; ").slice(0, 160));
+                observations.push("Held " + name + ": " + persons.join(", ").slice(0, 160) + " must be answered by the person first. Never press " + name + " while a required field is empty.");
+                const b = await askBatch(wc, v, step, reply, url, left, "page");
+                if (b.ret) return b.ret;
+                break;
+              }
               if (mine.length) {
                 const line = "Page check before " + name + ": required fields still empty: " + mine.join(", ")
                   + (chk.errors && chk.errors.length ? ". Errors shown: " + chk.errors.join(" | ") : "") + ". Fill them (or report needs-answers if the person must), then click " + name + ".";
@@ -3985,7 +4061,7 @@ function createAgent(deps) {
           }
           const fq = listQuestion(v.text, a);
           const fk = fq ? pagePath(url) + "|" + fq.toLowerCase() : "";
-          if (fk && gaveUp.has(fk) && !answeredQ(fq)) {
+          if (fk && (gaveUp.has(fk) || (!quiet && theirsHere(url, fq))) && !answeredQ(fq)) {
             // never sent to the page, and never counted as a repeat (the ladder would reload it)
             hashes.pop();
             heldNow++;
@@ -3997,8 +4073,10 @@ function createAgent(deps) {
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           const r = await act(wc, fr, v, a, opts.resumePath || "");
-          if (fk && !(r && r.ok) && !(r && r.note === "submit-guard") && !quiet) {
-            const n = (fieldFails.get(fk) || 0) + 1;
+          // (2026-12-02) a try is every pick or typing on the list that is not a pick that took (typing
+          // into its search box "works" and answers nothing), counted once for the walk and the run
+          if (fk && !(r && r.ok && a.op === "select") && !(r && r.note === "submit-guard") && !quiet) {
+            const n = Math.max((fieldFails.get(fk) || 0) + 1, addTry(url, fq));
             fieldFails.set(fk, n);
             if (n < FIELD_TRIES) {
               // (2026-12-02) the second and last try must be ANOTHER way, never the same pick again
@@ -4006,10 +4084,13 @@ function createAgent(deps) {
             }
             if (n >= FIELD_TRIES && !gaveUp.has(fk)) {
               gaveUp.add(fk);
-              const items = await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return [{ question: fq, options: [], all_options: [], partial: false, context: "", hint: "" }]; });
+              const bare = [{ question: fq, options: [], all_options: [], partial: false, context: "", hint: "" }];
+              // after Autofill the person answers on the page: its choices are not read (that opens the list again)
+              const items = opts.finish ? bare : await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return bare; });
               // why, and the answer the run tried (a path said with an arrow): the needs line names them
               const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
               for (const it of items) Object.assign(it, { why: "This list is tricky for me", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
+              noteHanded(url, fq, { why: "This list is tricky for me", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
               const fresh = defer(items);
               if (fresh.length) sayDeferred(fresh, step);
               pendingNudges.push(deferNudge(deferredOpen()));
@@ -4843,6 +4924,14 @@ function listQuestion(viewText, a) {
   if (!/^\*?\[\d+\]<(combobox|select)\b/.test(line)) return "";
   return lineLabel(line);
 }
+// (2026-12-02) The question of the FIELD any action aims at (a pick, typing, a click on it, a look
+// with list_options or inspect): "" when the element is not a form field.
+function fieldQuestion(viewText, a) {
+  if (!a || !a.index) return "";
+  const line = String(viewText || "").split("\n").find((l) => l.replace(/^\*/, "").startsWith("[" + a.index + "]")) || "";
+  if (!/^\*?\[\d+\]<(combobox|select|input|textarea|listbox)\b/.test(line)) return "";
+  return lineLabel(line);
+}
 // A page's address without its query: one page of the form, whatever the site appends.
 function pagePath(u) {
   try { const x = new URL(String(u || "")); return x.host + x.pathname; } catch (e) { return String(u || ""); }
@@ -5594,4 +5683,4 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,
-                   FIELD_TRIES, listQuestion, pagePath };
+                   FIELD_TRIES, listQuestion, fieldQuestion, pagePath };

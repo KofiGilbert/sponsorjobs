@@ -1292,6 +1292,8 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     tries: seen.tries,
     notes: seen.notes,
     page,
+    // one line per field with its tries' times (never a value), for live checks of the walk's pace
+    debug: (line) => console.log("[walk] " + line),
     alive: () => !wc.isDestroyed(),
     ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
@@ -1835,7 +1837,10 @@ async function runAutoApplyOnPane(recordId, opts) {
     recordFillReport(recordId, report);
     if (!opts.quiet) sendProgress(Object.assign({ record_id: recordId || null, message: pageMessage(page, filled, left) }, report));
     return { ok: true, filled, uploaded: applied.uploaded, pending_upload: applied.pending_upload,
-             skipped: applied.skipped, left, page, wants_letter: wantsLetter, letter_attached: letterAttached,
+             skipped: applied.skipped, left, page,
+             // (2026-12-02) the fields the walk handed to the person after two tries: the finish
+             // leaves them alone (finish.js needsFinish, agent.js)
+             handed: walked ? [...new Set((walked.notes || []).map((n) => n.label).filter(Boolean))] : [], wants_letter: wantsLetter, letter_attached: letterAttached,
              declined,
              system: pre.system, system_name: pre.system_name, next_page: pre.next_page,
              continue_hint: pre.continue_hint, submit_highlighted: pre.submit_highlighted,
@@ -2231,9 +2236,11 @@ async function finishAfterAutofill(o, r) {
   if (!wc || o.recordId === undefined || o.recordId === null || o.recordId === "" || agent.busy()) return done(r);
   let invalid = 0;
   try {
-    invalid = await wc.executeJavaScript(`[...document.querySelectorAll('[aria-invalid="true"]')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; }).length`, true);
+    // a field handed to the person is theirs: its own error mark never sends the agent in
+    invalid = await wc.executeJavaScript(`[...document.querySelectorAll('[aria-invalid="true"]')].filter((e) => { const b = e.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 && !(window.TailorAutofill && window.TailorAutofill.isHanded && window.TailorAutofill.isHanded(e)); }).length`, true);
   } catch (e) { invalid = 0; }
-  const d = finishRules.needsFinish(r, { invalid });
+  const d = finishRules.needsFinish(r, { invalid, handed: (r && r.handed) || [] });
   // (2026-11-26) the stop log (autoapply/stoplog.py): the fast fill met a sign-in or a captcha
   if (r && (r.reason === "blocked" || r.captcha)) {
     postApp("/api/autoapply/stoplog", { events: [{ type: r.blocker === "captcha" || r.captcha ? "captcha" : "sign_in_wall",
@@ -2385,6 +2392,9 @@ ipcMain.handle("autoapply:run", async (_e, url, recordId) => {
 const agent = createAgent({
   getPane: () => pane, openInPane: (url) => openInPane(url, true), waitPaneLoad, autofillCore, agentViewSource,
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
+  // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and
+  // the fields handed to the person, across the whole run (walk + agent together)
+  fieldMemory: (recordId, url) => walkSeen(finishRules.planKey(recordId, url)),
   isNewPage, attachResume, attachViaChooser, newUploadRun, setQuiet: setPaneQuiet, ensureViewport: ensureQuietViewport,
   fixPhone, checkPrefill,
   sign: (req) => postApp("/api/autoapply/agent/sign", req),

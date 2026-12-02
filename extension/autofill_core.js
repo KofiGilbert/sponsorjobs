@@ -5443,6 +5443,19 @@ function qsaSafe(sel, root) {
                           suggest: String(note.suggest || "").slice(0, 80) });
     return true;
   }
+  // Is ``el`` (or the control it sits in) a field handed to the person? The shell's checks after a
+  // fill leave those alone: its error mark is not the finishing agent's to fix (main.js).
+  function isHanded(el) {
+    if (!el) return false;
+    for (const ref of _needsNote.keys()) {
+      const f = elByRef(ref);
+      if (!f) continue;
+      if (f === el || (f.contains && f.contains(el)) || (el.contains && el.contains(f))) return true;
+      const box = f.closest && f.closest("[data-automation-id^='formField'], fieldset, [role='group']");
+      if (box && box.contains(el)) return true;
+    }
+    return false;
+  }
   // the note joined onto a needs item ({n, i, label, ref, ...}): why / why_code / suggest
   function withNote(d) {
     const n = d && d.ref ? _needsNote.get(d.ref) : null;
@@ -6249,6 +6262,6 @@ function qsaSafe(sel, root) {
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
-    pickAnotherWay, noteNeeds, formSections, pageName,
+    pickAnotherWay, noteNeeds, isHanded, formSections, pageName,
   };
 })();

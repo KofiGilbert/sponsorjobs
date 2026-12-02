@@ -32,7 +32,8 @@ const q = (v) => JSON.stringify(v);
 //         walked?(Set of field keys an earlier walk of this page filled), tries?(Map field key ->
 //         failed tries on this page): both kept by the caller per page, across reloads,
 //         notes?(Map field key -> {why, why_code, suggest}: a handed-over field's note, kept the same way),
-//         page?(the page's number in the application, for the trail), wait?(ms), timing? }
+//         page?(the page's number in the application, for the trail), debug?(line): the walk's
+//         timings, a line per field (main.js debugLine), wait?(ms), timing? }
 //
 // (2026-12-01, an NVIDIA application on Workday) The page was filled again and again: the agent
 // kept failing one nested list ("How Did You Hear About Us?"), its recovery reloaded the page, a
@@ -89,6 +90,8 @@ async function walk(deps) {
   const walked = deps.walked || new Set();
   const tries = deps.tries || new Map();
   const notes = deps.notes || new Map();
+  const tw0 = Date.now();
+  const dbg = (line) => { if (deps.debug) { try { deps.debug("walk +" + (Date.now() - tw0) + "ms " + line); } catch (e) { /* never in the way */ } } };
   const trail = (op, kind, more) => {
     if (!deps.say) return;
     const tr = Object.assign({ op, kind }, more || {});
@@ -137,6 +140,17 @@ async function walk(deps) {
   // then only boxes that came up empty since (a question that opens on an answer), at most twice more.
   for (let round = 0; round < 3; round++) {
     if (deps.alive && !deps.alive()) break;
+    // a later round only when a box came up empty that this walk has not seen yet: the quick read
+    // first (no list is opened), so a page with nothing new ends at once
+    if (round > 0) {
+      let fresh = 0;
+      for (const c of ctxs) {
+        const g = await c.js("window.TailorAutofill.extractForm({ onlyEmpty: true })", 4000);
+        if (Array.isArray(g)) fresh += g.filter((f) => f && f.ref && !done.has(f.ref) && !asked.has(f.ref)).length;
+      }
+      if (!fresh) break;
+    }
+    const tr0 = Date.now();
     let got = [];
     for (const c of ctxs) {
       const g = await c.js(`window.TailorAutofill.extractFormAsync(${q({ onlyEmpty: round > 0, budgetMs: 15000 })})`, 20000);
@@ -155,7 +169,10 @@ async function walk(deps) {
     const spent = fields.filter((f) => (tries.get(fieldKey(f)) || 0) >= MAX_TRIES);
     fields = fields.filter((f) => !spent.includes(f));
     if (!fields.length && !spent.length) break;
+    dbg("round " + round + ": read " + got.length + " fields in " + (Date.now() - tr0) + "ms");
+    const tp0 = Date.now();
     const plan = fields.length ? await deps.plan(fields) : { ok: true, ops: [], left: [] };
+    dbg("round " + round + ": planned " + fields.length + " in " + (Date.now() - tp0) + "ms");
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
@@ -191,7 +208,7 @@ async function walk(deps) {
     if (round === 0) {
       // (2026-12-01, Kofi) the Orb is the one filling: the first visible change waits until his pen
       // is on the board (deps.ready, capped by the caller); the page was read and planned meanwhile
-      if (deps.ready) { try { await deps.ready(); } catch (e) { /* never in the fill's way */ } }
+      if (deps.ready) { const t1 = Date.now(); try { await deps.ready(); } catch (e) { /* never in the fill's way */ } dbg("waited " + (Date.now() - t1) + "ms for the Orb"); }
       for (const c of ctxs) {
         const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && ctxOf(r) === c);
         if (mine.length) await c.js(`window.TailorAutofill.resetBoxes(${q(mine)})`, 4000);
@@ -233,6 +250,8 @@ async function walk(deps) {
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
         if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
         secAt(secName(ref)).left++;
+        // a field an earlier walk handed over: still the person's, with its note (the finish leaves it alone)
+        if (note) out.notes.push(Object.assign({ label: w.label || "" }, note));
         if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
         await pt("Needs you: " + name);
         out.needs.push(name);
@@ -256,6 +275,7 @@ async function walk(deps) {
         await wait(t.move);
         await pt("Filling: " + name);
         const tf0 = Date.now();
+        let t1ms = 0, t2ms = 0;
         const answer = String(op.text != null ? op.text : op.value != null ? op.value : "");
         // try 1: the plan's own way (typed visibly; a list picked the way the plan says)
         let took = false;
@@ -266,6 +286,7 @@ async function walk(deps) {
           took = !!(rep && rep.filled);
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
+        t1ms = Date.now() - tf0;
         if (!took && keyOf.has(ref) && !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000))) {
           const k = keyOf.get(ref);
           let n = (tries.get(k) || 0) + 1;
@@ -280,6 +301,7 @@ async function walk(deps) {
               ? await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000)
               : await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
+            t2ms = Date.now() - tf0 - t1ms;
             took = !!(r2 && (r2.ok || r2.filled)) || (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
             if (!took) { n++; tries.set(k, n); }
           }
@@ -300,11 +322,14 @@ async function walk(deps) {
                 here.left++;
                 await wait(t.needs);
               }
+              dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + ": try 1 " + t1ms + "ms, try 2 " + t2ms + "ms, handed over, " + (Date.now() - t0) + "ms in all");
               continue;
             }
           }
         }
         if (took) { out.filled++; here.filled++; }
+        dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
+            + (took ? ", took" : missed ? ", handed over" : ", did not take") + ", " + (Date.now() - t0) + "ms in all");
       }
       await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
       done.add(ref);

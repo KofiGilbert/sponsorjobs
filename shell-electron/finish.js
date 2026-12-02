@@ -28,11 +28,19 @@ function needsFinish(report, extra) {
   if (r.reason === "not-a-form" || r.reason === "no-fields") return { go: true, why: "job-page" };
   if (HAND_BACK.has(r.reason) || r.blocker === "captcha" || r.captcha || r.wall) return { go: false, why: "" };
   if (r.submitted) return { go: false, why: "" };
-  const left = (r.left || []).filter((l) => String(typeof l === "string" ? l : (l && l.label) || "").trim());
+  // (2026-12-02, U.S. Bank's Workday) a field the walk handed to the person after two tries is
+  // theirs: never a reason to send the agent in, and while one is still empty the page cannot move
+  // on, so "more pages" is no reason either. Only that left: Autofill's own end names it.
+  const handed = (x.handed || r.handed || []).map(sameWords).filter(Boolean);
+  const isHanded = (l) => {
+    const w = sameWords(typeof l === "string" ? l : (l && l.label) || "");
+    return !!w && handed.some((h) => h === w || (h.length >= 8 && w.length >= 8 && (h.startsWith(w) || w.startsWith(h))));
+  };
+  const left = (r.left || []).filter((l) => String(typeof l === "string" ? l : (l && l.label) || "").trim() && !isHanded(l));
   if (left.length) return { go: true, why: "empty" };
   if (Number(x.invalid) > 0) return { go: true, why: "invalid" };
-  if (r.next_page) return { go: true, why: "pages" };
-  return { go: false, why: "" };
+  if (r.next_page && !handed.length) return { go: true, why: "pages" };
+  return { go: false, why: handed.length ? "handed" : "" };
 }
 
 // One sentence for the bar when the agent steps in.
@@ -42,6 +50,11 @@ const WHY_WORDS = {
   "invalid": "The site says a field needs fixing",
   "pages": "The form has more pages",
 };
+
+// A field's words for matching (case, marks, a trailing "*" and spacing aside).
+function sameWords(t) {
+  return String(t || "").toLowerCase().replace(/\*/g, "").replace(/[^a-z0-9]+/g, " ").trim();
+}
 
 function planKey(recordId, url) {
   let where = String(url || "");
@@ -64,4 +77,4 @@ function notePlanned(seen, fields) {
   return s;
 }
 
-module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK };
+module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK, sameWords };
