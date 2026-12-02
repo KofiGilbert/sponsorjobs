@@ -204,6 +204,9 @@
     else live?.classList.remove("is-active");
     // Back in the resume chat: GitHub may have been connected while it was hidden.
     if (name === "builder") setTimeout(() => chatGithubCheck(), 0);
+    // Another page opened while an application had the whole screen: back to the split, so the
+    // page asked for is seen (ui/static/apply_mode.js)
+    if (window.Panel && Panel.viewShown) Panel.viewShown(name);
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
@@ -1557,6 +1560,18 @@
   // ``here``: the application is for the page open in the Browser now, so that page is its job from
   // the start (live check 2026-11-27: a Browser job the person declined at the country note kept
   // its application with no page, and the next job opened in the Browser filled with it)
+  // Apply mode's context (the Panel's SJApplyCtx): the resume the Resume drawer shows (the record
+  // being filled when it has a resume, else the resume chat's newest PDF) and, from the resume
+  // chat, its session, so the Orb's pick-up can land back in Apply mode.
+  function applyCtx(origin, rid, hasCv) {
+    const id = rid != null ? rid : FILL_CTX.id;
+    const cv = rid != null ? !!hasCv : !!FILL_CTX.cv;
+    const own = ($("#downloadBtn") && $("#downloadBtn").getAttribute("href")) || "";
+    const src = id != null && cv ? `/api/cv.pdf?job=cv-${encodeURIComponent(id)}` : (origin === "builder" ? own : "");
+    const sid = origin === "builder" && LAST_WORK ? LAST_WORK.id : null;
+    return { sid, resume: src ? { src, download: src } : null };
+  }
+  window.SJApplyCtx = (origin) => applyCtx(origin);
   function fillCtx(id, cv, company, here) {
     FILL_CTX.id = id == null ? null : id; FILL_CTX.cv = cv || ""; FILL_CTX.job = ""; FILL_CTX.company = company || "";
     LAST_CTX = null;
@@ -14322,6 +14337,14 @@
         && await aaBasicsGate(() => aaFill(id, Object.assign({}, opts, { basicsDone: true })))) return { gated: true };
     const btn = opts && opts.btn && document.contains(opts.btn) && opts.btn.offsetParent ? opts.btn : null;
     if (btn) { btn.disabled = true; btn.dataset.label = btn.textContent; btn.textContent = T("aa.filling", "Filling…"); }
+    // (2026-12-02, the owner) Apply mode: a new application gets the whole content area, the
+    // site under one slim bar with the way back, its resume, Autofill and the Orb. The page it
+    // was opened from stays as it was underneath ("Back to my resume" / "Back to Tracker").
+    if (!here && window.Panel && Panel.enterApply) {
+      const view = (($(".view.is-active") || {}).id || "").replace(/^view-/, "");
+      const ctx = applyCtx(view, id, !!it.cv_path);
+      Panel.enterApply({ origin: view, sid: ctx.sid });
+    }
     const autoOn = opts && "autonomous" in opts ? !!opts.autonomous
       : !!(AA.board && AA.board.today && AA.board.today.autonomous);
     // The engine's own verdict for this row when it has one (Auto mode, the verified allowlist
@@ -17127,7 +17150,8 @@
     }
     const slot = $("#browserSlot");
     if (window.Panel && window.Panel.isOpen("browser") && slot) {
-      const r = slot.getBoundingClientRect();
+      // where the pane is (Apply mode's Resume drawer ends it early: the Orb stays on the site)
+      const r = window.Panel.paneRect ? window.Panel.paneRect() : slot.getBoundingClientRect();
       if (r.width > 80 && r.height > 80) { anchor = { x: r.x, y: r.y, width: r.width, height: r.height }; kind = "pane"; }
     }
     // the bubble: the Browser bar while Autofill talks there (the pane showing), else a nudge
@@ -17160,7 +17184,9 @@
     // (2026-11-27) what the Orb must not cover in the app itself: the chat's input box (a nudge's
     // bubble made the Orb's clear box sit over its Send button). Page pixels; the shell scales.
     const avoid = [];
-    for (const sel of ["#composer", ".toast"]) {
+    // (Apply mode covers the chat: its input box is not there to dodge)
+    const applyOn = !!(window.Panel && window.Panel.applyOn && window.Panel.applyOn());
+    for (const sel of applyOn ? [".toast"] : ["#composer", ".toast"]) {
       for (const n of document.querySelectorAll(sel)) {
         const r = n.getClientRects().length ? n.getBoundingClientRect() : null;
         if (r && r.width > 0 && r.height > 0) avoid.push({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
@@ -17310,6 +17336,8 @@
   // The application the person was on: a job page still loaded in the Browser, from the resume
   // chat they last worked in. True when it took them there.
   async function orbBackToApplication() {
+    // already on the application with the whole screen: nothing to move
+    if (window.Panel && Panel.applyOn && Panel.applyOn()) return true;
     let url = "";
     try { url = (window.tailorShell && window.tailorShell.getState) ? (((await window.tailorShell.getState()) || {}).url || "") : ""; } catch { url = ""; }
     if (!/^https?:\/\//i.test(url)) return false;
@@ -17317,6 +17345,9 @@
     if (LAST_WORK && !onIt) { if (!(await openSessionWorkspace(LAST_WORK.id))) return false; }
     else if (!onIt) return false;
     if (window.Panel) window.Panel.open("browser");
+    // it was left in Apply mode (not by its Back): it comes back the same way
+    const sid = LAST_WORK ? LAST_WORK.id : null;
+    if (window.Panel && Panel.applyWasOn && Panel.applyWasOn(sid)) Panel.enterApply({ origin: "builder", sid });
     return true;
   }
   // "U.S Bank National Association" -> "U.S Bank": the Orb talks like a person
@@ -17552,13 +17583,23 @@
   const overlayOpen = () => [...document.querySelectorAll(OVERLAYS)]
     .some((el) => el.getClientRects().length > 0);
   let sentBounds = "";
+  // Where the pane goes, in page pixels: the slot, ending where Apply mode's Resume drawer begins
+  // while it shows (the pane is native and would cover it). Zero while it must not show.
+  function paneRectNow() {
+    if (!(body.classList.contains("panel-open") && tab === "browser" && !overlayOpen())) return { x: 0, y: 0, width: 0, height: 0 };
+    const r = slot.getBoundingClientRect();
+    let rect = { x: r.x, y: r.y, width: r.width, height: r.height };
+    // the drawer's laid-out place (its slide-in transform would report it further right)
+    if (am.drawer && AM && amDrawer && !amDrawer.hidden && amDrawer.offsetWidth > 0) {
+      rect = AM.paneRect(rect, { x: r.x + r.width - amDrawer.offsetWidth, y: r.y, width: amDrawer.offsetWidth, height: r.height });
+    }
+    return rect;
+  }
   function sendBounds() {
     if (!shell) return;
-    let rect = { x: 0, y: 0, width: 0, height: 0 };
-    if (body.classList.contains("panel-open") && tab === "browser" && !overlayOpen()) {
-      const r = slot.getBoundingClientRect();
-      rect = { x: r.x, y: r.y, width: r.width, height: r.height };
-    }
+    // the drawer starts under the bar and its status line, whatever their height right now
+    if (am.drawer && amDrawer) amDrawer.style.top = slot.offsetTop + "px";
+    const rect = paneRectNow();
     const key = JSON.stringify(rect);
     if (key === sentBounds) return;
     sentBounds = key;
@@ -17587,6 +17628,7 @@
     bodyBrowser.hidden = name !== "browser";
     dl.hidden = name !== "cv" || !dl.getAttribute("href");
     paintRail();
+    amSet({ type: "panel", open: body.classList.contains("panel-open"), tab: name });
     requestAnimationFrame(sendBounds);
   }
 
@@ -17595,12 +17637,117 @@
     body.classList.add("panel-open");
     if (tab === "cv") railCv.classList.remove("has-doc");   // seen it
     paintRail();
+    amSet({ type: "panel", open: true, tab });
     requestAnimationFrame(sendBounds);
   }
   function close() {
     body.classList.remove("panel-open");
     paintRail();
+    amSet({ type: "panel", open: false, tab });
     requestAnimationFrame(sendBounds);
+  }
+
+  // -------- Apply mode (2026-12-02, the owner): pressing Apply gives the job site the whole
+  // content area right of the side menu, with one slim bar on top (the Browser bar) and the Orb
+  // on the site. "Back to <page>" returns to the split exactly as it was: the page under it is
+  // never touched while the site covers it (it is only made inert), so its chat, session and
+  // scroll are where they were. Resume opens the tailored resume as a drawer over the site; the
+  // native pane ends where the drawer begins. Escape closes the drawer and never leaves Apply mode
+  // (forms use Escape). The rules: ui/static/apply_mode.js.
+  // Opening the Browser by hand (the rail, a link) stays beside the chat: that is looking
+  // something up while you work, side by side; Apply mode is for filling one application.
+  const AM = window.SJApplyMode || null;
+  let am = AM ? AM.CLOSED : { on: false, drawer: false, origin: "", sid: null };
+  const amLeave = document.getElementById("bbLeave");
+  const amLeaveText = document.getElementById("bbLeaveText");
+  const amResBtn = document.getElementById("bbResume");
+  const amExpand = document.getElementById("bbExpand");
+  const amDrawer = document.getElementById("amDrawer");
+  const amPdf = document.getElementById("amDrawerPdf");
+  const amDl = document.getElementById("amDrawerDl");
+  const amMain = document.querySelector("main.main");
+  let amUrl = "";                                       // the page in the pane (pane:state)
+  const amStore = (() => { try { return window.localStorage; } catch { return null; } })();
+  const amView = () => ((document.querySelector(".view.is-active") || {}).id || "").replace(/^view-/, "");
+  // The application's resume and the session it belongs to, from the app's own state (app.js
+  // applyCtx: the record being filled, else the resume chat's newest PDF).
+  const amCtx = (origin) => { try { return (window.SJApplyCtx && window.SJApplyCtx(origin)) || {}; } catch { return {}; } };
+  function amResume() { const r = amCtx(am.origin).resume; return r && r.src ? r : null; }
+  function amPaint() {
+    if (!amLeave) return;
+    body.classList.toggle("apply-mode", am.on);
+    if (amMain) amMain.inert = am.on;
+    amLeave.hidden = !am.on;
+    if (am.on && AM) {
+      const [k, f] = AM.backLabel(am.origin);
+      amLeaveText.setAttribute("data-i18n", k);
+      amLeaveText.textContent = window.I18N ? I18N.t(k, f) : f;
+    }
+    amResBtn.hidden = !am.on || !amResume();
+    amResBtn.setAttribute("aria-expanded", am.drawer ? "true" : "false");
+    amResBtn.classList.toggle("is-on", am.drawer);
+    amExpand.hidden = !shell || am.on || !(body.classList.contains("panel-open") && tab === "browser") || !/^https?:\/\//i.test(amUrl);
+    amDrawer.hidden = !am.drawer;
+    requestAnimationFrame(sendBounds);
+  }
+  function amSet(ev) {
+    if (!AM || !amLeave) return;
+    const was = am;
+    am = AM.next(am, ev);
+    let load = "";
+    if (!was.drawer && am.drawer) {
+      const r = amResume();
+      if (!r) { am = Object.assign({}, am, { drawer: false }); }
+      else {
+        if (amPdf.dataset.src !== r.src) { amPdf.dataset.src = r.src; load = r.src + (r.src.includes("?") ? "&" : "?") + "preview=1#toolbar=0&navpanes=0&view=FitH"; }
+        amDl.setAttribute("href", r.download || r.src);
+      }
+    }
+    if (!was.on && am.on && AM) AM.remember(amStore, am.sid, true);
+    // Back, or the Browser closed: the person left the application's full screen on purpose, so
+    // the Orb's pick-up opens it beside the chat. Another page opened in the app keeps the mark.
+    if (was.on && !am.on && ev.type !== "view" && AM) AM.remember(amStore, was.sid, false);
+    amPaint();
+    // loaded once the drawer has its size, so the PDF fits its width (a hidden frame fit to nothing)
+    if (load) requestAnimationFrame(() => { amPdf.src = load; });
+    if (was.drawer && !am.drawer && amDrawer.contains(document.activeElement)) amResBtn.focus();
+    if (!was.drawer && am.drawer) document.getElementById("amDrawerClose")?.focus();
+  }
+  function enterApply(o) {
+    if (!shell || !AM || !amLeave) return;
+    const origin = (o && o.origin) || amView();
+    if (!(body.classList.contains("panel-open") && tab === "browser")) open("browser");
+    amSet({ type: "enter", origin, sid: o && o.sid != null ? o.sid : amCtx(origin).sid });
+  }
+  if (amLeave) {
+    amLeave.addEventListener("click", () => amSet({ type: "back" }));
+    amExpand.addEventListener("click", () => enterApply({ origin: amView() }));
+    amResBtn.addEventListener("click", () => amSet({ type: "drawer", open: !am.drawer }));
+    document.getElementById("amDrawerClose").addEventListener("click", () => amSet({ type: "drawer", open: false }));
+    // Escape closes the drawer only (capture: nothing behind it reacts to the same key)
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !am.drawer) return;
+      e.preventDefault(); e.stopPropagation();
+      amSet({ type: "escape" });
+    }, true);
+    // a click outside the drawer: on the bar (the page) ...
+    document.addEventListener("pointerdown", (e) => {
+      if (!am.drawer) return;
+      const t = e.target;
+      if (amDrawer.contains(t) || amResBtn.contains(t)) return;
+      amSet({ type: "drawer", open: false });
+    }, true);
+    // ... or on the site (a native view: the page only loses the focus while the window keeps it).
+    // A short wait, so the site does not widen under a click that is still going down.
+    window.addEventListener("blur", () => {
+      if (!am.drawer) return;
+      setTimeout(async () => {
+        if (!am.drawer || amDrawer.contains(document.activeElement)) return;
+        let front = false;
+        try { front = shell && shell.isFocused ? await shell.isFocused() : false; } catch { front = false; }
+        if (front && am.drawer) amSet({ type: "drawer", open: false });
+      }, 300);
+    });
   }
   function railClick(name) {
     if (body.classList.contains("panel-open") && tab === name) close();
@@ -17643,6 +17790,11 @@
 
   window.Panel = {
     open, close, setTab,
+    // Apply mode: enterApply({origin, sid}), applyOn(), applyWasOn(sid), viewShown(name),
+    // paneRect() (where the pane is, page pixels: the Orb docks to it)
+    enterApply, applyOn: () => am.on, paneRect: paneRectNow,
+    applyWasOn: (sid) => !!(AM && AM.wasOn(amStore, sid)),
+    viewShown: (name) => amSet({ type: "view", name }),
     isOpen(name) { return body.classList.contains("panel-open") && (!name || tab === name); },
     setContext(ctx) { panel.classList.toggle("ctx-package", ctx === "package"); },
     // Point the workspace at a PDF (package flow), or clear it.
@@ -17696,6 +17848,7 @@
       if (act === "open") open("browser");
       else if (act === "close") close();
       if (document.activeElement !== urlBox) urlBox.value = st.url || "";
+      if ((st.url || "") !== amUrl) { amUrl = st.url || ""; amPaint(); }
       document.dispatchEvent(new CustomEvent("sj:pane-url", { detail: { url: st.url || "" } }));
       back.disabled = !st.canGoBack;
       fwd.disabled = !st.canGoForward;

@@ -2271,5 +2271,17 @@
   "fill.emailSelfBtn": "I'll do it",
   "mem.emailSteps": "Sites that ask for your email first",
   "mem.emailYes": "Fill it in for me",
-  "mem.emailSelf": "I'll do it"
+  "mem.emailSelf": "I'll do it",
+  "applyMode.backResume": "Back to my resume",
+  "applyMode.backTracker": "Back to Tracker",
+  "applyMode.backJobs": "Back to Jobs",
+  "applyMode.backHome": "Back to Home",
+  "applyMode.backResumes": "Back to Resumes",
+  "applyMode.backApplications": "Back to Applications",
+  "applyMode.back": "Back",
+  "applyMode.resume": "Resume",
+  "applyMode.resumeTitle": "Your resume for this job",
+  "applyMode.download": "Download",
+  "applyMode.close": "Close",
+  "applyMode.expand": "Use the whole screen"
 }

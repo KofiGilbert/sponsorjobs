@@ -2271,5 +2271,17 @@
   "fill.emailSelfBtn": "Je m'en charge",
   "mem.emailSteps": "Sites qui demandent d'abord votre e-mail",
   "mem.emailYes": "Le remplir pour moi",
-  "mem.emailSelf": "Je m'en charge"
+  "mem.emailSelf": "Je m'en charge",
+  "applyMode.backResume": "Retour à mon CV",
+  "applyMode.backTracker": "Retour au suivi",
+  "applyMode.backJobs": "Retour aux offres",
+  "applyMode.backHome": "Retour à l'accueil",
+  "applyMode.backResumes": "Retour aux CV",
+  "applyMode.backApplications": "Retour aux candidatures",
+  "applyMode.back": "Retour",
+  "applyMode.resume": "CV",
+  "applyMode.resumeTitle": "Votre CV pour cette offre",
+  "applyMode.download": "Télécharger",
+  "applyMode.close": "Fermer",
+  "applyMode.expand": "Utiliser tout l'écran"
 }

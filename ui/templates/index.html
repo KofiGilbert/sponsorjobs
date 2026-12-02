@@ -2220,6 +2220,13 @@
 
     <div class="sp-body" id="spBodyBrowser" hidden>
       <div class="browser-bar">
+        <!-- Apply mode (2026-12-02): the site takes the whole content area and this bar is its
+             only chrome. The way back is named for where Apply was pressed (app.js sets the
+             words), and returns to that page exactly as it was: a back link, never a close. -->
+        <button class="bb-leave" id="bbLeave" type="button" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span id="bbLeaveText" data-i18n="applyMode.backResume">Back to my resume</span>
+        </button>
         <button class="bb-btn" id="bbBack" title="Back" aria-label="Back">&#8592;</button>
         <button class="bb-btn" id="bbFwd" title="Forward" aria-label="Forward">&#8594;</button>
         <button class="bb-btn" id="bbReload" title="Reload" aria-label="Reload">&#8635;</button>
@@ -2227,10 +2234,19 @@
                aria-label="Address" placeholder="Enter a URL and press Enter" />
         <!-- Assisted apply (the apply agent switched off): fill the page open here, again after
              each Next on the site. The person checks it and clicks Submit on the site. -->
+        <!-- Apply mode only: the tailored resume as a drawer over the site (PDF and Download). -->
+        <button class="bb-btn bb-out" id="bbResume" type="button" hidden aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="amDrawer" data-i18n="applyMode.resume">Resume</button>
         <button class="bb-btn bb-out bb-fillhere" id="bbFillHere" type="button" hidden
                 data-i18n="bb.fillHere" data-i18n-title="aa.act.fillTip" title="Fills the form from your profile. You check it and submit.">Autofill this page</button>
         <button class="bb-btn bb-out" id="bbExternal" title="Open this page in your own browser"
                 aria-label="Open in your browser">Open in browser &#8599;</button>
+        <!-- Beside the chat: give the application the whole screen again (Apply mode). -->
+        <button class="bb-btn bb-expand" id="bbExpand" type="button" hidden
+                title="Use the whole screen" aria-label="Use the whole screen"
+                data-i18n-title="applyMode.expand" data-i18n-aria="applyMode.expand">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
       </div>
       <div class="bb-fill" id="bbFill" role="status" aria-live="polite" hidden></div>
       <!-- (2026-11-26) While the Orb is on, this line is shown in the Orb's bubble instead (the
@@ -2242,6 +2258,18 @@
            value came from, and what deserves a look. Opened from the bar, in the page flow too. -->
       <div class="act-feed bb-feed bb-answers" id="bbAnswers" hidden></div>
       <div class="browser-slot" id="browserSlot"></div>
+      <!-- Apply mode's Resume drawer: slides over the site from the right. The site's pane is a
+           native view drawn above the page, so while this shows the pane ends where it begins
+           (SJApplyMode.paneRect). Closes with Escape, its x, or a click outside. -->
+      <section class="am-drawer" id="amDrawer" role="dialog" aria-labelledby="amDrawerTitle" hidden>
+        <div class="am-drawer-head">
+          <h2 class="am-drawer-title" id="amDrawerTitle" data-i18n="applyMode.resumeTitle">Your resume for this job</h2>
+          <a class="bb-btn bb-out am-dl" id="amDrawerDl" download data-i18n="applyMode.download">Download</a>
+          <button class="bb-btn" id="amDrawerClose" type="button" title="Close" aria-label="Close"
+                  data-i18n-title="applyMode.close" data-i18n-aria="applyMode.close">&#10005;</button>
+        </div>
+        <iframe class="am-drawer-pdf" id="amDrawerPdf" title="Resume PDF"></iframe>
+      </section>
       <div class="pdf-placeholder" id="bbNoShell" hidden>The in-app browser needs the desktop app (shell-electron). Links open in your system browser instead.</div>
     </div>
   </aside>
@@ -2267,6 +2295,8 @@
   <script src="{{ url_for('static', filename='send_all.js') }}"></script>
   <!-- The Browser panel follows the shell's pane (open and close), node-tested. -->
   <script src="{{ url_for('static', filename='pane_sync.js') }}"></script>
+  <!-- Apply mode's rules (the site on the whole screen, the Resume drawer), node-tested. -->
+  <script src="{{ url_for('static', filename='apply_mode.js') }}"></script>
   <script src="{{ url_for('static', filename='answers_panel.js') }}"></script>
   <script src="{{ url_for('static', filename='interview_stage.js') }}"></script>
   <!-- The Orb's pure parts (the bubble's copy of the bar, the ball's state), node-tested. -->

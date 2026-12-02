@@ -2271,5 +2271,17 @@
   "fill.emailSelfBtn": "Mache ich selbst",
   "mem.emailSteps": "Seiten, die zuerst deine E-Mail wollen",
   "mem.emailYes": "Für mich ausfüllen",
-  "mem.emailSelf": "Mache ich selbst"
+  "mem.emailSelf": "Mache ich selbst",
+  "applyMode.backResume": "Zurück zu meinem Lebenslauf",
+  "applyMode.backTracker": "Zurück zum Tracker",
+  "applyMode.backJobs": "Zurück zu den Jobs",
+  "applyMode.backHome": "Zurück zur Startseite",
+  "applyMode.backResumes": "Zurück zu den Lebensläufen",
+  "applyMode.backApplications": "Zurück zu den Bewerbungen",
+  "applyMode.back": "Zurück",
+  "applyMode.resume": "Lebenslauf",
+  "applyMode.resumeTitle": "Dein Lebenslauf für diese Stelle",
+  "applyMode.download": "Herunterladen",
+  "applyMode.close": "Schließen",
+  "applyMode.expand": "Ganzen Bildschirm nutzen"
 }

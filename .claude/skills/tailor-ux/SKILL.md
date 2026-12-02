@@ -853,3 +853,27 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   site's Submit with "All done. Press Submit when you're happy". Remote, hybrid or office is a
   standing preference: asked once, kept in Memory (Where you want to work, Edit / Forget), reused
   on later forms by meaning.
+- 2026-12-02 (owner: "the job board [should] cover the whole app screen when the user clicks Apply
+  ... such that we can keep the orb on the application screen"): **Apply mode.** Every Apply (the
+  resume chat's Apply, the Tracker's Apply, the Orb's Apply; all run `aaFill`) gives the job site the
+  whole content area right of the side menu. The side menu stays (it is the app's constant place and
+  costs 104px); the side panel's tabs, close, grip and the right icon rail step aside, so the
+  Browser bar is the only chrome: "Back to my resume" on the left (a back link named for where Apply
+  was pressed: Back to Tracker, Back to Jobs ...; never a close), a hairline, the site's back /
+  forward / reload, the address (compact, 560px), then Resume, Autofill this page and Open in
+  browser at the right end. Back returns to the split exactly as it was: the page underneath is never
+  re-laid out while covered, only made inert, so the chat's session and scroll are where they were.
+  Resume opens the tailored resume (PDF and Download) as a drawer from the right, under the bar,
+  about a third of the site area (`max(420px, 36%)`, so it is the same size at 76% zoom); the native
+  pane ends where the drawer begins (the site stays live beside it); Escape, its x or a click outside
+  (on the bar, or on the site) closes it. Escape never leaves Apply mode (forms use Escape). The Orb
+  docks to the visible site and keeps dodging what it must not cover. Opening the Browser by hand
+  stays beside the chat (looking something up while you work); an expand icon at the end of its bar
+  gives the application the whole screen again. Another page opened in the app returns to the split;
+  the session remembers Apply mode (cleared by Back), so the Orb's pick-up lands back on the full
+  site. Research: agent browsers (Claude in Chrome, Gemini in Chrome, Simplify) give the site the
+  space and put the assistant on top or at the side; a floating helper must never cover the control
+  in use; switching views costs attention (NN/g, serial task switching). Rules:
+  ui/static/apply_mode.js. Measured on a hidden window at 1893x1183, 100% and 76% zoom, light and
+  dark: pane 104..1893 x 45..1183 (79..1893 x 34..1183 at 76%), with the drawer the pane ends at the
+  drawer's left edge (1249 / 1240 points). Screens: code/orb-assets/review_apply/.

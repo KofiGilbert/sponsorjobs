@@ -2271,5 +2271,17 @@
   "fill.emailSelfBtn": "Eu faço",
   "mem.emailSteps": "Sites que pedem seu e-mail primeiro",
   "mem.emailYes": "Preencher para mim",
-  "mem.emailSelf": "Eu faço"
+  "mem.emailSelf": "Eu faço",
+  "applyMode.backResume": "Voltar ao meu currículo",
+  "applyMode.backTracker": "Voltar ao Acompanhamento",
+  "applyMode.backJobs": "Voltar às Vagas",
+  "applyMode.backHome": "Voltar ao Início",
+  "applyMode.backResumes": "Voltar aos Currículos",
+  "applyMode.backApplications": "Voltar às Candidaturas",
+  "applyMode.back": "Voltar",
+  "applyMode.resume": "Currículo",
+  "applyMode.resumeTitle": "Seu currículo para esta vaga",
+  "applyMode.download": "Baixar",
+  "applyMode.close": "Fechar",
+  "applyMode.expand": "Usar a tela inteira"
 }
