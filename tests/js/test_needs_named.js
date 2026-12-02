@@ -144,6 +144,10 @@ const pointerOn = (page, id) => page.evaluate((id) => {
       const labels = (await js(`${T}.extractForm({})`)).map((f) => f.label);
       const frames = await js(`${T}.crossOriginFrames()`);
       const modal = await js(`${T}.siteModal()`);
+      const step = await js(`${T}.emailStep()`);           // (live, Chewy) the alert box is not an email-first step
+      // live Chewy: the chat is a frame of its own, so the alert's email box is the ONLY box on the page
+      const stepAlone = await js(`(() => { const c = document.getElementById('chatBox'); const keep = c.style.display; c.style.display = 'none';
+        const r = ${T}.emailStep(); c.style.display = keep; return r; })()`);
       const alertRef = await js(`${T}.fieldRef(document.getElementById('alertEmail'))`);
       const marked = await js(`${T}.markNeeds(${JSON.stringify(alertRef)})`);
       const { gate, end } = await js(END);
@@ -156,6 +160,7 @@ const pointerOn = (page, id) => page.evaluate((id) => {
       const alertVal = await page.evaluate("document.getElementById('alertEmail').value + '|' + document.getElementById('chatBox').value");
       await page.close();
       assert(form === false, "a job page is not an application form");
+      assert(step === null && stepAlone === null, "the job alert's email box is not an email-first step " + JSON.stringify({ step, stepAlone }));
       assert(!labels.some((l) => /Email address|Ask anything/i.test(l)), "the alert box and the chat box are never offered " + JSON.stringify(labels));
       assert(frames === 0 && modal === null, "the chat widget is not a window to read " + JSON.stringify({ frames, modal }));
       assert(marked === false && needs.length === 0 && gate.needs === 0, "nothing needs the person " + JSON.stringify({ marked, needs, gate }));

@@ -1886,7 +1886,9 @@ function qsaSafe(sel, root) {
   // and never presses Next or touches the check box.
   function emailStep() {
     if (/(^|\.)linkedin\.com$/i.test(location.hostname)) return null;
-    const shown = (e) => boxShown(e);
+    // (2026-12-02, Chewy live) a job page whose only email box is a job alert's: not the step
+    if (jobPageOnly()) return null;
+    const shown = (e) => boxShown(e) && !sideWidget(e);           // a job alert's or a chat's box is never the step
     if (qsaDeep('input[type="password"]').some(shown)) return null;
     // the site's own search box (a careers header's "q") is never part of the step (live check,
     // Cotiviti on iCIMS 2026-11-27: the email box sits in a frame under a header search)
