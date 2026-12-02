@@ -294,14 +294,14 @@ function createOrb(deps) {
       layout();
     },
     dockedToPane() { return !!(view && state.visible && state.kind === "pane"); },
-    // (2026-12-01, Kofi) Autofill waits for the Orb to have his pen on the board before its first
+    // (2026-12-01, Kofi) Autofill waits for the Orb to be at work (typing at his computer) before its first
     // visible change. Resolves at once when the Orb is off, hidden or not loaded, and never later
     // than ms (a hidden page may stop playing).
     whenWriting(ms) {
       const cap = Math.max(0, Math.min(num(ms, 0), 10000));
       if (!view || !ready || !state.visible || !cap) return Promise.resolve(false);
       const ask = view.webContents.executeJavaScript(
-        `window.__orbWhenWriting ? window.__orbWhenWriting(${cap}) : false`, true).catch(() => false);
+        `(window.__orbWhenWorking || window.__orbWhenWriting) ? (window.__orbWhenWorking || window.__orbWhenWriting)(${cap}) : false`, true).catch(() => false);
       return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 500))]);
     },
     // The pane was just created above us: come back on top.

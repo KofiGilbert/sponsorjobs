@@ -81,6 +81,7 @@
     if (x.celebrating) return "celebrating";
     if (x.thinking) return "thinking";
     if (x.mood === "needs") return "needs";
+    if (x.filling) return "typing";               // Autofill or the apply agent fills a form: the computer scene
     if (x.writing) return "writing";              // a resume is being tailored: the writing scene plays
     if (x.mood === "working") return "working";
     if (x.attention) return "attention";

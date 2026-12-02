@@ -1238,8 +1238,9 @@
     FILL_BUSY++;
     // (2026-12-01, Kofi) the Orb gets to work the moment Autofill is pressed (the shell's walk waits
     // for his pen to be on the board before its first visible change), and puts it away at the end
-    if (typeof orbWriting === "function") orbWriting(+1);
-    try { return await applyInPaneRun(opts); } finally { FILL_BUSY--; if (typeof orbWriting === "function") orbWriting(-1); }
+    // (2026-12-01, Kofi) filling a form is TYPING: he pulls up his 90s computer (resume building keeps the board)
+    if (typeof orbFilling === "function") orbFilling(+1);
+    try { return await applyInPaneRun(opts); } finally { FILL_BUSY--; if (typeof orbFilling === "function") orbFilling(-1); }
   }
   async function applyInPaneRun(opts) {
     // (2026-11-26) The duplicate guard: an application already sent (or with evidence it was, a
@@ -17066,6 +17067,9 @@
   // How many builder steps are running (withWorking): above zero the Orb shows its writing scene.
   function orbWriting(step) { ORB.writing = Math.max(0, (ORB.writing || 0) + step); orbPush(); }
   window.orbWriting = orbWriting;
+  // How many form fills are running (applyInPane): above zero the Orb types at his computer.
+  function orbFilling(step) { ORB.filling = Math.max(0, (ORB.filling || 0) + step); orbPush(); }
+  window.orbFilling = orbFilling;
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
@@ -17119,7 +17123,7 @@
     const state = OrbCore ? OrbCore.state({
       offline: navigator.onLine === false, celebrating: flash === "celebrating",
       thinking: typeof AGENT !== "undefined" && AGENT.busy, mood, attention: flash === "attention",
-      writing: (ORB.writing || 0) > 0,
+      writing: (ORB.writing || 0) > 0, filling: (ORB.filling || 0) > 0,
       sleeping: !!(ORB.cfg && ORB.cfg.quiet) && !bubble,
     }) : "idle";
     // (2026-11-27) what the Orb must not cover in the app itself: the chat's input box (a nudge's
@@ -17133,6 +17137,8 @@
     }
     const payload = {
       visible, anchor, kind, state, bubble, count: ORB.badge || 0, avoid,
+      // which work a busy state is: a form being filled (Autofill's bar says so) types, else writes
+      work: (ORB.filling || 0) > 0 || mood === "working" ? "type" : "write",
       theme: document.documentElement.getAttribute("data-theme") || "dark",
       lang: document.documentElement.lang || "en", labels: orbLabels(),
       muted: !!(ORB.cfg && ORB.cfg.muted), chime: ORB.chime,

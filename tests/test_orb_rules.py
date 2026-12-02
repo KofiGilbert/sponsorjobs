@@ -237,8 +237,8 @@ def test_orb_works_in_every_busy_state():
     get to work instead of resting with folded arms."""
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "orb.js").read_text()
-    assert 'const BUSY = new Set(["writing", "working", "thinking"]);' in js
-    assert 'if (BUSY.has(data.state)) return "writing";' in js
+    assert 'const BUSY = new Set(["writing", "working", "thinking", "typing"]);' in js
+    assert 'if (BUSY.has(data.state)) return (data.state === "typing" || data.work === "type") && hasComputer() ? "typing" : "writing";' in js
 
 
 def test_orb_puts_away_when_the_work_ends():
@@ -251,9 +251,10 @@ def test_orb_puts_away_when_the_work_ends():
     assert (root / "ui" / "static" / "orb" / "putaway.webm").stat().st_size > 50_000
     assert 'id="orbPutaway"' in html and "orb/putaway.webm" in html
     assert 'putaway: $("#orbPutaway")' in js
-    assert 'if (w !== "writing" && cur === "write" && V.putaway) { putAwaySoon(); return; }' in js
-    assert 'if (k === "getwork" && V.putaway) { show("putaway"); return; }' in js
-    assert 'cur === "putaway"' in js            # a one-shot: it finishes before anything else shows
+    assert 'if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }' in js
+    assert 'if (V[c.put]) { show(c.put); return; }' in js
+    assert 'const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);' in js
+    assert "if (ONCE.has(cur)) return;" in js     # a one-shot: it finishes before anything else shows
 
 
 def test_autofill_waits_for_the_orb_to_write():
@@ -266,11 +267,13 @@ def test_autofill_waits_for_the_orb_to_write():
     view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
     orb = (ROOT / "ui" / "static" / "orb.js").read_text(encoding="utf-8")
     i = app.index("async function applyInPane(opts)")
-    assert "orbWriting(+1)" in app[i:i + 900] and "orbWriting(-1)" in app[i:i + 900]
+    assert "orbFilling(+1)" in app[i:i + 1000] and "orbFilling(-1)" in app[i:i + 1000]
     assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null)" in main
     assert "const ORB_READY_MS = 7000;" in main
     assert "whenWriting(ms)" in view and "cap + 500" in view
-    assert "window.__orbWhenWriting" in orb and 'cur === "write"' in orb
+    assert "window.__orbWhenWorking = " in orb and "window.__orbWhenWriting = window.__orbWhenWorking;" in orb
+    assert 'if (isWork(w) && cur === WORK[w].loop) { resolve(true); return; }' in orb
+    assert "window.__orbWhenWorking" in view
     # the bar says "Reading the page" at once: a stale line with a button read as "needs you" and
     # kept him resting for the first 5 s (live check, 2026-12-01)
     assert 'T("fill.reading", "Reading the page' in app
@@ -282,3 +285,29 @@ def test_orb_keeps_off_the_forms_next_button():
     """(2026-12-01) the Orb sat on Workday's "Save and Continue": the step buttons are avoided too."""
     view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
     assert "pageFooterNextButton" in view and "save (and|&) continue" in view
+
+
+def test_autofill_types_at_the_computer_and_resume_building_writes():
+    """(2026-12-01, Kofi) "the pen and board make sense for writing a resume, but for filling out a job
+    application it looks awkward": Autofill and the apply agent pull up a small 90s computer and type
+    (getcomp -> type loop -> putcomp, put away = get out reversed); resume building keeps the board."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    html = (root / "ui" / "templates" / "orb.html").read_text()
+    app = (root / "ui" / "static" / "app.js").read_text()
+    for name, kb in (("getcomp", 50), ("type", 50), ("putcomp", 50)):
+        assert (root / "ui" / "static" / "orb" / f"{name}.webm").stat().st_size > kb * 1000
+        assert f"orb/{name}.webm" in html
+    assert 'id="orbGetcomp"' in html and 'id="orbType"' in html and 'id="orbPutcomp"' in html
+    assert 'typing: { get: "getcomp", loop: "type", put: "putcomp" }' in js
+    assert 'writing: { get: "getwork", loop: "write", put: "putaway" }' in js
+    # the app: a form fill counts as filling (typing); the builder's steps stay writing
+    i = app.index("async function applyInPane(opts)")
+    assert "orbWriting" not in app[i:i + 1000]
+    j = app.index("async function withWorking(fn, label)")
+    assert "orbWriting(+1)" in app[j:j + 600] and "orbFilling" not in app[j:j + 600]
+    assert 'work: (ORB.filling || 0) > 0 || mood === "working" ? "type" : "write",' in app
+    assert "filling: (ORB.filling || 0) > 0" in app
+    # the typing loop is left only at its seam (first or last quarter second), no jump into putcomp
+    assert 'const at = loop === "type" ? TYPE_AT() : PUT_AT;' in js
