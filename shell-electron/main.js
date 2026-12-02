@@ -1268,10 +1268,11 @@ const ORB_READY_MS = 7000;
 // each field's answer failed to take there (the person's after guided.MAX_TRIES). The agent's
 // recovery reloaded the page while it failed one nested list, and every walk after the reload
 // emptied and refilled every box, over and over.
-const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n) }
+// (2026-12-02) and the note of each field handed to the person (why, a suggestion), for later walks
+const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n), notes: Map }
 function walkSeen(pkey) {
   let w = _walkSeen.get(pkey);
-  if (!w) { w = { walked: new Set(), tries: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
+  if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
   return w;
 }
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
@@ -1282,6 +1283,8 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     frames: walkFrames || [],
     walked: seen.walked,
     tries: seen.tries,
+    notes: seen.notes,
+    page,
     alive: () => !wc.isDestroyed(),
     ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
@@ -2137,6 +2140,8 @@ async function guideEnd(r) {
     }
   }
   const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "" } : { where: "none", needs: 0, label: "" };
+  // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
+  if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (gate) {
     // the gate's numbers are the end message's: "Filled N" is N fields holding an answer now, and
     // never "check it, then submit" while a required field is empty or wrong

@@ -32,7 +32,9 @@
        * Escape does not close the list; a press elsewhere or Tab does.
      The leaves under each category are made up. Query: ?cats=<json {category: [leaves] | null}> replaces
      the lists (null: a plain leaf on the first list), ?dead=1 makes a leaf click do nothing (a list
-     whose pick never sticks), ?label= the question. -->
+     whose pick never sticks), ?browsedead=1 makes a leaf click do nothing in a category's own list while
+     the search's flat results take it (a list the first way cannot answer and the second way can,
+     2026-12-02), ?label= the question. -->
 <h3 id="head">My Information</h3>
 <!-- two of the page's own text boxes, for the walk: a retry must never empty or refill them -->
 <div data-automation-id="formField-legalNameSection_firstName"><label for="name--legalName--firstName">First Name<abbr aria-hidden="true">*</abbr></label>
@@ -59,6 +61,7 @@
   };
   const LABEL = qs.get("label") || "How Did You Hear About Us?";
   const DEAD = qs.get("dead") === "1";
+  const BROWSE_DEAD = qs.get("browsedead") === "1";
   const UID = "e8eaa86a-1b3f-4078-a753-556582b00c09";
   const input = h("input", { enterkeyhint: "search", dir: "ltr", placeholder: "Search", "aria-invalid": "true",
     "aria-describedby": "d8d9b160", "aria-disabled": "false", "aria-required": "true", autocomplete: "off", tabindex: "0",
@@ -84,7 +87,7 @@
     row.addEventListener("click", () => show(c));
     return row;
   }
-  function leafRow(o) {
+  function leafRow(o, inCat) {
     const box = h("input", { type: "checkbox", "data-automation-id": "checkbox", tabindex: "-1" });
     const row = h("div", { role: "option", "data-automation-id": "menuItem", "aria-label": o + " not checked", "aria-selected": "false", tabindex: "-1",
                            "data-uxi-widget-type": "multiselectlistitem" },
@@ -92,7 +95,7 @@
                                                              h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o })])]);
     row.addEventListener("click", (e) => {
       leafClicks.push(o);
-      if (DEAD) return;
+      if (DEAD || (BROWSE_DEAD && inCat)) return;
       if (chosen.includes(o)) return;
       chosen.push(o); box.checked = true;
       let list = msc.querySelector("[data-automation-id='selectedItemList']");
@@ -117,7 +120,7 @@
       const back = h("div", { role: "button", tabindex: "0", "data-automation-id": "promptBackButton", "aria-label": "Back" }, [svg("wd-icon-chevron-left-small")]);
       back.addEventListener("click", () => show(null));
       kids.push(h("div", { "data-automation-id": "promptHeader" }, [back, h("span", { "data-automation-id": "promptTitle", text: cat })]));
-      for (const o of CATS[cat]) lb.appendChild(leafRow(o));
+      for (const o of CATS[cat]) lb.appendChild(leafRow(o, true));
     } else if (q) {
       const ql = q.toLowerCase();
       for (const c of Object.keys(CATS)) {
@@ -143,10 +146,18 @@
   });
   // every edit of a text box (typed, emptied): a retry that refills shows here
   const edits = {};
+  let clears = 0, searches = 0;
   for (const id of ["name--legalName--firstName", "name--legalName--lastName"]) {
     edits[id] = 0;
-    document.getElementById(id).addEventListener("input", () => { edits[id]++; });
+    const box = document.getElementById(id);
+    // a box that held an answer and was emptied (a retry's "clearing flash")
+    let had = "";
+    box.addEventListener("input", () => { edits[id]++; if (had && !box.value) clears++; had = box.value; });
   }
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter" && input.value.trim()) searches++; });
+  window.fxClears = () => clears;
+  window.fxSearches = () => searches;
+  window.fxSearchText = () => input.value;
   window.fxEdits = () => Object.assign({}, edits);
   window.fxNames = () => [document.getElementById("name--legalName--firstName").value, document.getElementById("name--legalName--lastName").value];
   window.fxValue = () => chosen.slice();

@@ -133,10 +133,11 @@ test("the brain's pick: a category alone gives back its choices as paths; a path
 });
 
 // ---- the walk ----------------------------------------------------------------------------------
-async function walkOnce(page, mem, plans, source) {
+async function walkOnce(page, mem, plans, source, said) {
   const js = (e) => page.evaluate(`(async () => (${e}))()`);
   return guided.walk({
-    js, done: mem.done, asked: mem.asked, walked: mem.walked, tries: mem.tries,
+    say: said ? (x) => said.push(x) : undefined,
+    js, done: mem.done, asked: mem.asked, walked: mem.walked, tries: mem.tries, notes: mem.notes,
     plan: async (fields) => {
       plans.push(fields.map((f) => f.label));
       const want = { "First Name": "Avery", "Last Name": "Example" };
@@ -154,7 +155,7 @@ async function walkOnce(page, mem, plans, source) {
     timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
   });
 }
-const freshMem = (m) => ({ done: new Set(), asked: new Set(), walked: m ? m.walked : new Set(), tries: m ? m.tries : new Map() });
+const freshMem = (m) => ({ done: new Set(), asked: new Set(), walked: m ? m.walked : new Set(), tries: m ? m.tries : new Map(), notes: m ? m.notes : new Map() });
 
 test("the walk picks the choice under its category", async () => {
   const p = await open();
@@ -167,38 +168,71 @@ test("the walk picks the choice under its category", async () => {
   await p.close();
 });
 
-test("the walk: a pick that never takes is tried at most twice, then it is the person's; filled boxes are never reset", async () => {
+test("the walk: the first way fails, the second (the list's search) takes it; nothing emptied, the page not refilled", async () => {
+  const p = await open("?browsedead=1");
+  await p.evaluate(POINTER);
+  const plans = [], said = [];
+  const mem = freshMem();
+  const t0 = Date.now();
+  const out = await walkOnce(p, mem, plans, "Job Board > LinkedIn", said);
+  const s = await state(p);
+  eq(s.value, ["LinkedIn"], "picked by the second way"); eq(s.said, "1 item selected"); eq(s.open, false, "closed");
+  assert(s.opened.includes("Job Board"), "the first way went into the group " + JSON.stringify(s.opened));
+  assert((await p.evaluate("fxSearches()")) >= 1, "the second way searched the list");
+  eq(await p.evaluate("fxNames()"), ["Avery", "Example"], "the names stand");
+  eq(await p.evaluate("fxClears()"), 0, "no box was ever emptied");
+  eq(plans.length, 1, "the page was planned (and filled) once, never again for one field");
+  eq(out.needs, [], "nothing left for the person"); eq(out.notes, []);
+  eq(out.filled, 3, "three filled " + JSON.stringify(out));
+  eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 1, "one failed try counted");
+  assert(Date.now() - t0 < 25000, "inside the walk's time");
+  // the trail: read, the page's section, check; never a line per field
+  const tr = said.filter((x) => x.trail).map((x) => x.trail.op + " " + x.trail.kind + (x.trail.name ? " " + x.trail.name : ""));
+  eq(tr, ["step read", "done read", "step section My Information", "done section My Information", "step check"], "the trail");
+  const done = said.find((x) => x.trail && x.trail.op === "done" && x.trail.kind === "section");
+  eq([done.trail.filled, done.trail.left, done.message], [3, 0, "My Information: 3 filled"]);
+  assert(!said.some((x) => x.guide), "no per-field lines");
+  await p.close();
+});
+
+test("the walk: both ways fail inside about 10 s, then it is the person's with why and a suggestion; nothing else touched", async () => {
   const p = await open("?dead=1");
   await p.evaluate(POINTER);
   const plans = [];
-  // walk 1: the names are typed, the list's pick does not take (try 1 of 2): not yet the person's
   let mem = freshMem();
+  const t0 = Date.now();
   let out = await walkOnce(p, mem, plans, "Job Board > LinkedIn");
+  const took = Date.now() - t0;
   eq(await p.evaluate("fxNames()"), ["Avery", "Example"]);
   const edits1 = await p.evaluate("fxEdits()");
+  eq(await p.evaluate("fxClears()"), 0, "no box emptied");
+  eq(await p.evaluate("fxSearchText()"), "", "the second way's search words were taken out again");
   const clicks1 = (await p.evaluate("fxLeafClicks()")).length;
-  assert(clicks1 >= 1, "the pick was tried");
-  eq(out.needs, [], "one failed try is not yet the person's");
-  eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 1, "one try counted");
-  // walk 2, the page's memory wiped as a reload wipes it (done, asked), what the walks did kept:
-  // the names are left exactly as they are (not planned again, not emptied, not retyped), the
-  // list gets its second and last try and becomes the person's
-  mem = freshMem(mem);
-  out = await walkOnce(p, mem, plans, "Job Board > LinkedIn");
-  eq(await p.evaluate("fxNames()"), ["Avery", "Example"], "the names are still there");
-  eq(await p.evaluate("fxEdits()"), edits1, "no box was emptied or typed into again");
-  assert(!plans[1].some((l) => /First Name|Last Name/.test(l)), "the filled boxes were not planned again " + JSON.stringify(plans[1]));
-  eq(out.needs.length, 1, "the list is the person's now " + JSON.stringify(out));
+  assert(clicks1 >= 2, "both ways tried a pick " + clicks1);
+  assert(took < 16000, "the list's two tries stay near 10 s (" + took + " ms for the whole page)");
+  eq(plans.length, 1, "never a refill of the page");
+  eq(out.needs.length, 1, "the person's now " + JSON.stringify(out));
   assert(HEAR.test(out.needs[0]), out.needs[0]);
+  eq(out.notes.map((n) => [n.why, n.why_code, n.suggest]), [["This list is tricky for me", "list", "Job Board \u2192 LinkedIn"]]);
+  eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 2, "two tries counted");
+  // the needs list carries the note (the needs line reads it)
   const needs = await p.evaluate("window.TailorAutofill.needsList()");
-  eq(needs.length, 1, "outlined for the person " + JSON.stringify(needs));
-  // walk 3 (the agent's next step): nothing is tried again, nothing is touched
-  const clicks2 = (await p.evaluate("fxLeafClicks()")).length;
+  eq(needs.length, 1, "outlined " + JSON.stringify(needs));
+  const end = await p.evaluate("window.TailorAutofill.guideEnd()");
+  eq([end.where, end.why, end.why_code, end.suggest], ["needs", "This list is tricky for me", "list", "Job Board \u2192 LinkedIn"], JSON.stringify(end));
+  eq(await p.evaluate("fxValue()"), [], "never picked for them");
+  // a later walk of the page (memory wiped as a reload wipes it): nothing tried, nothing touched,
+  // and the note is still on the needs item
+  await p.evaluate("window.TailorAutofill.clearNeeds()");
   mem = freshMem(mem);
   out = await walkOnce(p, mem, plans, "Job Board > LinkedIn");
-  eq((await p.evaluate("fxLeafClicks()")).length, clicks2, "no third try");
-  eq(await p.evaluate("fxEdits()"), edits1, "still untouched");
+  eq((await p.evaluate("fxLeafClicks()")).length, clicks1, "no third try");
+  eq(await p.evaluate("fxEdits()"), edits1, "the names untouched");
+  assert(!plans[1] || !plans[1].some((l) => /First Name|Last Name/.test(l)), "filled boxes not planned again " + JSON.stringify(plans[1]));
   eq(out.walked, 0, "nothing walked");
+  eq(out.needs.length, 1, "still the person's");
+  const end2 = await p.evaluate("window.TailorAutofill.guideEnd()");
+  eq([end2.why, end2.suggest], ["This list is tricky for me", "Job Board \u2192 LinkedIn"], "the note again");
   eq((await state(p)).open, false, "no list left open");
   await p.close();
 });
@@ -207,8 +241,7 @@ test("after a real reload the emptied boxes are filled again (once), the failed 
   const p = await open("?dead=1");
   await p.evaluate(POINTER);
   let mem = freshMem();
-  await walkOnce(p, mem, [], "Job Board > LinkedIn");
-  await walkOnce(p, freshMem(mem), [], "Job Board > LinkedIn");            // the second try: the person's
+  await walkOnce(p, mem, [], "Job Board > LinkedIn");                     // both tries: the person's
   await p.reload();
   await p.evaluate(CORE); await p.evaluate(AGENT); await p.evaluate(POINTER);
   mem = freshMem(mem);
@@ -216,7 +249,39 @@ test("after a real reload the emptied boxes are filled again (once), the failed 
   eq(await p.evaluate("fxNames()"), ["Avery", "Example"], "the site's emptied boxes are filled");
   eq(await p.evaluate("fxLeafClicks()"), [], "the list was not tried again after the reload");
   eq(out.needs.length, 1, "it is outlined for the person " + JSON.stringify(out.needs));
+  const end = await p.evaluate("window.TailorAutofill.guideEnd()");
+  eq(end.suggest, "Job Board \u2192 LinkedIn", "the note survives the reload " + JSON.stringify(end));
   await p.close();
+});
+
+test("the keyboard way: a list whose clicks never take is answered with the arrow keys and Enter", async () => {
+  const page = await browser.newPage({ viewport: { width: 900, height: 700 } });
+  await page.setContent(`<label for="c">Preferred office</label>
+    <input id="c" role="combobox" aria-expanded="false" aria-controls="lb" aria-autocomplete="none" readonly>
+    <ul id="lb" role="listbox" hidden><li role="option" id="o1">Austin</li><li role="option" id="o2">Boston</li><li role="option" id="o3">Chicago</li></ul>
+    <script>
+      const c = document.getElementById("c"), lb = document.getElementById("lb"); let at = -1;
+      const opts = () => [...lb.querySelectorAll("[role=option]")];
+      const open = () => { lb.hidden = false; c.setAttribute("aria-expanded", "true"); };
+      c.addEventListener("click", open);
+      c.addEventListener("keydown", (e) => {
+        if (e.key === "ArrowDown") { open(); at = Math.min(at + 1, opts().length - 1); c.setAttribute("aria-activedescendant", opts()[at].id); }
+        if (e.key === "Enter" && at >= 0) { c.value = opts()[at].textContent; lb.hidden = true; c.setAttribute("aria-expanded", "false"); }
+        if (e.key === "Escape") { lb.hidden = true; c.setAttribute("aria-expanded", "false"); }
+      });
+      // a mouse pick never takes on this list
+    </script>`);
+  await page.evaluate(CORE);
+  const f = (await page.evaluate(() => window.TailorAutofill.extractForm({}))).find((x) => /Preferred office/.test(x.label));
+  assert(f, "the field is read");
+  const r = await page.evaluate((ref) => window.TailorAutofill.pickAnotherWay(ref, "Boston", { budgetMs: 4000 }), f.ref);
+  eq(r.ok, true, JSON.stringify(r));
+  eq(await page.evaluate("document.getElementById('c').value"), "Boston");
+  // a box that holds an answer is never touched again
+  const r2 = await page.evaluate((ref) => window.TailorAutofill.pickAnotherWay(ref, "Chicago", { budgetMs: 2000 }), f.ref);
+  eq([r2.ok, r2.how], [true, "held"]);
+  eq(await page.evaluate("document.getElementById('c').value"), "Boston", "left as it was");
+  await page.close();
 });
 
 (async () => {

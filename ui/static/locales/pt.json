@@ -2271,5 +2271,20 @@
   "fill.emailSelfBtn": "Eu faço",
   "mem.emailSteps": "Sites que pedem seu e-mail primeiro",
   "mem.emailYes": "Preencher para mim",
-  "mem.emailSelf": "Eu faço"
+  "mem.emailSelf": "Eu faço",
+  "trail.read": "Lendo a página",
+  "trail.readDone": "Página lida",
+  "trail.check": "Conferindo suas respostas",
+  "trail.checkDone": "Respostas conferidas",
+  "trail.page": "Página {n}",
+  "trail.thisPage": "Esta página",
+  "trail.filled": "{s}: {n} preenchidos",
+  "trail.filledLeft": "{s}: {n} preenchidos, {k} para você",
+  "trail.left": "{s}: {k} para você",
+  "trail.head": "Preenchendo a candidatura",
+  "trail.headDone": "Página preenchida",
+  "trail.gotIt": "Entendido ✓ Continuando.",
+  "fill.why.list": "Esta lista é difícil para mim",
+  "fill.why.box": "Este campo não aceita minha resposta",
+  "fill.whyPick": "Escolha o que for verdade, ex.: {s}"
 }

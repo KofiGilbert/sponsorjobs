@@ -152,7 +152,8 @@ def test_the_status_line_stays_one_short_line_when_the_agent_stops():
     # (2026-12-01, NVIDIA) with nothing left for the person, a stop or pause says why on the line
     # itself, never "Nothing new to fill here"; with fields left, the counts stay
     assert "said && !needs && /^(stopped|parked|guide)$/" in g
-    s = app[app.index("  function say(msg) {"):]
+    # (2026-12-02) say() paces the fill's trail; the line itself is drawn by sayNow()
+    s = app[app.index("  function sayNow(msg) {"):]
     s = s[:s.index("\n  }\n")]
     assert "line.length > 80 && !m.whole" in s and 'm.whole ? "is-whole" : "is-one"' in s
 
@@ -218,7 +219,8 @@ def test_suggestions_only_for_acknowledgements_and_the_bar_names_the_same_item()
                       FormField("o", "Are you subject to any court order?", "text", required=True)], KnownContext())
     assert res.suggest == {"k": "I acknowledge"}
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
-    assert "if (needs && g && g.label) return needsLine(needs, g.label);" in app and "onNeeds((d)" in app
+    # (2026-12-02) a field handed over after two tries adds its why and suggestion (needsNote)
+    assert "if (needs && g && g.label) return needsLine(needs, g.label) + needsNote(g);" in app and "onNeeds((d)" in app
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     assert '"__sj_needs__"' in main and '"assist:needs"' in main
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")

@@ -79,6 +79,9 @@
     const t = e.target;
     if (t && t.tagName === "INPUT") S.event({ kind: "act", op: "input", p: pathOf(t), value: t.value });
   });
+  // (2026-12-02) the fill's trail waits while the person's pointer rests on the bubble
+  bubble.addEventListener("mouseenter", () => S.event({ kind: "hover", on: true }));
+  bubble.addEventListener("mouseleave", () => S.event({ kind: "hover", on: false }));
   bubble.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && t.tagName === "INPUT" && e.key === "Enter") { e.preventDefault(); S.event({ kind: "act", op: "key", key: "Enter", p: pathOf(t) }); }

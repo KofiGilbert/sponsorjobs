@@ -131,6 +131,11 @@ const steps = (posts) => posts.filter(([p]) => p === "/api/autoapply/agent/step"
     const asks = s.posts.filter(([p, b]) => p === "/api/autoapply/agent/ask" && !b.known_only).map(([, b]) => b);
     assert(asks.length === 1 && asks[0].questions.some((q) => q.question === HEAR_Q), "asked once " + JSON.stringify(asks));
     assert(s.P.picked === "Job Board > LinkedIn", "the person's answer went in " + JSON.stringify(picks));
+    // (2026-12-02) the second try is asked to be ANOTHER way; the hand-over says why, and what it tried
+    assert(steps(s.posts).some((b) => (b.observations || []).some((o) => /did not take\. One more try, a DIFFERENT way/.test(o))),
+           "after the first failed pick the brain hears: another way");
+    const q = asks[0].questions.find((x) => x.question === HEAR_Q);
+    assert(q.why === "This list is tricky for me" && q.why_code === "list" && q.suggest === "LinkedIn", "why and a suggestion " + JSON.stringify(q));
     assert(r.ok && r.ready, "ready to send " + JSON.stringify(r));
   }
   console.log("ok");

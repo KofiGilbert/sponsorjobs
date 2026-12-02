@@ -2271,5 +2271,20 @@
   "fill.emailSelfBtn": "Mache ich selbst",
   "mem.emailSteps": "Seiten, die zuerst deine E-Mail wollen",
   "mem.emailYes": "Für mich ausfüllen",
-  "mem.emailSelf": "Mache ich selbst"
+  "mem.emailSelf": "Mache ich selbst",
+  "trail.read": "Ich lese die Seite",
+  "trail.readDone": "Seite gelesen",
+  "trail.check": "Ich prüfe deine Antworten",
+  "trail.checkDone": "Antworten geprüft",
+  "trail.page": "Seite {n}",
+  "trail.thisPage": "Diese Seite",
+  "trail.filled": "{s}: {n} ausgefüllt",
+  "trail.filledLeft": "{s}: {n} ausgefüllt, {k} für dich",
+  "trail.left": "{s}: {k} für dich",
+  "trail.head": "Ich fülle die Bewerbung aus",
+  "trail.headDone": "Seite ausgefüllt",
+  "trail.gotIt": "Verstanden ✓ Weiter geht's.",
+  "fill.why.list": "Diese Liste ist schwierig für mich",
+  "fill.why.box": "Dieses Feld nimmt meine Antwort nicht an",
+  "fill.whyPick": "Wähle, was stimmt, z. B. {s}"
 }

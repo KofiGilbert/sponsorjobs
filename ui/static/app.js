@@ -1240,7 +1240,11 @@
     // for his pen to be on the board before its first visible change), and puts it away at the end
     // (2026-12-01, Kofi) filling a form is TYPING: he pulls up his 90s computer (resume building keeps the board)
     if (typeof orbFilling === "function") orbFilling(+1);
-    try { return await applyInPaneRun(opts); } finally { FILL_BUSY--; if (typeof orbFilling === "function") orbFilling(-1); }
+    try { return await applyInPaneRun(opts); } finally {
+      FILL_BUSY--; if (typeof orbFilling === "function") orbFilling(-1);
+      // (2026-12-02) a fill whose last line never came: its trail does not stay up
+      setTimeout(() => { if (FILL_TRAIL && FILL_TRAIL.active() && !FILL_BUSY) { trailChatEnd(); FILL_TRAIL.end(null); } }, 4000);
+    }
   }
   async function applyInPaneRun(opts) {
     // (2026-11-26) The duplicate guard: an application already sent (or with evidence it was, a
@@ -1395,13 +1399,23 @@
   // plus optional actions and details shown only on demand. The assistant the owner is considering
   // (a small character with a speech bubble) can replace this one function later.
   //   say({ line, actions: [{ label, fn, primary }], details, tone: "wall" })
+  // (2026-12-02, the owner) While a form is filled the line is the fill's TRAIL instead
+  // (fill_trail.js: the last two finished sections faded with a tick, the one now bold, each change
+  // at least 2 s on screen); a message that comes while the trail runs waits for its last line.
   function say(msg) {
+    if (FILL_TRAIL && msg && !msg.trail && FILL_TRAIL.busy()) { trailChatEnd(); FILL_TRAIL.end(msg); return; }
+    if (FILL_TRAIL && !msg) { FILL_TRAIL.reset(); trailChatEnd(); }
+    sayNow(msg);
+  }
+  function sayNow(msg) {
     const bar = $("#bbFill");
     if (!bar) return;
     const m = msg || {};
     aaFeedHide();
+    const before = [...bar.querySelectorAll(".bb-tr-tx")].map((x) => x.textContent);
     bar.innerHTML = "";
-    bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack");
+    bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack", "is-trail");
+    if (Array.isArray(m.trail) && m.trail.length) { trailDraw(bar, m.trail, before); return; }
     if (!m.line) { bar.hidden = true; return; }
     // (2026-11-26, the owner) one short line: a longer one keeps its first sentence, the whole
     // of it goes under Details
@@ -1431,6 +1445,110 @@
     bar.classList.toggle("is-wall", m.tone === "wall");
     bar.hidden = false;
   }
+  // The trail on the bar (the Orb's bubble copies it): at most three lines, oldest first; a line
+  // that is new since the last drawing fades in (not under reduced motion: styles.css, orb.css).
+  function trailDraw(bar, lines, before) {
+    const ol = document.createElement("ol");
+    ol.className = "bb-trail";
+    for (const l of lines.slice(-3)) {
+      const li = document.createElement("li");
+      const words = l.done ? l.text : l.text + "\u2026";
+      li.className = "bb-tr " + (l.done ? "is-done" : "is-now") + ((before || []).includes(words) ? "" : " is-new");
+      const tx = document.createElement("span");
+      tx.className = "bb-tr-tx"; tx.textContent = words;
+      li.appendChild(tx);
+      if (l.done) {
+        const mk = document.createElement("span");
+        mk.className = "bb-tr-mk"; mk.textContent = "\u2713"; mk.setAttribute("aria-label", T("act.st.done", "Done"));
+        li.appendChild(mk);
+      }
+      ol.appendChild(li);
+    }
+    bar.appendChild(ol);
+    bar.classList.add("is-trail");
+    bar.hidden = false;
+  }
+  // var: say() may run before this line is reached (hoisted as undefined, never a TDZ error)
+  var FILL_TRAIL = window.FillTrail ? window.FillTrail.createTrail({
+    render: (v) => (v && Array.isArray(v.lines) ? sayNow({ trail: v.lines }) : sayNow(v ? v.msg : null)),
+  }) : null;
+  var AGENT_BAR_AT = 0;                  // the apply agent's own live line holds the bar meanwhile
+  // A trail step in the person's language: shell-electron/guided.js sends what it is, not words.
+  function trailText(tr) {
+    const kind = tr.kind, done = tr.op === "done";
+    if (kind === "read") return done ? T("trail.readDone", "Read the page") : T("trail.read", "Reading the page");
+    if (kind === "check") return done ? T("trail.checkDone", "Checked your answers") : T("trail.check", "Checking your answers");
+    const name = String(tr.name || "") || (tr.page ? T("trail.page", "Page {n}").replace("{n}", tr.page) : T("trail.thisPage", "This page"));
+    if (!done) return name;
+    const f = Number(tr.filled) || 0, k = Number(tr.left) || 0;
+    if (f && k) return T("trail.filledLeft", "{s}: {n} filled, {k} for you").replace("{s}", name).replace("{n}", f).replace("{k}", k);
+    if (f) return T("trail.filled", "{s}: {n} filled").replace("{s}", name).replace("{n}", f);
+    if (k) return T("trail.left", "{s}: {k} for you").replace("{s}", name).replace("{k}", k);
+    return name;
+  }
+  function trailOn(info) {
+    const tr = info.trail || {};
+    const key = (tr.kind || "") + ":" + (tr.name || tr.page || "");
+    const text = trailText(tr);
+    trailChat(tr, key, text);
+    if (!FILL_TRAIL || Date.now() - AGENT_BAR_AT < 15000) return;
+    if (tr.op === "done") FILL_TRAIL.done(key, text); else FILL_TRAIL.step(key, text);
+  }
+  // The same steps in the main chat, kept: a checklist like the resume builder's (bmStepsHTML),
+  // one per page filled. Its head turns to a tick when the fill's last line comes.
+  var FILL_CHAT = { el: null, steps: [] };
+  function trailChat(tr, key, text) {
+    const box = $("#chatScroll");
+    if (!box) return;
+    if ((tr.kind === "read" && tr.op !== "done") || !FILL_CHAT.el || !FILL_CHAT.el.isConnected) {
+      trailChatEnd();
+      const m = document.createElement("div");
+      m.className = "msg agent build-msg fill-msg";
+      m.innerHTML = `<div class="msg-bubble bm-bubble"><div class="bm-head"><span class="act-spin" aria-hidden="true"></span>`
+        + `<span class="bm-head-t">${esc(T("trail.head", "Filling the application"))}</span></div><div class="bm-live"></div></div>`;
+      box.appendChild(m);
+      FILL_CHAT.el = m; FILL_CHAT.steps = [];
+    }
+    const st = FILL_CHAT.steps;
+    if (tr.op === "done") {
+      const l = st.filter((x) => !x.done && x.key === key).pop() || st.filter((x) => !x.done).pop();
+      if (l) { l.done = true; l.text = text; } else st.push({ key, text, done: true });
+    } else {
+      for (const x of st) x.done = true;
+      st.push({ key, text, done: false });
+    }
+    trailChatDraw();
+  }
+  function trailChatDraw(el) {
+    const m = el || FILL_CHAT.el;
+    if (!m) return;
+    const live = m.querySelector(".bm-live");
+    if (live) live.innerHTML = bmStepsHTML(FILL_CHAT.steps.map((x) => ({ verb: x.text + (x.done ? "" : "\u2026"), state: x.done ? "done" : "running", literal: true })), true);
+    const sc = $("#chatScroll");
+    if (sc) sc.scrollTop = sc.scrollHeight;
+  }
+  // the fill's last line came: every step is done, the head says so (kept in the chat)
+  function trailChatEnd() {
+    const m = FILL_CHAT && FILL_CHAT.el;
+    if (!m) return;
+    FILL_CHAT.el = null;
+    if (!m.isConnected) return;
+    for (const x of FILL_CHAT.steps) { if (!x.done && x.key.startsWith("check:")) x.text = T("trail.checkDone", "Checked your answers"); x.done = true; }
+    trailChatDraw(m);
+    const head = m.querySelector(".bm-head");
+    if (head) head.innerHTML = `<span class="bm-ok" aria-hidden="true">\u2713</span><span class="bm-head-t">${esc(T("trail.headDone", "Filled the page"))}</span>`;
+  }
+  // The person's pointer on the bubble (the Orb's, or the bar itself): the trail waits.
+  $("#bbFill")?.addEventListener("mouseenter", () => { if (FILL_TRAIL) FILL_TRAIL.hover(true); });
+  $("#bbFill")?.addEventListener("mouseleave", () => { if (FILL_TRAIL) FILL_TRAIL.hover(false); });
+  // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
+  function needsNote(d) {
+    if (!d || !(d.why || d.suggest)) return "";
+    const why = d.why ? T("fill.why." + (d.why_code === "box" ? "box" : "list"), d.why) : "";
+    const sug = d.suggest ? T("fill.whyPick", "Pick what's true, e.g. {s}").replace("{s}", d.suggest) : "";
+    return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
+  }
+
   // After an Autofill: "Filled 27 of 30. 3 need you", Previous / Next to each of those fields (the
   // pointer and the page go there), Done; the long text only under Details.
   function guideLine(r) {
@@ -1439,7 +1557,7 @@
     const filled = g && g.verified != null ? Number(g.verified) : Number((r && r.filled) || 0) + (r && r.resume_attached ? 1 : 0);
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
     // (2026-11-26, the owner) the bar names the same item the pointer is on
-    if (needs && g && g.label) return needsLine(needs, g.label);
+    if (needs && g && g.label) return needsLine(needs, g.label) + needsNote(g);
     // (2026-12-01) the job page, the form not open yet: the pointer is on Apply, and the bar says so
     if (!needs && !filled && g && g.where === "start") return T("fill.startHere", "This is the job page. Click Apply to start your application");
     if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)
@@ -1473,12 +1591,18 @@
     return cut.slice(0, Math.max(24, cut.lastIndexOf(" "))) + "...";
   }
   let GUIDE_MSG = null;                  // the bar's last guided message (its buttons), for needs updates
+  let NEEDS_N = 0;                       // how many the bar last said need the person
   // The page moved to another item that needs the person (Enter, a choice, the chip): the bar says it.
   if (window.tailorShell && window.tailorShell.onNeeds) {
     window.tailorShell.onNeeds((d) => {
       if (!d || !GUIDE_MSG) return;
+      // (2026-12-02) the person answered one the fill handed over: said for a moment, then the next
+      const fewer = NEEDS_N > 0 && Number(d.n || 0) < NEEDS_N && !d.going;
+      if (!d.going) NEEDS_N = Number(d.n || 0);
+      if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \u2713 Carrying on.") });
       if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: T("fill.allDone", "All done. Press Submit when you're happy"), actions: [] })); return; }
-      say(Object.assign(GUIDE_MSG(), { line: needsLine(d.n, d.label || "") }));
+      const note = needsNote(d);
+      say(Object.assign(GUIDE_MSG(), { line: needsLine(d.n, d.label || "") + note }, note ? { whole: true } : {}));
     });
   }
   function guideSay(r) {
@@ -1494,10 +1618,11 @@
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
-      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "") }));
+      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "") + needsNote(s2) }, needsNote(s2) ? { whole: true } : {}));
     };
+    NEEDS_N = needs;
     const msg = () => ({
-      line: head, whole: !!stoppedWhy,
+      line: head, whole: !!stoppedWhy || !!needsNote(r.guide),
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
@@ -1716,7 +1841,12 @@
       if (!info || !info.message) return;
       // Auto mode works out of sight: no bar, no Browser tab, no chat line. The lists refresh.
       if (info.quiet) { aaAutoQuiet(info); return; }
+      // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
+      if (info.trail) { trailOn(info); return; }
       if (info.agent) {
+        // the agent's own live line takes the bar: a trail on it stops (its chat checklist stays)
+        AGENT_BAR_AT = Date.now();
+        if (FILL_TRAIL && FILL_TRAIL.busy()) FILL_TRAIL.reset();
         aaAgentBar(info);
         // (2026-11-26) sent: the line says so for a moment, then the bar clears
         if (info.state === "submitted") {
@@ -4690,7 +4820,7 @@
       const now = live && (st === "running" || st === "retry");
       // A measured summary ("0 of 2 skills lines full") reads after a colon, words after a space.
       const sum = ev.summary ? (/^\d/.test(ev.summary) ? ": " : " ") + ev.summary : "";
-      const words = (now ? ev.verb : feedPast(ev.verb)) + sum;
+      const words = (now || ev.literal ? ev.verb : feedPast(ev.verb)) + sum;
       const mk = now ? `<span class="act-spin" aria-hidden="true"></span>`
         : `<span class="bm-mk" aria-hidden="true">${st === "retry" ? "↻" : "✓"}</span>`;
       return `<li class="bm-step${now ? " is-now" : ""}">${mk}<span class="bm-tx">${esc(unDash(words))}</span></li>`;
@@ -15047,7 +15177,7 @@
         text.textContent = info.message || T("fill.allDone", "All done. Press Submit when you're happy");
       } else {
         const what = askShort(g.question);
-        text.textContent = what ? needsLine(g.n - g.i + 1, what)
+        text.textContent = what ? needsLine(g.n - g.i + 1, what) + needsNote(g)
           : (g.n === 1 ? T("aa.guide.one", "1 field needs you.") : T("aa.guide.many", "{n} fields need you.").replace("{n}", g.n))
             + " " + T("aa.guide.of", "{i} of {n}").replace("{i}", g.i).replace("{n}", g.n);
         text.title = String(g.question || "");
@@ -17062,7 +17192,7 @@
     if (!bar || !OrbCore) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
-                          primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin") });
+                          primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });
   }
   function orbCameraOn() {
     // an interview with the camera on: the Orb steps out of the way
@@ -17467,6 +17597,8 @@
         orbOpenChat();
       } else if (d.kind === "act") {
         orbAct(d);
+      } else if (d.kind === "hover") {
+        if (FILL_TRAIL) FILL_TRAIL.hover(!!d.on);       // the trail waits while the pointer rests on it
       } else if (d.kind === "menu") {
         if (d.id === "off") {
           orbSettings({ enabled: false, from: "orb" });

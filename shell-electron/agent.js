@@ -2111,7 +2111,7 @@ function createAgent(deps) {
           if (settled.has(d.question)) continue;
           st.guide = { next: false, wake: null };
           progress(recordId, "guide", (n === 1 ? "1 field needs you." : n + " fields need you.") + " " + (i + 1) + " of " + n,
-                   { step, guide: { i: i + 1, n, question: d.question, id } });
+                   { step, guide: Object.assign({ i: i + 1, n, question: d.question, id }, d.why ? { why: d.why, why_code: d.why_code || "" } : {}, d.suggest ? { suggest: d.suggest } : {}) });
           let lit = 0, last = null, same = 0;
           // (2026-11-27, the owner: Next "takes too long, it looks stopped") the pointer goes to the
           // next field at once, from the page as last read; the page is read again after the move
@@ -4000,9 +4000,16 @@ function createAgent(deps) {
           if (fk && !(r && r.ok) && !(r && r.note === "submit-guard") && !quiet) {
             const n = (fieldFails.get(fk) || 0) + 1;
             fieldFails.set(fk, n);
+            if (n < FIELD_TRIES) {
+              // (2026-12-02) the second and last try must be ANOTHER way, never the same pick again
+              observations.push("The pick on \u201c" + fq.slice(0, 80) + "\u201d did not take. One more try, a DIFFERENT way: type a few words of the choice into its search box and pick from what it lists, or open its group and pick inside it. Never empty a box that holds an answer, never refill the page; after this it is the person's.");
+            }
             if (n >= FIELD_TRIES && !gaveUp.has(fk)) {
               gaveUp.add(fk);
               const items = await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return [{ question: fq, options: [], all_options: [], partial: false, context: "", hint: "" }]; });
+              // why, and the answer the run tried (a path said with an arrow): the needs line names them
+              const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+              for (const it of items) Object.assign(it, { why: "This list is tricky for me", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
               const fresh = defer(items);
               if (fresh.length) sayDeferred(fresh, step);
               pendingNudges.push(deferNudge(deferredOpen()));
@@ -5510,6 +5517,11 @@ function askItem(it) {
   const o = { question: String(it.question || ""), options: (it.options || []).slice(0, 8), all_options: (it.all_options || it.options || []).slice(0, 40),
               partial: !!it.partial, context: String(it.context || ""), hint: String(it.hint || "") };
   if (it.say) o.say = String(it.say);
+  // (2026-12-02) a list the run handed over after two picks that did not take: why, and the
+  // answer it tried (the needs line names them: "This list is tricky for me. Pick what's true,
+  // e.g. Job Board → LinkedIn")
+  if (it.why) { o.why = String(it.why).slice(0, 80); o.why_code = String(it.why_code || "").slice(0, 20); }
+  if (it.suggest) o.suggest = String(it.suggest).slice(0, 80);
   return o;
 }
 // The nudge that tells the brain to leave these empty and carry on (the engine marks the same

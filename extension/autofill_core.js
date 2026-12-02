@@ -3318,6 +3318,150 @@ function qsaSafe(sel, root) {
     return out;
   }
 
+  // ---- (2026-12-02, the owner) The second and last way to answer a list ----------------------
+  // A field gets at most two tries on a page, each a DIFFERENT method, inside about 10 s, and the
+  // retry is quiet (nothing is emptied, nothing flashes): then it is the person's. The first way is
+  // the plan's op (applyOpsAsync: clicks through the list, a nested list level by level). This is
+  // the second (shell-electron/guided.js calls it only after the first did not take):
+  //   * a list with a search box (Workday's prompt): the choice's own words typed into the search
+  //     and Enter, then the matching choice from the flat results it lists;
+  //   * else the keyboard: the list opened, the arrow keys down to the choice, Enter; a group on
+  //     the way is opened with the right arrow.
+  // Whatever it typed into a search box is taken out again when the pick did not take, so nothing
+  // is left behind. A box that holds an answer is never touched. {ok, how, value} | {ok:false, why}
+  async function pickAnotherWay(ref, text, opts) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, why: "gone" };
+    if (refHolds(ref)) return { ok: true, how: "held" };
+    const words = String(text == null ? "" : text).trim();
+    if (!words) return { ok: false, why: "no-answer" };
+    const budget = Math.max(500, Math.min(Number((opts && opts.budgetMs) || 4000), 6000));
+    const end = Date.now() + budget;
+    const left = (ms) => Math.max(0, Math.min(ms, end - Date.now()));
+    const parts = splitPath(words);
+    const leaf = parts.length >= 2 ? parts[parts.length - 1] : words;
+    let r = { ok: false, why: "no-match" };
+    try {
+      const box = searchBoxOf(el);
+      if (box) r = await searchPick(el, box, leaf, left);
+      if (!r.ok && left(1) && !refHolds(ref)) r = await keyPick(el, parts.length >= 2 ? parts : [words], left);
+    } catch (e) { r = { ok: false, why: "error" }; }
+    try { await closeCombo(el); } catch (e) { /* fine */ }
+    if (r.ok || refHolds(ref)) { markFilled(controlOf(el)); return Object.assign({ how: "keys" }, r, { ok: true }); }
+    return r;
+  }
+  // The box a list searches with: the control itself when it is a text box, else one inside it.
+  function searchBoxOf(el) {
+    const ok = (b) => b && tagOf(b) === "INPUT" && /^(text|search|)$/i.test(b.type || "") && !b.readOnly && !b.disabled;
+    if (ok(el)) return el;
+    const wrap = (el.closest && el.closest("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']")) || el;
+    return qsaSafe("input", wrap).find(ok) || null;
+  }
+  const keyInit = (key, code, kc) => ({ key, code, keyCode: kc, which: kc });
+  function pressKey(t, key, code, kc) { fire(t, "keydown", keyInit(key, code, kc)); fire(t, "keyup", keyInit(key, code, kc)); }
+  async function searchPick(el, box, words, left) {
+    const had = String(box.value || "");
+    try { box.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    setNativeValue(box, words);
+    pressKey(box, "Enter", "Enter", 13);
+    const opts = (await settledOptions(el, left(1500))).filter((o, i, all) => !isCategoryRow(o, all));
+    const o = opts.find((x) => gn(choiceText(x)) === gn(words)) || (bestOf(opts, answerScorer(words)) || {}).opt || null;
+    // took: a choice the control shows as picked; the search words in the box are NOT an answer
+    const label = o ? optionText(o) : "", picked0 = promptPicked(el), pills0 = chosenPills(el).length;
+    const took = () => promptPicked(el) > picked0 || chosenPills(el).length > pills0
+      || (shownChoice(el) && sameChoice(shownChoice(el), label) && gn(box.value) !== gn(words));
+    const wait = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); } return took(); };
+    let ok = false;
+    if (o && left(1)) {
+      clickRow(o);
+      ok = await wait(left(1000));
+      if (!ok && left(1)) { pressKey(o, "Enter", "Enter", 13); ok = await wait(left(600)); }
+    }
+    // the search words never stay behind in the box
+    if (!ok && String(box.value || "") === words) { try { setNativeValue(box, had); } catch (e) { /* fine */ } }
+    return ok ? { ok: true, how: "search", value: choiceText(o) } : { ok: false, why: o ? "did-not-stick" : "no-match" };
+  }
+  async function keyPick(el, parts, left) {
+    await openCombo(el);
+    let opts = await settledOptions(el, left(1200));
+    for (let i = 0; i < parts.length; i++) {
+      const want = parts[i];
+      let k = opts.findIndex((x) => gn(choiceText(x)) === gn(want));
+      if (k < 0) { const b = bestOf(opts, answerScorer(want)); k = b ? opts.indexOf(b.opt) : -1; }
+      if (k < 0 || !left(1)) return { ok: false, why: "no-match" };
+      const o = opts[k];
+      try { el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+      for (let j = 0; j <= k; j++) { pressKey(el, "ArrowDown", "ArrowDown", 40); await sleep(20); }
+      try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
+      if (i < parts.length - 1) {
+        const key = listKey(opts);
+        pressKey(el, "ArrowRight", "ArrowRight", 39); pressKey(o, "ArrowRight", "ArrowRight", 39);
+        const until = Date.now() + left(1200);
+        while (Date.now() < until && listKey(optionsFor(el)) === key) await sleep(STEP_MS);
+        if (listKey(optionsFor(el)) === key) return { ok: false, why: "no-match" };
+        opts = await settledOptions(el, left(400));
+        continue;
+      }
+      pressKey(el, "Enter", "Enter", 13);
+      if (await stuckOn(el, o, left(800))) return { ok: true, how: "keys", value: choiceText(o) };
+      pressKey(o, "Enter", "Enter", 13);
+      if (await stuckOn(el, o, left(600))) return { ok: true, how: "keys", value: choiceText(o) };
+      return { ok: false, why: "did-not-stick" };
+    }
+    return { ok: false, why: "no-match" };
+  }
+
+  // ---- (2026-12-02, the owner) The form's own sections, for the Orb's trail ------------------
+  // "Contact details: 6 filled ✓", "Work history…": the walk says what it is doing a SECTION at a
+  // time, never a field at a time. A field's section is the heading (or a fieldset's legend) that
+  // comes before it on the page, at the level that groups the fields best: a heading over one
+  // question only (a question set as a heading) is not a section. {ref: name}; "" when the page
+  // has none (the trail then says "Page N", or the Workday step's name, pageName()).
+  const SECTION_LEVELS = ["legend, h2, [role='heading'][aria-level='2']", "h3, [role='heading'][aria-level='3']", "h4, h5, [role='heading'][aria-level='4']"];
+  function sectionWords(t) {
+    let s = cleanText(String(t || "")).replace(/\s*\*\s*$/, "").replace(/\(optional\)/i, "").trim();
+    const w = s.split(/\s+/).filter(Boolean);
+    if (w.length > 5) s = w.slice(0, 5).join(" ");
+    return s.slice(0, 40);
+  }
+  function formSections(refs) {
+    const els = (refs || []).map((r) => [r, elByRef(r)]).filter(([, e]) => e);
+    if (!els.length) return {};
+    const labels = new Map(els.map(([r, e]) => [r, gn(rawLabel(e) || widgetLabel(e) || "")]));
+    let best = null;
+    for (const sel of SECTION_LEVELS) {
+      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(h.textContent));
+      if (!heads.length) continue;
+      const of = {};
+      const count = new Map();
+      for (const [r, e] of els) {
+        let name = "";
+        for (const h of heads) {
+          if (h.contains(e)) continue;
+          // a fieldset's legend covers its own fields only; a heading, what follows it
+          if (tagOf(h) === "LEGEND" && !(h.parentElement && h.parentElement.contains(e))) continue;
+          if (h.compareDocumentPosition(e) & 4) name = sectionWords(h.textContent);
+        }
+        // a heading that is the field's own question is not a section
+        if (name && gn(name) && labels.get(r) && labels.get(r).startsWith(gn(name))) name = "";
+        of[r] = name;
+        if (name) count.set(name, (count.get(name) || 0) + 1);
+      }
+      const named = [...count.values()];
+      if (!named.length) continue;
+      const avg = named.reduce((a, b) => a + b, 0) / named.length;
+      const score = { of, n: named.length, avg, covered: named.reduce((a, b) => a + b, 0) };
+      if (avg >= 2 && named.length <= 8 && (!best || score.covered > best.covered || (score.covered === best.covered && score.n > best.n))) best = score;
+    }
+    return best ? best.of : {};
+  }
+  // The page's own name: a Workday application's step ("My Information"), else "".
+  function pageName() {
+    const s = qsaDeep("[data-automation-id='progressBarActiveStep'] [data-automation-id='progressBarStepLabel'], [data-automation-id='progressBarActiveStep']")
+      .map((n) => sectionWords(n.textContent).replace(/^(current step|step \d+ of \d+)\s*/i, "")).find(Boolean);
+    return s || "";
+  }
+
   // ---- ARIA radio groups (and Yes/No button pairs with aria-pressed), ARIA checkboxes
   function ariaRadioGroups() {
     const groups = new Map();
@@ -5155,6 +5299,22 @@ function qsaSafe(sel, root) {
     try { chipFor(elByRef(ref)); } catch (e) { /* fine */ }
   }
   const _needsSuggest = new Map();       // ref -> the suggestion for it (an acknowledgement), never committed
+  // (2026-12-02, the owner) a field the walk handed over after two tries that did not take: WHY in
+  // a few words, and the answer the person's profile makes likely (never filled in for them), so
+  // the needs line can say "This list is tricky for me. Pick what's true, e.g. Job board → LinkedIn."
+  const _needsNote = new Map();          // ref -> { why, why_code, suggest }
+  function noteNeeds(ref, note) {
+    if (!ref || !note) return false;
+    _needsNote.set(ref, { why: String(note.why || "").slice(0, 80), why_code: String(note.why_code || "").slice(0, 20),
+                          suggest: String(note.suggest || "").slice(0, 80) });
+    return true;
+  }
+  // the note joined onto a needs item ({n, i, label, ref, ...}): why / why_code / suggest
+  function withNote(d) {
+    const n = d && d.ref ? _needsNote.get(d.ref) : null;
+    if (!n) return d;
+    return Object.assign({}, d, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
+  }
   function markNeeds(ref, suggest) {
     const el = elByRef(ref);
     if (!el || filledNow(el)) return false;
@@ -5234,7 +5394,7 @@ function qsaSafe(sel, root) {
     if (P && el) P.at(visibleBox(el), needsSay(el, sug), { now: true, stay: true });
     const name = shortName(el);
     tellNeeds({ n: list.length, i: _needsAt, label: name, suggest: sug, ref });
-    return { n: list.length, i: _needsAt, label: name, ref };
+    return withNote({ n: list.length, i: _needsAt, label: name, ref });
   }
   // The item's name in plain words, the same on the bar and beside the pointer: a long notice is
   // "the privacy notice" (or "the terms"), anything else its own question, cut at a word.
@@ -5250,6 +5410,7 @@ function qsaSafe(sel, root) {
   // same item the pointer does.
   let _needsSeq = 0;
   function tellNeeds(d) {
+    d = withNote(d);
     // the last one is also kept for the shell to read (a frame's line may not reach its console)
     try { window.__sjNeedsLast = { seq: ++_needsSeq, d }; } catch (e) { /* fine */ }
     try { console.debug("__sj_needs__" + JSON.stringify(d)); } catch (e) { /* fine */ }
@@ -5461,7 +5622,7 @@ function qsaSafe(sel, root) {
   }
   function clearNeeds() {
     stopGlows();
-    _needs = []; _needsAt = -1; _needsCur = ""; _needsSuggest.clear();
+    _needs = []; _needsAt = -1; _needsCur = ""; _needsSuggest.clear(); _needsNote.clear();
     try { if (window.TailorPointer) window.TailorPointer.hide(); } catch (e) { /* fine */ }
     return true;
   }
@@ -5469,7 +5630,7 @@ function qsaSafe(sel, root) {
    * site's Submit (outlined, never pressed) with "Your turn: check and submit". */
   async function guideEnd() {
     const list = needsList();
-    if (list.length) { _needsAt = -1; const r = await needsStep(1); return { where: "needs", n: list.length, label: r.label, ref: r.ref }; }
+    if (list.length) { _needsAt = -1; const r = await needsStep(1); return withNote({ where: "needs", n: list.length, label: r.label, ref: r.ref }); }
     const sub = await restOnSubmit("Your turn: check and submit");
     if (sub && sub.__sjStart) return { where: "start", n: 0, label: START_LABEL };
     if (sub) return { where: "submit", n: 0 };
@@ -5864,5 +6025,7 @@ function qsaSafe(sel, root) {
     siteModal, readModal, flash, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
+    // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
+    pickAnotherWay, noteNeeds, formSections, pageName,
   };
 })();

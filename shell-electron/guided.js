@@ -20,6 +20,8 @@ const TIMING = {
   needs: num(process.env.SJ_WALK_NEEDS_MS, 550),    // the pause on a field that needs the person
   perChar: num(process.env.SJ_WALK_CHAR_MS, 40),    // typing, a character
   burst: 14,                                        // typed one by one, then the rest at once
+  field: num(process.env.SJ_WALK_FIELD_MS, 10000),  // a field's two tries together, at most about this
+  first: 6000,                                      // the first try's own budget inside it
 };
 
 const q = (v) => JSON.stringify(v);
@@ -29,7 +31,8 @@ const q = (v) => JSON.stringify(v);
 //         the person), notePlanned?(fields),
 //         walked?(Set of field keys an earlier walk of this page filled), tries?(Map field key ->
 //         failed tries on this page): both kept by the caller per page, across reloads,
-//         wait?(ms), timing? }
+//         notes?(Map field key -> {why, why_code, suggest}: a handed-over field's note, kept the same way),
+//         page?(the page's number in the application, for the trail), wait?(ms), timing? }
 //
 // (2026-12-01, an NVIDIA application on Workday) The page was filled again and again: the agent
 // kept failing one nested list ("How Did You Hear About Us?"), its recovery reloaded the page, a
@@ -40,6 +43,22 @@ const q = (v) => JSON.stringify(v);
 //   * a box whose answer did not take is tried at most MAX_TRIES times on the page (``tries``,
 //     kept by the field's words, so a reload does not reset it); then it is the person's: the
 //     outline and "Needs you", never another try.
+//
+// (2026-12-02, the owner) The retry policy, the same everywhere a page is filled (this walk, the
+// page after Next, the finishing agent's fills): a box that holds an answer is never emptied, and
+// one field that fails never refills the page. A field gets at most MAX_TRIES tries, each a
+// DIFFERENT way, inside about ``timing.field`` ms, and the second is quiet (no clearing, no flash):
+//   1. the plan's way: typed visibly, or the list's pick (applyOpsAsync);
+//   2. another way: a text box's value set directly; a list searched with the choice's own words,
+//      or walked with the keyboard (TailorAutofill.pickAnotherWay).
+// Then it is the person's: outlined on the needs list with a short WHY and, when the plan had an
+// answer, a SUGGESTION (TailorAutofill.noteNeeds; the needs line reads them: "This list is
+// tricky for me. Pick what's true, e.g. Job Board → LinkedIn"). out.notes lists them.
+//
+// (2026-12-02, the owner) The trail: deps.say also hears the walk SECTION by section (never field
+// by field), as { trail: { op: "step" | "done", kind: "read" | "section" | "check", name, filled,
+// left } }: "Read the page", then each of the form's sections ("Contact details: 6 filled"), then
+// "Checking your answers". The app paces them in the Orb's bubble (ui/static/fill_trail.js).
 //
 // (2026-11-26, the owner, after Lam) Nothing is ever filled out of sight:
 //   * a site window (a privacy notice) open over the page stops the walk before anything is
@@ -69,6 +88,12 @@ async function walk(deps) {
   const t = Object.assign({}, TIMING, deps.timing || {});
   const walked = deps.walked || new Set();
   const tries = deps.tries || new Map();
+  const notes = deps.notes || new Map();
+  const trail = (op, kind, more) => {
+    if (!deps.say) return;
+    const tr = Object.assign({ op, kind }, more || {});
+    try { deps.say({ trail: tr, message: trailWords(tr) }); } catch (e) { /* the trail never stops the walk */ }
+  };
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
   const js = deps.js;
   const top = { prefix: "", js, top: true };
@@ -79,13 +104,25 @@ async function walk(deps) {
   // the boxes left for the person: not walked again on this page, unless the caller asks for them
   // again (a rule may answer one now: the agent, before it stops on a notice, 2026-11-26)
   const asked = deps.asked || new Set();
-  const out = { filled: 0, uploaded: 0, needs: [], cost: 0, files: [], walked: 0, order: [], modal: "" };
+  const out = { filled: 0, uploaded: 0, needs: [], notes: [], cost: 0, files: [], walked: 0, order: [], modal: "" };
+  // the trail: the section being filled now, and what it has filled / left so far
+  let sec = null, readDone = false;
+  const pg = Number(deps.page) || 0;
+  const secEnd = () => { if (sec) trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left }); sec = null; };
+  const secAt = (name) => {
+    if (sec && sec.name === name) return sec;
+    secEnd();
+    sec = { name, filled: 0, left: 0 };
+    trail("step", "section", { name, page: pg });
+    return sec;
+  };
   const modalNow = async () => {
     for (const c of ctxs) { const m = await c.js("window.TailorAutofill.siteModal()", 3000); if (m && m.title) return m.title; }
     return "";
   };
   const stopFor = async (title) => { out.modal = title; return out; };
   { const m = await modalNow(); if (m) return stopFor(m); }
+  trail("step", "read");
   for (const c of ctxs) await c.js("window.TailorAutofill.armSubmitGuard()", 2000);   // no key or script ever sends the form
   const upload = async (op, uploadPath, c) => {
     const rep = await c.js(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
@@ -135,6 +172,19 @@ async function walk(deps) {
     for (const o of ops) if (!byRef.has(o.ref) && !done.has(o.ref)) byRef.set(o.ref, o);
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
     if (!refs.length) break;
+    if (!readDone) { readDone = true; trail("done", "read"); }
+    // each field's section on the form (its heading or fieldset), else the page's own name
+    const secOf = {};
+    for (const c of ctxs) {
+      const mine = refs.filter((r) => ctxOf(r) === c);
+      if (!mine.length) continue;
+      const got = await c.js(`window.TailorAutofill.formSections ? window.TailorAutofill.formSections(${q(mine)}) : {}`, 3000);
+      if (got && typeof got === "object") Object.assign(secOf, got);
+    }
+    let pageName = "";
+    { const n = await js("window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", 2000); pageName = typeof n === "string" ? n : ""; }
+    // "" when the form has no sections and no step name: the trail says "Page N" (in the app's language)
+    const secName = (ref) => String(secOf[ref] || "") || pageName;
     // what the site already put in the boxes we fill goes in one quick reset: the form looks empty,
     // then each box is filled once, in order (never a visible delete then type). A box an earlier
     // walk filled is not among them (left alone above, or empty).
@@ -179,7 +229,10 @@ async function walk(deps) {
       if (!op) {
         // the person's: only when it is still empty (a box the site filled is left as it is)
         asked.add(ref);
-        if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || "")})`, 3000))) continue;
+        const note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
+        if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
+        if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
+        secAt(secName(ref)).left++;
         if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
         await pt("Needs you: " + name);
         out.needs.push(name);
@@ -191,44 +244,67 @@ async function walk(deps) {
       out.order.push(ref);
       let missed = false;
       i++;
-      if (deps.say) deps.say({ guide: { i, n: i + Math.max(0, refs.length - refs.indexOf(ref) - 1) }, message: "Filling " + i });
+      const here = secAt(secName(ref));
       await cjs(`window.TailorAutofill.flash(${q(ref)}, true)`, 2000);
       if (op.op === "upload") {
         await pt(op.from === "letter" ? "Uploading cover letter" : "Uploading resume");
+        const u0 = out.uploaded;
         await upload(op, uploadPath, c);
+        if (out.uploaded > u0) here.filled++;
       } else {
         await pt("Clicking: " + name);
         await wait(t.move);
         await pt("Filling: " + name);
-        let typed = false;
+        const tf0 = Date.now();
+        const answer = String(op.text != null ? op.text : op.value != null ? op.value : "");
+        // try 1: the plan's own way (typed visibly; a list picked the way the plan says)
+        let took = false;
         if (op.op === "fill" && op.text) {
-          typed = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
-        }
-        let took = typed;
-        if (typed) out.filled++;
-        else {
-          const rep = await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
-          out.filled += (rep && rep.filled) || 0;
+          took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
+        } else {
+          const rep = await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
           took = !!(rep && rep.filled);
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
         if (!took && keyOf.has(ref) && !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000))) {
-          // the answer did not take: one try more on this page at most, then it is the person's
-          const k = keyOf.get(ref), n = (tries.get(k) || 0) + 1;
+          const k = keyOf.get(ref);
+          let n = (tries.get(k) || 0) + 1;
           tries.set(k, n);
-          missed = true;
-          if (n >= MAX_TRIES) {
-            await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
-            done.add(ref);
-            asked.add(ref);
-            if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, "")`, 3000)) {
-              await pt("Needs you: " + name);
-              out.needs.push(name);
-              await wait(t.needs);
+          // try 2, inside the field's time and only once on the page: ANOTHER way, quietly (the
+          // box is never emptied first, nothing flashes): a text box's value set directly; a list
+          // searched with the choice's own words, else walked with the keyboard
+          const room = t.field - (Date.now() - tf0);
+          if (n < MAX_TRIES && room >= 800) {
+            const ms = Math.round(Math.min(room, 4000));
+            const r2 = op.op === "fill"
+              ? await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000)
+              : await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
+            await cjs("window.TailorAutofill.tidyMenus()", 4000);
+            took = !!(r2 && (r2.ok || r2.filled)) || (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
+            if (!took) { n++; tries.set(k, n); }
+          }
+          if (!took) {
+            missed = true;
+            if (n >= MAX_TRIES) {
+              // the person's now: outlined, with why and what the plan would have picked
+              const note = handNote(op, answer);
+              notes.set(k, note);
+              await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
+              done.add(ref);
+              asked.add(ref);
+              await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
+              if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(note.why_code === "list" ? note.suggest : "")})`, 3000)) {
+                await pt("Needs you: " + name);
+                out.needs.push(name);
+                out.notes.push(Object.assign({ label: name }, note));
+                here.left++;
+                await wait(t.needs);
+              }
+              continue;
             }
-            continue;
           }
         }
+        if (took) { out.filled++; here.filled++; }
       }
       await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
       done.add(ref);
@@ -240,11 +316,34 @@ async function walk(deps) {
   }
   // a window the last field opened (the resume going in): the caller deals with it
   { const m = await modalNow(); if (m) return stopFor(m); }
+  // the trail's last section ends; the check that follows is the caller's (its final check)
+  secEnd();
+  if (readDone) trail("step", "check");
   // the walk is over: the pointer goes (a pointer left behind sits over the wrong field once the
   // page moves); the run's end puts it where the person acts (guideEnd)
   await js("window.TailorPointer && window.TailorPointer.hide()", 2000);
   out.frames = frames.length;
   return out;
+}
+
+// A handed-over field's note: why, in a few words, and the answer the plan would have given (a
+// "Category > Choice" path said with an arrow), when there was one and it is short.
+function handNote(op, answer) {
+  const list = op.op !== "fill";
+  const pretty = String(answer || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+  return { why: list ? "This list is tricky for me" : "This box won't take my answer", why_code: list ? "list" : "box",
+           suggest: pretty && pretty.length <= 60 ? pretty : "" };
+}
+// The trail's words in English (the app says them in the person's language: fill_trail.js).
+function trailWords(tr) {
+  if (tr.kind === "read") return tr.op === "done" ? "Read the page" : "Reading the page";
+  if (tr.kind === "check") return tr.op === "done" ? "Checked your answers" : "Checking your answers";
+  const name = String(tr.name || "") || (tr.page ? "Page " + tr.page : "This page");
+  if (tr.op !== "done") return name;
+  const bits = [];
+  if (tr.filled) bits.push(tr.filled + " filled");
+  if (tr.left) bits.push(tr.left + " for you");
+  return name + (bits.length ? ": " + bits.join(", ") : "");
 }
 
 // ONE top-to-bottom order over the top page and its frames: a top-page field by its place on the
@@ -311,4 +410,4 @@ async function settledFrame(js, c) {
   }
 }
 
-module.exports = { walk, TIMING, MAX_TRIES, fieldKey, orderAll, syncSight, bringIntoSight, frameSight };
+module.exports = { walk, TIMING, MAX_TRIES, fieldKey, handNote, trailWords, orderAll, syncSight, bringIntoSight, frameSight };

@@ -2271,5 +2271,20 @@
   "fill.emailSelfBtn": "Je m'en charge",
   "mem.emailSteps": "Sites qui demandent d'abord votre e-mail",
   "mem.emailYes": "Le remplir pour moi",
-  "mem.emailSelf": "Je m'en charge"
+  "mem.emailSelf": "Je m'en charge",
+  "trail.read": "Lecture de la page",
+  "trail.readDone": "Page lue",
+  "trail.check": "Vérification de vos réponses",
+  "trail.checkDone": "Réponses vérifiées",
+  "trail.page": "Page {n}",
+  "trail.thisPage": "Cette page",
+  "trail.filled": "{s} : {n} remplis",
+  "trail.filledLeft": "{s} : {n} remplis, {k} pour vous",
+  "trail.left": "{s} : {k} pour vous",
+  "trail.head": "Remplissage de la candidature",
+  "trail.headDone": "Page remplie",
+  "trail.gotIt": "Compris ✓ Je continue.",
+  "fill.why.list": "Cette liste me pose problème",
+  "fill.why.box": "Ce champ n'accepte pas ma réponse",
+  "fill.whyPick": "Choisissez ce qui est vrai, p. ex. {s}"
 }

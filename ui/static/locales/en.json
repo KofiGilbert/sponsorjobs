@@ -2271,5 +2271,20 @@
   "fill.emailSelfBtn": "I'll do it",
   "mem.emailSteps": "Sites that ask for your email first",
   "mem.emailYes": "Fill it in for me",
-  "mem.emailSelf": "I'll do it"
+  "mem.emailSelf": "I'll do it",
+  "trail.read": "Reading the page",
+  "trail.readDone": "Read the page",
+  "trail.check": "Checking your answers",
+  "trail.checkDone": "Checked your answers",
+  "trail.page": "Page {n}",
+  "trail.thisPage": "This page",
+  "trail.filled": "{s}: {n} filled",
+  "trail.filledLeft": "{s}: {n} filled, {k} for you",
+  "trail.left": "{s}: {k} for you",
+  "trail.head": "Filling the application",
+  "trail.headDone": "Filled the page",
+  "trail.gotIt": "Got it ✓ Carrying on.",
+  "fill.why.list": "This list is tricky for me",
+  "fill.why.box": "This box won't take my answer",
+  "fill.whyPick": "Pick what's true, e.g. {s}"
 }

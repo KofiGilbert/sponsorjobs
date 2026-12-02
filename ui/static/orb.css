@@ -146,6 +146,19 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-batch { max-height: 300px; overflow: auto; }
 .orb-bubble .act-verb { color: #ffffff; }
 .orb-bubble .act-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #ffffff; }
+/* (2026-12-02) the fill's trail: three lines at most, the finished ones faded with a tick, the one
+   now bold; a steady width so the bubble does not jump as the words change */
+.orb-bubble .bb-fill.is-trail { justify-content: flex-start; }
+.orb-bubble .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 100%; min-width: 230px; max-width: 320px;
+  display: flex; flex-direction: column; gap: 2px; text-align: left; }
+.orb-bubble .bb-tr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orb-bubble .bb-tr.is-done { color: rgba(255, 255, 255, .7); font-weight: 450; }
+.orb-bubble .bb-tr.is-now { color: #ffffff; font-weight: 650; }
+.orb-bubble .bb-tr-mk { margin-left: 6px; color: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .orb-bubble .bb-tr.is-new { animation: orb-tr-in 320ms ease-out both; }
+  @keyframes orb-tr-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+}
 
 /* the Orb's own small menu (right click, or the menu key): sounds, and turning it off */
 .orb-menu { display: flex; flex-direction: column; padding: 4px; margin: 14px 14px 0; border-radius: 10px;
