@@ -12,6 +12,7 @@ tests/js/test_finish_handed.js, under node with a fake pane and brain:
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -41,3 +42,18 @@ def test_the_finishing_agent_talks_through_the_trail_and_never_offers_skip_after
     assert "if (!agentTrail(info))" in APP
     assert "if (!FILL_TRAIL || !info.finish || info.state !== \"running\") return false;" in APP
     assert 'if (!info.finish) btn(T("aa.agent.skipJob", "Skip this job")' in APP
+
+
+try:
+    from tests.test_form_widgets import _playwright_dir
+except ImportError:                                   # run from the tests folder
+    from test_form_widgets import _playwright_dir  # type: ignore
+
+
+@pytest.mark.skipif(not shutil.which("node") or _playwright_dir() is None,
+                    reason="needs node + playwright (shell-electron devDependency)")
+def test_the_walks_hand_over_reaches_the_finish_on_a_page_that_reveals_a_field():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_finish_reveal.js")], capture_output=True,
+                         text=True, timeout=300, env=env)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-3000:] + out.stderr[-2000:]

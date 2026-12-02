@@ -183,6 +183,7 @@ async function walk(deps) {
     const left = ((plan && plan.left) || []).map((l) => l.ref).filter((r) => r && required.has(r))
       .concat(spent.map((f) => f.ref));
     const keyOf = new Map(fields.concat(spent).map((f) => [f.ref, fieldKey(f)]));
+    const fieldOf = new Map(fields.concat(spent).map((f) => [f.ref, f]));
     const suggest = new Map(((plan && plan.left) || []).filter((l) => l && l.ref && l.suggest).map((l) => [l.ref, String(l.suggest)]));
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
@@ -246,7 +247,18 @@ async function walk(deps) {
       if (!op) {
         // the person's: only when it is still empty (a box the site filled is left as it is)
         asked.add(ref);
-        const note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
+        let note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
+        // (2026-12-02, U.S. Bank's Workday) a required LIST the plan saw and could not answer is the
+        // person's call as much as one whose two tries failed: handed over the same way, with the
+        // answer their saved material makes likely, so the finish after Autofill leaves it alone
+        // (a free-text box the plan left stays for the finish to draft)
+        const fo = fieldOf.get(ref);
+        if (!note && fo && keyOf.has(ref) && ((Array.isArray(fo.options) && fo.options.length) || /select|combo|radio/i.test(String(fo.type || "")))) {
+          const likely = suggest.get(ref) || (await cjs(`window.TailorAutofill.likelyAnswer ? window.TailorAutofill.likelyAnswer(${q(ref)}) : ""`, 2000)) || "";
+          note = { why: "This list is tricky for me", why_code: "list", suggest: String(likely || "").split(/\s+>\s+/).join(" \u2192 ").slice(0, 60) };
+          notes.set(keyOf.get(ref), note);
+          dbg("field \u201c" + String(w.label || "").slice(0, 40) + "\u201d: the plan had no answer, handed over");
+        }
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
         if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
         secAt(secName(ref)).left++;

@@ -3553,8 +3553,26 @@ function qsaSafe(sel, root) {
   function sectionWords(t) {
     let s = cleanText(String(t || "")).replace(/\s*\*\s*$/, "").replace(/\(optional\)/i, "").trim();
     const w = s.split(/\s+/).filter(Boolean);
-    if (w.length > 5) s = w.slice(0, 5).join(" ");
-    return s.slice(0, 40);
+    let cut = false;
+    if (w.length > 5) { s = w.slice(0, 5).join(" "); cut = true; }
+    if (s.length > 40) { s = s.slice(0, 40); s = s.slice(0, Math.max(10, s.lastIndexOf(" "))); cut = true; }
+    return cut ? s.replace(/[\s,;:.-]+$/, "") + "\u2026" : s;
+  }
+  // (2026-12-02, U.S. Bank's Workday: the walk named a section after the job's title) A heading
+  // that names the PAGE or the posting (the job's title in the header, the document's title) is no
+  // section of the form.
+  function postingHeading(h) {
+    if (h.closest && h.closest("header, [role='banner'], nav, [data-automation-id*='jobPosting' i], [data-automation-id*='Header' i]:not([data-automation-id*='section' i])")) return true;
+    const words = gn(h.textContent || "");
+    const title = gn(document.title || "");
+    return words.split(" ").length >= 3 && !!title && title.includes(words);
+  }
+  // the smallest box around a heading that holds the field, at most a few levels up: a section
+  // heading sits WITH its fields; a page title far above them does not
+  function nearField(h, e) {
+    let n = h.parentElement;
+    for (let i = 0; n && i < 4; i++, n = n.parentElement) if (n.contains(e)) return true;
+    return false;
   }
   function formSections(refs) {
     const els = (refs || []).map((r) => [r, elByRef(r)]).filter(([, e]) => e);
@@ -3562,7 +3580,7 @@ function qsaSafe(sel, root) {
     const labels = new Map(els.map(([r, e]) => [r, gn(rawLabel(e) || widgetLabel(e) || "")]));
     let best = null;
     for (const sel of SECTION_LEVELS) {
-      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(h.textContent));
+      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(h.textContent) && !postingHeading(h));
       if (!heads.length) continue;
       const of = {};
       const count = new Map();
@@ -3572,7 +3590,7 @@ function qsaSafe(sel, root) {
           if (h.contains(e)) continue;
           // a fieldset's legend covers its own fields only; a heading, what follows it
           if (tagOf(h) === "LEGEND" && !(h.parentElement && h.parentElement.contains(e))) continue;
-          if (h.compareDocumentPosition(e) & 4) name = sectionWords(h.textContent);
+          if ((h.compareDocumentPosition(e) & 4) && nearField(h, e)) name = sectionWords(h.textContent);
         }
         // a heading that is the field's own question is not a section
         if (name && gn(name) && labels.get(r) && labels.get(r).startsWith(gn(name))) name = "";
@@ -3581,6 +3599,9 @@ function qsaSafe(sel, root) {
       }
       const named = [...count.values()];
       if (!named.length) continue;
+      // one heading over every field is the page's (or the posting's) name, never a section: the
+      // trail then says the Workday step's name, else "Page N"
+      if (named.length === 1 && !heads.some((h) => tagOf(h) === "LEGEND" && sectionWords(h.textContent) === [...count.keys()][0])) continue;
       const avg = named.reduce((a, b) => a + b, 0) / named.length;
       const score = { of, n: named.length, avg, covered: named.reduce((a, b) => a + b, 0) };
       if (avg >= 2 && named.length <= 8 && (!best || score.covered > best.covered || (score.covered === best.covered && score.n > best.n))) best = score;
@@ -3590,7 +3611,7 @@ function qsaSafe(sel, root) {
   // The page's own name: a Workday application's step ("My Information"), else "".
   function pageName() {
     const s = qsaDeep("[data-automation-id='progressBarActiveStep'] [data-automation-id='progressBarStepLabel'], [data-automation-id='progressBarActiveStep']")
-      .map((n) => sectionWords(n.textContent).replace(/^(current step|step \d+ of \d+)\s*/i, "")).find(Boolean);
+      .map((n) => sectionWords(String(n.textContent || "").replace(/^\s*(current step|step \d+ of \d+)\s*/i, ""))).find(Boolean);
     return s || "";
   }
 
@@ -5443,6 +5464,32 @@ function qsaSafe(sel, root) {
                           suggest: String(note.suggest || "").slice(0, 80) });
     return true;
   }
+  // (2026-12-02, U.S. Bank's Workday) Every list left open on the page is closed (the run that
+  // hands the page back to the person never leaves one open over the form): the lists' own close
+  // first (tidyMenus), then a press on a neutral spot for a popup that ignores it. Returns how many.
+  async function closeLists() {
+    let n = 0;
+    try { n += await tidyMenus(); } catch (e) { /* the next way */ }
+    const open = () => qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b) && !(b.closest && b.closest("[data-tailor-widget], [aria-hidden='true']"))
+      && !qsaSafe("input, select, textarea", b).length);
+    for (let i = 0; i < 2 && open().length; i++) {
+      const a = document.activeElement;
+      if (a && a !== document.body) { fire(a, "keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27 }); try { a.blur(); } catch (e) { /* fine */ } }
+      const spot = qsaSafe("h1, h2, h3, h4", document).find((h) => boxShown(h)) || document.body;
+      for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) fire(spot, ty, { button: 0 });
+      await sleep(STEP_MS * 2);
+      n++;
+    }
+    return n;
+  }
+  // The answer the person's saved material makes likely for a field the plan left (a suggestion
+  // only, never filled): their saved how-did-you-hear answer for that question.
+  function likelyAnswer(ref) {
+    const el = elByRef(ref);
+    if (!el) return "";
+    const label = widgetLabel(el) || rawLabel(el) || "";
+    return isHeardLabel(label) ? String(_hints.hear_about_us || "").trim().slice(0, 60) : "";
+  }
   // Is ``el`` (or the control it sits in) a field handed to the person? The shell's checks after a
   // fill leave those alone: its error mark is not the finishing agent's to fix (main.js).
   function isHanded(el) {
@@ -6262,6 +6309,6 @@ function qsaSafe(sel, root) {
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
-    pickAnotherWay, noteNeeds, isHanded, formSections, pageName,
+    pickAnotherWay, noteNeeds, isHanded, closeLists, likelyAnswer, formSections, pageName,
   };
 })();

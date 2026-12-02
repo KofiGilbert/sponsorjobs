@@ -1243,7 +1243,7 @@
     try { return await applyInPaneRun(opts); } finally {
       FILL_BUSY--; if (typeof orbFilling === "function") orbFilling(-1);
       // (2026-12-02) a fill whose last line never came: its trail does not stay up
-      setTimeout(() => { if (FILL_TRAIL && FILL_TRAIL.active() && !FILL_BUSY) { trailChatEnd(); FILL_TRAIL.end(null); } }, 4000);
+      setTimeout(() => { if (FILL_TRAIL && FILL_TRAIL.active() && !FILL_BUSY && !FILL_TRAIL.ending()) { trailChatEnd(); FILL_TRAIL.end(null); } }, 4000);
     }
   }
   async function applyInPaneRun(opts) {
@@ -1470,8 +1470,10 @@
     bar.appendChild(ol);
     // the run's Stop, small, beside the trail (the agent finishing); never a step count or the job
     for (const a of actions || []) {
+      // a small square Stop in the corner: its name for screen readers and as a tooltip, never a
+      // word on the trail's lines
       const b = document.createElement("button");
-      b.type = "button"; b.className = "btn btn-sm btn-ghost bb-tr-act"; b.textContent = a.label;
+      b.type = "button"; b.className = "bb-tr-stop"; b.setAttribute("aria-label", a.label); b.title = a.label;
       b.addEventListener("click", a.fn); bar.appendChild(b);
     }
     bar.classList.add("is-trail");
@@ -1491,12 +1493,17 @@
   // at least 2 s like the walk's sections. True when it took the line.
   function agentTrail(info) {
     if (!FILL_TRAIL || !info.finish || info.state !== "running") return false;
-    const ev = feedLast(info.activity && info.activity.events);
-    const raw = ev ? String(ev.verb || "") + (ev.summary ? " " + ev.summary : "") : String(info.message || "");
+    // only steps that DO something on the form: never the run's generic status ("Reading the page
+    // and deciding what to do", "Working on the page", "Waiting"), which repeated every 2 s
+    const GENERIC = /^(reading|working|thinking|deciding|waiting|looking|checking)\b/i;
+    const evs = ((info.activity && info.activity.events) || []).filter((e) => e && !e.transient && !GENERIC.test(String(e.verb || "")));
+    const ev = feedLast(evs);
+    if (!ev) return true;
+    const raw = String(ev.verb || "") + (ev.summary ? " " + ev.summary : "");
     const words = raw.replace(/[.\s]+$/, "").split(/\s+/).filter(Boolean);
     const text = words.slice(0, 8).join(" ");
     if (!text) return true;
-    const key = "agent:" + (ev ? String(ev.at || "") + ":" + text : text);
+    const key = "agent:" + String(ev.at || "") + ":" + text;
     if (key === AGENT_TRAIL_KEY) return true;             // the same step told again (a feed refresh)
     AGENT_TRAIL_KEY = key;
     TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop

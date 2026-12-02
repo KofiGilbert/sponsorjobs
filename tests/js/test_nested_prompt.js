@@ -188,9 +188,10 @@ test("the walk: the first way fails, the second (the list's search) takes it; no
   assert(Date.now() - t0 < 25000, "inside the walk's time");
   // the trail: read, the page's section, check; never a line per field
   const tr = said.filter((x) => x.trail).map((x) => x.trail.op + " " + x.trail.kind + (x.trail.name ? " " + x.trail.name : ""));
-  eq(tr, ["step read", "done read", "step section My Information", "done section My Information", "step check"], "the trail");
+  // the page's one heading over every field is its name, not a section: the trail says the page
+  eq(tr, ["step read", "done read", "step section", "done section", "step check"], "the trail");
   const done = said.find((x) => x.trail && x.trail.op === "done" && x.trail.kind === "section");
-  eq([done.trail.filled, done.trail.left, done.message], [3, 0, "My Information: 3 filled"]);
+  eq([done.trail.filled, done.trail.left, done.message], [3, 0, "This page: 3 filled"]);
   assert(!said.some((x) => x.guide), "no per-field lines");
   await p.close();
 });

@@ -114,6 +114,17 @@ test("a walk far ahead of the bubble: it catches up, never more than two section
   assert(seen.length <= 4, "few changes " + seen.length);
 });
 
+test("a late 'nothing to say' never wipes the fill's last line waiting in the queue (the bar went blank)", () => {
+  const c = clock(), seen = [];
+  const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push(words(v)) });
+  tr.step("a", "Reason for leaving");
+  tr.end({ line: "One for you: how you found the job? I've pointed to it." });
+  assert(tr.ending(), "the last line is queued");
+  tr.end(null);                                           // the safety net after the fill
+  c.go(3000);
+  eq(seen[seen.length - 1], ["MSG One for you: how you found the job? I've pointed to it."], "the real line stays");
+});
+
 test("reset drops everything (the bar cleared, or the agent's own line took it)", () => {
   const c = clock(), seen = [];
   const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push(words(v)) });

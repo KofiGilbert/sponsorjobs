@@ -2271,7 +2271,10 @@ function createAgent(deps) {
     // (2026-12-02) After Autofill, what is left is the person's: the run ends at once and Autofill's
     // own end names it (main.js guideEnd: the needs line with Previous / Next / Done, the pointer
     // on the field). Never the agent's own ask with "Skip this job", never a press on Next.
-    const handBack = (why) => {
+    const handBack = async (why) => {
+      // any list a step opened is closed first: the person gets the page as a person left it
+      try { if (wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
+      catch (e) { /* the hand-back goes on */ }
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
       progress(recordId, "handover", why || "This one is yours.", { reason: "needs-you", steps: history.length, finish: true });
@@ -3964,7 +3967,9 @@ function createAgent(deps) {
               hashes.pop();
               heldNow++;
               results.push("held: the person's");
-              observations.push("\u201c" + hq.slice(0, 80) + "\u201d is left for the person: two picks on it did not take. Never touch, open or read it again; fill the rest of the page and carry on.");
+              observations.push("\u201c" + hq.slice(0, 80) + "\u201d is left for the person: "
+                + (sharedTries(url, hq) >= FIELD_TRIES || gaveUp.has(pagePath(url) + "|" + hq.toLowerCase()) ? "two picks on it did not take" : "Autofill handed it over")
+                + ". Never touch, open or read it again; fill the rest of the page and carry on.");
               dlog("step " + step + " held (the person's): " + h);
               continue;
             }

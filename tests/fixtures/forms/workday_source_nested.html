@@ -34,13 +34,16 @@
      the lists (null: a plain leaf on the first list), ?dead=1 makes a leaf click do nothing (a list
      whose pick never sticks), ?browsedead=1 makes a leaf click do nothing in a category's own list while
      the search's flat results take it (a list the first way cannot answer and the second way can,
-     2026-12-02), ?label= the question. -->
+     2026-12-02), ?reveal=1 adds "Have you previously worked for us?" whose Yes reveals a required
+     "What was your reason for leaving?" (a field that shows only after an answer, U.S. Bank 2026-12-02),
+     ?title=1 puts the job's title in a header heading above the form, ?label= the question. -->
 <h3 id="head">My Information</h3>
 <!-- two of the page's own text boxes, for the walk: a retry must never empty or refill them -->
 <div data-automation-id="formField-legalNameSection_firstName"><label for="name--legalName--firstName">First Name<abbr aria-hidden="true">*</abbr></label>
   <input type="text" id="name--legalName--firstName" aria-required="true" data-automation-id="legalNameSection_firstName"></div>
 <div data-automation-id="formField-legalNameSection_lastName"><label for="name--legalName--lastName">Last Name<abbr aria-hidden="true">*</abbr></label>
   <input type="text" id="name--legalName--lastName" aria-required="true" data-automation-id="legalNameSection_lastName"></div>
+<div id="prev"></div>
 <div id="host"></div>
 <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
 <script>
@@ -158,6 +161,17 @@
   window.fxClears = () => clears;
   window.fxSearches = () => searches;
   window.fxSearchText = () => input.value;
+  if (qs.get("title") === "1") {
+    const hd = h("header", { "data-automation-id": "jobPostingHeader" }, [h("h2", { text: "Small Business Data Intelligence Strategist" })]);
+    document.body.insertBefore(hd, document.body.firstChild);
+  }
+  if (qs.get("reveal") === "1") {
+    const sel = h("select", { id: "prevWorked", "aria-required": "true" }, ["", "Yes", "No"].map((o) => h("option", { value: o, text: o || "Select One" })));
+    const reason = h("div", { id: "reasonBox", hidden: "" }, [h("label", { for: "reason", text: "What was your reason for leaving?" }),
+                                                               h("textarea", { id: "reason", "aria-required": "true" })]);
+    sel.addEventListener("change", () => { reason.hidden = sel.value !== "Yes"; });
+    document.getElementById("prev").append(h("label", { for: "prevWorked", text: "Have you previously worked for us?" }), sel, reason);
+  }
   window.fxEdits = () => Object.assign({}, edits);
   window.fxNames = () => [document.getElementById("name--legalName--firstName").value, document.getElementById("name--legalName--lastName").value];
   window.fxValue = () => chosen.slice();

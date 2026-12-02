@@ -163,3 +163,14 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
                       "Pick what's true, e.g. Job Board → LinkedIn.")
     assert out[1] == "Needs you: Phone Number (2 of 3)"
     assert out[2] == "All filled. Check it, then press Save and Continue"
+
+
+def test_the_agents_generic_status_never_becomes_a_trail_line_and_stop_is_one_small_button():
+    i = APP.index("  function agentTrail(info) {")
+    body = APP[i:APP.index("\n  }\n", i)]
+    assert "!e.transient && !GENERIC.test(String(e.verb || \"\"))" in body
+    assert "reading|working|thinking|deciding|waiting|looking|checking" in body
+    # Stop is a square icon with its name as label and tooltip: no word on the trail's lines
+    assert 'b.className = "bb-tr-stop"; b.setAttribute("aria-label", a.label); b.title = a.label;' in APP
+    assert "b.textContent = a.label" not in APP[APP.index("  function trailDraw("):APP.index("  var FILL_TRAIL")]
+    assert "!FILL_TRAIL.ending()" in APP                     # the safety net never wipes the last line

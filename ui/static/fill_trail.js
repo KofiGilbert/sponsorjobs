@@ -59,8 +59,9 @@
       if (wait > 0) { timer = later(() => { timer = null; pump(); }, wait); return; }
       let op = queue.shift();
       if (op.kind === "end") {
-        // the trail is over: its last line gives way to the message (a later one wins)
-        while (queue.length && queue[0].kind === "end") op = queue.shift();
+        // the trail is over: its last line gives way to the message (a later one wins, but a
+        // "nothing to say" never wipes a real line waiting beside it: the bar went blank at the end)
+        while (queue.length && queue[0].kind === "end") { const nx = queue.shift(); if (nx.msg || !op.msg) op = nx; }
         active = false; lines = [];
         shownAt = now();
         holdUntil = op.hold ? shownAt + minMs : 0;
@@ -96,6 +97,8 @@
         if (hovered && timer) { cancel(timer); timer = null; }
         if (!hovered) pump();
       },
+      // is a line queued to end the trail (the fill's own last line)?
+      ending() { return queue.some((x) => x.kind === "end" && x.msg); },
       // does a message have to wait its turn (a trail runs, a line is held, a change is queued)?
       busy() { return active || queue.length > 0 || now() < holdUntil; },
       active() { return active; },
