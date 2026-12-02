@@ -1543,13 +1543,6 @@
   // The person's pointer on the bubble (the Orb's, or the bar itself): the trail waits.
   $("#bbFill")?.addEventListener("mouseenter", () => { if (FILL_TRAIL) FILL_TRAIL.hover(true); });
   $("#bbFill")?.addEventListener("mouseleave", () => { if (FILL_TRAIL) FILL_TRAIL.hover(false); });
-  // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
-  function needsNote(d) {
-    if (!d || !(d.why || d.suggest)) return "";
-    const why = d.why ? T("fill.why." + (d.why_code === "box" ? "box" : "list"), d.why) : "";
-    const sug = d.suggest ? T("fill.whyPick", "Pick what's true, e.g. {s}").replace("{s}", d.suggest) : "";
-    return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
-  }
 
   // After an Autofill: "Filled 27 of 30. 3 need you", Previous / Next to each of those fields (the
   // pointer and the page go there), Done; the long text only under Details.
@@ -1586,6 +1579,13 @@
   function allFilledLine(button) {
     return button ? T("fill.allFilled", "All filled. Check it, then press {b}").replace("{b}", button)
                   : T("fill.allDone", "All done. Press Submit when you're happy");
+  }
+  // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
+  function needsNote(d) {
+    if (!d || !(d.why || d.suggest)) return "";
+    const why = d.why ? T("fill.why." + (d.why_code === "box" ? "box" : "list"), d.why) : "";
+    const sug = d.suggest ? T("fill.whyPick", "Pick what's true, e.g. {s}").replace("{s}", d.suggest) : "";
+    return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
