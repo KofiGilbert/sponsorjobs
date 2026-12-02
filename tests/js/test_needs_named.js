@@ -1,0 +1,136 @@
+// (2026-12-02, U.S. Bank's Workday page 2) "Page 2: filled 8. 1 need you": the field was named only
+// under Details, the line was stale (the field already held "Career Builder") and the grammar was
+// wrong. The end of a page's fill now names the field and points at it, live from the page:
+//   * one required field left: the end rests ON it (scrolled into view), named;
+//   * the person answers it: the bar hears "nothing left" with the page's own button words, and the
+//     pointer rests ON that button ("All filled. Check it, then press Save and Continue"), never
+//     pressed;
+//   * a stale "left" list (the site filled the field after the fill looked) is never reported;
+//   * a box answered by typing moves on only once the person leaves it, never while they type.
+// Real headless Chromium, made-up data. Run by tests/test_needs_named.py.
+"use strict";
+const path = require("path"), fs = require("fs");
+const PW = process.env.SJ_PLAYWRIGHT_DIR || path.join(process.env.HOME, "sponsorjobs/shell-electron/node_modules/playwright");
+const { chromium } = require(PW);
+const ROOT = path.join(__dirname, "..", "..");
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const POINTER = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
+const assert = (c, m) => { if (!c) throw new Error(m); };
+
+// a Workday-like "My Information" page: three answers in, "How Did You Hear About Us?" far down
+const PAGE2 = (hear) => `<form onsubmit="return false">
+  <div><label for="fn">Given Name(s) *</label><input id="fn" required value="Avery"></div>
+  <div><label for="ln">Family Name *</label><input id="ln" required value="Example"></div>
+  <div><label for="ph">Phone Number *</label><input id="ph" required value="555 0100"></div>
+  <div style="height:1500px"></div>
+  <div><label for="hear">How Did You Hear About Us? *</label><select id="hear" required>
+    <option value="">Select One</option><option ${hear ? "selected" : ""}>Career Builder</option><option>LinkedIn</option></select></div>
+  <div style="height:300px"></div>
+  <button type="button" id="back">Back</button> <button type="button" id="next">Save and Continue</button>
+</form>`;
+
+async function open(browser, html) {
+  const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
+  const told = [];
+  page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__")) told.push(JSON.parse(t.slice(12))); });
+  await page.setContent(html);
+  await page.evaluate(CORE); await page.evaluate(POINTER);
+  await page.evaluate(() => {
+    window.__clicks = 0;
+    for (const id of ["next", "back"]) { const b = document.getElementById(id); if (b) b.addEventListener("click", () => { window.__clicks++; }); }
+    window.TailorAutofill.armSubmitGuard();
+  });
+  const js = (e) => page.evaluate(`(async () => (${e}))()`);
+  return { page, told, js };
+}
+// what the shell's guideEnd runs on the page: the final check, then the end
+const END = "(async () => { const T = window.TailorAutofill; const gate = T.verifyAndMark(); await T.tidyMenus(); return { gate, end: await T.guideEnd() }; })()";
+const pointerOn = (page, id) => page.evaluate((id) => {
+  // the element the pointer names now (pointer_overlay target()), and whether it is in sight
+  const st = window.TailorPointer.state(); const r = document.getElementById(id).getBoundingClientRect();
+  const t = window.TailorPointer.target();
+  return { label: st && st.label, on: !!t && Math.abs(t.left - r.left) < 1 && Math.abs(t.top - r.top) < 1 && Math.abs(t.width - r.width) < 1,
+           inView: r.top >= 0 && r.bottom <= innerHeight };
+}, id);
+
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    // ---- one field left: named, pointed at; answered: the page's own Next, never pressed ---------
+    {
+      const { page, told, js } = await open(browser, PAGE2(false));
+      const left = await js("window.TailorAutofill.leftover()");
+      assert(left.includes("How Did You Hear About Us?"), "the fill saw it empty " + JSON.stringify(left));
+      const { gate, end } = await js(END);
+      await page.waitForTimeout(700);
+      assert(gate.needs === 1 && end.where === "needs" && end.n === 1 && end.label === "How Did You Hear About Us?",
+             "the end names the one field " + JSON.stringify({ gate, end }));
+      const at = await pointerOn(page, "hear");
+      assert(at.on && at.inView, "the pointer is ON it, scrolled into view " + JSON.stringify(at));
+      assert(told.some((d) => d.n === 1 && d.label === "How Did You Hear About Us?" && !d.going), "the bar hears its name " + JSON.stringify(told));
+      // the person picks an answer
+      await page.selectOption("#hear", "Career Builder");
+      await page.waitForTimeout(1800);
+      const last = told[told.length - 1];
+      assert(last && last.n === 0 && last.button === "Save and Continue" && last.where === "next",
+             "nothing left: the bar hears the page's own button " + JSON.stringify(told));
+      const nx = await pointerOn(page, "next");
+      assert(nx.on && nx.label === "All filled. Check it, then press Save and Continue", "the pointer rests ON Save and Continue " + JSON.stringify(nx));
+      assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
+      await page.close();
+    }
+
+    // ---- a stale list: the site filled the field after the fill looked -------------------------
+    {
+      const { page, js } = await open(browser, PAGE2(false));
+      const left = await js("window.TailorAutofill.leftover()");
+      assert(left.includes("How Did You Hear About Us?"), "the snapshot has it " + JSON.stringify(left));
+      await page.evaluate(() => { const s = document.getElementById("hear"); s.selectedIndex = 1; s.dispatchEvent(new Event("change", { bubbles: true })); });
+      const { gate, end } = await js(END);
+      await page.waitForTimeout(900);
+      assert(gate.needs === 0 && !gate.items.includes("How Did You Hear About Us?"), "the live check does not report it " + JSON.stringify(gate));
+      assert(end.where === "next" && end.n === 0 && end.button === "Save and Continue", "the end is the page's Next " + JSON.stringify(end));
+      const nx = await pointerOn(page, "next");
+      assert(nx.on && nx.label === "Check it, then press Save and Continue", "the pointer ON it " + JSON.stringify(nx));
+      assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
+      await page.close();
+    }
+
+    // ---- the last page: its Submit by its own words ---------------------------------------------
+    {
+      const { page, js } = await open(browser, `<form onsubmit="return false"><div><label for="a">City *</label><input id="a" required value="Springfield"></div>
+        <button type="button" id="back">Back</button> <button type="button" id="next">Submit</button></form>`);
+      const { end } = await js(END);
+      assert(end.where === "submit" && end.button === "Submit", "the last page ends on Submit " + JSON.stringify(end));
+      await page.close();
+    }
+
+    // ---- typed answers: nothing moves while the person types; leaving the box moves on ----------
+    {
+      const { page, told, js } = await open(browser, `<form onsubmit="return false">
+        <div><label for="a">Your city *</label><input id="a" type="text" required></div>
+        <div><label for="b">Years of experience *</label><input id="b" type="text" required></div>
+        <div><label for="c">Notes</label><input id="c" type="text"></div>
+        <button type="button" id="next">Next</button></form>`);
+      const { end } = await js(END);
+      assert(end.where === "needs" && end.n === 2 && end.label === "Your city", "two left, the first named " + JSON.stringify(end));
+      await page.keyboard.type("Spring");
+      await page.waitForTimeout(1600);
+      const mid = await page.evaluate("document.activeElement && document.activeElement.id");
+      assert(mid === "a" && told[told.length - 1].n === 2, "nothing moves while they type " + JSON.stringify([mid, told.slice(-2)]));
+      await page.click("body", { position: { x: 900, y: 650 } });      // they leave the box
+      await page.waitForTimeout(1600);
+      const now = told[told.length - 1];
+      assert(now.n === 1 && now.label === "Years of experience", "on to the next one, the count live " + JSON.stringify(told.slice(-3)));
+      // they click into a box that is not a needs field and type: the caret is never taken
+      await page.click("#c"); await page.keyboard.type("hello");
+      await page.waitForTimeout(1600);
+      assert((await page.evaluate("document.activeElement.id")) === "c" && (await page.evaluate("document.getElementById('c').value")) === "hello",
+             "the caret stays where the person put it");
+      await page.close();
+    }
+  } finally {
+    await browser.close();
+  }
+  process.stdout.write("ok\n");
+})().catch((e) => { process.stdout.write("FAIL " + (e && e.stack || e) + "\n"); process.exit(1); });

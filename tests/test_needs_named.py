@@ -1,0 +1,113 @@
+"""Name the field that needs the person (2026-12-02, U.S. Bank's Workday page 2).
+
+The bar and the Orb said "Page 2: filled 8. 1 need you" with the field ("How Did You Hear About
+Us?") hidden under Details, although the field already held "Career Builder". The owner: "why don't
+we just tell the user which one they need to fill". Now every page's fill (Autofill's, the page the
+shell fills after the person's Next, the finishing agent's) ends the same way: the live final
+check on the page, the pointer on the first field left and the bar naming it ("One for you: how
+you found the job? I've pointed to it."), else "All filled. Check it, then press Save and
+Continue" with the pointer on the page's own button. The page side runs in a real Chromium:
+tests/js/test_needs_named.js.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+MAIN = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+
+try:
+    from tests.test_form_widgets import _playwright_dir
+except ImportError:                                   # run from the tests folder
+    from test_form_widgets import _playwright_dir  # type: ignore
+
+browser = pytest.mark.skipif(not shutil.which("node") or _playwright_dir() is None,
+                             reason="needs node + playwright (shell-electron devDependency)")
+
+
+@browser
+def test_the_page_names_the_field_and_follows_it_live():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_needs_named.js")], capture_output=True,
+                         text=True, timeout=180, env=env)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-2000:] + out.stderr[-2000:]
+
+
+def _bar(cases):
+    """app.js's guideLine / needsLine / allFilledLine under node (cut out of the file), with the
+    English fallbacks for T."""
+    i = APP.index("  function guideLine(r) {")
+    j = APP.index("  let GUIDE_MSG = null;", i)
+    src = ("const T = (k, f) => f;\n" + APP[i:j] + "\nconst cases = " + json.dumps(cases) + ";\n"
+           "process.stdout.write(JSON.stringify(cases.map(([fn, args]) => ({guideLine, needsLine, allFilledLine})[fn](...args))));")
+    out = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_bar_names_the_field_never_a_count_alone():
+    heard = "How Did You Hear About Us?"
+    got = _bar([
+        # the page's end: one left, named in plain words (askShort)
+        ["guideLine", [{"filled": 8, "left": [heard], "guide": {"where": "needs", "needs": 1, "label": heard, "verified": 8}}]],
+        # several: the count and the first one
+        ["guideLine", [{"filled": 6, "guide": {"where": "needs", "needs": 3, "label": "Phone Number", "verified": 6}}]],
+        # Previous / Next: the one the pointer is on now
+        ["needsLine", [3, "Phone Number", 1]],
+        # the live check found nothing left (the snapshot's field was answered): the page's own button
+        ["guideLine", [{"filled": 8, "left": [], "guide": {"where": "next", "needs": 0, "button": "Save and Continue", "verified": 9}}]],
+        ["guideLine", [{"filled": 4, "guide": {"where": "submit", "needs": 0, "button": "Submit", "verified": 4}}]],
+        # no pointer at all (no final check): still the field by name, never "1 need you"
+        ["guideLine", [{"filled": 8, "left": [heard]}]],
+        ["allFilledLine", ["Save and Continue"]],
+    ])
+    assert got[0] == "One for you: how you found the job? I've pointed to it."
+    assert got[1] == "3 for you. First: Phone Number"
+    assert got[2] == "Needs you: Phone Number (2 of 3)"
+    assert got[3] == "All filled. Check it, then press Save and Continue"
+    assert got[4] == "All filled. Check it, then press Submit"
+    assert got[5] == "One for you: how you found the job? I've pointed to it."
+    assert got[6] == "All filled. Check it, then press Save and Continue"
+    for line in got:
+        assert "need you" not in line and "Details" not in line
+
+
+def test_the_page_after_next_ends_like_autofill():
+    # the page watch fills quietly, then runs the same end as Autofill and sends it as page_end
+    i = MAIN.index("const next = st.page + 1;")
+    watch = MAIN[i:i + 1600]
+    assert "fromWatch: true, pointer: true, guided: true, quiet: true" in watch
+    assert "await guideEnd(res)" in watch and "page_end: e2" in watch
+    # Autofill's own first page: no count line before its end either
+    assert "runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true })" in MAIN
+    # the end's list is the live one, and it carries the page's button words
+    assert "left: gate.items.slice()" in MAIN and 'button: g.button || ""' in MAIN
+    # the bar: page_end goes through guideSay (Previous / Next / Done, live needs updates)
+    k = APP.index("if (info.page_end) {")
+    assert "guideSay(info.page_end)" in APP[k:k + 200]
+    assert APP.index("if (info.page_end) {") < APP.index('if (info.guide) { say({ line: info.message }); return; }')
+    # the live "nothing left" line names the page's button
+    assert 'line: allFilledLine(d.button || "")' in APP
+    assert "fill.pageSome" not in APP
+
+
+def test_the_grammar_is_right_in_every_language():
+    locs = {p.stem: json.loads(p.read_text(encoding="utf-8")) for p in (ROOT / "ui" / "static" / "locales").glob("*.json")}
+    for lang, d in locs.items():
+        for k in ("fill.needsOne", "fill.needsMany", "fill.allFilled", "fill.doneSome", "fill.doneSomeOne", "aa.sum.needsOne"):
+            assert k in d, (lang, k)
+        assert "fill.pageSome" not in d, lang
+        assert "{q}" in d["fill.needsOne"] and "{n}" not in d["fill.needsOne"], lang
+        assert "{b}" in d["fill.allFilled"], lang
+    en = locs["en"]
+    assert en["fill.needsOne"] == "One for you: {q}. I've pointed to it."
+    assert en["aa.sum.needsOne"] == "1 needs you"
+    assert '"aa.sum.needsOne", "1 needs you"' in APP

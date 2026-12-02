@@ -3349,6 +3349,7 @@ function qsaSafe(sel, root) {
   // ``opts.budgetMs``: past it no further widget is started; the report says ``timed_out`` and
   // how many ops were not reached (``pending``), and what was filled stands.
   async function applyOpsAsync(ops, opts) {
+    stopNeedsWatch();
     const base = startBudget("ops", opts && opts.budgetMs);
     _logOn = true;
     passStart();
@@ -4516,6 +4517,7 @@ function qsaSafe(sel, root) {
   // the shell turns the pointer on (or off) for the fill that follows
   function setPointer(on) { _pointerOn = !!on; return _pointerOn; }
   async function fillAsync(payload, opts) {
+    stopNeedsWatch();                         // a fill is running: the needs list waits for its end
     const base = startBudget("engine", opts && opts.budgetMs);
     if (opts && "pointer" in opts) _pointerOn = !!opts.pointer;
     _keyOps = [];
@@ -5022,6 +5024,7 @@ function qsaSafe(sel, root) {
     if (P && el) P.at(visibleBox(el), needsSay(el, sug), { now: true, stay: true });
     const name = shortName(el);
     tellNeeds({ n: list.length, i: _needsAt, label: name, suggest: sug, ref });
+    startNeedsWatch();
     return { n: list.length, i: _needsAt, label: name, ref };
   }
   // The item's name in plain words, the same on the bar and beside the pointer: a long notice is
@@ -5038,6 +5041,7 @@ function qsaSafe(sel, root) {
   // same item the pointer does.
   let _needsSeq = 0;
   function tellNeeds(d) {
+    if (d && !d.going) _needsTold = Number(d.n) || 0;
     // the last one is also kept for the shell to read (a frame's line may not reach its console)
     try { window.__sjNeedsLast = { seq: ++_needsSeq, d }; } catch (e) { /* fine */ }
     try { console.debug("__sj_needs__" + JSON.stringify(d)); } catch (e) { /* fine */ }
@@ -5067,26 +5071,55 @@ function qsaSafe(sel, root) {
     if (!filledNow(el)) return false;
     try { return typeof el.checkValidity === "function" ? el.checkValidity() : true; } catch (e) { return true; }
   }
-  async function restOnSubmit(label) {
+  // (2026-12-02, U.S. Bank's Workday page 2) The page's own button that takes the person on: its
+  // Submit, else (a page in the middle of a multi-page form) its Next / Save and Continue, as
+  // {el, words, kind: "submit" | "next"}, in the button's own words, or null. Never pressed here.
+  const SUBMIT_WORDS = /^(submit( (my )?application)?|send( (my )?application)?|review and submit|complete application|apply( now)?)$/i;
+  const NEXT_WORDS = /^(next( step| page)?|continue( to (the )?next (step|page))?|save (and|&) continue|save (and|&) next|review( (my |your )?application)?)$/i;
+  function buttonWords(b) {
+    return String((b && (b.innerText || b.value || b.getAttribute("aria-label"))) || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+  function pageButton() {
     const recipe = recipeFor();
     try { highlightSubmit(recipe); } catch (e) { /* fine */ }
     let sub = qsaDeep(".tailor-submit-hint")[0];
     if (!sub) {                       // no recipe for this site: the page's own Submit by its words
-      const SUBMIT_WORDS = /^(submit( (my )?application)?|send( (my )?application)?|review and submit|complete application|apply( now)?)$/i;
       const cands = qsaDeep("button, input[type='submit'], [role='button'], a").filter((b) => shown(b)
-        && SUBMIT_WORDS.test(String(b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()));
+        && SUBMIT_WORDS.test(buttonWords(b)));
       sub = cands[cands.length - 1] || null;
       if (sub) { injectStyle(); try { sub.classList.add("tailor-submit-hint"); } catch (e) { /* fine */ } }
     }
-    if (!sub) return null;
+    if (sub) return { el: sub, words: buttonWords(sub) || "Submit", kind: "submit" };
+    // no Submit on this page: its Next (the site's recipe first, then the button's words); an
+    // Apply-worded one is the start of an application, never a page's Next; a page with no form
+    // field (a job page and its carousel's "Next") has no Next of a form
+    if (noFormFields()) return null;
+    let nx = null;
+    try { nx = continueButton(recipe); } catch (e) { nx = null; }
+    if (nx && /^apply\b/i.test(buttonWords(nx))) nx = null;
+    if (!nx) {
+      const cands = qsaDeep("button, input[type='submit'], input[type='button'], [role='button'], a").filter((b) => shown(b)
+        && NEXT_WORDS.test(buttonWords(b)));
+      nx = cands[cands.length - 1] || null;
+    }
+    return nx ? { el: nx, words: buttonWords(nx) || "Next", kind: "next" } : null;
+  }
+  // The pointer label once nothing on the page needs the person: the bar says the same.
+  function allFilledLabel(b) { return b && b.words ? "All filled. Check it, then press " + b.words : "All done. Press Submit when you're happy"; }
+  // ``label``: the pointer's words; a function gets the button found ({words, kind}).
+  async function restOnSubmit(label, found) {
+    const b = found || pageButton();
+    if (!b) return null;
+    const sub = b.el;
+    if (typeof label === "function") label = label(b);
     // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
     // the START of the application, not its Submit: never "Your turn: check and submit" there
-    const start = startNotSubmit(sub);
+    const start = b.kind === "submit" && startNotSubmit(sub);
     if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = START_LABEL; }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);
     try { window.TailorPointer && window.TailorPointer.at(sub, label, { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
-    try { sub.__sjStart = start; } catch (e) { /* fine */ }
+    try { sub.__sjStart = start; sub.__sjKind = b.kind; sub.__sjWords = b.words; } catch (e) { /* fine */ }
     return sub;
   }
   const START_LABEL = "Click Apply to start your application";
@@ -5096,6 +5129,9 @@ function qsaSafe(sel, root) {
   function startNotSubmit(btn) {
     const t = String(btn.innerText || btn.value || btn.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
     if (!/^apply\b/i.test(t)) return false;
+    return noFormFields();
+  }
+  function noFormFields() {
     const fields = qsaDeep("input, textarea, select, [role='combobox'], [role='radio'], [role='checkbox']").filter((el) => {
       if (!shown(el)) return false;
       const type = String(el.getAttribute("type") || "").toLowerCase();
@@ -5105,6 +5141,53 @@ function qsaSafe(sel, root) {
     });
     return fields.length === 0;
   }
+  // (2026-12-02, the owner: "tell the user which one they need to fill") The needs list is LIVE:
+  // the bar and the pointer follow the page, not what the fill saw. A field answered without
+  // Enter (typed, then the person clicked away; ticked; the site filled it) moves the pointer on
+  // once the person has left it; another field answered meanwhile updates the count; the last one
+  // answered ends on the page's own button. Nothing moves while the person is typing in a box.
+  let _needsTold = 0, _needsWatch = null;
+  function deepActive() {
+    let a = document.activeElement;
+    try { while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; } catch (e) { /* fine */ }
+    return a;
+  }
+  function focusedIn(el) {
+    const a = deepActive();
+    return !!el && !!a && (a === el || (!!el.contains && el.contains(a)));
+  }
+  function needsTick() {
+    if (_needsMoving) return;
+    const cur = needsCurEl();
+    // the field went away (the person pressed the site's Next, the page changed): the new page's
+    // fill says what is next there, never this list
+    if (!cur || !cur.isConnected) { stopNeedsWatch(); return; }
+    if (focusedIn(cur) && (!filledNow(cur) || needsKind(cur) !== "choice")) return;   // still answering it
+    const list = needsList();
+    // the person is in another box: never take the caret from them
+    const a = deepActive();
+    const elsewhere = !!a && a !== document.body && !focusedIn(cur)
+      && (/^(INPUT|TEXTAREA|SELECT)$/.test(tagOf(a)) || !!a.isContentEditable || a.getAttribute("role") === "combobox");
+    if (elsewhere) {
+      // they went to another field that needs them: that one is the current one, on the bar too
+      const ref = list.find((r) => focusedIn(elByRef(r)));
+      if (ref && ref !== _needsCur) {
+        const el = elByRef(ref);
+        _needsCur = ref; _needsAt = list.indexOf(ref); currentGlow(ref);
+        try { const P = window.TailorPointer; if (P) P.at(visibleBox(el), needsSay(el, _needsSuggest.get(ref)), { now: true, stay: true }); } catch (e) { /* fine */ }
+        tellNeeds({ n: list.length, i: _needsAt, label: shortName(el), ref });
+        return;
+      }
+    } else if (!list.length || !stillNeeds(cur)) { needsNext(); return; }
+    if (list.length && list.length !== _needsTold) {
+      const at = Math.max(0, list.indexOf(_needsCur));
+      _needsAt = at;
+      const el = elByRef(list[at]);
+      tellNeeds({ n: list.length, i: at, label: el ? shortName(el) : "", ref: list[at] });
+    }
+  }
+  function startNeedsWatch() { if (!_needsWatch) _needsWatch = setInterval(() => { try { needsTick(); } catch (e) { /* never in the page's way */ } }, 700); }
+  function stopNeedsWatch() { clearInterval(_needsWatch); _needsWatch = null; }
   let _needsMoving = false;
   /** The current field is answered: on to the next one that needs the person, else to Submit. */
   async function needsNext() {
@@ -5114,9 +5197,11 @@ function qsaSafe(sel, root) {
       const was = elByRef(_needsCur);
       const list = needsList();
       if (!list.length) {
-        _needsCur = ""; stopGlows();
-        tellNeeds({ n: 0, i: -1, label: "" });
-        await restOnSubmit("All done. Press Submit when you're happy");
+        _needsCur = ""; stopGlows(); stopNeedsWatch();
+        // the bar names the page's own button (its Next on a middle page, its Submit on the last)
+        const b = pageButton();
+        tellNeeds({ n: 0, i: -1, label: "", button: b ? b.words : "", where: b ? b.kind : "" });
+        await restOnSubmit(allFilledLabel(b), b);
         return { done: true };
       }
       let i = was ? list.findIndex((r) => { const e = elByRef(r); return e && was.compareDocumentPosition(e) & 4; }) : 0;
@@ -5176,7 +5261,8 @@ function qsaSafe(sel, root) {
   /** Every field the person was asked about is answered: menus closed, the pointer on Submit. */
   async function allDone() {
     try { await tidyMenus(); } catch (e) { /* fine */ }
-    return !!(await restOnSubmit("All done. Press Submit when you're happy"));
+    // (2026-12-02) a page in the middle of the form: its own Next by name, never "Press Submit"
+    return !!(await restOnSubmit((b) => (b.kind === "next" ? allFilledLabel(b) : "All done. Press Submit when you're happy")));
   }
   // (2026-11-26) The site's own window over the page (a privacy notice), as {title}, or null.
   function siteModal() {
@@ -5237,6 +5323,7 @@ function qsaSafe(sel, root) {
   }
   // The field being filled glows for the moment it is filled (the needs-you ring's look, brighter).
   function flash(ref, on) {
+    if (on) stopNeedsWatch();                 // a walk is filling: the needs list waits for its end
     const el = elByRef(ref);
     if (!el) return false;
     if (on) { if (!_glowEls.has(el)) { glow(el, true); el.__sjFlash = true; } }
@@ -5244,7 +5331,7 @@ function qsaSafe(sel, root) {
     return true;
   }
   function clearNeeds() {
-    stopGlows();
+    stopGlows(); stopNeedsWatch();
     _needs = []; _needsAt = -1; _needsCur = ""; _needsSuggest.clear();
     try { if (window.TailorPointer) window.TailorPointer.hide(); } catch (e) { /* fine */ }
     return true;
@@ -5254,9 +5341,10 @@ function qsaSafe(sel, root) {
   async function guideEnd() {
     const list = needsList();
     if (list.length) { _needsAt = -1; const r = await needsStep(1); return { where: "needs", n: list.length, label: r.label, ref: r.ref }; }
-    const sub = await restOnSubmit("Your turn: check and submit");
+    stopNeedsWatch();
+    const sub = await restOnSubmit((b) => "Check it, then press " + b.words);
     if (sub && sub.__sjStart) return { where: "start", n: 0, label: START_LABEL };
-    if (sub) return { where: "submit", n: 0 };
+    if (sub) return { where: sub.__sjKind === "next" ? "next" : "submit", n: 0, button: sub.__sjWords || "" };
     return { where: "none", n: 0 };
   }
 
