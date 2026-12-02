@@ -50,6 +50,10 @@ function createPaneSync(d) {
     layout(state) {
       const out = paneLayout(state);
       d.setBounds(out.rect);
+      // (2026-12-01, the owner: "always glitching after closing the browser") a pane set to no
+      // size kept its last picture drawn over the app; a closed pane is hidden as well. A quiet
+      // run's pane (parked off-screen at a real size) stays visible, so its page keeps rendering.
+      if (d.setVisible) { try { d.setVisible(out.rect.width > 0 && out.rect.height > 0); } catch (e) { /* the pane is gone */ } }
       const was = visible;
       visible = out.visible;
       if (visible && !was && d.onShown) { try { d.onShown(); } catch (e) { /* the pane is gone */ } }

@@ -446,5 +446,19 @@ const of = (posts, p_) => posts.filter(([p]) => p === p_).map(([, b]) => b);
       assert(!DASHES.test(fs.readFileSync(f, "utf8")), "no em or en dash in " + path.basename(f));
     }
   }
+  // (2026-12-01, the owner: "always glitching after closing the browser") a closed pane is HIDDEN,
+  // not only set to no size (its last picture stayed drawn over the app); a quiet run's parked pane
+  // stays visible so its page keeps rendering
+  {
+    const seen = [];
+    const sync = paneView.createPaneSync({ setBounds: () => {}, setVisible: (v) => seen.push(v) });
+    sync.layout({ open: true, quiet: false, slot: { x: 900, y: 80, width: 633, height: 616 }, zoom: 1 });
+    sync.layout({ open: false, quiet: false, slot: { x: 900, y: 80, width: 633, height: 616 }, zoom: 1 });
+    sync.layout({ open: true, quiet: true, slot: null, zoom: 1 });
+    sync.layout({ open: true, quiet: false, slot: { x: 0, y: 0, width: 0, height: 0 }, zoom: 1 });
+    eq(JSON.stringify(seen), JSON.stringify([true, false, true, false]), "open shown, closed hidden, quiet kept drawing, no slot hidden");
+    const main = fs.readFileSync(path.join(SHELL, "main.js"), "utf8");
+    assert(/setVisible: \(v\) => \{ if \(pane\) pane\.setVisible\(!!v\); \}/.test(main), "main.js hides the pane through pane_view.js");
+  }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
