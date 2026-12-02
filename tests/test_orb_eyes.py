@@ -77,3 +77,41 @@ def test_the_pointer_lands_in_the_orb_pages_pixels(point, content, view, zoom, w
     out = subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "orb_view.js"),
                           json.dumps([point, content, view, zoom])], capture_output=True, text=True, check=True).stdout
     assert json.loads(out) == want
+
+
+def _pupil_offsets(path):
+    """Each eye's pupil, measured from the centre of its eye white (frame px, x right, y down):
+    [(dx, dy) of his left-on-screen eye, (dx, dy) of the other]."""
+    np = pytest.importorskip("numpy")
+    Image = pytest.importorskip("PIL.Image")
+    a = np.array(Image.open(path).convert("RGBA")).astype(int)
+    roi, axis = a[285:420, 280:490], 381 - 280                  # both eyes; the face's centre line
+    out = []
+    for x0, x1 in ((0, axis), (axis, roi.shape[1])):
+        h = roi[:, x0:x1]
+        solid = h[..., 3] > 200
+        ys, xs = np.nonzero(solid & (h[..., :3].min(-1) > 196))  # the eye white
+        dark = solid & (h[..., :3].max(-1) < 120)               # the pupil
+        dark[: ys.min()] = False; dark[ys.max() + 1:] = False
+        dark[:, : xs.min()] = False; dark[:, xs.max() + 1:] = False
+        py, px = np.nonzero(dark)
+        out.append((px.mean() - (xs.min() + xs.max()) / 2, py.mean() - (ys.min() + ys.max()) / 2))
+    return out
+
+
+@pytest.mark.parametrize("k", LOOKS)
+def test_both_pupils_point_the_way_the_still_is_named(k):
+    """(2026-12-02, Kofi: "when I send it left up, middle or down both pupils look in the opposite
+    direction as if he had an eye problem") The three left stills from the image edits were wall-eyed:
+    each pupil toward its own eye's outer corner. Every still now has BOTH pupils on the named side."""
+    (lx, ly), (rx, ry) = _pupil_offsets(ROOT / "ui" / "static" / "orb" / f"look_{k}.webp")
+    if k.endswith("l"):
+        assert lx < -8 and rx < -8, (k, lx, rx)
+    if k.endswith("r"):
+        assert lx > 8 and rx > 8, (k, lx, rx)
+    if k.startswith("u"):
+        assert ly < -5 and ry < -5, (k, ly, ry)
+    if k.startswith("d"):
+        assert ly > 15 and ry > 15, (k, ly, ry)
+    if k in ("l", "c", "r"):
+        assert -5 < ly < 15 and -5 < ry < 15, (k, ly, ry)
