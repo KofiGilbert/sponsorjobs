@@ -1389,6 +1389,8 @@
       const list = r.left.slice(0, 3).join(", ");
       msg += " Left for you: " + list + (r.left.length > 3 ? ", and " + (r.left.length - 3) + " more." : /[.?!]$/.test(list) ? "" : ".");
     }
+    // a page in the middle of the form: its own Next, never "Submit"
+    if (r.guide && r.guide.where === "next" && r.guide.button) return msg + " Check it, then press " + r.guide.button + " on the site.";
     msg += r.submit_highlighted
       ? " Check it and click Submit on the site, it's outlined in orange."
       : " Check it and click Submit on the site.";
@@ -1558,15 +1560,32 @@
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
     // (2026-11-26, the owner) the bar names the same item the pointer is on
     if (needs && g && g.label) return needsLine(needs, g.label) + needsNote(g);
+    // (2026-12-02, the owner) never a count alone: with no pointer, the first field left by name
+    const first = ((r && r.left) || []).map((x) => (typeof x === "string" ? x : (x && x.label) || "")).find(Boolean);
+    if (needs && first) return needsLine(needs, first);
     // (2026-12-01) the job page, the form not open yet: the pointer is on Apply, and the bar says so
-    if (!needs && !filled && g && g.where === "start") return T("fill.startHere", "This is the job page. Click Apply to start your application");
+    // (2026-12-02, Chewy) in the page's own words: "Click Apply Now to start your application"
+    if (!needs && !filled && g && g.where === "start") return g.button ? T("fill.startHereBtn", "This is the job page. Click {b} to start your application").replace("{b}", g.button)
+                                                                       : T("fill.startHere", "This is the job page. Click Apply to start your application");
+    // (2026-12-02) nothing left: the page's own button in its own words (Save and Continue, Submit)
+    if (!needs && filled && g && g.button && /^(next|submit)$/.test(g.where || "")) return allFilledLine(g.button);
     if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)
                               : T("fill.doneNone", "Nothing new to fill here");
-    return T("fill.doneSome", "Filled {f} of {t}. {n} need you").replace("{f}", filled).replace("{t}", filled + needs).replace("{n}", needs);
+    return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "Filled {f} of {t}. One is left for you" : "Filled {f} of {t}. {n} are left for you")
+      .replace("{f}", filled).replace("{t}", filled + needs).replace("{n}", needs);
   }
-  function needsLine(n, label) {
-    return T(n === 1 ? "fill.needsOne" : "fill.needsMany", n === 1 ? "1 needs you: {q}" : "{n} need you. Now: {q}")
-      .replace("{n}", n).replace("{q}", askShort(label) || label);
+  // (2026-12-02, the owner: "just tell the user which one they need to fill") the field by name,
+  // the way the Orb would say it; ``i``: the one the pointer is on now (Previous / Next), 0 first
+  function needsLine(n, label, i) {
+    const q = askShort(label) || label;
+    if (n > 1 && i > 0) return T("fill.needsAt", "Needs you: {q} ({i} of {n})").replace("{q}", q).replace("{i}", i + 1).replace("{n}", n);
+    return T(n === 1 ? "fill.needsOne" : "fill.needsMany", n === 1 ? "One for you: {q}. I've pointed to it." : "{n} for you. First: {q}")
+      .replace("{n}", n).replace("{q}", q).replace(/([?!.])\s*[.。]/, "$1");    // "found the job?. " -> "found the job? "
+  }
+  // nothing left on the page: the pointer is on the page's own button; never pressed for them
+  function allFilledLine(button) {
+    return button ? T("fill.allFilled", "All filled. Check it, then press {b}").replace("{b}", button)
+                  : T("fill.allDone", "All done. Press Submit when you're happy");
   }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
@@ -1600,9 +1619,9 @@
       const fewer = NEEDS_N > 0 && Number(d.n || 0) < NEEDS_N && !d.going;
       if (!d.going) NEEDS_N = Number(d.n || 0);
       if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \u2713 Carrying on.") });
-      if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: T("fill.allDone", "All done. Press Submit when you're happy"), actions: [] })); return; }
+      if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: allFilledLine(d.button || ""), actions: [] })); return; }
       const note = needsNote(d);
-      say(Object.assign(GUIDE_MSG(), { line: needsLine(d.n, d.label || "") + note }, note ? { whole: true } : {}));
+      say(Object.assign(GUIDE_MSG(), { line: needsLine(d.n, d.label || "", d.i) + note }, note ? { whole: true } : {}));
     });
   }
   function guideSay(r) {
@@ -1618,7 +1637,7 @@
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
-      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "") + needsNote(s2) }, needsNote(s2) ? { whole: true } : {}));
+      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "", s2.i) + needsNote(s2) }, needsNote(s2) ? { whole: true } : {}));
     };
     NEEDS_N = needs;
     const msg = () => ({
@@ -1861,12 +1880,21 @@
         return;
       }
       if (info.email_step) { emailStepSay(info); return; }           // the email-first step
+      // (2026-12-02, U.S. Bank's Workday page 2) the page the shell filled after the person's Next
+      // ends like Autofill: the first field left named on the bar with the pointer on it (Previous /
+      // Next / Done), live from the page, else the page's own Next / Submit; the count only under Details
+      if (info.page_end) {
+        guideSay(info.page_end);
+        const note = $("#pkgAssistNote");
+        if (note && PKG_ID && String(info.record_id) === String(PKG_ID)) note.textContent = guideLine(info.page_end);
+        return;
+      }
       if (info.guide) { say({ line: info.message }); return; }       // the walk: "Filling 5 of 27"
-      // (2026-11-26) a page's fill: one short line, the fields left only under Details
+      // (2026-11-26) a page's fill: one short line; a field left is named, never only counted
       if (!info.wall && typeof info.filled === "number") {
-        const nl = (info.left || []).length;
-        say({ line: (nl ? T("fill.pageSome", "Page {p}: filled {f}. {n} need you") : T("fill.pageAll", "Page {p}: filled {f}"))
-          .replace("{p}", info.page || 1).replace("{f}", info.filled).replace("{n}", nl), details: nl ? (info.left || []).join(", ") : "" });
+        const left = info.left || [];
+        const page = T("fill.pageAll", "Page {p}: filled {f}").replace("{p}", info.page || 1).replace("{f}", info.filled);
+        say(left.length ? { line: needsLine(left.length, left[0]), details: [page, left.join(", ")].join("\n") } : { line: page });
         return;
       }
       // one short line here too; the fields left only under Details
@@ -15525,7 +15553,7 @@
       const parts = [];
       if (n("submitted")) parts.push(T("aa.sum.sent", "{n} sent for you").replace("{n}", n("submitted")));
       if (n("approved")) parts.push(T("aa.sum.waiting", "{n} waiting on you").replace("{n}", n("approved")));
-      if (n("failed")) parts.push(T("aa.sum.needs", "{n} need you").replace("{n}", n("failed")));
+      if (n("failed")) parts.push((n("failed") === 1 ? T("aa.sum.needsOne", "1 needs you") : T("aa.sum.needs", "{n} need you")).replace("{n}", n("failed")));
       msg = parts.length ? parts.join(", ") + "." : T("aa.sum.none", "Nothing changed.");
     }
     return msg;

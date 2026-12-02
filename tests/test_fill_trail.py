@@ -136,3 +136,29 @@ def test_the_orb_with_a_three_line_bubble_never_covers_the_field_being_filled():
     assert r["moved"]
     assert (rc["x"] + rc["width"] <= field["x"] or rc["x"] >= field["x"] + field["width"]
             or rc["y"] + rc["height"] <= field["y"] or rc["y"] >= field["y"] + field["height"]), r
+
+
+def _fn(src: str, head: str) -> str:
+    """One top-level function (or const array) of app.js, by its first line, to its closing line."""
+    i = src.index(head)
+    end = src.index("\n  }\n", i) if head.startswith("  function") else src.index("\n  ];\n", i)
+    return src[i:end + 5]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
+    # (with #398) "One for you: <the field>. I've pointed to it." + the hand-over note
+    code = "\n".join([
+        "const T = (k, f) => f;",
+        _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
+        _fn(APP, "  function needsLine(n, label, i) {"), _fn(APP, "  function allFilledLine(button) {"),
+        _fn(APP, "  function needsNote(d) {"),
+        "const d = { why: 'This list is tricky for me', why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
+        "console.log(JSON.stringify([needsLine(1, 'How Did You Hear About Us?') + needsNote(d),",
+        "  needsLine(3, 'Phone Number', 1) + needsNote({}), allFilledLine('Save and Continue')]));",
+    ])
+    out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert out[0] == ("One for you: how you found the job? I've pointed to it. This list is tricky for me. "
+                      "Pick what's true, e.g. Job Board → LinkedIn.")
+    assert out[1] == "Needs you: Phone Number (2 of 3)"
+    assert out[2] == "All filled. Check it, then press Save and Continue"

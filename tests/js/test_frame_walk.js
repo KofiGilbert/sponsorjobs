@@ -287,7 +287,7 @@ async function runSubmit(kind, after, A, B, port, browser) {
       assert(r.restState && r.restState.label, tag + "the pointer is showing at the end");
       assert(kind === "same" ? r.out.frames === 0 : r.out.frames === 1, tag + "frames walked " + r.out.frames);
       assert(r.sight === true, tag + "the end brings the question into the person's sight");
-      assert(/All done/.test(r.allDone), tag + "Enter on the answered question moves on to Submit " + JSON.stringify(r.allDone));
+      assert(/All (done|filled)/.test(r.allDone), tag + "Enter on the answered question moves on to Submit " + JSON.stringify(r.allDone));
     }
     // what the frame says after the person's Submit (signals for the app's sent detector)
     for (const kind of ["oopif", "cross", "same"]) {

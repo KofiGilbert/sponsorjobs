@@ -1165,6 +1165,13 @@ async function openFrameSession(wc) {
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       const d = await applyDecision(ctx.url, "");
       if (!d.fill) continue;                               // a prohibited board's frame: hands off
+      // (2026-12-02, Chewy's "Scout") a frame pinned beside the page (a chat widget) or in its
+      // footer is not the application: never filled, walked or read (its owner tagged, then
+      // judged by the top page's layout)
+      try {
+        if (await frames.tagOwner(cdp, ctx) && await wc.executeJavaScript(
+          `window.TailorAutofill && window.TailorAutofill.sideFrame ? window.TailorAutofill.sideFrame(${JSON.stringify(ctx.prefix)}) : false`, true)) continue;
+      } catch (e) { /* judged as before */ }
       try {
         await frames.injectEngine(cdp, ctx, autofillCore());
         await frames.evalIn(cdp, ctx, `(() => { if (document.getElementById("tailor-filled-css")) return;
@@ -1994,7 +2001,18 @@ function armPageWatch(wc, recordId, page, sig) {
       }
       if (!framed && !s.empty) { st.labels = new Set(s.labels); return; }   // nothing to fill
       const next = st.page + 1;
-      const res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true });
+      // (2026-12-02, U.S. Bank's Workday page 2: "Page 2: filled 8. 1 need you", the field named only
+      // under Details, and already answered) the page's fill ends the way Autofill's does: the final
+      // check on the page as it is now, the pointer on the first field left for the person (named on
+      // the bar), else on the page's own Next / Submit. No count-only line in between.
+      const res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+      if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
+        let ended = null;
+        try { ended = await guideEnd(res); } catch (e) { ended = res; }
+        const e2 = ended || res;
+        sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
+                       page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
+      }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
       st.page = next;
@@ -2139,7 +2157,7 @@ async function guideEnd(r) {
       if (ok(g2) && g2.where !== "none") { g = g2; break; }
     }
   }
-  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "" } : { where: "none", needs: 0, label: "" };
+  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "", button: g.button || "" } : { where: "none", needs: 0, label: "", button: "" };
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (gate) {
@@ -2150,7 +2168,10 @@ async function guideEnd(r) {
     if (gate.needs && guide.where !== "needs") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
   }
   if (!ok(g) && !gate) return r;
-  return Object.assign({}, r || {}, { guide });
+  // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty
+  // and the site (or the person) has since answered is never reported as needing them
+  const live = gate ? { left: gate.items.slice() } : {};
+  return Object.assign({}, r || {}, live, { guide });
 }
 // The bar / the Orb hear which item needs the person now. "All done" (n 0, from the place the
 // person just finished: the page or one frame) is said only after the final check over the page
@@ -2293,7 +2314,9 @@ async function assistApply(opts) {
 
   // "Fill again" on an application already sent: a new send of it counts again
   if (opts && opts.again && recordId != null) sentDetect.shared().forget(recordId);
-  const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true });
+  // quiet: the bar's line for this page comes at the end (guideEnd, live from the page), never a
+  // count from the moment the fill finished
+  const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
   const filledOk = !!(report && report.ok !== false);
   if (report && report.reason === "blocked") return report;   // never fight an auth wall
   if (report && report.reason === "email-step") return report; // the person's step (emailStepTurn)
