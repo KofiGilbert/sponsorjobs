@@ -32,7 +32,7 @@ def test_the_finish_leaves_handed_fields_alone_and_hands_back():
 
 
 def test_the_shell_shares_the_walks_memory_and_skips_the_agent_for_handed_fields():
-    assert "fieldMemory: (recordId, url) => walkSeen(finishRules.planKey(recordId, url))" in MAIN
+    assert "fieldMemory: (recordId, url) => walkSeen(memKeyOf(recordId, url))" in MAIN
     # the walks' hand-overs come from the report AND the page's memory (an agent step's fill reports none)
     assert "finishRules.needsFinish(r, { invalid, handed })" in MAIN and "handedOn(o.recordId," in MAIN
     assert 'console.log("[finish] "' in MAIN

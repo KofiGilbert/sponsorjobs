@@ -89,13 +89,24 @@ const GROUNDED = /^(profile|history|resume|workauth|derived|tracker)$/;
 // A field's key for ``tries``: its words and kind (a ref does not survive a reload).
 const fieldKey = (f) => String((f && f.label) || "").replace(/\s+/g, " ").trim().toLowerCase() + "|" + String((f && f.type) || "");
 
+// (2026-12-02, U.S. Bank: a superseded walk's dropped calls came back empty, so it "handed over"
+// every field and those hand-overs reached the next page) A walk that is no longer the page's one
+// stops at once and records NOTHING more: its next page call throws SUPERSEDED, which ends it here.
+const SUPERSEDED = { superseded: true };
 async function walk(deps) {
+  try { return await walkRun(deps); }
+  catch (e) {
+    if (e === SUPERSEDED) return { filled: 0, uploaded: 0, needs: [], notes: [], cost: 0, files: [], walked: 0, order: [], modal: "", superseded: true };
+    throw e;
+  }
+}
+async function walkRun(deps) {
   const t = Object.assign({}, TIMING, deps.timing || {});
   const walked = deps.walked || new Set();
   const tries = deps.tries || new Map();
   const notes = deps.notes || new Map();
   const tw0 = Date.now();
-  const dbg = (line) => { if (deps.debug) { try { deps.debug("walk +" + (Date.now() - tw0) + "ms " + line); } catch (e) { /* never in the way */ } } };
+  const dbg = (line) => { if (deps.debug && live()) { try { deps.debug("walk +" + (Date.now() - tw0) + "ms " + line); } catch (e) { /* never in the way */ } } };
   const trail = (op, kind, more) => {
     if (!deps.say) return;
     const tr = Object.assign({ op, kind }, more || {});
@@ -106,10 +117,10 @@ async function walk(deps) {
   // no longer the page's one (deps.alive false: a new Autofill, the next run) never touches the
   // page again: every call it would make is dropped
   const live = () => !deps.alive || deps.alive();
-  const js = (e, ms) => (live() ? deps.js(e, ms) : Promise.resolve(null));
+  const js = (e, ms) => (live() ? deps.js(e, ms) : Promise.reject(SUPERSEDED));
   const top = { prefix: "", js, top: true };
   const frames = (deps.frames || []).filter((f) => f && f.prefix && typeof f.js === "function")
-    .map((f) => Object.assign({}, f, { js: (e, ms) => (live() ? f.js(e, ms) : Promise.resolve(null)) }));
+    .map((f) => Object.assign({}, f, { js: (e, ms) => (live() ? f.js(e, ms) : Promise.reject(SUPERSEDED)) }));
   const ctxs = [top, ...frames];
   const ctxOf = (ref) => frames.find((f) => String(ref || "").startsWith(f.prefix)) || top;
   const done = deps.done || new Set();
@@ -347,7 +358,12 @@ async function walk(deps) {
         if (op.op === "fill" && op.text && !choice) {
           took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
         }
-        if (!took && (op.op !== "fill" || choice || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)))) {
+        if (keep.has(ref)) {
+          // a wrong answer already in it, the person's own material says otherwise: changed the way a
+          // person changes it (the engine's own pick leaves a list that holds a value alone)
+          await cjs(`window.TailorAutofill.correctChoice(${q(ref)}, ${q(answer)}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
+          usedOps = true;
+        } else if (!took && (op.op !== "fill" || choice || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)))) {
           await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
           usedOps = true;
         }
@@ -380,6 +396,8 @@ async function walk(deps) {
               // a wrong answer that could not be undone: said so, and it stays on the needs list until
               // the person changes it
               if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
+              // an answer already in it that the person's material contradicts, and it would not change
+              else if (keep.has(ref) && pre) { wrong = pre; Object.assign(note, { why: "This answer doesn't match your profile and I couldn't change it", why_code: "fix" }); }
               notes.set(k, note);
               await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
               done.add(ref);

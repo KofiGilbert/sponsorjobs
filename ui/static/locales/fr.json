@@ -2292,5 +2292,7 @@
   "fill.whyPick": "Choisis {s} ici, s'il te plaît",
   "fill.whyEnter": "Saisis {s} ici, s'il te plaît",
   "fill.needsOneWhy": "Un pour toi : {q}. {why} Je te l'ai montré.",
-  "fill.why.wrong": "J'ai choisi la mauvaise option et je n'ai pas pu l'annuler"
+  "fill.why.wrong": "J'ai choisi la mauvaise option et je n'ai pas pu l'annuler",
+  "fill.why.fix": "Cette réponse ne correspond pas à ton profil et je n'ai pas pu la changer",
+  "fill.doneAllGo": "{f} remplis. Vérifie, puis continue avec le bouton du site"
 }

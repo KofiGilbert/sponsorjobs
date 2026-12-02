@@ -3675,6 +3675,41 @@ function qsaSafe(sel, root) {
     return { state: now ? "stuck" : "cleared", actual: now };
   }
 
+  // (2026-12-02, U.S. Bank: the work-authorization select held a wrong "Yes"; the correction was
+  // announced but nothing changed: the engine's own pick leaves a list that holds a value alone)
+  // A choice that holds a WRONG answer is set to the right one: the option that says it, chosen the
+  // way a person changes it (a list opened and its option pressed; a select's own value; a radio's
+  // option by its words), then read back. {ok, actual}
+  async function correctChoice(ref, text, opts) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, actual: "" };
+    const want = String(text == null ? "" : text).trim();
+    const budget = Math.max(800, Math.min(Number((opts && opts.budgetMs) || 5000), 8000));
+    const end = Date.now() + budget;
+    const left = (ms) => Math.max(0, Math.min(ms, end - Date.now()));
+    try {
+      if (groupOf(ref).length || (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || ""))) {
+        await radioAnotherWay(ref, want);
+      } else if (tagOf(el) === "SELECT") {
+        const o = [...el.options].find((x) => sameLoose(x.text || x.value, want) || sameMeaning(x.text || "", want) && !isPlaceholderText(x.text));
+        if (o) { el.value = o.value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      } else {
+        await openCombo(el);
+        const list = await settledOptions(el, left(1500));
+        const parts = splitPath(want);
+        if (parts.length >= 2) await pathPick(el, parts, left, list);
+        else {
+          const o = list.find((x) => sameLoose(choiceText(x), want)) || null;
+          if (o) { clickRow(o); await stuckOn(el, o, left(1200)); }
+        }
+        await closeCombo(el);
+      }
+    } catch (e) { /* read back below */ }
+    await sleep(STEP_MS * 2);
+    const m = answerMatches(ref, want);
+    if (m.ok) markFilled(controlOf(el) || el);
+    return m;
+  }
   // The box a list searches with: the control itself when it is a text box, else one inside it.
   function searchBoxOf(el) {
     const ok = (b) => b && tagOf(b) === "INPUT" && /^(text|search|)$/i.test(b.type || "") && !b.readOnly && !b.disabled;
@@ -6536,6 +6571,6 @@ function qsaSafe(sel, root) {
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
-    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning,
+    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice,
   };
 })();

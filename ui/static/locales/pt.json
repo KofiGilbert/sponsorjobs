@@ -2292,5 +2292,7 @@
   "fill.whyPick": "Escolha {s} aqui, por favor",
   "fill.whyEnter": "Digite {s} aqui, por favor",
   "fill.needsOneWhy": "Um para você: {q}. {why} Apontei para ele.",
-  "fill.why.wrong": "Escolhi a opção errada e não consegui desfazer"
+  "fill.why.wrong": "Escolhi a opção errada e não consegui desfazer",
+  "fill.why.fix": "Esta resposta não corresponde ao seu perfil e não consegui alterá-la",
+  "fill.doneAllGo": "{f} preenchidos. Confira e continue com o botão do site"
 }

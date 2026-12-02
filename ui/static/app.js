@@ -1493,6 +1493,7 @@
   }) : null;
   var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
   var TRAIL_CLOSED = false;              // the fill's end line is up: its trail is over
+  var WATCH_FILL = false, WATCH_FILL_T = null;   // a page-watch fill is running (the Orb types)
   var FILL_RUN = 0;                      // the newest Autofill run (an older one's result is stale)
   var TRAIL_PAGE = 0;                    // the page the trail is about
   var AGENT_LIVE = false;                // the finish after Autofill is running (its end comes after it)
@@ -1553,7 +1554,10 @@
       else { FILL_TRAIL.done(AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past, true); trailChat({ op: "done", kind: "agent" }, AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); }
     }
     AGENT_TRAIL_KEY = key;
-    AGENT_TRAIL_PREV = { key, past: trailPast(text) };
+    // (2026-12-02, U.S. Bank: "Corrected work authorization" showed while the field still said Yes)
+    // nothing read the agent's step back, so its line never claims it happened: it keeps its own
+    // words ("Correcting work authorization"), faded, with no tick
+    AGENT_TRAIL_PREV = { key, past: text };
     TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop
       ? [{ label: T("aa.stop", "Stop"), fn: () => { try { window.tailorShell.agentStop(); } catch { /* fine */ } } }] : null;
     trailChat({ op: "step", kind: "agent" }, key, text);
@@ -1656,6 +1660,9 @@
                                                                        : T("fill.startHere", "This is the job page. Click Apply to start your application");
     // (2026-12-02) nothing left: the page's own button in its own words (Save and Continue, Submit)
     if (!needs && filled && g && g.button && /^(next|submit)$/.test(g.where || "")) return allFilledLine(g.button);
+    // (2026-12-02) "submit" only when the page's button is its Submit (or nothing is known of the
+    // page); a page whose button was not found is never called the last one
+    if (!needs && filled && g && g.where !== "submit") return T("fill.doneAllGo", "Filled {f}. Check it, then carry on with the site's own button").replace("{f}", filled);
     if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)
                               : T("fill.doneNone", "Nothing new to fill here");
     return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "Filled {f} of {t}. One is left for you" : "Filled {f} of {t}. {n} are left for you")
@@ -1680,7 +1687,7 @@
   function needsNote(d) {
     if (!d || !(d.why || d.suggest)) return "";
     const box = d.why_code === "box";
-    const why = d.why ? T("fill.why." + (box ? "box" : d.why_code === "wrong" ? "wrong" : "list"), d.why) : "";
+    const why = d.why ? T("fill.why." + (box ? "box" : /^(wrong|fix)$/.test(d.why_code || "") ? d.why_code : "list"), d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
@@ -1984,6 +1991,9 @@
       // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
       if (info.trail) { trailOn(info); return; }
       if (info.agent) {
+        // (2026-12-02, U.S. Bank: "14 questions are yours" and "12 for you" at once) the finish's
+        // hand-back says nothing itself: Autofill's end, from the live needs list, is the one line
+        if (info.finish && info.state === "handover") { AGENT_LIVE = false; return; }
         // (2026-12-02) the agent finishing after Autofill tells its steps through the same trail
         // (no job title, no step count in the bubble); anything else it says waits for the trail
         if (!agentTrail(info)) {
@@ -2006,6 +2016,20 @@
       // (2026-12-02, U.S. Bank's Workday page 2) the page the shell filled after the person's Next
       // ends like Autofill: the first field left named on the bar with the pointer on it (Previous /
       // Next / Done), live from the page, else the page's own Next / Submit; the count only under Details
+      // (2026-12-02, Kofi) a page the shell fills by itself: the Orb types for its whole length (the
+      // end always comes; released after 3 minutes if it never does)
+      if (info.page_fill) {
+        if (info.page_fill === "start" && !WATCH_FILL) {
+          WATCH_FILL = true; TRAIL_CLOSED = false;
+          if (typeof orbFilling === "function") orbFilling(+1);
+          clearTimeout(WATCH_FILL_T);
+          WATCH_FILL_T = setTimeout(() => { if (WATCH_FILL) { WATCH_FILL = false; if (typeof orbFilling === "function") orbFilling(-1); } }, 180000);
+        } else if (info.page_fill === "end" && WATCH_FILL) {
+          WATCH_FILL = false; clearTimeout(WATCH_FILL_T);
+          if (typeof orbFilling === "function") orbFilling(-1);
+        }
+        return;
+      }
       if (info.page_end) {
         guideSay(info.page_end);
         const note = $("#pkgAssistNote");

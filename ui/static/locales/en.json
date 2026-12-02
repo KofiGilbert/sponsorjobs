@@ -2292,5 +2292,7 @@
   "fill.whyPick": "Please pick {s} here",
   "fill.whyEnter": "Please enter {s} here",
   "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it.",
-  "fill.why.wrong": "I picked the wrong choice and couldn't undo it"
+  "fill.why.wrong": "I picked the wrong choice and couldn't undo it",
+  "fill.why.fix": "This answer doesn't match your profile and I couldn't change it",
+  "fill.doneAllGo": "Filled {f}. Check it, then carry on with the site's own button"
 }

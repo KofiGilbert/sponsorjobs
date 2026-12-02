@@ -1278,8 +1278,13 @@ const ORB_READY_MS = 7000;
 // (2026-12-02) and the note of each field handed to the person (why, a suggestion), for later walks
 const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n), notes: Map }
 // The fields the walks of a page handed to the person (their words, lowercase), from its memory.
+// (2026-12-02, U.S. Bank: page 1's hand-overs were named on page 3, the same URL) the walks' memory
+// is kept per PAGE OF THE FORM: the address and the form's own step (Workday's "Application
+// Questions"), as the last walk of that address read it.
+const _pageStep = new Map();           // planKey -> the step name its last walk saw
+const memKeyOf = (recordId, url) => { const k = finishRules.planKey(recordId, url); return k + "|" + (_pageStep.get(k) || ""); };
 function handedOn(recordId, url) {
-  const w = _walkSeen.get(finishRules.planKey(recordId, url));
+  const w = _walkSeen.get(memKeyOf(recordId, url));
   return w ? [...w.notes.keys()].map((k) => String(k).split("|")[0]).filter(Boolean) : [];
 }
 function walkSeen(pkey) {
@@ -1294,7 +1299,12 @@ let _walkRun = 0;
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
-  const seen = walkSeen(pkey);
+  let step = "";
+  try { step = String((await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", true), 1500)) || ""); }
+  catch (e) { step = ""; }
+  if (typeof step !== "string") step = "";
+  _pageStep.set(pkey, step);
+  const seen = walkSeen(pkey + "|" + step);
   return guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
     frames: walkFrames || [],
@@ -2028,13 +2038,21 @@ function armPageWatch(wc, recordId, page, sig) {
       // under Details, and already answered) the page's fill ends the way Autofill's does: the final
       // check on the page as it is now, the pointer on the first field left for the person (named on
       // the bar), else on the page's own Next / Submit. No count-only line in between.
-      const res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
-      if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
-        let ended = null;
-        try { ended = await guideEnd(res); } catch (e) { ended = res; }
-        const e2 = ended || res;
-        sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
-                       page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
+      // (2026-12-02, Kofi: "it filled this last page with its arms folded") this fill marks the Orb
+      // typing for its whole length, like Autofill's own: a start, and an end that always comes
+      let res = null;
+      sendProgress({ record_id: recordId || null, page: next, page_fill: "start", message: "Filling the page" });
+      try {
+        res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+        if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
+          let ended = null;
+          try { ended = await guideEnd(res); } catch (e) { ended = res; }
+          const e2 = ended || res;
+          sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
+                         page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
+        }
+      } finally {
+        sendProgress({ record_id: recordId || null, page: next, page_fill: "end", message: "Filled the page" });
       }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
@@ -2423,7 +2441,7 @@ const agent = createAgent({
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
   // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and
   // the fields handed to the person, across the whole run (walk + agent together)
-  fieldMemory: (recordId, url) => walkSeen(finishRules.planKey(recordId, url)),
+  fieldMemory: (recordId, url) => walkSeen(memKeyOf(recordId, url)),
   isNewPage, attachResume, attachViaChooser, newUploadRun, setQuiet: setPaneQuiet, ensureViewport: ensureQuietViewport,
   fixPhone, checkPrefill,
   sign: (req) => postApp("/api/autoapply/agent/sign", req),

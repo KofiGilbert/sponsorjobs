@@ -241,6 +241,63 @@ test("two Autofill presses in a row: the first walk stops touching the page, the
   await p.close();
 });
 
+// ---- a profile-grounded correction of a wrong Workday select actually happens (U.S. Bank's work
+// authorization: "Yes" stayed while the agent said "Corrected") -----------------------------------
+const WD_SELECT = `<div data-automation-id="formField-auth"><label id="ql">Are you currently authorized for employment in the U.S. without any restrictions to the length of employment period?</label>
+  <button type="button" id="sel" aria-haspopup="listbox" aria-labelledby="ql" aria-required="true" data-automation-id="selectWidget">Yes</button></div>
+  <script>
+    const b = document.getElementById("sel"); let pop = null; window.picks = [];
+    const close = () => { if (pop) pop.remove(); pop = null; b.setAttribute("aria-expanded", "false"); };
+    b.addEventListener("click", () => {
+      if (pop) { close(); return; }
+      pop = document.createElement("ul"); pop.setAttribute("role", "listbox"); pop.id = "lb"; b.setAttribute("aria-controls", "lb");
+      for (const t of ["Select One", "Yes", "No"]) { const li = document.createElement("li"); li.setAttribute("role", "option"); li.textContent = t;
+        li.addEventListener("click", () => { if (t !== "Select One") { b.textContent = t; window.picks.push(t); } close(); }); pop.appendChild(li); }
+      document.body.appendChild(pop); b.setAttribute("aria-expanded", "true");
+    });
+    document.addEventListener("mousedown", (e) => { if (pop && !pop.contains(e.target) && e.target !== b) close(); });
+  </script>`;
+
+test("a wrong answer already in a Workday select, contradicted by the profile: actually changed, read back", async () => {
+  const p = await browser.newPage();
+  await p.setContent(WD_SELECT);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const out = await walk(p, mem(), { "authorized for employment": "No" }, "workauth");
+  eq(await p.evaluate("document.getElementById('sel').textContent"), "No", "the select now says No");
+  eq(await p.evaluate("window.picks"), ["No"], "one change, to No");
+  eq(out.needs, [], "nothing for the person");
+  await p.close();
+  // a guess (common sense) never changes it
+  const p2 = await browser.newPage();
+  await p2.setContent(WD_SELECT);
+  await p2.evaluate(CORE); await p2.evaluate(POINTER);
+  await walk(p2, mem(), { "authorized for employment": "No" }, "common_sense");
+  eq(await p2.evaluate("document.getElementById('sel').textContent"), "Yes", "left as it was");
+  await p2.close();
+});
+
+// ---- a superseded walk records nothing (its dropped calls once "handed over" every field) ---------
+test("a superseded walk records no tries, notes or hand-overs", async () => {
+  const p = await open(NESTED + "?dead=1");
+  let token = 0;
+  const memA = mem(), memB = mem();
+  const start = (m) => {
+    const run = ++token;
+    const js = (e) => p.evaluate(`(async () => (${e}))()`);
+    return guided.walk({ js, alive: () => run === token, done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+      plan: async (fields) => { await new Promise((r) => setTimeout(r, 50)); return { ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref,
+        op: /Hear/.test(f.label) ? "select" : "fill", text: /Hear/.test(f.label) ? "Job Board > LinkedIn" : "x" })) }; },
+      upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  };
+  const a = start(memA);
+  await new Promise((r) => setTimeout(r, 30));                // A is reading the page
+  const b = start(memB);
+  const [ra] = await Promise.all([a, b]);
+  eq(ra.superseded, true);
+  eq([memA.tries.size, memA.notes.size, ra.needs.length, ra.notes.length], [0, 0, 0, 0], "A recorded nothing");
+  await p.close();
+});
+
 (async () => {
   browser = await chromium.launch();
   let passed = 0, failed = 0;

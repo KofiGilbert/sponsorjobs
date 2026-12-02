@@ -669,7 +669,51 @@ def literal_for(key: str, text: str, options) -> str | None:
         v = path_option(text, options)
     if v is None and key == "@heard_about":
         v = generic_source(text, options)
+    if v is None:
+        v = range_option(text, options)
     return v
+
+
+# (2026-12-02, U.S. Bank's "compensation expectations" list: "Under $25,000", "$25,000-$29,999", ...)
+# A saved number on a list of ranges: the range that holds it (common sense). Also years ("3-5
+# years", "10+ years"). None when the answer has no number or no range holds it.
+_NUM = re.compile(r"\d[\d,]*(?:\.\d+)?\s*[kK]?")
+
+
+def _nums(t: str) -> list:
+    out = []
+    for m in _NUM.finditer(str(t or "")):
+        raw = m.group(0).strip()
+        k = raw[-1:] in ("k", "K")
+        try:
+            v = float(raw.rstrip("kK").replace(",", "").strip())
+        except ValueError:
+            continue
+        out.append(v * 1000 if k else v)
+    return out
+
+
+def range_option(answer: str, options) -> str | None:
+    have = _nums(answer)
+    if not have:
+        return None
+    val = max(have) if re.search(r"\b(up to|max|at most)\b", str(answer), re.I) else min(have)
+    hits = []
+    for o in [str(x) for x in (options or []) if str(x).strip()]:
+        ns = _nums(o)
+        lo_txt = re.search(r"\b(under|less than|below|up to|fewer than)\b|^\s*<", o, re.I)
+        hi_txt = re.search(r"\b(or more|and (above|up|over)|or (above|higher)|over|above|plus)\b|\+\s*$|\d\s*\+", o, re.I)
+        if len(ns) >= 2:
+            lo, hi = min(ns[:2]), max(ns[:2])
+            if lo <= val <= hi:
+                hits.append(o)
+        elif len(ns) == 1:
+            n = ns[0]
+            if lo_txt and val < n:
+                hits.append(o)
+            elif hi_txt and val >= n:
+                hits.append(o)
+    return hits[0] if len(hits) == 1 else None
 
 
 PATH_SEP = " > "
@@ -838,7 +882,11 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
         if not v and decline_option(group) == opt:          # nothing saved fits: the decline
             return FillAction(f.ref, "check", value="Yes", origin="eeo_decline", sensitive=True), []
         return None
-    if f.options or t in ("select", "radio"):
+    # (2026-12-02, U.S. Bank's "Please select your Gender" stayed "Select One" though Male is saved:
+    # the list's choices had not been read, and a choice with no choices got no answer) A list whose
+    # choices were not read gets the saved answer's own words (below): the page picks the choice
+    # that says the same, and the read-back checks it.
+    if f.options:
         if ctx.eeo_decline:
             v = eeo.decline_pick(f.options, eeo.topic_key(label), label)
             return (FillAction(f.ref, _op_for(f), value=v, origin="eeo", sensitive=True), []) if v else None
@@ -865,7 +913,7 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
         # "Race/Ethnicity" or Workday's combined "Ethnicity" list: a bare "Asian" or "No" says
         # one half only. Left open; the ask reads the page's choices and takes both halves.
         return None
-    return FillAction(f.ref, "fill", value=ans, origin="library", sensitive=True), [hit["key"]]
+    return FillAction(f.ref, _op_for(f) if t in ("select", "radio") else "fill", value=ans, origin="library", sensitive=True), [hit["key"]]
 
 
 def both_halves(words: str) -> bool:

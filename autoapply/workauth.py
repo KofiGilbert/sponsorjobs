@@ -309,6 +309,15 @@ _NO_SPONSOR = re.compile(r"without (the )?(need (for|of) |needing |requiring |re
                          r"(visa |employer |company )?sponsor|not (need|require)\w* (visa |any )?sponsor"
                          r"|no (visa )?sponsorship", re.I)
 _UNRESTRICTED = re.compile(r"any employer|without (any )?restriction|unrestricted|no restriction", re.I)
+# (2026-12-02, U.S. Bank: "Are you currently authorized for employment in the U.S. without any
+# restrictions to the length of employment period? (Answer "No" if you are in a non-immigrant status
+# such as H, L, E, TN, B or F, including OPT, CPT)" was answered Yes for a person on F-1 OPT, because
+# "unrestricted" was read as "needs no sponsorship now".) Unrestricted in TIME (or in status): only
+# a citizen or a permanent resident is; any temporary status (F-1 OPT / CPT / STEM OPT, H-1B, L, E,
+# TN, O, J, DACA, an EAD) is not, whatever its sponsorship. "For any employer" stays its own kind.
+_UNLIMITED = re.compile(r"without (any )?restrictions?|unrestricted|no restrictions?|any restrictions?"
+                        r"|length of (the )?(employment|time)|time.?limit|permanent(ly)?\b|indefinite"
+                        r"|non-?immigrant", re.I)
 _STATUS = re.compile(
     r"(visa|immigration|work authori[sz]ation|citizenship|residency|residence|work permit|employment authori[sz]ation) "
     r"(status|type|category|classification)"
@@ -409,6 +418,8 @@ def classify(question: str) -> str | None:
     if _STATUS.search(q):
         return "status"
     if auth:
+        if _UNLIMITED.search(q):
+            return "authorized_unlimited"
         return "authorized_unrestricted" if _UNRESTRICTED.search(q) else "authorized"
     if _CITIZEN_PR.search(q):
         return "citizen_or_pr"
@@ -424,7 +435,7 @@ def classify(question: str) -> str | None:
 # (2026-11-26, the owner, Instacart's "Are you legally entitled to work in Canada?") Countries of
 # citizenship (as countries.canonical names them) for the countries the profile has entries for.
 CITIZEN_CODES = {"United States": "US", "United Kingdom": "UK", "Canada": "CA", "Australia": "AU"}
-_ELSEWHERE_NO = ("authorized", "authorized_unrestricted", "authorized_no_sponsor", "citizen", "citizen_or_pr")
+_ELSEWHERE_NO = ("authorized", "authorized_unrestricted", "authorized_unlimited", "authorized_no_sponsor", "citizen", "citizen_or_pr")
 _ELSEWHERE_SPONSOR = ("sponsor_now", "sponsor_any")
 
 
@@ -460,6 +471,15 @@ def _fact(kind: str, wa: dict | None, country: str):
     e = entry(wa, country)
     if kind == "authorized":
         return _b(e["authorized"])
+    if kind == "authorized_unlimited":
+        st = str(e["status"] or "")
+        if st in CITIZEN or st in PERMANENT:
+            return True
+        if st and st != "other":
+            return False                          # a temporary status: limited in time, always No
+        if _b(e["authorized"]) is False or e["auth_end"]:
+            return False                          # not authorized, or authorized until a date
+        return None
     if kind == "authorized_unrestricted":
         a, n = _b(e["authorized"]), _b(e["sponsor_now"])
         if a is False:

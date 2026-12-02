@@ -90,3 +90,74 @@ def test_one_run_per_pane_in_the_shell_and_the_app():
     assert 'if (report && report.reason === "superseded") return report;' in main
     assert "agent.stop();" in main[main.index("async function assistApply(opts) {"):][:1200]   # a new Autofill ends the old finish
     assert "return ++FILL_RUN;" in app and "const myRun = fillRunStart();" in app and 'if (r && (r.stale || r.reason === "superseded")) return;' in app
+
+
+# ---- (2026-12-02, U.S. Bank's Application Questions) -------------------------------------------
+USB_Q = ('Are you currently authorized for employment in the U.S. without any restrictions to the length of '
+         'employment period? (Answer "No" if you are in a non-immigrant status such as H, L, E, TN, B or F, '
+         'including OPT, CPT)')
+
+
+@pytest.mark.parametrize("status, auth, now, want", [
+    ("f1_opt", "Yes", "No", "No"), ("f1_stem_opt", "Yes", "No", "No"), ("f1_cpt", "Yes", "No", "No"),
+    ("h1b", "Yes", "Yes", "No"), ("green_card", "", "", "Yes"), ("us_citizen", "", "", "Yes")])
+def test_unrestricted_in_time_follows_the_status_not_the_sponsorship(status, auth, now, want):
+    from autoapply import workauth
+    wa = {"countries": {"US": {"status": status, "authorized": auth, "sponsor_now": now, "sponsor_future": ""}}}
+    assert workauth.classify(USB_Q) == "authorized_unlimited"
+    assert workauth.answer(USB_Q, wa, options=["Yes", "No"], field_type="select") == want
+
+
+def test_for_any_employer_keeps_its_own_meaning():
+    from autoapply import workauth
+    q = "Are you legally authorized to work in the United States for any employer?"
+    assert workauth.classify(q) == "authorized_unrestricted"
+
+
+@pytest.mark.parametrize("saved, want", [("85000", "$50,000-$99,999"), ("$85,000", "$50,000-$99,999"), ("85k", "$50,000-$99,999"),
+                                         ("150000", "$150,000 or more"), ("20000", "Under $25,000"), ("Negotiable", None)])
+def test_a_saved_number_on_a_list_of_ranges(saved, want):
+    opts = ["Under $25,000", "$25,000-$29,999", "$30,000-$49,999", "$50,000-$99,999", "$100,000-$149,999", "$150,000 or more"]
+    assert planner.literal_for("@desired_salary", saved, opts) == want
+
+
+def test_one_end_line_and_no_claims_from_the_agent():
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'if (info.finish && info.state === "handover") { AGENT_LIVE = false; return; }' in app
+    assert "AGENT_TRAIL_PREV = { key, past: text };" in app            # never "Corrected …" unread
+
+
+def test_a_page_watch_fill_marks_the_orb_typing_and_always_releases_it():
+    """(2026-12-02, Kofi: "it filled this last page with its arms folded")"""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    i = main.index('page_fill: "start"')
+    seg = main[i:i + 1600]
+    assert "} finally {" in seg and 'page_fill: "end"' in seg and seg.index("} finally {") < seg.index('page_fill: "end"')
+    j = app.index("if (info.page_fill) {")
+    blk = app[j:j + 900]
+    assert 'info.page_fill === "start" && !WATCH_FILL' in blk and "orbFilling(+1)" in blk       # never counted twice
+    assert 'info.page_fill === "end" && WATCH_FILL' in blk and "orbFilling(-1)" in blk
+    assert "180000" in blk                                                                        # released if the end never comes
+    # a middle page's end never says "submit" when its button was not found
+    assert 'g.where !== "submit") return T("fill.doneAllGo"' in app
+
+
+def test_a_saved_self_identification_answer_on_a_list_whose_choices_were_not_read():
+    """(2026-12-02, U.S. Bank's Voluntary Disclosures: "Please select your Gender" stayed "Select One"
+    though Gender = Male is saved)"""
+    from autoapply.fields import FormField
+    from autoapply.planner import KnownContext, plan_known
+
+    class Lib:
+        def lookup(self, q):
+            return {"answer": "Male", "key": "@gender"} if "ender" in q else None
+
+        def best(self, k):
+            return {"answer": "Male", "key": "@gender"} if k == "@gender" else None
+
+        get_key = best
+
+    for opts in (["Male", "Female", "Not Declared"], []):
+        res = plan_known([FormField("g", "Please select your Gender", "select", options=opts)], KnownContext(library=Lib()))
+        assert [(a.op, a.value) for a in res.actions] == [("select", "Male")], opts

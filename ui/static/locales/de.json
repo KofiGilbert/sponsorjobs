@@ -2292,5 +2292,7 @@
   "fill.whyPick": "Bitte wähle hier {s}",
   "fill.whyEnter": "Bitte gib hier {s} ein",
   "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt.",
-  "fill.why.wrong": "Ich habe die falsche Auswahl getroffen und konnte sie nicht rückgängig machen"
+  "fill.why.wrong": "Ich habe die falsche Auswahl getroffen und konnte sie nicht rückgängig machen",
+  "fill.why.fix": "Diese Antwort passt nicht zu deinem Profil und ich konnte sie nicht ändern",
+  "fill.doneAllGo": "{f} ausgefüllt. Prüfe es und mach dann mit dem Button der Seite weiter"
 }
