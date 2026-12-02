@@ -1,0 +1,135 @@
+/* The Orb's mini chat, its pure parts (2026-12-02, owner approved). For the app page (app.js, "the
+ * Orb's mini chat") and node tests (tests/js/test_orb_chat.js).
+ *
+ * The mini chat is not a second conversation: it is a small window onto the SAME chat the person
+ * is on (the resume chat or the assistant, #chatScroll). The app page reads that chat's last
+ * messages with these helpers and sends them to the Orb's page as plain data; what is typed in the
+ * mini chat goes through the main chat's own send, so it shows in both.
+ *
+ *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
+ *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary}]}
+ *   chips(ctx)            the quick replies for what is happening now, most useful first
+ *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
+ *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
+ */
+(function (root) {
+  "use strict";
+  const MAX_MSGS = 8;
+  const MAX_TEXT = 700;
+  const MAX_BTNS = 3;
+  const SKIP = new Set(["BUTTON", "SCRIPT", "STYLE", "SVG", "svg", "TEMPLATE", "SELECT", "TEXTAREA", "INPUT", "IFRAME", "IMG", "VIDEO"]);
+  const BLOCK = new Set(["DIV", "P", "LI", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "BLOCKQUOTE", "TABLE"]);
+
+  const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
+  const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
+
+  function textOf(el) {
+    const out = [];
+    function walk(n) {
+      if (!n) return;
+      if (n.nodeType === 3) { out.push(String(n.nodeValue || "")); return; }
+      if (n.nodeType !== 1 || isHidden(n)) return;
+      const tag = tagOf(n);
+      if (SKIP.has(tag)) return;
+      if (tag === "BR") { out.push("\n"); return; }
+      const block = BLOCK.has(tag);
+      if (block) out.push("\n");
+      const kids = n.childNodes || [];
+      for (let i = 0; i < kids.length; i++) walk(kids[i]);
+      if (block) out.push("\n");
+    }
+    walk(el);
+    const lines = out.join("").split("\n").map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim());
+    // one blank line at most between paragraphs, none at the ends
+    const kept = [];
+    for (const l of lines) { if (l || (kept.length && kept[kept.length - 1])) kept.push(l); }
+    while (kept.length && !kept[kept.length - 1]) kept.pop();
+    let s = kept.join("\n");
+    if (s.length > MAX_TEXT) s = s.slice(0, MAX_TEXT - 1).replace(/\s+\S*$/, "") + "\u2026";
+    return s;
+  }
+
+  // The message's buttons a person could press in the main chat (not hidden, not disabled).
+  function buttonsOf(el) {
+    const out = [];
+    function walk(n) {
+      if (!n || n.nodeType !== 1 || isHidden(n)) return;
+      if (tagOf(n) === "BUTTON") { if (!n.disabled && String(n.textContent || "").trim()) out.push(n); return; }
+      const kids = n.childNodes || [];
+      for (let i = 0; i < kids.length; i++) walk(kids[i]);
+    }
+    walk(el);
+    return out;
+  }
+
+  function roleOf(el) {
+    const c = " " + String((el && el.className) || "") + " ";
+    if (/ is-working /.test(c)) return "working";
+    if (/ user /.test(c)) return "user";
+    return "agent";
+  }
+
+  // list: the chat's .msg elements, oldest first. keyOf(el): a key that stays the same for the same
+  // element (the app page keeps one per element), so a click on a copy finds its original.
+  function messages(list, keyOf) {
+    const all = Array.prototype.slice.call(list || []).filter((el) => el && !isHidden(el));
+    const out = [];
+    for (const el of all) {
+      const role = roleOf(el);
+      const text = textOf(el);
+      const btns = role === "agent" ? buttonsOf(el).slice(0, MAX_BTNS).map((b, i) => ({
+        i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+        primary: / btn-primary /.test(" " + String(b.className || "") + " ") })) : [];
+      if (!text && !btns.length && role !== "working") continue;
+      out.push({ k: String(keyOf ? keyOf(el) : out.length), role, text, btns });
+    }
+    return out.slice(-MAX_MSGS);
+  }
+
+  // ctx: { filling, stop, needs, application, job, convo: "resume" | "assistant" | "none" }
+  //   filling      Autofill or the agent is filling a form right now
+  //   stop         the run shows a Stop the person could press (Pause presses it)
+  //   needs        the fill left something for the person, or names what it skipped
+  //   application  an application is open in the Browser (or was, in the resume chat they left)
+  //   job          a job is open on the Jobs page
+  // Each chip: {id, k: i18n key, f: English}. Three at most.
+  const CHIP = {
+    pause: ["orbChat.chip.pause", "Pause"],
+    why: ["orbChat.chip.why", "Why did you skip that?"],
+    cont: ["orbChat.chip.continue", "Continue my application"],
+    tailor: ["orbChat.chip.tailor", "Tailor for this job"],
+    similar: ["orbChat.chip.similar", "Similar jobs"],
+    waiting: ["orb.q.waiting", "What's waiting on me?"],
+  };
+  function chips(ctx) {
+    const c = ctx || {};
+    const ids = [];
+    if (c.filling) {
+      if (c.stop) ids.push("pause");
+      if (c.needs) ids.push("why");
+    } else {
+      if (c.application) ids.push("cont");
+      if (c.application && c.needs) ids.push("why");
+      if (c.job) ids.push("tailor", "similar");
+    }
+    if (!ids.length && !c.filling && c.convo !== "resume") ids.push("waiting");
+    return ids.slice(0, 3).map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1] }));
+  }
+
+  function isToggleKey(e, mac) {
+    if (!e || String(e.key || "").toLowerCase() !== "j" || e.shiftKey || e.altKey) return false;
+    return mac ? !!e.metaKey && !e.ctrlKey : !!e.ctrlKey && !e.metaKey;
+  }
+
+  function similarQuery(title) {
+    let s = String(title || "").replace(/\s+/g, " ").trim();
+    s = s.split(/\s[-\u2013\u2014|]\s|\s*[(,/]/)[0].trim();
+    s = s.replace(/^(senior|sr\.?|junior|jr\.?|lead|staff|principal|associate|entry[- ]level)\s+/i, "").trim();
+    return s.slice(0, 80);
+  }
+
+  const api = { textOf, buttonsOf, messages, chips, isToggleKey, similarQuery, MAX_MSGS, CHIP };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.OrbChatCore = api;
+})(typeof window !== "undefined" ? window : globalThis);

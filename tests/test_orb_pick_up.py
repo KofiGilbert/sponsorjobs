@@ -13,8 +13,8 @@ def test_the_last_resume_chat_is_remembered_outside_the_assistant():
 
 
 def test_the_orb_offers_it_first_and_continue_reopens_it():
-    i = APP.index("async function orbOpenChat()")
-    body = APP[i:i + 2200]
+    i = APP.index("async function orbOpenChat(o)")
+    body = APP[i:i + 2400]
     assert body.index('"Pick up where you left off:"') < body.index("if (list.length) {")
     assert "action: { label: OT(\"orb.continue\", \"Continue\"), session: lw.id }" in body
     j = APP.index("async function orbGo(act) {")
@@ -32,9 +32,13 @@ def test_the_orb_says_a_short_company_name():
 
 def test_an_open_application_is_where_the_orb_takes_you():
     """(2026-12-01) "why can't i go back to the application page": with a job page still loaded in
-    the Browser, clicking the Orb reopens that resume chat and shows the Browser, no list first."""
-    i = APP.index("async function orbOpenChat()")
-    assert APP[i:i + 400].index("if (await orbBackToApplication()) return;") > 0
+    the Browser, the Orb reopens that resume chat and shows the Browser, no list first. (2026-12-02)
+    A click on the Orb opens his mini chat now; its "Continue my application" does this, and so does
+    the full chat opened from anywhere but the mini chat's own "Open full chat"."""
+    i = APP.index("async function orbOpenChat(o)")
+    assert APP[i:i + 500].index("if (!(o && o.chat) && await orbBackToApplication()) return;") > 0
+    k = APP.index("async function miniContinue()")
+    assert "if (await orbBackToApplication()) return;" in APP[k:k + 700]
     j = APP.index("async function orbBackToApplication()")
     body = APP[j:j + 900]
     assert "openSessionWorkspace(LAST_WORK.id)" in body and 'window.Panel.open("browser")' in body

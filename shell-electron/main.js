@@ -247,6 +247,7 @@ function ensurePane() {
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
+  orbChatKeys(wc);                          // Cmd/Ctrl+J on the site opens the Orb's mini chat
   // A window the site opens (popup_policy.js, 2026-11-26): only http(s) is followed. Over an
   // application the person is filling (Dropbox, Google Drive, "Apply with ..."), it opens as a
   // small window of its own so the half-filled form stays in the pane; a window the app's own
@@ -553,6 +554,7 @@ async function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  orbChatKeys(win.webContents);             // where the keys were, for the Orb's mini chat to give back
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
 
@@ -3207,7 +3209,7 @@ let orb = null;
 function ensureOrb() {
   if (!orb && win && !win.isDestroyed()) {
     orb = orbView.createOrb({ win, WebContentsView, server: SERVER, preload: path.join(__dirname, "orb_preload.js"),
-                              readPrefs, writePrefs,
+                              readPrefs, writePrefs, focusBack: orbFocusBack,
                               onReady: () => { if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "ready" }); } });
     orbIdleWatch();
     orbCursorTick();
@@ -3269,6 +3271,48 @@ ipcMain.on("orb:drag", (e, d) => { if (fromOrb(e)) orb.drag(d && d.dx, d && d.dy
 ipcMain.on("orb:drag-end", (e) => { if (fromOrb(e)) orb.dragEnd(); });
 ipcMain.on("orb:move", (e, d) => { if (fromOrb(e)) orb.move(d && d.dx, d && d.dy); });
 ipcMain.on("orb:reset", (e) => { if (fromOrb(e)) orb.reset(); });
+// ---- (2026-12-02, owner approved) the Orb's mini chat (ui/static/orb_chat.js). It lives in the Orb's
+// view. Cmd/Ctrl+J opens or closes it from anywhere in the window: the app page and the Orb's page
+// listen themselves; the site in the pane is told here (before the site sees the key). Closing it
+// gives the keys back to where they were (the site or the app), never to somewhere new.
+let _orbKeysAt = null;                   // the window's page or the site: whichever had the keys last
+function orbFocusBack(toApp) {
+  const app = win && !win.isDestroyed() ? win.webContents : null;
+  const wc = !toApp && _orbKeysAt && !_orbKeysAt.isDestroyed() ? _orbKeysAt : app;
+  try { if (wc) wc.focus(); } catch (e) { /* gone */ }
+}
+function orbChatKeys(wc) {
+  if (!wc) return;
+  wc.on("focus", () => { _orbKeysAt = wc; });
+  if (wc === (win && win.webContents)) return;     // the app page listens itself (app.js)
+  wc.on("before-input-event", (event, input) => {
+    if (!orb || !orbView.isChatKey(input, process.platform)) return;
+    event.preventDefault();
+    if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "chat", op: "toggle", how: "key" });
+  });
+}
+// A press (or a wheel turn) on the Orb view's clear part goes to what is under it: the site in the pane
+// where the pane is, else the app page. The view is a rectangle around the ball and its panel, so
+// without this a panel beside a narrow ball would leave a dead patch on the site.
+ipcMain.on("orb:through", (e, d) => {
+  if (!fromOrb(e) || !d || !win || win.isDestroyed()) return;
+  const p = orb.windowPoint({ x: Number(d.x), y: Number(d.y) });
+  if (!p) return;
+  let wc = win.webContents, ox = 0, oy = 0;
+  if (pane && !paneQuiet && !pane.webContents.isDestroyed()) {
+    const b = pane.getBounds();
+    if (b.width > 0 && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height) { wc = pane.webContents; ox = b.x; oy = b.y; }
+  }
+  const x = p.x - ox, y = p.y - oy;
+  try {
+    if (d.type === "wheel") {
+      wc.sendInputEvent({ type: "mouseWheel", x, y, deltaX: -Number(d.dx || 0), deltaY: -Number(d.dy || 0), canScroll: true });
+    } else if (d.type === "down" || d.type === "up") {
+      if (d.type === "down") wc.focus();
+      wc.sendInputEvent({ type: d.type === "down" ? "mouseDown" : "mouseUp", x, y, button: "left", clickCount: 1 });
+    }
+  } catch (err) { /* gone */ }
+});
 ipcMain.on("orb:event", (e, data) => {
   if (!fromOrb(e) || !win || win.isDestroyed()) return;
   try { win.webContents.send("orb:event", JSON.parse(JSON.stringify(data || {}))); } catch (err) { /* not plain data */ }
