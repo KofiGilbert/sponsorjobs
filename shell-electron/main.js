@@ -13,7 +13,7 @@
  */
 const paneView = require("./pane_view");
 const orbView = require("./orb_view");
-const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -2511,8 +2511,30 @@ function ensureOrb() {
     orb = orbView.createOrb({ win, WebContentsView, server: SERVER, preload: path.join(__dirname, "orb_preload.js"),
                               readPrefs, writePrefs,
                               onReady: () => { if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "ready" }); } });
+    orbIdleWatch();
   }
   return orb;
+}
+// (2026-12-02, Kofi) "the orb should never fall asleep when I am on the computer; only after about 5 mins
+// of inactivity." Once a second the Orb is told how long the computer has had no keyboard or mouse
+// input (powerMonitor.getSystemIdleTime, the signal Teams uses for Away) and whether the screen is
+// locked; orb.js decides. Cheap: one system call and one small message a second.
+let _orbIdleTimer = null, _screenLocked = false;
+function orbIdleTick() {
+  if (!orb) return;
+  let idle = 0, locked = _screenLocked;
+  try { idle = powerMonitor.getSystemIdleTime(); } catch (e) { return; }
+  try { if (powerMonitor.getSystemIdleState(60) === "locked") locked = true; } catch (e) { /* not on this system */ }
+  orb.setIdle({ idle, locked });
+}
+function orbIdleWatch() {
+  if (_orbIdleTimer) return;
+  try {
+    powerMonitor.on("lock-screen", () => { _screenLocked = true; orbIdleTick(); });
+    powerMonitor.on("unlock-screen", () => { _screenLocked = false; orbIdleTick(); });
+  } catch (e) { /* no lock events here: the idle state still says "locked" */ }
+  _orbIdleTimer = setInterval(orbIdleTick, 1000);
+  orbIdleTick();
 }
 const fromApp = (e) => !!(win && !win.isDestroyed() && e.sender === win.webContents);
 const fromOrb = (e) => !!(orb && orb.isOrb(e.sender));
