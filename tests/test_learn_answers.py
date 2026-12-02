@@ -249,3 +249,146 @@ def test_the_mapper_never_offers_a_legal_drafted_or_background_answer(st):
     lib.save("Which shift do you prefer?", "Day", "you")
     keys = [k["question"] for k in L.mapper_keys(st)]
     assert keys == ["Which shift do you prefer?"]
+
+
+# --------------------------------------------------------------------------- across employers
+# (2026-12-02, the owner, live on U.S. Bank: "have I not answered all these questions already!")
+SIDLEY_Q = "Are any of your relatives presently employed by Sidley Austin LLP?"
+COUNTRY_Q = "Do you know anyone that currently works at COUNTRY Financial?"
+USB_FAMILY = "Do you have an immediate family member who is currently employed by U.S. Bank?"
+USB_KNOW = "Do you know anyone that currently works at U.S. Bank?"
+USB_URL = "https://usbank.wd1.example-ats.com/en-US/careers/job/1"
+
+
+def _rec(A, company):
+    recs = A._records()
+    try:
+        return recs.add(role="Analyst", company=company, coverage=0, pdf_path="", jd_label="Analyst", data={})
+    finally:
+        recs.close()
+
+
+def _plan_for(c, rid, fields, url=USB_URL):
+    return c.post("/api/autoapply/plan", json={"url": url, "fields": fields, "record_id": rid}, headers=H).get_json()
+
+
+def _own(A, q, a):
+    lib = A._answer_lib()
+    try:
+        assert lib.save(q, a, "you") is not None
+    finally:
+        lib.close()
+
+
+def test_relatives_and_know_anyone_answered_for_one_employer_fill_at_another(app):
+    A, c = app
+    for co in ("Sidley Austin LLP", "COUNTRY Financial"):
+        _rec(A, co)
+    usb = _rec(A, "U.S. Bank")
+    _own(A, SIDLEY_Q, "no")
+    _own(A, COUNTRY_Q, "no")
+    r = _plan_for(c, usb, [
+        {"ref": "f", "label": USB_FAMILY, "type": "radio", "options": ["Yes", "No"], "required": True},
+        {"ref": "k", "label": USB_KNOW, "type": "select", "options": ["Yes, I do", "No, I do not"], "required": True}])
+    assert {o["ref"]: o["text"] for o in r["ops"]} == {"f": "No", "k": "No, I do not"}
+    assert not r.get("left")
+
+
+def test_a_yes_about_people_at_one_employer_is_not_carried_to_another(app):
+    A, c = app
+    _rec(A, "Sidley Austin LLP")
+    usb = _rec(A, "U.S. Bank")
+    _own(A, SIDLEY_Q, "Yes, my cousin")
+    r = _plan_for(c, usb, [{"ref": "f", "label": USB_FAMILY, "type": "radio", "options": ["Yes", "No"], "required": True}])
+    assert not [o for o in (r.get("ops") or []) if o["ref"] == "f"]        # theirs to answer here
+
+
+def test_worked_applied_interviewed_here_stay_one_companys(app):
+    A, c = app
+    usb, acme = _rec(A, "U.S. Bank"), _rec(A, "Acme Robotics")
+    got = c.post("/api/answers/learn", json={"url": USB_URL, "step": "Questions", "record_id": usb, "items": [
+        {"question": "Have you previously applied to U.S. Bank?", "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+        {"question": "Have you previously worked for U.S. Bank?", "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+        {"question": "Have you ever interviewed with U.S. Bank?", "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+    ]}, headers=H).get_json()
+    assert got["learned"] == 0 and _lib_rows(A) == []
+    # and one saved by hand under an employer's name is never read as another employer's
+    _own(A, "Have you ever interviewed with U.S. Bank?", "Yes")
+    from autoapply.planner import KnownContext, generalized
+    lib = A._answer_lib()
+    try:
+        ctx = KnownContext(library=lib, company="Acme Robotics", employers=("U.S. Bank", "Acme Robotics"))
+        assert generalized("Have you ever interviewed with Acme Robotics?", ctx) is None
+    finally:
+        lib.close()
+    assert acme
+
+
+def test_learned_at_one_employer_is_saved_for_every_employer_and_reused(app):
+    A, c = app
+    usb, acme = _rec(A, "U.S. Bank"), _rec(A, "Acme Robotics")
+    prohibition = "Are you subject to an order of prohibition issued by a federal banking agency?"
+    items = [
+        {"question": USB_FAMILY, "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+        {"question": prohibition, "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+        {"question": "Do you have any non-compete or non-solicitation obligations to a current or former employer?",
+         "kind": "radio", "options": ["Yes", "No"], "value": "No"},
+        {"question": "Have you ever been discharged or asked to resign from a position?", "kind": "radio",
+         "options": ["Yes", "No"], "value": "No"},
+        {"question": "Do you understand that any conditional offer of employment is contingent on a background check?",
+         "kind": "radio", "options": ["Yes", "No"], "value": "Yes"},
+    ]
+    got = c.post("/api/answers/learn", json={"url": USB_URL, "step": "Questions", "record_id": usb, "items": items},
+                 headers=H).get_json()
+    assert got["learned"] == 5
+    qs = {r["question"] for r in _lib_rows(A)}
+    assert "Do you have an immediate family member who is currently employed by this company?" in qs
+    assert not any("U.S. Bank" in q for q in qs)
+    r = _plan_for(c, acme, [
+        {"ref": "f", "label": "Do you have an immediate family member who is currently employed by Acme Robotics?",
+         "type": "select", "options": ["Yes", "No"], "required": True},
+        {"ref": "p", "label": prohibition, "type": "select", "options": ["No, I am not", "Yes, I am"], "required": True},
+        {"ref": "n", "label": "Do you have any non-compete or non-solicitation obligations to a current or former employer?",
+         "type": "radio", "options": ["Yes", "No"], "required": True},
+        {"ref": "d", "label": "Have you ever been discharged or asked to resign from a position?", "type": "radio",
+         "options": ["Yes", "No"], "required": True},
+        {"ref": "o", "label": "Do you understand that any conditional offer of employment is contingent on a background check?",
+         "type": "radio", "options": ["Yes", "No"], "required": True},
+    ], url="https://jobs.acme-robotics.example.com/apply/7")
+    assert {o["ref"]: o["text"] for o in r["ops"]} == {"f": "No", "p": "No, I am not", "n": "No", "d": "No", "o": "Yes"}
+
+
+def test_the_mapper_sees_the_employer_as_a_placeholder(app, monkeypatch):
+    A, c = app
+    _rec(A, "COUNTRY Financial")
+    usb = _rec(A, "U.S. Bank")
+    _own(A, COUNTRY_Q, "no")
+
+    class Meaning(FakeLLM):
+        sent: list = []
+
+        def map_labels(self, system, user):
+            Meaning.sent.append(user)
+            qs = json.loads(user.split("<questions>\n")[1].split("\n</questions>")[0])
+            keys = json.loads(user.split("<keys>\n")[1].split("\n</keys>")[0])
+            own = [k["key"] for k in keys if k["key"].startswith("q:") and "know anyone" in k["means"]]
+            return json.dumps({"map": [{"n": q["n"], "key": own[0] if own and "acquainted" in q["question"] else "ask"}
+                                       for q in qs]})
+    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: Meaning())
+    r = _plan_for(c, usb, [{"ref": "a", "label": "Is anyone you are acquainted with currently on staff at U.S. Bank?",
+                            "type": "radio", "options": ["Yes", "No"], "required": True}])
+    assert Meaning.sent, r
+    assert [(o["ref"], o["text"]) for o in r["ops"]] == [("a", "No")], r
+    sent = Meaning.sent[0]
+    assert "Is anyone you are acquainted with currently on staff at this company?" in sent
+    assert "asked before as: Do you know anyone that currently works at this company?" in sent
+    assert "U.S. Bank" not in sent and "COUNTRY Financial" not in sent
+
+
+def test_employer_neutral_wordings():
+    from autoapply.planner import employer_neutral as e
+    assert e(SIDLEY_Q, "Sidley Austin LLP") == "Are any of your relatives presently employed by this company?"
+    assert e("Are any of your relatives employed by Sidley?", "Sidley Austin LLP") == "Are any of your relatives employed by this company?"
+    assert e(USB_FAMILY, "U.S. Bank") == "Do you have an immediate family member who is currently employed by this company?"
+    assert e("Which bank do you use?", "U.S. Bank") == "Which bank do you use?"
+    assert e(USB_FAMILY, "") == USB_FAMILY

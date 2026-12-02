@@ -174,7 +174,10 @@ def rule_known(label: str, company: str = "") -> bool:
            or commonsense.phone_type_question(x) or commonsense.other_names_question(x)
            or commonsense.relatives_list_question(x) for x in (lab, label)):
         return True
-    if _LETTER.search(lab) or _RESUME.search(lab) or A.is_per_job(lab, company) or _FURNITURE.search(lab):
+    # a question that only NAMES the employer is every employer's question (planner.employer_neutral)
+    from autoapply.planner import employer_neutral
+    if _LETTER.search(lab) or _RESUME.search(lab) or A.is_per_job(employer_neutral(lab, company), "") \
+            or _FURNITURE.search(lab):
         return True
     if countries.named_in(lab) and re.search(r"citizen|national", lab, re.I):
         return True
@@ -254,7 +257,9 @@ SYSTEM = (
     "5. A q: key is a question the person answered before, in another form's words. Give it only when "
     "the new question asks the same thing (\"How many night shifts can you work?\" is not \"Can you work "
     "night shifts?\").\n"
-    "6. One entry per question number."
+    "6. \"this company\" stands for the employer being applied to, in the questions and in the q: keys. "
+    "A question about one employer matches the same question asked about another.\n"
+    "7. One entry per question number."
 )
 
 
@@ -271,7 +276,7 @@ def build_payload(items: list[dict], own: list[dict] | None = None) -> dict:
     their WORDING only, never the answer."""
     qs = []
     for n, it in enumerate(items, start=1):
-        q = {"n": n, "question": clean(it.get("label"))}
+        q = {"n": n, "question": clean(it.get("lab") or it.get("label"))}
         opts = [" ".join(str(o).split())[:MAX_OPTION_CHARS] for o in (it.get("options") or []) if str(o).strip()]
         if opts:
             q["options"] = opts[:MAX_OPTIONS]
@@ -338,7 +343,7 @@ def _call(llm, system: str, user: str, timeout: float) -> str:
 
 
 def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = "",
-             timeout: float = TIMEOUT_S) -> dict:
+             timeout: float = TIMEOUT_S, employers=()) -> dict:
     """{label: label_map row} for the page's labels the rules do not know, cached or mapped now
     with at most ONE model call. ``items`` = [{label, options}]. A label the library already
     holds under its own wording is skipped (its answer is found without a mapping). ``llm`` is a
@@ -350,7 +355,7 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
     # before an earlier answer to the same thing existed is worked out again
     try:
         from applicant import learned as _L
-        own = _L.mapper_keys(st)
+        own = _L.mapper_keys(st, employers=[company, *(employers or ())])
     except Exception:                  # noqa: BLE001 - the fixed keys only
         own = []
     newest_own = max((o["at"] for o in own), default=0.0)
@@ -360,6 +365,9 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
         if not lab or lab in seen or rule_known(lab, company):
             continue
         seen.add(lab)
+        # the employer's name is a placeholder: one mapping serves every employer's wording
+        from autoapply.planner import employer_neutral
+        lab = clean(employer_neutral(lab, company))
         opts = list((it or {}).get("options") or [])
         row = cached(st, lab, opts if opts else None)
         if row is not None and own_key(row["key"]) and not _has_own(st, row["key"]):
@@ -372,7 +380,7 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
                 continue
         except Exception:              # noqa: BLE001
             pass
-        todo.append({"label": label, "options": opts})
+        todo.append({"label": label, "lab": lab, "options": opts})
     if todo and llm is not None and not hasattr(llm, "map_labels") and callable(llm):
         try:
             llm = llm()                # made only when a wording needs it (a factory)
@@ -392,8 +400,8 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
         k = got.get(n)
         if not k:
             continue
-        remember(st, it["label"], it["options"], k, how="model", confirmed=0)
-        out[it["label"]] = cached(st, it["label"], it["options"])
+        remember(st, it["lab"], it["options"], k, how="model", confirmed=0)
+        out[it["label"]] = cached(st, it["lab"], it["options"])
     st.log("labels_mapped", n=len(got), asked=len(todo))
     return out
 

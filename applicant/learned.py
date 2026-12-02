@@ -86,8 +86,12 @@ def owned_elsewhere(question: str, company: str = "") -> bool:
     from autoapply import answers as A
     from autoapply import commonsense, consents, workauth
     from autoapply.planner import _LETTER, _RESUME, contact_key, worked_here_question
+    from autoapply.planner import employer_neutral, one_company_fact
     q = str(question or "")
-    if workauth.classify(q) or contact_key(q) or A.is_per_job(q, company):
+    # a question that only names the employer is learned as every employer's question (learn);
+    # worked, applied or interviewed HERE is one company's fact, never learned
+    if workauth.classify(q) or contact_key(q) or A.is_per_job(employer_neutral(q, company), "") \
+            or one_company_fact(q, company):
         return True
     if _LETTER.search(q) or _RESUME.search(q):
         return True
@@ -135,7 +139,9 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
         it = clean_item(raw)
         if it is None or never(it["question"], it["kind"]) or owned_elsewhere(it["question"], company):
             continue
-        q, v = it["question"], it["value"]
+        from autoapply.planner import employer_neutral
+        named = employer_neutral(it["question"], company) != it["question"]
+        q, v = employer_neutral(it["question"], company), it["value"]
         if it["options"] and topic_of is not None and not it["sensitive"]:
             try:
                 topic = topic_of(q, it["options"])
@@ -155,9 +161,9 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
         if cur and cur.get("source") == "you" and str(cur.get("answer") or "").strip() == v:
             continue                           # what they gave before: nothing new to learn
         try:
-            row = lib.save(q, v, "you", company=company, ref=ref)
+            row = lib.save(q, v, "you", company="" if named else company, ref=ref)
         except TypeError:                      # the legacy library (brain off) keeps no ref
-            row = lib.save(q, v, "you", company=company)
+            row = lib.save(q, v, "you", company="" if named else company)
         if row is None:
             continue
         out.append({"question": q, "key": row.get("key") or key, "sensitive": it["sensitive"],
@@ -195,7 +201,7 @@ def history(st, lkey: str) -> list[dict]:
     return out
 
 
-def mapper_keys(st, limit: int = 40) -> list[dict]:
+def mapper_keys(st, limit: int = 40, employers=()) -> list[dict]:
     """The person's own one-question answers the label mapper may match a new wording to:
     [{key: "q:<wording key>", question, at}], newest first. Never a self-identification or legal
     one (those are confirmed by the person, applicant/mapper.py), never a drafted one, never one
@@ -216,7 +222,19 @@ def mapper_keys(st, limit: int = 40) -> list[dict]:
         lk = K.library_key(r["key"])
         if not q or q.startswith(legalai.BG_PREFIX) or A.unusable(lk, r["value"]):
             continue
-        out.append({"key": r["key"], "question": A.clean_label(q) or q, "at": float(r["updated_at"] or 0)})
+        from autoapply.planner import employer_neutral, one_company_fact
+        qn = A.clean_label(q) or q
+        for c in [c for c in employers or () if str(c or "").strip()]:
+            if one_company_fact(qn, c):
+                qn = ""
+                break
+            n2 = employer_neutral(qn, c)
+            if n2 != qn:
+                qn = n2
+                break
+        if not qn or one_company_fact(qn, ""):
+            continue                           # worked / applied / interviewed there: one company's
+        out.append({"key": r["key"], "question": qn, "at": float(r["updated_at"] or 0)})
         if len(out) >= limit:
             break
     return out

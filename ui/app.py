@@ -8011,6 +8011,21 @@ def _recall_ctx(company: str = "", data: dict | None = None) -> dict:
     return out
 
 
+def _applied_employers() -> tuple:
+    """(2026-12-02) The employers the person has applications for (their records' company names):
+    a saved answer to a question naming one of them answers the same question about another
+    (autoapply/planner.py generalized)."""
+    try:
+        recs = _records()
+        try:
+            rows = recs._conn.execute("SELECT company FROM cv_record WHERE company<>'' GROUP BY company ORDER BY MAX(id) DESC LIMIT 400").fetchall()
+        finally:
+            recs.close()
+        return tuple(dict.fromkeys(str(r[0]).strip() for r in rows if str(r[0] or "").strip()))
+    except Exception:          # noqa: BLE001 - this employer only then
+        return ()
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8023,7 +8038,7 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company)
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -16300,6 +16315,7 @@ def autoapply_plan():
                            applicant=applicant, resume_path=resume, job_country=_job_country(data),
                            company=company, eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **_recall_ctx(company, data))
+        ctx.employers = _applied_employers()
         res = plan_known(fields, ctx)
         open_ = res.left + [f for f in res.rest if (f.type or "").lower() != "file"]
         if open_ and ctx.per_company:
@@ -16650,6 +16666,7 @@ def _known_answers_for(labels: list, rec, data: dict, applicant: dict, origins: 
                            job_country=_job_country(data or {}), company=company,
                            eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **recall)
+        ctx.employers = _applied_employers()
         if recall:
             # (Phase 4) new wordings: the cached mapping (or one call for the page)
             mapped, confirm, none = _label_maps([{"label": lab} for lab in labels], company, lib)
