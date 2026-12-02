@@ -1,7 +1,7 @@
 // (2026-12-02, Kofi: "go ahead with the eyes following my mouse") ui/static/orb.js run in Node on a
 // tiny stand-in for its page (the same one as test_orb_awake.js) with a fake clock: while he rests,
 // the pointer picks one of nine stills (eight directions and "at you"), a still pointer brings the rest
-// clip back after 2.5 s, work / doze / sleep / scratch take over, and a sector border does not flicker.
+// clip only for a scene (he keeps looking at a pointer at rest), work / doze / sleep / scratch take over, and a sector border does not flicker.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -164,24 +164,18 @@ const DIRS = { r: [1, 0], ur: [1, -1], u: [0, -1], ul: [-1, -1], l: [-1, 0], dl:
   eq(p.onCount(), 1, "then only the new one");
 }
 
-// ---- 3. still for 2.5 s: back to the rest clip from its first frame
+// ---- 3. (2026-12-02, Kofi's photos) the pointer at rest: he KEEPS looking at it (the rest clip's
+// own eyes wander, so going back to it read as the tracking breaking)
 {
   const p = makePage();
   p.state();
   p.cursor(-300, -300); p.advance(200);
   eq(p.gaze(), "ul", "looking up-left");
-  p.advance(2000);
-  eq(p.gaze(), "ul", "2.2 s still: still looking");
-  p.cursor(-301, -300); p.advance(2000);
-  eq(p.gaze(), "ul", "the pointer moved a pixel: the 2.5 s start again");
-  p.advance(600);
-  eq(p.gaze(), "", "2.5 s without movement: the rest clip again");
-  eq(p.leaving().join(), "ul", "the still fades out over the clip");
-  assert(!p.rest.paused && p.rest.currentTime === 0, "the clip plays again from its first frame (the centre still)");
-  p.advance(200);
-  eq(p.leaving().length, 0, "faded out");
-  p.cursor(0, 300); p.advance(200);
-  eq(p.gaze(), "d", "a new move: looks again");
+  p.advance(60_000);
+  eq(p.gaze(), "ul", "a minute without movement: still looking at the pointer");
+  assert(p.rest.paused, "the clip (with its wandering eyes) stays paused under the still");
+  p.cursor(300, 300); p.advance(200);
+  eq(p.gaze(), "dr", "moves again: follows");
 }
 
 // ---- 4. no flip-flop on a sector border
@@ -276,6 +270,8 @@ const DIRS = { r: [1, 0], ur: [1, -1], u: [0, -1], ul: [-1, -1], l: [-1, 0], dl:
   eq(p.gaze(), "", "scratching: the pointer is ignored");
   p.finish();
   eq(p.clip(), "rest", "rest");
+  p.advance(50);
+  eq(p.gaze(), "d", "after the scratch: straight back to where the pointer is now");
 }
 
 // ---- 7. a bubble does not stop it (he rests either way)
@@ -296,8 +292,8 @@ const DIRS = { r: [1, 0], ur: [1, -1], u: [0, -1], ul: [-1, -1], l: [-1, 0], dl:
   p.cursor(0, 300);
   eq(p.onCount(), 1, "switching: one still, no fade");
   eq(p.gaze(), "d", "down");
-  p.advance(2600);
-  eq(p.gaze(), "", "back to the (still) rest frame");
+  p.advance(60_000);
+  eq(p.gaze(), "d", "the pointer at rest: still looking");
   eq(p.leaving().length, 0, "no fade out");
   assert(p.rest.paused, "reduced motion: the rest clip stays on its first frame");
 }

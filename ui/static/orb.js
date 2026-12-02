@@ -147,6 +147,7 @@
     const v = V[name];
     if (!v) return;
     try { v.currentTime = 0; } catch { /* fine */ }
+    if (name === "rest") setTimeout(lookAgain, 0);            // back at rest: straight back to where the pointer is
     if (reduceMotion && v.loop) return;                       // reduced motion: the loop's first frame, still
     v.play().catch(() => { /* fine */ });
   }
@@ -209,7 +210,8 @@
     clearTimeout(scratchTimer);
     if (!V.scratch || reduceMotion || cur !== "rest" || away || !calm() || data.bubble) return;
     scratchTimer = setTimeout(() => {
-      if (cur === "rest" && !away && calm() && !data.bubble && !looking) show("scratch");   // not while he watches the pointer
+      // not while the pointer moves; a pointer at rest does not freeze him: the scratch, then his eyes back on it
+      if (cur === "rest" && !away && calm() && !data.bubble && (!looking || Date.now() - movedAt >= SCRATCH_STILL_MS)) show("scratch");
       else armScratch();
     }, SCRATCH_MIN + Math.random() * SCRATCH_SPREAD);
   }
@@ -218,7 +220,7 @@
   // clip's first frame, identical but for the pupils (made from Higgsfield edits of the approved rest
   // picture, only the eyes pasted onto the shipped frame), show where the pointer is: eight 45-degree
   // sectors around his eyes, and "at you" when it is on or near him. A still fades in over the clip
-  // (FADE_MS); after LOOK_HOLD_MS without movement the clip comes back from its first frame, which is
+  // (FADE_MS); he keeps looking while the pointer rests (the clip comes back only for a scene, from its first frame, which is
   // the centre still, so nothing jumps. A bubble does not stop it: he rests either way, and looking at
   // the pointer as it reaches for his buttons reads as attention. Work, a scratch, a doze or sleep take
   // over at once (show() drops the still). The shell sends the pointer's place on the whole screen
@@ -231,8 +233,11 @@
   const DEAD_IN = 64, DEAD_OUT = 76;          // CSS px from his eyes: nearer looks at you (hysteresis between the two)
   const SECTOR_SLACK = 8;                     // degrees past a sector's edge before the next sector wins
   const FADE_MS = 120;
-  const LOOK_HOLD_MS = Number(window.__orbLookHoldMs) > 0 ? Number(window.__orbLookHoldMs) : 2500;
-  let lookTimer = null, fadeTimer = null, lookZ = 1;
+  // (2026-12-02, Kofi's photos) he keeps looking while the pointer rests: the rest clip's own eyes wander
+  // (often to the right), so going back to it after 2.5 s read as "the tracking breaks". 0 = hold; tests may set it.
+  const LOOK_HOLD_MS = Number(window.__orbLookHoldMs) > 0 ? Number(window.__orbLookHoldMs) : 0;
+  const SCRATCH_STILL_MS = 10000;             // the pointer still this long: a scratch may come even while he looks
+  let lookTimer = null, fadeTimer = null, lookZ = 1, movedAt = 0, lastPtr = null;
   const hasLooks = () => LOOKS.every((k) => LOOK[k] && LOOK[k].complete !== false && LOOK[k].naturalWidth !== 0);
   const mayLook = () => ready && cur === "rest" && !away && !putWait && wanted() === "rest" && hasLooks();
   // which still for a pointer dx, dy (CSS px from his eyes, y down), given the one showing now
@@ -249,7 +254,7 @@
   }
   function lookAt(k) {
     clearTimeout(lookTimer);
-    lookTimer = setTimeout(lookBack, LOOK_HOLD_MS);
+    if (LOOK_HOLD_MS) lookTimer = setTimeout(lookBack, LOOK_HOLD_MS);
     if (k === looking) return;
     const was = looking, el = LOOK[k];
     looking = k;
@@ -290,14 +295,17 @@
     if (was && cur === "rest" && V.rest && V.rest.paused && !reduceMotion) V.rest.play().catch(() => { /* fine */ });
   }
   // the pointer at (x, y) in this page's CSS px
-  function pointerAt(x, y) {
+  function pointerAt(x, y, again) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!again) { movedAt = Date.now(); lastPtr = { x, y }; }
     if (!mayLook()) { if (looking) dropLook(); return; }
     const r = ball.getBoundingClientRect();
     if (!(r.width > 0)) return;
     const dx = x - ((r.left || 0) + r.width * EYE_X), dy = y - ((r.top || 0) + r.height * EYE_Y);
     lookAt(gazeFor(dx, dy, looking));
   }
+  // the shell sends only moves: back in rest (after a scratch, work, a wake) he looks at where it already is
+  function lookAgain() { if (lastPtr && cur === "rest") pointerAt(lastPtr.x, lastPtr.y, true); }
   if (S.onCursor) S.onCursor((d) => pointerAt(Number(d && d.x), Number(d && d.y)));
   else window.addEventListener("pointermove", (e) => pointerAt(e.clientX, e.clientY), { passive: true });
   window.__orbGazeFor = gazeFor;                                            // tests
