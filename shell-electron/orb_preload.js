@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("orbShell", {
   onUpdate: (cb) => ipcRenderer.on("orb:update", (_e, data) => cb(data)),
+  // { idle: seconds since the last keyboard or mouse input on the computer, locked } (main.js, each second)
+  onIdle: (cb) => ipcRenderer.on("orb:idle", (_e, data) => cb(data)),
   size: (w, h) => ipcRenderer.send("orb:size", { w, h }),
   drag: (dx, dy) => ipcRenderer.send("orb:drag", { dx, dy }),
   dragEnd: () => ipcRenderer.send("orb:drag-end"),

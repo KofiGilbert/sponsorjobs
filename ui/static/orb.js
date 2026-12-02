@@ -110,9 +110,17 @@
   // (2026-12-01, Kofi) two kinds of work: building a resume is WRITING (pen and board); Autofill and the apply
   // agent filling a form is TYPING (he pulls up a small beige 90s computer and types). The app says which
   // (data.work "type" or "write"); a switch between them puts the one away before getting the other out.
-  // Busy (the app's "writing", "working" or "thinking" state): get to work once, then write. Idle for DOZE_MS with no
-  // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
-  // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
+  // Busy (the app's "writing", "working" or "thinking" state): get to work once, then write. Every other
+  // state: rest, awake and waiting for work.
+  // (2026-12-02, Kofi) "it should never fall asleep when I am on the computer or moving the mouse around
+  // in the app; only after about 5 mins of inactivity." Sleep follows the PERSON, not the app: the shell
+  // reports how long the computer has had no keyboard or mouse input (Electron's powerMonitor, the
+  // signal Teams uses for Away after 5 minutes) and whether the screen is locked (main.js, orb:idle).
+  // No input for IDLE_SLEEP_S, or a locked screen, with no work, bubble or anything that needs the
+  // person: doze, then sleep. The moment there is input again he wakes (the wake clip) and rests.
+  // Quiet hours (the app's "sleeping") only silence him; he sleeps then by the same rule. Without the
+  // shell's report (tests, a plain browser) input on this page is the signal. A click (a "poke") on
+  // him while asleep wakes him and does nothing else.
   const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), putaway: $("#orbPutaway"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch"),
               getcomp: $("#orbGetcomp"), type: $("#orbType"), putcomp: $("#orbPutcomp") };
   // each kind of work: its get-out clip, its loop, its put-away clip
@@ -120,11 +128,12 @@
   const LOOP_OF = { write: "writing", type: "typing" };
   const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);
   const isWork = (w) => w === "writing" || w === "typing";
-  const DOZE_MS = (window.__orbDozeMs | 0) || 90000;                        // tests may shorten it
+  const IDLE_SLEEP_S = Number(window.__orbIdleSleepS) > 0 ? Number(window.__orbIdleSleepS) : 300;   // tests may shorten it
+  const WAKE_S = Math.min(3, IDLE_SLEEP_S / 2);                              // input this recent ends a sleep
   // (2026-11-30, Kofi) idle life: now and then, while resting, he unfolds an arm and scratches his head
   const SCRATCH_MIN = (window.__orbScratchMs | 0) || 25000, SCRATCH_SPREAD = 25000;
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
-  let cur = "", ready = false, dozing = false, poked = false, dozeTimer = null, scratchTimer = null;
+  let cur = "", ready = false, away = false, scratchTimer = null;
   function show(name) {
     cur = name;
     for (const [k, v] of Object.entries(V)) {
@@ -143,12 +152,15 @@
   // application the agent's "working"/"thinking" left him resting with folded arms
   const BUSY = new Set(["writing", "working", "thinking", "typing"]);
   const hasComputer = () => !!(V.getcomp && V.type && V.putcomp);
+  // nothing for him to do: the app is idle, or in quiet hours (which never put him to sleep by themselves)
+  const calm = () => data.state === "idle" || data.state === "sleeping" || !data.state;
   function wanted() {
     if (BUSY.has(data.state)) return (data.state === "typing" || data.work === "type") && hasComputer() ? "typing" : "writing";
-    if (dozing || (data.state === "sleeping" && !poked)) return "sleeping";
+    if (away && calm() && !data.bubble) return "sleeping";
     return "rest";
   }
   function update() {
+    paintState();
     if (!ready) return;
     if (ONCE.has(cur)) return;                                              // a one-shot clip finishes first
     if (cur === "scratch" && !isWork(wanted())) return;                     // a scratch finishes first (work interrupts it)
@@ -158,8 +170,12 @@
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
     else if (cur !== "rest") show("rest");
-    armDoze();
     armScratch();
+  }
+  // the drawn ball's look (before the clips load, or without them): eyes closed only while he sleeps
+  function paintState() {
+    const s = data.state || "idle";
+    root.dataset.state = s === "idle" || s === "sleeping" ? (wanted() === "sleeping" ? "sleeping" : "idle") : s;
   }
   // (2026-12-01, Kofi) put away: when the work ends he flips the board back over his head, puts the pen
   // behind his ear and folds his arms (get-to-work played backwards), instead of a cut to rest. He first
@@ -189,18 +205,44 @@
   }
   function armScratch() {
     clearTimeout(scratchTimer);
-    if (!V.scratch || reduceMotion || cur !== "rest" || dozing || data.state !== "idle" || data.bubble) return;
+    if (!V.scratch || reduceMotion || cur !== "rest" || away || !calm() || data.bubble) return;
     scratchTimer = setTimeout(() => {
-      if (cur === "rest" && !dozing && data.state === "idle" && !data.bubble) show("scratch");
+      if (cur === "rest" && !away && calm() && !data.bubble) show("scratch");
       else armScratch();
     }, SCRATCH_MIN + Math.random() * SCRATCH_SPREAD);
   }
-  function armDoze() {
-    clearTimeout(dozeTimer);
-    if (cur !== "rest" || dozing || data.state !== "idle" || data.bubble) return;
-    dozeTimer = setTimeout(() => { dozing = true; update(); }, DOZE_MS);
+  // ---- is the person here? (seconds since the last keyboard or mouse input)
+  let feed = null;                       // the shell's last report: { idle, locked, at }
+  let inputAt = Date.now();              // the last input on this page
+  let idleTimer = null;
+  function idleSeconds() {
+    const local = (Date.now() - inputAt) / 1000;
+    if (!feed) return local;
+    return Math.min(local, feed.idle + (Date.now() - feed.at) / 1000);
   }
-  function wakeUp() { dozing = false; poked = data.state === "sleeping"; update(); }
+  function checkIdle() {
+    clearTimeout(idleTimer);
+    const s = idleSeconds(), locked = !!(feed && feed.locked), was = away;
+    if (locked || s >= IDLE_SLEEP_S) away = true;                         // away: he may sleep
+    else if (s < WAKE_S) away = false;                                     // input again: awake at once
+    if (away !== was) update();
+    // no report from the shell: look again the moment the threshold would pass
+    if (!away) idleTimer = setTimeout(checkIdle, Math.max(50, Math.ceil((IDLE_SLEEP_S - s) * 1000) + 20));
+  }
+  if (S.onIdle) S.onIdle((d) => {
+    const idle = Number(d && d.idle);
+    feed = { idle: Number.isFinite(idle) && idle >= 0 ? idle : 0, locked: !!(d && d.locked), at: Date.now() };
+    checkIdle();
+  });
+  let pokeAsleep = false;                // the press that woke him: its click does nothing else
+  function onInput(e) {
+    if (e && e.type === "pointerdown") pokeAsleep = ready && isAsleep();
+    inputAt = Date.now();
+    if (away) checkIdle();
+  }
+  for (const t of ["pointermove", "pointerdown", "keydown", "wheel"]) window.addEventListener(t, onInput, { capture: true, passive: true });
+  function wakeUp() { inputAt = Date.now(); checkIdle(); }
+  checkIdle();
   for (const k of ONCE) {
     if (V[k]) V[k].addEventListener("ended", () => {
       if (cur !== k) return;
@@ -214,7 +256,7 @@
           show("rest"); update(); return;                              // ends in the rest pose; the other work or a doze follows
         }
       }
-      if (k === "doze" && wanted() === "sleeping") { show("sleep"); return; }
+      if (k === "doze") { show(wanted() === "sleeping" ? "sleep" : "wake"); return; }   // back already: open the eyes again
       cur = ""; update();
     });
   }
@@ -252,7 +294,6 @@
     V.rest.addEventListener("loadeddata", scenesReady, { once: true });
     queueMicrotask(() => { if (V.rest.readyState >= 2) scenesReady(); });   // after the whole script has set up
   }
-  ball.addEventListener("pointerenter", () => { if (!dozing && cur === "rest") armDoze(); });
   function isAsleep() { return cur === "sleep" || cur === "doze"; }
 
   // ---------------------------------------------------------------- what to show
@@ -264,10 +305,6 @@
     const place = data.place || {};
     root.dataset.side = place.side === "left" ? "left" : "right";
     root.dataset.vert = place.vert === "down" ? "down" : "up";
-    const prevState = root.dataset.state;
-    root.dataset.state = data.state || "idle";
-    if (prevState !== root.dataset.state && root.dataset.state !== "sleeping") poked = false;
-    if (data.state !== "idle" && data.state !== "sleeping") dozing = false;   // something happens: wake from a doze
     update();
     const n = Number(data.count) || 0;
     badge.hidden = !n || !!data.bubble;
@@ -326,7 +363,8 @@
   ball.addEventListener("pointercancel", endPress);
   ball.addEventListener("click", (e) => {
     if (dragged) { dragged = false; e.preventDefault(); return; }
-    if (ready && isAsleep()) { e.preventDefault(); wakeUp(); return; }      // a poke wakes it, nothing else
+    if (ready && (isAsleep() || pokeAsleep)) { pokeAsleep = false; e.preventDefault(); wakeUp(); return; }   // a poke wakes it, nothing else
+    pokeAsleep = false;
     if (e.detail === 0) { S.event({ kind: "open", how: "key" }); return; }     // Enter or Space
     if (e.detail >= 2) { clearTimeout(clickTimer); clickTimer = null; S.reset(); S.event({ kind: "reset" }); return; }
     clearTimeout(clickTimer);

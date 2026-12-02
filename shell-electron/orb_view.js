@@ -161,6 +161,7 @@ function createOrb(deps) {
   let avoid = [];                     // rects in window points the Orb must not cover (setAvoid)
   let shown = null;                   // the bounds set last, and the spot they came from
   let glideTimer = null;
+  let idle = null;                    // the person's activity (setIdle), replayed when the page (re)loads
 
   const zoom = () => { try { return win.webContents.getZoomFactor(); } catch (e) { return 1; } };
   const offsets = () => (readPrefs().orb || {});
@@ -186,7 +187,7 @@ function createOrb(deps) {
     wc.on("will-navigate", (e) => e.preventDefault());
     // transparent: set again once the page is up, or the page's first paint brings an opaque ground
     wc.on("dom-ready", () => { try { view.setBackgroundColor("#00000000"); } catch (e) { /* gone */ } });
-    wc.on("did-finish-load", () => { ready = true; send(); layout(); onReady(); });
+    wc.on("did-finish-load", () => { ready = true; send(); sendIdle(); layout(); onReady(); });
     wc.on("render-process-gone", () => { ready = false; setTimeout(() => { try { if (view) wc.reload(); } catch (e) { /* gone */ } }, 1500); });
     win.contentView.addChildView(view);
     wc.setZoomFactor(zoom());
@@ -197,6 +198,11 @@ function createOrb(deps) {
   function send() {
     if (!view || !ready || !last) return;
     try { view.webContents.send("orb:update", Object.assign({}, last, { place })); } catch (e) { /* gone */ }
+  }
+
+  function sendIdle() {
+    if (!view || !ready || !idle) return;
+    try { view.webContents.send("orb:idle", idle); } catch (e) { /* gone */ }
   }
 
   function layout() {
@@ -292,6 +298,14 @@ function createOrb(deps) {
       if (JSON.stringify(next) === JSON.stringify(avoid)) return;
       avoid = next;
       layout();
+    },
+    // (2026-12-02, Kofi) is the person at the computer? main.js reports each second: seconds since the
+    // last keyboard or mouse input anywhere (powerMonitor) and whether the screen is locked. The
+    // Orb's page sleeps only after 5 minutes without input (orb.js), never while they are there.
+    setIdle(info) {
+      const s = Math.max(0, Math.floor(num(info && info.idle, 0)));
+      idle = { idle: s, locked: !!(info && info.locked) };
+      sendIdle();
     },
     dockedToPane() { return !!(view && state.visible && state.kind === "pane"); },
     // (2026-12-01, Kofi) Autofill waits for the Orb to be at work (typing at his computer) before its first
