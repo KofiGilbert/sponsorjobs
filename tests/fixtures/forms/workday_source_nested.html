@@ -36,7 +36,9 @@
      the search's flat results take it (a list the first way cannot answer and the second way can,
      2026-12-02), ?reveal=1 adds "Have you previously worked for us?" whose Yes reveals a required
      "What was your reason for leaving?" (a field that shows only after an answer, U.S. Bank 2026-12-02),
-     ?title=1 puts the job's title in a header heading above the form, ?label= the question. -->
+     ?title=1 puts the job's title in a header heading above the form, ?btnonly=1 opens the list only from
+     the field's own promptSearchButton (U.S. Bank's prompt, seen live 2026-12-02: monikerSearchBox +
+     promptSearchButton; a press on the box itself opens nothing), ?label= the question. -->
 <h3 id="head">My Information</h3>
 <!-- two of the page's own text boxes, for the walk: a retry must never empty or refill them -->
 <div data-automation-id="formField-legalNameSection_firstName"><label for="name--legalName--firstName">First Name<abbr aria-hidden="true">*</abbr></label>
@@ -64,6 +66,7 @@
   };
   const LABEL = qs.get("label") || "How Did You Hear About Us?";
   const DEAD = qs.get("dead") === "1";
+  const BTN_ONLY = qs.get("btnonly") === "1";
   const BROWSE_DEAD = qs.get("browsedead") === "1";
   const UID = "e8eaa86a-1b3f-4078-a753-556582b00c09";
   const input = h("input", { enterkeyhint: "search", dir: "ltr", placeholder: "Search", "aria-invalid": "true",
@@ -71,10 +74,12 @@
     "data-uxi-element-id": "selectinput-" + UID, "data-uxi-widget-type": "selectinput", "data-uxi-multiselect-id": UID,
     id: "source--source", value: "" });
   const aria = h("div", { id: "d8d9b160", "aria-hidden": "true", "data-automation-id": "promptAriaInstruction", text: "0 items selected" });
+  const searchBtn = h("span", { "data-automation-id": "promptSearchButton", role: "button", "aria-label": "Search", tabindex: "-1" }, [svg("wd-icon-search")]);
   const icon = h("span", { "data-automation-id": "promptIcon", "data-uxi-widget-type": "selectinputicon", "aria-hidden": "true", tabindex: "-2" }, [svg("wd-icon-prompts")]);
   const msc = h("div", { dir: "ltr", tabindex: "-1", "data-automation-id": "multiSelectContainer", id: UID, "data-uxi-widget-type": "multiselect" }, [
     h("div", { "data-automation-id": "multiselectInputContainer", dir: "ltr" }, [
-      h("div", { "data-automation-hiddensearch": "false" }, [input, h("div", { "data-automation-id": "promptSelectionLabel" }), aria]), icon])]);
+      h("div", { "data-automation-hiddensearch": "false" }, [input, h("div", { "data-automation-id": "promptSelectionLabel" }), aria]), icon,
+      searchBtn])]);
   const alertBox = h("div", {}, [h("p", { id: "error1-source--source", "data-automation-id": "inputAlert" }, [
     h("span", { text: "Error: " }), document.createTextNode("The field " + LABEL + " is required and must have a value.")])]);
   document.getElementById("host").appendChild(h("div", { "data-automation-id": "formField-source", "data-fkit-id": "source--source" }, [
@@ -138,14 +143,15 @@
     pop = h("div", { "data-automation-widget": "wd-popup", "data-associated-widget": UID, class: "wd-popup" }, kids);
     document.body.appendChild(pop);
   }
-  input.addEventListener("click", () => { if (!pop) show(null); });
-  icon.addEventListener("click", () => { if (!pop) show(null); else close(); });
+  input.addEventListener("click", () => { if (!pop && !BTN_ONLY) show(null); });
+  icon.addEventListener("click", () => { if (BTN_ONLY) return; if (!pop) show(null); else close(); });
+  searchBtn.addEventListener("click", () => { if (!pop) show(null); });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); show(null, input.value.trim()); }
     if (e.key === "Tab") close();
   });
   document.addEventListener("mousedown", (e) => {
-    if (pop && !pop.contains(e.target) && !msc.contains(e.target)) close();
+    if (pop && !pop.contains(e.target) && !msc.contains(e.target) && e.target !== searchBtn && !searchBtn.contains(e.target)) close();
   });
   // every edit of a text box (typed, emptied): a retry that refills shows here
   const edits = {};

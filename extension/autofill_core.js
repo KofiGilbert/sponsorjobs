@@ -2740,6 +2740,13 @@ function qsaSafe(sel, root) {
     if (popped() || menuOpen(el)) return true;
     fire(el, "keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40 });
     await sleep(STEP_MS);
+    if (popped() || menuOpen(el)) return true;
+    // (2026-12-02, U.S. Bank's Workday) a prompt whose list opens only from its OWN search button
+    // (promptSearchButton beside monikerSearchBox): looked for inside this field's own box only, never
+    // another prompt's on the page (the phone's country code is one too)
+    const own = el.closest && el.closest("[data-automation-id^='formField'], [data-automation-id='multiSelectContainer']");
+    const btn = own ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, own).find((b) => b !== el && boxShown(b))).find(Boolean) : null;
+    if (btn) { press(btn); await sleep(STEP_MS * 2); }
     return popped() || menuOpen(el);
   }
   async function closeCombo(el) {
@@ -3608,10 +3615,17 @@ function qsaSafe(sel, root) {
     }
     return best ? best.of : {};
   }
+  // A progress bar step's words without its place: Workday's "current step 1 of 5My Information"
+  // (the screen-reader text runs into the name) is "My Information".
+  function stepName(t) {
+    return String(t || "").replace(/\s+/g, " ").trim()
+      .replace(/^(current\s*step|completed\s*step|step)?\s*\d+\s*(of|\/)\s*\d+\s*/i, "")
+      .replace(/^(current\s*step|completed\s*step)\s*/i, "").trim();
+  }
   // The page's own name: a Workday application's step ("My Information"), else "".
   function pageName() {
     const s = qsaDeep("[data-automation-id='progressBarActiveStep'] [data-automation-id='progressBarStepLabel'], [data-automation-id='progressBarActiveStep']")
-      .map((n) => sectionWords(String(n.textContent || "").replace(/^\s*(current step|step \d+ of \d+)\s*/i, ""))).find(Boolean);
+      .map((n) => sectionWords(stepName(n.textContent))).find(Boolean);
     return s || "";
   }
 
@@ -5456,7 +5470,7 @@ function qsaSafe(sel, root) {
   const _needsSuggest = new Map();       // ref -> the suggestion for it (an acknowledgement), never committed
   // (2026-12-02, the owner) a field the walk handed over after two tries that did not take: WHY in
   // a few words, and the answer the person's profile makes likely (never filled in for them), so
-  // the needs line can say "This list is tricky for me. Pick what's true, e.g. Job board → LinkedIn."
+  // the needs line can say "I couldn't work this list. Please pick Job Boards here."
   const _needsNote = new Map();          // ref -> { why, why_code, suggest }
   function noteNeeds(ref, note) {
     if (!ref || !note) return false;
@@ -5481,14 +5495,6 @@ function qsaSafe(sel, root) {
       n++;
     }
     return n;
-  }
-  // The answer the person's saved material makes likely for a field the plan left (a suggestion
-  // only, never filled): their saved how-did-you-hear answer for that question.
-  function likelyAnswer(ref) {
-    const el = elByRef(ref);
-    if (!el) return "";
-    const label = widgetLabel(el) || rawLabel(el) || "";
-    return isHeardLabel(label) ? String(_hints.hear_about_us || "").trim().slice(0, 60) : "";
   }
   // Is ``el`` (or the control it sits in) a field handed to the person? The shell's checks after a
   // fill leave those alone: its error mark is not the finishing agent's to fix (main.js).
@@ -6309,6 +6315,6 @@ function qsaSafe(sel, root) {
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
-    pickAnotherWay, noteNeeds, isHanded, closeLists, likelyAnswer, formSections, pageName,
+    pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
   };
 })();

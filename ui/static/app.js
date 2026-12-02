@@ -1488,6 +1488,37 @@
     },
   }) : null;
   var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
+  var AGENT_TRAIL_PREV = null;           // the agent's step on the trail now: its key and past words
+  const TRAIL_GENERIC = /^(reading|working|thinking|deciding|waiting|looking|checking|carrying on)\b/i;
+  // A step in at most 8 words that ends on a whole phrase: cut at the first "and" / comma / "then",
+  // and never on a word that leaves it hanging ("…the radio to").
+  const TRAIL_HANG = /^(to|the|a|an|and|or|of|for|on|in|with|into|from|at|by|as|its|their|your|my|that|which|then)$/i;
+  function trailPhrase(raw) {
+    let t = String(raw || "").replace(/\s+/g, " ").trim().replace(/[.:;,\s]+$/, "");
+    const cut = /^(.+?)(?:,|;| and | then | so that | to (?:make|see|check)\b)/i.exec(t);
+    if (cut && cut[1].split(" ").length >= 2) t = cut[1];
+    const all = t.split(" ").filter(Boolean);
+    let w = all.slice(0, 8);
+    if (all.length > 8) {
+      // too long: end before the last linking word in reach ("Typing the saved answer | into the…")
+      for (let i = 8; i >= 2; i--) if (TRAIL_HANG.test(all[i] || "")) { w = all.slice(0, i); break; }
+    }
+    while (w.length > 2 && TRAIL_HANG.test(w[w.length - 1])) w.pop();
+    return w.join(" ");
+  }
+  // "Declining cookies" -> "Declined cookies": the step's first word in the past
+  const TRAIL_IRREG = { making: "Made", taking: "Took", writing: "Wrote", leaving: "Left", giving: "Gave", getting: "Got",
+                        finding: "Found", reading: "Read", choosing: "Chose", going: "Went", setting: "Set", putting: "Put",
+                        sending: "Sent", building: "Built", running: "Ran", telling: "Told" };
+  function trailPast(text) {
+    const sp = text.indexOf(" "), w = sp > 0 ? text.slice(0, sp) : text, rest = sp > 0 ? text.slice(sp) : "";
+    if (!/ing$/i.test(w)) return text;
+    const known = feedPast(w);
+    if (known !== w) return known + rest;
+    const low = w.toLowerCase();
+    let past = TRAIL_IRREG[low] || (w.length > 5 ? w.slice(0, -3) + "ed" : w);
+    return past.charAt(0).toUpperCase() + past.slice(1) + rest;
+  }
   var AGENT_TRAIL_KEY = "";
   // (2026-12-02) the finishing agent's steps on the trail: its newest step in at most 8 words, each
   // at least 2 s like the walk's sections. True when it took the line.
@@ -1495,17 +1526,17 @@
     if (!FILL_TRAIL || !info.finish || info.state !== "running") return false;
     // only steps that DO something on the form: never the run's generic status ("Reading the page
     // and deciding what to do", "Working on the page", "Waiting"), which repeated every 2 s
-    const GENERIC = /^(reading|working|thinking|deciding|waiting|looking|checking)\b/i;
-    const evs = ((info.activity && info.activity.events) || []).filter((e) => e && !e.transient && !GENERIC.test(String(e.verb || "")));
+    const evs = ((info.activity && info.activity.events) || []).filter((e) => e && !e.transient && !TRAIL_GENERIC.test(String(e.verb || "")));
     const ev = feedLast(evs);
     if (!ev) return true;
-    const raw = String(ev.verb || "") + (ev.summary ? " " + ev.summary : "");
-    const words = raw.replace(/[.\s]+$/, "").split(/\s+/).filter(Boolean);
-    const text = words.slice(0, 8).join(" ");
+    const text = trailPhrase(String(ev.verb || "") + (ev.summary ? " " + ev.summary : ""));
     if (!text) return true;
     const key = "agent:" + String(ev.at || "") + ":" + text;
     if (key === AGENT_TRAIL_KEY) return true;             // the same step told again (a feed refresh)
+    // the step before it is done: said in the past ("Declined cookies ✓")
+    if (AGENT_TRAIL_PREV) { FILL_TRAIL.done(AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); trailChat({ op: "done", kind: "agent" }, AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); }
     AGENT_TRAIL_KEY = key;
+    AGENT_TRAIL_PREV = { key, past: trailPast(text) };
     TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop
       ? [{ label: T("aa.stop", "Stop"), fn: () => { try { window.tailorShell.agentStop(); } catch { /* fine */ } } }] : null;
     trailChat({ op: "step", kind: "agent" }, key, text);
@@ -1591,7 +1622,7 @@
     const filled = g && g.verified != null ? Number(g.verified) : Number((r && r.filled) || 0) + (r && r.resume_attached ? 1 : 0);
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
     // (2026-11-26, the owner) the bar names the same item the pointer is on
-    if (needs && g && g.label) return needsLine(needs, g.label) + needsNote(g);
+    if (needs && g && g.label) return needsLineFor(needs, g.label, 0, g);
     // (2026-12-02, the owner) never a count alone: with no pointer, the first field left by name
     const first = ((r && r.left) || []).map((x) => (typeof x === "string" ? x : (x && x.label) || "")).find(Boolean);
     if (needs && first) return needsLine(needs, first);
@@ -1620,11 +1651,25 @@
                   : T("fill.allDone", "All done. Press Submit when you're happy");
   }
   // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
+  // (2026-12-02, the owner) said honestly: what the app could not work, and the answer it meant
+  // ("I couldn't work this list. Please pick Job Boards here.")
   function needsNote(d) {
     if (!d || !(d.why || d.suggest)) return "";
-    const why = d.why ? T("fill.why." + (d.why_code === "box" ? "box" : "list"), d.why) : "";
-    const sug = d.suggest ? T("fill.whyPick", "Pick what's true, e.g. {s}").replace("{s}", d.suggest) : "";
+    const box = d.why_code === "box";
+    const why = d.why ? T("fill.why." + (box ? "box" : "list"), d.why) : "";
+    const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
+  }
+  // The needs line with that note: for the one field, the note before "I've pointed to it"
+  function needsLineFor(n, label, i, d) {
+    const note = needsNote(d);
+    if (!note) return needsLine(n, label, i);
+    if (n === 1) {
+      const q = askShort(label) || label;
+      return T("fill.needsOneWhy", "One for you: {q}. {why} I've pointed to it.").replace("{q}", q).replace("{why}", note.trim())
+        .replace(/([?!.])\s*[.\u3002]/, "$1");
+    }
+    return needsLine(n, label, i) + note;
   }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
@@ -1660,7 +1705,7 @@
       if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \u2713 Carrying on.") });
       if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: allFilledLine(d.button || ""), actions: [] })); return; }
       const note = needsNote(d);
-      say(Object.assign(GUIDE_MSG(), { line: needsLine(d.n, d.label || "", d.i) + note }, note ? { whole: true } : {}));
+      say(Object.assign(GUIDE_MSG(), { line: needsLineFor(d.n, d.label || "", d.i, d) }, note ? { whole: true } : {}));
     });
   }
   function guideSay(r) {
@@ -1676,7 +1721,7 @@
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
-      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "", s2.i) + needsNote(s2) }, needsNote(s2) ? { whole: true } : {}));
+      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLineFor(s2.n, s2.label || "", s2.i, s2) }, needsNote(s2) ? { whole: true } : {}));
     };
     NEEDS_N = needs;
     const msg = () => ({
@@ -15246,7 +15291,7 @@
         text.textContent = info.message || T("fill.allDone", "All done. Press Submit when you're happy");
       } else {
         const what = askShort(g.question);
-        text.textContent = what ? needsLine(g.n - g.i + 1, what) + needsNote(g)
+        text.textContent = what ? needsLineFor(g.n - g.i + 1, what, 0, g)
           : (g.n === 1 ? T("aa.guide.one", "1 field needs you.") : T("aa.guide.many", "{n} fields need you.").replace("{n}", g.n))
             + " " + T("aa.guide.of", "{i} of {n}").replace("{i}", g.i).replace("{n}", g.n);
         text.title = String(g.question || "");

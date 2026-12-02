@@ -36,6 +36,8 @@ function fakePane(P) {
     '[3]<input label="First Name" value="Avery" required>',
     `[4]<input label="City" value="${P.city || ""}" required>`,
     `[5]<combobox label="${HEAR_Q}" value="${P.picked ? "(filled)" : ""}" required>`,
+    '[6]<radio label="Have you previously worked for U.S. Bank?" option="Yes" checked=false>',
+    '[7]<radio label="Have you previously worked for U.S. Bank?" option="No" checked=true>',
     "[9]<button>Save and Continue</button>"].join("\n");
   const wc = {
     getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
@@ -105,7 +107,7 @@ const runFinish = (s) => s.agent.run(31, { url: URL0, company: "U.S. Bank", lane
                                           finishWhy: "Some required fields are still empty", resume: { entry: null, state: null, samePage: true } });
 const freshMem = () => ({ walked: new Set(), tries: new Map(), notes: new Map() });
 const KEY = guided.fieldKey({ label: HEAR_Q, type: "select" });
-const NOTE = { why: "This list is tricky for me", why_code: "list", suggest: "Job Boards" };
+const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job Boards" };
 
 (async () => {
   // ---- 1. finish.js ----------------------------------------------------------------------------
@@ -184,6 +186,17 @@ const NOTE = { why: "This list is tricky for me", why_code: "list", suggest: "Jo
     assert(steps.some((b) => (b.observations || []).some((o) => /required fields still empty: City/.test(o))), "the brain heard City is empty");
     assert(steps.some((b) => (b.observations || []).some((o) => /already holds an answer/.test(o))), "and that First Name is filled");
     assert(r && r.reason === "needs-you" && r.handed, "handed back at the second Save " + JSON.stringify(r));
+  }
+  // ---- 5. an answered question's radio is never pressed again ------------------------------------
+  {
+    const s = setup((P) => {
+      if (!P.radioTried) { P.radioTried = true; return ok([{ op: "click", index: 7 }]); }
+      return READY;
+    }, freshMem(), { city: "Austin", picked: "x" });
+    await s.agent.run(32, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
+    assert(!s.P.acts.some((a) => a.index === 7), "the answered radio was not pressed " + JSON.stringify(s.P.acts));
+    const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
+    assert(steps.some((b) => (b.observations || []).some((o) => /already answered: never press its choices again/.test(o))), "the brain heard why");
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; })

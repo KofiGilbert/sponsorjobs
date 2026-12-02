@@ -2287,7 +2287,9 @@
   "trail.head": "Remplissage de la candidature",
   "trail.headDone": "Page remplie",
   "trail.gotIt": "Compris ✓ Je continue.",
-  "fill.why.list": "Cette liste me pose problème",
-  "fill.why.box": "Ce champ n'accepte pas ma réponse",
-  "fill.whyPick": "Choisissez ce qui est vrai, p. ex. {s}"
+  "fill.why.list": "Je n'ai pas réussi à utiliser cette liste",
+  "fill.why.box": "Je n'ai pas réussi à remplir ce champ",
+  "fill.whyPick": "Choisis {s} ici, s'il te plaît",
+  "fill.whyEnter": "Saisis {s} ici, s'il te plaît",
+  "fill.needsOneWhy": "Un pour toi : {q}. {why} Je te l'ai montré."
 }

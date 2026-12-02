@@ -734,6 +734,12 @@ def _literal(f: FormField, text: str, key: str = "") -> str | None:
     if not text:
         return None
     t = (f.type or "text").lower()
+    # (2026-12-02, U.S. Bank's Workday: the form read could not open the how-did-you-hear prompt, so
+    # it came with no choices and the plan left it; the owner: "isn't the answer common sense!")
+    # A how-did-you-hear list whose choices were not read gets the answer's own words: the page picks
+    # the choice that says the same when it opens the list (autofill_core.js pickHeard).
+    if key == commonsense.HEARD_KEY and not f.options and t not in ("checkbox",):
+        return text
     if f.options or t in ("select", "radio"):
         v = literal_for(key, text, f.options)
         # an "Other" picked for an answer no choice says: its "please specify" box gets the answer

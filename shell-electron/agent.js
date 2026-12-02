@@ -3988,6 +3988,21 @@ function createAgent(deps) {
               continue;
             }
           }
+          // (2026-12-02, U.S. Bank) an answered question's radio is never pressed again (the brain
+          // "corrected" the previous-employment answer the person had given): only when the page's own
+          // error names that question
+          if ((a.op === "click" || a.op === "select") && !quiet && a.index && !v.frameOf.has(a.index)) {
+            const line = viewLine(v.text, a.index);
+            const grp = /^\*?\[\d+\]<radio\b/.test(line) ? lineLabel(line) : "";
+            if (grp && String(v.text).split("\n").some((l) => /^\*?\[\d+\]<radio\b/.test(l) && lineLabel(l) === grp && /\bchecked=true\b/.test(l))
+                && !errorNames(v.text, grp)) {
+              hashes.pop();
+              results.push("held: it already holds an answer");
+              observations.push("\u201c" + grp.slice(0, 80) + "\u201d is already answered: never press its choices again unless the page's error names it.");
+              dlog("step " + step + " held (answered radio): " + h);
+              continue;
+            }
+          }
           // The read-only tools and the page tools (section 12): an observation, never a stop.
           if (TOOL_OPS.has(a.op)) {
             const obs = await runTool(wc, fr, v, a);
@@ -4094,8 +4109,8 @@ function createAgent(deps) {
               const items = opts.finish ? bare : await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return bare; });
               // why, and the answer the run tried (a path said with an arrow): the needs line names them
               const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
-              for (const it of items) Object.assign(it, { why: "This list is tricky for me", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
-              noteHanded(url, fq, { why: "This list is tricky for me", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
+              for (const it of items) Object.assign(it, { why: "I couldn't work this list", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
+              noteHanded(url, fq, { why: "I couldn't work this list", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
               const fresh = defer(items);
               if (fresh.length) sayDeferred(fresh, step);
               pendingNudges.push(deferNudge(deferredOpen()));
@@ -5612,8 +5627,8 @@ function askItem(it) {
               partial: !!it.partial, context: String(it.context || ""), hint: String(it.hint || "") };
   if (it.say) o.say = String(it.say);
   // (2026-12-02) a list the run handed over after two picks that did not take: why, and the
-  // answer it tried (the needs line names them: "This list is tricky for me. Pick what's true,
-  // e.g. Job Board → LinkedIn")
+  // answer it tried (the needs line names them: "I couldn't work this list. Please pick Job
+  // Board → LinkedIn here.")
   if (it.why) { o.why = String(it.why).slice(0, 80); o.why_code = String(it.why_code || "").slice(0, 20); }
   if (it.suggest) o.suggest = String(it.suggest).slice(0, 80);
   return o;

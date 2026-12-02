@@ -48,9 +48,9 @@ const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/
   try {
     // ---- 1. the walk --------------------------------------------------------------------------
     page = await browser.newPage({ viewport: { width: 1000, height: 900 } });
-    await page.goto(FIX + "?reveal=1&title=1");
+    // dead=1: the list takes no pick, so the plan's answer is tried twice and then handed over
+    await page.goto(FIX + "?reveal=1&title=1&dead=1");
     for (const src of [CORE, AGENT, POINTER]) await page.evaluate(src);
-    await page.evaluate(() => window.TailorAutofill.setHints({ hear_about_us: "Job Boards" }));
     const js = (e) => page.evaluate(`(async () => (${e}))()`);
     out = await guided.walk({
       js, page: 1, done: new Set(), asked: new Set(), walked: mem.walked, tries: mem.tries, notes: mem.notes,
@@ -62,7 +62,8 @@ const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/
           if (l === "First Name") ops.push({ ref: f.ref, op: "fill", text: "Avery" });
           else if (l === "Last Name") ops.push({ ref: f.ref, op: "fill", text: "Example" });
           else if (/previously worked/i.test(l)) ops.push({ ref: f.ref, op: "select", text: "Yes" });
-          else left.push({ ref: f.ref, label: f.label });       // the list, and the revealed reason: no answer
+          else if (HEAR.test(l)) ops.push({ ref: f.ref, op: "select", text: "Job Boards", from: "common_sense" });
+          else left.push({ ref: f.ref, label: f.label });       // the revealed reason: no answer
         }
         return { ok: true, ops, left, cost: 0 };
       },
@@ -73,6 +74,8 @@ const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/
     assert(await page.evaluate("!document.getElementById('reasonBox').hidden"), "the answer revealed the reason box");
     const heard = out.notes.filter((n) => HEAR.test(n.label));
     assert(heard.length === 1 && heard[0].why_code === "list" && heard[0].suggest === "Job Boards", "the list is handed over with its note " + JSON.stringify(out.notes));
+    assert((await page.evaluate("fxLeafClicks()")).length >= 1, "the plan's answer was tried first");
+    assert([...mem.tries.values()].includes(2), "after its two tries " + JSON.stringify([...mem.tries]));
     assert(!out.notes.some((n) => /reason for leaving/i.test(n.label)), "a free-text box the plan left is not handed over " + JSON.stringify(out.notes));
     const names = said.filter((x) => x.trail && x.trail.kind === "section").map((x) => String(x.trail.name || ""));
     assert(names.length && !names.some((n) => /Strategist|Small Business/i.test(n)), "never the job's title as a section " + JSON.stringify(names));
@@ -169,7 +172,7 @@ const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/
     // the revealed box as the finish left it (filled), then Autofill's end on the page
     await page.evaluate(() => { const t = document.getElementById("reason"); t.value = "I moved to another city."; t.dispatchEvent(new Event("input", { bubbles: true })); });
     const end = await page.evaluate("(async () => { await window.TailorAutofill.closeLists(); return window.TailorAutofill.guideEnd(); })()");
-    assert(end.where === "needs" && end.why === "This list is tricky for me" && end.suggest === "Job Boards", JSON.stringify(end));
+    assert(end.where === "needs" && end.why === "I couldn't work this list" && end.suggest === "Job Boards", JSON.stringify(end));
     assert(!(await page.evaluate("fxOpen()")), "no list left open");
     // and a list a step left open is closed by closeLists
     await page.evaluate("document.getElementById('source--source').click()");
@@ -197,6 +200,29 @@ const URL0 = "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/R1/
       sec = await p.evaluate((refs) => window.TailorAutofill.formSections(refs), f.map((x) => x.ref));
       const vals = Object.values(sec);
       assert(vals.includes("Your contact details and how…"), "cut at a word with an ellipsis " + JSON.stringify(sec));
+      // Workday's progress bar step: its screen-reader place never runs into the name
+      const steps = await p.evaluate(() => ["current step 1 of 5My Information", "1 of 5My Information", "Step 2 of 6 My Experience"].map(window.TailorAutofill.stepName));
+      assert(JSON.stringify(steps) === JSON.stringify(["My Information", "My Information", "My Experience"]), JSON.stringify(steps));
+      // ---- 6. the trail says each section once, in page order; a field with no heading of its own
+      //         belongs to the section above it; a section with nothing filled is never a line ------
+      await p.setContent(`<form>
+        <div><label for="e">Email</label><input id="e"></div>
+        <section><h3>Legal Name</h3><div><label for="f">First Name</label><input id="f"></div><div><label for="l">Last Name</label><input id="l"></div></section>
+        <section><h3>Address</h3><div><label for="c">City</label><input id="c"></div><div><label for="z">Postal Code</label><input id="z"></div></section>
+        <div><div><div><div><div><label for="ph">Phone</label><input id="ph"></div></div></div></div></div>
+        <section><h3>Source</h3><div><label for="s1">Referral code</label><input id="s1" aria-required="true"></div><div><label for="s2">Referrer</label><input id="s2" aria-required="true"></div></section>
+      </form>`);
+      for (const src of [CORE, POINTER]) await p.evaluate(src);
+      const said2 = [];
+      const js2 = (e) => p.evaluate(`(async () => (${e}))()`);
+      await guided.walk({ js: js2, page: 1, done: new Set(), asked: new Set(), say: (x) => said2.push(x),
+        plan: async (fields) => ({ ok: true, cost: 0,
+          ops: fields.filter((f) => !/Referral|Referrer/.test(f.label)).map((f) => ({ ref: f.ref, op: "fill", text: "x" + f.ref })),
+          left: fields.filter((f) => /Referral|Referrer/.test(f.label)).map((f) => ({ ref: f.ref, label: f.label })) }),
+        upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+      const secTrail = said2.filter((x) => x.trail && x.trail.kind === "section").map((x) => x.trail.op + " " + x.message);
+      assert(JSON.stringify(secTrail) === JSON.stringify(["step Page 1", "done Page 1: 1 filled", "step Legal Name", "done Legal Name: 2 filled",
+        "step Address", "done Address: 3 filled"]), "each section once, in order, Phone with Address, Source (nothing filled) never " + JSON.stringify(secTrail));
     } finally { await b2.close(); }
   }
   console.log("ok");

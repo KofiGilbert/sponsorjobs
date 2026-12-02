@@ -33,7 +33,9 @@ def test_the_finish_leaves_handed_fields_alone_and_hands_back():
 
 def test_the_shell_shares_the_walks_memory_and_skips_the_agent_for_handed_fields():
     assert "fieldMemory: (recordId, url) => walkSeen(finishRules.planKey(recordId, url))" in MAIN
-    assert "finishRules.needsFinish(r, { invalid, handed: (r && r.handed) || [] })" in MAIN
+    # the walks' hand-overs come from the report AND the page's memory (an agent step's fill reports none)
+    assert "finishRules.needsFinish(r, { invalid, handed })" in MAIN and "handedOn(o.recordId," in MAIN
+    assert 'console.log("[finish] "' in MAIN
     assert "window.TailorAutofill.isHanded(e)" in MAIN            # a handed field's error mark is not the agent's
     assert 'debug: (line) => console.log("[walk] " + line)' in MAIN
 
@@ -57,3 +59,25 @@ def test_the_walks_hand_over_reaches_the_finish_on_a_page_that_reveals_a_field()
     out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_finish_reveal.js")], capture_output=True,
                          text=True, timeout=300, env=env)
     assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-3000:] + out.stderr[-2000:]
+
+
+def test_the_payload_takes_the_saved_heard_answer_from_the_answer_library(monkeypatch):
+    """The walk's try and suggestion for how-did-you-hear: the profile's answer, else the one the
+    person saved in the answer library on an earlier application (U.S. Bank, 2026-12-02)."""
+    import ui.app as app
+
+    class Lib:
+        def lookup(self, q):
+            return {"answer": "Job Boards"} if "hear" in q.lower() else None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(app, "_saved_identity", lambda: {"name": "Avery Example", "email": "a@example.com"})
+    monkeypatch.setattr(app, "_load_prefs", lambda: {})
+    monkeypatch.setattr(app, "_answer_lib", lambda: Lib())
+    r = app.app.test_client().get("/api/profile/autofill", headers={"X-Tailor-Extension": "1"}).get_json()
+    assert r["answers"]["hear_about_us"] == "Job Boards"
+    monkeypatch.setattr(app, "_load_prefs", lambda: {"hear_about_us": "LinkedIn"})
+    r = app.app.test_client().get("/api/profile/autofill", headers={"X-Tailor-Extension": "1"}).get_json()
+    assert r["answers"]["hear_about_us"] == "LinkedIn"          # the profile's own answer wins

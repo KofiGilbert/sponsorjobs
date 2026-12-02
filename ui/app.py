@@ -7383,6 +7383,21 @@ def profile_autofill():
     answers = {k: prefs[k] for k in ("years_experience", "desired_salary", "earliest_start",
                                      "hear_about_us")
                if str(prefs.get(k) or "").strip()}
+    # (2026-12-02, U.S. Bank's Workday) how the person heard about jobs is often saved only in the
+    # answer library (their answer on an earlier application), not in the profile: the guided walk
+    # tries it on a list the plan could not answer and names it as the suggestion when it hands over
+    if "hear_about_us" not in answers:
+        try:
+            lib = _answer_lib()
+            try:
+                row = lib.lookup("How did you hear about us?")
+            finally:
+                lib.close()
+            heard = str((row or {}).get("answer") or "").strip()[:60]
+            if heard:
+                answers["hear_about_us"] = heard
+        except Exception:      # noqa: BLE001 - the payload never fails on the library
+            pass
     # The person's tailored CVs, so the extension can offer a résumé/variant selector (P6): the
     # contact fields are shared, but this points them at the right PDF to attach for THIS role.
     resumes = []

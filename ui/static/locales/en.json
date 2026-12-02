@@ -2287,7 +2287,9 @@
   "trail.head": "Filling the application",
   "trail.headDone": "Filled the page",
   "trail.gotIt": "Got it ✓ Carrying on.",
-  "fill.why.list": "This list is tricky for me",
-  "fill.why.box": "This box won't take my answer",
-  "fill.whyPick": "Pick what's true, e.g. {s}"
+  "fill.why.list": "I couldn't work this list",
+  "fill.why.box": "I couldn't fill this box",
+  "fill.whyPick": "Please pick {s} here",
+  "fill.whyEnter": "Please enter {s} here",
+  "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it."
 }

@@ -2287,7 +2287,9 @@
   "trail.head": "Preenchendo a candidatura",
   "trail.headDone": "Página preenchida",
   "trail.gotIt": "Entendido ✓ Continuando.",
-  "fill.why.list": "Esta lista é difícil para mim",
-  "fill.why.box": "Este campo não aceita minha resposta",
-  "fill.whyPick": "Escolha o que for verdade, ex.: {s}"
+  "fill.why.list": "Não consegui usar esta lista",
+  "fill.why.box": "Não consegui preencher este campo",
+  "fill.whyPick": "Escolha {s} aqui, por favor",
+  "fill.whyEnter": "Digite {s} aqui, por favor",
+  "fill.needsOneWhy": "Um para você: {q}. {why} Apontei para ele."
 }

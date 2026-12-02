@@ -88,16 +88,16 @@ def test_reduced_motion_has_no_fade_and_three_lines_never_wrap():
 
 def test_got_it_and_the_hand_over_note_on_the_needs_line():
     assert 'FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \\u2713 Carrying on.") })' in APP
-    assert "needsLine(needs, g.label) + needsNote(g)" in APP
-    assert 'T("fill.whyPick", "Pick what\'s true, e.g. {s}")' in APP
+    assert "needsLineFor(needs, g.label, 0, g)" in APP
+    assert 'T("fill.whyPick", "Please pick {s} here")' in APP
     # the agent's guided ask names it the same way
-    assert "needsLine(g.n - g.i + 1, what) + needsNote(g)" in APP
+    assert "needsLineFor(g.n - g.i + 1, what, 0, g)" in APP
 
 
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
             "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt",
-            "fill.why.list", "fill.why.box", "fill.whyPick"]
+            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsOneWhy"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         for k in keys:
@@ -116,7 +116,7 @@ def test_the_trail_words_from_the_shell():
     out = json.loads(subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "guided.js")],
                                     capture_output=True, text=True, check=True).stdout)
     assert out[:4] == ["Reading the page", "Contact details: 6 filled", "Page 2: 3 filled, 1 for you", "Checking your answers"]
-    assert out[4] == {"why": "This list is tricky for me", "why_code": "list", "suggest": "Job Board → LinkedIn"}
+    assert out[4] == {"why": "I couldn't work this list", "why_code": "list", "suggest": "Job Board → LinkedIn"}
     assert out[5]["why_code"] == "box" and out[5]["suggest"] == ""       # a long answer is not suggested
     for w in out[:4]:
         assert len(w.split()) <= 8
@@ -153,24 +153,48 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
         "const T = (k, f) => f;",
         _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
         _fn(APP, "  function needsLine(n, label, i) {"), _fn(APP, "  function allFilledLine(button) {"),
-        _fn(APP, "  function needsNote(d) {"),
-        "const d = { why: 'This list is tricky for me', why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
-        "console.log(JSON.stringify([needsLine(1, 'How Did You Hear About Us?') + needsNote(d),",
-        "  needsLine(3, 'Phone Number', 1) + needsNote({}), allFilledLine('Save and Continue')]));",
+        _fn(APP, "  function needsNote(d) {"), _fn(APP, "  function needsLineFor(n, label, i, d) {"),
+        "const d = { why: \"I couldn't work this list\", why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
+        "console.log(JSON.stringify([needsLineFor(1, 'How Did You Hear About Us?', 0, d),",
+        "  needsLineFor(3, 'Phone Number', 1, {}), allFilledLine('Save and Continue'),",
+        "  needsLineFor(1, 'Postal Code', 0, { why: \"I couldn't fill this box\", why_code: 'box', suggest: '60601' })]));",
     ])
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
-    assert out[0] == ("One for you: how you found the job? I've pointed to it. This list is tricky for me. "
-                      "Pick what's true, e.g. Job Board → LinkedIn.")
+    # (the owner) honest: what it could not work, the answer it meant, then the pointer
+    assert out[0] == ("One for you: how you found the job? I couldn't work this list. "
+                      "Please pick Job Board \u2192 LinkedIn here. I've pointed to it.")
     assert out[1] == "Needs you: Phone Number (2 of 3)"
     assert out[2] == "All filled. Check it, then press Save and Continue"
+    assert out[3] == "One for you: Postal Code. I couldn't fill this box. Please enter 60601 here. I've pointed to it."
 
 
 def test_the_agents_generic_status_never_becomes_a_trail_line_and_stop_is_one_small_button():
     i = APP.index("  function agentTrail(info) {")
     body = APP[i:APP.index("\n  }\n", i)]
-    assert "!e.transient && !GENERIC.test(String(e.verb || \"\"))" in body
-    assert "reading|working|thinking|deciding|waiting|looking|checking" in body
+    assert "!e.transient && !TRAIL_GENERIC.test(String(e.verb || \"\"))" in body
+    assert "reading|working|thinking|deciding|waiting|looking|checking" in APP
     # Stop is a square icon with its name as label and tooltip: no word on the trail's lines
     assert 'b.className = "bb-tr-stop"; b.setAttribute("aria-label", a.label); b.title = a.label;' in APP
     assert "b.textContent = a.label" not in APP[APP.index("  function trailDraw("):APP.index("  var FILL_TRAIL")]
     assert "!FILL_TRAIL.ending()" in APP                     # the safety net never wipes the last line
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_an_agent_step_is_a_whole_phrase_of_at_most_8_words_and_past_when_done():
+    def grab(head):
+        i = APP.index(head)
+        return APP[i:APP.index("\n  }\n", i) + 4]
+    feed = APP[APP.index("  const FEED_PAST = {"):APP.index("  const FEED_MARK")]
+    code = "\n".join([
+        feed,
+        APP[APP.index("  const TRAIL_HANG"):APP.index("  function trailPhrase")], grab("  function trailPhrase(raw) {"),
+        APP[APP.index("  const TRAIL_IRREG"):APP.index("  function trailPast")], grab("  function trailPast(text) {"),
+        "const xs = ['Declining cookies and correcting the previous-employee radio to No',"
+        " 'Typing the saved answer into the How Did You Hear combobox to', 'Opening the options list', 'Setting the start date'];",
+        "console.log(JSON.stringify(xs.map((x) => [trailPhrase(x), trailPast(trailPhrase(x))])));",
+    ])
+    out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
+    assert out == [["Declining cookies", "Declined cookies"], ["Typing the saved answer", "Typed the saved answer"],
+                   ["Opening the options list", "Opened the options list"], ["Setting the start date", "Set the start date"]]
+    for phrase, _ in out:
+        assert len(phrase.split()) <= 8

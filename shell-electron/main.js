@@ -1277,6 +1277,11 @@ const ORB_READY_MS = 7000;
 // emptied and refilled every box, over and over.
 // (2026-12-02) and the note of each field handed to the person (why, a suggestion), for later walks
 const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n), notes: Map }
+// The fields the walks of a page handed to the person (their words, lowercase), from its memory.
+function handedOn(recordId, url) {
+  const w = _walkSeen.get(finishRules.planKey(recordId, url));
+  return w ? [...w.notes.keys()].map((k) => String(k).split("|")[0]).filter(Boolean) : [];
+}
 function walkSeen(pkey) {
   let w = _walkSeen.get(pkey);
   if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
@@ -1840,7 +1845,8 @@ async function runAutoApplyOnPane(recordId, opts) {
              skipped: applied.skipped, left, page,
              // (2026-12-02) the fields the walk handed to the person after two tries: the finish
              // leaves them alone (finish.js needsFinish, agent.js)
-             handed: walked ? [...new Set((walked.notes || []).map((n) => n.label).filter(Boolean))] : [], wants_letter: wantsLetter, letter_attached: letterAttached,
+             // (a later fill of the page, the agent's: the earlier walks' hand-overs too)
+             handed: [...new Set((walked ? (walked.notes || []).map((n) => n.label) : []).concat(handedOn(recordId, wc.getURL() || url)).filter(Boolean))], wants_letter: wantsLetter, letter_attached: letterAttached,
              declined,
              system: pre.system, system_name: pre.system_name, next_page: pre.next_page,
              continue_hint: pre.continue_hint, submit_highlighted: pre.submit_highlighted,
@@ -2240,7 +2246,10 @@ async function finishAfterAutofill(o, r) {
     invalid = await wc.executeJavaScript(`[...document.querySelectorAll('[aria-invalid="true"]')].filter((e) => { const b = e.getBoundingClientRect();
       return b.width > 0 && b.height > 0 && !(window.TailorAutofill && window.TailorAutofill.isHanded && window.TailorAutofill.isHanded(e)); }).length`, true);
   } catch (e) { invalid = 0; }
-  const d = finishRules.needsFinish(r, { invalid, handed: (r && r.handed) || [] });
+  // what the walks handed over: the report's, and the page's memory (the same page, any walk)
+  const handed = [...new Set(((r && r.handed) || []).concat(handedOn(o.recordId, wc.getURL() || o.url || "")))];
+  const d = finishRules.needsFinish(r, { invalid, handed });
+  console.log("[finish] " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page) }));
   // (2026-11-26) the stop log (autoapply/stoplog.py): the fast fill met a sign-in or a captcha
   if (r && (r.reason === "blocked" || r.captcha)) {
     postApp("/api/autoapply/stoplog", { events: [{ type: r.blocker === "captcha" || r.captcha ? "captcha" : "sign_in_wall",

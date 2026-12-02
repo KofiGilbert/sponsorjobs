@@ -214,13 +214,13 @@ test("the walk: both ways fail inside about 10 s, then it is the person's with w
   eq(plans.length, 1, "never a refill of the page");
   eq(out.needs.length, 1, "the person's now " + JSON.stringify(out));
   assert(HEAR.test(out.needs[0]), out.needs[0]);
-  eq(out.notes.map((n) => [n.why, n.why_code, n.suggest]), [["This list is tricky for me", "list", "Job Board \u2192 LinkedIn"]]);
+  eq(out.notes.map((n) => [n.why, n.why_code, n.suggest]), [["I couldn't work this list", "list", "Job Board \u2192 LinkedIn"]]);
   eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 2, "two tries counted");
   // the needs list carries the note (the needs line reads it)
   const needs = await p.evaluate("window.TailorAutofill.needsList()");
   eq(needs.length, 1, "outlined " + JSON.stringify(needs));
   const end = await p.evaluate("window.TailorAutofill.guideEnd()");
-  eq([end.where, end.why, end.why_code, end.suggest], ["needs", "This list is tricky for me", "list", "Job Board \u2192 LinkedIn"], JSON.stringify(end));
+  eq([end.where, end.why, end.why_code, end.suggest], ["needs", "I couldn't work this list", "list", "Job Board \u2192 LinkedIn"], JSON.stringify(end));
   eq(await p.evaluate("fxValue()"), [], "never picked for them");
   // a later walk of the page (memory wiped as a reload wipes it): nothing tried, nothing touched,
   // and the note is still on the needs item
@@ -233,7 +233,7 @@ test("the walk: both ways fail inside about 10 s, then it is the person's with w
   eq(out.walked, 0, "nothing walked");
   eq(out.needs.length, 1, "still the person's");
   const end2 = await p.evaluate("window.TailorAutofill.guideEnd()");
-  eq([end2.why, end2.suggest], ["This list is tricky for me", "Job Board \u2192 LinkedIn"], "the note again");
+  eq([end2.why, end2.suggest], ["I couldn't work this list", "Job Board \u2192 LinkedIn"], "the note again");
   eq((await state(p)).open, false, "no list left open");
   await p.close();
 });
@@ -252,6 +252,79 @@ test("after a real reload the emptied boxes are filled again (once), the failed 
   eq(out.needs.length, 1, "it is outlined for the person " + JSON.stringify(out.needs));
   const end = await p.evaluate("window.TailorAutofill.guideEnd()");
   eq(end.suggest, "Job Board \u2192 LinkedIn", "the note survives the reload " + JSON.stringify(end));
+  await p.close();
+});
+
+// The plan has no answer for the list (it leaves it); the person's saved how-did-you-hear may.
+async function walkPlanLeaves(page, mem, hint) {
+  await page.evaluate((h) => window.TailorAutofill.setHints({ hear_about_us: h }), hint || "");
+  const js = (e) => page.evaluate(`(async () => (${e}))()`);
+  return guided.walk({
+    js, done: mem.done, asked: mem.asked, walked: mem.walked, tries: mem.tries, notes: mem.notes,
+    plan: async (fields) => {
+      const ops = [], left = [];
+      for (const f of fields) {
+        const lab = String(f.label || "").replace(/\s*\*\s*$/, "");
+        if (lab === "First Name") ops.push({ ref: f.ref, op: "fill", text: "Avery" });
+        else if (lab === "Last Name") ops.push({ ref: f.ref, op: "fill", text: "Example" });
+        else left.push({ ref: f.ref, label: f.label });
+      }
+      return { ok: true, ops, left, cost: 0 };
+    },
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+}
+
+// U.S. Bank's prompt, as seen live (2026-12-02): nine first-level choices, the list opens only from
+// the field's own promptSearchButton. The categories here are single choices (the second level
+// was not captured); "Job Boards" is what the plan's common sense gives (autoapply/planner.py).
+const USB = { "Campus Recruiting": null, "Conference/Recruiting Event/Webinar": null, "Contact By U.S. Bank Recruiter": null,
+              "Contractors": null, "Internal": null, "Job Boards": null, "Print/Broadcast": null,
+              "Professional Networking Group": null, "Referral": null };
+const usb = (extra) => "?btnonly=1&cats=" + encodeURIComponent(JSON.stringify(USB)) + (extra || "");
+
+test("U.S. Bank's prompt: the form read opens it from its own search button and reads its nine choices", async () => {
+  const p = await open(usb());
+  const f = (await p.evaluate(() => window.TailorAutofill.extractFormAsync({ onlyEmpty: true }))).find((x) => HEAR.test(x.label));
+  for (const c of Object.keys(USB)) assert(f.options.includes(c), c + " " + JSON.stringify(f.options));
+  eq((await state(p)).open, false, "closed after the read");
+  await p.close();
+});
+
+test("U.S. Bank's prompt: the plan's common-sense answer takes on the first try (filled, not handed over)", async () => {
+  const p = await open(usb());
+  await p.evaluate(POINTER);
+  const mem = freshMem();
+  const out = await walkOnce(p, mem, [], "Job Boards");
+  const s = await state(p);
+  eq(s.value, ["Job Boards"]); eq(s.said, "1 item selected"); eq(s.open, false);
+  eq(out.needs, [], "nothing for the person"); eq(out.notes, [], "not handed over");
+  await p.close();
+});
+
+test("U.S. Bank's prompt that refuses both tries: handed over with the honest note naming the answer", async () => {
+  const p = await open(usb("&dead=1"));
+  await p.evaluate(POINTER);
+  const mem = freshMem();
+  const out = await walkOnce(p, mem, [], "Job Boards");
+  eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 2, "two tries");
+  assert((await p.evaluate("fxLeafClicks()")).length >= 1, "it really tried");
+  eq(out.notes.map((n) => [n.why, n.why_code, n.suggest]), [["I couldn't work this list", "list", "Job Boards"]], JSON.stringify(out.notes));
+  const end = await p.evaluate("window.TailorAutofill.guideEnd()");
+  eq([end.where, end.why, end.suggest], ["needs", "I couldn't work this list", "Job Boards"], JSON.stringify(end));
+  eq(await p.evaluate("fxNames()"), ["Avery", "Example"], "the rest stands");
+  await p.close();
+});
+
+test("a list the plan left is never handed over by its type: outlined, no note (the finish may still answer it)", async () => {
+  const p = await open();
+  await p.evaluate(POINTER);
+  const mem = freshMem();
+  const out = await walkPlanLeaves(p, mem, "");
+  eq(await p.evaluate("fxLeafClicks()"), [], "the walk did not try it (no answer)");
+  eq(out.notes, [], "no hand-over note");
+  eq(out.needs.length, 1, "outlined for now");
   await p.close();
 });
 

@@ -54,7 +54,7 @@ const q = (v) => JSON.stringify(v);
 //      or walked with the keyboard (TailorAutofill.pickAnotherWay).
 // Then it is the person's: outlined on the needs list with a short WHY and, when the plan had an
 // answer, a SUGGESTION (TailorAutofill.noteNeeds; the needs line reads them: "This list is
-// tricky for me. Pick what's true, e.g. Job Board → LinkedIn"). out.notes lists them.
+// I couldn't work this list. Please pick Job Board → LinkedIn here"). out.notes lists them.
 //
 // (2026-12-02, the owner) The trail: deps.say also hears the walk SECTION by section (never field
 // by field), as { trail: { op: "step" | "done", kind: "read" | "section" | "check", name, filled,
@@ -109,15 +109,31 @@ async function walk(deps) {
   const asked = deps.asked || new Set();
   const out = { filled: 0, uploaded: 0, needs: [], notes: [], cost: 0, files: [], walked: 0, order: [], modal: "" };
   // the trail: the section being filled now, and what it has filled / left so far
+  // (2026-12-02, U.S. Bank's Workday: "1 of 5My Information… / Address… / 1 of 5My Information… /
+  // Phone…") Each section is said ONCE, in page order: a field with no heading of its own belongs
+  // to the section above it; a section is announced at its first filled field (one with nothing
+  // filled is never a line); coming back to a section (a later round) adds to it quietly.
+  const secs = new Map();
   let sec = null, readDone = false;
   const pg = Number(deps.page) || 0;
-  const secEnd = () => { if (sec) trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left }); sec = null; };
-  const secAt = (name) => {
-    if (sec && sec.name === name) return sec;
+  const secEnd = () => {
+    if (sec && sec.shown && !sec.ended) { sec.ended = true; trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left }); }
+    sec = null;
+  };
+  // the section a field belongs to ("" = no heading of its own: the one above it, else the page's)
+  const secAt = (name, fallback) => {
+    const n = name || (sec ? sec.name : fallback || "");
+    if (sec && sec.name === n) return sec;
     secEnd();
-    sec = { name, filled: 0, left: 0 };
-    trail("step", "section", { name, page: pg });
+    let s2 = secs.get(n);
+    if (!s2) { s2 = { name: n, filled: 0, left: 0, shown: false, ended: false }; secs.set(n, s2); }
+    sec = s2;
     return sec;
+  };
+  // a field filled in it: the section's first line, once
+  const secFilled = (s2) => {
+    s2.filled++;
+    if (!s2.shown && !s2.ended) { s2.shown = true; trail("step", "section", { name: s2.name, page: pg }); }
   };
   const modalNow = async () => {
     for (const c of ctxs) { const m = await c.js("window.TailorAutofill.siteModal()", 3000); if (m && m.title) return m.title; }
@@ -125,7 +141,6 @@ async function walk(deps) {
   };
   const stopFor = async (title) => { out.modal = title; return out; };
   { const m = await modalNow(); if (m) return stopFor(m); }
-  trail("step", "read");
   for (const c of ctxs) await c.js("window.TailorAutofill.armSubmitGuard()", 2000);   // no key or script ever sends the form
   const upload = async (op, uploadPath, c) => {
     const rep = await c.js(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
@@ -183,14 +198,15 @@ async function walk(deps) {
     const left = ((plan && plan.left) || []).map((l) => l.ref).filter((r) => r && required.has(r))
       .concat(spent.map((f) => f.ref));
     const keyOf = new Map(fields.concat(spent).map((f) => [f.ref, fieldKey(f)]));
-    const fieldOf = new Map(fields.concat(spent).map((f) => [f.ref, f]));
     const suggest = new Map(((plan && plan.left) || []).filter((l) => l && l.ref && l.suggest).map((l) => [l.ref, String(l.suggest)]));
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
     for (const o of ops) if (!byRef.has(o.ref) && !done.has(o.ref)) byRef.set(o.ref, o);
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
     if (!refs.length) break;
-    if (!readDone) { readDone = true; trail("done", "read"); }
+    // the trail starts only when there is something to fill (an agent step's fill with nothing to
+    // do says nothing at all)
+    if (!readDone) { readDone = true; trail("step", "read"); trail("done", "read"); }
     // each field's section on the form (its heading or fieldset), else the page's own name
     const secOf = {};
     for (const c of ctxs) {
@@ -202,7 +218,7 @@ async function walk(deps) {
     let pageName = "";
     { const n = await js("window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", 2000); pageName = typeof n === "string" ? n : ""; }
     // "" when the form has no sections and no step name: the trail says "Page N" (in the app's language)
-    const secName = (ref) => String(secOf[ref] || "") || pageName;
+    const secName = (ref) => String(secOf[ref] || "");
     // what the site already put in the boxes we fill goes in one quick reset: the form looks empty,
     // then each box is filled once, in order (never a visible delete then type). A box an earlier
     // walk filled is not among them (left alone above, or empty).
@@ -247,21 +263,13 @@ async function walk(deps) {
       if (!op) {
         // the person's: only when it is still empty (a box the site filled is left as it is)
         asked.add(ref);
-        let note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
-        // (2026-12-02, U.S. Bank's Workday) a required LIST the plan saw and could not answer is the
-        // person's call as much as one whose two tries failed: handed over the same way, with the
-        // answer their saved material makes likely, so the finish after Autofill leaves it alone
-        // (a free-text box the plan left stays for the finish to draft)
-        const fo = fieldOf.get(ref);
-        if (!note && fo && keyOf.has(ref) && ((Array.isArray(fo.options) && fo.options.length) || /select|combo|radio/i.test(String(fo.type || "")))) {
-          const likely = suggest.get(ref) || (await cjs(`window.TailorAutofill.likelyAnswer ? window.TailorAutofill.likelyAnswer(${q(ref)}) : ""`, 2000)) || "";
-          note = { why: "This list is tricky for me", why_code: "list", suggest: String(likely || "").split(/\s+>\s+/).join(" \u2192 ").slice(0, 60) };
-          notes.set(keyOf.get(ref), note);
-          dbg("field \u201c" + String(w.label || "").slice(0, 40) + "\u201d: the plan had no answer, handed over");
-        }
+        // (2026-12-02, the owner: "don't leave similar questions to me by type, even if it's something
+        // the agent can answer") a field the plan left is NOT handed over: the finish after Autofill
+        // may still answer it. Only a field whose two tries failed carries a hand-over note.
+        const note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
         if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
-        secAt(secName(ref)).left++;
+        secAt(secName(ref), pageName).left++;
         // a field an earlier walk handed over: still the person's, with its note (the finish leaves it alone)
         if (note) out.notes.push(Object.assign({ label: w.label || "" }, note));
         if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
@@ -275,13 +283,13 @@ async function walk(deps) {
       out.order.push(ref);
       let missed = false;
       i++;
-      const here = secAt(secName(ref));
+      const here = secAt(secName(ref), pageName);
       await cjs(`window.TailorAutofill.flash(${q(ref)}, true)`, 2000);
       if (op.op === "upload") {
         await pt(op.from === "letter" ? "Uploading cover letter" : "Uploading resume");
         const u0 = out.uploaded;
         await upload(op, uploadPath, c);
-        if (out.uploaded > u0) here.filled++;
+        if (out.uploaded > u0) secFilled(here);
       } else {
         await pt("Clicking: " + name);
         await wait(t.move);
@@ -289,13 +297,17 @@ async function walk(deps) {
         const tf0 = Date.now();
         let t1ms = 0, t2ms = 0;
         const answer = String(op.text != null ? op.text : op.value != null ? op.value : "");
-        // try 1: the plan's own way (typed visibly; a list picked the way the plan says)
-        let took = false;
-        if (op.op === "fill" && op.text) {
+        // try 1: the plan's own way (typed visibly, or, for a list or a box that takes no typing,
+        // the engine's own pick: a list's choice clicked, level by level)
+        const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
+        let took = false, usedOps = false;
+        if (op.op === "fill" && op.text && !choice) {
           took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
-        } else {
+        }
+        if (!took && (op.op !== "fill" || choice || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)))) {
           const rep = await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
           took = !!(rep && rep.filled);
+          usedOps = true;
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
         t1ms = Date.now() - tf0;
@@ -307,16 +319,19 @@ async function walk(deps) {
           // box is never emptied first, nothing flashes): a text box's value set directly; a list
           // searched with the choice's own words, else walked with the keyboard
           const room = t.field - (Date.now() - tf0);
-          if (n < MAX_TRIES && room >= 800) {
+          // a list (or a box that is a list): its search or the keyboard; a text box: its value set
+          // directly, when the first try only typed
+          const second = op.op !== "fill" || choice ? "another" : !usedOps ? "ops" : "";
+          if (n < MAX_TRIES && room >= 800 && second) {
             const ms = Math.round(Math.min(room, 4000));
-            const r2 = op.op === "fill"
+            const r2 = second === "ops"
               ? await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000)
               : await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
             t2ms = Date.now() - tf0 - t1ms;
             took = !!(r2 && (r2.ok || r2.filled)) || (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
             if (!took) { n++; tries.set(k, n); }
-          }
+          } else if (n < MAX_TRIES && !second) { n = MAX_TRIES; tries.set(k, n); }   // no other way left: theirs
           if (!took) {
             missed = true;
             if (n >= MAX_TRIES) {
@@ -339,7 +354,7 @@ async function walk(deps) {
             }
           }
         }
-        if (took) { out.filled++; here.filled++; }
+        if (took) { out.filled++; secFilled(here); }
         dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
             + (took ? ", took" : missed ? ", handed over" : ", did not take") + ", " + (Date.now() - t0) + "ms in all");
       }
@@ -368,7 +383,7 @@ async function walk(deps) {
 function handNote(op, answer) {
   const list = op.op !== "fill";
   const pretty = String(answer || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
-  return { why: list ? "This list is tricky for me" : "This box won't take my answer", why_code: list ? "list" : "box",
+  return { why: list ? "I couldn't work this list" : "I couldn't fill this box", why_code: list ? "list" : "box",
            suggest: pretty && pretty.length <= 60 ? pretty : "" };
 }
 // The trail's words in English (the app says them in the person's language: fill_trail.js).

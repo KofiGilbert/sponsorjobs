@@ -2287,7 +2287,9 @@
   "trail.head": "Ich fülle die Bewerbung aus",
   "trail.headDone": "Seite ausgefüllt",
   "trail.gotIt": "Verstanden ✓ Weiter geht's.",
-  "fill.why.list": "Diese Liste ist schwierig für mich",
-  "fill.why.box": "Dieses Feld nimmt meine Antwort nicht an",
-  "fill.whyPick": "Wähle, was stimmt, z. B. {s}"
+  "fill.why.list": "Mit dieser Liste kam ich nicht zurecht",
+  "fill.why.box": "Dieses Feld konnte ich nicht ausfüllen",
+  "fill.whyPick": "Bitte wähle hier {s}",
+  "fill.whyEnter": "Bitte gib hier {s} ein",
+  "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt."
 }

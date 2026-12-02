@@ -220,7 +220,7 @@ def test_suggestions_only_for_acknowledgements_and_the_bar_names_the_same_item()
     assert res.suggest == {"k": "I acknowledge"}
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     # (2026-12-02) a field handed over after two tries adds its why and suggestion (needsNote)
-    assert "if (needs && g && g.label) return needsLine(needs, g.label) + needsNote(g);" in app and "onNeeds((d)" in app
+    assert "if (needs && g && g.label) return needsLineFor(needs, g.label, 0, g);" in app and "onNeeds((d)" in app
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     assert '"__sj_needs__"' in main and '"assist:needs"' in main
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")

@@ -2287,7 +2287,9 @@
   "trail.head": "Rellenando la solicitud",
   "trail.headDone": "Página rellenada",
   "trail.gotIt": "Entendido ✓ Sigo.",
-  "fill.why.list": "Esta lista me cuesta",
-  "fill.why.box": "Esta casilla no acepta mi respuesta",
-  "fill.whyPick": "Elige lo que sea cierto, p. ej. {s}"
+  "fill.why.list": "No pude usar esta lista",
+  "fill.why.box": "No pude rellenar esta casilla",
+  "fill.whyPick": "Elige {s} aquí, por favor",
+  "fill.whyEnter": "Escribe {s} aquí, por favor",
+  "fill.needsOneWhy": "Uno para ti: {q}. {why} Te lo he señalado."
 }
