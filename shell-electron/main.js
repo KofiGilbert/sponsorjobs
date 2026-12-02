@@ -13,7 +13,7 @@
  */
 const paneView = require("./pane_view");
 const orbView = require("./orb_view");
-const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen, safeStorage } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -30,6 +30,9 @@ const originGuard = require("./origin_guard");
 const jobIdentity = require("./job_identity");
 const popupPolicy = require("./popup_policy");
 const dropUpload = require("./drop_upload");
+const sessionKeepMod = require("./session_keep");
+const signinVault = require("./signin_vault");
+const signinAuto = require("./signin_auto");
 
 // TAILOR_PORT / TAILOR_CDP_PORT let the dev app (dev-start.sh) run beside the installed app, which
 // owns 57000. The installed app never sets them.
@@ -238,7 +241,9 @@ function paneShown() {
 
 function ensurePane() {
   if (pane) return pane;
-  pane = new WebContentsView();
+  // pane_preload.js: notices the person signing in on a job site (saved sign-ins, 2026-12-02).
+  // It runs in its own isolated world and gives the site nothing.
+  pane = new WebContentsView({ webPreferences: { preload: path.join(__dirname, "pane_preload.js") } });
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
@@ -375,6 +380,148 @@ function destroyPane() {
   try { if (win && !win.isDestroyed()) win.contentView.removeChildView(p); } catch (e) { /* window gone */ }
   try { if (!p.webContents.isDestroyed()) p.webContents.close(); } catch (e) { /* already closed */ }
   pushPaneState();
+}
+
+// ------------------------------------------------------------- job-site sign-ins (2026-12-02)
+// 1. Stay signed in across restarts (session_keep.js): the Browser's session-only cookies (the
+//    kind Workday signs in with) are kept encrypted in the user-data folder and put back before
+//    the pane loads anything. Never the app's own 127.0.0.1 cookie.
+// 2. Saved sign-ins (signin_vault.js), like a browser's password manager: the person signs in on a
+//    job site in the pane (pane_preload.js tells us), it worked, and the app saves it (no prompt);
+//    at that site's sign-in wall Autofill then signs in for them (signin_auto.js), once, and hands
+//    any captcha, code, verify-email step or wrong password to the person. The sign-in itself lives
+//    only here, in the main process: never the engine, the model, the broker, a log or the page's
+//    view (agent_view.js shows a password box's value as hidden).
+let sessionKeep = null, vault = null;
+function signinStores() {
+  if (vault) return;
+  const dir = app.getPath("userData");
+  sessionKeep = sessionKeepMod.createSessionKeep({ cookies: session.defaultSession.cookies, safe: safeStorage,
+    file: path.join(dir, "job-site-sessions.bin"), log: debugLine || undefined });
+  vault = signinVault.createVault({ safe: safeStorage, file: path.join(dir, "job-site-signins.bin") });
+}
+const hostOfUrl = (u) => { try { return new URL(u).hostname.toLowerCase(); } catch (e) { return ""; } };
+
+// --- 2a. the person's own sign-in, noticed in the pane: kept in memory until they answer
+const SIGNIN_WATCH_MS = 3 * 60 * 1000;          // a code or a verify step may take the person a while
+let _pendingSignin = null;                      // {host, username, password, at, timer, poll}
+let _autoSigninWc = null;                       // the pane while the app itself is typing a saved sign-in
+function wipePending() {
+  const p = _pendingSignin;
+  _pendingSignin = null;
+  if (!p) return;
+  clearTimeout(p.timer); clearInterval(p.poll);
+  p.password = ""; p.username = "";
+}
+ipcMain.onFrom("signins:attempt", (event) => !!pane && !pane.webContents.isDestroyed() && event.sender === pane.webContents
+  && (!event.senderFrame || !event.senderFrame.parent), (event, d) => {
+  if (!d || typeof d !== "object" || _autoSigninWc === event.sender) return;
+  signinStores();
+  const username = String(d.username || "").trim(), password = String(d.password || "");
+  const url = (event.senderFrame && event.senderFrame.url) || pane.webContents.getURL() || "";
+  const host = signinVault.hostKey(hostOfUrl(url));
+  if (!host || !username || !password || username.length > signinVault.MAX_USER || password.length > signinVault.MAX_PASS) return;
+  if (!/^https:/i.test(url)) return;                    // a sign-in sent over plain http is never kept
+  if (!vault.available()) return;
+  wipePending();
+  const p = { host, username, password, at: Date.now(), timer: null, poll: null };
+  _pendingSignin = p;
+  p.timer = setTimeout(() => { if (_pendingSignin === p) wipePending(); }, SIGNIN_WATCH_MS);
+  watchSigninResult(event.sender, p);
+});
+// Did it work? No password box, no code or verify step, twice in a row, on the same site.
+function watchSigninResult(wc, p) {
+  let gone = 0, busy = false;
+  p.poll = setInterval(async () => {
+    if (busy || _pendingSignin !== p) return;
+    if (!pane || pane.webContents !== wc || wc.isDestroyed()) { wipePending(); return; }
+    busy = true;
+    try {
+      const s = await fillKeys.capped(wc.executeJavaScript(signinAuto.STATE_JS, true).catch(() => null), 3000);
+      const v = signinAuto.verdict(s && s !== fillKeys.TIMED_OUT ? s : null, []);
+      const here = signinVault.hostKey(hostOfUrl(wc.getURL() || ""));
+      const sameSite = here === p.host || (here && here.split(".").slice(-2).join(".") === p.host.split(".").slice(-2).join("."));
+      gone = v === "gone" && sameSite ? gone + 1 : 0;
+      if (gone >= 2) { clearInterval(p.poll); signinWorked(p); }
+    } finally { busy = false; }
+  }, 1200);
+}
+// (2026-12-02, the owner: "I don't think we need to ask, just save it") a sign-in that worked is
+// saved by itself, with no prompt and no line (like the answers the app learns); a changed password
+// replaces the saved one. Settings > Applying lists them with Remove. The company the app knows for
+// the application on the page names it there and in any line (never the host when it is known).
+function signinWorked(p) {
+  signinStores();
+  if (_pendingSignin !== p) return;
+  _signinTries.delete(p.host);                 // their own sign-in: the next wall may try the saved one again
+  if (vault.same(p.host, p.username, p.password)) { vault.touch(p.host); wipePending(); return; }
+  const ok = vault.save(p.host, { username: p.username, password: p.password, site: companyNow() || vault.siteOf(p.host) });
+  if (debugLine) debugLine("sign-in on " + p.host + (ok ? " saved" : " not saved (no encryption)"));
+  wipePending();
+}
+// The company of the application in the pane (Autofill and the agent are told it), else "".
+const _companyOf = new Map();                  // record id -> company name
+function noteCompany(recordId, company) {
+  const c = String(company || "").trim();
+  if (recordId === undefined || recordId === null || recordId === "" || !c) return;
+  _companyOf.set(String(recordId), c.slice(0, 120));
+}
+function companyNow() {
+  const ctx = _appCtx || _lastCtx;
+  return ctx && ctx.recordId != null ? _companyOf.get(String(ctx.recordId)) || "" : "";
+}
+// Settings: the list (never a password), Remove, and "Sign out of all job sites"
+ipcMain.handle("signins:list", () => {
+  signinStores();
+  return { available: vault.available(), items: vault.list() };
+});
+ipcMain.handle("signins:remove", (_e, host) => { signinStores(); return { ok: vault.remove(host) }; });
+ipcMain.handle("signins:sign-out-all", async () => {
+  signinStores();
+  let origins = [];
+  try { origins = await sessionKeep.clearAll(); } catch (e) { origins = []; }
+  // the sites' own page storage too (a sign-in some sites keep there); never the app's own
+  for (const origin of origins) {
+    try { await session.defaultSession.clearStorageData({ origin, storages: ["localstorage", "indexdb", "serviceworkers", "cachestorage", "websql"] }); } catch (e) { /* fine */ }
+  }
+  try { await session.defaultSession.cookies.flushStore(); } catch (e) { /* fine */ }
+  _signinTries.clear();
+  if (pane && !pane.webContents.isDestroyed() && /^https?:/i.test(pane.webContents.getURL() || "")) { try { pane.webContents.reload(); } catch (e) { /* gone */ } }
+  return { ok: true, sites: origins.length };
+});
+
+// After a saved sign-in went through: the site's next page loaded and drawn.
+async function afterSavedSignin(wc) {
+  try { if (pane && pane.webContents === wc) await waitPaneLoad(8000); } catch (e) { /* gone */ }
+  await new Promise((r) => setTimeout(r, 800));
+}
+// --- 2b. at a sign-in wall: the saved sign-in, once. -> null (none saved, or tried a moment ago
+// and it worked: the wall is the person's), or {ok, why, site, again}
+const SIGNIN_TRY_MS = 10 * 60 * 1000;
+const _signinTries = new Map();                 // host -> {at, ok, why, site}
+async function savedSignin(wc, url) {
+  signinStores();
+  const host = signinVault.hostKey(hostOfUrl(url || (wc && wc.getURL()) || ""));
+  if (!wc || wc.isDestroyed() || !host || !vault.available() || !vault.has(host)) return null;
+  const last = _signinTries.get(host);
+  if (last && Date.now() - last.at < SIGNIN_TRY_MS) return last.ok ? null : Object.assign({}, last, { again: true });
+  const cred = vault.get(host);
+  if (!cred) return null;
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  _autoSigninWc = wc;
+  let r = null;
+  try { r = await signinAuto.signIn(inputDriver(wc), cred, { log: debugLine || undefined }); }
+  catch (e) { r = { ok: false, why: "typing" }; }
+  finally { release(); _autoSigninWc = null; cred.password = ""; }
+  const site = cred.site || "";
+  if (debugLine) debugLine("saved sign-in on " + host + ": " + (r.ok ? "signed in" : r.why));
+  // no sign-in form to fill (a verify-email page, a chooser): nothing was typed; the wall is the
+  // person's, as before, and the next real sign-in form may still be tried
+  if (!r.ok && r.why === "no-form") return null;
+  _signinTries.set(host, { at: Date.now(), ok: !!r.ok, why: r.why || "", site, host });
+  if (r.ok) vault.touch(host);
+  return { ok: !!r.ok, why: r.why || "", site, host };
 }
 
 async function createWindow() {
@@ -1504,8 +1651,16 @@ async function runAutoApplyOnPane(recordId, opts) {
     const page = opts.page || pageNumberFor(wc, recordId, await mainSignature(wc));
     const blocker = await wc.executeJavaScript("window.TailorAutofill.pageBlocker()", true);
     if (blocker === "auth") {                              // never fight an auth wall
+      // (2026-12-02) a sign-in the person saved for this site: signed in once, like a password
+      // manager, and this page is filled as usual. Anything else at the wall is theirs.
+      const si = !opts.signedIn && !opts.quietPane ? await savedSignin(wc, url) : null;
+      if (si && si.ok) {
+        sendProgress({ record_id: recordId || null, page, guide: true, signed_in: true, message: signinAuto.SIGNED_IN_LINE });
+        await afterSavedSignin(wc);
+        return runAutoApplyOnPane(recordId, Object.assign({}, opts, { signedIn: true, page: 0 }));
+      }
       sendProgress({ record_id: recordId || null, page, wall: "auth", filled: 0, left: [],
-                     message: wallMessage(page) });
+                     message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(page), signin_failed: !!si });
       if (!opts.fromWatch) {
         armPageWatch(wc, recordId, page - 1, await mainSignature(wc));
         if (_pageWatch) _pageWatch.wallSaid = true;      // already said above
@@ -1980,8 +2135,16 @@ function armPageWatch(wc, recordId, page, sig) {
       if (s.blocker === "auth") {
         if (!st.wallSaid) {
           st.wallSaid = true;
+          // (2026-12-02) the saved sign-in first; signed in, the next check fills the page after it
+          const si = await savedSignin(wc, wc.getURL() || "");
+          if (si && si.ok) {
+            sendProgress({ record_id: recordId || null, page: st.page + 1, guide: true, signed_in: true, message: signinAuto.SIGNED_IN_LINE });
+            await afterSavedSignin(wc);
+            st.wallSaid = false;
+            return;
+          }
           sendProgress({ record_id: recordId || null, page: st.page + 1, wall: "auth", filled: 0,
-                         left: [], message: wallMessage(st.page + 1) });
+                         left: [], message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(st.page + 1), signin_failed: !!si });
         }
         return;
       }
@@ -2253,6 +2416,7 @@ async function finishAfterAutofill(o, r) {
 const _finishMsg = new Map();        // record -> the finish run's last line, for the caller's note
 
 ipcMain.handle("assist:apply", async (_e, opts) => {
+  noteCompany(opts && opts.recordId, opts && opts.company);
   _fillBusy++;
   try { return await assistApply(opts); } finally { _fillBusy--; }
 });
@@ -2367,9 +2531,16 @@ const agent = createAgent({
   version: app.getVersion(),
   pointerSource,
   stopSuccessWatch: () => disarmSuccessWatch("agent"),          // the agent's own watch recorded the send
+  // (2026-12-02) a saved sign-in at a wall: {ok, why, site} or null. The agent never sees it.
+  savedSignin: async (wc, url) => {
+    const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
+    if (r && r.ok) await afterSavedSignin(wc && wc.__real ? wc.__real : wc);
+    return r;
+  },
 });
 ipcMain.handle("agent:run", async (_e, opts) => {
   const o = opts || {};
+  noteCompany(o.recordId, o.company);
   return agent.run(o.recordId, { url: o.url, resumePath: o.resumePath, lane: o.lane, autonomous: !!o.autonomous,
                                  company: o.company || "" });
 });
@@ -2740,11 +2911,28 @@ app.whenReady().then(async () => {
     return;
   }
   ensureBroker();         // best-effort, in the background; do not block the window on it
+  // job-site sign-ins kept from the last run, back in the Browser's session before it loads anything
+  try {
+    signinStores();
+    await Promise.race([sessionKeep.restore(), new Promise((r) => setTimeout(r, 3000))]);
+    sessionKeep.watch();
+  } catch (e) { /* the Browser starts signed out, as before */ }
   await createWindow();
   setTimeout(checkForUpdate, 5000);   // after the window is up; never delays launch
 });
 
 app.on("window-all-closed", () => app.quit());
+// The Browser's session-only cookies, saved once more on the way out (session_keep.js; they are
+// also saved a moment after every change, so a crash loses little). The quit waits at most 1.5 s.
+let _sessionsSaved = false;
+app.on("before-quit", (e) => {
+  if (_sessionsSaved || !sessionKeep || !sessionKeep.ready()) return;
+  e.preventDefault();
+  _sessionsSaved = true;
+  Promise.race([sessionKeep.save(), new Promise((r) => setTimeout(r, 1500))])
+    .catch(() => null)
+    .finally(() => { try { session.defaultSession.cookies.flushStore().catch(() => null); } catch (err) { /* fine */ } app.quit(); });
+});
 app.on("will-quit", () => {
   // Kill the WHOLE Python tree, not just the wrapper (the orphan-listener lesson).
   for (const child of [pyChild, brokerChild]) {
