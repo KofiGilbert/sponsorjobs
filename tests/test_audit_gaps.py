@@ -14,6 +14,7 @@ Made-up companies, sites and people.
 from __future__ import annotations
 
 import importlib
+import json
 import shutil
 import subprocess
 from pathlib import Path
@@ -309,6 +310,28 @@ def test_a_site_window_never_replaces_a_filled_form():
     assert 'kind: "popup"' in pane and '"did-create-window"' in pane
     brain = _src("autoapply/brain.py")
     assert "another service" in brain
+
+
+def test_a_job_sites_google_sign_in_opens_nowhere():
+    """Live 2026-12-01 (ZipRecruiter): the site's "Continue with Google" opened Google's sign-in in the
+    person's own Chrome and nothing brought them back. From the pane it now opens nowhere; the bar
+    says why and offers the email form or the job page in their own browser (popup_policy.js,
+    tests/js/test_popup_policy.js). The app's own sign-ins still open outside."""
+    main = _src("shell-electron/main.js")
+    pane = _between(main, "function ensurePane()", "\n}\n")
+    assert "idp: popupPolicy.idpOf(url)" in pane and 'if (act === "sso") { ssoGuard.window(url); return { action: "deny" }; }' in pane
+    assert 'wc.on("will-navigate", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });' in pane
+    assert 'wc.on("will-redirect", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });' in pane
+    assert 'ipcMain.on("pane:external", () => { ssoGuard.openJob(); });' in main
+    assert 'kind: "sso"' in main and "const opensInOwnBrowser = popupPolicy.opensInOwnBrowser;" in main
+    open_in_pane = _between(main, "function openInPane(url, fromAgent) {", "\n}\n")
+    assert "if (opensInOwnBrowser(url)) { shell.openExternal(url); return; }" in open_in_pane   # the app's own flows
+    said = _between(_src("ui/static/app.js"), "window.tailorShell.onSiteSaid((d) => {", "\n    });\n")
+    assert 'd.kind === "sso"' in said and "bb.ssoEmail" in said and "bb.ssoOpen" in said and "window.tailorShell.openExternal()" in said
+    for lang in ("en", "es", "pt", "fr", "de"):
+        loc = json.loads(_src(f"ui/static/locales/{lang}.json"))
+        assert all(loc.get(k) for k in ("bb.ssoLine", "bb.ssoLineAny", "bb.ssoEmail", "bb.ssoOpen")), lang
+        assert "{p}" in loc["bb.ssoLine"], lang
 
 
 def test_a_drop_only_box_gets_the_resume_in_sight():
