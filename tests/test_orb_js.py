@@ -111,6 +111,9 @@ def test_mood_reads_the_bar(bar, want):
     ({"mood": "working"}, "working"), ({"attention": True, "sleeping": True}, "attention"), ({"sleeping": True}, "sleeping"),
     ({"writing": True}, "writing"), ({"writing": True, "mood": "working"}, "writing"),
     ({"writing": True, "mood": "needs"}, "needs"), ({"writing": True, "celebrating": True}, "celebrating"),
+    # (2026-12-01) a form being filled is typing (the computer scene), above writing, below needs
+    ({"filling": True}, "typing"), ({"filling": True, "writing": True}, "typing"),
+    ({"filling": True, "mood": "needs"}, "needs"), ({"filling": True, "mood": "working"}, "typing"),
 ])
 def test_one_state_most_important_first(s, want):
     script = "const C=require(process.argv[1]);console.log(JSON.stringify(C.state(JSON.parse(process.argv[2]))))"

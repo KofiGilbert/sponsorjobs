@@ -105,11 +105,21 @@
   }
 
   // ---------------------------------------------------------------- the scenes (2026-11-30)
-  // Loops: rest, write, sleep. Once: getwork -> write, putaway -> rest, doze -> sleep, wake -> whatever is wanted.
+  // Loops: rest, write, type, sleep. Once: getwork -> write, putaway -> rest, getcomp -> type, putcomp -> rest,
+  // doze -> sleep, wake -> whatever is wanted.
+  // (2026-12-01, Kofi) two kinds of work: building a resume is WRITING (pen and board); Autofill and the apply
+  // agent filling a form is TYPING (he pulls up a small beige 90s computer and types). The app says which
+  // (data.work "type" or "write"); a switch between them puts the one away before getting the other out.
   // Busy (the app's "writing", "working" or "thinking" state): get to work once, then write. Idle for DOZE_MS with no
   // bubble and no pointer: doze, then sleep. A click (a "poke") while asleep wakes it and does
   // nothing else. Quiet hours (the app's "sleeping"): sleep. Every other state: rest.
-  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), putaway: $("#orbPutaway"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch") };
+  const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), putaway: $("#orbPutaway"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch"),
+              getcomp: $("#orbGetcomp"), type: $("#orbType"), putcomp: $("#orbPutcomp") };
+  // each kind of work: its get-out clip, its loop, its put-away clip
+  const WORK = { writing: { get: "getwork", loop: "write", put: "putaway" }, typing: { get: "getcomp", loop: "type", put: "putcomp" } };
+  const LOOP_OF = { write: "writing", type: "typing" };
+  const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);
+  const isWork = (w) => w === "writing" || w === "typing";
   const DOZE_MS = (window.__orbDozeMs | 0) || 90000;                        // tests may shorten it
   // (2026-11-30, Kofi) idle life: now and then, while resting, he unfolds an arm and scratches his head
   const SCRATCH_MIN = (window.__orbScratchMs | 0) || 25000, SCRATCH_SPREAD = 25000;
@@ -131,19 +141,20 @@
   }
   // (2026-12-01, Kofi) any busy state plays the work scene, not only resume writing: during an
   // application the agent's "working"/"thinking" left him resting with folded arms
-  const BUSY = new Set(["writing", "working", "thinking"]);
+  const BUSY = new Set(["writing", "working", "thinking", "typing"]);
+  const hasComputer = () => !!(V.getcomp && V.type && V.putcomp);
   function wanted() {
-    if (BUSY.has(data.state)) return "writing";
+    if (BUSY.has(data.state)) return (data.state === "typing" || data.work === "type") && hasComputer() ? "typing" : "writing";
     if (dozing || (data.state === "sleeping" && !poked)) return "sleeping";
     return "rest";
   }
   function update() {
     if (!ready) return;
-    if (cur === "getwork" || cur === "putaway" || cur === "doze" || cur === "wake") return;   // a one-shot clip finishes first
-    if (cur === "scratch" && wanted() !== "writing") return;                // a scratch finishes first (work interrupts it)
+    if (ONCE.has(cur)) return;                                              // a one-shot clip finishes first
+    if (cur === "scratch" && !isWork(wanted())) return;                     // a scratch finishes first (work interrupts it)
     const w = wanted();
-    if (w !== "writing" && cur === "write" && V.putaway) { putAwaySoon(); return; }   // the work ended: put away first
-    if (w === "writing") { if (cur !== "write") show(cur === "sleep" ? "wake" : "getwork"); }
+    if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }   // that work ended: put away first
+    if (isWork(w)) { if (cur !== WORK[w].loop) show(cur === "sleep" ? "wake" : WORK[w].get); }
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
     else if (cur !== "rest") show("rest");
@@ -155,19 +166,23 @@
   // finishes the writing pass: the clip starts only where writing.webm is in its first frame's pose (same
   // gaze, no tongue), so there is no jump; at most about 7.3 s after the work ends. PUT_AT: those moments
   // in writing.webm, in seconds (mid-loop poses differ in gaze or show the tongue, measured 2026-12-01).
+  // The typing loop (type.webm) starts and ends on the same frame (the computer key), so its put away
+  // (putcomp) starts cleanly at the loop's first or last quarter second.
   const PUT_AT = [[0, 0.26], [7.58, 99]];
+  const TYPE_AT = () => { const d = V.type && V.type.duration > 0 ? V.type.duration : 6; return [[0, 0.2], [d - 0.25, 99]]; };
   let putWait = false;
   function putAwaySoon() {
     if (putWait) return;
     putWait = true;
-    const v = V.write;
-    const go = () => { putWait = false; if (cur === "write" && wanted() !== "writing") show("putaway"); };
+    const loop = cur, work = LOOP_OF[loop], v = V[loop];
+    const at = loop === "type" ? TYPE_AT() : PUT_AT;
+    const go = () => { putWait = false; if (cur === loop && wanted() !== work) show(WORK[work].put); };
     const guard = setTimeout(go, 9000);                     // a hidden view may stop giving frames
     const tick = () => {
       if (!putWait) return;
-      if (cur !== "write" || wanted() === "writing") { putWait = false; clearTimeout(guard); return; }   // work came back
+      if (cur !== loop || wanted() === work) { putWait = false; clearTimeout(guard); return; }   // work came back
       const t = v.currentTime;
-      if (v.paused || PUT_AT.some(([a, b]) => t >= a && t <= b)) { clearTimeout(guard); go(); return; }
+      if (v.paused || at.some(([a, b]) => t >= a && t <= b)) { clearTimeout(guard); go(); return; }
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else setTimeout(tick, 40);
     };
     tick();
@@ -186,14 +201,18 @@
     dozeTimer = setTimeout(() => { dozing = true; update(); }, DOZE_MS);
   }
   function wakeUp() { dozing = false; poked = data.state === "sleeping"; update(); }
-  for (const k of ["getwork", "putaway", "doze", "wake"]) {
+  for (const k of ONCE) {
     if (V[k]) V[k].addEventListener("ended", () => {
       if (cur !== k) return;
-      if (k === "getwork" && wanted() === "writing") { show("write"); return; }
-      if (k === "getwork" && V.putaway) { show("putaway"); return; }   // the work ended mid get-to-work: same pose, put away
-      if (k === "putaway") {
-        if (wanted() === "writing") { show("getwork"); return; }       // work came back: same pose, get to work again
-        show("rest"); update(); return;                                // ends in the rest pose; update dozes if due
+      for (const [work, c] of Object.entries(WORK)) {
+        if (k === c.get) {
+          if (wanted() === work) { show(c.loop); return; }
+          if (V[c.put]) { show(c.put); return; }                       // the work ended mid get-out: same pose, put away
+        }
+        if (k === c.put) {
+          if (wanted() === work) { show(c.get); return; }              // work came back: same pose, get out again
+          show("rest"); update(); return;                              // ends in the rest pose; the other work or a doze follows
+        }
       }
       if (k === "doze" && wanted() === "sleeping") { show("sleep"); return; }
       cur = ""; update();
@@ -207,20 +226,23 @@
   });
   // (2026-12-01, Kofi) "the filling started before the orb grabbed its pen and board": Autofill asks
   // (orb_view.whenWriting) and waits for this before its first visible change. True once he is in
-  // the writing loop; false at once when there is nothing to wait for (no scenes, reduced motion);
-  // false after ms, or when the app has not called him busy within GRACE (it never will).
+  // the loop of the work wanted (typing at the computer during Autofill, writing for a resume);
+  // false at once when there is nothing to wait for (no scenes, reduced motion); false after ms, or
+  // when the app has not called him busy within GRACE (it never will).
   const GRACE = 1500;
-  window.__orbWhenWriting = (ms) => new Promise((resolve) => {
+  window.__orbWhenWorking = (ms) => new Promise((resolve) => {
     if (!ready || reduceMotion || !V.write || !V.getwork) { resolve(false); return; }
     const t0 = Date.now(), cap = Math.max(0, Number(ms) || 0);
     const tick = () => {
-      if (cur === "write") { resolve(true); return; }
-      const busy = wanted() === "writing" || cur === "getwork" || cur === "wake";
+      const w = wanted();
+      if (isWork(w) && cur === WORK[w].loop) { resolve(true); return; }
+      const busy = isWork(w) || ONCE.has(cur) && cur !== "doze";
       if (Date.now() - t0 >= cap || (!busy && Date.now() - t0 >= GRACE)) { resolve(false); return; }
       setTimeout(tick, 80);
     };
     tick();
   });
+  window.__orbWhenWriting = window.__orbWhenWorking;      // the shell's older name
   function scenesReady() {
     if (ready) return;
     ready = true; root.classList.add("has-scenes"); update(); report();
