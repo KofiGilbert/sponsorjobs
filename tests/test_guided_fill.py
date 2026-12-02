@@ -148,10 +148,13 @@ def test_the_status_line_stays_one_short_line_when_the_agent_stops():
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     g = app[app.index("  function guideSay(r) {"):]
     g = g[:g.index("\n  }\n")]
-    assert "const head = guideLine(r);" in g and "said" in g
+    assert "const head = stoppedWhy || guideLine(r);" in g and "said" in g
+    # (2026-12-01, NVIDIA) with nothing left for the person, a stop or pause says why on the line
+    # itself, never "Nothing new to fill here"; with fields left, the counts stay
+    assert "said && !needs && /^(stopped|parked|guide)$/" in g
     s = app[app.index("  function say(msg) {"):]
     s = s[:s.index("\n  }\n")]
-    assert "line.length > 80" in s and '"bb-fill-text is-one"' in s
+    assert "line.length > 80 && !m.whole" in s and 'm.whole ? "is-whole" : "is-one"' in s
 
 
 def test_the_state_question_in_its_longer_wordings():
@@ -195,7 +198,7 @@ def test_a_typed_acknowledgement_under_the_standing_consent():
 def test_the_agent_tries_the_boxes_left_for_the_person_before_a_needs_consent_stop():
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
     i = agent.index('done.reason === "needs-consent"')
-    block = agent[i:i + 2600]
+    block = agent[i:i + 4000]
     assert "retryAsked: true" in block and block.index("retryAsked: true") < block.index('stopped("needs-consent"')
     walk = (ROOT / "shell-electron" / "guided.js").read_text(encoding="utf-8")
     assert "asked.add(ref)" in walk and "!asked.has(f.ref)" in walk

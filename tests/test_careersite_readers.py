@@ -65,7 +65,7 @@ def test_generic_reader_finds_the_posting_on_the_real_page():
 def test_generic_reader_other_shape_and_no_posting():
     doc = {"props": {"pageProps": {"seo": {"title": "Careers", "description": "short blurb"},
            "job": {"jobTitle": "Data Engineer", "jobDescription": "<p>" + "Build pipelines. " * 30 + "</p>",
-                   "companyName": "Acme", "postedDate": "2026-10-01", "expirationDate": "2026-12-01",
+                   "companyName": "Acme", "postedDate": "2026-10-01", "expirationDate": "2099-12-01",
                    "location": {"city": "Austin", "state": "TX", "country": "US"},
                    "employmentType": "FULL_TIME", "requisitionId": "JR-9"}}}}
     page = f"<script id='__NEXT_DATA__' type='application/json'>{json.dumps(doc)}</script>"
