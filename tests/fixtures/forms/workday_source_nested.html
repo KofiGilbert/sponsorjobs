@@ -67,6 +67,9 @@
   const LABEL = qs.get("label") || "How Did You Hear About Us?";
   const DEAD = qs.get("dead") === "1";
   const BTN_ONLY = qs.get("btnonly") === "1";
+  // ?rowdead=1: a press on a row's edge does nothing, only one on its own words (promptOption) does
+  const ROW_DEAD = qs.get("rowdead") === "1";
+  const onWords = (e) => !ROW_DEAD || !!(e && e.target && e.target.closest && e.target.closest("[data-automation-id='promptOption']"));
   const BROWSE_DEAD = qs.get("browsedead") === "1";
   const UID = "e8eaa86a-1b3f-4078-a753-556582b00c09";
   const input = h("input", { enterkeyhint: "search", dir: "ltr", placeholder: "Search", "aria-invalid": "true",
@@ -92,7 +95,7 @@
     const row = h("div", { role: "option", "data-automation-id": "menuItem", "aria-label": c, "aria-selected": "false", tabindex: "-1",
                            "data-uxi-widget-type": "multiselectlistitem" },
                   [h("div", { "data-automation-id": "promptOption", "data-automation-label": c, text: c }), svg("wd-icon-chevron-right-small")]);
-    row.addEventListener("click", () => show(c));
+    row.addEventListener("click", (e) => { if (onWords(e)) show(c); });
     return row;
   }
   function leafRow(o, inCat) {
@@ -102,6 +105,7 @@
       [h("div", { "data-automation-id": "promptLeafNode" }, [h("div", { "data-automation-id": "checkboxPanel" }, [box]),
                                                              h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o })])]);
     row.addEventListener("click", (e) => {
+      if (!onWords(e)) return;
       leafClicks.push(o);
       if (DEAD || (BROWSE_DEAD && inCat)) return;
       if (chosen.includes(o)) return;

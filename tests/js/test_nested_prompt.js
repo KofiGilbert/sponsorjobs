@@ -133,7 +133,7 @@ test("the brain's pick: a category alone gives back its choices as paths; a path
 });
 
 // ---- the walk ----------------------------------------------------------------------------------
-async function walkOnce(page, mem, plans, source, said) {
+async function walkOnce(page, mem, plans, source, said, listRe) {
   const js = (e) => page.evaluate(`(async () => (${e}))()`);
   return guided.walk({
     say: said ? (x) => said.push(x) : undefined,
@@ -145,7 +145,7 @@ async function walkOnce(page, mem, plans, source, said) {
       for (const f of fields) {
         const lab = String(f.label || "").replace(/\s*\*\s*$/, "");
         if (want[lab]) ops.push({ ref: f.ref, op: "fill", text: want[lab] });
-        else if (HEAR.test(lab)) ops.push({ ref: f.ref, op: "select", text: source });
+        else if ((listRe || HEAR).test(lab)) ops.push({ ref: f.ref, op: "select", text: source });
         else left.push({ ref: f.ref, label: f.label });
       }
       return { ok: true, ops, left, cost: 0 };
@@ -168,23 +168,24 @@ test("the walk picks the choice under its category", async () => {
   await p.close();
 });
 
+// (a list that is not how-did-you-hear, answered by one choice's own name: its search is the second
+// way; how-did-you-hear and any "Category > Choice" path never use the search, test_readback.js)
 test("the walk: the first way fails, the second (the list's search) takes it; nothing emptied, the page not refilled", async () => {
-  const p = await open("?browsedead=1");
+  const p = await open("?browsedead=1&label=" + encodeURIComponent("Which event did you meet us at?"));
   await p.evaluate(POINTER);
   const plans = [], said = [];
   const mem = freshMem();
   const t0 = Date.now();
-  const out = await walkOnce(p, mem, plans, "Job Board > LinkedIn", said);
+  const out = await walkOnce(p, mem, plans, "GTC", said, /Which event/);
   const s = await state(p);
-  eq(s.value, ["LinkedIn"], "picked by the second way"); eq(s.said, "1 item selected"); eq(s.open, false, "closed");
-  assert(s.opened.includes("Job Board"), "the first way went into the group " + JSON.stringify(s.opened));
+  eq(s.value, ["GTC"], "picked by the second way"); eq(s.said, "1 item selected"); eq(s.open, false, "closed");
   assert((await p.evaluate("fxSearches()")) >= 1, "the second way searched the list");
   eq(await p.evaluate("fxNames()"), ["Avery", "Example"], "the names stand");
   eq(await p.evaluate("fxClears()"), 0, "no box was ever emptied");
   eq(plans.length, 1, "the page was planned (and filled) once, never again for one field");
   eq(out.needs, [], "nothing left for the person"); eq(out.notes, []);
   eq(out.filled, 3, "three filled " + JSON.stringify(out));
-  eq(mem.tries.get(guided.fieldKey({ label: "How Did You Hear About Us?", type: "select" })), 1, "one failed try counted");
+  eq(mem.tries.get(guided.fieldKey({ label: "Which event did you meet us at?", type: "select" })), 1, "one failed try counted");
   assert(Date.now() - t0 < 25000, "inside the walk's time");
   // the trail: read, the page's section, check; never a line per field
   const tr = said.filter((x) => x.trail).map((x) => x.trail.op + " " + x.trail.kind + (x.trail.name ? " " + x.trail.name : ""));

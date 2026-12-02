@@ -78,3 +78,15 @@ def test_a_saved_answer_wins_over_common_sense():
     res = plan_known([FormField("h", "How Did You Hear About Us?", "select", options=USB, required=True)],
                      KnownContext(library=Lib(), job_source="linkedin"))
     assert [a.value for a in res.actions] == ["Job Boards > Glassdoor"]
+
+
+def test_one_run_per_pane_in_the_shell_and_the_app():
+    """(2026-12-02, U.S. Bank: a page-watch walk and the person's Autofill walked the same page at
+    once and truncated the address and the phone)"""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "alive: () => !wc.isDestroyed() && run === _walkRun," in main
+    assert 'return { ok: false, reason: "superseded", page };' in main
+    assert 'if (report && report.reason === "superseded") return report;' in main
+    assert "agent.stop();" in main[main.index("async function assistApply(opts) {"):][:1200]   # a new Autofill ends the old finish
+    assert "return ++FILL_RUN;" in app and "const myRun = fillRunStart();" in app and 'if (r && (r.stale || r.reason === "superseded")) return;' in app

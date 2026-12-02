@@ -83,7 +83,9 @@ const q = (v) => JSON.stringify(v);
 // engine (its searchRoots). Nothing is ever submitted or filled out of sight.
 const MAX_TRIES = 2;
 // The plan's origins that are the person's own material (a value from them may correct a choice).
-const GROUNDED = /^(profile|history|resume|library|workauth|eeo|eeo_decline|derived|tracker|you|saved_answer)$/;
+// Only a FACT from the person's own profile may correct an answer already in a choice (a saved
+// answer to another application's question, or common sense, never overrides their draft).
+const GROUNDED = /^(profile|history|resume|workauth|derived|tracker)$/;
 // A field's key for ``tries``: its words and kind (a ref does not survive a reload).
 const fieldKey = (f) => String((f && f.label) || "").replace(/\s+/g, " ").trim().toLowerCase() + "|" + String((f && f.type) || "");
 
@@ -100,9 +102,14 @@ async function walk(deps) {
     try { deps.say({ trail: tr, message: trailWords(tr) }); } catch (e) { /* the trail never stops the walk */ }
   };
   const wait = deps.wait || ((ms) => new Promise((r) => setTimeout(r, ms)));
-  const js = deps.js;
+  // (2026-12-02, U.S. Bank: two walks at once truncated the address and the phone) a walk that is
+  // no longer the page's one (deps.alive false: a new Autofill, the next run) never touches the
+  // page again: every call it would make is dropped
+  const live = () => !deps.alive || deps.alive();
+  const js = (e, ms) => (live() ? deps.js(e, ms) : Promise.resolve(null));
   const top = { prefix: "", js, top: true };
-  const frames = (deps.frames || []).filter((f) => f && f.prefix && typeof f.js === "function");
+  const frames = (deps.frames || []).filter((f) => f && f.prefix && typeof f.js === "function")
+    .map((f) => Object.assign({}, f, { js: (e, ms) => (live() ? f.js(e, ms) : Promise.resolve(null)) }));
   const ctxs = [top, ...frames];
   const ctxOf = (ref) => frames.find((f) => String(ref || "").startsWith(f.prefix)) || top;
   const done = deps.done || new Set();
@@ -319,6 +326,8 @@ async function walk(deps) {
         // the engine's own pick: a list's choice clicked, level by level)
         const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
         let took = false, usedOps = false, wrong = "";
+        // what it held before the tries: a value that was already there is never undone by them
+        const pre = op.op === "fill" && !choice ? "" : String((await cjs(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(ref)}) : ""`, 2000)) || "");
         // (2026-12-02, U.S. Bank: "previously worked here" was left on Yes while the log said "took")
         // the READ-BACK after every try: a choice counts only when the field shows the answer meant;
         // anything else it shows is undone at once (the meant one picked, else the field cleared)
@@ -326,7 +335,8 @@ async function walk(deps) {
           if (op.op === "fill" && !choice) return (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
           const m = await cjs(`window.TailorAutofill.answerMatches(${q(ref)}, ${q(answer)})`, 2000);
           if (m && m.ok) return true;
-          if (m && m.actual) {
+          // undone only when the try put a DIFFERENT answer there (never the value it found)
+          if (m && m.actual && m.actual !== pre) {
             const u = await cjs(`window.TailorAutofill.undoAnswer(${q(ref)}, ${q(answer)})`, 6000);
             dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: it showed \u201c" + String(m.actual).slice(0, 30) + "\u201d, not the answer: " + ((u && u.state) || "?"));
             if (u && u.state === "fixed") return true;
@@ -412,6 +422,7 @@ async function walk(deps) {
   // page moves); the run's end puts it where the person acts (guideEnd)
   await js("window.TailorPointer && window.TailorPointer.hide()", 2000);
   out.frames = frames.length;
+  if (!live()) out.superseded = true;
   return out;
 }
 

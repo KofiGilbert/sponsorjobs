@@ -1287,8 +1287,13 @@ function walkSeen(pkey) {
   if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
   return w;
 }
+// (2026-12-02, U.S. Bank: a page-watch walk and the person's Autofill walked the same page at once,
+// truncating "5035 S " and "6302051") ONE walk per pane: a new one supersedes the one before, which
+// stops touching the page at once (guided.js drops its calls) and reports nothing.
+let _walkRun = 0;
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
   const pkey = finishRules.planKey(recordId, url);
+  const run = ++_walkRun;
   const seen = walkSeen(pkey);
   return guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
@@ -1300,7 +1305,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     page,
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
-    alive: () => !wc.isDestroyed(),
+    alive: () => !wc.isDestroyed() && run === _walkRun,
     ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
@@ -1328,7 +1333,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
       }
       const n = await cdpUploadFiles(wc, refs, pathOf, seen); return { n, seen };
     },
-    say,
+    say: (t) => { if (run === _walkRun) say(t); },
   });
 }
 
@@ -1595,6 +1600,12 @@ async function runAutoApplyOnPane(recordId, opts) {
       if (fr) walkFrames = await prepareWalkFrames(fr);
       walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr);
       lap("walk", "filling the page");
+      // a newer walk took the page over: this run is over, it says and does nothing more
+      if (walked && walked.superseded) {
+        if (fr) { try { fr.close(); } catch (e) { /* gone */ } fr = null; }
+        console.log("[walk] superseded by a newer fill of the page: this run ends here");
+        return { ok: false, reason: "superseded", page };
+      }
     }
     // (2026-11-26) a guided fill whose walk could not run (no pointer) fills nothing in frames: a
     // frame's form is never filled out of sight
@@ -2092,6 +2103,7 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
+  if (report && report.reason === "superseded") return report;       // a newer fill has the page
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   // the pages the agent reached are this application's too
@@ -2298,6 +2310,13 @@ ipcMain.handle("assist:apply", async (_e, opts) => {
 async function assistApply(opts) {
   // an Autofill the agent may finish never clicks the site's Submit, whatever else it says
   if (opts && opts.finish) opts = Object.assign({}, opts, { submit: false });
+  // (2026-12-02, U.S. Bank) ONE run per pane: a new Autofill ends whatever is still working on the
+  // page (an earlier finish run is stopped; an earlier walk is superseded by this one's)
+  if (agent.busy()) {
+    console.log("[fill] a new Autofill: the finish still running is stopped");
+    agent.stop();
+    for (let i = 0; i < 40 && agent.busy(); i++) await new Promise((r) => setTimeout(r, 100));
+  }
   const { url, recordId, resumePath, submit, here } = opts || {};
   let startUrl = url || "";
   if (here) {

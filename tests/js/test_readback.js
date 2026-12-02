@@ -170,6 +170,77 @@ test("a pick that never takes on the prompt: no wrong pill is ever left, and it 
   await p.close();
 });
 
+test("the prompt's second way presses the category's own words, then the choice under it (never its search)", async () => {
+  const p = await open(usb("&rowdead=1"));
+  const m = mem();
+  const out = await walk(p, m, { "how did you hear": "Job Boards > Other" }, "common_sense");
+  const s = await state(p);
+  eq(s.value, ["Other"], "picked on the second way"); eq(s.said, "1 item selected");
+  // and the second way on its own: the category by its words, then its Other, no search
+  await p.evaluate("(() => { const d = document.querySelector(\"[data-automation-id='DELETE_charm']\"); d && d.click(); })()");
+  eq((await state(p)).value, [], "cleared for the second way");
+  const f = (await p.evaluate(() => window.TailorAutofill.extractForm({}))).find((x) => HEAR.test(x.label));
+  const r = await p.evaluate((ref) => window.TailorAutofill.pickAnotherWay(ref, "Job Boards", { budgetMs: 5000 }), f.ref);
+  eq([r.ok, (await state(p)).value], [true, ["Other"]], JSON.stringify(r));
+  eq(await p.evaluate("fxSearches()"), 0, "never its search");
+  eq(out.notes, [], "not handed over");
+  await p.close();
+});
+
+// ---- the same answer in other words is never called wrong, and never cleared ------------------
+test("the read-back's equivalence table", async () => {
+  const p = await open(RADIO);
+  const rows = [["united states of america", "United States", true], ["USA", "United States of America", true],
+                ["Illinois", "IL", true], ["il", "Illinois", true], ["United States of America (+1)", "+1", true],
+                ["United States of America (+1)", "United States", true], ["(630) 205-1184", "6302051184", true],
+                ["+1 630-205-1184", "(630) 205-1184", true], ["Yes", "No", false], ["No", "Not sure", false],
+                ["Career Builder", "Job Boards > Other", false], ["Texas", "IL", false]];
+  const got = await p.evaluate((rs) => rs.map(([a, b]) => window.TailorAutofill.sameMeaning(a, b)), rows);
+  eq(got, rows.map((r) => r[2]), JSON.stringify(rows.map((r, i) => [r[0], r[1], got[i]])));
+  await p.close();
+});
+
+test("values already in the form that say the plan's answer in other words: left exactly as they are", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form><label for="c">Country</label><select id="c"><option value="">Select One</option><option>Canada</option><option selected>United States of America</option></select>
+    <label for="s">State</label><select id="s"><option value="">Select One</option><option selected>Illinois</option><option>Texas</option></select>
+    <label for="pc">Country Phone Code</label><select id="pc"><option value="">Select One</option><option selected>United States of America (+1)</option><option>Canada (+1)</option></select></form>
+    <script>window.changes = 0; document.addEventListener("change", () => window.changes++, true); document.addEventListener("input", () => window.changes++, true);</script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const out = await walk(p, mem(), { "^Country$": "United States", "^State$": "IL", "Phone Code": "+1" }, "profile");
+  eq(await p.evaluate("[c.value, s.value, pc.value]"), ["United States of America", "Illinois", "United States of America (+1)"], "untouched");
+  eq(await p.evaluate("window.changes"), 0, "not one change event");
+  eq(out.needs, [], "nothing for the person"); eq(out.notes, [], "nothing handed over");
+  await p.close();
+});
+
+// ---- one walk per pane: a second Autofill while the first still walks (main.js guidedWalk) ---------
+test("two Autofill presses in a row: the first walk stops touching the page, the second fills it whole", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form><label for="a">Address Line 1</label><input id="a"><label for="ph">Phone Number</label><input id="ph">
+    <label for="ci">City</label><input id="ci"></form>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  let token = 0;
+  const start = () => {
+    const run = ++token;
+    const js = (e) => p.evaluate(`(async () => (${e}))()`);
+    return guided.walk({
+      js, alive: () => run === token, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+      plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill",
+        text: /Address/.test(f.label) ? "5035 S Example Ave" : /Phone/.test(f.label) ? "6302051184" : "Chicago" })) }),
+      upload: async () => ({ n: 0, seen: [] }), timing: { min: 50, move: 20, scroll: 0, needs: 0, perChar: 40 },
+    });
+  };
+  const first = start();
+  await new Promise((r) => setTimeout(r, 400));             // the first is typing the address
+  const second = start();
+  const [a, b] = await Promise.all([first, second]);
+  eq(a.superseded, true, "the first knows it was replaced");
+  assert(!b.superseded, "the second is the page's walk");
+  eq(await p.evaluate("[a.value, ph.value, ci.value]"), ["5035 S Example Ave", "6302051184", "Chicago"], "nothing truncated");
+  await p.close();
+});
+
 (async () => {
   browser = await chromium.launch();
   let passed = 0, failed = 0;

@@ -1236,12 +1236,15 @@
     // the whole Autofill is the app's own: its navigations (opening the job, the country read)
     // never let the application go
     FILL_BUSY++;
-    TRAIL_CLOSED = false;                  // a new fill: a new trail
+    const myRun = fillRunStart();          // a new trail; a stale run's late answer never shows
     // (2026-12-01, Kofi) the Orb gets to work the moment Autofill is pressed (the shell's walk waits
     // for his pen to be on the board before its first visible change), and puts it away at the end
     // (2026-12-01, Kofi) filling a form is TYPING: he pulls up his 90s computer (resume building keeps the board)
     if (typeof orbFilling === "function") orbFilling(+1);
-    try { return await applyInPaneRun(opts); } finally {
+    try {
+      const res = await applyInPaneRun(opts);
+      return myRun === FILL_RUN ? res : Object.assign({}, res || {}, { stale: true });
+    } finally {
       FILL_BUSY--; if (typeof orbFilling === "function") orbFilling(-1);
       // (2026-12-02) a fill whose last line never came: its trail does not stay up
       setTimeout(() => { if (FILL_TRAIL && FILL_TRAIL.active() && !FILL_BUSY && !FILL_TRAIL.ending()) { trailChatEnd(); FILL_TRAIL.end(null); } }, 4000);
@@ -1490,6 +1493,7 @@
   }) : null;
   var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
   var TRAIL_CLOSED = false;              // the fill's end line is up: its trail is over
+  var FILL_RUN = 0;                      // the newest Autofill run (an older one's result is stale)
   var TRAIL_PAGE = 0;                    // the page the trail is about
   var AGENT_LIVE = false;                // the finish after Autofill is running (its end comes after it)
   var AGENT_TRAIL_PREV = null;           // the agent's step on the trail now: its key and past words
@@ -1731,7 +1735,16 @@
       say(Object.assign(GUIDE_MSG(), { line: needsLineFor(d.n, d.label || "", d.i, d) }, note ? { whole: true } : {}));
     });
   }
+  // (2026-12-02, U.S. Bank) a new Autofill run: a new trail, the last run's line goes, and a late
+  // answer of an earlier run never shows over this one (guideSay drops a stale result)
+  function fillRunStart() {
+    TRAIL_CLOSED = false;
+    if (FILL_TRAIL) FILL_TRAIL.reset();
+    try { sayNow(null); } catch { /* the bar is optional */ }
+    return ++FILL_RUN;
+  }
   function guideSay(r) {
+    if (r && (r.stale || r.reason === "superseded")) return;    // an earlier run's late answer
     TRAIL_CLOSED = true; AGENT_LIVE = false;
     if (!r || r.reason === "email-step") return;      // the email-first step said its own line
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }

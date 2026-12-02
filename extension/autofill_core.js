@@ -3345,9 +3345,12 @@ function qsaSafe(sel, root) {
   // read (the plan decides the answer; this only orders what is read first).
   let _hints = {};
   function setHints(h) { _hints = Object.assign({}, h || {}); return true; }
+  // ``_innerClick``: the second way presses a row's own words (Workday's promptOption) instead
+  let _innerClick = false;
   function clickRow(o) {
     try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
-    fire(o, "mouseover"); fire(o, "mousemove"); press(o);
+    const t = _innerClick ? (qsaSafe("[data-automation-id='promptOption']", o)[0] || o) : o;
+    fire(t, "mouseover"); fire(t, "mousemove"); press(t);
   }
   async function stuckOn(el, o, ms) {
     const label = optionText(o), had = promptPicked(el), until = Date.now() + ms;
@@ -3508,9 +3511,23 @@ function qsaSafe(sel, root) {
     const leaf = parts.length >= 2 ? parts[parts.length - 1] : words;
     let r = { ok: false, why: "no-match" };
     try {
-      const box = searchBoxOf(el);
-      if (box) r = await searchPick(el, box, leaf, left);
-      if (!r.ok && left(1) && !refHolds(ref)) r = await keyPick(el, parts.length >= 2 ? parts : [words], left);
+      if (parts.length >= 2 || isHeardLabel(widgetLabel(el))) {
+        // (2026-12-02, U.S. Bank) a list of categories: never its search (the words "job board"
+        // matched a SECOND-level board, Career Builder): the category clicked by its own words,
+        // then the choice under it
+        _innerClick = true;
+        try {
+          await openCombo(el);
+          const top = await settledOptions(el, left(1500));
+          // a category alone: it, then its own choice by common sense ("" = its Other), or just it
+          // when nothing opens under it
+          r = top.length ? await pathPick(el, parts.length >= 2 ? parts : [words, ""], left, top) : { ok: false, why: "no-list" };
+        } finally { _innerClick = false; }
+      } else {
+        const box = searchBoxOf(el);
+        if (box) r = await searchPick(el, box, leaf, left);
+        if (!r.ok && left(1) && !refHolds(ref)) r = await keyPick(el, parts.length >= 2 ? parts : [words], left);
+      }
     } catch (e) { r = { ok: false, why: "error" }; }
     try { await closeCombo(el); } catch (e) { /* fine */ }
     if (r.ok || refHolds(ref)) { markFilled(controlOf(el)); return Object.assign({ how: "keys" }, r, { ok: true }); }
@@ -3568,6 +3585,29 @@ function qsaSafe(sel, root) {
     }
     return String(el.value || "").trim();
   }
+  // (2026-12-02, U.S. Bank: "united states of america" was called wrong for "United States", and
+  // the correct phone code was cleared) The same answer in other words: case, spacing and marks
+  // aside; one inside the other; a country's names (US = USA = United States of America); a dial
+  // code's forms (+1 = "United States of America (+1)"); a state's name or code (IL = Illinois);
+  // a phone number's formatting ((630) 205-1184 = 6302051184).
+  function sameMeaning(a, b) {
+    const x = canon(a), y = canon(b);
+    if (!x || !y) return false;
+    if (x === y || sameLoose(a, b)) return true;
+    const tx = x.split(" "), ty = y.split(" ");
+    const within = (p, q) => p.length && p.every((w) => q.includes(w));
+    if (within(tx, ty) || within(ty, tx)) return true;
+    const vx = variants(a), vy = variants(b);
+    if (vx.some((v) => vy.includes(v))) return true;
+    // a country beside its dial code: "United States of America (+1)" holds "United States"
+    const plain = (t) => canon(String(t).replace(/\(?\+\d{1,4}\)?/g, " "));
+    if (plain(a) && plain(b) && (plain(a) !== x || plain(b) !== y) && sameMeaning(plain(a), plain(b))) return true;
+    const code = (t) => (/\+\s?(\d{1,4})\b/.exec(String(t)) || [])[1] || "";
+    if (code(a) && code(a) === code(b)) return true;
+    const dx = String(a).replace(/\D+/g, ""), dy = String(b).replace(/\D+/g, "");
+    if (dx.length >= 7 && dy.length >= 7 && (dx.endsWith(dy) || dy.endsWith(dx))) return true;
+    return false;
+  }
   // {ok, actual}: does the field hold the answer meant? A list's pick under a category ("Job
   // Boards" -> its "Other") is that answer; a path ("Job Boards > Other") is its last part. A box's
   // text the site formatted (a phone's dashes) is the same text.
@@ -3579,7 +3619,7 @@ function qsaSafe(sel, root) {
     const parts = splitPath(want);
     const leaf = parts.length >= 2 ? parts[parts.length - 1] : want;
     const pills = actual.split(/,\s*/);
-    const one = (a) => sameLoose(a, want) || sameLoose(a, leaf);
+    const one = (a) => sameMeaning(a, want) || sameMeaning(a, leaf);
     let ok = pills.some(one) || one(actual);
     if (!ok && el && parts.length < 2) {
       // the category alone was meant: the choice the engine picked under it is that answer
@@ -6496,6 +6536,6 @@ function qsaSafe(sel, root) {
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
-    readAnswer, answerMatches, undoAnswer, personChose,
+    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning,
   };
 })();
