@@ -415,6 +415,32 @@ function reviewDiff(before, after) {
 const QUIET_READ = "(window.__tailorQuiet ? Date.now() - window.__tailorQuiet.at : 0) + '|' + document.readyState"
   + " + '|' + ([...document.querySelectorAll(\"[aria-busy='true'], [role='progressbar'], [data-automation-id='loadingIndicator'], [data-automation-id*='spinner' i]\")]"
   + ".some((e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; }) ? 'busy' : '')";
+// (2026-12-01, U.S. Bank on Workday) The page as it stands, read in the page itself, with no
+// view and no engine script (a page that just loaded has neither): "sj-now|<wall>|<fields>|<dialog>".
+//   wall    a sign-in or create-account form on screen: a shown password box, or Workday's own
+//           form by its automation ids (signInContent holds both its Sign In dialog and its
+//           Create Account page; checked on usbank.wd1.myworkdayjobs.com, 2026-12-01)
+//   fields  shown application boxes (text, list, text area), password boxes left out
+//   dialog  the open dialogs' size ("" when none), to tell a dialog the click opened
+const PAGE_NOW_JS = `(() => { /*sj-now*/
+  const shown = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; } };
+  const any = (sel) => { for (const e of document.querySelectorAll(sel)) if (shown(e)) return true; return false; };
+  const wall = any("input[type=password]") || any("[data-automation-id='signInContent'], [data-automation-id='signInFormo'], "
+    + "[data-automation-id='signInSubmitButton'], [data-automation-id='createAccountSubmitButton']");
+  let fields = 0;
+  for (const e of document.querySelectorAll("input:not([type=hidden]):not([type=password]):not([type=submit]):not([type=button]):not([type=search]), select, textarea")) {
+    if (shown(e) && ++fields >= 2) break;
+  }
+  const ds = [...document.querySelectorAll("[role=dialog], [role=alertdialog], dialog[open], [aria-modal=true]")].filter(shown);
+  const dialog = ds.length ? ds.length + ":" + ds.map((d) => (d.innerText || "").length + "/" + d.querySelectorAll("*").length).join(",") : "";
+  return "sj-now|" + (wall ? "wall" : "") + "|" + fields + "|" + dialog;
+})()`;
+// The longest wait for the pane's load after a navigation that is no new main-frame document.
+const SAME_DOC_LOAD_MS = 1500;
+// A new dialog that holds still this many polls (150 ms apart) ends a settle.
+const DIALOG_STILL = 2;
+// After a navigation in an Autofill-only run: how long the new page is watched for a sign-in wall.
+const WALL_NAV_MS = Number(process.env.SJ_AGENT_WALL_NAV_MS) || 3000;
 // A page that is still saving or loading after a click (Workday's spinner after Next or after a
 // resume upload, aria-busy, a progress bar) is waited for this much longer, once, before the next
 // step reads it: a read in the middle showed "Next is disabled" and cost steps (Uline 2026-11-16).
@@ -668,24 +694,77 @@ function createAgent(deps) {
   // Wait for the page to settle after an action: a navigation finished, or no DOM change for
   // SETTLE_QUIET_MS, or the cap. Returns which one fired. (browser-use has no such wait; a flat
   // nap is why the Workday page once looked blank.)
-  async function settle(wc, urlBefore) {
+  //
+  // ``o.wall`` (Autofill only, 2026-12-01 U.S. Bank): a sign-in or create-account wall on screen
+  // ends the wait at once ("wall"), and after a navigation the new page is watched for one up
+  // to WALL_NAV_MS (Workday draws its Create Account form ~2 s after Apply Manually) unless the
+  // application's own fields come first. ``o.dialogBefore``: the open dialogs before the click
+  // (dialogSig); a NEW dialog that holds still for DIALOG_STILL polls ends the wait too
+  // ("dialog"). Workday's "Start Your Application" chooser came up in 0.4 s, but the page kept
+  // changing under it, so the quiet rule waited out the whole 8 s cap.
+  async function settle(wc, urlBefore, o) {
+    o = o || {};
     const t0 = Date.now();
-    let navigated = false;
-    const onNav = () => { navigated = true; };
+    let navigated = false, crossDoc = false;
+    // A new document in the main frame is waited for (up to the cap); a frame of the page, or the
+    // page's own route change, is not a new page to load: the pane's load wait only ends on the
+    // main frame's, so a frame that loads under a dialog (Workday's "Apply With LinkedIn" in its
+    // chooser) held every such settle for the whole 8 s cap (2026-12-01, U.S. Bank).
+    const onNav = (d, _url, inPlace, mainFrame) => {
+      navigated = true;
+      const main = d && typeof d.isMainFrame === "boolean" ? d.isMainFrame : mainFrame !== false;
+      const same = d && typeof d.isSameDocument === "boolean" ? d.isSameDocument : !!inPlace;
+      if (main && !same) crossDoc = true;
+    };
     wc.on("did-start-navigation", onNav);
     let cap = SETTLE_CAP_MS;
+    let lastDialog = "", still = 0;
     try {
       while (Date.now() - t0 < cap) {
         await delay(150);
         if (wc.isDestroyed()) return "gone";
         if (navigated || (wc.getURL() || "") !== urlBefore) {
-          try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* cap below */ }
+          if (crossDoc) {
+            try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* cap below */ }
+          } else {
+            // the page's own frames still loading: a short wait, ended early by the dialog the
+            // click opened or (Autofill only) a sign-in wall
+            const t2 = Date.now();
+            while (Date.now() - t2 < SAME_DOC_LOAD_MS && !wc.isDestroyed() && typeof wc.isLoading === "function" && wc.isLoading()) {
+              if (o.wall || o.dialogBefore !== undefined) {
+                const p = await pageNow(wc);
+                if (o.wall && p.wall) return "wall";
+                if (o.dialogBefore !== undefined && p.dialog && p.dialog !== o.dialogBefore) break;
+              }
+              await delay(150);
+            }
+          }
           await delay(400);                                   // let the SPA hydrate
+          if (o.wall) {
+            const t1 = Date.now();
+            for (;;) {
+              const p = await pageNow(wc);
+              if (p.wall) return "wall";
+              // the application's own fields, or a dialog the click opened: something to read
+              if (p.fields >= 2 || (o.dialogBefore !== undefined && p.dialog && p.dialog !== o.dialogBefore)) break;
+              if (Date.now() - t1 >= WALL_NAV_MS || wc.isDestroyed()) break;
+              await delay(150);
+            }
+          }
           return "navigated";
         }
         let q = "";
         try { q = await guard((wc.__real || wc).executeJavaScript(QUIET_READ, true), 3000, "quiet", { nav: true }); } catch (e) { continue; }
         const [since, state, busy] = String(q).split("|");
+        if (o.wall || o.dialogBefore !== undefined) {
+          const p = await pageNow(wc);
+          if (o.wall && p.wall) return "wall";
+          if (o.dialogBefore !== undefined && p.dialog && p.dialog !== o.dialogBefore && !busy) {
+            still = p.dialog === lastDialog ? still + 1 : 0;
+            lastDialog = p.dialog;
+            if (still >= DIALOG_STILL) return "dialog";
+          } else { still = 0; lastDialog = ""; }
+        }
         if (busy && cap === SETTLE_CAP_MS) cap = Math.max(cap, Date.now() - t0 + SETTLE_BUSY_MS);
         if (state === "complete" && Number(since) >= SETTLE_QUIET_MS && Date.now() - t0 > 300 && !busy) return "quiet";
       }
@@ -694,6 +773,16 @@ function createAgent(deps) {
       try { wc.removeListener("did-start-navigation", onNav); } catch (e) { /* gone */ }
     }
   }
+
+  // The page as it stands, read in the page itself: {wall, dialog, fields} (PAGE_NOW_JS). A
+  // page that cannot be read (navigating) is nothing yet.
+  async function pageNow(wc) {
+    let r = "";
+    try { r = await guard((wc.__real || wc).executeJavaScript(PAGE_NOW_JS, true), 3000, "page now", { nav: true }); } catch (e) { if (e && e.stopped) throw e; r = ""; }
+    const m = /^sj-now\|(wall)?\|(\d+)\|(.*)$/.exec(typeof r === "string" ? r : "");
+    return m ? { wall: !!m[1], fields: Number(m[2]), dialog: m[3] } : { wall: false, fields: 0, dialog: "" };
+  }
+  const dialogSig = async (wc) => (await pageNow(wc)).dialog;
 
   // ---- guards ------------------------------------------------------------------------------
   // The run's navigation fence: the hosts (a Set), and the engine's whole answer in ``fence``
@@ -2408,6 +2497,14 @@ function createAgent(deps) {
       progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url });
       return finish({ ok: false, reason: "sign-in", steps: history.length }, !!tgt);
     };
+    // The wall seen in the page itself (PAGE_NOW_JS, or the engine's password-box blocker): the
+    // view for the pointer and the stop log, then the stop.
+    const wallStop = async (wc, url) => {
+      let wv = null;
+      try { wv = await view(wc, null); } catch (e) { if (e && e.stopped) throw e; wv = null; }
+      if (wv && wv.text) curV = wv;
+      return signinStop(wc, wv, url || where());
+    };
     // May the run wait for this site's email? (sync: what learnMail found; unknown -> the mailbox)
     const canRead = (h) => !!mailbox && !ownAccounts(h) && auth(h).mailOk !== false;
     const signinHandover = async (wc, v, url, cause) => {
@@ -2867,6 +2964,11 @@ function createAgent(deps) {
           return finish({ ok: true, submitted: true, steps: step });
         }
         if (sig.blocker === "captcha") return parkFor("captcha", "", { url });
+        // (2026-12-01, U.S. Bank on Workday: 37 s and 8 model steps to a stop the page showed in 2)
+        // Autofill only: a sign-in or create-account wall stops the run here, before the fill, the
+        // site's notices or any model step look at it.
+        const only = autofillOnly(hostOf(url)) || !!(await learnMail(hostOf(url))).agentOff;
+        if (only && (sig.blocker === "auth" || (await pageNow(wc)).wall)) return wallStop(wc, url);
 
         // 1. the deterministic engine first (not on a sign-in page: the portal account goes
         //    through the brain's placeholders, never the profile fill). At the first sign-in or
@@ -3239,7 +3341,9 @@ function createAgent(deps) {
             curV = v;
           }
         }
-        // 3. the brain
+        // 3. the brain. Autofill only: one more look first, since the fill and the view took time
+        // and a dialog can open a beat after the click (never a model step on a sign-in wall).
+        if (only && !forced && (await pageNow(wc)).wall) return wallStop(wc, url);
         const nudges = pendingNudges.splice(0);
         const last = hashes.slice(-LOOP_WINDOW);
         const repeats = (h) => last.filter((x) => x === h).length;
@@ -3869,6 +3973,8 @@ function createAgent(deps) {
             dlog("step " + step + " held: forgot password, the inbox cannot read the account's email");
             break;
           }
+          // the dialogs open before a click, so the settle can tell one the click opened
+          const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           const r = await act(wc, fr, v, a, opts.resumePath || "");
           if (a.op === "click" && r && r.ok) {
             // (2026-11-19) for the navigation fence (offSiteVerdict)
@@ -3913,7 +4019,12 @@ function createAgent(deps) {
             pendingNudges.push("That was the Submit button: never click it. Report ready_to_submit when the application is complete.");
           } continue; }
           if (a.op === "click" || a.op === "wait") {
-            const why = await settle(wc, before);
+            const t0 = Date.now();
+            const why = await settle(wc, before, { wall: only, dialogBefore });
+            dlog("step " + step + " settle: " + why + " in " + (Date.now() - t0) + " ms");
+            // Autofill only: the click opened a sign-in or create-account wall (Workday's Sign In
+            // dialog, its Create Account page): the stop comes now, not after another step
+            if (why === "wall") return wallStop(wc, url);
             if (why === "navigated" || (wc.getURL() || "") !== before) { results[results.length - 1] += ", page changed"; break; }
           }
         }
@@ -5414,4 +5525,4 @@ module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMess
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
-                   DEFER_LINE, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
+                   DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
