@@ -2283,5 +2283,19 @@
   "applyMode.resumeTitle": "Votre CV pour cette offre",
   "applyMode.download": "Télécharger",
   "applyMode.close": "Fermer",
-  "applyMode.expand": "Utiliser tout l'écran"
+  "applyMode.expand": "Utiliser tout l'écran",
+  "set.signinsTitle": "Connexions enregistrées",
+  "set.signinsDesc": "Les sites d'emploi où je me connecte pour vous. Chiffrés sur cet ordinateur.",
+  "set.signinsEmpty": "Aucune pour l'instant. Connectez-vous à un site d'emploi dans le Navigateur et je proposerai de l'enregistrer.",
+  "set.signinsNoKey": "Le trousseau de votre ordinateur n'est pas disponible, les connexions ne peuvent donc pas être enregistrées ici.",
+  "set.signinsUsed": "Utilisée le {d}",
+  "set.signinsNotUsed": "Pas encore utilisée",
+  "set.signinsRemove": "Retirer",
+  "set.signinsRemoved": "Retirée",
+  "set.signoutTitle": "Se déconnecter de tous les sites d'emploi",
+  "set.signoutDesc": "Met fin à toutes les connexions aux sites d'emploi dans le Navigateur. Les connexions enregistrées restent.",
+  "set.signoutBtn": "Se déconnecter",
+  "set.signoutAsk": "Se déconnecter de tous les sites d'emploi maintenant ?",
+  "set.signoutNo": "Annuler",
+  "set.signoutDone": "Déconnecté de tous les sites d'emploi"
 }

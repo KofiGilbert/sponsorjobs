@@ -3148,6 +3148,17 @@ body.cv-dragging * { cursor: grabbing !important; }
   letter-spacing: .12em; color: var(--ink); user-select: all; }
 .gh-code:empty { display: none; }
 
+/* Saved sign-ins (Settings, Applying): one quiet row per site, the same surface as the memory list */
+.si-list { display: flex; flex-direction: column; gap: 6px; margin-top: 12px; }
+.si-item { display: flex; align-items: center; gap: 12px; padding: 8px 10px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: var(--r-md, 8px); font-size: 12.5px; }
+.si-who { flex: 1 1 auto; min-width: 0; }
+.si-site { color: var(--ink); font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-user { color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.si-used { flex: none; color: var(--faint); font-size: 12px; }
+.si-empty { font-size: 12.5px; color: var(--faint); }
+.si-acts { display: flex; gap: 8px; flex: none; }
+
 /* Memory pane (Data & privacy): what SponsorJobs learned, with per-fact and full erase control */
 .set-row-block { display: block; }
 .mem-acts { display: flex; gap: 8px; margin-top: 10px; }

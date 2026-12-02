@@ -877,3 +877,11 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   ui/static/apply_mode.js. Measured on a hidden window at 1893x1183, 100% and 76% zoom, light and
   dark: pane 104..1893 x 45..1183 (79..1893 x 34..1183 at 76%), with the drawer the pane ends at the
   drawer's left edge (1249 / 1240 points). Screens: code/orb-assets/review_apply/.
+- 2026-12-02: Saved sign-ins. A job-site sign-in that worked in the Browser is saved by itself, with
+  no prompt and no line (the owner, after a live check: "I don't think we need to ask, just save
+  it"); a changed password replaces it. Settings, Applying lists them as quiet surface-2 rows
+  (company over username, "Used Dec 2", Remove, the only control), never a password, and "Sign out
+  of all job sites" asks in its own row ("Sign out of every job site now?" Cancel / Sign out), never
+  a dialog. Any line about a site names the company the app knows, never its host. A toast never
+  repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
+  already shows. Desktop app only.

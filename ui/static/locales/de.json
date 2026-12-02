@@ -2283,5 +2283,19 @@
   "applyMode.resumeTitle": "Dein Lebenslauf für diese Stelle",
   "applyMode.download": "Herunterladen",
   "applyMode.close": "Schließen",
-  "applyMode.expand": "Ganzen Bildschirm nutzen"
+  "applyMode.expand": "Ganzen Bildschirm nutzen",
+  "set.signinsTitle": "Gespeicherte Anmeldungen",
+  "set.signinsDesc": "Jobseiten, bei denen ich dich anmelde. Verschlüsselt auf diesem Computer gespeichert.",
+  "set.signinsEmpty": "Noch keine. Melde dich im Browser bei einer Jobseite an, dann biete ich an, sie zu speichern.",
+  "set.signinsNoKey": "Der Schlüsselbund deines Computers ist nicht verfügbar, daher können hier keine Anmeldungen gespeichert werden.",
+  "set.signinsUsed": "Genutzt am {d}",
+  "set.signinsNotUsed": "Noch nicht genutzt",
+  "set.signinsRemove": "Entfernen",
+  "set.signinsRemoved": "Entfernt",
+  "set.signoutTitle": "Von allen Jobseiten abmelden",
+  "set.signoutDesc": "Beendet jede Anmeldung bei Jobseiten im Browser. Gespeicherte Anmeldungen bleiben.",
+  "set.signoutBtn": "Abmelden",
+  "set.signoutAsk": "Jetzt von allen Jobseiten abmelden?",
+  "set.signoutNo": "Abbrechen",
+  "set.signoutDone": "Von allen Jobseiten abgemeldet"
 }

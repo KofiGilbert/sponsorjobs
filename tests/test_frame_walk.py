@@ -114,7 +114,8 @@ def test_no_fill_of_a_shown_page_runs_out_of_sight():
         assert "guided: !quiet" in call.split("}")[0], call[:160]
     main = MAIN.read_text(encoding="utf-8")
     for call in main.split("runAutoApplyOnPane(recordId, ")[1:]:
-        if call.startswith("opts)"):
+        # the caller's own options passed on (a rerun after a saved sign-in keeps its guided flag)
+        if call.startswith("opts)") or call.startswith("Object.assign({}, opts, {"):
             continue
         assert "guided: true" in call.split("}")[0], call[:120]
     run = _between(main, "async function runAutoApplyOnPane", "// ------------------------------------------------------------- multi-page forms")
