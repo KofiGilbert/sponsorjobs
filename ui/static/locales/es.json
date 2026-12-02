@@ -2211,6 +2211,8 @@
   "bb.tailoring": "Adaptando un currículum para esta oferta. El relleno empieza cuando esté listo",
   "bb.useLatest": "Usar mi último currículum",
   "fill.noPage": "Todavía no hay nada abierto en la pestaña Navegador.",
+  "orb.pickUp": "Retoma donde lo dejaste:",
+  "orb.continue": "Continuar",
   "orb.name": "Asistente",
   "orb.setName": "Asistente",
   "orb.waitingN": "{n} cosas te esperan",
