@@ -36,8 +36,8 @@ function fakePane(P) {
     '[3]<input label="First Name" value="Avery" required>',
     `[4]<input label="City" value="${P.city || ""}" required>`,
     `[5]<combobox label="${HEAR_Q}" value="${P.picked ? "(filled)" : ""}" required>`,
-    '[6]<radio label="Have you previously worked for U.S. Bank?" option="Yes" checked=false>',
-    '[7]<radio label="Have you previously worked for U.S. Bank?" option="No" checked=true>',
+    `[6]<radio label="Have you previously worked for U.S. Bank?" option="Yes" checked=${(P.radio || "No") === "Yes"}>`,
+    `[7]<radio label="Have you previously worked for U.S. Bank?" option="No" checked=${(P.radio || "No") === "No"}>`,
     "[9]<button>Save and Continue</button>"].join("\n");
   const wc = {
     getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
@@ -57,6 +57,7 @@ function fakePane(P) {
       if (expr.includes("comboOptions(") || expr.includes("agentOptions(")) return { options: OPTS, partial: false };
       if (expr.includes("chosenIs(")) return !!P.picked;
       if (expr.includes("popupOpen(")) return false;
+      if (expr.includes("personChose")) return !!P.personChose;
       if (expr.includes("pageCheck")) return { required_empty: [].concat(P.city ? [] : ["City"], P.picked ? [] : [HEAR_Q]), errors: [] };
       if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? "Save and Continue" : "";
       if (expr.includes("TailorAgent.act(")) {
@@ -65,6 +66,8 @@ function fakePane(P) {
         if (a.index === 5 && a.op === "select") return { ok: false, note: "the pick did not take" };
         if (a.index === 4 && a.op === "type") { P.city = a.text; return { ok: true }; }
         if (a.index === 9) { P.saves++; return { ok: true }; }
+        if (a.index === 6 && a.op === "click") { P.radio = "Yes"; return { ok: true }; }
+        if (a.index === 7 && a.op === "click") { P.radio = "No"; return { ok: true }; }
         return { ok: true };
       }
       return true;
@@ -196,7 +199,34 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     await s.agent.run(32, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
     assert(!s.P.acts.some((a) => a.index === 7), "the answered radio was not pressed " + JSON.stringify(s.P.acts));
     const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
-    assert(steps.some((b) => (b.observations || []).some((o) => /already answered: never press its choices again/.test(o))), "the brain heard why");
+    assert(steps.some((b) => (b.observations || []).some((o) => /already answered.*never press its choices again/.test(o))), "the brain heard why");
+  }
+  // ---- 6. the app's own wrong radio may be corrected (once); the person's never ----------------------
+  {
+    const RQ = "have you previously worked for u.s. bank?|radio";
+    // the walk left "Yes" (its own value, recorded); the brain corrects it to No, then tries again
+    const mem = freshMem(); mem.values = new Map([[RQ, "yes"]]);
+    let n = 0;
+    const s = setup((P) => (n++ < 2 ? ok([{ op: "click", index: n === 1 ? 7 : 6 }]) : READY), mem, { city: "Austin", picked: "x", radio: "Yes" });
+    await s.agent.run(33, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
+    const clicks = s.P.acts.filter((a) => a.index === 6 || a.index === 7).map((a) => a.index);
+    assert(JSON.stringify(clicks) === "[7]", "the app's own Yes corrected to No once, then left alone " + JSON.stringify(clicks));
+    assert(s.P.radio === "No", "No now");
+    // the person's own Yes (no value the app set): never changed
+    const s2 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7 }]))), freshMem(), { city: "Austin", picked: "x", radio: "Yes" });
+    await s2.agent.run(34, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
+    assert(!s2.P.acts.some((a) => a.index === 7), "the person's answer stands " + JSON.stringify(s2.P.acts));
+    // a draft's wrong Yes (nobody chose it on this page), and the brain's No grounded in the profile:
+    // corrected once
+    const s3 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7, source: "profile", evidence: "job1: never at U.S. Bank", class: "factual" }]))),
+                     freshMem(), { city: "Austin", picked: "x", radio: "Yes" });
+    await s3.agent.run(35, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
+    assert(s3.P.acts.some((a) => a.index === 7) && s3.P.radio === "No", "the draft's wrong answer corrected " + JSON.stringify(s3.P.acts));
+    // the same, but the person clicked Yes themselves on this page: theirs
+    const s4 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7, source: "profile", evidence: "job1", class: "factual" }]))),
+                     freshMem(), { city: "Austin", picked: "x", radio: "Yes", personChose: true });
+    await s4.agent.run(36, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
+    assert(!s4.P.acts.some((a) => a.index === 7), "the person's own click stands " + JSON.stringify(s4.P.acts));
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; })

@@ -2291,5 +2291,6 @@
   "fill.why.box": "Dieses Feld konnte ich nicht ausfüllen",
   "fill.whyPick": "Bitte wähle hier {s}",
   "fill.whyEnter": "Bitte gib hier {s} ein",
-  "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt."
+  "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt.",
+  "fill.why.wrong": "Ich habe die falsche Auswahl getroffen und konnte sie nicht rückgängig machen"
 }

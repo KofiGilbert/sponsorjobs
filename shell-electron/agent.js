@@ -2251,6 +2251,8 @@ function createAgent(deps) {
     const addTry = (u, q) => { const m = memOf(u); if (!m || !q) return 0; const k = memKey(m, q); const n = (m.tries.get(k) || 0) + 1; m.tries.set(k, n); return n; };
     const noteHanded = (u, q, note) => { const m = memOf(u); if (m && q) m.notes.set(memKey(m, q), note); };
     // the person's own, on this page: handed over by the walk, or given up on by this run
+    const radioFixes = new Set();          // questions whose radio the run corrected once (the app's own value)
+    const radioFixed = new Set();          // "question|value" the run itself set
     const theirsHere = (u, q) => !!q && !answeredQ(q) && (gaveUp.has(pagePath(u) + "|" + String(q).toLowerCase()) || !!handedNote(u, q)
                                                           || sharedTries(u, q) >= FIELD_TRIES);
     let failed = 0;
@@ -3988,17 +3990,39 @@ function createAgent(deps) {
               continue;
             }
           }
-          // (2026-12-02, U.S. Bank) an answered question's radio is never pressed again (the brain
-          // "corrected" the previous-employment answer the person had given): only when the page's own
-          // error names that question
+          // (2026-12-02, U.S. Bank) An answered question's radio: pressing the option it already shows
+          // is never sent; another option only to correct a value the APP itself set (once a run,
+          // read back after), never one the person set (their answer stands), unless the page's own
+          // error names the question.
           if ((a.op === "click" || a.op === "select") && !quiet && a.index && !v.frameOf.has(a.index)) {
             const line = viewLine(v.text, a.index);
             const grp = /^\*?\[\d+\]<radio\b/.test(line) ? lineLabel(line) : "";
-            if (grp && String(v.text).split("\n").some((l) => /^\*?\[\d+\]<radio\b/.test(l) && lineLabel(l) === grp && /\bchecked=true\b/.test(l))
-                && !errorNames(v.text, grp)) {
+            const lines = grp ? String(v.text).split("\n").filter((l) => /^\*?\[\d+\]<radio\b/.test(l) && lineLabel(l) === grp) : [];
+            const onLine = lines.find((l) => /\bchecked=true\b/.test(l)) || "";
+            const shown = (/option="((?:[^"\\]|\\.)*)"/.exec(onLine) || [])[1] || "";
+            const same = /\bchecked=true\b/.test(line);
+            const appSet = (() => {
+              const m = memOf(url);
+              if (!m || !m.values || !shown) return false;
+              for (const [k, val] of m.values) if (sameLabel(String(k).split("|")[0], grp)) return squash(val) === squash(shown);
+              return false;
+            })() || radioFixed.has(grp + "|" + squash(shown));
+            // (2026-12-02, U.S. Bank's saved draft held a wrong "Yes") a value nobody chose on this
+            // page (a draft, a site's guess) is corrected when the brain's answer is grounded in the
+            // person's own material; one the person clicked here stays theirs
+            const grounded = /^(profile|resume|saved_answer)$/.test(String(a.source || "")) && (!a.class || a.class === "factual");
+            let personHere = false;
+            if (onLine && !same && (appSet || grounded)) {
+              try { personHere = !!(await wc.executeJavaScript(`(() => { const T = window.TailorAutofill, el = window.TailorAgent.element(${Number(a.index)}); return !!(T && T.personChose && el && T.personChose(el)); })()`, true)); }
+              catch (e) { personHere = false; }
+            }
+            const fixing = onLine && !same && (appSet || grounded) && !personHere && !radioFixes.has(grp);
+            if (fixing) { radioFixes.add(grp); dlog("step " + step + " correcting the app's own answer on " + grp.slice(0, 40)); }
+            if (onLine && !fixing && !errorNames(v.text, grp)) {
               hashes.pop();
               results.push("held: it already holds an answer");
-              observations.push("\u201c" + grp.slice(0, 80) + "\u201d is already answered: never press its choices again unless the page's error names it.");
+              observations.push("\u201c" + grp.slice(0, 80) + "\u201d is already answered" + (same ? " with that choice" : " by the person")
+                + ": never press its choices again unless the page's error names it.");
               dlog("step " + step + " held (answered radio): " + h);
               continue;
             }
@@ -4093,6 +4117,11 @@ function createAgent(deps) {
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          // a radio the run itself chose: its own value (it may correct it once later)
+          if (a.op === "click" && r && r.ok && a.index && !v.frameOf.has(a.index)) {
+            const ln = viewLine(v.text, a.index);
+            if (/^\*?\[\d+\]<radio\b/.test(ln)) radioFixed.add(lineLabel(ln) + "|" + squash((/option="((?:[^"\\]|\\.)*)"/.exec(ln) || [])[1] || ""));
+          }
           // (2026-12-02) a try is every pick or typing on the list that is not a pick that took (typing
           // into its search box "works" and answers nothing), counted once for the walk and the run
           if (fk && !(r && r.ok && a.op === "select") && !(r && r.note === "submit-guard") && !quiet) {

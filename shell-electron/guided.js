@@ -82,6 +82,8 @@ const q = (v) => JSON.stringify(v);
 // is scrolled into the person's sight first. Same-origin frames are reached by the top page's own
 // engine (its searchRoots). Nothing is ever submitted or filled out of sight.
 const MAX_TRIES = 2;
+// The plan's origins that are the person's own material (a value from them may correct a choice).
+const GROUNDED = /^(profile|history|resume|library|workauth|eeo|eeo_decline|derived|tracker|you|saved_answer)$/;
 // A field's key for ``tries``: its words and kind (a ref does not survive a reload).
 const fieldKey = (f) => String((f && f.label) || "").replace(/\s+/g, " ").trim().toLowerCase() + "|" + String((f && f.type) || "");
 
@@ -202,6 +204,22 @@ async function walk(deps) {
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
     for (const o of ops) if (!byRef.has(o.ref) && !done.has(o.ref)) byRef.set(o.ref, o);
+    // (2026-12-02, U.S. Bank's "Continue Application": the draft held the person's own answers) A
+    // CHOICE that already holds an answer (a list, a radio group, a select: the person's, or their
+    // saved draft's) is theirs: left as it is, unless the plan's answer comes from their own
+    // material (the profile, the resume, a saved answer, the work authorization) and says otherwise
+    // (the wrong "Yes" on "worked here before?"); then it is corrected, read back like any try.
+    const keep = new Set();
+    for (const [r, o] of [...byRef]) {
+      if (o.op === "upload" || o.op === "fill") continue;
+      const now = String((await ctxOf(r).js(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(r)}) : ""`, 2000)) || "");
+      if (!now) continue;
+      const m = await ctxOf(r).js(`window.TailorAutofill.answerMatches(${q(r)}, ${q(String(o.text != null ? o.text : o.value || ""))})`, 2000);
+      if ((m && m.ok) || !GROUNDED.test(String(o.from || ""))) {
+        byRef.delete(r); done.add(r);
+        dbg("field " + r + ": holds \u201c" + now.slice(0, 30) + "\u201d, left as it is");
+      } else { keep.add(r); dbg("field " + r + ": holds \u201c" + now.slice(0, 30) + "\u201d, the person's material says otherwise: corrected"); }
+    }
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
     if (!refs.length) break;
     // the trail starts only when there is something to fill (an agent step's fill with nothing to
@@ -227,7 +245,7 @@ async function walk(deps) {
       // is on the board (deps.ready, capped by the caller); the page was read and planned meanwhile
       if (deps.ready) { const t1 = Date.now(); try { await deps.ready(); } catch (e) { /* never in the fill's way */ } dbg("waited " + (Date.now() - t1) + "ms for the Orb"); }
       for (const c of ctxs) {
-        const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && ctxOf(r) === c);
+        const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && !keep.has(r) && ctxOf(r) === c);
         if (mine.length) await c.js(`window.TailorAutofill.resetBoxes(${q(mine)})`, 4000);
       }
     }
@@ -300,49 +318,64 @@ async function walk(deps) {
         // try 1: the plan's own way (typed visibly, or, for a list or a box that takes no typing,
         // the engine's own pick: a list's choice clicked, level by level)
         const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
-        let took = false, usedOps = false;
+        let took = false, usedOps = false, wrong = "";
+        // (2026-12-02, U.S. Bank: "previously worked here" was left on Yes while the log said "took")
+        // the READ-BACK after every try: a choice counts only when the field shows the answer meant;
+        // anything else it shows is undone at once (the meant one picked, else the field cleared)
+        const verify = async () => {
+          if (op.op === "fill" && !choice) return (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
+          const m = await cjs(`window.TailorAutofill.answerMatches(${q(ref)}, ${q(answer)})`, 2000);
+          if (m && m.ok) return true;
+          if (m && m.actual) {
+            const u = await cjs(`window.TailorAutofill.undoAnswer(${q(ref)}, ${q(answer)})`, 6000);
+            dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: it showed \u201c" + String(m.actual).slice(0, 30) + "\u201d, not the answer: " + ((u && u.state) || "?"));
+            if (u && u.state === "fixed") return true;
+            wrong = u && u.state === "stuck" ? String(u.actual || m.actual) : "";
+          }
+          return false;
+        };
         if (op.op === "fill" && op.text && !choice) {
           took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
         }
         if (!took && (op.op !== "fill" || choice || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)))) {
-          const rep = await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
-          took = !!(rep && rep.filled);
+          await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
           usedOps = true;
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
+        took = await verify();
         t1ms = Date.now() - tf0;
-        if (!took && keyOf.has(ref) && !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000))) {
+        if (!took && keyOf.has(ref) && (wrong || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) || choice || op.op !== "fill")) {
           const k = keyOf.get(ref);
           let n = (tries.get(k) || 0) + 1;
           tries.set(k, n);
           // try 2, inside the field's time and only once on the page: ANOTHER way, quietly (the
-          // box is never emptied first, nothing flashes): a text box's value set directly; a list
-          // searched with the choice's own words, else walked with the keyboard
+          // box is never emptied first, nothing flashes): a list's search or the keyboard; a radio's
+          // option by its own words; a text box's value set directly when the first try only typed
           const room = t.field - (Date.now() - tf0);
-          // a list (or a box that is a list): its search or the keyboard; a text box: its value set
-          // directly, when the first try only typed
           const second = op.op !== "fill" || choice ? "another" : !usedOps ? "ops" : "";
-          if (n < MAX_TRIES && room >= 800 && second) {
+          if (n < MAX_TRIES && room >= 800 && second && !wrong) {
             const ms = Math.round(Math.min(room, 4000));
-            const r2 = second === "ops"
-              ? await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000)
-              : await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
+            if (second === "ops") await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000);
+            else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
+            took = await verify();
             t2ms = Date.now() - tf0 - t1ms;
-            took = !!(r2 && (r2.ok || r2.filled)) || (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
             if (!took) { n++; tries.set(k, n); }
-          } else if (n < MAX_TRIES && !second) { n = MAX_TRIES; tries.set(k, n); }   // no other way left: theirs
+          } else if (n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }   // no other way left (or a wrong pick that stuck): theirs
           if (!took) {
             missed = true;
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
+              // a wrong answer that could not be undone: said so, and it stays on the needs list until
+              // the person changes it
+              if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
               notes.set(k, note);
               await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
               done.add(ref);
               asked.add(ref);
               await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
-              if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(note.why_code === "list" ? note.suggest : "")})`, 3000)) {
+              if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(note.why_code === "list" ? note.suggest : "")}${wrong ? ", " + q(wrong) : ""})`, 3000)) {
                 await pt("Needs you: " + name);
                 out.needs.push(name);
                 out.notes.push(Object.assign({ label: name }, note));
@@ -360,7 +393,11 @@ async function walk(deps) {
       }
       await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
       done.add(ref);
-      if (keyOf.has(ref) && !missed) walked.add(keyOf.get(ref));
+      if (keyOf.has(ref) && !missed) {
+        walked.add(keyOf.get(ref));
+        // what the walk left in it, so a later correction can tell its own value from the person's
+        if (deps.values) { const v = await cjs(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(ref)}) : ""`, 2000); if (typeof v === "string" && v) deps.values.set(keyOf.get(ref), v); }
+      }
       out.walked++;
       const spent = Date.now() - t0;
       if (spent < t.min) await wait(t.min - spent);

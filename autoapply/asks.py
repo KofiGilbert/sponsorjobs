@@ -108,7 +108,7 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                  withhold=frozenset(), job_salary: str = "", wa_ended=None,
                  company: str = "", eeo_fallback: bool = False,
                  accept_notices: bool = False, adult: bool = False,
-                 applied_here=None, full: str = "", education: str = "") -> tuple[str, str] | None:
+                 applied_here=None, full: str = "", education: str = "", job_source: str = "") -> tuple[str, str] | None:
     """(answer, origin) when the person's own material answers this question, else None.
     Origins: "library", "workauth", "eeo_decline". ``options`` is every choice the page has (or
     as many as were read; ``partial`` says the list is cut). With options, the answer is the

@@ -54,7 +54,10 @@ def is_fact_question(label: str) -> bool:
 
 # --------------------------------------------------------------------------- profile fields
 _NOT_ME = re.compile(r"reference|\breferr|emergency|manager|supervisor|company|employer|school|"
-                     r"universit|recruiter|hiring|spouse|parent|guardian", re.I)
+                     r"universit|recruiter|hiring|spouse|parent|guardian"
+                     # (2026-12-02, U.S. Bank) "What was your work email? (ie, john.smith@usbank.com)":
+                     # an email AT an employer is never the person's own contact email
+                     r"|\b(work|business|corporate|employee|office|former|previous|old) e-?mail|@[a-z0-9-]+\.[a-z]", re.I)
 _CONTACT: list[tuple[str, re.Pattern]] = [
     ("current_company", re.compile(r"^\W*(current|present|most recent|latest) (company|employer|organi[sz]ation)( name)?\W*$", re.I)),
     ("current_title", re.compile(r"^\W*(current|present|most recent|latest) (job )?(title|position|role)\W*$", re.I)),
@@ -689,6 +692,44 @@ def path_option(answer: str, options) -> str | None:
     return paths[leaves.index(got)]
 
 
+# The boards a job's source names (sourcing feeds), as a how-did-you-hear list words them; a feed
+# that is a company's own careers site (an ATS) is "company site". An aggregator SponsorJobs reads
+# is not where the person found the job: they found it on SponsorJobs, which no list names.
+_SOURCE_BOARDS = {"linkedin": "LinkedIn", "indeed": "Indeed", "glassdoor": "Glassdoor", "ziprecruiter": "ZipRecruiter",
+                  "dice": "Dice", "monster": "Monster", "handshake": "Handshake", "builtin": "Built In",
+                  "wellfound": "Wellfound", "careerbuilder": "CareerBuilder", "simplyhired": "SimplyHired"}
+_COMPANY_FEEDS = {"greenhouse", "lever", "ashby", "workable", "smartrecruiters", "recruitee", "workday", "career",
+                  "careers", "company", "icims", "successfactors", "taleo", "jobvite", "bamboohr", "amazon"}
+_COMPANY_SITE = re.compile(r"\b(company|corporate|employer|career|careers)('?s)? ?(web ?site|site|page|portal)\b|^\W*(our|company) (web ?site|careers)\W*$", re.I)
+
+
+def heard_answer(options, source: str = "") -> str | None:
+    """How the person heard about the job, by common sense (2026-12-02, the owner: "isn't the
+    answer to how did you hear about us common sense!"): the choice meaning a job board or online
+    listing, and on a two-level list (Workday: "Job Boards" opens LinkedIn, Indeed, ..., Other) the
+    board the job came from when listed, else that category's "Other" (SponsorJobs is never
+    listed). Options are the form read's: first-level choices and "Category > Choice" paths. None
+    when no choice means a job board."""
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    top = [o for o in opts if PATH_SEP not in o]
+    cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top) if top else None
+    if not cat:
+        return None
+    leaves = [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
+    if not leaves:
+        return cat                                  # one level, or its choices not read: the page picks under it
+    src = str(source or "").strip().lower()
+    board = _SOURCE_BOARDS.get(src, "")
+    pick = None
+    if board:
+        pick = next((x for x in leaves if _n(x) == _n(board)), None)
+    elif src in _COMPANY_FEEDS:
+        pick = next((x for x in leaves if _COMPANY_SITE.search(x)), None)
+    if pick is None:
+        pick = generic_source(commonsense.HEARD_DEFAULT, leaves)
+    return cat + PATH_SEP + pick if pick else cat
+
+
 def _op_for(f: FormField) -> str:
     t = (f.type or "text").lower()
     if t in ("select", "radio"):
@@ -893,6 +934,9 @@ class KnownContext:
     # (2026-11-18) ``education``: the highest degree level the saved profile shows as completed
     # ("masters", "bachelors", ...; commonsense.highest_education), "" when it shows none.
     education: str = ""
+    # (2026-12-02) where the job was found (its feed: "linkedin", "greenhouse", ...), for the
+    # how-did-you-hear list's second level (heard_answer)
+    job_source: str = ""
 
 
 @dataclass
@@ -1212,7 +1256,10 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 continue
         if not hit and qkey0 == commonsense.HEARD_KEY and commonsense.fast_path("heard"):
             # (2026-11-18) nothing saved: someone applying through a job app found it on a job board
-            v = _literal(f, commonsense.HEARD_DEFAULT, qkey0)
+            # (2026-12-02, the owner) two levels where the list has them: the job-board category,
+            # then the board the job came from when it is listed, else that category's "Other"
+            v = heard_answer(f.options, ctx.job_source) if f.options else None
+            v = v or _literal(f, commonsense.HEARD_DEFAULT, qkey0)
             if v:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN,
                                               sensitive=True))

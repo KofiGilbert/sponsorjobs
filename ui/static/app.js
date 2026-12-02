@@ -1236,6 +1236,7 @@
     // the whole Autofill is the app's own: its navigations (opening the job, the country read)
     // never let the application go
     FILL_BUSY++;
+    TRAIL_CLOSED = false;                  // a new fill: a new trail
     // (2026-12-01, Kofi) the Orb gets to work the moment Autofill is pressed (the shell's walk waits
     // for his pen to be on the board before its first visible change), and puts it away at the end
     // (2026-12-01, Kofi) filling a form is TYPING: he pulls up his 90s computer (resume building keeps the board)
@@ -1460,7 +1461,7 @@
       const tx = document.createElement("span");
       tx.className = "bb-tr-tx"; tx.textContent = words;
       li.appendChild(tx);
-      if (l.done) {
+      if (l.done && !l.plain) {
         const mk = document.createElement("span");
         mk.className = "bb-tr-mk"; mk.textContent = "\u2713"; mk.setAttribute("aria-label", T("act.st.done", "Done"));
         li.appendChild(mk);
@@ -1488,11 +1489,14 @@
     },
   }) : null;
   var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
+  var TRAIL_CLOSED = false;              // the fill's end line is up: its trail is over
+  var TRAIL_PAGE = 0;                    // the page the trail is about
+  var AGENT_LIVE = false;                // the finish after Autofill is running (its end comes after it)
   var AGENT_TRAIL_PREV = null;           // the agent's step on the trail now: its key and past words
-  const TRAIL_GENERIC = /^(reading|working|thinking|deciding|waiting|looking|checking|carrying on)\b/i;
+  const TRAIL_GENERIC = /^(reading|working|thinking|deciding|waiting|looking|checking|carrying on|trying|tried|retrying|retried|left for you|asking|stopped|your turn|finishing|inspecting|inspected|listing|listed|scrolling|finding)\b/i;
   // A step in at most 8 words that ends on a whole phrase: cut at the first "and" / comma / "then",
   // and never on a word that leaves it hanging ("…the radio to").
-  const TRAIL_HANG = /^(to|the|a|an|and|or|of|for|on|in|with|into|from|at|by|as|its|their|your|my|that|which|then)$/i;
+  const TRAIL_HANG = /^(to|the|a|an|and|or|of|for|on|in|with|into|from|at|by|as|per|via|using|its|their|your|my|that|which|then)$/i;
   function trailPhrase(raw) {
     let t = String(raw || "").replace(/\s+/g, " ").trim().replace(/[.:;,\s]+$/, "");
     const cut = /^(.+?)(?:,|;| and | then | so that | to (?:make|see|check)\b)/i.exec(t);
@@ -1504,6 +1508,8 @@
       for (let i = 8; i >= 2; i--) if (TRAIL_HANG.test(all[i] || "")) { w = all.slice(0, i); break; }
     }
     while (w.length > 2 && TRAIL_HANG.test(w[w.length - 1])) w.pop();
+    // short enough for the bubble's line (it is never cut mid-word on screen)
+    while (w.length > 2 && w.join(" ").length > 38) { w.pop(); while (w.length > 2 && TRAIL_HANG.test(w[w.length - 1])) w.pop(); }
     return w.join(" ");
   }
   // "Declining cookies" -> "Declined cookies": the step's first word in the past
@@ -1516,14 +1522,16 @@
     const known = feedPast(w);
     if (known !== w) return known + rest;
     const low = w.toLowerCase();
-    let past = TRAIL_IRREG[low] || (w.length > 5 ? w.slice(0, -3) + "ed" : w);
+    let past = TRAIL_IRREG[low] || (/[^aeiou]ying$/i.test(w) ? w.slice(0, -4) + "ied" : w.length > 5 ? w.slice(0, -3) + "ed" : w);
     return past.charAt(0).toUpperCase() + past.slice(1) + rest;
   }
   var AGENT_TRAIL_KEY = "";
   // (2026-12-02) the finishing agent's steps on the trail: its newest step in at most 8 words, each
   // at least 2 s like the walk's sections. True when it took the line.
   function agentTrail(info) {
+    if (info.finish) AGENT_LIVE = info.state === "running";
     if (!FILL_TRAIL || !info.finish || info.state !== "running") return false;
+    if (TRAIL_CLOSED) return true;                         // after the end line: nothing more on the bubble
     // only steps that DO something on the form: never the run's generic status ("Reading the page
     // and deciding what to do", "Working on the page", "Waiting"), which repeated every 2 s
     const evs = ((info.activity && info.activity.events) || []).filter((e) => e && !e.transient && !TRAIL_GENERIC.test(String(e.verb || "")));
@@ -1533,8 +1541,13 @@
     if (!text) return true;
     const key = "agent:" + String(ev.at || "") + ":" + text;
     if (key === AGENT_TRAIL_KEY) return true;             // the same step told again (a feed refresh)
-    // the step before it is done: said in the past ("Declined cookies ✓")
-    if (AGENT_TRAIL_PREV) { FILL_TRAIL.done(AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); trailChat({ op: "done", kind: "agent" }, AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); }
+    // the step before it is over: said in the past ("Declined cookies"), never with a tick (nothing
+    // read it back); one the run marked as not done ("retry") leaves the trail
+    if (AGENT_TRAIL_PREV) {
+      const was = evs.find((e) => "agent:" + String(e.at || "") + ":" + trailPhrase(String(e.verb || "") + (e.summary ? " " + e.summary : "")) === AGENT_TRAIL_PREV.key);
+      if (was && was.state === "retry") FILL_TRAIL.drop(AGENT_TRAIL_PREV.key);
+      else { FILL_TRAIL.done(AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past, true); trailChat({ op: "done", kind: "agent" }, AGENT_TRAIL_PREV.key, AGENT_TRAIL_PREV.past); }
+    }
     AGENT_TRAIL_KEY = key;
     AGENT_TRAIL_PREV = { key, past: trailPast(text) };
     TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop
@@ -1561,6 +1574,13 @@
     const tr = info.trail || {};
     const key = (tr.kind || "") + ":" + (tr.name || tr.page || "");
     const text = trailText(tr);
+    // (2026-12-02, U.S. Bank: "My Information…" came back over "All filled") the fill's end line is
+    // final: nothing of the same page's fill shows after it; a new page's fill opens a new trail
+    if (TRAIL_CLOSED) {
+      if (tr.kind === "read" && tr.op !== "done" && Number(tr.page || 0) && Number(tr.page) !== TRAIL_PAGE) TRAIL_CLOSED = false;
+      else return;
+    }
+    if (tr.kind === "read" && tr.op !== "done") TRAIL_PAGE = Number(tr.page || 0);
     trailChat(tr, key, text);
     if (!FILL_TRAIL || Date.now() - AGENT_BAR_AT < 15000) return;
     if (tr.kind === "read" && tr.op !== "done") TRAIL_ACTIONS = null;
@@ -1656,7 +1676,7 @@
   function needsNote(d) {
     if (!d || !(d.why || d.suggest)) return "";
     const box = d.why_code === "box";
-    const why = d.why ? T("fill.why." + (box ? "box" : "list"), d.why) : "";
+    const why = d.why ? T("fill.why." + (box ? "box" : d.why_code === "wrong" ? "wrong" : "list"), d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
@@ -1699,6 +1719,9 @@
   if (window.tailorShell && window.tailorShell.onNeeds) {
     window.tailorShell.onNeeds((d) => {
       if (!d || !GUIDE_MSG) return;
+      // the finish after Autofill is still working: its own end says what is left (never "All
+      // filled" while it runs)
+      if (AGENT_LIVE) return;
       // (2026-12-02) the person answered one the fill handed over: said for a moment, then the next
       const fewer = NEEDS_N > 0 && Number(d.n || 0) < NEEDS_N && !d.going;
       if (!d.going) NEEDS_N = Number(d.n || 0);
@@ -1709,6 +1732,7 @@
     });
   }
   function guideSay(r) {
+    TRAIL_CLOSED = true; AGENT_LIVE = false;
     if (!r || r.reason === "email-step") return;      // the email-first step said its own line
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;

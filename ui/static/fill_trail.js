@@ -40,7 +40,7 @@
     function view() {
       const done = lines.filter((l) => l.done);
       const cur = lines.filter((l) => !l.done).slice(-1);
-      return done.slice(-(cur.length ? MAX - 1 : MAX)).concat(cur).map((l) => ({ text: l.text, done: l.done }));
+      return done.slice(-(cur.length ? MAX - 1 : MAX)).concat(cur).map((l) => Object.assign({ text: l.text, done: l.done }, l.plain ? { plain: true } : {}));
     }
     function apply(op) {
       if (op.kind === "step") {
@@ -48,8 +48,10 @@
         lines.push({ key: op.key || "", text: String(op.text || ""), done: false });
       } else if (op.kind === "done") {
         const l = lines.filter((x) => !x.done && (!op.key || x.key === op.key)).pop();
-        if (l) { l.done = true; if (op.text) l.text = String(op.text); }
-        else lines.push({ key: op.key || "", text: String(op.text || ""), done: true });
+        if (l) { l.done = true; if (op.text) l.text = String(op.text); if (op.plain) l.plain = true; }
+        else lines.push(Object.assign({ key: op.key || "", text: String(op.text || ""), done: true }, op.plain ? { plain: true } : {}));
+      } else if (op.kind === "drop") {
+        lines = lines.filter((x) => x.key !== op.key);
       }
       if (lines.length > 12) lines = lines.slice(-12);
     }
@@ -85,8 +87,11 @@
     return {
       // a new step (the step before it finishes): "Work history"
       step(key, text) { active = true; push({ kind: "step", key, text }); },
-      // the step ``key`` finished, with its final words: "Contact details: 6 filled"
-      done(key, text) { if (!active && !lines.length && !queue.length) return; push({ kind: "done", key, text }); },
+      // the step ``key`` finished, with its final words: "Contact details: 6 filled"; ``plain``: no
+      // tick (a step nothing read back, so it is never claimed as done)
+      done(key, text, plain) { if (!active && !lines.length && !queue.length) return; push({ kind: "done", key, text, plain: !!plain }); },
+      // the step ``key`` did not do what it said: it leaves the trail
+      drop(key) { if (!lines.length && !queue.length) return; push({ kind: "drop", key }); },
       // the trail ends: ``msg`` replaces it once the last line has had its time
       end(msg) { push({ kind: "end", msg }); },
       // one line held for at least minMs ("Got it ✓ Carrying on."), the next waits for it

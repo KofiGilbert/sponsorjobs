@@ -1284,7 +1284,7 @@ function handedOn(recordId, url) {
 }
 function walkSeen(pkey) {
   let w = _walkSeen.get(pkey);
-  if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
+  if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
   return w;
 }
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
@@ -1296,6 +1296,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     walked: seen.walked,
     tries: seen.tries,
     notes: seen.notes,
+    values: seen.values,
     page,
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),

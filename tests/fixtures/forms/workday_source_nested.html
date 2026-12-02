@@ -108,8 +108,15 @@
       chosen.push(o); box.checked = true;
       let list = msc.querySelector("[data-automation-id='selectedItemList']");
       if (!list) { list = h("ul", { "data-automation-id": "selectedItemList", role: "listbox", "aria-label": "items selected" }); msc.insertBefore(list, msc.firstChild); }
-      list.appendChild(h("li", { role: "presentation" }, [h("div", { "data-automation-id": "selectedItem", role: "option", "aria-label": o, title: o },
-        [h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o }), h("span", { "data-automation-id": "DELETE_charm", "aria-label": "Delete" })])]));
+      const del = h("span", { "data-automation-id": "DELETE_charm", "aria-label": "Delete" });
+      const li = h("li", { role: "presentation" }, [h("div", { "data-automation-id": "selectedItem", role: "option", "aria-label": o, title: o },
+        [h("div", { "data-automation-id": "promptOption", "data-automation-label": o, text: o }), del])]);
+      // its own delete takes the choice out again
+      del.addEventListener("click", () => {
+        chosen.splice(chosen.indexOf(o), 1); box.checked = false; li.remove();
+        aria.textContent = chosen.length + (chosen.length === 1 ? " item selected" : " items selected");
+      });
+      list.appendChild(li);
       aria.textContent = chosen.length + (chosen.length === 1 ? " item selected" : " items selected");
       input.setAttribute("aria-invalid", "false");
       alertBox.remove();

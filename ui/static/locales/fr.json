@@ -2291,5 +2291,6 @@
   "fill.why.box": "Je n'ai pas réussi à remplir ce champ",
   "fill.whyPick": "Choisis {s} ici, s'il te plaît",
   "fill.whyEnter": "Saisis {s} ici, s'il te plaît",
-  "fill.needsOneWhy": "Un pour toi : {q}. {why} Je te l'ai montré."
+  "fill.needsOneWhy": "Un pour toi : {q}. {why} Je te l'ai montré.",
+  "fill.why.wrong": "J'ai choisi la mauvaise option et je n'ai pas pu l'annuler"
 }

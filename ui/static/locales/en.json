@@ -2291,5 +2291,6 @@
   "fill.why.box": "I couldn't fill this box",
   "fill.whyPick": "Please pick {s} here",
   "fill.whyEnter": "Please enter {s} here",
-  "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it."
+  "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it.",
+  "fill.why.wrong": "I picked the wrong choice and couldn't undo it"
 }

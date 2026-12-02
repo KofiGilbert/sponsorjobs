@@ -2291,5 +2291,6 @@
   "fill.why.box": "No pude rellenar esta casilla",
   "fill.whyPick": "Elige {s} aquí, por favor",
   "fill.whyEnter": "Escribe {s} aquí, por favor",
-  "fill.needsOneWhy": "Uno para ti: {q}. {why} Te lo he señalado."
+  "fill.needsOneWhy": "Uno para ti: {q}. {why} Te lo he señalado.",
+  "fill.why.wrong": "Elegí la opción equivocada y no pude deshacerlo"
 }

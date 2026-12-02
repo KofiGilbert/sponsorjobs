@@ -7964,7 +7964,16 @@ def _common_sense(company: str = "", rec=None) -> dict:
         education = max(levels, key=lambda lv: _CS.EDU_RANK.get(lv, -1))
     except Exception:          # noqa: BLE001 - no level then: the question stays the person's
         education = ""
-    return {"adult": adult, "applied_here": applied, "education": education}
+    # (2026-12-02) where the job was found, for how-did-you-hear's second level (planner.heard_answer)
+    source = ""
+    try:
+        if rec:
+            d = _record_data(rec)
+            sj = d.get("source_job") if isinstance(d.get("source_job"), dict) else {}
+            source = str(sj.get("source") or d.get("source") or rec.get("source") or "").strip().lower()
+    except Exception:          # noqa: BLE001 - then the category's Other
+        source = ""
+    return {"adult": adult, "applied_here": applied, "education": education, "job_source": source}
 
 
 def _salary_conflict():

@@ -198,3 +198,14 @@ def test_an_agent_step_is_a_whole_phrase_of_at_most_8_words_and_past_when_done()
                    ["Opening the options list", "Opened the options list"], ["Setting the start date", "Set the start date"]]
     for phrase, _ in out:
         assert len(phrase.split()) <= 8
+
+
+def test_the_end_line_is_final_and_waits_for_the_finish():
+    """(2026-12-02, U.S. Bank) "All filled" showed, then a stale "My Information…" replaced it while the
+    finish after Autofill kept going."""
+    i = APP.index("  function trailOn(info) {")
+    body = APP[i:APP.index("\n  }\n", i)]
+    assert "if (TRAIL_CLOSED) {" in body and "Number(tr.page) !== TRAIL_PAGE" in body
+    assert "TRAIL_CLOSED = true; AGENT_LIVE = false;" in APP                 # guideSay: the end line
+    assert "if (AGENT_LIVE) return;" in APP                                  # no "All filled" while it runs
+    assert "if (TRAIL_CLOSED) return true;" in APP                           # no agent line after the end

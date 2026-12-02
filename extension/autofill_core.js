@@ -879,7 +879,7 @@ function qsaSafe(sel, root) {
   //   * an address box that holds ANOTHER part of the profile's address (County holding the
   //     street) gets its own part, or is emptied when the profile has none for it.
   // A box someone else's email belongs in (a referrer, a reference, a manager) is never touched.
-  const EMAIL_OTHER_RE = /referr|reference|recruiter|manager|supervisor|friend|emergency|employer|hiring|alternate|alternative|secondary|backup|colleague|contact person|parent|guardian|spouse|partner|invite|sponsor/;
+  const EMAIL_OTHER_RE = /referr|reference|recruiter|manager|supervisor|friend|emergency|employer|hiring|alternate|alternative|secondary|backup|colleague|contact person|parent|guardian|spouse|partner|invite|sponsor|\b(work|business|corporate|employee|office|former|previous|old) e-?mail|@[a-z0-9-]+\.[a-z]/;
   const PHONE_CODE_RE = /country\s*(phone|calling|dial(l)?ing)?\s*code|countryphonecode|phone\s*(country\s*)?code|phonecode|dial(l)?ing code|calling code/;
   // Most specific first, read from the box's own label before its name and id: Workday's ids all
   // start "address--" (address--postalCode, address--regionSubdivision1), so an id alone would
@@ -3290,7 +3290,7 @@ function qsaSafe(sel, root) {
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         hit(lo);
-        if (await stuck(lo, left(800))) return { ok: true, value: pick };
+        if (await stuck(lo, left(800)) || promptPicked(el) > 0) { _pickPath.set(el, { cat: c, leaf: pick }); return { ok: true, value: pick }; }
       }
       const back = backButtonFor(el);
       if (back) {
@@ -3332,6 +3332,14 @@ function qsaSafe(sel, root) {
   }
   const categoriesIn = (opts) => opts.filter((o) => isCategoryRow(o, opts));
   const _nested = new WeakMap();             // control -> Map(category -> its choices' words)
+  // (2026-12-02) the last pick under a category, per control ({cat, leaf}): the read-back knows a
+  // "1 item selected, Other" pill is the answer "Job Boards" (its Other)
+  const _pickPath = new WeakMap();
+  // the same choice in other words: case, marks and a plural "s" aside ("Job board" / "Job Boards")
+  const sameLoose = (a, b) => {
+    const k = (t) => gn(t).split(" ").map((w) => w.replace(/s$/, "")).join(" ");
+    return !!gn(a) && k(a) === k(b);
+  };
   function nestedSeen(el) { let m = _nested.get(el); if (!m) { m = new Map(); _nested.set(el, m); } return m; }
   // What the shell knows of the person's answers, for the form read's choice of categories to
   // read (the plan decides the answer; this only orders what is read first).
@@ -3382,17 +3390,32 @@ function qsaSafe(sel, root) {
   // {ok:false, why, options}.
   async function pathPick(el, parts, left, top) {
     let opts = top && top.length ? top : await settledOptions(el, left(HEARD_OPEN_MS));
+    const heard = isHeardLabel(widgetLabel(el));
+    let cat = "";
     for (let i = 0; i < parts.length; i++) {
       const want = parts[i];
-      const o = opts.find((x) => gn(choiceText(x)) === gn(want)) || (bestOf(opts, answerScorer(want)) || {}).opt;
+      // (2026-12-02) only a choice that SAYS the same (a wrong pick is never left on the form)
+      let o = opts.find((x) => sameLoose(choiceText(x), want)) || null;
+      if (!o && i === parts.length - 1 && heard) {
+        // the board the job came from is not listed under the category: its own "Other"
+        // (U.S. Bank's Job Boards -> LinkedIn, Indeed, ..., Other; SponsorJobs is never listed)
+        const g = heardChoices("Job board", opts.map(choiceText))[0];
+        o = g ? opts.find((x) => choiceText(x) === g) : null;
+      }
       if (!o) return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
       if (i === parts.length - 1) {
         clickRow(o);
-        if (await stuckOn(el, o, left(1000))) return { ok: true, value: choiceText(o) };
+        if (await stuckOn(el, o, left(1000))) { if (cat) _pickPath.set(el, { cat, leaf: choiceText(o) }); return { ok: true, value: choiceText(o) }; }
         return { ok: false, why: "did-not-stick", options: opts.map(choiceText).slice(0, 12) };
       }
+      const before = promptPicked(el);
       const leaves = await openCategory(el, choiceText(o), listKey(opts), left);
-      if (!leaves.length) return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      if (!leaves.length) {
+        // no second level came up: the category itself is the answer when the field took it
+        if (promptPicked(el) > before || sameLoose(comboValue(el), choiceText(o))) return { ok: true, value: choiceText(o) };
+        return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      }
+      cat = choiceText(o);
       opts = leaves;
     }
     return { ok: false, why: "no-match" };
@@ -3413,7 +3436,7 @@ function qsaSafe(sel, root) {
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         clickRow(lo);
-        if (await stuckOn(el, lo, left(1000))) return { ok: true, value: pick, path: c + PATH_SEP + pick };
+        if (await stuckOn(el, lo, left(1000))) { _pickPath.set(el, { cat: c, leaf: pick }); return { ok: true, value: pick, path: c + PATH_SEP + pick }; }
         return { ok: false, why: "did-not-stick" };
       }
     }
@@ -3471,6 +3494,10 @@ function qsaSafe(sel, root) {
   async function pickAnotherWay(ref, text, opts) {
     const el = elByRef(ref);
     if (!el) return { ok: false, why: "gone" };
+    // (2026-12-02, U.S. Bank: the list ways opened a radio group by clicking its FIRST option, "Yes")
+    // a radio group or a box: its own way, never a list's
+    if (groupOf(ref).length || (tagOf(el) === "INPUT" && /^(radio|checkbox)$/i.test(el.type || ""))) return radioAnotherWay(ref, text, opts);
+    if (!isWidgetInput(el) && el.getAttribute("role") !== "combobox" && !el.getAttribute("data-tailor-widget")) return { ok: false, why: "not-a-list" };
     if (refHolds(ref)) return { ok: true, how: "held" };
     const words = String(text == null ? "" : text).trim();
     if (!words) return { ok: false, why: "no-answer" };
@@ -3489,6 +3516,125 @@ function qsaSafe(sel, root) {
     if (r.ok || refHolds(ref)) { markFilled(controlOf(el)); return Object.assign({ how: "keys" }, r, { ok: true }); }
     return r;
   }
+  // A radio group's options (native ones by the form read's tag, ARIA ones too).
+  function groupOf(ref) { return qsaDeep(`[data-tailor-group="${CSS.escape(String(ref))}"]`); }
+  const radioWords = (r) => (tagOf(r) === "INPUT" ? radioOptionText(r) : rawText(r));
+  const radioOn = (r) => (tagOf(r) === "INPUT" ? !!r.checked : isOn(r));
+  // A radio group's second way: the option that SAYS the answer, by its own label (a person's
+  // click on the words), then the keyboard (Space on it). Never another option.
+  async function radioAnotherWay(ref, text, o) {
+    const radios = groupOf(ref);
+    const el = elByRef(ref);
+    const all = radios.length ? radios : [el];
+    const r = all.find((x) => sameLoose(radioWords(x), text));
+    if (!r) return { ok: false, why: "no-match" };
+    const lab = (r.id && labelFor(r)) || (r.closest && r.closest("label")) || null;
+    // read back after the page has redrawn (a site that keeps the answer in its own state puts its
+    // own choice back a moment later): the option meant, and no other
+    const holds = async () => { await sleep(STEP_MS * 2); return radioOn(r) && !all.some((x) => x !== r && radioOn(x)); };
+    if (lab) { fire(lab, "mouseover"); press(lab); }
+    else press(r);
+    let ok = await holds();
+    if (!ok && !all.some((x) => x !== r && radioOn(x))) {
+      try { if (r.focus) r.focus(); } catch (e) { /* fine */ }
+      fire(r, "keydown", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      fire(r, "keyup", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      ok = await holds();
+    }
+    if (ok) { markFilled(r); return { ok: true, how: "label", value: radioWords(r) }; }
+    return { ok: false, why: "did-not-stick" };
+  }
+
+  // ---- (2026-12-02, U.S. Bank: the walk left "Yes" on "previously worked here" while its log said
+  // "took") The READ-BACK: what the field holds NOW, as the person sees it, compared with what was
+  // meant. A try counts only when they say the same; a wrong answer is undone, never left.
+  // The field's answer now: a radio group's chosen option, a list's chosen pill(s) or shown choice,
+  // a select's chosen words, a box's text ("" when it holds none).
+  function readAnswer(ref) {
+    const el = elByRef(ref);
+    if (!el) return "";
+    const g = groupOf(ref);
+    if (g.length) { const on = g.find(radioOn); return on ? radioWords(on) : ""; }
+    if (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || "")) return el.checked ? radioOptionText(el) : "";
+    if (tagOf(el) === "INPUT" && /^checkbox$/i.test(el.type || "")) return el.checked ? "Yes" : "";
+    if (tagOf(el) === "SELECT") {
+      const o = el.options[el.selectedIndex];
+      return o && o.value !== "" && !isPlaceholderText(o.text) ? cleanText(o.text || "") : "";
+    }
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || el.getAttribute("data-tailor-widget")) {
+      const pills = chosenPills(el);
+      if (pills.length) return pills.join(", ");
+      return shownChoice(el) || (el.getAttribute("aria-expanded") === "true" ? "" : comboValue(el)) || "";
+    }
+    return String(el.value || "").trim();
+  }
+  // {ok, actual}: does the field hold the answer meant? A list's pick under a category ("Job
+  // Boards" -> its "Other") is that answer; a path ("Job Boards > Other") is its last part. A box's
+  // text the site formatted (a phone's dashes) is the same text.
+  function answerMatches(ref, intended) {
+    const el = elByRef(ref);
+    const actual = readAnswer(ref);
+    const want = String(intended == null ? "" : intended).trim();
+    if (!actual || !want) return { ok: false, actual };
+    const parts = splitPath(want);
+    const leaf = parts.length >= 2 ? parts[parts.length - 1] : want;
+    const pills = actual.split(/,\s*/);
+    const one = (a) => sameLoose(a, want) || sameLoose(a, leaf);
+    let ok = pills.some(one) || one(actual);
+    if (!ok && el && parts.length < 2) {
+      // the category alone was meant: the choice the engine picked under it is that answer
+      const p = _pickPath.get(el);
+      if (p && pills.some((a) => sameLoose(a, p.leaf)) && (sameLoose(p.cat, parts[0] || want) || sameLoose(p.cat, want))) ok = true;
+    }
+    if (!ok && el && !el.getAttribute("data-tailor-widget") && tagOf(el) !== "SELECT" && !groupOf(ref).length && !/^(radio|checkbox)$/i.test(el.type || "")) {
+      const digits = (t) => String(t).replace(/\D+/g, "");
+      ok = (digits(want).length >= 7 && digits(actual) === digits(want)) || gn(actual) === gn(want);
+    }
+    return { ok, actual };
+  }
+  // A wrong answer the app set is undone: the meant one picked when the page offers it, else the
+  // field emptied (a list's pill removed with its own delete, a select back to its blank, a radio
+  // group cleared, a box emptied). {state: "fixed" | "cleared" | "stuck", actual}
+  async function undoAnswer(ref, intended) {
+    const el = elByRef(ref);
+    if (!el) return { state: "stuck", actual: "" };
+    const g = groupOf(ref);
+    if (g.length || (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || ""))) {
+      const fix = await radioAnotherWay(ref, intended);
+      if (fix.ok && answerMatches(ref, intended).ok) return { state: "fixed", actual: readAnswer(ref) };
+      for (const r of (g.length ? g : [el])) {
+        if (!radioOn(r)) continue;
+        if (tagOf(r) === "INPUT") {
+          try { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(r, false); } catch (e) { /* fine */ }
+          r.dispatchEvent(new Event("input", { bubbles: true })); r.dispatchEvent(new Event("change", { bubbles: true }));
+        } else { r.setAttribute("aria-checked", "false"); }
+      }
+      await sleep(STEP_MS * 2);
+      const now = readAnswer(ref);
+      return { state: now ? "stuck" : "cleared", actual: now };
+    }
+    if (tagOf(el) === "SELECT") {
+      const blank = [...el.options].findIndex((o) => o.value === "" || isPlaceholderText(o.text));
+      if (blank >= 0) { el.selectedIndex = blank; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      const now = readAnswer(ref);
+      return { state: now ? "stuck" : "cleared", actual: now };
+    }
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || el.getAttribute("data-tailor-widget")) {
+      // each chosen pill that is not the answer goes with its own delete control, in this field only
+      const own = (el.closest && el.closest("[data-automation-id^='formField'], [data-automation-id='multiSelectContainer']")) || el.parentElement;
+      for (const pill of qsaSafe("[data-automation-id='selectedItem']", own)) {
+        if (answerMatches(ref, intended).ok) break;
+        const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill)[0];
+        if (del) { press(del); await sleep(STEP_MS * 2); }
+      }
+      const now = readAnswer(ref);
+      return { state: answerMatches(ref, intended).ok ? "fixed" : now ? "stuck" : "cleared", actual: now };
+    }
+    try { setNativeValue(el, ""); } catch (e) { /* fine */ }
+    const now = readAnswer(ref);
+    return { state: now ? "stuck" : "cleared", actual: now };
+  }
+
   // The box a list searches with: the control itself when it is a text box, else one inside it.
   function searchBoxOf(el) {
     const ok = (b) => b && tagOf(b) === "INPUT" && /^(text|search|)$/i.test(b.type || "") && !b.readOnly && !b.disabled;
@@ -3504,7 +3650,8 @@ function qsaSafe(sel, root) {
     setNativeValue(box, words);
     pressKey(box, "Enter", "Enter", 13);
     const opts = (await settledOptions(el, left(1500))).filter((o, i, all) => !isCategoryRow(o, all));
-    const o = opts.find((x) => gn(choiceText(x)) === gn(words)) || (bestOf(opts, answerScorer(words)) || {}).opt || null;
+    // only a choice that says the same: a near one is a wrong answer (2026-12-02)
+    const o = opts.find((x) => sameLoose(choiceText(x), words)) || null;
     // took: a choice the control shows as picked; the search words in the box are NOT an answer
     const label = o ? optionText(o) : "", picked0 = promptPicked(el), pills0 = chosenPills(el).length;
     const took = () => promptPicked(el) > picked0 || chosenPills(el).length > pills0
@@ -3525,8 +3672,7 @@ function qsaSafe(sel, root) {
     let opts = await settledOptions(el, left(1200));
     for (let i = 0; i < parts.length; i++) {
       const want = parts[i];
-      let k = opts.findIndex((x) => gn(choiceText(x)) === gn(want));
-      if (k < 0) { const b = bestOf(opts, answerScorer(want)); k = b ? opts.indexOf(b.opt) : -1; }
+      const k = opts.findIndex((x) => sameLoose(choiceText(x), want));
       if (k < 0 || !left(1)) return { ok: false, why: "no-match" };
       const o = opts[k];
       try { el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
@@ -5515,9 +5661,13 @@ function qsaSafe(sel, root) {
     if (!n) return d;
     return Object.assign({}, d, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
   }
-  function markNeeds(ref, suggest) {
+  // ``wrong``: the answer the app left in it by mistake and could not undo (2026-12-02): the field
+  // stays on the needs list while it still shows that answer, filled or not
+  function markNeeds(ref, suggest, wrong) {
     const el = elByRef(ref);
-    if (!el || filledNow(el) || sideWidget(el)) return false;
+    if (!el || sideWidget(el)) return false;
+    if (wrong) { try { el.__sjWrong = { ref, bad: String(wrong) }; } catch (e) { /* fine */ } }
+    else if (filledNow(el)) return false;
     if (suggest) _needsSuggest.set(ref, String(suggest).slice(0, 120));
     try { glow(el, false); } catch (e) { return false; }
     if (!_needs.includes(ref)) _needs.push(ref);
@@ -5526,6 +5676,7 @@ function qsaSafe(sel, root) {
   // a field still needs the person: empty, or (the final check) still marked wrong / holding two files
   function stillNeeds(el) {
     if (!el) return false;
+    if (el.__sjWrong) { if (readAnswer(el.__sjWrong.ref) === el.__sjWrong.bad) return true; el.__sjWrong = null; }
     if (el.__sjGate === "invalid") { if (errorTied(el)) return true; el.__sjGate = ""; }
     if (el.__sjGate === "dup") { if (deleteButtons(uploadArea(el) || el.parentElement || el).length > 1) return true; el.__sjGate = ""; }
     return !filledNow(el);
@@ -6289,6 +6440,35 @@ function qsaSafe(sel, root) {
     });
   }
 
+  // (2026-12-02) What the PERSON chose themselves (a real click or key, never a script's): marked
+  // on the control, so the finish after Autofill never changes their answer. A radio's whole group.
+  try {
+    document.addEventListener("change", (e) => {
+      const t = e && e.isTrusted ? e.target : null;
+      if (!t || !t.tagName) return;
+      try {
+        const group = tagOf(t) === "INPUT" && /^radio$/i.test(t.type || "") && t.name
+          ? qsaSafe("input[type='radio']", t.form || document).filter((x) => x.name === t.name) : [t];
+        for (const x of group) x.__sjPerson = Date.now();
+      } catch (err) { /* fine */ }
+    }, true);
+    document.addEventListener("click", (e) => {
+      const t = e && e.isTrusted && e.target && e.target.closest ? e.target.closest("[role='radio'], [role='option'], [role='checkbox']") : null;
+      if (!t) return;
+      const box = t.closest("[role='radiogroup'], [data-automation-id^='formField']") || t;
+      try { box.__sjPerson = Date.now(); t.__sjPerson = Date.now(); } catch (err) { /* fine */ }
+    }, true);
+  } catch (e) { /* no document events: nothing marked */ }
+  // Did the person choose this control's answer themselves on this page?
+  function personChose(el) {
+    if (!el) return false;
+    if (el.__sjPerson) return true;
+    if (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || "") && el.name) {
+      return qsaSafe("input[type='radio']", el.form || document).some((x) => x.name === el.name && x.__sjPerson);
+    }
+    const box = el.closest && el.closest("[role='radiogroup'], [data-automation-id^='formField']");
+    return !!(box && box.__sjPerson);
+  }
   window.TailorAutofill = {
     fill, pageBlocker, applicationForm, applyButtonLabel, siteSearch, planFill, applyFill, fillScreening, fillTextAnswers, answerKeyForLabel,
     fillEeo, hasResumeUpload, resumeInput, resumeInputOpen, uploadButtonPoint, isLetterBox, candidates, categorize, signature, setNativeValue, markFilled,
@@ -6316,5 +6496,6 @@ function qsaSafe(sel, root) {
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
+    readAnswer, answerMatches, undoAnswer, personChose,
   };
 })();
