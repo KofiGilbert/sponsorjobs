@@ -298,6 +298,60 @@ test("a superseded walk records no tries, notes or hand-overs", async () => {
   await p.close();
 });
 
+// ---- the caret is never taken from a field being typed in (U.S. Bank: "5035 S Eas", "63020511") ----
+test("a needs item never takes the caret: not from the person typing elsewhere, not during a walk", async () => {
+  const p = await open(RADIO + "?mislabel=1&stuck=1");
+  const m = mem();
+  await walk(p, m, { "previously worked": "No" });           // the radio is handed over (wrong, stuck): a needs item
+  eq((await p.evaluate("window.TailorAutofill.needsList()")).length, 1, "a needs item exists");
+  await p.evaluate("window.TailorAutofill.guideEnd()");       // the pointer is on it, the watch runs
+  // the person types in another box, slowly, across several of the watch's ticks
+  await p.click("#city");
+  await p.keyboard.type("5035 S East End Ave", { delay: 90 });
+  eq(await p.evaluate("document.getElementById('city').value"), "5035 S East End Ave", "every key landed");
+  eq(await p.evaluate("document.activeElement.id"), "city", "the caret stayed");
+  // and a walk typing while the needs item exists
+  await p.evaluate("document.getElementById('city').value = ''");
+  const out = await walk(p, mem(), { "^City$": "Chicago Heights, Illinois" });
+  eq(await p.evaluate("document.getElementById('city').value"), "Chicago Heights, Illinois");
+  eq(out.filled, 1);
+  await p.close();
+});
+
+test("a text box that holds only part of the answer never passes; it is set whole, else handed over empty", async () => {
+  const p = await browser.newPage();
+  // "ph" keeps at most 8 characters however it is set; "ad" loses what is typed after 10 keys, but takes a whole value
+  await p.setContent(`<form><label for="ph">Phone Number</label><input id="ph"><label for="ad">Address Line 1</label><input id="ad"></form>
+    <script>
+      const ph = document.getElementById("ph"), ad = document.getElementById("ad");
+      ph.addEventListener("input", () => { if (ph.value.length > 8) ph.value = ph.value.slice(0, 8); });
+      let n = 0; ad.addEventListener("input", () => { n++; if (n > 3 && n < 12) ad.value = ad.value.slice(0, 10); });
+    </script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  eq(await p.evaluate(() => { const T = window.TailorAutofill; const f = T.extractForm({}); document.getElementById("ph").value = "63020511";
+    return T.textMatches(f.find((x) => /Phone/.test(x.label)).ref, "6302051184"); }), false, "63020511 is not 6302051184");
+  await p.evaluate("document.getElementById('ph').value = ''");
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const out = await guided.walk({ js, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: /Phone/.test(f.label) ? "6302051184" : "5035 S East End Ave" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 10, burst: 14 } });
+  eq(await p.evaluate("document.getElementById('ad').value"), "5035 S East End Ave", "the cut typing was finished whole");
+  eq(await p.evaluate("document.getElementById('ph').value"), "", "no partial number left behind");
+  eq(out.notes.map((n) => [n.label, n.why_code, n.suggest]), [["Phone Number", "box", "6302051184"]], JSON.stringify(out.notes));
+  await p.close();
+});
+
+test("a pre-filled list is corrected only with an answer it can hold (never a phone number into a code list)", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form><label for="pc">Country Phone Code</label><select id="pc"><option value="">Select One</option><option selected>United States of America (+1)</option><option>Canada (+1)</option></select></form>
+    <script>window.changes = 0; document.addEventListener("change", () => window.changes++, true);</script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const out = await walk(p, mem(), { "Phone Code": "6302051184" }, "profile");
+  eq([await p.evaluate("pc.value"), await p.evaluate("window.changes")], ["United States of America (+1)", 0], "kept, untouched");
+  eq(out.notes, [], "nothing handed over"); eq(out.needs, []);
+  await p.close();
+});
+
 (async () => {
   browser = await chromium.launch();
   let passed = 0, failed = 0;

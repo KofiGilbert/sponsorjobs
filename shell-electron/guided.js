@@ -162,6 +162,9 @@ async function walkRun(deps) {
   const stopFor = async (title) => { out.modal = title; return out; };
   { const m = await modalNow(); if (m) return stopFor(m); }
   for (const c of ctxs) await c.js("window.TailorAutofill.armSubmitGuard()", 2000);   // no key or script ever sends the form
+  // the needs watch never moves the caret while this walk works (renewed at every field)
+  const busy = (ms) => Promise.all(ctxs.map((c) => c.js(`window.TailorAutofill.fillBusy && window.TailorAutofill.fillBusy(${ms})`, 1500).catch(() => null)));
+  await busy(30000);
   const upload = async (op, uploadPath, c) => {
     const rep = await c.js(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
     if (rep && (rep.uploads || []).length && deps.upload) {
@@ -234,10 +237,19 @@ async function walkRun(deps) {
       if (!now) continue;
       const m = await ctxOf(r).js(`window.TailorAutofill.answerMatches(${q(r)}, ${q(String(o.text != null ? o.text : o.value || ""))})`, 2000);
       const lab = "\u201c" + String((fields.find((f) => f.ref === r) || {}).label || r).slice(0, 50) + "\u201d";
-      const grounded = GROUNDED.test(String(o.from || ""));
+      // a correction only with an answer this list can hold: one of its choices (in meaning), or a
+      // plain Yes / No when its choices were not read; never a phone number into a code list
+      const want = String(o.text != null ? o.text : o.value || "");
+      const fopts = ((fields.find((f) => f.ref === r) || {}).options || []).map(String);
+      let fits = /^(yes|no)$/i.test(want.trim());
+      if (fopts.length) {
+        fits = false;
+        for (const x of fopts) { if ((await ctxOf(r).js(`window.TailorAutofill.sameMeaning(${q(x)}, ${q(want)})`, 1500)) === true) { fits = true; break; } }
+      }
+      const grounded = GROUNDED.test(String(o.from || "")) && fits;
       if ((m && m.ok) || !grounded) {
         byRef.delete(r); done.add(r);
-        dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d: kept (" + (m && m.ok ? "it matches the plan" : "the plan's answer is from " + (o.from || "?") + ", not a profile fact") + ")");
+        dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d: kept (" + (m && m.ok ? "it matches the plan" : !fits ? "the plan's answer is not one of its choices" : "the plan's answer is from " + (o.from || "?") + ", not a profile fact") + ")");
       } else { keep.add(r); dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d, the profile (" + o.from + ") says otherwise: correcting"); }
     }
     const refs = await orderAll(js, ctxs, ctxOf, [...byRef.keys(), ...left.filter((r) => !byRef.has(r) && !done.has(r))]);
@@ -273,6 +285,7 @@ async function walkRun(deps) {
       if (deps.alive && !deps.alive()) break;
       { const m = await modalNow(); if (m) return stopFor(m); }
       const t0 = Date.now();
+      await busy(30000);
       const c = ctxOf(ref);
       const cjs = c.js;
       if (!c.top) await syncSight(js, c);               // what of the frame the person sees now
@@ -345,7 +358,8 @@ async function walkRun(deps) {
         // the READ-BACK after every try: a choice counts only when the field shows the answer meant;
         // anything else it shows is undone at once (the meant one picked, else the field cleared)
         const verify = async () => {
-          if (op.op === "fill" && !choice) return (await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) === true;
+          // a text box: ALL of the answer, never a part of it
+          if (op.op === "fill" && !choice) return (await cjs(`window.TailorAutofill.textMatches(${q(ref)}, ${q(answer)})`, 2000)) === true;
           const m = await cjs(`window.TailorAutofill.answerMatches(${q(ref)}, ${q(answer)})`, 2000);
           if (m && m.ok) return true;
           // undone only when the try put a DIFFERENT answer there (never the value it found)
@@ -372,7 +386,7 @@ async function walkRun(deps) {
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
         took = await verify();
         t1ms = Date.now() - tf0;
-        if (!took && keyOf.has(ref) && (wrong || !(await cjs(`window.TailorAutofill.refHolds(${q(ref)})`, 2000)) || choice || op.op !== "fill")) {
+        if (!took && keyOf.has(ref)) {
           const k = keyOf.get(ref);
           let n = (tries.get(k) || 0) + 1;
           tries.set(k, n);
@@ -380,10 +394,11 @@ async function walkRun(deps) {
           // box is never emptied first, nothing flashes): a list's search or the keyboard; a radio's
           // option by its own words; a text box's value set directly when the first try only typed
           const room = t.field - (Date.now() - tf0);
-          const second = op.op !== "fill" || choice ? "another" : !usedOps ? "ops" : "";
+          const second = op.op !== "fill" || choice ? "another" : "ops";
           if (n < MAX_TRIES && room >= 800 && second && !wrong) {
             const ms = Math.round(Math.min(room, 4000));
-            if (second === "ops") await cjs(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: ${ms} })`, ms + 2000);
+            // a text box: its whole value set at once (a typing that was cut is finished, never left)
+            if (second === "ops") await cjs(`window.TailorAutofill.setText(${q(ref)}, ${q(answer)})`, 3000);
             else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
             took = await verify();
@@ -395,6 +410,8 @@ async function walkRun(deps) {
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
+              // a text box that would not take the whole answer: no part of it is left behind
+              if (op.op === "fill" && !choice) await cjs(`window.TailorAutofill.setText(${q(ref)}, "")`, 2000);
               // a wrong answer that could not be undone: said so, and it stays on the needs list until
               // the person changes it
               if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
@@ -441,6 +458,7 @@ async function walkRun(deps) {
   // the walk is over: the pointer goes (a pointer left behind sits over the wrong field once the
   // page moves); the run's end puts it where the person acts (guideEnd)
   await js("window.TailorPointer && window.TailorPointer.hide()", 2000);
+  await busy(0);
   out.frames = frames.length;
   if (!live()) out.superseded = true;
   return out;

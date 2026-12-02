@@ -66,8 +66,10 @@ _CONTACT: list[tuple[str, re.Pattern]] = [
     ("last_name", re.compile(r"last name|surname|family name|^\W*last\W*$", re.I)),
     ("full_name", re.compile(r"^\W*(full |legal |your )*name\W*$", re.I)),
     # never the KIND of phone ("Phone Device Type") or its extension: those are not the number
+    # ... nor its country / dial code ("Country Phone Code": the code only, never the number;
+    # U.S. Bank, 2026-12-02: the number was planned into the code's list)
     ("phone", re.compile(r"^(?!.*\b(device type|phone type|telephone type|number type|type of (phone|telephone|device|number)"
-                         r"|extension|ext)\b).*(phone|mobile|telephone|\bcell\b)", re.I)),
+                         r"|extension|ext|(country|phone|dial(l)?ing|calling|area) ?code|country phone)\b).*(phone|mobile|telephone|\bcell\b)", re.I)),
     ("linkedin", re.compile(r"linked\s?in", re.I)),
     ("github", re.compile(r"git\s?hub", re.I)),
     ("website", re.compile(r"website|portfolio|personal (site|url|page)|\bblog\b", re.I)),

@@ -3632,6 +3632,27 @@ function qsaSafe(sel, root) {
     }
     return { ok, actual };
   }
+  // (2026-12-02: "63020511" passed for 6302051184) A TEXT box holds the answer only when it holds
+  // ALL of it: the same text (case, spacing and marks aside), or for a number the same digits.
+  function textMatches(ref, text) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el)) return false;
+    const have = String(el.value || ""), want = String(text == null ? "" : text);
+    if (!have.trim() || !want.trim()) return false;
+    if (have.trim() === want.trim() || gn(have) === gn(want)) return true;
+    const dh = have.replace(/\D+/g, ""), dw = want.replace(/\D+/g, "");
+    const mostly = (t, d) => d.length >= 7 && d.length >= t.replace(/\s+/g, "").length * 0.6;
+    return mostly(want, dw) && (dh === dw || (dh.length > dw.length && dh.endsWith(dw) && dh.length - dw.length <= 3));
+  }
+  // The box's whole value set at once (the second way for a text box, and how a cut typing is
+  // never left half done); ``text`` "" empties it.
+  function setText(ref, text) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return false;
+    try { setNativeValue(el, String(text == null ? "" : text)); } catch (e) { return false; }
+    if (text) markFilled(el);
+    return String(el.value || "") === String(text == null ? "" : text) || textMatches(ref, text);
+  }
   // A wrong answer the app set is undone: the meant one picked when the page offers it, else the
   // field emptied (a list's pill removed with its own delete, a select back to its blank, a radio
   // group cleared, a box emptied). {state: "fixed" | "cleared" | "stuck", actual}
@@ -5620,9 +5641,11 @@ function qsaSafe(sel, root) {
     try { window.addEventListener("scroll", placeGlows, true); window.addEventListener("resize", placeGlows); } catch (e) { /* fine */ }
     if (!_glowTimer) _glowTimer = setInterval(() => {
       const cur = needsCurEl();
-      const moveOn = !!(cur && needsKind(cur) === "choice" && filledNow(cur));
+      // only a choice that is really answered moves on (one still on the list, a wrong answer the
+      // app could not undo, stays where it is: no step, no caret), and never during a fill
+      const moveOn = !!(cur && needsKind(cur) === "choice" && filledNow(cur) && !stillNeeds(cur)) && Date.now() >= _fillBusyUntil;
       dropAnswered(); placeGlows();
-      if (moveOn) needsNext();                              // a list or a choice answered: on by itself
+      if (moveOn) needsNext(true);                              // a list or a choice answered: on by itself
     }, 400);
     return _glowRoot;
   }
@@ -5794,7 +5817,21 @@ function qsaSafe(sel, root) {
     return !!String(el.value || "").trim();
   }
   /** Move to the next (dir 1) or previous (-1) field that needs the person: scroll, pointer, label. */
-  async function needsStep(dir) {
+  // (2026-12-02, U.S. Bank: every 400 ms the needs watch pulled the caret back to the handed-over
+  // field, so typing elsewhere (the person's, the walk's) was cut: "5035 S Eas", "63020511")
+  // The caret moves to a needs field only when the PERSON asked (Previous / Next / Enter / the
+  // chip): never by a timer (``o.auto``), never while a fill is working on the page, never while
+  // the caret is in another field.
+  let _fillBusyUntil = 0;
+  function fillBusy(ms) { _fillBusyUntil = ms ? Date.now() + Math.min(Number(ms) || 0, 60000) : 0; return true; }
+  function caretElsewhere(el) {
+    const a = deepActive();
+    return !!a && a !== document.body && !(el && (a === el || (el.contains && el.contains(a))))
+      && (/^(INPUT|TEXTAREA|SELECT)$/.test(tagOf(a)) || !!a.isContentEditable || a.getAttribute("role") === "combobox");
+  }
+  async function needsStep(dir, o) {
+    const auto = !!(o && o.auto);
+    const noFocus = Date.now() < _fillBusyUntil || (auto && caretElsewhere((o && o.from) || null));   // the caret in the field just answered is the person moving on
     const list = needsList();
     if (!list.length) return { n: 0, i: -1 };
     _needsAt = dir === 0 ? 0 : (_needsAt + (dir < 0 ? -1 : 1) + list.length) % list.length;
@@ -5808,11 +5845,11 @@ function qsaSafe(sel, root) {
     const w = walkStart(ref, { instant: true });
     if (w.scrolled && el) await settled(visibleBox(el), 250);
     currentGlow(ref);
-    try { if (el && el.focus) el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    if (!noFocus) { try { if (el && el.focus) el.focus({ preventScroll: true }); } catch (e) { /* fine */ } }
     // (2026-11-26, the owner) a suggestion (an acknowledgement's words) is typed in and left
     // selected, so typing replaces it and Enter accepts it; a list's suggestion is only named
     const sug = _needsSuggest.get(ref) || "";
-    if (sug && el && /^(line|multi)$/.test(needsKind(el)) && !filledNow(el)) {
+    if (!noFocus && sug && el && /^(line|multi)$/.test(needsKind(el)) && !filledNow(el)) {
       await typeVisibly(ref, sug, { perChar: 30, burst: 14 });
       try { el.focus({ preventScroll: true }); el.select(); } catch (e) { /* fine */ }
     }
@@ -5957,7 +5994,7 @@ function qsaSafe(sel, root) {
     return !!el && !!a && (a === el || (!!el.contains && el.contains(a)));
   }
   function needsTick() {
-    if (_needsMoving) return;
+    if (_needsMoving || Date.now() < _fillBusyUntil) return;
     const cur = needsCurEl();
     // the field went away (the person pressed the site's Next, the page changed): the new page's
     // fill says what is next there, never this list
@@ -5978,7 +6015,7 @@ function qsaSafe(sel, root) {
         tellNeeds({ n: list.length, i: _needsAt, label: shortName(el), ref });
         return;
       }
-    } else if (!list.length || !stillNeeds(cur)) { needsNext(); return; }
+    } else if (!list.length || !stillNeeds(cur)) { needsNext(true); return; }
     if (list.length && list.length !== _needsTold) {
       const at = Math.max(0, list.indexOf(_needsCur));
       _needsAt = at;
@@ -5990,7 +6027,7 @@ function qsaSafe(sel, root) {
   function stopNeedsWatch() { clearInterval(_needsWatch); _needsWatch = null; }
   let _needsMoving = false;
   /** The current field is answered: on to the next one that needs the person, else to Submit. */
-  async function needsNext() {
+  async function needsNext(auto) {
     if (_needsMoving) return null;
     _needsMoving = true;
     try {
@@ -6007,7 +6044,7 @@ function qsaSafe(sel, root) {
       let i = was ? list.findIndex((r) => { const e = elByRef(r); return e && was.compareDocumentPosition(e) & 4; }) : 0;
       if (i < 0) i = 0;
       _needsAt = i - 1;
-      return await needsStep(1);
+      return await needsStep(1, { auto: !!auto, from: was });
     } finally { _needsMoving = false; }
   }
   // Enter (or the chip, or Cmd/Ctrl+Enter in a multi-line box) on the current field.
@@ -6571,6 +6608,6 @@ function qsaSafe(sel, root) {
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
-    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice,
+    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy,
   };
 })();

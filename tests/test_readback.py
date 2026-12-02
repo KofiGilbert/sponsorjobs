@@ -171,3 +171,8 @@ def test_the_profiles_answer_on_a_list_whose_choices_were_not_read():
     assert workauth.answer(USB_Q, wa, options=[], field_type="select") == "No"
     guided = (ROOT / "shell-electron" / "guided.js").read_text(encoding="utf-8")
     assert 'dbg("pre-filled " + lab' in guided and "could not be corrected" in guided       # logged: kept / correcting / couldn't
+
+
+@pytest.mark.parametrize("label", ["Country Phone Code", "Phone country code", "Dialing code", "Phone Extension"])
+def test_a_phone_code_box_never_gets_the_number(label):
+    assert planner.contact_key(label) != "phone"
