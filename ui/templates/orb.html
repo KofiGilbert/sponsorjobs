@@ -65,6 +65,20 @@
       <video class="orb-scene" id="orbType" src="{{ url_for('static', filename='orb/type.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbPutcomp" src="{{ url_for('static', filename='orb/putcomp.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbScratch" src="{{ url_for('static', filename='orb/scratch.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <!-- (2026-12-02) his eyes follow the mouse while he rests: the rest clip's first frame nine times,
+           only the pupils differ (centre, then the eight 45-degree directions). orb.js fades one in over
+           the rest clip and back. -->
+      <span class="orb-looks" aria-hidden="true">
+        <img class="orb-look" id="orbLook-c" src="{{ url_for('static', filename='orb/look_c.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-r" src="{{ url_for('static', filename='orb/look_r.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-ur" src="{{ url_for('static', filename='orb/look_ur.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-u" src="{{ url_for('static', filename='orb/look_u.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-ul" src="{{ url_for('static', filename='orb/look_ul.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-l" src="{{ url_for('static', filename='orb/look_l.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-dl" src="{{ url_for('static', filename='orb/look_dl.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-d" src="{{ url_for('static', filename='orb/look_d.webp') }}" alt="" decoding="async" draggable="false">
+        <img class="orb-look" id="orbLook-dr" src="{{ url_for('static', filename='orb/look_dr.webp') }}" alt="" decoding="async" draggable="false">
+      </span>
       <span class="orb-spark" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
       <span class="orb-badge" id="orbBadge" aria-hidden="true" hidden></span>
     </button>

@@ -7,6 +7,9 @@ contextBridge.exposeInMainWorld("orbShell", {
   onUpdate: (cb) => ipcRenderer.on("orb:update", (_e, data) => cb(data)),
   // { idle: seconds since the last keyboard or mouse input on the computer, locked } (main.js, each second)
   onIdle: (cb) => ipcRenderer.on("orb:idle", (_e, data) => cb(data)),
+  // { x, y }: the mouse pointer in the Orb page's CSS pixels (from the view's top left; anywhere on the
+  // screen, so it can be far outside the page). main.js, about 12 times a second while it moves.
+  onCursor: (cb) => ipcRenderer.on("orb:cursor", (_e, data) => cb(data)),
   size: (w, h) => ipcRenderer.send("orb:size", { w, h }),
   drag: (dx, dy) => ipcRenderer.send("orb:drag", { dx, dy }),
   dragEnd: () => ipcRenderer.send("orb:drag-end"),

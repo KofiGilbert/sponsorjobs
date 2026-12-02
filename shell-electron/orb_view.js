@@ -101,6 +101,17 @@ function orbRect(args) {
   return Object.assign(best.p, { moved: true, offset: base.offset });
 }
 
+// (2026-12-02) The mouse pointer for the Orb's eyes: a point on the screen (screen.getCursorScreenPoint,
+// in points), the window's content bounds on the screen, the view's bounds in the window (points) and
+// the app's zoom. Returns the point in the Orb page's CSS pixels, from the view's top left (it may lie
+// far outside the page: the eyes follow the pointer anywhere on the screen).
+function cursorInView(point, contentBounds, viewBounds, zoom) {
+  const z = num(zoom, 1) > 0 ? num(zoom, 1) : 1;
+  const ox = num(contentBounds && contentBounds.x, 0) + num(viewBounds && viewBounds.x, 0);
+  const oy = num(contentBounds && contentBounds.y, 0) + num(viewBounds && viewBounds.y, 0);
+  return { x: Math.round((num(point && point.x, 0) - ox) / z), y: Math.round((num(point && point.y, 0) - oy) / z) };
+}
+
 // Read in the Browser pane's page (main.js, every 600 ms while the Orb is docked there): what the
 // Orb must not cover, in the page's CSS pixels. The pointer (its arrow and label) and the element
 // it names, the current needs-you ring and its Next chip, and the site's Submit.
@@ -162,6 +173,7 @@ function createOrb(deps) {
   let shown = null;                   // the bounds set last, and the spot they came from
   let glideTimer = null;
   let idle = null;                    // the person's activity (setIdle), replayed when the page (re)loads
+  let cursorKey = "";                 // the pointer's place last sent to the page (setCursor)
 
   const zoom = () => { try { return win.webContents.getZoomFactor(); } catch (e) { return 1; } };
   const offsets = () => (readPrefs().orb || {});
@@ -307,6 +319,19 @@ function createOrb(deps) {
       idle = { idle: s, locked: !!(info && info.locked) };
       sendIdle();
     },
+    // (2026-12-02, Kofi) his eyes follow the mouse. main.js polls the pointer (about 12 times a second
+    // while the Orb shows) and hands it here; the page hears it only when it moved.
+    shownOnScreen() { return !!(view && ready && state.visible); },
+    setCursor(point) {
+      if (!view || !ready || !state.visible) return;
+      let cb, vb;
+      try { cb = win.getContentBounds(); vb = view.getBounds(); } catch (e) { return; }
+      const p = cursorInView(point, cb, vb, zoom());
+      const key = p.x + "," + p.y;
+      if (key === cursorKey) return;
+      cursorKey = key;
+      try { view.webContents.send("orb:cursor", p); } catch (e) { /* gone */ }
+    },
     dockedToPane() { return !!(view && state.visible && state.kind === "pane"); },
     // (2026-12-01, Kofi) Autofill waits for the Orb to be at work (typing at his computer) before its first
     // visible change. Resolves at once when the Orb is off, hidden or not loaded, and never later
@@ -331,4 +356,4 @@ function createOrb(deps) {
   };
 }
 
-module.exports = { orbRect, createOrb, BOX, MARGIN, ORB_AVOID_JS };
+module.exports = { orbRect, cursorInView, createOrb, BOX, MARGIN, ORB_AVOID_JS };

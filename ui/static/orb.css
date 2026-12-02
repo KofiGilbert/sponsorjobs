@@ -181,3 +181,16 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-root.has-scenes .orb:focus-visible::after { display: none; }
 .orb-root.has-scenes .orb:focus-visible .orb-scene.is-on { filter: drop-shadow(0 0 2px var(--sj-pointer)); }
 .orb-root.has-scenes[data-state="offline"] .orb-scene { filter: grayscale(1) brightness(.95); }
+/* (2026-12-02) the eyes follow the mouse: nine stills of the rest clip's first frame, laid exactly over
+   the clips (same box, same object-fit). orb.js fades the newest one in ON TOP of what shows (is-on),
+   then drops the one below at once; going back to the clip, the still fades out over it (is-leaving).
+   The body is the same pixels in every still, so only the pupils move. */
+.orb-looks { display: none; position: absolute; inset: 0; z-index: 0; pointer-events: none; }   /* own stack: the badge stays on top */
+.orb-root.has-scenes .orb-looks { display: block; }
+.orb-look { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; opacity: 0;
+  pointer-events: none; -webkit-user-drag: none; }
+.orb-look.is-on { opacity: 1; transition: opacity 120ms ease-out; }
+.orb-look.is-leaving { opacity: 0; transition: opacity 120ms ease-in; }
+.orb-root.has-scenes .orb:focus-visible .orb-look.is-on { filter: drop-shadow(0 0 2px var(--sj-pointer)); }
+.orb-root.has-scenes[data-state="offline"] .orb-look { filter: grayscale(1) brightness(.95); }
+@media (prefers-reduced-motion: reduce) { .orb-look.is-on, .orb-look.is-leaving { transition: none; } }
