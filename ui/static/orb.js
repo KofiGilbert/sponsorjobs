@@ -134,7 +134,9 @@
   const SCRATCH_MIN = (window.__orbScratchMs | 0) || 25000, SCRATCH_SPREAD = 25000;
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let cur = "", ready = false, away = false, scratchTimer = null;
+  let looking = null;                                         // the gaze still showing over the rest clip (see below), or null
   function show(name) {
+    if (looking) dropLook();                                  // any scene change: the clip takes over at once
     cur = name;
     for (const [k, v] of Object.entries(V)) {
       if (!v) continue;
@@ -207,10 +209,98 @@
     clearTimeout(scratchTimer);
     if (!V.scratch || reduceMotion || cur !== "rest" || away || !calm() || data.bubble) return;
     scratchTimer = setTimeout(() => {
-      if (cur === "rest" && !away && calm() && !data.bubble) show("scratch");
+      if (cur === "rest" && !away && calm() && !data.bubble && !looking) show("scratch");   // not while he watches the pointer
       else armScratch();
     }, SCRATCH_MIN + Math.random() * SCRATCH_SPREAD);
   }
+  // ---- his eyes follow the mouse (2026-12-02, Kofi: "go ahead with the eyes following my mouse")
+  // While he rests (folded arms, awake, no work, no scratch, no doze or sleep), nine stills of the rest
+  // clip's first frame, identical but for the pupils (made from Higgsfield edits of the approved rest
+  // picture, only the eyes pasted onto the shipped frame), show where the pointer is: eight 45-degree
+  // sectors around his eyes, and "at you" when it is on or near him. A still fades in over the clip
+  // (FADE_MS); after LOOK_HOLD_MS without movement the clip comes back from its first frame, which is
+  // the centre still, so nothing jumps. A bubble does not stop it: he rests either way, and looking at
+  // the pointer as it reaches for his buttons reads as attention. Work, a scratch, a doze or sleep take
+  // over at once (show() drops the still). The shell sends the pointer's place on the whole screen
+  // (main.js, orb:cursor, about 12 times a second and only when it moved); without it (a plain browser,
+  // tests) only a pointer over this small page counts. Reduced motion: no fades, the eyes still follow.
+  const LOOKS = ["c", "r", "ur", "u", "ul", "l", "dl", "d", "dr"];        // sector i (0 = right, counter-clockwise) is LOOKS[i + 1]
+  const LOOK = {};
+  for (const k of LOOKS) LOOK[k] = $("#orbLook-" + k);
+  const EYE_X = 0.49, EYE_Y = 0.476;          // between his eyes, as a fraction of the ball's box (frame 778x740: 381, 352)
+  const DEAD_IN = 64, DEAD_OUT = 76;          // CSS px from his eyes: nearer looks at you (hysteresis between the two)
+  const SECTOR_SLACK = 8;                     // degrees past a sector's edge before the next sector wins
+  const FADE_MS = 120;
+  const LOOK_HOLD_MS = Number(window.__orbLookHoldMs) > 0 ? Number(window.__orbLookHoldMs) : 2500;
+  let lookTimer = null, fadeTimer = null, lookZ = 1;
+  const hasLooks = () => LOOKS.every((k) => LOOK[k] && LOOK[k].complete !== false && LOOK[k].naturalWidth !== 0);
+  const mayLook = () => ready && cur === "rest" && !away && !putWait && wanted() === "rest" && hasLooks();
+  // which still for a pointer dx, dy (CSS px from his eyes, y down), given the one showing now
+  function gazeFor(dx, dy, now) {
+    const d = Math.hypot(dx, dy);
+    if (d < DEAD_IN || (now === "c" && d < DEAD_OUT)) return "c";
+    const ang = Math.atan2(-dy, dx) * 180 / Math.PI;                       // 0 right, 90 up
+    const i = now && now !== "c" ? LOOKS.indexOf(now) - 1 : -1;
+    if (i >= 0) {
+      const off = Math.abs(((ang - i * 45) % 360 + 540) % 360 - 180);      // degrees from that sector's middle
+      if (off <= 22.5 + SECTOR_SLACK) return now;                          // keep it: no flicker on a border
+    }
+    return LOOKS[((Math.round(ang / 45) % 8) + 8) % 8 + 1];
+  }
+  function lookAt(k) {
+    clearTimeout(lookTimer);
+    lookTimer = setTimeout(lookBack, LOOK_HOLD_MS);
+    if (k === looking) return;
+    const was = looking, el = LOOK[k];
+    looking = k;
+    clearTimeout(fadeTimer);
+    for (const o of LOOKS) if (o !== k && o !== was && LOOK[o]) LOOK[o].classList.remove("is-on", "is-leaving");
+    el.classList.remove("is-leaving");
+    el.style.zIndex = String(++lookZ);                                      // the new one fades in ON TOP of what shows
+    el.classList.add("is-on");
+    const settle = () => {
+      if (was && was !== looking && LOOK[was]) LOOK[was].classList.remove("is-on");
+      if (V.rest && looking && !V.rest.paused) { V.rest.pause(); try { V.rest.currentTime = 0; } catch { /* fine */ } }
+    };
+    if (reduceMotion) settle(); else fadeTimer = setTimeout(settle, FADE_MS);
+  }
+  // still for LOOK_HOLD_MS: the clip again from its first frame (the centre still), the still fades off it
+  function lookBack() {
+    clearTimeout(lookTimer); lookTimer = null;
+    if (!looking) return;
+    const el = LOOK[looking];
+    looking = null;
+    clearTimeout(fadeTimer);
+    if (V.rest && cur === "rest") {
+      try { V.rest.currentTime = 0; } catch { /* fine */ }
+      if (!reduceMotion) V.rest.play().catch(() => { /* fine */ });
+    }
+    for (const o of LOOKS) if (LOOK[o] && LOOK[o] !== el) LOOK[o].classList.remove("is-on", "is-leaving");
+    if (reduceMotion) { el.classList.remove("is-on"); return; }
+    el.classList.remove("is-on");
+    el.classList.add("is-leaving");                                         // fades out over the playing clip
+    fadeTimer = setTimeout(() => el.classList.remove("is-leaving"), FADE_MS);
+  }
+  // a scene takes over: the stills go at once
+  function dropLook() {
+    clearTimeout(lookTimer); clearTimeout(fadeTimer); lookTimer = null;
+    const was = looking;
+    looking = null;
+    for (const k of LOOKS) if (LOOK[k]) LOOK[k].classList.remove("is-on", "is-leaving");
+    if (was && cur === "rest" && V.rest && V.rest.paused && !reduceMotion) V.rest.play().catch(() => { /* fine */ });
+  }
+  // the pointer at (x, y) in this page's CSS px
+  function pointerAt(x, y) {
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+    if (!mayLook()) { if (looking) dropLook(); return; }
+    const r = ball.getBoundingClientRect();
+    if (!(r.width > 0)) return;
+    const dx = x - ((r.left || 0) + r.width * EYE_X), dy = y - ((r.top || 0) + r.height * EYE_Y);
+    lookAt(gazeFor(dx, dy, looking));
+  }
+  if (S.onCursor) S.onCursor((d) => pointerAt(Number(d && d.x), Number(d && d.y)));
+  else window.addEventListener("pointermove", (e) => pointerAt(e.clientX, e.clientY), { passive: true });
+  window.__orbGazeFor = gazeFor;                                            // tests
   // ---- is the person here? (seconds since the last keyboard or mouse input)
   let feed = null;                       // the shell's last report: { idle, locked, at }
   let inputAt = Date.now();              // the last input on this page

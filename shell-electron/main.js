@@ -13,7 +13,7 @@
  */
 const paneView = require("./pane_view");
 const orbView = require("./orb_view");
-const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor } = require("electron");
+const { app, BrowserWindow, WebContentsView, dialog, ipcMain, session, net, nativeTheme, shell, Notification, powerMonitor, screen } = require("electron");
 const { spawn } = require("child_process");
 const crypto = require("crypto");
 const fs = require("fs");
@@ -2497,8 +2497,24 @@ function ensureOrb() {
                               readPrefs, writePrefs,
                               onReady: () => { if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "ready" }); } });
     orbIdleWatch();
+    orbCursorTick();
   }
   return orb;
+}
+// (2026-12-02, Kofi: "go ahead with the eyes following my mouse") While the Orb shows, the mouse
+// pointer is read about 12 times a second (screen.getCursorScreenPoint: one cheap call) and handed to
+// the Orb, which tells its page only when it moved; orb.js turns his eyes toward it while he rests.
+// Hidden Orb, or the window minimized or hidden: once a second, and nothing is read.
+const ORB_CURSOR_MS = 80;
+let _orbCursorTimer = null;
+function orbCursorTick() {
+  clearTimeout(_orbCursorTimer);
+  _orbCursorTimer = null;
+  if (!orb || !win || win.isDestroyed()) return;
+  let live = false;
+  try { live = orb.shownOnScreen() && win.isVisible() && !win.isMinimized(); } catch (e) { live = false; }
+  if (live) { try { orb.setCursor(screen.getCursorScreenPoint()); } catch (e) { /* no screen yet */ } }
+  _orbCursorTimer = setTimeout(orbCursorTick, live ? ORB_CURSOR_MS : 1000);
 }
 // (2026-12-02, Kofi) "the orb should never fall asleep when I am on the computer; only after about 5 mins
 // of inactivity." Once a second the Orb is told how long the computer has had no keyboard or mouse
