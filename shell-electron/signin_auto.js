@@ -4,8 +4,10 @@
 // watched for the result.
 //
 // The hard lines (CLAUDE.md section 7):
-//   * one try. A wrong password, a captcha, a code or MFA step, a "verify your email" step or a
-//     locked account hands the page to the person with an honest line, never a second try;
+//   * one try: one Sign In press, and one more only when the first got no answer at all (the box
+//     still there after 3 s with no error, captcha or code). Anything the site says ends it: a
+//     wrong password, a captcha, a code or MFA step, a "verify your email" step or a locked
+//     account hands the page to the person with an honest line, never a second try;
 //   * never Forgot password, never Create Account, never Sign up or a "Continue with Google";
 //     a Create Account page is left only through its own "Sign In" link;
 //   * the password is never put in a script, a log line or a result: it reaches the page only as
@@ -21,6 +23,8 @@ const CALL_MS = 3000;
 const WAIT_MS = 15000;            // the result of pressing Sign In
 const LINK_MS = 4000;             // the sign-in form after the Create Account page's "Sign In" link
 const POLL_MS = 400;
+const SETTLE_MS = 500;            // after Tab out of the password box, before Sign In
+const RETRY_MS = 3000;            // no answer at all to Sign In by then: pressed once more
 
 const TIMED_OUT = Symbol("timed out");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -173,6 +177,11 @@ async function realClick(driver, which) {
   return true;
 }
 
+async function pressKey(driver, key, code, vk) {
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key, code, windowsVirtualKeyCode: vk }), CALL_MS);
+  await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key, code, windowsVirtualKeyCode: vk }), CALL_MS);
+}
+
 // Into a marked box: a real click, select all and delete, then the text one key at a time.
 async function typeInto(driver, which, text) {
   if (!(await realClick(driver, which))) return false;
@@ -196,7 +205,7 @@ async function typeInto(driver, which, text) {
   return true;
 }
 
-// cred: { username, password }. o: { waitMs?, linkMs?, pollMs?, log? }.
+// cred: { username, password }. o: { waitMs?, linkMs?, pollMs?, settleMs?, retryMs?, log? }.
 // -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "typing"
 async function signIn(driver, cred, o) {
   o = o || {};
@@ -227,18 +236,30 @@ async function signIn(driver, cred, o) {
   const back = await capped(driver.evalJs(`(() => { const a = ${mark("user")}, b = ${mark("pass")};
     return { user: a ? String(a.value || "") : "", n: b ? String(b.value || "").length : -1 }; })()`), CALL_MS);
   if (!back || back === TIMED_OUT || back.user.trim() !== u.trim() || back.n !== p.length) return done(false, "typing");
+  // (2026-12-02, live on U.S. Bank's Workday) leave the password box the way a person does (Tab)
+  // and let the form settle: Workday checks the boxes on blur and draws its Sign In again, and a
+  // press that came straight after the last key was lost (the run waited out 15 s with the form
+  // still filled). The parts are found again after it, in case they were drawn anew.
+  await pressKey(driver, "Tab", "Tab", 9);
+  await sleep(o.settleMs || SETTLE_MS);
+  const f2 = await capped(driver.evalJs(FORM_JS), CALL_MS);
+  if (f2 && f2 !== TIMED_OUT && f2.kind === "signin") f = f2;
+  if (f.captcha) return done(false, "captcha");
   const before = await capped(driver.evalJs(STATE_JS), CALL_MS);
   const base = before && before !== TIMED_OUT ? before.errors : [];
-  if (f.submit) {
-    if (!(await realClick(driver, "submit"))) return done(false, "no-form");
-  } else {
+  const press = async () => {
+    if (f.submit) return realClick(driver, "submit");
     // no button of its own (a form sent with Enter): Enter in the password box
+    await capped(driver.evalJs(`(() => { const el = ${mark("pass")}; if (el) el.focus(); })()`), CALL_MS);
     await capped(driver.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }), CALL_MS);
     await capped(driver.send("Input.dispatchKeyEvent", { type: "char", key: "Enter", text: "\r", unmodifiedText: "\r" }), CALL_MS);
     await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 }), CALL_MS);
-  }
-  const until = Date.now() + (o.waitMs || WAIT_MS);
-  let gone = 0;
+    return true;
+  };
+  if (!(await press())) return done(false, "no-form");
+  const t1 = Date.now();
+  const until = t1 + (o.waitMs || WAIT_MS);
+  let gone = 0, again = false;
   while (Date.now() < until) {
     await sleep(o.pollMs || POLL_MS);
     const s = await capped(driver.evalJs(STATE_JS), CALL_MS);      // a navigation in between: read again
@@ -246,6 +267,19 @@ async function signIn(driver, cred, o) {
     if (v === "gone") { if (++gone >= 2) return done(true, ""); continue; }
     gone = 0;
     if (v !== "wait") return done(false, v);
+    // nothing happened at all (the box still there, no error, captcha or code): Sign In once more,
+    // only if the boxes still hold what was typed. One extra press, never more.
+    if (!again && Date.now() - t1 >= (o.retryMs || RETRY_MS)) {
+      again = true;
+      const f3 = await capped(driver.evalJs(FORM_JS), CALL_MS);
+      if (!f3 || f3 === TIMED_OUT || f3.kind !== "signin") continue;
+      f = f3;
+      const still = await capped(driver.evalJs(`(() => { const a = ${mark("user")}, b = ${mark("pass")};
+        return { user: a ? String(a.value || "") : "", n: b ? String(b.value || "").length : -1 }; })()`), CALL_MS);
+      if (!still || still === TIMED_OUT || still.user.trim() !== u.trim() || still.n !== p.length) continue;
+      log("saved sign-in: no answer to Sign In after " + (Date.now() - t1) + "ms, pressed once more");
+      await press();
+    }
   }
   return done(false, "timeout");
 }
@@ -261,7 +295,7 @@ function failLine(site, why) {
     case "verify": return s + " wants you to verify your email first. Do that, then press Autofill and I'll fill in the rest.";
     case "locked": return s + " says your account is locked. Sign in here once it's open again, and I'll update your saved sign-in.";
     case "timeout":
-    case "typing": return "I couldn't finish signing in to " + s + ". Sign in here, then press Autofill and I'll fill in the rest.";
+    case "typing": return "I couldn't finish signing in to " + s + ". Press Sign In here, then Autofill.";
     default: return "Your saved " + s + " password didn't work. Sign in here and I'll update it.";
   }
 }

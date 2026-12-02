@@ -1640,13 +1640,15 @@ async function runAutoApplyOnPane(recordId, opts) {
         await afterSavedSignin(wc);
         return runAutoApplyOnPane(recordId, Object.assign({}, opts, { signedIn: true, page: 0 }));
       }
+      const signinLine = si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : "";
       sendProgress({ record_id: recordId || null, page, wall: "auth", filled: 0, left: [],
-                     message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(page), signin_failed: !!si });
+                     message: signinLine || wallMessage(page), signin_failed: !!si });
       if (!opts.fromWatch) {
         armPageWatch(wc, recordId, page - 1, await mainSignature(wc));
         if (_pageWatch) _pageWatch.wallSaid = true;      // already said above
       }
-      return { ok: false, reason: "blocked", blocker, page };
+      // (2026-12-02) the saved sign-in did not get through: its line is the run's ONE end line
+      return Object.assign({ ok: false, reason: "blocked", blocker, page }, signinLine ? { signin_line: signinLine } : {});
     }
     // A job description page is not a form: its only boxes are the site's own job search,
     // and a fill once typed the person's city into Amazon's. Checked on the first page only
@@ -2203,6 +2205,10 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
+  // (2026-12-02, live on U.S. Bank) the saved sign-in did not get through: the page is still the
+  // sign-in form, so no "Filled 1. Check it, then submit" end (the email box counted as filled) and
+  // no second line under it: the one line from the sign-in says what to do
+  if (report && report.reason === "blocked" && report.signin_line) return report;
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   // the pages the agent reached are this application's too

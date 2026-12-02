@@ -66,3 +66,17 @@ def test_saved_without_a_prompt_and_no_double_ask():
     assert "vault.save(p.host" in main
     i = app.index('T("fill.yesSent", "Yes, I sent it"), run: yes }, 12000)')
     assert 'classList.contains("orb-on")' in app[i - 600:i]
+
+
+def test_a_saved_signin_that_did_not_get_through_ends_on_one_line():
+    """(2026-12-02, live on U.S. Bank) a saved sign-in that timed out ended on "Filled 1. Check it,
+    then submit on the site" with "This site wants you to sign in first" under it. The fast fill now
+    carries the sign-in's own line as the run's one end line: no needs-you end on a sign-in form."""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "signin_line: signinLine" in main
+    i = main.index("async function finishAndEnd(")
+    body = main[i:main.index("\n}\n", i)]
+    assert body.index('report.signin_line) return report') < body.index("finishAfterAutofill(")
+    j = app.index('if (why === "blocked") {')
+    assert "if (r.signin_line) return r.signin_line;" in app[j:j + 200]

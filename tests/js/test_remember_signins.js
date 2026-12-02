@@ -171,6 +171,7 @@ function partB() {
 
 function partC() {
   assert(auto.failLine("U.S. Bank", "wrong") === "Your saved U.S. Bank password didn't work. Sign in here and I'll update it.", "wrong line");
+  assert(auto.failLine("U.S. Bank", "timeout") === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "timeout line");
   assert(auto.verdict({ pw: 1, errors: ["Wrong email address or password."] }, []) === "wrong", "a new error with the box still there");
   assert(auto.verdict({ pw: 1, errors: ["Old notice"] }, ["Old notice"]) === "wait", "an error that was already there is not the answer");
   assert(auto.verdict({ pw: 0, errors: [] }, []) === "gone", "no password box: signed in");
@@ -238,6 +239,30 @@ async function partD() {
       assert(clicks.join(",") === "signInLink,email,password,click_filter:Sign In", "the Sign In link, a click into each box, then Sign In (a real click on Workday's filter): " + clicks.join(","));
       assert(never(clicks) && bee === "", "never Forgot or Create, the honeypot untouched");
       assert(!lines.join(" ").includes(CRED.password) && !JSON.stringify(r).includes(CRED.password), "the password in no log line or result");
+      await page.close();
+    }
+    // 1b. (2026-12-02, live on U.S. Bank) a Sign In that ignores a press right after the last key:
+    //     the box is left with Tab and the form settles first, so the first press is taken
+    {
+      const { r, page, lines } = await run("?start=signin&lag=300", CRED, { waitMs: 8000 });
+      const presses = await page.evaluate("window.__presses"), blurred = await page.evaluate("window.__blurred");
+      assert(r.ok && presses === 1 && blurred, "signed in with one press, the password box left first: " + JSON.stringify(r) + " presses " + presses + " blurred " + blurred);
+      assert(!lines.some((l) => /once more/.test(l)), "no second press needed");
+      await page.close();
+    }
+    // 1c. a press that got no answer at all: Sign In once more after 3 s, never a third time
+    {
+      const { r, clicks, page, lines } = await run("?start=signin&drop=1", CRED, { waitMs: 8000, retryMs: 1500 });
+      const signinPresses = clicks.filter((c) => /click_filter/.test(c)).length;
+      assert(r.ok && signinPresses === 2 && never(clicks), "the second press signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(lines.some((l) => /pressed once more/.test(l)), "the log says it pressed once more");
+      await page.close();
+    }
+    {
+      // a Sign In that never answers: two presses in all, then the honest timeout
+      const { r, clicks, page } = await run("?start=signin&lag=999999", CRED, { waitMs: 3500, retryMs: 1000 });
+      const signinPresses = clicks.filter((c) => /click_filter/.test(c)).length;
+      assert(!r.ok && r.why === "timeout" && signinPresses === 2, "two presses at most, then timeout: " + JSON.stringify(r) + " " + signinPresses);
       await page.close();
     }
     // 2. wrong password: one press, then the person's

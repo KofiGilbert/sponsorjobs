@@ -1348,6 +1348,7 @@
         return "This site doesn't allow automated filling. It's open in the Browser tab, apply there yourself.";
       }
       if (why === "blocked") {
+        if (r.signin_line) return r.signin_line;     // (2026-12-02) the saved sign-in's own line, the one end line
         return r.blocker === "captcha"
           ? I18N.t("fill.againCaptcha", "This page has a captcha. Solve it, then press Autofill this page again.")
           : I18N.t("fill.againSignin", "This site wants you to sign in first. Sign in in the Browser tab, then press Autofill this page again.");

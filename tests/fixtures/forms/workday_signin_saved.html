@@ -6,6 +6,11 @@
      the password, as on the real page. Made-up account: pat@example.com / the ?pw= password.
        ?start=create|signin  the page it opens on (default create)
        ?mode=ok|code|captcha|locked|verify  what Sign In with the right password leads to
+       ?lag=300   Sign In ignores a press that comes within 300 ms of the last key in the form
+                  (Workday checking its boxes and drawing the button again, seen live 2026-12-02)
+       ?drop=1    Sign In ignores the first press altogether (a press that was lost)
+     window.__presses counts the Sign In presses that were taken, window.__blurred whether the
+     password box was left before the press.
      window.__clicks lists every automation id clicked (never Forgot or Create Account, the tests
      check). tests/js/test_remember_signins.js drives it. -->
 <html><head><meta charset="utf-8"><title>Create Account</title>
@@ -23,7 +28,11 @@
 const q = new URLSearchParams(location.search);
 const USER = "pat@example.com", PW = q.get("pw") || "Made-up-Pass1!";
 const MODE = q.get("mode") || "ok";
-window.__clicks = [];
+const LAG = Number(q.get("lag") || 0), DROP = q.get("drop") === "1";
+let lastKey = 0, dropped = false;
+document.addEventListener("keydown", () => { lastKey = Date.now(); }, true);
+document.addEventListener("input", () => { lastKey = Date.now(); }, true);
+window.__clicks = []; window.__presses = 0; window.__blurred = false;
 document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest("[data-automation-id]");
   if (a) window.__clicks.push(a.getAttribute("data-automation-id") + (a.getAttribute("aria-label") ? ":" + a.getAttribute("aria-label") : ""));
@@ -60,7 +69,11 @@ function signin() {
     + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div>' + bee + '</div>';
   document.querySelector('[data-automation-id="createAccountLink"]').addEventListener("click", () => setTimeout(create, 300));
   document.querySelector('[data-automation-id="signInFormo"]').addEventListener("submit", (e) => e.preventDefault());
+  document.getElementById("input-5").addEventListener("blur", () => { window.__blurred = true; });
   document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
+    if (LAG && Date.now() - lastKey < LAG) return;                // drawn again: this press is lost
+    if (DROP && !dropped) { dropped = true; return; }
+    window.__presses++;
     const u = document.getElementById("input-4").value, p = document.getElementById("input-5").value;
     setTimeout(() => {
       if (u !== USER || p !== PW) {
