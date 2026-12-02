@@ -1405,12 +1405,14 @@
     // (2026-11-26, the owner) one short line: a longer one keeps its first sentence, the whole
     // of it goes under Details
     let line = String(m.line);
-    if (line.length > 80) {
+    // m.whole: a line that tells the person what to do next is never cut (2026-12-01: "I can't
+    // sign in for you." showed alone, the instruction hidden under Details)
+    if (line.length > 80 && !m.whole) {
       const cut = /^(.{8,}?[.!?])\s+\S/.exec(line);
       if (cut && cut[1].length <= 90) { m.details = [line, m.details].filter(Boolean).join("\n"); line = cut[1]; }
     }
     const text = document.createElement("span");
-    text.className = "bb-fill-text is-one"; text.textContent = line;
+    text.className = "bb-fill-text " + (m.whole ? "is-whole" : "is-one"); text.textContent = line;
     bar.appendChild(text);
     for (const a of m.actions || []) {
       const b = document.createElement("button");
@@ -1483,21 +1485,24 @@
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
-    const head = guideLine(r);
     const said = r.agent && r.agent.message && !r.agent.ready ? r.agent.message : "";
+    // (2026-12-01, NVIDIA) the agent stopped or paused with nothing left on the page for the
+    // person: the bar says why, in its words, never "Nothing new to fill here"
+    const stoppedWhy = said && !needs && /^(stopped|parked|guide)$/.test(String(r.agent.state || "")) ? said : "";
+    const head = stoppedWhy || guideLine(r);
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
       if (s2 && s2.n) say(Object.assign(msg(), { line: needsLine(s2.n, s2.label || "") }));
     };
     const msg = () => ({
-      line: head,
+      line: head, whole: !!stoppedWhy,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
       ] : []).concat(window.tailorShell && window.tailorShell.guideStep ? [{ label: T("fill.done", "Done"), fn: () => {
         try { window.tailorShell.guideStep("done"); } catch { /* fine */ } say(null); } }] : []),
-      details: [said, applyMessage(r)].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
+      details: [said, applyMessage(r)].filter((x) => x && x !== stoppedWhy).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
     });
     GUIDE_MSG = msg;
     say(msg());
@@ -4914,6 +4919,9 @@
 
   async function resumeBuilder() {
     if (AGENT.on) setAgentMode(false);
+    // (2026-12-01, the owner) coming back to a resume chat shows its resume again, even when the
+    // panel was closed on the last visit (only the chat opened, no resume and no Apply button)
+    if (window.Panel && Panel.forgetPdf) Panel.forgetPdf();
     showView("builder");
     if (!(await restoreSession())) openBuilder();
   }
@@ -15324,6 +15332,10 @@
       btn(T("aa.basics.anyway", "Apply anyway"), "btn-ghost", () => { bar.hidden = true; info.go(); });
       // The choice takes the keyboard: a second Enter on the row must not skip it.
       setTimeout(() => answer.focus(), 50);
+    } else if (info.state === "guide" && info.handover) {
+      // (2026-12-01) the person's turn on the page (tick the agree box, sign in): the agent
+      // watches and carries on by itself; Skip this job is the only button
+      btn(T("aa.agent.skipJob", "Skip this job"), "btn-ghost bb-skip", () => { try { window.tailorShell.agentStop(); } catch {} });
     } else if (info.state === "running") {
       btn(T("aa.stop", "Stop"), "btn-ghost bb-stop", () => { try { window.tailorShell.agentStop(); } catch {} });
     }
@@ -17635,6 +17647,8 @@
         railCv.classList.remove("has-doc");
       }
     },
+    // A new visit to a resume chat: its resume is revealed again on the first state
+    forgetPdf() { lastPdf = ""; },
     // A build finished (or a bullet edit recompiled): builder context; reveal ONCE
     // per new pdf so closing the panel is respected on later messages.
     noteBuild(pdfUrl) {

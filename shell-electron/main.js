@@ -223,6 +223,7 @@ function pushPaneState() {
 // the page is cleared, so a visible pane always lays out to its own size (pane_view.js).
 const paneSync = paneView.createPaneSync({
   setBounds: (rect) => { if (pane) pane.setBounds(rect); },
+  setVisible: (v) => { if (pane) pane.setVisible(!!v); },
   onShown: () => paneShown(),
 });
 function layoutPane() {

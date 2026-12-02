@@ -200,12 +200,15 @@ const log = () => fs.readFileSync(path.join(TMP, "sj-agent.log"), "utf8");
     assert(steps(posts).some((b) => JSON.stringify(b.observations || []).includes("Forgot password is only for an account the site already has")), "and the brain is told why");
   }
 
-  // ---- 4. "an account already exists": the reset path stays open -----------------------------
+  // ---- 4. "an account already exists" for an account the app saved before this run: the reset
+  //         path stays open (an account the app's password never knew is the person's to sign in
+  //         to: tests/js/test_agent_signin_handover.js)
   {
     let n = 0;
     const onClick = (i, P) => (title(P) === "Create Account" && i === 7 ? create(EXISTS) : title(P) === "Create Account" && i === 9 ? FORGOT : "");
     const brain = (P) => (title(P) === "Forgot Password" ? stop() : ++n === 1 ? ok(TYPE3) : ok([{ op: "click", index: 9 }]));
-    const { agent, posts, P } = setup(create(""), onClick, brain);
+    const { agent, posts, P } = setup(create(""), onClick, brain, (p, b) =>
+      (p === "/api/autoapply/agent/portal-account" && b.create ? { ok: true, created: false } : undefined));
     await agent.run(5, { url: URL1, company: "Acme" });
     assert(portal(posts, "rotate").length === 0, "an existing account is never rotated: " + JSON.stringify(portal(posts, "rotate")));
     assert(title(P) === "Forgot Password" && P.clicks.includes("9:Create Account"), "Forgot password was allowed: " + P.clicks.join(", "));
