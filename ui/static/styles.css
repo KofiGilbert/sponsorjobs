@@ -5675,3 +5675,57 @@ body.panel-open .trk-panel { right: calc(var(--panel-w) + 42px); }
 .trk-mail-row #trkMailType { grid-column: 1 / -1; }
 .trk-mail-row .fld { min-width: 0; height: 34px; box-sizing: border-box; }
 .trk-mail-row .btn { height: 34px; padding: 0 12px; }
+
+/* ---------------- Apply mode (2026-12-02, the owner) ----------------
+   Apply gives the job site the whole content area right of the side menu: the side panel
+   stretches from the menu to the window's edge, its tabs, close, resize grip and the right icon
+   rail step aside, and the Browser bar is the only chrome (the way back on the left, Resume,
+   Autofill and Open in browser on the right). The page underneath keeps its layout untouched
+   (no reflow, so the chat's scroll is where it was on Back). Rules: ui/static/apply_mode.js. */
+body.apply-mode.panel-open .side-panel {
+  left: 104px; right: 0; width: auto; max-width: none; transform: none; box-shadow: none; border-left: 0;
+}
+body.apply-mode.panel-open .panel-rail,
+body.apply-mode.panel-open .sp-head,
+body.apply-mode.panel-open .sp-resize { display: none; }
+@media (max-width: 720px) { body.apply-mode.panel-open .side-panel { left: 0; } }
+#spBodyBrowser { position: relative; }
+body.apply-mode .browser-bar { padding: 8px 12px; gap: 6px; }
+/* the address stays, compact; the actions sit at the right end */
+body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
+.bb-leave {
+  position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
+  height: 28px; padding: 0 10px 0 6px; margin-right: 11px; border: 1px solid transparent;
+  border-radius: 6px; background: transparent; color: #e6e6e6; cursor: pointer;
+  font-size: 13px; font-weight: 500; white-space: nowrap;
+}
+.bb-leave svg { width: 16px; height: 16px; flex: none; }
+.bb-leave:hover { background: #232323; border-color: #2e2e2e; }
+.bb-leave:focus-visible, .bb-btn:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 1px; }
+.bb-leave::after {                       /* a hairline between the way back and the site's own controls */
+  content: ""; position: absolute; right: -7px; top: 5px; bottom: 5px; width: 1px; background: #2e2e2e;
+}
+.bb-btn.bb-out.is-on { background: #2a2a2a; border-color: #4a4a4a; color: #eee; }
+.bb-expand { display: inline-flex; align-items: center; justify-content: center; }
+.bb-expand svg { width: 14px; height: 14px; }
+/* Resume: a drawer from the right over the site, under the bar. The native pane ends where it
+   begins (app.js paneRectNow), so nothing is drawn over it. */
+.am-drawer {
+  position: absolute; right: 0; bottom: 0; top: 45px; z-index: 5;
+  /* about a third of the site area, so it is the same size on screen at 76% zoom as at 100% */
+  width: max(420px, 36%); max-width: 60%; display: flex; flex-direction: column;
+  background: #141414; border-left: 1px solid #2a2a2a; box-shadow: -16px 0 40px rgba(0, 0, 0, .45);
+  animation: am-in 180ms var(--ease, ease-out);
+}
+@keyframes am-in { from { transform: translateX(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .am-drawer { animation: none; } }
+.am-drawer-head {
+  display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 16px;
+  border-bottom: 1px solid #2a2a2a; background: #181818;
+}
+.am-drawer-title {
+  flex: 1 1 auto; min-width: 0; margin: 0; font-size: 13.5px; font-weight: 600; color: #eee;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.bb-btn.am-dl { display: inline-flex; align-items: center; text-decoration: none; }
+.am-drawer-pdf { flex: 1 1 auto; width: 100%; border: 0; background: #0d0d0d; }
