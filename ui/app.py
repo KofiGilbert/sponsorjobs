@@ -16054,13 +16054,30 @@ def start_from_job():
 # way the guided Autofill then runs with a real resume and record, so the site's confirmation moves
 # the card to Applied (application:submitted). LinkedIn is never read or filled.
 
+def _record_hint_for_page(rid: int, url: str) -> dict | None:
+    """The application the Browser pane was opened for (``record_hint``: the builder's or the Tracker's
+    Apply), when the page open now is still its application (_same_application_site) and it has its
+    resume: a navigation inside the site never turns it into an unknown job."""
+    recs = _records()
+    try:
+        r = recs.get(rid)
+    finally:
+        recs.close()
+    if not r or not (WORKDIR / f"cv-{r['id']}.pdf").exists():
+        return None
+    d = _record_data(r)
+    urls = [(d.get("source_job") or {}).get("url"), d.get("apply_url")]
+    return r if _same_application_site([u for u in urls if u], url) else None
+
+
 def _record_for_page(keys: set) -> dict | None:
     """The newest tailored application whose job link is this page, with its resume on disk."""
     recs = _records()
     try:
         for r in recs.list(limit=300):
             d = _record_data(r)
-            cand = _page_keys((d.get("source_job") or {}).get("url"), d.get("apply_url"))
+            sj = d.get("source_job") or {}
+            cand = _page_keys(sj.get("url"), d.get("apply_url")) | _sid_keys(sj.get("source_id"))
             if cand & keys and (WORKDIR / f"cv-{r['id']}.pdf").exists():
                 return r
     finally:
@@ -16069,6 +16086,53 @@ def _record_for_page(keys: set) -> dict | None:
 
 
 _JOB_QUERY = _JOB_PARAMS                  # one list: the page key keeps these (_url_key)
+
+# (2026-12-03, Amazon) Hiring systems many employers share: on these the site alone never says the
+# page is the same application (another employer's form is the same site); only a shared job id does.
+_SHARED_ATS_SITES = {"myworkdayjobs.com", "myworkdaysite.com", "greenhouse.io", "lever.co", "ashbyhq.com",
+                     "workable.com", "smartrecruiters.com", "recruitee.com", "icims.com", "taleo.net",
+                     "successfactors.com", "successfactors.eu", "jobvite.com", "applytojob.com", "bamboohr.com",
+                     "breezy.hr", "paylocity.com", "ultipro.com", "ukg.com", "oraclecloud.com", "dayforcehcm.com",
+                     "linkedin.com", "indeed.com", "ziprecruiter.com", "glassdoor.com"}
+
+
+def _site_of(url) -> str:
+    from urllib.parse import urlparse
+    try:
+        host = (urlparse(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+    parts = [p for p in host.split(".") if p]
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "ac", "org", "net", "gov", "edu"):
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _job_ids(url) -> set:
+    """The job ids an address carries (shell-electron/job_identity.js idOf, the same idea): runs of 5+
+    digits and UUIDs in its path and its query's values."""
+    from urllib.parse import urlparse, unquote
+    try:
+        u = urlparse(str(url or ""))
+    except ValueError:
+        return set()
+    text = unquote((u.path or "") + "?" + (u.query or "")).lower()
+    return set(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text)) | set(re.findall(r"(?<!\d)\d{5,}(?!\d)", text))
+
+
+def _same_application_site(rec_urls, page_url) -> bool:
+    """(2026-12-03, Amazon: Autofill on the application page asked to paste the description of the
+    job the person had just tailored for) Is the page open in the Browser still the application the
+    pane was opened for? The same job id; or the same site (never a hiring system many employers
+    share) with no other job's id in the address."""
+    page_ids = _job_ids(page_url)
+    rec_ids = set().union(*[_job_ids(u) for u in rec_urls if u]) if rec_urls else set()
+    if page_ids & rec_ids:
+        return True
+    site = _site_of(page_url)
+    if not site or site in _SHARED_ATS_SITES or site not in {_site_of(u) for u in rec_urls if u}:
+        return False
+    return not page_ids or not rec_ids
 
 
 def _page_keys(*urls) -> set:
@@ -16095,9 +16159,25 @@ def _page_keys(*urls) -> set:
             m = _WORKDAY_JOB.match(base)
             if m:
                 out.add(f"workday:{m.group(1)}/{m.group(2)}#{m.group(3)}")
+            # (2026-12-03, Amazon) the job page (amazon.jobs/en/jobs/<id>/<slug>) and its application
+            # on the account site (account.amazon.jobs/en-US/applicant/jobs/<id>/apply) are one job
+            m = _AMAZON_JOB.match(base)
+            if m:
+                out.add(f"amazonjobs#{m.group(1)}")
     return out
 
 
+def _sid_keys(source_id) -> set:
+    """The page keys a sourced job's own id names (amazonjobs:USA:10619093 -> amazonjobs#10619093),
+    so a record knows its job's pages even when its link is another form of the address."""
+    sid = str(source_id or "")
+    if sid.startswith("amazonjobs:") and sid.rsplit(":", 1)[-1].isdigit():
+        return {"amazonjobs#" + sid.rsplit(":", 1)[-1]}
+    return set()
+
+
+# Amazon's job pages and applications (keys are lowercased): the posting's number is the job
+_AMAZON_JOB = re.compile(r"^(?:[a-z0-9-]+\.)?amazon\.jobs/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:applicant/)?jobs/(\d+)(?:/|$)")
 # a language-region segment right after the host (Workday: /en-US/, /fr-CA/); never a 2-letter slug
 _LOCALE_SEG = re.compile(r"(?<=[a-z0-9.])/[a-z]{2}-[a-z]{2}/(?=[^/])")
 # the form's own steps under a job page (Workday: /apply/applyManually, /apply/autofillWithResume,
@@ -16168,6 +16248,8 @@ def browser_job():
                                   f"and paste it, and I will tailor a resume from it.")})
     keys = _page_keys(url, b.get("canonical"))
     rec = _record_for_page(keys)
+    if rec is None and str(b.get("record_hint") or "").isdigit():
+        rec = _record_hint_for_page(int(b["record_hint"]), url)
     if rec is not None:
         return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     res = posting_read.read_open_page(url, html=str(b.get("html") or "")[:2_000_000],

@@ -235,3 +235,62 @@ def test_another_posting_on_the_same_path_is_another_job(client):
     other = client.post("/api/browser/job", headers=H, json={"url": "https://www.example-grocer.test/job/?gh_jid=222",
                                                               "html": _fx("careers_jsonld.html")}).get_json()
     assert not other.get("known")
+
+
+# ---- (2026-12-03, Amazon) the job's own application page is the same job ----------------------------
+AMAZON_JOB = "https://www.amazon.jobs/en/jobs/10619093/product-and-operations-analyst"
+AMAZON_APPLY = "https://account.amazon.jobs/en-US/applicant/jobs/10619093/apply"
+
+
+def _amazon_record(c, url=AMAZON_JOB, sid="amazonjobs:USA:10619093"):
+    rid = _old_resume(c)
+    recs = app._records()
+    try:
+        recs.merge_data(rid, {"source_job": {"url": url, "source": "amazonjobs", "source_id": sid}})
+    finally:
+        recs.close()
+    return rid
+
+
+def test_amazons_application_page_is_the_tailored_job_and_fills_with_its_resume(client, monkeypatch):
+    rid = _amazon_record(client)
+    # never a posting read: the page is known by its job number
+    monkeypatch.setattr(P, "read_open_page", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the posting")))
+    for url in (AMAZON_APPLY, AMAZON_JOB, "https://www.amazon.jobs/en-gb/jobs/10619093",
+                "https://account.amazon.jobs/en-US/applicant/jobs/10619093/apply?step=2"):
+        r = client.post("/api/browser/job", headers=H, json={"url": url}).get_json()
+        assert r["known"] is True and r["record_id"] == rid and r["cv_path"].endswith(".pdf"), (url, r)
+    # the sourced job's own id names it too, when the record's link is some other form of it
+    rid2 = _amazon_record(client, url="https://www.amazon.jobs/jobs/10619093?cmpid=x")
+    r = client.post("/api/browser/job", headers=H, json={"url": AMAZON_APPLY}).get_json()
+    assert r["known"] is True and r["record_id"] in (rid, rid2)
+
+
+def test_another_amazon_job_is_not_the_tailored_one():
+    assert not (app._page_keys("https://account.amazon.jobs/en-US/applicant/jobs/10619094/apply")
+                & (app._page_keys(AMAZON_JOB) | app._sid_keys("amazonjobs:USA:10619093")))
+
+
+def test_the_application_the_pane_was_opened_for_stays_across_the_site(client, monkeypatch):
+    rid = _old_resume(client)
+    recs = app._records()
+    try:
+        recs.merge_data(rid, {"source_job": {"url": "https://careers.examplecorp.com/jobs/5550123", "source": "page", "source_id": ""}})
+    finally:
+        recs.close()
+    monkeypatch.setattr(P, "read_open_page", lambda *a, **k: {"ok": False, "reason": "robots"})
+    # a page of the same site with no other job in its address: still that application
+    r = client.post("/api/browser/job", headers=H, json={"url": "https://apply.examplecorp.com/candidate/step/2", "record_hint": rid}).get_json()
+    assert r["known"] is True and r["record_id"] == rid, r
+    # another job's page on the same site, a shared hiring system, or another site: never
+    for url in ("https://careers.examplecorp.com/jobs/7770999", "https://acme.wd1.myworkdayjobs.com/en-US/ext/job/x_R1",
+                "https://jobs.othercorp.com/apply"):
+        r = client.post("/api/browser/job", headers=H, json={"url": url, "record_hint": rid}).get_json()
+        assert not r.get("known"), (url, r)
+
+
+def test_the_app_sends_the_panes_application_with_an_unknown_page():
+    APP_JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert "if (id != null) PANE_REC = { id };" in APP_JS
+    assert "const hint = PANE_REC && !page.linkedin ? { record_hint: PANE_REC.id } : {};" in APP_JS
+    assert "PANE_REC = null; });" in APP_JS                     # a new address typed is a new job

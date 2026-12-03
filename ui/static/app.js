@@ -1923,9 +1923,15 @@
     return { sid, resume: src ? { src, download: src } : null };
   }
   window.SJApplyCtx = (origin) => applyCtx(origin);
+  // (2026-12-03, Amazon: Autofill on account.amazon.jobs/…/applicant/jobs/<id>/apply asked to paste
+  // the description of the job just tailored for) the application the pane was opened for (the
+  // builder's or the Tracker's Apply): kept across the pane's navigations, so an Autofill on a page
+  // the app does not know asks the engine first whether it is still that application (record_hint)
+  let PANE_REC = null;
   function fillCtx(id, cv, company, here) {
     FILL_CTX.id = id == null ? null : id; FILL_CTX.cv = cv || ""; FILL_CTX.job = ""; FILL_CTX.company = company || "";
     LAST_CTX = null;
+    if (id != null) PANE_REC = { id };
     if (here && window.tailorShell && window.tailorShell.getState) {
       const want = FILL_CTX.id;
       window.tailorShell.getState().then((st) => { if (FILL_CTX.id === want && !FILL_CTX.job && st && st.url) FILL_CTX.job = st.url; }).catch(() => {});
@@ -1976,7 +1982,8 @@
     let page = null, r = null;
     try { page = await window.tailorShell.readPage(); } catch { page = null; }
     if (page && page.url) {
-      try { r = await api("/api/browser/job", page.linkedin ? { url: page.url } : page); }
+      const hint = PANE_REC && !page.linkedin ? { record_hint: PANE_REC.id } : {};
+      try { r = await api("/api/browser/job", page.linkedin ? { url: page.url } : Object.assign({}, page, hint)); }
       catch (e) { r = (e && e.data) || { ok: false, error: e && e.message }; }
     }
     b.disabled = false; b.textContent = label;
@@ -2046,7 +2053,7 @@
     await bbFillHere();
   }
   // A new address typed in the Browser bar is a new job: the application being filled is let go.
-  document.addEventListener("sj:pane-typed", () => { FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; });
+  document.addEventListener("sj:pane-typed", () => { FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; PANE_REC = null; });
   // Always on the bar in assisted apply: a page the person opened themselves fills from the
   // saved profile (no application picked yet).
   if (!APPLY_AGENT && window.tailorShell && window.tailorShell.assistApply && $("#bbFillHere")) $("#bbFillHere").hidden = false;
