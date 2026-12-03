@@ -79,7 +79,7 @@ _CONTACT: list[tuple[str, re.Pattern]] = [
                          r"|\b(us |u\.s\. )?state (in which|where|that) you (currently )?(reside|live)"
                          r"|\bwhat (us |u\.s\. )?state do you (currently )?(reside|live) in|\bstate of residence", re.I)),
     # (2026-11-19) SuccessFactors' "Country/Region of Residence:*" too
-    ("country", re.compile(r"^\W*(current )?country(\s*(/|or)\s*region)?( of (current )?residence)?\W*$", re.I)),
+    ("country", re.compile(r"^\W*(current |home |residence |resident )?country(\s*(/|or)\s*region)?( of (current )?residence)?\W*$", re.I)),
     ("address", re.compile(r"^\W*(street |home |mailing |current )?address( line 1)?\W*$|street", re.I)),
 ]
 

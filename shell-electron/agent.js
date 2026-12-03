@@ -4439,6 +4439,15 @@ function createAgent(deps) {
           }
           // (2026-12-01, the owner) Autofill fills applications only: a click on Sign In, Create
           // Account, Forgot or Reset password, or typing into a password box, is the person's
+          if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index)) && registerAndApplyView(v.text)) {
+            // (2026-12-03, Intuit on Avature's Register) the account's password on an application page
+            // is the person's: never typed, and never a reason to stop; the rest of the page is filled
+            hashes.pop();
+            results.push("held: the password is the person's");
+            observations.push("The password and its confirmation are the person's to choose: never type them. Fill the rest of this page.");
+            dlog("step " + step + " held the password on a register-and-apply page");
+            continue;
+          }
           if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index))) {
             dlog("step " + step + " autofill only: held " + a.op + " on [" + a.index + "]");
             { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }

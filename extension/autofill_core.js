@@ -4899,6 +4899,62 @@ function qsaSafe(sel, root) {
     const p2 = (x) => String(x).padStart(2, "0");
     return /^month$/i.test(type) ? y + "-" + p2(m) : y + "-" + p2(m) + "-" + p2(d || 1);
   }
+  // ---- (2026-12-03, Intuit on Avature) select2 autocompletes: a combobox (.select2-selection) over a
+  // hidden <select>; pressing it opens a dropdown whose search box (.select2-search__field) lists the
+  // choices only after two or more letters are typed. The way a person does it: open, type the
+  // answer's distinctive word, wait for the list, press the choice that says the answer, read it back.
+  function select2Box(el) {
+    if (!el) return null;
+    const cb = el.matches && el.matches(".select2-selection") ? el : (el.closest && el.closest(".select2-selection"));
+    if (cb) return cb;
+    if (tagOf(el) === "SELECT" && /select2-hidden/.test(el.className || "")) {
+      const near = el.parentElement && el.parentElement.querySelector(".select2-selection");
+      return near || null;
+    }
+    return null;
+  }
+  function select2Shown(cb) {
+    const r = cb.querySelector(".select2-selection__rendered") || cb;
+    const t = cleanText(r.getAttribute("title") || r.textContent || "");
+    return isPlaceholderText(t) ? "" : t;
+  }
+  async function select2Pick(el, want) {
+    const cb = select2Box(el);
+    if (!cb || !want) return false;
+    if (canon(select2Shown(cb)) === canon(want)) return true;
+    const words = String(want).split(/\s+/).map((w) => w.replace(/[^A-Za-z0-9&.-]/g, "")).filter((w) => w.length >= 3 && !/^(university|college|school|institute|of|the|and|state)$/i.test(w));
+    const terms = [...new Set([words.slice(0, 2).join(" "), words[0], want].filter((t) => t && t.length >= 2))];
+    const scope = cb.closest(".s2, .select2-container, .select2") || cb.parentElement;
+    const results = () => qsaDeep(".select2-results__option[role='option'], .select2-results__option:not(.select2-results__message)").filter(boxShown);
+    for (const term of terms.slice(0, 2)) {
+      for (const ty of ["mousedown", "mouseup", "click"]) fire(cb, ty, { button: 0 });
+      let q = null;
+      for (let t = 0; t < 15 && !q; t++) { await sleep(100); q = qsaDeep(".select2-search__field").find(boxShown) || null; }
+      if (!q) return false;
+      try { q.focus(); } catch (e) { /* fine */ }
+      setNativeValue(q, term);
+      try { q.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: term.slice(-1) })); } catch (e) { /* fine */ }
+      let opts = [];
+      for (let t = 0; t < 30; t++) {
+        await sleep(100);
+        opts = results();
+        if (opts.length && opts.some((o) => canon(o.textContent || "").includes(canon(words[0] || term)))) break;
+        if (qsaDeep(".select2-results__message").some((m) => boxShown(m) && /no results/i.test(m.textContent || ""))) break;
+      }
+      const best = opts.find((o) => canon(o.textContent || "") === canon(want))
+        || opts.find((o) => canon(o.textContent || "").includes(canon(want)))
+        || (words.length && opts.filter((o) => words.every((w) => canon(o.textContent || "").includes(canon(w))))[0]) || null;
+      if (best) {
+        for (const ty of ["mouseover", "mousedown", "mouseup", "click"]) fire(best, ty, { button: 0 });
+        for (let t = 0; t < 10; t++) { await sleep(80); if (canon(select2Shown(cb)) === canon(cleanText(best.textContent || ""))) return true; }
+        return canon(select2Shown(cb)) === canon(cleanText(best.textContent || ""));
+      }
+      // nothing that says the answer for this term: closed, the next term
+      fire(document.body, "mousedown", { button: 0 });
+      await sleep(100);
+    }
+    return false;
+  }
   // applyOps for the shell: native fields as before, custom widgets driven and verified.
   // ``opts.budgetMs``: past it no further widget is started; the report says ``timed_out`` and
   // how many ops were not reached (``pending``), and what was filled stands.
@@ -4907,13 +4963,22 @@ function qsaSafe(sel, root) {
     const base = startBudget("ops", opts && opts.budgetMs);
     _logOn = true;
     passStart();
-    const native = [], widget = [];
+    const native = [], widget = [], s2 = [];
     for (const op of (ops || [])) {
       const el = elByRef(op.ref);
+      if (el && op.op === "select" && select2Box(el)) { s2.push([el, op]); continue; }
       if (el && op.op !== "upload" && el.getAttribute("data-tailor-widget")) widget.push([el, op]);
       else native.push(op);
     }
     const rep = applyOps(native);
+    // (2026-12-03, Intuit on Avature) a select2 autocomplete: searched in its own box, the choice pressed
+    for (const [el, op] of s2) {
+      if (over()) break;
+      _from = op.from || "ai";
+      let ok = false;
+      try { ok = await select2Pick(el, String(op.text || "")); } catch (e) { ok = false; }
+      if (ok) { markFilled(el); rep.filled++; } else rep.skipped++;
+    }
     tick(0);
     let reached = 0;
     for (const [el, op] of widget) {
@@ -4946,7 +5011,26 @@ function qsaSafe(sel, root) {
     edu: /^(?:education|school)\s*#?\s*(\d{1,2})$/i,
   };
   const ADD_RE = /^(?:\+\s*)?add(?: another)?(?: (?:work experience|experience|education|school|position))?$/i;
+  // (2026-12-03, Intuit on Avature) a repeating DATASET: its rows (.datasetField__row) under its own
+  // title ("Work experience", "Education"); a row is one entry, numbered in page order
+  const DATASET_TITLE = { work: /\b(work experience|employment( history)?|work history|experience|previous employment)\b/i, edu: /\b(education|schools?)\b/i };
+  function datasetRows(kind) {
+    const out = [];
+    const seen = new Set();
+    for (const row of qsaDeep(".datasetField__row")) {
+      const ds = row.closest(".datasetField, [class*='datasetField ']") || row.parentElement;
+      if (!ds || seen.has(ds) || !boxShown(row)) continue;
+      const head = qsaSafe(".datasetField__label, h1, h2, h3, h4, h5, h6, legend, [role='heading']", ds).find((h) => !h.closest(".datasetField__row"));
+      const title = cleanText(head ? (head.innerText || head.textContent) : "");
+      if (!DATASET_TITLE[kind].test(title) || (kind === "work" && DATASET_TITLE.edu.test(title))) continue;
+      seen.add(ds);
+      const rows = qsaSafe(".datasetField__row", ds).filter(boxShown);
+      rows.forEach((r, i) => out.push({ n: i + 1, box: r, heading: head || r, dataset: ds }));
+    }
+    return out;
+  }
   function sectionsOf(kind) {
+    { const ds = datasetRows(kind); if (ds.length) return ds; }
     const out = [];
     for (const hd of qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend")) {
       const m = SECTION_RES[kind].exec(cleanText(hd.textContent));
@@ -5496,6 +5580,11 @@ function qsaSafe(sel, root) {
     return n;
   }
   function addButtonFor(kind, last) {
+    if (last && last.dataset) {
+      const own = qsaSafe("button, [role='button'], a", last.dataset).find((b) => !b.closest(".datasetField__row")
+        && /^(?:\+\s*)?add\b/i.test(cleanText(b.textContent || b.getAttribute("aria-label") || "")) && boxShown(b) && !b.disabled);
+      return own || null;
+    }
     // The "Add Another" (or "Add") of this kind's own list: in the smallest box around the last
     // section that has one, and never inside another kind's list.
     for (let box = last.box.parentElement, i = 0; box && i < 4; box = box.parentElement, i++) {
@@ -5929,11 +6018,52 @@ function qsaSafe(sel, root) {
         const textFor = kind === "work"
           ? { title: item.title, company: item.company, location: item.location, description: item.description }
           : { school: item.school, field: item.field };
+        // (2026-12-03, Intuit on Avature) a dataset row is ONE entry: its boxes get this entry's own
+        // answers over any single answer the plan gave every such box (the current job in every row)
+        const own = p.sec.dataset ? { fix: true } : {};
+        const ym = (w) => (w && w.y ? w.y + "-" + String(w.m || 1).padStart(2, "0") : "");
+        const past = (w) => !!(w && w.y) && (w.y * 12 + (w.m || 12)) <= (() => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth() + 1; })();
+        for (const el of qsaSafe("select", box)) {
+          if (el.disabled || !boxShown(el) && !/select2-hidden/.test(el.className || "")) continue;
+          if (/select2-hidden/.test(el.className || "")) continue;          // its own combobox answers it (below)
+          const lab = boxLabel(el);
+          if (!lab || String(el.value || "").trim()) continue;
+          const opts = [...el.options].map((o) => cleanText(o.textContent || "")).filter((t) => t && !isPlaceholderText(t) && !/^select\b/i.test(t));
+          const pickBy = (re) => opts.find((o) => re.test(o)) || "";
+          let want = "";
+          if (kind === "work" && /^current (position|job|role|employer)\b|\bcurrently work/i.test(lab)) want = pickBy(item.current ? /^yes\b/i : /^no\b/i);
+          else if (kind === "edu" && /\b(did you )?graduat/i.test(lab)) want = pickBy(item.current || !past(item.end) ? /^no\b/i : /^yes\b/i);
+          else if (kind === "edu" && HIST_LABELS.degree.test(lab)) {
+            const lv = String(item.level || degreeLevelOf(String(item.degree || "")) || "").toLowerCase();
+            const LV = { masters: /master|mba\b|m\.?s\.?\b|m\.?a\.?\b/i, bachelors: /bachelor|b\.?s\.?\b|b\.?a\.?\b/i, doctorate: /doctor|ph\.?d/i,
+                         associates: /associate/i, highschool: /high school|secondary|ged/i };
+            want = opts.find((o) => canon(o) === canon(item.degree || "")) || (LV[lv] ? pickBy(LV[lv]) : "");
+          }
+          if (want) ops.push(Object.assign({ ref: fieldRef(el), op: "select", text: want, from: "history" }, own));
+        }
+        // a select2 school (its combobox; the list searched as a person types)
+        if (kind === "edu" && item.school) {
+          for (const cb of qsaSafe(".select2-selection[role='combobox'], [role='combobox']", box)) {
+            if (!boxShown(cb)) continue;
+            const lab = boxLabel(cb) || widgetLabel(cb) || cleanText((document.getElementById(cb.getAttribute("aria-labelledby") || "") || {}).textContent || "");
+            if (!HIST_LABELS.school.test(lab)) continue;
+            const shows = cleanText((cb.querySelector(".select2-selection__rendered") || cb).textContent || "");
+            if (shows && !isPlaceholderText(shows)) continue;
+            ops.push(Object.assign({ ref: fieldRef(cb), op: "select", text: String(item.school), from: "history", kind: "school", label: lab }, own));
+          }
+        }
         for (const el of qsaSafe("input, textarea", box)) {
           if (inPopupList(el) || el.disabled || el.readOnly || el.getAttribute("role") === "spinbutton") continue;
           if (/^(hidden|file|radio|submit|button)$/i.test(el.type || "")) continue;
+          if (el.closest && el.closest(".select2-dropdown, .select2-container--open")) continue;
           const lab = boxLabel(el);
           if (!lab) continue;
+          // a month box (Avature's Start date / End date): the entry's own month, YYYY-MM
+          if (/^month$/i.test(el.type || "")) {
+            const when = HIST_LABELS.from.test(lab) ? item.start : HIST_LABELS.to.test(lab) && !item.current ? item.end : null;
+            if (when && when.y && emptyBox(el)) ops.push(Object.assign({ ref: fieldRef(el), op: "fill", text: ym(when), from: "history" }, own));
+            continue;
+          }
           if (String(el.type || "").toLowerCase() === "checkbox") {
             if (kind === "work" && item.current && HIST_LABELS.current.test(lab) && !el.checked) ops.push({ ref: fieldRef(el), op: "check", text: "Yes", from: "history" });
             continue;
@@ -5945,7 +6075,12 @@ function qsaSafe(sel, root) {
                                                                      context: kind === "edu" ? String(item.degree || "") : "" });
             continue;
           }
-          if (emptyBox(el)) ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" });
+          if (emptyBox(el)) ops.push(Object.assign({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" }, own));
+          // a dataset row the site's parse or the plan filled with another entry's words: this entry's
+          else if (p.sec.dataset && canon(el.value) !== canon(textFor[key]) && (key === "company" || key === "title" || key === "school" || key === "field")
+                   && !(key === "company" && p.sure)) {
+            ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history", fix: true });
+          }
           // (2026-12-03, Mass General Brigham: Workday's resume parse put another job's title in Work
           // Experience 3) a section that is surely this job (its company says so) gets the profile's
           // own title and location over a different one already there
@@ -7161,7 +7296,11 @@ function qsaSafe(sel, root) {
     // the field went away (the person pressed the site's Next, the page changed): the new page's
     // fill says what is next there, never this list
     if (!cur || !cur.isConnected) { stopNeedsWatch(); return; }
-    if (focusedIn(cur) && (!filledNow(cur) || needsKind(cur) !== "choice")) return;   // still answering it
+    // (2026-12-03, Intuit on Avature: "Home country: this one's yours." stayed after the select was set)
+    // a choice changed (a select, a radio, a box, a list) is answered at once, whoever changed it and
+    // wherever the caret is; a text box is still being typed while the caret is in it
+    const justChosen = Date.now() - _needsChangedAt < 2000 && filledNow(cur);
+    if (!justChosen && focusedIn(cur) && (!filledNow(cur) || needsKind(cur) !== "choice")) return;   // still answering it
     const list = needsList();
     // the person is in another box: never take the caret from them
     const a = deepActive();
@@ -7186,6 +7325,25 @@ function qsaSafe(sel, root) {
     }
   }
   function startNeedsWatch() { if (!_needsWatch) _needsWatch = setInterval(() => { try { needsTick(); } catch (e) { /* never in the page's way */ } }, 700); }
+  // a change on the field the needs line names (or inside it): read it again now, not at the next tick
+  let _needsChangedAt = 0;
+  try {
+    document.addEventListener("change", (e) => {
+      try {
+        if (!_needsWatch) return;
+        const cur = needsCurEl(), t = e && e.target;
+        if (!cur || !t) return;
+        const near = cur === t || (cur.contains && cur.contains(t)) || (t.contains && t.contains(cur))
+          || (cur.parentElement && t.parentElement && cur.parentElement === t.parentElement);
+        if (!near) return;
+        if (!/^(SELECT)$/.test(tagOf(t)) && !/^(checkbox|radio)$/i.test(t.type || "") && !(tagOf(t) === "SELECT" || select2Box(t))) {
+          if (!(tagOf(t) === "INPUT" || tagOf(t) === "TEXTAREA")) return;
+        }
+        if (/^(SELECT)$/.test(tagOf(t)) || /^(checkbox|radio)$/i.test(t.type || "")) _needsChangedAt = Date.now();
+        setTimeout(() => { try { needsTick(); } catch (x) { /* fine */ } }, 60);
+      } catch (x) { /* never in the page's way */ }
+    }, true);
+  } catch (e) { /* no document events */ }
   function stopNeedsWatch() { clearInterval(_needsWatch); _needsWatch = null; }
   let _needsMoving = false;
   /** The current field is answered: on to the next one that needs the person, else to Submit. */

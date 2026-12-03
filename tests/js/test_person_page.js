@@ -241,6 +241,21 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       eq(A.registerAndApplyView('[1]<input type=email label="Email" value="">\n[2]<input type=password label="Password" value="">'), false, "and for the agent");
       await page.close();
     }
+    // ---- a needs field answered by someone else (a native select set by value + change): the line moves on --
+    {
+      const page = await open(`<!doctype html><html><body><h2>Register</h2><form>
+        <label for="hc">Home country *</label><select id="hc" required><option value="">Select a country</option><option>Ghana</option><option>United States</option></select>
+        <label for="ci">City *</label><input id="ci" required>
+        <button type="button">Next</button></form></body></html>`);
+      const g = await page.evaluate(async () => { const T = window.TailorAutofill; await T.verifyAndMark(); return T.guideEnd(); });
+      assert(g && g.where === "needs" && /home country/i.test(g.label), "the line names Home country first " + JSON.stringify(g));
+      // focused, then set the way a person (or the coordinator) sets it: value and change
+      await page.evaluate(() => { const s = document.getElementById("hc"); s.focus(); s.value = "United States"; s.dispatchEvent(new Event("change", { bubbles: true })); });
+      await new Promise((r) => setTimeout(r, 300));
+      const last = await page.evaluate(() => window.__sjNeedsLast && window.__sjNeedsLast.d);
+      assert(last && /city/i.test(last.label || ""), "within 300 ms the line is on City " + JSON.stringify(last));
+      await page.close();
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);
