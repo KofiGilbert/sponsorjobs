@@ -224,6 +224,8 @@ const IDP_LINE = (name) => "This application asks you to sign in with your " + n
 const SURVEY_LINE = (host) => "This employer needs a short survey on another site (" + host + "). Do it yourself, then press Continue and I will finish.";
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+// A button that starts an assessment or test on the site (never pressed for the person).
+const ASSESS_RE = /^(take|start|begin|launch|complete|open|go to|continue to)\b[^.]{0,30}\b(assessments?|tests?|quiz(zes)?|exams?|evaluations?)\b|^(assessments?|tests?)$/i;
 // SJ_AGENT_DEBUG=1 writes each step's view and reply to <tmp>/sj-agent.log (the e2e reads it).
 const DEBUG = process.env.SJ_AGENT_DEBUG === "1";
 // A reply as it may be logged: a typed value the brain resolved from a placeholder is a
@@ -1002,6 +1004,15 @@ function createAgent(deps) {
   // The element's own words (to refuse a Submit click here as well as in the page) and the
   // file input an upload should land in: the element itself, a descendant, a sibling, or one
   // up to three ancestors away, else the page's first file input.
+  // A checkbox or radio (or its label): is it one, is it on, is it a radio. Read before and after a
+  // real press, so the press is known to have taken.
+  const TOGGLE_JS = (i) => `(() => { let el = window.TailorAgent.element(${i}); if (!el) return null;
+    if (el.tagName === "LABEL" && el.control) el = el.control;
+    const role = String(el.getAttribute("role") || "").toLowerCase();
+    const type = el.tagName === "INPUT" ? String(el.type || "").toLowerCase() : "";
+    const toggle = type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(role);
+    const on = type === "checkbox" || type === "radio" ? !!el.checked : el.getAttribute("aria-checked") === "true";
+    return { toggle, on, radio: type === "radio" || role === "radio", disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true" }; })()`;
   const TEXT_JS = (i) => `(() => { const el = window.TailorAgent.element(${i});
     return el ? String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 80) : ""; })()`;
   // The upload goes into the chosen field's OWN box: the element itself, a file input inside it,
@@ -1048,17 +1059,30 @@ function createAgent(deps) {
     try {
       // An element inside a same-origin frame (the view walks into those): its box is relative to
       // that frame, so each frame's own place on the page above it is added.
-      // Scrolled instantly (a smooth scroll is still moving when the box is read), then measured
-      // until two reads agree (at most five rounds), so the click lands where the element IS.
-      const r = await wc.executeJavaScript(`(async () => { const el = window.TailorAgent.element(${index}); if (!el) return null;
+      // (2026-12-03, Tyson Foods: a list's row ABOVE the one meant went in, twice: the list moved
+      // under the press) Centred once (instantly: a smooth scroll is still moving when the box is
+      // read), then read every 120 ms until two reads agree, and the point must hit the element
+      // (or something inside it) before the press, so the click lands where the element IS.
+      const r = await wc.executeJavaScript(`(async () => { let el = window.TailorAgent.element(${index}); if (!el) return null;
+        // a checkbox or radio drawn by its label or a styled box beside a hidden input: pressed there
+        if (el.tagName === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) {
+          const rr = el.getBoundingClientRect();
+          if (rr.width < 4 || rr.height < 4) el = (el.labels && el.labels[0]) || (el.closest && el.closest("label")) || el.parentElement || el;
+        }
         try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { el.scrollIntoView(); }
-        let b = el.getBoundingClientRect();
-        for (let k = 0; k < 5; k++) {
-          await new Promise((res) => setTimeout(res, 20));
+        let b = el.getBoundingClientRect(), still = false;
+        for (let k = 0; k < 15; k++) {
+          await new Promise((res) => setTimeout(res, 120));
           const n = el.getBoundingClientRect();
           const same = Math.abs(n.left - b.left) < 1 && Math.abs(n.top - b.top) < 1 && Math.abs(n.width - b.width) < 1 && Math.abs(n.height - b.height) < 1;
-          b = n; if (same) break;
+          b = n;
+          if (!same) continue;
+          const doc = el.ownerDocument || document;
+          let t = null;
+          try { t = doc.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); } catch (e) { t = null; }
+          if (t && (t === el || el.contains(t) || (t.closest && t.closest("label") && t.closest("label").contains(el)))) { still = true; break; }
         }
+        if (!still) return { x: 0, y: 0, w: 0, h: 0 };
         let x = b.left + b.width / 2, y = b.top + b.height / 2;
         let w = el.ownerDocument && el.ownerDocument.defaultView;
         for (let i = 0; w && w !== window && i < 8; i++) {
@@ -1205,8 +1229,27 @@ function createAgent(deps) {
     if (!ctx && a.op === "click") {
       const label = await wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => "");
       if (!authBtn && SUBMIT_RE.test(String(label || "").trim())) return { ok: false, note: "submit-guard" };
+      // (2026-12-03, Tyson Foods' "Take Assessment") an assessment or test is the person's own to
+      // take: never started, answered or sent for them
+      if (ASSESS_RE.test(String(label || lineName(line) || "").trim())) {
+        return { ok: false, note: "refused: an assessment is the person's to take; report done with outcome blocked and reason needs-answers" };
+      }
       const social = socialRefused(label || lineName(line), v.text);
       if (social) return { ok: false, note: "refused: " + social };
+      // (2026-12-03, Tyson Foods: "Ticking full-time" did not stick, three times) a checkbox or a
+      // radio is pressed for real (still, under the point), and its state read back; only when
+      // the real press changed nothing does the page's own click below try
+      if (/<(checkbox|radio)\b/.test(line)) {
+        const t0 = await wc.executeJavaScript(TOGGLE_JS(a.index), true).catch(() => null);
+        if (t0 && t0.toggle && !t0.disabled) {
+          const real = await realClick(wc, a.index);
+          if (real) {
+            await delay(300);
+            const t1 = await wc.executeJavaScript(TOGGLE_JS(a.index), true).catch(() => null);
+            if (t1 && (t1.radio ? t1.on : t1.on !== t0.on)) return { ok: true, note: "", changed: true };
+          }
+        }
+      }
       if (/^\*?\[\d+\]<(option|menuitem|li|div|span)\b/.test(line) || /role=(option|menuitem)/.test(line)) {
         // (2026-11-18) An option of an open list: pressed in the page the way the engine's own
         // pick presses it, and read back from its box. A real pointer did nothing on a

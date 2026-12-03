@@ -4138,6 +4138,29 @@ function qsaSafe(sel, root) {
       return f.kind === "prompt" ? (f.input || f.el) : f.btn;
     }, false);
   }
+  // ---- (2026-12-03, Tyson Foods: "Ticking full-time" did not stick) A checkbox or radio pressed
+  // for real where the person sees it (a hidden input is pressed through its label or its box),
+  // still and under the point; and its state read back.
+  function tickEl(ref) { const el = elByRef(ref); return el && tagOf(el) === "LABEL" && el.control ? el.control : el; }
+  function tickOn(ref) {
+    const el = tickEl(ref);
+    if (!el) return null;
+    if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) return !!el.checked;
+    return el.getAttribute("aria-checked") === "true";
+  }
+  function tickTarget(el) {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width >= 6 && r.height >= 6 && boxShown(el)) return el;
+    return (el.labels && el.labels[0]) || (el.closest && el.closest("label, [role='checkbox'], [role='radio']")) || el.parentElement;
+  }
+  async function tickPoint(ref) {
+    const el = tickEl(ref);
+    if (!el) return { ok: false, on: null };
+    const on = tickOn(ref);
+    const pt = await stablePoint(() => tickTarget(tickEl(ref)), false);
+    return Object.assign({ on }, pt);
+  }
   // The search input now (Workday draws it anew after a key, and the caret can leave it).
   function wdInputState(ref) {
     const f = wdField(ref);
@@ -6873,10 +6896,33 @@ function qsaSafe(sel, root) {
   }
   /** The end of a run: the pointer rests on the first field that needs the person, else on the
    * site's Submit (outlined, never pressed) with "Your turn: check and submit". */
+  // ---- (2026-12-03, Tyson Foods' step 5 of 6: "Take Assessment", its error "You must complete the
+  // assessment test to continue", and the bar said "Nothing new to fill here") A step that asks the
+  // person to take an assessment or a test on another site before the application goes on: its
+  // button by its own words, and no question on the page to answer. The app never presses it,
+  // never answers or sends an assessment: the pointer shows it, the bar says what to do.
+  const ASSESS_BTN = /^(take|start|begin|launch|complete|open|go to|continue to)\b[^.]{0,30}\b(assessments?|tests?|quiz(zes)?|exams?|evaluations?)\b|^(assessments?|tests?)$/i;
+  function assessmentStep() {
+    try { if (extractForm({ onlyEmpty: true }).some((f) => f.required)) return null; } catch (e) { return null; }
+    const btn = qsaDeep("button, a, [role='button'], input[type='button']").filter((b) => shown(b) && !sideButton(b))
+      .find((b) => ASSESS_BTN.test(buttonWords(b)));
+    return btn ? { el: btn, words: buttonWords(btn) } : null;
+  }
+  // the page's own Next in its words, also on a page with no question (an assessment's step)
+  function nextWordsAny() {
+    const c = qsaDeep("button, input[type='submit'], input[type='button'], [role='button'], a").filter((b) => shown(b) && NEXT_WORDS.test(buttonWords(b)) && !sideButton(b));
+    return c.length ? buttonWords(c[c.length - 1]) : "";
+  }
   async function guideEnd() {
     const list = needsList();
     if (list.length) { _needsAt = -1; const r = await needsStep(1); return withNote({ where: "needs", n: list.length, label: r.label, ref: r.ref }); }
     stopNeedsWatch();
+    const as = assessmentStep();
+    if (as) {
+      const P = window.TailorPointer;
+      try { if (P) P.at(as.el, "Take it here, then come back", { on: true, stay: true, now: true }); } catch (e) { /* fine */ }
+      return { where: "assessment", n: 0, button: as.words, next: nextWordsAny() };
+    }
     const sub = await restOnSubmit((b) => "Check it, then press " + b.words);
     if (sub && sub.__sjStart) return { where: "start", n: 0, label: startLabel(sub.__sjWords), button: sub.__sjWords || "" };
     if (sub) return { where: sub.__sjKind === "next" ? "next" : "submit", n: 0, button: sub.__sjWords || "" };
@@ -7305,7 +7351,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

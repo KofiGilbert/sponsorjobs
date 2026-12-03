@@ -1444,6 +1444,15 @@ async function choosePromptReal(wc, ref, intent, o) {
   } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 80) }; }
   finally { release(); }
 }
+async function tickRealCdp(wc, ref, want, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.tickReal(wdInput.cdpDriver(wc, { alive: o && o.alive, log: wdLog }), ref, want);
+  } catch (e) { return null; }
+  finally { release(); }
+}
 // The engine's own plan for a set of fields (the walk's plan, and the routine's one-label pick).
 async function planFieldsFor(url, recordId, fields) {
   try {
@@ -1620,6 +1629,9 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     prompt: (ref, intent, o) => fillKeys.capped(choosePromptReal(wc, ref, intent, Object.assign({}, o, {
       alive: () => run === _walkRun, pick: promptPicker(url, recordId) })), (Number(o && o.budgetMs) || 10000) + 4000)
       .then((r) => (r === fillKeys.TIMED_OUT ? { ok: false, why: "out of time" } : r)),
+    // (2026-12-03) a checkbox pressed for real, its state read back (wd_input.js tickReal)
+    tick: (ref, want) => fillKeys.capped(tickRealCdp(wc, ref, want, { alive: () => run === _walkRun }), 6000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
     savedPath: (question) => savedPromptPath(wc.getURL() || url, question),
     savePath: (question, p) => savePromptPath(wc.getURL() || url, question, p),
     page,
@@ -2316,6 +2328,7 @@ async function mainSignature(wc) {
 
 
 let _pageWatch = null;
+const PAGE_WATCH_IDLE_MS = 90 * 60 * 1000;
 const _planned = new Map();          // record + page -> the fields the AI plan was asked about (finish.js)
 const finishRules = require("./finish");
 function pageNumberFor(wc, recordId, sig) {
@@ -2330,16 +2343,21 @@ function armPageWatch(wc, recordId, page, sig) {
   // go (an email-first step or a sign-in wall arms it without a fill; the watch then filled the
   // next site's form for that application)
   noteFilled(recordId, wc.getURL() || "", true);
+  // (2026-12-03, Tyson Foods: page 3 was not filled after the person's Save and Continue) the watch
+  // lets go after PAGE_WATCH_IDLE_MS with no change on the page, never at a fixed time after it was
+  // armed (the person had spent half an hour putting page 2 right by hand)
   const st = { wc, recordId, page, labels: new Set((sig && sig.labels) || []),
-               url: wc.getURL() || "", started: Date.now(), busy: false, wallSaid: false,
+               url: wc.getURL() || "", started: Date.now(), active: Date.now(), seen: "", busy: false, wallSaid: false,
                timer: null, debounce: null, handlers: [] };
   const check = async (reason) => {
     if (st.busy || _pageWatch !== st || !pane || pane.webContents !== wc || wc.isDestroyed()) return;
-    if (Date.now() - st.started > 30 * 60 * 1000) { disarmPageWatch(); return; }
+    if (Date.now() - st.active > PAGE_WATCH_IDLE_MS) { disarmPageWatch(); return; }
     st.busy = true;
     try {
       const s = await mainSignature(wc);
       if (!s) return;
+      const seen = (s.labels || []).join("|") + "#" + (s.empty || 0) + "#" + String(s.url || "");
+      if (seen !== st.seen) { st.seen = seen; st.active = Date.now(); }
       if (s.success) { disarmPageWatch(); return; }      // the success watch takes it from here
       if (s.blocker === "auth") {
         if (!st.wallSaid) {
@@ -2363,8 +2381,22 @@ function armPageWatch(wc, recordId, page, sig) {
         if (urlNow !== st.url && s.labels.length) { st.url = urlNow; }
         return;
       }
-      if (!framed && !s.empty) { st.labels = new Set(s.labels); return; }   // nothing to fill
       const next = st.page + 1;
+      // (2026-12-03) a new page: the old page's needs line goes at once ("One for you: Upload a
+      // file" stayed up on the next page)
+      sendProgress({ record_id: recordId || null, page: next, page_changed: true, message: "Page " + next });
+      if (!framed && !s.empty) {
+        // nothing to fill: the page still ends the way a filled one does (what it asks, an
+        // assessment to take, its own Next), never the old page's line
+        st.labels = new Set(s.labels); st.page = next; st.url = urlNow;
+        let ended = null;
+        try { ended = await guideEnd({ ok: true, filled: 0, left: [] }); } catch (e) { ended = null; }
+        if (ended && ended.guide && _pageWatch === st) {
+          sendProgress({ record_id: recordId || null, page: next, filled: 0, left: ended.left || [], page_end: ended,
+                         message: pageMessage(next, 0, ended.left || []) });
+        }
+        return;
+      }
       // (2026-12-02, U.S. Bank's Workday page 2: "Page 2: filled 8. 1 need you", the field named only
       // under Details, and already answered) the page's fill ends the way Autofill's does: the final
       // check on the page as it is now, the pointer on the first field left for the person (named on
@@ -2548,7 +2580,7 @@ async function guideEnd(r) {
       if (ok(g2) && g2.where !== "none") { g = g2; break; }
     }
   }
-  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "", button: g.button || "" } : { where: "none", needs: 0, label: "", button: "" };
+  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "", button: g.button || "", next: g.next || "" } : { where: "none", needs: 0, label: "", button: "" };
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (gate) {
@@ -2556,7 +2588,8 @@ async function guideEnd(r) {
     // never "check it, then submit" while a required field is empty or wrong
     guide.verified = gate.filled; guide.total = gate.total; guide.items = gate.items;
     guide.needs = Math.max(guide.needs, gate.needs);
-    if (gate.needs && guide.where !== "needs") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
+    // (an assessment's step stays one: its own error is about the assessment, not a field)
+    if (gate.needs && guide.where !== "needs" && guide.where !== "assessment") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
   }
   if (!ok(g) && !gate) return r;
   // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty

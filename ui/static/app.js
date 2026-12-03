@@ -1654,6 +1654,15 @@
   // pointer and the page go there), Done; the long text only under Details.
   function guideLine(r) {
     const g = (r && r.guide) || null;
+    // (2026-12-03, Tyson Foods' step 5 of 6) an assessment the site wants taken: the person's own,
+    // never started or answered for them; the pointer is on its button
+    if (g && g.where === "assessment") {
+      const co = FILL_CTX.company || "";
+      const b = g.button || "Take Assessment", n = g.next || T("fill.assessmentNext", "Save and Continue");
+      return (co ? T("fill.assessment", "{c} wants you to take a short assessment. Press {b}, then come back and press {n}.").replace("{c}", co)
+                 : T("fill.assessmentNoCo", "This step asks you to take a short assessment. Press {b}, then come back and press {n}."))
+        .replace("{b}", b).replace("{n}", n);
+    }
     // (2026-11-26) the final check's count when there is one: fields that hold an answer NOW
     const filled = g && g.verified != null ? Number(g.verified) : Number((r && r.filled) || 0) + (r && r.resume_attached ? 1 : 0);
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
@@ -2041,6 +2050,14 @@
       // Next / Done), live from the page, else the page's own Next / Submit; the count only under Details
       // (2026-12-02, Kofi) a page the shell fills by itself: the Orb types for its whole length (the
       // end always comes; released after 3 minutes if it never does)
+      // (2026-12-03, Tyson Foods) a new page of the form: the last page's needs line goes at once
+      // ("One for you: Upload a file" stayed up on the next page); the new page says its own
+      if (info.page_changed) {
+        GUIDE_MSG = null; NEEDS_N = 0;
+        const b = $("#bbFill");
+        if (b && b.textContent && !WATCH_FILL) say(null);
+        return;
+      }
       if (info.page_fill) {
         if (info.page_fill === "start" && !WATCH_FILL) {
           WATCH_FILL = true; TRAIL_CLOSED = false;

@@ -480,9 +480,12 @@ async function walkRun(deps) {
         let wd = false, wdr = null;
         const saved = deps.savedPath ? deps.savedPath(name) : null;
         const intent = { want: answer, question: name, kind: op.kind || "", path: saved || undefined };
+        // a list searched the way a person types it (a key every 300 ms) gets the time it needs
+        let wdBudget = Math.min(t.first + 2000, Math.max(3000, t.field - 2000));
         if ((choice || op.op === "select") && c.top && deps.prompt) {
           const wi = await cjs(`window.TailorAutofill.wdInfo ? window.TailorAutofill.wdInfo(${q(ref)}) : null`, 2000);
           wd = !!(wi && wi.ok);
+          if (wd && wi.searchable) wdBudget = Math.max(wdBudget, 16000);
         }
         const wdTry = async (ms, second) => {
           try { wdr = await deps.prompt(ref, intent, { budgetMs: ms, second: !!second }); } catch (e) { wdr = null; }
@@ -540,7 +543,15 @@ async function walkRun(deps) {
         if (op.op === "fill" && !choice && op.text) {
           usedOps = false;                               // a text box: its second way is the direct set
         } else if (wd) {
-          took = await wdTry(Math.min(t.first + 2000, Math.max(3000, t.field - 2000)), false);
+          took = await wdTry(wdBudget, false);
+          usedOps = true;
+        } else if (op.op === "check" && c.top && deps.tick && !keep.has(ref)) {
+          // (2026-12-03, Tyson Foods) a checkbox pressed for real, its state read back; the page's
+          // own tick is the second way
+          let tr = null;
+          try { tr = await deps.tick(ref, !/^(no|false|off|unchecked|0)$/i.test(answer.trim())); } catch (e) { tr = null; }
+          took = !!(tr && tr.ok);
+          if (tr && !tr.ok) lastCheck = "the box: " + String(tr.why || "?");
           usedOps = true;
         } else if (keep.has(ref)) {
           // a wrong answer already in it, the person's own material says otherwise: changed the way a

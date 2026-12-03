@@ -297,6 +297,78 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
   await p.close();
 });
 
+// ------------------------------------------------------- checkboxes, the pointer's words, assessments
+async function blank(html, width) {
+  const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });
+  await p.setContent(html);
+  await p.evaluate(CORE);
+  await p.evaluate(POINTER);
+  return p;
+}
+const GROUP = `<h3>Application Questions</h3>
+  <div data-automation-id="formField-best" style="width:320px"><fieldset><legend>What is the best time to contact you?</legend>
+    <div><input type="checkbox" id="c1"><label for="c1">Morning 9a-12pm CST</label></div>
+    <div><input type="checkbox" id="c2"><label for="c2">Afternoon 1pm-5pm CST</label></div>
+    <div><input type="checkbox" id="c3"><label for="c3">Anytime 9a-5pm CST</label></div></fieldset></div>`;
+test("a checkbox whose script tick does not stick: pressed for real (through its label when the box is hidden), read back", async () => {
+  const p = await blank(GROUP + `<script>
+    // a framework that takes only the person's own press: a script's click is undone
+    for (const id of ["c1", "c2", "c3"]) document.getElementById(id).addEventListener("click", (e) => { if (!e.isTrusted) e.preventDefault(); });
+    const c3 = document.getElementById("c3"); c3.style.cssText = "opacity:0;width:1px;height:1px;margin:0";
+  </script>`);
+  await p.evaluate(() => document.getElementById("c2").click());
+  eq(await p.evaluate(() => document.getElementById("c2").checked), false, "a script's tick does not stick here");
+  const r = await wd.tickReal(drvOf(p), await refOf(p, "#c3"), true);
+  assert(r.ok, JSON.stringify(r));
+  eq(await p.evaluate(() => [1, 2, 3].map((i) => document.getElementById("c" + i).checked)), [false, false, true], "only Anytime, ticked for real");
+  const r2 = await wd.tickReal(drvOf(p), await refOf(p, "#c3"), true);
+  eq(r2.how, "held", "already ticked: not pressed again");
+  await p.close();
+});
+
+const chip = (p) => p.evaluate(() => {
+  const t = document.querySelector("[data-sj-pointer]").shadowRoot.querySelector(".t");
+  const cs = getComputedStyle(t), r = t.getBoundingClientRect();
+  return { shown: cs.display !== "none" && cs.visibility !== "hidden", rect: { l: r.left, t: r.top, r: r.right, b: r.bottom } };
+});
+const wordsRects = (p) => p.evaluate(() => [...document.querySelectorAll("label")].map((l) => {
+  const rg = document.createRange(); rg.selectNodeContents(l); const r = rg.getBoundingClientRect(); return { l: r.left, t: r.top, r: r.right, b: r.bottom }; }));
+const over = (a, b) => a.l < b.r && b.l < a.r && a.t < b.b && b.t < a.b;
+test("the pointer's words never sit on a choice's words: right of the group's widest label, else the arrow alone; they step aside when the person presses in the field", async () => {
+  let p = await blank(GROUP);
+  await p.evaluate(() => window.TailorPointer.at(document.getElementById("c1"), "Choose an answer", { now: true }));
+  await p.waitForTimeout(700);
+  let c = await chip(p);
+  assert(c.shown, "the words show where they fit");
+  const words = await wordsRects(p);
+  assert(words.every((w) => !over(c.rect, w)), "no choice's words under them " + JSON.stringify({ chip: c.rect, words }));
+  // the person presses inside the field: the words step aside, the arrow stays
+  await p.click("label[for='c2']");
+  c = await chip(p);
+  assert(!c.shown, "hidden while the person works in the field");
+  await p.close();
+  // a narrow page: no room to the right of the words: the arrow alone
+  p = await blank(GROUP, 460);
+  await p.evaluate(() => window.TailorPointer.at(document.getElementById("c1"), "Choose an answer", { now: true }));
+  await p.waitForTimeout(700);
+  c = await chip(p);
+  assert(!c.shown, "no words where they would cover the choices");
+  await p.close();
+});
+
+test("an assessment step (Tyson's step 5 of 6): never 'nothing to fill': the pointer on Take Assessment, the bar's words name it and the page's Next", async () => {
+  const p = await blank(`<h2>Take Assessment</h2><div role="alert" data-automation-id="errorMessage">You must complete the assessment test to continue with your job application.</div>
+    <button type="button" id="ta" style="background:#c00;color:#fff">Take Assessment</button>
+    <div><button type="button">Back</button> <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button></div>
+    <script>window.pressed = 0; document.getElementById("ta").addEventListener("click", () => window.pressed++);</script>`);
+  const g = await p.evaluate("window.TailorAutofill.guideEnd()");
+  eq([g.where, g.button, g.next], ["assessment", "Take Assessment", "Save and Continue"], "what the bar is told");
+  eq(await p.evaluate("window.pressed"), 0, "never pressed for the person");
+  const pt = await p.evaluate("window.TailorPointer.state()");
+  assert(pt && /Take it here/.test(pt.label), "the pointer on it " + JSON.stringify(pt));
+  await p.close();
+});
+
 // ------------------------------------------------------------------- the sent watch (part C)
 test("the sent watch: a step's Save and Continue is the form moving on, never a send; Submit Application is", async () => {
   const W = require(path.join(ROOT, "shell-electron", "applied_watch.js"));

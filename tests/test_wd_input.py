@@ -87,3 +87,42 @@ def test_the_orb_keeps_typing_between_the_pages_of_a_run():
     send = send[:send.index("const key = JSON.stringify(payload);")]
     assert "filling: orbFillingNow()" in send and "work: orbFillingNow()" in send
     assert "(ORB.filling || 0) > 0" not in send
+
+
+def test_a_new_page_drops_the_old_line_and_the_watch_waits_while_the_person_works():
+    """(Tyson page 3: not filled after the person's Save and Continue; page 2's "One for you: Upload
+    a file" stayed up) The watch lets go only after a long idle, never 30 minutes after it was
+    armed; a new page always says so first, and a page with nothing to fill still ends."""
+    main = _read("main.js")
+    pw = main[main.index("function armPageWatch("):]
+    pw = pw[:pw.index("\n}\n")]
+    assert "Date.now() - st.active > PAGE_WATCH_IDLE_MS" in pw and "st.started > 30 * 60 * 1000" not in pw
+    assert "if (seen !== st.seen) { st.seen = seen; st.active = Date.now(); }" in pw
+    i = pw.index("page_changed: true")
+    assert i < pw.index("if (!framed && !s.empty) {") < pw.index("guideEnd({ ok: true, filled: 0, left: [] })")
+    assert "PAGE_WATCH_IDLE_MS = 90 * 60 * 1000" in main
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    h = app[app.index("if (info.page_changed) {"):]
+    assert "GUIDE_MSG = null; NEEDS_N = 0;" in h[:300]
+
+
+def test_an_assessment_is_the_persons_own():
+    """(Tyson step 5 of 6) named on the bar with the pointer on its button; never pressed by the agent."""
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    line = app[app.index("function guideLine(r) {"):]
+    assert 'g.where === "assessment"' in line[:400]
+    agent = _read("agent.js")
+    act = agent[agent.index("async function act(wc, fr, v, a, resumePath)"):]
+    assert act.index("ASSESS_RE.test(") < act.index("const social = socialRefused(")
+    main = _read("main.js")
+    assert 'guide.where !== "assessment"' in main and 'next: g.next || ""' in main
+
+
+def test_checkboxes_are_pressed_for_real_and_read_back():
+    walk = _read("guided.js")
+    assert 'op.op === "check" && c.top && deps.tick' in walk
+    assert "tick: (ref, want) =>" in _read("main.js")
+    agent = _read("agent.js")
+    act = agent[agent.index("async function act(wc, fr, v, a, resumePath)"):]
+    i = act.index("if (/<(checkbox|radio)\\b/.test(line)) {")
+    assert act.index("TOGGLE_JS(a.index)", i) < act.index("await realClick(wc, a.index)", i)

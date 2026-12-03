@@ -496,6 +496,28 @@ async function closeList(drv, R) {
   if (n && n.ok) { await drv.click(n.x, n.y); await sleep(200); }
 }
 
+// ------------------------------------------------------------------------------- checkboxes
+// (2026-12-03, Tyson Foods: "Ticking full-time" did not stick) A checkbox or radio pressed for real
+// where the person sees it (its label or its drawn box when the input itself is hidden), still and
+// under the point, then its state read back. -> {ok, how, why}
+async function tickReal(drv, ref, want) {
+  const R = q(ref);
+  const at = await drv.js(`window.TailorAutofill.tickPoint(${R})`);
+  if (!at || at.on === null || at.on === undefined) return { ok: false, why: "no box" };
+  if (at.on === !!want) return { ok: true, how: "held" };
+  if (!at.ok) return { ok: false, why: at.why || "not reachable" };
+  await drv.click(at.x, at.y);
+  for (let k = 0; k < 6; k++) {
+    await sleep(100);
+    if ((await drv.js(`window.TailorAutofill.tickOn(${R})`)) === !!want) {
+      await sleep(300);                                                   // and still so
+      const on = await drv.js(`window.TailorAutofill.tickOn(${R})`);
+      return { ok: on === !!want, how: "real press", why: on === !!want ? "" : "it changed back" };
+    }
+  }
+  return { ok: false, how: "real press", why: "it did not change" };
+}
+
 // A driver over an Electron webContents' debugger (the caller holds it attached).
 function cdpDriver(wc, o) {
   o = o || {};
@@ -529,4 +551,4 @@ function cdpDriver(wc, o) {
   };
 }
 
-module.exports = { typeDate, fillWorkdayPrompt, cdpDriver, searchTerms, HEARD_Q };
+module.exports = { typeDate, fillWorkdayPrompt, tickReal, cdpDriver, searchTerms, HEARD_Q };

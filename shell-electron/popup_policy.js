@@ -28,15 +28,24 @@ function decide(o) {
   return "pane";
 }
 
-// The child window's options: small, above the app, no node, sandboxed. Same session as the pane
+// The child window's options: above the app, no node, sandboxed. Same session as the pane
 // (Electron gives a popup its opener's), so a site's chooser and the form share their sign-in.
+// (2026-12-03, Tyson Foods' "Take Assessment") the size of a normal browser window, about 1100 x 800,
+// centred over the app (an assessment, or a chooser, is used in it, never squeezed into 560 x 680);
+// smaller only when the app's own window is.
+const CHILD_W = 1100, CHILD_H = 800;
 function childOptions(parent) {
-  return {
-    parent: parent || undefined, modal: false, width: 560, height: 680, minWidth: 360, minHeight: 420,
-    autoHideMenuBar: true, minimizable: false, fullscreenable: false, show: true,
+  let b = null;
+  try { b = parent && typeof parent.getBounds === "function" ? parent.getBounds() : null; } catch (e) { b = null; }
+  const width = b ? Math.max(560, Math.min(CHILD_W, b.width - 40)) : CHILD_W;
+  const height = b ? Math.max(600, Math.min(CHILD_H, b.height - 40)) : CHILD_H;
+  const at = b ? { x: Math.round(b.x + (b.width - width) / 2), y: Math.round(b.y + (b.height - height) / 2) } : {};
+  return Object.assign({
+    parent: parent || undefined, modal: false, width, height, minWidth: 360, minHeight: 420,
+    autoHideMenuBar: true, minimizable: true, fullscreenable: true, show: true,
     backgroundColor: "#ffffff",
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
-  };
+  }, at);
 }
 
 // Account and API-key pages open in the person's OWN browser, never the pane. Google refuses

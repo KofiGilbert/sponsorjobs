@@ -1281,10 +1281,18 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         q, sep, opt = label.partition(": ")
         if t == "checkbox" and sep and opt.strip() and len(groups.get(q) or []) > 1:
             hit = ctx.library.lookup(q) if ctx.library is not None else None
-            v = literal_for(normalize(q), hit["answer"], groups[q]) if hit and str(hit.get("answer") or "").strip() else None
+            saved = bool(hit and str(hit.get("answer") or "").strip())
+            v = literal_for(normalize(q), hit["answer"], groups[q]) if saved else None
+            origin = "library"
+            # (2026-12-03) nothing saved: a preference common sense answers ("What type of work are
+            # you looking for?": Full-Time; "the best time to contact you": Anytime), one box only
+            if v is None and not saved and commonsense.fast_path("preferences"):
+                got = commonsense.preference_answer(q, groups[q], "checkbox")
+                if got:
+                    v, origin = got
             if v == opt:
-                out.actions.append(FillAction(f.ref, "check", value="Yes", origin="library", sensitive=True))
-                if hit.get("key") and hit["key"] not in out.used_library:
+                out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
+                if origin == "library" and hit.get("key") and hit["key"] not in out.used_library:
                     out.used_library.append(hit["key"])
             elif v is None and f.required and not any(x.label.partition(": ")[0] == q for x in out.left):
                 out.left.append(f)                         # one line for the group: theirs
@@ -1331,6 +1339,20 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             else:
                 out.left.append(f)
             continue
+        if not hit and commonsense.fast_path("preferences"):
+            # (2026-12-03, Tyson Foods) a preference common sense answers for someone applying to a
+            # full-time job through the app: never handed to the person (a saved answer, or one mapped to
+            # this wording, won above)
+            got = commonsense.preference_answer(label, f.options, t)
+            if got and t == "checkbox":
+                if workauth.polarity(got[0]) is True:      # "I'd like to be considered for other roles"
+                    out.actions.append(FillAction(f.ref, "check", value="Yes", origin=got[1], sensitive=True))
+                    continue
+            elif got:
+                v = _literal(f, got[0]) if f.options else got[0]
+                if v:
+                    out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=got[1], sensitive=True))
+                    continue
         if hit and qkey0 in ctx.hold and f.required:
             out.left.append(f)                             # two saved values disagree: asked once
             continue
