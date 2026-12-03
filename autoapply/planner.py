@@ -749,7 +749,31 @@ _COMPANY_FEEDS = {"greenhouse", "lever", "ashby", "workable", "smartrecruiters",
 _COMPANY_SITE = re.compile(r"\b(company|corporate|employer|career|careers)('?s)? ?(web ?site|site|page|portal)\b|^\W*(our|company) (web ?site|careers)\W*$", re.I)
 
 
-def heard_answer(options, source: str = "") -> str | None:
+# (2026-12-03, Mass General Brigham on Workday) a job found on the employer's OWN career site (the
+# app's Workday, career-site and Amazon feeds) was heard of on the employer's website, never a job
+# board: its website category ("Our Web Site"), then the leaf that names the employer ("Mass General
+# Brigham Career Website"). Greenhouse, Lever and the boards stay job boards.
+_EMPLOYER_FEEDS = {"workday", "careersite", "career", "careers", "company", "amazon", "amazonjobs", "successfactors",
+                   "taleo", "icims"}
+_OWN_SITE_CAT = re.compile(r"\b(our|company|corporate|employer'?s?)\s+(web ?site|careers?( site| page| website)?)\b"
+                           r"|\bcareers? (web ?site|site|page|portal)\b|\b(web ?site|careers? site)\b", re.I)
+
+
+def _words(s: str) -> set:
+    return {w for w in re.findall(r"[a-z0-9]+", str(s or "").lower()) if len(w) >= 3 and w not in ("the", "and", "inc", "llc", "corp")}
+
+
+def _own_site(options, company: str = "") -> str | None:
+    """The choice that means the employer's own website, the one naming the employer first."""
+    hits = [o for o in options if _OWN_SITE_CAT.search(o)]
+    if not hits:
+        return None
+    cw = _words(company)
+    named = [o for o in hits if cw and len(cw & _words(o)) >= max(1, min(2, len(cw)))]
+    return (named or hits)[0]
+
+
+def heard_answer(options, source: str = "", company: str = "") -> str | None:
     """How the person heard about the job, by common sense (2026-12-02, the owner: "isn't the
     answer to how did you hear about us common sense!"): the choice meaning a job board or online
     listing, and on a two-level list (Workday: "Job Boards" opens LinkedIn, Indeed, ..., Other) the
@@ -758,13 +782,21 @@ def heard_answer(options, source: str = "") -> str | None:
     when no choice means a job board."""
     opts = [str(o) for o in (options or []) if str(o).strip()]
     top = [o for o in opts if PATH_SEP not in o]
+    src = str(source or "").strip().lower().split(":", 1)[0]
+    if src in _EMPLOYER_FEEDS and top:
+        own = _own_site(top, company)
+        if own:
+            leaves = [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(own + PATH_SEP)]
+            if not leaves:
+                return own
+            leaf = _own_site(leaves, company) or next((x for x in leaves if len(_words(company) & _words(x)) >= 1), None)
+            return own + PATH_SEP + leaf if leaf else own
     cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top) if top else None
     if not cat:
         return None
     leaves = [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
     if not leaves:
         return cat                                  # one level, or its choices not read: the page picks under it
-    src = str(source or "").strip().lower()
     board = _SOURCE_BOARDS.get(src, "")
     pick = None
     if board:
@@ -772,7 +804,10 @@ def heard_answer(options, source: str = "") -> str | None:
     elif src in _COMPANY_FEEDS:
         pick = next((x for x in leaves if _COMPANY_SITE.search(x)), None)
     if pick is None:
-        pick = generic_source(commonsense.HEARD_DEFAULT, leaves)
+        # (2026-12-03) only a catch-all ("Other Job Board", "Internet"), never another named board the
+        # job was not on: with none, the category alone (the page goes back for another category)
+        pick = next((x for x in generic_sources(commonsense.HEARD_DEFAULT, leaves)
+                     if re.search(r"\bother\b|\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", x, re.I)), None)
     return cat + PATH_SEP + pick if pick else cat
 
 
@@ -1327,7 +1362,7 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             # (2026-11-18) nothing saved: someone applying through a job app found it on a job board
             # (2026-12-02, the owner) two levels where the list has them: the job-board category,
             # then the board the job came from when it is listed, else that category's "Other"
-            v = heard_answer(f.options, ctx.job_source) if f.options else None
+            v = heard_answer(f.options, ctx.job_source, ctx.company) if f.options else None
             v = v or _literal(f, commonsense.HEARD_DEFAULT, qkey0)
             if v:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN,

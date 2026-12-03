@@ -373,8 +373,15 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     // 2. the rule: how they heard is a job board (the board the job came from where listed, else
     //    the category's Other: the plan's path names the board when it knew it)
     if (heard && depth === 0) {
+      // (2026-12-03, Mass General Brigham) the engine's plan first: it knows where the job was found
+      // (the employer's own career site is "Our Web Site", a board's job is "Job Board")
+      if (o.pick && !tried.size && left() > 2500) {
+        let p0 = "";
+        try { p0 = String((await o.pick(question, labels, { sofar: [], want })) || ""); } catch (e) { p0 = ""; }
+        if (p0 && labels.includes(p0)) return { label: p0, how: "plan" };
+      }
       const by = (re) => free.find((r) => r.cat && re.test(r.label) && !OWN_SITE.test(r.label)) || free.find((r) => re.test(r.label) && !OWN_SITE.test(r.label));
-      const cat = by(JOB_BOARDISH) || by(ONLINEISH);
+      const cat = by(JOB_BOARDISH) || by(ONLINEISH) || free.find((r) => r.cat && OWN_SITE.test(r.label));
       if (cat) return { label: cat.label, how: "rule" };
     }
     // 3. the label that means the answer (its own words, a degree's abbreviation or level, whole
@@ -492,11 +499,15 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const choice = await pickBy(rows, depth, tried[depth]);
     if (!choice) {
       // back to the categories for the next best one, once
-      if (depth > 0 && lv.back && backs < 1) {
+      // (2026-12-03, Mass General Brigham: "Job Board" had no board the job was on and no Other) back
+      // to the categories for the next sensible one: by the list's back arrow, else the list opened
+      // again from the top
+      if (depth > 0 && backs < 2) {
         backs++;
-        await drv.click(lv.back.x, lv.back.y);
-        const up = await changed(lv.key);
-        if (up) { lv = up; depth--; pressed.pop(); continue; }
+        let up = null;
+        if (lv.back) { await drv.click(lv.back.x, lv.back.y); up = await changed(lv.key); }
+        if (!up) { await closeList(drv, R); await sleep(200); up = await open(false); if (up && up.key === lv.key) up = null; }
+        if (up) { lv = up; depth = 0; pressed.length = 0; continue; }
       }
       if (depth === 0 && info.searchable && left() > 2000) return bySearch();
       await closeList(drv, R);

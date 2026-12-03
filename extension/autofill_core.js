@@ -4340,6 +4340,10 @@ function qsaSafe(sel, root) {
     if (w) {
       const eq = L.find((x) => sameLoose(x, w)) || L.find((x) => canon(x) === canon(w));
       if (eq) return eq;
+      // (2026-12-03, Mass General Brigham: State "IL" found no "Illinois") a state or province by its
+      // postal code or its name
+      const st = placeName(w);
+      if (st) { const hit = L.filter((x) => placeName(x) === st); if (hit.length === 1) return hit[0]; }
       // (2026-12-03, Tyson Foods: "I am not a protected veteran" became "I IDENTIFY AS A VETERAN, JUST
       // NOT A PROTECTED VETERAN") self-identification by meaning, never by shared words: an answer
       // that says the person is NOT a veteran (has no disability) takes the choice that says not,
@@ -4373,6 +4377,24 @@ function qsaSafe(sel, root) {
       return oth.find((x) => /job|board|online|internet|web/i.test(x)) || oth[0] || "";
     }
     return "";
+  }
+  // US states and territories, Canadian provinces: postal code <-> name (both read as the name)
+  const PLACES = { AL: "alabama", AK: "alaska", AZ: "arizona", AR: "arkansas", CA: "california", CO: "colorado", CT: "connecticut",
+    DE: "delaware", DC: "district of columbia", FL: "florida", GA: "georgia", HI: "hawaii", ID: "idaho", IL: "illinois", IN: "indiana",
+    IA: "iowa", KS: "kansas", KY: "kentucky", LA: "louisiana", ME: "maine", MD: "maryland", MA: "massachusetts", MI: "michigan",
+    MN: "minnesota", MS: "mississippi", MO: "missouri", MT: "montana", NE: "nebraska", NV: "nevada", NH: "new hampshire",
+    NJ: "new jersey", NM: "new mexico", NY: "new york", NC: "north carolina", ND: "north dakota", OH: "ohio", OK: "oklahoma",
+    OR: "oregon", PA: "pennsylvania", RI: "rhode island", SC: "south carolina", SD: "south dakota", TN: "tennessee", TX: "texas",
+    UT: "utah", VT: "vermont", VA: "virginia", WA: "washington", WV: "west virginia", WI: "wisconsin", WY: "wyoming",
+    PR: "puerto rico", GU: "guam", VI: "virgin islands", AS: "american samoa", MP: "northern mariana islands",
+    AB: "alberta", BC: "british columbia", MB: "manitoba", NB: "new brunswick", NL: "newfoundland and labrador", NS: "nova scotia",
+    NT: "northwest territories", NU: "nunavut", ON: "ontario", PE: "prince edward island", QC: "quebec", SK: "saskatchewan", YT: "yukon" };
+  const PLACE_NAMES = new Set(Object.values(PLACES));
+  function placeName(t) {
+    const s = String(t || "").trim();
+    if (/^[A-Za-z]{2}$/.test(s) && PLACES[s.toUpperCase()]) return PLACES[s.toUpperCase()];
+    const c = canon(s).replace(/^us |^u s /, "");
+    return PLACE_NAMES.has(c) ? c : "";
   }
   const SELF_STATUS = /\bveterans?\b|\bdisab(led|ility|ilities)\b/i;
   const SAYS_NOT = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
@@ -7434,6 +7456,8 @@ function qsaSafe(sel, root) {
       return { labels: all.map((f) => cleanLabel(f.label)).filter(Boolean).slice(0, 200),
                empty: extractForm({ onlyEmpty: true }).length,
                blocker: pageBlocker(), success: !!detectSuccess(), url: hereUrl(),
+               // (2026-12-03, Mass General Brigham) a password box on the page: a sign-in or an account
+               password: qsaDeep("input[type='password']").some((x) => boxShown(x)),
                cross_frames: crossOriginFrames() };
     });
   }

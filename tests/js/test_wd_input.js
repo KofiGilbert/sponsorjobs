@@ -463,6 +463,39 @@ test("Gartner step 4: a list labelled only 'Please select one of the following o
   await p.close();
 });
 
+test("Mass General Brigham's how-heard: a job from the employer's own career site is Our Web Site > its career website (the plan's pick); a category with no fitting row and no Other is left for the next one", async () => {
+  let p = await open("?src=mgb");
+  const logs = [];
+  // the engine's plan, as heard_answer answers for a job from the Workday feed of Mass General Brigham
+  const pick = async (_q, labels, ctx) => (ctx.sofar.length ? labels.find((l) => /^Mass General Brigham Career Website$/.test(l)) || "" : labels.includes("Our Web Site") ? "Our Web Site" : "");
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Job board", question: "How Did You Hear About Us?" }, { pick });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq([r.path, (await state(p)).source], [["Our Web Site", "Mass General Brigham Career Website"], "Mass General Brigham Career Website"], "the employer's own site");
+  await p.close();
+  // no plan: the rule's Job Board has neither the board nor an Other: back for the next category, never a made-up row
+  p = await open("?src=mgb");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, SRC), { want: "Job board", question: "How Did You Hear About Us?" });
+  const cats = (await state(p)).cats.map(([, c]) => c);
+  eq(cats.slice(0, 2), ["Job Board", "Our Web Site"], "after Job Board, the next sensible category " + JSON.stringify(r2));
+  eq((await state(p)).source, "", "nothing invented");
+  await p.close();
+});
+
+test("State by its postal code: 'IL' is Illinois on Workday's 61-row list (Mass General Brigham, Gartner)", async () => {
+  const p = await blank("<p>x</p>");
+  const L = ["Select One", "Alabama", "Alaska", "American Samoa", "Arizona", "Arkansas", "Armed Forces Americas", "Armed Forces Europe",
+    "Armed Forces Pacific", "California", "Colorado", "Connecticut", "Delaware", "District of Columbia", "Florida", "Georgia", "Guam",
+    "Hawaii", "Idaho", "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Marshall Islands", "Maryland",
+    "Massachusetts", "Michigan", "Micronesia", "Minnesota", "Mississippi", "Missouri", "Montana", "Nebraska", "Nevada", "New Hampshire",
+    "New Jersey", "New Mexico", "New York", "North Carolina", "North Dakota", "Northern Mariana Islands", "Ohio", "Oklahoma", "Oregon",
+    "Palau", "Pennsylvania", "Puerto Rico", "Rhode Island", "South Carolina", "South Dakota", "Tennessee", "Texas", "Utah", "Vermont",
+    "Virgin Islands", "Virginia", "Washington", "West Virginia"];
+  const pick = (w) => p.evaluate(([L, w]) => window.TailorAutofill.wdChoose(L, w, {}), [L, w]);
+  for (const [w, want] of [["IL", "Illinois"], ["il", "Illinois"], ["Illinois", "Illinois"], ["MA", "Massachusetts"], ["DC", "District of Columbia"], ["PR", "Puerto Rico"]]) eq(await pick(w), want, w);
+  eq(await p.evaluate(() => window.TailorAutofill.wdChoose(["Select One", "Alberta", "Ontario", "Quebec"], "ON", {})), "Ontario", "a province");
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

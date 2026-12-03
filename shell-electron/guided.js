@@ -605,6 +605,13 @@ async function walkRun(deps) {
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
+              // (2026-12-03, Mass General Brigham: "Please pick Other Job Board here", and there was no
+              // such choice) a Workday list's note suggests only a choice the list really showed
+              if (wd && note.suggest) {
+                const lastWords = String(answer).split(/\s+>\s+/).pop().trim().toLowerCase();
+                const seen = ((wdr && wdr.labels) || []).map((x) => String(x).trim().toLowerCase());
+                if (!seen.includes(lastWords)) note.suggest = "";
+              }
               // a text box that would not take the whole answer: no PART of it is left behind (a box
               // that holds the answer is never emptied, whatever the site's marks say)
               if (op.op === "fill" && !choice) {

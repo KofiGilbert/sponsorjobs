@@ -151,3 +151,15 @@ def test_held_actions_are_never_told():
     loop = agent[i:]
     assert loop.index("narrate();") < loop.index("const r = await act(wc, fr, v, a, opts.resumePath")
     assert 'if (sp.verb) feed.push("act", sp.verb, sp.rest);' in loop[:600]
+
+
+def test_a_sign_in_page_keeps_its_own_line():
+    """(Mass General Brigham) "All filled. Check it, then carry on" showed while the person typed on
+    Workday's Create Account / Sign In page."""
+    main = _read("main.js")
+    pw = main[main.index("function armPageWatch("):]
+    pw = pw[:pw.index("\n}\n")]
+    assert 'if (s.blocker === "auth" || (s.password && st.wallSaid)) {' in pw
+    assert "if (s.password) return;" in pw
+    core = (ROOT / "extension" / "autofill_core.js").read_text(encoding="utf-8")
+    assert "password: qsaDeep(\"input[type='password']\").some((x) => boxShown(x))," in core

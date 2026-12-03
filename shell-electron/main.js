@@ -2365,7 +2365,10 @@ function armPageWatch(wc, recordId, page, sig) {
       const seen = (s.labels || []).join("|") + "#" + (s.empty || 0) + "#" + String(s.url || "");
       if (seen !== st.seen) { st.seen = seen; st.active = Date.now(); }
       if (s.success) { disarmPageWatch(); return; }      // the success watch takes it from here
-      if (s.blocker === "auth") {
+      // (2026-12-03, Mass General Brigham: "All filled. Check it, then carry on" showed while the
+      // person typed on Workday's Create Account / Sign In page) a page with a password box is the
+      // sign-in: its own line stays until the page changes
+      if (s.blocker === "auth" || (s.password && st.wallSaid)) {
         if (!st.wallSaid) {
           st.wallSaid = true;
           // (2026-12-02) the saved sign-in first; signed in, the next check fills the page after it
@@ -2395,6 +2398,7 @@ function armPageWatch(wc, recordId, page, sig) {
         // nothing to fill: the page still ends the way a filled one does (what it asks, an
         // assessment to take, its own Next), never the old page's line
         st.labels = new Set(s.labels); st.page = next; st.url = urlNow;
+        if (s.password) return;                          // a sign-in or account page: its own line
         let ended = null;
         try { ended = await guideEnd({ ok: true, filled: 0, left: [] }); } catch (e) { ended = null; }
         if (ended && ended.guide && _pageWatch === st) {

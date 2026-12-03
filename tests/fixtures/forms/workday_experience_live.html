@@ -337,7 +337,19 @@
                                   "Other Job Board", "Q+Equality", "Seek", "Tangent", "TotalJobs", "Zhaopin", "ZipRecruiter"]),
     cat("Partner Organization", ["Partner"]), cat("Social Media/Internet", ["Facebook", "Search Engine"]), cat("University Recruiting", ["Career Fair"])];
   const gartner = qs.get("src") === "gartner";
-  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: gartner ? GARTNER : SOURCE,
+  // (?src=mgb) Mass General Brigham's own lists, read live: every first row a category; Job Board
+  // holds 50 boards and no Other; Our Web Site names the employer's career sites
+  const MGB_BOARDS = ["AcademyHealth", "Glassdoor", "Handshake", "Indeed.com", "LinkedIn", "Monster", "ZipRecruiter"];
+  for (let i = 0; MGB_BOARDS.length < 50; i++) MGB_BOARDS.push("Example Board " + String(i + 1).padStart(2, "0"));
+  MGB_BOARDS.sort();
+  const MGB_SITES = ["Mass General Brigham Career Website", "Massachusetts General Hospital Career Website",
+                     "Brigham and Women's Hospital Career Website"];
+  for (let i = 0; MGB_SITES.length < 19; i++) MGB_SITES.push("Example Hospital " + (i + 1) + " Career Website");
+  const MGB = [cat("Agency Recruitment Support", ["Agency"]), cat("Career Fair", ["Fair"]), cat("Job Board", MGB_BOARDS),
+    cat("Marketing Campaigns", ["Email"]), cat("Our Web Site", MGB_SITES), cat("Professional Association", ["Association"]),
+    cat("Publication", ["Journal"]), cat("Referral", ["Employee"]), cat("Social Network", ["Facebook"]), cat("Social Share", ["Share"]),
+    cat("Training/Development Programs", ["Program"])];
+  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: gartner ? GARTNER : qs.get("src") === "mgb" ? MGB : SOURCE,
                                                          required: true, slowLevels: gartner });
   const COUNTRIES = ["Afghanistan (+93)", "Brazil (+55)", "Canada (+1)", "China (+86)", "France (+33)", "Germany (+49)", "Ghana (+233)",
     "India (+91)", "Ireland (+353)", "Italy (+39)", "Japan (+81)", "Kenya (+254)", "Mexico (+52)", "Nigeria (+234)", "South Africa (+27)",
