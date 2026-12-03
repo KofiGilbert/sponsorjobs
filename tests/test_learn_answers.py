@@ -392,3 +392,24 @@ def test_employer_neutral_wordings():
     assert e(USB_FAMILY, "U.S. Bank") == "Do you have an immediate family member who is currently employed by this company?"
     assert e("Which bank do you use?", "U.S. Bank") == "Which bank do you use?"
     assert e(USB_FAMILY, "") == USB_FAMILY
+
+
+def test_a_repeating_sections_entry_is_never_one_answer(st):
+    """(2026-12-03, Tyson Foods) "School or University = DePaul University" and "Field of Study =
+    Business Analytics" were learned from Education 1 as answers to every form. A job's or a
+    school's own fields are that entry's: never learned; an ordinary question beside them still is."""
+    from applicant.library import BrainLibrary
+    lib = BrainLibrary(st)
+    items = [
+        {"question": "School or University", "kind": "combobox", "value": "DePaul University"},
+        {"question": "Field of Study", "kind": "combobox", "value": "Business Analytics"},
+        {"question": "Degree", "kind": "select", "value": "Master's Degree"},
+        {"question": "Job Title", "kind": "text", "value": "Founder"},
+        {"question": "Company", "kind": "text", "value": "BlackOrigin"},
+        {"question": "Role Description", "kind": "textarea", "value": "Built it."},
+        {"question": "From", "kind": "text", "value": "03/2026"},
+        {"question": "Highest level of education completed", "kind": "select", "value": "Master's", "entry": "Education 1"},
+        {"question": "What is your favorite programming language?", "kind": "text", "value": "Python"},
+    ]
+    got = L.learn(lib, items, url=URL, company="Acme")
+    assert [x["question"] for x in got] == ["What is your favorite programming language?"]

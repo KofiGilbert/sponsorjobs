@@ -5615,6 +5615,21 @@ function qsaSafe(sel, root) {
     if (LEARN_NEVER_AC.test(String(el.getAttribute("autocomplete") || ""))) return true;
     if (LEARN_NEVER.test(question) || LEARN_NEVER.test(String(el.name || "") + " " + String(el.id || "") + " " + String(el.getAttribute("placeholder") || ""))) return true;
     try { if (siteSearch(el) || honeypot(el)) return true; } catch (e) { /* fine */ }
+    // (2026-12-03, Tyson Foods: "School or University = DePaul University" and "Field of Study =
+    // Business Analytics" were learned as answers to every form) a field of a repeating section
+    // (Work Experience n, Education n, a language, a website) is that one entry's, never one answer
+    if (inRepeatingEntry(el)) return true;
+    return false;
+  }
+  const ENTRY_SEL = "[data-automation-id^='workExperience-'], [data-automation-id^='education-'], [data-automation-id^='language-'], [data-automation-id^='websites-'], [data-automation-id^='certification-']";
+  function inRepeatingEntry(el) {
+    if (!el) return false;
+    try { if (el.closest && el.closest(ENTRY_SEL)) return true; } catch (e) { /* fine */ }
+    for (const kind of ["work", "edu"]) {
+      let secs = [];
+      try { secs = sectionsOf(kind); } catch (e) { secs = []; }
+      if (secs.some((x) => x.box && x.box.contains(el))) return true;
+    }
     return false;
   }
   function learnTouch(target) {

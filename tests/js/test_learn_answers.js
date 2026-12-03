@@ -57,6 +57,7 @@ async function main() {
     await page.click("#pw"); await page.keyboard.type("made-up-secret-1");
     await page.click("#code"); await page.keyboard.type("123456");
     await page.click("#acct"); await page.keyboard.type("000123456789");
+    await page.click("#school"); await page.keyboard.type("Made-up State University");
     await page.waitForTimeout(400);
     const pending = lines.filter((l) => !l.commit);
     assert(pending.length >= 1, "pending lines while the person answers: " + JSON.stringify(lines));
@@ -79,7 +80,7 @@ async function main() {
     assert(heard && heard.value === "A friend at a meetup" && heard.was === "Job board", "the correction: " + JSON.stringify(heard));
     assert(!by["Years of SQL experience"], "a box the app filled and the person only clicked is not learned");
     const all = JSON.stringify(lines);
-    for (const bad of ["made-up-secret-1", "123456", "000123456789", "Create a password", "verification code", "Account number", "app typing"]) {
+    for (const bad of ["Made-up State University", "made-up-secret-1", "123456", "000123456789", "Create a password", "verification code", "Account number", "app typing"]) {
       assert(!all.includes(bad), "never captured: " + bad);
     }
     assert(c.items.length === 4, "four answers: " + JSON.stringify(c.items.map((x) => x.question)));

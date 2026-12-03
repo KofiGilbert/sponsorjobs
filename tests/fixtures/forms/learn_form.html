@@ -18,7 +18,10 @@
   <div class="field"><label for="pw">Create a password</label><input type="password" id="pw" name="pw"></div>
   <div class="field"><label for="code">Enter the verification code we sent you</label><input type="text" id="code" name="code" autocomplete="one-time-code"></div>
   <div class="field"><label for="acct">Account number</label><input type="text" id="acct" name="acct"></div>
-  <button type="button" id="next">Next</button>
+  <!-- (2026-12-03, Tyson Foods) one entry of a repeating section: its fields are never learned -->
+<div data-automation-id="education-7" role="group"><h4>Education 1</h4>
+  <div data-automation-id="formField-schoolName"><label for="school">School or University</label><input type="text" id="school"></div></div>
+<button type="button" id="next">Next</button>
 </form>
 <script>
   window.fx = { team: window.FixtureWidgets.ReactSelect(document.getElementById("team"), { id: "team_q", label: "Which team would you most like to join?", options: ["Data", "Platform", "Growth"], roles: true }) };

@@ -50,6 +50,24 @@ NEVER = re.compile(
     re.I)
 NEVER_KINDS = frozenset({"password", "file", "hidden"})
 
+# (2026-12-03, Tyson Foods: "School or University = DePaul University" and "Field of Study = Business
+# Analytics" were learned from the Education section as answers to every form) The fields of one
+# entry of a repeating section (a job, a school): never one answer, whatever the page sends. The
+# page engine refuses them first (autofill_core.js inRepeatingEntry); an item it marks ``entry``
+# and these wordings are refused here too.
+PER_ENTRY = re.compile(
+    r"^\W*(job title|title|position( title)?|company( name)?|employer( name)?|location|role description|description"
+    r"|i currently work here|currently work here|from|to|start date|end date|to \(actual or expected\)"
+    r"|school( or university)?|university|college|institution( name)?|degree( type)?|field of study|major"
+    r"|overall result( \(gpa\))?|gpa|first year attended|last year attended|month|year)\W*$", re.I)
+
+
+def per_entry(question: str, item: dict | None = None) -> bool:
+    """True for a field of one entry of a repeating section (never learned as one answer)."""
+    if isinstance(item, dict) and (item.get("entry") or item.get("repeating")):
+        return True
+    return bool(PER_ENTRY.match(" ".join(str(question or "").split())))
+
 
 def site_of(url: str) -> str:
     """The site a page belongs to, as the person reads it: its host without ``www.``."""
@@ -138,6 +156,8 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
     for raw in (items or [])[:MAX_ITEMS]:
         it = clean_item(raw)
         if it is None or never(it["question"], it["kind"]) or owned_elsewhere(it["question"], company):
+            continue
+        if per_entry(it["question"], raw):
             continue
         from autoapply.planner import employer_neutral
         named = employer_neutral(it["question"], company) != it["question"]
