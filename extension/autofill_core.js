@@ -1983,7 +1983,30 @@ function qsaSafe(sel, root) {
       r = _refPrefix + "t" + (_refN++);
       if (typeof el.setAttribute === "function") el.setAttribute("data-tailor-ref", r);
     }
+    rememberRef(r, el);
     return r;
+  }
+  // (2026-12-02, Tyson Foods on Workday: every text box was "handed over" although it held the
+  // right text and Workday took it) A framework may draw a box anew once it is typed into or left;
+  // the new one does not carry our ref. What identifies the box is kept, so the ref finds it again.
+  const _refDesc = new Map();                      // ref -> {tag, id, name, aid, type}
+  function rememberRef(r, el) {
+    if (_refDesc.has(r) || !el || !el.getAttribute) return;
+    _refDesc.set(r, { tag: tagOf(el), id: el.id || "", name: el.getAttribute("name") || "",
+                      aid: el.getAttribute("data-automation-id") || "", type: String(el.type || "") });
+  }
+  function refAgain(ref) {
+    const d = _refDesc.get(ref);
+    if (!d || !d.tag) return null;
+    const free = (x) => x.tagName && tagOf(x) === d.tag && (!x.getAttribute("data-tailor-ref") || x.getAttribute("data-tailor-ref") === ref)
+      && String(x.type || "") === d.type;
+    let hits = [];
+    if (d.id) hits = qsaDeep("#" + CSS.escape(d.id)).filter(free);
+    if (!hits.length && d.name) hits = qsaDeep(d.tag.toLowerCase() + "[name='" + CSS.escape(d.name) + "']").filter(free);
+    if (!hits.length && d.aid && !d.id && !d.name) hits = qsaDeep("[data-automation-id='" + CSS.escape(d.aid) + "']").filter(free);
+    if (hits.length !== 1) return null;            // only a box that is surely the same one
+    try { hits[0].setAttribute("data-tailor-ref", ref); } catch (e) { /* read-only node */ }
+    return hits[0];
   }
   function fieldType(el) {
     const tag = el.tagName.toLowerCase();
@@ -2097,7 +2120,7 @@ function qsaSafe(sel, root) {
     return q + ": " + opt;
   }
 
-  const elByRef = (ref) => qsaDeep(`[data-tailor-ref="${CSS.escape(ref)}"]`)[0] || null;
+  const elByRef = (ref) => qsaDeep(`[data-tailor-ref="${CSS.escape(ref)}"]`)[0] || refAgain(ref) || null;
 
   // Execute the brain's resolved ops. Returns {filled, uploads:[refs], skipped}. Upload ops are
   // returned for the shell to fulfil via CDP (a file input can't be set from script). Never submits,
@@ -3668,12 +3691,31 @@ function qsaSafe(sel, root) {
   function textMatches(ref, text) {
     const el = elByRef(ref);
     if (!el || !("value" in el)) return false;
+    // a date segment (Workday's month / year spin box): the same number ("3" is "03")
+    if (el.getAttribute("role") === "spinbutton" || /dateSection/i.test(el.getAttribute("data-automation-id") || "")) {
+      const d = spinDigits(el), w = String(text == null ? "" : text).replace(/\D+/g, "");
+      return !!d && !!w && Number(d) === Number(w);
+    }
     const have = String(el.value || ""), want = String(text == null ? "" : text);
     if (!have.trim() || !want.trim()) return false;
     if (have.trim() === want.trim() || gn(have) === gn(want)) return true;
     const dh = have.replace(/\D+/g, ""), dw = want.replace(/\D+/g, "");
     const mostly = (t, d) => d.length >= 7 && d.length >= t.replace(/\s+/g, "").length * 0.6;
     return mostly(want, dw) && (dh === dw || (dh.length > dw.length && dh.endsWith(dw) && dh.length - dw.length <= 3));
+  }
+  // What the read-back of a text box saw, for the walk's log: {ok, found, have, want, holds, accepted}
+  // (``have`` is never a password's)
+  function textCheck(ref, text, ignoreMarks) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, found: false, why: "the box is gone (drawn anew, not found again)" };
+    const pw = tagOf(el) === "INPUT" && /^password$/i.test(el.type || "");
+    const have = pw ? "(hidden)" : String(el.value != null ? el.value : "").slice(0, 80);
+    const holds = textMatches(ref, text);
+    const accepted = ignoreMarks ? true : siteAccepts(ref);
+    let why = "";
+    if (!holds) why = "it holds something else";
+    else if (!accepted) why = el.getAttribute("aria-invalid") === "true" ? "the site marks it invalid" : "an error is tied to it";
+    return { ok: holds && accepted, found: true, have, want: pw ? "(hidden)" : String(text == null ? "" : text).slice(0, 80), holds, accepted, why };
   }
   // The box's whole value set at once (the second way for a text box, and how a cut typing is
   // never left half done); ``text`` "" empties it.
@@ -5027,6 +5069,93 @@ function qsaSafe(sel, root) {
     return out;
   }
 
+  // (2026-12-02, Tyson Foods' My Experience: the walk filled Job Title and Company only; Location,
+  // From, To, the description, "I currently work here" and the school stayed empty, all in the
+  // profile) The walk's plan for a form's work history and education sections, from the person's
+  // own profile, as walk ops ({ref, op, text, from: "history"}), only for boxes still empty. The
+  // walk fills them in sight like any other field and reads each back. A list with no section yet
+  // gets its first one (its own Add), and one more per entry the profile has (Add Another), as the
+  // fast fill always did. Degrees and fields of study are left to the plan (their lists word them
+  // differently from the profile).
+  async function historyPlan(payload) {
+    const ops = [];
+    const lists = { work: (payload && payload.history) || [], edu: (payload && payload.education) || [] };
+    const caps = { work: 5, edu: 3 };
+    for (const kind of ["work", "edu"]) {
+      const items = lists[kind].slice(0, caps[kind]);
+      if (!items.length) continue;
+      let secs = sectionsOf(kind);
+      if (!secs.length) {
+        const add = firstAddFor(kind);
+        if (!add) continue;
+        press(add);
+        for (let t = 0; t < 30 && !sectionsOf(kind).length; t++) await sleep(STEP_MS);
+        secs = sectionsOf(kind);
+        if (!secs.length) continue;
+      }
+      while (secs.length < items.length) {
+        const add = addButtonFor(kind, secs[secs.length - 1]);
+        if (!add) break;
+        const n0 = secs.length;
+        press(add);
+        for (let t = 0; t < 30 && sectionsOf(kind).length <= n0; t++) await sleep(STEP_MS);
+        secs = sectionsOf(kind);
+        if (secs.length <= n0) break;
+      }
+      for (let i = 0; i < Math.min(items.length, secs.length); i++) {
+        const item = items[i], box = secs[i].box;
+        const textFor = kind === "work"
+          ? { title: item.title, company: item.company, location: item.location, description: item.description }
+          : { school: item.school };
+        for (const el of qsaSafe("input, textarea", box)) {
+          if (inPopupList(el) || el.disabled || el.readOnly || el.getAttribute("role") === "spinbutton") continue;
+          if (/^(hidden|file|radio|submit|button)$/i.test(el.type || "")) continue;
+          const lab = boxLabel(el);
+          if (!lab) continue;
+          if (String(el.type || "").toLowerCase() === "checkbox") {
+            if (kind === "work" && item.current && HIST_LABELS.current.test(lab) && !el.checked) ops.push({ ref: fieldRef(el), op: "check", text: "Yes", from: "history" });
+            continue;
+          }
+          const key = Object.keys(textFor).find((k) => HIST_LABELS[k].test(lab));
+          if (!key || !textFor[key]) continue;
+          if (isWidgetInput(el)) {
+            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history" });
+            continue;
+          }
+          if (emptyBox(el)) ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" });
+        }
+        // the From / To dates, segment by segment (each a box the walk types into)
+        const dates = [[HIST_LABELS.from, item.start]].concat(item.current && kind === "work" ? [] : [[HIST_LABELS.to, item.end]]);
+        for (const [re, when] of dates) {
+          if (!when || !when.y) continue;
+          const g = dateGroup(box, re);
+          const spins = g ? qsaSafe(SPIN_SEL, g) : [];
+          if (!spins.length || spins.every((sp) => spinDigits(sp))) continue;          // complete: the person's
+          for (const sp of spins) {
+            const part = spinPart(sp);
+            const v = part === "m" ? (when.m ? String(when.m).padStart(2, "0") : "") : part === "y" ? String(when.y) : "";
+            if (v && !spinDigits(sp)) ops.push({ ref: fieldRef(sp), op: "fill", text: v, from: "history", date: re === HIST_LABELS.from ? "From" : "To" });
+          }
+        }
+      }
+    }
+    return ops;
+  }
+  // A list's own Add while it has no entry yet ("Education" with only its Add button): the button
+  // in the smallest box around the list's heading, never another list's.
+  function firstAddFor(kind) {
+    const HEAD = { work: /^(?:work experience|experience|employment(?: history)?|work history)$/i, edu: /^(?:education|schools?)$/i }[kind];
+    for (const hd of qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend")) {
+      if (!HEAD.test(cleanText(hd.textContent)) || !boxShown(hd)) continue;
+      for (let box = hd.parentElement, i = 0; box && i < 4; box = box.parentElement, i++) {
+        const heads = qsaSafe("h1, h2, h3, h4, h5, h6, [role='heading'], legend", box).filter((h) => h !== hd && boxShown(h));
+        if (heads.some((h) => /^(?:work experience|experience|education|languages?|skills|websites?|certifications?)\b/i.test(cleanText(h.textContent)))) break;
+        const btn = qsaSafe("button, [role='button']", box).find((b) => ADD_RE.test(cleanText(b.textContent || b.getAttribute("aria-label") || "")) && boxShown(b) && !b.disabled);
+        if (btn) return btn;
+      }
+    }
+    return null;
+  }
   async function fillHistory(payload) {
     const was = _from;
     _from = "history";
@@ -5846,10 +5975,13 @@ function qsaSafe(sel, root) {
   }
   // ``wrong``: the answer the app left in it by mistake and could not undo (2026-12-02): the field
   // stays on the needs list while it still shows that answer, filled or not
-  function markNeeds(ref, suggest, wrong) {
+  // ``invalid``: it shows text the site did not take (it marks it invalid): on the list while the
+  // site's mark stays (the person retyping it clears it)
+  function markNeeds(ref, suggest, wrong, invalid) {
     const el = elByRef(ref);
     if (!el || sideWidget(el)) return false;
     if (wrong) { try { el.__sjWrong = { ref, bad: String(wrong) }; } catch (e) { /* fine */ } }
+    else if (invalid && errorTied(el)) { try { el.__sjGate = "invalid"; } catch (e) { /* fine */ } }
     else if (filledNow(el)) return false;
     if (suggest) _needsSuggest.set(ref, String(suggest).slice(0, 120));
     try { glow(el, false); } catch (e) { return false; }
@@ -6695,5 +6827,6 @@ function qsaSafe(sel, root) {
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
+    textCheck, historyPlan,
   };
 })();

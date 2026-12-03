@@ -83,13 +83,14 @@ def test_the_bar_names_the_field_never_a_count_alone():
 def test_the_page_after_next_ends_like_autofill():
     # the page watch fills quietly, then runs the same end as Autofill and sends it as page_end
     i = MAIN.index("const next = st.page + 1;")
-    watch = MAIN[i:i + 1600]
+    watch = MAIN[i:i + 3600]
     assert "fromWatch: true, pointer: true, guided: true, quiet: true" in watch
-    assert "await guideEnd(res)" in watch and "page_end: e2" in watch
+    # (2026-12-02) the same end as Autofill: its finish when Autofill was asked to finish, then guideEnd
+    assert "await guideEnd(res)" in watch and "await finishAndEnd(" in watch and "page_end: e2" in watch
     # Autofill's own first page: no count line before its end either
     assert "runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true })" in MAIN
     # the end's list is the live one, and it carries the page's button words
-    assert "left: gate.items.slice()" in MAIN and 'button: g.button || ""' in MAIN
+    assert "left: [...new Set(gate.items)]" in MAIN and 'button: g.button || ""' in MAIN
     # the bar: page_end goes through guideSay (Previous / Next / Done, live needs updates)
     k = APP.index("if (info.page_end) {")
     assert "guideSay(info.page_end)" in APP[k:k + 200]

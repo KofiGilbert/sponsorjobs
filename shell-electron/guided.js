@@ -209,8 +209,29 @@ async function walkRun(deps) {
     if (!fields.length && !spent.length) break;
     dbg("round " + round + ": read " + got.length + " fields in " + (Date.now() - tr0) + "ms");
     const tp0 = Date.now();
-    const plan = fields.length ? await deps.plan(fields) : { ok: true, ops: [], left: [] };
-    dbg("round " + round + ": planned " + fields.length + " in " + (Date.now() - tp0) + "ms");
+    let plan = fields.length ? await deps.plan(fields) : { ok: true, ops: [], left: [] };
+    dbg("round " + round + ": planned " + fields.length + " in " + (Date.now() - tp0) + "ms"
+        + (plan && plan.ok === false ? " (the plan said: " + String(plan.reason || "no plan").slice(0, 80) + ")" : ""));
+    // (2026-12-02, Tyson Foods) the work history and education sections, from the person's own
+    // profile, for every box the plan did not answer
+    if (deps.extraPlan) {
+      try {
+        const extra = await deps.extraPlan();
+        if (Array.isArray(extra) && extra.length) {
+          const base = plan && plan.ok ? plan : { ok: true, ops: [], left: [], cost: (plan && plan.cost) || 0 };
+          const have = new Set((base.ops || []).map((o) => o.ref));
+          const add = extra.filter((o) => o && o.ref && !have.has(o.ref) && !done.has(o.ref));
+          base.ops = (base.ops || []).concat(add);
+          base.left = (base.left || []).filter((l) => !add.some((o) => o.ref === l.ref));
+          plan = base;
+          dbg("round " + round + ": the profile's history answers " + add.length + " more");
+        }
+      } catch (e) { /* the plan stands */ }
+    }
+    {
+      const leftWords = ((plan && plan.left) || []).map((l) => String(l.label || (fields.find((f) => f.ref === l.ref) || {}).label || l.ref).slice(0, 40));
+      if (leftWords.length) dbg("round " + round + ": the plan left " + leftWords.length + ": " + leftWords.join("; ").slice(0, 300));
+    }
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
@@ -351,7 +372,7 @@ async function walkRun(deps) {
         // try 1: the plan's own way (typed visibly, or, for a list or a box that takes no typing,
         // the engine's own pick: a list's choice clicked, level by level)
         const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
-        let took = false, usedOps = false, wrong = "";
+        let took = false, usedOps = false, wrong = "", lastCheck = "", siteRefused = false;
         // was the box already marked invalid (or carrying an error or a hint that reads like one)?
         const invalid0 = op.op === "fill" && !choice
           ? (await cjs(`window.TailorAutofill.siteAccepts ? !window.TailorAutofill.siteAccepts(${q(ref)}) : false`, 2000)) === true : false;
@@ -367,10 +388,14 @@ async function walkRun(deps) {
           // must have a value"). A mark that was there before the try says nothing: many forms only
           // check again when they are sent, and a correct value is never thrown away for it.
           if (op.op === "fill" && !choice) {
-            return (await cjs(`(async () => { const T = window.TailorAutofill; if (!T.textMatches(${q(ref)}, ${q(answer)})) return false;
-              if (${invalid0 ? "true" : "false"} || !T.siteAccepts) return true;
-              await new Promise((r) => setTimeout(r, 120));
-              return T.siteAccepts(${q(ref)}); })()`, 3000)) === true;
+            const chk = await cjs(`(async () => { const T = window.TailorAutofill;
+              await new Promise((r) => setTimeout(r, 120));          // the site draws the box again after it is left
+              return T.textCheck ? T.textCheck(${q(ref)}, ${q(answer)}, ${invalid0 ? "true" : "false"}) : { ok: T.textMatches(${q(ref)}, ${q(answer)}) }; })()`, 3000);
+            if (chk && chk.ok) return true;
+            siteRefused = !!(chk && chk.holds && chk.accepted === false);
+            // which check failed, and what it compared (never a password)
+            lastCheck = chk && chk.found === false ? chk.why : chk ? (chk.why || "?") + ": it holds \u201c" + chk.have + "\u201d, the answer is \u201c" + chk.want + "\u201d" : "no answer from the page";
+            return false;
           }
           const m = await cjs(`window.TailorAutofill.answerMatches(${q(ref)}, ${q(answer)})`, 2000);
           if (m && m.ok) return true;
@@ -418,8 +443,13 @@ async function walkRun(deps) {
           const second = op.op !== "fill" || choice ? "another" : "ops";
           if (n < MAX_TRIES && room >= 800 && second && !wrong) {
             const ms = Math.round(Math.min(room, 4000));
-            // a text box: its whole value set at once (a typing that was cut is finished, never left)
-            if (second === "ops") await cjs(`window.TailorAutofill.setText(${q(ref)}, ${q(answer)})`, 3000);
+            // a text box: its whole value at once, still as real input the site hears (typed text,
+            // not keys), else the page's own way; a typing that was cut is finished, never left
+            if (second === "ops") {
+              let whole = null;
+              if (c.top && deps.type) { try { whole = await deps.type(ref, answer, { whole: true }); } catch (e) { whole = null; } }
+              if (whole === null) await cjs(`window.TailorAutofill.setText(${q(ref)}, ${q(answer)})`, 3000);
+            }
             else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
             took = await verify();
@@ -431,8 +461,17 @@ async function walkRun(deps) {
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
-              // a text box that would not take the whole answer: no part of it is left behind
-              if (op.op === "fill" && !choice) await cjs(`window.TailorAutofill.setText(${q(ref)}, "")`, 2000);
+              // a text box that would not take the whole answer: no PART of it is left behind (a box
+              // that holds the answer is never emptied, whatever the site's marks say)
+              if (op.op === "fill" && !choice) {
+                const holds = (await cjs(`window.TailorAutofill.textMatches(${q(ref)}, ${q(answer)})`, 2000)) === true;
+                const any = String((await cjs(`window.TailorAutofill.readAnswer(${q(ref)})`, 2000)) || "");
+                if (!holds && any) {
+                  let cleared = null;
+                  if (c.top && deps.type) { try { cleared = await deps.type(ref, "", {}); } catch (e) { cleared = null; } }
+                  if (cleared === null) await cjs(`window.TailorAutofill.setText(${q(ref)}, "")`, 2000);
+                }
+              }
               // a wrong answer that could not be undone: said so, and it stays on the needs list until
               // the person changes it
               if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
@@ -443,14 +482,16 @@ async function walkRun(deps) {
               done.add(ref);
               asked.add(ref);
               await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
-              if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(note.why_code === "list" ? note.suggest : "")}${wrong ? ", " + q(wrong) : ""})`, 3000)) {
+              // a box that shows the answer the site did not take stays on the list while the site marks it
+              if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(note.why_code === "list" ? note.suggest : "")}, ${q(wrong || "")}, ${siteRefused ? "true" : "false"})`, 3000)) {
                 await pt("Needs you: " + name);
                 out.needs.push(name);
                 out.notes.push(Object.assign({ label: name }, note));
                 here.left++;
                 await wait(t.needs);
               }
-              dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + ": try 1 " + t1ms + "ms, try 2 " + t2ms + "ms, handed over, " + (Date.now() - t0) + "ms in all");
+              dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
+                  + ": try 1 " + t1ms + "ms, try 2 " + t2ms + "ms, handed over" + (lastCheck ? " (" + lastCheck + ")" : "") + ", " + (Date.now() - t0) + "ms in all");
               continue;
             }
           }

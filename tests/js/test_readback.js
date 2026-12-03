@@ -405,7 +405,9 @@ test("without real keys the same form refuses a script's text: never called fill
     upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
   eq(out.filled, 0, "the site did not take it: not counted as filled");
   eq(out.notes.map((n) => n.why_code), ["box", "box"], "handed over honestly " + JSON.stringify(out.notes));
-  eq(await p.evaluate("[fn.value, ln.value]"), ["", ""], "no text left that the site does not hold");
+  // a box that holds the answer is never emptied: it stays on the needs list while the site marks it
+  eq(await p.evaluate("[fn.value, ln.value]"), ["Avery", "Avery"], "the answer's text is never emptied");
+  eq((await p.evaluate("window.TailorAutofill.needsList()")).length, 2, "both stay on the needs list while the site marks them");
   await p.close();
 });
 
@@ -451,6 +453,117 @@ test("the page's own typing leaves the box once (one blur), so a form that takes
   const ok = await p.evaluate((r) => window.TailorAutofill.typeVisibly(r, "Chicago", { perChar: 10, burst: 14 }), f.ref);
   eq([ok, await p.evaluate("x.value"), await p.evaluate("window.blurs")], [true, "Chicago", 1]);
   assert((await p.evaluate("window.kinds")).every((k) => k === "insertText"), "typed text, as the framework hears it");
+  await p.close();
+});
+
+// ---- a box the site draws anew once it is left (Tyson Foods on Workday: every text box was "handed
+// over" although it held the right text) -----------------------------------------------------------
+const REDRAW = `<form><div data-automation-id="formField-legalNameSection_firstName"><label for="first">First Name</label>
+  <span id="slot"><input id="first" data-automation-id="legalNameSection_firstName" aria-required="true"></span></div>
+  <div><label for="city">City</label><input id="city"></div></form>
+  <script>
+    // on blur the box is replaced by a new one with the same id and the value (as a framework re-draws it)
+    let state = "";
+    const wire = (el) => {
+      el.addEventListener("input", (e) => { if (e.isTrusted) state = el.value; });
+      el.addEventListener("blur", () => setTimeout(() => {
+        const n = document.createElement("input"); n.id = "first"; n.setAttribute("data-automation-id", "legalNameSection_firstName");
+        n.setAttribute("aria-required", "true"); n.value = state; n.setAttribute("aria-invalid", state ? "false" : "true");
+        el.replaceWith(n); wire(n); window.redraws = (window.redraws || 0) + 1;
+      }, 30));
+    };
+    wire(document.getElementById("first"));
+    window.fxState = () => state;
+  </script>`;
+
+test("a box drawn anew after it is left is found again: it took, nothing handed over, never emptied", async () => {
+  const p = await browser.newPage();
+  await p.setContent(REDRAW);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const type = async (ref, text, o) => {
+    const r = await p.evaluate((x) => window.TailorAutofill.readyBox(x), ref);
+    if (!r || !r.ok) return null;
+    await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace");
+    if (o && o.whole) await p.keyboard.insertText(text); else await p.keyboard.type(text);
+    return (await p.evaluate((x) => window.TailorAutofill.doneBox(x), ref)) === text;
+  };
+  const lines = [];
+  const out = await guided.walk({ js, type, debug: (l) => lines.push(l), done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: /First/.test(f.label) ? "Kofi" : "Chicago" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  assert((await p.evaluate("window.redraws")) >= 1, "the box was drawn anew");
+  eq(await p.evaluate("[document.getElementById('first').value, fxState(), city.value]"), ["Kofi", "Kofi", "Chicago"]);
+  eq([out.filled, out.notes.length, out.needs.length], [2, 0, 0], JSON.stringify(out) + "\n" + lines.join("\n"));
+  assert(lines.some((l) => /First Name.*\(real keys\).*took/.test(l)), "the line says real keys, took " + lines.join("\n"));
+  await p.close();
+});
+
+test("a hand-over line says which check failed and what it compared", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form><label for="ph">Phone Number</label><input id="ph"></form>
+    <script>const ph = document.getElementById("ph"); ph.addEventListener("input", () => { if (ph.value.length > 8) ph.value = ph.value.slice(0, 8); });</script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const lines = [];
+  await guided.walk({ js, debug: (l) => lines.push(l), done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: "6302051184" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  const line = lines.find((l) => /handed over/.test(l)) || "";
+  assert(/the page's own typing/.test(line) && /it holds something else: it holds \u201c63020511\u201d, the answer is \u201c6302051184\u201d/.test(line), line);
+  await p.close();
+});
+
+// ---- the work history and education sections, from the person's profile (Tyson Foods' My
+// Experience: only Job Title and Company were filled) ----------------------------------------------
+const MY_EXPERIENCE = `<form>
+  <h3>Work Experience</h3>
+  <div role="group" aria-labelledby="we1"><h4 id="we1">Work Experience 1</h4>
+    <div><label for="jt">Job Title</label><input id="jt"></div>
+    <div><label for="co">Company</label><input id="co"></div>
+    <div><label for="lo">Location</label><input id="lo"></div>
+    <div><label><input type="checkbox" id="cur"> I currently work here</label></div>
+    <div data-automation-id="formField-startDate"><label>From</label>
+      <input id="fm" role="spinbutton" aria-label="Month" data-automation-id="dateSectionMonth-input">
+      <input id="fy" role="spinbutton" aria-label="Year" data-automation-id="dateSectionYear-input"></div>
+    <div data-automation-id="formField-endDate"><label>To</label>
+      <input id="tm" role="spinbutton" aria-label="Month" data-automation-id="dateSectionMonth-input">
+      <input id="ty" role="spinbutton" aria-label="Year" data-automation-id="dateSectionYear-input"></div>
+    <div><label for="de">Role Description</label><textarea id="de"></textarea></div>
+  </div>
+  <div id="eduList"><h3>Education</h3><button type="button" id="addEdu">Add</button></div>
+</form>
+<script>
+  document.getElementById("addEdu").addEventListener("click", () => {
+    const g = document.createElement("div"); g.setAttribute("role", "group");
+    g.innerHTML = '<h4>Education 1</h4><div><label for="sc">School or University</label><input id="sc"></div>'
+      + '<div data-automation-id="formField-firstYearAttended"><label>From</label><input id="ey1" role="spinbutton" aria-label="Year" data-automation-id="dateSectionYear-input"></div>'
+      + '<div data-automation-id="formField-lastYearAttended"><label>To</label><input id="ey2" role="spinbutton" aria-label="Year" data-automation-id="dateSectionYear-input"></div>';
+    document.getElementById("eduList").insertBefore(g, document.getElementById("addEdu"));
+  });
+</script>`;
+const PROFILE = { history: [{ title: "Senior AI Business Intelligence Manager", company: "BlackOrigin Inc.", location: "Chicago, IL",
+                              description: "Led the analytics team.", current: true, start: { m: 3, y: 2026 }, end: null }],
+                  education: [{ school: "DePaul University", start: { y: 2019 }, end: { y: 2021 } }] };
+
+test("My Experience: the profile fills what the plan left (location, dates, description, current, a school)", async () => {
+  const p = await browser.newPage();
+  await p.setContent(MY_EXPERIENCE);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const lines = [];
+  const out = await guided.walk({ js, debug: (l) => lines.push(l), done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    // the plan answers only the title and the company (as the live plan did)
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.filter((f) => /Job Title|Company/.test(f.label))
+      .map((f) => ({ ref: f.ref, op: "fill", text: /Job Title/.test(f.label) ? PROFILE.history[0].title : PROFILE.history[0].company })) }),
+    extraPlan: () => p.evaluate((pr) => window.TailorAutofill.historyPlan(pr), PROFILE),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  const v = await p.evaluate(() => ({ jt: jt.value, co: co.value, lo: lo.value, cur: cur.checked, fm: fm.value, fy: fy.value, tm: tm.value, ty: ty.value, de: de.value,
+    sc: (document.getElementById("sc") || {}).value, ey1: (document.getElementById("ey1") || {}).value, ey2: (document.getElementById("ey2") || {}).value }));
+  eq(v, { jt: "Senior AI Business Intelligence Manager", co: "BlackOrigin Inc.", lo: "Chicago, IL", cur: true, fm: "03", fy: "2026", tm: "", ty: "", de: "Led the analytics team.",
+          sc: "DePaul University", ey1: "2019", ey2: "2021" }, lines.join("\n"));
+  eq(out.notes, [], "nothing handed over"); eq(out.needs, []);
+  assert(lines.some((l) => /the profile's history answers \d+ more/.test(l)), lines.join("\n"));
   await p.close();
 });
 

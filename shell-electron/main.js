@@ -1381,7 +1381,10 @@ async function typeReal(wc, ref, text, o) {
     await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
     const per = Math.max(0, Math.min(120, Number(o && o.perChar) || 0)), burst = Number(o && o.burst) || 14;
-    const chars = Array.from(String(text));
+    // ``whole``: the second way, the answer as one piece of typed text (still real input the site
+    // hears, but no single keys a page may take as shortcuts)
+    const chars = o && o.whole ? [] : Array.from(String(text));
+    if (o && o.whole && String(text)) { if (!alive()) return null; await send("Input.insertText", { text: String(text) }); }
     // each character a key, the first ones paced so it reads as typing; a long answer's rest (and
     // anything from its first line break on) goes in as one piece of typed text, so a field never
     // takes longer than a few seconds
@@ -1492,7 +1495,7 @@ function walkSeen(pkey) {
 // truncating "5035 S " and "6302051") ONE walk per pane: a new one supersedes the one before, which
 // stops touching the page at once (guided.js drops its calls) and reports nothing.
 let _walkRun = 0;
-async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
+async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
   let step = "";
@@ -1523,6 +1526,13 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     type: (ref, text, o) => fillKeys.capped(typeReal(wc, ref, text, Object.assign({}, o, { alive: () => run === _walkRun })), 12000)
       .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
     page,
+    // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
+    // for the boxes the plan leaves (TailorAutofill.historyPlan)
+    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length))
+      ? async () => {
+        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify({ history: payload.history || [], education: payload.education || [] })}) : []`, true), 15000);
+        return Array.isArray(got) ? got : [];
+      } : null,
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
     alive: () => !wc.isDestroyed() && run === _walkRun,
@@ -1827,7 +1837,7 @@ async function runAutoApplyOnPane(recordId, opts) {
       // (2026-11-26) frames another origin serves are walked in the same pass, in sight
       fr = await openFrameSession(wc);
       if (fr) walkFrames = await prepareWalkFrames(fr);
-      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr);
+      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload);
       lap("walk", "filling the page");
       // a newer walk took the page over: this run is over, it says and does nothing more
       if (walked && walked.superseded) {
@@ -2277,7 +2287,18 @@ function armPageWatch(wc, recordId, page, sig) {
         res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
         if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
           let ended = null;
-          try { ended = await guideEnd(res); } catch (e) { ended = res; }
+          // (2026-12-02, Tyson Foods' My Experience was left half empty) a page filled after the
+          // person's Save and Continue ends the way Autofill's does: when Autofill was asked to
+          // finish (the app's own Autofill and apply buttons), what the walk left that the person's
+          // material answers is finished by the agent (finish.js decides), then the end line
+          const last = recordId != null ? _assistOpts.get(String(recordId)) : null;
+          try {
+            if (last && last.finish && !agent.busy()) {
+              _fillBusy++;
+              try { ended = await finishAndEnd(Object.assign({}, last, { recordId, url: wc.getURL() || urlNow }), res); }
+              finally { _fillBusy--; }
+            } else ended = await guideEnd(res);
+          } catch (e) { ended = res; }
           const e2 = ended || res;
           sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
                          page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
@@ -2443,7 +2464,7 @@ async function guideEnd(r) {
   if (!ok(g) && !gate) return r;
   // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty
   // and the site (or the person) has since answered is never reported as needing them
-  const live = gate ? { left: gate.items.slice() } : {};
+  const live = gate ? { left: [...new Set(gate.items)] } : {};
   return Object.assign({}, r || {}, live, { guide });
 }
 // The bar / the Orb hear which item needs the person now. "All done" (n 0, from the place the
@@ -2566,9 +2587,16 @@ ipcMain.handle("assist:apply", async (_e, opts) => {
   _fillBusy++;
   try { return await assistApply(opts); } finally { _fillBusy--; }
 });
+// The last Autofill's options per application (its resume, its company, whether the agent may
+// finish): the pages the shell fills by itself after the person's Next finish the same way.
+const _assistOpts = new Map();
 async function assistApply(opts) {
   // an Autofill the agent may finish never clicks the site's Submit, whatever else it says
   if (opts && opts.finish) opts = Object.assign({}, opts, { submit: false });
+  if (opts && opts.recordId != null && opts.recordId !== "") {
+    _assistOpts.set(String(opts.recordId), { resumePath: opts.resumePath || "", company: opts.company || "", finish: !!opts.finish });
+    while (_assistOpts.size > 40) _assistOpts.delete(_assistOpts.keys().next().value);
+  }
   // (2026-12-02, U.S. Bank) ONE run per pane: a new Autofill ends whatever is still working on the
   // page (an earlier finish run is stopped; an earlier walk is superseded by this one's)
   if (agent.busy()) {

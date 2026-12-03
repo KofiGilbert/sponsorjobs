@@ -193,3 +193,21 @@ def test_the_walk_types_text_with_real_keys_in_the_shell():
     j = main.index("async function guidedWalk(")
     walk = main[j:main.index("\n}\n", j)]
     assert "const releaseDbg = acquireDebugger(wc);" in walk and "} finally { if (releaseDbg) releaseDbg(); }" in walk
+
+
+def test_a_page_filled_after_next_finishes_like_autofill_and_its_end_line_uses_the_pages_button():
+    """(2026-12-02, Tyson Foods' My Experience: left half empty, and its end line said "click Submit")"""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    i = main.index('page_fill: "start"')
+    seg = main[i:i + 2600]
+    assert "const last = recordId != null ? _assistOpts.get(String(recordId)) : null;" in seg
+    assert "finishAndEnd(Object.assign({}, last, { recordId, url: wc.getURL() || urlNow }), res)" in seg
+    assert "_assistOpts.set(String(opts.recordId)" in main
+    # the walk is given the person's history and schools for the boxes the plan leaves
+    assert "extraPlan: payload &&" in main and "window.TailorAutofill.historyPlan" in main
+    assert "const live = gate ? { left: [...new Set(gate.items)] } : {};" in main      # "From, From" said once
+    j = app.index("  function applyMessageFill(r) {")
+    body = app[j:app.index("\n  }\n", j)]
+    assert 'return msg + " Check it, then carry on with the site\'s own button.";' in body
+    assert "[...new Set((r.left || [])" in body

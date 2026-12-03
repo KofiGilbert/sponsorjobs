@@ -1392,12 +1392,17 @@
     }
     if (r.next_page) msg += " Click Next on the site when ready, the next page fills itself.";
     if (r.pending_upload && !r.resume_attached) msg += " Attach your resume PDF yourself.";
-    if (r.left && r.left.length) {
-      const list = r.left.slice(0, 3).join(", ");
-      msg += " Left for you: " + list + (r.left.length > 3 ? ", and " + (r.left.length - 3) + " more." : /[.?!]$/.test(list) ? "" : ".");
+    // each field once (a date's two boxes, From's month and year, are one "From")
+    const left = [...new Set((r.left || []).map((x) => String(typeof x === "string" ? x : (x && x.label) || "").trim()).filter(Boolean))];
+    if (left.length) {
+      const list = left.slice(0, 3).join(", ");
+      msg += " Left for you: " + list + (left.length > 3 ? ", and " + (left.length - 3) + " more." : /[.?!]$/.test(list) ? "" : ".");
     }
     // a page in the middle of the form: its own Next, never "Submit"
-    if (r.guide && r.guide.where === "next" && r.guide.button) return msg + " Check it, then press " + r.guide.button + " on the site.";
+    if (r.guide && r.guide.button && r.guide.where !== "submit") return msg + " Check it, then press " + r.guide.button + " on the site.";
+    // (2026-12-02, Tyson Foods' My Experience) "Submit" only on the page that has the Submit (or when
+    // the site's Submit was found and outlined); any other page carries on with its own button
+    if (!r.submit_highlighted && !(r.guide && r.guide.where === "submit")) return msg + " Check it, then carry on with the site's own button.";
     msg += r.submit_highlighted
       ? " Check it and click Submit on the site, it's outlined in orange."
       : " Check it and click Submit on the site.";
