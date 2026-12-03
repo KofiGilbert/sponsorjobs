@@ -132,21 +132,19 @@ function e(tag, cls, kids, extra) {
   const pane = { x: 104, y: 45, width: 1789, height: 1138 };          // Apply mode at 100%
   const FULL = { w: 368, h: 600 };                                    // the full panel above the ball
   for (const zoom of [1, 0.76]) {
-    await test(`the panel never covers the field being filled: it moves, else shrinks to one line (${zoom * 100}%)`, () => {
-      // a field near the bottom right, where the Orb sits: the whole view moves to a free spot
+    await test(`the Orb never moves for the panel; over a field it folds to one line (${zoom * 100}%)`, () => {
+      // (2026-12-03, Kofi: "stop shifting the orb around ... the user can do that") a field near the
+      // bottom right, where the Orb sits: the Orb stays; the full panel would cover it, so it folds
       const field = { x: 1500, y: 900, width: 300, height: 40 };
+      const still = V.orbRect({ anchor: pane, offset: null, content: FULL, win: WIN, zoom });
       const r = V.orbRect({ anchor: pane, offset: null, content: FULL, win: WIN, zoom, avoid: [field] });
-      const hit = (a, b) => a.x < b.x + b.width + 8 && a.x + a.width > b.x - 8 && a.y < b.y + b.height + 8 && a.y + a.height > b.y - 8;
-      assert(!hit(r.rect, field), "moved off the field " + JSON.stringify(r.rect));
-      assert(!V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: [field] }, FULL), "the full panel fits elsewhere");
-      // fields everywhere it could go (a long form, the pointer and its label, Submit): one line
-      const wall = [{ x: 104, y: 45, width: 1789, height: 340 }, { x: 104, y: 640, width: 1789, height: 60 },
-                    { x: 104, y: 960, width: 1789, height: 40 }];
-      assert(V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: wall }, FULL), "no free spot: one line");
-      const small = V.orbRect({ anchor: pane, offset: null, content: { w: 348, h: 200 }, win: WIN, zoom, avoid: wall });
-      for (const f of wall) assert(!hit(small.rect, f), "the one line is clear of " + JSON.stringify(f) + " " + JSON.stringify(small.rect));
-      // nothing to dodge: the full panel
+      eq(r.rect, still.rect, "never moved");
+      assert(!r.moved, "never moved");
+      assert(V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: [field] }, FULL), "the panel folds to one line over the field");
+      // nothing it would cover: the full panel
       assert(!V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: [] }, FULL));
+      const far = { x: 120, y: 60, width: 200, height: 30 };
+      assert(!V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: [far] }, FULL), "a field elsewhere changes nothing");
     });
   }
   await test("a click on the clear part lands in window points", () => {
@@ -287,7 +285,8 @@ function e(tag, cls, kids, extra) {
     await events();
     await page.click("#orbBubble .bb-fill-text");
     await page.click("#orbBubble button >> text=Next");
-    eq(await events(), [{ kind: "chat", op: "open", at: "latest" }, { kind: "act", op: "click", p: [2], label: "Next" }]);
+    // (the bubble's hover pauses the fill's trail, #388: not a chat event)
+    eq((await events()).filter((x) => x.kind !== "hover"), [{ kind: "chat", op: "open", at: "latest" }, { kind: "act", op: "click", p: [2], label: "Next" }]);
     await push(Object.assign({}, base0, { bubble: BAR, chat: CHAT({ focus: 2, at: 5 }) }));
     await page.waitForTimeout(60);
     const atEnd = await page.$eval("#ocList", (l) => l.scrollHeight - l.scrollTop - l.clientHeight < 2);
@@ -302,7 +301,7 @@ function e(tag, cls, kids, extra) {
     const th = await page.evaluate(() => window.__through);
     eq(th.map((x) => x.type), ["down", "up"]);
     assert(Math.abs(th[0].x - r.x) < 1 && Math.abs(th[0].y - r.y) < 1, JSON.stringify(th[0]));
-    eq(await events(), [], "and nothing in the Orb reacts");
+    eq((await events()).filter((x) => x.kind !== "hover"), [], "and nothing in the Orb reacts");
   });
   await browser.close(); srv.close();
   console.log(`${passed} passed, ${failed} failed`);

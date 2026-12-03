@@ -163,5 +163,6 @@ def test_the_shell_has_no_avoid_watch_and_one_spot_for_the_window():
     main = (ROOT / "shell-electron" / "main.js").read_text()
     assert "ORB_AVOID_JS" not in view and "ORB_AVOID_JS" not in main
     assert "function orbAvoidWatch() {}" in main
-    assert "const out = orbRect({ anchor: null, offset: off, content, win: size, zoom: z });" in view
+    # one anchor (the window) and nothing to step aside for (the mini chat's panel may fold, never move him)
+    assert "const anchor = null;" in view and "const out = orbRect({ anchor, offset: off, content, win: size, zoom: z });" in view
     assert 'const SPOT = "window";' in view and "saveOffset(d.kind, d.clamped || d.now);" in view
