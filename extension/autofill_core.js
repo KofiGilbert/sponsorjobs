@@ -1837,7 +1837,12 @@ function qsaSafe(sel, root) {
         return "captcha";
     }
     const body = norm((document.body && document.body.textContent) || "").slice(0, 5000);
-    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before/.test(body))
+    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before|checking if the site connection is secure|performing security verification/.test(body))
+      return "captcha";
+    // (2026-12-03, Capital One on Workday) Cloudflare's "Security Check" page and Turnstile's own markers
+    // (its widget sits in a closed shadow root: no frame to see)
+    if (qsaDeep(".cf-turnstile, #challenge-stage, #challenge-form, [id^='cf-chl-widget']").some(boxShown)
+        || (/security check/.test(body) && /human|ray id|support id|cloudflare/.test(body)) || /^(just a moment|attention required)/i.test(String(document.title || "")))
       return "captcha";
     const pw = qsaDeep('input[type="password"]').find((x) => !x.getBoundingClientRect || x.getBoundingClientRect().width > 0);
     if (pw) return "auth";

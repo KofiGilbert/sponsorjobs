@@ -426,6 +426,41 @@ const QUIET_READ = "(window.__tailorQuiet ? Date.now() - window.__tailorQuiet.at
 //           Create Account page; checked on usbank.wd1.myworkdayjobs.com, 2026-12-01)
 //   fields  shown application boxes (text, list, text area), password boxes left out
 //   dialog  the open dialogs' size ("" when none), to tell a dialog the click opened
+// (2026-12-03, Capital One on Workday: a Cloudflare "Security Check - Verify you are human" after the
+// job page's Apply; the agent waited ~100 s, then went back and pressed Apply again) A human check
+// on the page, read without the engine (a challenge page may not take it, and Turnstile sits in a
+// closed shadow root): its frames, its markers, its words, its title. -> {captcha, x, y} (the box's
+// centre in the page, when it shows) or {captcha: false}
+const HUMAN_CHECK_JS = `(() => { /*sj-human*/
+  const shown = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; } };
+  let box = null;
+  for (const f of document.querySelectorAll("iframe")) {
+    const src = String(f.getAttribute("src") || "").toLowerCase();
+    if (/recaptcha|hcaptcha|turnstile|challenges\\.cloudflare|arkoselabs|funcaptcha|\\bcaptcha\\b/.test(src) && shown(f)) { box = f; break; }
+  }
+  if (!box) for (const e of document.querySelectorAll(".cf-turnstile, [data-sitekey], #challenge-stage, #challenge-form, .g-recaptcha, .h-captcha, [id^='cf-chl-widget']")) if (shown(e)) { box = e; break; }
+  const words = String((document.body && (document.body.innerText || document.body.textContent)) || "").slice(0, 6000).toLowerCase();
+  const title = String(document.title || "").toLowerCase();
+  const said = /verify (that )?you('| a)?re (a )?human|are you (a )?human|i'?m not a robot|complete the captcha|press (and|&) hold|checking (if the site connection is secure|your browser)|performing security verification/.test(words)
+    || (/security check/.test(words + " " + title) && /human|ray id|support id|cloudflare|robot/.test(words))
+    || /^just a moment|attention required/.test(title);
+  const cfScript = !!document.querySelector("script[src*='challenges.cloudflare.com'], input[name='cf-turnstile-response'], input[name='g-recaptcha-response'], textarea[name='h-captcha-response']");
+  if (!box && !said && !cfScript) return { captcha: false };
+  if (!box && !said) return { captcha: false };              // a widget's script alone, nothing asked
+  let x = 0, y = 0;
+  if (box) { const r = box.getBoundingClientRect(); x = Math.round(r.left + Math.min(28, r.width / 2)); y = Math.round(r.top + r.height / 2); }
+  return { captcha: true, x, y, words: said };
+})()`;
+const HUMAN_POLL_MS = Number(process.env.SJ_HUMAN_POLL_MS) || 1500;
+const HUMAN_WAIT_MS = Number(process.env.SJ_HUMAN_WAIT_MS) || 15 * 60 * 1000;
+// "Workday" for a Workday tenant, else the site's own name from its address
+function checkSite(url) {
+  const h = hostOf(url);
+  if (/myworkdayjobs\.com$|myworkdaysite\.com$/.test(h)) return "Workday";
+  const parts = h.replace(/^www\./, "").split(".");
+  const name = parts.length >= 2 ? parts[parts.length - 2] : h;
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "The site";
+}
 const PAGE_NOW_JS = `(() => { /*sj-now*/
   const shown = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; } };
   const any = (sel) => { for (const e of document.querySelectorAll(sel)) if (shown(e)) return true; return false; };
@@ -2527,6 +2562,47 @@ function createAgent(deps) {
       if (!batch && wcNow) armParkWatch(recordId, wcNow);
       return out;
     };
+    // (2026-12-03, Capital One) a human check: never clicked, solved or touched (the product rule), and
+    // nothing else is done while it shows (no navigation, no Apply again). One plain line naming it,
+    // the pointer on its box, then the page is watched; once it has gone the run carries on by itself.
+    // -> true (cleared: carry on), or the run's park (out of time, a quiet batch)
+    const humanCheck = async (wc, url) => {
+      let h = null;
+      try { h = await (wc.__real || wc).executeJavaScript(HUMAN_CHECK_JS, true); } catch (e) { h = null; }
+      return h && h.captcha ? h : null;
+    };
+    const humanWait = async (wc, url, h) => {
+      if (quiet || batch) return parkFor("captcha", "", { url });
+      const site = checkSite(url);
+      const line = site + " wants to check you're human. Tick the box, then I'll carry on.";
+      dlog("a human check on " + hostOf(url) + ": waiting for the person");
+      feed.push("captcha", "Your turn", "the site's human check", { state: "parked", detail: line });
+      progress(recordId, "guide", line, { human_check: true, finish: !!opts.finish });
+      const point = async (hh) => {
+        if (!hh || !(hh.x || hh.y)) return;
+        try {
+          await (wc.__real || wc).executeJavaScript(`(() => { const P = window.TailorPointer; if (!P || !P.at) return null;
+            const el = document.elementFromPoint(${hh.x}, ${hh.y}); return el ? P.at(el, "Tick this box", { now: true, stay: true }) : null; })()`, true);
+        } catch (e) { /* no pointer on this page: the line says it */ }
+      };
+      await point(h);
+      const t0 = Date.now();
+      let clear = 0;
+      while (Date.now() - t0 < HUMAN_WAIT_MS) {
+        if (st.stop) return stopped("stopped", "Stopped.");
+        if (wc.isDestroyed() || !deps.getPane()) return stopped("no-page", "The browser pane closed.");
+        await delay(HUMAN_POLL_MS);
+        const now = await humanCheck(wc, url);
+        if (now) { clear = 0; continue; }
+        if (++clear >= 2) {
+          dlog("the human check went after " + Math.round((Date.now() - t0) / 1000) + " s: carrying on");
+          progress(recordId, "running", "Thanks. Carrying on", { finish: !!opts.finish });
+          try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* as it is */ }
+          return true;
+        }
+      }
+      return parkFor("captcha", "", { url });
+    };
     const parkFor = (reason, message, extra) => park(reason === "captcha" ? "captcha" : "person",
       reason === "captcha" ? "This page has a captcha. Solve it on the page, then press Continue."
         : reason === "phone-code" ? "The site wants a code from your phone. Enter it on the page, then press Continue."
@@ -3137,6 +3213,7 @@ function createAgent(deps) {
           }
         }
         lastOn = url;
+        { const hc = await humanCheck(wc, url); if (hc) { const w = await humanWait(wc, url, hc); if (w === true) continue stepLoop; return w; } }
         await ensureScripts(wc);
         const sig = (await signature(wc)) || {};
         if (sig.success) {
@@ -3146,7 +3223,7 @@ function createAgent(deps) {
           await deps.postApp("/api/autofill/applied", { url: applyUrl, page_url: url, record_id: recordId });
           return finish({ ok: true, submitted: true, steps: step });
         }
-        if (sig.blocker === "captcha") return parkFor("captcha", "", { url });
+        if (sig.blocker === "captcha") { const w = await humanWait(wc, url, await humanCheck(wc, url)); if (w === true) continue stepLoop; return w; }
         // (2026-12-01, U.S. Bank on Workday: 37 s and 8 model steps to a stop the page showed in 2)
         // Autofill only: a sign-in or create-account wall stops the run here, before the fill, the
         // site's notices or any model step look at it.
@@ -4442,6 +4519,12 @@ function createAgent(deps) {
         navRetries = 0;
         } catch (e) {
           if (st.stop || (e && e.stopped)) return stopped("stopped", "Stopped.");
+          // a human check is why the page stopped answering or kept changing: wait for the person,
+          // never the recovery ladder (it went back and pressed Apply again)
+          if (e && (e.hang || e.navigated || navError(e))) {
+            const hc = await humanCheck(wc, wc.getURL() || "");
+            if (hc) { const w = await humanWait(wc, wc.getURL() || "", hc); if (w === true) { navRetries = 0; continue; } return w; }
+          }
           // (2026-12-03, Capital One: the page went job -> /apply -> applyManually while a step ran,
           // and the bubble showed "Something went wrong: Script failed to execute...") a page that
           // changed under a step is no error: wait for it to load, read it again, carry on. Quietly,
@@ -5948,7 +6031,7 @@ function blockedMessage(reason, left) {
   }
 }
 
-module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
+module.exports = { HUMAN_CHECK_JS, checkSite, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,

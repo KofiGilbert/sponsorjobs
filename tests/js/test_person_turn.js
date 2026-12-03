@@ -21,6 +21,7 @@ process.env.SJ_AGENT_FILL_MS = "300";
 process.env.SJ_AGENT_RETRY_MS = "20";
 process.env.SJ_PERSON_WAIT_MS = "1500";
 process.env.SJ_PERSON_POLL_MS = "100";
+process.env.SJ_HUMAN_POLL_MS = "40";
 const ROOT = path.join(__dirname, "..", "..");
 const { createAgent } = require(path.join(ROOT, "shell-electron", "agent.js"));
 const finishRules = require(path.join(ROOT, "shell-electron", "finish.js"));
@@ -43,9 +44,11 @@ function fakePane(P) {
       .concat(["[9]<button>Save and Continue</button>"])).join("\n");
   const wc = {
     getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
-    reload: () => {},
-    navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
+    reload: () => { if (P.human > 0) P.navDuringCheck = (P.navDuringCheck || 0) + 1; },
+    navigationHistory: { canGoBack: () => true, goBack: () => { if (P.human > 0) P.navDuringCheck = (P.navDuringCheck || 0) + 1; }, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
     executeJavaScript: async (expr) => {
+      // (Capital One) Cloudflare's human check after Apply: it shows for P.human looks
+      if (expr.includes("sj-human")) { if (P.human > 0) { P.human--; return { captcha: true, x: 40, y: 300, words: true }; } return { captcha: false }; }
       if (expr.includes("reviewReadOnly")) return P.review ? { review: true, boxes: 0, button: "Submit", name: "Review" } : P.job ? { review: false, boxes: 0, button: "", name: "", job_page: true } : { review: false, boxes: 2 };
       if (expr.includes("closeLists")) { P.closed++; return 0; }
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
@@ -67,6 +70,7 @@ function fakePane(P) {
       if (expr.includes("TailorAgent.act(")) {
         const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
         P.acts.push(a);
+        if (P.human > 0) P.actedDuringCheck = (P.actedDuringCheck || 0) + 1;
         if (a.index === 9) { P.saves++; return { ok: true }; }
         return { ok: true };
       }
@@ -194,6 +198,18 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(!/Script failed|Something went wrong|renderer console/i.test(said), "no raw error on the bubble: " + said);
     assert(!(r && r.reason === "error"), "the run did not stop on it " + JSON.stringify(r));
     assert(s.P.views >= 3 && steps(s).length >= 1, "it read the page again and carried on (" + s.P.views + " reads)");
+  }
+
+  // ---- 3d. a human check (Cloudflare's Turnstile on Workday): nothing touched, one line, then on ------
+  {
+    const s = setup((P) => (P.saves ? READY : ok([{ op: "click", index: 9 }])), { job: true, human: 6 });
+    const r = await runFinish(s);
+    const lines = s.progress.map((x) => String(x.message || ""));
+    assert(lines.some((l) => l === "Workday wants to check you're human. Tick the box, then I'll carry on."), "one plain line naming it " + JSON.stringify(lines));
+    assert(!s.P.actedDuringCheck, "nothing pressed while it showed");
+    assert(!s.P.navDuringCheck, "never went back or reloaded while it showed (" + s.P.navDuringCheck + ")");
+    assert(s.P.human === 0 && s.P.saves >= 1, "once it went, the run carried on and pressed Apply " + JSON.stringify({ human: s.P.human, saves: s.P.saves, acts: s.P.acts, msgs: s.progress.map((x) => x.state + ":" + x.message) }));
+    assert(!(r && r.reason === "captcha"), "not parked: it waited " + JSON.stringify(r));
   }
 
   // ---- 4. the page is gone: the run ends without a word of its own -----------------------------------

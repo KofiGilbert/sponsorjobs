@@ -18,6 +18,7 @@ function findPlaywright() {
 const { chromium } = findPlaywright();
 const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
 const assert = (c, m) => { if (!c) throw new Error(m); };
+const eq = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), (m || "") + ": " + JSON.stringify(a) + " != " + JSON.stringify(b));
 
 const STEP = (n, name) => `<ol><li data-automation-id="progressBarActiveStep"><span>current step ${n} of 5</span><span data-automation-id="progressBarStepLabel">${name}</span></li></ol>`;
 const EXPERIENCE = `<!doctype html><html><body>${STEP(3, "My Experience")}
@@ -151,6 +152,24 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
         consent: !!document.querySelector("[aria-label='Privacy Notice and Consent']").offsetParent }));
       assert(!st.survey && st.consent, "the survey is gone, the consent dialog is the person's " + JSON.stringify(st));
       await p.close();
+    }
+    // ---- Cloudflare's "Security Check" on Workday: a human check, seen without the engine --------------
+    {
+      const { HUMAN_CHECK_JS } = require(path.join(ROOT, "shell-electron", "agent.js"));
+      const page = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+      await page.setContent(`<!doctype html><html><head><title>Security Check</title></head><body>
+        <h1>capitalone.wd12.myworkdayjobs.com</h1><h2>Security Check</h2><p>Verify you are human by completing the action below.</p>
+        <div class="cf-turnstile" data-sitekey="0x4AAAAAAA"><iframe src="https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/av0/rcv/abc" style="width:300px;height:65px;border:0"></iframe></div>
+        <p>Support ID: 8e9f0a1b2c3d Client IP: 203.0.113.7</p></body></html>`);
+      const h = await page.evaluate(HUMAN_CHECK_JS);
+      assert(h.captcha && h.x > 0 && h.y > 0, "the human check and where its box is " + JSON.stringify(h));
+      await page.evaluate(CORE);
+      eq(await page.evaluate(() => window.TailorAutofill.pageBlocker()), "captcha", "the engine says so too");
+      // an application page that speaks of a background check is no human check
+      await page.setContent(`<!doctype html><html><head><title>Apply</title></head><body><h2>Voluntary Disclosures</h2>
+        <p>Offers are subject to a background check and a security clearance.</p><label>Name <input></label></body></html>`);
+      eq((await page.evaluate(HUMAN_CHECK_JS)).captcha, false, "a background check is no captcha");
+      await page.close();
     }
     // ---- the confirmation page --------------------------------------------------------------------
     {
