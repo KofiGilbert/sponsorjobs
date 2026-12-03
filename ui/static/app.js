@@ -1481,7 +1481,8 @@
       ol.appendChild(out);
     }
     const li = document.createElement("li");
-    li.className = "bb-tr is-now" + (old === words ? "" : " is-new");
+    // the first line of a trail fades in at once (nothing is leaving); a next one waits for the old
+    li.className = "bb-tr is-now" + (old === words ? "" : old ? " is-new" : " is-first");
     const tx = document.createElement("span");
     tx.className = "bb-tr-tx"; tx.textContent = words;
     li.appendChild(tx);

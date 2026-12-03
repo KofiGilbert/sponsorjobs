@@ -85,6 +85,11 @@ def test_one_line_crossfades_and_reduced_motion_swaps_plainly():
         m = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{\s*[^{}]*\.bb-tr\.is-new \{ animation: [\w-]+ 250ms", css)
         assert m, "the fade in only when motion is welcome, about 250 ms"
         assert re.search(r"\.bb-tr\.is-out \{ animation: [\w-]+ 250ms", css), "the old line fades out as long"
+        # (2026-12-03, frame by frame) never an empty bubble: the old line is gone at 60%, the new one
+        # starts at 40%, so they pass each other; a trail's first line fades in at once
+        assert re.search(r"@keyframes [\w-]+ \{ 0%, 40% \{ opacity: 0; transform: translateY\(6px\); \}", css)
+        assert re.search(r"@keyframes [\w-]+ \{ 0% \{ opacity: 1; transform: none; \} 60%, 100% \{ opacity: 0;", css)
+        assert re.search(r"\.bb-tr\.is-first \{ animation: [\w-]+ 150ms", css)
         assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{ [^{}]*\.bb-tr\.is-out \{ display: none; \}", css), "a plain swap"
         # the old and the new line share one place: the bubble never grows a second line
         assert re.search(r"\.bb-tr \{ grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", css)
