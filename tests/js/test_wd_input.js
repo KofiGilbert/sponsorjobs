@@ -451,6 +451,18 @@ test("Gartner's self-identification lists in the walk: the saved words ('meant')
   await p.close();
 });
 
+test("Gartner step 4: a list labelled only 'Please select one of the following options' takes its question from the disability text above it", async () => {
+  const p = await blank(`<h2>Voluntary Disclosures</h2><div>
+    <p>Gartner is an Equal Opportunity Employer. This is a voluntary question.</p>
+    <p><b>Disability Definition for the United States:</b> Under the Americans with Disabilities Act, a disability is defined as a physical or mental impairment that substantially limits one or more major life activities.</p>
+    <div data-automation-id="formField-disability"><label for="ds">Please select one of the following options:<abbr>*</abbr></label>
+      <button type="button" id="ds" aria-haspopup="listbox" aria-required="true">Select One</button></div></div>`);
+  const f = await p.evaluate("window.TailorAutofill.extractForm({})");
+  const d = f.find((x) => /following options/i.test(x.label));
+  assert(d && /^Disability Definition for the United States/.test(d.label) && /Disabilities Act/.test(d.label), "the question above it " + JSON.stringify(f.map((x) => x.label)));
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

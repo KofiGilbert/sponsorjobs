@@ -1112,7 +1112,11 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         #  choices is: CC-305's "I do not want to answer" sits beside "Yes, I have a disability")
         cq, csep, _co = label.partition(": ")
         eeo_group = t == "checkbox" and csep and any(_EEO.search(o) for o in (groups.get(cq) or []))
-        if (_EEO.search(label) or eeo_group) and not workauth.classify(label):
+        # (2026-12-03, Gartner step 4) a list whose own words are only "Please select one of the
+        # following options" but whose choices are self-identification ones ("No, I do not have a
+        # disability ...") is that self-identification question
+        eeo_choices = bool(f.options) and t in ("select", "radio") and any(_EEO.search(str(o)) for o in f.options)
+        if (_EEO.search(label) or eeo_group or eeo_choices) and not workauth.classify(label):
             got = _eeo_fill(f, label, t, ctx, groups)
             if got:
                 out.actions.append(got[0])

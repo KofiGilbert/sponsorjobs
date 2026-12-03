@@ -2089,7 +2089,33 @@ function qsaSafe(sel, root) {
                     required: radios.some((r) => isRequired(r, "")) || REQUIRED_MARK.test(q) });
     }
     for (const f of widgetFields(onlyEmpty)) fields.push(f);                // custom dropdowns, ARIA radios/checkboxes
+    // (2026-12-03, Gartner step 4: the disability list was labelled only "Please select one of the
+    // following options", the plan never knew what it asked) a field whose own words say nothing
+    // takes its question from the text just above it in its section
+    for (const f of fields) {
+      if (!GENERIC_Q.test(f.label || "")) continue;
+      const el = elByRef(f.ref);
+      const ctx = el ? textAbove(el) : "";
+      if (ctx) f.label = (ctx + ": " + f.label).slice(0, 200);
+    }
     return fields;
+  }
+  const GENERIC_Q = /^\W*(please\s+)?(select|choose|pick|check|mark)(\s+(one|an? (option|answer|choice)|one of the (following|boxes|options)( options| below)?|all that apply|the box(es)? below|one of the boxes below))?\W*$/i;
+  // The nearest text above a field in its section (a heading, a paragraph): its first words.
+  function textAbove(el) {
+    const ok = (n) => n && n.nodeType === 1 && !qsaSafe("input, select, textarea, button", n).length && boxShown(n);
+    let node = el.closest("[data-automation-id^='formField']") || el;
+    for (let up = 0; node && up < 6; up++, node = node.parentElement) {
+      for (let p = node.previousElementSibling, k = 0; p && k < 8; p = p.previousElementSibling, k++) {
+        if (!ok(p)) { if (qsaSafe("input, select, textarea, button", p).length) return ""; continue; }
+        const t = cleanText(p.innerText || p.textContent || "");
+        if (t.length >= 12) {
+          const cut = t.length > 160 ? t.slice(0, 160).replace(/\s+\S*$/, "") : t;
+          return cut.replace(/[:\s]+$/, "");
+        }
+      }
+    }
+    return "";
   }
 
   function toggleShown(el) {

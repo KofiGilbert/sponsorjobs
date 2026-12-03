@@ -63,3 +63,43 @@ def test_the_plan_carries_the_saved_words_and_never_declines_for_a_saved_answer(
     ops = {o.ref: o for o in resolve_plan(r.actions, {})}
     assert ops["v"].text == "I am not a veteran" and ops["v"].meant == "I am not a protected veteran"
     assert ops["d"].text == DIS[1] and ops["d"].meant == "No"
+
+
+GENERIC = "Please select one of the following options"
+
+
+class _DisLib:
+    """Kofi's library: @disability | Disability status | No."""
+
+    def lookup(self, q):
+        return {"answer": "No", "key": "@disability"} if "disab" in str(q).lower() else None
+
+    def mark_used(self, k):
+        pass
+
+
+def test_gartner_step_4_a_generic_label_over_disability_choices_takes_the_saved_no():
+    """(Gartner step 4, live) labelled only "Please select one of the following options:*": the plan
+    left it, and the decline went in although "No" is saved."""
+    r = plan_known([FormField(ref="d", label=GENERIC, type="select", options=DIS, required=True)],
+                   KnownContext(library=_DisLib()))
+    ops = {o.ref: o for o in resolve_plan(r.actions, {})}
+    assert ops["d"].text == DIS[1] and ops["d"].origin == "library"
+
+
+def test_the_ask_never_declines_for_a_person_with_a_saved_answer():
+    from autoapply.asks import known_answer
+    hint = ("Gartner is an Equal Opportunity Employer. This is a voluntary question. Disability Definition for the United "
+            "States: Under the Americans with Disabilities Act, a disability is defined as")
+    got = known_answer(GENERIC, DIS, library=_DisLib(), hint=hint, eeo_fallback=True)
+    assert got == (DIS[1], "library")
+
+
+class _OtherLib(_DisLib):
+    def lookup(self, q):
+        return {"answer": "Something the list does not say", "key": "@disability"} if "disab" in str(q).lower() else None
+
+
+def test_a_saved_answer_no_rule_places_is_the_persons_never_a_decline():
+    from autoapply.asks import known_answer
+    assert known_answer(GENERIC, DIS, library=_OtherLib(), eeo_fallback=True) is None
