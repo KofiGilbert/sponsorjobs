@@ -259,6 +259,7 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
       { school: "DePaul University", degree: "MBA - Business Analytics (STEM)", level: "masters", field: "Business Analytics", start: { m: 9, y: 2024 }, end: { m: 12, y: 2025 } },
       { school: "University of Cape Coast", degree: "Bachelor of Arts in Economics and Sociology", level: "bachelors", field: "Economics and Sociology", start: { m: 9, y: 2011 }, end: { m: 5, y: 2015 } }],
   };
+  const saves = [];
   const out = await guided.walk({
     js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
     // a model that guesses dates without knowing the job: "2026" in every Month and Year box
@@ -268,6 +269,8 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
         if (/^(month|year|from|to)\b/i.test(f.label)) ops.push({ ref: f.ref, op: "fill", text: "2026", from: "ai" });
         else if (/hear about/i.test(f.label)) ops.push({ ref: f.ref, op: "select", text: "Job Boards", from: "common_sense" });
         else if (/phone code/i.test(f.label)) ops.push({ ref: f.ref, op: "select", text: "United States of America (+1)", from: "profile" });
+        else if (/^state/i.test(f.label)) ops.push({ ref: f.ref, op: "select", text: "Illinois", from: "profile" });
+        else if (/postal/i.test(f.label)) ops.push({ ref: f.ref, op: "fill", text: "60615", from: "profile" });
         else left.push({ ref: f.ref, label: f.label });
       }
       return { ok: true, ops, left, cost: 0 };
@@ -275,6 +278,9 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
     extraPlan: async () => p.evaluate(`window.TailorAutofill.historyPlan(${JSON.stringify(payload)})`),
     typeDate: (ref, when) => wd.typeDate(drv, ref, when),
     prompt: (ref, intent, o) => wd.fillWorkdayPrompt(drv, ref, intent, o),
+    // (Gartner, item A) a route saved for Education 1's Degree is never Education 2's
+    savedPath: (q, w) => { saves.push(["get", q, w]); return /degree/i.test(q) ? ["MBA"] : null; },
+    savePath: (q, p2, w) => saves.push(["put", q, w]),
     upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(),
     debug: (l) => logs.push(l),
     timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
@@ -294,6 +300,73 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
   assert(st.keys.every(([ms, k]) => k === "Enter" && /^ms-(school|field)-/.test(ms)), "no Tab anywhere; Enter only as a School or Field search " + JSON.stringify(st.keys) + why);
   assert(!st.picks.some(([, l]) => ["Agency", "College / University", "Employee Referral", "Job Boards", "Social Media"].includes(l)), "no category taken as an answer");
   eq(out.needs, [], "nothing left for the person" + why);
+  assert(!saves.some(([, q]) => /degree|school|field of study/i.test(q)), "no saved route read or kept for a repeating section's entry " + JSON.stringify(saves));
+  assert(saves.some(([k, q, w]) => k === "put" && /hear about/i.test(q) && w === "Job Boards"), "a route kept with its answer " + JSON.stringify(saves));
+  await p.close();
+});
+
+// ---------------------------------------------------------------- Gartner, live (2026-12-03)
+test("Gartner's how-heard: its own website is not a job board; the board's level is drawn anew and partly at first: waited for, then all 17 rows read", async () => {
+  const p = await open("?src=gartner");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Job board", question: "How Did You Hear About Us?" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(r.path, ["Job Board/Job Posting", "Other Job Board"], "the job board, then its Other (row 11 of 17, drawn late)");
+  const st = await state(p);
+  eq(st.source, "Other Job Board", "the answer");
+  eq(st.cats, [["ms-source", "Job Board/Job Posting"]], "never Gartner Website");
+  await p.close();
+});
+
+test("State (a select button) is read from the list its aria-controls names, never from other fields' pills", async () => {
+  const p = await open();
+  // two other fields hold pills (role=option on the live page), as on Gartner's page
+  await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, SRC), { want: "Job Boards > LinkedIn", question: "How Did You Hear About Us?" });
+  await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, "#phoneHost [data-automation-id='formField-countryPhoneCode'] input"), { want: "United States of America (+1)", question: "Country Phone Code" });
+  const sref = await refOf(p, "[data-automation-id='formField-countryRegion'] button");
+  const rows = await p.evaluate(`(async () => { const T = window.TailorAutofill; T.wdMark(${JSON.stringify(sref)});
+    document.querySelector("[data-automation-id='formField-countryRegion'] button").click(); await new Promise((r) => setTimeout(r, 200));
+    const r = T.wdRows(${JSON.stringify(sref)}); document.querySelector("[data-automation-id='formField-countryRegion'] button").click(); return r; })()`);
+  assert(rows.ok && rows.rows.every((x) => x.label === "Select One" || /^[A-Z][a-z]+$/.test(x.label)), "only the State's own choices " + JSON.stringify(rows.rows.map((x) => x.label)));
+  const r = await wd.fillWorkdayPrompt(drvOf(p), sref, { want: "Illinois", question: "State" });
+  assert(r.ok, JSON.stringify(r));
+  eq(await p.evaluate("fxState2()"), "Illinois", "Illinois");
+  await p.close();
+});
+
+test("a box drawn anew when it is left (new element, new id) is found again by its field's own container: no false hand-over", async () => {
+  const p = await open();
+  const ref = await refOf(p, "[data-automation-id='formField-postalCode'] input");
+  await p.click("[data-automation-id='formField-postalCode'] input");
+  await p.keyboard.type("60615");
+  await p.click("#pageHead");                            // left: drawn anew
+  await p.waitForTimeout(100);
+  const chk = await p.evaluate(`window.TailorAutofill.textCheck(${JSON.stringify(ref)}, "60615")`);
+  assert(chk.found && chk.ok, "found and holding it " + JSON.stringify(chk));
+  await p.close();
+});
+
+test("self-identification by meaning (Tyson's veteran list): 'I am not a protected veteran' is I AM NOT A VETERAN, never one that identifies as a veteran", async () => {
+  const p = await blank("<p>x</p>");
+  const T4 = ["I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN", "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN",
+              "I AM NOT A VETERAN", "I DO NOT WISH TO SELF-IDENTIFY"];
+  const pick = (L, w) => p.evaluate(([L, w]) => window.TailorAutofill.wdChoose(L, w, {}), [L, w]);
+  for (const w of ["I am not a protected veteran", "No", "I am not a veteran"]) eq(await pick(T4, w), "I AM NOT A VETERAN", w);
+  eq(await pick(T4, "I do not wish to self-identify"), "I DO NOT WISH TO SELF-IDENTIFY", "the decline");
+  const D = ["Yes, I have a disability (or previously had a disability)", "No, I do not have a disability and have not had one in the past", "I do not want to answer"];
+  eq(await pick(D, "No, I do not have a disability"), D[1], "disability: no");
+  eq(await pick(D, "I do not want to answer"), D[2], "disability: decline");
+  await p.close();
+});
+
+test("Gartner's Field of Study (no 'Business Analytics'; a search with no match shows the whole list): each word searched alone, the closest true meaning for the MBA, never the first row", async () => {
+  const p = await open("?gartnerfields=1");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, FIELD),
+    { want: "Business Analytics", question: "Field of Study", kind: "field", context: "MBA - Business Analytics (STEM)" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq((await state(p)).edus[0].field, "Business Administration/Management", "closest to an MBA in Business Analytics");
+  assert(logs.some((l) => /whole list came back|showed nothing/.test(l)), "the unfiltered list was seen as no match\n" + logs.join("\n"));
   await p.close();
 });
 

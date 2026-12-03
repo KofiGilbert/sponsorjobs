@@ -36,7 +36,13 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const canon = (s) => String(s == null ? "" : s).toLowerCase().replace(/[‘’']/g, "").replace(/[^a-z0-9]+/g, " ").trim();
 const same = (a, b) => !!canon(a) && canon(a) === canon(b);
 const HEARD_Q = /how (did|do) you (hear|find|learn)|hear about|source of (your )?application|how were you referred|where did you (find|see|hear)|referral source|^source$/i;
-const BOARDISH = /job ?boards?|job ?sites?|online|internet|web ?sites?|career ?sites?|social media|job posting/i;
+// How they heard, by common sense (someone applying through a job app found it on a job board): the
+// job-board category first ("Job Board/Job Posting"), then an online one ("Social Media/Internet");
+// never the employer's own site ("Gartner Website", 2026-12-03 live: picked for a job found on a
+// board) unless nothing else is there.
+const JOB_BOARDISH = /\bjob ?boards?\b|\bjob ?postings?\b|\bjob ?sites?\b|\bjob ?search\b|\bjob ?listings?\b|\bonline job\b|\bjob ads?\b|\bjob portals?\b/i;
+const ONLINEISH = /\bonline\b|\binternet\b|\bsocial media\b|\bweb\b(?!\s*site)/i;
+const OWN_SITE = /\b(web ?site|careers? (site|page|portal)|company site)\b/i;
 const OTHER = /^other\b/i;
 
 // ---------------------------------------------------------------------------------- dates
@@ -52,12 +58,27 @@ async function typeDate(drv, ref, when, o) {
     const i = await drv.js(`window.TailorAutofill.dateInfo(${q(ref)}, { still: true })`);
     return i && i.ok ? (i.segs || []).find((x) => x.part === part) || null : null;
   };
-  for (const part of order) {
+  // (2026-12-03, Gartner: the From right after "I currently work here" lost its month: the tick
+  // draws the date section anew, the To date goes) the section must stand still before a key goes
+  const still = async () => {
+    let prev = "";
+    for (let k = 0; k < 14; k++) {
+      const i = await drv.js(`window.TailorAutofill.dateInfo(${q(ref)}, { still: true })`);
+      const now = i && i.ok ? (i.segs || []).map((x) => x.part + x.x + "," + x.y).join("|") : "";
+      if (now && now === prev) return true;
+      prev = now;
+      await sleep(120);
+    }
+    return false;
+  };
+  await still();
+  for (let tryPart = 0, idx = 0; idx < order.length; ) {
+    const part = order[idx];
     if (drv.alive && !drv.alive()) return { ok: false, why: "stopped", segs: [] };
     const digits = String(want[part]).padStart(part === "y" ? 4 : 2, "0");
     let s = await seg(part);
     if (!s) return { ok: false, why: "the date was drawn anew", segs: [] };
-    if (s.have && Number(s.have) === want[part]) continue;              // holds it already
+    if (s.have && Number(s.have) === want[part]) { idx++; tryPart = 0; continue; }   // holds it already
     if (!s.focused) { await drv.click(s.x, s.y); await sleep(70); s = await seg(part); }
     // Backspace only while this segment itself holds digits: in an empty one it steps back into
     // the segment before it and erases that (how every month became "02")
@@ -76,6 +97,18 @@ async function typeDate(drv, ref, when, o) {
     }
     for (const ch of digits) { await drv.key(ch); await sleep(o.perKey || 45); }
     await sleep(110);
+    // each segment read back before the next (the month before the year): once more if it was lost
+    if (part !== order[order.length - 1]) {
+      const got = await seg(part);
+      if (!(got && got.have && Number(got.have) === want[part]) && tryPart < 1) {
+        tryPart++;
+        log("date " + (info.label || ref) + ": the " + part + " did not hold, typed again");
+        await still();
+        continue;
+      }
+    }
+    tryPart = 0;
+    idx++;
   }
   await sleep(120);
   // the WHOLE date read back: a later segment's keys never undo an earlier one unseen
@@ -121,6 +154,22 @@ function searchTerms(text, kind) {
   if (cur.length) runs.push(cur.join(" "));
   const first = kind === "field" ? runs[0] : runs.slice().sort((a, b) => b.length - a.length)[0];
   return [...new Set([first, t].filter(Boolean))];
+}
+// The label sharing the most words with the answer and its context (a degree's abbreviation read
+// as its words: an MBA is in business administration); one clear best only, else "".
+const ABBR_WORDS = { mba: "business administration", bba: "business administration", emba: "business administration",
+                     mpa: "public administration", mph: "public health", bsn: "nursing", msn: "nursing", llb: "law", llm: "law", jd: "law" };
+function closestByWords(labels, want, context) {
+  const NOISE = new Set(["and", "the", "for", "with", "stem", "studies", "general", "other"]);
+  const words = (t) => canon(t).split(" ").map((w) => ABBR_WORDS[w] || w).join(" ").split(" ")
+    .filter((w) => w.length >= 3 && !NOISE.has(w) && !GENERIC.has(w));
+  const target = new Set(words(want + " " + (context || "")));
+  let best = "", top = 0, tie = false;
+  for (const l of labels || []) {
+    const n = new Set(words(l).filter((w) => target.has(w))).size;
+    if (n > top) { best = l; top = n; tie = false; } else if (n === top && n > 0) tie = true;
+  }
+  return top >= 1 && !tie ? best : "";
 }
 const KIND_OF = [[/school|university|college|institution/i, "school"], [/field of study|major|discipline|area of study/i, "field"],
                  [/degree|level of education/i, "degree"]];
@@ -204,12 +253,22 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const rows = lv.rows.slice();
     const seen = new Set(rows.map((r) => r.label));
     if (lv.setsize > rows.length && lv.setsize <= 60) {
-      for (let k = 0; k < 20 && seen.size < lv.setsize && left() > 1500; k++) {
-        const s2 = await drv.js(`window.TailorAutofill.wdScroll(${R})`);
-        await sleep(140);
-        const r = await settle();
-        for (const x of (r && r.rows) || []) if (!seen.has(x.label)) { seen.add(x.label); rows.push(x); }
-        if (!s2 || s2.atEnd) break;
+      // (Gartner, live: a level first drawn with 2 of its 17 rows) a pass that ends short of the
+      // level's size is made once more from the top, once the list has had time to draw itself
+      for (let pass = 0; pass < 2 && seen.size < lv.setsize && left() > 1500; pass++) {
+        if (pass) {
+          await drv.js(`window.TailorAutofill.wdScroll(${R}, true)`);
+          await sleep(400);
+          const r0 = await settle();
+          for (const x of (r0 && r0.rows) || []) if (!seen.has(x.label)) { seen.add(x.label); rows.push(x); }
+        }
+        for (let k = 0; k < 20 && seen.size < lv.setsize && left() > 1500; k++) {
+          const s2 = await drv.js(`window.TailorAutofill.wdScroll(${R})`);
+          await sleep(140);
+          const r = await settle();
+          for (const x of (r && r.rows) || []) if (!seen.has(x.label)) { seen.add(x.label); rows.push(x); }
+          if (!s2 || s2.atEnd) break;
+        }
       }
       await drv.js(`window.TailorAutofill.wdScroll(${R}, true)`);
       await sleep(120);
@@ -231,14 +290,18 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     }
     return false;
   };
+  // after a category's press: its level, once drawn (2026-12-03, Gartner, live: the list is drawn
+  // anew for a moment, then shows two rows, then all of them; "closed on a category" was said too
+  // soon). Up to 2.5 s; only then is the list taken for closed (null) or unchanged (false).
   const changed = async (key) => {
-    for (let k = 0; k < 16; k++) {
+    let gone = 0;
+    for (let k = 0; k < 25; k++) {
       await sleep(100);
       const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-      if (!r || !r.ok) return null;                                       // the list closed
-      if (r.key !== key) { const s2 = await settle(); return s2 || r; }
+      if (!r || !r.ok) { gone++; continue; }                              // drawn anew: wait
+      if (r.key !== key) { await sleep(150); const s2 = await settle(); return s2 || r; }
     }
-    return false;                                                         // nothing happened
+    return gone >= 20 ? null : false;
   };
   // an answer pressed: it must show as the field's pill (the select button's words), still be
   // there half a second later, and the field must carry no new error
@@ -298,7 +361,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     return say(took.ok ? "the site marks the choice wrong" : "the choice did not show in the field", { picked: await pillsNow() });
   };
   // ONE label of this level: never one that is not on the screen
-  const pickBy = async (rows, depth, tried) => {
+  const pickBy = async (rows, depth, tried, po) => {
+    po = po || {};
     const free = rows.filter((r) => !tried.has(r.label));
     const labels = free.map((r) => r.label);
     if (!labels.length) return null;
@@ -309,7 +373,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     // 2. the rule: how they heard is a job board (the board the job came from where listed, else
     //    the category's Other: the plan's path names the board when it knew it)
     if (heard && depth === 0) {
-      const cat = free.find((r) => r.cat && BOARDISH.test(r.label)) || free.find((r) => BOARDISH.test(r.label));
+      const by = (re) => free.find((r) => r.cat && re.test(r.label) && !OWN_SITE.test(r.label)) || free.find((r) => re.test(r.label) && !OWN_SITE.test(r.label));
+      const cat = by(JOB_BOARDISH) || by(ONLINEISH);
       if (cat) return { label: cat.label, how: "rule" };
     }
     // 3. the label that means the answer (its own words, a degree's abbreviation or level, whole
@@ -320,9 +385,9 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       if (m && labels.includes(m)) return { label: m, how: "meaning" };
     }
     // 4. the model: ONE of the labels shown, refused otherwise
-    if (o.pick && left() > 2500) {
+    if (o.pick && !po.noModel && left() > 2500) {
       let p = "";
-      try { p = String((await o.pick(question, labels, { sofar: pressed.slice(), want })) || ""); } catch (e) { p = ""; }
+      try { p = String((await o.pick(question, labels, { sofar: pressed.slice(), want, context: po.context || intent.context || "" })) || ""); } catch (e) { p = ""; }
       if (p && labels.includes(p)) return { label: p, how: "model" };
       if (p) log("prompt " + tag + ": the model named a choice that is not shown; refused");
     }
@@ -334,37 +399,82 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     return null;
   };
   // the list's own search, typed the way a person types, then Enter; its result read back, or its
-  // results chosen from by meaning
+  // results chosen from by meaning.
+  // (2026-12-03, Gartner's Field of Study, 326 items, no "Business Analytics": Enter on a search with
+  // no match shows the WHOLE list again, and its first rows were read as "11 results") A list that
+  // comes back unfiltered (its full size, or no row holding a word searched) found nothing. Then
+  // each word of the answer is searched alone, the rows that hold it gathered, and the closest in
+  // meaning to the whole entry chosen (the model's one label, else the most shared words with the
+  // answer and its degree: "Business Analytics" of an MBA is "Business Administration/Management").
+  // Never the first row.
+  let fullSize = 0;
   const bySearch = async () => {
-    const terms = searchTerms(last || want, kind);
-    for (const term of terms) {
+    const target = last || want;
+    const words = [...new Set(String(target).split(/\s+/).map((w) => w.replace(/[^A-Za-z0-9&+.-]/g, "")).filter((w) => w.length >= 3 && !GENERIC.has(w.toLowerCase())))];
+    const terms = searchTerms(target, kind);
+    const pool = new Map();                                               // label -> the search that shows it
+    const holds1 = (label, t) => canon(t).split(" ").filter((w) => w.length >= 3).some((w) => canon(label).split(" ").includes(w) || canon(label).includes(w));
+    const pressFrom = async (choice, term, how) => {
+      if (!(await press(choice.label))) { await closeList(drv, R); return say("could not reach the choice “" + choice.label + "”"); }
+      pressed.push(choice.label);
+      log("prompt " + tag + ": searched “" + term + "”, pressed “" + choice.label + "” (" + how + ")");
+      return finishLeaf(choice.label, "search+" + how, choice.review, []);
+    };
+    const decide = async (labels) => {
+      const rows = labels.map((label) => ({ label, cat: false }));
+      const c = await pickBy(rows, path.length > 1 ? path.length - 1 : 0, new Set(), { context: intent.context || "" });
+      if (c) return c;
+      const best = closestByWords(labels, target, intent.context || "");
+      return best ? { label: best, how: "closest" } : null;
+    };
+    const order = terms.concat(words.filter((w) => !terms.some((t) => canon(t) === canon(w))));
+    for (const term of order) {
       if (left() < 2500 || !alive()) break;
+      const single = words.some((w) => canon(w) === canon(term)) && !terms.some((t) => canon(t) === canon(term));
       const found = await searchIn(drv, R, term, { log, gap, alive });
       if (!found) continue;
       if (found.picked) {
         // the site took its one result by itself: kept only when it IS the answer
-        if (await means(found.picked)) {
+        if (!single && (await means(found.picked))) {
           await closeList(drv, R);
           log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "”");
           return { ok: true, picked: found.picked, path: [found.picked[found.picked.length - 1]], how: "search" };
         }
         log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "” by itself, not the answer");
-        await clearWrong(last || want);
+        for (const p of found.picked) if (holds1(p, term)) pool.set(p, term);
+        await clearWrong(target);
         continue;
       }
-      const rows = await readAll(found);
-      const choice = await pickBy(rows, path.length > 1 ? path.length - 1 : 0, new Set());
-      if (!choice) { log("prompt " + tag + ": searched “" + term + "”: " + rows.length + " results, none means the answer"); continue; }
-      if (!(await press(choice.label))) { await closeList(drv, R); return say("could not reach the choice “" + choice.label + "”"); }
-      pressed.push(choice.label);
-      log("prompt " + tag + ": searched “" + term + "”, pressed “" + choice.label + "” (" + choice.how + ")");
-      return finishLeaf(choice.label, "search+" + choice.how, choice.review, []);
+      // an unfiltered list: nothing found
+      const matched = found.rows.filter((r) => holds1(r.label, term));
+      if ((fullSize && found.setsize && found.setsize >= fullSize) || !matched.length) {
+        log("prompt " + tag + ": searched “" + term + "”: the whole list came back, no match");
+        continue;
+      }
+      const rows = found.setsize > matched.length && found.setsize <= 60 ? (await readAll(found)).filter((r) => holds1(r.label, term)) : matched;
+      for (const r of rows) if (!pool.has(r.label)) pool.set(r.label, term);
+      // the whole answer searched: its own words or meaning among what it found
+      if (!single) {
+        const c = await pickBy(rows, path.length > 1 ? path.length - 1 : 0, new Set(), { noModel: true });
+        if (c) return pressFrom(c, term, c.how);
+        continue;
+      }
+      // a word alone: decided as soon as one row is clearly closest; the list shows it now
+      const c = await decide([...pool.keys()]);
+      if (c) {
+        if (pool.get(c.label) !== term) {
+          const again = await searchIn(drv, R, pool.get(c.label), { log, gap, alive });
+          if (!again || again.picked) continue;
+        }
+        return pressFrom(c, pool.get(c.label), c.how);
+      }
     }
     await closeList(drv, R);
-    return say("the search found no choice that means the answer");
+    return say("the search found no choice that means the answer", { labels: [...pool.keys()].slice(0, 12) });
   };
 
   let lv = await open(!!o.second);
+  if (lv) fullSize = Number(lv.setsize) || lv.rows.length;
   if (!lv) {
     // a searchable prompt may open on an empty list ("No Items."): its own search
     if (info.searchable && left() > 2000) return bySearch();
@@ -551,4 +661,4 @@ function cdpDriver(wc, o) {
   };
 }
 
-module.exports = { typeDate, fillWorkdayPrompt, tickReal, cdpDriver, searchTerms, HEARD_Q };
+module.exports = { typeDate, fillWorkdayPrompt, tickReal, cdpDriver, searchTerms, closestByWords, HEARD_Q };

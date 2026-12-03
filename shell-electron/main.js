@@ -1488,20 +1488,26 @@ const wdPathKey = (url, question) => {
   try { host = new URL(url).hostname.toLowerCase(); } catch (e) { host = ""; }
   return host + "|" + String(question || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 };
+// (2026-12-03, Gartner: Education 2's Degree took Education 1's saved "Master's Degree") A saved
+// path is only a route to the SAME answer: kept with the answer it led to, used only when the
+// answer wanted now is that one. An entry saved without its answer is dropped when read.
+const wantKey = (w) => String(w || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 function wdPaths() {
   if (_wdPaths) return _wdPaths;
   try { _wdPaths = JSON.parse(fs.readFileSync(WD_PATHS(), "utf8")) || {}; } catch (e) { _wdPaths = {}; }
+  for (const k of Object.keys(_wdPaths)) if (!_wdPaths[k] || !_wdPaths[k].want) delete _wdPaths[k];
   return _wdPaths;
 }
-function savedPromptPath(url, question) {
+function savedPromptPath(url, question, want) {
   const hit = wdPaths()[wdPathKey(url, question)];
-  return hit && Array.isArray(hit.path) && hit.path.length ? hit.path.slice(0, 4) : null;
+  if (!hit || !Array.isArray(hit.path) || !hit.path.length || !wantKey(want) || wantKey(hit.want) !== wantKey(want)) return null;
+  return hit.path.slice(0, 4);
 }
-function savePromptPath(url, question, pathLabels) {
+function savePromptPath(url, question, pathLabels, want) {
   const k = wdPathKey(url, question);
-  if (!k.split("|")[0] || !k.split("|")[1]) return;
+  if (!k.split("|")[0] || !k.split("|")[1] || !wantKey(want)) return;
   const m = wdPaths();
-  m[k] = { path: pathLabels.slice(0, 4).map((x) => String(x).slice(0, 120)), at: Date.now() };
+  m[k] = { path: pathLabels.slice(0, 4).map((x) => String(x).slice(0, 120)), want: String(want).slice(0, 200), at: Date.now() };
   const keys = Object.keys(m);
   if (keys.length > 500) for (const old of keys.sort((a, b) => (m[a].at || 0) - (m[b].at || 0)).slice(0, keys.length - 500)) delete m[old];
   fs.promises.writeFile(WD_PATHS(), JSON.stringify(m)).catch(() => {});
@@ -1632,8 +1638,8 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // (2026-12-03) a checkbox pressed for real, its state read back (wd_input.js tickReal)
     tick: (ref, want) => fillKeys.capped(tickRealCdp(wc, ref, want, { alive: () => run === _walkRun }), 6000)
       .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
-    savedPath: (question) => savedPromptPath(wc.getURL() || url, question),
-    savePath: (question, p) => savePromptPath(wc.getURL() || url, question, p),
+    savedPath: (question, want) => savedPromptPath(wc.getURL() || url, question, want),
+    savePath: (question, p, want) => savePromptPath(wc.getURL() || url, question, p, want),
     page,
     // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
     // for the boxes the plan leaves (TailorAutofill.historyPlan)
@@ -2853,12 +2859,12 @@ const agent = createAgent({
     const real = wc && wc.__real ? wc.__real : wc;
     const url = real.getURL() || "";
     const rid = _appCtx ? _appCtx.recordId : null;
-    const saved = savedPromptPath(url, intent && intent.question);
+    const saved = savedPromptPath(url, intent && intent.question, intent && intent.want);
     return fillKeys.capped(choosePromptReal(real, ref, Object.assign({}, intent, saved ? { path: saved } : {}),
       { budgetMs: 15000, pick: promptPicker(url, rid) }), 20000)
       .then((r) => {
         if (r === fillKeys.TIMED_OUT) return { ok: false, why: "out of time" };
-        if (r && r.ok && r.path && r.path.length) savePromptPath(url, intent && intent.question, r.path);
+        if (r && r.ok && r.path && r.path.length) savePromptPath(url, intent && intent.question, r.path, intent && intent.want);
         return r;
       });
   },

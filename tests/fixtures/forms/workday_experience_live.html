@@ -89,7 +89,7 @@
       st.chosen = label;
       list.textContent = "";
       const del = h("span", { "data-automation-id": "DELETE_charm", "aria-label": "Delete", role: "button" }, [svg("wd-icon-x-small")]);
-      const li = h("li", {}, [h("div", { "data-automation-id": "selectedItem", title: label },
+      const li = h("li", {}, [h("div", { "data-automation-id": "selectedItem", role: "option", "aria-label": label, title: label },
         [h("div", { "data-automation-id": "promptOption", "data-automation-label": label, text: label }), del])]);
       del.addEventListener("click", () => { li.remove(); st.chosen = ""; aria.textContent = "0 items selected"; input.setAttribute("aria-invalid", o.required ? "true" : "false"); });
       list.appendChild(li);
@@ -100,7 +100,7 @@
       close();
     };
     const close = () => { if (st.pop) { st.pop.remove(); pops.delete(st.pop); st.pop = null; } if (openPop && openPop.owner === msc) openPop = null; };
-    const draw = (nodes, title) => {
+    const draw = (nodes, title, limit) => {
       if (st.pop && !st.pop.isConnected) st.pop = null;        // closed by a press elsewhere
       if (!st.pop) {
         const r = msc.getBoundingClientRect();
@@ -127,7 +127,7 @@
         spacer.textContent = "";
         if (!nodes.length) { spacer.appendChild(h("div", { "data-automation-id": "noItems", text: "No Items." })); return; }
         const first = Math.floor(lb.scrollTop / ROW);
-        for (let i = first; i < Math.min(nodes.length, first + WIN + 1); i++) {
+        for (let i = first; i < Math.min(nodes.length, first + WIN + 1, limit || Infinity); i++) {
           const n = nodes[i], cat = !!n.kids;
           const inner2 = [h("div", { "data-automation-id": "promptOption", "data-automation-label": n.label, text: n.label })];
           if (!cat) inner2.unshift(h("input", { type: "radio", "data-automation-id": "radioBtn", tabindex: "-1" }));
@@ -137,8 +137,13 @@
             style: `top:${i * ROW}px` }, [h("div", { "data-automation-id": "promptLeafNode" }, inner2)]);
           if (cat) row.appendChild(svg("wd-icon-chevron-right-small"));
           row.addEventListener("click", () => {
-            if (cat) { window.fx.catPicks.push([msid, n.label]); draw(n.kids, n.label); }
-            else pick(n.label);
+            if (!cat) { pick(n.label); return; }
+            window.fx.catPicks.push([msid, n.label]);
+            if (!o.slowLevels) { draw(n.kids, n.label); return; }
+            // (?src=gartner) the popup goes for a moment, comes back with two rows, then all of them
+            st.pop.textContent = "";
+            setTimeout(() => { draw(n.kids, n.label, 2); }, 400);
+            setTimeout(() => { draw(n.kids, n.label); }, 900);
           });
           spacer.appendChild(row);
         }
@@ -180,7 +185,8 @@
             e.preventDefault();
             const r = allWords(t);
             window.fx.searches = (window.fx.searches || []).concat([[msid, t, r.length]]);
-            if (r.length === 1) pick(r[0].label); else draw(r, "");
+            // (?gartnerfields=1, live) a search with no match shows the WHOLE list again
+            if (r.length === 1) pick(r[0].label); else draw(r.length || !o.noMatchAll ? r : o.tree, "");
             return;
           }
           // the trap: Enter or Tab takes the list's FIRST answer row
@@ -221,18 +227,21 @@
       const seg = { part, input, shown, kept: 0, buf: "" };
       seg.show = () => {
         const v = seg.kept ? (part === "Month" ? String(seg.kept).padStart(2, "0") : String(seg.kept)) : seg.buf;
-        input.value = v;
-        if (seg.kept) { input.setAttribute("aria-valuenow", String(seg.kept)); input.setAttribute("aria-valuetext", v); }
-        else { input.removeAttribute("aria-valuenow"); input.setAttribute("aria-valuetext", seg.buf || empty); }
+        seg.input.value = v;
+        if (seg.kept) { seg.input.setAttribute("aria-valuenow", String(seg.kept)); seg.input.setAttribute("aria-valuetext", v); }
+        else { seg.input.removeAttribute("aria-valuenow"); seg.input.setAttribute("aria-valuetext", seg.buf || empty); }
         shown.textContent = v || empty;
       };
       segs.push(seg);
       wrap.appendChild(h("span", { "data-automation-id": "dateSection" + part }, [input, shown]));
     }
     const commit = (seg, n) => { seg.kept = n; seg.buf = ""; seg.show(); window.fx.dateLog = (window.fx.dateLog || []).concat([[aid, seg.part, n]]); };
-    segs.forEach((seg, i) => {
-      const next = segs[i + 1], prev = segs[i - 1];
-      seg.input.addEventListener("keydown", (e) => {
+    // the keys are heard on the wrapper, so a box drawn anew (a new element) still takes them
+    const segOf = (e) => segs.find((x) => x.input === e.target);
+    {
+      wrap.addEventListener("keydown", (e) => {
+        const seg = segOf(e); if (!seg) return;
+        const i = segs.indexOf(seg), next = segs[i + 1], prev = segs[i - 1];
         if (/^\d$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
           e.preventDefault();
           const d = Number(e.key);
@@ -262,14 +271,15 @@
         }
       });
       // a value the page's own script set (insertText, the engine's measured recipe): taken whole
-      seg.input.addEventListener("input", (e) => {
+      wrap.addEventListener("input", (e) => {
+        const seg = segOf(e); if (!seg) return;
         const dd = seg.input.value.replace(/\D/g, "");
         if (dd) { seg.kept = Number(dd); seg.buf = ""; }
         else if (e.inputType === "deleteContentBackward") { seg.kept = 0; seg.buf = ""; }
         seg.show();
       });
-      seg.input.addEventListener("blur", () => { if (seg.buf) commit(seg, Number(seg.buf)); });
-    });
+      wrap.addEventListener("focusout", (e) => { const seg = segOf(e); if (seg && seg.buf) commit(seg, Number(seg.buf)); });
+    }
     box.appendChild(wrap);
     host.appendChild(box);
     return { box, segs, value: () => segs.map((s) => s.part[0] + ":" + (s.kept || "")).join(" "),
@@ -321,13 +331,36 @@
   const SOURCE = [cat("Agency", ["Staffing Agency", "Recruiting Firm"]), cat("College / University", ["Career Fair", "Career Center", "Professor"]),
                   cat("Employee Referral", ["Current Employee", "Former Employee"]), cat("Job Boards", BOARDS),
                   cat("Social Media", ["Facebook", "Instagram", "X", "YouTube"]), leaf("Tyson Website"), leaf("Other")];
-  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: SOURCE, required: true });
+  // (?src=gartner) Gartner's own categories, read live: its own website first, the job board after
+  const GARTNER = [cat("Gartner Website", ["Careers Site", "Gartner.com"]), cat("Internal", ["Employee", "Intranet"]),
+    cat("Job Board/Job Posting", ["Bayt", "BizReach", "En Japan", "Indeed", "Jopwell", "Liepin", "LinkedIn", "Monster", "Naukri", "OpenWork Inc.",
+                                  "Other Job Board", "Q+Equality", "Seek", "Tangent", "TotalJobs", "Zhaopin", "ZipRecruiter"]),
+    cat("Partner Organization", ["Partner"]), cat("Social Media/Internet", ["Facebook", "Search Engine"]), cat("University Recruiting", ["Career Fair"])];
+  const gartner = qs.get("src") === "gartner";
+  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: gartner ? GARTNER : SOURCE,
+                                                         required: true, slowLevels: gartner });
   const COUNTRIES = ["Afghanistan (+93)", "Brazil (+55)", "Canada (+1)", "China (+86)", "France (+33)", "Germany (+49)", "Ghana (+233)",
     "India (+91)", "Ireland (+353)", "Italy (+39)", "Japan (+81)", "Kenya (+254)", "Mexico (+52)", "Nigeria (+234)", "South Africa (+27)",
     "Spain (+34)", "United Kingdom (+44)", "United States of America (+1)", "Vietnam (+84)", "Zambia (+260)"].map(leaf);
   const phone = prompt(document.getElementById("phoneHost"), { aid: "countryPhoneCode", label: "Country Phone Code", msid: "ms-phone", tree: COUNTRIES, required: true });
   if (qs.get("stickyphone") === "1") { const o = phone.open; phone.open = () => { o(); for (const p of pops) if (p.getAttribute("data-associated-widget") === "ms-phone") p.setAttribute("data-sticky", "1"); }; }
   window.fxOpenPhone = () => phone.open();
+  const STATES = ["Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", "Delaware", "Florida", "Georgia", "Hawaii", "Idaho",
+    "Illinois", "Indiana", "Iowa", "Kansas", "Kentucky", "Louisiana", "Maine", "Maryland", "Massachusetts", "Michigan", "Minnesota", "Mississippi"];
+  const state = selectButton(document.getElementById("phoneHost"), "countryRegion", "State", STATES);
+  {
+    const host = document.getElementById("phoneHost");
+    const box = h("div", { "data-automation-id": "formField-postalCode" }, [h("label", { for: "pc1", text: "Postal Code" })]);
+    let pc = h("input", { type: "text", id: "pc1" });
+    box.appendChild(pc);
+    host.appendChild(box);
+    // (Gartner, live) the box is drawn anew when it is left: a new element, a new id, the value kept
+    const redraw = () => { pc.addEventListener("blur", () => { setTimeout(() => {
+      const n = h("input", { type: "text", id: "pc" + (seq++) }); n.value = pc.value; pc.replaceWith(n); pc = n; redraw(); }, 0); }, { once: true }); };
+    redraw();
+    window.fxPostal = () => pc.value;
+  }
+  window.fxState2 = () => state.value();
   const works = [], edus = [];
   function workSection() {
     const n = works.length + 1;
@@ -341,7 +374,15 @@
     g.appendChild(h("div", { "data-automation-id": "formField-currentlyWorkHere" }, [w.current, h("label", { for: cbid, text: "I currently work here" })]));
     w.from = dateField(g, "startDate", "From", ["Month", "Year"], true);
     w.to = dateField(g, "endDate", "To", ["Month", "Year"], true);
-    w.current.addEventListener("change", () => { w.to.box.style.display = w.current.checked ? "none" : ""; });
+    // (Gartner, live) the tick draws the date section anew a moment later: the From's boxes are new
+    // elements (new ids), the To goes
+    w.current.addEventListener("change", () => {
+      setTimeout(() => {
+        w.to.box.style.display = w.current.checked ? "none" : "";
+        for (const sg of w.from.segs) { const n = sg.input.cloneNode(true); n.id = "d" + (seq++); n.value = sg.input.value; sg.input.replaceWith(n); sg.input = n; }
+        window.fx.redrawn = (window.fx.redrawn || 0) + 1;
+      }, 250);
+    });
     w.desc = text("roleDescription", "Role Description", false, "textarea");
     works.push(w);
     return w;
@@ -351,7 +392,9 @@
   for (let i = 0; i < 110; i++) SCHOOLS.push("Aalto Example College " + String(i + 1).padStart(3, "0"));
   SCHOOLS.push("DePaul University", "DePauw University", "University of Cape Coast", "University of Ghana", "Cape Cod Community College");
   SCHOOLS.sort();
-  const FIELDS = ["Accounting", "Agricultural Business", "Anthropology", "Architecture", "Biology", "Business Administration", "Chemistry",
+  const GARTNER_FIELDS = qs.get("gartnerfields") === "1";
+  const FIELDS = GARTNER_FIELDS ? ["Accounting", "Agricultural Business and Management", "Anthropology", "Business Administration/Management",
+    "Business Communications", "Business Education", "Economics", "International Business", "Sociology"] : ["Accounting", "Agricultural Business", "Anthropology", "Architecture", "Biology", "Business Administration", "Chemistry",
     "Communications", "Computer Science", "Criminal Justice", "Data Science", "Design", "Economics", "Education", "Engineering", "English",
     "Finance", "Geography", "History", "Information Systems", "International Business", "Journalism", "Law", "Management", "Marketing",
     "Mathematics", "Nursing", "Philosophy", "Sociology", "Business Analytics", "Agricultural Economics", "Home Economics", "Managerial Economics"];

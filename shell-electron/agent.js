@@ -1205,11 +1205,18 @@ function createAgent(deps) {
           const row = !!(opt && (opt.hasAttribute("data-uxi-multiselect-id") || (opt.closest("[data-automation-widget='wd-popup']") && opt.querySelector("[data-automation-id='promptOption'], [data-automation-id='promptLeafNode']")))
                          && !opt.closest("[data-automation-id='selectedItemList']"));
           if (row) return { row: true };
+          // only the field's own control (its search box, its select button), never a help link beside it
+          if (!(el.closest && el.closest("[data-automation-id='multiSelectContainer'], button[aria-haspopup='listbox'], [data-uxi-widget-type='selectinput']"))) return null;
           const ref = T.refOf(el); const i = T.wdInfo(ref);
           return i && i.ok ? { ref, label: i.label || "" } : null; })()`, true);
       } catch (e) { wdq = null; }
       if (wdq && wdq.row) {
         return { ok: false, note: "refused: a row of a Workday list is never pressed by itself; use select on the field with the answer's words (Category > Choice)" };
+      }
+      // (2026-12-03, Gartner: "Opening the how-heard list", then rows pressed by hand, did not take)
+      // a press that only opens a Workday list is not a choice: the field's own select does it all
+      if (wdq && wdq.ref && a.op === "click") {
+        return { ok: false, note: "this is a Workday list: use select on this field with the answer's words (Category > Choice); it opens the list and picks" };
       }
       if (wdq && wdq.ref && (a.op === "select" || (a.op === "type" && String(a.text || "").trim()))) {
         const want = String(a.op === "select" ? (a.option != null ? a.option : a.text || "") : a.text || "").trim();

@@ -126,3 +126,19 @@ def test_checkboxes_are_pressed_for_real_and_read_back():
     act = agent[agent.index("async function act(wc, fr, v, a, resumePath)"):]
     i = act.index("if (/<(checkbox|radio)\\b/.test(line)) {")
     assert act.index("TOGGLE_JS(a.index)", i) < act.index("await realClick(wc, a.index)", i)
+
+
+def test_the_agent_trail_starts_clean_for_a_fill_and_the_agent_chooses_in_the_field():
+    """(Gartner) the job page's "Clicking Sign In ..." stayed on the trail through the fill; the
+    agent's own presses on a Workday list did not take."""
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    forget = app[app.index("function agentTrailForget() {"):]
+    assert "FILL_TRAIL.drop(AGENT_TRAIL_PREV.key)" in forget[:300]
+    assert "agentTrailForget();" in app[app.index("function fillRunStart() {"):][:200]
+    on = app[app.index("function trailOn(info) {"):]
+    assert "agentTrailForget();" in on[:1200]
+    pf = app[app.index('if (info.page_fill === "start" && !WATCH_FILL) {'):]
+    assert "agentTrailForget();" in pf[:200]
+    agent = _read("agent.js")
+    act = agent[agent.index("async function act(wc, fr, v, a, resumePath)"):]
+    assert 'if (wdq && wdq.ref && a.op === "click") {' in act

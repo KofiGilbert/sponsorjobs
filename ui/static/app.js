@@ -1596,7 +1596,10 @@
       if (tr.kind === "read" && tr.op !== "done" && Number(tr.page || 0) && Number(tr.page) !== TRAIL_PAGE) TRAIL_CLOSED = false;
       else return;
     }
-    if (tr.kind === "read" && tr.op !== "done") TRAIL_PAGE = Number(tr.page || 0);
+    if (tr.kind === "read" && tr.op !== "done") {
+      TRAIL_PAGE = Number(tr.page || 0);
+      agentTrailForget();                                   // the fill of a page starts clean
+    }
     trailChat(tr, key, text);
     if (!FILL_TRAIL || Date.now() - AGENT_BAR_AT < 15000) return;
     if (tr.kind === "read" && tr.op !== "done") TRAIL_ACTIONS = null;
@@ -1761,8 +1764,16 @@
   }
   // (2026-12-02, U.S. Bank) a new Autofill run: a new trail, the last run's line goes, and a late
   // answer of an earlier run never shows over this one (guideSay drops a stale result)
+  // (2026-12-03, Gartner: "Clicking Sign In to reach the account" stayed on the trail through the
+  // whole fill that came after it) the agent's last step leaves the trail when a fill of a page
+  // starts; the agent's next step starts its own
+  function agentTrailForget() {
+    if (AGENT_TRAIL_PREV && FILL_TRAIL) { try { FILL_TRAIL.drop(AGENT_TRAIL_PREV.key); } catch { /* fine */ } }
+    AGENT_TRAIL_PREV = null; AGENT_TRAIL_KEY = "";
+  }
   function fillRunStart() {
     TRAIL_CLOSED = false;
+    agentTrailForget();
     if (FILL_TRAIL) FILL_TRAIL.reset();
     try { sayNow(null); } catch { /* the bar is optional */ }
     return ++FILL_RUN;
@@ -2061,6 +2072,7 @@
       if (info.page_fill) {
         if (info.page_fill === "start" && !WATCH_FILL) {
           WATCH_FILL = true; TRAIL_CLOSED = false;
+          agentTrailForget();
           if (typeof orbFilling === "function") orbFilling(+1);
           clearTimeout(WATCH_FILL_T);
           WATCH_FILL_T = setTimeout(() => { if (WATCH_FILL) { WATCH_FILL = false; if (typeof orbFilling === "function") orbFilling(-1); } }, 180000);

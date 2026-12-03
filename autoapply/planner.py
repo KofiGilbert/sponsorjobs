@@ -1080,6 +1080,9 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             if k and k not in drafted:
                 drafted[k] = (str(qa.get("question") or ""), str(qa.get("answer")).strip())
     groups = _checkbox_groups(fields)
+    # (2026-12-03, Gartner on Workday) a form that asks for the city, state or postal code in boxes of
+    # their own gets only the street in its address line
+    parts_asked = {contact_key(x.label or "") for x in fields} & {"city", "state", "postal_code"}
     for f in fields:
         label = f.label or ""
         t = (f.type or "text").lower()
@@ -1413,6 +1416,8 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 else:
                     out.left.append(f)
             continue
+        if ck == "address" and parts_asked and str(ctx.applicant.get("street") or "").strip():
+            ck = "street"
         if ck:
             if str(ctx.applicant.get(ck) or "").strip():
                 out.actions.append(FillAction(f.ref, _op_for(f), source=ck, origin="profile"))

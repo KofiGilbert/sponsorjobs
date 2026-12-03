@@ -112,6 +112,13 @@ def applicant_from_record(record_data: dict, memory: dict | None = None) -> dict
     for k in ("city", "state", "postal_code", "country"):
         if not out[k] and own.get(k):
             out[k] = own[k]
+    # (2026-12-03, Gartner on Workday: Address Line 1 got "5035 S East End Ave, Chicago, IL 60615"
+    # beside its own City, State and Postal Code boxes) the street alone, for a form that asks for
+    # the rest in boxes of their own (planner.plan_known)
+    if own.get("street"):
+        out["street"] = own["street"]
+    else:
+        out["street"] = ""
     mem = memory or {}
     # Memory's address parts only when they are about the same place as the record's own line
     # (never a ZIP from another city mixed into this address).
@@ -125,6 +132,8 @@ def applicant_from_record(record_data: dict, memory: dict | None = None) -> dict
     if out["full_name"] and not out["first_name"]:
         first, _, last = out["full_name"].partition(" ")
         out["first_name"], out["last_name"] = first.strip(), last.strip()
+    if not out["street"] and out["address"]:                     # the line from memory: its street
+        out["street"] = split_address(out["address"]).get("street", "")
     out.update(current_job(record_data.get("profile") or record_data))
     return {k: v for k, v in out.items() if v}
 

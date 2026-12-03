@@ -1992,8 +1992,18 @@ function qsaSafe(sel, root) {
   const _refDesc = new Map();                      // ref -> {tag, id, name, aid, type}
   function rememberRef(r, el) {
     if (_refDesc.has(r) || !el || !el.getAttribute) return;
+    // (2026-12-03, Gartner's Postal Code: "the box is gone (drawn anew, not found again)" though it
+    // held "60615") the field's own container too: its data-automation-id, the section around it,
+    // and the box's place among its kind there
+    let box = null, sect = null, idx = -1;
+    try {
+      box = el.closest && el.closest("[data-automation-id^='formField']");
+      sect = el.closest && el.closest("[data-automation-id^='workExperience-'], [data-automation-id^='education-'], [data-automation-id^='language-'], [data-automation-id^='websites-'], [data-automation-id^='certification-']");
+      if (box) idx = qsaSafe(tagOf(el).toLowerCase(), box).filter((x) => String(x.type || "") === String(el.type || "")).indexOf(el);
+    } catch (e) { box = null; }
     _refDesc.set(r, { tag: tagOf(el), id: el.id || "", name: el.getAttribute("name") || "",
-                      aid: el.getAttribute("data-automation-id") || "", type: String(el.type || "") });
+                      aid: el.getAttribute("data-automation-id") || "", type: String(el.type || ""),
+                      box: box ? box.getAttribute("data-automation-id") || "" : "", sect: sect ? sect.getAttribute("data-automation-id") || "" : "", idx });
   }
   function refAgain(ref) {
     const d = _refDesc.get(ref);
@@ -2004,6 +2014,16 @@ function qsaSafe(sel, root) {
     if (d.id) hits = qsaDeep("#" + CSS.escape(d.id)).filter(free);
     if (!hits.length && d.name) hits = qsaDeep(d.tag.toLowerCase() + "[name='" + CSS.escape(d.name) + "']").filter(free);
     if (!hits.length && d.aid && !d.id && !d.name) hits = qsaDeep("[data-automation-id='" + CSS.escape(d.aid) + "']").filter(free);
+    // the field's own container (one only, inside its section when it had one): the box at the same place
+    if (!hits.length && d.box && d.idx >= 0) {
+      let boxes = qsaDeep("[data-automation-id='" + CSS.escape(d.box) + "']");
+      if (d.sect) boxes = boxes.filter((b) => { const s2 = b.closest("[data-automation-id='" + CSS.escape(d.sect) + "']"); return !!s2; });
+      if (boxes.length === 1) {
+        const same = qsaSafe(d.tag.toLowerCase(), boxes[0]).filter((x) => String(x.type || "") === d.type);
+        const hit = same[d.idx];
+        if (hit && free(hit)) hits = [hit];
+      }
+    }
     if (hits.length !== 1) return null;            // only a box that is surely the same one
     try { hits[0].setAttribute("data-tailor-ref", ref); } catch (e) { /* read-only node */ }
     return hits[0];
@@ -4002,10 +4022,30 @@ function qsaSafe(sel, root) {
              searchable: !!(f.kind === "prompt" && f.input), others, label: widgetLabel(f.el) || boxLabel(f.el) || "" };
   }
   // Every list open on the page now (Workday's popups, any listbox drawn on screen).
+  // (2026-12-03, Gartner's State list, live: the pill lists of other fields, How did you hear and
+  // the phone's country code, are role=listbox too, and were read as the State's choices) A field's
+  // chosen pills are never a list of choices.
+  function pillList(b) {
+    return !!(b && ((b.closest && b.closest("[data-automation-id='selectedItemList'], [data-automation-id='multiSelectContainer']"))
+      || b.getAttribute("data-automation-id") === "selectedItemList" || /\bitems? selected\b/i.test(b.getAttribute("aria-label") || "")));
+  }
   function wdLists() {
-    return qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b)
-      && !(b.closest && b.closest("[data-automation-id='selectedItemList']")) && b.getAttribute("data-automation-id") !== "selectedItemList"
-      && qsaSafe("[role='option']", b).length > 0 && !(b.parentElement && b.parentElement.closest("[data-automation-widget='wd-popup']")));
+    return qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b) && !pillList(b)
+      && qsaSafe("[role='option']", b).some((o) => !pillList(o)) && !(b.parentElement && b.parentElement.closest("[data-automation-widget='wd-popup']")));
+  }
+  // A select button's OWN list: the element its aria-controls (aria-owns) names, open now, its
+  // innermost list of choices. null when the button names none (then: the one list its press opened).
+  function wdButtonList(f) {
+    const ids = String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").split(/\s+/).filter(Boolean);
+    for (const id of ids) {
+      let el = null;
+      try { el = document.getElementById(id) || qsaDeep("#" + CSS.escape(id))[0] || null; } catch (e) { el = null; }
+      if (!el || !boxShown(el) || pillList(el)) continue;
+      const inner = el.getAttribute("role") === "listbox" ? el : qsaSafe("[role='listbox']", el).find((x) => boxShown(x) && !pillList(x));
+      const lb = inner || el;
+      if (qsaSafe("[role='option']", lb).length) return lb;
+    }
+    return null;
   }
   // Is this open list the field's own? (its rows carry the field's multiselect id, the popup says it
   // is tied to it, or the select button names it)
@@ -4019,8 +4059,9 @@ function qsaSafe(sel, root) {
       const named = list.getAttribute("data-associated-widget") || tagged.length;
       return !named && !!(_wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
     }
-    const ids = String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").split(/\s+/).filter(Boolean);
-    if (ids.some((id) => list.id === id || (list.querySelector && list.querySelector("#" + CSS.escape(id))))) return true;
+    const own = wdButtonList(f);
+    if (own) return list === own || list.contains(own);
+    if (String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").trim()) return false;   // its own list is not open
     return !!(f.btn && _wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
   }
   // Before the shell's click on a select button: the lists already open (the one the click opens
@@ -4039,10 +4080,15 @@ function qsaSafe(sel, root) {
       rows = wdOwnRows(f).filter(boxShown);
       if (!rows.length && mine.length === 1) rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
     } else {
-      if (mine.length !== 1) return { ok: false, why: mine.length ? "two lists" : "no list" };
-      rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+      // a select button: ONLY the list its aria-controls names (else the one its press opened)
+      const own = wdButtonList(f);
+      if (own) rows = qsaSafe("[role='option']", own).filter(boxShown);
+      else {
+        if (mine.length !== 1) return { ok: false, why: mine.length ? "two lists" : "no list" };
+        rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+      }
     }
-    rows = rows.filter((o) => !(o.closest && o.closest("[data-automation-id='selectedItemList']")) && !rows.some((p) => p !== o && o.contains(p)));
+    rows = rows.filter((o) => !pillList(o) && !rows.some((p) => p !== o && o.contains(p)));
     if (!rows.length) return { ok: false, why: "no list" };
     const list = mine[0] || rows[0].closest("[data-automation-id='activeListContainer'], [role='listbox']") || rows[0].parentElement;
     const out = rows.map((o) => {
@@ -4070,7 +4116,7 @@ function qsaSafe(sel, root) {
     const f = wdField(ref);
     if (!f) return { ok: false };
     f.ref = ref;
-    const rows = f.msid ? wdOwnRows(f).filter(boxShown) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i")).filter(boxShown);
+    const rows = f.msid ? wdOwnRows(f).filter(boxShown) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i")).filter(boxShown);
     let sc = rows[0] ? rows[0].parentElement : null;
     while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
     if (!sc || sc === document.body) return { ok: true, atEnd: true };
@@ -4085,7 +4131,7 @@ function qsaSafe(sel, root) {
     const f = wdField(ref);
     if (!f) return { ok: false };
     f.ref = ref;
-    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
     const o = all.find((x) => wdRowLabel(x) === label);
     if (!o || !boxShown(o)) return { ok: false };
     try { o.scrollIntoView({ block: "nearest", behavior: "instant" }); } catch (e) { /* fine */ }
@@ -4120,7 +4166,7 @@ function qsaSafe(sel, root) {
   }
   // The row with these words in the field's own list, centred and still: where to press.
   function wdRowEl(f, label) {
-    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
     return all.find((x) => wdRowLabel(x) === label && boxShown(x)) || null;
   }
   async function wdRowStable(ref, label) {
@@ -4268,6 +4314,12 @@ function qsaSafe(sel, root) {
     if (w) {
       const eq = L.find((x) => sameLoose(x, w)) || L.find((x) => canon(x) === canon(w));
       if (eq) return eq;
+      // (2026-12-03, Tyson Foods: "I am not a protected veteran" became "I IDENTIFY AS A VETERAN, JUST
+      // NOT A PROTECTED VETERAN") self-identification by meaning, never by shared words: an answer
+      // that says the person is NOT a veteran (has no disability) takes the choice that says not,
+      // never one that asserts the status ("identify as a veteran"), nor the decline
+      const sv = selfIdChoice(L, w);
+      if (sv !== null) return sv;
       // (2026-12-03, Tyson Foods) a degree's own abbreviation when the list has it: "Bachelor of
       // Arts in Economics and Sociology" is "B.A.", before a general "Bachelor's Degree"
       const ab = degreeAbbr(w);
@@ -4293,6 +4345,27 @@ function qsaSafe(sel, root) {
     if (o && o.other) {
       const oth = L.filter((x) => /^other\b/i.test(x));
       return oth.find((x) => /job|board|online|internet|web/i.test(x)) || oth[0] || "";
+    }
+    return "";
+  }
+  const SELF_STATUS = /\bveterans?\b|\bdisab(led|ility|ilities)\b/i;
+  const SAYS_NOT = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
+  const DECLINES = /\b(wish|self[- ]?identify|decline|prefer not|choose not|rather not)\b|\bto answer\b|\bto disclose\b|\bto say\b/i;
+  // null: not a self-identification answer this rule reads; "" : no choice safely says it
+  function selfIdChoice(L, w) {
+    if (!SELF_STATUS.test(w) && !L.some((x) => SELF_STATUS.test(x))) return null;
+    if (DECLINES.test(w)) return null;                                  // a decline: the usual matching
+    if (!SAYS_NOT.test(w) && !/^\W*no\W*$/i.test(w)) {
+      // a yes: never a choice that says not (nor the decline)
+      const yes = L.filter((x) => SELF_STATUS.test(x) && !SAYS_NOT.test(x) && !DECLINES.test(x));
+      return yes.length === 1 && /protected|classifications?|have a disab/i.test(w + " " + yes[0]) ? yes[0] : null;
+    }
+    const negs = L.filter((x) => (SAYS_NOT.test(x) || /^\W*no\b/i.test(x)) && !DECLINES.test(x));
+    const plain = negs.filter((x) => !/\bidentify as\b|\bi am a\b|\byes\b/i.test(x));
+    if (plain.length === 1) return plain[0];
+    if (plain.length > 1) {
+      const strict = plain.filter((x) => !/protected/i.test(x));        // "I am not a veteran" over "not a protected veteran"
+      if (strict.length === 1) return strict[0];
     }
     return "";
   }
@@ -5602,7 +5675,8 @@ function qsaSafe(sel, root) {
           const key = Object.keys(textFor).find((k) => HIST_LABELS[k].test(lab));
           if (!key || !textFor[key]) continue;
           if (isWidgetInput(el) || isPromptInput(el)) {
-            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key });
+            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key,
+                                                                     context: kind === "edu" ? String(item.degree || "") : "" });
             continue;
           }
           if (emptyBox(el)) ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" });

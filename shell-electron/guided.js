@@ -478,8 +478,11 @@ async function walkRun(deps) {
         // list only, levels walked by their labels, read back as the field's pill. Never an index
         // into its list, never typed text with Enter (Enter takes the list's first row).
         let wd = false, wdr = null;
-        const saved = deps.savedPath ? deps.savedPath(name) : null;
-        const intent = { want: answer, question: name, kind: op.kind || "", path: saved || undefined };
+        // a saved route only to the same answer, and never for a repeating section's own entry
+        // (Education 2's Degree is not Education 1's)
+        const perEntry = op.from === "history";
+        const saved = deps.savedPath && !perEntry ? deps.savedPath(name, answer) : null;
+        const intent = { want: answer, question: name, kind: op.kind || "", path: saved || undefined, context: op.context || "" };
         // a list searched the way a person types it (a key every 300 ms) gets the time it needs
         let wdBudget = Math.min(t.first + 2000, Math.max(3000, t.field - 2000));
         if ((choice || op.op === "select") && c.top && deps.prompt) {
@@ -634,8 +637,8 @@ async function walkRun(deps) {
         }
         if (took) { out.filled++; secFilled(here); }
         // (2026-12-03) the way through a Workday list that worked, kept for this employer's site
-        if (took && wd && wdr && wdr.ok && Array.isArray(wdr.path) && wdr.path.length && deps.savePath) {
-          try { deps.savePath(name, wdr.path); } catch (e) { /* never in the walk's way */ }
+        if (took && wd && !perEntry && wdr && wdr.ok && Array.isArray(wdr.path) && wdr.path.length && deps.savePath) {
+          try { deps.savePath(name, wdr.path, answer); } catch (e) { /* never in the walk's way */ }
         }
         dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (wd ? " (the Workday list" + (wdr && wdr.path && wdr.path.length ? ": " + wdr.path.join(" > ") + ", " + (wdr.how || "") : "") + ")" : "") + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
             + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
