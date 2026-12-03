@@ -89,7 +89,7 @@ def test_one_run_per_pane_in_the_shell_and_the_app():
     assert 'return { ok: false, reason: "superseded", page };' in main
     assert 'if (report && report.reason === "superseded") return report;' in main
     assert "agent.stop();" in main[main.index("async function assistApply(opts) {"):][:1200]   # a new Autofill ends the old finish
-    assert "return ++FILL_RUN;" in app and "const myRun = fillRunStart();" in app and 'if (r && (r.stale || r.reason === "superseded")) return;' in app
+    assert "return ++FILL_RUN;" in app and "const myRun = fillRunStart();" in app and 'if (r && (r.stale || r.reason === "superseded" || r.reason === "page-gone")) return;' in app
 
 
 # ---- (2026-12-02, U.S. Bank's Application Questions) -------------------------------------------
@@ -192,7 +192,7 @@ def test_the_walk_types_text_with_real_keys_in_the_shell():
     # the whole walk runs with the page taking itself for focused, and always lets go of it
     j = main.index("async function guidedWalk(")
     walk = main[j:main.index("\n}\n", j)]
-    assert "const releaseDbg = acquireDebugger(wc);" in walk and "} finally { if (releaseDbg) releaseDbg(); }" in walk
+    assert "const releaseDbg = acquireDebugger(wc);" in walk and "} finally { work.stop(); if (releaseDbg) releaseDbg(); }" in walk
 
 
 def test_a_page_filled_after_next_finishes_like_autofill_and_its_end_line_uses_the_pages_button():

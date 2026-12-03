@@ -45,7 +45,7 @@ def test_every_list_is_read_not_only_the_first_fifteen():
 def test_the_shell_walks_every_autofill_and_ends_where_the_person_acts():
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     assert "runAutoApplyOnPane(recordId, { pointer: true, guided: true })" in main
-    assert "return guideEnd(r);" in main                      # every Autofill ends with guideEnd
+    assert "const ended = await guideEnd(r);" in main        # every Autofill ends with guideEnd
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
     assert "guided: !quiet" in agent                          # the agent's pages are walked the same way
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
@@ -87,7 +87,7 @@ def test_the_bar_says_one_short_line_and_keeps_the_rest_under_details():
 def test_the_bar_clears_after_the_site_confirms_the_application():
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     i = app.index("window.tailorShell.onApplied((info) => {")
-    block = app[i:i + 900]
+    block = app[i:i + 1300]
     assert 'T("fill.submitted"' in block and "say(null)" in block and "5000" in block
     assert "const short = aaBarShort(info);" in app
 

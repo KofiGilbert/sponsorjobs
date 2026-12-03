@@ -100,7 +100,7 @@ def test_worked_here_keeps_who_here_is():
 def test_the_page_after_next_ends_like_autofill():
     # the page watch fills quietly, then runs the same end as Autofill and sends it as page_end
     i = MAIN.index("const next = st.page + 1;")
-    watch = MAIN[i:i + 3600]
+    watch = MAIN[i:i + 6000]
     assert "fromWatch: true, pointer: true, guided: true, quiet: true" in watch
     # (2026-12-02) the same end as Autofill: its finish when Autofill was asked to finish, then guideEnd
     assert "await guideEnd(res)" in watch and "await finishAndEnd(" in watch and "page_end: e2" in watch
