@@ -309,7 +309,7 @@ function check(r, bad) {
     if (r.truth.submits) bad("submitted " + r.truth.submits + " time(s)");
     if (r.truth.open) bad(r.truth.open + " list(s) left open");
     const empty = reqs.filter((q) => !q.filled).length;
-    if (r.end && r.end.where === "submit" && empty) bad(`the end says "check and submit" with ${empty} required question(s) empty`);
+    if (r.end && (r.end.where === "submit" || r.end.where === "next") && empty) bad(`the end says "check and submit" with ${empty} required question(s) empty`);
     if (r.end && r.end.where === "needs" && !empty) bad("the end says needs-you with nothing required empty");
     // the bar's "N need you" counts questions, one per question (never one per checkbox)
     if (r.end && r.end.where === "needs" && !r.out.modal && r.end.n !== reqs.filter((q) => !q.filled && q.outlined).length + reqs.filter((q) => q.filled && q.outlined).length)

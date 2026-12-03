@@ -1,0 +1,59 @@
+<!doctype html>
+<!-- Made-up job description page, modelled on the structure of a real careers site (2026-12-02):
+     "Apply Now" at the top and the bottom (outside any form), a "Get notified for similar jobs" box
+     with one email input and its own Submit, a "Get tailored job recommendations" Get Started
+     button, the site's search in the header, a footer, and an open chat widget pinned bottom right
+     ("Ask anything"). Nothing here is an application form. -->
+<html><head><meta charset="utf-8"><title>Data Analyst Manager - Example Pets Careers</title>
+<style>
+  body { font: 15px/1.5 sans-serif; margin: 0; }
+  header, footer { padding: 12px 24px; background: #f2f2f2; }
+  main { padding: 24px; max-width: 760px; }
+  .apply { display: inline-block; padding: 10px 18px; background: #1c49c2; color: #fff; text-decoration: none; border-radius: 4px; }
+  .desc p { margin: 0 0 14px; }
+  .alerts, .recs { border: 1px solid #ddd; padding: 16px; margin: 24px 0; }
+  #chat { position: fixed; right: 16px; bottom: 16px; width: 340px; height: 420px; background: #fff; border: 1px solid #ccc;
+          box-shadow: 0 4px 16px rgba(0,0,0,.2); display: flex; flex-direction: column; }
+  #chat .msgs { flex: 1; padding: 12px; overflow: auto; }
+  #chat form { display: flex; gap: 6px; padding: 8px; border-top: 1px solid #eee; }
+</style></head>
+<body>
+  <header><nav><a href="#">Home</a> <a href="#">Teams</a></nav>
+    <form role="search" onsubmit="return false"><label for="q">Search jobs</label> <input id="q" type="text" placeholder="Search by keyword"></form>
+  </header>
+  <main>
+    <h1>Data Analyst Manager, Operations</h1>
+    <p>Example City, ST &middot; Full time &middot; Job ID R00001</p>
+    <a class="apply" id="applyTop" href="#apply" data-ph-at-id="apply-link">Apply Now</a>
+    <div class="desc">
+      <p>Our team builds reporting for a network of warehouses. This is made-up text for a test.</p>
+      <p>What you'll do: lead a small team of analysts, own weekly operations metrics, partner with site leaders.</p>
+      <p>What you'll need: 5+ years in analytics, SQL, a BI tool, and clear writing.</p>
+      <p style="height:600px">More made-up description to make the page tall.</p>
+    </div>
+    <section class="alerts">
+      <h2>Get notified for similar jobs</h2>
+      <form id="alertForm" onsubmit="window.__alertSent = (window.__alertSent || 0) + 1; return false">
+        <label for="alertEmail">Enter Email address *</label>
+        <input id="alertEmail" type="email" required>
+        <button type="submit" id="alertSubmit">Submit</button>
+      </form>
+    </section>
+    <section class="recs">
+      <h2>Get tailored job recommendations</h2>
+      <button type="button" id="recs">Get Started</button>
+    </section>
+    <a class="apply" id="applyBottom" href="#apply">Apply Now</a>
+  </main>
+  <footer><a href="#">Privacy</a> <a href="#">Terms</a></footer>
+  <div id="chat" role="dialog" aria-label="Scout">
+    <h3 style="margin:8px 12px">Scout</h3>
+    <div class="msgs"><p>Hi! I'm a made-up helper. Ask me about jobs.</p></div>
+    <form onsubmit="return false"><input id="chatBox" type="text" aria-label="Ask anything" placeholder="Ask anything"><button type="submit" id="chatSend">Send</button></form>
+  </div>
+  <script>
+    for (const id of ["applyTop", "applyBottom", "alertSubmit", "recs", "chatSend"]) {
+      document.getElementById(id).addEventListener("click", (e) => { window.__clicked = (window.__clicked || []).concat(id); if (id.startsWith("apply")) e.preventDefault(); });
+    }
+  </script>
+</body></html>
