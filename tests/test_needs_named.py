@@ -69,15 +69,16 @@ def test_the_bar_names_the_field_never_a_count_alone():
         ["guideLine", [{"filled": 8, "left": [heard]}]],
         ["allFilledLine", ["Save and Continue"]],
     ])
-    assert got[0] == "One for you: how you found the job? I've pointed to it."
-    assert got[1] == "3 for you. First: Phone Number"
-    assert got[2] == "Needs you: Phone Number (2 of 3)"
+    # (2026-12-03, the owner: no bare counts, on every needs line) the field by name first
+    assert got[0] == "how you found the job?: this one is yours"
+    assert got[1] == "Phone Number: this one is yours"
+    assert got[2] == "Phone Number: this one is yours"
     assert got[3] == "All filled. Check it, then press Save and Continue"
     assert got[4] == "All filled. Check it, then press Submit"
-    assert got[5] == "One for you: how you found the job? I've pointed to it."
+    assert got[5] == "how you found the job?: this one is yours"
     assert got[6] == "All filled. Check it, then press Save and Continue"
     for line in got:
-        assert "need you" not in line and "Details" not in line
+        assert "need you" not in line and "Details" not in line and "for you" not in line
 
 
 def test_the_page_after_next_ends_like_autofill():

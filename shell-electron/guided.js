@@ -137,7 +137,7 @@ async function walkRun(deps) {
   let sec = null, readDone = false;
   const pg = Number(deps.page) || 0;
   const secEnd = () => {
-    if (sec && sec.shown && !sec.ended) { sec.ended = true; trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left }); }
+    if (sec && sec.shown && !sec.ended) { sec.ended = true; trail("done", "section", { name: sec.name, page: pg, filled: sec.filled, left: sec.left, yours: sec.yours.slice(0, 6) }); }
     sec = null;
   };
   // the section a field belongs to ("" = no heading of its own: the one above it, else the page's)
@@ -146,7 +146,7 @@ async function walkRun(deps) {
     if (sec && sec.name === n) return sec;
     secEnd();
     let s2 = secs.get(n);
-    if (!s2) { s2 = { name: n, filled: 0, left: 0, shown: false, ended: false }; secs.set(n, s2); }
+    if (!s2) { s2 = { name: n, filled: 0, left: 0, yours: [], shown: false, ended: false }; secs.set(n, s2); }
     sec = s2;
     return sec;
   };
@@ -380,7 +380,7 @@ async function walkRun(deps) {
         const note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
         if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
-        secAt(secName(ref), pageName).left++;
+        { const s3 = secAt(secName(ref), pageName); s3.left++; s3.yours.push(String(w.label || name)); }
         // a field an earlier walk handed over: still the person's, with its note (the finish leaves it alone)
         if (note) out.notes.push(Object.assign({ label: w.label || "" }, note));
         if (w.scrolled) { await pt("Scrolling"); await wait(t.scroll); }
@@ -453,7 +453,7 @@ async function walkRun(deps) {
             await pt("Needs you: " + label);
             out.needs.push(label);
             out.notes.push(Object.assign({ label }, note));
-            here.left++;
+            here.left++; here.yours.push(label);
             await wait(t.needs);
           }
           dbg("date \u201c" + label.slice(0, 30) + "\u201d " + dateWords(op.when) + " (" + (op.from || "?") + "): " + (how || "no way") + ", handed over (" + (why || "?") + "), " + (Date.now() - t0) + "ms in all");
@@ -626,7 +626,7 @@ async function walkRun(deps) {
                 await pt("Needs you: " + name);
                 out.needs.push(name);
                 out.notes.push(Object.assign({ label: name }, note));
-                here.left++;
+                here.left++; here.yours.push(name);
                 await wait(t.needs);
               }
               dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
@@ -706,10 +706,13 @@ function trailWords(tr) {
   if (tr.kind === "check") return tr.op === "done" ? "Checked your answers" : "Checking your answers";
   const name = String(tr.name || "") || (tr.page ? "Page " + tr.page : "This page");
   if (tr.op !== "done") return name;
+  // (2026-12-03, the owner: never a bare count) which ones are the person's, by name
+  const yours = (tr.yours || []).filter(Boolean);
   const bits = [];
   if (tr.filled) bits.push(tr.filled + " filled");
-  if (tr.left) bits.push(tr.left + " for you");
-  return name + (bits.length ? ": " + bits.join(", ") : "");
+  if (yours.length) bits.push("yours: " + yours.join(", "));
+  else if (tr.left) bits.push(tr.left + " for you");
+  return name + (bits.length ? ": " + bits.join("; ") : "");
 }
 
 // ONE top-to-bottom order over the top page and its frames: a top-page field by its place on the

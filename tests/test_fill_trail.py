@@ -97,7 +97,8 @@ def test_got_it_and_the_hand_over_note_on_the_needs_line():
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
             "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt",
-            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsOneWhy"]
+            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.needsWhere",
+            "trail.filledYours", "trail.yours"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         for k in keys:
@@ -110,16 +111,17 @@ def test_every_trail_string_is_in_every_language():
 def test_the_trail_words_from_the_shell():
     script = ("const g=require(process.argv[1]);console.log(JSON.stringify([g.trailWords({op:'step',kind:'read'}),"
               "g.trailWords({op:'done',kind:'section',name:'Contact details',filled:6}),"
-              "g.trailWords({op:'done',kind:'section',name:'',page:2,filled:3,left:1}),"
+              "g.trailWords({op:'done',kind:'section',name:'',page:2,filled:3,left:2,yours:['Gartner license user','non-compete']}),"
               "g.trailWords({op:'step',kind:'check'}),g.handNote({op:'select'},'Job Board > LinkedIn'),"
               "g.handNote({op:'fill'},'x'.repeat(90))]))")
     out = json.loads(subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "guided.js")],
                                     capture_output=True, text=True, check=True).stdout)
-    assert out[:4] == ["Reading the page", "Contact details: 6 filled", "Page 2: 3 filled, 1 for you", "Checking your answers"]
+    # (2026-12-03, the owner: never a bare count) which ones are the person's, by name
+    assert out[:4] == ["Reading the page", "Contact details: 6 filled", "Page 2: 3 filled; yours: Gartner license user, non-compete", "Checking your answers"]
     assert out[4] == {"why": "I couldn't work this list", "why_code": "list", "suggest": "Job Board → LinkedIn"}
     assert out[5]["why_code"] == "box" and out[5]["suggest"] == ""       # a long answer is not suggested
     for w in out[:4]:
-        assert len(w.split()) <= 8
+        assert len(w.split()) <= 10
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
@@ -161,11 +163,11 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     ])
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
-    assert out[0] == ("One for you: how you found the job? I couldn't work this list. "
-                      "Please pick Job Board \u2192 LinkedIn here. I've pointed to it.")
-    assert out[1] == "Needs you: Phone Number (2 of 3)"
+    # (2026-12-03, the owner) the field by name first, never a count
+    assert out[0] == "how you found the job?: I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
+    assert out[1] == "Phone Number: this one is yours"
     assert out[2] == "All filled. Check it, then press Save and Continue"
-    assert out[3] == "One for you: Postal Code. I couldn't fill this box. Please enter 60601 here. I've pointed to it."
+    assert out[3] == "Postal Code: I couldn't fill this box. Please enter 60601 here."
 
 
 def test_the_agents_generic_status_never_becomes_a_trail_line_and_stop_is_one_small_button():

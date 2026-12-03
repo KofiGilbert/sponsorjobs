@@ -1581,6 +1581,13 @@
     const name = String(tr.name || "") || (tr.page ? T("trail.page", "Page {n}").replace("{n}", tr.page) : T("trail.thisPage", "This page"));
     if (!done) return name;
     const f = Number(tr.filled) || 0, k = Number(tr.left) || 0;
+    // (2026-12-03, the owner: never a bare count) which ones are the person's, by name
+    const yours = (tr.yours || []).filter(Boolean).map((x) => askShort(x) || x);
+    if (yours.length) {
+      const list = yours.slice(0, 3).join(", ") + (yours.length > 3 ? ", \u2026" : "");
+      return (f ? T("trail.filledYours", "{s}: {n} filled; yours: {q}").replace("{n}", f) : T("trail.yours", "{s}: yours: {q}"))
+        .replace("{s}", name).replace("{q}", list);
+    }
     if (f && k) return T("trail.filledLeft", "{s}: {n} filled, {k} for you").replace("{s}", name).replace("{n}", f).replace("{k}", k);
     if (f) return T("trail.filled", "{s}: {n} filled").replace("{s}", name).replace("{n}", f);
     if (k) return T("trail.left", "{s}: {k} for you").replace("{s}", name).replace("{k}", k);
@@ -1690,11 +1697,11 @@
   }
   // (2026-12-02, the owner: "just tell the user which one they need to fill") the field by name,
   // the way the Orb would say it; ``i``: the one the pointer is on now (Previous / Next), 0 first
+  // (2026-12-03, the owner: never a bare count) the field by name first, on every needs line; Next
+  // on the bar goes to the others
   function needsLine(n, label, i) {
     const q = askShort(label) || label;
-    if (n > 1 && i > 0) return T("fill.needsAt", "Needs you: {q} ({i} of {n})").replace("{q}", q).replace("{i}", i + 1).replace("{n}", n);
-    return T(n === 1 ? "fill.needsOne" : "fill.needsMany", n === 1 ? "One for you: {q}. I've pointed to it." : "{n} for you. First: {q}")
-      .replace("{n}", n).replace("{q}", q).replace(/([?!.])\s*[.。]/, "$1");    // "found the job?. " -> "found the job? "
+    return T("fill.needsWhere", "{w}: this one is yours").replace("{w}", q);
   }
   // nothing left on the page: the pointer is on the page's own button; never pressed for them
   function allFilledLine(button) {
@@ -1725,12 +1732,8 @@
     }
     const note = needsNote(d);
     if (!note) return needsLine(n, label, i);
-    if (n === 1) {
-      const q = askShort(label) || label;
-      return T("fill.needsOneWhy", "One for you: {q}. {why} I've pointed to it.").replace("{q}", q).replace("{why}", note.trim())
-        .replace(/([?!.])\s*[.\u3002]/, "$1");
-    }
-    return needsLine(n, label, i) + note;
+    const q = askShort(label) || label;
+    return T("fill.needsWhy", "{q}: {why}").replace("{q}", q).replace("{why}", note.trim());
   }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
