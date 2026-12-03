@@ -1705,8 +1705,9 @@
   }
   // nothing left on the page: the pointer is on the page's own button; never pressed for them
   function allFilledLine(button) {
+    // (2026-12-03) never "Press Submit" unless the page's own button IS Submit (then it is named)
     return button ? T("fill.allFilled", "All filled. Check it, then press {b}").replace("{b}", button)
-                  : T("fill.allDone", "All done. Press Submit when you're happy");
+                  : T("fill.allDoneGo", "All filled. Check it, then carry on with the site's own button");
   }
   // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
   // (2026-12-02, the owner) said honestly: what the app could not work, and the answer it meant
@@ -15485,7 +15486,7 @@
       // (2026-11-26, the owner) the line names the item in plain words, the way the guided
       // Autofill's does ("1 needs you: remote or office?"); the page's own question is the tooltip
       if (g.done) {
-        text.textContent = info.message || T("fill.allDone", "All done. Press Submit when you're happy");
+        text.textContent = info.message || T("fill.allDoneGo", "All filled. Check it, then carry on with the site's own button");
       } else {
         const what = askShort(g.question);
         text.textContent = what ? needsLineFor(g.n - g.i + 1, what, 0, g)

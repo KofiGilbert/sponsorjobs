@@ -2170,6 +2170,7 @@
   "fill.details": "Détails",
   "fill.doneAll": "{f} remplis. Vérifie, puis envoie sur le site",
   "fill.doneNone": "Rien de nouveau à remplir ici",
+  "fill.allDoneGo": "Tout est rempli. Vérifiez, puis continuez avec le bouton du site",
   "trail.filledYours": "{s} : {n} remplis ; pour vous : {q}",
   "trail.yours": "{s} : pour vous : {q}",
   "fill.needsWhy": "{q} : {why}",

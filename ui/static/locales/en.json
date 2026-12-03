@@ -2170,6 +2170,7 @@
   "fill.details": "Details",
   "fill.doneAll": "Filled {f}. Check it, then submit on the site",
   "fill.doneNone": "Nothing new to fill here",
+  "fill.allDoneGo": "All filled. Check it, then carry on with the site's own button",
   "trail.filledYours": "{s}: {n} filled; yours: {q}",
   "trail.yours": "{s}: yours: {q}",
   "fill.needsWhy": "{q}: {why}",

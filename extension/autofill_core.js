@@ -6623,6 +6623,7 @@ function qsaSafe(sel, root) {
       try { return [...scope.querySelectorAll("input[type='" + el.type + "']")].some((x) => x.name === el.name && x.checked); } catch (e) { return false; }
     }
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox") return !!(comboValue(el) || chosenPills(el).length);
+    if (listButton(el)) return !!buttonChoice(el);                     // its words once it holds an answer
     // (2026-12-03, Gartner: "Upload a file (5MB max)" was left though "Kofi Gilbert Resume.pdf
     // successfully uploaded" was listed under it) a file box whose field lists an uploaded file is filled
     if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) {
@@ -6705,11 +6706,21 @@ function qsaSafe(sel, root) {
   // Cmd/Ctrl+Enter) moves on. Tab works as always. After the last one: the pointer ON the site's
   // Submit, "All done. Press Submit when you're happy". The bar's Previous / Next still work.
   let _needsCur = "";
+  // A Workday select button (button[aria-haspopup=listbox]) and the answer it shows ("" while it
+  // shows its own "Select One")
+  const listButton = (el) => !!el && tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "");
+  function buttonChoice(el) {
+    const t = cleanText(el.textContent || el.getAttribute("aria-label") || "");
+    return t && !isPlaceholderText(t) && !/^select\b/i.test(t) ? t : "";
+  }
   function needsKind(el) {
     const t = tagOf(el);
     if (t === "TEXTAREA") return "multi";
     if (t === "INPUT" && /^file$/i.test(el.type || "")) return "file";
     if (t === "SELECT" || isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio)$/i.test(el.type || "")) return "choice";
+    // (2026-12-03, Gartner: "Fill this, then press Enter" beside a Workday Yes/No select) a select
+    // button is a choice
+    if (listButton(el)) return "choice";
     return "line";
   }
   function needsSay(el, sug) {
@@ -6889,6 +6900,7 @@ function qsaSafe(sel, root) {
     if (tagOf(el) === "SELECT") { const o = el.options[el.selectedIndex]; value = o && o.value !== "" ? cleanText(o.text || "") : ""; }
     else if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) value = el.checked ? (cleanText(rawLabel(el) || "") || "checked") : "";
     else if (isWidgetInput(el) || el.getAttribute("role") === "combobox") value = shownChoice(el) || comboValue(el) || chosenPills(el).join(", ");
+    else if (listButton(el)) value = buttonChoice(el);
     else value = String(el.value || "").trim();
     return { value: String(value || "").slice(0, 300), kind };
   }
@@ -6917,6 +6929,13 @@ function qsaSafe(sel, root) {
     return say;
   }
   /** Every field the person was asked about is answered: menus closed, the pointer on Submit. */
+  // The page's own button that takes the person on, without pointing at it: {kind, words}
+  function pageButtonKind() {
+    let b = null;
+    try { b = pageButton(); } catch (e) { b = null; }
+    if (!b) { const w = nextWordsAny(); return w ? { kind: "next", words: w } : { kind: "", words: "" }; }
+    return { kind: b.kind, words: b.words };
+  }
   async function allDone() {
     try { await tidyMenus(); } catch (e) { /* fine */ }
     // (2026-12-02) a page in the middle of the form: its own Next by name, never "Press Submit"
@@ -7452,7 +7471,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

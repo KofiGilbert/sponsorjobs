@@ -16339,7 +16339,7 @@ def autoapply_plan():
                    if o.origin in ("library", "eeo", "workauth", "derived", "eeo_decline") and o.ref in by_ref])
     return jsonify({"ok": True, "filled": len(ops), "wants_letter": wants_letter, "cost": plan_cost,
                     "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path,
-                             "sensitive": o.is_sensitive, "from": o.origin} for o in ops],
+                             "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {})} for o in ops],
                     "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {})} for f in res.left]})
 
 

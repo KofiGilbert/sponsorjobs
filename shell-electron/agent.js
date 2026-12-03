@@ -93,6 +93,8 @@ const POINT_JS = (i) => `(() => { /*sj-point*/ const el = window.TailorAgent.ele
   return el && T && T.pointNeeds ? T.pointNeeds(el) : ""; })()`;
 // After the person's last answer: the open list closed, the pointer on the site's Submit.
 const ALL_DONE_JS = `(async () => { /*sj-all-done*/ const T = window.TailorAutofill; return !!(T && T.allDone && await T.allDone()); })()`;
+// (2026-12-03, Gartner step 3 of 6) the page's own button: {kind: "submit" | "next" | "", words}
+const BUTTON_KIND_JS = `(() => { /*sj-button-kind*/ const T = window.TailorAutofill; return T && T.pageButtonKind ? T.pageButtonKind() : null; })()`;
 const TIDY_JS = `(async () => { /*sj-tidy*/ const T = window.TailorAutofill; return T && T.tidyMenus ? T.tidyMenus() : 0; })()`;
 const SETTLE_QUIET_MS = 600;
 const SETTLE_CAP_MS = 8000;
@@ -2280,9 +2282,18 @@ function createAgent(deps) {
       }
       // (2026-11-26, the owner) the person answered every field on the page: the pointer goes to
       // the site's Submit, "All done. Press Submit when you're happy" (they press it, never us)
+      // (2026-12-03, Gartner step 3 of 6: "All done. Press Submit" on a page whose button was Save and
+      // Continue) a page in the middle of the form: the run carries on and presses its own button
+      // itself, as on every page before; only the real final Submit page says "press Submit"
       if (open.length && open.every((d) => onPage.has(d.question)) && !st.stop) {
-        await js(ALL_DONE_JS);
-        progress(recordId, "guide", "All done. Press Submit when you're happy", { step, guide: { i: n, n, done: true } });
+        const bk = await js(BUTTON_KIND_JS);
+        if (bk && bk.kind === "next") {
+          progress(recordId, "running", "All answered. Carrying on with " + (bk.words || "the next page"), { step });
+        } else {
+          await js(ALL_DONE_JS);
+          const words = bk && bk.kind === "submit" && bk.words ? bk.words : "Submit";
+          progress(recordId, "guide", "All done. Press " + words + " when you're happy", { step, guide: { i: n, n, done: true } });
+        }
       }
       // Every field is answered or passed: the ask closes with what was answered and what was left.
       for (let tries = 0; !(r && r.ok) && tries < 20; tries++) {

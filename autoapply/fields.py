@@ -56,6 +56,7 @@ class FillAction:
     value: str = ""                              # a literal: an option label, a date, a short answer
     origin: str = "ai"                           # who decided: workauth|library|drafted|letter|profile|resume|ai
     sensitive: bool = False                      # the literal is the person's own answer (never sent to the model)
+    meant: str = ""                              # a self-identification answer's own saved words (the page maps them by meaning)
 
 
 @dataclass
@@ -68,6 +69,7 @@ class ConcreteOp:
     path: str = ""                               # file path for an upload
     is_sensitive: bool = False                   # true when text came from personal data
     origin: str = "ai"                           # which step of the planner decided it
+    meant: str = ""                              # see FillAction.meant
 
 
 def phone_digits(phone: str) -> str:
@@ -180,5 +182,5 @@ def resolve_plan(actions: list[FillAction], applicant: dict, *, resume_path: str
             continue
         if str(a.value).strip():                 # a non-personal literal the model chose
             ops.append(ConcreteOp(a.ref, a.op or "fill", text=str(a.value).strip(),
-                                  is_sensitive=bool(a.sensitive), origin=a.origin))
+                                  is_sensitive=bool(a.sensitive), origin=a.origin, meant=str(a.meant or "")))
     return ops

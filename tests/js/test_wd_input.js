@@ -386,6 +386,71 @@ test("the bar names the entry and the field, no count; a Workday file field that
   await p.close();
 });
 
+test("a Workday select button left for the person is a choice ('Choose an answer'), and leaves the needs list once it shows an answer (Gartner)", async () => {
+  const p = await blank(`<div data-automation-id="formField-nonCompete"><label for="nc">Are you bound by a non-compete?*</label>
+    <button type="button" id="nc" aria-haspopup="listbox" aria-required="true">Select One</button></div>`);
+  const ref = await refOf(p, "#nc");
+  eq(await p.evaluate(`window.TailorAutofill.markNeeds(${JSON.stringify(ref)})`), true, "left for the person");
+  eq(await p.evaluate("window.TailorAutofill.needsKind(document.getElementById('nc'))"), "choice", "a choice");
+  const d = await p.evaluate("window.TailorAutofill.needsStep(1)");
+  const pt = await p.evaluate("window.TailorPointer.state()");
+  assert(pt && /Choose an answer|Pick/.test(pt.label) && !/Enter/.test(pt.label), "the choice's words " + JSON.stringify([d, pt]));
+  await p.evaluate(() => { document.getElementById("nc").textContent = "No"; });
+  eq(await p.evaluate("window.TailorAutofill.needsList().length"), 0, "answered: off the list");
+  eq((await p.evaluate("window.TailorAutofill.fieldValue(document.getElementById('nc'))")).value, "No", "read back as the person sees it");
+  await p.close();
+});
+
+test("the page's own button decides the end: a step's Save and Continue is a next, the review step's Submit is the submit", async () => {
+  let p = await blank(`<h2>Application Questions</h2><label for="q">Q</label><input id="q" value="x"><button type="button">Back</button><button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>`);
+  eq(await p.evaluate("window.TailorAutofill.pageButtonKind()"), { kind: "next", words: "Save and Continue" }, "a middle step");
+  await p.close();
+  p = await blank(`<h2>Review</h2><label for="q">Q</label><input id="q" value="x"><button type="button">Back</button><button type="button" id="sub">Submit</button>
+    <script>window.pressed = 0; document.getElementById("sub").addEventListener("click", () => window.pressed++);</script>`);
+  eq(await p.evaluate("window.TailorAutofill.pageButtonKind()"), { kind: "submit", words: "Submit" }, "the final step");
+  eq(await p.evaluate("window.pressed"), 0, "never pressed");
+  await p.close();
+});
+
+test("Gartner's self-identification lists in the walk: the saved words ('meant') are mapped by meaning, a planned label that asserts a status is never followed", async () => {
+  const VET = ["Select One", "I identify as one or more of the classifications of protected veterans listed above",
+               "I identify as a veteran, just not a protected veteran", "I am not a veteran", "I do not wish to self-identify"];
+  const DIS = ["Select One", "Yes, I have a disability or have had one in the past",
+               "No, I do not have a disability and have not had one in the past", "I do not want to answer"];
+  const p = await blank(`<h2>Self Identify</h2><div id="host"></div><script>
+    let open = null;
+    function sel(id, label, opts) {
+      const f = document.createElement("div"); f.setAttribute("data-automation-id", "formField-" + id);
+      f.innerHTML = '<label for="' + id + '">' + label + '*</label><button type="button" id="' + id + '" aria-haspopup="listbox" aria-controls="' + id + '-l" aria-required="true">Select One</button>';
+      document.getElementById("host").appendChild(f);
+      const b = f.querySelector("button");
+      b.addEventListener("click", () => {
+        if (open) { open.remove(); open = null; return; }
+        const ul = document.createElement("ul"); ul.setAttribute("role", "listbox"); ul.id = id + "-l";
+        for (const o of opts) { const li = document.createElement("li"); li.setAttribute("role", "option"); li.textContent = o;
+          li.addEventListener("click", () => { b.textContent = o; ul.remove(); open = null; }); ul.appendChild(li); }
+        f.appendChild(ul); open = ul;
+      });
+    }
+    sel("vet", "Please select your veteran status.", ${JSON.stringify(VET)});
+    sel("dis", "Please select your disability status.", ${JSON.stringify(DIS)});
+  </script>`);
+  const drv = drvOf(p);
+  const m = { done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() };
+  await guided.walk({
+    js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+    plan: async (fields) => ({ ok: true, left: [], cost: 0, ops: fields.map((f) => /veteran/i.test(f.label)
+      ? { ref: f.ref, op: "select", text: VET[2], meant: "I am not a protected veteran", from: "library" }
+      : { ref: f.ref, op: "select", text: DIS[3], meant: "No", from: "library" }) }),
+    prompt: (ref, intent, o) => wd.fillWorkdayPrompt(drv, ref, intent, o),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+  eq(await p.evaluate(() => [document.getElementById("vet").textContent, document.getElementById("dis").textContent]),
+     ["I am not a veteran", "No, I do not have a disability and have not had one in the past"], "the saved answers, by meaning");
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

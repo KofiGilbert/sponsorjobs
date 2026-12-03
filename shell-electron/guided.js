@@ -481,8 +481,13 @@ async function walkRun(deps) {
         // a saved route only to the same answer, and never for a repeating section's own entry
         // (Education 2's Degree is not Education 1's)
         const perEntry = op.from === "history";
-        const saved = deps.savedPath && !perEntry ? deps.savedPath(name, answer) : null;
-        const intent = { want: answer, question: name, kind: op.kind || "", path: saved || undefined, context: op.context || "" };
+        const saved = deps.savedPath && !perEntry && !op.meant ? deps.savedPath(name, answer) : null;
+        // (2026-12-03, Gartner and Tyson) a self-identification answer: the person's own saved words,
+        // mapped to the list's own choices by meaning (wdChoose), never the planned label followed
+        // blindly, and never a saved route (a route to another answer)
+        const meant = String(op.meant || "").trim();
+        const intent = meant ? { want: meant, question: name, kind: "selfid", context: "" }
+                             : { want: answer, question: name, kind: op.kind || "", path: saved || undefined, context: op.context || "" };
         // a list searched the way a person types it (a key every 300 ms) gets the time it needs
         let wdBudget = Math.min(t.first + 2000, Math.max(3000, t.field - 2000));
         if ((choice || op.op === "select") && c.top && deps.prompt) {
@@ -638,7 +643,7 @@ async function walkRun(deps) {
         if (took) { out.filled++; secFilled(here); }
         // (2026-12-03) the way through a Workday list that worked, kept for this employer's site
         if (took && wd && !perEntry && wdr && wdr.ok && Array.isArray(wdr.path) && wdr.path.length && deps.savePath) {
-          try { deps.savePath(name, wdr.path, answer); } catch (e) { /* never in the walk's way */ }
+          try { deps.savePath(name, wdr.path, intent.want); } catch (e) { /* never in the walk's way */ }
         }
         dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (wd ? " (the Workday list" + (wdr && wdr.path && wdr.path.length ? ": " + wdr.path.join(" > ") + ", " + (wdr.how || "") : "") + ")" : "") + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
             + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")

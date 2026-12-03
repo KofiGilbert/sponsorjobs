@@ -893,9 +893,13 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
             v = eeo.decline_pick(f.options, eeo.topic_key(label), label)
             return (FillAction(f.ref, _op_for(f), value=v, origin="eeo", sensitive=True), []) if v else None
         key, answers, rows = _saved_for(ctx.library, label, f.options)
-        v = eeo_option(answers.get(key, ""), f.options, key, answers, question=label) if answers else None
+        said = str((answers or {}).get(key, "") or "").strip()
+        v = eeo_option(said, f.options, key, answers, question=label) if answers else None
+        # (2026-12-03, Gartner and Tyson, live) the saved words ride with the choice, so the page
+        # maps them to its own list by meaning and refuses a choice that asserts what they do not
         if v:
-            return FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True), _used(key, rows)
+            return FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True, meant=said), _used(key, rows)
+
         # (2026-11-16, Gusto on Greenhouse) Nothing saved fits this question (one with no saved
         # answer, such as a first-generation college student, or a saved answer none of the
         # choices says; transgender, sexual orientation and first-generation professional are

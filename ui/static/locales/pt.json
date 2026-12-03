@@ -2170,6 +2170,7 @@
   "fill.details": "Detalhes",
   "fill.doneAll": "{f} preenchidos. Confira e envie no site",
   "fill.doneNone": "Nada de novo para preencher aqui",
+  "fill.allDoneGo": "Tudo preenchido. Confira e continue com o botão do site",
   "trail.filledYours": "{s}: {n} preenchidos; seus: {q}",
   "trail.yours": "{s}: seus: {q}",
   "fill.needsWhy": "{q}: {why}",
