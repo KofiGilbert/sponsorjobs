@@ -370,6 +370,22 @@ test("Gartner's Field of Study (no 'Business Analytics'; a search with no match 
   await p.close();
 });
 
+test("the bar names the entry and the field, no count; a Workday file field that lists its upload is filled (Gartner)", async () => {
+  let p = await open();
+  await p.evaluate(() => { document.querySelector("[data-automation-id='workExperience-41'] input[name='companyName']").value = "BlackOrigin"; });
+  const ref = await refOf(p, MONTH(W1, "startDate"));
+  await p.evaluate(`(() => { const T = window.TailorAutofill; T.noteNeeds(${JSON.stringify(ref)}, { why: "I couldn't fill this date", why_code: "box", suggest: "03/2026" }); return T.markNeeds(${JSON.stringify(ref)}); })()`);
+  const d = await p.evaluate("window.TailorAutofill.needsStep(1)");
+  eq([d.entry, d.suggest], ["Work Experience 1 (BlackOrigin)", "03/2026"], "the entry it belongs to");
+  await p.close();
+  p = await blank(`<div data-automation-id="formField-resume"><label for="f1">Upload a file (5MB max)</label><input type="file" id="f1" aria-required="true">
+    <div data-automation-id="file-upload-successful">Kofi Gilbert Resume.pdf successfully uploaded</div></div>`);
+  const fref = await refOf(p, "#f1");
+  eq(await p.evaluate(`window.TailorAutofill.markNeeds(${JSON.stringify(fref)})`), false, "not left for the person");
+  eq(await p.evaluate("window.TailorAutofill.leftover()"), [], "not in what is left");
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

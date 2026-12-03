@@ -142,3 +142,12 @@ def test_the_agent_trail_starts_clean_for_a_fill_and_the_agent_chooses_in_the_fi
     agent = _read("agent.js")
     act = agent[agent.index("async function act(wc, fr, v, a, resumePath)"):]
     assert 'if (wdq && wdq.ref && a.op === "click") {' in act
+
+
+def test_held_actions_are_never_told():
+    """(Gartner) "Clicking Save" and "Filling Field of Study" were told though both were held."""
+    agent = _read("agent.js")
+    i = agent.index("const narrate = () => {")
+    loop = agent[i:]
+    assert loop.index("narrate();") < loop.index("const r = await act(wc, fr, v, a, opts.resumePath")
+    assert 'if (sp.verb) feed.push("act", sp.verb, sp.rest);' in loop[:600]

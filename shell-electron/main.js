@@ -2589,6 +2589,7 @@ async function guideEnd(r) {
   const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "", button: g.button || "", next: g.next || "" } : { where: "none", needs: 0, label: "", button: "" };
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
+  if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
   if (gate) {
     // the gate's numbers are the end message's: "Filled N" is N fields holding an answer now, and
     // never "check it, then submit" while a required field is empty or wrong

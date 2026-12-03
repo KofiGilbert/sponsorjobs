@@ -6541,10 +6541,29 @@ function qsaSafe(sel, root) {
     return false;
   }
   // the note joined onto a needs item ({n, i, label, ref, ...}): why / why_code / suggest
+  // (2026-12-03, Gartner) the entry a field of a repeating section belongs to: "Work Experience 1
+  // (BlackOrigin)", so the bar names it ("Work Experience 1 (BlackOrigin), From: please enter 03/2026")
+  function entryOf(ref) {
+    const el = ref ? elByRef(ref) : null;
+    if (!el) return "";
+    for (const kind of ["work", "edu"]) {
+      let secs = [];
+      try { secs = sectionsOf(kind); } catch (e) { secs = []; }
+      const sec = secs.find((x) => x.box.contains(el));
+      if (!sec) continue;
+      const head = cleanText(sec.heading.textContent || "");
+      let name = "";
+      try { name = sectionValue(sec, kind === "work" ? HIST_LABELS.company : HIST_LABELS.school).value; } catch (e) { name = ""; }
+      return (head + (name ? " (" + name + ")" : "")).slice(0, 80);
+    }
+    return "";
+  }
   function withNote(d) {
+    const entry = d && d.ref ? entryOf(d.ref) : "";
     const n = d && d.ref ? _needsNote.get(d.ref) : null;
-    if (!n) return d;
-    return Object.assign({}, d, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
+    const base = entry ? Object.assign({}, d, { entry }) : d;
+    if (!n) return base;
+    return Object.assign({}, base, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
   }
   // ``wrong``: the answer the app left in it by mistake and could not undo (2026-12-02): the field
   // stays on the needs list while it still shows that answer, filled or not
@@ -6604,6 +6623,14 @@ function qsaSafe(sel, root) {
       try { return [...scope.querySelectorAll("input[type='" + el.type + "']")].some((x) => x.name === el.name && x.checked); } catch (e) { return false; }
     }
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox") return !!(comboValue(el) || chosenPills(el).length);
+    // (2026-12-03, Gartner: "Upload a file (5MB max)" was left though "Kofi Gilbert Resume.pdf
+    // successfully uploaded" was listed under it) a file box whose field lists an uploaded file is filled
+    if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) {
+      if (el.files && el.files.length) return true;
+      const box = el.closest("[data-automation-id^='formField'], [data-automation-id*='attachment' i], [data-automation-id*='file-upload' i]") || el.parentElement;
+      return !!(box && (qsaSafe("[data-automation-id*='file-upload-successful' i], [data-automation-id='fileName'], [data-automation-id*='uploadedFile' i]", box).some(boxShown)
+        || /\bsuccessfully uploaded\b/i.test(box.textContent || "")));
+    }
     return !!String(el.value || "").trim();
   }
   /** Move to the next (dir 1) or previous (-1) field that needs the person: scroll, pointer, label. */
@@ -7253,7 +7280,7 @@ function qsaSafe(sel, root) {
   }
   function holdsAnswer(el, f) {
     const t = tagOf(el), type = String(el.type || "").toLowerCase();
-    if (t === "INPUT" && type === "file") return !!(el.files && el.files.length) || (deleteButtons(uploadArea(el) || el.parentElement || el).length > 0);
+    if (t === "INPUT" && type === "file") return !!(el.files && el.files.length) || (deleteButtons(uploadArea(el) || el.parentElement || el).length > 0) || filledNow(el);
     if (t === "INPUT" && type === "radio") {
       const root = rootOf(el);
       return el.name ? qsaSafe(`input[type="radio"][name="${CSS.escape(el.name)}"]`, root).some((r) => r.checked) : el.checked;
@@ -7334,7 +7361,7 @@ function qsaSafe(sel, root) {
     for (const f of extractForm({ onlyEmpty: true })) {
       const el = elByRef(f.ref);
       if (!f.required) continue;
-      if (f.type === "file") { if (el && el.files && el.files.length) continue; }
+      if (f.type === "file") { if (el && filledNow(el)) continue; }      // a file listed under it counts
       else if (f.type === "checkbox") {
         if (el && (el.checked || el.getAttribute("aria-checked") === "true")) continue;
         if (el && tagOf(el) === "INPUT") {

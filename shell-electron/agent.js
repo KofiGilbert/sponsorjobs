@@ -4047,12 +4047,17 @@ function createAgent(deps) {
         // progress, not a failed step: only a step where nothing worked counts toward the ladder.
         let stepChanged = false, submitTried = false;
         const acts = reply.actions || [];
-        if (acts.length) {
+        // (2026-12-03, Gartner: "Clicking Save" and "Filling Field of Study" were told though both
+        // were held) the step is told only when one of its actions really runs
+        let narrated = false;
+        const narrate = () => {
+          if (narrated || !acts.length) return;
+          narrated = true;
           const sp = splitSummary(reply.summary || "");
           if (sp.verb) feed.push("act", sp.verb, sp.rest);
           else feed.push("act", "Working", "on the page");
           progress(recordId, "running", lastMsg.get(fkey) || "Working", { step, filled });
-        }
+        };
         // (Section 13) The brain's plain waits are capped: MAX_WAITS in a row and the shell
         // takes over (wait for the form, reload, reopen the job).
         const onlyWaits = acts.length > 0 && acts.every((a) => a.op === "wait" || a.op === "wait_for");
@@ -4241,6 +4246,7 @@ function createAgent(deps) {
           }
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
+          narrate();
           const r = await act(wc, fr, v, a, opts.resumePath || "");
           // a radio the run itself chose: its own value (it may correct it once later)
           if (a.op === "click" && r && r.ok && a.index && !v.frameOf.has(a.index)) {

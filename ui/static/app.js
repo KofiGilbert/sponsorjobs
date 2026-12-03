@@ -1713,6 +1713,16 @@
   }
   // The needs line with that note: for the one field, the note before "I've pointed to it"
   function needsLineFor(n, label, i, d) {
+    // (2026-12-03, Gartner: "3 for you. First: From I couldn't fill this box. Please enter 03/2026
+    // here.") the field first, with the entry it belongs to, no count: "Work Experience 1
+    // (BlackOrigin), From: please enter 03/2026"
+    if (d && (d.entry || d.suggest)) {
+      const q0 = askShort(label) || label;
+      const where = d.entry ? d.entry + ", " + q0 : q0;
+      if (d.suggest) return (d.why_code === "box" ? T("fill.needsWhereEnter", "{w}: please enter {s}") : T("fill.needsWherePick", "{w}: please pick {s}"))
+        .replace("{w}", where).replace("{s}", d.suggest);
+      return T("fill.needsWhere", "{w}: this one is yours").replace("{w}", where);
+    }
     const note = needsNote(d);
     if (!note) return needsLine(n, label, i);
     if (n === 1) {
