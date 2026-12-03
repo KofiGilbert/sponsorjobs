@@ -1,0 +1,37 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Amazon.jobs application (bench fixture)</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<!-- Amazon's applicant flow ("Contact information" and "Education" of account.amazon.jobs/<locale>/
+     applicant/jobs/<id>/apply), modelled on what was read live (2026-12-03, read only; values made
+     up): the form comes back PRE-FILLED from the person's earlier Amazon applications. Three of those
+     answers are stale against today's profile: an old apartment in Address line 2, "Are you currently
+     a student? Yes" (every school in the profile has ended) and "Area(s) of study: N/A". The rest
+     agrees with the profile and stays. Plain labelled inputs and a fieldset of radios, as on the page. -->
+<form onsubmit="return false">
+  <h2>Contact information</h2>
+  <label for="fn">First name</label><input id="fn" name="firstName" value="Ama">
+  <label for="ln">Last name</label><input id="ln" name="lastName" value="Mensah">
+  <label for="em">Email</label><input id="em" name="email" type="email" value="ama.mensah@example.com">
+  <label for="ph">Phone number</label><input id="ph" name="phone" type="tel" value="3125550142">
+  <label for="a1">Address line 1</label><input id="a1" name="addressLine1" value="100 W Example St">
+  <label for="a2">Address line 2</label><input id="a2" name="addressLine2" value="APT 1735B">
+  <label for="ci">City</label><input id="ci" name="city" value="Chicago">
+  <label for="zp">ZIP code</label><input id="zp" name="zip" value="60601">
+  <h2>Education</h2>
+  <fieldset><legend>Are you currently a student?</legend>
+    <label><input type="radio" name="student" value="Yes" checked> Yes</label>
+    <label><input type="radio" name="student" value="No"> No</label></fieldset>
+  <label for="st">Area(s) of study</label><input id="st" name="study" value="N/A">
+  <label for="hd">Highest degree earned</label>
+  <select id="hd" name="degree"><option value="">Select</option><option>High school</option><option>Bachelor's degree</option>
+    <option selected>Master's degree</option><option>Doctorate</option></select>
+  <h2>Work eligibility</h2>
+  <fieldset><legend>Will you now or in the future require sponsorship for employment visa status?</legend>
+    <label><input type="radio" name="sponsor" value="Yes"> Yes</label>
+    <label><input type="radio" name="sponsor" value="No"> No</label></fieldset>
+  <button type="button">Save and continue</button>
+</form>
+<script>window.fxState = () => ({ student: (document.querySelector("input[name=student]:checked") || {}).value || "",
+  sponsor: (document.querySelector("input[name=sponsor]:checked") || {}).value || "" });</script>
+</body></html>

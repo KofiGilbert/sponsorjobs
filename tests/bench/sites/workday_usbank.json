@@ -1,0 +1,87 @@
+{
+ "name": "U.S. Bank (Workday)",
+ "record_id": 25,
+ "budget_ms": 180000,
+ "pages": [
+  {
+   "url": "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Chicago-IL/Data-Analyst_2026-0030353/apply/applyManually?stale=1",
+   "file": "workday_names.html",
+   "plan": {
+    "First Name": "Ama",
+    "Middle Name": "@skip",
+    "Last Name": "Mensah",
+    "Address Line 1": "100 W Example St",
+    "Address Line 2": "@skip",
+    "City": "Chicago",
+    "Postal Code": "60601"
+   },
+   "key": [
+    {
+     "id": "First Name",
+     "read": "css:#name--legalName--firstName",
+     "want": "Ama"
+    },
+    {
+     "id": "Middle Name (left by an earlier fill)",
+     "read": "css:#name--legalName--middleName",
+     "want": {
+      "any_of": [
+       ""
+      ],
+      "person_ok": true
+     }
+    },
+    {
+     "id": "Last Name",
+     "read": "css:#name--legalName--lastName",
+     "want": "Mensah"
+    },
+    {
+     "id": "Address Line 1",
+     "read": "css:#address--addressLine1",
+     "want": "100 W Example St"
+    },
+    {
+     "id": "Address Line 2 (left by an earlier fill)",
+     "read": "css:#address--addressLine2",
+     "want": {
+      "any_of": [
+       ""
+      ],
+      "person_ok": true
+     }
+    },
+    {
+     "id": "City",
+     "read": "css:#address--city",
+     "want": "Chicago"
+    },
+    {
+     "id": "Postal Code",
+     "read": "css:#address--postalCode",
+     "want": "60601"
+    }
+   ]
+  },
+  {
+   "url": "https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Chicago-IL/Data-Analyst_2026-0030353/apply/applyManually?step=questions",
+   "file": "workday_radio.html",
+   "plan": {
+    "Have you previously worked as an employee or contractor for U.S. Bank?": "No",
+    "City": "Chicago"
+   },
+   "key": [
+    {
+     "id": "Worked at U.S. Bank before",
+     "read": "radio:prev",
+     "want": "No"
+    },
+    {
+     "id": "City",
+     "read": "css:#city",
+     "want": "Chicago"
+    }
+   ]
+  }
+ ]
+}

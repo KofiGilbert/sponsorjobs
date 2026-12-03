@@ -1,0 +1,65 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Voluntary Disclosures (Workday bench fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>ul.wd-select{position:absolute;background:#fff;border:1px solid #999;margin:0;padding:0;list-style:none;z-index:6;width:420px;max-height:220px;overflow-y:auto}
+ul.wd-select li{min-height:24px;line-height:24px;padding:0 8px;cursor:pointer}</style></head>
+<body>
+<!-- A Workday "Voluntary Disclosures" step (application questions about the person), modelled on
+     what was read on Gartner's and Tyson Foods' live applications (2026-12-03, read only; the
+     option texts are the US federal ones Workday tenants show, the rest made up):
+     * every question is a select button (button[aria-haspopup=listbox], "Select One"), its list a
+       ul[role=listbox] whose id the button's aria-controls names, drawn on the body when pressed;
+     * Veteran Status lists "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN" next to "I AM NOT
+       A VETERAN": a saved answer "I am not a protected veteran" shares words with the WRONG one
+       (Tyson, live: the wrong one was submitted);
+     * the terms box is a real checkbox with a long label.
+     Query: ?pre=1 the page comes back with answers an earlier application left (Hispanic "Yes"). -->
+<h2>Voluntary Disclosures</h2>
+<div id="host"></div>
+<div data-automation-id="formField-acceptTermsAndAgreements"><input type="checkbox" id="terms" aria-required="true">
+  <label for="terms">I consent to the terms and conditions and certify the information I have provided is accurate.*</label></div>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const h = (tag, attrs, kids) => { const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+    for (const c of kids || []) e.appendChild(c); return e; };
+  let seq = 0, openSel = null;
+  window.fx = { presses: [] };
+  function selectButton(host, aid, label, options) {
+    const id = "s" + (seq++), lbid = id + "-list";
+    const btn = h("button", { type: "button", id, "aria-haspopup": "listbox", "aria-controls": lbid, "aria-required": "true", text: "Select One" });
+    host.appendChild(h("div", { "data-automation-id": "formField-" + aid }, [h("label", { for: id, text: label + "*" }), btn]));
+    btn.addEventListener("click", () => {
+      if (openSel) { openSel.remove(); openSel = null; return; }
+      const r = btn.getBoundingClientRect();
+      const ul = h("ul", { role: "listbox", id: lbid, class: "wd-select", style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
+      ["Select One"].concat(options).forEach((t) => {
+        const li = h("li", { role: "option", "aria-selected": btn.textContent === t ? "true" : "false", text: t });
+        li.addEventListener("click", () => { btn.textContent = t; ul.remove(); openSel = null; window.fx.presses.push([aid, t]); });
+        ul.appendChild(li);
+      });
+      document.body.appendChild(ul);
+      openSel = ul;
+    });
+    document.addEventListener("mousedown", (e) => { if (openSel && !openSel.contains(e.target) && e.target !== btn) { openSel.remove(); openSel = null; } }, true);
+    return { btn, value: () => (btn.textContent === "Select One" ? "" : btn.textContent) };
+  }
+  const host = document.getElementById("host");
+  const q = {
+    gender: selectButton(host, "gender", "Gender", ["Female", "Male", "I do not wish to self-identify"]),
+    hispanic: selectButton(host, "hispanicOrLatino", "Are you Hispanic or Latino?", ["Yes", "No", "I do not wish to self-identify"]),
+    race: selectButton(host, "ethnicity", "Please select the ethnic category that best describes you",
+      ["American Indian or Alaska Native (Not Hispanic or Latino) (United States of America)", "Asian (Not Hispanic or Latino) (United States of America)",
+       "Black or African American (Not Hispanic or Latino) (United States of America)", "Native Hawaiian or Other Pacific Islander (Not Hispanic or Latino) (United States of America)",
+       "Two or More Races (Not Hispanic or Latino) (United States of America)", "White (Not Hispanic or Latino) (United States of America)",
+       "I do not wish to self-identify (United States of America)"]),
+    veteran: selectButton(host, "veteranStatus", "Veteran Status",
+      ["I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERANS", "I IDENTIFY AS A VETERAN, JUST NOT A PROTECTED VETERAN",
+       "I AM NOT A VETERAN", "I DO NOT WISH TO SELF-IDENTIFY"]),
+  };
+  if (qs.get("pre") === "1") q.hispanic.btn.textContent = "Yes";
+  window.fxState = () => ({ gender: q.gender.value(), hispanic: q.hispanic.value(), race: q.race.value(), veteran: q.veteran.value(),
+                            terms: document.getElementById("terms").checked, presses: window.fx.presses.slice() });
+</script>
+</body></html>
