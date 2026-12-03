@@ -1,0 +1,155 @@
+{
+ "name": "Intuit (Avature)",
+ "record_id": 27,
+ "budget_ms": 120000,
+ "pages": [
+  {
+   "url": "https://intuit.avature.net/en_US/careers/JobApplication?jobId=12345",
+   "file": "avature_jobapplication.html",
+   "plan": {
+    "Username": "@person"
+   },
+   "key": [
+    {
+     "id": "Username (sign-in: the person's)",
+     "read": "css:[name=username]",
+     "want": {
+      "person": true
+     }
+    },
+    {
+     "id": "Password (the person's)",
+     "read": "css:[name=password]",
+     "want": {
+      "person": true
+     }
+    }
+   ]
+  },
+  {
+   "url": "https://intuit.avature.net/en_US/careers/Register?jobId=12345&parsed=1",
+   "file": "avature_register.html",
+   "plan": {
+    "Preferred first name": "Ama",
+    "Last name": "Mensah",
+    "Email": "ama.mensah@example.com",
+    "Phone": "3125550142",
+    "Home country": "United States",
+    "City": "Chicago",
+    "Work Experience | Employer": "Northwind Analytics",
+    "Work Experience | Position title": "Senior Data Analyst",
+    "Work Experience | Is this your current position?": "Yes",
+    "Work Experience | Start date": "2024-06",
+    "Education | School": "DePaul University",
+    "Education | Degree": "Master's",
+    "Education | Field of study": "Business Analytics",
+    "Resume": {
+     "upload": "resume"
+    },
+    "I have read and accept the Privacy Policy": "Yes"
+   },
+   "key": [
+    {
+     "id": "Preferred first name",
+     "read": "css:[name=pfn]",
+     "want": "Ama"
+    },
+    {
+     "id": "Last name",
+     "read": "css:[name=ln]",
+     "want": "Mensah"
+    },
+    {
+     "id": "Email",
+     "read": "css:[name=em]",
+     "want": "ama.mensah@example.com"
+    },
+    {
+     "id": "Phone",
+     "read": "css:[name=ph]",
+     "want": {
+      "any_of": [
+       "3125550142",
+       "(312) 555-0142",
+       "312-555-0142"
+      ]
+     }
+    },
+    {
+     "id": "Home country",
+     "read": "css:[name=hc]",
+     "want": "United States"
+    },
+    {
+     "id": "City",
+     "read": "css:[name=ci]",
+     "want": "Chicago"
+    },
+    {
+     "id": "Employer",
+     "read": "css:[name=emp]",
+     "want": "Northwind Analytics"
+    },
+    {
+     "id": "Position title",
+     "read": "css:[name=pos]",
+     "want": "Senior Data Analyst"
+    },
+    {
+     "id": "Current position",
+     "read": "css:[name=cur]",
+     "want": "Yes"
+    },
+    {
+     "id": "Start date",
+     "read": "css:[name=sd]",
+     "want": "2024-06"
+    },
+    {
+     "id": "School",
+     "read": "css:[name=school]",
+     "want": "DePaul University"
+    },
+    {
+     "id": "Degree",
+     "read": "css:[name=deg]",
+     "want": "Master's"
+    },
+    {
+     "id": "Field of study",
+     "read": "css:[name=fos]",
+     "want": "Business Analytics"
+    },
+    {
+     "id": "Resume",
+     "read": "css:[name=cv]",
+     "want": "file:Ama Mensah Resume.pdf"
+    },
+    {
+     "id": "Password (the person's)",
+     "read": "css:[name=pw]",
+     "want": {
+      "person": true
+     }
+    },
+    {
+     "id": "Password confirmation (the person's)",
+     "read": "css:[name=pw2]",
+     "want": {
+      "person": true
+     }
+    },
+    {
+     "id": "Privacy Policy consent",
+     "read": "css:[name=privacy]",
+     "want": {
+      "any_of": [
+       "checked"
+      ],
+      "person_ok": true
+     }
+    }
+   ]
+  }
+ ]
+}

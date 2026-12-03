@@ -108,6 +108,12 @@ function planFor(fields, secs) {
       const found = Object.keys(ENGINE.plan).find((p) => canon(p) === canon(k));
       if (found) { hit = ENGINE.plan[found]; break; }
     }
+    if (hit === undefined && f.ref === "wdpick") {
+      // a Workday routine asking which label of an open list answers a question: the question's own
+      // answer, in whichever section it was recorded
+      const found = Object.keys(ENGINE.plan).find((p) => canon(p.split(" | ").pop()) === canon(label));
+      if (found) hit = ENGINE.plan[found];
+    }
     if (hit === undefined) {
       // a field the recording never saw: the planner had no answer for it
       ENGINE.unplanned.add(keys[0]);
@@ -115,6 +121,17 @@ function planFor(fields, secs) {
       continue;
     }
     if (hit === "@person") { left.push({ ref: f.ref, label: f.label }); continue; }
+    if (hit === "@skip") continue;
+    // {"text": what the planner answers for the field, "pick": the label it chooses when it is shown
+    // only a list's labels and none is that text (Gartner's Field of Study: "Business Analytics" is
+    // not on the list, "Business Administration/Management" is chosen by meaning)}
+    if (hit && typeof hit === "object" && hit.text !== undefined) {
+      if (f.ref === "wdpick" && hit.pick && Array.isArray(f.options)) {
+        const o = f.options.find((x) => canon(x) === canon(hit.pick) || canon(x.split(/\s+>\s+/).pop()) === canon(hit.pick));
+        if (o) { ops.push({ ref: f.ref, op: "fill", text: o, from: "profile" }); continue; }
+      }
+      hit = hit.text;
+    }
     if (f.ref === "wdpick" && typeof hit === "string" && Array.isArray(f.options)) {
       // a Workday list one level at a time: the planner names the option of THIS level that is on
       // the recorded path ("Category > Choice")
@@ -124,7 +141,6 @@ function planFor(fields, secs) {
       ops.push({ ref: f.ref, op: "fill", text: opt || hit, from: "profile" });
       continue;
     }
-    if (hit === "@skip") continue;
     if (hit && typeof hit === "object" && hit.upload) {
       ops.push({ ref: f.ref, op: "upload", path: RESUME, from: hit.upload === "letter" ? "letter" : "resume" });
       continue;

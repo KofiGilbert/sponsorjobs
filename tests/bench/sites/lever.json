@@ -1,0 +1,95 @@
+{
+ "name": "Lever (jobs.lever.co)",
+ "record_id": 12,
+ "budget_ms": 90000,
+ "pages": [
+  {
+   "url": "https://jobs.lever.co/examplecorp/1b2c3d4e/apply",
+   "file": "lever_apply.html",
+   "plan": {
+    "Resume/CV": {
+     "upload": "resume"
+    },
+    "Full name": "Ama Mensah",
+    "Email": "ama.mensah@example.com",
+    "Current company": "Northwind Analytics",
+    "Current location": "Chicago, IL",
+    "What is your location?": "United States",
+    "Pronouns: He/him": "@skip",
+    "Pronouns: She/her": "@skip",
+    "Pronouns: They/them": "@skip",
+    "Have you worked here before?: No": "Yes",
+    "Have you worked here before?: Yes": "No",
+    "Are you legally authorized to work in the United States?": "Yes",
+    "Are you open to working on site?": "Yes"
+   },
+   "key": [
+    {
+     "id": "Resume/CV",
+     "read": "css:#resume-upload-input",
+     "want": "file:Ama Mensah Resume.pdf"
+    },
+    {
+     "id": "Full name",
+     "read": "css:[name=name]",
+     "want": "Ama Mensah"
+    },
+    {
+     "id": "Email",
+     "read": "css:[name=email]",
+     "want": "ama.mensah@example.com"
+    },
+    {
+     "id": "Current company",
+     "read": "css:[name=org]",
+     "want": "Northwind Analytics"
+    },
+    {
+     "id": "Current location",
+     "read": "css:#location-input",
+     "want": {
+      "any_of": [
+       "Chicago, IL",
+       "Chicago, Illinois",
+       "Chicago, Illinois, United States"
+      ]
+     }
+    },
+    {
+     "id": "What is your location?",
+     "read": "css:#loc-select",
+     "want": "United States"
+    },
+    {
+     "id": "Pronouns (optional, left)",
+     "read": "css:[name=pronouns][value='She/her']",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Worked here before: No",
+     "read": "css:[name='cards[b][field0]'][value=No]",
+     "want": "checked"
+    },
+    {
+     "id": "Worked here before: Yes",
+     "read": "css:[name='cards[b][field0]'][value=Yes]",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Authorized to work in the US",
+     "read": "radio:cards[c][field0]",
+     "want": "Yes"
+    },
+    {
+     "id": "Open to working on site",
+     "read": "radio:cards[d][field0]",
+     "want": "Yes"
+    }
+   ]
+  }
+ ]
+}

@@ -1,0 +1,10 @@
+{
+ "_about": "Sites that do not meet the bench's bar on this branch yet, and why (tests/test_apply_bench.py). Only ever shrinks: a site listed here that passes fails the test until it is taken off. The head of fix/workday-nested-prompt (87d82be3) passes every one but workday_usbank.",
+ "amazon": "Stale answers the site kept from earlier applications stay, unflagged: Address line 2, 'currently a student: Yes', 'Area(s) of study: N/A' (fixed on fix/workday-nested-prompt: staleAnswers).",
+ "avature_intuit": "The Register page's password boxes make the whole page a sign-in wall: nothing on the register-and-apply form is filled (fixed on fix/workday-nested-prompt).",
+ "workday_capitalone": "The career site's job page: the job-alerts email box is filled. Workday: the phone code and the first school are handed over, the fields of study are missed (fixed on fix/workday-nested-prompt: wd_input routines).",
+ "workday_gartner": "Workday lists (source, phone code, schools) handed over, fields of study missed, a pre-filled Hispanic 'Yes' kept, Veteran Status left empty, the CC-305 date typed whole into the Month box.",
+ "workday_mgb": "Workday lists handed over or missed; Work Experience 2's title lost when the box redraws on leaving it.",
+ "workday_tyson": "Workday lists handed over or missed, Work Experience 1's From year cut to '202', Veteran Status left empty.",
+ "workday_usbank": "A Middle Name and Address Line 2 an earlier fill left stay (still on fix/workday-nested-prompt for the Middle Name), and the Yes/No radio Workday redraws is handed over."
+}
