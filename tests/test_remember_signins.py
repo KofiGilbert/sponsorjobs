@@ -79,7 +79,7 @@ def test_a_saved_signin_that_did_not_get_through_ends_on_one_line():
     body = main[i:main.index("\n}\n", i)]
     assert body.index('report.signin_line) return report') < body.index("finishAfterAutofill(")
     # the finishing agent's saved sign-in that did not get through: its line too, before guideEnd
-    assert body.index("_agentSigninFailAt >= t0") < body.index("return guideEnd(r)")
+    assert body.index("_agentSigninFailAt >= t0") < body.index("const ended = await guideEnd(r)")
     assert 'r.why === "no-form") return null' in main and '"stuck"' not in main
     j = app.index('if (why === "blocked") {')
     assert "if (r.signin_line) return r.signin_line;" in app[j:j + 200]

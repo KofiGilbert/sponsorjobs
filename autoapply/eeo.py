@@ -433,7 +433,10 @@ def _veteran(want: str, opts: list, a: str, question: str) -> str | None:
     cls = {o: value_class("@veteran", o) for o in opts}
     protected_q = bool(_PROTECTED_Q.search(question or ""))
     order = {
-        "not": ["not"] + (["no"] if protected_q else []),
+        # (2026-12-03, the owner: the memory page's veteran card offers only "I am not a protected
+        # veteran", protected, or decline, so "not" is how a person who never served says so) never
+        # a choice that says the person IS a veteran
+        "not": ["not", "not_veteran"] + (["no"] if protected_q else []),
         "not_veteran": ["not_veteran", "not", "no"],
         "veteran_not_protected": ["veteran_not_protected", "veteran", "not"] + (["no"] if protected_q else []),
         "protected": ["protected", "yes", "veteran"],
@@ -458,7 +461,28 @@ def choose(key: str, options, answers: dict, question: str = "") -> str | None:
     if not a:
         return None
     from autoapply import selfid
-    return selfid.choose(key, question, [str(o) for o in (options or []) if str(o).strip()], a)
+    got = selfid.choose(key, question, [str(o) for o in (options or []) if str(o).strip()], a)
+    # (2026-12-03, Tyson Foods) the model's reading never asserts a status the saved answer does not:
+    # "I am not a protected veteran" is never "I identify as a veteran, just not a protected veteran"
+    if got and asserts_more(key, a, got):
+        return None
+    return got
+
+
+_ASSERTS = {"veteran_not_protected", "protected", "veteran", "yes"} | set()
+
+
+def asserts_more(key: str, saved: str, option: str) -> bool:
+    """True when ``option`` says the person IS a veteran (has a disability) while the saved answer
+    says not."""
+    k = str(key or "")
+    if "veteran" in k:
+        s, o = veteran_class(saved, saved=True), value_class("@veteran", option)
+        return s in ("not", "not_veteran", "no") and (o in _ASSERTS or o in VET_KINDS)
+    if "disab" in k:
+        s, o = disability_class(saved), disability_class(option)
+        return s == "no" and o == "yes"
+    return False
 
 
 def _choose_local(key: str, options, answers: dict, question: str = "") -> str | None:

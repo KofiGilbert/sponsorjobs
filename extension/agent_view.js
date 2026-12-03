@@ -1504,14 +1504,28 @@
         return inner[0] || boxes[0];
       }
     }
+    // (2026-12-02, U.S. Bank's Workday) a prompt's list is the popup tied to ITS OWN widget
+    // (data-associated-widget = its multiselect's id); never another field's (the phone's country
+    // code prompt, or a field's list of chosen pills)
+    {
+      const ms = el.closest && el.closest("[data-uxi-widget-type='multiselect'], [data-automation-id='multiSelectContainer']");
+      const id = ms && ms.id;
+      if (id) {
+        const own = deepAll("[data-associated-widget]").filter((w) => attrOf(w, "data-associated-widget") === id && onScreen(w));
+        for (const w of own) { const lb = w.querySelector("[role='listbox']") || w; if (choicesIn(lb).length) return lb; }
+      }
+    }
     if (!_mark || _mark.index !== index) return null;
     const seen = _mark.seen;
+    const fieldOf = (n) => (n && n.closest ? n.closest("[data-automation-id^='formField']") : null);
+    const otherField = (b) => { const a = fieldOf(b), mine = fieldOf(el); return !!(a && mine && a !== mine)
+      || !!(b && b.closest && b.closest("[data-automation-id='selectedItemList']")); };
     const listOf = (o) => (o.closest && o.closest("[role='listbox'], [role='menu'], [role='tree'], ul, [data-automation-id='popup']")) || o.parentElement;
     const fresh = innermost(deepAll(OPTION_SEL).filter((o) => !seen.has(o) && !el.contains(o) && isChoice(o)))
-      .filter((o) => { const lb = listOf(o); return !(lb && (seen.has(lb) || ownedByOther(lb, el))); });
+      .filter((o) => { const lb = listOf(o); return !(lb && (seen.has(lb) || ownedByOther(lb, el) || otherField(lb))); });
     if (fresh.length) return listOf(fresh[fresh.length - 1]);
     const lbs = deepAll("[role='listbox'], [role='menu']").filter((b) => !seen.has(b) && !b.contains(el) && choicesIn(b).length
-                                                                       && !ownedByOther(b, el));
+                                                                       && !ownedByOther(b, el) && !otherField(b));
     return lbs.length ? lbs[lbs.length - 1] : null;
   }
 

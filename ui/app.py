@@ -7383,6 +7383,21 @@ def profile_autofill():
     answers = {k: prefs[k] for k in ("years_experience", "desired_salary", "earliest_start",
                                      "hear_about_us")
                if str(prefs.get(k) or "").strip()}
+    # (2026-12-02, U.S. Bank's Workday) how the person heard about jobs is often saved only in the
+    # answer library (their answer on an earlier application), not in the profile: the guided walk
+    # tries it on a list the plan could not answer and names it as the suggestion when it hands over
+    if "hear_about_us" not in answers:
+        try:
+            lib = _answer_lib()
+            try:
+                row = lib.lookup("How did you hear about us?")
+            finally:
+                lib.close()
+            heard = str((row or {}).get("answer") or "").strip()[:60]
+            if heard:
+                answers["hear_about_us"] = heard
+        except Exception:      # noqa: BLE001 - the payload never fails on the library
+            pass
     # The person's tailored CVs, so the extension can offer a résumé/variant selector (P6): the
     # contact fields are shared, but this points them at the right PDF to attach for THIS role.
     resumes = []
@@ -7949,7 +7964,16 @@ def _common_sense(company: str = "", rec=None) -> dict:
         education = max(levels, key=lambda lv: _CS.EDU_RANK.get(lv, -1))
     except Exception:          # noqa: BLE001 - no level then: the question stays the person's
         education = ""
-    return {"adult": adult, "applied_here": applied, "education": education}
+    # (2026-12-02) where the job was found, for how-did-you-hear's second level (planner.heard_answer)
+    source = ""
+    try:
+        if rec:
+            d = _record_data(rec)
+            sj = d.get("source_job") if isinstance(d.get("source_job"), dict) else {}
+            source = str(sj.get("source") or d.get("source") or rec.get("source") or "").strip().lower()
+    except Exception:          # noqa: BLE001 - then the category's Other
+        source = ""
+    return {"adult": adult, "applied_here": applied, "education": education, "job_source": source}
 
 
 def _salary_conflict():
@@ -16030,13 +16054,66 @@ def start_from_job():
 # way the guided Autofill then runs with a real resume and record, so the site's confirmation moves
 # the card to Applied (application:submitted). LinkedIn is never read or filled.
 
+def _hint_record(rid) -> dict | None:
+    """The pane's application (``record_hint``) when it exists with its resume on disk."""
+    if not str(rid or "").isdigit():
+        return None
+    recs = _records()
+    try:
+        r = recs.get(int(rid))
+    finally:
+        recs.close()
+    return r if r and (WORKDIR / f"cv-{r['id']}.pdf").exists() else None
+
+
+def _record_hint_for_page(rid: int, url: str, chain: bool = False) -> dict | None:
+    """The application the Browser pane was opened for (``record_hint``: the builder's or the Tracker's
+    Apply), when the page open now is still its application and it has its resume: a navigation inside
+    the site never turns it into an unknown job (_same_application_site). ``chain``: the shell followed
+    the pane from the record's own job page to this one (its Apply link, a redirect, a window it
+    opened: shell-electron/job_identity.js "hand-off from the job page"), so a hiring system many
+    employers share is this job too (2026-12-03, Capital One: capitalonecareers.com -> Workday)."""
+    r = _hint_record(rid)
+    if r is None:
+        return None
+    if chain:
+        return r
+    d = _record_data(r)
+    urls = [(d.get("source_job") or {}).get("url"), d.get("apply_url")] + list(d.get("seen_urls") or [])
+    return r if _same_application_site([u for u in urls if u], url) else None
+
+
+def _learn_page(rec: dict, url: str) -> None:
+    """(2026-12-03, Capital One) The record learns a page that is its job (the ATS form its job page
+    handed off to), so a later visit matches it directly (_record_for_page reads seen_urls)."""
+    try:
+        d = _record_data(rec)
+        seen = [u for u in (d.get("seen_urls") or []) if isinstance(u, str)]
+        if url and url not in seen and not (_page_keys(url) & _page_keys(*seen)):
+            recs = _records()
+            try:
+                recs.merge_data(rec["id"], {"seen_urls": (seen + [url])[-20:]})
+            finally:
+                recs.close()
+    except Exception:                                     # noqa: BLE001 - learning never blocks the fill
+        traceback.print_exc()
+
+
+def _same_job_words(a: str, b: str) -> bool:
+    """Two job titles (or two company names) that say the same: the same words, punctuation aside."""
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t or "").lower()).strip()
+    x, y = norm(a), norm(b)
+    return bool(x) and bool(y) and (x == y or (min(len(x), len(y)) >= 12 and (x in y or y in x)))
+
+
 def _record_for_page(keys: set) -> dict | None:
     """The newest tailored application whose job link is this page, with its resume on disk."""
     recs = _records()
     try:
         for r in recs.list(limit=300):
             d = _record_data(r)
-            cand = _page_keys((d.get("source_job") or {}).get("url"), d.get("apply_url"))
+            sj = d.get("source_job") or {}
+            cand = _page_keys(sj.get("url"), d.get("apply_url"), *(d.get("seen_urls") or [])) | _sid_keys(sj.get("source_id"))
             if cand & keys and (WORKDIR / f"cv-{r['id']}.pdf").exists():
                 return r
     finally:
@@ -16045,6 +16122,53 @@ def _record_for_page(keys: set) -> dict | None:
 
 
 _JOB_QUERY = _JOB_PARAMS                  # one list: the page key keeps these (_url_key)
+
+# (2026-12-03, Amazon) Hiring systems many employers share: on these the site alone never says the
+# page is the same application (another employer's form is the same site); only a shared job id does.
+_SHARED_ATS_SITES = {"myworkdayjobs.com", "myworkdaysite.com", "greenhouse.io", "lever.co", "ashbyhq.com",
+                     "workable.com", "smartrecruiters.com", "recruitee.com", "icims.com", "taleo.net",
+                     "successfactors.com", "successfactors.eu", "jobvite.com", "applytojob.com", "bamboohr.com",
+                     "breezy.hr", "paylocity.com", "ultipro.com", "ukg.com", "oraclecloud.com", "dayforcehcm.com",
+                     "linkedin.com", "indeed.com", "ziprecruiter.com", "glassdoor.com"}
+
+
+def _site_of(url) -> str:
+    from urllib.parse import urlparse
+    try:
+        host = (urlparse(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+    parts = [p for p in host.split(".") if p]
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "ac", "org", "net", "gov", "edu"):
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _job_ids(url) -> set:
+    """The job ids an address carries (shell-electron/job_identity.js idOf, the same idea): runs of 5+
+    digits and UUIDs in its path and its query's values."""
+    from urllib.parse import urlparse, unquote
+    try:
+        u = urlparse(str(url or ""))
+    except ValueError:
+        return set()
+    text = unquote((u.path or "") + "?" + (u.query or "")).lower()
+    return set(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text)) | set(re.findall(r"(?<!\d)\d{5,}(?!\d)", text))
+
+
+def _same_application_site(rec_urls, page_url) -> bool:
+    """(2026-12-03, Amazon: Autofill on the application page asked to paste the description of the
+    job the person had just tailored for) Is the page open in the Browser still the application the
+    pane was opened for? The same job id; or the same site (never a hiring system many employers
+    share) with no other job's id in the address."""
+    page_ids = _job_ids(page_url)
+    rec_ids = set().union(*[_job_ids(u) for u in rec_urls if u]) if rec_urls else set()
+    if page_ids & rec_ids:
+        return True
+    site = _site_of(page_url)
+    if not site or site in _SHARED_ATS_SITES or site not in {_site_of(u) for u in rec_urls if u}:
+        return False
+    return not page_ids or not rec_ids
 
 
 def _page_keys(*urls) -> set:
@@ -16071,9 +16195,25 @@ def _page_keys(*urls) -> set:
             m = _WORKDAY_JOB.match(base)
             if m:
                 out.add(f"workday:{m.group(1)}/{m.group(2)}#{m.group(3)}")
+            # (2026-12-03, Amazon) the job page (amazon.jobs/en/jobs/<id>/<slug>) and its application
+            # on the account site (account.amazon.jobs/en-US/applicant/jobs/<id>/apply) are one job
+            m = _AMAZON_JOB.match(base)
+            if m:
+                out.add(f"amazonjobs#{m.group(1)}")
     return out
 
 
+def _sid_keys(source_id) -> set:
+    """The page keys a sourced job's own id names (amazonjobs:USA:10619093 -> amazonjobs#10619093),
+    so a record knows its job's pages even when its link is another form of the address."""
+    sid = str(source_id or "")
+    if sid.startswith("amazonjobs:") and sid.rsplit(":", 1)[-1].isdigit():
+        return {"amazonjobs#" + sid.rsplit(":", 1)[-1]}
+    return set()
+
+
+# Amazon's job pages and applications (keys are lowercased): the posting's number is the job
+_AMAZON_JOB = re.compile(r"^(?:[a-z0-9-]+\.)?amazon\.jobs/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:applicant/)?jobs/(\d+)(?:/|$)")
 # a language-region segment right after the host (Workday: /en-US/, /fr-CA/); never a 2-letter slug
 _LOCALE_SEG = re.compile(r"(?<=[a-z0-9.])/[a-z]{2}-[a-z]{2}/(?=[^/])")
 # the form's own steps under a job page (Workday: /apply/applyManually, /apply/autofillWithResume,
@@ -16144,19 +16284,34 @@ def browser_job():
                                   f"and paste it, and I will tailor a resume from it.")})
     keys = _page_keys(url, b.get("canonical"))
     rec = _record_for_page(keys)
+    hint = str(b.get("record_hint") or "")
+    if rec is None and hint.isdigit():
+        rec = _record_hint_for_page(int(hint), url, chain=bool(b.get("chain")))
+        if rec is not None:
+            _learn_page(rec, url)
     if rec is not None:
         return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     res = posting_read.read_open_page(url, html=str(b.get("html") or "")[:2_000_000],
                                       text=str(b.get("text") or "")[:200_000],
                                       canonical=str(b.get("canonical") or ""))
+    # (2026-12-03, Capital One) the pane came from a record and this page names the same job (its
+    # title, and its company when the page says one): it is that application, and the record learns it
+    hr = _hint_record(hint)
+    if hr is not None and res.get("ok") and _same_job_words(res.get("title"), hr.get("role")) \
+            and (not res.get("company") or _same_job_words(res.get("company"), hr.get("company"))):
+        _learn_page(hr, url)
+        return jsonify({"ok": True, "known": True, "record_id": hr["id"], "cv_path": _resume_upload_path(hr), "by": "title"})
+    # never "tailor a resume" when the pane was opened from a record: its resume is offered instead
+    pane = ({"record_id": hr["id"], "cv_path": _resume_upload_path(hr),
+             "label": " at ".join(x for x in (hr.get("role") or "", hr.get("company") or "") if x)} if hr is not None else None)
     if not res.get("ok"):
         return jsonify({"ok": False, "need_text": True, "url": url, "why": res.get("reason") or "",
-                        "error": posting_read.failure_message(res)})
+                        "error": posting_read.failure_message(res), "pane_record": pane})
     keys |= _page_keys(res.get("url"))
     sid, created = _browser_job_card(res, keys)
     line = posting_read.confirmation(res) + (" Added to To apply." if created else " It is on your Tracker.")
     return jsonify({"ok": True, "source_id": sid, "created": created, "title": res.get("title") or "",
-                    "company": res.get("company") or "", "line": line, "latest": _latest_resume()})
+                    "company": res.get("company") or "", "line": line, "latest": _latest_resume(), "pane_record": pane})
 
 
 @app.post("/api/browser/job/latest")
@@ -16305,7 +16460,8 @@ def autoapply_plan():
     if not plan:
         return jsonify({"ok": False, "needs_assist": True, "wants_letter": wants_letter, "cost": plan_cost,
                         "reason": "Could not plan this form confidently. Fill it in and I'll help.",
-                        "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {})} for f in res.left]})
+                        "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
     ops = resolve_plan(plan, applicant, resume_path=resume, letter_path=letter)
     if rec:                                 # (Phase 6) the memory page's history: filled from memory
         from applicant import page as _Pg
@@ -16315,8 +16471,9 @@ def autoapply_plan():
                    if o.origin in ("library", "eeo", "workauth", "derived", "eeo_decline") and o.ref in by_ref])
     return jsonify({"ok": True, "filled": len(ops), "wants_letter": wants_letter, "cost": plan_cost,
                     "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path,
-                             "sensitive": o.is_sensitive, "from": o.origin} for o in ops],
-                    "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {})} for f in res.left]})
+                             "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {})} for o in ops],
+                    "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
 
 
 @app.route("/api/autoapply/country-note", methods=["GET", "POST"])
