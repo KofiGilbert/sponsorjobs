@@ -108,7 +108,7 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                  withhold=frozenset(), job_salary: str = "", wa_ended=None,
                  company: str = "", eeo_fallback: bool = False,
                  accept_notices: bool = False, adult: bool = False,
-                 applied_here=None, full: str = "", education: str = "") -> tuple[str, str] | None:
+                 applied_here=None, full: str = "", education: str = "", job_source: str = "") -> tuple[str, str] | None:
     """(answer, origin) when the person's own material answers this question, else None.
     Origins: "library", "workauth", "eeo_decline". ``options`` is every choice the page has (or
     as many as were read; ``partial`` says the list is cut). With options, the answer is the
@@ -175,14 +175,23 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                             job_country=job_country)
         if v:
             return v, "workauth"
-    if is_eeo(q):
+    # (2026-12-03, Gartner step 4: "Please select one of the following options" under the disability
+    # definition) a question whose words name no topic but whose choices are self-identification ones
+    eeo_choices = bool(opts) and any(_EEO.search(str(o)) for o in opts)
+    if is_eeo(q) or eeo_choices:
         # The standing decline first and alone: while it is on, a saved answer is never used.
         # The page's decline choice, else the question stays open (the person is asked).
         if eeo_decline:
             v = EEO.decline_pick(opts, EEO.topic_key(q), q)
             return (v, "eeo_decline") if v else None
         # Then their own saved answers on the form's own wording (autoapply/eeo.py), never a guess.
-        qkey, answers, _rows = EEO.saved(library, q)
+        from autoapply.planner import _saved_for
+        qkey, answers, _rows = _saved_for(library, q, opts)
+        if qkey not in EEO.KEYS and hint:
+            tk = EEO.topic_key(" ".join(str(hint).split())[:400])
+            if tk in EEO.KEYS:
+                qkey, answers, _rows = EEO.saved(library, EEO.QUESTIONS[tk])
+                qkey = tk
         own = answers.get(qkey, "")
         if not opts:
             if qkey in ("@race", "@ethnicity") and own and not both_halves(own):
@@ -198,6 +207,10 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
         # fits, so the page's own decline choice. Self-identification is voluntary and never
         # asked per application (autoapply/planner.py _eeo_fill does the same); a decline that
         # did not stick comes back as a forced question and is asked for real.
+        # (2026-12-03, Gartner) never the decline while the person has a saved answer for this
+        # topic that no rule placed: theirs to pick (a decline is for a saved decline, or nothing saved)
+        if own:
+            return None
         v = decline_option(opts) if eeo_fallback else None
         return (v, "eeo_decline") if v else None
     # (2026-11-17) A marketing opt-in: the decline (or the person's saved yes); an acknowledgement

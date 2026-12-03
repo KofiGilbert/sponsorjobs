@@ -74,6 +74,65 @@ def fast_path(name: str) -> bool:
     return not ("all" in off or name in off)
 
 
+# (2026-12-03, Tyson Foods' Application Questions, live) Preferences that common sense answers for
+# someone applying to a full-time job through the app, so they are never handed to the person: the
+# kind of work (full-time), how to be contacted (email: the form's contact box holds their email),
+# being considered for other similar positions (yes), the best time to be contacted (anytime). A
+# saved answer always wins (the planner looks it up first); these are only the defaults.
+PREF_ORIGIN = "common_sense"
+_PREF_NOT = re.compile(r"authori[sz]|visa|sponsor|citizen|eligib|\blegal|clearance|relocat|travel|salary|compensation|pay\b"
+                       r"|have you (ever )?(been|applied|worked)|previously|before\b", re.I)
+_WORK_TYPE = re.compile(r"\b(type|kind)s? of (work|employment|position|job|role|schedule)s?\b[^?]{0,40}\b(look|seek|interest|prefer|want|desir)"
+                        r"|\b(desired|preferred) (employment|work|job|position|schedule) (type|status)?\b|\b(employment|work|job|position) type\b"
+                        r"|\bfull[- ]?time\b[^?]{0,40}\bpart[- ]?time\b|\bpart[- ]?time\b[^?]{0,40}\bfull[- ]?time\b", re.I)
+_CONTACT_HOW = re.compile(r"\bprefer\w*\b[^?]{0,40}\b(contact(ed)?|reach(ed)?|communicat\w*)\b[^?]{0,40}\b(phone|e-?mail|text|call)\b"
+                          r"|\b(preferred|best) (method|way|mode|means|channel) (of|for) (contact|communication)\b"
+                          r"|\bhow (do|would) you (prefer|like) (to be|us to) (contact|reach)", re.I)
+_OTHER_ROLES = re.compile(r"\b(interested|like|wish|want|open|willing)\b[^?]{0,40}\bconsider(ed|ation)?\b[^?]{0,60}"
+                          r"\b(other|similar|additional|future|alternative|related)\b[^?]{0,40}\b(positions?|roles?|jobs?|opportunit(y|ies)|openings?)\b"
+                          r"|\b(interested|open)\b[^?]{0,20}\b(in )?(other|similar|additional|future|alternative)\b[^?]{0,30}"
+                          r"\b(positions?|roles?|jobs?|opportunit(y|ies)|openings?)\b", re.I)
+_CONTACT_TIME = re.compile(r"\b(best|preferred|good|convenient)\b[^?]{0,20}\b(time|times|hours?)\b[^?]{0,30}\b(contact|call|reach|speak)\b"
+                           r"|\bwhen\b[^?]{0,30}\b(best|prefer\w*)\b[^?]{0,30}\b(contact|call|reach)\b", re.I)
+_PREF_PICK = {
+    "work_type": (re.compile(r"\bfull[- ]?time\b|^\W*full\b", re.I), "Full-time"),
+    "contact_how": (re.compile(r"\be-?mail\b", re.I), "Email"),
+    "other_roles": (re.compile(r"^\W*yes\b", re.I), "Yes"),
+    "contact_time": (re.compile(r"\bany ?time\b|\bno preference\b|\bflexible\b|^\W*any\b", re.I), "Anytime"),
+}
+
+
+def preference_kind(label: str) -> str:
+    """Which common-sense preference a question asks ("" for none)."""
+    s = " ".join(str(label or "").split())
+    if not s or _PREF_NOT.search(s):
+        return ""
+    if _OTHER_ROLES.search(s):
+        return "other_roles"
+    if _CONTACT_TIME.search(s):
+        return "contact_time"
+    if _CONTACT_HOW.search(s):
+        return "contact_how"
+    if _WORK_TYPE.search(s):
+        return "work_type"
+    return ""
+
+
+def preference_answer(label: str, options=None, field_type: str = "select") -> tuple[str, str] | None:
+    """(answer, origin) for a preference question: the choice that says it among ``options``, or
+    the plain words when the choices were not read (the page picks the one that says the same).
+    None for any other question, or when no choice says it."""
+    kind = preference_kind(label)
+    if not kind:
+        return None
+    pat, words = _PREF_PICK[kind]
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    if opts:
+        hit = next((o for o in opts if pat.search(o)), None)
+        return (hit, PREF_ORIGIN) if hit else None
+    return (words, PREF_ORIGIN)
+
+
 ADULT_KEY = "@over_18"
 RELATIVES_KEY = "@relatives_at_employer"
 HEARD_KEY = "@heard_about"

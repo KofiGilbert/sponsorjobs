@@ -18,12 +18,16 @@ const A = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js")
   assert(!d.upload && d.how === "listed" && !d.earlier && !d.drop, "same name and size: skip " + JSON.stringify(d));
   d = U.uploadDecision({ copies: 3, same: 3, unsized: 0, other: 0 }, file, fresh);
   assert(!d.upload && d.drop === "extra_same", "three verified copies: keep one " + JSON.stringify(d));
-  // same name, another size: an earlier application's file; ours goes in, theirs stays, flagged
+  // (2026-12-03, Kofi: "replace it with what we created") same name, another size: what the site kept
+  // from before; it is removed through the site's own Delete and ours goes in, nothing flagged
   d = U.uploadDecision({ copies: 1, same: 0, unsized: 0, other: 1 }, file, fresh);
-  assert(d.upload && d.earlier && !d.drop, "same name, different size: upload ours and flag " + JSON.stringify(d));
-  // same name, no size shown: not verified; ours goes in, theirs stays, flagged
+  assert(d.upload && d.drop === "earlier" && d.replaced && !d.earlier, "same name, different size: replaced " + JSON.stringify(d));
+  // same name, no size shown, not this run's: replaced the same way
   d = U.uploadDecision({ copies: 1, same: 0, unsized: 1, other: 0 }, file, fresh);
-  assert(d.upload && d.earlier && !d.drop, "no size shown: upload ours and flag " + JSON.stringify(d));
+  assert(d.upload && d.drop === "earlier" && d.replaced, "no size shown: replaced " + JSON.stringify(d));
+  // another name ("Resume_2024.pdf" the site's profile kept): replaced
+  d = U.uploadDecision({ copies: 0, same: 0, unsized: 0, other: 0, foreign: 1 }, file, fresh);
+  assert(d.upload && d.drop === "earlier" && d.replaced, "another file the site kept: replaced " + JSON.stringify(d));
   // nothing listed: upload, no flag
   d = U.uploadDecision({ copies: 0, same: 0, unsized: 0, other: 0 }, file, fresh);
   assert(d.upload && !d.earlier, "empty box " + JSON.stringify(d));
@@ -43,10 +47,10 @@ const A = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js")
   U.noteUpload(other, { name: file.name, path: "/w/uploads/7/Avery Example Resume.pdf", size: 99000 });
   d = U.uploadDecision({ copies: 1, same: 0, unsized: 1, other: 0 }, file, other);
   assert(d.upload && d.drop === "unsized_own" && !d.earlier, "replace this run's other file " + JSON.stringify(d));
-  // a file the person's earlier application left is never removed
+  // what the site kept from before is replaced (drop "earlier"), never mistaken for this run's own copy
   for (const L of [{ unsized: 1 }, { other: 1 }, { unsized: 1, other: 1 }]) {
     const x = U.uploadDecision(L, file, fresh);
-    assert(x.drop !== "unsized_own", "never removes a copy this run did not upload " + JSON.stringify(L));
+    assert(x.drop === "earlier" && x.drop !== "unsized_own", "the earlier file replaced, as earlier " + JSON.stringify(L));
   }
   // the log keeps one line per file
   U.noteUpload(log, file);

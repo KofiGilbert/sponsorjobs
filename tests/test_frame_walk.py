@@ -54,7 +54,8 @@ def test_the_end_message_comes_from_the_final_check_only():
     main = MAIN.read_text(encoding="utf-8")
     end = _between(main, "async function guideEnd(r) {", "\n}\n")
     assert "gate = await finalGate(wc)" in end and "guide.verified = gate.filled" in end
-    assert 'if (gate.needs && guide.where !== "needs") { guide.where = "needs";' in end
+    # (2026-12-03) an assessment's step stays one: its own error is about the assessment, not a field
+    assert 'if (gate.needs && guide.where !== "needs" && guide.where !== "assessment") { guide.where = "needs";' in end
     gate = _between(main, "async function finalGate(wc) {", "\n}\n")
     assert "frames.axTagRequired(cdp, undefined)" in gate and "c.js(GATE_JS" in gate
     say = _between(main, "async function sayNeeds(wc, d) {", "\n}\n")
@@ -76,7 +77,7 @@ def test_a_walked_page_fills_nothing_in_its_frames_out_of_sight():
     walk_at = run.index("walked = await guidedWalk(")
     assert run.index("fr = await openFrameSession(wc);") < walk_at
     assert run.index("walkFrames = await prepareWalkFrames(fr);") < walk_at
-    assert "walkFrames, fr)" in run[walk_at:walk_at + 260]
+    assert "walkFrames, fr, payload)" in run[walk_at:walk_at + 280]   # (and the profile's history)
     # after a walk: no engine pass, no form read, no plan in the frames (the out-of-sight pass)
     assert "if (havePayload && !walked && !noFrameFill) {" in run
     assert "if (!walked && !noFrameFill) for (const ctx of liveFrames) fields = fields.concat(await readForm(" in run
