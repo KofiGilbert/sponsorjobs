@@ -129,17 +129,44 @@ def test_the_close_sequence_under_node():
     assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr
 
 
-def test_the_app_runs_it_only_from_the_sites_confirmation():
+def test_the_app_runs_it_from_both_confirmation_roads():
     html = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
     assert "after_apply.js" in html
-    # wired in the one handler the sent detector drives (main.js sentFired -> assist:applied),
-    # after the Orb's celebration starts; the person's own "Yes, I sent it" does not close anything
+    # one handler for a sure confirmation: the computer away, the ribbons, then the close
+    fn = APP_JS[APP_JS.index("function afterConfirmed(info) {"):]
+    fn = fn[:fn.index("\n  }\n")]
+    assert "SJAfterApply.isSure(info)" in fn and "orbWorkDone" in fn
+    assert "orbCelebrate(); orbConfetti(\"submitted\")" in fn and "window.Panel.close()" in fn
+    assert "AGENT.on" not in fn                     # the assistant's mode is no reason to wait
+    # road 1: the shell's success watch (main.js sentFired -> assist:applied)
     on_applied = APP_JS[APP_JS.index("window.tailorShell.onApplied((info) => {"):]
     on_applied = on_applied[:on_applied.index("\n    });")]
-    assert on_applied.index("orbCelebrate()") < on_applied.index("SJAfterApply.plan(info")
-    assert "agentOn: AGENT.on" in on_applied and "window.Panel.close()" in on_applied
-    ask = APP_JS[APP_JS.index("window.tailorShell.onAskSent("):APP_JS.index("window.tailorShell.onApplied((info)")]
-    assert "SJAfterApply" not in ask
-    # the Tracker rings the card and offers the page back in a toast, never a dialog
+    assert on_applied.index("orbCelebrate()") < on_applied.index("afterConfirmed(info)")
+    # road 2: the apply agent's run ending on the confirmation (2026-12-03, Capital One: the
+    # builder's Apply ran the finishing agent; no ribbons and no Tracker before this)
+    prog = APP_JS[APP_JS.index("window.tailorShell.onAutoApplyProgress((info) => {"):]
+    prog = prog[:prog.index("applyChatProgress(info);")]
+    assert 'info.state === "submitted"' in prog and "afterConfirmed(info)" in prog
+    assert "AFTER_APPLY_BATCH_AT = Date.now()" in prog            # a visible batch keeps its pane
+    agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
+    for line in ('"Submitted. Marked as applied.", { steps: history.length, confirmed: true }',
+                 '"The site confirmed the application.", { steps: step, confirmed: true }',
+                 '"Submitted.", { steps: step, confirmed: true }', "batchOn ? { batch: true } : {}"):
+        assert line in agent, line
+    # the person's own "Yes, I sent it" is another event: it never closes anything
+    ask = APP_JS[APP_JS.index("window.tailorShell.onAskSent("):APP_JS.index("// (2026-12-03) A sure confirmation, by either road")]
+    assert "afterConfirmed" not in ask and "SJAfterApply" not in ask
+    # the Orb puts the computer away on a confirmation
+    assert "window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };" in APP_JS
+    # the Tracker rings the card (found by its record on the agent's road) and offers the page back
     flash = APP_JS[APP_JS.index("function trkFlashPending()"):APP_JS.index("function afterApplyShowTracker(")]
-    assert "is-just-moved" in flash and "See the page" in flash and "confirm(" not in flash
+    assert "record_ids" in flash and "is-just-moved" in flash and "See the page" in flash and "confirm(" not in flash
+
+
+def test_a_tracker_card_lists_its_records(A, monkeypatch):
+    rows = [_job("amazon:10619093", "Business Intelligence Engineer, Compliance Analytics", "Amazon")]
+    _board(A, monkeypatch, rows)
+    out = _applied_record(A, {"source_id": "amazon:10619093", "url": rows[0]["url"]})
+    board = A.app.test_client().get("/api/tracker/board").get_json()
+    card = next(c for cs in board["columns"].values() for c in cs if c["source_id"] == "amazon:10619093")
+    assert card["record_ids"] == [out["record_id"]]

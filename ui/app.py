@@ -23211,7 +23211,7 @@ def _board_card(j: dict, records: list[dict], today, sessions: dict | None = Non
         "follow_up_due": bool(fu and fu <= today and j.get("stage") in ("applied", "interviewing")),
         "visa": j.get("visa") or [], "sponsorship_stated": j.get("sponsorship_stated"),
         "has_notes": bool((j.get("notes") or "").strip()),
-        "record": rec,
+        "record": rec, "record_ids": [r["id"] for r in records],
         "has_session": sess is not None, "session": sess,
         "closed_at": j.get("closed_at") or None, "closed_reason": j.get("closed_reason") or "",
         **_card_lifecycle(j, records, sess, today, mail_at),
