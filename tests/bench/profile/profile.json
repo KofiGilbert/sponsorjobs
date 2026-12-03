@@ -1,0 +1,22 @@
+{
+  "_about": "The bench's fixed test person, shaped like the owner's own profile (4 jobs, an MBA in Business Analytics from DePaul, a BA in Economics and Sociology from the University of Cape Coast, F-1 OPT needing sponsorship, not a veteran, no disability, Chicago, Ghanaian). Every name, number and address here is made up.",
+  "identity": {"name": "Ama Mensah", "email": "ama.mensah@example.com", "phone": "(312) 555-0142",
+               "address": "100 W Example St, Chicago, IL 60601", "linkedin": "https://www.linkedin.com/in/ama-mensah-example"},
+  "experience": [
+    {"org": "Northwind Analytics", "location": "Chicago, IL", "roles": [{"title": "Senior Data Analyst", "dates": "Jun 2024 - Present",
+      "bullets": ["Built Power BI dashboards for the finance team."]}]},
+    {"org": "Contoso Bank", "location": "Accra, Ghana", "roles": [{"title": "Data Analyst", "dates": "Mar 2021 - May 2024",
+      "bullets": ["Ran SQL checks on daily loans."]}]},
+    {"org": "Fabrikam Ltd", "location": "Accra, Ghana", "roles": [{"title": "Business Analyst", "dates": "Jan 2019 - Feb 2021",
+      "bullets": ["Mapped order processes for three plants."]}]},
+    {"org": "Tailspin Research", "location": "Cape Coast, Ghana", "roles": [{"title": "Research Assistant", "dates": "Aug 2017 - Dec 2018",
+      "bullets": ["Cleaned survey data in Stata."]}]}
+  ],
+  "education": [
+    {"school": "DePaul University", "degree": "MBA - Business Analytics (STEM)", "field": "Business Analytics", "date": "Sep 2024 - Dec 2025", "location": "Chicago, IL"},
+    {"school": "University of Cape Coast", "degree": "Bachelor of Arts in Economics and Sociology", "field": "Economics and Sociology", "date": "Aug 2013 - Jun 2017", "location": "Cape Coast, Ghana"}
+  ],
+  "answers": {"work_auth_us": "Yes", "needs_sponsorship": "Yes", "visa": "F-1 OPT", "citizenship": "Ghana",
+              "veteran": "I am not a protected veteran", "disability": "No", "gender": "Male",
+              "hispanic": "No", "race": "Black or African American", "over_18": "Yes", "willing_to_relocate": "Yes"}
+}

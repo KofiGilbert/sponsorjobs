@@ -1,0 +1,125 @@
+{
+  "ok": true,
+  "loaded": true,
+  "fields": {
+    "name": "Ama Mensah",
+    "first_name": "Ama",
+    "last_name": "Mensah",
+    "email": "ama.mensah@example.com",
+    "phone": "3125550142",
+    "address": "100 W Example St, Chicago, IL 60601",
+    "street": "100 W Example St",
+    "city": "Chicago",
+    "state": "IL",
+    "zip": "60601",
+    "linkedin": "https://www.linkedin.com/in/ama-mensah-example"
+  },
+  "screening": {
+    "work_auth_us": "Yes",
+    "work_authorized": "Yes",
+    "needs_sponsorship": "Yes",
+    "over_18": "Yes",
+    "willing_to_relocate": "Yes"
+  },
+  "answers": {},
+  "history": [
+    {
+      "title": "Senior Data Analyst",
+      "company": "Northwind Analytics",
+      "location": "Chicago, IL",
+      "start": {
+        "m": 6,
+        "y": 2024
+      },
+      "end": null,
+      "current": true,
+      "description": "Built Power BI dashboards for the finance team."
+    },
+    {
+      "title": "Data Analyst",
+      "company": "Contoso Bank",
+      "location": "Accra, Ghana",
+      "start": {
+        "m": 3,
+        "y": 2021
+      },
+      "end": {
+        "m": 5,
+        "y": 2024
+      },
+      "current": false,
+      "description": "Ran SQL checks on daily loans."
+    },
+    {
+      "title": "Business Analyst",
+      "company": "Fabrikam Ltd",
+      "location": "Accra, Ghana",
+      "start": {
+        "m": 1,
+        "y": 2019
+      },
+      "end": {
+        "m": 2,
+        "y": 2021
+      },
+      "current": false,
+      "description": "Mapped order processes for three plants."
+    },
+    {
+      "title": "Research Assistant",
+      "company": "Tailspin Research",
+      "location": "Cape Coast, Ghana",
+      "start": {
+        "m": 8,
+        "y": 2017
+      },
+      "end": {
+        "m": 12,
+        "y": 2018
+      },
+      "current": false,
+      "description": "Cleaned survey data in Stata."
+    }
+  ],
+  "education": [
+    {
+      "school": "DePaul University",
+      "degree": "MBA - Business Analytics (STEM)",
+      "level": "masters",
+      "field": "Business Analytics",
+      "start": {
+        "m": 9,
+        "y": 2024
+      },
+      "end": {
+        "m": 12,
+        "y": 2025
+      },
+      "current": false
+    },
+    {
+      "school": "University of Cape Coast",
+      "degree": "Bachelor of Arts in Economics and Sociology",
+      "level": "bachelors",
+      "field": "Economics and Sociology",
+      "start": {
+        "m": 8,
+        "y": 2013
+      },
+      "end": {
+        "m": 6,
+        "y": 2017
+      },
+      "current": false
+    }
+  ],
+  "skills": [],
+  "languages": [
+    {
+      "language": "English",
+      "fluent": true
+    }
+  ],
+  "eeo_decline": false,
+  "other_emails": []
+}
