@@ -2366,9 +2366,10 @@ function createAgent(deps) {
     // (2026-12-02) After Autofill, what is left is the person's: the run ends at once and Autofill's
     // own end names it (main.js guideEnd: the needs line with Previous / Next / Done, the pointer
     // on the field). Never the agent's own ask with "Skip this job", never a press on Next.
-    const handBack = async (why) => {
+    const handBack = async (why, keep) => {
       // any list a step opened is closed first: the person gets the page as a person left it
-      try { if (wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
+      // (never while the person is working on it: their own open list stays theirs)
+      try { if (!keep && wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
       catch (e) { /* the hand-back goes on */ }
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
@@ -2376,6 +2377,11 @@ function createAgent(deps) {
       return finish({ ok: false, reason: "needs-you", handed: true, steps: history.length }, true);
     };
     const stopped = (reason, message, extra) => {
+      if (reason === "stopped" && st.stopWhy === "page-gone") {
+        feed.close();
+        dlog("the page is gone (the person moved on or submitted): the run ends quietly");
+        return finish({ ok: false, reason: "page-gone", steps: history.length });
+      }
       if (reason !== "stopped") {
         const t = reason === "needs-answers" ? "asked_person" : /no-upload|no-page|ai-unavailable|stalled/.test(reason) ? "site_error" : "other";
         logStop(t, { reason: lastEval || reason });
@@ -3509,6 +3515,20 @@ function createAgent(deps) {
             curV = v;
           }
         }
+        // (2026-12-03, Mass General Brigham: "checking its answers was taking too much time") after
+        // Autofill, a Review step that only shows what was entered is the person's to read: no
+        // model step, no check of its own; it is ready to submit at once
+        if (opts.finish && !forced && !quiet) {
+          const t0 = Date.now();
+          let rv = null;
+          try { rv = await guard(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.reviewReadOnly ? window.TailorAutofill.reviewReadOnly() : null", true), 3000, "review"); }
+          catch (e) { if (e && e.stopped) throw e; rv = null; }
+          if (rv && rv.review) {
+            dlog("step " + step + " a read-only review page (" + (rv.name || rv.button || "") + "): ready, read in " + (Date.now() - t0) + "ms");
+            feed.push("check", "Checked", "the review page: nothing left to fill", { state: "done" });
+            return handOver(recordId, wc, url, opts, step, terms.accepted, v.text, terms.criticIssues || [], terms);
+          }
+        }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
         // and a dialog can open a beat after the click (never a model step on a sign-in wall).
         if (only && !forced && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
@@ -4185,6 +4205,26 @@ function createAgent(deps) {
           // with "How did you hear" empty), and the person's ones end the run. Apply for me and Auto
           // keep their rule (once a page; what is left for the person never holds it: the page
           // decides, and the questions are asked together at the end).
+          // (2026-12-03, Mass General Brigham: the person went Back from Review to correct My
+          // Experience, and Save and Continue was pressed while they typed) a button that moves on is
+          // never pressed while the person is working on the page: their keys or presses in the
+          // last few seconds, or the caret in a box they put it in. It waits for them to stop; still
+          // busy, the page is theirs.
+          if (a.op === "click" && !v.frameOf.has(a.index) && deps.personActive && NEXT_RE.test(lineName(viewLine(v.text, a.index)))) {
+            const name = lineName(viewLine(v.text, a.index));
+            let p = await deps.personActive(wc);
+            for (let t0 = Date.now(); p && p.active && !st.stop && Date.now() - t0 < PERSON_WAIT_MS; ) {
+              await delay(PERSON_POLL_MS);
+              p = await deps.personActive(wc);
+            }
+            if (st.stop) return { ok: false, reason: "stopped" };
+            if (p && p.active) {
+              hashes.pop();
+              results.push("held: the person is working on this page");
+              dlog("step " + step + " held " + name + ": the person is working on the page (" + (p.why || "?") + ")");
+              return handBack("You're working on this page. Press " + name + " when you're ready.", true);
+            }
+          }
           const strict = !!opts.finish && !quiet;
           if (a.op === "click" && !v.frameOf.has(a.index) && (strict || !checkedPages.has(pageHash))) {
             const name = lineName(viewLine(v.text, a.index));
@@ -4805,7 +4845,9 @@ function createAgent(deps) {
     return { ok: true, submitted: true, confirmed };
   }
 
-  function stop() { if (current) current.stop = true; if (batchOn) batchOn.stop = true; }
+  // ``why`` "page-gone" (main.js watchWork: the person moved the page on, or submitted): the run
+  // ends without a word of its own; the app is told by the shell
+  function stop(why) { if (current) { current.stop = true; current.stopWhy = why || ""; } if (batchOn) batchOn.stop = true; }
   // The bar's Next during the guided ask: on to the next field, this one stays flagged.
   function guideNext() {
     if (current && current.guide) {
@@ -5110,6 +5152,8 @@ function socialRefused(label, viewText) {
 const TOOL_OPS = new Set(["read_page", "find", "inspect", "list_options", "read_errors", "screenshot", "wait_for", "back", "reload", "reopen_job"]);
 // A click that moves on to the next page: the page check runs before it, once per page.
 const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|save)$/i;
+const PERSON_WAIT_MS = Number(process.env.SJ_PERSON_WAIT_MS) || 20000;   // how long a Next waits for the person to stop working on the page
+const PERSON_POLL_MS = Number(process.env.SJ_PERSON_POLL_MS) || 1000;
 // How many failed picks on one list on one page before it is the person's (the brain's own).
 const FIELD_TRIES = 2;
 // The question of the list a select or type acts on ("" for any other action or element).

@@ -1808,8 +1808,24 @@
     try { sayNow(null); } catch { /* the bar is optional */ }
     return ++FILL_RUN;
   }
+  // (2026-12-03, Mass General Brigham) the page the app was working on is gone: the person moved
+  // on, or the site confirmed the application. The run's trail and its needs line end, the Orb
+  // stops typing now (no linger: his computer goes away), and on the confirmation page he
+  // celebrates once and what waits on the person is read again (the job just sent drops out).
+  function pageGone(info) {
+    AGENT_LIVE = false; TRAIL_CLOSED = true; GUIDE_MSG = null; NEEDS_N = 0;
+    if (WATCH_FILL) { WATCH_FILL = false; clearTimeout(WATCH_FILL_T); }
+    if (FILL_TRAIL) FILL_TRAIL.reset();
+    if (typeof window.orbFillStop === "function") window.orbFillStop();
+    if (info && info.submitted) {
+      say({ line: T("fill.submittedOnly", "Submitted") });
+      if (typeof window.orbSubmitted === "function") window.orbSubmitted();
+    } else {
+      try { sayNow(null); } catch { /* the bar is optional */ }
+    }
+  }
   function guideSay(r) {
-    if (r && (r.stale || r.reason === "superseded")) return;    // an earlier run's late answer
+    if (r && (r.stale || r.reason === "superseded" || r.reason === "page-gone")) return;    // an earlier run's late answer, or a page that went
     TRAIL_CLOSED = true; AGENT_LIVE = false;
     if (!r || r.reason === "email-step") return;      // the email-first step said its own line
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
@@ -2059,6 +2075,10 @@
       if (!info || !info.message) return;
       // Auto mode works out of sight: no bar, no Browser tab, no chat line. The lists refresh.
       if (info.quiet) { aaAutoQuiet(info); return; }
+      // (2026-12-03, Mass General Brigham: the Orb still typing on "Application Submitted") the page
+      // the app was working on is gone (the person moved on, or submitted): the work on it is over,
+      // the Orb puts his computer away at once, and that page's needs go with it
+      if (info.page_gone) { pageGone(info); return; }
       // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
       if (info.trail) { trailOn(info); return; }
       if (info.agent) {
@@ -2237,7 +2257,8 @@
       try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
       GUIDE_MSG = null;                  // any submit ends every run state: no needs-you line comes back
       say({ line: info && info.matched ? T("fill.submitted", "Submitted. Marked as applied") : T("fill.submittedOnly", "Submitted") });
-      orbCelebrate();                    // (2026-11-27) the Orb hops once for the site's own confirmation
+      if (typeof window.orbFillStop === "function") window.orbFillStop();   // (2026-12-03) the typing is over
+      if (typeof window.orbSubmitted === "function") window.orbSubmitted(); else orbCelebrate();   // (2026-11-27) the Orb hops once for the site's own confirmation
       orbConfetti("submitted");          // and a short burst over the window (bigger on a milestone)
       setTimeout(() => { const b = $("#bbFill"); if (b && /Submitted/.test(b.textContent || "")) say(null); }, 5000);
       const note = $("#pkgAssistNote");
@@ -17574,6 +17595,15 @@
   function orbFillHold() { if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
   window.orbFilling = orbFilling;
   window.orbFillHold = orbFillHold;
+  // (2026-12-03) the page he was filling is gone: he stops typing now, never lingering at it
+  window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };
+  // the site's confirmation: one hop, and what waits on the person read again now (the job just
+  // sent is no longer "ready" or "did you send it?"); once more a moment later, when the Tracker
+  // has it as Applied
+  window.orbSubmitted = () => {
+    orbCelebrate();
+    if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
+  };
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();

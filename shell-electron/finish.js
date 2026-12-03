@@ -80,4 +80,26 @@ function notePlanned(seen, fields) {
   return s;
 }
 
-module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK, sameWords };
+// (2026-12-03, Mass General Brigham: the person pressed Back from Review to put My Experience right;
+// the page watch filled it again and the agent pressed Save and Continue while they typed) the page
+// watch fills a new page by itself only when the run is moving FORWARD onto a page it has not been
+// on. A page of the form is its step and name where the form numbers its steps (Workday), else its
+// questions.
+function watchPageKey(s) {
+  if (s && Number(s.step) > 0) return "step:" + Number(s.step) + ":" + String(s.page_name || "").toLowerCase();
+  return "labels:" + ((s && s.labels) || []).slice().sort().join("|");
+}
+// st: { visited: Set, maxStep }, s: the new page's signature, ready: the run reached Review.
+// Returns "" (fill it) or why not: "back" (the step went down: the person's correction), "visited"
+// (a page this run was on: the person's), "ready" (the run is over until the person's Autofill).
+// Remembers the page and the furthest step.
+function watchSkip(st, s, ready) {
+  const key = watchPageKey(s);
+  const step = Number(s && s.step) || 0;
+  const back = step > 0 && st.maxStep > 0 && step < st.maxStep;
+  if (step > (st.maxStep || 0)) st.maxStep = step;
+  const why = ready ? "ready" : back ? "back" : st.visited.has(key) ? "visited" : "";
+  st.visited.add(key);
+  return why;
+}
+module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK, sameWords, watchPageKey, watchSkip };

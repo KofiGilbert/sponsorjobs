@@ -2294,6 +2294,46 @@ function qsaSafe(sel, root) {
     // the person's (or the agent's real) typing changes the form: an empty list may have filled
     document.addEventListener("change", (e) => { if (e && e.isTrusted) _gen++; }, true);
   } catch (e) { /* no document events (a test DOM) */ }
+  // (2026-12-03, Mass General Brigham: the person went Back from Review to correct a field and the
+  // finishing agent pressed Save and Continue while they typed) the person's own keys and presses
+  // in the pane, newest last. The shell's real input (CDP) is trusted too, so the shell passes the
+  // times of its own input and personActive keeps only the presses that are not the app's.
+  const _personEvs = [];
+  try {
+    for (const ty of ["keydown", "pointerdown"]) {
+      document.addEventListener(ty, (e) => {
+        if (!e || !e.isTrusted) return;
+        _personEvs.push({ t: Date.now(), el: e.target || null, k: ty });
+        if (_personEvs.length > 40) _personEvs.shift();
+      }, true);
+    }
+  } catch (e) { /* no document events (a test DOM) */ }
+  function editableBox(a) {
+    if (!a || a === document.body) return false;
+    const tag = tagOf(a);
+    if (tag === "TEXTAREA" || a.isContentEditable) return !a.disabled && !a.readOnly;
+    if (tag !== "INPUT") return false;
+    const ty = String(a.type || "text").toLowerCase();
+    return !/^(button|submit|reset|checkbox|radio|file|image|hidden|range|color)$/.test(ty) && !a.disabled && !a.readOnly;
+  }
+  // {active, why}: the person pressed a key or the mouse in the pane in the last `recentMs`, or the
+  // caret is in a box they put it in themselves (within `focusMs`). `appTimes` are the shell's own
+  // input times; a page event within `slackMs` of one is the app's, never the person's.
+  function personActive(appTimes, opts) {
+    const o = opts || {};
+    const now = Date.now(), recentMs = o.recentMs || 5000, focusMs = o.focusMs || 120000, slackMs = o.slackMs || 600;
+    const app = (Array.isArray(appTimes) ? appTimes : []).map(Number).filter((x) => x > 0);
+    const theirs = _personEvs.filter((ev) => !app.some((t) => Math.abs(ev.t - t) <= slackMs));
+    if (!theirs.length) return { active: false, why: "" };
+    const last = theirs[theirs.length - 1];
+    if (now - last.t <= recentMs) return { active: true, why: last.k === "keydown" ? "typing" : "pressing" };
+    const a = deepActive();
+    if (editableBox(a)) {
+      const mine = theirs.filter((ev) => ev.el && (ev.el === a || (ev.el.contains && ev.el.contains(a)) || (a.contains && a.contains(ev.el))));
+      if (mine.length && now - mine[mine.length - 1].t <= focusMs) return { active: true, why: "in-box" };
+    }
+    return { active: false, why: "" };
+  }
   function openCount(el) { return _opened.get(el) || 0; }
   function openCounts() {
     return comboboxes().map((el) => ({ label: widgetLabel(el), n: openCount(el) }));
@@ -3990,6 +4030,14 @@ function qsaSafe(sel, root) {
     const s = qsaDeep("[data-automation-id='progressBarActiveStep'] [data-automation-id='progressBarStepLabel'], [data-automation-id='progressBarActiveStep']")
       .map((n) => sectionWords(stepName(n.textContent))).find(Boolean);
     return s || "";
+  }
+  // The form's step number from its progress bar ("current step 3 of 6"), else 0.
+  function stepNumber() {
+    for (const n of qsaDeep("[data-automation-id='progressBarActiveStep'], [aria-current='step']")) {
+      const m = String(n.textContent || "").replace(/\s+/g, " ").match(/(?:current\s*)?step\s*(\d+)\s*(?:of|\/)\s*\d+/i);
+      if (m) return Number(m[1]) || 0;
+    }
+    return 0;
   }
 
   // ---- (2026-12-03) Workday's prompts and select buttons, the deterministic way ------------------
@@ -6997,6 +7045,31 @@ function qsaSafe(sel, root) {
     if (!b) { const w = nextWordsAny(); return w ? { kind: "next", words: w } : { kind: "", words: "" }; }
     return { kind: b.kind, words: b.words };
   }
+  // (2026-12-03, Mass General Brigham: "checking its answers was taking too much time" on Workday's
+  // Review step) a page that only shows what was entered: no box, list, choice or file to answer,
+  // and the site's final Submit (or a step named Review / Summary). Nothing on it is the app's to
+  // check: the person reads it and presses Submit. {review, boxes, button, name}
+  function reviewReadOnly() {
+    const sel = "input, select, textarea, [contenteditable='true'], [role='textbox'], [role='combobox'], [role='radio'], [role='checkbox'], button[aria-haspopup='listbox']";
+    const boxes = qsaDeep(sel).filter((el) => {
+      if (!boxShown(el) || el.disabled) return false;
+      if (tagOf(el) === "INPUT" && /^(hidden|submit|button|reset|image)$/i.test(el.type || "")) return false;
+      if (el.closest && el.closest("header, nav, [role='banner'], [role='navigation'], [role='search']")) return false;
+      return true;
+    }).length;
+    let bk = { kind: "", words: "" };
+    try { bk = pageButtonKind(); } catch (e) { bk = { kind: "", words: "" }; }
+    const name = pageName();
+    const review = boxes === 0 && (bk.kind === "submit" || /\b(review|summary)\b/i.test(name));
+    return { review, boxes, button: bk.words || "", name };
+  }
+  // (2026-12-03) the page the app is working on, read cheaply: its address, its step, and whether
+  // it is the site's "application received" page (a run on a page that is gone ends at once)
+  function pageProbe() {
+    let success = false;
+    try { success = !!detectSuccess(); } catch (e) { success = false; }
+    return { url: hereUrl(), step: stepNumber(), name: pageName(), success };
+  }
   async function allDone() {
     try { await tidyMenus(); } catch (e) { /* fine */ }
     // (2026-12-02) a page in the middle of the form: its own Next by name, never "Press Submit"
@@ -7471,6 +7544,8 @@ function qsaSafe(sel, root) {
                blocker: pageBlocker(), success: !!detectSuccess(), url: hereUrl(),
                // (2026-12-03, Mass General Brigham) a password box on the page: a sign-in or an account
                password: qsaDeep("input[type='password']").some((x) => boxShown(x)),
+               // the form's step ("current step 3 of 6") and its name: going Back is the step going down
+               step: stepNumber(), page_name: pageName(),
                cross_frames: crossOriginFrames() };
     });
   }
@@ -7534,7 +7609,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

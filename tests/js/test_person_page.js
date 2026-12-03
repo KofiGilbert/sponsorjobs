@@ -1,0 +1,112 @@
+// The page's side of the person's turn (2026-12-03, Mass General Brigham on Workday), in real
+// headless Chromium with real keys and presses (Playwright's, as trusted as the person's):
+//   personActive: the person's own keys or presses in the last 5 s, or the caret in a box they put
+//     it in; the app's own presses (their times passed in) never count as the person's;
+//   stepNumber / pageProbe: Workday's "current step 3 of 5", the confirmation page;
+//   reviewReadOnly: a Review step with no box to answer is read only; a step with boxes is not.
+// Run by tests/test_person_turn.py.
+"use strict";
+const path = require("path"), fs = require("fs");
+const ROOT = path.join(__dirname, "..", "..");
+function findPlaywright() {
+  for (const c of [process.env.SJ_PLAYWRIGHT_DIR, path.join(ROOT, "shell-electron", "node_modules", "playwright"),
+                   path.join(process.env.HOME || "", "sponsorjobs", "shell-electron", "node_modules", "playwright")]) {
+    if (c && fs.existsSync(path.join(c, "package.json"))) return require(c);
+  }
+  throw new Error("playwright not found (shell-electron devDependency)");
+}
+const { chromium } = findPlaywright();
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const assert = (c, m) => { if (!c) throw new Error(m); };
+
+const STEP = (n, name) => `<ol><li data-automation-id="progressBarActiveStep"><span>current step ${n} of 5</span><span data-automation-id="progressBarStepLabel">${name}</span></li></ol>`;
+const EXPERIENCE = `<!doctype html><html><body>${STEP(3, "My Experience")}
+  <h2>My Experience</h2>
+  <div data-automation-id="formField-jobTitle"><label for="t">Job Title</label><input id="t" value="Product and Operations Analyst"></div>
+  <div data-automation-id="formField-company"><label for="c">Company</label><input id="c" value="Viva Technologies Ghana"></div>
+  <p id="txt">Some words to click on</p>
+  <button data-automation-id="pageFooterNextButton">Save and Continue</button></body></html>`;
+const REVIEW = `<!doctype html><html><body>${STEP(5, "Review")}
+  <h2>Review</h2><h3>My Experience</h3><div>Job Title</div><div>Product and Operations Analyst</div>
+  <button data-automation-id="pageFooterNextButton">Submit</button></body></html>`;
+const DONE = `<!doctype html><html><body><h1>Application Submitted</h1><p>Thank you for applying. We have received your application.</p></body></html>`;
+
+let browser;
+async function open(html) {
+  const p = await browser.newPage({ viewport: { width: 1000, height: 800 } });
+  await p.setContent(html);
+  await p.evaluate(CORE);
+  return p;
+}
+const center = async (p, sel) => { const b = await p.locator(sel).boundingBox(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; };
+const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.personActive(a, oo), [app || [], o || {}]);
+
+(async () => {
+  browser = await chromium.launch({ headless: true });
+  try {
+    // ---- personActive -----------------------------------------------------------------------------
+    {
+      const p = await open(EXPERIENCE);
+      let a = await active(p);
+      assert(!a.active, "nobody yet " + JSON.stringify(a));
+      // the app's own press (its time passed in, as the shell's debugger marks it): never the person's
+      const t0 = await p.evaluate(() => Date.now());
+      const at = await center(p, "#txt");
+      await p.mouse.click(at.x, at.y);
+      const t1 = await p.evaluate(() => Date.now());
+      a = await active(p, [t0, t1]);
+      assert(!a.active, "the app's own press is not the person " + JSON.stringify(a));
+      // the person's press on the page: theirs for the next 5 s
+      a = await active(p, []);
+      assert(a.active && a.why === "pressing", "the person's press " + JSON.stringify(a));
+      a = await active(p, [], { recentMs: 1 });
+      await new Promise((r) => setTimeout(r, 5));
+      a = await active(p, [], { recentMs: 1 });
+      assert(!a.active, "a press long ago, the caret in no box: not working on it " + JSON.stringify(a));
+      // they click into the title box and type: typing; then, after a pause, the caret in their box still counts
+      const tb = await center(p, "#t");
+      await p.mouse.click(tb.x, tb.y);
+      await p.keyboard.type("x");
+      a = await active(p, []);
+      assert(a.active && a.why === "typing", "typing " + JSON.stringify(a));
+      await new Promise((r) => setTimeout(r, 5));
+      a = await active(p, [], { recentMs: 1 });
+      assert(a.active && a.why === "in-box", "the caret in the box they put it in " + JSON.stringify(a));
+      // the app put the caret in a box (its own press): not the person's box
+      const p2 = await open(EXPERIENCE);
+      const s0 = await p2.evaluate(() => Date.now());
+      const cb = await center(p2, "#c");
+      await p2.mouse.click(cb.x, cb.y);
+      await p2.keyboard.type("y");
+      const s1 = await p2.evaluate(() => Date.now());
+      await new Promise((r) => setTimeout(r, 5));
+      a = await active(p2, [s0, s1], { recentMs: 1 });
+      assert(!a.active, "a box the app typed in is not the person's " + JSON.stringify(a));
+      // stepNumber / reviewReadOnly / pageProbe on a step with boxes
+      assert(await p.evaluate(() => window.TailorAutofill.stepNumber()) === 3, "step 3");
+      const rv = await p.evaluate(() => window.TailorAutofill.reviewReadOnly());
+      assert(!rv.review && rv.boxes >= 2, "My Experience is not read only " + JSON.stringify(rv));
+      const pr = await p.evaluate(() => window.TailorAutofill.pageProbe());
+      assert(pr.step === 3 && !pr.success, "the probe " + JSON.stringify(pr));
+      await p.close(); await p2.close();
+    }
+    // ---- Review: read only ------------------------------------------------------------------------
+    {
+      const p = await open(REVIEW);
+      const t0 = Date.now();
+      const rv = await p.evaluate(() => window.TailorAutofill.reviewReadOnly());
+      assert(rv.review && rv.boxes === 0, "Review is read only " + JSON.stringify(rv));
+      assert(Date.now() - t0 < 2000, "read in under 2 s");
+      assert(await p.evaluate(() => window.TailorAutofill.stepNumber()) === 5, "step 5");
+      await p.close();
+    }
+    // ---- the confirmation page --------------------------------------------------------------------
+    {
+      const p = await open(DONE);
+      const pr = await p.evaluate(() => window.TailorAutofill.pageProbe());
+      assert(pr.success, "Application Submitted is the site's confirmation " + JSON.stringify(pr));
+      await p.close();
+    }
+  } finally { await browser.close(); }
+  console.log("ok");
+})().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; });
