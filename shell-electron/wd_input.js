@@ -163,6 +163,10 @@ function closestByWords(labels, want, context) {
   const NOISE = new Set(["and", "the", "for", "with", "stem", "studies", "general", "other"]);
   const words = (t) => canon(t).split(" ").map((w) => ABBR_WORDS[w] || w).join(" ").split(" ")
     .filter((w) => w.length >= 3 && !NOISE.has(w) && !GENERIC.has(w));
+  // a label made only of the answer's own words ("Analytics" of "Business Analytics") first
+  const own = new Set(words(want));
+  const inside = (labels || []).filter((l) => words(l).length && words(l).every((w) => own.has(w)));
+  if (inside.length === 1) return inside[0];
   const target = new Set(words(want + " " + (context || "")));
   let best = "", top = 0, tie = false;
   for (const l of labels || []) {
@@ -392,9 +396,16 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       if (m && labels.includes(m)) return { label: m, how: "meaning" };
     }
     // 4. the model: ONE of the labels shown, refused otherwise
-    if (o.pick && !po.noModel && left() > 2500) {
+    // (2026-12-03, Mass General Brigham: a Bachelor of Arts got "Master's Degree" from the plan, which
+    // answers a "Degree" question with the person's HIGHEST degree) an entry's own degree is never
+    // the plan's to pick, and no pick may change a degree's level
+    const wantLevel = await drv.js(`window.TailorAutofill.degreeLevelOf(${q(want)})`);
+    if (o.pick && !po.noModel && kind !== "degree" && left() > 2500) {
       let p = "";
       try { p = String((await o.pick(question, labels, { sofar: pressed.slice(), want, context: po.context || intent.context || "" })) || ""); } catch (e) { p = ""; }
+      if (p && labels.includes(p) && wantLevel && (await drv.js(`window.TailorAutofill.degreeLevelOf(${q(p)})`)) !== wantLevel) {
+        log("prompt " + tag + ": the plan's “" + p + "” is another degree level; refused"); p = "";
+      }
       if (p && labels.includes(p)) return { label: p, how: "model" };
       if (p) log("prompt " + tag + ": the model named a choice that is not shown; refused");
     }
@@ -438,11 +449,13 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     for (const term of order) {
       if (left() < 2500 || !alive()) break;
       const single = words.some((w) => canon(w) === canon(term)) && !terms.some((t) => canon(t) === canon(term));
-      const found = await searchIn(drv, R, term, { log, gap, alive });
+      const found = await searchIn(drv, R, term, { log, gap, alive, fullSize });
       if (!found) continue;
       if (found.picked) {
-        // the site took its one result by itself: kept only when it IS the answer
-        if (!single && (await means(found.picked))) {
+        // the site took its one result by itself: kept only when it IS the answer (or, from one word
+        // searched alone, a choice made only of the answer's own words: "Analytics" of "Business Analytics")
+        const inside = (x) => canon(x).split(" ").filter(Boolean).every((w) => canon(target).split(" ").includes(w));
+        if ((!single && (await means(found.picked))) || (single && found.picked.length === 1 && inside(found.picked[0]))) {
           await closeList(drv, R);
           log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "”");
           return { ok: true, picked: found.picked, path: [found.picked[found.picked.length - 1]], how: "search" };
@@ -454,7 +467,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       }
       // an unfiltered list: nothing found
       const matched = found.rows.filter((r) => holds1(r.label, term));
-      if ((fullSize && found.setsize && found.setsize >= fullSize) || !matched.length) {
+      if (found.unfiltered || !matched.length) {
         log("prompt " + tag + ": searched “" + term + "”: the whole list came back, no match");
         continue;
       }
@@ -539,6 +552,12 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
 // wdRows) | null
 async function searchIn(drv, R, text, o) {
   o = o || {};
+  // (2026-12-03, Mass General Brigham: "DePaul" found 4 rows, read as "the whole list came back")
+  // results have arrived only when the list differs from the unsearched one: another size, or a row
+  // holding a word searched; the list is drawn anew 1 to 3 s after Enter, so up to 4 s is waited
+  const words = String(text).toLowerCase().split(/\s+/).filter((w) => w.length >= 3);
+  const arrived = (r) => r && r.ok && ((o.fullSize && r.setsize && r.setsize !== o.fullSize)
+    || r.rows.some((x) => words.some((w) => String(x.label).toLowerCase().includes(w))));
   const log = o.log || (() => {});
   const gap = o.gap || 300;
   if (!text) return null;
@@ -587,24 +606,27 @@ async function searchIn(drv, R, text, o) {
   for (let k = 0; k < 5; k++) {
     await sleep(120);
     const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-    if (r && r.ok && r.key !== key0) {
+    if (r && r.ok && r.key !== key0 && arrived(r)) {
       await sleep(150);
       const r2 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
       if (r2 && r2.ok && r2.key === r.key) return r2;
     }
   }
   await drv.key("Enter");                                              // the search itself
+  let lastRows = null;
   for (let k = 0; k < 34; k++) {
     await sleep(120);
     const p = (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
     if (p.length && p.join("|") !== pills0) { await sleep(300); return { picked: (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || p }; }
     const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-    if (r && r.ok && r.key !== key0) {
+    if (r && r.ok) lastRows = r;
+    if (arrived(r)) {
       await sleep(150);
       const r2 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-      if (r2 && r2.ok && r2.key === r.key) return r2;                    // two reads agree
+      if (arrived(r2) && r2.key === r.key) return r2;                    // two reads agree
     }
   }
+  if (lastRows) return Object.assign({}, lastRows, { unfiltered: true });   // only the unsearched list
   log("prompt search: “" + text + "” showed nothing");
   return null;
 }

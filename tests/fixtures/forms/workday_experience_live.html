@@ -173,6 +173,8 @@
             window.fx.rerenders = (window.fx.rerenders || 0) + 1;
           }, 0);
         }
+        // (?slowsearch=1, Mass General Brigham live) the list goes while the person types
+        if (qs.get("slowsearch") === "1" && o.search === "enter") close();
         if (o.search !== "type") return;
         clearTimeout(deb);
         deb = setTimeout(() => { const t = input.value.trim(); draw(t ? results(t) : o.tree, ""); }, 250);
@@ -186,7 +188,15 @@
             const r = allWords(t);
             window.fx.searches = (window.fx.searches || []).concat([[msid, t, r.length]]);
             // (?gartnerfields=1, live) a search with no match shows the WHOLE list again
-            if (r.length === 1) pick(r[0].label); else draw(r.length || !o.noMatchAll ? r : o.tree, "");
+            const show = () => { if (r.length === 1) pick(r[0].label); else draw(r.length || !o.noMatchAll ? r : o.tree, ""); };
+            // (?slowsearch=1, Mass General Brigham live) the whole list is drawn again at once, the
+            // results only about 2 s later
+            if (qs.get("slowsearch") === "1") {
+              draw(o.tree, "");
+              // drawn again at another place of the whole list (its rows are not the ones first shown)
+              const lb = st.pop && st.pop.querySelector("[data-automation-id='activeListContainer']"); if (lb) lb.scrollTop = 600;
+              setTimeout(show, 2000);
+            } else show();
             return;
           }
           // the trap: Enter or Tab takes the list's FIRST answer row
@@ -402,6 +412,7 @@
   const SCHOOLS = [];
   // a long list whose first rows are not the answer (the answer has to be searched for)
   for (let i = 0; i < 110; i++) SCHOOLS.push("Aalto Example College " + String(i + 1).padStart(3, "0"));
+  if (qs.get("slowsearch") === "1") SCHOOLS.push("DePaul Hospital School of Nursing", "DePaul Medical Center Radiology");
   SCHOOLS.push("DePaul University", "DePauw University", "University of Cape Coast", "University of Ghana", "Cape Cod Community College");
   SCHOOLS.sort();
   const GARTNER_FIELDS = qs.get("gartnerfields") === "1";

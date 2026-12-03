@@ -496,6 +496,34 @@ test("State by its postal code: 'IL' is Illinois on Workday's 61-row list (Mass 
   await p.close();
 });
 
+test("Mass General Brigham's search (the whole list drawn again at once, the results 2 s after Enter): the results are waited for, never 'the whole list came back'", async () => {
+  const p = await open("?slowsearch=1");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SCHOOL), { want: "DePaul University", question: "School or University", kind: "school" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq((await state(p)).edus[0].school, "DePaul University", "picked from the four results");
+  assert(!logs.some((l) => /whole list came back/.test(l)), "never mistaken for the whole list\n" + logs.join("\n"));
+  await p.close();
+});
+
+test("Mass General Brigham's Degree: a Bachelor of Arts is Bachelor's Degree (not Undergraduate Certificate), and a plan's Master's Degree is refused", async () => {
+  const L = ["Select One", "Some High School Completed", "Advanced Level", "High School Diploma or Equivalent", "Trade/Technical/Vocational Diploma",
+             "Associate's Degree", "Bachelor's Degree", "Undergraduate Certificate", "Graduate Certificate", "Graduate Diploma", "Master's Degree",
+             "Doctor of Education", "Doctorate", "Other Certificate/Diploma"];
+  const p = await blank(`<div data-automation-id="formField-degree"><label for="dg">Degree*</label><button type="button" id="dg" aria-haspopup="listbox" aria-controls="dg-l">Select One</button></div>
+    <script>let o=null; const b=document.getElementById("dg"); b.addEventListener("click",()=>{ if(o){o.remove();o=null;return;}
+      o=document.createElement("ul"); o.setAttribute("role","listbox"); o.id="dg-l";
+      for (const t of ${JSON.stringify(L)}) { const li=document.createElement("li"); li.setAttribute("role","option"); li.textContent=t;
+        li.addEventListener("click",()=>{ b.textContent=t; o.remove(); o=null; }); o.appendChild(li); }
+      b.parentElement.appendChild(o); });</script>`);
+  eq(await p.evaluate(([L]) => window.TailorAutofill.wdChoose(L, "Bachelor of Arts in Economics and Sociology", {}), [L]), "Bachelor's Degree", "by its level, the degree itself");
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, "#dg"), { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" },
+    { pick: async () => "Master's Degree" });
+  assert(r.ok, JSON.stringify(r));
+  eq(await p.evaluate(() => document.getElementById("dg").textContent), "Bachelor's Degree", "never the highest degree");
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

@@ -4363,7 +4363,14 @@ function qsaSafe(sel, root) {
       const pre = L.filter((x) => canon(x).length >= 2 && cw.startsWith(canon(x) + " ")).sort((a, b) => canon(b).length - canon(a).length);
       if (pre.length) return pre[0];
       const lv = degreeLevelOf(w);
-      if (lv) { const hits = L.filter((x) => degreeLevelOf(x) === lv); if (hits.length === 1) return hits[0]; }
+      if (lv) {
+        const hits = L.filter((x) => degreeLevelOf(x) === lv);
+        if (hits.length === 1) return hits[0];
+        // (2026-12-03, Mass General Brigham: "Bachelor's Degree" and "Undergraduate Certificate" are
+        // both a bachelor's level by their words) the one naming the degree itself, never a certificate
+        const named = hits.filter((x) => /\b(bachelor|master|doctor|associate|ph\.?\s?d|mba|degree)/i.test(x) && !/certificate|diploma/i.test(x));
+        if (named.length === 1) return named[0];
+      }
       const mean = L.filter((x) => sameMeaning(x, w) && Math.min(canon(x).length, canon(w).length) >= 3);
       if (mean.length === 1) return mean[0];
       // the answer's words whole inside one label ("United States" in "United States of America (+1)")
