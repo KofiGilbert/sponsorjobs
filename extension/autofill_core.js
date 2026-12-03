@@ -132,6 +132,7 @@ function qsaSafe(sel, root) {
         if (d) continue;
         const src = norm(f.getAttribute && f.getAttribute("src"));
         if (/recaptcha|hcaptcha|captcha|turnstile|arkoselabs|challenges\.cloudflare/.test(src)) continue;
+        if (sidePanel(f)) continue;                      // a chat widget's frame, pinned beside the page
         const rect = f.getBoundingClientRect ? f.getBoundingClientRect() : {};
         if (rect.width > 40 && rect.height > 40) n++;
       }
@@ -527,6 +528,120 @@ function qsaSafe(sel, root) {
   // question on an application. On a job description page these are often the only inputs, and
   // a fill once typed the person's city into Amazon's job search. Never filled, never planned.
   const SITE_SEARCH_RE = /search (for )?jobs|job search|keyword|search by (title|keyword)|find (your next )?jobs?\b/i;
+  // ---- (2026-12-02, Chewy's job page) What is not the application: the site's widgets beside it --
+  // Kofi pressed Autofill on a job description page: it ended on "1 needs you: Enter Email
+  // address" (the "Get notified for similar jobs" box) and the pointer read the site's chat
+  // widget. Decided by the page's structure, never by a site's wording:
+  //   * a box inside the page's footer / aside landmarks, in a small group (a few boxes, no file);
+  //   * a box inside a panel pinned over the page that does not block it (not modal, off the
+  //     page's centre: a chat widget), holding one or two boxes and no file;
+  //   * on a job page (an Apply-to-start button outside any form, and only a few boxes on the
+  //     whole page, none a file): a small form (one or two boxes) with its OWN button that is not
+  //     an apply button (a job alert's Submit, a "Get Started").
+  // Such a box is never offered to the plan, never filled, never counted as needing the person.
+  const APPLY_START_RE = /^(apply|apply now|apply for (this )?(job|role|position)|apply online|start (your )?application|i'?m interested)$/i;
+  const SIDE_BTN_SEL = "button, input[type='submit'], input[type='button'], [role='button']";
+  const SIDE_FIELD_SEL = "input, textarea, select, [role='combobox'], [contenteditable='true']";
+  function sideWords(b) { return String((b && (b.innerText || b.value || b.getAttribute("aria-label"))) || "").replace(/\s+/g, " ").trim(); }
+  function sideBoxes(root) {
+    return qsaSafe(SIDE_FIELD_SEL, root).filter((el) => {
+      const t = String(el.getAttribute("type") || "").toLowerCase();
+      if (/^(hidden|submit|button|reset|image)$/.test(t)) return false;
+      if (t === "file") return true;
+      const r = el.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    });
+  }
+  const smallGroup = (root, most) => { const b = sideBoxes(root); return b.length <= most && !b.some((x) => /^file$/i.test(x.getAttribute("type") || "")); };
+  // the landmark or pinned panel ``el`` sits in, when it is beside the page (not the application)
+  function sidePanel(el) {
+    if (!el || !el.closest) return null;
+    const lm = el.closest("footer, aside, [role='contentinfo'], [role='complementary']");
+    if (lm) return lm;
+    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
+    for (let n = el, i = 0; n && n.nodeType === 1 && i < 40; i++) {
+      if (n === document.body || n === document.documentElement) break;
+      let pos = "";
+      try { pos = getComputedStyle(n).position; } catch (e) { pos = ""; }
+      if (pos === "fixed") {
+        if (n.getAttribute("aria-modal") === "true") return null;
+        try { if (n.tagName === "DIALOG" && n.matches(":modal")) return null; } catch (e) { /* old engine */ }
+        const r = n.getBoundingClientRect();
+        const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
+        return centre ? null : n;
+      }
+      n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
+    }
+    return null;
+  }
+  // the page's Apply-to-start button outside any form, and whether the page has only a few boxes
+  // (memoised for a moment: extractForm asks once per box)
+  let _jobSig = null;
+  function jobSignals() {
+    const now = Date.now();
+    if (_jobSig && now - _jobSig.at < 300) return _jobSig;
+    let start = null;
+    for (const b of qsaDeep("a, " + SIDE_BTN_SEL)) {
+      // the page's own Apply, in its content: never one inside a form, a menu or the footer
+      if (!APPLY_START_RE.test(sideWords(b)) || (b.closest && b.closest("form, header, nav, footer"))) continue;
+      const r = b.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0) { start = b; break; }
+    }
+    let few = false;
+    if (start) {
+      const boxes = [];
+      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !sidePanel(el)) boxes.push(el);
+      few = boxes.length <= 3 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
+    }
+    _jobSig = { at: now, start, few };
+    return _jobSig;
+  }
+  // the small group a box belongs to: its form, else the nearest wrapper that holds a button
+  function boxGroup(el) {
+    const f = el.form || (el.closest && el.closest("form"));
+    if (f) return f;
+    for (let n = el.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+      if (qsaSafe(SIDE_BTN_SEL, n).some((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; })) return n;
+    }
+    return null;
+  }
+  function sideForm(el) {
+    const sig = jobSignals();
+    if (!sig.start || !sig.few) return false;
+    const g = boxGroup(el);
+    if (!g || g.contains(sig.start) || !smallGroup(g, 2)) return false;
+    const btns = qsaSafe(SIDE_BTN_SEL, g).filter((b) => { const r = b.getBoundingClientRect(); return r.width > 0 && r.height > 0; });
+    // its own button moves an application on (Apply, Next, Continue): then it is a step of one
+    return btns.length > 0 && !btns.some((b) => /\bappl(y|ication)\b|^(next|continue)\b/i.test(sideWords(b)));
+  }
+  /** A box that belongs to a site widget beside the application, never to the application. */
+  function sideWidget(el) {
+    if (!el) return false;
+    const p = sidePanel(el);
+    if (p && smallGroup(p, p.matches && p.matches("footer, aside, [role='contentinfo'], [role='complementary']") ? 3 : 2)) return true;
+    return sideForm(el);
+  }
+  /** A button of such a widget (its Submit, its Send): never the page's Submit or Next. */
+  function sideButton(b) {
+    if (!b || !b.closest || APPLY_START_RE.test(sideWords(b))) return false;    // the page's own Apply
+    let g = b.form || b.closest("form");
+    if (!g) {
+      for (let n = b.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+        const k = sideBoxes(n).length;
+        if (k) { if (k <= 2) g = n; break; }                 // its own small group, never the whole page
+      }
+    }
+    if (!g) return !!sidePanel(b);
+    const boxes = sideBoxes(g);
+    return boxes.length > 0 && boxes.every(sideWidget);
+  }
+  /** A frame (by the shell's data-sj-frame tag) pinned beside the page or in its footer: a chat
+   * widget's frame, never walked or counted as the application's. */
+  function sideFrame(prefix) {
+    const f = qsaDeep("iframe[data-sj-frame], frame[data-sj-frame]").find((x) => x.getAttribute("data-sj-frame") === String(prefix));
+    return !!(f && sidePanel(f));
+  }
+
   function siteSearch(el) {
     if (!el || !el.closest) return false;
     if (el.closest('[role="search"], search, header, nav')) return true;
@@ -547,6 +662,9 @@ function qsaSafe(sel, root) {
   const PERSON_FIELD_RE = /e-?mail|phone|mobile|first name|last name|full name|legal name|\bname\b|resume|\bcv\b/i;
   function applicationForm() {
     return withRoots(() => {
+      // (2026-12-02, Chewy) a job page: its Apply button outside any form and no box of the
+      // application on it (only a job alert's, a chat's): not a form, whatever system runs the site
+      if (jobPageOnly()) return false;
       if (recipeFor()) return true;
       if (hasResumeUpload()) return true;
       // The page footer (a "get job alerts" email box, the site's language picker) is not an
@@ -561,6 +679,17 @@ function qsaSafe(sel, root) {
       if (fields.some((f) => ["radio", "select", "textarea", "file"].includes(f.type))) return true;
       return fields.filter((f) => f.type !== "checkbox").length >= 2;
     });
+  }
+  function jobPageOnly() {
+    if (!jobSignals().start) return false;
+    for (const r of searchRoots()) {
+      for (const el of sideBoxes(r)) {
+        if (el.closest("[role='search'], search, header, nav") || siteSearch(el)) continue;
+        if (/^file$/i.test(el.getAttribute("type") || "")) return false;
+        if (!sideWidget(el)) return false;
+      }
+    }
+    return true;
   }
   // The site's own button to start the application, for the "press Apply first" message.
   function applyButtonLabel() {
@@ -751,7 +880,7 @@ function qsaSafe(sel, root) {
   //   * an address box that holds ANOTHER part of the profile's address (County holding the
   //     street) gets its own part, or is emptied when the profile has none for it.
   // A box someone else's email belongs in (a referrer, a reference, a manager) is never touched.
-  const EMAIL_OTHER_RE = /referr|reference|recruiter|manager|supervisor|friend|emergency|employer|hiring|alternate|alternative|secondary|backup|colleague|contact person|parent|guardian|spouse|partner|invite|sponsor/;
+  const EMAIL_OTHER_RE = /referr|reference|recruiter|manager|supervisor|friend|emergency|employer|hiring|alternate|alternative|secondary|backup|colleague|contact person|parent|guardian|spouse|partner|invite|sponsor|\b(work|business|corporate|employee|office|former|previous|old) e-?mail|@[a-z0-9-]+\.[a-z]/;
   const PHONE_CODE_RE = /country\s*(phone|calling|dial(l)?ing)?\s*code|countryphonecode|phone\s*(country\s*)?code|phonecode|dial(l)?ing code|calling code/;
   // Most specific first, read from the box's own label before its name and id: Workday's ids all
   // start "address--" (address--postalCode, address--regionSubdivision1), so an id alone would
@@ -1346,7 +1475,42 @@ function qsaSafe(sel, root) {
   // pressed: a button or link worded as an upload, in the area of the question's words (or of the
   // resume's). Its centre in viewport pixels, for the shell's upload through the page's own file
   // chooser (shell-electron/chooser.js); null when there is none. Never a cover letter's.
-  const UPLOAD_BTN_RE = /^(?:upload|browse|attach)\b.{0,30}$|^(?:choose|select|add) (?:a |your )?(?:file|files|r[eé]sum[eé]|cv|document)\b|\b(?:upload|attach) (?:a |your |new )?(?:file|r[eé]sum[eé]|cv|document)\b/i;
+  const UPLOAD_BTN_RE = /^my computer\b.{0,30}$|^(?:upload|browse|attach)\b.{0,30}$|^(?:choose|select|add) (?:a |your )?(?:file|files|r[eé]sum[eé]|cv|document)\b|\b(?:upload|attach) (?:a |your |new )?(?:file|r[eé]sum[eé]|cv|document)\b/i;
+  // (2026-12-03, Intuit on Avature: "SELECT YOUR RESUME": "Already registered? Login" beside "First
+  // time here? Without Resume / Copy & Paste / My Computer") a page that offers a way in WITHOUT an
+  // account beside its sign-in. -> {upload: a resume can go in (a file box, or a button like "My
+  // Computer" / "Upload CV file" outside the sign-in form), button: its words} or null
+  const GUEST_WORDS = /\b(first time here|new (user|candidate|applicant)s?|apply without (an )?(account|registering|logging in)|continue (as|without) (a )?(guest|account)|without (an )?account|don'?t have an account|not registered)\b/i;
+  function guestPath() {
+    const words = (el) => cleanText(String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || ""));
+    const pw = qsaDeep("input[type='password']").filter(boxShown);
+    // the sign-in box: the largest box around the password that says nothing of the other way in
+    let login = null;
+    if (pw.length) {
+      for (let n = pw[0].parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+        const t = cleanText(String(n.innerText || n.textContent || ""));
+        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => UPLOAD_BTN_RE.test(words(b)))) break;
+        login = n;
+      }
+    }
+    const outside = (el) => !(login && login.contains(el));
+    const btns = qsaDeep("button, a, [role='button'], label, input[type='button']").filter((b) => boxShown(b) && outside(b));
+    // the way that takes a file now (never "Without Resume / Upload CV later" or "Copy & Paste")
+    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
+    const files = qsaDeep("input[type='file']").filter((f) => !f.disabled && outside(f) && !isLetterBox(f));
+    const said = GUEST_WORDS.test(cleanText(document.body ? (document.body.innerText || document.body.textContent || "") : "").slice(0, 8000));
+    if (!said && !up) return null;
+    // the application's own questions on the page (outside the sign-in box): a chooser page has none
+    const fields = qsaDeep("input, select, textarea").filter((el) => {
+      const t = String(el.type || "").toLowerCase();
+      return boxShown(el) && outside(el) && !/^(hidden|submit|button|reset|image|search|password|file|checkbox|radio)$/.test(t)
+        && !(el.closest && el.closest("header, nav, [role='search']"));
+    }).length;
+    // a file box that already holds a file (the chooser gave it one)
+    const held = qsaDeep("input[type='file']").some((f) => f.files && f.files.length > 0);
+    return { upload: !!(up || files.length), button: up ? words(up).slice(0, 60) : "", files: files.length, offers: said,
+             login: !!login, fields, held, choice: !!up && (!!login || fields < 2) };
+  }
   function uploadButtonPoint(label) {
     const want = canon(label || "").slice(0, 40);
     const words = (b) => cleanText(b.getAttribute("aria-label") || b.textContent || b.value || "");
@@ -1355,6 +1519,8 @@ function qsaSafe(sel, root) {
       if (!boxShown(b) || b.disabled) continue;
       const w = words(b);
       if (!w || w.length > 60 || !UPLOAD_BTN_RE.test(w) || LETTER_BOX_RE.test(w)) continue;
+      // (2026-12-03, Avature) never the way that takes no file now ("Without Resume / Upload CV later")
+      if (/\bwithout\b|\blater\b|\bpaste\b/i.test(w)) continue;
       let box = b.parentElement, near = "";
       for (let i = 0; box && i < 4; i++, box = box.parentElement) {
         near = cleanText(box.textContent || "").slice(0, 400);
@@ -1363,6 +1529,7 @@ function qsaSafe(sel, root) {
       if (LETTER_BOX_RE.test(near) && !RESUME_BOX_RE.test(near)) continue;
       let sc = 1;
       if (want && canon(near).includes(want)) sc += 5;
+      if (want && canon(w).includes(want)) sc += 6;           // the button named by its own words
       if (RESUME_BOX_RE.test(near) || RESUME_BOX_RE.test(w)) sc += 3;
       scored.push({ b, sc });
     }
@@ -1457,11 +1624,43 @@ function qsaSafe(sel, root) {
     }
     return out;
   }
-  // What the area lists under this name: { copies, same, unsized, other }.
+  // (2026-12-03, Kofi: "if the resume uploaded was already there when we logged in and it is not the
+  // tailored resume then you can replace it with what we created") the files the area lists under
+  // ANOTHER name (the site's profile kept "Resume_2024.pdf"): rows with their own Delete / Remove
+  const FILE_WORD = /[A-Za-z0-9_()-][A-Za-z0-9_ ().-]*\.(pdf|docx?|rtf|txt|odt|pages)\b/i;
+  function foreignFiles(f, name) {
+    const area = f && uploadArea(f);
+    if (!area) return [];
+    const want = cleanText(name || "").toLowerCase();
+    const dels = deleteButtons(area);
+    const out = [];
+    for (const b of dels) {
+      let row = b;
+      while (row.parentElement && row.parentElement !== area && area.contains(row.parentElement)
+             && dels.filter((x) => row.parentElement.contains(x)).length === 1) row = row.parentElement;
+      const words = cleanText((row.innerText || row.textContent || "") + " " + (b.getAttribute("aria-label") || ""));
+      if (want && words.toLowerCase().includes(want)) continue;
+      if (!FILE_WORD.test(words)) continue;
+      out.push({ del: b, name: (words.match(FILE_WORD) || [""])[0] });
+    }
+    return out;
+  }
+  // What the area lists under this name: { copies, same, unsized, other, foreign }.
   function fileListing(f, name, size) {
     const e = fileEntries(f, name, size);
     const c = (k) => e.filter((x) => x.kind === k).length;
-    return { copies: e.length, same: c("same"), unsized: c("unsized"), other: c("other") };
+    return { copies: e.length, same: c("same"), unsized: c("unsized"), other: c("other"), foreign: foreignFiles(f, name).length };
+  }
+  // Remove what the site kept from before so this application's file replaces it: every file listed
+  // under another name, and under this name the copies that are not verified to be ours (another
+  // size, or none shown). Through the area's own Delete buttons only. Returns how many it removed.
+  function dropEarlierFiles(ref, name, size) {
+    const f = boxOf(ref);
+    const olds = foreignFiles(f, name).map((x) => x.del)
+      .concat(fileEntries(f, name, size).filter((x) => (x.kind === "other" || x.kind === "unsized") && x.del).map((x) => x.del));
+    let n = 0;
+    for (const d of olds.reverse()) { press(d); n++; }
+    return n;
   }
   // How many listed copies are verified to be this file (the same name AND size).
   function fileCopies(f, name, size) {
@@ -1670,6 +1869,30 @@ function qsaSafe(sel, root) {
       return !(f.closest && f.closest('[aria-hidden="true"]'));
     } catch (e) { return true; }
   }
+  // The application's own questions beside the account boxes: more than a name, an email and a
+  // phone (Avature's Register: country, city, schools, employer, title, dates, a resume box)
+  const ACCOUNT_WORDS = /\b(e-?mail|user ?name|user id|login|password|confirm|first name|last name|preferred (first )?name|name)\b/i;
+  function registerAndApply() {
+    let other = 0;
+    for (const el of qsaDeep("input, select, textarea")) {
+      const t = String(el.type || "").toLowerCase();
+      if (/^(hidden|submit|button|reset|image|search|password|checkbox|radio)$/.test(t) || !boxShown(el)) continue;
+      if (el.closest && el.closest("header, nav, [role='search']")) continue;
+      if (t === "file") { other += 2; continue; }
+      const lab = cleanLabel(rawLabel(el) || el.getAttribute("aria-label") || el.name || "");
+      if (ACCOUNT_WORDS.test(lab) && !/\b(city|country|state|employer|school|position|title|degree)\b/i.test(lab)) continue;
+      other++;
+    }
+    return other >= 4;
+  }
+  // (2026-12-03) the page's first empty password box (an account to make on an application page):
+  // {ref, label} for the needs line, or null
+  function passwordStep() {
+    const pw = qsaDeep("input[type='password']").filter((x) => boxShown(x) && !String(x.value || ""));
+    if (!pw.length || !registerAndApply()) return null;
+    try { const P = window.TailorPointer; if (P && P.at) P.at(pw[0], "Choose a password", { now: true, stay: true }); } catch (e) { /* fine */ }
+    return { ref: fieldRef(pw[0]), label: cleanLabel(rawLabel(pw[0]) || "Password") };
+  }
   function pageBlocker() {
     for (const f of qsaDeep("iframe")) {
       const src = norm(f.getAttribute && f.getAttribute("src"));
@@ -1677,9 +1900,19 @@ function qsaSafe(sel, root) {
         return "captcha";
     }
     const body = norm((document.body && document.body.textContent) || "").slice(0, 5000);
-    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before/.test(body))
+    if (/are you (a )?human|verify (that )?you.?re (a )?human|verify you are human|i'?m not a robot|complete the captcha|press (and|&) hold|unusual traffic|checking your browser before|checking if the site connection is secure|performing security verification/.test(body))
+      return "captcha";
+    // (2026-12-03, Capital One on Workday) Cloudflare's "Security Check" page and Turnstile's own markers
+    // (its widget sits in a closed shadow root: no frame to see)
+    if (qsaDeep(".cf-turnstile, #challenge-stage, #challenge-form, [id^='cf-chl-widget']").some(boxShown)
+        || (/security check/.test(body) && /human|ray id|support id|cloudflare/.test(body)) || /^(just a moment|attention required)/i.test(String(document.title || "")))
       return "captcha";
     const pw = qsaDeep('input[type="password"]').find((x) => !x.getBoundingClientRect || x.getBoundingClientRect().width > 0);
+    // (2026-12-03, Intuit on Avature: Register is a register-AND-apply form: names, phone, address,
+    // schools, the current job, the resume, then Password and its confirmation) a page with password
+    // boxes is a wall only when it is a pure sign-in or account step; one that asks the application's
+    // own questions is filled, its password boxes left to the person
+    if (pw && registerAndApply()) return "";
     if (pw) return "auth";
     if (/(please )?(sign in|log ?in) to (apply|continue|view this)|you must (sign in|log ?in|be logged in)|create an account to apply|sign in to your account to continue/.test(body))
       return "auth";
@@ -1758,7 +1991,9 @@ function qsaSafe(sel, root) {
   // and never presses Next or touches the check box.
   function emailStep() {
     if (/(^|\.)linkedin\.com$/i.test(location.hostname)) return null;
-    const shown = (e) => boxShown(e);
+    // (2026-12-02, Chewy live) a job page whose only email box is a job alert's: not the step
+    if (jobPageOnly()) return null;
+    const shown = (e) => boxShown(e) && !sideWidget(e);           // a job alert's or a chat's box is never the step
     if (qsaDeep('input[type="password"]').some(shown)) return null;
     // the site's own search box (a careers header's "q") is never part of the step (live check,
     // Cotiviti on iCIMS 2026-11-27: the email box sits in a frame under a header search)
@@ -1853,7 +2088,50 @@ function qsaSafe(sel, root) {
       r = _refPrefix + "t" + (_refN++);
       if (typeof el.setAttribute === "function") el.setAttribute("data-tailor-ref", r);
     }
+    rememberRef(r, el);
     return r;
+  }
+  // (2026-12-02, Tyson Foods on Workday: every text box was "handed over" although it held the
+  // right text and Workday took it) A framework may draw a box anew once it is typed into or left;
+  // the new one does not carry our ref. What identifies the box is kept, so the ref finds it again.
+  const _refDesc = new Map();                      // ref -> {tag, id, name, aid, type}
+  function rememberRef(r, el) {
+    if (_refDesc.has(r) || !el || !el.getAttribute) return;
+    // (2026-12-03, Gartner's Postal Code: "the box is gone (drawn anew, not found again)" though it
+    // held "60615") the field's own container too: its data-automation-id, the section around it,
+    // and the box's place among its kind there
+    let box = null, sect = null, idx = -1;
+    try {
+      box = el.closest && el.closest("[data-automation-id^='formField']");
+      sect = el.closest && el.closest("[data-automation-id^='workExperience-'], [data-automation-id^='education-'], [data-automation-id^='language-'], [data-automation-id^='websites-'], [data-automation-id^='certification-']");
+      if (box) idx = qsaSafe(tagOf(el).toLowerCase(), box).filter((x) => String(x.type || "") === String(el.type || "")).indexOf(el);
+    } catch (e) { box = null; }
+    _refDesc.set(r, { tag: tagOf(el), id: el.id || "", name: el.getAttribute("name") || "",
+                      aid: el.getAttribute("data-automation-id") || "", type: String(el.type || ""),
+                      box: box ? box.getAttribute("data-automation-id") || "" : "", sect: sect ? sect.getAttribute("data-automation-id") || "" : "", idx });
+  }
+  function refAgain(ref) {
+    const d = _refDesc.get(ref);
+    if (!d || !d.tag) return null;
+    const free = (x) => x.tagName && tagOf(x) === d.tag && (!x.getAttribute("data-tailor-ref") || x.getAttribute("data-tailor-ref") === ref)
+      && String(x.type || "") === d.type;
+    let hits = [];
+    if (d.id) hits = qsaDeep("#" + CSS.escape(d.id)).filter(free);
+    if (!hits.length && d.name) hits = qsaDeep(d.tag.toLowerCase() + "[name='" + CSS.escape(d.name) + "']").filter(free);
+    if (!hits.length && d.aid && !d.id && !d.name) hits = qsaDeep("[data-automation-id='" + CSS.escape(d.aid) + "']").filter(free);
+    // the field's own container (one only, inside its section when it had one): the box at the same place
+    if (!hits.length && d.box && d.idx >= 0) {
+      let boxes = qsaDeep("[data-automation-id='" + CSS.escape(d.box) + "']");
+      if (d.sect) boxes = boxes.filter((b) => { const s2 = b.closest("[data-automation-id='" + CSS.escape(d.sect) + "']"); return !!s2; });
+      if (boxes.length === 1) {
+        const same = qsaSafe(d.tag.toLowerCase(), boxes[0]).filter((x) => String(x.type || "") === d.type);
+        const hit = same[d.idx];
+        if (hit && free(hit)) hits = [hit];
+      }
+    }
+    if (hits.length !== 1) return null;            // only a box that is surely the same one
+    try { hits[0].setAttribute("data-tailor-ref", ref); } catch (e) { /* read-only node */ }
+    return hits[0];
   }
   function fieldType(el) {
     const tag = el.tagName.toLowerCase();
@@ -1880,6 +2158,7 @@ function qsaSafe(sel, root) {
       if (["radio", "hidden", "submit", "button", "reset", "password", "image"].includes(raw)) return;
       if (isWidgetInput(el)) return;                                         // listed below as a widget
       if (siteSearch(el)) return;                                            // the site's job search
+      if (sideWidget(el)) return;                                            // a job alert box, a chat widget
       if (raw === "file" && siteParseBox(el)) return;                        // the site's own "Autofill from resume"
       if (onlyEmpty && raw !== "file" && raw !== "checkbox" && String(el.value || "").trim()
           && !/^(select|choose|--|please)/i.test(String(el.value))) return;
@@ -1915,7 +2194,33 @@ function qsaSafe(sel, root) {
                     required: radios.some((r) => isRequired(r, "")) || REQUIRED_MARK.test(q) });
     }
     for (const f of widgetFields(onlyEmpty)) fields.push(f);                // custom dropdowns, ARIA radios/checkboxes
+    // (2026-12-03, Gartner step 4: the disability list was labelled only "Please select one of the
+    // following options", the plan never knew what it asked) a field whose own words say nothing
+    // takes its question from the text just above it in its section
+    for (const f of fields) {
+      if (!GENERIC_Q.test(f.label || "")) continue;
+      const el = elByRef(f.ref);
+      const ctx = el ? textAbove(el) : "";
+      if (ctx) f.label = (ctx + ": " + f.label).slice(0, 200);
+    }
     return fields;
+  }
+  const GENERIC_Q = /^\W*(please\s+)?(select|choose|pick|check|mark)(\s+(one|an? (option|answer|choice)|one of the (following|boxes|options)( options| below)?|all that apply|the box(es)? below|one of the boxes below))?\W*$/i;
+  // The nearest text above a field in its section (a heading, a paragraph): its first words.
+  function textAbove(el) {
+    const ok = (n) => n && n.nodeType === 1 && !qsaSafe("input, select, textarea, button", n).length && boxShown(n);
+    let node = el.closest("[data-automation-id^='formField']") || el;
+    for (let up = 0; node && up < 6; up++, node = node.parentElement) {
+      for (let p = node.previousElementSibling, k = 0; p && k < 8; p = p.previousElementSibling, k++) {
+        if (!ok(p)) { if (qsaSafe("input, select, textarea, button", p).length) return ""; continue; }
+        const t = cleanText(p.innerText || p.textContent || "");
+        if (t.length >= 12) {
+          const cut = t.length > 160 ? t.slice(0, 160).replace(/\s+\S*$/, "") : t;
+          return cut.replace(/[:\s]+$/, "");
+        }
+      }
+    }
+    return "";
   }
 
   function toggleShown(el) {
@@ -1966,7 +2271,7 @@ function qsaSafe(sel, root) {
     return q + ": " + opt;
   }
 
-  const elByRef = (ref) => qsaDeep(`[data-tailor-ref="${CSS.escape(ref)}"]`)[0] || null;
+  const elByRef = (ref) => qsaDeep(`[data-tailor-ref="${CSS.escape(ref)}"]`)[0] || refAgain(ref) || null;
 
   // Execute the brain's resolved ops. Returns {filled, uploads:[refs], skipped}. Upload ops are
   // returned for the shell to fulfil via CDP (a file input can't be set from script). Never submits,
@@ -1994,7 +2299,11 @@ function qsaSafe(sel, root) {
           if (!el.checked && /^(yes|true|1|checked|on)$/i.test(text) && !preferredBox(el, "")) { setChecked(el); markFilled(el); filled++; } else skipped++;
         } else {
           if (String(el.value || "").trim()) { skipped++; continue; }        // never overwrite typed text
-          setNativeValue(el, text); markFilled(el); filled++;
+          // (2026-12-03, Intuit on Avature: Start / End date are <input type=month>) a month or date box
+          // takes only its own form ("2026-03", "2026-03-01"): any date the plan says is put that way
+          const asDate = /^(month|date)$/i.test(String(el.type || "")) ? dateForBox(el.type, text) : null;
+          if (asDate === "") { skipped++; continue; }
+          setNativeValue(el, asDate || text); markFilled(el); filled++;
         }
       } catch (e) { skipped++; }
     }
@@ -2094,6 +2403,46 @@ function qsaSafe(sel, root) {
     // the person's (or the agent's real) typing changes the form: an empty list may have filled
     document.addEventListener("change", (e) => { if (e && e.isTrusted) _gen++; }, true);
   } catch (e) { /* no document events (a test DOM) */ }
+  // (2026-12-03, Mass General Brigham: the person went Back from Review to correct a field and the
+  // finishing agent pressed Save and Continue while they typed) the person's own keys and presses
+  // in the pane, newest last. The shell's real input (CDP) is trusted too, so the shell passes the
+  // times of its own input and personActive keeps only the presses that are not the app's.
+  const _personEvs = [];
+  try {
+    for (const ty of ["keydown", "pointerdown"]) {
+      document.addEventListener(ty, (e) => {
+        if (!e || !e.isTrusted) return;
+        _personEvs.push({ t: Date.now(), el: e.target || null, k: ty });
+        if (_personEvs.length > 40) _personEvs.shift();
+      }, true);
+    }
+  } catch (e) { /* no document events (a test DOM) */ }
+  function editableBox(a) {
+    if (!a || a === document.body) return false;
+    const tag = tagOf(a);
+    if (tag === "TEXTAREA" || a.isContentEditable) return !a.disabled && !a.readOnly;
+    if (tag !== "INPUT") return false;
+    const ty = String(a.type || "text").toLowerCase();
+    return !/^(button|submit|reset|checkbox|radio|file|image|hidden|range|color)$/.test(ty) && !a.disabled && !a.readOnly;
+  }
+  // {active, why}: the person pressed a key or the mouse in the pane in the last `recentMs`, or the
+  // caret is in a box they put it in themselves (within `focusMs`). `appTimes` are the shell's own
+  // input times; a page event within `slackMs` of one is the app's, never the person's.
+  function personActive(appTimes, opts) {
+    const o = opts || {};
+    const now = Date.now(), recentMs = o.recentMs || 5000, focusMs = o.focusMs || 120000, slackMs = o.slackMs || 600;
+    const app = (Array.isArray(appTimes) ? appTimes : []).map(Number).filter((x) => x > 0);
+    const theirs = _personEvs.filter((ev) => !app.some((t) => Math.abs(ev.t - t) <= slackMs));
+    if (!theirs.length) return { active: false, why: "" };
+    const last = theirs[theirs.length - 1];
+    if (now - last.t <= recentMs) return { active: true, why: last.k === "keydown" ? "typing" : "pressing" };
+    const a = deepActive();
+    if (editableBox(a)) {
+      const mine = theirs.filter((ev) => ev.el && (ev.el === a || (ev.el.contains && ev.el.contains(a)) || (a.contains && a.contains(ev.el))));
+      if (mine.length && now - mine[mine.length - 1].t <= focusMs) return { active: true, why: "in-box" };
+    }
+    return { active: false, why: "" };
+  }
   function openCount(el) { return _opened.get(el) || 0; }
   function openCounts() {
     return comboboxes().map((el) => ({ label: widgetLabel(el), n: openCount(el) }));
@@ -2609,6 +2958,13 @@ function qsaSafe(sel, root) {
     if (popped() || menuOpen(el)) return true;
     fire(el, "keydown", { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40 });
     await sleep(STEP_MS);
+    if (popped() || menuOpen(el)) return true;
+    // (2026-12-02, U.S. Bank's Workday) a prompt whose list opens only from its OWN search button
+    // (promptSearchButton beside monikerSearchBox): looked for inside this field's own box only, never
+    // another prompt's on the page (the phone's country code is one too)
+    const own = el.closest && el.closest("[data-automation-id^='formField'], [data-automation-id='multiSelectContainer']");
+    const btn = own ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, own).find((b) => b !== el && boxShown(b))).find(Boolean) : null;
+    if (btn) { press(btn); await sleep(STEP_MS * 2); }
     return popped() || menuOpen(el);
   }
   async function closeCombo(el) {
@@ -2936,10 +3292,36 @@ function qsaSafe(sel, root) {
     const isInput = tagOf(el) === "INPUT";
     const score = o.strict ? answerScorer(text) : valueScorer(text);
     let seen = [], typed = "", sawList = false;
+    const end = Date.now() + AGENT_PICK_MS;
+    const left = (ms) => Math.max(0, Math.min(ms, (_deadline || end) - Date.now(), end - Date.now()));
     try {
       await openCombo(el);
+      // (2026-12-01) a "Category > Choice" path from a nested list: level by level
+      const parts = splitPath(text);
+      if (parts.length >= 2) {
+        const r = await pathPick(el, parts, left, await settledOptions(el, left(1200)));
+        await closeCombo(el);
+        if (r.ok) { _gen++; return { ok: true, value: r.value }; }
+        return { ok: false, why: r.why === "did-not-stick" ? "did-not-stick" : "no-match", options: r.options || [], typed };
+      }
       let best = await waitBest(el, score, isInput ? 400 : WIDGET_WAIT_MS, SETTLE_MS);
       seen = agentOptionTexts(el); sawList = seen.length > 0;
+      const top = optionsFor(el);
+      if (best && isCategoryRow(best.opt, top)) {
+        // a category is no answer: its choices go back as paths for the next pick
+        const name = choiceText(best.opt);
+        const leaves = (await openCategory(el, name, listKey(top), left)).map(choiceText);
+        await closeCombo(el);
+        if (leaves.length) return { ok: false, why: "no-match", category: name, options: leaves.map((l) => name + PATH_SEP + l).slice(0, 12), typed };
+        best = null;
+      }
+      if (!best && categoriesIn(top).length) {
+        // nothing on the first list: a choice with those words under one of its categories
+        const bestText = (texts) => { let b = null; for (const t of texts) { const sc = score(t); if (sc > 0 && (!b || sc > b.sc)) b = { t, sc }; } return b ? b.t : null; };
+        const r = await leafUnder(el, top, bestText, left);
+        if (r && r.ok) { await closeCombo(el); _gen++; return { ok: true, value: r.value }; }
+        if (r) { await closeCombo(el); return { ok: false, why: r.why, options: seen.slice(0, 12), typed }; }
+      }
       if (!best && isInput) {
         for (const q of agentQueries(text)) {
           if (over()) break;
@@ -2991,6 +3373,15 @@ function qsaSafe(sel, root) {
         lastN = words.length;
         await sleep(STEP_MS * 2);
       }
+      // (2026-12-01) a nested list: every category's choices as "Category > Choice" (within this
+      // read's budget), so the brain and the person can name a choice and not a category
+      const top = optionsFor(el);
+      if (categoriesIn(top).length) {
+        const end = Date.now() + 3500;
+        const cats = categoriesIn(top).length;
+        const paths = await nestedPaths(el, top, (ms) => Math.max(0, Math.min(ms, end - Date.now())), cats);
+        words = words.concat(paths);
+      }
       if (!was) await closeCombo(el);
       return { options: words.slice(0, 60), partial: words.length > 60 };
     } finally { endBudget(base); }
@@ -3037,9 +3428,11 @@ function qsaSafe(sel, root) {
   }
   const choiceText = (o) => String(o.textContent || "").replace(/\s+/g, " ").trim();
   const listKey = (opts) => opts.map(choiceText).join("|");
+  const BACK_SEL = "[data-automation-id='backButton'], [data-automation-id='promptBackButton'], "
+    + "[data-automation-id='navigationBackButton'], [role='button'][aria-label^='back' i], button[aria-label^='back' i]";
   function backButtonFor(el) {
     const lb = listboxFor(el);
-    const all = qsaDeep("[data-automation-id='backButton']").filter(boxShown);
+    const all = qsaDeep(BACK_SEL).filter((b) => boxShown(b) && !b.contains(el));
     let node = lb;
     for (let i = 0; node && i < 4; i++, node = node.parentElement) {
       const near = all.find((b) => node.contains(b));
@@ -3078,6 +3471,9 @@ function qsaSafe(sel, root) {
     if (!top.length) return { ok: false, why: "no-list" };
     // the list as it opened is kept, so the form read does not open this dropdown again
     if (!_comboOptions.has(el)) _comboOptions.set(el, top.map(choiceText).filter(Boolean).slice(0, 40));
+    // a "Category > Choice" path the plan chose from the form read: straight to it
+    const parts = splitPath(answer);
+    if (parts.length >= 2) return pathPick(el, parts, left, top);
     const topKey = listKey(top);
     const hit = (o) => {
       try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
@@ -3112,7 +3508,7 @@ function qsaSafe(sel, root) {
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         hit(lo);
-        if (await stuck(lo, left(800))) return { ok: true, value: pick };
+        if (await stuck(lo, left(800)) || promptPicked(el) > 0) { _pickPath.set(el, { cat: c, leaf: pick }); return { ok: true, value: pick }; }
       }
       const back = backButtonFor(el);
       if (back) {
@@ -3120,8 +3516,1136 @@ function qsaSafe(sel, root) {
         for (let i = 0; i < 20 && left(1) && listKey(optionsFor(el)) !== topKey; i++) await sleep(STEP_MS);
       } else await closeCombo(el);
     }
+    // (2026-12-01) nothing on the first list says it, and the list has categories: the choice
+    // that says the same (the person's "LinkedIn") under one of them
+    if (left(1) && categoriesIn(top).length) {
+      const r = await leafUnder(el, top, (texts) => sameSource(answer, texts), left);
+      if (r) return r;
+    }
     return { ok: false, why: "no-match" };
   }
+
+  // ---- Nested lists (2026-12-01, an NVIDIA application on Workday) ----------------------------
+  // "How Did You Hear About Us?" opened on categories (Associations, Event/Conference, Job Board,
+  // ...), each with a ">" chevron. A click on one replaces the list with its own choices, and only
+  // one of THOSE is a value: the category alone leaves "0 items selected" and the required error.
+  // The agent pressed "Job Board" again and again ("the box does not show it") and the run went
+  // round in a loop. A category row is told apart from a choice by what the page shows (no
+  // promptLeafNode or tick box, and a chevron, aria-haspopup, or choice rows beside it). The plan
+  // sees "Category > Choice" paths (read lazily: at most two categories, the likeliest first);
+  // a path, or a choice's own name, is found under its category. Every wait is bounded by the
+  // caller's ``left`` (its own budget and the running phase's).
+  const PATH_SEP = " > ";
+  const splitPath = (t) => String(t || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean);
+  const LEAF_SEL = "[data-automation-id='promptLeafNode'], input[type='checkbox'], input[type='radio']";
+  const rowOfOption = (o) => (o.closest && o.closest("[role='option'], [data-automation-id='menuItem']")) || o;
+  const isLeafRow = (o) => !!(o.closest && o.closest("[data-automation-id='promptLeafNode']")) || qsaSafe(LEAF_SEL, rowOfOption(o)).length > 0;
+  function isCategoryRow(o, all) {
+    if (isLeafRow(o)) return false;
+    const row = rowOfOption(o);
+    const hp = String(row.getAttribute("aria-haspopup") || o.getAttribute("aria-haspopup") || "").toLowerCase();
+    if (hp && hp !== "false") return true;
+    if (qsaSafe("[class*='chevron-right'], [data-automation-id*='chevronRight' i]", row).length) return true;
+    return !!(all && all.some((x) => x !== o && isLeafRow(x)));
+  }
+  const categoriesIn = (opts) => opts.filter((o) => isCategoryRow(o, opts));
+  const _nested = new WeakMap();             // control -> Map(category -> its choices' words)
+  // (2026-12-02) the last pick under a category, per control ({cat, leaf}): the read-back knows a
+  // "1 item selected, Other" pill is the answer "Job Boards" (its Other)
+  const _pickPath = new WeakMap();
+  // the same choice in other words: case, marks and a plural "s" aside ("Job board" / "Job Boards")
+  const sameLoose = (a, b) => {
+    const k = (t) => gn(t).split(" ").map((w) => w.replace(/s$/, "")).join(" ");
+    return !!gn(a) && k(a) === k(b);
+  };
+  function nestedSeen(el) { let m = _nested.get(el); if (!m) { m = new Map(); _nested.set(el, m); } return m; }
+  // What the shell knows of the person's answers, for the form read's choice of categories to
+  // read (the plan decides the answer; this only orders what is read first).
+  let _hints = {};
+  function setHints(h) { _hints = Object.assign({}, h || {}); return true; }
+  // ``_innerClick``: the second way presses a row's own words (Workday's promptOption) instead
+  let _innerClick = false;
+  function clickRow(o) {
+    try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
+    const t = _innerClick ? (qsaSafe("[data-automation-id='promptOption']", o)[0] || o) : o;
+    fire(t, "mouseover"); fire(t, "mousemove"); press(t);
+  }
+  async function stuckOn(el, o, ms) {
+    const label = optionText(o), had = promptPicked(el), until = Date.now() + ms;
+    const took = () => sameChoice(comboValue(el), label) || chosenPills(el).some((p) => sameChoice(p, label)) || promptPicked(el) > had;
+    while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); }
+    return took();
+  }
+  // The list back on its first level: the header's back control, else closed and opened again.
+  async function backToTop(el, topKey, left) {
+    if (listKey(optionsFor(el)) === topKey) return true;
+    const back = backButtonFor(el);
+    if (back) {
+      press(back);
+      for (let i = 0; i < 20 && left(1) && listKey(optionsFor(el)) !== topKey; i++) await sleep(STEP_MS);
+      if (listKey(optionsFor(el)) === topKey) return true;
+    }
+    if (!left(1)) return false;
+    await closeCombo(el);
+    await openCombo(el);
+    return listKey(await settledOptions(el, left(600))) === topKey;
+  }
+  // A category's own choices, clicked open and read ([] when the click opened nothing new).
+  async function openCategory(el, name, topKey, left) {
+    const o = optionsFor(el).find((x) => choiceText(x) === name);
+    if (!o || !left(1)) return [];
+    clickRow(o);
+    const until = Date.now() + left(1200);
+    while (Date.now() < until) {
+      await sleep(STEP_MS);
+      const now = optionsFor(el);
+      if (now.length && listKey(now) !== topKey) {
+        const leaves = await settledOptions(el, left(400));
+        nestedSeen(el).set(name, leaves.map(choiceText).filter(Boolean).slice(0, 40));
+        return leaves;
+      }
+    }
+    return [];
+  }
+  // A path ["Job Board", "LinkedIn"], level by level, on the open list ``top``. {ok, value} |
+  // {ok:false, why, options}.
+  async function pathPick(el, parts, left, top) {
+    let opts = top && top.length ? top : await settledOptions(el, left(HEARD_OPEN_MS));
+    const heard = isHeardLabel(widgetLabel(el));
+    let cat = "";
+    for (let i = 0; i < parts.length; i++) {
+      const want = parts[i];
+      // (2026-12-02) only a choice that SAYS the same (a wrong pick is never left on the form)
+      let o = opts.find((x) => sameLoose(choiceText(x), want)) || null;
+      if (!o && i === parts.length - 1 && heard) {
+        // the board the job came from is not listed under the category: its own "Other"
+        // (U.S. Bank's Job Boards -> LinkedIn, Indeed, ..., Other; SponsorJobs is never listed)
+        const g = heardChoices("Job board", opts.map(choiceText))[0];
+        o = g ? opts.find((x) => choiceText(x) === g) : null;
+      }
+      if (!o) return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      if (i === parts.length - 1) {
+        clickRow(o);
+        if (await stuckOn(el, o, left(1000))) { if (cat) _pickPath.set(el, { cat, leaf: choiceText(o) }); return { ok: true, value: choiceText(o) }; }
+        return { ok: false, why: "did-not-stick", options: opts.map(choiceText).slice(0, 12) };
+      }
+      const before = promptPicked(el);
+      const leaves = await openCategory(el, choiceText(o), listKey(opts), left);
+      if (!leaves.length) {
+        // no second level came up: the category itself is the answer when the field took it
+        if (promptPicked(el) > before || sameLoose(comboValue(el), choiceText(o))) return { ok: true, value: choiceText(o) };
+        return { ok: false, why: "no-match", options: opts.map(choiceText).slice(0, 12) };
+      }
+      cat = choiceText(o);
+      opts = leaves;
+    }
+    return { ok: false, why: "no-match" };
+  }
+  // The choice ``match(texts)`` names, under one of the categories of the first list ``top``:
+  // the categories already read that hold it first, then the others in the list's order, each
+  // left by its back control. {ok, value, path} | {ok:false, why} | null (not under any).
+  async function leafUnder(el, top, match, left) {
+    const topKey = listKey(top);
+    const cats = categoriesIn(top).map(choiceText);
+    const seen = nestedSeen(el);
+    const order = cats.filter((c) => seen.has(c) && match(seen.get(c))).concat(cats.filter((c) => !seen.has(c)));
+    for (const c of order) {
+      if (!left(1)) break;
+      if (!(await backToTop(el, topKey, left))) break;
+      const leaves = await openCategory(el, c, topKey, left);
+      const pick = leaves.length ? match(leaves.map(choiceText)) : null;
+      const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
+      if (lo) {
+        clickRow(lo);
+        if (await stuckOn(el, lo, left(1000))) { _pickPath.set(el, { cat: c, leaf: pick }); return { ok: true, value: pick, path: c + PATH_SEP + pick }; }
+        return { ok: false, why: "did-not-stick" };
+      }
+    }
+    await backToTop(el, topKey, left).catch(() => false);
+    return null;
+  }
+  // The form read's choices for a nested list (the plan's options): the first list as it shows,
+  // plus "Category > Choice" for at most ``max`` categories. Which ones: for a how-did-you-hear
+  // question, the category its saved answer (else the plan's default, "Job board") points to and
+  // the one that holds the saved answer (looked for in at most six reads); else the first ones. [] when the list has no categories.
+  async function nestedPaths(el, top, left, max) {
+    const cats = categoriesIn(top).map(choiceText);
+    if (!cats.length) return [];
+    const topKey = listKey(top);
+    const heard = isHeardLabel(widgetLabel(el));
+    const hint = heard ? String(_hints.hear_about_us || "").trim() : "";
+    // with nothing saved, the plan's own default for this question (autoapply/commonsense.py
+    // HEARD_DEFAULT) points to the category read first
+    const lead = hint || (heard ? "Job board" : "");
+    const order = [...new Set((lead ? heardChoices(lead, cats) : []).concat(cats))];
+    const seen = nestedSeen(el);
+    const plain = top.filter((x) => !isCategoryRow(x, top)).map(choiceText);
+    let found = !hint || !!sameSource(hint, plain);
+    let kept = [], reads = 0;
+    for (const c of order) {
+      if (kept.length >= max && found) break;
+      let leaves = seen.get(c);
+      if (!leaves) {
+        if (reads >= 6 || !left(1) || !(await backToTop(el, topKey, left))) break;
+        reads++;
+        leaves = (await openCategory(el, c, topKey, left)).map(choiceText);
+      }
+      if (!leaves.length) continue;
+      const holds = !!hint && !found && !!sameSource(hint, leaves);
+      if (holds) { found = true; kept = [[c, leaves]].concat(kept).slice(0, max); }
+      else if (kept.length < max) kept.push([c, leaves]);
+    }
+    await backToTop(el, topKey, left).catch(() => false);
+    const out = [];
+    for (const [c, leaves] of kept) for (const l of leaves) out.push(c + PATH_SEP + l);
+    return out;
+  }
+
+  // ---- (2026-12-02, the owner) The second and last way to answer a list ----------------------
+  // A field gets at most two tries on a page, each a DIFFERENT method, inside about 10 s, and the
+  // retry is quiet (nothing is emptied, nothing flashes): then it is the person's. The first way is
+  // the plan's op (applyOpsAsync: clicks through the list, a nested list level by level). This is
+  // the second (shell-electron/guided.js calls it only after the first did not take):
+  //   * a list with a search box (Workday's prompt): the choice's own words typed into the search
+  //     and Enter, then the matching choice from the flat results it lists;
+  //   * else the keyboard: the list opened, the arrow keys down to the choice, Enter; a group on
+  //     the way is opened with the right arrow.
+  // Whatever it typed into a search box is taken out again when the pick did not take, so nothing
+  // is left behind. A box that holds an answer is never touched. {ok, how, value} | {ok:false, why}
+  async function pickAnotherWay(ref, text, opts) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, why: "gone" };
+    // (2026-12-02, U.S. Bank: the list ways opened a radio group by clicking its FIRST option, "Yes")
+    // a radio group or a box: its own way, never a list's
+    if (isTickBox(el) && !groupOf(ref).length) return boxAnotherWay(ref, text);
+    if (groupOf(ref).length || (tagOf(el) === "INPUT" && /^(radio|checkbox)$/i.test(el.type || ""))) return radioAnotherWay(ref, text, opts);
+    if (!isWidgetInput(el) && el.getAttribute("role") !== "combobox" && !el.getAttribute("data-tailor-widget")) return { ok: false, why: "not-a-list" };
+    if (refHolds(ref)) return { ok: true, how: "held" };
+    const words = String(text == null ? "" : text).trim();
+    if (!words) return { ok: false, why: "no-answer" };
+    const budget = Math.max(500, Math.min(Number((opts && opts.budgetMs) || 4000), 6000));
+    const end = Date.now() + budget;
+    const left = (ms) => Math.max(0, Math.min(ms, end - Date.now()));
+    const parts = splitPath(words);
+    const leaf = parts.length >= 2 ? parts[parts.length - 1] : words;
+    let r = { ok: false, why: "no-match" };
+    try {
+      if (parts.length >= 2 || isHeardLabel(widgetLabel(el))) {
+        // (2026-12-02, U.S. Bank) a list of categories: never its search (the words "job board"
+        // matched a SECOND-level board, Career Builder): the category clicked by its own words,
+        // then the choice under it
+        _innerClick = true;
+        try {
+          await openCombo(el);
+          const top = await settledOptions(el, left(1500));
+          // a category alone: it, then its own choice by common sense ("" = its Other), or just it
+          // when nothing opens under it
+          r = top.length ? await pathPick(el, parts.length >= 2 ? parts : [words, ""], left, top) : { ok: false, why: "no-list" };
+        } finally { _innerClick = false; }
+      } else {
+        const box = searchBoxOf(el);
+        if (box) r = await searchPick(el, box, leaf, left);
+        if (!r.ok && left(1) && !refHolds(ref)) r = await keyPick(el, parts.length >= 2 ? parts : [words], left);
+      }
+    } catch (e) { r = { ok: false, why: "error" }; }
+    try { await closeCombo(el); } catch (e) { /* fine */ }
+    if (r.ok || refHolds(ref)) { markFilled(controlOf(el)); return Object.assign({ how: "keys" }, r, { ok: true }); }
+    return r;
+  }
+  // A tick box's second way: pressed the way a person's pointer presses it (its label, else the box
+  // itself), then read back. Only ever ticked for a yes; never un-ticked.
+  async function boxAnotherWay(ref, text) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, why: "gone" };
+    if (!AFFIRM_RE.test(String(text || "").trim())) return { ok: readAnswer(ref) === "", how: "left" };
+    if (readAnswer(ref) === "Yes") return { ok: true, how: "held" };
+    if (preferredBox(el, "")) return { ok: false, why: "never-ticked" };
+    const lab = tagOf(el) === "INPUT" ? ((el.id && labelFor(el)) || (el.closest && el.closest("label")) || null) : null;
+    press(lab || el);
+    for (let i = 0; i < 10 && readAnswer(ref) !== "Yes"; i++) await sleep(STEP_MS);
+    if (readAnswer(ref) !== "Yes" && !lab) {
+      try { if (el.focus) el.focus(); } catch (e) { /* fine */ }
+      fire(el, "keydown", { key: " ", code: "Space", keyCode: 32, which: 32 }); fire(el, "keyup", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      await sleep(STEP_MS * 2);
+    }
+    if (readAnswer(ref) === "Yes") { markFilled(el); return { ok: true, how: "label" }; }
+    return { ok: false, why: "did-not-stick" };
+  }
+  // A radio group's options (native ones by the form read's tag, ARIA ones too).
+  function groupOf(ref) { return qsaDeep(`[data-tailor-group="${CSS.escape(String(ref))}"]`); }
+  const radioWords = (r) => (tagOf(r) === "INPUT" ? radioOptionText(r) : rawText(r));
+  const radioOn = (r) => (tagOf(r) === "INPUT" ? !!r.checked : isOn(r));
+  // A radio group's second way: the option that SAYS the answer, by its own label (a person's
+  // click on the words), then the keyboard (Space on it). Never another option.
+  async function radioAnotherWay(ref, text, o) {
+    const radios = groupOf(ref);
+    const el = elByRef(ref);
+    const all = radios.length ? radios : [el];
+    const r = all.find((x) => sameLoose(radioWords(x), text));
+    if (!r) return { ok: false, why: "no-match" };
+    const lab = (r.id && labelFor(r)) || (r.closest && r.closest("label")) || null;
+    // read back after the page has redrawn (a site that keeps the answer in its own state puts its
+    // own choice back a moment later): the option meant, and no other
+    const holds = async () => { await sleep(STEP_MS * 2); return radioOn(r) && !all.some((x) => x !== r && radioOn(x)); };
+    if (lab) { fire(lab, "mouseover"); press(lab); }
+    else press(r);
+    let ok = await holds();
+    if (!ok && !all.some((x) => x !== r && radioOn(x))) {
+      try { if (r.focus) r.focus(); } catch (e) { /* fine */ }
+      fire(r, "keydown", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      fire(r, "keyup", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      ok = await holds();
+    }
+    if (ok) { markFilled(r); return { ok: true, how: "label", value: radioWords(r) }; }
+    return { ok: false, why: "did-not-stick" };
+  }
+
+  // ---- (2026-12-02, U.S. Bank: the walk left "Yes" on "previously worked here" while its log said
+  // "took") The READ-BACK: what the field holds NOW, as the person sees it, compared with what was
+  // meant. A try counts only when they say the same; a wrong answer is undone, never left.
+  // The field's answer now: a radio group's chosen option, a list's chosen pill(s) or shown choice,
+  // a select's chosen words, a box's text ("" when it holds none).
+  // A tick box: a native checkbox, or an ARIA one (role checkbox / switch).
+  function isTickBox(el) {
+    if (!el) return false;
+    if (tagOf(el) === "INPUT") return /^checkbox$/i.test(el.type || "");
+    return /^(checkbox|switch)$/i.test(el.getAttribute("role") || "") || el.getAttribute("data-tailor-widget") === "checkbox";
+  }
+  const AFFIRM_RE = /^(yes|true|1|checked|on)$/i;
+  function readAnswer(ref) {
+    const el = elByRef(ref);
+    if (!el) return "";
+    const g = groupOf(ref);
+    if (g.length) { const on = g.find(radioOn); return on ? radioWords(on) : ""; }
+    if (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || "")) return el.checked ? radioOptionText(el) : "";
+    if (tagOf(el) === "INPUT" && /^checkbox$/i.test(el.type || "")) return el.checked ? "Yes" : "";
+    // an ARIA tick box or switch: ticked or not (never its label's words, which read as "answered")
+    if (isTickBox(el)) return el.getAttribute("aria-checked") === "true" ? "Yes" : "";
+    if (tagOf(el) === "SELECT") {
+      const o = el.options[el.selectedIndex];
+      return o && o.value !== "" && !isPlaceholderText(o.text) ? cleanText(o.text || "") : "";
+    }
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || el.getAttribute("data-tailor-widget")) {
+      const pills = chosenPills(el);
+      if (pills.length) return pills.join(", ");
+      return shownChoice(el) || (el.getAttribute("aria-expanded") === "true" ? "" : comboValue(el)) || "";
+    }
+    return String(el.value || "").trim();
+  }
+  // (2026-12-02, U.S. Bank: "united states of america" was called wrong for "United States", and
+  // the correct phone code was cleared) The same answer in other words: case, spacing and marks
+  // aside; one inside the other; a country's names (US = USA = United States of America); a dial
+  // code's forms (+1 = "United States of America (+1)"); a state's name or code (IL = Illinois);
+  // a phone number's formatting ((630) 205-1184 = 6302051184).
+  function sameMeaning(a, b) {
+    const x = canon(a), y = canon(b);
+    if (!x || !y) return false;
+    if (x === y || sameLoose(a, b)) return true;
+    const tx = x.split(" "), ty = y.split(" ");
+    const within = (p, q) => p.length && p.every((w) => q.includes(w));
+    if (within(tx, ty) || within(ty, tx)) return true;
+    const vx = variants(a), vy = variants(b);
+    if (vx.some((v) => vy.includes(v))) return true;
+    // a country beside its dial code: "United States of America (+1)" holds "United States"
+    const plain = (t) => canon(String(t).replace(/\(?\+\d{1,4}\)?/g, " "));
+    if (plain(a) && plain(b) && (plain(a) !== x || plain(b) !== y) && sameMeaning(plain(a), plain(b))) return true;
+    const code = (t) => (/\+\s?(\d{1,4})\b/.exec(String(t)) || [])[1] || "";
+    if (code(a) && code(a) === code(b)) return true;
+    const dx = String(a).replace(/\D+/g, ""), dy = String(b).replace(/\D+/g, "");
+    if (dx.length >= 7 && dy.length >= 7 && (dx.endsWith(dy) || dy.endsWith(dx))) return true;
+    return false;
+  }
+  // {ok, actual}: does the field hold the answer meant? A list's pick under a category ("Job
+  // Boards" -> its "Other") is that answer; a path ("Job Boards > Other") is its last part. A box's
+  // text the site formatted (a phone's dashes) is the same text.
+  function answerMatches(ref, intended) {
+    const el = elByRef(ref);
+    const actual = readAnswer(ref);
+    const want = String(intended == null ? "" : intended).trim();
+    // a tick box: ticked for a yes, left unticked for anything else
+    if (isTickBox(el)) return { ok: AFFIRM_RE.test(want) ? actual === "Yes" : actual === "", actual };
+    if (!actual || !want) return { ok: false, actual };
+    const parts = splitPath(want);
+    const leaf = parts.length >= 2 ? parts[parts.length - 1] : want;
+    const pills = actual.split(/,\s*/);
+    const one = (a) => sameMeaning(a, want) || sameMeaning(a, leaf);
+    let ok = pills.some(one) || one(actual);
+    if (!ok && el && parts.length < 2) {
+      // the category alone was meant: the choice the engine picked under it is that answer
+      const p = _pickPath.get(el);
+      if (p && pills.some((a) => sameLoose(a, p.leaf)) && (sameLoose(p.cat, parts[0] || want) || sameLoose(p.cat, want))) ok = true;
+    }
+    if (!ok && el && !el.getAttribute("data-tailor-widget") && tagOf(el) !== "SELECT" && !groupOf(ref).length && !/^(radio|checkbox)$/i.test(el.type || "")) {
+      const digits = (t) => String(t).replace(/\D+/g, "");
+      ok = (digits(want).length >= 7 && digits(actual) === digits(want)) || gn(actual) === gn(want);
+    }
+    return { ok, actual };
+  }
+  // (2026-12-02: "63020511" passed for 6302051184) A TEXT box holds the answer only when it holds
+  // ALL of it: the same text (case, spacing and marks aside), or for a number the same digits.
+  function textMatches(ref, text) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el)) return false;
+    // a date segment (Workday's month / year spin box): the same number ("3" is "03")
+    if (el.getAttribute("role") === "spinbutton" || /dateSection/i.test(el.getAttribute("data-automation-id") || "")) {
+      const d = spinDigits(el), w = String(text == null ? "" : text).replace(/\D+/g, "");
+      return !!d && !!w && Number(d) === Number(w);
+    }
+    const have = String(el.value || ""), want = String(text == null ? "" : text);
+    if (!have.trim() || !want.trim()) return false;
+    if (have.trim() === want.trim() || gn(have) === gn(want)) return true;
+    const dh = have.replace(/\D+/g, ""), dw = want.replace(/\D+/g, "");
+    const mostly = (t, d) => d.length >= 7 && d.length >= t.replace(/\s+/g, "").length * 0.6;
+    return mostly(want, dw) && (dh === dw || (dh.length > dw.length && dh.endsWith(dw) && dh.length - dw.length <= 3));
+  }
+  // What the read-back of a text box saw, for the walk's log: {ok, found, have, want, holds, accepted}
+  // (``have`` is never a password's)
+  function textCheck(ref, text, ignoreMarks) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, found: false, why: "the box is gone (drawn anew, not found again)" };
+    const pw = tagOf(el) === "INPUT" && /^password$/i.test(el.type || "");
+    const have = pw ? "(hidden)" : String(el.value != null ? el.value : "").slice(0, 80);
+    const holds = textMatches(ref, text);
+    const accepted = ignoreMarks ? true : siteAccepts(ref);
+    let why = "";
+    if (!holds) why = "it holds something else";
+    else if (!accepted) why = el.getAttribute("aria-invalid") === "true" ? "the site marks it invalid" : "an error is tied to it";
+    return { ok: holds && accepted, found: true, have, want: pw ? "(hidden)" : String(text == null ? "" : text).slice(0, 80), holds, accepted, why };
+  }
+  // The box's whole value set at once (the second way for a text box, and how a cut typing is
+  // never left half done); ``text`` "" empties it.
+  function setText(ref, text) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return false;
+    try { el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    try { heardSet(el, String(text == null ? "" : text), String(text == null ? "" : text)); leaveBox(el); } catch (e) { return false; }
+    if (text) markFilled(el);
+    return String(el.value || "") === String(text == null ? "" : text) || textMatches(ref, text);
+  }
+  // A wrong answer the app set is undone: the meant one picked when the page offers it, else the
+  // field emptied (a list's pill removed with its own delete, a select back to its blank, a radio
+  // group cleared, a box emptied). {state: "fixed" | "cleared" | "stuck", actual}
+  async function undoAnswer(ref, intended) {
+    const el = elByRef(ref);
+    if (!el) return { state: "stuck", actual: "" };
+    if (isTickBox(el)) return { state: answerMatches(ref, intended).ok ? "fixed" : "stuck", actual: readAnswer(ref) };   // never un-ticked here
+    const g = groupOf(ref);
+    if (g.length || (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || ""))) {
+      const fix = await radioAnotherWay(ref, intended);
+      if (fix.ok && answerMatches(ref, intended).ok) return { state: "fixed", actual: readAnswer(ref) };
+      for (const r of (g.length ? g : [el])) {
+        if (!radioOn(r)) continue;
+        if (tagOf(r) === "INPUT") {
+          try { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(r, false); } catch (e) { /* fine */ }
+          r.dispatchEvent(new Event("input", { bubbles: true })); r.dispatchEvent(new Event("change", { bubbles: true }));
+        } else { r.setAttribute("aria-checked", "false"); }
+      }
+      await sleep(STEP_MS * 2);
+      const now = readAnswer(ref);
+      return { state: now ? "stuck" : "cleared", actual: now };
+    }
+    if (tagOf(el) === "SELECT") {
+      const blank = [...el.options].findIndex((o) => o.value === "" || isPlaceholderText(o.text));
+      if (blank >= 0) { el.selectedIndex = blank; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      const now = readAnswer(ref);
+      return { state: now ? "stuck" : "cleared", actual: now };
+    }
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || el.getAttribute("data-tailor-widget")) {
+      // each chosen pill that is not the answer goes with its own delete control, in this field only
+      const own = (el.closest && el.closest("[data-automation-id^='formField'], [data-automation-id='multiSelectContainer']")) || el.parentElement;
+      for (const pill of qsaSafe("[data-automation-id='selectedItem']", own)) {
+        if (answerMatches(ref, intended).ok) break;
+        const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill)[0];
+        if (del) { press(del); await sleep(STEP_MS * 2); }
+      }
+      const now = readAnswer(ref);
+      return { state: answerMatches(ref, intended).ok ? "fixed" : now ? "stuck" : "cleared", actual: now };
+    }
+    try { setNativeValue(el, ""); } catch (e) { /* fine */ }
+    const now = readAnswer(ref);
+    return { state: now ? "stuck" : "cleared", actual: now };
+  }
+
+  // (2026-12-02, U.S. Bank: the work-authorization select held a wrong "Yes"; the correction was
+  // announced but nothing changed: the engine's own pick leaves a list that holds a value alone)
+  // A choice that holds a WRONG answer is set to the right one: the option that says it, chosen the
+  // way a person changes it (a list opened and its option pressed; a select's own value; a radio's
+  // option by its words), then read back. {ok, actual}
+  async function correctChoice(ref, text, opts) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, actual: "" };
+    const want = String(text == null ? "" : text).trim();
+    const budget = Math.max(800, Math.min(Number((opts && opts.budgetMs) || 5000), 8000));
+    const end = Date.now() + budget;
+    const left = (ms) => Math.max(0, Math.min(ms, end - Date.now()));
+    try {
+      if (groupOf(ref).length || (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || ""))) {
+        await radioAnotherWay(ref, want);
+      } else if (tagOf(el) === "SELECT") {
+        const o = [...el.options].find((x) => sameLoose(x.text || x.value, want) || sameMeaning(x.text || "", want) && !isPlaceholderText(x.text));
+        if (o) { el.value = o.value; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); }
+      } else {
+        await openCombo(el);
+        const list = await settledOptions(el, left(1500));
+        const parts = splitPath(want);
+        if (parts.length >= 2) await pathPick(el, parts, left, list);
+        else {
+          const o = list.find((x) => sameLoose(choiceText(x), want)) || null;
+          if (o) { clickRow(o); await stuckOn(el, o, left(1200)); }
+        }
+        await closeCombo(el);
+      }
+    } catch (e) { /* read back below */ }
+    await sleep(STEP_MS * 2);
+    const m = answerMatches(ref, want);
+    if (m.ok) markFilled(controlOf(el) || el);
+    return m;
+  }
+  // The box a list searches with: the control itself when it is a text box, else one inside it.
+  function searchBoxOf(el) {
+    const ok = (b) => b && tagOf(b) === "INPUT" && /^(text|search|)$/i.test(b.type || "") && !b.readOnly && !b.disabled;
+    if (ok(el)) return el;
+    const wrap = (el.closest && el.closest("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']")) || el;
+    return qsaSafe("input", wrap).find(ok) || null;
+  }
+  const keyInit = (key, code, kc) => ({ key, code, keyCode: kc, which: kc });
+  function pressKey(t, key, code, kc) { fire(t, "keydown", keyInit(key, code, kc)); fire(t, "keyup", keyInit(key, code, kc)); }
+  async function searchPick(el, box, words, left) {
+    const had = String(box.value || "");
+    try { box.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    setNativeValue(box, words);
+    pressKey(box, "Enter", "Enter", 13);
+    const opts = (await settledOptions(el, left(1500))).filter((o, i, all) => !isCategoryRow(o, all));
+    // only a choice that says the same: a near one is a wrong answer (2026-12-02)
+    const o = opts.find((x) => sameLoose(choiceText(x), words)) || null;
+    // took: a choice the control shows as picked; the search words in the box are NOT an answer
+    const label = o ? optionText(o) : "", picked0 = promptPicked(el), pills0 = chosenPills(el).length;
+    const took = () => promptPicked(el) > picked0 || chosenPills(el).length > pills0
+      || (shownChoice(el) && sameChoice(shownChoice(el), label) && gn(box.value) !== gn(words));
+    const wait = async (ms) => { const until = Date.now() + ms; while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); } return took(); };
+    let ok = false;
+    if (o && left(1)) {
+      clickRow(o);
+      ok = await wait(left(1000));
+      if (!ok && left(1)) { pressKey(o, "Enter", "Enter", 13); ok = await wait(left(600)); }
+    }
+    // the search words never stay behind in the box
+    if (!ok && String(box.value || "") === words) { try { setNativeValue(box, had); } catch (e) { /* fine */ } }
+    return ok ? { ok: true, how: "search", value: choiceText(o) } : { ok: false, why: o ? "did-not-stick" : "no-match" };
+  }
+  async function keyPick(el, parts, left) {
+    await openCombo(el);
+    let opts = await settledOptions(el, left(1200));
+    for (let i = 0; i < parts.length; i++) {
+      const want = parts[i];
+      const k = opts.findIndex((x) => sameLoose(choiceText(x), want));
+      if (k < 0 || !left(1)) return { ok: false, why: "no-match" };
+      const o = opts[k];
+      try { el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+      for (let j = 0; j <= k; j++) { pressKey(el, "ArrowDown", "ArrowDown", 40); await sleep(20); }
+      try { if (o.scrollIntoView) o.scrollIntoView({ block: "nearest" }); } catch (e) { /* fine */ }
+      if (i < parts.length - 1) {
+        const key = listKey(opts);
+        pressKey(el, "ArrowRight", "ArrowRight", 39); pressKey(o, "ArrowRight", "ArrowRight", 39);
+        const until = Date.now() + left(1200);
+        while (Date.now() < until && listKey(optionsFor(el)) === key) await sleep(STEP_MS);
+        if (listKey(optionsFor(el)) === key) return { ok: false, why: "no-match" };
+        opts = await settledOptions(el, left(400));
+        continue;
+      }
+      pressKey(el, "Enter", "Enter", 13);
+      if (await stuckOn(el, o, left(800))) return { ok: true, how: "keys", value: choiceText(o) };
+      pressKey(o, "Enter", "Enter", 13);
+      if (await stuckOn(el, o, left(600))) return { ok: true, how: "keys", value: choiceText(o) };
+      return { ok: false, why: "did-not-stick" };
+    }
+    return { ok: false, why: "no-match" };
+  }
+
+  // ---- (2026-12-02, the owner) The form's own sections, for the Orb's trail ------------------
+  // "Contact details: 6 filled ✓", "Work history…": the walk says what it is doing a SECTION at a
+  // time, never a field at a time. A field's section is the heading (or a fieldset's legend) that
+  // comes before it on the page, at the level that groups the fields best: a heading over one
+  // question only (a question set as a heading) is not a section. {ref: name}; "" when the page
+  // has none (the trail then says "Page N", or the Workday step's name, pageName()).
+  const SECTION_LEVELS = ["legend, h2, [role='heading'][aria-level='2']", "h3, [role='heading'][aria-level='3']", "h4, h5, [role='heading'][aria-level='4']"];
+  function sectionWords(t) {
+    let s = cleanText(String(t || "")).replace(/\s*\*\s*$/, "").replace(/\(optional\)/i, "").trim();
+    const w = s.split(/\s+/).filter(Boolean);
+    let cut = false;
+    if (w.length > 5) { s = w.slice(0, 5).join(" "); cut = true; }
+    if (s.length > 40) { s = s.slice(0, 40); s = s.slice(0, Math.max(10, s.lastIndexOf(" "))); cut = true; }
+    return cut ? s.replace(/[\s,;:.-]+$/, "") + "\u2026" : s;
+  }
+  // (2026-12-02, U.S. Bank's Workday: the walk named a section after the job's title) A heading
+  // that names the PAGE or the posting (the job's title in the header, the document's title) is no
+  // section of the form.
+  function postingHeading(h) {
+    if (h.closest && h.closest("header, [role='banner'], nav, [data-automation-id*='jobPosting' i], [data-automation-id*='Header' i]:not([data-automation-id*='section' i])")) return true;
+    const words = gn(h.textContent || "");
+    const title = gn(document.title || "");
+    return words.split(" ").length >= 3 && !!title && title.includes(words);
+  }
+  // the smallest box around a heading that holds the field, at most a few levels up: a section
+  // heading sits WITH its fields; a page title far above them does not
+  function nearField(h, e) {
+    let n = h.parentElement;
+    for (let i = 0; n && i < 4; i++, n = n.parentElement) if (n.contains(e)) return true;
+    return false;
+  }
+  // (2026-12-03, Amazon: the trail said "Work EligibilityProgress will be…") a heading's own words as
+  // the person sees them: its rendered text (innerText keeps the line breaks between its blocks),
+  // its first line only; textContent glued a note under the heading onto its name
+  function headText(h) {
+    let t = "";
+    try { t = typeof h.innerText === "string" && h.innerText.trim() ? h.innerText : ""; } catch (e) { t = ""; }
+    if (!t) {
+      // no layout (a hidden or detached node): the text of its blocks, one per line
+      const parts = [];
+      const walk = (n) => {
+        for (const c of n.childNodes || []) {
+          if (c.nodeType === 3) parts.push(c.nodeValue);
+          else if (c.nodeType === 1) {
+            const block = /^(DIV|P|BR|LI|UL|OL|SECTION|H[1-6]|SPAN)$/.test(tagOf(c)) && tagOf(c) !== "SPAN";
+            if (block) parts.push("\n");
+            walk(c);
+            if (block) parts.push("\n");
+          }
+        }
+      };
+      walk(h);
+      t = parts.join("");
+    }
+    return (String(t).split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).find(Boolean)) || "";
+  }
+  function formSections(refs) {
+    const els = (refs || []).map((r) => [r, elByRef(r)]).filter(([, e]) => e);
+    if (!els.length) return {};
+    const labels = new Map(els.map(([r, e]) => [r, gn(rawLabel(e) || widgetLabel(e) || "")]));
+    let best = null;
+    for (const sel of SECTION_LEVELS) {
+      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(headText(h)) && !postingHeading(h));
+      if (!heads.length) continue;
+      const of = {};
+      const count = new Map();
+      for (const [r, e] of els) {
+        let name = "";
+        for (const h of heads) {
+          if (h.contains(e)) continue;
+          // a fieldset's legend covers its own fields only; a heading, what follows it
+          if (tagOf(h) === "LEGEND" && !(h.parentElement && h.parentElement.contains(e))) continue;
+          if ((h.compareDocumentPosition(e) & 4) && nearField(h, e)) name = sectionWords(headText(h));
+        }
+        // a heading that is the field's own question is not a section
+        if (name && gn(name) && labels.get(r) && labels.get(r).startsWith(gn(name))) name = "";
+        of[r] = name;
+        if (name) count.set(name, (count.get(name) || 0) + 1);
+      }
+      const named = [...count.values()];
+      if (!named.length) continue;
+      // one heading over every field is the page's (or the posting's) name, never a section: the
+      // trail then says the Workday step's name, else "Page N"
+      if (named.length === 1 && !heads.some((h) => tagOf(h) === "LEGEND" && sectionWords(headText(h)) === [...count.keys()][0])) continue;
+      const avg = named.reduce((a, b) => a + b, 0) / named.length;
+      const score = { of, n: named.length, avg, covered: named.reduce((a, b) => a + b, 0) };
+      if (avg >= 2 && named.length <= 8 && (!best || score.covered > best.covered || (score.covered === best.covered && score.n > best.n))) best = score;
+    }
+    return best ? best.of : {};
+  }
+  // A progress bar step's words without its place: Workday's "current step 1 of 5My Information"
+  // (the screen-reader text runs into the name) is "My Information".
+  function stepName(t) {
+    return String(t || "").replace(/\s+/g, " ").trim()
+      .replace(/^(current\s*step|completed\s*step|step)?\s*\d+\s*(of|\/)\s*\d+\s*/i, "")
+      .replace(/^(current\s*step|completed\s*step)\s*/i, "").trim();
+  }
+  // The page's own name: a Workday application's step ("My Information"), else "".
+  function pageName() {
+    const s = qsaDeep("[data-automation-id='progressBarActiveStep'] [data-automation-id='progressBarStepLabel'], [data-automation-id='progressBarActiveStep']")
+      .map((n) => sectionWords(stepName(n.textContent))).find(Boolean);
+    return s || "";
+  }
+  // The form's step number from its progress bar ("current step 3 of 6"), else 0.
+  function stepNumber() {
+    for (const n of qsaDeep("[data-automation-id='progressBarActiveStep'], [aria-current='step']")) {
+      const m = String(n.textContent || "").replace(/\s+/g, " ").match(/(?:current\s*)?step\s*(\d+)\s*(?:of|\/)\s*\d+/i);
+      if (m) return Number(m[1]) || 0;
+    }
+    return 0;
+  }
+
+  // ---- (2026-12-03) Workday's prompts and select buttons, the deterministic way ------------------
+  // The shell drives these with real clicks (main.js fillWorkdayPrompt); the page only reads and
+  // points. Live DOM (Tyson Foods, read only): the field's input carries data-uxi-multiselect-id,
+  // and every row of ITS list carries the same id (the phone code's list never mixes in). A row is
+  // [role=option][data-automation-id=menuItem] > promptLeafNode > promptOption[data-automation-label].
+  // A CATEGORY row says data-uxi-multiselectlistitem-hassidecharm="true" / -type="2", draws a chevron
+  // and has no radio, though it is ALSO a promptLeafNode marked "not checked" like an answer (the
+  // trap). A LEAF row: hassidecharm="false", type="1", input[type=radio][data-automation-id=radioBtn].
+  // A long level is drawn a window at a time (aria-setsize 16, 9 rows drawn): scrolled and merged.
+  function wdField(ref) {
+    const el = elByRef(ref);
+    if (!el) return null;
+    const box = el.closest("[data-automation-id^='formField']") || el.closest("[data-automation-id='multiSelectContainer']") || el.parentElement;
+    const btn = tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "") ? el
+      : (box ? qsaSafe("button[aria-haspopup='listbox']", box).find(boxShown) : null) || null;
+    const ms = el.closest("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']") || (box ? qsaSafe("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']", box)[0] : null);
+    const input = (box ? qsaSafe("input[data-uxi-widget-type='selectinput'], input[data-automation-id='monikerSearchBox'], input[data-automation-id='searchBox']", box) : []).find(boxShown)
+      || (tagOf(el) === "INPUT" && isWidgetInput(el) ? el : null);
+    const msid = (input && input.getAttribute("data-uxi-multiselect-id")) || (el.getAttribute && el.getAttribute("data-uxi-multiselect-id")) || (ms && ms.id) || "";
+    if (!msid && !btn) return null;
+    const ids = new Set([msid, ms && ms.id].filter(Boolean));
+    return { el, box, btn: msid ? null : btn, ms, input, msid, ids, kind: msid ? "prompt" : "button" };
+  }
+  // The rows of the field's own list: every element carrying its multiselect id, as its option row
+  // (never the field's input or its chosen pills).
+  function wdOwnRows(f) {
+    const out = [];
+    for (const id of f.ids) {
+      for (const n of qsaDeep(`[data-uxi-multiselect-id='${CSS.escape(id)}']`)) {
+        if (n === f.input || n === f.el || (f.box && f.box.contains(n))) continue;
+        if (n.closest && n.closest("[data-automation-id='selectedItemList']")) continue;
+        const o = n.getAttribute("role") === "option" ? n : (n.closest && n.closest("[role='option']"));
+        if (o && !out.includes(o)) out.push(o);
+      }
+    }
+    return out;
+  }
+  // wholly inside the window (no scroll needed to press it)
+  const wdInView = (n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.width > 0; };
+  const wdCenter = (n) => { const r = n.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; };
+  // The field: is it a Workday prompt or select button, where to press to open it, and whether
+  // another list is open on the page. {ok, kind, x, y, alt, others, label}
+  function wdInfo(ref) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    const open = f.kind === "prompt" ? (f.input || f.el) : f.btn;
+    // brought into view at once (a smooth scroll would still be moving when the shell presses)
+    if (!wdInView(open)) { try { open.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    const at = wdCenter(open);
+    const altEl = f.box ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, f.box).find(boxShown)).find(Boolean) : null;
+    const searchEl = f.box ? qsaSafe("[data-automation-id='promptSearchButton']", f.box).find(boxShown) : null;
+    const others = wdLists().filter((l) => !wdMine(f, l)).length;
+    return { ok: true, kind: f.kind, x: at.x, y: at.y, alt: altEl ? wdCenter(altEl) : null, search: searchEl ? wdCenter(searchEl) : null,
+             searchable: !!(f.kind === "prompt" && f.input), others, label: widgetLabel(f.el) || boxLabel(f.el) || "" };
+  }
+  // Every list open on the page now (Workday's popups, any listbox drawn on screen).
+  // (2026-12-03, Gartner's State list, live: the pill lists of other fields, How did you hear and
+  // the phone's country code, are role=listbox too, and were read as the State's choices) A field's
+  // chosen pills are never a list of choices.
+  function pillList(b) {
+    return !!(b && ((b.closest && b.closest("[data-automation-id='selectedItemList'], [data-automation-id='multiSelectContainer']"))
+      || b.getAttribute("data-automation-id") === "selectedItemList" || /\bitems? selected\b/i.test(b.getAttribute("aria-label") || "")));
+  }
+  function wdLists() {
+    return qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b) && !pillList(b)
+      && qsaSafe("[role='option']", b).some((o) => !pillList(o)) && !(b.parentElement && b.parentElement.closest("[data-automation-widget='wd-popup']")));
+  }
+  // A select button's OWN list: the element its aria-controls (aria-owns) names, open now, its
+  // innermost list of choices. null when the button names none (then: the one list its press opened).
+  function wdButtonList(f) {
+    const ids = String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").split(/\s+/).filter(Boolean);
+    for (const id of ids) {
+      let el = null;
+      try { el = document.getElementById(id) || qsaDeep("#" + CSS.escape(id))[0] || null; } catch (e) { el = null; }
+      if (!el || !boxShown(el) || pillList(el)) continue;
+      const inner = el.getAttribute("role") === "listbox" ? el : qsaSafe("[role='listbox']", el).find((x) => boxShown(x) && !pillList(x));
+      const lb = inner || el;
+      if (qsaSafe("[role='option']", lb).length) return lb;
+    }
+    return null;
+  }
+  // Is this open list the field's own? (its rows carry the field's multiselect id, the popup says it
+  // is tied to it, or the select button names it)
+  function wdMine(f, list) {
+    if (f.msid) {
+      if (f.ids.has(list.getAttribute("data-associated-widget") || "")) return true;
+      const tagged = qsaSafe("[data-uxi-multiselect-id]", list);
+      if (tagged.some((o) => f.ids.has(o.getAttribute("data-uxi-multiselect-id")))) return true;
+      // a list that names no field at all: the field's only when it is the one new list since
+      // the shell's press on it
+      const named = list.getAttribute("data-associated-widget") || tagged.length;
+      return !named && !!(_wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
+    }
+    const own = wdButtonList(f);
+    if (own) return list === own || list.contains(own);
+    if (String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").trim()) return false;   // its own list is not open
+    return !!(f.btn && _wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
+  }
+  // Before the shell's click on a select button: the lists already open (the one the click opens
+  // is the field's when the button names none).
+  let _wdMark = null;
+  function wdMark(ref) { _wdMark = { ref, seen: new WeakSet(wdLists()) }; return true; }
+  // This field's open list as it is drawn now: {ok, rows: [{label, cat, pos, x, y, w, h}], setsize,
+  // back, key, title}. ok false when the field's list is not open (or two lists claim it).
+  // (2026-12-03, Capital One: "Cape Coast" showed "No matches found / No Items." and was read as "the
+  // whole list came back") the field's list says it has nothing for the search
+  const NO_ITEMS = /^(no items|no matches( found)?|no results( found)?|nothing found)\.?$/i;
+  function wdNoItems(ref) {
+    const f = wdField(ref);
+    if (!f) return false;
+    const pops = wdLists().filter((l) => wdMine(f, l));
+    const scopes = pops.length ? pops.map((l) => l.closest("[data-automation-widget='wd-popup'], [data-automation-id='popup']") || l.parentElement || l) : qsaDeep("[data-automation-widget='wd-popup'], [data-automation-id='popup'], [role='listbox']");
+    for (const sc of scopes) {
+      if (!sc) continue;
+      if (qsaSafe("[data-automation-id='noItems']", sc).some(boxShown)) return true;
+      if (qsaSafe("div, span, p, li", sc).some((e) => boxShown(e) && NO_ITEMS.test(cleanText(e.textContent || "")))) return true;
+    }
+    return false;
+  }
+  function wdRows(ref) {
+    const f = wdField(ref);
+    if (!f) return { ok: false, why: "no field" };
+    f.ref = ref;
+    const mine = wdLists().filter((l) => wdMine(f, l));
+    let rows;
+    if (f.msid) {
+      rows = wdOwnRows(f).filter(boxShown);
+      if (!rows.length && mine.length === 1) rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+    } else {
+      // a select button: ONLY the list its aria-controls names (else the one its press opened)
+      const own = wdButtonList(f);
+      if (own) rows = qsaSafe("[role='option']", own).filter(boxShown);
+      else {
+        if (mine.length !== 1) return { ok: false, why: mine.length ? "two lists" : "no list" };
+        rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+      }
+    }
+    rows = rows.filter((o) => !pillList(o) && !rows.some((p) => p !== o && o.contains(p)));
+    if (!rows.length) return { ok: false, why: "no list" };
+    const list = mine[0] || rows[0].closest("[data-automation-id='activeListContainer'], [role='listbox']") || rows[0].parentElement;
+    const out = rows.map((o) => {
+      const label = wdRowLabel(o);
+      const side = o.getAttribute("data-uxi-multiselectlistitem-hassidecharm"), type = o.getAttribute("data-uxi-multiselectlistitem-type");
+      const tick = qsaSafe("input[type='radio'], input[type='checkbox'], [data-automation-id='radioBtn']", o).length > 0;
+      const chevron = qsaSafe("[class*='chevron-right'], [data-automation-id*='chevronRight' i]", o).length > 0 || /listbox|menu|true/i.test(o.getAttribute("aria-haspopup") || "");
+      const cat = side === "true" || type === "2" || (side == null && type == null && chevron && !tick);
+      const c = wdCenter(o);
+      return { label, cat, pos: Number(o.getAttribute("aria-posinset")) || 0, x: c.x, y: c.y, w: c.w, h: c.h };
+    }).filter((r) => r.label);
+    const setsize = Math.max(0, ...rows.map((o) => Number(o.getAttribute("aria-setsize")) || 0));
+    const pop = rows[0].closest("[data-automation-widget='wd-popup']") || list;
+    const back = pop ? qsaSafe(BACK_SEL, pop).find(boxShown) : null;
+    const title = pop ? cleanText((qsaSafe("[data-automation-id='promptTitle']", pop)[0] || {}).textContent || "") : "";
+    return { ok: true, rows: out, setsize, back: back ? wdCenter(back) : null, key: out.map((r) => r.label).join("|"), title };
+  }
+  // A row's own words: its promptOption's label, else its text.
+  function wdRowLabel(o) {
+    const opt = qsaSafe("[data-automation-id='promptOption']", o)[0];
+    return cleanText((opt && opt.getAttribute("data-automation-label")) || (opt && opt.textContent) || o.textContent || "");
+  }
+  // A long list drawn a window at a time: scrolled on (``top``: back to its start).
+  function wdScroll(ref, top) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    f.ref = ref;
+    const rows = f.msid ? wdOwnRows(f).filter(boxShown) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i")).filter(boxShown);
+    let sc = rows[0] ? rows[0].parentElement : null;
+    while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    if (!sc || sc === document.body) return { ok: true, atEnd: true };
+    const was = sc.scrollTop;
+    sc.scrollTop = top ? 0 : sc.scrollTop + Math.max(20, sc.clientHeight * 0.8);
+    try { sc.dispatchEvent(new Event("scroll", { bubbles: true })); } catch (e) { /* fine */ }
+    return { ok: true, atEnd: !top && sc.scrollTop === was };
+  }
+  // The row with these exact words, brought into view: its centre and whether a press there lands
+  // on it (nothing drawn over it). {ok, x, y, hit, cat}
+  function wdRowAt(ref, label) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    f.ref = ref;
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    const o = all.find((x) => wdRowLabel(x) === label);
+    if (!o || !boxShown(o)) return { ok: false };
+    try { o.scrollIntoView({ block: "nearest", behavior: "instant" }); } catch (e) { /* fine */ }
+    const c = wdCenter(o);
+    let hit = false;
+    try { const t = document.elementFromPoint(c.x, c.y); hit = !!t && (o === t || o.contains(t)); } catch (e) { hit = false; }
+    return { ok: true, x: c.x, y: c.y, w: c.w, h: c.h, hit };
+  }
+  // ---- (2026-12-03, Tyson Foods' Degree list, live: "MBA" was pressed and "Certificate/ Diploma"
+  // went in, on both schools: the list moved under the pointer) A press only where the thing IS:
+  // centred once, then read every 120 ms until two reads agree, and the point must hit it (the
+  // coordinator's hand method, which worked first time on every field).
+  async function stablePoint(find, center) {
+    let el = find();
+    if (!el) return { ok: false, why: "not drawn" };
+    if (center || !wdInView(el)) { try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    let prev = "";
+    for (let k = 0; k < 20; k++) {
+      await sleep(120);
+      el = find();
+      if (!el || !boxShown(el)) return { ok: false, why: "not drawn" };
+      const r = el.getBoundingClientRect();
+      const now = [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(",");
+      if (now !== prev) { prev = now; continue; }
+      const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      let t = null;
+      try { t = document.elementFromPoint(x, y); } catch (e) { t = null; }
+      if (t && (t === el || el.contains(t))) return { ok: true, x, y };
+      prev = "";                                       // covered for now: read again
+    }
+    return { ok: false, why: "it never stood still" };
+  }
+  // The row with these words in the field's own list, centred and still: where to press.
+  function wdRowEl(f, label) {
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    return all.find((x) => wdRowLabel(x) === label && boxShown(x)) || null;
+  }
+  async function wdRowStable(ref, label) {
+    const f = wdField(ref);
+    if (!f) return { ok: false, why: "no field" };
+    f.ref = ref;
+    return stablePoint(() => { const g = wdField(ref); if (!g) return null; g.ref = ref; return wdRowEl(g, label); }, true);
+  }
+  // The field's own box (its search input, or its select button), or its icon: where to press.
+  async function wdOpenAt(ref, alt) {
+    return stablePoint(() => {
+      const f = wdField(ref);
+      if (!f) return null;
+      if (alt) return f.box ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, f.box).find(boxShown)).find(Boolean) || null : null;
+      return f.kind === "prompt" ? (f.input || f.el) : f.btn;
+    }, false);
+  }
+  // ---- (2026-12-03, Tyson Foods: "Ticking full-time" did not stick) A checkbox or radio pressed
+  // for real where the person sees it (a hidden input is pressed through its label or its box),
+  // still and under the point; and its state read back.
+  function tickEl(ref) { const el = elByRef(ref); return el && tagOf(el) === "LABEL" && el.control ? el.control : el; }
+  function tickOn(ref) {
+    const el = tickEl(ref);
+    if (!el) return null;
+    if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) return !!el.checked;
+    return el.getAttribute("aria-checked") === "true";
+  }
+  function tickTarget(el) {
+    if (!el) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width >= 6 && r.height >= 6 && boxShown(el)) return el;
+    return (el.labels && el.labels[0]) || (el.closest && el.closest("label, [role='checkbox'], [role='radio']")) || el.parentElement;
+  }
+  async function tickPoint(ref) {
+    const el = tickEl(ref);
+    if (!el) return { ok: false, on: null };
+    const on = tickOn(ref);
+    const pt = await stablePoint(() => tickTarget(tickEl(ref)), false);
+    return Object.assign({ on }, pt);
+  }
+  // The search input now (Workday draws it anew after a key, and the caret can leave it).
+  function wdInputState(ref) {
+    const f = wdField(ref);
+    const box = f && f.input;
+    if (!box) return { ok: false };
+    return { ok: true, focused: deepActive() === box, value: String(box.value || "") };
+  }
+  // A pill the routine must take back off (not the answer meant, not one that was there before):
+  // its delete control's middle. {ok, x, y, label}
+  function wdPillDel(ref, keep, before) {
+    const f = wdField(ref);
+    if (!f || f.kind !== "prompt") return { ok: false };
+    const was = new Set((before || []).map((t) => canon(t)));
+    for (const pill of qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body)) {
+      const opt = qsaSafe("[data-automation-id='promptOption']", pill)[0];
+      const label = cleanText((opt && (opt.getAttribute("data-automation-label") || opt.textContent)) || pill.getAttribute("title") || pill.textContent || "");
+      if (!label || (keep && sameLoose(label, keep)) || was.has(canon(label))) continue;
+      const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill).find(boxShown);
+      if (!del) continue;
+      const c = wdCenter(del);
+      return { ok: true, x: c.x, y: c.y, label };
+    }
+    return { ok: false };
+  }
+  // What the field holds now: its pills, or a select button's own words ("" for its "Select One").
+  function wdPicked(ref) {
+    const f = wdField(ref);
+    if (!f) return [];
+    if (f.kind === "button") { const t = cleanText(f.btn.textContent || ""); return t && !isPlaceholderText(t) && !/^select\b/i.test(t) ? [t] : []; }
+    // each pill's own label (its promptOption), never the words of its delete control
+    const own = qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body);
+    if (own.length) {
+      return own.map((pl) => {
+        const opt = qsaSafe("[data-automation-id='promptOption']", pl)[0];
+        return cleanText((opt && (opt.getAttribute("data-automation-label") || opt.textContent)) || pl.getAttribute("title") || pl.textContent || "");
+      }).filter(Boolean);
+    }
+    return chosenPills(f.input || f.el);
+  }
+  // The field's search box, focused, its text selected (the shell types an exact choice's words to
+  // filter the list; never Enter or Tab, which take the first row, whatever it is).
+  function wdSearchBox(ref, keep) {
+    const f = wdField(ref);
+    const box = f && f.input;
+    if (!box) return { ok: false };
+    try {
+      box.focus({ preventScroll: true });
+      if (keep) { const n = String(box.value || "").length; if (box.setSelectionRange) box.setSelectionRange(n, n); }
+      else if (box.select) box.select();
+    } catch (e) { /* fine */ }
+    return { ok: deepActive() === box, text: String(box.value || "") };
+  }
+  // Other lists open on the page are closed with a press on a neutral spot (never Escape: on
+  // Workday it can leave the step).
+  async function wdCloseOthers(ref) {
+    const f = wdField(ref);
+    if (!f) return 0;
+    f.ref = ref;
+    let n = 0;
+    for (let i = 0; i < 2; i++) {
+      const others = wdLists().filter((l) => !wdMine(f, l));
+      if (!others.length) break;
+      pressAway(f.el); await sleep(STEP_MS * 2); n++;
+    }
+    return n;
+  }
+  // After a correction: every pill but the chosen one goes, each with its own delete.
+  async function wdKeepOnly(ref, label) {
+    const f = wdField(ref);
+    if (!f || f.kind !== "prompt" || !label) return 0;
+    let n = 0;
+    for (const pill of qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body)) {
+      if (sameLoose(cleanText(pill.textContent || ""), label)) continue;
+      const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill)[0];
+      if (del) { press(del); n++; await sleep(STEP_MS * 2); }
+    }
+    return n;
+  }
+  // A neutral spot to press to close a list (never Escape): a heading above the field that no
+  // list covers, else the page's own blank margin. {ok, x, y}
+  function wdNeutral(ref) {
+    const f = wdField(ref);
+    const el = f ? f.el : null;
+    const ok = (n) => {
+      if (!n || !boxShown(n)) return null;
+      const r = n.getBoundingClientRect();
+      const x = Math.round(r.left + Math.min(r.width / 2, 30)), y = Math.round(r.top + r.height / 2);
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+      let t = null;
+      try { t = document.elementFromPoint(x, y); } catch (e) { t = null; }
+      if (!t || !(t === n || n.contains(t))) return null;
+      if (t.closest && t.closest("button, a, input, select, textarea, label, [role='button'], [role='option'], [role='listbox'], [data-automation-widget='wd-popup']")) return null;
+      return { ok: true, x, y };
+    };
+    const heads = qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend").filter(boxShown);
+    const above = el ? heads.filter((h) => precedes(h, el)) : heads;
+    for (const h of above.reverse().concat(heads)) { const p = ok(h); if (p) return p; }
+    return ok(document.body) || { ok: false };
+  }
+  // A list's choice by meaning for the routine (no model): the label meaning the answer, by its
+  // own words, a degree's level, or an "Other …" of the category. "" when none is sure.
+  function wdChoose(labels, want, o) {
+    const L = (labels || []).map(String);
+    const w = String(want || "").trim();
+    if (w) {
+      const eq = L.find((x) => sameLoose(x, w)) || L.find((x) => canon(x) === canon(w));
+      if (eq) return eq;
+      // (2026-12-03, Mass General Brigham: State "IL" found no "Illinois") a state or province by its
+      // postal code or its name
+      const st = placeName(w);
+      if (st) { const hit = L.filter((x) => placeName(x) === st); if (hit.length === 1) return hit[0]; }
+      // (2026-12-03, Tyson Foods: "I am not a protected veteran" became "I IDENTIFY AS A VETERAN, JUST
+      // NOT A PROTECTED VETERAN") self-identification by meaning, never by shared words: an answer
+      // that says the person is NOT a veteran (has no disability) takes the choice that says not,
+      // never one that asserts the status ("identify as a veteran"), nor the decline
+      const sv = selfIdChoice(L, w);
+      if (sv !== null) return sv;
+      // (2026-12-03, Tyson Foods) a degree's own abbreviation when the list has it: "Bachelor of
+      // Arts in Economics and Sociology" is "B.A.", before a general "Bachelor's Degree"
+      const ab = degreeAbbr(w);
+      if (ab) {
+        const hit = L.filter((x) => x.toLowerCase().replace(/[^a-z0-9]/g, "") === ab);
+        if (hit.length === 1) return hit[0];
+      }
+      // the answer's own opening words ("MBA - Business Analytics (STEM)": "MBA"; "Bachelor of
+      // Arts in Economics": "Bachelor of Arts"), the longest such label
+      const cw = canon(w) + " ";
+      const pre = L.filter((x) => canon(x).length >= 2 && cw.startsWith(canon(x) + " ")).sort((a, b) => canon(b).length - canon(a).length);
+      if (pre.length) return pre[0];
+      const lv = degreeLevelOf(w);
+      if (lv) {
+        const hits = L.filter((x) => degreeLevelOf(x) === lv);
+        if (hits.length === 1) return hits[0];
+        // (2026-12-03, Mass General Brigham: "Bachelor's Degree" and "Undergraduate Certificate" are
+        // both a bachelor's level by their words) the one naming the degree itself, never a certificate
+        const named = hits.filter((x) => /\b(bachelor|master|doctor|associate|ph\.?\s?d|mba|degree)/i.test(x) && !/certificate|diploma/i.test(x));
+        if (named.length === 1) return named[0];
+      }
+      const mean = L.filter((x) => sameMeaning(x, w) && Math.min(canon(x).length, canon(w).length) >= 3);
+      if (mean.length === 1) return mean[0];
+      // the answer's words whole inside one label ("United States" in "United States of America (+1)")
+      if (canon(w).length >= 4) {
+        const inc = L.filter((x) => (" " + canon(x) + " ").includes(" " + canon(w) + " "));
+        if (inc.length === 1) return inc[0];
+      }
+    }
+    if (o && o.other) {
+      const oth = L.filter((x) => /^other\b/i.test(x));
+      return oth.find((x) => /job|board|online|internet|web/i.test(x)) || oth[0] || "";
+    }
+    return "";
+  }
+  // US states and territories, Canadian provinces: postal code <-> name (both read as the name)
+  const PLACES = { AL: "alabama", AK: "alaska", AZ: "arizona", AR: "arkansas", CA: "california", CO: "colorado", CT: "connecticut",
+    DE: "delaware", DC: "district of columbia", FL: "florida", GA: "georgia", HI: "hawaii", ID: "idaho", IL: "illinois", IN: "indiana",
+    IA: "iowa", KS: "kansas", KY: "kentucky", LA: "louisiana", ME: "maine", MD: "maryland", MA: "massachusetts", MI: "michigan",
+    MN: "minnesota", MS: "mississippi", MO: "missouri", MT: "montana", NE: "nebraska", NV: "nevada", NH: "new hampshire",
+    NJ: "new jersey", NM: "new mexico", NY: "new york", NC: "north carolina", ND: "north dakota", OH: "ohio", OK: "oklahoma",
+    OR: "oregon", PA: "pennsylvania", RI: "rhode island", SC: "south carolina", SD: "south dakota", TN: "tennessee", TX: "texas",
+    UT: "utah", VT: "vermont", VA: "virginia", WA: "washington", WV: "west virginia", WI: "wisconsin", WY: "wyoming",
+    PR: "puerto rico", GU: "guam", VI: "virgin islands", AS: "american samoa", MP: "northern mariana islands",
+    AB: "alberta", BC: "british columbia", MB: "manitoba", NB: "new brunswick", NL: "newfoundland and labrador", NS: "nova scotia",
+    NT: "northwest territories", NU: "nunavut", ON: "ontario", PE: "prince edward island", QC: "quebec", SK: "saskatchewan", YT: "yukon" };
+  const PLACE_NAMES = new Set(Object.values(PLACES));
+  function placeName(t) {
+    const s = String(t || "").trim();
+    if (/^[A-Za-z]{2}$/.test(s) && PLACES[s.toUpperCase()]) return PLACES[s.toUpperCase()];
+    const c = canon(s).replace(/^us |^u s /, "");
+    return PLACE_NAMES.has(c) ? c : "";
+  }
+  const SELF_STATUS = /\bveterans?\b|\bdisab(led|ility|ilities)\b/i;
+  const SAYS_NOT = /\b(not|no|don'?t|do not|never|none|neither)\b/i;
+  const DECLINES = /\b(wish|self[- ]?identify|decline|prefer not|choose not|rather not)\b|\bto answer\b|\bto disclose\b|\bto say\b/i;
+  // null: not a self-identification answer this rule reads; "" : no choice safely says it
+  function selfIdChoice(L, w) {
+    if (!SELF_STATUS.test(w) && !L.some((x) => SELF_STATUS.test(x))) return null;
+    if (DECLINES.test(w)) return null;                                  // a decline: the usual matching
+    if (!SAYS_NOT.test(w) && !/^\W*no\W*$/i.test(w)) {
+      // a yes: never a choice that says not (nor the decline)
+      const yes = L.filter((x) => SELF_STATUS.test(x) && !SAYS_NOT.test(x) && !DECLINES.test(x));
+      return yes.length === 1 && /protected|classifications?|have a disab/i.test(w + " " + yes[0]) ? yes[0] : null;
+    }
+    const negs = L.filter((x) => (SAYS_NOT.test(x) || /^\W*no\b/i.test(x)) && !DECLINES.test(x));
+    const plain = negs.filter((x) => !/\bidentify as\b|\bi am a\b|\byes\b/i.test(x));
+    if (plain.length === 1) return plain[0];
+    if (plain.length > 1) {
+      const strict = plain.filter((x) => !/protected/i.test(x));        // "I am not a veteran" over "not a protected veteran"
+      if (strict.length === 1) return strict[0];
+    }
+    return "";
+  }
+  // A degree's usual abbreviation from its full name ("Bachelor of Arts ..." -> "ba"), letters only.
+  const DEGREE_ABBR = [
+    [/^bachelor of arts\b/i, "ba"], [/^bachelor of science\b/i, "bs"], [/^bachelor of business administration\b/i, "bba"],
+    [/^bachelor of fine arts\b/i, "bfa"], [/^bachelor of engineering\b/i, "beng"], [/^bachelor of laws\b/i, "llb"],
+    [/^master of arts\b/i, "ma"], [/^master of science\b/i, "ms"], [/^master of business administration\b/i, "mba"],
+    [/^master of fine arts\b/i, "mfa"], [/^master of engineering\b/i, "meng"], [/^master of public health\b/i, "mph"],
+    [/^master of laws\b/i, "llm"], [/^doctor of philosophy\b/i, "phd"], [/^juris doctor\b/i, "jd"], [/^doctor of medicine\b/i, "md"],
+    [/^doctor of education\b/i, "edd"], [/^associate of arts\b/i, "aa"], [/^associate of science\b/i, "as"],
+  ];
+  function degreeAbbr(t) {
+    const s = String(t || "").trim();
+    for (const [re, ab] of DEGREE_ABBR) if (re.test(s)) return ab;
+    return "";
+  }
+  // A degree's level from its words ("MBA - Business Analytics (STEM)" is a master's).
+  function degreeLevelOf(t) {
+    const s = String(t || "");
+    if (/\b(ph\.?\s?d|doctor(ate)?|d\.?phil|ed\.?d)\b/i.test(s)) return "doctorate";
+    if (/\b(master'?s?|m\.?\s?s\.?c?|m\.?\s?a\.?|mba|m\.?eng|mph|mfa|m\.?ed)\b/i.test(s)) return "masters";
+    if (/\b(bachelor'?s?|b\.?\s?s\.?c?|b\.?\s?a\.?|b\.?eng|b\.?tech|undergraduate)\b/i.test(s)) return "bachelors";
+    if (/\b(associate'?s?|a\.?\s?a\.?s?)\b/i.test(s)) return "associates";
+    if (/\b(high school|secondary|ged)\b/i.test(s)) return "high school";
+    return "";
+  }
+  const refOf = (el) => (el ? fieldRef(el) : "");
 
   // ---- ARIA radio groups (and Yes/No button pairs with aria-pressed), ARIA checkboxes
   function ariaRadioGroups() {
@@ -3236,7 +4760,15 @@ function qsaSafe(sel, root) {
       while (Date.now() < until && (opts2.length === 0 || opts2.length !== last)) {
         last = opts2.length; await sleep(STEP_MS); opts2 = optionsFor(el);
       }
-      _comboOptions.set(el, opts2.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 40));
+      let words = opts2.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean);
+      // (2026-12-01) a nested list: its categories AND "Category > Choice" for two of them, so
+      // the plan can name a choice (a category alone is no answer); at most 3 s of the read
+      if (categoriesIn(opts2).length) {
+        const end = Math.min(Date.now() + 3000, budget - 250);
+        const paths = await nestedPaths(el, opts2, (ms) => Math.max(0, Math.min(ms, end - Date.now())), 2);
+        words = words.concat(paths);
+      }
+      _comboOptions.set(el, words.slice(0, 40));
       await closeCombo(el);
     }
     try { await closeOpened(); } catch (e) { /* the read stands */ }
@@ -3330,6 +4862,13 @@ function qsaSafe(sel, root) {
       if (isHeardLabel(widgetLabel(el))) {
         r = await pickHeard(el, want);
         if (!r.ok && r.why === "no-list") r = await pickCombo(el, want);
+      } else if (splitPath(text).length >= 2) {
+        // (2026-12-01) a "Category > Choice" path the form read gave for a nested list
+        const end = Date.now() + HEARD_BUDGET_MS;
+        const left = (ms) => Math.max(0, Math.min(ms, end - Date.now(), _deadline ? _deadline - Date.now() : ms));
+        await openCombo(el);
+        r = await pathPick(el, splitPath(text), left, await settledOptions(el, left(HEARD_OPEN_MS)));
+        await closeCombo(el);
       } else r = await pickCombo(el, want);
       if (r.ok) { markFilled(controlOf(el)); return "filled"; }
       return "skipped";
@@ -3346,20 +4885,101 @@ function qsaSafe(sel, root) {
     return "skipped";
   }
 
+  // A date as an <input type=month|date> takes it: "03/2026", "March 2026", "2026-03" -> "2026-03"
+  // (a date box: day 01 when none is said). "" when the text is no date.
+  function dateForBox(type, text) {
+    const t = String(text || "").trim();
+    const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    let y = 0, m = 0, d = 0, mm;
+    if ((mm = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/.exec(t))) { y = +mm[1]; m = +mm[2]; d = +(mm[3] || 0); }
+    else if ((mm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) { m = +mm[1]; d = +mm[2]; y = +mm[3]; }
+    else if ((mm = /^(\d{1,2})[\/.-](\d{4})$/.exec(t))) { m = +mm[1]; y = +mm[2]; }
+    else if ((mm = /^([a-z]{3})[a-z]*\.?\s+(\d{4})$/i.exec(t)) && MON[mm[1].toLowerCase()]) { m = MON[mm[1].toLowerCase()]; y = +mm[2]; }
+    else if ((mm = /^(\d{4})$/.exec(t))) { y = +mm[1]; m = 1; }
+    if (!y || m < 1 || m > 12) return "";
+    const p2 = (x) => String(x).padStart(2, "0");
+    return /^month$/i.test(type) ? y + "-" + p2(m) : y + "-" + p2(m) + "-" + p2(d || 1);
+  }
+  // ---- (2026-12-03, Intuit on Avature) select2 autocompletes: a combobox (.select2-selection) over a
+  // hidden <select>; pressing it opens a dropdown whose search box (.select2-search__field) lists the
+  // choices only after two or more letters are typed. The way a person does it: open, type the
+  // answer's distinctive word, wait for the list, press the choice that says the answer, read it back.
+  function select2Box(el) {
+    if (!el) return null;
+    const cb = el.matches && el.matches(".select2-selection") ? el : (el.closest && el.closest(".select2-selection"));
+    if (cb) return cb;
+    if (tagOf(el) === "SELECT" && /select2-hidden/.test(el.className || "")) {
+      const near = el.parentElement && el.parentElement.querySelector(".select2-selection");
+      return near || null;
+    }
+    return null;
+  }
+  function select2Shown(cb) {
+    const r = cb.querySelector(".select2-selection__rendered") || cb;
+    const t = cleanText(r.getAttribute("title") || r.textContent || "");
+    return isPlaceholderText(t) ? "" : t;
+  }
+  async function select2Pick(el, want) {
+    const cb = select2Box(el);
+    if (!cb || !want) return false;
+    if (canon(select2Shown(cb)) === canon(want)) return true;
+    const words = String(want).split(/\s+/).map((w) => w.replace(/[^A-Za-z0-9&.-]/g, "")).filter((w) => w.length >= 3 && !/^(university|college|school|institute|of|the|and|state)$/i.test(w));
+    const terms = [...new Set([words.slice(0, 2).join(" "), words[0], want].filter((t) => t && t.length >= 2))];
+    const scope = cb.closest(".s2, .select2-container, .select2") || cb.parentElement;
+    const results = () => qsaDeep(".select2-results__option[role='option'], .select2-results__option:not(.select2-results__message)").filter(boxShown);
+    for (const term of terms.slice(0, 2)) {
+      for (const ty of ["mousedown", "mouseup", "click"]) fire(cb, ty, { button: 0 });
+      let q = null;
+      for (let t = 0; t < 15 && !q; t++) { await sleep(100); q = qsaDeep(".select2-search__field").find(boxShown) || null; }
+      if (!q) return false;
+      try { q.focus(); } catch (e) { /* fine */ }
+      setNativeValue(q, term);
+      try { q.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true, key: term.slice(-1) })); } catch (e) { /* fine */ }
+      let opts = [];
+      for (let t = 0; t < 30; t++) {
+        await sleep(100);
+        opts = results();
+        if (opts.length && opts.some((o) => canon(o.textContent || "").includes(canon(words[0] || term)))) break;
+        if (qsaDeep(".select2-results__message").some((m) => boxShown(m) && /no results/i.test(m.textContent || ""))) break;
+      }
+      const best = opts.find((o) => canon(o.textContent || "") === canon(want))
+        || opts.find((o) => canon(o.textContent || "").includes(canon(want)))
+        || (words.length && opts.filter((o) => words.every((w) => canon(o.textContent || "").includes(canon(w))))[0]) || null;
+      if (best) {
+        for (const ty of ["mouseover", "mousedown", "mouseup", "click"]) fire(best, ty, { button: 0 });
+        for (let t = 0; t < 10; t++) { await sleep(80); if (canon(select2Shown(cb)) === canon(cleanText(best.textContent || ""))) return true; }
+        return canon(select2Shown(cb)) === canon(cleanText(best.textContent || ""));
+      }
+      // nothing that says the answer for this term: closed, the next term
+      fire(document.body, "mousedown", { button: 0 });
+      await sleep(100);
+    }
+    return false;
+  }
   // applyOps for the shell: native fields as before, custom widgets driven and verified.
   // ``opts.budgetMs``: past it no further widget is started; the report says ``timed_out`` and
   // how many ops were not reached (``pending``), and what was filled stands.
   async function applyOpsAsync(ops, opts) {
+    stopNeedsWatch();
     const base = startBudget("ops", opts && opts.budgetMs);
     _logOn = true;
     passStart();
-    const native = [], widget = [];
+    const native = [], widget = [], s2 = [];
     for (const op of (ops || [])) {
       const el = elByRef(op.ref);
+      if (el && op.op === "select" && select2Box(el)) { s2.push([el, op]); continue; }
       if (el && op.op !== "upload" && el.getAttribute("data-tailor-widget")) widget.push([el, op]);
       else native.push(op);
     }
     const rep = applyOps(native);
+    // (2026-12-03, Intuit on Avature) a select2 autocomplete: searched in its own box, the choice pressed
+    for (const [el, op] of s2) {
+      if (over()) break;
+      _from = op.from || "ai";
+      let ok = false;
+      try { ok = await select2Pick(el, String(op.text || "")); } catch (e) { ok = false; }
+      if (ok) { markFilled(el); rep.filled++; } else rep.skipped++;
+    }
     tick(0);
     let reached = 0;
     for (const [el, op] of widget) {
@@ -3392,7 +5012,26 @@ function qsaSafe(sel, root) {
     edu: /^(?:education|school)\s*#?\s*(\d{1,2})$/i,
   };
   const ADD_RE = /^(?:\+\s*)?add(?: another)?(?: (?:work experience|experience|education|school|position))?$/i;
+  // (2026-12-03, Intuit on Avature) a repeating DATASET: its rows (.datasetField__row) under its own
+  // title ("Work experience", "Education"); a row is one entry, numbered in page order
+  const DATASET_TITLE = { work: /\b(work experience|employment( history)?|work history|experience|previous employment)\b/i, edu: /\b(education|schools?)\b/i };
+  function datasetRows(kind) {
+    const out = [];
+    const seen = new Set();
+    for (const row of qsaDeep(".datasetField__row")) {
+      const ds = row.closest(".datasetField, [class*='datasetField ']") || row.parentElement;
+      if (!ds || seen.has(ds) || !boxShown(row)) continue;
+      const head = qsaSafe(".datasetField__label, h1, h2, h3, h4, h5, h6, legend, [role='heading']", ds).find((h) => !h.closest(".datasetField__row"));
+      const title = cleanText(head ? (head.innerText || head.textContent) : "");
+      if (!DATASET_TITLE[kind].test(title) || (kind === "work" && DATASET_TITLE.edu.test(title))) continue;
+      seen.add(ds);
+      const rows = qsaSafe(".datasetField__row", ds).filter(boxShown);
+      rows.forEach((r, i) => out.push({ n: i + 1, box: r, heading: head || r, dataset: ds }));
+    }
+    return out;
+  }
   function sectionsOf(kind) {
+    { const ds = datasetRows(kind); if (ds.length) return ds; }
     const out = [];
     for (const hd of qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend")) {
       const m = SECTION_RES[kind].exec(cleanText(hd.textContent));
@@ -3595,6 +5234,96 @@ function qsaSafe(sel, root) {
     }
     return null;
   }
+  // ---- (2026-12-03, Tyson Foods: every From / To month came out "02") a date is ONE answer ------
+  // The walk typed each segment as a text box: in the empty Year its select-all and Backspace
+  // stepped back into the Month and erased it, then the year's "2026" went into the Month ("2" is
+  // no month's first digit, so Workday wrote "02" and moved on). A date's segments are now typed
+  // together by the shell (wd_input.js typeDate): a real press on a segment, Backspace only while
+  // that segment itself holds digits, its digits, and then the WHOLE date read back.
+  function segGroupOf(sp) {
+    let best = sp.parentElement || sp;
+    for (let n = sp.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+      const parts = qsaSafe(SPIN_SEL, n).map(spinPart);
+      if (parts.length > 3 || new Set(parts).size !== parts.length) break;
+      best = n;
+      if (/^formField-/.test(n.getAttribute("data-automation-id") || "") || tagOf(n) === "FIELDSET") break;
+    }
+    return best;
+  }
+  function segOf(ref) {
+    const el = elByRef(ref);
+    if (!el) return null;
+    if (el.matches && el.matches(SPIN_SEL)) return el;
+    return qsaSafe(SPIN_SEL, el)[0] || null;
+  }
+  const isDateSeg = (el) => !!el && tagOf(el) === "INPUT" && !!(el.matches && el.matches(SPIN_SEL));
+  function dateLabelOf(sp) {
+    const box = sp.closest("[data-automation-id^='formField'], fieldset") || segGroupOf(sp);
+    const lab = box ? qsaSafe("legend, label", box).find((l) => cleanLabel(l.textContent)) : null;
+    return lab ? cleanLabel(lab.textContent) : boxLabel(sp);
+  }
+  // The date a segment belongs to, brought into view: {ok, segs: [{part, ref, x, y, have,
+  // focused}], label, err}
+  function dateInfo(ref, o) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false };
+    const g = segGroupOf(sp);
+    if (!(o && o.still) && !wdInView(g)) { try { g.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    const act = deepActive();
+    const segs = qsaSafe(SPIN_SEL, g).filter(boxShown).map((x) => {
+      const r = x.getBoundingClientRect();
+      return { part: spinPart(x), ref: fieldRef(x), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), have: spinDigits(x), focused: act === x };
+    });
+    return { ok: segs.length > 0, segs, label: dateLabelOf(sp), err: dateError(g) };
+  }
+  // Which segment of the date holds the caret now ("m" / "d" / "y", "" for none).
+  function dateFocus(ref) {
+    const sp = segOf(ref);
+    if (!sp) return "";
+    const act = deepActive();
+    const hit = qsaSafe(SPIN_SEL, segGroupOf(sp)).find((x) => x === act);
+    return hit ? spinPart(hit) : "";
+  }
+  // The read-back of a whole date: every segment it was meant to hold, compared as numbers
+  // ("3" is "03"). {ok, segs: [{part, have, want, ok}], err}
+  function dateCheck(ref, when) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false, segs: [], err: "", why: "the date is gone" };
+    const g = segGroupOf(sp);
+    const segs = [];
+    for (const x of qsaSafe(SPIN_SEL, g)) {
+      const part = spinPart(x);
+      const want = Number((when || {})[part]) || 0;
+      if (!want) continue;
+      const have = spinDigits(x);
+      segs.push({ part, have, want: String(want), ok: !!have && Number(have) === want });
+    }
+    return { ok: segs.length > 0 && segs.every((x) => x.ok), segs, err: dateError(g) };
+  }
+  // For the walk: which of these refs are date segments, and the date each belongs to (its first
+  // segment's ref). {ref: {part, key}}
+  function dateSegs(refs) {
+    const out = {};
+    for (const r of refs || []) {
+      const el = elByRef(r);
+      if (!isDateSeg(el)) continue;
+      const first = qsaSafe(SPIN_SEL, segGroupOf(el))[0] || el;
+      out[r] = { part: spinPart(el), key: fieldRef(first), label: dateLabelOf(el) };
+    }
+    return out;
+  }
+  // A date set the page's own way (a frame, or the second way): the measured recipe per segment.
+  async function setDate(ref, when) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false, segs: [] };
+    if (!qsaSafe(SPIN_SEL, segGroupOf(sp)).some(boxShown)) return { ok: false, segs: [], hidden: true };   // gone from view (a current job's To)
+    const parts = qsaSafe(SPIN_SEL, segGroupOf(sp)).map((x) => ({ el: x, text: String(Number((when || {})[spinPart(x)]) || "") }))
+      .filter((p) => p.text && p.text !== "0").map((p) => Object.assign(p, { text: spinPart(p.el) === "y" ? p.text : p.text.padStart(2, "0") }));
+    await commitSpins(parts);
+    await sleep(STEP_MS);
+    return dateCheck(ref, when);
+  }
+
   // After the shell typed the queued date segments: which date groups now hold what was typed.
   // A group that does is counted and logged as filled; a segment that does not is remembered as
   // a miss (tried once more after the form changes, then left for the person or the agent).
@@ -3852,6 +5581,11 @@ function qsaSafe(sel, root) {
     return n;
   }
   function addButtonFor(kind, last) {
+    if (last && last.dataset) {
+      const own = qsaSafe("button, [role='button'], a", last.dataset).find((b) => !b.closest(".datasetField__row")
+        && /^(?:\+\s*)?add\b/i.test(cleanText(b.textContent || b.getAttribute("aria-label") || "")) && boxShown(b) && !b.disabled);
+      return own || null;
+    }
     // The "Add Another" (or "Add") of this kind's own list: in the smallest box around the last
     // section that has one, and never inside another kind's list.
     for (let box = last.box.parentElement, i = 0; box && i < 4; box = box.parentElement, i++) {
@@ -4230,6 +5964,243 @@ function qsaSafe(sel, root) {
     return out;
   }
 
+  // (2026-12-02, Tyson Foods' My Experience: the walk filled Job Title and Company only; Location,
+  // From, To, the description, "I currently work here" and the school stayed empty, all in the
+  // profile) The walk's plan for a form's work history and education sections, from the person's
+  // own profile, as walk ops ({ref, op, text, from: "history"}), only for boxes still empty. The
+  // walk fills them in sight like any other field and reads each back. A list with no section yet
+  // gets its first one (its own Add), and one more per entry the profile has (Add Another), as the
+  // fast fill always did. Degrees and fields of study are left to the plan (their lists word them
+  // differently from the profile).
+  async function historyPlan(payload) {
+    const ops = [];
+    const lists = { work: (payload && payload.history) || [], edu: (payload && payload.education) || [] };
+    const caps = { work: 5, edu: 3 };
+    for (const kind of ["work", "edu"]) {
+      const items = lists[kind].slice(0, caps[kind]);
+      if (!items.length) continue;
+      let secs = sectionsOf(kind);
+      if (!secs.length) {
+        const add = firstAddFor(kind);
+        if (!add) continue;
+        press(add);
+        for (let t = 0; t < 30 && !sectionsOf(kind).length; t++) await sleep(STEP_MS);
+        secs = sectionsOf(kind);
+        if (!secs.length) continue;
+      }
+      while (secs.length < items.length) {
+        const add = addButtonFor(kind, secs[secs.length - 1]);
+        if (!add) break;
+        const n0 = secs.length;
+        press(add);
+        for (let t = 0; t < 30 && sectionsOf(kind).length <= n0; t++) await sleep(STEP_MS);
+        secs = sectionsOf(kind);
+        if (secs.length <= n0) break;
+      }
+      // each section's entry: the one its company (school) box already names, else the next one
+      // not placed yet, in the profile's order (a section the site's resume parse or an earlier run
+      // filled is never given another job's dates)
+      const nameRe = kind === "work" ? HIST_LABELS.company : HIST_LABELS.school;
+      const used = new Set();
+      const placed = secs.map((sec) => {
+        const named = sectionValue(sec, nameRe).value;
+        const hit = named ? items.findIndex((it, k) => !used.has(k) && sameOrg(kind === "work" ? it.company : it.school, named)) : -1;
+        if (hit >= 0) used.add(hit);
+        return { sec, named, hit, sure: hit >= 0 };
+      });
+      for (const p of placed) {
+        if (p.hit >= 0 || p.named) continue;
+        const k = items.findIndex((it, k2) => !used.has(k2));
+        if (k >= 0) { used.add(k); p.hit = k; }
+      }
+      for (const p of placed) {
+        if (p.hit < 0) continue;                         // a job (school) the profile does not have
+        const item = items[p.hit], box = p.sec.box;
+        const textFor = kind === "work"
+          ? { title: item.title, company: item.company, location: item.location, description: item.description }
+          : { school: item.school, field: item.field };
+        // (2026-12-03, Intuit on Avature) a dataset row is ONE entry: its boxes get this entry's own
+        // answers over any single answer the plan gave every such box (the current job in every row)
+        const own = p.sec.dataset ? { fix: true } : {};
+        const ym = (w) => (w && w.y ? w.y + "-" + String(w.m || 1).padStart(2, "0") : "");
+        const past = (w) => !!(w && w.y) && (w.y * 12 + (w.m || 12)) <= (() => { const d = new Date(); return d.getFullYear() * 12 + d.getMonth() + 1; })();
+        for (const el of qsaSafe("select", box)) {
+          if (el.disabled || !boxShown(el) && !/select2-hidden/.test(el.className || "")) continue;
+          if (/select2-hidden/.test(el.className || "")) continue;          // its own combobox answers it (below)
+          const lab = boxLabel(el);
+          if (!lab || String(el.value || "").trim()) continue;
+          const opts = [...el.options].map((o) => cleanText(o.textContent || "")).filter((t) => t && !isPlaceholderText(t) && !/^select\b/i.test(t));
+          const pickBy = (re) => opts.find((o) => re.test(o)) || "";
+          let want = "";
+          if (kind === "work" && /^current (position|job|role|employer)\b|\bcurrently work/i.test(lab)) want = pickBy(item.current ? /^yes\b/i : /^no\b/i);
+          else if (kind === "edu" && /\b(did you )?graduat/i.test(lab)) want = pickBy(item.current || !past(item.end) ? /^no\b/i : /^yes\b/i);
+          else if (kind === "edu" && HIST_LABELS.degree.test(lab)) {
+            const lv = String(item.level || degreeLevelOf(String(item.degree || "")) || "").toLowerCase();
+            const LV = { masters: /master|mba\b|m\.?s\.?\b|m\.?a\.?\b/i, bachelors: /bachelor|b\.?s\.?\b|b\.?a\.?\b/i, doctorate: /doctor|ph\.?d/i,
+                         associates: /associate/i, highschool: /high school|secondary|ged/i };
+            want = opts.find((o) => canon(o) === canon(item.degree || "")) || (LV[lv] ? pickBy(LV[lv]) : "");
+          }
+          if (want) ops.push(Object.assign({ ref: fieldRef(el), op: "select", text: want, from: "history" }, own));
+        }
+        // a select2 school (its combobox; the list searched as a person types)
+        if (kind === "edu" && item.school) {
+          for (const cb of qsaSafe(".select2-selection[role='combobox'], [role='combobox']", box)) {
+            if (!boxShown(cb)) continue;
+            const lab = boxLabel(cb) || widgetLabel(cb) || cleanText((document.getElementById(cb.getAttribute("aria-labelledby") || "") || {}).textContent || "");
+            if (!HIST_LABELS.school.test(lab)) continue;
+            const shows = cleanText((cb.querySelector(".select2-selection__rendered") || cb).textContent || "");
+            if (shows && !isPlaceholderText(shows)) continue;
+            ops.push(Object.assign({ ref: fieldRef(cb), op: "select", text: String(item.school), from: "history", kind: "school", label: lab }, own));
+          }
+        }
+        for (const el of qsaSafe("input, textarea", box)) {
+          if (inPopupList(el) || el.disabled || el.readOnly || el.getAttribute("role") === "spinbutton") continue;
+          if (/^(hidden|file|radio|submit|button)$/i.test(el.type || "")) continue;
+          if (el.closest && el.closest(".select2-dropdown, .select2-container--open")) continue;
+          const lab = boxLabel(el);
+          if (!lab) continue;
+          // a month box (Avature's Start date / End date): the entry's own month, YYYY-MM
+          if (/^month$/i.test(el.type || "")) {
+            const when = HIST_LABELS.from.test(lab) ? item.start : HIST_LABELS.to.test(lab) && !item.current ? item.end : null;
+            if (when && when.y && emptyBox(el)) ops.push(Object.assign({ ref: fieldRef(el), op: "fill", text: ym(when), from: "history" }, own));
+            continue;
+          }
+          if (String(el.type || "").toLowerCase() === "checkbox") {
+            if (kind === "work" && item.current && HIST_LABELS.current.test(lab) && !el.checked) ops.push({ ref: fieldRef(el), op: "check", text: "Yes", from: "history" });
+            continue;
+          }
+          const key = Object.keys(textFor).find((k) => HIST_LABELS[k].test(lab));
+          if (!key || !textFor[key]) continue;
+          if (isWidgetInput(el) || isPromptInput(el)) {
+            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key,
+                                                                     context: kind === "edu" ? String(item.degree || "") : "" });
+            continue;
+          }
+          if (emptyBox(el)) ops.push(Object.assign({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" }, own));
+          // a dataset row the site's parse or the plan filled with another entry's words: this entry's
+          else if (p.sec.dataset && canon(el.value) !== canon(textFor[key]) && (key === "company" || key === "title" || key === "school" || key === "field")
+                   && !(key === "company" && p.sure)) {
+            ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history", fix: true });
+          }
+          // (2026-12-03, Mass General Brigham: Workday's resume parse put another job's title in Work
+          // Experience 3) a section that is surely this job (its company says so) gets the profile's
+          // own title and location over a different one already there
+          else if (p.sure && (key === "title" || key === "location") && canon(el.value) !== canon(textFor[key])) {
+            ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history", fix: true });
+          }
+        }
+        // (2026-12-03, Tyson Foods) a school's Degree is a select button ("Select One"): its level
+        if (kind === "edu" && item.degree) {
+          for (const b of qsaSafe("button[aria-haspopup='listbox']", box)) {
+            if (!boxShown(b) || !HIST_LABELS.degree.test(boxLabel(b) || widgetLabel(b) || "")) continue;
+            const shows = cleanText(b.textContent || "");
+            if (!shows || isPlaceholderText(shows) || /^select\b/i.test(shows)) ops.push({ ref: fieldRef(b), op: "select", text: String(item.degree), from: "history", kind: "degree" });
+          }
+        }
+        // the From / To dates: ONE answer each (month and year typed together and read back
+        // together); a date that already says the profile's is left, a wrong one in a section that
+        // is surely this job (its company says so) is corrected
+        const dates = [[HIST_LABELS.from, item.start]].concat(item.current && kind === "work" ? [] : [[HIST_LABELS.to, item.end]]);
+        for (const [re, when] of dates) {
+          if (!when || !when.y) continue;
+          const g = dateGroup(box, re);
+          const spins = g ? qsaSafe(SPIN_SEL, g) : [];
+          if (!spins.length) continue;
+          const want = { m: spins.some((sp) => spinPart(sp) === "m") ? Number(when.m) || 0 : 0, y: Number(when.y) };
+          const parts = spins.filter((sp) => spinPart(sp) === "y" || (spinPart(sp) === "m" && want.m));
+          if (!parts.length) continue;
+          if (parts.every((sp) => Number(spinDigits(sp)) === want[spinPart(sp)])) continue;        // already the profile's
+          const complete = spins.every((sp) => spinDigits(sp));
+          if (complete && !p.sure) continue;                 // a whole date in a section not surely this job: the person's
+          ops.push({ ref: fieldRef(spins[0]), op: "date", when: want, parts: spins.map((sp) => fieldRef(sp)), from: "history",
+                     label: dateLabelOf(spins[0]) || (re === HIST_LABELS.from ? "From" : "To"), fix: complete });
+        }
+      }
+    }
+    // (2026-12-03, Amazon) what the site kept from the person's earlier applications there
+    try { for (const o of staleAnswers(payload)) if (!ops.some((x) => x.ref === o.ref)) ops.push(o); } catch (e) { /* the plan stands */ }
+    return ops;
+  }
+  // (2026-12-03, Amazon: the form came pre-filled from Kofi's earlier Amazon applications, and the run
+  // kept "Address line 2: APT 1735B" from an old address, "Are you currently a student? Yes" though
+  // his last school ended Dec 2025, and "Area(s) of study: N/A" though his profile has Business
+  // Analytics) A pre-filled answer the profile contradicts: corrected from the profile when it
+  // clearly answers it ({fix: true}, from "profile"), else named to the person ({op: "stale"}: the
+  // walk hands it over as "the site kept an old answer"). facts: {education, fields: {street,
+  // address}, today}.
+  const STALE_STUDENT = /\b(are you|currently|presently|now)\b[^?]{0,40}\b(a )?(student|enrolled|attending (a )?(school|college|university))\b/i;
+  const STALE_STUDY = /\b(areas?|fields?)\s*(\(s\))?\s*of\s*study\b|\bmajor\b|\bconcentration\b|\bdiscipline\b/i;
+  const STALE_NA = /^(n\/?a|na|none|nil|not applicable|tbd|-+|\.+)$/i;
+  const STALE_UNIT = /\baddress\s*(line)?\s*2\b|\bapt\b|\bapartment\b|\bsuite\b|\bunit\b/i;
+  function staleAnswers(facts) {
+    const f = facts || {}, out = [];
+    // a date as months: {m, y} (the profile's spans) or "2025-12" / "2025"; a year alone is its December
+    const ym = (t) => {
+      if (t && typeof t === "object") return Number(t.y) ? Number(t.y) * 12 + ((Number(t.m) || 12) - 1) : 0;
+      const m = /(\d{4})(?:-(\d{1,2}))?/.exec(String(t || "")); return m ? Number(m[1]) * 12 + (Number(m[2] || 12) - 1) : 0;
+    };
+    const now = ym(String(f.today || new Date().toISOString().slice(0, 10)));
+    const edu = (f.education || []).filter((e) => e && (e.school || e.degree || e.field));
+    const studentKnown = edu.length > 0 && edu.every((e) => e.current || ym(e.end));
+    const studentNow = edu.some((e) => e.current || ym(e.end) >= now);
+    const fieldOf = String((edu.find((e) => e.field) || {}).field || "").trim();
+    const ff = f.fields || {};
+    const home = canon([ff.address, ff.street, ff.address2].filter(Boolean).join(" ")).replace(/\s+/g, "");
+    // the person's names: the middle one is what the full name holds between the first and the last
+    const who = (() => {
+      const full = cleanText(ff.name || ""), first = cleanText(ff.first_name || ""), last = cleanText(ff.last_name || "");
+      if (!full && !first) return { known: false, middle: "" };
+      let mid = String(ff.middle_name || "").trim();
+      if (!mid && full) {
+        const w = full.split(/\s+/);
+        if (w.length > 2 && (!first || canon(w[0]) === canon(first)) && (!last || canon(w[w.length - 1]) === canon(last))) mid = w.slice(1, -1).join(" ");
+      }
+      return { known: true, middle: mid };
+    })();
+    const seen = new Set();
+    for (const fl of extractForm({})) {
+      if (!fl || !fl.ref || seen.has(fl.ref)) continue;
+      seen.add(fl.ref);
+      const el = elByRef(fl.ref);
+      if (!el || !boxShown(el)) continue;
+      const lab = cleanText(String(fl.label || ""));
+      const val = String(readAnswer(fl.ref) || "").trim();
+      if (!lab || !val) continue;
+      const t = String(fl.type || "text").toLowerCase();
+      const op = t === "select" || t === "radio" ? "select" : t === "checkbox" ? "check" : "fill";
+      if (STALE_STUDENT.test(lab) && !/\b(were you|have you ever|ever been)\b/i.test(lab) && studentKnown && !studentNow && /^(yes|true|y)\b/i.test(val)) {
+        out.push({ ref: fl.ref, op, text: "No", from: "profile", fix: true, label: lab, stale: val });
+      } else if (STALE_STUDY.test(lab) && fieldOf && STALE_NA.test(val) && op !== "check") {
+        out.push({ ref: fl.ref, op, text: fieldOf, from: "profile", fix: true, label: lab, stale: val });
+      } else if (/\bmiddle (name|initial)s?\b/i.test(lab) && op === "fill" && who.known) {
+        // (2026-12-03, the bench: U.S. Bank's Middle Name kept "Avery Quinn" from an earlier fill) a
+        // middle name the profile does not have is cleared; another than the profile's is put right
+        if (!who.middle) out.push({ ref: fl.ref, op: "clear", label: lab, stale: val, from: "profile" });
+        else if (canon(val) !== canon(who.middle)) out.push({ ref: fl.ref, op, text: who.middle, from: "profile", fix: true, label: lab, stale: val });
+      } else if (STALE_UNIT.test(lab) && op === "fill" && home && !home.includes(canon(val).replace(/\s+/g, ""))) {
+        // the saved address is whole (street, and its city or ZIP) and has no such unit: it clearly
+        // says there is none, so the box is emptied; with only a street saved, it is named to the person
+        const whole = !!(ff.street && (ff.city || ff.zip || /\b\d{5}\b/.test(String(ff.address || ""))));
+        out.push(whole ? { ref: fl.ref, op: "clear", label: lab, stale: val, from: "profile" } : { ref: fl.ref, op: "stale", label: lab, stale: val });
+      }
+    }
+    return out;
+  }
+  // A list's own Add while it has no entry yet ("Education" with only its Add button): the button
+  // in the smallest box around the list's heading, never another list's.
+  function firstAddFor(kind) {
+    const HEAD = { work: /^(?:work experience|experience|employment(?: history)?|work history)$/i, edu: /^(?:education|schools?)$/i }[kind];
+    for (const hd of qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend")) {
+      if (!HEAD.test(cleanText(hd.textContent)) || !boxShown(hd)) continue;
+      for (let box = hd.parentElement, i = 0; box && i < 4; box = box.parentElement, i++) {
+        const heads = qsaSafe("h1, h2, h3, h4, h5, h6, [role='heading'], legend", box).filter((h) => h !== hd && boxShown(h));
+        if (heads.some((h) => /^(?:work experience|experience|education|languages?|skills|websites?|certifications?)\b/i.test(cleanText(h.textContent)))) break;
+        const btn = qsaSafe("button, [role='button']", box).find((b) => ADD_RE.test(cleanText(b.textContent || b.getAttribute("aria-label") || "")) && boxShown(b) && !b.disabled);
+        if (btn) return btn;
+      }
+    }
+    return null;
+  }
   async function fillHistory(payload) {
     const was = _from;
     _from = "history";
@@ -4517,8 +6488,10 @@ function qsaSafe(sel, root) {
   // the shell turns the pointer on (or off) for the fill that follows
   function setPointer(on) { _pointerOn = !!on; return _pointerOn; }
   async function fillAsync(payload, opts) {
+    stopNeedsWatch();                         // a fill is running: the needs list waits for its end
     const base = startBudget("engine", opts && opts.budgetMs);
     if (opts && "pointer" in opts) _pointerOn = !!opts.pointer;
+    if (payload && payload.answers && payload.answers.hear_about_us) setHints({ hear_about_us: String(payload.answers.hear_about_us) });
     _keyOps = [];
     _searchOps = [];
     _keyGroups = [];
@@ -4813,9 +6786,64 @@ function qsaSafe(sel, root) {
     const burst = Math.max(0, Math.min(t.length, Number(o && o.burst) || 14));
     try { if (el.focus) el.focus(); } catch (e) { /* fine */ }
 
-    for (let i = 1; i <= burst; i++) { setNativeValue(el, t.slice(0, i)); await plainSleep(per); }
-    setNativeValue(el, t);
+    for (let i = 1; i <= burst; i++) { heardSet(el, t.slice(0, i), t.slice(i - 1, i)); await plainSleep(per); }
+    heardSet(el, t, t.slice(burst));
+    leaveBox(el);
     return String(el.value || "") === t;
+  }
+  // (2026-12-02, U.S. Bank's Workday: the boxes showed the text but the site's own state said
+  // "required and must have a value") A value set the way the site's framework hears it: the native
+  // setter, then an InputEvent that says text was inserted, then change; and the box LEFT (blur,
+  // focusout), which is when such forms take and check a value.
+  function heardSet(el, value, data) {
+    const proto = tagOf(el) === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    try { Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value); } catch (e) { el.value = value; }
+    let ev;
+    try { ev = new InputEvent("input", { bubbles: true, composed: true, inputType: value ? "insertText" : "deleteContentBackward", data: data || null }); }
+    catch (e) { ev = new Event("input", { bubbles: true }); }
+    el.dispatchEvent(ev);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function leaveBox(el) {
+    let heard = false;
+    const on = () => { heard = true; };
+    try { el.addEventListener("blur", on); } catch (e) { /* fine */ }
+    try { if (el.blur) el.blur(); } catch (e) { /* fine */ }
+    try { el.removeEventListener("blur", on); } catch (e) { /* fine */ }
+    // a page that is not the focused one fires no blur of its own (Chromium sends focus events
+    // only to a focused page): said by hand then, once, so the form still takes and checks the box
+    if (!heard) { try { el.dispatchEvent(new FocusEvent("blur", { bubbles: false })); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } catch (e) { /* fine */ } }
+  }
+  // Prepare a box for real keys (the shell types them, main.js typeReal): in sight, focused, its
+  // text selected. {ok, x, y}: the box's middle, for the click.
+  function readyBox(ref) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return { ok: false };
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio|file|hidden)$/i.test(el.type || "")) return { ok: false };
+    // (2026-12-03) a date segment is never typed as a text box: select-all and Backspace in an
+    // empty one step back into the segment before it and erase it (wd_input.js typeDate types it)
+    if (isDateSeg(el)) return { ok: false, date: true };
+    // only a box that takes a stream of keys: a date, time, number, colour or range box takes its
+    // value whole (the page's own way), a password is never typed here
+    if (tagOf(el) === "INPUT" && !/^(text|email|tel|url|search|)$/i.test(el.getAttribute("type") || "")) return { ok: false };
+    if (el.disabled || el.readOnly) return { ok: false };
+    try { el.focus({ preventScroll: true }); if (el.select) el.select(); } catch (e) { /* fine */ }
+    const b = el.getBoundingClientRect();
+    return { ok: deepActive() === el, x: b.left + Math.min(b.width / 2, 40), y: b.top + b.height / 2 };
+  }
+  // After the keys: the box is left, and what it holds comes back.
+  function doneBox(ref) {
+    const el = elByRef(ref);
+    if (!el) return "";
+    leaveBox(el);
+    if (String(el.value || "").trim()) markFilled(el);
+    return String(el.value || "");
+  }
+  // Did the SITE take the text (after the box was left)? Not marked invalid, no error tied to it.
+  function siteAccepts(ref) {
+    const el = elByRef(ref);
+    if (!el) return false;
+    try { return !errorTied(el); } catch (e) { return el.getAttribute("aria-invalid") !== "true"; }
   }
   /** Close every dropdown left open on the page (a react-select menu, a listbox), whoever opened
    * it, and let go of the keyboard: the page is left tidy. Returns how many were open. */
@@ -4875,9 +6903,11 @@ function qsaSafe(sel, root) {
     try { window.addEventListener("scroll", placeGlows, true); window.addEventListener("resize", placeGlows); } catch (e) { /* fine */ }
     if (!_glowTimer) _glowTimer = setInterval(() => {
       const cur = needsCurEl();
-      const moveOn = !!(cur && needsKind(cur) === "choice" && filledNow(cur));
+      // only a choice that is really answered moves on (one still on the list, a wrong answer the
+      // app could not undo, stays where it is: no step, no caret), and never during a fill
+      const moveOn = !!(cur && needsKind(cur) === "choice" && filledNow(cur) && !stillNeeds(cur)) && Date.now() >= _fillBusyUntil;
       dropAnswered(); placeGlows();
-      if (moveOn) needsNext();                              // a list or a choice answered: on by itself
+      if (moveOn) needsNext(true);                              // a list or a choice answered: on by itself
     }, 400);
     return _glowRoot;
   }
@@ -4944,9 +6974,82 @@ function qsaSafe(sel, root) {
     try { chipFor(elByRef(ref)); } catch (e) { /* fine */ }
   }
   const _needsSuggest = new Map();       // ref -> the suggestion for it (an acknowledgement), never committed
-  function markNeeds(ref, suggest) {
+  // (2026-12-02, the owner) a field the walk handed over after two tries that did not take: WHY in
+  // a few words, and the answer the person's profile makes likely (never filled in for them), so
+  // the needs line can say "I couldn't work this list. Please pick Job Boards here."
+  const _needsNote = new Map();          // ref -> { why, why_code, suggest }
+  function noteNeeds(ref, note) {
+    if (!ref || !note) return false;
+    _needsNote.set(ref, { why: String(note.why || "").slice(0, 80), why_code: String(note.why_code || "").slice(0, 20),
+                          suggest: String(note.suggest || "").slice(0, 80) });
+    return true;
+  }
+  // (2026-12-02, U.S. Bank's Workday) Every list left open on the page is closed (the run that
+  // hands the page back to the person never leaves one open over the form): the lists' own close
+  // first (tidyMenus), then a press on a neutral spot for a popup that ignores it. Returns how many.
+  async function closeLists() {
+    let n = 0;
+    try { n += await tidyMenus(); } catch (e) { /* the next way */ }
+    const open = () => qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b) && !(b.closest && b.closest("[data-tailor-widget], [aria-hidden='true']"))
+      && !qsaSafe("input, select, textarea", b).length);
+    for (let i = 0; i < 2 && open().length; i++) {
+      const a = document.activeElement;
+      if (a && a !== document.body) { fire(a, "keydown", { key: "Escape", code: "Escape", keyCode: 27, which: 27 }); try { a.blur(); } catch (e) { /* fine */ } }
+      const spot = qsaSafe("h1, h2, h3, h4", document).find((h) => boxShown(h)) || document.body;
+      for (const ty of ["pointerdown", "mousedown", "pointerup", "mouseup"]) fire(spot, ty, { button: 0 });
+      await sleep(STEP_MS * 2);
+      n++;
+    }
+    return n;
+  }
+  // Is ``el`` (or the control it sits in) a field handed to the person? The shell's checks after a
+  // fill leave those alone: its error mark is not the finishing agent's to fix (main.js).
+  function isHanded(el) {
+    if (!el) return false;
+    for (const ref of _needsNote.keys()) {
+      const f = elByRef(ref);
+      if (!f) continue;
+      if (f === el || (f.contains && f.contains(el)) || (el.contains && el.contains(f))) return true;
+      const box = f.closest && f.closest("[data-automation-id^='formField'], fieldset, [role='group']");
+      if (box && box.contains(el)) return true;
+    }
+    return false;
+  }
+  // the note joined onto a needs item ({n, i, label, ref, ...}): why / why_code / suggest
+  // (2026-12-03, Gartner) the entry a field of a repeating section belongs to: "Work Experience 1
+  // (BlackOrigin)", so the bar names it ("Work Experience 1 (BlackOrigin), From: please enter 03/2026")
+  function entryOf(ref) {
+    const el = ref ? elByRef(ref) : null;
+    if (!el) return "";
+    for (const kind of ["work", "edu"]) {
+      let secs = [];
+      try { secs = sectionsOf(kind); } catch (e) { secs = []; }
+      const sec = secs.find((x) => x.box.contains(el));
+      if (!sec) continue;
+      const head = cleanText(sec.heading.textContent || "");
+      let name = "";
+      try { name = sectionValue(sec, kind === "work" ? HIST_LABELS.company : HIST_LABELS.school).value; } catch (e) { name = ""; }
+      return (head + (name ? " (" + name + ")" : "")).slice(0, 80);
+    }
+    return "";
+  }
+  function withNote(d) {
+    const entry = d && d.ref ? entryOf(d.ref) : "";
+    const n = d && d.ref ? _needsNote.get(d.ref) : null;
+    const base = entry ? Object.assign({}, d, { entry }) : d;
+    if (!n) return base;
+    return Object.assign({}, base, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
+  }
+  // ``wrong``: the answer the app left in it by mistake and could not undo (2026-12-02): the field
+  // stays on the needs list while it still shows that answer, filled or not
+  // ``invalid``: it shows text the site did not take (it marks it invalid): on the list while the
+  // site's mark stays (the person retyping it clears it)
+  function markNeeds(ref, suggest, wrong, invalid) {
     const el = elByRef(ref);
-    if (!el || filledNow(el)) return false;
+    if (!el || sideWidget(el)) return false;
+    if (wrong) { try { el.__sjWrong = { ref, bad: String(wrong) }; } catch (e) { /* fine */ } }
+    else if (invalid && errorTied(el)) { try { el.__sjGate = "invalid"; } catch (e) { /* fine */ } }
+    else if (filledNow(el)) return false;
     if (suggest) _needsSuggest.set(ref, String(suggest).slice(0, 120));
     try { glow(el, false); } catch (e) { return false; }
     if (!_needs.includes(ref)) _needs.push(ref);
@@ -4955,6 +7058,7 @@ function qsaSafe(sel, root) {
   // a field still needs the person: empty, or (the final check) still marked wrong / holding two files
   function stillNeeds(el) {
     if (!el) return false;
+    if (el.__sjWrong) { if (readAnswer(el.__sjWrong.ref) === el.__sjWrong.bad) return true; el.__sjWrong = null; }
     if (el.__sjGate === "invalid") { if (errorTied(el)) return true; el.__sjGate = ""; }
     if (el.__sjGate === "dup") { if (deleteButtons(uploadArea(el) || el.parentElement || el).length > 1) return true; el.__sjGate = ""; }
     return !filledNow(el);
@@ -4994,10 +7098,47 @@ function qsaSafe(sel, root) {
       try { return [...scope.querySelectorAll("input[type='" + el.type + "']")].some((x) => x.name === el.name && x.checked); } catch (e) { return false; }
     }
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox") return !!(comboValue(el) || chosenPills(el).length);
+    if (listButton(el)) return !!buttonChoice(el);                     // its words once it holds an answer
+    // (2026-12-03, Gartner: "Upload a file (5MB max)" was left though "Kofi Gilbert Resume.pdf
+    // successfully uploaded" was listed under it) a file box whose field lists an uploaded file is filled
+    if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) {
+      if (el.files && el.files.length) return true;
+      // (2026-12-03, Capital One: "Upload a file (5MB max): this one's yours" beside "Kofi Gilbert
+      // Resume.pdf 106.53 KB Successfully Uploaded!") the file box sits in a drop zone and the file
+      // is listed BESIDE it: every box around it up to its field (never one holding another file box)
+      // its words as shown (innerText keeps the line breaks: "…Resume.pdfUploaded: Just now" glued has no word edge)
+      const tx = (box) => String((typeof box.innerText === "string" && box.innerText.trim() ? box.innerText : box.textContent) || "");
+      const listed = (box) => qsaSafe("[data-automation-id*='file-upload-successful' i], [data-automation-id='fileName'], [data-automation-id*='uploadedFile' i]", box).some(boxShown)
+        || /\bsuccessfully uploaded\b|\bupload(ed)? successful(ly)?\b|\buploaded\s*:/i.test(tx(box))
+        // a listed file: its name and its size ("Kofi Gilbert Resume.pdf 106.53 KB"), never the box's
+        // own "Accepted: .pdf, .docx (5MB max)"
+        || (/[A-Za-z0-9_()-][A-Za-z0-9_ ()-]+\.(pdf|docx?|rtf|txt|odt)\b\s*\W{0,3}\s*\d+(\.\d+)?\s*(kb|mb)\b/i.test(tx(box))
+            && !/\bmax(imum)?\b/i.test(tx(box).match(/\.(pdf|docx?|rtf|txt|odt)\b\s*\W{0,3}\s*\d+(\.\d+)?\s*(kb|mb)\b[^\n]{0,8}/i)[0]));
+      for (let a = el.parentElement, i = 0; a && i < 8; a = a.parentElement, i++) {
+        if (i > 0 && qsaSafe("input[type='file']", a).length > 1) break;
+        if (listed(a)) return true;
+        if (a.matches && a.matches("[data-automation-id^='formField'], fieldset, form, section")) break;
+      }
+      return false;
+    }
     return !!String(el.value || "").trim();
   }
   /** Move to the next (dir 1) or previous (-1) field that needs the person: scroll, pointer, label. */
-  async function needsStep(dir) {
+  // (2026-12-02, U.S. Bank: every 400 ms the needs watch pulled the caret back to the handed-over
+  // field, so typing elsewhere (the person's, the walk's) was cut: "5035 S Eas", "63020511")
+  // The caret moves to a needs field only when the PERSON asked (Previous / Next / Enter / the
+  // chip): never by a timer (``o.auto``), never while a fill is working on the page, never while
+  // the caret is in another field.
+  let _fillBusyUntil = 0;
+  function fillBusy(ms) { _fillBusyUntil = ms ? Date.now() + Math.min(Number(ms) || 0, 60000) : 0; return true; }
+  function caretElsewhere(el) {
+    const a = deepActive();
+    return !!a && a !== document.body && !(el && (a === el || (el.contains && el.contains(a))))
+      && (/^(INPUT|TEXTAREA|SELECT)$/.test(tagOf(a)) || !!a.isContentEditable || a.getAttribute("role") === "combobox");
+  }
+  async function needsStep(dir, o) {
+    const auto = !!(o && o.auto);
+    const noFocus = Date.now() < _fillBusyUntil || (auto && caretElsewhere((o && o.from) || null));   // the caret in the field just answered is the person moving on
     const list = needsList();
     if (!list.length) return { n: 0, i: -1 };
     _needsAt = dir === 0 ? 0 : (_needsAt + (dir < 0 ? -1 : 1) + list.length) % list.length;
@@ -5011,11 +7152,11 @@ function qsaSafe(sel, root) {
     const w = walkStart(ref, { instant: true });
     if (w.scrolled && el) await settled(visibleBox(el), 250);
     currentGlow(ref);
-    try { if (el && el.focus) el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    if (!noFocus) { try { if (el && el.focus) el.focus({ preventScroll: true }); } catch (e) { /* fine */ } }
     // (2026-11-26, the owner) a suggestion (an acknowledgement's words) is typed in and left
     // selected, so typing replaces it and Enter accepts it; a list's suggestion is only named
     const sug = _needsSuggest.get(ref) || "";
-    if (sug && el && /^(line|multi)$/.test(needsKind(el)) && !filledNow(el)) {
+    if (!noFocus && sug && el && /^(line|multi)$/.test(needsKind(el)) && !filledNow(el)) {
       await typeVisibly(ref, sug, { perChar: 30, burst: 14 });
       try { el.focus({ preventScroll: true }); el.select(); } catch (e) { /* fine */ }
     }
@@ -5023,7 +7164,8 @@ function qsaSafe(sel, root) {
     if (P && el) P.at(visibleBox(el), needsSay(el, sug), { now: true, stay: true });
     const name = shortName(el);
     tellNeeds({ n: list.length, i: _needsAt, label: name, suggest: sug, ref });
-    return { n: list.length, i: _needsAt, label: name, ref };
+    startNeedsWatch();
+    return withNote({ n: list.length, i: _needsAt, label: name, ref });
   }
   // The item's name in plain words, the same on the bar and beside the pointer: a long notice is
   // "the privacy notice" (or "the terms"), anything else its own question, cut at a word.
@@ -5039,6 +7181,8 @@ function qsaSafe(sel, root) {
   // same item the pointer does.
   let _needsSeq = 0;
   function tellNeeds(d) {
+    d = withNote(d);
+    if (d && !d.going) _needsTold = Number(d.n) || 0;
     // the last one is also kept for the shell to read (a frame's line may not reach its console)
     try { window.__sjNeedsLast = { seq: ++_needsSeq, d }; } catch (e) { /* fine */ }
     try { console.debug("__sj_needs__" + JSON.stringify(d)); } catch (e) { /* fine */ }
@@ -5051,11 +7195,21 @@ function qsaSafe(sel, root) {
   // Cmd/Ctrl+Enter) moves on. Tab works as always. After the last one: the pointer ON the site's
   // Submit, "All done. Press Submit when you're happy". The bar's Previous / Next still work.
   let _needsCur = "";
+  // A Workday select button (button[aria-haspopup=listbox]) and the answer it shows ("" while it
+  // shows its own "Select One")
+  const listButton = (el) => !!el && tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "");
+  function buttonChoice(el) {
+    const t = cleanText(el.textContent || el.getAttribute("aria-label") || "");
+    return t && !isPlaceholderText(t) && !/^select\b/i.test(t) ? t : "";
+  }
   function needsKind(el) {
     const t = tagOf(el);
     if (t === "TEXTAREA") return "multi";
     if (t === "INPUT" && /^file$/i.test(el.type || "")) return "file";
     if (t === "SELECT" || isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio)$/i.test(el.type || "")) return "choice";
+    // (2026-12-03, Gartner: "Fill this, then press Enter" beside a Workday Yes/No select) a select
+    // button is a choice
+    if (listButton(el)) return "choice";
     return "line";
   }
   function needsSay(el, sug) {
@@ -5068,62 +7222,169 @@ function qsaSafe(sel, root) {
     if (!filledNow(el)) return false;
     try { return typeof el.checkValidity === "function" ? el.checkValidity() : true; } catch (e) { return true; }
   }
-  async function restOnSubmit(label) {
+  // (2026-12-02, U.S. Bank's Workday page 2) The page's own button that takes the person on: its
+  // Submit, else (a page in the middle of a multi-page form) its Next / Save and Continue, as
+  // {el, words, kind: "submit" | "next"}, in the button's own words, or null. Never pressed here.
+  const SUBMIT_WORDS = /^(submit( (my )?application)?|send( (my )?application)?|review and submit|complete application|apply( now)?)$/i;
+  const NEXT_WORDS = /^(next( step| page)?|continue( to (the )?next (step|page))?|save (and|&) continue|save (and|&) next|review( (my |your )?application)?)$/i;
+  function buttonWords(b) {
+    return String((b && (b.innerText || b.value || b.getAttribute("aria-label"))) || "").replace(/\s+/g, " ").trim().slice(0, 40);
+  }
+  function pageButton() {
     const recipe = recipeFor();
     try { highlightSubmit(recipe); } catch (e) { /* fine */ }
     let sub = qsaDeep(".tailor-submit-hint")[0];
     if (!sub) {                       // no recipe for this site: the page's own Submit by its words
-      const SUBMIT_WORDS = /^(submit( (my )?application)?|send( (my )?application)?|review and submit|complete application|apply( now)?)$/i;
       const cands = qsaDeep("button, input[type='submit'], [role='button'], a").filter((b) => shown(b)
-        && SUBMIT_WORDS.test(String(b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()));
+        && SUBMIT_WORDS.test(buttonWords(b)) && !sideButton(b));
       sub = cands[cands.length - 1] || null;
       if (sub) { injectStyle(); try { sub.classList.add("tailor-submit-hint"); } catch (e) { /* fine */ } }
     }
-    if (!sub) return null;
+    if (sub) return { el: sub, words: buttonWords(sub) || "Submit", kind: "submit" };
+    // no Submit on this page: its Next (the site's recipe first, then the button's words); an
+    // Apply-worded one is the start of an application, never a page's Next; a page with no form
+    // field (a job page and its carousel's "Next") has no Next of a form
+    if (noFormFields()) return null;
+    let nx = null;
+    try { nx = continueButton(recipe); } catch (e) { nx = null; }
+    if (nx && /^apply\b/i.test(buttonWords(nx))) nx = null;
+    if (!nx) {
+      const cands = qsaDeep("button, input[type='submit'], input[type='button'], [role='button'], a").filter((b) => shown(b)
+        && NEXT_WORDS.test(buttonWords(b)) && !sideButton(b));
+      nx = cands[cands.length - 1] || null;
+    }
+    return nx ? { el: nx, words: buttonWords(nx) || "Next", kind: "next" } : null;
+  }
+  // The pointer label once nothing on the page needs the person: the bar says the same.
+  function allFilledLabel(b) { return b && b.words ? "All filled. Check it, then press " + b.words : "All done. Press Submit when you're happy"; }
+  // ``label``: the pointer's words; a function gets the button found ({words, kind}).
+  async function restOnSubmit(label, found) {
+    const b = found || pageButton();
+    if (!b) return null;
+    const sub = b.el;
+    if (typeof label === "function") label = label(b);
     // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
     // the START of the application, not its Submit: never "Your turn: check and submit" there
-    const start = startNotSubmit(sub);
-    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = START_LABEL; }
+    const start = b.kind === "submit" && startNotSubmit(sub);
+    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = startLabel(b.words); }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);
     try { window.TailorPointer && window.TailorPointer.at(sub, label, { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
-    try { sub.__sjStart = start; } catch (e) { /* fine */ }
+    try { sub.__sjStart = start; sub.__sjKind = b.kind; sub.__sjWords = b.words; } catch (e) { /* fine */ }
     return sub;
   }
   const START_LABEL = "Click Apply to start your application";
+  // the page's own words for it ("Click Apply Now to start your application")
+  function startLabel(words) { return words && APPLY_START_RE.test(words) ? "Click " + words + " to start your application" : START_LABEL; }
   // An Apply-worded button with no application field anywhere on the page (a job description
   // page): the form is not open yet. A field is a shown text box, text area, list, choice or file
   // box that is not a site search box or part of the site's header.
   function startNotSubmit(btn) {
     const t = String(btn.innerText || btn.value || btn.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
     if (!/^apply\b/i.test(t)) return false;
+    return noFormFields();
+  }
+  function noFormFields() {
     const fields = qsaDeep("input, textarea, select, [role='combobox'], [role='radio'], [role='checkbox']").filter((el) => {
       if (!shown(el)) return false;
       const type = String(el.getAttribute("type") || "").toLowerCase();
       if (/^(hidden|submit|button|reset|image|search)$/.test(type)) return false;
       if (el.closest && el.closest("[role='search'], header, nav")) return false;
+      if (sideWidget(el)) return false;                 // a job alert box, a chat widget
       return true;
     });
     return fields.length === 0;
   }
+  // (2026-12-02, the owner: "tell the user which one they need to fill") The needs list is LIVE:
+  // the bar and the pointer follow the page, not what the fill saw. A field answered without
+  // Enter (typed, then the person clicked away; ticked; the site filled it) moves the pointer on
+  // once the person has left it; another field answered meanwhile updates the count; the last one
+  // answered ends on the page's own button. Nothing moves while the person is typing in a box.
+  let _needsTold = 0, _needsWatch = null;
+  function deepActive() {
+    let a = document.activeElement;
+    try { while (a && a.shadowRoot && a.shadowRoot.activeElement) a = a.shadowRoot.activeElement; } catch (e) { /* fine */ }
+    return a;
+  }
+  function focusedIn(el) {
+    const a = deepActive();
+    return !!el && !!a && (a === el || (!!el.contains && el.contains(a)));
+  }
+  function needsTick() {
+    if (_needsMoving || Date.now() < _fillBusyUntil) return;
+    const cur = needsCurEl();
+    // the field went away (the person pressed the site's Next, the page changed): the new page's
+    // fill says what is next there, never this list
+    if (!cur || !cur.isConnected) { stopNeedsWatch(); return; }
+    // (2026-12-03, Intuit on Avature: "Home country: this one's yours." stayed after the select was set)
+    // a choice changed (a select, a radio, a box, a list) is answered at once, whoever changed it and
+    // wherever the caret is; a text box is still being typed while the caret is in it
+    const justChosen = Date.now() - _needsChangedAt < 2000 && filledNow(cur);
+    if (!justChosen && focusedIn(cur) && (!filledNow(cur) || needsKind(cur) !== "choice")) return;   // still answering it
+    const list = needsList();
+    // the person is in another box: never take the caret from them
+    const a = deepActive();
+    const elsewhere = !!a && a !== document.body && !focusedIn(cur)
+      && (/^(INPUT|TEXTAREA|SELECT)$/.test(tagOf(a)) || !!a.isContentEditable || a.getAttribute("role") === "combobox");
+    if (elsewhere) {
+      // they went to another field that needs them: that one is the current one, on the bar too
+      const ref = list.find((r) => focusedIn(elByRef(r)));
+      if (ref && ref !== _needsCur) {
+        const el = elByRef(ref);
+        _needsCur = ref; _needsAt = list.indexOf(ref); currentGlow(ref);
+        try { const P = window.TailorPointer; if (P) P.at(visibleBox(el), needsSay(el, _needsSuggest.get(ref)), { now: true, stay: true }); } catch (e) { /* fine */ }
+        tellNeeds({ n: list.length, i: _needsAt, label: shortName(el), ref });
+        return;
+      }
+    } else if (!list.length || !stillNeeds(cur)) { needsNext(true); return; }
+    if (list.length && list.length !== _needsTold) {
+      const at = Math.max(0, list.indexOf(_needsCur));
+      _needsAt = at;
+      const el = elByRef(list[at]);
+      tellNeeds({ n: list.length, i: at, label: el ? shortName(el) : "", ref: list[at] });
+    }
+  }
+  function startNeedsWatch() { if (!_needsWatch) _needsWatch = setInterval(() => { try { needsTick(); } catch (e) { /* never in the page's way */ } }, 700); }
+  // a change on the field the needs line names (or inside it): read it again now, not at the next tick
+  let _needsChangedAt = 0;
+  try {
+    document.addEventListener("change", (e) => {
+      try {
+        if (!_needsWatch) return;
+        const cur = needsCurEl(), t = e && e.target;
+        if (!cur || !t) return;
+        const near = cur === t || (cur.contains && cur.contains(t)) || (t.contains && t.contains(cur))
+          || (cur.parentElement && t.parentElement && cur.parentElement === t.parentElement);
+        if (!near) return;
+        if (!/^(SELECT)$/.test(tagOf(t)) && !/^(checkbox|radio)$/i.test(t.type || "") && !(tagOf(t) === "SELECT" || select2Box(t))) {
+          if (!(tagOf(t) === "INPUT" || tagOf(t) === "TEXTAREA")) return;
+        }
+        if (/^(SELECT)$/.test(tagOf(t)) || /^(checkbox|radio)$/i.test(t.type || "")) _needsChangedAt = Date.now();
+        setTimeout(() => { try { needsTick(); } catch (x) { /* fine */ } }, 60);
+      } catch (x) { /* never in the page's way */ }
+    }, true);
+  } catch (e) { /* no document events */ }
+  function stopNeedsWatch() { clearInterval(_needsWatch); _needsWatch = null; }
   let _needsMoving = false;
   /** The current field is answered: on to the next one that needs the person, else to Submit. */
-  async function needsNext() {
+  async function needsNext(auto) {
     if (_needsMoving) return null;
     _needsMoving = true;
     try {
       const was = elByRef(_needsCur);
       const list = needsList();
       if (!list.length) {
-        _needsCur = ""; stopGlows();
-        tellNeeds({ n: 0, i: -1, label: "" });
-        await restOnSubmit("All done. Press Submit when you're happy");
+        _needsCur = ""; stopGlows(); stopNeedsWatch();
+        // the bar names the page's own button (its Next on a middle page, its Submit on the last)
+        const b = pageButton();
+        tellNeeds({ n: 0, i: -1, label: "", button: b ? b.words : "", where: b ? b.kind : "" });
+        await restOnSubmit(allFilledLabel(b), b);
         return { done: true };
       }
       let i = was ? list.findIndex((r) => { const e = elByRef(r); return e && was.compareDocumentPosition(e) & 4; }) : 0;
       if (i < 0) i = 0;
       _needsAt = i - 1;
-      return await needsStep(1);
+      return await needsStep(1, { auto: !!auto, from: was });
     } finally { _needsMoving = false; }
   }
   // Enter (or the chip, or Cmd/Ctrl+Enter in a multi-line box) on the current field.
@@ -5140,6 +7401,10 @@ function qsaSafe(sel, root) {
   // (2026-11-26, the owner, Stripe on Greenhouse) The apply agent's guided ask reads a field the
   // way a person sees it: a react-select keeps its choice beside an empty search box, so the box's
   // own value said "not answered" and the ask never moved on. {value, kind} or null.
+  // Does the box behind ``ref`` hold an answer now (the guided walk's check after a pick)?
+  function refHolds(ref) {
+    try { const f = fieldValue(elByRef(ref)); return !!(f && f.value); } catch (e) { return false; }
+  }
   function fieldValue(el) {
     if (!el) return null;
     const kind = needsKind(el);
@@ -5147,6 +7412,7 @@ function qsaSafe(sel, root) {
     if (tagOf(el) === "SELECT") { const o = el.options[el.selectedIndex]; value = o && o.value !== "" ? cleanText(o.text || "") : ""; }
     else if (tagOf(el) === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) value = el.checked ? (cleanText(rawLabel(el) || "") || "checked") : "";
     else if (isWidgetInput(el) || el.getAttribute("role") === "combobox") value = shownChoice(el) || comboValue(el) || chosenPills(el).join(", ");
+    else if (listButton(el)) value = buttonChoice(el);
     else value = String(el.value || "").trim();
     return { value: String(value || "").slice(0, 300), kind };
   }
@@ -5175,15 +7441,79 @@ function qsaSafe(sel, root) {
     return say;
   }
   /** Every field the person was asked about is answered: menus closed, the pointer on Submit. */
+  // The page's own button that takes the person on, without pointing at it: {kind, words}
+  function pageButtonKind() {
+    let b = null;
+    try { b = pageButton(); } catch (e) { b = null; }
+    if (!b) { const w = nextWordsAny(); return w ? { kind: "next", words: w } : { kind: "", words: "" }; }
+    return { kind: b.kind, words: b.words };
+  }
+  // (2026-12-03, Mass General Brigham: "checking its answers was taking too much time" on Workday's
+  // Review step) a page that only shows what was entered: no box, list, choice or file to answer,
+  // and the site's final Submit (or a step named Review / Summary). Nothing on it is the app's to
+  // check: the person reads it and presses Submit. {review, boxes, button, name}
+  function reviewReadOnly() {
+    const sel = "input, select, textarea, [contenteditable='true'], [role='textbox'], [role='combobox'], [role='radio'], [role='checkbox'], button[aria-haspopup='listbox']";
+    const boxes = qsaDeep(sel).filter((el) => {
+      if (!boxShown(el) || el.disabled) return false;
+      if (tagOf(el) === "INPUT" && /^(hidden|submit|button|reset|image)$/i.test(el.type || "")) return false;
+      if (el.closest && el.closest("header, nav, [role='banner'], [role='navigation'], [role='search']")) return false;
+      return true;
+    }).length;
+    let bk = { kind: "", words: "" };
+    try { bk = pageButtonKind(); } catch (e) { bk = { kind: "", words: "" }; }
+    // the step's name: Workday's progress bar, else the page's own heading (Amazon: "Review & submit")
+    const name = pageName() || (qsaDeep("h1, h2, [role='heading']").filter(boxShown).map((h) => String(h.innerText || h.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /\b(review|summary)\b/i.test(t)) || "");
+    // (2026-12-03, Capital One: a JOB PAGE's "Apply" was taken for the site's Submit, so the agent
+    // never pressed it) a job posting's Apply STARTS an application: never a review step. The button
+    // must be a real final submit ("Submit", "Submit application", "Send"), or the step is named Review
+    let jobPage = false;
+    try { jobPage = jobPageOnly() || !!jobSignals().start; } catch (e) { jobPage = false; }
+    const words = String(bk.words || "");
+    const finalSubmit = bk.kind === "submit" && !/^apply\b/i.test(words) && /\b(submit|send|finish|complete)\b/i.test(words);
+    const review = boxes === 0 && !jobPage && (finalSubmit || /\b(review|summary)\b/i.test(name));
+    return { review, boxes, button: review ? words : "", name, job_page: jobPage };
+  }
+  // (2026-12-03) the page the app is working on, read cheaply: its address, its step, and whether
+  // it is the site's "application received" page (a run on a page that is gone ends at once)
+  function pageProbe() {
+    let success = false;
+    try { success = !!detectSuccess(); } catch (e) { success = false; }
+    return { url: hereUrl(), step: stepNumber(), name: pageName(), success };
+  }
   async function allDone() {
     try { await tidyMenus(); } catch (e) { /* fine */ }
-    return !!(await restOnSubmit("All done. Press Submit when you're happy"));
+    // (2026-12-02) a page in the middle of the form: its own Next by name, never "Press Submit"
+    return !!(await restOnSubmit((b) => (b.kind === "next" ? allFilledLabel(b) : "All done. Press Submit when you're happy")));
   }
   // (2026-11-26) The site's own window over the page (a privacy notice), as {title}, or null.
   function siteModal() {
     const P = window.TailorPointer;
     const m = P && P.openModal ? P.openModal() : null;
     return m ? { title: (P.titleOf && P.titleOf(m)) || "the window on the page" } : null;
+  }
+  // (2026-12-03, Capital One: a "Candidate Experience Survey" dialog covered the job page's Apply)
+  // the site's own NON-essential overlays (a survey, feedback, a newsletter or job-alert sign-up)
+  // closed with their own close button, so the agent can press what is under them. Never a dialog
+  // that asks the person something the application needs (consent, terms, privacy, cookies, a
+  // sign-in, a verification). -> the names closed
+  const SIDE_OVERLAY = /\b(survey|feedback|newsletter|subscribe|job alerts?|talent (community|network)|stay (connected|in touch)|candidate experience|rate (us|your)|how (was|did) (your|we))\b/i;
+  const NEEDED_OVERLAY = /\b(consent|terms|privacy|cookies?|agree|accept|acknowledg|notice|sign ?in|log ?in|verif|password|application|apply)\b/i;
+  const CLOSE_WORDS = /^(close|dismiss|no,? thanks?|not now|maybe later|skip|cancel|x|\u00d7|\u2715)$/i;
+  function dismissSideOverlays() {
+    const closed = [];
+    for (const d of qsaDeep("dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true']")) {
+      if (!boxShown(d)) continue;
+      const head = d.querySelector && d.querySelector("h1, h2, h3, [role='heading']");
+      const name = String(d.getAttribute("aria-label") || (head && head.textContent) || d.id || "").replace(/\s+/g, " ").trim();
+      const idWords = String(d.id || "").replace(/[-_]+/g, " ");
+      if (!SIDE_OVERLAY.test(name + " " + idWords) || NEEDED_OVERLAY.test(name)) continue;
+      const btn = qsaSafe("button, [role='button'], a", d).find((b) => boxShown(b) && (
+        /close|dismiss/i.test(String(b.id || "") + " " + String(b.className || "")) || CLOSE_WORDS.test(String(b.getAttribute("aria-label") || b.textContent || "").replace(/\s+/g, " ").trim())));
+      if (!btn) continue;
+      try { press(btn); closed.push(name.slice(0, 60)); } catch (e) { /* the next one */ }
+    }
+    return closed;
   }
   /** Read the site's window like a person: the pointer on its title ("Reading: <title>"), its text
    * scrolled through at a readable pace for about ``ms`` (a few seconds, not all of it). */
@@ -5231,13 +7561,15 @@ function qsaSafe(sel, root) {
         }
         if (isWidgetInput(el) || el.getAttribute("role") === "combobox") continue;
         if (tagOf(el) === "INPUT" && /^(file|checkbox|radio|hidden|submit|button)$/i.test(el.type || "")) continue;
-        if ("value" in el && String(el.value || "")) { setNativeValue(el, ""); n++; }
+        // the way the site's framework hears (never left: a form would flash "required" on each box)
+        if ("value" in el && String(el.value || "")) { heardSet(el, "", ""); n++; }
       } catch (e) { /* left as it is */ }
     }
     return n;
   }
   // The field being filled glows for the moment it is filled (the needs-you ring's look, brighter).
   function flash(ref, on) {
+    if (on) stopNeedsWatch();                 // a walk is filling: the needs list waits for its end
     const el = elByRef(ref);
     if (!el) return false;
     if (on) { if (!_glowEls.has(el)) { glow(el, true); el.__sjFlash = true; } }
@@ -5245,19 +7577,43 @@ function qsaSafe(sel, root) {
     return true;
   }
   function clearNeeds() {
-    stopGlows();
-    _needs = []; _needsAt = -1; _needsCur = ""; _needsSuggest.clear();
+    stopGlows(); stopNeedsWatch();
+    _needs = []; _needsAt = -1; _needsCur = ""; _needsSuggest.clear(); _needsNote.clear();
     try { if (window.TailorPointer) window.TailorPointer.hide(); } catch (e) { /* fine */ }
     return true;
   }
   /** The end of a run: the pointer rests on the first field that needs the person, else on the
    * site's Submit (outlined, never pressed) with "Your turn: check and submit". */
+  // ---- (2026-12-03, Tyson Foods' step 5 of 6: "Take Assessment", its error "You must complete the
+  // assessment test to continue", and the bar said "Nothing new to fill here") A step that asks the
+  // person to take an assessment or a test on another site before the application goes on: its
+  // button by its own words, and no question on the page to answer. The app never presses it,
+  // never answers or sends an assessment: the pointer shows it, the bar says what to do.
+  const ASSESS_BTN = /^(take|start|begin|launch|complete|open|go to|continue to)\b[^.]{0,30}\b(assessments?|tests?|quiz(zes)?|exams?|evaluations?)\b|^(assessments?|tests?)$/i;
+  function assessmentStep() {
+    try { if (extractForm({ onlyEmpty: true }).some((f) => f.required)) return null; } catch (e) { return null; }
+    const btn = qsaDeep("button, a, [role='button'], input[type='button']").filter((b) => shown(b) && !sideButton(b))
+      .find((b) => ASSESS_BTN.test(buttonWords(b)));
+    return btn ? { el: btn, words: buttonWords(btn) } : null;
+  }
+  // the page's own Next in its words, also on a page with no question (an assessment's step)
+  function nextWordsAny() {
+    const c = qsaDeep("button, input[type='submit'], input[type='button'], [role='button'], a").filter((b) => shown(b) && NEXT_WORDS.test(buttonWords(b)) && !sideButton(b));
+    return c.length ? buttonWords(c[c.length - 1]) : "";
+  }
   async function guideEnd() {
     const list = needsList();
-    if (list.length) { _needsAt = -1; const r = await needsStep(1); return { where: "needs", n: list.length, label: r.label, ref: r.ref }; }
-    const sub = await restOnSubmit("Your turn: check and submit");
-    if (sub && sub.__sjStart) return { where: "start", n: 0, label: START_LABEL };
-    if (sub) return { where: "submit", n: 0 };
+    if (list.length) { _needsAt = -1; const r = await needsStep(1); return withNote({ where: "needs", n: list.length, label: r.label, ref: r.ref }); }
+    stopNeedsWatch();
+    const as = assessmentStep();
+    if (as) {
+      const P = window.TailorPointer;
+      try { if (P) P.at(as.el, "Take it here, then come back", { on: true, stay: true, now: true }); } catch (e) { /* fine */ }
+      return { where: "assessment", n: 0, button: as.words, next: nextWordsAny() };
+    }
+    const sub = await restOnSubmit((b) => "Check it, then press " + b.words);
+    if (sub && sub.__sjStart) return { where: "start", n: 0, label: startLabel(sub.__sjWords), button: sub.__sjWords || "" };
+    if (sub) return { where: sub.__sjKind === "next" ? "next" : "submit", n: 0, button: sub.__sjWords || "" };
     return { where: "none", n: 0 };
   }
 
@@ -5790,7 +8146,7 @@ function qsaSafe(sel, root) {
   }
   function holdsAnswer(el, f) {
     const t = tagOf(el), type = String(el.type || "").toLowerCase();
-    if (t === "INPUT" && type === "file") return !!(el.files && el.files.length) || (deleteButtons(uploadArea(el) || el.parentElement || el).length > 0);
+    if (t === "INPUT" && type === "file") return !!(el.files && el.files.length) || (deleteButtons(uploadArea(el) || el.parentElement || el).length > 0) || filledNow(el);
     if (t === "INPUT" && type === "radio") {
       const root = rootOf(el);
       return el.name ? qsaSafe(`input[type="radio"][name="${CSS.escape(el.name)}"]`, root).some((r) => r.checked) : el.checked;
@@ -5871,7 +8227,7 @@ function qsaSafe(sel, root) {
     for (const f of extractForm({ onlyEmpty: true })) {
       const el = elByRef(f.ref);
       if (!f.required) continue;
-      if (f.type === "file") { if (el && el.files && el.files.length) continue; }
+      if (f.type === "file") { if (el && filledNow(el)) continue; }      // a file listed under it counts
       else if (f.type === "checkbox") {
         if (el && (el.checked || el.getAttribute("aria-checked") === "true")) continue;
         if (el && tagOf(el) === "INPUT") {
@@ -5899,10 +8255,43 @@ function qsaSafe(sel, root) {
       return { labels: all.map((f) => cleanLabel(f.label)).filter(Boolean).slice(0, 200),
                empty: extractForm({ onlyEmpty: true }).length,
                blocker: pageBlocker(), success: !!detectSuccess(), url: hereUrl(),
+               // (2026-12-03, Mass General Brigham) a password box on the page: a sign-in or an account
+               password: qsaDeep("input[type='password']").some((x) => boxShown(x)),
+               // the form's step ("current step 3 of 6") and its name: going Back is the step going down
+               step: stepNumber(), page_name: pageName(),
                cross_frames: crossOriginFrames() };
     });
   }
 
+  // (2026-12-02) What the PERSON chose themselves (a real click or key, never a script's): marked
+  // on the control, so the finish after Autofill never changes their answer. A radio's whole group.
+  try {
+    document.addEventListener("change", (e) => {
+      const t = e && e.isTrusted ? e.target : null;
+      if (!t || !t.tagName) return;
+      try {
+        const group = tagOf(t) === "INPUT" && /^radio$/i.test(t.type || "") && t.name
+          ? qsaSafe("input[type='radio']", t.form || document).filter((x) => x.name === t.name) : [t];
+        for (const x of group) x.__sjPerson = Date.now();
+      } catch (err) { /* fine */ }
+    }, true);
+    document.addEventListener("click", (e) => {
+      const t = e && e.isTrusted && e.target && e.target.closest ? e.target.closest("[role='radio'], [role='option'], [role='checkbox']") : null;
+      if (!t) return;
+      const box = t.closest("[role='radiogroup'], [data-automation-id^='formField']") || t;
+      try { box.__sjPerson = Date.now(); t.__sjPerson = Date.now(); } catch (err) { /* fine */ }
+    }, true);
+  } catch (e) { /* no document events: nothing marked */ }
+  // Did the person choose this control's answer themselves on this page?
+  function personChose(el) {
+    if (!el) return false;
+    if (el.__sjPerson) return true;
+    if (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || "") && el.name) {
+      return qsaSafe("input[type='radio']", el.form || document).some((x) => x.name === el.name && x.__sjPerson);
+    }
+    const box = el.closest && el.closest("[role='radiogroup'], [data-automation-id^='formField']");
+    return !!(box && box.__sjPerson);
+  }
   window.TailorAutofill = {
     fill, pageBlocker, applicationForm, applyButtonLabel, siteSearch, planFill, applyFill, fillScreening, fillTextAnswers, answerKeyForLabel,
     fillEeo, hasResumeUpload, resumeInput, resumeInputOpen, uploadButtonPoint, isLetterBox, candidates, categorize, signature, setNativeValue, markFilled,
@@ -5914,7 +8303,7 @@ function qsaSafe(sel, root) {
     cleanLabel, readBack, fileListed, fileListing: fileListingAt, dropDuplicateFiles, dropUnsizedCopy, fileCopies, sizeReadings, sizeMatches, applyOpsAsync, leftover, pageSignature, setRefPrefix, takeFillLog,
     crossOriginFrames, comboboxes, comboValue, pickCombo, valueScorer, answerScorer, addsQualifier,
     agentPick, agentOptions, agentClickOption, agentQueries,                // the apply agent's own hands (agent_view.js)
-    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats,
+    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
     fillProgress, openCounts, lastExtract,
     // recipes: the per-system table, success detection, continue hints, corrections
     setRecipes, recipes: () => RECIPES, recipeFor, globToRe, highlightSubmit, continueButton,
@@ -5925,10 +8314,17 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    siteModal, readModal, flash, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
+    siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
-    fieldValue, pointNeeds, allDone,
+    fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
     armLearn, learnPending, learnSay, learnHold,
+    // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
+    pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
+    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
+    textCheck, historyPlan,
+    wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
+    dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

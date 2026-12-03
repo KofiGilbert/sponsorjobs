@@ -53,6 +53,7 @@ contextBridge.exposeInMainWorld("tailorShell", {
   onSiteSaid: (cb) => ipcRenderer.on("assist:site-said", (_e, info) => cb(info)),
   // is the page open still the job a resume was tailored for? (job_identity.js)
   sameJob: (a, b) => ipcRenderer.invoke("pane:same-job", a, b),
+  appCtx: () => ipcRenderer.invoke("pane:app-ctx"),
   // open a job and wait for it to load, without filling (the country check reads it first)
   openAndWait: (url) => ipcRenderer.invoke("pane:open-wait", url),
   // the email-first step: "yes" (type the email) or "self"

@@ -328,7 +328,7 @@ def test_a_file_the_area_already_lists_is_not_uploaded_again(tmp_path):
     assert r["other_size"] == 0                                  # same name, another file: not the same
     assert r["three"] == 3 and r["dropped"] == 2 and r["left"] == 1
     assert r["letter"] == 0                                      # the cover letter box's area is its own
-    assert r["listing"] == {"copies": 2, "same": 1, "unsized": 1, "other": 0}
+    assert r["listing"] == {"copies": 2, "same": 1, "unsized": 1, "other": 0, "foreign": 0}
 
 
 @browser

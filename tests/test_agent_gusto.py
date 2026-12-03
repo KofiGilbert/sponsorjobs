@@ -103,8 +103,10 @@ def test_the_gusto_form_is_answered_from_the_persons_material_and_nothing_is_lef
     assert by["gender"][1:] == ("Male", "library")
     assert by["race"][1:] == ("Black / of African or African-American descent", "library")
     assert by["dis"][1:] == ("No", "library")
+    # (2026-12-03) "I am not a protected veteran" on an any-service list: not a veteran
+    assert by["vet"][1:] == ("No, I am not a veteran", "library")
     # nothing saved fits: the page's decline, never a question
-    for ref in ("trans", "orient", "vet", "first"):
+    for ref in ("trans", "orient", "first"):
         assert by[ref][1:] == (DECLINE, "eeo_decline"), ref
 
 

@@ -737,6 +737,7 @@ function postApp(path, body) {
 let _appCtx = null;                   // {recordId, anchor}
 let _lastCtx = null;                  // the one let go, for a way back
 let _fillBusy = 0;
+let _lastFillEnd = 0;                  // when the app's last fill of a page ended (ms)
 function appDriving() { return _fillBusy > 0 || agent.busy(); }
 function siteSaid(info) {
   if (!paneQuiet && win && !win.isDestroyed()) win.webContents.send("assist:site-said", info || {});
@@ -775,6 +776,12 @@ function paneNavigated(wc, url) {
   }
 }
 ipcMain.handle("pane:same-job", (_e, a, b) => jobIdentity.sameJob(String(a || ""), String(b || "")));
+// (2026-12-03, Capital One: the builder's Apply opened capitalonecareers.com, its Apply led to
+// Workday, and Autofill there offered to tailor a resume) the application the pane is on, as the
+// shell's chain of pages says (the record's job page and every page it handed off to: its Apply
+// link, a redirect, a window it opened)
+ipcMain.handle("pane:app-ctx", () => ({ recordId: _appCtx ? _appCtx.recordId : null,
+                                        url: pane && !pane.webContents.isDestroyed() ? pane.webContents.getURL() || "" : "" }));
 
 let _successWatch = null;
 function armSuccessWatch(wc, startUrl, recordId) {
@@ -812,11 +819,20 @@ function armSuccessWatch(wc, startUrl, recordId) {
       sentDetect.signal({ kind: "page", how: "marker", frame: !hit, pageUrl: hit ? (wc.getURL() || "") : fr.url });
       return;
     }
+    // (2026-12-03, Tyson Foods) while the app itself fills or finishes the form (the walk, the
+    // page after Save and Continue, the agent), the page is the app's work in progress: the model
+    // is not asked about it, and nothing is said about a send (the walk's next step was read as a
+    // failed send: "The site did not take it yet" flashed, and after a dozen looks "Did you send
+    // your application?" came up mid-run)
+    if (appDriving() || (_pageWatch && _pageWatch.filling)) return;
     const v = await model.tick();
     if (_successWatch !== st) return;
-    if (v && v.stop) { disarmSuccessWatch("left-site"); return; }
-    // (2026-11-26) the page says the site did not take it, or the job closed: said plainly
-    if (v && v.problem) siteSaid({ kind: v.problem, recordId: recordId || null, moved: !!(v.res && v.res.moved) });
+    if (v && v.stop && !v.spent) { disarmSuccessWatch("left-site"); return; }
+    // (2026-11-26) the page says the site did not take it, or the job closed: said plainly (never
+    // while the app is at work on the form, nor right after a fill of the next step)
+    if (v && v.problem && !appDriving() && !(v.problem === "error" && Date.now() - _lastFillEnd < 20000)) {
+      siteSaid({ kind: v.problem, recordId: recordId || null, moved: !!(v.res && v.res.moved) });
+    }
     if (v && v.applied) sentDetect.signal({ kind: "page", how: "model", pageUrl: wc.getURL() || "", res: v.applied });
   };
   const timer = setInterval(check, 2500);
@@ -923,7 +939,8 @@ sentDetect.configure({
   // leaving with no evidence: the Browser bar (and the Orb's bubble over it) asks once
   onAsk: (a) => { if (!paneQuiet && win && !win.isDestroyed()) win.webContents.send("assist:ask-sent", a); },
   // (2026-11-26) the site answered the person's Submit with an error (4xx) or its own trouble (5xx)
-  onProblem: (p) => siteSaid({ kind: p.kind, recordId: p.recordId, status: p.status }),
+  // (never while the app itself is at work on the form: its own steps are not the person's Submit)
+  onProblem: (p) => { if (!appDriving()) siteSaid({ kind: p.kind, recordId: p.recordId, status: p.status }); },
 });
 const emulationLog = process.env.SJ_AGENT_DEBUG === "1" ? (line) => console.warn(line) : null;
 const isQuietPane = (wc) => !!(paneQuiet && pane && pane.webContents === wc);
@@ -955,8 +972,91 @@ async function ensureQuietViewport(wc) {
                                          dbg: wc.debugger.isAttached() ? wc.debugger : null }, { log: emulationLog });
 }
 const _dbgUsers = new WeakMap();      // webContents -> {n, owned}
+// (2026-12-03, Mass General Brigham) the times of the app's own real input (every Input.* command
+// through the pane's debugger), so the page can tell the person's keys and presses from the app's
+const _appInputTimes = [];
+const _inputMarked = new WeakSet();
+function markAppInput() { _appInputTimes.push(Date.now()); if (_appInputTimes.length > 400) _appInputTimes.splice(0, 100); }
+function appInputTimes(sinceMs) { const from = Date.now() - (sinceMs || 180000); return _appInputTimes.filter((t) => t >= from); }
+// (on the debugger class itself when it can, so every debugger object of every pane is covered)
+function markInputOf(dbg) {
+  if (!dbg || typeof dbg.sendCommand !== "function") return;
+  const proto = Object.getPrototypeOf(dbg);
+  const owner = proto && Object.prototype.hasOwnProperty.call(proto, "sendCommand") ? proto : dbg;
+  if (_inputMarked.has(owner)) return;
+  _inputMarked.add(owner);
+  const send = owner.sendCommand;
+  owner.sendCommand = function (method, params, ...rest) {
+    if (!/^Input\./.test(String(method || ""))) return send.call(this, method, params, ...rest);
+    markAppInput();
+    return Promise.resolve(send.call(this, method, params, ...rest)).finally(markAppInput);
+  };
+}
+// {active, why}: the person is working on the pane's page (keys or presses of their own in the last
+// 5 s, or the caret in a box they put it in). The agent never presses Next then.
+async function personActive(wc, o) {
+  if (!wc || wc.isDestroyed()) return { active: false, why: "" };
+  try {
+    const r = await wc.executeJavaScript(`(() => { const T = window.TailorAutofill;
+      return T && T.personActive ? T.personActive(${JSON.stringify(appInputTimes())}, ${JSON.stringify(o || {})}) : null; })()`, true);
+    return r && typeof r === "object" ? r : { active: false, why: "" };
+  } catch (e) { return { active: false, why: "" }; }
+}
+// (2026-12-03, Mass General Brigham: a walk started on Voluntary Disclosures, the person pressed
+// Save and Continue, then Submit, and the Orb was still typing on "Application Submitted") the
+// page the app is working on is watched while it works: when it is gone, the work on it ends at
+// once. A walk never moves the page, so any new step or address ends it; the agent moves the page
+// itself, so for it only the person's own move (their press a moment before) or the site's
+// confirmation page ends it. The app is told (page_gone) and the Orb puts his computer away.
+const PAGE_GONE_POLL_MS = 1000;
+let _pageGoneAt = 0;                 // when a page the app was working on last went
+const PAGE_PROBE_JS = "window.TailorAutofill && window.TailorAutofill.pageProbe ? window.TailorAutofill.pageProbe() : null";
+function pathOf(u) { try { const x = new URL(String(u || "")); return x.host + x.pathname; } catch (e) { return String(u || "").split(/[?#]/)[0]; } }
+function watchWork(wc, recordId, kind) {
+  const w = { gone: "", timer: null, base: null, busy: false };
+  const probe = async () => {
+    if (!wc || wc.isDestroyed()) return null;
+    const r = await fillKeys.capped(wc.executeJavaScript(PAGE_PROBE_JS, true).catch(() => null), 1500);
+    if (r === fillKeys.TIMED_OUT) return null;           // the page is busy: the next look decides
+    const url = wc.getURL() || "";
+    if (r && typeof r === "object") return { url, step: Number(r.step) || 0, success: !!r.success };
+    return { url, step: -1, success: false };            // a new document: no engine on it yet
+  };
+  const end = (why) => {
+    if (w.gone) return;
+    w.gone = why;
+    _pageGoneAt = Date.now();
+    clearInterval(w.timer);
+    console.log("[fill] the page is gone (" + why + "): the " + kind + " on it ends here");
+    _walkRun++;                                          // a walk's calls are dropped from now on
+    if (kind === "agent" && agent.busy()) agent.stop("page-gone");
+    sendProgress({ record_id: recordId == null ? null : recordId, page_gone: true, submitted: why === "submitted",
+                   message: why === "submitted" ? "Submitted" : "The page moved on" });
+  };
+  const tick = async () => {
+    if (w.busy || w.gone) return;
+    w.busy = true;
+    try {
+      const p = await probe();
+      if (!p) return;
+      if (!w.base) { w.base = p; return; }
+      if (p.success) { end("submitted"); return; }
+      const moved = pathOf(p.url) !== pathOf(w.base.url) || (p.step > 0 && w.base.step > 0 && p.step !== w.base.step)
+        || (p.step === -1 && w.base.step !== -1);        // a new document (the engine went with the old one)
+      if (!moved) return;
+      if (kind === "walk") { end("moved"); return; }
+      const who = await personActive(wc, { recentMs: 10000, focusMs: 1 });
+      if (who && who.active) end("moved");
+      else w.base = p;                                   // the agent's own Save and Continue
+    } finally { w.busy = false; }
+  };
+  w.timer = setInterval(tick, PAGE_GONE_POLL_MS);
+  tick();
+  return { stop: () => clearInterval(w.timer), gone: () => w.gone };
+}
 function acquireDebugger(wc) {
   const dbg = wc.debugger;
+  markInputOf(dbg);
   let st = _dbgUsers.get(wc);
   if (!st || st.n === 0) {
     st = { n: 0, owned: false };
@@ -1092,6 +1192,10 @@ async function listedCheck(wc, ref, filePath, evalFn) {
   try {
     if (d.drop === "extra_same") await run(`window.TailorAutofill.dropDuplicateFiles(${r}, ${name}, ${size})`);
     else if (d.drop === "unsized_own") await run(`window.TailorAutofill.dropUnsizedCopy(${r}, ${name}, ${size})`);
+    else if (d.drop === "earlier") {
+      const n = await run(`window.TailorAutofill.dropEarlierFiles ? window.TailorAutofill.dropEarlierFiles(${r}, ${name}, ${size}) : 0`);
+      if (n) { console.log("[upload] replaced " + n + " file(s) the site kept from before with this application's"); await new Promise((res) => setTimeout(res, 800)); }
+    }
   } catch (e) { /* the copies stay; the Review answers list still shows the file */ }
   return Object.assign({ file }, d);
 }
@@ -1312,6 +1416,13 @@ async function openFrameSession(wc) {
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       const d = await applyDecision(ctx.url, "");
       if (!d.fill) continue;                               // a prohibited board's frame: hands off
+      // (2026-12-02, Chewy's "Scout") a frame pinned beside the page (a chat widget) or in its
+      // footer is not the application: never filled, walked or read (its owner tagged, then
+      // judged by the top page's layout)
+      try {
+        if (await frames.tagOwner(cdp, ctx) && await wc.executeJavaScript(
+          `window.TailorAutofill && window.TailorAutofill.sideFrame ? window.TailorAutofill.sideFrame(${JSON.stringify(ctx.prefix)}) : false`, true)) continue;
+      } catch (e) { /* judged as before */ }
       try {
         await frames.injectEngine(cdp, ctx, autofillCore());
         await frames.evalIn(cdp, ctx, `(() => { if (document.getElementById("tailor-filled-css")) return;
@@ -1348,6 +1459,164 @@ async function typeKeyOps(wc, keys, capMs) {
   try { return await fillKeys.typeKeys(inputDriver(wc), keys, { log: debugLine, keysMs: Math.min(fillKeys.KEYS_MS, capMs || fillKeys.KEYS_MS) }); }
   catch (e) { if (debugLine) debugLine("typeKeyOps: " + String(e && e.message || e)); return none; }
   finally { release(); }
+}
+// (2026-12-02, U.S. Bank's Workday: the walk's typing showed in the boxes, but the site's own state
+// never heard it: "The field First Name is required and must have a value") The walk types a text
+// box with REAL keys, the way a person does and the site's framework hears: the box focused and its
+// text selected, Backspace, each character as a key (paced so it reads as typing), then the box is
+// left. true when the box then holds the text; null when real keys are not possible (the debugger
+// is taken): the walk then uses the page's own way.
+async function typeReal(wc, ref, text, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  const dbg = wc.debugger;
+  const send = (m, p) => dbg.sendCommand(m, p);
+  const alive = () => !wc.isDestroyed() && (!o || !o.alive || o.alive());
+  const R = JSON.stringify(ref);
+  try {
+    // the page must take itself for focused BEFORE the box is focused: an unfocused page gets no
+    // focus or blur events and a real key does not reach its box (focus_emulation.js, measured)
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const ready = await wc.executeJavaScript(`window.TailorAutofill.readyBox ? window.TailorAutofill.readyBox(${R}) : { ok: false }`, true);
+    if (!ready || !ready.ok || !alive()) return null;
+    const mod = process.platform === "darwin" ? 4 : 2;
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: mod, commands: ["selectAll"] });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: mod });
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    const per = Math.max(0, Math.min(120, Number(o && o.perChar) || 0)), burst = Number(o && o.burst) || 14;
+    // ``whole``: the second way, the answer as one piece of typed text (still real input the site
+    // hears, but no single keys a page may take as shortcuts)
+    const chars = o && o.whole ? [] : Array.from(String(text));
+    if (o && o.whole && String(text)) { if (!alive()) return null; await send("Input.insertText", { text: String(text) }); }
+    // each character a key, the first ones paced so it reads as typing; a long answer's rest (and
+    // anything from its first line break on) goes in as one piece of typed text, so a field never
+    // takes longer than a few seconds
+    let i = 0;
+    for (; i < chars.length && i < TYPE_KEYS_MAX; i++) {
+      const ch = chars[i];
+      if (ch === "\n" || ch === "\r" || ch === "\t") break;
+      if (!alive()) return null;                     // a newer fill has the page: not one key more
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
+      if (per && i < burst) await new Promise((r) => setTimeout(r, per));
+    }
+    if (i < chars.length) {
+      if (!alive()) return null;
+      await send("Input.insertText", { text: chars.slice(i).join("") });
+    }
+    if (!alive()) return null;
+    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R})`, true);
+    return String(now || "") === String(text);
+  } catch (e) { return null; }
+  finally { release(); }
+}
+const TYPE_KEYS_MAX = 120;             // characters sent as single keys before the rest goes in whole
+
+// ---- (2026-12-03, Tyson Foods' My Experience) Workday's dates and lists, driven the way a person
+// drives them (wd_input.js): a date's month and year typed together and read back together; a
+// prompt or select button opened with a real press and walked by its labels, its own list only.
+const wdInput = require("./wd_input");
+const wdLog = (line) => console.log("[walk] " + line);
+async function typeDateReal(wc, ref, when, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.typeDate(wdInput.cdpDriver(wc, { alive: o && o.alive, log: wdLog }), ref, when, {});
+  } catch (e) { return null; }
+  finally { release(); }
+}
+// (2026-12-03, Capital One: the same school searched again and again by the walk and the agent) what
+// the Workday routine searched in vain, per application (the pane's record, else its site), shared by
+// every walk and agent step of it, for two hours
+const _wdMemo = new Map();
+function wdMemoFor(wc) {
+  // per application FORM (its address without the query): never per record, which the walk's first
+  // try and its second (or the agent) could see differently (live: the second try searched it all again)
+  let k = "";
+  try { const u = new URL(wc.getURL() || ""); k = u.host + u.pathname.replace(/\/apply(\/[a-z]+)?\/?$/i, ""); } catch (e) { k = ""; }
+  let m = _wdMemo.get(k);
+  if (!m || Date.now() - m.at > 2 * 3600 * 1000) { m = { at: Date.now() }; _wdMemo.set(k, m); while (_wdMemo.size > 30) _wdMemo.delete(_wdMemo.keys().next().value); }
+  return m;
+}
+async function choosePromptReal(wc, ref, intent, o) {
+  o = o || {};
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.fillWorkdayPrompt(wdInput.cdpDriver(wc, { alive: o.alive, log: wdLog, memo: wdMemoFor(wc) }), ref, intent, o);
+  } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 80) }; }
+  finally { release(); }
+}
+async function tickRealCdp(wc, ref, want, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.tickReal(wdInput.cdpDriver(wc, { alive: o && o.alive, log: wdLog }), ref, want);
+  } catch (e) { return null; }
+  finally { release(); }
+}
+// The engine's own plan for a set of fields (the walk's plan, and the routine's one-label pick).
+async function planFieldsFor(url, recordId, fields) {
+  try {
+    const resp = await net.fetch(SERVER + "/api/autoapply/plan", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Tailor-Extension": "1", ...SESSION_HEADER },
+      body: JSON.stringify({ url, record_id: recordId, fields }), signal: AbortSignal.timeout(30000) });
+    return resp.ok ? await resp.json() : null;
+  } catch (e) { return null; }
+}
+// The routine's choice when no path, rule or meaning decides: the engine's plan (the person's saved
+// answers and rules first, the model last) picks ONE of the labels shown at this level; a level
+// under a category is offered as "Category > Choice" so the rules that know two levels apply
+// (how they heard: the board the job came from, else the category's Other). Anything that is not
+// one of the labels is refused (wd_input.js).
+function promptPicker(url, recordId) {
+  return async (question, labels, ctx) => {
+    const pre = ((ctx && ctx.sofar) || []).join(" > ");
+    const options = (pre ? [pre].concat(labels.map((l) => pre + " > " + l)) : labels.slice()).slice(0, 40);
+    const plan = await planFieldsFor(url, recordId, [{ ref: "wdpick", label: String(question || ""), type: "select", options, required: true }]);
+    const op = plan && plan.ok !== false ? (plan.ops || []).find((x) => x && x.ref === "wdpick") : null;
+    const v = op ? String(op.text != null ? op.text : op.value || "") : "";
+    const leaf = v.split(/\s+>\s+/).pop().trim();
+    return labels.includes(leaf) ? leaf : "";
+  };
+}
+// The way through a Workday list that worked, kept per employer site and question (the next
+// application there takes it first): userData/workday_paths.json, labels only, never a value the
+// person typed.
+const WD_PATHS = () => path.join(app.getPath("userData"), "workday_paths.json");
+let _wdPaths = null;
+const wdPathKey = (url, question) => {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch (e) { host = ""; }
+  return host + "|" + String(question || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+};
+// (2026-12-03, Gartner: Education 2's Degree took Education 1's saved "Master's Degree") A saved
+// path is only a route to the SAME answer: kept with the answer it led to, used only when the
+// answer wanted now is that one. An entry saved without its answer is dropped when read.
+const wantKey = (w) => String(w || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+function wdPaths() {
+  if (_wdPaths) return _wdPaths;
+  try { _wdPaths = JSON.parse(fs.readFileSync(WD_PATHS(), "utf8")) || {}; } catch (e) { _wdPaths = {}; }
+  for (const k of Object.keys(_wdPaths)) if (!_wdPaths[k] || !_wdPaths[k].want) delete _wdPaths[k];
+  return _wdPaths;
+}
+function savedPromptPath(url, question, want) {
+  const hit = wdPaths()[wdPathKey(url, question)];
+  if (!hit || !Array.isArray(hit.path) || !hit.path.length || !wantKey(want) || wantKey(hit.want) !== wantKey(want)) return null;
+  return hit.path.slice(0, 4);
+}
+function savePromptPath(url, question, pathLabels, want) {
+  const k = wdPathKey(url, question);
+  if (!k.split("|")[0] || !k.split("|")[1] || !wantKey(want)) return;
+  const m = wdPaths();
+  m[k] = { path: pathLabels.slice(0, 4).map((x) => String(x).slice(0, 120)), want: String(want).slice(0, 200), at: Date.now() };
+  const keys = Object.keys(m);
+  if (keys.length > 500) for (const old of keys.sort((a, b) => (m[a].at || 0) - (m[b].at || 0)).slice(0, keys.length - 500)) delete m[old];
+  fs.promises.writeFile(WD_PATHS(), JSON.stringify(m)).catch(() => {});
 }
 async function searchPicks(wc, ops, capMs) {
   const none = { picked: 0, fields: 0, left_open: 0, trouble: [], timed_out: false, dead: false, ms: 0 };
@@ -1409,24 +1678,98 @@ function forgetWalk(url) {
 const _walkAsked = new Map();          // the boxes the walk left for the person, per page
 // (2026-12-01) the longest the walk waits for the Orb to reach his writing pose (get-to-work is 6 s)
 const ORB_READY_MS = 7000;
-async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr) {
+// (2026-12-01, an NVIDIA application on Workday) What a page's walks have done, that a reload
+// does NOT wipe (forgetWalk leaves it): the fields they filled, by their words (a later walk
+// leaves such a box alone while it holds an answer: never emptied, never refilled), and how often
+// each field's answer failed to take there (the person's after guided.MAX_TRIES). The agent's
+// recovery reloaded the page while it failed one nested list, and every walk after the reload
+// emptied and refilled every box, over and over.
+// (2026-12-02) and the note of each field handed to the person (why, a suggestion), for later walks
+const _walkSeen = new Map();           // record + page -> { walked: Set(field key), tries: Map(field key -> n), notes: Map }
+// The fields the walks of a page handed to the person (their words, lowercase), from its memory.
+// (2026-12-02, U.S. Bank: page 1's hand-overs were named on page 3, the same URL) the walks' memory
+// is kept per PAGE OF THE FORM: the address and the form's own step (Workday's "Application
+// Questions"), as the last walk of that address read it.
+const _pageStep = new Map();           // planKey -> the step name its last walk saw
+const memKeyOf = (recordId, url) => { const k = finishRules.planKey(recordId, url); return k + "|" + (_pageStep.get(k) || ""); };
+function handedOn(recordId, url) {
+  const w = _walkSeen.get(memKeyOf(recordId, url));
+  return w ? [...w.notes.keys()].map((k) => String(k).split("|")[0]).filter(Boolean) : [];
+}
+function walkSeen(pkey) {
+  let w = _walkSeen.get(pkey);
+  if (!w) { w = { walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() }; _walkSeen.set(pkey, w); while (_walkSeen.size > 40) _walkSeen.delete(_walkSeen.keys().next().value); }
+  return w;
+}
+// (2026-12-02, U.S. Bank: a page-watch walk and the person's Autofill walked the same page at once,
+// truncating "5035 S " and "6302051") ONE walk per pane: a new one supersedes the one before, which
+// stops touching the page at once (guided.js drops its calls) and reports nothing.
+let _walkRun = 0;
+async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload) {
   const pkey = finishRules.planKey(recordId, url);
-  return guided.walk({
+  const run = ++_walkRun;
+  let step = "";
+  try {
+    const got = await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", true), 1500);
+    step = typeof got === "string" ? got : "";      // (a page that did not answer in time: no step name)
+  } catch (e) { step = ""; }
+  _pageStep.set(pkey, step);
+  const seen = walkSeen(pkey + "|" + step);
+  // (2026-12-02, U.S. Bank's Workday) The page takes itself for focused for the whole walk (the
+  // debugger held, focus_emulation.js): an unfocused page gets no focus or blur events, so a form
+  // that takes a box's value when it is left never took what the walk put in. The same as a walk
+  // of a page with frames another origin serves already had (their session holds the debugger).
+  const releaseDbg = acquireDebugger(wc);
+  if (releaseDbg) {
+    try { await fillKeys.capped(wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }), 1500); }
+    catch (e) { /* the walk goes on; real keys enable it again themselves */ }
+  }
+  const work = watchWork(wc, recordId, "walk");
+  try {
+  return await guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
     frames: walkFrames || [],
-    alive: () => !wc.isDestroyed(),
+    walked: seen.walked,
+    tries: seen.tries,
+    notes: seen.notes,
+    values: seen.values,
+    // a text box typed with real keys (typeReal); null when they are not possible: the page's own way
+    type: (ref, text, o) => fillKeys.capped(typeReal(wc, ref, text, Object.assign({}, o, { alive: () => run === _walkRun })), 12000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
+    // (2026-12-03) a date typed whole, a Workday list walked by its labels (wd_input.js)
+    typeDate: (ref, when) => fillKeys.capped(typeDateReal(wc, ref, when, { alive: () => run === _walkRun }), 12000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
+    prompt: (ref, intent, o) => fillKeys.capped(choosePromptReal(wc, ref, intent, Object.assign({}, o, {
+      alive: () => run === _walkRun, pick: promptPicker(url, recordId) })), (Number(o && o.budgetMs) || 10000) + 4000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? { ok: false, why: "out of time" } : r)),
+    // (2026-12-03) a checkbox pressed for real, its state read back (wd_input.js tickReal)
+    tick: (ref, want) => fillKeys.capped(tickRealCdp(wc, ref, want, { alive: () => run === _walkRun }), 6000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
+    savedPath: (question, want) => savedPromptPath(wc.getURL() || url, question, want),
+    savePath: (question, p, want) => savePromptPath(wc.getURL() || url, question, p, want),
+    page,
+    // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
+    // for the boxes the plan leaves (TailorAutofill.historyPlan)
+    // (2026-12-03, Amazon) and what the site kept from earlier applications that the profile
+    // contradicts (TailorAutofill.staleAnswers: its address, its schools, today)
+    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length) || (payload.fields && (payload.fields.street || payload.fields.name)))
+      ? async () => {
+        const facts = { history: payload.history || [], education: payload.education || [], today: new Date().toISOString().slice(0, 10),
+                        fields: { street: (payload.fields && payload.fields.street) || "", address: (payload.fields && payload.fields.address) || "",
+                                  name: (payload.fields && payload.fields.name) || "", first_name: (payload.fields && payload.fields.first_name) || "",
+                                  last_name: (payload.fields && payload.fields.last_name) || "", middle_name: (payload.fields && payload.fields.middle_name) || "",
+                                  city: (payload.fields && payload.fields.city) || "", zip: (payload.fields && payload.fields.zip) || "" } };
+        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
+        return Array.isArray(got) ? got : [];
+      } : null,
+    // one line per field with its tries' times (never a value), for live checks of the walk's pace
+    debug: (line) => console.log("[walk] " + line),
+    alive: () => !wc.isDestroyed() && run === _walkRun,
     ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null),
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
-    plan: async (fields) => {
-      try {
-        const resp = await net.fetch(SERVER + "/api/autoapply/plan", {
-          method: "POST", headers: { "Content-Type": "application/json", "X-Tailor-Extension": "1", ...SESSION_HEADER },
-          body: JSON.stringify({ url, record_id: recordId, fields }), signal: AbortSignal.timeout(30000) });
-        return resp.ok ? await resp.json() : null;
-      } catch (e) { return null; }
-    },
+    plan: (fields) => planFieldsFor(url, recordId, fields),
     upload: async (refs, pathOf, fctx) => {
       const seen = [];
       if (fctx && fr) {                                  // a file box inside a frame: CDP in that frame
@@ -1442,8 +1785,9 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
       }
       const n = await cdpUploadFiles(wc, refs, pathOf, seen); return { n, seen };
     },
-    say,
+    say: (t) => { if (run === _walkRun) say(t); },
   });
+  } finally { work.stop(); if (releaseDbg) releaseDbg(); }
 }
 
 // ---- (2026-11-26) The walk inside frames another origin serves (iCIMS and similar) -------------
@@ -1727,11 +2071,21 @@ async function runAutoApplyOnPane(recordId, opts) {
     watchSnapshots(wc);
     if (opts.guided && pointer && havePayload) {
       _fillPhase = "walking the form";
+      // the saved how-did-you-hear answer orders which categories of a nested list the form read
+      // opens first (the plan still decides the answer)
+      const heard = payload && payload.answers ? String(payload.answers.hear_about_us || "") : "";
+      await wc.executeJavaScript(`window.TailorAutofill.setHints && window.TailorAutofill.setHints(${JSON.stringify({ hear_about_us: heard })})`, true).catch(() => null);
       // (2026-11-26) frames another origin serves are walked in the same pass, in sight
       fr = await openFrameSession(wc);
       if (fr) walkFrames = await prepareWalkFrames(fr);
-      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr);
+      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload);
       lap("walk", "filling the page");
+      // a newer walk took the page over: this run is over, it says and does nothing more
+      if (walked && walked.superseded) {
+        if (fr) { try { fr.close(); } catch (e) { /* gone */ } fr = null; }
+        console.log("[walk] superseded by a newer fill of the page: this run ends here");
+        return { ok: false, reason: "superseded", page };
+      }
     }
     // (2026-11-26) a guided fill whose walk could not run (no pointer) fills nothing in frames: a
     // frame's form is never filled out of sight
@@ -1980,7 +2334,11 @@ async function runAutoApplyOnPane(recordId, opts) {
     recordFillReport(recordId, report);
     if (!opts.quiet) sendProgress(Object.assign({ record_id: recordId || null, message: pageMessage(page, filled, left) }, report));
     return { ok: true, filled, uploaded: applied.uploaded, pending_upload: applied.pending_upload,
-             skipped: applied.skipped, left, page, wants_letter: wantsLetter, letter_attached: letterAttached,
+             skipped: applied.skipped, left, page,
+             // (2026-12-02) the fields the walk handed to the person after two tries: the finish
+             // leaves them alone (finish.js needsFinish, agent.js)
+             // (a later fill of the page, the agent's: the earlier walks' hand-overs too)
+             handed: [...new Set((walked ? (walked.notes || []).map((n) => n.label) : []).concat(handedOn(recordId, wc.getURL() || url)).filter(Boolean))], wants_letter: wantsLetter, letter_attached: letterAttached,
              declined,
              system: pre.system, system_name: pre.system_name, next_page: pre.next_page,
              continue_hint: pre.continue_hint, submit_highlighted: pre.submit_highlighted,
@@ -2031,9 +2389,13 @@ async function typeEmailStep(wc, recordId, es) {
   if (es.filled) return true;
   await pointerOn(wc);
   const ref = JSON.stringify(es.ref);
-  return !!(await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
-    if (T.walkTo) await T.walkTo(${ref}); if (T.pointAt) T.pointAt(${ref}, "Filling: Email");
-    return T.typeVisibly(${ref}, ${JSON.stringify(email)}); })()`, true).catch(() => false));
+  await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
+    if (T.walkTo) await T.walkTo(${ref}); if (T.pointAt) T.pointAt(${ref}, "Filling: Email"); return true; })()`, true).catch(() => false);
+  // (2026-12-02) with real keys first, the way the site's framework hears (typeReal); the page's
+  // own typing when they are not possible
+  const real = await fillKeys.capped(typeReal(wc, es.ref, email, { perChar: 40 }), 10000);
+  if (real === true) return true;
+  return !!(await wc.executeJavaScript(`window.TailorAutofill.typeVisibly(${ref}, ${JSON.stringify(email)})`, true).catch(() => false));
 }
 // The person's answer to the ask: kept for this site; Yes types the email now.
 ipcMain.handle("assist:email-step", async (_e, choice, recordId) => {
@@ -2107,6 +2469,9 @@ async function mainSignature(wc) {
 
 
 let _pageWatch = null;
+const PAGE_WATCH_IDLE_MS = 90 * 60 * 1000;
+const _readyReached = new Set();     // records whose run reached Review: only the person's Autofill runs again
+
 const _planned = new Map();          // record + page -> the fields the AI plan was asked about (finish.js)
 const finishRules = require("./finish");
 function pageNumberFor(wc, recordId, sig) {
@@ -2121,18 +2486,27 @@ function armPageWatch(wc, recordId, page, sig) {
   // go (an email-first step or a sign-in wall arms it without a fill; the watch then filled the
   // next site's form for that application)
   noteFilled(recordId, wc.getURL() || "", true);
+  // (2026-12-03, Tyson Foods: page 3 was not filled after the person's Save and Continue) the watch
+  // lets go after PAGE_WATCH_IDLE_MS with no change on the page, never at a fixed time after it was
+  // armed (the person had spent half an hour putting page 2 right by hand)
   const st = { wc, recordId, page, labels: new Set((sig && sig.labels) || []),
-               url: wc.getURL() || "", started: Date.now(), busy: false, wallSaid: false,
+               url: wc.getURL() || "", started: Date.now(), active: Date.now(), seen: "", busy: false, wallSaid: false,
+               visited: new Set([finishRules.watchPageKey(sig || {})]), maxStep: Number(sig && sig.step) || 0,
                timer: null, debounce: null, handlers: [] };
   const check = async (reason) => {
     if (st.busy || _pageWatch !== st || !pane || pane.webContents !== wc || wc.isDestroyed()) return;
-    if (Date.now() - st.started > 30 * 60 * 1000) { disarmPageWatch(); return; }
+    if (Date.now() - st.active > PAGE_WATCH_IDLE_MS) { disarmPageWatch(); return; }
     st.busy = true;
     try {
       const s = await mainSignature(wc);
       if (!s) return;
+      const seen = (s.labels || []).join("|") + "#" + (s.empty || 0) + "#" + String(s.url || "");
+      if (seen !== st.seen) { st.seen = seen; st.active = Date.now(); }
       if (s.success) { disarmPageWatch(); return; }      // the success watch takes it from here
-      if (s.blocker === "auth") {
+      // (2026-12-03, Mass General Brigham: "All filled. Check it, then carry on" showed while the
+      // person typed on Workday's Create Account / Sign In page) a page with a password box is the
+      // sign-in: its own line stays until the page changes
+      if (s.blocker === "auth" || (s.password && st.wallSaid)) {
         if (!st.wallSaid) {
           st.wallSaid = true;
           // (2026-12-02) the saved sign-in first; signed in, the next check fills the page after it
@@ -2154,9 +2528,77 @@ function armPageWatch(wc, recordId, page, sig) {
         if (urlNow !== st.url && s.labels.length) { st.url = urlNow; }
         return;
       }
-      if (!framed && !s.empty) { st.labels = new Set(s.labels); return; }   // nothing to fill
       const next = st.page + 1;
-      const res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true });
+      // (2026-12-03) a new page: the old page's needs line goes at once ("One for you: Upload a
+      // file" stayed up on the next page)
+      sendProgress({ record_id: recordId || null, page: next, page_changed: true, message: "Page " + next });
+      // (2026-12-03, Mass General Brigham: the person pressed Back from Review to correct a field, the
+      // walk ran and the agent pressed on to Review while they typed) a page this run has been on
+      // before is the person's correction, and a run that reached Review is over: nothing runs by itself
+      const skip = finishRules.watchSkip(st, s, recordId != null && _readyReached.has(String(recordId)));
+      if (skip) {
+        console.log("[watch] a new page, not filled by itself (" + skip + ")");
+        st.labels = new Set(s.labels); st.url = urlNow;
+        return;
+      }
+      if (!framed && !s.empty) {
+        // nothing to fill: the page still ends the way a filled one does (what it asks, an
+        // assessment to take, its own Next), never the old page's line
+        st.labels = new Set(s.labels); st.page = next; st.url = urlNow;
+        if (s.password) return;                          // a sign-in or account page: its own line
+        let ended = null;
+        try { ended = await guideEnd({ ok: true, filled: 0, left: [] }); } catch (e) { ended = null; }
+        if (ended && ended.guide && _pageWatch === st) {
+          sendProgress({ record_id: recordId || null, page: next, filled: 0, left: ended.left || [], page_end: ended,
+                         message: pageMessage(next, 0, ended.left || []) });
+        }
+        return;
+      }
+      // (2026-12-02, U.S. Bank's Workday page 2: "Page 2: filled 8. 1 need you", the field named only
+      // under Details, and already answered) the page's fill ends the way Autofill's does: the final
+      // check on the page as it is now, the pointer on the first field left for the person (named on
+      // the bar), else on the page's own Next / Submit. No count-only line in between.
+      // (2026-12-02, Kofi: "it filled this last page with its arms folded") this fill marks the Orb
+      // typing for its whole length, like Autofill's own: a start, and an end that always comes
+      let res = null;
+      sendProgress({ record_id: recordId || null, page: next, page_fill: "start", message: "Filling the page" });
+      // (2026-12-03) the app is at work on the form for the page's whole fill: no sent ask, no
+      // "the site did not take it" line, no model reading the half-filled page (see armSuccessWatch)
+      st.filling = true; st.fillAt = Date.now();
+      _fillBusy++;
+      try {
+        res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+        if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
+          let ended = null;
+          // (2026-12-02, Tyson Foods' My Experience was left half empty) a page filled after the
+          // person's Save and Continue ends the way Autofill's does: when Autofill was asked to
+          // finish (the app's own Autofill and apply buttons), what the walk left that the person's
+          // material answers is finished by the agent (finish.js decides), then the end line
+          const last = recordId != null ? _assistOpts.get(String(recordId)) : null;
+          try {
+            if (last && last.finish && !agent.busy()) {
+              _fillBusy++;
+              try { ended = await finishAndEnd(Object.assign({}, last, { recordId, url: wc.getURL() || urlNow }), res); }
+              finally { _fillBusy--; }
+            } else ended = await guideEnd(res);
+          } catch (e) { ended = res; }
+          const e2 = ended || res;
+          // the person moved on (or submitted): nothing is said about the page that went
+          if (!(e2 && e2.reason === "page-gone")) sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
+                         page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
+        }
+      } finally {
+        st.filling = false;
+        _fillBusy--;
+        _lastFillEnd = Date.now();
+        sendProgress({ record_id: recordId || null, page: next, page_fill: "end", message: "Filled the page" });
+      }
+      // (2026-12-03) the page went while it was being filled (the person moved on): the watch has
+      // not seen the page they are on now, so its next look fills it (forward) or leaves it (Back)
+      if (_pageGoneAt >= st.fillAt) {
+        st.page = next; st.labels = new Set(s.labels); st.url = urlNow; st.wallSaid = false;
+        return;
+      }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
       st.page = next;
@@ -2224,11 +2666,20 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
+  if (report && report.reason === "superseded") return report;       // a newer fill has the page
+  const t0 = Date.now();
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
+  if (r && r.reason === "page-gone") return r;
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   // the pages the agent reached are this application's too
   if (wc && o.recordId != null && r && r.agent) noteFilled(o.recordId, wc.getURL() || "", true);
-  return guideEnd(r);
+  const t1 = Date.now();
+  const ended = await guideEnd(r);
+  // (2026-12-03, Mass General Brigham: "checking its answers was taking too much time") how long the
+  // end of a page took: the finish (agent or not) and the final check, for live checks of the pace
+  console.log("[finish] the page's end took " + (Date.now() - t0) + "ms (finish " + (t1 - t0) + "ms, final check " + (Date.now() - t1) + "ms"
+              + (r && r.review ? ", a read-only review page" : "") + ")");
+  return ended;
 }
 
 // (2026-11-26) The end of every Autofill: the pointer rests on the first field that needs the
@@ -2301,16 +2752,44 @@ async function guideEnd(r) {
       if (ok(g2) && g2.where !== "none") { g = g2; break; }
     }
   }
-  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "" } : { where: "none", needs: 0, label: "" };
+  const guide = ok(g) ? { where: g.where, needs: g.n || 0, label: g.label || "", button: g.button || "", next: g.next || "" } : { where: "none", needs: 0, label: "", button: "" };
+  // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
+  if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
+  if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
+  // (2026-12-03, Intuit on Avature: "Username: this one's yours" on a page that also offers a first-time
+  // way in) the sign-in box is never the person's question there: the first-time way is
+  {
+    const gp = await top("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", 2000);
+    if (ok(gp) && gp && gp.choice && gp.button) {
+      Object.assign(guide, { where: "guest", button: gp.button, needs: 0, label: "" });
+      if (gate) { gate.needs = 0; gate.items = []; }
+    }
+  }
+  // (2026-12-03, Intuit on Avature's Register) the application's questions all answered and the
+  // account's password boxes still empty: the password is the person's, named once, pointed to
+  if (guide.where !== "needs" && !(gate && gate.needs)) {
+    const pw = await top("window.TailorAutofill && window.TailorAutofill.passwordStep ? window.TailorAutofill.passwordStep() : null", 2000);
+    if (ok(pw) && pw && pw.ref) { guide.where = "password"; guide.label = pw.label || "Password"; guide.needs = 1; }
+  }
+  // (2026-12-03, Amazon's "Review & submit") a step that only shows the answers: the end line is
+  // "check your answers, then press <its Submit>", never "nothing new to fill"
+  if (guide.where !== "needs" && guide.where !== "password" && !(gate && gate.needs)) {
+    const rv = await top("window.TailorAutofill && window.TailorAutofill.reviewReadOnly ? window.TailorAutofill.reviewReadOnly() : null", 2000);
+    if (ok(rv) && rv && rv.review) { guide.review = true; if (!guide.button && rv.button) guide.button = rv.button; }
+  }
   if (gate) {
     // the gate's numbers are the end message's: "Filled N" is N fields holding an answer now, and
     // never "check it, then submit" while a required field is empty or wrong
     guide.verified = gate.filled; guide.total = gate.total; guide.items = gate.items;
     guide.needs = Math.max(guide.needs, gate.needs);
-    if (gate.needs && guide.where !== "needs") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
+    // (an assessment's step stays one: its own error is about the assessment, not a field)
+    if (gate.needs && guide.where !== "needs" && guide.where !== "assessment") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
   }
   if (!ok(g) && !gate) return r;
-  return Object.assign({}, r || {}, { guide });
+  // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty
+  // and the site (or the person) has since answered is never reported as needing them
+  const live = gate ? { left: [...new Set(gate.items)] } : {};
+  return Object.assign({}, r || {}, live, { guide });
 }
 // The bar / the Orb hear which item needs the person now. "All done" (n 0, from the place the
 // person just finished: the page or one frame) is said only after the final check over the page
@@ -2370,9 +2849,34 @@ async function finishAfterAutofill(o, r) {
   if (!wc || o.recordId === undefined || o.recordId === null || o.recordId === "" || agent.busy()) return done(r);
   let invalid = 0;
   try {
-    invalid = await wc.executeJavaScript(`[...document.querySelectorAll('[aria-invalid="true"]')].filter((e) => { const b = e.getBoundingClientRect(); return b.width > 0 && b.height > 0; }).length`, true);
+    // a field handed to the person is theirs: its own error mark never sends the agent in
+    invalid = await wc.executeJavaScript(`[...document.querySelectorAll('[aria-invalid="true"]')].filter((e) => { const b = e.getBoundingClientRect();
+      return b.width > 0 && b.height > 0 && !(window.TailorAutofill && window.TailorAutofill.isHanded && window.TailorAutofill.isHanded(e)); }).length`, true);
   } catch (e) { invalid = 0; }
-  const d = finishRules.needsFinish(r, { invalid });
+  // what the walks handed over: the report's, and the page's memory (the same page, any walk)
+  // (2026-12-03, Mass General Brigham) a Review step that only shows what was entered: nothing on
+  // it is the agent's (no plan, no model, no check of its own); the end says it is ready to submit
+  {
+    const t0 = Date.now();
+    const rv = await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.reviewReadOnly ? window.TailorAutofill.reviewReadOnly() : null", true).catch(() => null), 2000);
+    if (rv && rv !== fillKeys.TIMED_OUT && rv.review) {
+      console.log("[finish] a read-only review page (" + JSON.stringify(rv.name || rv.button || "") + "): no agent, read in " + (Date.now() - t0) + "ms");
+      _readyReached.add(String(o.recordId));
+      return done(Object.assign({}, r || {}, { review: true }));
+    }
+  }
+  const handed = [...new Set(((r && r.handed) || []).concat(handedOn(o.recordId, wc.getURL() || o.url || "")))];
+  // a step of the form: one whose fields a walk already filled or handed over (its memory holds
+  // them), or one the site names as a step. A job or overview page a walk found nothing on is not.
+  let onForm = false;
+  try {
+    const u = wc.getURL() || o.url || "";
+    const m = _walkSeen.get(memKeyOf(o.recordId, u));
+    onForm = !!(m && (m.walked.size || m.values.size || m.notes.size || m.tries.size))
+      || (await fillKeys.capped(wc.executeJavaScript("!!(window.TailorAutofill && window.TailorAutofill.pageName && window.TailorAutofill.pageName())", true), 1500)) === true;
+  } catch (e) { onForm = false; }
+  const d = finishRules.needsFinish(r, { invalid, handed, onForm });
+  console.log("[finish] " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page) }));
   // (2026-11-26) the stop log (autoapply/stoplog.py): the fast fill met a sign-in or a captcha
   if (r && (r.reason === "blocked" || r.captcha)) {
     postApp("/api/autoapply/stoplog", { events: [{ type: r.blocker === "captcha" || r.captcha ? "captcha" : "sign_in_wall",
@@ -2393,6 +2897,7 @@ async function finishAfterAutofill(o, r) {
   _finishMsg.delete(String(o.recordId));
   let res = null;
   await holdLearn(wc);
+  const work = watchWork(wc, o.recordId, "agent");
   try {
     res = await agent.run(o.recordId, {
       url: o.url || wc.getURL() || "", resumePath: o.resumePath || "", lane: "assisted", autonomous: false,
@@ -2402,9 +2907,13 @@ async function finishAfterAutofill(o, r) {
   } catch (e) {
     res = { ok: false, reason: "error" };
   } finally {
+    work.stop();
     await postApp("/api/autoapply/finish/end", {});
     if (!wc.isDestroyed()) armLearn(wc, o.recordId);
   }
+  // the page went (the person moved on, or submitted): nothing more is said about it
+  if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
+  if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
   const last = _finishMsg.get(String(o.recordId)) || {};
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
@@ -2418,11 +2927,26 @@ const _finishMsg = new Map();        // record -> the finish run's last line, fo
 ipcMain.handle("assist:apply", async (_e, opts) => {
   noteCompany(opts && opts.recordId, opts && opts.company);
   _fillBusy++;
-  try { return await assistApply(opts); } finally { _fillBusy--; }
+  try { return await assistApply(opts); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
 });
+// The last Autofill's options per application (its resume, its company, whether the agent may
+// finish): the pages the shell fills by itself after the person's Next finish the same way.
+const _assistOpts = new Map();
 async function assistApply(opts) {
   // an Autofill the agent may finish never clicks the site's Submit, whatever else it says
   if (opts && opts.finish) opts = Object.assign({}, opts, { submit: false });
+  if (opts && opts.recordId != null && opts.recordId !== "") {
+    _assistOpts.set(String(opts.recordId), { resumePath: opts.resumePath || "", company: opts.company || "", finish: !!opts.finish });
+    _readyReached.delete(String(opts.recordId));      // the person's own Autofill: the run starts again
+    while (_assistOpts.size > 40) _assistOpts.delete(_assistOpts.keys().next().value);
+  }
+  // (2026-12-02, U.S. Bank) ONE run per pane: a new Autofill ends whatever is still working on the
+  // page (an earlier finish run is stopped; an earlier walk is superseded by this one's)
+  if (agent.busy()) {
+    console.log("[fill] a new Autofill: the finish still running is stopped");
+    agent.stop();
+    for (let i = 0; i < 40 && agent.busy(); i++) await new Promise((r) => setTimeout(r, 100));
+  }
   const { url, recordId, resumePath, submit, here } = opts || {};
   let startUrl = url || "";
   if (here) {
@@ -2456,7 +2980,9 @@ async function assistApply(opts) {
 
   // "Fill again" on an application already sent: a new send of it counts again
   if (opts && opts.again && recordId != null) sentDetect.shared().forget(recordId);
-  const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true });
+  // quiet: the bar's line for this page comes at the end (guideEnd, live from the page), never a
+  // count from the moment the fill finished
+  const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
   const filledOk = !!(report && report.ok !== false);
   if (report && report.reason === "blocked") return report;   // never fight an auth wall
   if (report && report.reason === "email-step") return report; // the person's step (emailStepTurn)
@@ -2525,12 +3051,31 @@ ipcMain.handle("autoapply:run", async (_e, url, recordId) => {
 const agent = createAgent({
   getPane: () => pane, openInPane: (url) => openInPane(url, true), waitPaneLoad, autofillCore, agentViewSource,
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
+  personActive,
+  // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and
+  // the fields handed to the person, across the whole run (walk + agent together)
+  fieldMemory: (recordId, url) => walkSeen(memKeyOf(recordId, url)),
   isNewPage, attachResume, attachViaChooser, newUploadRun, setQuiet: setPaneQuiet, ensureViewport: ensureQuietViewport,
   fixPhone, checkPrefill,
   sign: (req) => postApp("/api/autoapply/agent/sign", req),
   version: app.getVersion(),
   pointerSource,
   stopSuccessWatch: () => disarmSuccessWatch("agent"),          // the agent's own watch recorded the send
+  // (2026-12-03) "choose in this field": a Workday prompt or select button answered by the shell's
+  // routine with the answer's words (wd_input.js), never an index into its open list
+  choosePrompt: (wc, ref, intent) => {
+    const real = wc && wc.__real ? wc.__real : wc;
+    const url = real.getURL() || "";
+    const rid = _appCtx ? _appCtx.recordId : null;
+    const saved = savedPromptPath(url, intent && intent.question, intent && intent.want);
+    return fillKeys.capped(choosePromptReal(real, ref, Object.assign({}, intent, saved ? { path: saved } : {}),
+      { budgetMs: 15000, pick: promptPicker(url, rid) }), 20000)
+      .then((r) => {
+        if (r === fillKeys.TIMED_OUT) return { ok: false, why: "out of time" };
+        if (r && r.ok && r.path && r.path.length) savePromptPath(url, intent && intent.question, r.path, intent && intent.want);
+        return r;
+      });
+  },
   // (2026-12-02) a saved sign-in at a wall: {ok, why, site} or null. The agent never sees it.
   savedSignin: async (wc, url) => {
     const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
@@ -2742,33 +3287,9 @@ ipcMain.on("orb:celebrate", (e, size) => {
   confetti.burst(size === "big" ? "big" : "light");
 });
 ipcMain.on("orb:set", (e, payload) => { if (fromApp(e) && ensureOrb()) { orb.set(payload); orbAvoidWatch(); } });
-// (2026-11-27) While the Orb is docked to the Browser pane, the page is read twice a second for
-// what the Orb must not cover (orb_view.js ORB_AVOID_JS: the pointer and its field, the field that
-// needs the person, the site's Submit), turned into window points and handed to the Orb, which
-// steps aside to the nearest free spot. Stopped the moment it leaves the pane.
-let _orbAvoidTimer = null;
-function orbAvoidWatch() {
-  const on = !!(orb && orb.dockedToPane() && pane && !paneQuiet && !pane.webContents.isDestroyed());
-  if (!on) {
-    if (_orbAvoidTimer) { clearInterval(_orbAvoidTimer); _orbAvoidTimer = null; }
-    if (orb) orb.setAvoid([]);
-    return;
-  }
-  if (_orbAvoidTimer) return;
-  let busy = false;
-  _orbAvoidTimer = setInterval(() => {
-    if (!orb || !orb.dockedToPane() || !pane || paneQuiet || pane.webContents.isDestroyed()) { orbAvoidWatch(); return; }
-    if (busy) return;
-    busy = true;
-    const wc = pane.webContents;
-    const pb = pane.getBounds();
-    wc.executeJavaScript(orbView.ORB_AVOID_JS, true).then((list) => {
-      if (!orb || !Array.isArray(list) || !(pb.width > 0)) return;
-      const z = wc.getZoomFactor() || 1;
-      orb.setAvoid(list.map((r) => ({ x: pb.x + r.x * z, y: pb.y + r.y * z, width: r.width * z, height: r.height * z })));
-    }).catch(() => {}).finally(() => { busy = false; });
-  }, 500);
-}
+// (2026-12-03, Kofi: "stop shifting the orb around") nothing on the page moves the Orb: it stays in
+// the window's bottom right, or where the person dragged it (orb_view.js). No avoid watch.
+function orbAvoidWatch() {}
 ipcMain.on("orb:size", (e, s) => { if (fromOrb(e)) orb.size(s); });
 ipcMain.on("orb:drag", (e, d) => { if (fromOrb(e)) orb.drag(d && d.dx, d && d.dy); });
 ipcMain.on("orb:drag-end", (e) => { if (fromOrb(e)) orb.dragEnd(); });

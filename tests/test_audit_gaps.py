@@ -222,8 +222,9 @@ def test_the_bar_says_it_plainly():
     assert "GUIDE_MSG = null" in said                              # never the old line again
     assert "bb.siteRefused" in said and "bb.siteServer" in said and "bb.jobClosed" in said
     main = _src("shell-electron/main.js")
-    assert "onProblem: (p) => siteSaid(" in main
-    assert "if (v && v.problem) siteSaid(" in _between(main, "function armSuccessWatch(", "\n}\n")
+    assert "onProblem: (p) => { if (!appDriving()) siteSaid(" in main
+    # (2026-12-03) said plainly, never while the app itself fills the form (its own steps)
+    assert "if (v && v.problem && !appDriving()" in _between(main, "function armSuccessWatch(", "\n}\n")
 
 
 # ------------------------------------------------------------ case 14: other languages

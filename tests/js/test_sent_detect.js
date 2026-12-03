@@ -206,6 +206,20 @@ eq(d.leave("agent"), null, "the agent recorded the send itself: no ask");
   assert(dp.state() === null || dp.state().fired, "the state says it fired");
 }
 
+// (2026-12-03, Tyson Foods on Workday) the job page's "Apply Manually", pressed minutes before the
+// application's watch began and kept by the page across its steps, is not the person's Submit: a
+// later step change never reads as leaving after a send ("Did you send it?" mid-run)
+{
+  const asks = [];
+  const ds = D.createDetector({ now: () => clock, onFire: () => {}, onAsk: (a) => asks.push(a) });
+  ds.arm({ recordId: 40, startUrl: "https://acme.wd5.myworkdayjobs.com/en-US/Acme/job/Here/Analyst_R1", fillUrl: "https://acme.wd5.myworkdayjobs.com/en-US/Acme/job/Here/Analyst_R1/apply/applyManually" });
+  ds.signal({ kind: "probe", url: "https://acme.wd5.myworkdayjobs.com/x", clickAt: clock - 3 * 60 * 1000, filledAtClick: 0, filledNow: 9, fieldsNow: 20 });
+  eq(ds.state().clicked, false, "a press from before the watch is not a Submit");
+  clock += 20000;
+  ds.signal({ kind: "probe", url: "https://acme.wd5.myworkdayjobs.com/x", clickAt: clock - 1000, filledAtClick: 12, filledNow: 12, fieldsNow: 20 });
+  eq(ds.state().clicked, true, "the person's own Submit after it still is");
+}
+
 // ------------------------------------------------------------------- the page probe
 assert(/isTrusted/.test(D.CLICK_PROBE_JS), "only the person's own click counts");
 assert(!/\.value\s*\)\s*;?\s*return|JSON\.stringify\(\{[^}]*value/.test(D.CLICK_PROBE_JS), "the probe keeps counts, never a value");

@@ -13,8 +13,9 @@
 //   ours: nothing is uploaded;
 // * a listed copy with no size that this run uploaded from ANOTHER file of that name is removed
 //   (ours, so safe to remove), and this file is uploaded;
-// * any other copy (no size, or a different size) may be the person's earlier file: this file is
-//   uploaded, theirs is left alone, and the Review answers list flags it ("earlier_file").
+// * any other copy (no size, or a different size), or a file under another name, is what the site
+//   kept from before: it is removed through the site's own Delete and this file replaces it
+//   (2026-12-03, Kofi: "replace it with what we created").
 //
 // Pure (no Electron), so tests/js/test_upload_identity.js reaches it under node.
 "use strict";
@@ -31,7 +32,7 @@ function noteUpload(log, file) {
 
 // ``listing``: { copies, same, unsized, other } (autofill_core.js fileListing).
 // ``file``: { name, path, size } we would upload. ``log``: this run's uploads.
-// Returns { upload, how: "attached" | "listed", drop: "" | "extra_same" | "unsized_own", earlier }.
+// Returns { upload, how: "attached" | "listed", drop: "" | "extra_same" | "unsized_own" | "earlier", earlier, replaced? }.
 function uploadDecision(listing, file, log) {
   const L = listing || {};
   const same = Number(L.same) || 0, unsized = Number(L.unsized) || 0, other = Number(L.other) || 0;
@@ -48,7 +49,13 @@ function uploadDecision(listing, file, log) {
     // This run uploaded another file under this name (ours, so safe to remove), then ours.
     return { upload: true, how: "attached", drop: "unsized_own", earlier: unsized > 1 || other > 0 };
   }
-  return { upload: true, how: "attached", drop: "", earlier: unsized + other > 0 };
+  // (2026-12-03, Kofi: "if the resume uploaded was already there when we logged in and it is not the
+  // tailored resume then you can replace it with what we created") what the site kept from before
+  // (another name, or this name with another size or none, not this run's) is removed through the
+  // site's own Delete, and this file goes in: no question, nothing flagged
+  const foreign = Number(L.foreign) || 0;
+  if (unsized + other + foreign > 0) return { upload: true, how: "attached", drop: "earlier", earlier: false, replaced: true };
+  return { upload: true, how: "attached", drop: "", earlier: false };
 }
 
 module.exports = { createUploadLog, noteUpload, uploadDecision };

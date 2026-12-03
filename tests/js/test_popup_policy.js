@@ -13,6 +13,12 @@ assert(P.decide({ valid: true }) === "pane", "no application in the pane: the pa
 const c = P.childOptions({ id: 1 });
 assert(c.parent && c.parent.id === 1 && c.webPreferences.sandbox && !c.webPreferences.nodeIntegration && c.webPreferences.contextIsolation,
        "the child window is the app's, sandboxed, no node");
+// (2026-12-03, Tyson Foods' "Take Assessment") a usable window, about 1100 x 800, centred over the app
+const big = P.childOptions({ id: 2, getBounds: () => ({ x: 100, y: 50, width: 1893, height: 1183 }) });
+assert(big.width === 1100 && big.height === 800 && big.x === 100 + Math.round((1893 - 1100) / 2) && big.y === 50 + Math.round((1183 - 800) / 2),
+       "a normal browser window's size, centred: " + JSON.stringify([big.width, big.height, big.x, big.y]));
+const small = P.childOptions({ id: 3, getBounds: () => ({ x: 0, y: 0, width: 900, height: 700 }) });
+assert(small.width === 860 && small.height === 660, "never wider or taller than the app's own window: " + JSON.stringify([small.width, small.height]));
 
 // ---- (2026-12-01, ZipRecruiter) a job site's "Continue with Google" opens nowhere -------------
 // Made-up job URLs; the sign-in hosts are the real ones the rule names.
