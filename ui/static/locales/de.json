@@ -2329,6 +2329,8 @@
   "trail.filling": "{s} wird ausgefüllt",
   "fill.submitWord": "Absenden",
   "fill.reviewGo": "Prüfe deine Antworten und drücke dann {b}",
+  "fill.choosePassword": "Wähle ein Passwort für dein {c}-Konto.",
+  "fill.choosePasswordNoCo": "Wähle ein Passwort für dein Konto auf dieser Website.",
   "bb.usePane": "Den Lebenslauf für {j} verwenden",
   "bb.usePaneNo": "Den angepassten Lebenslauf verwenden",
   "bb.paneAsk": "Ist das dieselbe Stelle? Ich kann sie mit dem angepassten Lebenslauf ausfüllen.",

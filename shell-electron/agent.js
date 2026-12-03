@@ -5225,6 +5225,9 @@ const autofillFirstLine = (company) => "I can't sign in for you. Sign in or crea
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
 // "verify your email" page, and never the application's own form.
 function signinWall(t, url) {
+  // (2026-12-03, Intuit on Avature's Register) a register-AND-apply form (the application's own
+  // questions beside the account's password) is no wall: it is filled, its password the person's
+  if (registerAndApplyView(t)) return false;
   if (authForm(t) || isSigninView(t) || isCreateView(t)) return true;
   if (insideView(t)) return false;
   if (buttonIndex(t, /^(sign ?in|log ?in) with\b/i)) return true;
@@ -5232,6 +5235,13 @@ function signinWall(t, url) {
   try { path = new URL(String(url || "")).pathname; } catch (e) { path = ""; }
   if (/\/(login|signin|sign-in)(\/|$)/i.test(path)) return true;
   return VERIFY_RE.test(pageWords(t));
+}
+function registerAndApplyView(t) {
+  const lines = String(t || "").split("\n").filter((l) => /^\*?\[\d+\]<(input|select|textarea|combobox)\b/.test(l));
+  if (!lines.some((l) => /type=password/.test(l))) return false;
+  const own = lines.filter((l) => !/type=(password|checkbox|radio|hidden)/.test(l)
+    && !/label="[^"]*\b(e-?mail|user ?name|user id|login|password|confirm|name)\b[^"]*"/i.test(l));
+  return own.length >= 4;
 }
 // An action that is the person's on a sign-in wall: a click on Sign In, Create Account, Forgot or
 // Reset password (any "Sign in with ..."), or typing into a password box or a portal placeholder.
@@ -6083,7 +6093,7 @@ function blockedMessage(reason, left) {
   }
 }
 
-module.exports = { HUMAN_CHECK_JS, checkSite, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
+module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,

@@ -1856,6 +1856,30 @@ function qsaSafe(sel, root) {
       return !(f.closest && f.closest('[aria-hidden="true"]'));
     } catch (e) { return true; }
   }
+  // The application's own questions beside the account boxes: more than a name, an email and a
+  // phone (Avature's Register: country, city, schools, employer, title, dates, a resume box)
+  const ACCOUNT_WORDS = /\b(e-?mail|user ?name|user id|login|password|confirm|first name|last name|preferred (first )?name|name)\b/i;
+  function registerAndApply() {
+    let other = 0;
+    for (const el of qsaDeep("input, select, textarea")) {
+      const t = String(el.type || "").toLowerCase();
+      if (/^(hidden|submit|button|reset|image|search|password|checkbox|radio)$/.test(t) || !boxShown(el)) continue;
+      if (el.closest && el.closest("header, nav, [role='search']")) continue;
+      if (t === "file") { other += 2; continue; }
+      const lab = cleanLabel(rawLabel(el) || el.getAttribute("aria-label") || el.name || "");
+      if (ACCOUNT_WORDS.test(lab) && !/\b(city|country|state|employer|school|position|title|degree)\b/i.test(lab)) continue;
+      other++;
+    }
+    return other >= 4;
+  }
+  // (2026-12-03) the page's first empty password box (an account to make on an application page):
+  // {ref, label} for the needs line, or null
+  function passwordStep() {
+    const pw = qsaDeep("input[type='password']").filter((x) => boxShown(x) && !String(x.value || ""));
+    if (!pw.length || !registerAndApply()) return null;
+    try { const P = window.TailorPointer; if (P && P.at) P.at(pw[0], "Choose a password", { now: true, stay: true }); } catch (e) { /* fine */ }
+    return { ref: fieldRef(pw[0]), label: cleanLabel(rawLabel(pw[0]) || "Password") };
+  }
   function pageBlocker() {
     for (const f of qsaDeep("iframe")) {
       const src = norm(f.getAttribute && f.getAttribute("src"));
@@ -1871,6 +1895,11 @@ function qsaSafe(sel, root) {
         || (/security check/.test(body) && /human|ray id|support id|cloudflare/.test(body)) || /^(just a moment|attention required)/i.test(String(document.title || "")))
       return "captcha";
     const pw = qsaDeep('input[type="password"]').find((x) => !x.getBoundingClientRect || x.getBoundingClientRect().width > 0);
+    // (2026-12-03, Intuit on Avature: Register is a register-AND-apply form: names, phone, address,
+    // schools, the current job, the resume, then Password and its confirmation) a page with password
+    // boxes is a wall only when it is a pure sign-in or account step; one that asks the application's
+    // own questions is filled, its password boxes left to the person
+    if (pw && registerAndApply()) return "";
     if (pw) return "auth";
     if (/(please )?(sign in|log ?in) to (apply|continue|view this)|you must (sign in|log ?in|be logged in)|create an account to apply|sign in to your account to continue/.test(body))
       return "auth";
@@ -2257,7 +2286,11 @@ function qsaSafe(sel, root) {
           if (!el.checked && /^(yes|true|1|checked|on)$/i.test(text) && !preferredBox(el, "")) { setChecked(el); markFilled(el); filled++; } else skipped++;
         } else {
           if (String(el.value || "").trim()) { skipped++; continue; }        // never overwrite typed text
-          setNativeValue(el, text); markFilled(el); filled++;
+          // (2026-12-03, Intuit on Avature: Start / End date are <input type=month>) a month or date box
+          // takes only its own form ("2026-03", "2026-03-01"): any date the plan says is put that way
+          const asDate = /^(month|date)$/i.test(String(el.type || "")) ? dateForBox(el.type, text) : null;
+          if (asDate === "") { skipped++; continue; }
+          setNativeValue(el, asDate || text); markFilled(el); filled++;
         }
       } catch (e) { skipped++; }
     }
@@ -4839,6 +4872,21 @@ function qsaSafe(sel, root) {
     return "skipped";
   }
 
+  // A date as an <input type=month|date> takes it: "03/2026", "March 2026", "2026-03" -> "2026-03"
+  // (a date box: day 01 when none is said). "" when the text is no date.
+  function dateForBox(type, text) {
+    const t = String(text || "").trim();
+    const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
+    let y = 0, m = 0, d = 0, mm;
+    if ((mm = /^(\d{4})-(\d{1,2})(?:-(\d{1,2}))?$/.exec(t))) { y = +mm[1]; m = +mm[2]; d = +(mm[3] || 0); }
+    else if ((mm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(t))) { m = +mm[1]; d = +mm[2]; y = +mm[3]; }
+    else if ((mm = /^(\d{1,2})[\/.-](\d{4})$/.exec(t))) { m = +mm[1]; y = +mm[2]; }
+    else if ((mm = /^([a-z]{3})[a-z]*\.?\s+(\d{4})$/i.exec(t)) && MON[mm[1].toLowerCase()]) { m = MON[mm[1].toLowerCase()]; y = +mm[2]; }
+    else if ((mm = /^(\d{4})$/.exec(t))) { y = +mm[1]; m = 1; }
+    if (!y || m < 1 || m > 12) return "";
+    const p2 = (x) => String(x).padStart(2, "0");
+    return /^month$/i.test(type) ? y + "-" + p2(m) : y + "-" + p2(m) + "-" + p2(d || 1);
+  }
   // applyOps for the shell: native fields as before, custom widgets driven and verified.
   // ``opts.budgetMs``: past it no further widget is started; the report says ``timed_out`` and
   // how many ops were not reached (``pending``), and what was filled stands.
@@ -7273,7 +7321,7 @@ function qsaSafe(sel, root) {
       const btn = qsaSafe("button, [role='button'], a", d).find((b) => boxShown(b) && (
         /close|dismiss/i.test(String(b.id || "") + " " + String(b.className || "")) || CLOSE_WORDS.test(String(b.getAttribute("aria-label") || b.textContent || "").replace(/\s+/g, " ").trim())));
       if (!btn) continue;
-      try { btn.click(); closed.push(name.slice(0, 60)); } catch (e) { /* the next one */ }
+      try { press(btn); closed.push(name.slice(0, 60)); } catch (e) { /* the next one */ }
     }
     return closed;
   }
@@ -7805,7 +7853,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

@@ -97,3 +97,13 @@ def test_the_finish_hand_back_words_are_never_a_text_wall_on_the_bubble():
     import subprocess
     out = subprocess.run(["node", "-e", "const A=require('./shell-electron/agent.js');"], cwd=ROOT, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
+
+
+def test_a_register_and_apply_page_names_only_the_password():
+    # (2026-12-03, Intuit on Avature's Register: "how is preferred name a question for me!")
+    assert 'if (g && g.where === "password") {' in APP and 'T("fill.choosePassword", "Choose a password for your {c} account.")' in APP
+    assert "window.TailorAutofill.passwordStep()" in MAIN and 'guide.where = "password"' in MAIN
+    import json
+    for lang in ("en", "es", "fr", "de", "pt"):
+        loc = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        assert "{c}" in loc["fill.choosePassword"] and loc["fill.choosePasswordNoCo"]

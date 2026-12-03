@@ -2329,6 +2329,8 @@
   "trail.filling": "Je remplis {s}",
   "fill.submitWord": "Envoyer",
   "fill.reviewGo": "Vérifiez vos réponses, puis appuyez sur {b}",
+  "fill.choosePassword": "Choisissez un mot de passe pour votre compte {c}.",
+  "fill.choosePasswordNoCo": "Choisissez un mot de passe pour votre compte sur ce site.",
   "bb.usePane": "Utiliser le CV pour {j}",
   "bb.usePaneNo": "Utiliser le CV adapté",
   "bb.paneAsk": "Est-ce la même offre ? Je peux la remplir avec le CV adapté.",

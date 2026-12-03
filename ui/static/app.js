@@ -1682,6 +1682,13 @@
                  : T("fill.assessmentNoCo", "This step asks you to take a short assessment. Press {b}, then come back and press {n}."))
         .replace("{b}", b).replace("{n}", n);
     }
+    // (2026-12-03, Intuit on Avature's Register) everything else filled: the account's password is
+    // the person's, named once; never typed by the app
+    if (g && g.where === "password") {
+      const co = FILL_CTX.company || "";
+      return co ? T("fill.choosePassword", "Choose a password for your {c} account.").replace("{c}", co)
+                : T("fill.choosePasswordNoCo", "Choose a password for your account on this site.");
+    }
     // (2026-11-26) the final check's count when there is one: fields that hold an answer NOW
     const filled = g && g.verified != null ? Number(g.verified) : Number((r && r.filled) || 0) + (r && r.resume_attached ? 1 : 0);
     const needs = g ? Number(g.needs || 0) : ((r && r.left) || []).length;
@@ -1694,7 +1701,7 @@
     // (2026-12-02, Chewy) in the page's own words: "Click Apply Now to start your application"
     if (!needs && !filled && g && g.where === "start") return g.button ? T("fill.startHereBtn", "This is the job page. Click {b} to start your application").replace("{b}", g.button)
                                                                        : T("fill.startHere", "This is the job page. Click Apply to start your application");
-    // (2026-12-03, Amazon's "Review & submit": "Nothing new to fill here") a review step that only
+    // (2026-12-03, Amazon's review-and-submit step: "Nothing new to fill here") a review step that only
     // shows the answers: check them, then press its own Submit, in its own words
     if (!needs && g && g.review) return T("fill.reviewGo", "Check your answers, then press {b}").replace("{b}", g.button || T("fill.submitWord", "Submit"));
     // (2026-12-02) nothing left: the page's own button in its own words (Save and Continue, Submit)

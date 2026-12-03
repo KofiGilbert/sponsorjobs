@@ -204,6 +204,43 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       eq(await page.evaluate(() => window.TailorAutofill.guestPath()), null, "a sign-in page with no other way in");
       await page.close();
     }
+    // ---- Avature's Register: a register-AND-apply form is filled, only its password is the person's ----
+    {
+      const L = (id, lab, inner) => `<div class="f"><label for="${id}">${lab}</label>${inner || `<input id="${id}" name="${id}">`}</div>`;
+      const sel = (id, opts) => `<select id="${id}" name="${id}"><option value="">Select</option>${opts.map((o) => `<option>${o}</option>`).join("")}</select>`;
+      const page = await open(`<!doctype html><html><body><h2>Register</h2><form>
+        ${L("pfn", "Preferred first name")}${L("ln", "Last name")}${L("em", "Email", '<input id="em" type="email">')}${L("ph", "Phone", '<input id="ph" type="tel">')}
+        ${L("li", "LinkedIn URL", '<input id="li" type="url">')}${L("hc", "Home country", sel("hc", ["United States", "Ghana"]))}
+        ${L("st", "State")}${L("ci", "City")}${L("zp", "Zip code")}
+        ${L("ed1", "Highest level of education", sel("ed1", ["Bachelor's", "Master's"]))}${L("ed2", "Field of study", sel("ed2", ["Business Analytics", "Economics"]))}
+        ${L("emp", "Employer")}${L("pos", "Position title")}${L("cur", "Current position?", sel("cur", ["Yes", "No"]))}
+        ${L("sd", "Start date", '<input id="sd" type="month">')}${L("ed", "End date", '<input id="ed" type="month">')}
+        ${L("cv", "Resume", '<input id="cv" type="file">')}
+        ${L("pw", "Password", '<input id="pw" type="password">')}${L("pw2", "Password confirmation", '<input id="pw2" type="password">')}
+        <label><input type="checkbox" id="ok"> I agree to the privacy statement</label><button type="submit">Create account</button></form></body></html>`);
+      const T = (f) => page.evaluate(f);
+      eq(await T(() => window.TailorAutofill.pageBlocker()), "", "a register-and-apply form is no wall");
+      eq(await T(() => window.TailorAutofill.registerAndApply()), true, "its own questions beside the account boxes");
+      // the month boxes take the profile's dates in their own form
+      await T(() => { const A = window.TailorAutofill; const f = A.extractForm({}); const ref = (l) => f.find((x) => x.label.startsWith(l)).ref;
+        A.applyOps([{ ref: ref("Start date"), op: "fill", text: "03/2026" }, { ref: ref("End date"), op: "fill", text: "September 2024" }, { ref: ref("Preferred first name"), op: "fill", text: "Kofi" }]); });
+      eq(await T(() => [document.getElementById("sd").value, document.getElementById("ed").value, document.getElementById("pfn").value]), ["2026-03", "2024-09", "Kofi"], "month boxes as YYYY-MM");
+      // never a password among the fields to fill; the needs line names the password once
+      eq(await T(() => window.TailorAutofill.extractForm({}).some((f) => /password/i.test(f.label))), false, "the password boxes are never the fill's");
+      const pwStep = await T(() => window.TailorAutofill.passwordStep());
+      assert(pwStep && /password/i.test(pwStep.label), "the password step " + JSON.stringify(pwStep));
+      const A = require(path.join(ROOT, "shell-electron", "agent.js"));
+      const view = ['[1]<input label="Preferred first name" value="">', '[2]<input label="Last name" value="">', '[3]<input type=email label="Email" value="">',
+        '[4]<select label="Home country" value="">', '[5]<input label="City" value="">', '[6]<input label="Employer" value="">', '[7]<input label="Position title" value="">',
+        '[8]<input type=month label="Start date" value="">', '[9]<input type=password label="Password" value="">', '[10]<input type=password label="Password confirmation" value="">'].join("\n");
+      eq(A.registerAndApplyView(view), true, "the agent sees no wall there either");
+      // a pure sign-in stays a wall
+      await page.setContent(`<!doctype html><html><body><h2>Sign in</h2><form><label>Email <input type="email"></label><label>Password <input type="password"></label><button>Sign in</button></form></body></html>`);
+      await page.evaluate(CORE);
+      eq(await page.evaluate(() => window.TailorAutofill.pageBlocker()), "auth", "a sign-in is a wall");
+      eq(A.registerAndApplyView('[1]<input type=email label="Email" value="">\n[2]<input type=password label="Password" value="">'), false, "and for the agent");
+      await page.close();
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);
