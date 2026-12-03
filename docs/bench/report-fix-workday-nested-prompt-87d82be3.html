@@ -1,7 +1,7 @@
 <!doctype html><html><head><meta charset="utf-8"><title>Application bench</title><style>
 body{font:14px/1.45 -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0}p.sub{color:#555;margin:4px 0 16px}
 table{border-collapse:collapse;margin:8px 0 16px}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}th{background:#f4f4f4}
-tr.bad td:last-child,.bad{color:#b00020;font-weight:600}tr.ok td:last-child{color:#1a7f37;font-weight:600}
+tr.bad td:last-child,p.bad{color:#b00020;font-weight:600}tr.ok td:last-child{color:#1a7f37;font-weight:600}
 table.d{font-size:12.5px}tr.wrong td{background:#fde8e8}tr.missed td,tr.wrongly-handed td{background:#fff6dd}.pg{color:#555;margin:8px 0 0;font-size:12.5px}
 </style></head><body><h1>Application bench: 196/203 fields right (96.6%), 1 wrong, 1 sites fail</h1>
 <p class="sub">Source: /private/tmp/claude-501/s/201841419263/scratchpad/fixsrc &middot; 2026-12-03T22:49:12.357Z &middot; planner: recorded</p>
@@ -25,7 +25,7 @@ table.d{font-size:12.5px}tr.wrong td{background:#fde8e8}tr.missed td,tr.wrongly-
     <td>1</td><td>0</td><td>0</td><td>0</td><td></td>
     <td>2 s</td><td>FAIL</td></tr></table>
 <h2>What was not right</h2><h3>Amazon (account.amazon.jobs)</h3><p class="pg">https://account.amazon.jobs/en-US/applicant/jobs/10619093/apply</p>
-    <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr class="handed-ok"><td>Address line 2 (old apartment kept by the site)</td><td>one of: </td><td>APT 1735B</td><td>handed-ok</td></tr></table>
+    <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr class="handed-ok"><td>Address line 2 (old apartment kept by the site)</td><td>one of: (empty), or handed to the person</td><td>APT 1735B</td><td>handed-ok</td></tr></table>
     <h3>Intuit (Avature)</h3><p class="pg">https://intuit.avature.net/en_US/careers/JobApplication?jobId=12345 &middot; blocked</p>
     <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr class="handed-ok"><td>Username (sign-in: the person's)</td><td>the person's</td><td></td><td>handed-ok</td></tr><tr class="handed-ok"><td>Password (the person's)</td><td>the person's</td><td></td><td>handed-ok</td></tr></table>
     <p class="pg">https://intuit.avature.net/en_US/careers/Register?jobId=12345&amp;parsed=1</p>
@@ -51,7 +51,7 @@ table.d{font-size:12.5px}tr.wrong td{background:#fde8e8}tr.missed td,tr.wrongly-
     <p class="pg">https://tysonfoods.wd5.myworkdayjobs.com/en-US/TSN/job/Chicago-IL/Data-Analyst_R0001234/apply/applyManually?step=disclosures</p>
     <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr><td colspan="4">every field right</td></tr></table>
     <h3>U.S. Bank (Workday)</h3><p class="pg">https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Chicago-IL/Data-Analyst_2026-0030353/apply/applyManually?stale=1</p>
-    <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr class="wrong"><td>Middle Name (left by an earlier fill)</td><td>one of: </td><td>Avery Quinn</td><td>wrong</td></tr><tr class="handed-ok"><td>Address Line 2 (left by an earlier fill)</td><td>one of: </td><td>12 Elm Street</td><td>handed-ok</td></tr></table>
+    <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr class="wrong"><td>Middle Name (left by an earlier fill)</td><td>one of: (empty), or handed to the person</td><td>Avery Quinn</td><td>wrong</td></tr><tr class="handed-ok"><td>Address Line 2 (left by an earlier fill)</td><td>one of: (empty), or handed to the person</td><td>12 Elm Street</td><td>handed-ok</td></tr></table>
     <p class="pg">https://usbank.wd1.myworkdayjobs.com/en-US/US_Bank_Careers/job/Chicago-IL/Data-Analyst_2026-0030353/apply/applyManually?step=questions</p>
     <table class="d"><tr><th>Field</th><th>Wanted</th><th>Got</th><th>Result</th></tr><tr><td colspan="4">every field right</td></tr></table>
     </body></html>

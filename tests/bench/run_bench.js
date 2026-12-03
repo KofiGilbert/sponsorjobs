@@ -407,7 +407,7 @@ async function runSite(browser, site, shell) {
 
 function html(res) {
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const want = (w) => (typeof w === "string" ? w : w && w.any_of ? "one of: " + w.any_of.join(" / ") : w && w.person ? "the person's" : w && w.empty ? "(left empty)" : JSON.stringify(w));
+  const want = (w) => (typeof w === "string" ? w : w && w.any_of ? "one of: " + w.any_of.map((x) => x || "(empty)").join(" / ") + (w.person_ok ? ", or handed to the person" : "") : w && w.person ? "the person's" : w && w.empty ? "(left empty)" : JSON.stringify(w));
   const rows = res.sites.map((s) => `<tr class="${s.pass ? "ok" : "bad"}"><td>${esc(s.site)}</td><td>${s.correct}/${s.fillable}</td><td>${s.score}%</td>
     <td>${s.wrong}</td><td>${s.missed}</td><td>${s.wrongly_handed}</td><td>${s.repeated_searches}</td><td>${s.timed_out ? "yes" : ""}</td>
     <td>${Math.round(s.ms / 1000)} s</td><td>${s.pass ? "pass" : "FAIL"}</td></tr>`).join("");
@@ -418,7 +418,7 @@ function html(res) {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Application bench</title><style>
 body{font:14px/1.45 -apple-system,Segoe UI,sans-serif;margin:24px;color:#111}h1{font-size:20px;margin:0}p.sub{color:#555;margin:4px 0 16px}
 table{border-collapse:collapse;margin:8px 0 16px}td,th{border:1px solid #ddd;padding:4px 8px;text-align:left}th{background:#f4f4f4}
-tr.bad td:last-child,.bad{color:#b00020;font-weight:600}tr.ok td:last-child{color:#1a7f37;font-weight:600}
+tr.bad td:last-child,p.bad{color:#b00020;font-weight:600}tr.ok td:last-child{color:#1a7f37;font-weight:600}
 table.d{font-size:12.5px}tr.wrong td{background:#fde8e8}tr.missed td,tr.wrongly-handed td{background:#fff6dd}.pg{color:#555;margin:8px 0 0;font-size:12.5px}
 </style></head><body><h1>Application bench: ${res.total.correct}/${res.total.fillable} fields right (${res.total.score}%), ${res.total.wrong} wrong, ${res.total.pass ? "all sites pass" : res.total.failing + " sites fail"}</h1>
 <p class="sub">Source: ${esc(res.src)} &middot; ${esc(res.at)} &middot; planner: ${esc(res.planner)}</p>
