@@ -1754,10 +1754,13 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // for the boxes the plan leaves (TailorAutofill.historyPlan)
     // (2026-12-03, Amazon) and what the site kept from earlier applications that the profile
     // contradicts (TailorAutofill.staleAnswers: its address, its schools, today)
-    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length) || (payload.fields && payload.fields.street))
+    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length) || (payload.fields && (payload.fields.street || payload.fields.name)))
       ? async () => {
         const facts = { history: payload.history || [], education: payload.education || [], today: new Date().toISOString().slice(0, 10),
-                        fields: { street: (payload.fields && payload.fields.street) || "", address: (payload.fields && payload.fields.address) || "" } };
+                        fields: { street: (payload.fields && payload.fields.street) || "", address: (payload.fields && payload.fields.address) || "",
+                                  name: (payload.fields && payload.fields.name) || "", first_name: (payload.fields && payload.fields.first_name) || "",
+                                  last_name: (payload.fields && payload.fields.last_name) || "", middle_name: (payload.fields && payload.fields.middle_name) || "",
+                                  city: (payload.fields && payload.fields.city) || "", zip: (payload.fields && payload.fields.zip) || "" } };
         const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
