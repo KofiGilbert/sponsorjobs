@@ -885,3 +885,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   a dialog. Any line about a site names the company the app knows, never its host. A toast never
   repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
   already shows. Desktop app only.
+- 2026-12-03: While a resume builds, the chat shows ONE live line (Kofi: "the way Claude Code does
+  it"), replacing the 2026-11-09 growing ✓ checklist: the act spinner and the step it is on now, a
+  short plain present-tense phrase ending in "…" ("Crafting bullets in the job's own words…",
+  "Fitting the page…", "Compiling the PDF…"), keyed by the engine's verb in `BM_NOW` (app.js, locale
+  keys `bm.now.*`; tests/test_build_line.py fails when an engine verb has no line). The next step
+  REPLACES the line with a 0.24s fade-in (none under prefers-reduced-motion, where the spinner is a
+  still dot); finished steps leave nothing behind. When the build ends the line goes and the summary
+  row takes over; the past-tense steps stay where they were, inside that row's chevron. An error is
+  the usual flag-coloured chat line. Engine summaries must read as one sentence after their verb in
+  the past tense ("Fitted the page and kept the new version, ..."), never "verb kept: ...".
+  Screens: docs/design/build-line/contact-sheet.png (1893x1183 dark and light, 390 wide).

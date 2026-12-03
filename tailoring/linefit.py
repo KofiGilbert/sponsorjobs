@@ -1337,7 +1337,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
         n_b = sum(1 for c in round_changes if c["kind"] == "bullet")
         what = ", ".join(x for x in (("the skills lines" if n_sk else ""),
                                      (f"{n_b} bullet{'s' if n_b != 1 else ''}" if n_b else "")) if x)
-        _say("linefit", "Fitting the page", f"filling {what} to the right edge",
+        _say("linefit", "Fitting the page", f"by filling {what} to the right edge",
              detail=f"round {rnd + 1} of {rounds}")
 
         def trial(p, tag):
@@ -1348,7 +1348,7 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
 
         r, rep = trial(cand, "")
         if rep is None:
-            _say("linefit", "Fitting the page", "that ran over one page, trying a smaller change",
+            _say("linefit", "Fitting the page", "with a smaller change, the last one ran over one page",
                  state="retry", detail=f"round {rnd + 1} of {rounds}")
         if rep is None and (grow or pack is not None):
             # The round cost the page (it overflowed): keep only the changes that take no
@@ -1404,10 +1404,10 @@ def fit_lines(profile: dict, result, *, render: Callable[[dict], str],
             if rep is None:
                 continue
         if rep.score(fixed_n(rep), skill_cap) <= best_rep.score(fixed_n(best_rep), skill_cap):
-            _say("linefit", "Fitting the page", "no better than before, keeping the last version",
+            _say("linefit", "Fitting the page", "and kept the last version, the new one was no better",
                  state="retry", detail=f"round {rnd + 1} of {rounds}")
         else:
-            _say("linefit", "Fitting the page", "kept: more lines reach the right edge",
+            _say("linefit", "Fitting the page", "and kept the new version, more lines reach the right edge",
                  detail=f"round {rnd + 1} of {rounds}")
             best_p, best_r, best_rep = cand, r, rep
             out.changes.extend(round_changes)

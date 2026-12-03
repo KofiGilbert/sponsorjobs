@@ -650,13 +650,17 @@ button { font-family: inherit; cursor: pointer; }
 
 /* A build told in the chat (app.js buildMsgEl): Claude's collapsible tool steps, ChatGPT canvas's
    "Edited" note. No card of its own: the bubble drops its frame so the steps read as quiet work,
-   not as another message to read. While it runs, a muted "Working on your resume…" with the act
-   spinner and the steps one per line; done, one summary line with a chevron; open, the steps,
-   What changed, the written bullets and the cuts (Put back is a ghost button). Neutral greys. */
+   not as another message to read. While it runs, ONE muted line: the act spinner and the step it
+   is on now, which the next step replaces with a short fade (2026-12-03, Claude Code's
+   "Cooking…" line; no ✓ list while it builds); done, one summary line with a chevron; open, the
+   steps, What changed, the written bullets and the cuts (Put back is a ghost button). Neutral greys. */
 .build-msg, .apply-msg { max-width: 100%; width: 100%; }
 .build-msg .msg-bubble.bm-bubble, .apply-msg .msg-bubble.bm-bubble { flex: 1; min-width: 0; background: transparent; border: 0; box-shadow: none;
   padding: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .bm-head { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); }
+.bm-line { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); }
+.bm-now { min-width: 0; overflow-wrap: anywhere; animation: bm-now-in .24s ease-out both; }
+@keyframes bm-now-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .bm-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
 .bm-step { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; align-items: baseline; color: var(--muted); }
 .bm-step .act-spin { align-self: center; }
@@ -2211,6 +2215,7 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .act-spin { animation: none; width: 8px; height: 8px; border: 0; background: var(--accent); }
   .act-caret { transition: none; }
+  .bm-now { animation: none; }
 }
 
 /* ---------------- profile section editor ---------------- */

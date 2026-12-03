@@ -3519,7 +3519,7 @@ def assemble_cv(
     if planning and result and result.ok and result.pages == 1:
         from . import plan_fill as _pf
         from .fact_gate import known_material, source_figures
-        _say("fill", "Planning the page", "every role's bullets, sized to the lines")
+        _say("fill", "Planning the page", "with each role's bullets sized to its lines")
         result, planned = _pf.run_plan(
             preamble, used, result, llm=llm, jd_text=jd_text, source=source_material,
             material=material, gate_material=gate_material, sections=sections,
