@@ -10,9 +10,9 @@
 // back, month and year.
 //
 // fillWorkdayPrompt: a Workday prompt (multiSelectContainer) or select button
-// (button[aria-haspopup=listbox]) answered deterministically, never by guessing an index or by
-// typed text and Enter (Enter and Tab take the list's FIRST row: "job board" became Career
-// Builder). Open it with a real press; take only the list tied to THIS field (its rows carry the
+// (button[aria-haspopup=listbox]) answered deterministically, never by guessing an index (Enter
+// and Tab in a list's box take its FIRST row: "job board" became Career Builder; Enter is only
+// ever the search of a searchable list, and what it took is read back). Open it with a real press; take only the list tied to THIS field (its rows carry the
 // field's data-uxi-multiselect-id; a select button's is the list its press opened); read a level
 // until two reads agree, scrolling a long one to collect every row; choose ONE label that is on
 // the screen (the saved or planned path, the rules, the label by meaning, else the model picks
@@ -25,7 +25,7 @@
 // debugger) and in the tests (Playwright on headless Chromium):
 //   drv.js(expr) -> value       evaluate in the page (awaits a promise)
 //   drv.click(x, y)             a real press and release at a point of the page
-//   drv.key(name)               a real key: "0".."9", "Backspace", "Enter", "Tab"
+//   drv.key(name)               a real key: a character, "Backspace", "Enter", "Tab"
 //   drv.insert(text)            real typed text (no single keys)
 //   drv.alive() -> bool         false once a newer run has the page
 //   drv.log(line)               the shell's debug line (never a value the person typed)
@@ -90,8 +90,41 @@ async function typeDate(drv, ref, when, o) {
 // intent: {want: "Job Boards > LinkedIn" | "MBA - Business Analytics (STEM)", path: [labels] (a
 //          saved path), question, kind: "heard" | "degree" | "school" | "field" | ""}
 // o:      {pick(question, labels, {sofar, want}) -> one of labels or "" (the model), budgetMs,
-//          second (the other way in: its search, its own button), allowOther}
+//          second (the other way in: its search, its own button), allowOther, keyGap (ms between
+//          a search's keys)}
 // -> {ok, picked: [pill texts], path: [labels pressed], how, why, review, labels (on a miss)}
+//
+// (2026-12-03, Tyson Foods' education, live; the coordinator's hand method, which worked first time
+// on every field) Every press is where the thing IS: centred once, read every 120 ms until two
+// reads agree, the point must hit it (the Degree list moved under a quicker press: "MBA" was meant
+// and "Certificate/ Diploma" went in). A searchable list (School, Field of Study) is searched the
+// way a person types: a press on its box, the old text out with Backspace, ONE key at a time
+// about 300 ms apart (Workday draws the box anew after a key and the caret can leave it: it is
+// pressed again), the text checked, then Enter as the search. One result is taken by the site
+// itself (read back as the pill); several are chosen from by meaning. A wrong value read back is
+// put right (the list opened again, the answer pressed again) or taken back off: never left.
+const GENERIC = new Set(["university", "college", "institute", "institution", "school", "academy", "the", "of", "and",
+                         "at", "in", "for", "a", "an", "&", "de", "la", "le"]);
+// The words to search a list with: a school's most distinctive run of words ("DePaul" of "DePaul
+// University", "Cape Coast" of "University of Cape Coast"), a field of study's head words
+// ("Economics" of "Economics and Sociology"); then the whole answer.
+function searchTerms(text, kind) {
+  const t = String(text || "").replace(/\s+/g, " ").trim();
+  if (!t) return [];
+  const runs = [];
+  let cur = [];
+  for (const w of t.split(" ")) {
+    const bare = w.toLowerCase().replace(/[^a-z0-9&]/g, "");
+    if (!bare || GENERIC.has(bare)) { if (cur.length) runs.push(cur.join(" ")); cur = []; }
+    else cur.push(w.replace(/[(),;:]/g, ""));
+  }
+  if (cur.length) runs.push(cur.join(" "));
+  const first = kind === "field" ? runs[0] : runs.slice().sort((a, b) => b.length - a.length)[0];
+  return [...new Set([first, t].filter(Boolean))];
+}
+const KIND_OF = [[/school|university|college|institution/i, "school"], [/field of study|major|discipline|area of study/i, "field"],
+                 [/degree|level of education/i, "degree"]];
+
 async function fillWorkdayPrompt(drv, ref, intent, o) {
   o = o || {};
   intent = intent || {};
@@ -106,11 +139,22 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   const path = (intent.path && intent.path.length ? intent.path : want.split(/\s+>\s+/)).map((x) => String(x).trim()).filter(Boolean);
   const last = path.length ? path[path.length - 1] : want;
   const heard = intent.kind === "heard" || HEARD_Q.test(question);
+  const kind = intent.kind || (KIND_OF.find(([re]) => re.test(question)) || [])[1] || "";
+  const gap = Number(o.keyGap) > 0 ? Number(o.keyGap) : 300;
   const pressed = [];
   const tag = (question || ref).slice(0, 40);
   const say = (why, extra) => { log("prompt " + tag + ": " + why); return Object.assign({ ok: false, why, path: pressed.slice(), picked: [] }, extra || {}); };
   const pillsNow = async () => (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
   const holds = (pills, label) => pills.some((x) => same(x, label) || canon(x).endsWith(" " + canon(label)));
+  // does what the field shows mean the answer? (its own words, or the routine's meaning rules)
+  const means = async (pills) => {
+    if (!pills.length) return false;
+    if (holds(pills, last) || holds(pills, want)) return true;
+    for (const t of [last, want].filter(Boolean)) {
+      if (await drv.js(`window.TailorAutofill.wdChoose(${q(pills)}, ${q(t)}, ${q({ other: false })})`)) return true;
+    }
+    return false;
+  };
 
   const info = await drv.js(`window.TailorAutofill.wdInfo(${R})`);
   if (!info || !info.ok) return say("not a Workday list");
@@ -127,12 +171,11 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const n = await drv.js(`window.TailorAutofill.wdNeutral(${R})`);
     if (n && n.ok) { await drv.click(n.x, n.y); await sleep(250); }
   }
-  // ---- open it with a real press: the list must be THIS field's
+  // ---- open it with a still, real press: the list must be THIS field's
   const open = async (altFirst) => {
-    const i2 = await drv.js(`window.TailorAutofill.wdInfo(${R})`);
-    if (!i2 || !i2.ok) return null;
-    const ways = altFirst && i2.alt ? [i2.alt, i2] : [i2, i2.alt];
-    for (const at of ways.filter(Boolean)) {
+    for (const alt of altFirst ? [true, false] : [false, true]) {
+      const at = await drv.js(`window.TailorAutofill.wdOpenAt(${R}, ${alt ? "true" : "false"})`);
+      if (!at || !at.ok) continue;
       await drv.js(`window.TailorAutofill.wdMark(${R})`);                // the lists open before the press
       await drv.click(at.x, at.y);
       for (let k = 0; k < 15; k++) {
@@ -162,11 +205,11 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const seen = new Set(rows.map((r) => r.label));
     if (lv.setsize > rows.length && lv.setsize <= 60) {
       for (let k = 0; k < 20 && seen.size < lv.setsize && left() > 1500; k++) {
-        const s = await drv.js(`window.TailorAutofill.wdScroll(${R})`);
+        const s2 = await drv.js(`window.TailorAutofill.wdScroll(${R})`);
         await sleep(140);
         const r = await settle();
         for (const x of (r && r.rows) || []) if (!seen.has(x.label)) { seen.add(x.label); rows.push(x); }
-        if (!s || s.atEnd) break;
+        if (!s2 || s2.atEnd) break;
       }
       await drv.js(`window.TailorAutofill.wdScroll(${R}, true)`);
       await sleep(120);
@@ -175,21 +218,16 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     return rows;
   };
   const long = (lv, rows) => lv.setsize > 60 || rows.length > 60;
-  // a row brought into sight, pressed only when it stands still and nothing is drawn over it
+  // a row pressed only where it IS: centred, still (two reads 120 ms apart agree), under the point
   const press = async (label) => {
-    for (let k = 0; k < 10 && alive(); k++) {
-      const a = await drv.js(`window.TailorAutofill.wdRowAt(${R}, ${q(label)})`);
-      if (!a || !a.ok) {
+    for (let k = 0; k < 8 && alive(); k++) {
+      const at = await drv.js(`window.TailorAutofill.wdRowStable(${R}, ${q(label)})`);
+      if (at && at.ok) { await drv.click(at.x, at.y); return true; }
+      if (at && at.why === "not drawn") {
         // not drawn now (a long list draws a window of it): from the top, down until it is
         await drv.js(`window.TailorAutofill.wdScroll(${R}, ${k === 0 ? "true" : "false"})`);
         await sleep(140);
-        continue;
       }
-      await sleep(90);
-      const b = await drv.js(`window.TailorAutofill.wdRowAt(${R}, ${q(label)})`);
-      if (!b || !b.ok || Math.abs(b.x - a.x) > 0.5 || Math.abs(b.y - a.y) > 0.5 || !b.hit) { await sleep(120); continue; }
-      await drv.click(b.x, b.y);
-      return true;
     }
     return false;
   };
@@ -202,8 +240,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     }
     return false;                                                         // nothing happened
   };
-  // an answer pressed: it must show as the field's pill, still be there half a second later, and
-  // the field must carry no error
+  // an answer pressed: it must show as the field's pill (the select button's words), still be
+  // there half a second later, and the field must carry no new error
   const tookLeaf = async (label) => {
     for (let k = 0; k < 10; k++) {
       await sleep(100);
@@ -215,6 +253,49 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       }
     }
     return { ok: false, fine: true, picked: await pillsNow() };
+  };
+  // a wrong value taken back off (never left): a pill the routine added goes with its own delete
+  // (a still, real press); a select button goes back to its "Select One"
+  const clearWrong = async (label) => {
+    const now = await pillsNow();
+    if (!now.length || holds(now, label)) return;
+    if (info.kind === "button") {
+      const lv2 = await open(false);
+      if (lv2) {
+        const blank = lv2.rows.find((r) => /^select\b/i.test(r.label) || /^(--|none|choose)/i.test(r.label));
+        if (blank && (await press(blank.label))) { await sleep(300); log("prompt " + tag + ": the wrong “" + now.join(", ").slice(0, 40) + "” taken back off"); }
+        else await closeList(drv, R);
+      }
+      return;
+    }
+    for (let k = 0; k < 4; k++) {
+      const d = await drv.js(`window.TailorAutofill.wdPillDel(${R}, ${q(label)}, ${q(pills0)})`);
+      if (!d || !d.ok) break;
+      await drv.click(d.x, d.y);
+      await sleep(350);
+      log("prompt " + tag + ": the wrong “" + String(d.label).slice(0, 40) + "” taken back off");
+    }
+  };
+  // a leaf pressed: read back; a wrong value put right once (the list opened again, the same
+  // levels, the answer pressed again), else taken back off
+  const finishLeaf = async (label, how, review, cats) => {
+    let took = await tookLeaf(label);
+    if (!(took.ok && took.fine) && !took.ok && left() > 2500) {
+      log("prompt " + tag + ": it shows “" + took.picked.join(", ").slice(0, 40) + "”, not “" + label + "”: once more");
+      await closeList(drv, R);
+      let lv2 = await open(false);
+      for (const c of cats) {
+        if (!lv2) break;
+        if (!(await press(c))) { lv2 = null; break; }
+        const nx = await changed(lv2.key);
+        lv2 = nx || null;
+      }
+      if (lv2 && (await press(label))) took = await tookLeaf(label);
+    }
+    await closeList(drv, R);
+    if (took.ok && took.fine) return { ok: true, picked: took.picked, path: pressed.slice(), how, review: !!review };
+    if (!took.ok) await clearWrong(label);
+    return say(took.ok ? "the site marks the choice wrong" : "the choice did not show in the field", { picked: await pillsNow() });
   };
   // ONE label of this level: never one that is not on the screen
   const pickBy = async (rows, depth, tried) => {
@@ -231,8 +312,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       const cat = free.find((r) => r.cat && BOARDISH.test(r.label)) || free.find((r) => BOARDISH.test(r.label));
       if (cat) return { label: cat.label, how: "rule" };
     }
-    // 3. the label that means the answer (its own words, a degree's level, whole inside a label);
-    //    under a category only the answer's own last words, never the category's name again
+    // 3. the label that means the answer (its own words, a degree's abbreviation or level, whole
+    //    inside a label); under a category only the answer's own last words
     const targets = [...new Set(depth === 0 ? [path[0], last, want] : path.length > depth ? [path[depth], want] : [])].filter(Boolean);
     for (const t of targets) {
       const m = await drv.js(`window.TailorAutofill.wdChoose(${q(labels)}, ${q(t)}, ${q({ other: false })})`);
@@ -252,45 +333,51 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     }
     return null;
   };
-  // the list's own search for the answer's exact words; its results picked like any level
+  // the list's own search, typed the way a person types, then Enter; its result read back, or its
+  // results chosen from by meaning
   const bySearch = async () => {
-    const found = await searchIn(drv, R, last || want, log);
-    if (!found) return null;
-    if (found.picked) {
-      // the site took a result by itself (one result): kept only when it IS the answer (its words,
-      // the same way a row is chosen)
-      const means = holds(found.picked, last) || holds(found.picked, want)
-        || !!(await drv.js(`window.TailorAutofill.wdChoose(${q(found.picked)}, ${q(last || want)}, ${q({ other: false })})`));
-      if (means) { await closeList(drv, R); return { ok: true, picked: found.picked, path: [found.picked[0]], how: "search" }; }
-      const u = await drv.js(`window.TailorAutofill.undoAnswer ? window.TailorAutofill.undoAnswer(${R}, ${q(last || want)}) : null`);
-      return say("the search took “" + found.picked.join(", ").slice(0, 60) + "” by itself" + (u && u.state === "cleared" ? ", taken back off" : ""));
+    const terms = searchTerms(last || want, kind);
+    for (const term of terms) {
+      if (left() < 2500 || !alive()) break;
+      const found = await searchIn(drv, R, term, { log, gap, alive });
+      if (!found) continue;
+      if (found.picked) {
+        // the site took its one result by itself: kept only when it IS the answer
+        if (await means(found.picked)) {
+          await closeList(drv, R);
+          log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "”");
+          return { ok: true, picked: found.picked, path: [found.picked[found.picked.length - 1]], how: "search" };
+        }
+        log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "” by itself, not the answer");
+        await clearWrong(last || want);
+        continue;
+      }
+      const rows = await readAll(found);
+      const choice = await pickBy(rows, path.length > 1 ? path.length - 1 : 0, new Set());
+      if (!choice) { log("prompt " + tag + ": searched “" + term + "”: " + rows.length + " results, none means the answer"); continue; }
+      if (!(await press(choice.label))) { await closeList(drv, R); return say("could not reach the choice “" + choice.label + "”"); }
+      pressed.push(choice.label);
+      log("prompt " + tag + ": searched “" + term + "”, pressed “" + choice.label + "” (" + choice.how + ")");
+      return finishLeaf(choice.label, "search+" + choice.how, choice.review, []);
     }
-    const rows = await readAll(found);
-    const choice = await pickBy(rows, path.length > 1 ? path.length - 1 : 0, new Set());
-    if (!choice) { await closeList(drv, R); return say("the search found no choice that means the answer", { labels: rows.map((r) => r.label).slice(0, 12) }); }
-    if (!(await press(choice.label))) { await closeList(drv, R); return say("could not reach the choice “" + choice.label + "”"); }
-    pressed.push(choice.label);
-    const took = await tookLeaf(choice.label);
     await closeList(drv, R);
-    if (took.ok && took.fine) return { ok: true, picked: took.picked, path: pressed.slice(), how: "search+" + choice.how, review: !!choice.review };
-    return say(took.ok ? "the site marks the choice wrong" : "the choice did not show in the field", { picked: took.picked });
+    return say("the search found no choice that means the answer");
   };
 
   let lv = await open(!!o.second);
   if (!lv) {
     // a searchable prompt may open on an empty list ("No Items."): its own search
-    if (info.searchable && left() > 2000) { const r = await bySearch(); if (r) return r; }
+    if (info.searchable && left() > 2000) return bySearch();
     return say("the list did not open, or another list claimed it");
   }
   let review = false, backs = 0;
   const tried = [new Set(), new Set(), new Set(), new Set()];
   for (let depth = 0; depth < 4 && alive() && left() > 800; ) {
     const rows = await readAll(lv);
-    // a long flat list with a search box (School or University): its own search, unless the
-    // answer is right there; the second way searches first
+    // a long flat list with a search box (School or University, Field of Study): its own search,
+    // unless the answer is right there; the second way searches first
     if (depth === 0 && info.searchable && rows.length && !rows.some((r) => r.cat) && (long(lv, rows) || o.second) && !rows.some((r) => same(r.label, last))) {
-      const r = await bySearch();
-      if (r) return r;
+      return bySearch();
     }
     const choice = await pickBy(rows, depth, tried[depth]);
     if (!choice) {
@@ -301,7 +388,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
         const up = await changed(lv.key);
         if (up) { lv = up; depth--; pressed.pop(); continue; }
       }
-      if (depth === 0 && info.searchable && left() > 2000) { const r = await bySearch(); if (r) return r; }
+      if (depth === 0 && info.searchable && left() > 2000) return bySearch();
       await closeList(drv, R);
       return say("no choice on this list means the answer", { labels: rows.map((r) => r.label).slice(0, 12) });
     }
@@ -317,52 +404,88 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       lv = next; depth++;
       continue;
     }
-    const took = await tookLeaf(choice.label);
-    await closeList(drv, R);
-    if (took.ok && took.fine) return { ok: true, picked: took.picked, path: pressed.slice(), how: choice.how, review };
-    return say(took.ok ? "the site marks the choice wrong" : "the choice did not show in the field", { picked: took.picked });
+    return finishLeaf(choice.label, choice.how, review, pressed.slice(0, -1));
   }
   await closeList(drv, R);
   return say(alive() ? "too deep or too slow" : "stopped");
 }
 
-// The list's own search: the exact words typed (real typed text, never single keys a list may
-// take as a choice), then the list must show its results by itself, or after the list's own
-// search button. Enter only as the search itself, when neither showed anything; what it did is
-// read back by the caller (a result the site took by itself is kept only when it is the answer).
-// -> {rows...} (a level, as wdRows) | {picked: [pills]} | null
-async function searchIn(drv, R, text, log) {
+// The list's own search, the way a person types it (Tyson's School and Field of Study, live: a
+// quick typing left "D" in the box, Workday draws the box anew after a key and the caret leaves):
+// a still press on its box, the old text out with Backspace, one key at a time `gap` ms apart, the
+// caret checked before each key (the box pressed again when it left), the text checked, then Enter
+// as the search. -> {picked: [pills]} (the site took its one result) | {rows...} (a level, as
+// wdRows) | null
+async function searchIn(drv, R, text, o) {
+  o = o || {};
+  const log = o.log || (() => {});
+  const gap = o.gap || 300;
   if (!text) return null;
-  const box = await drv.js(`window.TailorAutofill.wdSearchBox(${R})`);
-  if (!box || !box.ok) return null;
-  const before = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-  const key0 = before && before.ok ? before.key : "";
-  const pills0 = ((await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || []).join("|");
-  await drv.insert(String(text));
-  const waitList = async (ms) => {
-    for (let k = 0; k < ms / 120; k++) {
-      await sleep(120);
-      const p = (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
-      if (p.join("|") !== pills0 && p.length) return { picked: p };
-      const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
-      if (r && r.ok && r.key !== key0) return r;
+  const state = () => drv.js(`window.TailorAutofill.wdInputState(${R})`);
+  const focus = async () => {
+    for (let k = 0; k < 3; k++) {
+      const at = await drv.js(`window.TailorAutofill.wdOpenAt(${R}, false)`);
+      if (!at || !at.ok) return false;
+      await drv.click(at.x, at.y);
+      await sleep(200);
+      const s = await state();
+      if (s && s.focused) return true;
     }
-    return null;
+    return false;
   };
-  let r = await waitList(2400);
-  if (!r) {
-    const i = await drv.js(`window.TailorAutofill.wdInfo(${R})`);
-    if (i && i.search) { await drv.click(i.search.x, i.search.y); r = await waitList(2400); }
-  }
-  if (!r) {
-    const again = await drv.js(`window.TailorAutofill.wdSearchBox(${R}, true)`);
-    if (again && again.ok) {
-      if (log) log("prompt search: Enter as the search itself");
-      await drv.key("Enter");
-      r = await waitList(3000);
+  const pills0 = ((await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || []).join("|");
+  const rows0 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+  const key0 = rows0 && rows0.ok ? rows0.key : "";
+  const typeIt = async () => {
+    let s = await state();
+    if (!s || !s.ok) return false;
+    if (!s.focused && !(await focus())) return false;
+    // the old text out, a key at a time
+    for (let k = 0; k < 80; k++) {
+      s = await state();
+      if (!s || !s.value) break;
+      if (!s.focused && !(await focus())) return false;
+      await drv.key("Backspace");
+      await sleep(60);
+    }
+    for (const ch of String(text)) {
+      if (o.alive && !o.alive()) return false;
+      s = await state();
+      if (!s || !s.focused) { if (!(await focus())) return false; }
+      await drv.key(ch);
+      await sleep(gap);
+    }
+    s = await state();
+    return !!(s && s.value === String(text));
+  };
+  let typed = await typeIt();
+  if (!typed) { log("prompt search: the box held “" + String(((await state()) || {}).value || "").slice(0, 30) + "”, typed again"); typed = await typeIt(); }
+  if (!typed) { log("prompt search: the box would not take “" + text + "”"); return null; }
+  // a list that searches as it is typed shows its results by itself: chosen from, no Enter (in
+  // such a list Enter takes the first row)
+  for (let k = 0; k < 5; k++) {
+    await sleep(120);
+    const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+    if (r && r.ok && r.key !== key0) {
+      await sleep(150);
+      const r2 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+      if (r2 && r2.ok && r2.key === r.key) return r2;
     }
   }
-  return r;
+  await drv.key("Enter");                                              // the search itself
+  for (let k = 0; k < 34; k++) {
+    await sleep(120);
+    const p = (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
+    if (p.length && p.join("|") !== pills0) { await sleep(300); return { picked: (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || p }; }
+    const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+    if (r && r.ok && r.key !== key0) {
+      await sleep(150);
+      const r2 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+      if (r2 && r2.ok && r2.key === r.key) return r2;                    // two reads agree
+    }
+  }
+  log("prompt search: “" + text + "” showed nothing");
+  return null;
 }
 
 // The field's list closed (when it is still open) with a press on a neutral spot, never Escape.
@@ -390,7 +513,11 @@ function cdpDriver(wc, o) {
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
     key: async (k) => {
+      const up1 = String(k).toUpperCase();
       const ev = /^\d$/.test(k) ? { key: k, code: "Digit" + k, windowsVirtualKeyCode: 48 + Number(k), nativeVirtualKeyCode: 48 + Number(k), text: k, unmodifiedText: k }
+        : /^[a-z]$/i.test(k) ? { key: k, code: "Key" + up1, windowsVirtualKeyCode: up1.charCodeAt(0), nativeVirtualKeyCode: up1.charCodeAt(0), text: k, unmodifiedText: k.toLowerCase(),
+                                  modifiers: k !== k.toLowerCase() ? 8 : 0 }
+        : k === " " ? { key: " ", code: "Space", windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32, text: " ", unmodifiedText: " " }
         : KEYS[k] || { key: k, text: k, unmodifiedText: k };
       await send("Input.dispatchKeyEvent", Object.assign({ type: "keyDown" }, ev));
       const up = Object.assign({}, ev); delete up.text; delete up.unmodifiedText;
@@ -402,4 +529,4 @@ function cdpDriver(wc, o) {
   };
 }
 
-module.exports = { typeDate, fillWorkdayPrompt, cdpDriver, HEARD_Q };
+module.exports = { typeDate, fillWorkdayPrompt, cdpDriver, searchTerms, HEARD_Q };

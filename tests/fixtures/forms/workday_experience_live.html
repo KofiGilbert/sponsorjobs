@@ -11,8 +11,8 @@
   .sr{position:absolute;left:-9999px}
   [data-automation-id='promptHeader']{display:flex;gap:8px;padding:4px 8px;border-bottom:1px solid #ccc}
   [data-automation-id='selectedItemList']{display:inline-flex;gap:4px;margin:0;padding:0;list-style:none}
-  ul.wd-select{position:absolute;background:#fff;border:1px solid #999;margin:0;padding:0;list-style:none;z-index:6;width:240px}
-  ul.wd-select li{padding:4px 8px;cursor:pointer}
+  ul.wd-select{position:absolute;background:#fff;border:1px solid #999;margin:0;padding:0;list-style:none;z-index:6;width:240px;max-height:192px;overflow-y:auto}
+  ul.wd-select li{height:24px;line-height:24px;padding:0 8px;cursor:pointer}
   section{margin:10px 0}
 </style></head>
 <body>
@@ -64,19 +64,25 @@
   function prompt(host, o) {
     const fid = o.id || ("p" + (seq++));
     const msid = o.msid;
-    const input = h("input", { type: "text", id: fid, placeholder: "Search", autocomplete: "off", "data-uxi-widget-type": "selectinput",
-      "data-uxi-multiselect-id": msid, "data-automation-id": "searchBox", "aria-invalid": o.required ? "true" : "false" });
-    if (o.required) input.setAttribute("aria-required", "true");
+    const mkInput = (value) => {
+      const el = h("input", { type: "text", id: fid, placeholder: "Search", autocomplete: "off", "data-uxi-widget-type": "selectinput",
+        "data-uxi-multiselect-id": msid, "data-automation-id": "searchBox", "aria-invalid": st.chosen || !o.required ? "false" : "true" });
+      if (o.required) el.setAttribute("aria-required", "true");
+      el.value = value || "";
+      wire(el);
+      return el;
+    };
+    const st = { chosen: "", level: o.tree, title: "", pop: null };
+    let input = null;
     const aria = h("div", { class: "sr", "data-automation-id": "promptAriaInstruction", text: "0 items selected" });
     const icon = h("span", { "data-automation-id": "promptIcon", "aria-hidden": "true" }, [svg("wd-icon-prompts")]);
     const list = h("ul", { "data-automation-id": "selectedItemList", role: "listbox", "aria-label": "items selected" });
-    const msc = h("div", { "data-automation-id": "multiSelectContainer", "data-uxi-widget-type": "multiselect", id: msid }, [
-      list, h("div", { "data-automation-id": "multiselectInputContainer" }, [input, aria, icon])]);
+    const inner = h("div", { "data-automation-id": "multiselectInputContainer" }, [aria, icon]);
+    const msc = h("div", { "data-automation-id": "multiSelectContainer", "data-uxi-widget-type": "multiselect", id: msid }, [list, inner]);
     const alert = h("p", { "data-automation-id": "inputAlert", text: "Error: The field " + o.label + " is required and must have a value." });
     const field = h("div", { "data-automation-id": "formField-" + o.aid }, [h("label", { for: fid, text: o.label + (o.required ? "*" : "") }), msc]);
     if (o.required) field.appendChild(alert);
     host.appendChild(field);
-    const st = { chosen: "", level: o.tree, title: "", pop: null };
     const leaves = (nodes) => nodes.flatMap((n) => (n.kids ? leaves(n.kids) : [n]));
     const pick = (label) => {
       window.fx.picks.push([msid, label]);
@@ -87,7 +93,7 @@
         [h("div", { "data-automation-id": "promptOption", "data-automation-label": label, text: label }), del])]);
       del.addEventListener("click", () => { li.remove(); st.chosen = ""; aria.textContent = "0 items selected"; input.setAttribute("aria-invalid", o.required ? "true" : "false"); });
       list.appendChild(li);
-      aria.textContent = "1 item selected";
+      aria.textContent = "1 item selected, " + label;
       input.setAttribute("aria-invalid", "false");
       if (alert.isConnected) alert.remove();
       input.value = "";
@@ -119,15 +125,16 @@
       if (!nodes.length) spacer.appendChild(h("div", { "data-automation-id": "noItems", text: "No Items." }));
       const render = () => {
         spacer.textContent = "";
+        if (!nodes.length) { spacer.appendChild(h("div", { "data-automation-id": "noItems", text: "No Items." })); return; }
         const first = Math.floor(lb.scrollTop / ROW);
         for (let i = first; i < Math.min(nodes.length, first + WIN + 1); i++) {
           const n = nodes[i], cat = !!n.kids;
-          const inner = [h("div", { "data-automation-id": "promptOption", "data-automation-label": n.label, text: n.label })];
-          if (!cat) inner.unshift(h("input", { type: "radio", "data-automation-id": "radioBtn", tabindex: "-1" }));
+          const inner2 = [h("div", { "data-automation-id": "promptOption", "data-automation-label": n.label, text: n.label })];
+          if (!cat) inner2.unshift(h("input", { type: "radio", "data-automation-id": "radioBtn", tabindex: "-1" }));
           const row = h("div", { class: "vrow", role: "option", "data-automation-id": "menuItem", "data-uxi-multiselect-id": msid,
             "data-uxi-multiselectlistitem-hassidecharm": cat ? "true" : "false", "data-uxi-multiselectlistitem-type": cat ? "2" : "1",
             "aria-setsize": String(nodes.length), "aria-posinset": String(i + 1), "aria-label": n.label + " not checked", tabindex: "-1",
-            style: `top:${i * ROW}px` }, [h("div", { "data-automation-id": "promptLeafNode" }, inner)]);
+            style: `top:${i * ROW}px` }, [h("div", { "data-automation-id": "promptLeafNode" }, inner2)]);
           if (cat) row.appendChild(svg("wd-icon-chevron-right-small"));
           row.addEventListener("click", () => {
             if (cat) { window.fx.catPicks.push([msid, n.label]); draw(n.kids, n.label); }
@@ -140,35 +147,51 @@
       render();
       st.pop.appendChild(lb);
     };
-    // as you type: the rows holding the typed words; on Enter (?schoolsearch=enter) a looser
-    // search, like the site's: any row holding any of the longer words typed
+    // as you type (?schoolsearch=type): the rows holding the typed text; on Enter, Workday's
+    // search: the rows holding every word typed, and a search with one result takes it by itself
     const results = (text) => leaves(o.tree).filter((n) => n.label.toLowerCase().includes(text.toLowerCase()));
-    const loose = (text) => { const ws = text.toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
-      return leaves(o.tree).filter((n) => ws.some((w) => n.label.toLowerCase().includes(w))); };
+    const allWords = (text) => { const ws = text.toLowerCase().split(/\s+/).filter((w) => w.length >= 2);
+      return leaves(o.tree).filter((n) => ws.every((w) => n.label.toLowerCase().includes(w))); };
     const isOpen = () => !!(st.pop && st.pop.isConnected);
-    input.addEventListener("click", () => { if (!isOpen()) draw(o.tree, ""); });
-    icon.addEventListener("click", () => { if (isOpen()) close(); else draw(o.tree, ""); });
     let deb = null;
-    input.addEventListener("input", () => {
-      if (o.search !== "type") return;
-      clearTimeout(deb);
-      deb = setTimeout(() => { const t = input.value.trim(); draw(t ? results(t) : o.tree, ""); }, 250);
-    });
-    input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter" || e.key === "Tab") {
-        window.fx.keys.push([msid, e.key]);
-        const t = input.value.trim();
-        if (e.key === "Enter" && o.search === "enter" && t) {
-          e.preventDefault();
-          const r = loose(t);
-          if (r.length === 1) pick(r[0].label); else draw(r, "");
-          return;
+    function wire(el) {
+      el.addEventListener("click", () => { if (!isOpen()) draw(o.tree, ""); });
+      el.addEventListener("input", () => {
+        window.fx.inputs = (window.fx.inputs || 0) + 1;
+        // Workday draws the box anew after the first key of a search: the caret leaves it
+        if (o.rerender && el.value.length === 1) {
+          setTimeout(() => {
+            if (!el.isConnected) return;
+            const fresh = mkInput(el.value);
+            el.replaceWith(fresh);
+            input = fresh;
+            window.fx.rerenders = (window.fx.rerenders || 0) + 1;
+          }, 0);
         }
-        // the trap: Enter or Tab takes the list's FIRST answer row
-        if (isOpen()) { const first = (st.level || []).find((n) => !n.kids); if (first) { e.preventDefault(); pick(first.label); } }
-      }
-    });
-    return { field, input, msc, value: () => st.chosen, open: () => { if (!isOpen()) draw(o.tree, ""); }, close };
+        if (o.search !== "type") return;
+        clearTimeout(deb);
+        deb = setTimeout(() => { const t = input.value.trim(); draw(t ? results(t) : o.tree, ""); }, 250);
+      });
+      el.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === "Tab") {
+          window.fx.keys.push([msid, e.key]);
+          const t = el.value.trim();
+          if (e.key === "Enter" && o.search === "enter" && t) {
+            e.preventDefault();
+            const r = allWords(t);
+            window.fx.searches = (window.fx.searches || []).concat([[msid, t, r.length]]);
+            if (r.length === 1) pick(r[0].label); else draw(r, "");
+            return;
+          }
+          // the trap: Enter or Tab takes the list's FIRST answer row
+          if (isOpen()) { const first = (st.level || []).find((n) => !n.kids); if (first) { e.preventDefault(); pick(first.label); } }
+        }
+      });
+    }
+    input = mkInput("");
+    inner.insertBefore(input, aria);
+    icon.addEventListener("click", () => { if (isOpen()) close(); else draw(o.tree, ""); });
+    return { field, get input() { return input; }, msc, value: () => st.chosen, open: () => { if (!isOpen()) draw(o.tree, ""); }, close };
   }
   // a press anywhere else closes a list (never Escape); a sticky one (?stickyphone=1) stays
   document.addEventListener("mousedown", (e) => {
@@ -259,15 +282,31 @@
     const btn = h("button", { type: "button", id, "aria-haspopup": "listbox", "aria-controls": lbid, "aria-required": "true", text: "Select One" });
     const field = h("div", { "data-automation-id": "formField-" + aid }, [h("label", { for: id, text: label + "*" }), btn]);
     host.appendChild(field);
+    // ?degreeslip=1: the first press on a row takes the row above it (a press that slipped);
+    // ?degreeslip=2: every press slips
+    const slip = Number(qs.get("degreeslip") || 0);
+    let presses = 0;
     btn.addEventListener("click", () => {
       if (openSel) { openSel.remove(); openSel = null; return; }
       const r = btn.getBoundingClientRect();
       const ul = h("ul", { role: "listbox", id: lbid, class: "wd-select", style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
-      for (const t of ["Select One"].concat(options)) {
+      const all = ["Select One"].concat(options);
+      all.forEach((t, i) => {
         const li = h("li", { role: "option", "aria-selected": btn.textContent === t ? "true" : "false", text: t });
-        li.addEventListener("click", () => { btn.textContent = t; ul.remove(); openSel = null; });
+        li.addEventListener("click", () => {
+          presses++;
+          const took = (slip === 2 || (slip === 1 && presses === 1)) && i > 0 && t !== "Select One" ? all[i - 1] : t;
+          btn.textContent = took; ul.remove(); openSel = null;
+          window.fx.degreePresses = (window.fx.degreePresses || []).concat([[t, took]]);
+        });
+        // (live, 2026-12-03) the list keeps the row under the pointer in its middle: a row near its
+        // edge makes it scroll when the pointer comes over it, and a quick press lands on another row
+        li.addEventListener("mousemove", () => {
+          const top = li.offsetTop - ul.scrollTop, room = ul.clientHeight;
+          if (top < li.offsetHeight || top > room - 2 * li.offsetHeight) ul.scrollTop = Math.max(0, li.offsetTop - Math.round(room / 2));
+        });
         ul.appendChild(li);
-      }
+      });
       document.body.appendChild(ul);
       openSel = ul;
     });
@@ -308,23 +347,30 @@
     return w;
   }
   const SCHOOLS = [];
-  for (let i = 0; i < 110; i++) SCHOOLS.push("Example College " + String(i + 1).padStart(3, "0"));
+  // a long list whose first rows are not the answer (the answer has to be searched for)
+  for (let i = 0; i < 110; i++) SCHOOLS.push("Aalto Example College " + String(i + 1).padStart(3, "0"));
   SCHOOLS.push("DePaul University", "DePauw University", "University of Cape Coast", "University of Ghana", "Cape Cod Community College");
   SCHOOLS.sort();
   const FIELDS = ["Accounting", "Agricultural Business", "Anthropology", "Architecture", "Biology", "Business Administration", "Chemistry",
     "Communications", "Computer Science", "Criminal Justice", "Data Science", "Design", "Economics", "Education", "Engineering", "English",
     "Finance", "Geography", "History", "Information Systems", "International Business", "Journalism", "Law", "Management", "Marketing",
-    "Mathematics", "Nursing", "Philosophy", "Sociology", "Business Analytics"];
-  const DEGREES = ["High School or Equivalent", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "MBA", "Doctorate"];
+    "Mathematics", "Nursing", "Philosophy", "Sociology", "Business Analytics", "Agricultural Economics", "Home Economics", "Managerial Economics"];
+  for (let i = 0; i < 50; i++) FIELDS.push("Aa Example Field " + String(i + 1).padStart(3, "0"));   // a long list, as on Workday
+  FIELDS.sort();
+  // Tyson's own list, as read live (in its order, abridged)
+  const DEGREES = ["High School", "GED", "Certificate/ Diploma", "DCS", "Associate's Degree", "Bachelor's Degree", "Masters", "Doctorate",
+    "A.A.", "A.S.", "B.A.", "B.S.", "M.A.", "M.S.", "MBA", "JD", "PHD", "BBA", "MD", "LLM", "MFA", "MPH", "EdD", "Other"];
   function eduSection() {
     const n = edus.length + 1;
     const g = h("div", { role: "group", "aria-labelledby": "e" + n, "data-automation-id": "education-" + (70 + n) }, [h("h4", { id: "e" + n, text: "Education " + n })]);
     document.getElementById("eduList").appendChild(g);
     const e = {};
+    // Workday's search (live): Enter searches, and the box is drawn anew after its first key
+    const typeMode = qs.get("schoolsearch") === "type";
     e.school = prompt(g, { aid: "schoolName", label: "School or University", msid: "ms-school-" + n, tree: SCHOOLS.map(leaf), required: true,
-                           search: qs.get("schoolsearch") === "enter" ? "enter" : "type" });
+                           search: typeMode ? "type" : "enter", rerender: !typeMode });
     e.degree = selectButton(g, "degree", "Degree", DEGREES);
-    e.field = prompt(g, { aid: "fieldOfStudy", label: "Field of Study", msid: "ms-field-" + n, tree: FIELDS.map(leaf), search: "type" });
+    e.field = prompt(g, { aid: "fieldOfStudy", label: "Field of Study", msid: "ms-field-" + n, tree: FIELDS.map(leaf), search: typeMode ? "type" : "enter", rerender: !typeMode });
     e.from = dateField(g, "firstYearAttended", "From", ["Year"], false);
     e.to = dateField(g, "lastYearAttended", "To (Actual or Expected)", ["Year"], false);
     edus.push(e);

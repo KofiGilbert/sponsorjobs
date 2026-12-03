@@ -35,7 +35,7 @@ async function open(query) {
 const drvOf = (p, logs) => ({
   js: (e) => p.evaluate(`(async () => (${e}))()`),
   click: (x, y) => p.mouse.click(x, y),
-  key: (k) => p.keyboard.press(k),
+  key: (k) => (String(k).length === 1 ? p.keyboard.type(k) : p.keyboard.press(k)),
   insert: (t) => p.keyboard.insertText(t),
   alive: () => true,
   log: (l) => { if (logs) logs.push(l); },
@@ -163,34 +163,44 @@ test("a pick the model names that is not on the screen is refused; the list's ow
   await p.close();
 });
 
-test("School or University (a long list): searched by the exact name as typed text, the exact row pressed, no Enter", async () => {
+const SCHOOL = `${E1} [data-automation-id='formField-schoolName'] input`;
+const FIELD = `${E1} [data-automation-id='formField-fieldOfStudy'] input`;
+test("School (live: quick typing left \"D\", the box is drawn anew after a key): one key at a time, the box pressed again, then Enter; the site takes its one result", async () => {
   const p = await open();
   const logs = [];
-  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, `${E1} [data-automation-id='formField-schoolName'] input`),
-    { want: "DePaul University", question: "School or University", kind: "school" });
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SCHOOL), { want: "DePaul University", question: "School or University", kind: "school" });
   assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
   const st = await state(p);
   eq(st.edus[0].school, "DePaul University", "the school, not DePauw");
-  eq(st.keys, [], "no Enter, no Tab");
+  eq(await p.evaluate("fx.searches"), [["ms-school-1", "DePaul", 1]], "searched by its distinctive word, whole");
+  assert((await p.evaluate("fx.rerenders")) >= 1, "the box was drawn anew under the typing");
+  eq(st.keys, [["ms-school-1", "Enter"]], "Enter only as the search");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, `[data-automation-id='education-71'] [data-automation-id='formField-schoolName'] input`),
+    { want: "University of Cape Coast", question: "School or University", kind: "school" });
+  assert(r2.ok, JSON.stringify(r2));
+  eq((await state(p)).edus[0].school, "University of Cape Coast", "searched as \"Cape Coast\"");
   await p.close();
 });
 
-test("a list that searches only on Enter: Enter as the search; one result taken by itself is kept only when it IS the answer", async () => {
-  let p = await open("?schoolsearch=enter");
-  const sel = `${E1} [data-automation-id='formField-schoolName'] input`;
-  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, sel), { want: "DePaul University", question: "School or University", kind: "school" });
-  assert(r.ok, JSON.stringify(r));
-  eq((await state(p)).edus[0].school, "DePaul University", "the exact school");
-  await p.close();
-  p = await open("?schoolsearch=enter");
-  // the site's loose search finds one school for these words, and takes it by itself: not the answer
-  const r2 = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, sel), { want: "Ghana Institute of Journalism", question: "School or University", kind: "school" });
-  assert(!r2.ok, "a result that is not the answer is not taken " + JSON.stringify(r2));
+test("the search's one result taken by the site is kept only when it IS the answer: a wrong one is taken back off", async () => {
+  const p = await open();
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, SCHOOL), { want: "DePaul College", question: "School or University", kind: "school" });
+  assert(!r.ok, "a result that is not the answer is not taken " + JSON.stringify(r));
   eq((await state(p)).edus[0].school, "", "taken back off: nothing wrong left in the field");
   await p.close();
 });
 
-test("Degree (a select button): MBA - Business Analytics (STEM) is MBA; Bachelor of Arts in Economics and Sociology is a Bachelor's", async () => {
+test("a list that searches as it is typed: its results chosen from with no Enter (Enter would take the first row)", async () => {
+  const p = await open("?schoolsearch=type");
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, FIELD), { want: "Economics and Sociology", question: "Field of Study", kind: "field" });
+  assert(r.ok, JSON.stringify(r));
+  const st = await state(p);
+  eq(st.edus[0].field, "Economics", "Economics, not the first row (Agricultural Economics)");
+  eq(st.keys, [], "no Enter, no Tab");
+  await p.close();
+});
+
+test("Degree (Tyson's list, which scrolls under a pointer near its edge): centred, still, hit, then pressed; MBA, and B.A. for a Bachelor of Arts", async () => {
   const p = await open();
   const ref = await refOf(p, `${E1} button[aria-haspopup='listbox']`);
   const r = await wd.fillWorkdayPrompt(drvOf(p), ref, { want: "MBA - Business Analytics (STEM)", question: "Degree", kind: "degree" });
@@ -198,16 +208,38 @@ test("Degree (a select button): MBA - Business Analytics (STEM) is MBA; Bachelor
   eq((await state(p)).edus[0].degree, "MBA", "the MBA");
   const r2 = await wd.fillWorkdayPrompt(drvOf(p), ref, { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
   assert(r2.ok, JSON.stringify(r2));
-  eq((await state(p)).edus[0].degree, "Bachelor's Degree", "its level");
+  eq((await state(p)).edus[0].degree, "B.A.", "its own abbreviation, before the general Bachelor's Degree");
+  eq((await p.evaluate("fx.degreePresses")).map(([a, b]) => a === b), [true, true], "every press landed on the row meant");
   await p.close();
 });
 
-test("Field of Study: the answer is the 30th row of a list drawn 9 at a time: scrolled to, then pressed", async () => {
+test("a wrong value read back is put right: the list opened again and the answer pressed again", async () => {
+  const p = await open("?degreeslip=1");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, `${E1} button[aria-haspopup='listbox']`), { want: "MBA - Business Analytics (STEM)", question: "Degree", kind: "degree" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq((await state(p)).edus[0].degree, "MBA", "put right");
+  eq((await p.evaluate("fx.degreePresses")).length, 2, "pressed twice");
+  await p.close();
+});
+
+test("a wrong value that will not be put right is taken back off: never left in the field", async () => {
+  const p = await open("?degreeslip=2");
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, `${E1} button[aria-haspopup='listbox']`), { want: "MBA - Business Analytics (STEM)", question: "Degree", kind: "degree" });
+  assert(!r.ok, JSON.stringify(r));
+  eq((await state(p)).edus[0].degree, "", "back to Select One");
+  await p.close();
+});
+
+test("Field of Study (a long list): its head words searched; one result taken by the site, several chosen from (Economics, not Agricultural Economics)", async () => {
   const p = await open();
-  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, `${E1} [data-automation-id='formField-fieldOfStudy'] input`),
-    { want: "Business Analytics", question: "Field of Study", kind: "field" });
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, FIELD), { want: "Business Analytics", question: "Field of Study", kind: "field" });
   assert(r.ok, JSON.stringify(r));
-  eq((await state(p)).edus[0].field, "Business Analytics", "the field");
+  eq((await state(p)).edus[0].field, "Business Analytics", "the one result");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, FIELD), { want: "Economics and Sociology", question: "Field of Study", kind: "field" });
+  assert(r2.ok, JSON.stringify(r2));
+  eq((await state(p)).edus[0].field, "Economics", "chosen from four results");
+  eq((await p.evaluate("fx.searches")).map(([, t, n]) => [t, n]), [["Business Analytics", 1], ["Economics", 4]], "the searches");
   await p.close();
 });
 
@@ -257,9 +289,9 @@ test("the walk on My Experience: the plan's '2026' in every Month box loses to t
     ["CSIR", "Research Assistant", "M:9 Y:2015", "M:8 Y:2016"]], "every job with its own dates" + why);
   eq(st.edus.map((e) => [e.school, e.degree, e.field, e.from, e.to]), [
     ["DePaul University", "MBA", "Business Analytics", "Y:2024", "Y:2025"],
-    ["University of Cape Coast", "Bachelor's Degree", "Economics", "Y:2011", "Y:2015"]], "both schools" + why);
+    ["University of Cape Coast", "B.A.", "Economics", "Y:2011", "Y:2015"]], "both schools" + why);
   eq([st.source, st.phone], ["Other Job Board", "United States of America (+1)"], "the lists" + why);
-  eq(st.keys, [], "no Enter, no Tab anywhere" + why);
+  assert(st.keys.every(([ms, k]) => k === "Enter" && /^ms-(school|field)-/.test(ms)), "no Tab anywhere; Enter only as a School or Field search " + JSON.stringify(st.keys) + why);
   assert(!st.picks.some(([, l]) => ["Agency", "College / University", "Employee Referral", "Job Boards", "Social Media"].includes(l)), "no category taken as an answer");
   eq(out.needs, [], "nothing left for the person" + why);
   await p.close();

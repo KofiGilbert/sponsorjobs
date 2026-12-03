@@ -4094,6 +4094,74 @@ function qsaSafe(sel, root) {
     try { const t = document.elementFromPoint(c.x, c.y); hit = !!t && (o === t || o.contains(t)); } catch (e) { hit = false; }
     return { ok: true, x: c.x, y: c.y, w: c.w, h: c.h, hit };
   }
+  // ---- (2026-12-03, Tyson Foods' Degree list, live: "MBA" was pressed and "Certificate/ Diploma"
+  // went in, on both schools: the list moved under the pointer) A press only where the thing IS:
+  // centred once, then read every 120 ms until two reads agree, and the point must hit it (the
+  // coordinator's hand method, which worked first time on every field).
+  async function stablePoint(find, center) {
+    let el = find();
+    if (!el) return { ok: false, why: "not drawn" };
+    if (center || !wdInView(el)) { try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    let prev = "";
+    for (let k = 0; k < 20; k++) {
+      await sleep(120);
+      el = find();
+      if (!el || !boxShown(el)) return { ok: false, why: "not drawn" };
+      const r = el.getBoundingClientRect();
+      const now = [r.left, r.top, r.width, r.height].map((v) => Math.round(v)).join(",");
+      if (now !== prev) { prev = now; continue; }
+      const x = Math.round(r.left + r.width / 2), y = Math.round(r.top + r.height / 2);
+      let t = null;
+      try { t = document.elementFromPoint(x, y); } catch (e) { t = null; }
+      if (t && (t === el || el.contains(t))) return { ok: true, x, y };
+      prev = "";                                       // covered for now: read again
+    }
+    return { ok: false, why: "it never stood still" };
+  }
+  // The row with these words in the field's own list, centred and still: where to press.
+  function wdRowEl(f, label) {
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    return all.find((x) => wdRowLabel(x) === label && boxShown(x)) || null;
+  }
+  async function wdRowStable(ref, label) {
+    const f = wdField(ref);
+    if (!f) return { ok: false, why: "no field" };
+    f.ref = ref;
+    return stablePoint(() => { const g = wdField(ref); if (!g) return null; g.ref = ref; return wdRowEl(g, label); }, true);
+  }
+  // The field's own box (its search input, or its select button), or its icon: where to press.
+  async function wdOpenAt(ref, alt) {
+    return stablePoint(() => {
+      const f = wdField(ref);
+      if (!f) return null;
+      if (alt) return f.box ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, f.box).find(boxShown)).find(Boolean) || null : null;
+      return f.kind === "prompt" ? (f.input || f.el) : f.btn;
+    }, false);
+  }
+  // The search input now (Workday draws it anew after a key, and the caret can leave it).
+  function wdInputState(ref) {
+    const f = wdField(ref);
+    const box = f && f.input;
+    if (!box) return { ok: false };
+    return { ok: true, focused: deepActive() === box, value: String(box.value || "") };
+  }
+  // A pill the routine must take back off (not the answer meant, not one that was there before):
+  // its delete control's middle. {ok, x, y, label}
+  function wdPillDel(ref, keep, before) {
+    const f = wdField(ref);
+    if (!f || f.kind !== "prompt") return { ok: false };
+    const was = new Set((before || []).map((t) => canon(t)));
+    for (const pill of qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body)) {
+      const opt = qsaSafe("[data-automation-id='promptOption']", pill)[0];
+      const label = cleanText((opt && (opt.getAttribute("data-automation-label") || opt.textContent)) || pill.getAttribute("title") || pill.textContent || "");
+      if (!label || (keep && sameLoose(label, keep)) || was.has(canon(label))) continue;
+      const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill).find(boxShown);
+      if (!del) continue;
+      const c = wdCenter(del);
+      return { ok: true, x: c.x, y: c.y, label };
+    }
+    return { ok: false };
+  }
   // What the field holds now: its pills, or a select button's own words ("" for its "Select One").
   function wdPicked(ref) {
     const f = wdField(ref);
@@ -4177,6 +4245,13 @@ function qsaSafe(sel, root) {
     if (w) {
       const eq = L.find((x) => sameLoose(x, w)) || L.find((x) => canon(x) === canon(w));
       if (eq) return eq;
+      // (2026-12-03, Tyson Foods) a degree's own abbreviation when the list has it: "Bachelor of
+      // Arts in Economics and Sociology" is "B.A.", before a general "Bachelor's Degree"
+      const ab = degreeAbbr(w);
+      if (ab) {
+        const hit = L.filter((x) => x.toLowerCase().replace(/[^a-z0-9]/g, "") === ab);
+        if (hit.length === 1) return hit[0];
+      }
       // the answer's own opening words ("MBA - Business Analytics (STEM)": "MBA"; "Bachelor of
       // Arts in Economics": "Bachelor of Arts"), the longest such label
       const cw = canon(w) + " ";
@@ -4196,6 +4271,20 @@ function qsaSafe(sel, root) {
       const oth = L.filter((x) => /^other\b/i.test(x));
       return oth.find((x) => /job|board|online|internet|web/i.test(x)) || oth[0] || "";
     }
+    return "";
+  }
+  // A degree's usual abbreviation from its full name ("Bachelor of Arts ..." -> "ba"), letters only.
+  const DEGREE_ABBR = [
+    [/^bachelor of arts\b/i, "ba"], [/^bachelor of science\b/i, "bs"], [/^bachelor of business administration\b/i, "bba"],
+    [/^bachelor of fine arts\b/i, "bfa"], [/^bachelor of engineering\b/i, "beng"], [/^bachelor of laws\b/i, "llb"],
+    [/^master of arts\b/i, "ma"], [/^master of science\b/i, "ms"], [/^master of business administration\b/i, "mba"],
+    [/^master of fine arts\b/i, "mfa"], [/^master of engineering\b/i, "meng"], [/^master of public health\b/i, "mph"],
+    [/^master of laws\b/i, "llm"], [/^doctor of philosophy\b/i, "phd"], [/^juris doctor\b/i, "jd"], [/^doctor of medicine\b/i, "md"],
+    [/^doctor of education\b/i, "edd"], [/^associate of arts\b/i, "aa"], [/^associate of science\b/i, "as"],
+  ];
+  function degreeAbbr(t) {
+    const s = String(t || "").trim();
+    for (const [re, ab] of DEGREE_ABBR) if (re.test(s)) return ab;
     return "";
   }
   // A degree's level from its words ("MBA - Business Analytics (STEM)" is a master's).
@@ -7216,6 +7305,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();
