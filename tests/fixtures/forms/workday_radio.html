@@ -1,0 +1,42 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Information (Workday radio fixture)</title>
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<!-- A Workday-like Yes / No radio question (U.S. Bank, 2026-12-02: "Have you previously worked as an
+     employee or contractor for U.S. Bank?"). Made up from Workday's known behaviour, no live markup:
+       * the answer lives in the page's own state; each radio's checked mark is drawn from it, so a
+         script that only flips .checked is undone at once (Workday re-renders);
+       * a click (a real-looking mouse event, on the radio or through its label) chooses that option;
+     ?mislabel=1: the page's own wiring is broken so a press on "No" chooses "Yes" (the case where a
+     try leaves the wrong answer while it thinks it took), ?stuck=1: nothing ever clears it.
+     The walk must never leave "Yes" on this form for a person who never worked there. -->
+<h3>My Information</h3>
+<div data-automation-id="formField-candidateIsPreviousWorker">
+  <fieldset><legend>Have you previously worked as an employee or contractor for U.S. Bank?<abbr aria-hidden="true">*</abbr></legend>
+    <div><input type="radio" id="prevYes" name="prev" value="true" aria-required="true"><label id="labYes" for="prevYes">Yes</label></div>
+    <div><input type="radio" id="prevNo" name="prev" value="false" aria-required="true"><label id="labNo" for="prevNo">No</label></div>
+  </fieldset>
+</div>
+<div><label for="city">City</label><input id="city" type="text"></div>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const yes = document.getElementById("prevYes"), no = document.getElementById("prevNo");
+  const MISLABEL = qs.get("mislabel") === "1";
+  let state = null;
+  const history = [];
+  const draw = () => { yes.checked = state === "Yes"; no.checked = state === "No"; };
+  for (const [r, v] of [[yes, "Yes"], [no, "No"]]) {
+    r.addEventListener("click", (e) => {
+      if (!(e instanceof MouseEvent)) { queueMicrotask(draw); return; }     // a script's flip: redrawn from state
+      state = MISLABEL ? "Yes" : v; history.push(state); queueMicrotask(draw);
+    });
+    r.addEventListener("change", () => queueMicrotask(draw));
+  }
+  window.fxState = () => state;
+  window.fxHistory = () => history.slice();
+  window.fxSet = (v) => { state = v; history.push(v); draw(); };
+  window.fxClear = () => { if (qs.get("stuck") !== "1") { state = null; draw(); } };
+  // a radio the script un-checks: the page lets that clear its state (unless ?stuck=1)
+  for (const r of [yes, no]) r.addEventListener("input", () => { if (!r.checked && qs.get("stuck") !== "1" && state && ((state === "Yes") === (r === yes))) { state = null; } queueMicrotask(draw); });
+</script>
+</body></html>

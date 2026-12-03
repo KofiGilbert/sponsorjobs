@@ -51,6 +51,7 @@ function fakePane(P) {
         return true;
       }
       if (expr.includes("/*sj-all-done*/")) { P.log.push("all done"); return true; }
+      if (expr.includes("/*sj-button-kind*/")) return P.buttonKind || { kind: "submit", words: "Submit" };
       if (expr.includes("/*sj-tidy*/")) { P.log.push("tidy"); return 0; }
       if (expr.includes("/*sj-point*/")) { P.log.push("point " + /element\((\d+)\)/.exec(expr)[1]); return "Pick one, it moves on by itself"; }
       if (expr.includes("/*sj-choice*/")) {
@@ -215,6 +216,19 @@ const hl = (s) => s.P.log.filter((l) => /^(hl|unhl) /.test(l));
     assert(s.P.log.includes("all done"), "the pointer goes to the site's Submit " + JSON.stringify(s.P.log));
     assert(s.E.answers.length === 1 && s.E.answers[0].answer === "Yes" && s.E.answers[0].exact === true, "Yes from the page " + JSON.stringify(s.E.answers));
     assert(!s.progress.some((x) => /could not tell/i.test(x.message || "")), "never a dead end");
+  }
+
+  // ---- (2026-12-03, Gartner step 3 of 6) the fields answered on a page whose button is Save and
+  // Continue: never "Press Submit", the pointer never rests on it, the run carries on ----------------
+  {
+    const s = setup({ mode: "assisted", fields: [21] });
+    s.P.buttonKind = { kind: "next", words: "Save and Continue" };
+    s.P.onLight = async () => { setTimeout(() => { s.P.vals[21] = "Yes"; }, 10); };
+    const r = await s.agent.run(2, { url: s.P.url });
+    assert(r && r.ready === true, "carried on to ready " + JSON.stringify(r));
+    assert(!guides(s).some((g) => /Press Submit/.test(g)), "never Press Submit mid-form " + JSON.stringify(guides(s)));
+    assert(!s.P.log.includes("all done"), "the pointer never rests on a page's Next " + JSON.stringify(s.P.log));
+    assert(s.progress.some((x) => /Carrying on with Save and Continue/.test(x.message || "")), "it says it carries on");
   }
 
   // ---- (2026-11-26, Stripe on Greenhouse) a react-select answered on the page: the view's line

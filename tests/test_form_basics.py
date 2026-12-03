@@ -286,14 +286,15 @@ def test_an_answer_picked_on_a_combined_list_counts_for_both_halves():
 @pytest.mark.parametrize("opts,not_,protected,question", [
     (GH_VETERAN, "I am not a protected veteran", "I identify as one or more of the classifications of protected veteran",
      "Veteran Status"),
-    # legal-8: "not a PROTECTED veteran" is not "not a veteran" (a veteran who is not protected
-    # served): an any-service list is left open, and the person is asked once
-    (WD_VETERAN, None, "I identify as one or more of the classifications of protected veterans", "Veteran Status"),
+    # (2026-12-03, the owner, replacing legal-8) the memory page's card offers only "I am not a
+    # protected veteran", protected or decline: "not" is how someone who never served says it, so an
+    # any-service list takes its "I am not a veteran", never a choice that says they served
+    (WD_VETERAN, "I am not a veteran", "I identify as one or more of the classifications of protected veterans", "Veteran Status"),
     (PH_VETERAN, "I am not a protected veteran", "I identify as one or more of the classifications of protected veteran",
      "Veteran Status"),
     (IC_VETERAN, "I am not a protected veteran",
      "I identify as one or more of the classifications of protected veteran listed above", "Veteran Status"),
-    (LV_VETERAN, None, "I am a veteran", "Veteran Status"),
+    (LV_VETERAN, "I am not a veteran", "I am a veteran", "Veteran Status"),
     (YES_NO, "No", "Yes", "Are you a protected veteran?"),
     (YES_NO, None, "Yes", "Veteran"),                       # a bare No could mean "never served"
 ])
@@ -315,10 +316,10 @@ def test_a_saved_never_served_answer_fits_every_veteran_list():
 def test_veteran_never_guessed():
     # data-2: a plain "Yes" is not a protected-veteran self-identification
     assert choose("@veteran", GH_VETERAN, {"@veteran": "Yes"}) is None
-    # two "not" choices (a veteran who is not protected): which one is the person's? Ask.
+    # (2026-12-03) two "not" choices: never the one that says the person served
     both = ["I am not a veteran", "I am a veteran but not a protected veteran",
             "I identify as one or more of the classifications of protected veteran", "I do not wish to self-identify"]
-    assert choose("@veteran", both, {"@veteran": "I am not a protected veteran"}) is None
+    assert choose("@veteran", both, {"@veteran": "I am not a protected veteran"}) == "I am not a veteran"
 
 
 @pytest.mark.parametrize("opts", [WD_DISABILITY, LV_DISABILITY, IC_DISABILITY, YES_NO])
@@ -386,7 +387,7 @@ def test_known_answer_uses_the_forms_wording(tmp_path):
         lib.save("Race", "White", "you")
         lib.save("Are you Hispanic or Latino?", "No", "you")
         assert AK.known_answer("Veteran Status", GH_VETERAN, library=lib) == ("I am not a protected veteran", "library")
-        assert AK.known_answer("Veteran Status", WD_VETERAN, library=lib) is None      # any service: asked
+        assert AK.known_answer("Veteran Status", WD_VETERAN, library=lib) == ("I am not a veteran", "library")
         assert AK.known_answer("Ethnicity", WD_ETHNICITY, library=lib) == (WD_ETHNICITY[6], "library")
         assert AK.known_answer("Are you Hispanic/Latino?", GH_HISPANIC, library=lib) == ("No", "library")
         assert AK.known_answer("Are you a protected veteran?", ["Yes", "No"], library=lib) == ("No", "library")

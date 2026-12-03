@@ -60,9 +60,11 @@ assert(/innerText/.test(W.PAGE_PROBE_JS) && /submit/.test(W.PAGE_PROBE_JS), "the
   const w3 = W.createModelWatch({ startUrl: "https://jobs.example.com/j", fillUrl: "https://jobs.example.com/j",
     read: async () => ({ url: "https://jobs.example.com/j#step" + n, text: "Step number " + n + " of a long form", fields: 4, submitAt: 0 }),
     ask: async () => ({ verdict: "no" }), now: () => clock });
-  let stopped = null;
-  for (let i = 0; i < W.MAX_ASKS + 3 && !stopped; i++) { n = i; w3.navigated(); const v = await w3.tick(); if (v && v.stop) stopped = i; }
+  let stopped = null, last = null;
+  for (let i = 0; i < W.MAX_ASKS + 3 && !stopped; i++) { n = i; w3.navigated(); const v = await w3.tick(); if (v && v.stop) { stopped = i; last = v; } }
   eq(stopped, W.MAX_ASKS, "after MAX_ASKS calls the watch stops asking");
+  // (2026-12-03) out of asks is not leaving the site: main.js never asks "Did you send it?" for it
+  eq(last, { stop: true, spent: true }, "said as spent, not as left");
 
   // a page still loading (no text yet) waits for the next look
   const w4asked = [];

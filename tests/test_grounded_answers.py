@@ -277,7 +277,9 @@ def test_the_route_answers_from_saved_facts_and_names_where_it_came_from(A, monk
     assert r["answers"][GUSTO_Q] == "Yes - Chicago, IL"
     assert r["origins"]["Current company"] == "grounded" and r["facts"]["Current company"] == "job"
     assert r["facts"][GUSTO_Q] == "location"
-    assert r["open"] == ["What is your notice period?"] and sent == []
+    # (2026-12-03, Gartner) a saved Gender answer none of the choices says is the person's to pick,
+    # never declined for them
+    assert r["open"] == ["What is your notice period?", "Gender"] and sent == []
     # the Gender question goes to the self-identification path, never to this call; (2026-11-26,
     # owner decision) the saved self-identification answers may be among the facts it reads
     asked = stub.users[0].split("</questions>")[0]

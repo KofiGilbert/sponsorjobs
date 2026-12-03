@@ -78,9 +78,40 @@
     }
     const room = vw - r.right - GAP;
     if (room >= 330) return { x: Math.round(r.right + GAP), y: Math.round(Math.max(4, Math.min(vh - 30, r.top + r.height / 2 - 6))), side: "right" };
-    // no room on the right (a narrow pane): the tip on the field's lower edge, near its left end, so
-    // it plainly points at THIS field and not the one below; the label hangs under it
-    return { x: Math.round(Math.max(4, Math.min(vw - 330, r.left + 10))), y: Math.round(Math.min(vh - 60, r.bottom - 8)), side: "below" };
+    // (2026-12-03) no room for the words on the right: the arrow alone (the words are on the bar),
+    // right of the field when the arrow fits there, else on its lower edge near its left end, so
+    // it plainly points at THIS field; the label never hangs over what the person reads
+    if (room >= 44) return { x: Math.round(r.right + GAP), y: Math.round(Math.max(4, Math.min(vh - 30, r.top + r.height / 2 - 6))), side: "right", bare: true };
+    return { x: Math.round(Math.max(4, Math.min(vw - 44, r.left + 10))), y: Math.round(Math.min(vh - 60, r.bottom - 8)), side: "below", bare: true };
+  }
+  // (2026-12-03, Tyson Foods: "Choose an answer" sat on "Afternoon 1pm-5pm CST", and Kofi could not
+  // read the choice) What the person must be able to read around a field: the field itself and, for
+  // a checkbox or radio group, every choice and its words (each label's TEXT, measured, never its
+  // full-width box). The label goes to the right of all of it, or not at all.
+  const GROUP_SEL = "fieldset, [role='radiogroup'], [role='group'], [data-automation-id^='formField']";
+  const TOGGLE_SEL = "input[type='checkbox'], input[type='radio'], [role='checkbox'], [role='radio']";
+  function textRect(n) {
+    try {
+      const rg = document.createRange();
+      rg.selectNodeContents(n);
+      const r = rg.getBoundingClientRect();
+      return r && (r.width || r.height) ? r : null;
+    } catch (e) { return null; }
+  }
+  function readingArea(el) {
+    const own = el.getBoundingClientRect();
+    let box = null;
+    try {
+      const toggle = el.matches && (el.matches(TOGGLE_SEL) || !!el.querySelector(TOGGLE_SEL));
+      const g = el.closest && el.closest(GROUP_SEL);
+      if (toggle && g && g.querySelectorAll(TOGGLE_SEL).length > 0) box = g;
+    } catch (e) { box = null; }
+    if (!box) return { rect: own, group: null };
+    let l = own.left, t = own.top, r = own.right, b = own.bottom;
+    const add = (x) => { if (!x || !(x.width || x.height)) return; l = Math.min(l, x.left); t = Math.min(t, x.top); r = Math.max(r, x.right); b = Math.max(b, x.bottom); };
+    for (const n of box.querySelectorAll(TOGGLE_SEL)) add(n.getBoundingClientRect());
+    for (const n of box.querySelectorAll("label, legend, [data-automation-id='promptOption']")) add(textRect(n));
+    return { rect: { left: l, top: t, right: r, bottom: b, width: r - l, height: b - t }, group: box };
   }
   function visible(r) {
     const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
@@ -143,10 +174,25 @@
         if (!r) continue;
         let modal = d.getAttribute("aria-modal") === "true";
         try { modal = modal || (d.tagName === "DIALOG" && d.matches(":modal")); } catch (e) { /* old engine */ }
+        if (!modal && chatPanel(d, r, vw, vh)) continue;
         if (modal || r.width * r.height >= 0.2 * vw * vh) return d;
       }
     } catch (e) { /* never in the page's way */ }
     return null;
+  }
+  // (2026-12-02, Chewy's "Scout") a chat widget's panel: not modal, pinned off the page's centre,
+  // one or two boxes to type in and no file. It never blocks the page, so it is never "read".
+  function chatPanel(d, r, vw, vh) {
+    try {
+      if (r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2) return false;
+      const boxes = [...d.querySelectorAll("input, textarea, [contenteditable='true']")].filter((x) => {
+        const t = String(x.getAttribute("type") || "").toLowerCase();
+        if (t === "file") return true;
+        if (/^(hidden|submit|button|reset|image)$/.test(t)) return false;
+        const b = x.getBoundingClientRect(); return b.width > 0 && b.height > 0;
+      });
+      return boxes.length >= 1 && boxes.length <= 2 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
+    } catch (e) { return false; }
   }
   function headOf(m) {
     try {
@@ -168,9 +214,12 @@
   function follow() {
     if (!cur || !shown || !wrap) return;
     if (!cur.el || !cur.el.isConnected) { hide(); return; }
-    const r = cur.el.getBoundingClientRect();
+    const ra = cur.on || cur.modal ? { rect: cur.el.getBoundingClientRect() } : readingArea(cur.el);
+    const r = ra.rect;
     if (!visible(r) || (!cur.modal && coverOf(cur.el))) { wrap.classList.remove("on"); return; }
     const m = spot(r, cur.on);
+    tag.style.display = m.bare || !tag.textContent ? "none" : "";
+    tag.style.visibility = cur.touched ? "hidden" : "";
     if (cur.fitted !== m.x + "," + m.y) {             // a new place: the label fitted again
       tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
       tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
@@ -184,6 +233,16 @@
     requestAnimationFrame(() => { if (wrap) wrap.classList.toggle("still", reduced()); });
   }
   try { window.addEventListener("scroll", follow, true); window.addEventListener("resize", follow); } catch (e) { /* no window */ }
+  // (2026-12-03) the person's own press inside the field the pointer names: its words step aside
+  // (the arrow stays) until the pointer moves on
+  try {
+    document.addEventListener("pointerdown", (e) => {
+      if (!e.isTrusted || !cur || !tag) return;
+      const t = e.target;
+      const inside = (n) => !!(n && t && (n === t || (n.contains && n.contains(t))));
+      if (inside(cur.el) || inside(cur.group)) { cur.touched = true; tag.style.visibility = "hidden"; }
+    }, true);
+  } catch (e) { /* no document */ }
   // a window the site opens later (no scroll): looked for twice a second while a pointer is out
   try { setInterval(() => { if (cur && shown) follow(); }, 500); } catch (e) { /* no timers */ }
   // (2026-11-27, the owner: "Your turn: check and submit" read "Your turn: check and" at the
@@ -210,6 +269,8 @@
     if (!ensure()) return;
     wrap.classList.toggle("still", reduced());
     tag.textContent = String(m.label || "").slice(0, 100);
+    tag.style.display = m.bare || !tag.textContent ? "none" : "";
+    tag.style.visibility = "";
     // beside the button it points into (see spot), else the usual place
     tag.style.marginLeft = m.shift ? Math.max(0, m.shift) + "px" : "";
     tag.style.marginTop = m.side === "on" ? (m.shift ? "-6px" : Math.max(24, 24 + (m.drop || 0)) + "px") : "";
@@ -251,7 +312,8 @@
         if (ok) cur = { el: h, label: t, modal: true };
         return ok;
       }
-      let r = el.getBoundingClientRect();
+      const ra = opts && opts.on ? { rect: el.getBoundingClientRect(), group: null } : readingArea(el);
+      let r = ra.rect;
       // a box inside a same-origin frame: add the frame's own place on the page
       let w = el.ownerDocument && el.ownerDocument.defaultView;
       let dx = 0, dy = 0;
@@ -262,7 +324,7 @@
       }
       if (dx || dy) r = { left: r.left + dx, right: r.right + dx, top: r.top + dy, bottom: r.bottom + dy, width: r.width, height: r.height };
       const ok = point(r, label, opts);
-      if (ok) cur = dx || dy ? null : { el, label, on: !!(opts && opts.on) };      // a frame's element: placed once, not followed
+      if (ok) cur = dx || dy ? null : { el, label, on: !!(opts && opts.on), group: ra.group };      // a frame's element: placed once, not followed
       return ok;
     } catch (e) { return false; }
   }

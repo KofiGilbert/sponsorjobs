@@ -1,0 +1,125 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Register</title>
+<!-- Intuit's Avature "Register" step after the site parsed the uploaded resume (2026-12-03, live, read
+     by the coordinator; made-up values except the structure). A register-AND-apply form: personal info,
+     a Home country select, a WORK EXPERIENCE dataset (.datasetField__row rows: Employer *, Position
+     title *, Current position? (select), Start date * (type=month), End date (type=month); the parse
+     left one row: BlackOrigin and empties), an EDUCATION dataset as a table (Degree select,
+     University/School as a select2 autocomplete whose search box is .select2-search__field, Major,
+     Did you graduate? select), the resume box, the password and its confirmation. "Add" adds a row. -->
+<style>
+  body { font: 14px sans-serif; margin: 20px; }
+  .datasetField__row { border: 1px solid #ccc; padding: 8px; margin: 6px 0; }
+  .s2 { position: relative; display: inline-block; min-width: 240px; }
+  .select2-selection { display: block; border: 1px solid #999; padding: 4px; cursor: pointer; min-height: 18px; }
+  .select2-dropdown { position: absolute; z-index: 5; background: #fff; border: 1px solid #999; width: 100%; }
+  .select2-results__option { padding: 3px; cursor: pointer; }
+  .select2-hidden-accessible { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style></head>
+<body>
+<h2>Register</h2>
+<form id="reg" onsubmit="return false">
+  <div class="field"><label for="pfn">Preferred first name *</label><input id="pfn" name="pfn" value="Kofi"></div>
+  <div class="field"><label for="ln">Last name *</label><input id="ln" name="ln" value="Gilbert"></div>
+  <div class="field"><label for="em">Email *</label><input id="em" type="email" name="em"></div>
+  <div class="field"><label for="ph">Phone</label><input id="ph" type="tel" name="ph"></div>
+  <div class="field"><label for="hc">Home country *</label>
+    <select id="hc" name="hc"><option value="">Select a country</option><option>Canada</option><option>Ghana</option><option>United States</option></select></div>
+  <div class="field"><label for="ci">City</label><input id="ci" name="ci"></div>
+
+  <div class="datasetField" id="work"><div class="datasetField__label"><h3>Work experience</h3></div>
+    <div class="datasetField__rows" id="workRows"></div>
+    <button type="button" id="addWork">Add</button></div>
+
+  <div class="datasetField" id="edu"><div class="datasetField__label"><h3>Education</h3></div>
+    <table><thead><tr><th>Degree</th><th>University/School</th><th>Major</th><th>Did you graduate?</th></tr></thead>
+      <tbody id="eduRows"></tbody></table>
+    <button type="button" id="addEdu">Add</button></div>
+
+  <div class="field"><label for="cv">Resume</label><input id="cv" type="file" name="cv"></div>
+  <div class="field"><label for="pw">Password *</label><input id="pw" type="password" name="pw"></div>
+  <div class="field"><label for="pw2">Password confirmation *</label><input id="pw2" type="password" name="pw2"></div>
+  <label><input type="checkbox" id="consent"> I agree to the Privacy Policy</label>
+  <button type="submit">Create account</button>
+</form>
+<script>
+(() => {
+  let wn = 0, en = 0;
+  const SCHOOLS = ["DePaul University", "DePauw University", "University of Cape Coast", "University of Chicago", "Northwestern University"];
+  function workRow(pre) {
+    wn++;
+    const r = document.createElement("div"); r.className = "datasetField__row"; r.dataset.n = wn;
+    const id = (k) => "w" + wn + "_" + k;
+    r.innerHTML = `
+      <div><label for="${id("emp")}">Employer *</label><input id="${id("emp")}" name="${id("emp")}"></div>
+      <div><label for="${id("pos")}">Position title *</label><input id="${id("pos")}" name="${id("pos")}"></div>
+      <div><label for="${id("cur")}">Current position?</label><select id="${id("cur")}" name="${id("cur")}"><option value="">Select</option><option>Yes</option><option>No</option></select></div>
+      <div><label for="${id("sd")}">Start date *</label><input type="month" id="${id("sd")}" name="${id("sd")}"></div>
+      <div><label for="${id("ed")}">End date</label><input type="month" id="${id("ed")}" name="${id("ed")}"></div>`;
+    document.getElementById("workRows").appendChild(r);
+    if (pre) r.querySelector("input").value = pre;
+  }
+  function select2(cell, name) {
+    // a select2 autocomplete: a hidden <select>, a combobox to press, a dropdown with its search box
+    const wrap = document.createElement("span"); wrap.className = "s2";
+    const sel = document.createElement("select"); sel.className = "select2-hidden-accessible"; sel.name = name; sel.id = name; sel.innerHTML = '<option value=""></option>';
+    const box = document.createElement("span"); box.className = "select2-selection"; box.setAttribute("role", "combobox");
+    box.setAttribute("aria-labelledby", name + "-lab"); box.setAttribute("aria-haspopup", "listbox"); box.setAttribute("aria-expanded", "false"); box.tabIndex = 0;
+    const shown = document.createElement("span"); shown.className = "select2-selection__rendered"; shown.textContent = "";
+    box.appendChild(shown);
+    wrap.append(sel, box);
+    cell.appendChild(wrap);
+    let dd = null;
+    const close = () => { if (dd) dd.remove(); dd = null; box.setAttribute("aria-expanded", "false"); };
+    box.addEventListener("click", () => {
+      if (dd) { close(); return; }
+      dd = document.createElement("span"); dd.className = "select2-dropdown";
+      const q = document.createElement("input"); q.className = "select2-search__field"; q.type = "search"; q.setAttribute("role", "searchbox"); q.setAttribute("aria-label", "Search");
+      const ul = document.createElement("ul"); ul.setAttribute("role", "listbox"); ul.className = "select2-results__options";
+      dd.append(q, ul); wrap.appendChild(dd); box.setAttribute("aria-expanded", "true");
+      const draw = () => {
+        const t = q.value.trim().toLowerCase();
+        ul.innerHTML = "";
+        if (t.length < 2) { ul.innerHTML = '<li class="select2-results__message">Please enter 2 or more characters</li>'; return; }
+        const hits = SCHOOLS.filter((s) => s.toLowerCase().includes(t));
+        if (!hits.length) { ul.innerHTML = '<li class="select2-results__message">No results found</li>'; return; }
+        for (const s of hits) {
+          const li = document.createElement("li"); li.className = "select2-results__option"; li.setAttribute("role", "option"); li.textContent = s;
+          li.addEventListener("mouseup", () => {
+            sel.innerHTML = `<option value="${s}" selected>${s}</option>`; sel.dispatchEvent(new Event("change", { bubbles: true }));
+            shown.textContent = s; shown.title = s; close();
+          });
+          ul.appendChild(li);
+        }
+      };
+      let deb = null;
+      q.addEventListener("input", () => { clearTimeout(deb); deb = setTimeout(draw, 250); });
+      draw(); q.focus();
+    });
+    document.addEventListener("mousedown", (e) => { if (dd && !wrap.contains(e.target)) close(); }, true);
+  }
+  function eduRow() {
+    en++;
+    const tr = document.createElement("tr"); tr.className = "datasetField__row"; tr.dataset.n = en;
+    const id = (k) => "e" + en + "_" + k;
+    tr.innerHTML = `
+      <td><label for="${id("deg")}">Degree</label><select id="${id("deg")}" name="${id("deg")}"><option value="">Select</option><option>High School</option><option>Associate's Degree</option><option>Bachelor's Degree</option><option>Master's Degree</option><option>Doctorate</option></select></td>
+      <td class="sch"><label id="${id("sch")}-lab">University/School</label></td>
+      <td><label for="${id("maj")}">Major</label><input id="${id("maj")}" name="${id("maj")}"></td>
+      <td><label for="${id("grad")}">Did you graduate?</label><select id="${id("grad")}" name="${id("grad")}"><option value="">Select</option><option>Yes</option><option>No</option></select></td>`;
+    document.getElementById("eduRows").appendChild(tr);
+    select2(tr.querySelector(".sch"), id("sch"));
+  }
+  workRow("BlackOrigin");                       // what the site's parse left
+  eduRow();
+  document.getElementById("addWork").addEventListener("click", () => workRow(""));
+  document.getElementById("addEdu").addEventListener("click", () => eduRow());
+  window.fxState = () => ({
+    country: document.getElementById("hc").value,
+    works: [...document.querySelectorAll("#workRows .datasetField__row")].map((r) => [...r.querySelectorAll("input, select")].map((x) => x.value)),
+    edus: [...document.querySelectorAll("#eduRows .datasetField__row")].map((r) => [r.querySelector("select[name$='_deg']").value,
+      r.querySelector("select.select2-hidden-accessible").value, r.querySelector("input[name$='_maj']").value, r.querySelector("select[name$='_grad']").value]),
+  });
+})();
+</script>
+</body></html>
