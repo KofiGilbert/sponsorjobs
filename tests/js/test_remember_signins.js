@@ -11,6 +11,7 @@
 //      a code, a captcha or a locked account is one try and a handover; Forgot and Create Account
 //      are never pressed; the honeypot is never typed in; the agent's page view hides the password;
 //      the pane's preload (pane_preload.js) notices the person's own sign-in and nothing else.
+//      A sign-in chooser (Apple / Google / LinkedIn / email) is passed by its email way only.
 // Made-up values only. tests/test_remember_signins.py runs it.
 "use strict";
 const os = require("os");
@@ -285,6 +286,48 @@ async function partD() {
       assert(!r.ok && r.why === "stuck" && clicks.filter((c) => c === "signInLink").length === 2 && never(clicks) && typed === "",
              "two clicks at most, then stuck, nothing typed into the create form: " + JSON.stringify(r) + " " + clicks.join(","));
       assert(auto.failLine("U.S. Bank", r.why) === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "the stuck line");
+      await page.close();
+    }
+    // 1f. (2026-12-03, live on Tyson Foods' Workday) a sign-in chooser: Apple / Google / LinkedIn,
+    //     "OR", "Sign in with email", no password box until email is chosen. Email is chosen,
+    //     never a company's sign-in, never the job page's "Email" share link, never Create Account.
+    const noOther = (clicks) => !clicks.some((c) => /SignInWith(Apple|Google|LinkedIn)|jobPostingMail|createAccount|forgotPassword|utilityButtonSignIn/.test(c));
+    {
+      const { r, clicks, page } = await run("?start=chooser", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.join(",") === "chooserEmail,email,password,click_filter:Sign In" && noOther(clicks),
+             "Sign in with email, then the form, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // the other order: the Create Account page's Sign In link leads to the chooser
+      const { r, clicks, page } = await run("?start=create&via=chooser", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.join(",") === "signInLink,chooserEmail,email,password,click_filter:Sign In" && noOther(clicks),
+             "Sign In link, then email, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // a bare "Email" among the ways is taken; the page's "Email" share link above never
+      const { r, clicks, page } = await run("?start=chooser&bare=1", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks[0] === "chooserEmail" && noOther(clicks), "the ways' own Email: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // "Sign in with email" did not answer the first click: once more, then signed in
+      const { r, clicks, page, lines } = await run("?start=chooser&mute=1", CRED, { waitMs: 8000, chooserMs: 800 });
+      assert(r.ok && clicks.filter((c) => c === "chooserEmail").length === 2 && noOther(clicks), "two clicks on email: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(lines.some((l) => /Sign in with email got no answer, clicked once more/.test(l)), "the log says so");
+      await page.close();
+    }
+    {
+      // never answers: two clicks, then stuck (said), nothing typed anywhere
+      const { r, clicks, page } = await run("?start=chooser&mute=9", CRED, { chooserMs: 600 });
+      assert(!r.ok && r.why === "stuck" && clicks.join(",") === "chooserEmail,chooserEmail", "two clicks, then stuck: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // only Apple / Google / LinkedIn: no way the app may take; nothing pressed (the #389 stop)
+      const { r, clicks, page } = await run("?start=chooser&ways=providers", CRED);
+      assert(!r.ok && r.why === "no-form" && clicks.length === 0, "no email way: nothing pressed: " + JSON.stringify(r) + " " + clicks.join(","));
       await page.close();
     }
     // 2. wrong password: one press, then the person's

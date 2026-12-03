@@ -9,7 +9,8 @@
 //     wrong password, a captcha, a code or MFA step, a "verify your email" step or a locked
 //     account hands the page to the person with an honest line, never a second try;
 //   * never Forgot password, never Create Account, never Sign up or a "Continue with Google";
-//     a Create Account page is left only through its own "Sign In" link;
+//     a Create Account page is left only through its own "Sign In" link, a sign-in chooser
+//     ("Sign in with Apple / Google / ... / email") only through its email way;
 //   * the password is never put in a script, a log line or a result: it reaches the page only as
 //     key presses (Input.dispatchKeyEvent). Only its LENGTH is read back.
 //
@@ -27,6 +28,7 @@ const SETTLE_MS = 500;            // after Tab out of the password box, before S
 const STABLE_MS = 1500;           // at most, for a part to stop moving before it is clicked
 const STABLE_STEP_MS = 100;
 const LINK_RETRY_MS = 1500;       // the Sign In link got no answer by then: clicked once more
+const CHOOSER_MS = 3000;          // "Sign in with email": the form by then, else clicked once more
 const RETRY_MS = 3000;            // no answer at all to Sign In by then: pressed once more
 
 const TIMED_OUT = Symbol("timed out");
@@ -39,7 +41,10 @@ function capped(p, ms) {
 
 // ---------------------------------------------------------------------------- in the page
 // The sign-in form on the page: what kind it is and where its parts are. The parts are marked
-// (data-sj-signin = user | pass | submit | link) so the steps below can find them again.
+// (data-sj-signin = user | pass | submit | link | email) so the steps below can find them again.
+// kind: "signin" (a password box), "create" (Create Account: two password boxes, or Workday's own
+// button), "chooser" (no password box yet, a "Sign in with email" choice among the sign-in ways),
+// or "none".
 function signinFormPage() {
   const shown = (el) => {
     if (!el || !el.getBoundingClientRect) return false;
@@ -68,6 +73,30 @@ function signinFormPage() {
   if (!pws.length) {
     out.code = otp || (/verification code|enter (the|your) code|one.?time (pass)?code|security code|we (sent|emailed|texted) (you )?a code|two.?step|two.?factor|authenticator/i.test(text)
       && [...document.querySelectorAll('input:not([type]), input[type="text"], input[type="tel"], input[type="number"]')].some(shown));
+    if (out.code) return out;
+    // (2026-12-03, Tyson Foods on Workday) a sign-in step that first asks HOW: "Sign in with Apple /
+    // Google / LinkedIn", "OR", "Sign in with email", with no password box until email is chosen.
+    // The email way is taken, by its own words ("Sign in with email", "Continue with email", "Use
+    // email") or Workday's id; a bare "Email" only beside other sign-in ways (never a job page's
+    // "Email this job"). Never a company's sign-in (Apple, Google, ...), never Create or Forgot.
+    const PROVIDER = /apple|google|microsoft|linkedin|facebook|indeed|twitter|github|yahoo|amazon|okta|\bsso\b|single sign/i;
+    const NEVER = /forgot|reset|create|sign ?up|register|new account|join|cancel|back|close|share|send|alert|newsletter|refer|friend|link/i;
+    const STRONG = /^(sign ?in|log ?in|login|continue|use)( with| using| via)?( your| an?)? e-?mail( address)?( and password)?$/i;
+    const BARE = /^e-?mail( address)?$/i;
+    const cands = [...document.querySelectorAll('button, a, [role="button"], input[type="button"], input[type="submit"]')].filter(shown);
+    const said = (b) => words(b).slice(0, 80);
+    const fine = (b) => !PROVIDER.test(said(b) + " " + aid(b)) && !NEVER.test(said(b) + " " + aid(b));
+    const ways = cands.filter((b) => /^(sign ?in|log ?in|login|continue)( with| using| via)\b/i.test(said(b)) && PROVIDER.test(said(b) + " " + aid(b)));
+    // a bare "Email" counts only inside the block that holds the other sign-in ways
+    const nearWays = (b) => { let p = b.parentElement;
+      for (let i = 0; p && i < 4 && p !== document.body && p !== document.documentElement; i++, p = p.parentElement) {
+        if (ways.some((w) => w !== b && p.contains(w))) return true;
+      }
+      return false; };
+    const email = cands.find((b) => fine(b) && STRONG.test(said(b)))
+      || cands.find((b) => fine(b) && /sign_?in_?with_?email|email_?sign_?in|use_?email/i.test(aid(b)))
+      || (ways.length ? cands.find((b) => fine(b) && BARE.test(said(b)) && nearWays(b)) : null);
+    if (email) { email.setAttribute("data-sj-signin", "email"); out.kind = "chooser"; out.email = true; }
     return out;
   }
   if (pws.length >= 2 || createBtn) {
@@ -226,7 +255,7 @@ async function typeInto(driver, which, text) {
   return true;
 }
 
-// cred: { username, password }. o: { waitMs?, linkMs?, linkRetryMs?, pollMs?, settleMs?, retryMs?, log? }.
+// cred: { username, password }. o: { waitMs?, linkMs?, linkRetryMs?, chooserMs?, pollMs?, settleMs?, retryMs?, log? }.
 // -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "stuck" | "typing"
 async function signIn(driver, cred, o) {
   o = o || {};
@@ -239,28 +268,41 @@ async function signIn(driver, cred, o) {
   if (!f || f === TIMED_OUT) return done(false, "no-form");
   if (f.captcha) return done(false, "captcha");
   if (f.code) return done(false, "code");
-  // a Create Account page: to its own Sign In form (never Create Account)
-  if (f.kind === "create") {
-    if (!f.link) return done(false, "no-form");
-    // its Sign In link: clicked, and once more if the form did not switch (two clicks at most).
-    // A link that was there and did not answer is "stuck": the person is told, never a silent pass.
-    const isForm = (x) => x && x !== TIMED_OUT && x.kind === "signin";
-    for (let n = 1; n <= 2 && !isForm(f); n++) {
-      if (n === 2) {
-        if (!f || f === TIMED_OUT || f.kind !== "create" || !f.link) break;
-        log("saved sign-in: the Sign In link got no answer, clicked once more");
+  // To the sign-in form: a Create Account page by its own "Sign In" link (never Create Account), a
+  // sign-in chooser by its "Sign in with email" (never Apple, Google, ...), in either order, each
+  // way at most once. Each is clicked, and once more if the page did not change (two clicks at
+  // most); a click the page took that is still loading is waited for, not repeated. A way that was
+  // there and did not answer is "stuck": the person is told, never a silent pass.
+  const WAYS = { create: "link", chooser: "email" };
+  const used = new Set();
+  for (let hop = 0; hop < 4 && f.kind !== "signin"; hop++) {
+    const which = WAYS[f.kind];
+    if (!which || !f[which]) return done(false, hop ? "stuck" : "no-form");
+    if (used.has(which)) return done(false, "stuck");
+    used.add(which);
+    const from = f.kind;
+    const moved = (x) => !!x && x !== TIMED_OUT && (x.captcha || x.code || (x.kind !== from && !!WAYS[x.kind]) || x.kind === "signin");
+    const first = which === "link" ? (o.linkRetryMs || LINK_RETRY_MS) : (o.chooserMs || CHOOSER_MS);
+    const second = which === "link" ? (o.linkMs || LINK_MS) : (o.chooserMs || CHOOSER_MS);
+    if (which === "email") log("saved sign-in: a sign-in chooser, choosing email");
+    for (let n = 1; n <= 2 && !moved(f); n++) {
+      const still = !!f && f !== TIMED_OUT && f.kind === from && !!f[which];
+      if (n === 1 || still) {
+        if (n === 2) log("saved sign-in: " + (which === "link" ? "the Sign In link" : "Sign in with email") + " got no answer, clicked once more");
+        await realClick(driver, which);
       }
-      await realClick(driver, "link");
-      const until = Date.now() + (n === 1 ? (o.linkRetryMs || LINK_RETRY_MS) : (o.linkMs || LINK_MS));
+      const until = Date.now() + (n === 1 ? first : second);
       do {
         await sleep(o.pollMs || POLL_MS);
         f = await capped(driver.evalJs(FORM_JS), CALL_MS);
-      } while (!isForm(f) && Date.now() < until);
+      } while (!moved(f) && Date.now() < until);
     }
-    if (!isForm(f)) return done(false, "stuck");
+    if (!moved(f)) return done(false, "stuck");
     if (f.captcha) return done(false, "captcha");
+    if (f.code) return done(false, "code");
   }
-  if (f.kind !== "signin" || !f.pass || !f.user) return done(false, "no-form");
+  // no form to type into: nothing was done (no-form, the #389 stop) or a way was taken (stuck, said)
+  if (f.kind !== "signin" || !f.pass || !f.user) return done(false, used.size ? "stuck" : "no-form");
   if (!(await typeInto(driver, "user", u))) return done(false, "typing");
   if (!(await typeInto(driver, "pass", p))) return done(false, "typing");
   // read back: the username itself, the password only by its length
