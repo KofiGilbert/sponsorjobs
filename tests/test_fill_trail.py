@@ -1,11 +1,12 @@
 """The fill's trail and the hand-over note (2026-12-02, the owner).
 
 * During a fill the Orb's bubble (a copy of the Browser bar, ui/static/orb_core.js) is ONE bubble
-  that updates in place: at most three lines, the last two finished SECTIONS faded with a tick and
-  the one now bold, each change at least 2 s on screen, paused while the pointer rests on it
+  that updates in place. (2026-12-03, the owner: "no ticks, no stacked list") ONE line, the step
+  now, like a status line: the old line fades out as the new one fades in (a plain swap under
+  reduced motion), each change at least 2 s on screen, paused while the pointer rests on it
   (ui/static/fill_trail.js, drawn by app.js trailDraw). The same steps go to the main chat as a
   kept checklist (the resume builder's bmStepsHTML). The fill's last line (what needs the person)
-  replaces the trail; "Got it ✓ Carrying on." when the person answers one.
+  replaces the trail; "Got it. Carrying on." when the person answers one.
 * A field handed over after two tries carries WHY and a SUGGESTION to the needs line
   (TailorAutofill.noteNeeds, guideEnd / needsStep / the needs event: why, why_code, suggest).
 
@@ -79,15 +80,20 @@ def test_hover_pauses_the_trail_in_the_bubble_and_on_the_bar():
     assert '$("#bbFill")?.addEventListener("mouseenter"' in APP
 
 
-def test_reduced_motion_has_no_fade_and_three_lines_never_wrap():
+def test_one_line_crossfades_and_reduced_motion_swaps_plainly():
     for css in (CSS, ORB_CSS):
-        m = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{\s*[^{}]*\.bb-tr\.is-new \{ animation", css)
-        assert m, "the fade only when motion is welcome"
-        assert re.search(r"\.bb-tr \{ white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", css)
+        m = re.search(r"@media \(prefers-reduced-motion: no-preference\) \{\s*[^{}]*\.bb-tr\.is-new \{ animation: [\w-]+ 250ms", css)
+        assert m, "the fade in only when motion is welcome, about 250 ms"
+        assert re.search(r"\.bb-tr\.is-out \{ animation: [\w-]+ 250ms", css), "the old line fades out as long"
+        assert re.search(r"@media \(prefers-reduced-motion: reduce\) \{ [^{}]*\.bb-tr\.is-out \{ display: none; \}", css), "a plain swap"
+        # the old and the new line share one place: the bubble never grows a second line
+        assert re.search(r"\.bb-tr \{ grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", css)
+        assert "bb-tr-mk" not in css and "is-done" not in css.split(".bb-tr {")[1][:400]
+    assert "bb-tr-mk" not in APP and 'out.className = "bb-tr is-out"; out.setAttribute("aria-hidden", "true");' in APP
 
 
 def test_got_it_and_the_hand_over_note_on_the_needs_line():
-    assert 'FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \\u2713 Carrying on.") })' in APP
+    assert 'FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it. Carrying on.") })' in APP
     assert "needsLineFor(needs, g.label, 0, g)" in APP
     assert 'T("fill.whyPick", "Please pick {s} here")' in APP
     # the agent's guided ask names it the same way
@@ -96,7 +102,7 @@ def test_got_it_and_the_hand_over_note_on_the_needs_line():
 
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
-            "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt",
+            "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt", "trail.filling",
             "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.needsWhere",
             "trail.filledYours", "trail.yours"]
     for lang in ("en", "de", "es", "fr", "pt"):

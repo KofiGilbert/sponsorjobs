@@ -1414,8 +1414,8 @@
   // (a small character with a speech bubble) can replace this one function later.
   //   say({ line, actions: [{ label, fn, primary }], details, tone: "wall" })
   // (2026-12-02, the owner) While a form is filled the line is the fill's TRAIL instead
-  // (fill_trail.js: the last two finished sections faded with a tick, the one now bold, each change
-  // at least 2 s on screen); a message that comes while the trail runs waits for its last line.
+  // (fill_trail.js: one line, the step now, each change at least 2 s on screen, the old line fading
+  // out as the new one fades in); a message that comes while the trail runs waits for its last line.
   function say(msg) {
     if (FILL_TRAIL && msg && !msg.trail && FILL_TRAIL.busy()) { trailChatEnd(); FILL_TRAIL.end(msg); return; }
     if (FILL_TRAIL && !msg) { FILL_TRAIL.reset(); trailChatEnd(); }
@@ -1426,7 +1426,7 @@
     if (!bar) return;
     const m = msg || {};
     aaFeedHide();
-    const before = [...bar.querySelectorAll(".bb-tr-tx")].map((x) => x.textContent);
+    const before = [...bar.querySelectorAll(".bb-tr:not(.is-out) .bb-tr-tx")].map((x) => x.textContent);
     bar.innerHTML = "";
     bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack", "is-trail");
     if (m.agentInfo) { AGENT_BAR_AT = Date.now(); aaAgentBar(m.agentInfo); return; }   // the agent's own line, in its turn
@@ -1460,25 +1460,32 @@
     bar.classList.toggle("is-wall", m.tone === "wall");
     bar.hidden = false;
   }
-  // The trail on the bar (the Orb's bubble copies it): at most three lines, oldest first; a line
-  // that is new since the last drawing fades in (not under reduced motion: styles.css, orb.css).
+  // The trail on the bar (the Orb's bubble copies it). (2026-12-03, the owner: "no ticks, no stacked
+  // list") ONE line, the step now, like a status line: when the step changes the old line fades out
+  // (~250 ms) in the same place as the new one fades in; under reduced motion a plain swap
+  // (styles.css, orb.css). The old line stays in the markup, faded out and hidden from screen
+  // readers, so nothing changes after the fade (the Orb's bubble is redrawn only on a change).
   function trailDraw(bar, lines, before, actions) {
     const ol = document.createElement("ol");
     ol.className = "bb-trail";
-    for (const l of lines.slice(-3)) {
-      const li = document.createElement("li");
-      const words = l.done ? l.text : l.text + "\u2026";
-      li.className = "bb-tr " + (l.done ? "is-done" : "is-now") + ((before || []).includes(words) ? "" : " is-new");
+    const line = lines[lines.length - 1];
+    const said = String(line.text || "").replace(/\s*\u2713\s*/g, " ").trim();       // never a tick on the line
+    const words = /[.!?\u2026]$/.test(said) ? said : said + "\u2026";
+    const old = (before || [])[0];
+    if (old && old !== words) {
+      const out = document.createElement("li");
+      out.className = "bb-tr is-out"; out.setAttribute("aria-hidden", "true");
       const tx = document.createElement("span");
-      tx.className = "bb-tr-tx"; tx.textContent = words;
-      li.appendChild(tx);
-      if (l.done && !l.plain) {
-        const mk = document.createElement("span");
-        mk.className = "bb-tr-mk"; mk.textContent = "\u2713"; mk.setAttribute("aria-label", T("act.st.done", "Done"));
-        li.appendChild(mk);
-      }
-      ol.appendChild(li);
+      tx.className = "bb-tr-tx"; tx.textContent = old;
+      out.appendChild(tx);
+      ol.appendChild(out);
     }
+    const li = document.createElement("li");
+    li.className = "bb-tr is-now" + (old === words ? "" : " is-new");
+    const tx = document.createElement("span");
+    tx.className = "bb-tr-tx"; tx.textContent = words;
+    li.appendChild(tx);
+    ol.appendChild(li);
     bar.appendChild(ol);
     // the run's Stop, small, beside the trail (the agent finishing); never a step count or the job
     for (const a of actions || []) {
@@ -1579,7 +1586,8 @@
     if (kind === "read") return done ? T("trail.readDone", "Read the page") : T("trail.read", "Reading the page");
     if (kind === "check") return done ? T("trail.checkDone", "Checked your answers") : T("trail.check", "Checking your answers");
     const name = String(tr.name || "") || (tr.page ? T("trail.page", "Page {n}").replace("{n}", tr.page) : T("trail.thisPage", "This page"));
-    if (!done) return name;
+    // (2026-12-03, the owner) the bubble's one line says what is happening: "Filling Work Experience 2"
+    if (!done) return T("trail.filling", "Filling {s}").replace("{s}", name);
     const f = Number(tr.filled) || 0, k = Number(tr.left) || 0;
     // (2026-12-03, the owner: never a bare count) which ones are the person's, by name
     const yours = (tr.yours || []).filter(Boolean).map((x) => askShort(x) || x);
@@ -1786,7 +1794,7 @@
       // (2026-12-02) the person answered one the fill handed over: said for a moment, then the next
       const fewer = NEEDS_N > 0 && Number(d.n || 0) < NEEDS_N && !d.going;
       if (!d.going) NEEDS_N = Number(d.n || 0);
-      if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it \u2713 Carrying on.") });
+      if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it. Carrying on.") });
       if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: allFilledLine(d.button || ""), actions: [] })); return; }
       const note = needsNote(d);
       say(Object.assign(GUIDE_MSG(), { line: needsLineFor(d.n, d.label || "", d.i, d) }, note ? { whole: true } : {}));

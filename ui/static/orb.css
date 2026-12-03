@@ -146,21 +146,25 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-batch { max-height: 300px; overflow: auto; }
 .orb-bubble .act-verb { color: #ffffff; }
 .orb-bubble .act-spin { border-color: rgba(255, 255, 255, .35); border-top-color: #ffffff; }
-/* (2026-12-02) the fill's trail: three lines at most, the finished ones faded with a tick, the one
-   now bold; a steady width so the bubble does not jump as the words change */
+/* (2026-12-02) the fill's trail. (2026-12-03, the owner) ONE line, the step now: the old line fades
+   out in the same place as the new one fades in; a steady width so the bubble does not jump as the
+   words change; under reduced motion a plain swap */
 .orb-bubble .bb-fill.is-trail { justify-content: flex-start; flex-wrap: nowrap; align-items: flex-start; }
 .orb-bubble .bb-fill .bb-tr-stop { border-color: rgba(255, 255, 255, .46); color: #ffffff; }
 .orb-bubble .bb-fill .bb-tr-stop:hover { background: rgba(255, 255, 255, .14); }
 .orb-bubble .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-width: 230px; max-width: 320px;
-  display: flex; flex-direction: column; gap: 2px; text-align: left; }
-.orb-bubble .bb-tr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.orb-bubble .bb-tr.is-done { color: rgba(255, 255, 255, .7); font-weight: 450; }
+  display: grid; overflow: hidden; text-align: left; }
+.orb-bubble .bb-tr { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .orb-bubble .bb-tr.is-now { color: #ffffff; font-weight: 650; }
-.orb-bubble .bb-tr-mk { margin-left: 6px; color: inherit; }
+.orb-bubble .bb-tr.is-out { opacity: 0; pointer-events: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .orb-bubble .bb-tr.is-new { animation: orb-tr-in 320ms ease-out both; }
-  @keyframes orb-tr-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .orb-bubble .bb-tr.is-new { animation: orb-tr-in 250ms ease-out both; }
+  .orb-bubble .bb-tr.is-out { animation: orb-tr-out 250ms ease-in both; }
+  /* staggered: the old line rises away and is gone by the half, the new one rises in from it */
+  @keyframes orb-tr-in { 0%, 50% { opacity: 0; transform: translateY(5px); } 100% { opacity: 1; transform: none; } }
+  @keyframes orb-tr-out { 0% { opacity: 1; transform: none; } 50%, 100% { opacity: 0; transform: translateY(-5px); } }
 }
+@media (prefers-reduced-motion: reduce) { .orb-bubble .bb-tr.is-out { display: none; } }
 
 /* the Orb's own small menu (right click, or the menu key): sounds, and turning it off */
 .orb-menu { display: flex; flex-direction: column; padding: 4px; margin: 14px 14px 0; border-radius: 10px;

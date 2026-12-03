@@ -2105,14 +2105,14 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-note { flex-basis: 100%; color: var(--ink-2); }
 .bb-fill .bb-opt.is-picked { border-color: var(--ink-2); color: var(--ink); }
 .bb-fill .bb-qhead ~ .bb-answer { flex: 1 1 160px; min-width: 0; max-width: 360px; }
-/* (2026-12-02) the fill's trail (fill_trail.js): the last two finished sections faded with a tick,
-   the one now bold; three lines at most */
+/* (2026-12-02) the fill's trail (fill_trail.js). (2026-12-03, the owner: "no ticks, no stacked
+   list") ONE line, the step now, like a status line: the old line fades out in the same place as
+   the new one fades in (~250 ms); under reduced motion a plain swap (the old line is not shown) */
 .bb-fill.is-trail { align-items: flex-start; }
-.bb-fill .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.bb-fill .bb-tr { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
-.bb-fill .bb-tr.is-done { color: var(--muted, #9a9a9a); font-weight: 400; }
+.bb-fill .bb-trail { list-style: none; margin: 0; padding: 0; flex: 1 1 auto; min-width: 0; display: grid; overflow: hidden; }
+.bb-fill .bb-tr { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
 .bb-fill .bb-tr.is-now { color: var(--ink, inherit); font-weight: 650; }
-.bb-fill .bb-tr-mk { margin-left: 6px; color: var(--good); }
+.bb-fill .bb-tr.is-out { opacity: 0; pointer-events: none; }
 /* the run's Stop beside the trail: a small square, top right; its name is its label and tooltip */
 .bb-fill .bb-tr-stop { flex: 0 0 auto; align-self: flex-start; width: 22px; height: 22px; padding: 0; border-radius: 6px;
   border: 1px solid var(--border-strong); background: transparent; cursor: pointer; display: grid; place-items: center; }
@@ -2120,9 +2120,14 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-tr-stop:hover { background: var(--surface-2, rgba(255,255,255,.06)); }
 .bb-fill .bb-tr-stop:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) {
-  .bb-fill .bb-tr.is-new { animation: bbTrIn 320ms ease-out both; }
-  @keyframes bbTrIn { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+  .bb-fill .bb-tr.is-new { animation: bbTrIn 250ms ease-out both; }
+  .bb-fill .bb-tr.is-out { animation: bbTrOut 250ms ease-in both; }
+  /* staggered so the two lines never sit on top of each other at full strength: the old one rises
+     away and is gone by the half, the new one rises in from it (frame by frame, 2026-12-03) */
+  @keyframes bbTrIn { 0%, 50% { opacity: 0; transform: translateY(5px); } 100% { opacity: 1; transform: none; } }
+  @keyframes bbTrOut { 0% { opacity: 1; transform: none; } 50%, 100% { opacity: 0; transform: translateY(-5px); } }
 }
+@media (prefers-reduced-motion: reduce) { .bb-fill .bb-tr.is-out { display: none; } }
 .bb-fill .bb-done { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px;
   color: var(--muted); font-size: 11.5px; }
 .bb-fill .bb-done-a { border: 0; background: none; padding: 0; font: inherit; color: var(--ink-2);

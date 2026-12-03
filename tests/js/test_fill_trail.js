@@ -1,7 +1,7 @@
-// The fill's trail (ui/static/fill_trail.js, 2026-12-02): ONE bubble that updates in place, at
-// most three lines (the last two finished steps with a tick, the step now), each change at least
-// 2 s on screen, the timer stopped while the pointer rests on it, and the fill's last line after
-// the trail's. Run by tests/test_fill_trail.py.
+// The fill's trail (ui/static/fill_trail.js, 2026-12-02): ONE bubble that updates in place.
+// (2026-12-03, the owner: "no ticks, no stacked list") ONE line, the step now, in the words it
+// started with (never a count), each change at least 2 s on screen, the timer stopped while the
+// pointer rests on it, and the fill's last line after the trail's. Run by tests/test_fill_trail.py.
 //   1. a fake clock: the queue's rules, exactly;
 //   2. a real headless Chromium page with real timers: the drawn bubble, sampled every 50 ms.
 "use strict";
@@ -43,7 +43,7 @@ const words = (v) => (v.lines ? v.lines.map((l) => l.text + (l.done ? " ✓" : "
 const tests = [];
 const test = (name, fn) => tests.push({ name, fn });
 
-test("each change stays at least 2 s; a finished step and the next go together; ticks on finished steps", () => {
+test("one line at a time, the step now, no tick and no count; each change stays at least 2 s", () => {
   const c = clock(), seen = [];
   const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push([c.now(), words(v)]) });
   // a fast walk: everything arrives within 300 ms
@@ -54,11 +54,9 @@ test("each change stays at least 2 s; a finished step and the next go together; 
   c.go(20000);
   const times = seen.map((x) => x[0]);
   for (let i = 1; i < times.length; i++) assert(times[i] - times[i - 1] >= 2000, "a change after " + (times[i] - times[i - 1]) + " ms " + JSON.stringify(seen));
-  eq(seen[0][1], ["Reading the page…"], "first");
-  eq(seen[1][1], ["Read the page ✓", "Contact details…"], "a done and the next step in one change");
-  eq(seen[2][1], ["Read the page ✓", "Contact details: 6 filled ✓", "Work history…"]);
-  eq(seen[3][1], ["Contact details: 6 filled ✓", "Work history: 2 filled ✓", "Checking your answers…"], "three lines at most, the oldest goes");
-  assert(seen.every((x) => x[1].length <= 3), "never more than three lines");
+  eq(seen.map((x) => x[1]), [["Reading the page…"], ["Contact details…"], ["Work history…"], ["Checking your answers…"]], "one line each, the step now");
+  assert(seen.every((x) => x[1].length === 1), "never more than one line");
+  assert(!seen.some((x) => /✓|filled/.test(x[1].join(" "))), "no tick, no count");
 });
 
 test("the fill's last line replaces the trail after the trail's last 2 s; then lines go straight through", () => {
@@ -79,7 +77,7 @@ test("hold: 'Got it' stays 2 s, the next line waits for it", () => {
   const c = clock(), seen = [];
   const tr = createTrail({ now: c.now, setTimeout: c.setTimeout, clearTimeout: c.clearTimeout, render: (v) => seen.push([c.now(), words(v)]) });
   c.go(10000);
-  tr.hold({ line: "Got it ✓ Carrying on." });
+  tr.hold({ line: "Got it. Carrying on." });
   eq(seen.length, 1, "shown at once");
   assert(tr.busy(), "the next line must wait");
   tr.end({ line: "Needs you: Phone (2 of 3)" });
@@ -99,7 +97,7 @@ test("hover stops the timer; leaving lets the queue go on", () => {
   eq(seen.length, 1, "nothing changes while hovered");
   tr.hover(false);
   eq(seen.length, 2, "on as soon as the pointer leaves (the 2 s had passed)");
-  eq(seen[1][1], ["Read the page ✓", "Contact details…"]);
+  eq(seen[1][1], ["Contact details…"]);
 });
 
 test("a walk far ahead of the bubble: it catches up, never more than two sections behind", () => {
@@ -148,7 +146,7 @@ test("reset drops everything (the bar cleared, or the agent's own line took it)"
 });
 
 // ---- a real page, real timers -----------------------------------------------------------------
-test("in a browser: the bubble keeps every drawing 2 s or more, at most 3 lines, ticks on finished ones", async () => {
+test("in a browser: the bubble keeps every drawing 2 s or more, one line showing, never a tick", async () => {
   const { chromium } = findPlaywright();
   const browser = await chromium.launch();
   try {
@@ -158,17 +156,16 @@ test("in a browser: the bubble keeps every drawing 2 s or more, at most 3 lines,
     await page.evaluate(() => {
       const bubble = document.getElementById("bubble");
       window.__draws = [];
-      // the same markup app.js trailDraw makes
+      // the same markup app.js trailDraw makes: the line now, and the line before it fading out
       const draw = (v) => {
+        const old = [...bubble.querySelectorAll("li:not(.is-out)")].map((x) => x.textContent)[0];
         bubble.textContent = "";
         if (v.lines) {
           const ol = document.createElement("ol"); ol.className = "bb-trail";
-          for (const l of v.lines) {
-            const li = document.createElement("li"); li.className = "bb-tr " + (l.done ? "is-done" : "is-now");
-            li.textContent = l.done ? l.text : l.text + "…";
-            if (l.done) { const mk = document.createElement("span"); mk.className = "bb-tr-mk"; mk.textContent = "✓"; li.appendChild(mk); }
-            ol.appendChild(li);
-          }
+          const words = v.lines[v.lines.length - 1].text + "…";
+          if (old && old !== words) { const out = document.createElement("li"); out.className = "bb-tr is-out"; out.textContent = old; ol.appendChild(out); }
+          const li = document.createElement("li"); li.className = "bb-tr is-now is-new"; li.textContent = words;
+          ol.appendChild(li);
           bubble.appendChild(ol);
         } else bubble.textContent = (v.msg && v.msg.line) || "";
         window.__draws.push([performance.now(), bubble.textContent]);
@@ -184,8 +181,8 @@ test("in a browser: the bubble keeps every drawing 2 s or more, at most 3 lines,
     const samples = [];
     const t0 = Date.now();
     while (Date.now() - t0 < 9500) {
-      samples.push(await page.evaluate(() => ({ n: document.querySelectorAll("#bubble li").length,
-        done: [...document.querySelectorAll("#bubble li.is-done")].every((li) => li.querySelector(".bb-tr-mk")),
+      samples.push(await page.evaluate(() => ({ n: document.querySelectorAll("#bubble li:not(.is-out)").length,
+        tick: /✓/.test(document.getElementById("bubble").textContent),
         now: document.querySelectorAll("#bubble li.is-now").length })));
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -193,9 +190,9 @@ test("in a browser: the bubble keeps every drawing 2 s or more, at most 3 lines,
     for (let i = 1; i < draws.length; i++) assert(draws[i][0] - draws[i - 1][0] >= 1990, "a drawing lasted " + Math.round(draws[i][0] - draws[i - 1][0]) + " ms");
     eq(draws.length, 5, "read, contact, work, check, the end line " + JSON.stringify(draws.map((d) => d[1])));
     eq(draws[4][1], "One for you: how you found the job?");
-    assert(samples.every((s) => s.n <= 3), "never more than three lines");
-    assert(samples.every((s) => s.done), "every finished line has its tick");
-    assert(samples.every((s) => s.now <= 1), "one step at a time is bold");
+    assert(samples.every((s) => s.n <= 1), "one line showing at a time");
+    assert(samples.every((s) => !s.tick), "never a tick");
+    assert(samples.every((s) => s.now <= 1), "one step at a time");
     eq(await page.evaluate(() => document.getElementById("bubble").getAttribute("aria-live")), "polite");
   } finally { await browser.close(); }
 });
