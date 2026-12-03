@@ -5735,6 +5735,12 @@ function qsaSafe(sel, root) {
             continue;
           }
           if (emptyBox(el)) ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" });
+          // (2026-12-03, Mass General Brigham: Workday's resume parse put another job's title in Work
+          // Experience 3) a section that is surely this job (its company says so) gets the profile's
+          // own title and location over a different one already there
+          else if (p.sure && (key === "title" || key === "location") && canon(el.value) !== canon(textFor[key])) {
+            ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history", fix: true });
+          }
         }
         // (2026-12-03, Tyson Foods) a school's Degree is a select button ("Select One"): its level
         if (kind === "edu" && item.degree) {

@@ -541,6 +541,39 @@ test("a field the plan holds for the person (where they live) is handed over wit
   await p.close();
 });
 
+async function walkHistory(p, payload) {
+  const drv = drvOf(p);
+  const m = { done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() };
+  const logs = [];
+  const out = await guided.walk({
+    js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+    plan: async (fields) => ({ ok: true, ops: [], cost: 0, left: [] }),
+    extraPlan: async () => p.evaluate(`window.TailorAutofill.historyPlan(${JSON.stringify(payload)})`),
+    typeDate: (ref, when) => wd.typeDate(drv, ref, when), prompt: (ref, intent, o) => wd.fillWorkdayPrompt(drv, ref, intent, o),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), debug: (l) => logs.push(l),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+  return { out, logs };
+}
+const TWO_JOBS = { history: [
+  { title: "Founder", company: "BlackOrigin", start: { m: 3, y: 2026 }, end: null, current: true },
+  { title: "Relationship Manager", company: "Stanbic Bank", start: { m: 2, y: 2018 }, end: { m: 9, y: 2024 }, current: false }], education: [] };
+test("a wrong title the resume parse left in a section that is surely this job is corrected; a typing that is lost gets its second try (Mass General Brigham)", async () => {
+  const p = await open("?prefill=wrong&losetitle=1&edu=0");
+  const { out, logs } = await walkHistory(p, TWO_JOBS);
+  eq((await state(p)).works[1].title, "Relationship Manager", "the profile's title, on the second try\n" + logs.join("\n"));
+  assert(!logs.some((l) => /did not take/.test(l)), "never 'did not take' in silence\n" + logs.join("\n"));
+  await p.close();
+});
+
+test("a title that never takes is handed over by name, never left in silence", async () => {
+  const p = await open("?prefill=wrong&losetitle=2&edu=0");
+  const { out, logs } = await walkHistory(p, TWO_JOBS);
+  assert(out.needs.includes("Job Title") && out.notes.some((n) => n.label === "Job Title" && n.suggest === "Relationship Manager"),
+         "handed over with the answer meant " + JSON.stringify([out.needs, out.notes]) + "\n" + logs.join("\n"));
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

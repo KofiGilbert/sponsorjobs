@@ -221,8 +221,9 @@ async function walkRun(deps) {
           const base = plan && plan.ok ? plan : { ok: true, ops: [], left: [], cost: (plan && plan.cost) || 0 };
           const have = new Set((base.ops || []).map((o) => o.ref));
           // a date from the profile is never one the plan answered: its segments' plan ops go
-          const add = extra.filter((o) => o && o.ref && !done.has(o.ref) && (o.op === "date" || !have.has(o.ref)));
-          const taken = new Set(add.filter((o) => o.op === "date").flatMap((o) => [o.ref].concat(o.parts || [])));
+          // (and a correction of a wrong value in a section surely this job: the profile's, over the plan's)
+          const add = extra.filter((o) => o && o.ref && !done.has(o.ref) && (o.op === "date" || o.fix || !have.has(o.ref)));
+          const taken = new Set(add.filter((o) => o.op === "date" || o.fix).flatMap((o) => [o.ref].concat(o.parts || [])));
           base.ops = (base.ops || []).filter((o) => !taken.has(o.ref)).concat(add);
           base.left = (base.left || []).filter((l) => !add.some((o) => o.ref === l.ref) && !taken.has(l.ref));
           plan = base;
@@ -582,6 +583,10 @@ async function walkRun(deps) {
         // the routine read its own pick back (the pill, still there, no error); else the read-back
         took = wd && took ? true : await verify();
         t1ms = Date.now() - tf0;
+        // (2026-12-03, Mass General Brigham: a Job Title the plan never read, in a section the walk
+        // added, logged "did not take" after one try and the wrong parsed title reached Review) a
+        // field the plan did not read gets its own key: its second try and its hand-over, never silence
+        if (!took && !keyOf.has(ref)) keyOf.set(ref, String(name || "").replace(/\s+/g, " ").trim().toLowerCase() + "|" + ref);
         if (!took && keyOf.has(ref)) {
           const k = keyOf.get(ref);
           let n = (tries.get(k) || 0) + 1;

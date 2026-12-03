@@ -446,6 +446,13 @@
   if (qs.get("edu") !== "0") eduSection();
   document.getElementById("addWork").addEventListener("click", () => workSection());
   document.getElementById("addEdu").addEventListener("click", () => eduSection());
+  // (?losetitle=1|2, Mass General Brigham live) Work Experience 2's title box drops the first new
+  // value when it is left (1), or every one (2), keeping what was there
+  if (qs.get("losetitle")) {
+    const box = works[1].title; let kept = box.value, n = 0;
+    box.addEventListener("focus", () => { kept = box.value; });
+    box.addEventListener("blur", () => { n++; if (qs.get("losetitle") === "2" || n === 1) setTimeout(() => { box.value = kept; }, 0); });
+  }
   if (qs.get("prefill") === "wrong") {
     works[0].title.value = "Founder"; works[0].company.value = "BlackOrigin"; works[0].current.checked = true; works[0].to.box.style.display = "none";
     works[0].from.set(2, 2026);
