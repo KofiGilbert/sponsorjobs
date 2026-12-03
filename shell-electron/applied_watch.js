@@ -56,11 +56,18 @@ const PAGE_PROBE_JS = `(() => {
       window.__sjFormSubmitAt = at;
       try { sessionStorage.setItem("__sjFormSubmitAt", at); } catch (e) { /* storage off */ }
     };
-    document.addEventListener("submit", stamp, true);
+    // (2026-12-03, Tyson Foods on Workday) only a press that sends the application counts: a
+    // step's own "Save and Continue", "Next", "Add" or "Back" (or a list button the fill presses)
+    // is the form moving on, never a send (the watch read each next step as a failed send)
+    const SENDISH = /^(submit|send|apply|finish|complete|confirm)\\b|\\b(submit|send) (my |your |the )?application\\b/i;
+    const STEP = /^(next|continue|save|back|previous|add|remove|delete|cancel|upload|attach|edit|close|search|select one)\\b/i;
+    const words = (b) => String((b && (b.innerText || b.value || b.getAttribute("aria-label") || b.title)) || "").replace(/\\s+/g, " ").trim().slice(0, 80);
+    const sends = (b) => { const w = words(b); return !STEP.test(w) && (SENDISH.test(w) || !w); };
+    document.addEventListener("submit", (e) => { try { if (!e.submitter || sends(e.submitter)) stamp(); } catch (e2) { /* never in the page's way */ } }, true);
     document.addEventListener("click", (e) => {
       try {
         const b = e.target && e.target.closest && e.target.closest("button, input[type='submit']");
-        if (b && (b.type === "submit" || (b.form && b.type !== "button" && b.type !== "reset"))) stamp();
+        if (b && (b.type === "submit" || (b.form && b.type !== "button" && b.type !== "reset")) && b.getAttribute("aria-haspopup") == null && sends(b)) stamp();
       } catch (e2) { /* never in the page's way */ }
     }, true);
   }
@@ -94,7 +101,8 @@ function pageKey(p) {
 
 // o: {startUrl (the application's link), fillUrl (the page the fill ran on), recordId,
 //     read() -> probe answer, ask(body) -> engine reply, now() -> ms}.
-// tick({navigated}) -> null (nothing to do), {stop: true} (left the site, or too many asks),
+// tick({navigated}) -> null (nothing to do), {stop: true} (left the site), {stop: true, spent:
+// true} (too many asks: it asks no more, the watch itself goes on),
 // {applied: engineReply} when the model said the page confirms the application, or
 // {problem: "error" | "closed", res} (2026-11-26, audit cases 12 and 26): right after the
 // person's own Submit the page says the site did not take it (an error, a required field, a
@@ -130,7 +138,9 @@ function createModelWatch(o) {
         const key = pageKey(p);
         if (asked.has(key)) { changed = false; return null; }
         if (String(p.text || "").length < 20) return null;  // still loading
-        if (asks >= MAX_ASKS) return { stop: true };
+        // (2026-12-03) out of asks is not leaving: the watch only stops asking the model (main.js
+        // keeps its marker checks and never asks "Did you send it?" for this)
+        if (asks >= MAX_ASKS) return { stop: true, spent: true };
         asked.add(key);
         asks++;
         changed = false;

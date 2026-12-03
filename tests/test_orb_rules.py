@@ -282,9 +282,11 @@ def test_autofill_waits_for_the_orb_to_write():
 def test_orb_keeps_off_the_forms_next_button():
     from pathlib import Path
     ROOT = Path(__file__).resolve().parents[1]
-    """(2026-12-01) the Orb sat on Workday's "Save and Continue": the step buttons are avoided too."""
+    """(2026-12-03, Kofi: "if the user wants to move it because it is blocking something, the user can
+    do that") the Orb no longer steps aside for the form's buttons: it stays where it is, the person
+    drags it."""
     view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
-    assert "pageFooterNextButton" in view and "save (and|&) continue" in view
+    assert "pageFooterNextButton" not in view and "setAvoid() {}" in view
 
 
 def test_autofill_types_at_the_computer_and_resume_building_writes():
@@ -307,7 +309,10 @@ def test_autofill_types_at_the_computer_and_resume_building_writes():
     assert "orbWriting" not in app[i:i + 1000]
     j = app.index("async function withWorking(fn, label)")
     assert "orbWriting(+1)" in app[j:j + 600] and "orbFilling" not in app[j:j + 600]
-    assert 'work: (ORB.filling || 0) > 0 || mood === "working" ? "type" : "write",' in app
-    assert "filling: (ORB.filling || 0) > 0" in app
+    assert 'work: orbFillingNow() || mood === "working" ? "type" : "write",' in app
+    assert "filling: orbFillingNow()" in app
+    # (2026-12-03) a run of several pages is one piece of typing: a fill's end lingers before he
+    # puts the computer away, so the next page's fill finds him still typing
+    assert "function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }" in app
     # the typing loop is left only at its seam (first or last quarter second), no jump into putcomp
     assert 'const at = loop === "type" ? TYPE_AT() : PUT_AT;' in js

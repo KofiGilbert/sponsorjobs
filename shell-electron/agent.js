@@ -93,6 +93,8 @@ const POINT_JS = (i) => `(() => { /*sj-point*/ const el = window.TailorAgent.ele
   return el && T && T.pointNeeds ? T.pointNeeds(el) : ""; })()`;
 // After the person's last answer: the open list closed, the pointer on the site's Submit.
 const ALL_DONE_JS = `(async () => { /*sj-all-done*/ const T = window.TailorAutofill; return !!(T && T.allDone && await T.allDone()); })()`;
+// (2026-12-03, Gartner step 3 of 6) the page's own button: {kind: "submit" | "next" | "", words}
+const BUTTON_KIND_JS = `(() => { /*sj-button-kind*/ const T = window.TailorAutofill; return T && T.pageButtonKind ? T.pageButtonKind() : null; })()`;
 const TIDY_JS = `(async () => { /*sj-tidy*/ const T = window.TailorAutofill; return T && T.tidyMenus ? T.tidyMenus() : 0; })()`;
 const SETTLE_QUIET_MS = 600;
 const SETTLE_CAP_MS = 8000;
@@ -224,6 +226,8 @@ const IDP_LINE = (name) => "This application asks you to sign in with your " + n
 const SURVEY_LINE = (host) => "This employer needs a short survey on another site (" + host + "). Do it yourself, then press Continue and I will finish.";
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
+// A button that starts an assessment or test on the site (never pressed for the person).
+const ASSESS_RE = /^(take|start|begin|launch|complete|open|go to|continue to)\b[^.]{0,30}\b(assessments?|tests?|quiz(zes)?|exams?|evaluations?)\b|^(assessments?|tests?)$/i;
 // SJ_AGENT_DEBUG=1 writes each step's view and reply to <tmp>/sj-agent.log (the e2e reads it).
 const DEBUG = process.env.SJ_AGENT_DEBUG === "1";
 // A reply as it may be logged: a typed value the brain resolved from a placeholder is a
@@ -422,6 +426,60 @@ const QUIET_READ = "(window.__tailorQuiet ? Date.now() - window.__tailorQuiet.at
 //           Create Account page; checked on usbank.wd1.myworkdayjobs.com, 2026-12-01)
 //   fields  shown application boxes (text, list, text area), password boxes left out
 //   dialog  the open dialogs' size ("" when none), to tell a dialog the click opened
+// (2026-12-03, Capital One on Workday: a Cloudflare "Security Check - Verify you are human" after the
+// job page's Apply; the agent waited ~100 s, then went back and pressed Apply again) A human check
+// on the page, read without the engine (a challenge page may not take it, and Turnstile sits in a
+// closed shadow root): its frames, its markers, its words, its title. -> {captcha, x, y} (the box's
+// centre in the page, when it shows) or {captcha: false}
+const HUMAN_CHECK_JS = `(() => { /*sj-human*/
+  // (2026-12-03, Intuit: an INVISIBLE reCAPTCHA's anchor and bframe frames, nothing to tick, were taken
+  // for a check and the run stopped) only a check the person can SEE and that blocks counts: a frame or
+  // widget of a real size, on the page where it can be seen, never hidden, see-through, off-screen,
+  // the invisible kind ("size=invisible") or its corner badge; or a whole challenge page
+  const blocking = (e) => {
+    try {
+      if (e.closest && e.closest(".grecaptcha-badge, .grecaptcha-logo")) return false;
+      if (/[?&]size=invisible\\b/i.test(String(e.getAttribute("src") || "")) || /invisible/i.test(String(e.getAttribute("data-size") || ""))) return false;
+      const r = e.getBoundingClientRect();
+      if (r.width < 150 || r.height < 50) return false;
+      if (r.top < -50 || r.left < -50 || r.left > (window.innerWidth || 1200)) return false;
+      for (let n = e, i = 0; n && n.nodeType === 1 && i < 8; n = n.parentElement, i++) {
+        const cs = getComputedStyle(n);
+        if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.1) return false;
+        if (n.getAttribute("aria-hidden") === "true") return false;
+      }
+      return true;
+    } catch (x) { return false; }
+  };
+  let box = null;
+  for (const f of document.querySelectorAll("iframe")) {
+    const src = String(f.getAttribute("src") || "").toLowerCase();
+    if (/recaptcha|hcaptcha|turnstile|challenges\\.cloudflare|arkoselabs|funcaptcha|\\bcaptcha\\b/.test(src) && blocking(f)) { box = f; break; }
+  }
+  if (!box) for (const e of document.querySelectorAll(".cf-turnstile, [data-sitekey], #challenge-stage, #challenge-form, .g-recaptcha, .h-captcha, [id^='cf-chl-widget']")) if (blocking(e)) { box = e; break; }
+  // a whole challenge page: its words ARE the page (a short page), or its title says so
+  const body = String((document.body && (document.body.innerText || document.body.textContent)) || "");
+  const words = body.slice(0, 6000).toLowerCase();
+  const title = String(document.title || "").toLowerCase();
+  const page = body.trim().length < 2500 || /^just a moment|attention required|security check/.test(title);
+  const said = page && (/verify (that )?you('| a)?re (a )?human|are you (a )?human|i'?m not a robot|complete the captcha|press (and|&) hold|checking (if the site connection is secure|your browser)|performing security verification/.test(words)
+    || (/security check/.test(words + " " + title) && /human|ray id|support id|cloudflare|robot/.test(words))
+    || /^just a moment|attention required/.test(title));
+  if (!box && !said) return { captcha: false };
+  let x = 0, y = 0;
+  if (box) { const r = box.getBoundingClientRect(); x = Math.round(r.left + Math.min(28, r.width / 2)); y = Math.round(r.top + r.height / 2); }
+  return { captcha: true, x, y, words: said };
+})()`;
+const HUMAN_POLL_MS = Number(process.env.SJ_HUMAN_POLL_MS) || 1500;
+const HUMAN_WAIT_MS = Number(process.env.SJ_HUMAN_WAIT_MS) || 15 * 60 * 1000;
+// "Workday" for a Workday tenant, else the site's own name from its address
+function checkSite(url) {
+  const h = hostOf(url);
+  if (/myworkdayjobs\.com$|myworkdaysite\.com$/.test(h)) return "Workday";
+  const parts = h.replace(/^www\./, "").split(".");
+  const name = parts.length >= 2 ? parts[parts.length - 2] : h;
+  return name ? name.charAt(0).toUpperCase() + name.slice(1) : "The site";
+}
 const PAGE_NOW_JS = `(() => { /*sj-now*/
   const shown = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; } };
   const any = (sel) => { for (const e of document.querySelectorAll(sel)) if (shown(e)) return true; return false; };
@@ -1005,6 +1063,15 @@ function createAgent(deps) {
   // The element's own words (to refuse a Submit click here as well as in the page) and the
   // file input an upload should land in: the element itself, a descendant, a sibling, or one
   // up to three ancestors away, else the page's first file input.
+  // A checkbox or radio (or its label): is it one, is it on, is it a radio. Read before and after a
+  // real press, so the press is known to have taken.
+  const TOGGLE_JS = (i) => `(() => { let el = window.TailorAgent.element(${i}); if (!el) return null;
+    if (el.tagName === "LABEL" && el.control) el = el.control;
+    const role = String(el.getAttribute("role") || "").toLowerCase();
+    const type = el.tagName === "INPUT" ? String(el.type || "").toLowerCase() : "";
+    const toggle = type === "checkbox" || type === "radio" || /^(checkbox|radio|switch)$/.test(role);
+    const on = type === "checkbox" || type === "radio" ? !!el.checked : el.getAttribute("aria-checked") === "true";
+    return { toggle, on, radio: type === "radio" || role === "radio", disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true" }; })()`;
   const TEXT_JS = (i) => `(() => { const el = window.TailorAgent.element(${i});
     return el ? String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 80) : ""; })()`;
   // The upload goes into the chosen field's OWN box: the element itself, a file input inside it,
@@ -1051,17 +1118,30 @@ function createAgent(deps) {
     try {
       // An element inside a same-origin frame (the view walks into those): its box is relative to
       // that frame, so each frame's own place on the page above it is added.
-      // Scrolled instantly (a smooth scroll is still moving when the box is read), then measured
-      // until two reads agree (at most five rounds), so the click lands where the element IS.
-      const r = await wc.executeJavaScript(`(async () => { const el = window.TailorAgent.element(${index}); if (!el) return null;
+      // (2026-12-03, Tyson Foods: a list's row ABOVE the one meant went in, twice: the list moved
+      // under the press) Centred once (instantly: a smooth scroll is still moving when the box is
+      // read), then read every 120 ms until two reads agree, and the point must hit the element
+      // (or something inside it) before the press, so the click lands where the element IS.
+      const r = await wc.executeJavaScript(`(async () => { let el = window.TailorAgent.element(${index}); if (!el) return null;
+        // a checkbox or radio drawn by its label or a styled box beside a hidden input: pressed there
+        if (el.tagName === "INPUT" && /^(checkbox|radio)$/i.test(el.type || "")) {
+          const rr = el.getBoundingClientRect();
+          if (rr.width < 4 || rr.height < 4) el = (el.labels && el.labels[0]) || (el.closest && el.closest("label")) || el.parentElement || el;
+        }
         try { el.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { el.scrollIntoView(); }
-        let b = el.getBoundingClientRect();
-        for (let k = 0; k < 5; k++) {
-          await new Promise((res) => setTimeout(res, 20));
+        let b = el.getBoundingClientRect(), still = false;
+        for (let k = 0; k < 15; k++) {
+          await new Promise((res) => setTimeout(res, 120));
           const n = el.getBoundingClientRect();
           const same = Math.abs(n.left - b.left) < 1 && Math.abs(n.top - b.top) < 1 && Math.abs(n.width - b.width) < 1 && Math.abs(n.height - b.height) < 1;
-          b = n; if (same) break;
+          b = n;
+          if (!same) continue;
+          const doc = el.ownerDocument || document;
+          let t = null;
+          try { t = doc.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); } catch (e) { t = null; }
+          if (t && (t === el || el.contains(t) || (t.closest && t.closest("label") && t.closest("label").contains(el)))) { still = true; break; }
         }
+        if (!still) return { x: 0, y: 0, w: 0, h: 0 };
         let x = b.left + b.width / 2, y = b.top + b.height / 2;
         let w = el.ownerDocument && el.ownerDocument.defaultView;
         for (let i = 0; w && w !== window && i < 8; i++) {
@@ -1162,6 +1242,14 @@ function createAgent(deps) {
     }
     const expr = `window.TailorAgent.act(${JSON.stringify(a)})`;
     const ctx = v.frameOf.get(a.index);
+    // (2026-12-03, Capital One) a survey or newsletter dialog over the page is closed with its own
+    // close button before a press (never a consent, terms or sign-in dialog: those are the person's)
+    if (!ctx && a.op === "click") {
+      try {
+        const shut = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.dismissSideOverlays ? window.TailorAutofill.dismissSideOverlays() : []", true);
+        if (Array.isArray(shut) && shut.length) { dlog("closed the site's " + shut.join(", ") + " before the press"); await delay(300); }
+      } catch (e) { /* the press goes on */ }
+    }
     if (!ctx) await pointAt(wc, a, viewLine(v.text, a.index));
     if (a.op === "upload") return upload(wc, fr, ctx, a.index, resumePath, a);
     // (2026-11-19) The person's name and street go in their own boxes only: a Workday candidate
@@ -1171,14 +1259,71 @@ function createAgent(deps) {
     // list opens) and the options they show (click for real). Plain fields and buttons keep
     // the in-page path, which is faster and already proven on the mock and live forms.
     const line = viewLine(v.text, a.index);
+    // (2026-12-03, Tyson Foods on Workday) "choose in this field": a Workday prompt or select
+    // button is answered by the shell's routine (wd_input.js fillWorkdayPrompt) with the answer's
+    // words ("Category > Choice" for two levels): opened with a real press, its own list only,
+    // walked by labels, read back as its pill. A row of such a list is never pressed by index.
+    if (!ctx && deps.choosePrompt && (a.op === "select" || a.op === "type" || a.op === "click")) {
+      let wdq = null;
+      try {
+        wdq = await wc.executeJavaScript(`(() => { const T = window.TailorAutofill, A = window.TailorAgent;
+          const el = A && A.element(${Number(a.index) || 0}); if (!el || !T || !T.wdInfo) return null;
+          const opt = el.closest && el.closest("[role='option']");
+          const row = !!(opt && (opt.hasAttribute("data-uxi-multiselect-id") || (opt.closest("[data-automation-widget='wd-popup']") && opt.querySelector("[data-automation-id='promptOption'], [data-automation-id='promptLeafNode']")))
+                         && !opt.closest("[data-automation-id='selectedItemList']"));
+          if (row) return { row: true };
+          // only the field's own control (its search box, its select button), never a help link beside it
+          if (!(el.closest && el.closest("[data-automation-id='multiSelectContainer'], button[aria-haspopup='listbox'], [data-uxi-widget-type='selectinput']"))) return null;
+          const ref = T.refOf(el); const i = T.wdInfo(ref);
+          return i && i.ok ? { ref, label: i.label || "" } : null; })()`, true);
+      } catch (e) { wdq = null; }
+      if (wdq && wdq.row) {
+        return { ok: false, note: "refused: a row of a Workday list is never pressed by itself; use select on the field with the answer's words (Category > Choice)" };
+      }
+      // (2026-12-03, Gartner: "Opening the how-heard list", then rows pressed by hand, did not take)
+      // a press that only opens a Workday list is not a choice: the field's own select does it all
+      if (wdq && wdq.ref && a.op === "click") {
+        return { ok: false, note: "this is a Workday list: use select on this field with the answer's words (Category > Choice); it opens the list and picks" };
+      }
+      if (wdq && wdq.ref && (a.op === "select" || (a.op === "type" && String(a.text || "").trim()))) {
+        const want = String(a.op === "select" ? (a.option != null ? a.option : a.text || "") : a.text || "").trim();
+        if (/\{\{|\}\}/.test(want)) return { ok: false, note: "refused: an unrendered placeholder" };
+        const r = await deps.choosePrompt(wc, wdq.ref, { want, question: wdq.label || lineName(line) });
+        if (r && r.ok) return { ok: true, note: "picked " + ((r.path && r.path.length ? r.path.join(" > ") : (r.picked || []).join(", ")) || want), changed: true };
+        // (no answer at all: the debugger is someone else's, DevTools open) the page's own ways below
+        if (r) {
+          return { ok: false, note: "could not choose \u201c" + want.slice(0, 60) + "\u201d: " + String(r.why || "the list did not answer")
+            + (r.labels && r.labels.length ? "; its choices: " + r.labels.join(", ").slice(0, 200) : ""), changed: false };
+        }
+      }
+    }
     // The button of a sign-in or create-account form is that form's own, even when the site
     // calls it "Submit": never in a frame, and only on a page that is nothing but that form.
     const authBtn = !ctx && a.op === "click" && (authForm(v.text) || {}).button === a.index;
     if (!ctx && a.op === "click") {
       const label = await wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => "");
       if (!authBtn && SUBMIT_RE.test(String(label || "").trim())) return { ok: false, note: "submit-guard" };
+      // (2026-12-03, Tyson Foods' "Take Assessment") an assessment or test is the person's own to
+      // take: never started, answered or sent for them
+      if (ASSESS_RE.test(String(label || lineName(line) || "").trim())) {
+        return { ok: false, note: "refused: an assessment is the person's to take; report done with outcome blocked and reason needs-answers" };
+      }
       const social = socialRefused(label || lineName(line), v.text);
       if (social) return { ok: false, note: "refused: " + social };
+      // (2026-12-03, Tyson Foods: "Ticking full-time" did not stick, three times) a checkbox or a
+      // radio is pressed for real (still, under the point), and its state read back; only when
+      // the real press changed nothing does the page's own click below try
+      if (/<(checkbox|radio)\b/.test(line)) {
+        const t0 = await wc.executeJavaScript(TOGGLE_JS(a.index), true).catch(() => null);
+        if (t0 && t0.toggle && !t0.disabled) {
+          const real = await realClick(wc, a.index);
+          if (real) {
+            await delay(300);
+            const t1 = await wc.executeJavaScript(TOGGLE_JS(a.index), true).catch(() => null);
+            if (t1 && (t1.radio ? t1.on : t1.on !== t0.on)) return { ok: true, note: "", changed: true };
+          }
+        }
+      }
       if (/^\*?\[\d+\]<(option|menuitem|li|div|span)\b/.test(line) || /role=(option|menuitem)/.test(line)) {
         // (2026-11-18) An option of an open list: pressed in the page the way the engine's own
         // pick presses it, and read back from its box. A real pointer did nothing on a
@@ -2011,6 +2156,8 @@ function createAgent(deps) {
       const again = deferredOpen().filter((d) => !d.forced);
       if (again.length) await triage(wc, v, again, true);
       const open = deferredOpen();
+      // after Autofill the person answers on the page itself: the run hands back, nothing is asked here
+      if (opts.finish && open.length) return { ret: handBack((open.length === 1 ? "One question is" : open.length + " questions are") + " yours: " + open.map((d) => d.question).join("; ").slice(0, 160)) };
       if (!open.length) {
         pendingNudges.push("The questions left for the person are answered now: each has its placeholder in <left>. Fill them, then carry on.");
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "",
@@ -2114,7 +2261,7 @@ function createAgent(deps) {
           if (settled.has(d.question)) continue;
           st.guide = { next: false, wake: null };
           progress(recordId, "guide", (n === 1 ? "1 field needs you." : n + " fields need you.") + " " + (i + 1) + " of " + n,
-                   { step, guide: { i: i + 1, n, question: d.question, id } });
+                   { step, guide: Object.assign({ i: i + 1, n, question: d.question, id }, d.why ? { why: d.why, why_code: d.why_code || "" } : {}, d.suggest ? { suggest: d.suggest } : {}) });
           let lit = 0, last = null, same = 0;
           // (2026-11-27, the owner: Next "takes too long, it looks stopped") the pointer goes to the
           // next field at once, from the page as last read; the page is read again after the move
@@ -2200,9 +2347,18 @@ function createAgent(deps) {
       }
       // (2026-11-26, the owner) the person answered every field on the page: the pointer goes to
       // the site's Submit, "All done. Press Submit when you're happy" (they press it, never us)
+      // (2026-12-03, Gartner step 3 of 6: "All done. Press Submit" on a page whose button was Save and
+      // Continue) a page in the middle of the form: the run carries on and presses its own button
+      // itself, as on every page before; only the real final Submit page says "press Submit"
       if (open.length && open.every((d) => onPage.has(d.question)) && !st.stop) {
-        await js(ALL_DONE_JS);
-        progress(recordId, "guide", "All done. Press Submit when you're happy", { step, guide: { i: n, n, done: true } });
+        const bk = await js(BUTTON_KIND_JS);
+        if (bk && bk.kind === "next") {
+          progress(recordId, "running", "All answered. Carrying on with " + (bk.words || "the next page"), { step });
+        } else {
+          await js(ALL_DONE_JS);
+          const words = bk && bk.kind === "submit" && bk.words ? bk.words : "Submit";
+          progress(recordId, "guide", "All done. Press " + words + " when you're happy", { step, guide: { i: n, n, done: true } });
+        }
       }
       // Every field is answered or passed: the ask closes with what was answered and what was left.
       for (let tries = 0; !(r && r.ok) && tries < 20; tries++) {
@@ -2229,7 +2385,36 @@ function createAgent(deps) {
     }
     const hashes = [];
     const pageHashes = [];
+    // (2026-12-01, an NVIDIA application on Workday) The brain chose an option for "How Did You
+    // Hear About Us?" step after step and it never took (a nested list: the category it pressed
+    // is no answer); the repeats sent the run up its recovery ladder, which reloaded the page, and
+    // the page was filled again and again. A list the brain's pick or typing failed on FIELD_TRIES
+    // times on one page is the person's: left for them (outlined at the end, "Needs you"), and
+    // every later action on it is held, until the person answers it.
+    const fieldFails = new Map();          // page + question -> failed picks on it
+    const gaveUp = new Set();              // page + question: the person's now
+    let heldSteps = 0;                     // steps in a row that only touched those
+    // (2026-12-02, U.S. Bank's Workday: the finish typed into, opened and picked on the list the walk
+    // had just handed over, 24 steps) What the walks of a page did, shared with this run
+    // (main.js fieldMemory, guided.js): ONE try count per field across the walk and the agent, and
+    // the fields handed to the person (with their note). A handed field is never touched again.
+    const memOf = (u) => (deps.fieldMemory && recordId != null ? deps.fieldMemory(recordId, u) : null);
+    const memKey = (mem, q) => {
+      for (const k of new Set([...mem.tries.keys(), ...mem.notes.keys()])) if (sameLabel(String(k).split("|")[0], q)) return k;
+      return String(q || "").replace(/\s+/g, " ").trim().toLowerCase() + "|agent";
+    };
+    const handedNote = (u, q) => { const m = memOf(u); return m && q ? m.notes.get(memKey(m, q)) || null : null; };
+    const sharedTries = (u, q) => { const m = memOf(u); return m && q ? m.tries.get(memKey(m, q)) || 0 : 0; };
+    const addTry = (u, q) => { const m = memOf(u); if (!m || !q) return 0; const k = memKey(m, q); const n = (m.tries.get(k) || 0) + 1; m.tries.set(k, n); return n; };
+    const noteHanded = (u, q, note) => { const m = memOf(u); if (m && q) m.notes.set(memKey(m, q), note); };
+    // the person's own, on this page: handed over by the walk, or given up on by this run
+    let backHeld = 0;                      // back / reload / Previous the finish asked for and did not get
+    const radioFixes = new Set();          // questions whose radio the run corrected once (the app's own value)
+    const radioFixed = new Set();          // "question|value" the run itself set
+    const theirsHere = (u, q) => !!q && !answeredQ(q) && (gaveUp.has(pagePath(u) + "|" + String(q).toLowerCase()) || !!handedNote(u, q)
+                                                          || sharedTries(u, q) >= FIELD_TRIES);
     let failed = 0;
+    let navRetries = 0;                  // steps in a row a page change cut short (read again quietly)
     let slowFills = 0;                   // fills that ran out of time but kept their work (never a ladder try)
     let page = (S && S.page) || 1;
     let fr = null;
@@ -2244,7 +2429,25 @@ function createAgent(deps) {
       if (!keepPointer && wcNow && !wcNow.isDestroyed()) wcNow.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null);
       return res;
     };
+    // (2026-12-02) After Autofill, what is left is the person's: the run ends at once and Autofill's
+    // own end names it (main.js guideEnd: the needs line with Previous / Next / Done, the pointer
+    // on the field). Never the agent's own ask with "Skip this job", never a press on Next.
+    const handBack = async (why, keep) => {
+      // any list a step opened is closed first: the person gets the page as a person left it
+      // (never while the person is working on it: their own open list stays theirs)
+      try { if (!keep && wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
+      catch (e) { /* the hand-back goes on */ }
+      feed.close();
+      feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
+      progress(recordId, "handover", why || "This one is yours.", { reason: "needs-you", steps: history.length, finish: true });
+      return finish({ ok: false, reason: "needs-you", handed: true, steps: history.length }, true);
+    };
     const stopped = (reason, message, extra) => {
+      if (reason === "stopped" && st.stopWhy === "page-gone") {
+        feed.close();
+        dlog("the page is gone (the person moved on or submitted): the run ends quietly");
+        return finish({ ok: false, reason: "page-gone", steps: history.length });
+      }
       if (reason !== "stopped") {
         const t = reason === "needs-answers" ? "asked_person" : /no-upload|no-page|ai-unavailable|stalled/.test(reason) ? "site_error" : "other";
         logStop(t, { reason: lastEval || reason });
@@ -2381,6 +2584,47 @@ function createAgent(deps) {
       if (!batch && wcNow) armParkWatch(recordId, wcNow);
       return out;
     };
+    // (2026-12-03, Capital One) a human check: never clicked, solved or touched (the product rule), and
+    // nothing else is done while it shows (no navigation, no Apply again). One plain line naming it,
+    // the pointer on its box, then the page is watched; once it has gone the run carries on by itself.
+    // -> true (cleared: carry on), or the run's park (out of time, a quiet batch)
+    const humanCheck = async (wc, url) => {
+      let h = null;
+      try { h = await (wc.__real || wc).executeJavaScript(HUMAN_CHECK_JS, true); } catch (e) { h = null; }
+      return h && h.captcha ? h : null;
+    };
+    const humanWait = async (wc, url, h) => {
+      if (quiet || batch) return parkFor("captcha", "", { url });
+      const site = checkSite(url);
+      const line = site + " wants to check you're human. Tick the box, then I'll carry on.";
+      dlog("a human check on " + hostOf(url) + ": waiting for the person");
+      feed.push("captcha", "Your turn", "the site's human check", { state: "parked", detail: line });
+      progress(recordId, "guide", line, { human_check: true, finish: !!opts.finish });
+      const point = async (hh) => {
+        if (!hh || !(hh.x || hh.y)) return;
+        try {
+          await (wc.__real || wc).executeJavaScript(`(() => { const P = window.TailorPointer; if (!P || !P.at) return null;
+            const el = document.elementFromPoint(${hh.x}, ${hh.y}); return el ? P.at(el, "Tick this box", { now: true, stay: true }) : null; })()`, true);
+        } catch (e) { /* no pointer on this page: the line says it */ }
+      };
+      await point(h);
+      const t0 = Date.now();
+      let clear = 0;
+      while (Date.now() - t0 < HUMAN_WAIT_MS) {
+        if (st.stop) return stopped("stopped", "Stopped.");
+        if (wc.isDestroyed() || !deps.getPane()) return stopped("no-page", "The browser pane closed.");
+        await delay(HUMAN_POLL_MS);
+        const now = await humanCheck(wc, url);
+        if (now) { clear = 0; continue; }
+        if (++clear >= 2) {
+          dlog("the human check went after " + Math.round((Date.now() - t0) / 1000) + " s: carrying on");
+          progress(recordId, "running", "Thanks. Carrying on", { finish: !!opts.finish });
+          try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* as it is */ }
+          return true;
+        }
+      }
+      return parkFor("captcha", "", { url });
+    };
     const parkFor = (reason, message, extra) => park(reason === "captcha" ? "captcha" : "person",
       reason === "captcha" ? "This page has a captcha. Solve it on the page, then press Continue."
         : reason === "phone-code" ? "The site wants a code from your phone. Enter it on the page, then press Continue."
@@ -2515,9 +2759,65 @@ function createAgent(deps) {
       progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url: url || where(), signin_failed: true });
       return finish({ ok: false, reason: "sign-in", steps: history.length }, false);
     };
+    // (2026-12-03, Intuit on Avature: "I can't sign in for you", then "My Computer: this one's yours")
+    // a sign-in page that also offers a way in WITHOUT an account ("First time here? ... My Computer /
+    // Upload CV file"): with no saved sign-in for the site, that way is taken: this application's
+    // resume goes in through the page's own file box (or its button's file chooser), read back, and
+    // the run carries on to the next step. Never a sign-in or a new account here.
+    const guestTurn = async (wc, url) => {
+      if (!opts.resumePath || !deps.attachViaChooser) return null;
+      let g = null;
+      const readG = async () => { try { return await (wc.__real || wc).executeJavaScript("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", true); } catch (e) { return null; } };
+      g = await readG();
+      if (!g || !g.upload || !g.choice) return null;
+      // (2026-12-03, Intuit live: "the resume went in" 120 times, nothing attached) ONE try per page,
+      // and nothing is claimed until it is read back: the page moved on (Avature: JobApplication ->
+      // RegistrationMethods -> Register, the site parsing the resume), or a file box holds the file
+      const A = auth(hostOf(url));
+      A.guestTried = A.guestTried || new Set();
+      const key = pagePath(wc.getURL() || url);
+      if (A.guestTried.has(key)) {
+        dlog("autofill only", "the first-time path on " + key + " was tried once and did not take: handed over");
+        return handBack("First time here: press " + (g.button || "My Computer") + " and choose your resume, then press Autofill.", true);
+      }
+      A.guestTried.add(key);
+      const before = pagePath(wc.getURL() || url);
+      const took = async (ms) => {
+        for (const t0 = Date.now(); Date.now() - t0 < ms; ) {
+          if (st.stop) return "";
+          if (pagePath(wc.getURL() || "") !== before) return "moved";
+          const g2 = await readG();
+          if (g2 && g2.held) return "held";
+          await delay(400);
+        }
+        return "";
+      };
+      const attach = (fn, what) => guard(fn(), 20000, what).catch((e) => { if (e && e.stopped) throw e; return false; });
+      // the person's way: press its button; a chooser it opens gets this application's resume
+      await attach(() => deps.attachViaChooser(wc, opts.resumePath, g.button || "resume"), "chooser");
+      let how = await took(12000);
+      if (!how && g.files) {
+        await attach(() => deps.attachResume(wc, opts.resumePath), "attach");
+        how = await took(8000);
+      }
+      if (!how) {
+        dlog("autofill only", "the first-time path on " + before + " did not take the resume (nothing moved, no file held): handed over");
+        return handBack("First time here: press " + (g.button || "My Computer") + " and choose your resume, then press Autofill.", true);
+      }
+      A.guest = true;                                     // this site's sign-in is no wall for the run now
+      dlog("autofill only", "the first-time path on " + before + ": " + (how === "moved" ? "the site moved on to " + pagePath(wc.getURL() || "") : "the file box holds the resume") + " (\u201c" + (g.button || "its file box") + "\u201d)");
+      feed.push("upload", how === "moved" ? "Carrying on" : "Attached", how === "moved" ? "the first-time way, no account" : "your resume (the first-time way, no account)", { state: "done" });
+      progress(recordId, "running", how === "moved" ? "Carrying on, the first-time way" : "Attached your resume. Carrying on", { step: feed.step });
+      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(shell) the first-time path: " + (g.button || "its file box")], results: [how === "moved" ? "the page moved on" : "the file box holds the resume"] });
+      pendingNudges.push("This site offers a first-time path without an account, and the shell took it (" + (g.button || "its file box") + "). Never log in, create an account or reset a password here: carry on with the application's next step.");
+      try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* as it is */ }
+      return SIGNED_IN;
+    };
     const signinStop = async (wc, v, url) => {
       const saved = await savedTurn(wc, url);
       if (saved) return saved;
+      const guest = await guestTurn(wc, url);
+      if (guest) return guest;
       const line = autofillFirstLine(opts.company);
       const tgt = v && v.text ? (signinTarget(v.text) || buttonIndex(v.text, /^(sign ?in|log ?in) with\b/i)) : 0;
       if (tgt) await handLight(wc, tgt, "Sign in or create your account here");
@@ -2869,6 +3169,12 @@ function createAgent(deps) {
           // from the job page.
           feed.push("resume", "Finishing", "what Autofill left", { detail: opts.finishWhy || "" });
           progress(recordId, "running", "Autofill is done. Finishing the rest");
+          // the fields the walk handed to the person: left for them from the first step (never touched)
+          try {
+            const m = memOf(pane.webContents.getURL() || "");
+            const seed = m ? [...m.notes.entries()].map(([k, n]) => Object.assign({ question: String(k).split("|")[0], options: [], all_options: [], partial: false, context: "", hint: "" }, n)) : [];
+            if (seed.length) { defer(seed); pendingNudges.push(deferNudge(deferredOpen())); }
+          } catch (e) { /* no memory: the holds below still apply */ }
         } else {
           feed.push("resume", "Carrying on", "where I paused");
           progress(recordId, "running", "Thanks. Carrying on where I paused");
@@ -2985,6 +3291,14 @@ function createAgent(deps) {
           }
         }
         lastOn = url;
+        { const hc = await humanCheck(wc, url); if (hc) { const w = await humanWait(wc, url, hc); if (w === true) continue stepLoop; return w; } }
+        // (2026-12-03, Intuit on Avature) a page that only offers ways in (Avature's RegistrationMethods:
+        // Without Resume / Copy & Paste / My Computer): the resume goes in the first-time way, once
+        if (opts.finish && opts.resumePath && !(auth(hostOf(url)).guestTried && auth(hostOf(url)).guestTried.has(pagePath(url)))) {
+          const gs = await guestTurn(wc, url);
+          if (gs === SIGNED_IN) continue stepLoop;
+          if (gs) return gs;
+        }
         await ensureScripts(wc);
         const sig = (await signature(wc)) || {};
         if (sig.success) {
@@ -2994,12 +3308,12 @@ function createAgent(deps) {
           await deps.postApp("/api/autofill/applied", { url: applyUrl, page_url: url, record_id: recordId });
           return finish({ ok: true, submitted: true, steps: step });
         }
-        if (sig.blocker === "captcha") return parkFor("captcha", "", { url });
+        if (sig.blocker === "captcha") { const w = await humanWait(wc, url, await humanCheck(wc, url)); if (w === true) continue stepLoop; return w; }
         // (2026-12-01, U.S. Bank on Workday: 37 s and 8 model steps to a stop the page showed in 2)
         // Autofill only: a sign-in or create-account wall stops the run here, before the fill, the
         // site's notices or any model step look at it.
         const only = autofillOnly(hostOf(url)) || !!(await learnMail(hostOf(url))).agentOff;
-        if (only && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if (only && !auth(hostOf(url)).guest && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
 
         // 1. the deterministic engine first (not on a sign-in page: the portal account goes
         //    through the brain's placeholders, never the profile fill). At the first sign-in or
@@ -3016,7 +3330,7 @@ function createAgent(deps) {
           if (t.stop) return stopped(t.stop.reason, t.stop.message, { url });
           if (t.park) return park("terms", t.park.question, { url, ask: batch ? undefined : t.park.ask });
         }
-        if (sig.blocker === "auth") {
+        if (sig.blocker === "auth" && !auth(hostOf(url)).guest) {
           // (2026-11-19, SuccessFactors) The engine stands back on a sign-in or create-account
           // form, but its required "Country/Region of Residence" list is the person's profile
           // country, never a credential: set here, so the notice behind it can open too.
@@ -3148,7 +3462,7 @@ function createAgent(deps) {
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
         runUrls.add(url);
         curV = v;
-        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && !auth(hostOf(url)).guest && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         // (2026-11-19, iCIMS) A required upload box still empty: the application's own resume goes
         // in through the page's file box, else through its upload button's file chooser (the
         // debugger's), never as a question. Twice in vain and the run stops: a site problem.
@@ -3372,9 +3686,23 @@ function createAgent(deps) {
             curV = v;
           }
         }
+        // (2026-12-03, Mass General Brigham: "checking its answers was taking too much time") after
+        // Autofill, a Review step that only shows what was entered is the person's to read: no
+        // model step, no check of its own; it is ready to submit at once
+        if (opts.finish && !forced && !quiet) {
+          const t0 = Date.now();
+          let rv = null;
+          try { rv = await guard(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.reviewReadOnly ? window.TailorAutofill.reviewReadOnly() : null", true), 3000, "review"); }
+          catch (e) { if (e && e.stopped) throw e; rv = null; }
+          if (rv && rv.review) {
+            dlog("step " + step + " a read-only review page (" + (rv.name || rv.button || "") + "): ready, read in " + (Date.now() - t0) + "ms");
+            feed.push("check", "Checked", "the review page: nothing left to fill", { state: "done" });
+            return handOver(recordId, wc, url, opts, step, terms.accepted, v.text, terms.criticIssues || [], terms);
+          }
+        }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
         // and a dialog can open a beat after the click (never a model step on a sign-in wall).
-        if (only && !forced && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if (only && !forced && !auth(hostOf(url)).guest && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         const nudges = pendingNudges.splice(0);
         const last = hashes.slice(-LOOP_WINDOW);
         const repeats = (h) => last.filter((x) => x === h).length;
@@ -3722,6 +4050,8 @@ function createAgent(deps) {
           noAsk = { hash: pageHash, n: same };
           dlog("step " + step + " needs-answers with nothing to ask (" + same + ")", "");
           if (same >= 3) {
+            // after Autofill: the page is the person's now, said plainly (never the run's own narration)
+            if (opts.finish) return handBack("Something on this page still needs you. Check the fields the site marks, then carry on.");
             return park("person", "The application wants something on this page I could not find a question for: "
               + String(reply.evaluation || "a box the page did not name").slice(0, 160) + ".", { url, left });
           }
@@ -3919,12 +4249,17 @@ function createAgent(deps) {
         // progress, not a failed step: only a step where nothing worked counts toward the ladder.
         let stepChanged = false, submitTried = false;
         const acts = reply.actions || [];
-        if (acts.length) {
+        // (2026-12-03, Gartner: "Clicking Save" and "Filling Field of Study" were told though both
+        // were held) the step is told only when one of its actions really runs
+        let narrated = false;
+        const narrate = () => {
+          if (narrated || !acts.length) return;
+          narrated = true;
           const sp = splitSummary(reply.summary || "");
           if (sp.verb) feed.push("act", sp.verb, sp.rest);
           else feed.push("act", "Working", "on the page");
           progress(recordId, "running", lastMsg.get(fkey) || "Working", { step, filled });
-        }
+        };
         // (Section 13) The brain's plain waits are capped: MAX_WAITS in a row and the shell
         // takes over (wait for the form, reload, reopen the job).
         const onlyWaits = acts.length > 0 && acts.every((a) => a.op === "wait" || a.op === "wait_for");
@@ -3938,12 +4273,92 @@ function createAgent(deps) {
         }
         const actFails = [];
         let strategyDone = false;
+        let heldNow = 0;                     // actions on a list already left for the person
         for (const a of acts) {
           if (st.stop) return stopped("stopped", "Stopped.");
           const h = [a.op, a.index, a.sensitive ? "(secret)" : (a.text || a.option || a.direction || a.selector || "")].join("|");
           hashes.push(h);
           names.push(a.op + " " + (a.index || "") + (a.sensitive ? " (secret)" : a.text ? " " + JSON.stringify(a.text).slice(0, 40) : a.option ? " " + a.option : a.selector ? " " + a.selector.slice(0, 40) : ""));
           const before = wc.getURL() || "";
+          // (2026-12-02) a field that is the person's (handed over, or two tries spent across the walk
+          // and this run): no action of any kind reaches it, a look included; not counted as a repeat
+          {
+            const hq = a.index && !v.frameOf.has(a.index) ? fieldQuestion(v.text, a) : "";
+            if (hq && !quiet && theirsHere(url, hq)) {
+              hashes.pop();
+              heldNow++;
+              results.push("held: the person's");
+              observations.push("\u201c" + hq.slice(0, 80) + "\u201d is left for the person: "
+                + (sharedTries(url, hq) >= FIELD_TRIES || gaveUp.has(pagePath(url) + "|" + hq.toLowerCase()) ? "two picks on it did not take" : "Autofill handed it over")
+                + ". Never touch, open or read it again; fill the rest of the page and carry on.");
+              dlog("step " + step + " held (the person's): " + h);
+              continue;
+            }
+          }
+          // (2026-12-02) a box that already holds an answer is never typed into again (after a refused
+          // Save the brain retyped the names, the postal code and the phone): only when the page's own
+          // error names that field
+          if (a.op === "type" && !quiet && a.index && !v.frameOf.has(a.index)) {
+            const line = viewLine(v.text, a.index);
+            if (/^\*?\[\d+\]<(input|textarea)\b/.test(line) && /\bvalue="(?:[^"\\]|\\.)+"/.test(line) && !/type="?password/i.test(line)
+                && !errorNames(v.text, lineLabel(line))) {
+              hashes.pop();
+              results.push("held: it already holds an answer");
+              observations.push("\u201c" + lineLabel(line).slice(0, 80) + "\u201d already holds an answer: never retype a filled box unless the page's error names it.");
+              dlog("step " + step + " held (already answered): " + h);
+              continue;
+            }
+          }
+          // (2026-12-02, U.S. Bank) An answered question's radio: pressing the option it already shows
+          // is never sent; another option only to correct a value the APP itself set (once a run,
+          // read back after), never one the person set (their answer stands), unless the page's own
+          // error names the question.
+          if ((a.op === "click" || a.op === "select") && !quiet && a.index && !v.frameOf.has(a.index)) {
+            const line = viewLine(v.text, a.index);
+            const grp = /^\*?\[\d+\]<radio\b/.test(line) ? lineLabel(line) : "";
+            const lines = grp ? String(v.text).split("\n").filter((l) => /^\*?\[\d+\]<radio\b/.test(l) && lineLabel(l) === grp) : [];
+            const onLine = lines.find((l) => /\bchecked=true\b/.test(l)) || "";
+            const shown = (/option="((?:[^"\\]|\\.)*)"/.exec(onLine) || [])[1] || "";
+            const same = /\bchecked=true\b/.test(line);
+            const appSet = (() => {
+              const m = memOf(url);
+              if (!m || !m.values || !shown) return false;
+              for (const [k, val] of m.values) if (sameLabel(String(k).split("|")[0], grp)) return squash(val) === squash(shown);
+              return false;
+            })() || radioFixed.has(grp + "|" + squash(shown));
+            // (2026-12-02, U.S. Bank's saved draft held a wrong "Yes") a value nobody chose on this
+            // page (a draft, a site's guess) is corrected when the brain's answer is grounded in the
+            // person's own material; one the person clicked here stays theirs
+            const grounded = /^(profile|resume|saved_answer)$/.test(String(a.source || "")) && (!a.class || a.class === "factual");
+            let personHere = false;
+            if (onLine && !same && (appSet || grounded)) {
+              try { personHere = !!(await wc.executeJavaScript(`(() => { const T = window.TailorAutofill, el = window.TailorAgent.element(${Number(a.index)}); return !!(T && T.personChose && el && T.personChose(el)); })()`, true)); }
+              catch (e) { personHere = false; }
+            }
+            const fixing = onLine && !same && (appSet || grounded) && !personHere && !radioFixes.has(grp);
+            if (fixing) { radioFixes.add(grp); dlog("step " + step + " correcting the app's own answer on " + grp.slice(0, 40)); }
+            if (onLine && !fixing && !errorNames(v.text, grp)) {
+              hashes.pop();
+              results.push("held: it already holds an answer");
+              observations.push("\u201c" + grp.slice(0, 80) + "\u201d is already answered" + (same ? " with that choice" : " by the person")
+                + ": never press its choices again unless the page's error names it.");
+              dlog("step " + step + " held (answered radio): " + h);
+              continue;
+            }
+          }
+          // (2026-12-02, U.S. Bank: the finish went Back and forward between pages "to fix" things)
+          // Finishing after Autofill never leaves the page backwards: no back / reload tool, no
+          // press on the site's Back or Previous. Twice, and the page is handed back.
+          if (opts.finish && !quiet && (a.op === "back" || a.op === "reload"
+              || (a.op === "click" && a.index && !v.frameOf.has(a.index) && /^(back|previous|prev)( step| page)?$/i.test(lineName(viewLine(v.text, a.index)))))) {
+            hashes.pop();
+            backHeld++;
+            results.push("held: never back");
+            observations.push("Held: after Autofill you never go back a page or reload. Fix what THIS page shows, or report what the person must change (name the question and the page) and stop.");
+            dlog("step " + step + " held (no going back): " + h);
+            if (backHeld >= 2) return handBack("Before you submit, check the answers on the earlier pages yourself. I stay on this page.");
+            continue;
+          }
           // The read-only tools and the page tools (section 12): an observation, never a stop.
           if (TOOL_OPS.has(a.op)) {
             const obs = await runTool(wc, fr, v, a);
@@ -3956,17 +4371,54 @@ function createAgent(deps) {
           // (Section 14) Before a click that moves on (Next, Continue, Save): once per page, a
           // deterministic check that every required field has a value. Empty ones hold the
           // click and go back as an observation; the brain fills them or asks the person.
-          if (a.op === "click" && !v.frameOf.has(a.index) && !checkedPages.has(pageHash)) {
+          // (2026-12-02) Finishing after Autofill the check runs before EVERY such click: a required
+          // field still empty, or the person's, holds it (Save and Continue was pressed three times
+          // with "How did you hear" empty), and the person's ones end the run. Apply for me and Auto
+          // keep their rule (once a page; what is left for the person never holds it: the page
+          // decides, and the questions are asked together at the end).
+          // (2026-12-03, Mass General Brigham: the person went Back from Review to correct My
+          // Experience, and Save and Continue was pressed while they typed) a button that moves on is
+          // never pressed while the person is working on the page: their keys or presses in the
+          // last few seconds, or the caret in a box they put it in. It waits for them to stop; still
+          // busy, the page is theirs.
+          if (a.op === "click" && !v.frameOf.has(a.index) && deps.personActive && NEXT_RE.test(lineName(viewLine(v.text, a.index)))) {
+            const name = lineName(viewLine(v.text, a.index));
+            let p = await deps.personActive(wc);
+            for (let t0 = Date.now(); p && p.active && !st.stop && Date.now() - t0 < PERSON_WAIT_MS; ) {
+              await delay(PERSON_POLL_MS);
+              p = await deps.personActive(wc);
+            }
+            if (st.stop) return { ok: false, reason: "stopped" };
+            if (p && p.active) {
+              hashes.pop();
+              results.push("held: the person is working on this page");
+              dlog("step " + step + " held " + name + ": the person is working on the page (" + (p.why || "?") + ")");
+              return handBack("You're working on this page. Press " + name + " when you're ready.", true);
+            }
+          }
+          const strict = !!opts.finish && !quiet;
+          if (a.op === "click" && !v.frameOf.has(a.index) && (strict || !checkedPages.has(pageHash))) {
             const name = lineName(viewLine(v.text, a.index));
             if (NEXT_RE.test(name)) {
               checkedPages.add(pageHash);
               let chk = null;
               try { chk = await wc.executeJavaScript("window.TailorAgent.pageCheck ? window.TailorAgent.pageCheck() : null", true); }
               catch (e) { if (e && e.stopped) throw e; chk = null; }
-              // (Fill-through) What is left for the person never holds the click: the page
-              // decides whether it moves on without it.
-              const mine = chk && Array.isArray(chk.required_empty)
-                ? chk.required_empty.filter((x) => !deferredOpen().some((d) => sameLabel(d.question, String(x))) && !leftEmpty(String(x))) : [];
+              const req = chk && Array.isArray(chk.required_empty) ? chk.required_empty.map(String) : [];
+              const theirs = (x) => deferredOpen().some((d) => sameLabel(d.question, x)) || theirsHere(url, x);
+              const mine = req.filter((x) => !leftEmpty(x) && !theirs(x));
+              const persons = strict ? req.filter((x) => !leftEmpty(x) && theirs(x)) : [];
+              if (!mine.length && persons.length) {
+                hashes.pop();
+                results.push("held: the person's fields are still empty");
+                dlog("step " + step + " held " + name + ": the person's fields are empty: " + persons.join(", ").slice(0, 120));
+                // one field by name, whole words (the bar's needs line names it and Next the rest)
+                if (opts.finish) return handBack("Waiting on you for " + wordsUpTo(persons[0], 80) + (persons.length > 1 ? " and " + (persons.length - 1) + " more" : ""));
+                observations.push("Held " + name + ": " + persons.join(", ").slice(0, 160) + " must be answered by the person first. Never press " + name + " while a required field is empty.");
+                const b = await askBatch(wc, v, step, reply, url, left, "page");
+                if (b.ret) return b.ret;
+                break;
+              }
               if (mine.length) {
                 const line = "Page check before " + name + ": required fields still empty: " + mine.join(", ")
                   + (chk.errors && chk.errors.length ? ". Errors shown: " + chk.errors.join(" | ") : "") + ". Fill them (or report needs-answers if the person must), then click " + name + ".";
@@ -3990,6 +4442,15 @@ function createAgent(deps) {
           }
           // (2026-12-01, the owner) Autofill fills applications only: a click on Sign In, Create
           // Account, Forgot or Reset password, or typing into a password box, is the person's
+          if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index)) && registerAndApplyView(v.text)) {
+            // (2026-12-03, Intuit on Avature's Register) the account's password on an application page
+            // is the person's: never typed, and never a reason to stop; the rest of the page is filled
+            hashes.pop();
+            results.push("held: the password is the person's");
+            observations.push("The password and its confirmation are the person's to choose: never type them. Fill the rest of this page.");
+            dlog("step " + step + " held the password on a register-and-apply page");
+            continue;
+          }
           if (autofillOnly(hostOf(url)) && !v.frameOf.has(a.index) && authAction(a, viewLine(v.text, a.index))) {
             dlog("step " + step + " autofill only: held " + a.op + " on [" + a.index + "]");
             { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
@@ -4004,9 +4465,50 @@ function createAgent(deps) {
             dlog("step " + step + " held: forgot password, the inbox cannot read the account's email");
             break;
           }
+          const fq = listQuestion(v.text, a);
+          const fk = fq ? pagePath(url) + "|" + fq.toLowerCase() : "";
+          if (fk && (gaveUp.has(fk) || (!quiet && theirsHere(url, fq))) && !answeredQ(fq)) {
+            // never sent to the page, and never counted as a repeat (the ladder would reload it)
+            hashes.pop();
+            heldNow++;
+            results.push("held: left for the person");
+            observations.push("\u201c" + fq.slice(0, 80) + "\u201d is left for the person: two picks on it did not take. Never touch it again; fill the rest of the page and carry on.");
+            dlog("step " + step + " held (left for the person): " + h);
+            continue;
+          }
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
+          narrate();
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          // a radio the run itself chose: its own value (it may correct it once later)
+          if (a.op === "click" && r && r.ok && a.index && !v.frameOf.has(a.index)) {
+            const ln = viewLine(v.text, a.index);
+            if (/^\*?\[\d+\]<radio\b/.test(ln)) radioFixed.add(lineLabel(ln) + "|" + squash((/option="((?:[^"\\]|\\.)*)"/.exec(ln) || [])[1] || ""));
+          }
+          // (2026-12-02) a try is every pick or typing on the list that is not a pick that took (typing
+          // into its search box "works" and answers nothing), counted once for the walk and the run
+          if (fk && !(r && r.ok && a.op === "select") && !(r && r.note === "submit-guard") && !quiet) {
+            const n = Math.max((fieldFails.get(fk) || 0) + 1, addTry(url, fq));
+            fieldFails.set(fk, n);
+            if (n < FIELD_TRIES) {
+              // (2026-12-02) the second and last try must be ANOTHER way, never the same pick again
+              observations.push("The pick on \u201c" + fq.slice(0, 80) + "\u201d did not take. One more try, a DIFFERENT way: type a few words of the choice into its search box and pick from what it lists, or open its group and pick inside it. Never empty a box that holds an answer, never refill the page; after this it is the person's.");
+            }
+            if (n >= FIELD_TRIES && !gaveUp.has(fk)) {
+              gaveUp.add(fk);
+              const bare = [{ question: fq, options: [], all_options: [], partial: false, context: "", hint: "" }];
+              // after Autofill the person answers on the page: its choices are not read (that opens the list again)
+              const items = opts.finish ? bare : await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return bare; });
+              // why, and the answer the run tried (a path said with an arrow): the needs line names them
+              const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+              for (const it of items) Object.assign(it, { why: "I couldn't work this list", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
+              noteHanded(url, fq, { why: "I couldn't work this list", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
+              const fresh = defer(items);
+              if (fresh.length) sayDeferred(fresh, step);
+              pendingNudges.push(deferNudge(deferredOpen()));
+              dlog("step " + step + " left for the person after " + n + " picks that did not take: " + fq.slice(0, 60));
+            }
+          }
           if (a.op === "click" && r && r.ok) {
             // (2026-11-19) for the navigation fence (offSiteVerdict)
             lastClick = v.frameOf.has(a.index) ? "" : lineName(viewLine(v.text, a.index));
@@ -4055,13 +4557,23 @@ function createAgent(deps) {
             dlog("step " + step + " settle: " + why + " in " + (Date.now() - t0) + " ms");
             // Autofill only: the click opened a sign-in or create-account wall (Workday's Sign In
             // dialog, its Create Account page): the stop comes now, not after another step
-            if (why === "wall") { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+            if (why === "wall" && !auth(hostOf(url)).guest) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
             if (why === "navigated" || (wc.getURL() || "") !== before) { results[results.length - 1] += ", page changed"; break; }
           }
         }
+        // (2026-12-01) A step that only touched what is left for the person, three times running:
+        // the brain does not let go of it, so the person is asked now (never the ladder's reload).
+        heldSteps = acts.length && heldNow === acts.length ? heldSteps + 1 : 0;
+        if (heldSteps >= 3) {
+          heldSteps = 0;
+          history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "", actions: names, results });
+          const b = await askBatch(wc, v, step, reply, url, left, "page");
+          if (b.ret) return b.ret;
+          continue;
+        }
         // The same step on the same page a third time (even with other steps between, the way a
         // sign-in loop goes round) is no progress: the ladder, before the step budget burns.
-        if (acts.length) {
+        if (acts.length && heldNow < acts.length) {
           const key = pageHash + "|" + acts.map((a) => [a.op, a.index, a.sensitive ? "(secret)" : (a.text || a.option || "")].join(":")).join(",");
           const n = (stepSeen.get(key) || 0) + 1;
           stepSeen.set(key, n);
@@ -4099,9 +4611,30 @@ function createAgent(deps) {
         if (sig.labels && after.labels && deps.isNewPage(sig.labels, after)) page++;
         else if ((wc.getURL() || "") !== url && (after.labels || []).length) page++;
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "", actions: names, results });
+        navRetries = 0;
         } catch (e) {
           if (st.stop || (e && e.stopped)) return stopped("stopped", "Stopped.");
-          if (!(e && (e.hang || e.navigated))) throw e;
+          // a human check is why the page stopped answering or kept changing: wait for the person,
+          // never the recovery ladder (it went back and pressed Apply again)
+          if (e && (e.hang || e.navigated || navError(e))) {
+            const hc = await humanCheck(wc, wc.getURL() || "");
+            if (hc) { const w = await humanWait(wc, wc.getURL() || "", hc); if (w === true) { navRetries = 0; continue; } return w; }
+          }
+          // (2026-12-03, Capital One: the page went job -> /apply -> applyManually while a step ran,
+          // and the bubble showed "Something went wrong: Script failed to execute...") a page that
+          // changed under a step is no error: wait for it to load, read it again, carry on. Quietly,
+          // a few times in a row; only a page that keeps changing goes to the ladder.
+          if (e && !paneGoneError(e) && (e.navigated || navError(e))) {
+            navRetries++;
+            if (navRetries <= NAV_RETRIES) {
+              dlog("step " + step + " the page changed under the step (" + String(e.message || e).slice(0, 80) + "): reading it again");
+              history.push({ step, evaluation: "", memory: "", actions: ["(shell) the page changed while the step ran"], results: ["read the new page"] });
+              try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (x) { /* read it as it is */ }
+              await delay(400);
+              continue;
+            }
+          }
+          if (!(e && (e.hang || e.navigated || navError(e)))) throw e;
           // (Section 13) The pane did not answer: a hang observation, then the ladder's
           // strategies (wait for the form, reload, reopen the job). Never a frozen loop.
           dlog("step " + step + " hang:", String(e.message || e));
@@ -4124,7 +4657,9 @@ function createAgent(deps) {
         return stopped("no-page", "The browser pane closed.");
       }
       console.error("apply agent:", e && e.stack || e);
-      return stopped("error", "Something went wrong: " + String(e && e.message || e).slice(0, 100));
+      // never the engine's or Electron's own words on the bubble: a plain line (the error is in the log)
+      return stopped("error", navError(e) ? "The page changed while I was working. Press Autofill to carry on."
+                                          : "Something went wrong on this page. Press Autofill to try again.");
     }
 
     // ---- the read-only tools and the page tools, as the brain's actions (section 12) -------
@@ -4514,7 +5049,9 @@ function createAgent(deps) {
     return { ok: true, submitted: true, confirmed };
   }
 
-  function stop() { if (current) current.stop = true; if (batchOn) batchOn.stop = true; }
+  // ``why`` "page-gone" (main.js watchWork: the person moved the page on, or submitted): the run
+  // ends without a word of its own; the app is told by the shell
+  function stop(why) { if (current) { current.stop = true; current.stopWhy = why || ""; } if (batchOn) batchOn.stop = true; }
   // The bar's Next during the guided ask: on to the next field, this one stays flagged.
   function guideNext() {
     if (current && current.guide) {
@@ -4738,6 +5275,9 @@ const autofillFirstLine = (company) => "I can't sign in for you. Sign in or crea
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
 // "verify your email" page, and never the application's own form.
 function signinWall(t, url) {
+  // (2026-12-03, Intuit on Avature's Register) a register-AND-apply form (the application's own
+  // questions beside the account's password) is no wall: it is filled, its password the person's
+  if (registerAndApplyView(t)) return false;
   if (authForm(t) || isSigninView(t) || isCreateView(t)) return true;
   if (insideView(t)) return false;
   if (buttonIndex(t, /^(sign ?in|log ?in) with\b/i)) return true;
@@ -4745,6 +5285,13 @@ function signinWall(t, url) {
   try { path = new URL(String(url || "")).pathname; } catch (e) { path = ""; }
   if (/\/(login|signin|sign-in)(\/|$)/i.test(path)) return true;
   return VERIFY_RE.test(pageWords(t));
+}
+function registerAndApplyView(t) {
+  const lines = String(t || "").split("\n").filter((l) => /^\*?\[\d+\]<(input|select|textarea|combobox)\b/.test(l));
+  if (!lines.some((l) => /type=password/.test(l))) return false;
+  const own = lines.filter((l) => !/type=(password|checkbox|radio|hidden)/.test(l)
+    && !/label="[^"]*\b(e-?mail|user ?name|user id|login|password|confirm|name)\b[^"]*"/i.test(l));
+  return own.length >= 4;
 }
 // An action that is the person's on a sign-in wall: a click on Sign In, Create Account, Forgot or
 // Reset password (any "Sign in with ..."), or typing into a password box or a portal placeholder.
@@ -4819,6 +5366,44 @@ function socialRefused(label, viewText) {
 const TOOL_OPS = new Set(["read_page", "find", "inspect", "list_options", "read_errors", "screenshot", "wait_for", "back", "reload", "reopen_job"]);
 // A click that moves on to the next page: the page check runs before it, once per page.
 const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|save)$/i;
+// (2026-12-03, Capital One) what a page that changed under a call says (the old document went with
+// its scripts): the page moved on, never an error of the run
+const NAV_ERR = /script failed to execute|execution context was destroyed|cannot find context|frame was detached|inspected target navigated|navigated or closed|render frame was disposed|webframemain.*(disposed|destroyed)/i;
+// a text cut at a word, never mid-word ("…as specified in the jo")
+function wordsUpTo(t, n) {
+  const s = String(t || "").replace(/\s+/g, " ").trim();
+  if (s.length <= n) return s;
+  const cut = s.slice(0, n);
+  return cut.slice(0, Math.max(20, cut.lastIndexOf(" "))).replace(/[\s,;:.-]+$/, "") + "\u2026";
+}
+function navError(e) { return !!e && NAV_ERR.test(String((e && e.message) || e)); }
+const NAV_RETRIES = 3;
+const PERSON_WAIT_MS = Number(process.env.SJ_PERSON_WAIT_MS) || 20000;   // how long a Next waits for the person to stop working on the page
+const PERSON_POLL_MS = Number(process.env.SJ_PERSON_POLL_MS) || 1000;
+// How many failed picks on one list on one page before it is the person's (the brain's own).
+const FIELD_TRIES = 2;
+// The question of the list a select or type acts on ("" for any other action or element).
+function listQuestion(viewText, a) {
+  if (!a || (a.op !== "select" && a.op !== "type")) return "";
+  const line = String(viewText || "").split("\n").find((l) => l.replace(/^\*/, "").startsWith("[" + a.index + "]")) || "";
+  if (!/^\*?\[\d+\]<(combobox|select)\b/.test(line)) return "";
+  return lineLabel(line);
+}
+// (2026-12-02) The question of the FIELD any action aims at (a pick, typing, a click on it, a look
+// with list_options or inspect): "" when the element is not a form field.
+function fieldQuestion(viewText, a) {
+  if (!a || !a.index) return "";
+  const line = String(viewText || "").split("\n").find((l) => l.replace(/^\*/, "").startsWith("[" + a.index + "]")) || "";
+  // (2026-12-03, Amazon: the walk handed over "Are you currently or, in the past three years, have
+  // you been a direct employee of any government entity…" and the finish then clicked one of its
+  // radios) a choice of a question (radio, checkbox) is that question's field too
+  if (!/^\*?\[\d+\]<(combobox|select|input|textarea|listbox|radio|checkbox)\b/.test(line)) return "";
+  return lineLabel(line);
+}
+// A page's address without its query: one page of the form, whatever the site appends.
+function pagePath(u) {
+  try { const x = new URL(String(u || "")); return x.host + x.pathname; } catch (e) { return String(u || ""); }
+}
 // A view line's own words: a button's text, else a field's label.
 function lineName(line) {
   const m = /^\*?\[\d+\]<(?:button|a|input)[^>]*>([^<]*)</.exec(String(line || ""));
@@ -5489,6 +6074,11 @@ function askItem(it) {
   const o = { question: String(it.question || ""), options: (it.options || []).slice(0, 8), all_options: (it.all_options || it.options || []).slice(0, 40),
               partial: !!it.partial, context: String(it.context || ""), hint: String(it.hint || "") };
   if (it.say) o.say = String(it.say);
+  // (2026-12-02) a list the run handed over after two picks that did not take: why, and the
+  // answer it tried (the needs line names them: "I couldn't work this list. Please pick Job
+  // Board → LinkedIn here.")
+  if (it.why) { o.why = String(it.why).slice(0, 80); o.why_code = String(it.why_code || "").slice(0, 20); }
+  if (it.suggest) o.suggest = String(it.suggest).slice(0, 80);
   return o;
 }
 // The nudge that tells the brain to leave these empty and carry on (the engine marks the same
@@ -5553,11 +6143,12 @@ function blockedMessage(reason, left) {
   }
 }
 
-module.exports = { createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
+module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, savedSigninLine, SIGNED_IN, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
-                   DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError };
+                   DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,
+                   FIELD_TRIES, listQuestion, fieldQuestion, pagePath };
