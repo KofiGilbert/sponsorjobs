@@ -2349,6 +2349,7 @@ function createAgent(deps) {
     const theirsHere = (u, q) => !!q && !answeredQ(q) && (gaveUp.has(pagePath(u) + "|" + String(q).toLowerCase()) || !!handedNote(u, q)
                                                           || sharedTries(u, q) >= FIELD_TRIES);
     let failed = 0;
+    let navRetries = 0;                  // steps in a row a page change cut short (read again quietly)
     let slowFills = 0;                   // fills that ran out of time but kept their work (never a ladder try)
     let page = (S && S.page) || 1;
     let fr = null;
@@ -4430,9 +4431,24 @@ function createAgent(deps) {
         if (sig.labels && after.labels && deps.isNewPage(sig.labels, after)) page++;
         else if ((wc.getURL() || "") !== url && (after.labels || []).length) page++;
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "", actions: names, results });
+        navRetries = 0;
         } catch (e) {
           if (st.stop || (e && e.stopped)) return stopped("stopped", "Stopped.");
-          if (!(e && (e.hang || e.navigated))) throw e;
+          // (2026-12-03, Capital One: the page went job -> /apply -> applyManually while a step ran,
+          // and the bubble showed "Something went wrong: Script failed to execute...") a page that
+          // changed under a step is no error: wait for it to load, read it again, carry on. Quietly,
+          // a few times in a row; only a page that keeps changing goes to the ladder.
+          if (e && !paneGoneError(e) && (e.navigated || navError(e))) {
+            navRetries++;
+            if (navRetries <= NAV_RETRIES) {
+              dlog("step " + step + " the page changed under the step (" + String(e.message || e).slice(0, 80) + "): reading it again");
+              history.push({ step, evaluation: "", memory: "", actions: ["(shell) the page changed while the step ran"], results: ["read the new page"] });
+              try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (x) { /* read it as it is */ }
+              await delay(400);
+              continue;
+            }
+          }
+          if (!(e && (e.hang || e.navigated || navError(e)))) throw e;
           // (Section 13) The pane did not answer: a hang observation, then the ladder's
           // strategies (wait for the form, reload, reopen the job). Never a frozen loop.
           dlog("step " + step + " hang:", String(e.message || e));
@@ -4455,7 +4471,9 @@ function createAgent(deps) {
         return stopped("no-page", "The browser pane closed.");
       }
       console.error("apply agent:", e && e.stack || e);
-      return stopped("error", "Something went wrong: " + String(e && e.message || e).slice(0, 100));
+      // never the engine's or Electron's own words on the bubble: a plain line (the error is in the log)
+      return stopped("error", navError(e) ? "The page changed while I was working. Press Autofill to carry on."
+                                          : "Something went wrong on this page. Press Autofill to try again.");
     }
 
     // ---- the read-only tools and the page tools, as the brain's actions (section 12) -------
@@ -5152,6 +5170,11 @@ function socialRefused(label, viewText) {
 const TOOL_OPS = new Set(["read_page", "find", "inspect", "list_options", "read_errors", "screenshot", "wait_for", "back", "reload", "reopen_job"]);
 // A click that moves on to the next page: the page check runs before it, once per page.
 const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|save)$/i;
+// (2026-12-03, Capital One) what a page that changed under a call says (the old document went with
+// its scripts): the page moved on, never an error of the run
+const NAV_ERR = /script failed to execute|execution context was destroyed|cannot find context|frame was detached|inspected target navigated|navigated or closed|render frame was disposed|webframemain.*(disposed|destroyed)/i;
+function navError(e) { return !!e && NAV_ERR.test(String((e && e.message) || e)); }
+const NAV_RETRIES = 3;
 const PERSON_WAIT_MS = Number(process.env.SJ_PERSON_WAIT_MS) || 20000;   // how long a Next waits for the person to stop working on the page
 const PERSON_POLL_MS = Number(process.env.SJ_PERSON_POLL_MS) || 1000;
 // How many failed picks on one list on one page before it is the person's (the brain's own).

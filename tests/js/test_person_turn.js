@@ -55,7 +55,11 @@ function fakePane(P) {
       if (expr.includes("crossOriginFrames")) return 0;
       if (expr.includes("resumeInputOpen") || expr.includes("hasResumeUpload")) return false;
       if (expr.includes("pageShape")) return { fields: 2, buttons: 1, skeleton: false, words: 80 };
-      if (expr.includes("TailorAgent.view(")) return { text: "URL: " + URL0 + "\n" + view() };
+      if (expr.includes("TailorAgent.view(")) {
+        // (Capital One) the page navigates while a step reads it: Electron's own rejection
+        if (P.navThrow && ++P.views === P.navThrow) throw new Error("Script failed to execute, this normally means an error was thrown. Check the renderer console for the error.");
+        return { text: "URL: " + URL0 + "\n" + view() };
+      }
       if (expr.includes("TailorAutofill.leftover()")) return [];
       if (expr.includes("personChose")) return false;
       if (expr.includes("pageCheck")) return { required_empty: [], errors: [] };
@@ -180,6 +184,16 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(!s.P.acts.some((a) => a.index === 43), "the handed question's radio was never clicked " + JSON.stringify(s.P.acts));
     const obs = steps(s).map(([, b]) => b).flatMap((b) => b.observations || []);
     assert(obs.some((o) => /is left for the person/.test(o)), "the brain was told it is the person's");
+  }
+
+  // ---- 3c. a page that changes under a step: read again and carry on, never an error line ------------
+  {
+    const s = setup((P) => (P.saves ? READY : ok([{ op: "click", index: 9 }])), { navThrow: 2, views: 0 });
+    const r = await runFinish(s);
+    const said = s.progress.map((x) => String(x.message || "")).join(" | ");
+    assert(!/Script failed|Something went wrong|renderer console/i.test(said), "no raw error on the bubble: " + said);
+    assert(!(r && r.reason === "error"), "the run did not stop on it " + JSON.stringify(r));
+    assert(s.P.views >= 3 && steps(s).length >= 1, "it read the page again and carried on (" + s.P.views + " reads)");
   }
 
   // ---- 4. the page is gone: the run ends without a word of its own -----------------------------------
