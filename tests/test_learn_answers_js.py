@@ -28,6 +28,14 @@ def test_the_person_s_answers_are_noted_on_the_page_and_saved_by_the_shell():
     assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-2000:] + out.stderr[-2000:]
 
 
+@browser
+def test_workday_select_button_answers_are_learned_on_save_and_continue():
+    env = dict(os.environ, SJ_PLAYWRIGHT_DIR=str(_playwright_dir()))
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_learn_listbutton.js")], capture_output=True,
+                         text=True, timeout=240, env=env)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout[-2000:] + out.stderr[-2000:]
+
+
 def test_the_shell_holds_the_page_while_the_app_fills_and_says_nothing():
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     run = main[main.index("async function runAutoApplyOnPane("):main.index("// ------------------------------------------------------------- the email-first step")]

@@ -413,3 +413,26 @@ def test_a_repeating_sections_entry_is_never_one_answer(st):
     ]
     got = L.learn(lib, items, url=URL, company="Acme")
     assert [x["question"] for x in got] == ["What is your favorite programming language?"]
+
+
+
+def test_a_workday_select_button_answer_at_one_employer_is_reused_at_the_next(app):
+    # (2026-12-03, Capital One: the second job asked every question of the first again)
+    A, c = app
+    co1, co2 = _rec(A, "Capital One"), _rec(A, "Gartner")
+    q_basic = "Do you meet all of the Basic Qualifications for this role as specified in the job posting?"
+    q_rel = "Do you have any close or intimate personal relationships with a Capital One employee?"
+    got = c.post("/api/answers/learn", json={"url": "https://capitalone.wd12.example-ats.com/en-US/Capital_One/job/x/apply",
+                                               "step": "Application Questions", "record_id": co1, "items": [
+        {"question": q_basic, "kind": "listbutton", "options": ["Yes", "No"], "value": "Yes"},
+        {"question": q_rel, "kind": "listbutton", "options": ["Yes", "No"], "value": "No"},
+    ]}, headers=H).get_json()
+    assert got["learned"] == 2
+    qs = {r["question"] for r in _lib_rows(A)}
+    assert not any("Capital One" in q for q in qs)             # the employer is a placeholder
+    r = _plan_for(c, co2, [
+        {"ref": "b", "label": q_basic, "type": "select", "options": ["Yes", "No"], "required": True},
+        {"ref": "r", "label": "Do you have any close or intimate personal relationships with a Gartner employee?",
+         "type": "select", "options": ["Yes", "No"], "required": True},
+    ], url="https://gartner.wd5.example-ats.com/en-US/EXT/job/y/apply")
+    assert {o["ref"]: o["text"] for o in r["ops"]} == {"b": "Yes", "r": "No"}, r

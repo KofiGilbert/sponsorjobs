@@ -5528,7 +5528,12 @@ function qsaSafe(sel, root) {
     if (inPopupList(el)) return null;            // a choice inside an open list: its box is the unit
     let kind, rep = el;
     const tg = tagOf(el), type = String(el.type || "").toLowerCase();
-    if (tg === "INPUT" && type === "radio") {
+    // (2026-12-03, Capital One / Gartner / Mass General Brigham on Workday: none of the person's answers
+    // to a select button ("Select One" -> "Yes") were learned: a button was refused as a button) a
+    // Workday select button is a list: its answer is the words it shows
+    if (learnListButton(el)) {
+      kind = "listbutton";
+    } else if (tg === "INPUT" && type === "radio") {
       const root = rootOf(el);
       const peers = el.name ? qsaSafe("input[type='radio']", root).filter((r) => r.name === el.name) : [el];
       rep = peers[0] || el; kind = "radio";
@@ -5548,9 +5553,18 @@ function qsaSafe(sel, root) {
     if (!key) { key = "u" + (++_learnSeq); _learnUnitOf.set(rep, key); }
     return { key, el: rep, kind, control: el };
   }
+  function learnListButton(el) {
+    return !!el && tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "");
+  }
+  // a select button's answer: the words it shows, never its placeholder ("Select One")
+  function learnButtonWords(el) {
+    const t = cleanText(String(el.innerText || el.textContent || "").replace(/\s+/g, " "));
+    return !t || isPlaceholderText(t) || /^select( one)?$/i.test(t) ? "" : t;
+  }
   function learnValue(u) {
     const el = u.el;
     try {
+      if (u.kind === "listbutton") return learnButtonWords(el);
       if (u.kind === "radio") {
         const root = rootOf(el);
         const on = (el.name ? qsaSafe("input[type='radio']", root).filter((r) => r.name === el.name) : [el]).find((r) => r.checked);
@@ -5589,6 +5603,12 @@ function qsaSafe(sel, root) {
       if (u.kind === "radio" || u.kind === "checkboxes") q = groupQuestionText(el);
       else if (u.kind === "aria-radio") q = widgetQuestion(el);
       else if (u.kind === "combobox") q = widgetLabel(el);
+      else if (u.kind === "listbutton") {
+        // its field's own label (Workday: the formField's label; the button's aria-label holds its value too)
+        const box = el.closest("[data-automation-id^='formField']") || el.parentElement;
+        const lab = box ? box.querySelector("label, legend, [data-automation-id='promptLabel'], [id$='-label']") : null;
+        q = (lab && (lab.innerText || lab.textContent)) || rawLabel(el) || String(el.getAttribute("aria-label") || "").split(/\s+select one\b|\s+required\b/i)[0];
+      }
       else q = cleanLabel(rawLabel(el) || el.getAttribute("aria-label") || "");
     } catch (e) { q = ""; }
     return cleanText(cleanLabel(q)).replace(/[\s*✱:]+$/, "").slice(0, 300);
@@ -5600,6 +5620,14 @@ function qsaSafe(sel, root) {
       if (u.kind === "radio") return qsaSafe("input[type='radio']", rootOf(el)).filter((r) => el.name ? r.name === el.name : r === el).map((r) => cleanText(radioOptionText(r))).filter(Boolean).slice(0, 40);
       if (u.kind === "aria-radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).map(rawText).filter(Boolean).slice(0, 40);
       if (u.kind === "checkboxes") return checkboxGroup(el).map((c) => { const l = checkboxLabel(c, rawLabel(c)); return cleanText(l.includes(": ") ? l.slice(l.lastIndexOf(": ") + 2) : l); }).filter(Boolean).slice(0, 40);
+      if (u.kind === "listbutton") {
+        // its own list (aria-controls) while it is open; else what was seen open before
+        const id = el.getAttribute("aria-controls");
+        const list = id ? (el.getRootNode && el.getRootNode().getElementById ? el.getRootNode().getElementById(id) : document.getElementById(id)) : null;
+        const open = list ? qsaSafe("[role='option']", list).map((o) => cleanText(o.innerText || o.textContent || "")).filter((t) => t && !isPlaceholderText(t)) : [];
+        if (open.length) _comboOptions.set(el, open);
+        return (open.length ? open : (_comboOptions.get(el) || [])).slice(0, 40);
+      }
       if (u.kind === "combobox") {
         const open = optionsFor(el).map((o) => cleanText(o.textContent || o.getAttribute("aria-label") || ""));
         return (open.length ? open : (_comboOptions.get(el) || [])).filter((t) => t && !isPlaceholderText(t)).slice(0, 40);
@@ -5611,7 +5639,7 @@ function qsaSafe(sel, root) {
   function learnRefused(u, question) {
     const el = u.control || u.el;
     const type = String(el.type || "").toLowerCase();
-    if (/^(password|file|hidden|submit|button|reset|image|search)$/.test(type)) return true;
+    if (u.kind !== "listbutton" && /^(password|file|hidden|submit|button|reset|image|search)$/.test(type)) return true;
     if (LEARN_NEVER_AC.test(String(el.getAttribute("autocomplete") || ""))) return true;
     if (LEARN_NEVER.test(question) || LEARN_NEVER.test(String(el.name || "") + " " + String(el.id || "") + " " + String(el.getAttribute("placeholder") || ""))) return true;
     try { if (siteSearch(el) || honeypot(el)) return true; } catch (e) { /* fine */ }
@@ -5642,7 +5670,7 @@ function qsaSafe(sel, root) {
       rec = { key: u.key, el: u.el, control: u.control, kind: u.kind, question, base: learnValue(u), app: "", options: [], at: Date.now() };
       _learnUnits.set(u.key, rec);
     }
-    if (u.kind === "combobox") _learnLastCombo = rec;
+    if (u.kind === "combobox" || u.kind === "listbutton") _learnLastCombo = rec;
     const opts = learnOptions(rec);
     if (opts.length) rec.options = opts;
     return rec;
@@ -5667,7 +5695,7 @@ function qsaSafe(sel, root) {
       const v = learnValue(rec);
       const app = _learnAppVals.has(rec.key) ? _learnAppVals.get(rec.key) : "";
       if (!v || v === rec.base || (app && v === app)) continue;
-      if (rec.kind !== "combobox" || !rec.options.length) { const o = learnOptions(rec); if (o.length) rec.options = o; }
+      if ((rec.kind !== "combobox" && rec.kind !== "listbutton") || !rec.options.length) { const o = learnOptions(rec); if (o.length) rec.options = o; }
       out.push({ question: rec.question, kind: rec.kind, options: rec.options.slice(0, 40), value: v.slice(0, 4000), was: app && app !== v ? app.slice(0, 4000) : "" });
     }
     return out.slice(0, 60);
