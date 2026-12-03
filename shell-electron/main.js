@@ -1209,6 +1209,55 @@ async function typeKeyOps(wc, keys, capMs) {
   catch (e) { if (debugLine) debugLine("typeKeyOps: " + String(e && e.message || e)); return none; }
   finally { release(); }
 }
+// (2026-12-02, U.S. Bank's Workday: the walk's typing showed in the boxes, but the site's own state
+// never heard it: "The field First Name is required and must have a value") The walk types a text
+// box with REAL keys, the way a person does and the site's framework hears: the box focused and its
+// text selected, Backspace, each character as a key (paced so it reads as typing), then the box is
+// left. true when the box then holds the text; null when real keys are not possible (the debugger
+// is taken): the walk then uses the page's own way.
+async function typeReal(wc, ref, text, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  const dbg = wc.debugger;
+  const send = (m, p) => dbg.sendCommand(m, p);
+  const alive = () => !wc.isDestroyed() && (!o || !o.alive || o.alive());
+  const R = JSON.stringify(ref);
+  try {
+    // the page must take itself for focused BEFORE the box is focused: an unfocused page gets no
+    // focus or blur events and a real key does not reach its box (focus_emulation.js, measured)
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const ready = await wc.executeJavaScript(`window.TailorAutofill.readyBox ? window.TailorAutofill.readyBox(${R}) : { ok: false }`, true);
+    if (!ready || !ready.ok || !alive()) return null;
+    const mod = process.platform === "darwin" ? 4 : 2;
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", modifiers: mod, commands: ["selectAll"] });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "a", code: "KeyA", modifiers: mod });
+    await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    const per = Math.max(0, Math.min(120, Number(o && o.perChar) || 0)), burst = Number(o && o.burst) || 14;
+    const chars = Array.from(String(text));
+    // each character a key, the first ones paced so it reads as typing; a long answer's rest (and
+    // anything from its first line break on) goes in as one piece of typed text, so a field never
+    // takes longer than a few seconds
+    let i = 0;
+    for (; i < chars.length && i < TYPE_KEYS_MAX; i++) {
+      const ch = chars[i];
+      if (ch === "\n" || ch === "\r" || ch === "\t") break;
+      if (!alive()) return null;                     // a newer fill has the page: not one key more
+      await send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch });
+      await send("Input.dispatchKeyEvent", { type: "keyUp", key: ch });
+      if (per && i < burst) await new Promise((r) => setTimeout(r, per));
+    }
+    if (i < chars.length) {
+      if (!alive()) return null;
+      await send("Input.insertText", { text: chars.slice(i).join("") });
+    }
+    if (!alive()) return null;
+    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R})`, true);
+    return String(now || "") === String(text);
+  } catch (e) { return null; }
+  finally { release(); }
+}
+const TYPE_KEYS_MAX = 120;             // characters sent as single keys before the rest goes in whole
 async function searchPicks(wc, ops, capMs) {
   const none = { picked: 0, fields: 0, left_open: 0, trouble: [], timed_out: false, dead: false, ms: 0 };
   if (!ops || !ops.length) return none;
@@ -1300,18 +1349,32 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
   let step = "";
-  try { step = String((await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", true), 1500)) || ""); }
-  catch (e) { step = ""; }
-  if (typeof step !== "string") step = "";
+  try {
+    const got = await fillKeys.capped(wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.pageName ? window.TailorAutofill.pageName() : ''", true), 1500);
+    step = typeof got === "string" ? got : "";      // (a page that did not answer in time: no step name)
+  } catch (e) { step = ""; }
   _pageStep.set(pkey, step);
   const seen = walkSeen(pkey + "|" + step);
-  return guided.walk({
+  // (2026-12-02, U.S. Bank's Workday) The page takes itself for focused for the whole walk (the
+  // debugger held, focus_emulation.js): an unfocused page gets no focus or blur events, so a form
+  // that takes a box's value when it is left never took what the walk put in. The same as a walk
+  // of a page with frames another origin serves already had (their session holds the debugger).
+  const releaseDbg = acquireDebugger(wc);
+  if (releaseDbg) {
+    try { await fillKeys.capped(wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true }), 1500); }
+    catch (e) { /* the walk goes on; real keys enable it again themselves */ }
+  }
+  try {
+  return await guided.walk({
     js: (e, ms) => fillKeys.capped(wc.executeJavaScript(e, true), ms || 15000),
     frames: walkFrames || [],
     walked: seen.walked,
     tries: seen.tries,
     notes: seen.notes,
     values: seen.values,
+    // a text box typed with real keys (typeReal); null when they are not possible: the page's own way
+    type: (ref, text, o) => fillKeys.capped(typeReal(wc, ref, text, Object.assign({}, o, { alive: () => run === _walkRun })), 12000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
     page,
     // one line per field with its tries' times (never a value), for live checks of the walk's pace
     debug: (line) => console.log("[walk] " + line),
@@ -1345,6 +1408,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     },
     say: (t) => { if (run === _walkRun) say(t); },
   });
+  } finally { if (releaseDbg) releaseDbg(); }
 }
 
 // ---- (2026-11-26) The walk inside frames another origin serves (iCIMS and similar) -------------
@@ -1917,9 +1981,13 @@ async function typeEmailStep(wc, recordId, es) {
   if (es.filled) return true;
   await pointerOn(wc);
   const ref = JSON.stringify(es.ref);
-  return !!(await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
-    if (T.walkTo) await T.walkTo(${ref}); if (T.pointAt) T.pointAt(${ref}, "Filling: Email");
-    return T.typeVisibly(${ref}, ${JSON.stringify(email)}); })()`, true).catch(() => false));
+  await wc.executeJavaScript(`(async () => { const T = window.TailorAutofill;
+    if (T.walkTo) await T.walkTo(${ref}); if (T.pointAt) T.pointAt(${ref}, "Filling: Email"); return true; })()`, true).catch(() => false);
+  // (2026-12-02) with real keys first, the way the site's framework hears (typeReal); the page's
+  // own typing when they are not possible
+  const real = await fillKeys.capped(typeReal(wc, es.ref, email, { perChar: 40 }), 10000);
+  if (real === true) return true;
+  return !!(await wc.executeJavaScript(`window.TailorAutofill.typeVisibly(${ref}, ${JSON.stringify(email)})`, true).catch(() => false));
 }
 // The person's answer to the ask: kept for this site; Yes types the email now.
 ipcMain.handle("assist:email-step", async (_e, choice, recordId) => {
@@ -2279,13 +2347,14 @@ async function finishAfterAutofill(o, r) {
   } catch (e) { invalid = 0; }
   // what the walks handed over: the report's, and the page's memory (the same page, any walk)
   const handed = [...new Set(((r && r.handed) || []).concat(handedOn(o.recordId, wc.getURL() || o.url || "")))];
-  // a step of a form this run already walked (its memory exists), or one the site names as a step
+  // a step of the form: one whose fields a walk already filled or handed over (its memory holds
+  // them), or one the site names as a step. A job or overview page a walk found nothing on is not.
   let onForm = false;
   try {
     const u = wc.getURL() || o.url || "";
-    onForm = _pageStep.has(finishRules.planKey(o.recordId, u))
-      || !!(await fillKeys.capped(wc.executeJavaScript("!!(window.TailorAutofill && window.TailorAutofill.pageName && window.TailorAutofill.pageName())", true), 1500));
-    if (typeof onForm !== "boolean") onForm = false;
+    const m = _walkSeen.get(memKeyOf(o.recordId, u));
+    onForm = !!(m && (m.walked.size || m.values.size || m.notes.size || m.tries.size))
+      || (await fillKeys.capped(wc.executeJavaScript("!!(window.TailorAutofill && window.TailorAutofill.pageName && window.TailorAutofill.pageName())", true), 1500)) === true;
   } catch (e) { onForm = false; }
   const d = finishRules.needsFinish(r, { invalid, handed, onForm });
   console.log("[finish] " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page) }));

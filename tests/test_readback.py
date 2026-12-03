@@ -176,3 +176,20 @@ def test_the_profiles_answer_on_a_list_whose_choices_were_not_read():
 @pytest.mark.parametrize("label", ["Country Phone Code", "Phone country code", "Dialing code", "Phone Extension"])
 def test_a_phone_code_box_never_gets_the_number(label):
     assert planner.contact_key(label) != "phone"
+
+
+def test_the_walk_types_text_with_real_keys_in_the_shell():
+    """(2026-12-02, U.S. Bank's Workday: the boxes showed the text, the site said "required")"""
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    i = main.index("async function typeReal(wc, ref, text, o) {")
+    body = main[i:main.index("const TYPE_KEYS_MAX", i)]
+    assert "acquireDebugger(wc)" in body and '"Input.dispatchKeyEvent"' in body and "readyBox" in body and "doneBox" in body
+    # the page is told it is focused BEFORE the box is focused (an unfocused page gets no focus or
+    # blur events, and a real key does not reach its box)
+    assert body.index('"Emulation.setFocusEmulationEnabled"') < body.index("readyBox")
+    assert '"Input.insertText"' in body and "if (!alive()) return null;" in body         # long answers; a superseded run stops
+    assert "typeReal(wc, ref, text, Object.assign({}, o, { alive: () => run === _walkRun }))" in main
+    # the whole walk runs with the page taking itself for focused, and always lets go of it
+    j = main.index("async function guidedWalk(")
+    walk = main[j:main.index("\n}\n", j)]
+    assert "const releaseDbg = acquireDebugger(wc);" in walk and "} finally { if (releaseDbg) releaseDbg(); }" in walk

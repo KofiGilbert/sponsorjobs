@@ -3499,6 +3499,7 @@ function qsaSafe(sel, root) {
     if (!el) return { ok: false, why: "gone" };
     // (2026-12-02, U.S. Bank: the list ways opened a radio group by clicking its FIRST option, "Yes")
     // a radio group or a box: its own way, never a list's
+    if (isTickBox(el) && !groupOf(ref).length) return boxAnotherWay(ref, text);
     if (groupOf(ref).length || (tagOf(el) === "INPUT" && /^(radio|checkbox)$/i.test(el.type || ""))) return radioAnotherWay(ref, text, opts);
     if (!isWidgetInput(el) && el.getAttribute("role") !== "combobox" && !el.getAttribute("data-tailor-widget")) return { ok: false, why: "not-a-list" };
     if (refHolds(ref)) return { ok: true, how: "held" };
@@ -3532,6 +3533,25 @@ function qsaSafe(sel, root) {
     try { await closeCombo(el); } catch (e) { /* fine */ }
     if (r.ok || refHolds(ref)) { markFilled(controlOf(el)); return Object.assign({ how: "keys" }, r, { ok: true }); }
     return r;
+  }
+  // A tick box's second way: pressed the way a person's pointer presses it (its label, else the box
+  // itself), then read back. Only ever ticked for a yes; never un-ticked.
+  async function boxAnotherWay(ref, text) {
+    const el = elByRef(ref);
+    if (!el) return { ok: false, why: "gone" };
+    if (!AFFIRM_RE.test(String(text || "").trim())) return { ok: readAnswer(ref) === "", how: "left" };
+    if (readAnswer(ref) === "Yes") return { ok: true, how: "held" };
+    if (preferredBox(el, "")) return { ok: false, why: "never-ticked" };
+    const lab = tagOf(el) === "INPUT" ? ((el.id && labelFor(el)) || (el.closest && el.closest("label")) || null) : null;
+    press(lab || el);
+    for (let i = 0; i < 10 && readAnswer(ref) !== "Yes"; i++) await sleep(STEP_MS);
+    if (readAnswer(ref) !== "Yes" && !lab) {
+      try { if (el.focus) el.focus(); } catch (e) { /* fine */ }
+      fire(el, "keydown", { key: " ", code: "Space", keyCode: 32, which: 32 }); fire(el, "keyup", { key: " ", code: "Space", keyCode: 32, which: 32 });
+      await sleep(STEP_MS * 2);
+    }
+    if (readAnswer(ref) === "Yes") { markFilled(el); return { ok: true, how: "label" }; }
+    return { ok: false, why: "did-not-stick" };
   }
   // A radio group's options (native ones by the form read's tag, ARIA ones too).
   function groupOf(ref) { return qsaDeep(`[data-tailor-group="${CSS.escape(String(ref))}"]`); }
@@ -3567,6 +3587,13 @@ function qsaSafe(sel, root) {
   // meant. A try counts only when they say the same; a wrong answer is undone, never left.
   // The field's answer now: a radio group's chosen option, a list's chosen pill(s) or shown choice,
   // a select's chosen words, a box's text ("" when it holds none).
+  // A tick box: a native checkbox, or an ARIA one (role checkbox / switch).
+  function isTickBox(el) {
+    if (!el) return false;
+    if (tagOf(el) === "INPUT") return /^checkbox$/i.test(el.type || "");
+    return /^(checkbox|switch)$/i.test(el.getAttribute("role") || "") || el.getAttribute("data-tailor-widget") === "checkbox";
+  }
+  const AFFIRM_RE = /^(yes|true|1|checked|on)$/i;
   function readAnswer(ref) {
     const el = elByRef(ref);
     if (!el) return "";
@@ -3574,6 +3601,8 @@ function qsaSafe(sel, root) {
     if (g.length) { const on = g.find(radioOn); return on ? radioWords(on) : ""; }
     if (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || "")) return el.checked ? radioOptionText(el) : "";
     if (tagOf(el) === "INPUT" && /^checkbox$/i.test(el.type || "")) return el.checked ? "Yes" : "";
+    // an ARIA tick box or switch: ticked or not (never its label's words, which read as "answered")
+    if (isTickBox(el)) return el.getAttribute("aria-checked") === "true" ? "Yes" : "";
     if (tagOf(el) === "SELECT") {
       const o = el.options[el.selectedIndex];
       return o && o.value !== "" && !isPlaceholderText(o.text) ? cleanText(o.text || "") : "";
@@ -3615,6 +3644,8 @@ function qsaSafe(sel, root) {
     const el = elByRef(ref);
     const actual = readAnswer(ref);
     const want = String(intended == null ? "" : intended).trim();
+    // a tick box: ticked for a yes, left unticked for anything else
+    if (isTickBox(el)) return { ok: AFFIRM_RE.test(want) ? actual === "Yes" : actual === "", actual };
     if (!actual || !want) return { ok: false, actual };
     const parts = splitPath(want);
     const leaf = parts.length >= 2 ? parts[parts.length - 1] : want;
@@ -3649,7 +3680,8 @@ function qsaSafe(sel, root) {
   function setText(ref, text) {
     const el = elByRef(ref);
     if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return false;
-    try { setNativeValue(el, String(text == null ? "" : text)); } catch (e) { return false; }
+    try { el.focus({ preventScroll: true }); } catch (e) { /* fine */ }
+    try { heardSet(el, String(text == null ? "" : text), String(text == null ? "" : text)); leaveBox(el); } catch (e) { return false; }
     if (text) markFilled(el);
     return String(el.value || "") === String(text == null ? "" : text) || textMatches(ref, text);
   }
@@ -3659,6 +3691,7 @@ function qsaSafe(sel, root) {
   async function undoAnswer(ref, intended) {
     const el = elByRef(ref);
     if (!el) return { state: "stuck", actual: "" };
+    if (isTickBox(el)) return { state: answerMatches(ref, intended).ok ? "fixed" : "stuck", actual: readAnswer(ref) };   // never un-ticked here
     const g = groupOf(ref);
     if (g.length || (tagOf(el) === "INPUT" && /^radio$/i.test(el.type || ""))) {
       const fix = await radioAnotherWay(ref, intended);
@@ -5579,9 +5612,61 @@ function qsaSafe(sel, root) {
     const burst = Math.max(0, Math.min(t.length, Number(o && o.burst) || 14));
     try { if (el.focus) el.focus(); } catch (e) { /* fine */ }
 
-    for (let i = 1; i <= burst; i++) { setNativeValue(el, t.slice(0, i)); await plainSleep(per); }
-    setNativeValue(el, t);
+    for (let i = 1; i <= burst; i++) { heardSet(el, t.slice(0, i), t.slice(i - 1, i)); await plainSleep(per); }
+    heardSet(el, t, t.slice(burst));
+    leaveBox(el);
     return String(el.value || "") === t;
+  }
+  // (2026-12-02, U.S. Bank's Workday: the boxes showed the text but the site's own state said
+  // "required and must have a value") A value set the way the site's framework hears it: the native
+  // setter, then an InputEvent that says text was inserted, then change; and the box LEFT (blur,
+  // focusout), which is when such forms take and check a value.
+  function heardSet(el, value, data) {
+    const proto = tagOf(el) === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    try { Object.getOwnPropertyDescriptor(proto, "value").set.call(el, value); } catch (e) { el.value = value; }
+    let ev;
+    try { ev = new InputEvent("input", { bubbles: true, composed: true, inputType: value ? "insertText" : "deleteContentBackward", data: data || null }); }
+    catch (e) { ev = new Event("input", { bubbles: true }); }
+    el.dispatchEvent(ev);
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function leaveBox(el) {
+    let heard = false;
+    const on = () => { heard = true; };
+    try { el.addEventListener("blur", on); } catch (e) { /* fine */ }
+    try { if (el.blur) el.blur(); } catch (e) { /* fine */ }
+    try { el.removeEventListener("blur", on); } catch (e) { /* fine */ }
+    // a page that is not the focused one fires no blur of its own (Chromium sends focus events
+    // only to a focused page): said by hand then, once, so the form still takes and checks the box
+    if (!heard) { try { el.dispatchEvent(new FocusEvent("blur", { bubbles: false })); el.dispatchEvent(new FocusEvent("focusout", { bubbles: true })); } catch (e) { /* fine */ } }
+  }
+  // Prepare a box for real keys (the shell types them, main.js typeReal): in sight, focused, its
+  // text selected. {ok, x, y}: the box's middle, for the click.
+  function readyBox(ref) {
+    const el = elByRef(ref);
+    if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return { ok: false };
+    if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio|file|hidden)$/i.test(el.type || "")) return { ok: false };
+    // only a box that takes a stream of keys: a date, time, number, colour or range box takes its
+    // value whole (the page's own way), a password is never typed here
+    if (tagOf(el) === "INPUT" && !/^(text|email|tel|url|search|)$/i.test(el.getAttribute("type") || "")) return { ok: false };
+    if (el.disabled || el.readOnly) return { ok: false };
+    try { el.focus({ preventScroll: true }); if (el.select) el.select(); } catch (e) { /* fine */ }
+    const b = el.getBoundingClientRect();
+    return { ok: deepActive() === el, x: b.left + Math.min(b.width / 2, 40), y: b.top + b.height / 2 };
+  }
+  // After the keys: the box is left, and what it holds comes back.
+  function doneBox(ref) {
+    const el = elByRef(ref);
+    if (!el) return "";
+    leaveBox(el);
+    if (String(el.value || "").trim()) markFilled(el);
+    return String(el.value || "");
+  }
+  // Did the SITE take the text (after the box was left)? Not marked invalid, no error tied to it.
+  function siteAccepts(ref) {
+    const el = elByRef(ref);
+    if (!el) return false;
+    try { return !errorTied(el); } catch (e) { return el.getAttribute("aria-invalid") !== "true"; }
   }
   /** Close every dropdown left open on the page (a react-select menu, a listbox), whoever opened
    * it, and let go of the keyboard: the page is left tidy. Returns how many were open. */
@@ -6157,7 +6242,8 @@ function qsaSafe(sel, root) {
         }
         if (isWidgetInput(el) || el.getAttribute("role") === "combobox") continue;
         if (tagOf(el) === "INPUT" && /^(file|checkbox|radio|hidden|submit|button)$/i.test(el.type || "")) continue;
-        if ("value" in el && String(el.value || "")) { setNativeValue(el, ""); n++; }
+        // the way the site's framework hears (never left: a form would flash "required" on each box)
+        if ("value" in el && String(el.value || "")) { heardSet(el, "", ""); n++; }
       } catch (e) { /* left as it is */ }
     }
     return n;
@@ -6608,6 +6694,6 @@ function qsaSafe(sel, root) {
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
-    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy,
+    readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
   };
 })();

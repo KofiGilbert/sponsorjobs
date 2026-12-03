@@ -352,6 +352,108 @@ test("a pre-filled list is corrected only with an answer it can hold (never a ph
   await p.close();
 });
 
+// ---- a framework that only hears real input (U.S. Bank's Workday: the boxes showed the text, the
+// site said "required and must have a value") ----------------------------------------------------
+const STATEFUL = `<form><div><label for="fn">First Name</label><input id="fn" aria-required="true"></div>
+  <div><label for="ln">Last Name</label><input id="ln" aria-required="true"></div>
+  <button type="button" id="save">Save and Continue</button><div id="errs"></div></form>
+  <script>
+    // the form's own state: only a TRUSTED input event reaches it (a script's value is ignored and
+    // put back from state on the next real event); a box is checked when it is left
+    const state = { fn: "", ln: "" };
+    for (const id of ["fn", "ln"]) {
+      const el = document.getElementById(id);
+      el.addEventListener("input", (e) => { if (e.isTrusted) state[id] = el.value; });
+      el.addEventListener("blur", () => { el.setAttribute("aria-invalid", state[id] ? "false" : "true"); });
+    }
+    document.getElementById("save").addEventListener("click", () => {
+      document.getElementById("errs").textContent = Object.keys(state).filter((k) => !state[k]).map((k) => "Error: " + k + " is required and must have a value").join("; ");
+    });
+    window.fxState = () => Object.assign({}, state);
+  </script>`;
+
+test("a form that only hears real keys: the walk's real typing fills its STATE and its Save passes", async () => {
+  const p = await browser.newPage();
+  await p.setContent(STATEFUL);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  // the shell's typeReal, with this browser's own real keys (main.js does the same over CDP)
+  const type = async (ref, text) => {
+    const r = await p.evaluate((x) => window.TailorAutofill.readyBox(x), ref);
+    if (!r || !r.ok) return null;
+    await p.keyboard.press("ControlOrMeta+a"); await p.keyboard.press("Backspace");
+    await p.keyboard.type(text);
+    return (await p.evaluate((x) => window.TailorAutofill.doneBox(x), ref)) === text;
+  };
+  const out = await guided.walk({ js, type, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: /First/.test(f.label) ? "Avery" : "Example" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  eq(await p.evaluate("fxState()"), { fn: "Avery", ln: "Example" }, "the form's own state holds them");
+  await p.click("#save");
+  eq(await p.evaluate("document.getElementById('errs').textContent"), "", "Save passes");
+  eq(out.needs, [], "nothing for the person"); eq(out.filled, 2);
+  await p.close();
+});
+
+test("without real keys the same form refuses a script's text: never called filled, handed over", async () => {
+  const p = await browser.newPage();
+  await p.setContent(STATEFUL);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const out = await guided.walk({ js, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: "Avery" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  eq(out.filled, 0, "the site did not take it: not counted as filled");
+  eq(out.notes.map((n) => n.why_code), ["box", "box"], "handed over honestly " + JSON.stringify(out.notes));
+  eq(await p.evaluate("[fn.value, ln.value]"), ["", ""], "no text left that the site does not hold");
+  await p.close();
+});
+
+test("a mark that was there before the typing (a stale error, a hint that reads like one) never costs a correct value", async () => {
+  const p = await browser.newPage();
+  // "em" keeps aria-invalid until the form is sent; "pw" has a hint tied to it that says "must"
+  await p.setContent(`<form><label for="em">Work city</label><input id="em" aria-invalid="true">
+    <label for="pw">Legal name</label><input id="pw" aria-describedby="hint"><div id="hint">Your name must match your ID.</div></form>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const out = await walk(p, mem(), { "Work city": "Chicago", "Legal name": "Avery Example" });
+  eq(await p.evaluate("[em.value, pw.value]"), ["Chicago", "Avery Example"], "both kept");
+  eq(out.filled, 2); eq(out.notes, [], "nothing handed over"); eq(out.needs, []);
+  await p.close();
+});
+
+test("tick boxes: an ARIA one and a native one are ticked and read back; a ticked one is left", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form>
+    <div id="a" role="checkbox" aria-checked="false" tabindex="0" aria-label="I agree to be contacted about this application"></div>
+    <label><input type="checkbox" id="n"> I confirm the information is correct</label>
+    <div id="t" role="checkbox" aria-checked="true" tabindex="0" aria-label="I have read the notice above"></div></form>
+    <script>window.toggles = { a: 0, t: 0 };
+      for (const id of ["a", "t"]) { const el = document.getElementById(id);
+        el.addEventListener("click", () => { window.toggles[id]++; el.setAttribute("aria-checked", el.getAttribute("aria-checked") === "true" ? "false" : "true"); }); }</script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const out = await guided.walk({ js, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "check", text: "Yes", from: "consent" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 } });
+  eq(await p.evaluate("[a.getAttribute('aria-checked'), n.checked, t.getAttribute('aria-checked')]"), ["true", true, "true"], "ticked, ticked, left ticked");
+  eq(await p.evaluate("window.toggles"), { a: 1, t: 0 }, "the ticked one was never pressed");
+  eq(out.notes, [], "nothing handed over"); eq(out.needs, []);
+  await p.close();
+});
+
+test("the page's own typing leaves the box once (one blur), so a form that takes a value on leaving takes it", async () => {
+  const p = await browser.newPage();
+  await p.setContent(`<form><label for="x">City</label><input id="x"></form>
+    <script>window.blurs = 0; window.kinds = []; x.addEventListener("blur", () => window.blurs++);
+      x.addEventListener("input", (e) => window.kinds.push(e.inputType || ""));</script>`);
+  await p.evaluate(CORE);
+  const f = (await p.evaluate(() => window.TailorAutofill.extractForm({})))[0];
+  const ok = await p.evaluate((r) => window.TailorAutofill.typeVisibly(r, "Chicago", { perChar: 10, burst: 14 }), f.ref);
+  eq([ok, await p.evaluate("x.value"), await p.evaluate("window.blurs")], [true, "Chicago", 1]);
+  assert((await p.evaluate("window.kinds")).every((k) => k === "insertText"), "typed text, as the framework hears it");
+  await p.close();
+});
+
 (async () => {
   browser = await chromium.launch();
   let passed = 0, failed = 0;

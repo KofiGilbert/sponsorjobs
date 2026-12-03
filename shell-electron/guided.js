@@ -352,6 +352,9 @@ async function walkRun(deps) {
         // the engine's own pick: a list's choice clicked, level by level)
         const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
         let took = false, usedOps = false, wrong = "";
+        // was the box already marked invalid (or carrying an error or a hint that reads like one)?
+        const invalid0 = op.op === "fill" && !choice
+          ? (await cjs(`window.TailorAutofill.siteAccepts ? !window.TailorAutofill.siteAccepts(${q(ref)}) : false`, 2000)) === true : false;
         // what it held before the tries: a value that was already there is never undone by them
         const pre = op.op === "fill" && !choice ? "" : String((await cjs(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(ref)}) : ""`, 2000)) || "");
         // (2026-12-02, U.S. Bank: "previously worked here" was left on Yes while the log said "took")
@@ -359,7 +362,16 @@ async function walkRun(deps) {
         // anything else it shows is undone at once (the meant one picked, else the field cleared)
         const verify = async () => {
           // a text box: ALL of the answer, never a part of it
-          if (op.op === "fill" && !choice) return (await cjs(`window.TailorAutofill.textMatches(${q(ref)}, ${q(answer)})`, 2000)) === true;
+          // ... and the SITE took it: once the box was left, the site must not NEWLY call it invalid
+          // or required (U.S. Bank's Workday showed the text while its own state said "required and
+          // must have a value"). A mark that was there before the try says nothing: many forms only
+          // check again when they are sent, and a correct value is never thrown away for it.
+          if (op.op === "fill" && !choice) {
+            return (await cjs(`(async () => { const T = window.TailorAutofill; if (!T.textMatches(${q(ref)}, ${q(answer)})) return false;
+              if (${invalid0 ? "true" : "false"} || !T.siteAccepts) return true;
+              await new Promise((r) => setTimeout(r, 120));
+              return T.siteAccepts(${q(ref)}); })()`, 3000)) === true;
+          }
           const m = await cjs(`window.TailorAutofill.answerMatches(${q(ref)}, ${q(answer)})`, 2000);
           if (m && m.ok) return true;
           // undone only when the try put a DIFFERENT answer there (never the value it found)
@@ -371,10 +383,19 @@ async function walkRun(deps) {
           }
           return false;
         };
-        if (op.op === "fill" && op.text && !choice) {
+        // a text box: real keys the site's framework hears (deps.type: the shell's, the top page
+        // only), else the page's own typing (a frame, a test)
+        let real = null;
+        if (op.op === "fill" && op.text && !choice && c.top && deps.type) {
+          try { real = await deps.type(ref, String(op.text), { perChar: t.perChar, burst: t.burst }); } catch (e) { real = null; }
+          took = real === true;
+        }
+        if (real === null && op.op === "fill" && op.text && !choice) {
           took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
         }
-        if (keep.has(ref)) {
+        if (op.op === "fill" && !choice && op.text) {
+          usedOps = false;                               // a text box: its second way is the direct set
+        } else if (keep.has(ref)) {
           // a wrong answer already in it, the person's own material says otherwise: changed the way a
           // person changes it (the engine's own pick leaves a list that holds a value alone)
           await cjs(`window.TailorAutofill.correctChoice(${q(ref)}, ${q(answer)}, { budgetMs: ${Math.round(t.first)} })`, t.first + 2000);
@@ -435,7 +456,8 @@ async function walkRun(deps) {
           }
         }
         if (took) { out.filled++; secFilled(here); }
-        dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
+        dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
+            + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
             + (took ? ", took" : missed ? ", handed over" : ", did not take") + ", " + (Date.now() - t0) + "ms in all");
       }
       await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
