@@ -294,6 +294,23 @@ async function walkRun(deps) {
     // saved draft's) is theirs: left as it is, unless the plan's answer comes from their own
     // material (the profile, the resume, a saved answer, the work authorization) and says otherwise
     // (the wrong "Yes" on "worked here before?"); then it is corrected, read back like any try.
+    // (2026-12-03, Amazon) a pre-filled answer the site kept from an earlier application, which the
+    // profile contradicts but cannot answer itself ("Address line 2: APT 1735B", not in the saved
+    // address): never filled, named to the person with why, and marked until it changes
+    const staleOne = async (r, o) => {
+      byRef.delete(r); done.add(r); asked.add(r);
+      const k = fieldKey({ label: o.label || "", type: "text" });
+      const note = { why: "The site kept an old answer: \u201c" + String(o.stale || "").slice(0, 40) + "\u201d is not in your profile", why_code: "stale", suggest: "" };
+      notes.set(k, note);
+      await ctxOf(r).js(`window.TailorAutofill.noteNeeds(${q(r)}, ${q(note)})`, 2000);
+      if (await ctxOf(r).js(`window.TailorAutofill.markNeeds(${q(r)}, "", ${q(String(o.stale || ""))})`, 3000)) {
+        out.needs.push(String(o.label || ""));
+        out.notes.push(Object.assign({ label: o.label || "" }, note));
+        out.order.push(r);
+      }
+      dbg("pre-filled \u201c" + String(o.label || r).slice(0, 50) + "\u201d holds \u201c" + String(o.stale || "").slice(0, 30) + "\u201d, not in the profile: named to the person");
+    };
+    for (const [r, o] of [...byRef]) if (o.op === "stale") await staleOne(r, o);
     const keep = new Set();
     for (const [r, o] of [...byRef]) {
       if (o.op === "upload" || o.op === "fill" || o.op === "date") continue;
@@ -311,6 +328,9 @@ async function walkRun(deps) {
         for (const x of fopts) { if ((await ctxOf(r).js(`window.TailorAutofill.sameMeaning(${q(x)}, ${q(want)})`, 1500)) === true) { fits = true; break; } }
       }
       const grounded = GROUNDED.test(String(o.from || "")) && fits;
+      // a stale answer the profile's own answer cannot replace here (not one of the list's choices):
+      // named to the person, never kept in silence
+      if (o.stale && !(m && m.ok) && !grounded) { await staleOne(r, o); continue; }
       if ((m && m.ok) || !grounded) {
         byRef.delete(r); done.add(r);
         dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d: kept (" + (m && m.ok ? "it matches the plan" : !fits ? "the plan's answer is not one of its choices" : "the plan's answer is from " + (o.from || "?") + ", not a profile fact") + ")");

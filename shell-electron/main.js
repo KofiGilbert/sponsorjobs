@@ -1727,9 +1727,13 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     page,
     // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
     // for the boxes the plan leaves (TailorAutofill.historyPlan)
-    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length))
+    // (2026-12-03, Amazon) and what the site kept from earlier applications that the profile
+    // contradicts (TailorAutofill.staleAnswers: its address, its schools, today)
+    extraPlan: payload && ((payload.history && payload.history.length) || (payload.education && payload.education.length) || (payload.fields && payload.fields.street))
       ? async () => {
-        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify({ history: payload.history || [], education: payload.education || [] })}) : []`, true), 15000);
+        const facts = { history: payload.history || [], education: payload.education || [], today: new Date().toISOString().slice(0, 10),
+                        fields: { street: (payload.fields && payload.fields.street) || "", address: (payload.fields && payload.fields.address) || "" } };
+        const got = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.historyPlan ? window.TailorAutofill.historyPlan(${JSON.stringify(facts)}) : []`, true), 15000);
         return Array.isArray(got) ? got : [];
       } : null,
     // one line per field with its tries' times (never a value), for live checks of the walk's pace

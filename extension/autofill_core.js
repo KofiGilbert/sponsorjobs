@@ -5843,7 +5843,55 @@ function qsaSafe(sel, root) {
         }
       }
     }
+    // (2026-12-03, Amazon) what the site kept from the person's earlier applications there
+    try { for (const o of staleAnswers(payload)) if (!ops.some((x) => x.ref === o.ref)) ops.push(o); } catch (e) { /* the plan stands */ }
     return ops;
+  }
+  // (2026-12-03, Amazon: the form came pre-filled from Kofi's earlier Amazon applications, and the run
+  // kept "Address line 2: APT 1735B" from an old address, "Are you currently a student? Yes" though
+  // his last school ended Dec 2025, and "Area(s) of study: N/A" though his profile has Business
+  // Analytics) A pre-filled answer the profile contradicts: corrected from the profile when it
+  // clearly answers it ({fix: true}, from "profile"), else named to the person ({op: "stale"}: the
+  // walk hands it over as "the site kept an old answer"). facts: {education, fields: {street,
+  // address}, today}.
+  const STALE_STUDENT = /\b(are you|currently|presently|now)\b[^?]{0,40}\b(a )?(student|enrolled|attending (a )?(school|college|university))\b/i;
+  const STALE_STUDY = /\b(areas?|fields?)\s*(\(s\))?\s*of\s*study\b|\bmajor\b|\bconcentration\b|\bdiscipline\b/i;
+  const STALE_NA = /^(n\/?a|na|none|nil|not applicable|tbd|-+|\.+)$/i;
+  const STALE_UNIT = /\baddress\s*(line)?\s*2\b|\bapt\b|\bapartment\b|\bsuite\b|\bunit\b/i;
+  function staleAnswers(facts) {
+    const f = facts || {}, out = [];
+    // a date as months: {m, y} (the profile's spans) or "2025-12" / "2025"; a year alone is its December
+    const ym = (t) => {
+      if (t && typeof t === "object") return Number(t.y) ? Number(t.y) * 12 + ((Number(t.m) || 12) - 1) : 0;
+      const m = /(\d{4})(?:-(\d{1,2}))?/.exec(String(t || "")); return m ? Number(m[1]) * 12 + (Number(m[2] || 12) - 1) : 0;
+    };
+    const now = ym(String(f.today || new Date().toISOString().slice(0, 10)));
+    const edu = (f.education || []).filter((e) => e && (e.school || e.degree || e.field));
+    const studentKnown = edu.length > 0 && edu.every((e) => e.current || ym(e.end));
+    const studentNow = edu.some((e) => e.current || ym(e.end) >= now);
+    const fieldOf = String((edu.find((e) => e.field) || {}).field || "").trim();
+    const ff = f.fields || {};
+    const home = canon([ff.address, ff.street, ff.address2].filter(Boolean).join(" ")).replace(/\s+/g, "");
+    const seen = new Set();
+    for (const fl of extractForm({})) {
+      if (!fl || !fl.ref || seen.has(fl.ref)) continue;
+      seen.add(fl.ref);
+      const el = elByRef(fl.ref);
+      if (!el || !boxShown(el)) continue;
+      const lab = cleanText(String(fl.label || ""));
+      const val = String(readAnswer(fl.ref) || "").trim();
+      if (!lab || !val) continue;
+      const t = String(fl.type || "text").toLowerCase();
+      const op = t === "select" || t === "radio" ? "select" : t === "checkbox" ? "check" : "fill";
+      if (STALE_STUDENT.test(lab) && !/\b(were you|have you ever|ever been)\b/i.test(lab) && studentKnown && !studentNow && /^(yes|true|y)\b/i.test(val)) {
+        out.push({ ref: fl.ref, op, text: "No", from: "profile", fix: true, label: lab, stale: val });
+      } else if (STALE_STUDY.test(lab) && fieldOf && STALE_NA.test(val) && op !== "check") {
+        out.push({ ref: fl.ref, op, text: fieldOf, from: "profile", fix: true, label: lab, stale: val });
+      } else if (STALE_UNIT.test(lab) && op === "fill" && home && !home.includes(canon(val).replace(/\s+/g, ""))) {
+        out.push({ ref: fl.ref, op: "stale", label: lab, stale: val });
+      }
+    }
+    return out;
   }
   // A list's own Add while it has no entry yet ("Education" with only its Add button): the button
   // in the smallest box around the list's heading, never another list's.
@@ -7635,7 +7683,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

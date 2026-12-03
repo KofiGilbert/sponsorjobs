@@ -770,7 +770,8 @@ _COMPANY_SITE = re.compile(r"\b(company|corporate|employer|career|careers)('?s)?
 _EMPLOYER_FEEDS = {"workday", "careersite", "career", "careers", "company", "amazon", "amazonjobs", "successfactors",
                    "taleo", "icims"}
 _OWN_SITE_CAT = re.compile(r"\b(our|company|corporate|employer'?s?)\s+(web ?site|careers?( site| page| website)?)\b"
-                           r"|\bcareers? (web ?site|site|page|portal)\b|\b(web ?site|careers? site)\b", re.I)
+                           r"|\bcareers? (web ?site|site|page|portal)\b|\b(web ?site|careers? site)\b"
+                           r"|\b[a-z0-9-]+\.jobs\b", re.I)   # (2026-12-03) an employer's own .jobs site: "Amazon.jobs"
 
 
 def _words(s: str) -> set:
@@ -785,6 +786,23 @@ def _own_site(options, company: str = "") -> str | None:
     cw = _words(company)
     named = [o for o in hits if cw and len(cw & _words(o)) >= max(1, min(2, len(cw)))]
     return (named or hits)[0]
+
+
+def _own_site_path(opts, company: str = "") -> str | None:
+    """A "Category > Choice" path whose choice is the employer's own site (Amazon.jobs)."""
+    paths = [o for o in opts if PATH_SEP in o]
+    leaf = _own_site([o.split(PATH_SEP, 1)[1].strip() for o in paths], company)
+    return next((o for o in paths if o.split(PATH_SEP, 1)[1].strip() == leaf), None) if leaf else None
+
+
+def heard_is_own_site(options, source: str = "", company: str = "") -> bool:
+    """(2026-12-03, Amazon: the site kept "Job Posting > LinkedIn.com" from an earlier application of
+    a job sourced from Amazon's own feed) The job came from the employer's own site and the list says
+    so: the answer is a fact about this application, so it corrects a different one the site kept."""
+    src = str(source or "").strip().lower().split(":", 1)[0]
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    top = [o for o in opts if PATH_SEP not in o]
+    return src in _EMPLOYER_FEEDS and bool(top) and (_own_site(top, company) is not None or _own_site_path(opts, company) is not None)
 
 
 def heard_answer(options, source: str = "", company: str = "") -> str | None:
@@ -805,6 +823,10 @@ def heard_answer(options, source: str = "", company: str = "") -> str | None:
                 return own
             leaf = _own_site(leaves, company) or next((x for x in leaves if len(_words(company) & _words(x)) >= 1), None)
             return own + PATH_SEP + leaf if leaf else own
+        # (2026-12-03, Amazon) the employer's own site one level down ("Job Posting > Amazon.jobs")
+        deep = _own_site_path(opts, company)
+        if deep:
+            return deep
     cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top) if top else None
     if not cat:
         return None
@@ -1389,9 +1411,10 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             # (2026-12-02, the owner) two levels where the list has them: the job-board category,
             # then the board the job came from when it is listed, else that category's "Other"
             v = heard_answer(f.options, ctx.job_source, ctx.company) if f.options else None
+            own = bool(v) and heard_is_own_site(f.options, ctx.job_source, ctx.company)
             v = v or _literal(f, commonsense.HEARD_DEFAULT, qkey0)
             if v:
-                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN,
+                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="derived" if own else commonsense.HEARD_ORIGIN,
                                               sensitive=True))
                 continue
         if not hit and ctx.adult and commonsense.is_adult_question(label):
