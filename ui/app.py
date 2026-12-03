@@ -7159,6 +7159,20 @@ def _mark_applied_from_page(body: dict) -> dict:
         if ev and (fresh or not cur.get("sent_evidence")):
             patch["sent_evidence"] = ev         # what showed it was sent, for the Tracker's timeline
         data = recs.merge_data(rec["id"], patch)
+        # (2026-12-03) every other record for this same job (a copy of the resume made for its
+        # application page) is sent too: one job, one state, on the Tracker and in Applications
+        from sourcing.job_identity import same_job
+        me = _job_desc_record(rec, cur)
+        for r in recs.list(limit=500):
+            if r["id"] == rec["id"]:
+                continue
+            d = _record_data(r)
+            if d.get("status") == "applied" or not same_job(me, _job_desc_record(r, d)):
+                continue
+            sib = stage_patch(d, "applied", _now_iso())
+            sib.update({k: patch[k] for k in ("submission", "sent_evidence") if k in patch})
+            sib["same_job_as"] = rec["id"]
+            recs.merge_data(r["id"], sib)
     finally:
         recs.close()
     if by_auto:
@@ -16044,6 +16058,23 @@ def _record_for_page(keys: set) -> dict | None:
     return None
 
 
+def _record_for_job(res: dict, keys: set) -> dict | None:
+    """The newest tailored application for the job a page describes (sourcing/job_identity.py:
+    the requisition with the same title, or the same title at the same company), resume on disk."""
+    from sourcing.job_identity import describe, same_job
+    page = describe("", [res.get("url")], res.get("title") or "", res.get("company") or "", keys=keys)
+    if not page["title"]:
+        return None
+    recs = _records()
+    try:
+        for r in recs.list(limit=300):
+            if same_job(page, _job_desc_record(r)) and (WORKDIR / f"cv-{r['id']}.pdf").exists():
+                return r
+    finally:
+        recs.close()
+    return None
+
+
 _JOB_QUERY = _JOB_PARAMS                  # one list: the page key keeps these (_url_key)
 
 
@@ -16095,9 +16126,18 @@ def _browser_job_card(res: dict, keys: set) -> tuple[str, bool]:
         if sid and w.stage_of(sid):
             return sid, False
         if not sid:
-            for j in w.board_jobs(None):
+            board = w.board_jobs(None)
+            for j in board:
                 if _page_keys(j.get("url")) & keys:
                     return j["source_id"], False
+            # (2026-12-03) the company's own application page for a job already on the board (the
+            # Workday requisition, or the same title at the same company): that job, never a second
+            # company-less card
+            from sourcing.job_identity import describe
+            hit = _same_board_job(describe("", [res.get("url")], res.get("title") or "", res.get("company") or "",
+                                           keys=keys), board)
+            if hit is not None:
+                return hit["source_id"], False
             sid = f"{PASTED_SOURCE}:web-" + hashlib.sha1(sorted(keys)[0].encode()).hexdigest()[:12]
             if w.stage_of(sid):
                 return sid, False
@@ -16153,6 +16193,11 @@ def browser_job():
         return jsonify({"ok": False, "need_text": True, "url": url, "why": res.get("reason") or "",
                         "error": posting_read.failure_message(res)})
     keys |= _page_keys(res.get("url"))
+    # (2026-12-03) a resume already tailored for this job under another address (the career site's
+    # page; this is its Workday form): that application, not a second one
+    rec = _record_for_job(res, keys)
+    if rec is not None:
+        return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     sid, created = _browser_job_card(res, keys)
     line = posting_read.confirmation(res) + (" Added to To apply." if created else " It is on your Tracker.")
     return jsonify({"ok": True, "source_id": sid, "created": created, "title": res.get("title") or "",
@@ -22901,6 +22946,140 @@ def _board_key(rec: dict) -> tuple[str, dict | None]:
                  "title": role, "url": sj.get("url") or "", "posted_at": (rec.get("created_at") or "")[:10]}
 
 
+# ---- one card per job (2026-12-03, Capital One on Kofi's Tracker) ----------------------------
+# The same posting reached the board twice: the feed's careersite row (resume tailored from Home,
+# then applied) and a company-less "pasted:web-..." card the Browser made when it read the
+# company's Workday application page, plus a second record for it ("Use my latest resume"). The
+# rule for "same job" is sourcing/job_identity.py: the id, a page key, the requisition number with
+# the same title, or (for a pasted or Browser-read job) the same title at the same company.
+
+def _job_desc_board(j: dict) -> dict:
+    from sourcing.job_identity import describe
+    return describe(j.get("source_id"), [j.get("url")], j.get("title") or "", j.get("company") or "",
+                    keys=_page_keys(j.get("url")))
+
+
+def _job_desc_record(rec: dict, data: dict | None = None) -> dict:
+    from sourcing.job_identity import describe
+    data = data if data is not None else _record_data(rec)
+    sj = data.get("source_job") or {}
+    urls = [sj.get("url"), data.get("apply_url")]
+    role, company = _record_label(rec, data)
+    sid = str(sj.get("source_id") or data.get("job_id") or "")
+    return describe(sid, urls, role, company, keys=_page_keys(*[u for u in urls if u]))
+
+
+def _same_board_job(desc: dict, board: list[dict], *, skip: str = "") -> dict | None:
+    """The board row that is the same job as ``desc`` (a feed row before a local one, then the
+    furthest stage), or None."""
+    from sourcing.board import RANK
+    from sourcing.job_identity import same_job
+    hits = [j for j in board if j.get("source_id") != skip and same_job(desc, _job_desc_board(j))]
+    if not hits:
+        return None
+    from sourcing.job_identity import is_local
+    hits.sort(key=lambda j: (is_local(j.get("source_id")), -RANK.get(j.get("stage") or "saved", 0)))
+    return hits[0]
+
+
+def _rekey_record(r: dict, job: dict) -> None:
+    """A record found to be the same job as a board row: it belongs to that row from now on (its
+    page address kept as the apply link), and a record with no company takes the job's."""
+    data = _record_data(r)
+    sj = dict(data.get("source_job") or {})
+    patch = {"source_job": {**sj, "source_id": job["source_id"], "url": job.get("url") or sj.get("url") or "",
+                            "source": job.get("source") or sj.get("source") or ""},
+             "job_id": job["source_id"], "merged_from": str(sj.get("source_id") or data.get("job_id") or "")}
+    if sj.get("url") and sj.get("url") != job.get("url") and not data.get("apply_url"):
+        patch["apply_url"] = sj["url"]
+    recs = _records()
+    try:
+        recs.merge_data(r["id"], patch)
+        if not (r.get("company") or "").strip() and job.get("company"):
+            recs.set_company(r["id"], job["company"])
+    finally:
+        recs.close()
+
+
+def _duplicate_card_plan(w) -> list[dict]:
+    """Every local card (a pasted description, a page read in the Browser) that is the same job as
+    another card on the board: [{dup, keep, reason}]. The card that stays is the feed's row when
+    there is one (it has the company, the logo and the sponsor data), else the one further along.
+    Read only: _merge_duplicate_cards acts on it, and a dry run just counts it."""
+    from sourcing.board import RANK
+    from sourcing.job_identity import is_local, same_job
+    board = [j for j in w.board_jobs(None)]
+    plan, gone = [], set()
+    for j in board:
+        sid = j.get("source_id") or ""
+        if not is_local(sid) or sid in gone:
+            continue
+        d = _job_desc_board(j)
+        best, why = None, ""
+        for k in board:
+            ks = k.get("source_id") or ""
+            if ks == sid or ks in gone:
+                continue
+            r = same_job(d, _job_desc_board(k))
+            if not r:
+                continue
+            # between two local cards, the one further along stays (on a tie, the first by id)
+            if is_local(ks):
+                rk, rj = RANK.get(k.get("stage") or "saved", 0), RANK.get(j.get("stage") or "saved", 0)
+                if rk < rj or (rk == rj and ks > sid):
+                    continue
+            if best is None or (is_local(best["source_id"]) and not is_local(ks)):
+                best, why = k, r
+        if best is not None:
+            plan.append({"dup": j, "keep": best, "reason": why})
+            gone.add(sid)
+    return plan
+
+
+def _merge_duplicate_cards(w, *, dry_run: bool = False) -> list[dict]:
+    """Fold each duplicate card into the one that stays (_duplicate_card_plan): its records and
+    resume sessions move to that job (a record with no company takes the job's), its contacts,
+    mail and notes follow, the card that stays takes the further stage (an applied card stays
+    applied), and the duplicate leaves the board for good. Safe to run on every board read; the
+    first run after this change cleans up the cards made before it."""
+    from sourcing.board import RANK
+    plan = _duplicate_card_plan(w)
+    if dry_run or not plan:
+        return plan
+    recs = _records()
+    try:
+        for p in plan:
+            rows = recs.list(limit=10000)          # fresh: an earlier merge may have moved some
+            dup, keep = p["dup"], p["keep"]
+            ds, ks = dup["source_id"], keep["source_id"]
+            company = keep.get("company") or dup.get("company") or ""
+            dst, kst = dup.get("stage") or "saved", keep.get("stage") or "saved"
+            final = dst if RANK.get(dst, 0) > RANK.get(kst, 0) and kst not in ("rejected", "archived") else kst
+            sent = final in ("applied", "interviewing", "offer", "rejected")
+            for r in rows:
+                data = _record_data(r)
+                if _board_key(r)[0] != ds:
+                    continue
+                _rekey_record(r, {**keep, "company": company})
+                if sent and data.get("status") != "applied":
+                    # the job was sent: an unsent copy of its resume is not a second thing to apply to
+                    from submit.tracker import stage_patch
+                    recs.merge_data(r["id"], {**stage_patch(data, "applied", keep.get("applied_at") or _now_iso()),
+                                              "same_job_as": ks})
+            try:
+                _session_store().rekey_job(ds, ks)
+            except Exception:      # noqa: BLE001 - the session still opens from its record
+                pass
+            w.move_links(ds, ks)
+            if final != kst:
+                w.move_stage(ks, dst, note="Merged a second card for this job",
+                             applied_at=dup.get("applied_at"))
+            w.remove_from_tracker(ds)
+    finally:
+        recs.close()
+    return plan
+
+
 def _record_board_stage(data: dict) -> str:
     """The board column one record belongs in: its funnel stage, except that a tailored record
     that is ready to apply (new, opened, or handed back by an old agent run) sits in "Ready to
@@ -22930,15 +23109,31 @@ def _board_reconcile(w) -> dict[str, list[dict]]:
     application. The board is never moved backwards from here: once the person drags a card,
     the board is the source of truth and the move patches the records instead."""
     from sourcing.board import CLOSED_POSTING, RANK, STAGES
+    from sourcing.job_identity import is_local
+    try:
+        _merge_duplicate_cards(w)            # one card per job (2026-12-03)
+    except Exception:      # noqa: BLE001 - the board still shows; a merge is retried next read
+        traceback.print_exc()
     recs = _records()
     try:
         rows = recs.list(limit=10000)
     finally:
         recs.close()
+    board = None
     by_job: dict[str, list[dict]] = {}
     first: dict[str, tuple[dict, dict | None]] = {}
     for r in rows:
         sid, snap = _board_key(r)
+        if is_local(sid) and w.stage_of(sid) is None:
+            # a record for a pasted or Browser-read job that is already on the board under the
+            # feed's own row joins that card instead of making a second one
+            if board is None:
+                board = w.board_jobs(None)
+            hit = _same_board_job(_job_desc_record(r), board, skip=sid)
+            if hit is not None:
+                sid = hit["source_id"]
+                snap = {**(snap or {}), "source_id": sid, "company": (snap or {}).get("company") or hit.get("company") or ""}
+                _rekey_record(r, hit)
         by_job.setdefault(sid, []).append(r)
         first.setdefault(sid, (r, snap))
     for sid, group in by_job.items():
