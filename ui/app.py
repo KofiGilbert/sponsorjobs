@@ -16083,7 +16083,28 @@ def _page_keys(*urls) -> set:
             out.add(k)
             base, sep, q = k.partition("?")
             out.add(_FORM_TAIL.sub("", base) + sep + q)
+            # (2026-12-02, U.S. Bank on Workday) the application page of a saved job: the site's
+            # language segment (/en-US/) and the form's own tail (/apply/applyManually) dropped, so
+            # the page is known and the Browser never offers to tailor a resume the person has
+            base = _LOCALE_SEG.sub("/", base, count=1)
+            base = _APPLY_TAIL.sub("", base)
+            out.add(_FORM_TAIL.sub("", base) + sep + q)
+            # (2026-12-02, U.S. Bank live) Workday names a job by its site and requisition number;
+            # the location slug in between varies ("Minneapolis-MN" in the feed, "Minneapolis%2C-MN"
+            # on the page), so the site + number is the job
+            m = _WORKDAY_JOB.match(base)
+            if m:
+                out.add(f"workday:{m.group(1)}/{m.group(2)}#{m.group(3)}")
     return out
+
+
+# a language-region segment right after the host (Workday: /en-US/, /fr-CA/); never a 2-letter slug
+_LOCALE_SEG = re.compile(r"(?<=[a-z0-9.])/[a-z]{2}-[a-z]{2}/(?=[^/])")
+# the form's own steps under a job page (Workday: /apply/applyManually, /apply/autofillWithResume,
+# /apply/useMyLastApplication)
+_APPLY_TAIL = re.compile(r"/apply/[a-z]+/?$")
+# host / site / requisition of a Workday job page (keys are lowercased): .../<site>/job/<loc>/<title>_<req>
+_WORKDAY_JOB = re.compile(r"^([a-z0-9.-]+\.myworkdayjobs\.com)/(?:[a-z]{2}-[a-z]{2}/)?([^/]+)/job/(?:[^/]+/)*[^/]*_([a-z0-9-]+)$")
 
 
 def _browser_job_card(res: dict, keys: set) -> tuple[str, bool]:

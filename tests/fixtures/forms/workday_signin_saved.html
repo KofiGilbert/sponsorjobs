@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- Workday's Create Account page and its Sign In form, for saved sign-ins (2026-12-02). The markup
+     keeps Workday's own automation ids and its trick: the Sign In / Create Account buttons sit
+     under a transparent "click_filter" div that takes the real click (so only a click at the
+     button's place works, the way a person's does). A honeypot box "for robots only" sits after
+     the password, as on the real page. Made-up account: pat@example.com / the ?pw= password.
+       ?start=create|signin  the page it opens on (default create)
+       ?mode=ok|code|captcha|locked|verify  what Sign In with the right password leads to
+     window.__clicks lists every automation id clicked (never Forgot or Create Account, the tests
+     check). tests/js/test_remember_signins.js drives it. -->
+<html><head><meta charset="utf-8"><title>Create Account</title>
+<style>
+  body { font: 14px sans-serif; }
+  .nc { position: relative; display: inline-block; }
+  .nc [data-automation-id="click_filter"] { position: absolute; inset: 0; z-index: 2; cursor: pointer; }
+  .nc button { width: 140px; height: 40px; }
+  input { display: block; width: 300px; height: 28px; margin: 4px 0 12px; }
+</style></head>
+<body>
+<header><button data-automation-id="utilityButtonSignIn">Sign In</button></header>
+<main id="main"></main>
+<script>
+const q = new URLSearchParams(location.search);
+const USER = "pat@example.com", PW = q.get("pw") || "Made-up-Pass1!";
+const MODE = q.get("mode") || "ok";
+window.__clicks = [];
+document.addEventListener("click", (e) => {
+  const a = e.target.closest && e.target.closest("[data-automation-id]");
+  if (a) window.__clicks.push(a.getAttribute("data-automation-id") + (a.getAttribute("aria-label") ? ":" + a.getAttribute("aria-label") : ""));
+}, true);
+const main = document.getElementById("main");
+const field = (aid, id, type, label, ac) => '<div data-automation-id="formField-' + aid + '"><label for="' + id + '">' + label
+  + '</label><input type="' + type + '" data-automation-id="' + aid + '" id="' + id + '" autocomplete="' + ac + '" value=""></div>';
+const bee = '<div><label for="bee-1">Enter website. This input is for robots only, do not enter if you\'re human.</label>'
+  + '<input data-automation-id="beecatcher" id="bee-1" name="website" type="text"></div>';
+function create() {
+  document.title = "Create Account";
+  main.innerHTML = '<div data-automation-id="signInContent"><h3>Create Account</h3><form data-automation-id="signInFormo">'
+    + field("email", "input-4", "text", "Email Address", "email") + field("password", "input-5", "password", "Password", "new-password")
+    + field("verifyPassword", "input-6", "password", "Verify New Password", "new-password")
+    + '<div data-automation-id="noCaptchaWrapper" class="nc"><div aria-label="Create Account" role="button" tabindex="0" data-automation-id="click_filter"></div>'
+    + '<button type="submit" data-automation-id="createAccountSubmitButton" tabindex="-2" aria-hidden="true">Create Account</button></div></form>'
+    + '<div>Already have an account?<button data-automation-id="signInLink">Sign In</button></div>'
+    + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div></div>';
+  document.querySelector('[data-automation-id="signInLink"]').addEventListener("click", () => setTimeout(signin, 300));
+  document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
+    const pw = document.getElementById("input-5").value;
+    if (pw && pw === document.getElementById("input-6").value) setTimeout(() => after("ok"), 300);
+  });
+}
+function signin() {
+  document.title = "Sign In";
+  main.innerHTML = '<div data-automation-id="signInContent"><h3>Sign In</h3><form data-automation-id="signInFormo">'
+    + field("email", "input-4", "text", "Email Address", "email") + field("password", "input-5", "password", "Password", "current-password")
+    + '<div data-automation-id="noCaptchaWrapper" class="nc"><div aria-label="Sign In" role="button" tabindex="0" data-automation-id="click_filter"></div>'
+    + '<button type="submit" data-automation-id="signInSubmitButton" tabindex="-2" aria-hidden="true">Sign In</button></div></form>'
+    + '<div id="err"></div>'
+    + (MODE === "captcha" ? '<iframe src="recaptcha_anchor.html" width="304" height="78" title="reCAPTCHA"></iframe>' : '')
+    + '<div>Don\'t have an account yet?<button data-automation-id="createAccountLink">Create Account</button></div>'
+    + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div>' + bee + '</div>';
+  document.querySelector('[data-automation-id="createAccountLink"]').addEventListener("click", () => setTimeout(create, 300));
+  document.querySelector('[data-automation-id="signInFormo"]').addEventListener("submit", (e) => e.preventDefault());
+  document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
+    const u = document.getElementById("input-4").value, p = document.getElementById("input-5").value;
+    setTimeout(() => {
+      if (u !== USER || p !== PW) {
+        document.getElementById("err").innerHTML = '<div data-automation-id="errorMessage" role="alert">Wrong email address or password.</div>';
+        return;
+      }
+      after(MODE);
+    }, 400);
+  });
+}
+function after(mode) {
+  if (mode === "code") { document.title = "Verify"; main.innerHTML = '<h3>Enter the verification code we sent you</h3><input autocomplete="one-time-code" id="otp">'; return; }
+  if (mode === "verify") { document.title = "Verify"; main.innerHTML = '<h3>Verify your email</h3><p>We sent you an email with a link.</p>'; return; }
+  if (mode === "locked") { document.getElementById("err").innerHTML = '<div role="alert">Your account is locked.</div>'; return; }
+  document.title = "My Information";
+  main.innerHTML = '<h2>My Information</h2><label for="fn">First Name</label><input id="fn" type="text"><button>Save and Continue</button>';
+}
+(q.get("start") === "signin" ? signin : create)();
+</script>
+</body></html>
