@@ -178,6 +178,17 @@ function closestByWords(labels, want, context) {
 const KIND_OF = [[/school|university|college|institution/i, "school"], [/field of study|major|discipline|area of study/i, "field"],
                  [/degree|level of education/i, "degree"]];
 
+// (2026-12-03, Capital One) What a run searched in vain, per field: the driver's ``memo`` (main.js keeps
+// one per application, shared by the walk and the agent); none, nothing is remembered.
+function memoFor(drv, question, context, ref) {
+  const m = drv && drv.memo;
+  if (!m) return new Set();
+  if (!m.failed) m.failed = new Map();
+  const k = [String(question || "").toLowerCase(), String(context || "").toLowerCase(), String(ref || "")].join("|");
+  if (!m.failed.has(k)) m.failed.set(k, new Set());
+  return m.failed.get(k);
+}
+
 async function fillWorkdayPrompt(drv, ref, intent, o) {
   o = o || {};
   intent = intent || {};
@@ -198,6 +209,15 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   const tag = (question || ref).slice(0, 40);
   const say = (why, extra) => { log("prompt " + tag + ": " + why); return Object.assign({ ok: false, why, path: pressed.slice(), picked: [] }, extra || {}); };
   const pillsNow = async () => (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
+  // (2026-12-03, Kofi) this field took its "Other" earlier in the run because the answer is not on the
+  // list: it stands (never searched for again, by the walk or the agent)
+  {
+    const mem = memoFor(drv, question, intent.context, ref);
+    if (mem.has("@other-taken")) {
+      const now = await pillsNow();
+      if (now.some((x) => /^other\b/i.test(String(x)))) { log("prompt " + tag + ": “" + last + "” is not on their list; its Other stands"); return { ok: true, picked: now, path: [now[now.length - 1]], how: "other", other: true, held: true }; }
+    }
+  }
   const holds = (pills, label) => pills.some((x) => same(x, label) || canon(x).endsWith(" " + canon(label)));
   // does what the field shows mean the answer? (its own words, or the routine's meaning rules)
   const means = async (pills) => {
@@ -446,11 +466,16 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       return best ? { label: best, how: "closest" } : null;
     };
     const order = terms.concat(words.filter((w) => !terms.some((t) => canon(t) === canon(w))));
+    // (2026-12-03, Capital One: "Cape Coast", "University of Cape Coast", again and again, by the walk
+    // and the agent) a term that found nothing on this field is never searched there again in the run
+    const failed = memoFor(drv, question, intent.context, ref);
+    const miss = (term) => { failed.add(canon(term)); };
     for (const term of order) {
       if (left() < 2500 || !alive()) break;
+      if (failed.has(canon(term))) { log("prompt " + tag + ": “" + term + "” found nothing here before: not searched again"); continue; }
       const single = words.some((w) => canon(w) === canon(term)) && !terms.some((t) => canon(t) === canon(term));
-      const found = await searchIn(drv, R, term, { log, gap, alive, fullSize });
-      if (!found) continue;
+      const found = await searchIn(drv, R, term, { log, gap, alive, fullSize, mode: searchMode });
+      if (!found) { miss(term); continue; }
       if (found.picked) {
         // the site took its one result by itself: kept only when it IS the answer (or, from one word
         // searched alone, a choice made only of the answer's own words: "Analytics" of "Business Analytics")
@@ -463,12 +488,14 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
         log("prompt " + tag + ": searched “" + term + "”, the site took “" + found.picked.join(", ").slice(0, 50) + "” by itself, not the answer");
         for (const p of found.picked) if (holds1(p, term)) pool.set(p, term);
         await clearWrong(target);
+        miss(term);
         continue;
       }
       // an unfiltered list: nothing found
       const matched = found.rows.filter((r) => holds1(r.label, term));
       if (found.unfiltered || !matched.length) {
         log("prompt " + tag + ": searched “" + term + "”: the whole list came back, no match");
+        miss(term);
         continue;
       }
       const rows = found.setsize > matched.length && found.setsize <= 60 ? (await readAll(found)).filter((r) => holds1(r.label, term)) : matched;
@@ -489,8 +516,49 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
         return pressFrom(c, pool.get(c.label), c.how);
       }
     }
+    // (2026-12-03, Kofi: "If the university is not available in the dropdown, typing it over and over
+    // will not change the results: just type Other and move forward; the resume we attach will have
+    // the university name.") A school, field or degree the list does not have: its "Other", once
+    const oth = await otherFallback(failed);
+    if (oth) return oth;
     await closeList(drv, R);
-    return say("the search found no choice that means the answer", { labels: [...pool.keys()].slice(0, 12) });
+    return say(target + " isn't on their list", { labels: [...pool.keys()].slice(0, 12), why_code: "list", suggest: "Other", not_listed: true });
+  };
+  const searchMode = drv.memo ? (drv.memo.mode = drv.memo.mode || {}) : {};
+  // "Other" for an education answer the list does not have: searched once (the list may take its one
+  // "Other" by itself), or its "Other ..." row pressed. -> the result, or null (no Other at all)
+  const OTHER_RE = /^other\b/i;
+  const otherFallback = async (failed) => {
+    if (!/^(school|field|degree)$/.test(kind) || !alive() || left() < 1500) return null;
+    const take = async (label, how) => {
+      if (!(await press(label))) return null;
+      pressed.push(label);
+      log("prompt " + tag + ": “" + last + "” is not on their list: “" + label + "” (" + how + ")");
+      const r = await finishLeaf(label, how, false, []);
+      if (r && r.ok && failed) failed.add("@other-taken");
+      return r && r.ok ? Object.assign(r, { other: true }) : null;
+    };
+    // a row already shown
+    const shown = await drv.js(`window.TailorAutofill.wdRows(${R})`);
+    const row = shown && shown.ok ? shown.rows.find((x) => OTHER_RE.test(String(x.label || ""))) : null;
+    if (row) return take(row.label, "other");
+    if (!info.searchable || (failed && failed.has("other"))) return null;
+    const found = await searchIn(drv, R, "Other", { log, gap, alive, fullSize, mode: searchMode });
+    if (!found) { if (failed) failed.add("other"); return null; }
+    if (found.picked) {
+      if (found.picked.some((x) => OTHER_RE.test(String(x)))) {
+        await closeList(drv, R);
+        log("prompt " + tag + ": “" + last + "” is not on their list: the site took “" + found.picked.join(", ").slice(0, 40) + "”");
+        if (failed) failed.add("@other-taken");
+        return { ok: true, picked: found.picked, path: [found.picked[found.picked.length - 1]], how: "other", other: true };
+      }
+      await clearWrong(target);
+      return null;
+    }
+    const hit = (found.rows || []).find((x) => OTHER_RE.test(String(x.label || "")));
+    if (hit) return take(hit.label, "other");
+    if (failed) failed.add("other");
+    return null;
   };
 
   let lv = await open(!!o.second);
@@ -523,6 +591,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
         if (up) { lv = up; depth = 0; pressed.length = 0; continue; }
       }
       if (depth === 0 && info.searchable && left() > 2000) return bySearch();
+      // a field or degree the list does not have: its "Other" (Kofi, 2026-12-03)
+      { const oth = await otherFallback(memoFor(drv, question, intent.context, ref)); if (oth) return oth; }
       await closeList(drv, R);
       return say("no choice on this list means the answer", { labels: rows.map((r) => r.label).slice(0, 12) });
     }
@@ -576,24 +646,58 @@ async function searchIn(drv, R, text, o) {
   const pills0 = ((await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || []).join("|");
   const rows0 = await drv.js(`window.TailorAutofill.wdRows(${R})`);
   const key0 = rows0 && rows0.ok ? rows0.key : "";
-  const typeIt = async () => {
-    let s = await state();
-    if (!s || !s.ok) return false;
-    if (!s.focused && !(await focus())) return false;
-    // the old text out, a key at a time
+  // (2026-12-03, Capital One's School box kept only the LAST key: typed a key at a time it ended as
+  // "t", and "C" found nothing, over and over) the box is read back after the first keys; one that
+  // does not hold what was typed gets the whole term at once (Input.insertText), for the rest of the
+  // run too (o.mode.insert)
+  const mode = o.mode || {};
+  const clearBox = async () => {
     for (let k = 0; k < 80; k++) {
-      s = await state();
-      if (!s || !s.value) break;
+      const s = await state();
+      if (!s || !s.value) return true;
       if (!s.focused && !(await focus())) return false;
       await drv.key("Backspace");
       await sleep(60);
     }
+    return true;
+  };
+  const insertIt = async () => {
+    if (!drv.insert) return false;
+    let s = await state();
+    if (!s || !s.ok) return false;
+    if (!s.focused && !(await focus())) return false;
+    if (!(await clearBox())) return false;
+    s = await state();
+    if (!s || !s.focused) { if (!(await focus())) return false; }
+    await drv.insert(String(text));
+    await sleep(gap);
+    s = await state();
+    return !!(s && s.value === String(text));
+  };
+  const typeIt = async () => {
+    if (mode.insert) return insertIt();
+    let s = await state();
+    if (!s || !s.ok) return false;
+    if (!s.focused && !(await focus())) return false;
+    // the old text out, a key at a time
+    if (!(await clearBox())) return false;
+    let n = 0;
     for (const ch of String(text)) {
       if (o.alive && !o.alive()) return false;
       s = await state();
       if (!s || !s.focused) { if (!(await focus())) return false; }
       await drv.key(ch);
       await sleep(gap);
+      n++;
+      if (n === Math.min(3, String(text).length) && drv.insert) {
+        const r = await state();
+        const want = String(text).slice(0, n);
+        if (r && String(r.value || "") !== want) {
+          log("prompt search: the box kept “" + String(r.value || "").slice(0, 20) + "” of “" + want + "”: the whole term at once");
+          mode.insert = true;
+          return insertIt();
+        }
+      }
     }
     s = await state();
     return !!(s && s.value === String(text));
@@ -691,6 +795,7 @@ function cdpDriver(wc, o) {
     insert: (text) => send("Input.insertText", { text: String(text) }),
     alive: () => !wc.isDestroyed() && (!o.alive || o.alive()),
     log: o.log || (() => {}),
+    memo: o.memo || null,
   };
 }
 

@@ -161,8 +161,11 @@
     let deb = null;
     function wire(el) {
       el.addEventListener("click", () => { if (!isOpen()) draw(o.tree, ""); });
-      el.addEventListener("input", () => {
+      el.addEventListener("input", (ev) => {
         window.fx.inputs = (window.fx.inputs || 0) + 1;
+        // (?lastkey=1, Capital One live) the box keeps only the LAST key typed: Workday draws it anew
+        // per key with that one character; a whole text inserted at once is kept
+        if (qs.get("lastkey") === "1" && o.search === "enter" && ev && ev.inputType === "insertText" && ev.data && ev.data.length === 1 && el.value.length > 1) el.value = ev.data;
         // Workday draws the box anew after the first key of a search: the caret leaves it
         if (o.rerender && el.value.length === 1) {
           setTimeout(() => {
@@ -414,6 +417,10 @@
   for (let i = 0; i < 110; i++) SCHOOLS.push("Aalto Example College " + String(i + 1).padStart(3, "0"));
   if (qs.get("slowsearch") === "1") SCHOOLS.push("DePaul Hospital School of Nursing", "DePaul Medical Center Radiology");
   SCHOOLS.push("DePaul University", "DePauw University", "University of Cape Coast", "University of Ghana", "Cape Cod Community College");
+  // (?capecoast=gone, Capital One live) the tenant's list has no University of Cape Coast (nor Ghana's);
+  // (?other=1) it has one "Other", which a search for it takes by itself
+  if (qs.get("capecoast") === "gone") for (const x of ["University of Cape Coast", "University of Ghana"]) SCHOOLS.splice(SCHOOLS.indexOf(x), 1);
+  if (qs.get("other") === "1") SCHOOLS.push("Other");
   SCHOOLS.sort();
   const GARTNER_FIELDS = qs.get("gartnerfields") === "1";
   const FIELDS = GARTNER_FIELDS ? ["Accounting", "Agricultural Business and Management", "Anthropology", "Business Administration/Management",

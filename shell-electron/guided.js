@@ -616,6 +616,10 @@ async function walkRun(deps) {
           // option by its own words; a text box's value set directly when the first try only typed
           const room = t.field - (Date.now() - tf0);
           const second = op.op !== "fill" || choice ? "another" : "ops";
+          // (2026-12-03, Capital One) the answer is not on the list, and the list has no "Other": a second
+          // way would only search the same words again; the person's at once, with why
+          const notListed = !!(wd && wdr && !wdr.ok && wdr.not_listed);
+          if (notListed && n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }
           if (n < MAX_TRIES && room >= 800 && second && !wrong) {
             const ms = Math.round(Math.min(room, 4000));
             // a text box: its whole value at once, still as real input the site hears (typed text,
@@ -638,6 +642,7 @@ async function walkRun(deps) {
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
+              if (notListed) Object.assign(note, { why: String(wdr.why || "It isn't on their list") + ": pick the closest", why_code: "list", suggest: "" });
               // (2026-12-03, Mass General Brigham: "Please pick Other Job Board here", and there was no
               // such choice) a Workday list's note suggests only a choice the list really showed
               if (wd && note.suggest) {
