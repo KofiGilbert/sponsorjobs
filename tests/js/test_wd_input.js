@@ -524,6 +524,23 @@ test("Mass General Brigham's Degree: a Bachelor of Arts is Bachelor's Degree (no
   await p.close();
 });
 
+test("a field the plan holds for the person (where they live) is handed over with a note: the finishing agent's held list has it", async () => {
+  const L = "Do you live in, or plan to live in, any of these places while working for Mass General Brigham: Chicago, Illinois; North Dakota; Wyoming; Puerto Rico; or the U.S. Virgin Islands?";
+  const p = await blank(`<label for="rs">${L}</label><select id="rs" aria-required="true"><option value="">Select One</option><option>Yes</option><option>No</option></select>`);
+  const m = { done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() };
+  const out = await guided.walk({
+    js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+    plan: async (fields) => ({ ok: true, ops: [], cost: 0, left: fields.map((f) => ({ ref: f.ref, label: f.label, suggest: "Yes", hold: true })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+  const held = [...m.notes.entries()];
+  assert(held.length === 1 && /any of these places/.test(held[0][0]) && held[0][1].suggest === "Yes", "held for the person " + JSON.stringify(held));
+  assert(out.needs.length === 1, "outlined for the person " + JSON.stringify(out.needs));
+  eq(await p.evaluate(() => document.getElementById("rs").value), "", "nothing answered for them");
+  await p.close();
+});
+
 // ------------------------------------------------------- checkboxes, the pointer's words, assessments
 async function blank(html, width) {
   const p = await browser.newPage({ viewport: { width: width || 1100, height: 700 } });

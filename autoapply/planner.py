@@ -1050,6 +1050,7 @@ class KnownResult:
     used_library: list = field(default_factory=list)   # library keys used (to mark last used)
     drafted_used: list = field(default_factory=list)   # (question, answer) drafted answers used
     suggest: dict = field(default_factory=dict)  # ref -> a suggestion for a field left for the person
+    hold: set = field(default_factory=set)       # refs left for the person that nothing may answer for them
 
 
 def _newer(hit: dict | None, ended) -> bool:
@@ -1226,6 +1227,7 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             hit = ctx.library.lookup(label) if ctx.library is not None else None
             if not hit:
                 out.left.append(f)
+                out.hold.add(f.ref)                        # the finishing agent never answers it from the profile
                 if any(workauth.polarity(o) is True for o in f.options or []):
                     out.suggest[f.ref] = next(o for o in f.options if workauth.polarity(o) is True)
                 continue

@@ -18,6 +18,7 @@ def _plan(label, city, state):
 def test_the_persons_own_place_is_named_theirs_with_yes_suggested():
     r = _plan(MGB, "Chicago", "IL")
     assert not r.actions and [f.ref for f in r.left] == ["a"] and r.suggest == {"a": "Yes"}
+    assert r.hold == {"a"}                       # held: the finishing agent never answers it either
 
 
 def test_their_state_by_name_too():

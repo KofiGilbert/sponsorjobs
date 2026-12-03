@@ -282,6 +282,9 @@ async function walkRun(deps) {
       .concat(spent.map((f) => f.ref));
     const keyOf = new Map(fields.concat(spent).map((f) => [f.ref, fieldKey(f)]));
     const suggest = new Map(((plan && plan.left) || []).filter((l) => l && l.ref && l.suggest).map((l) => [l.ref, String(l.suggest)]));
+    // (2026-12-03, Mass General Brigham) a field the plan HOLDS for the person (where they live, named
+    // in the question): handed over with a note, so the finishing agent never answers it either
+    const holdLeft = new Set(((plan && plan.left) || []).filter((l) => l && l.ref && l.hold).map((l) => l.ref));
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
     for (const o of ops) if (!byRef.has(o.ref) && !done.has(o.ref)) byRef.set(o.ref, o);
@@ -377,7 +380,11 @@ async function walkRun(deps) {
         // (2026-12-02, the owner: "don't leave similar questions to me by type, even if it's something
         // the agent can answer") a field the plan left is NOT handed over: the finish after Autofill
         // may still answer it. Only a field whose two tries failed carries a hand-over note.
-        const note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
+        let note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
+        if (!note && holdLeft.has(ref) && keyOf.has(ref)) {
+          note = { why: "", why_code: "theirs", suggest: suggest.get(ref) || "" };      // the bar: "Please pick Yes here"
+          notes.set(keyOf.get(ref), note);
+        }
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
         if (!(await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, ${q(suggest.get(ref) || (note && note.why_code === "list" ? note.suggest : "") || "")})`, 3000))) continue;
         { const s3 = secAt(secName(ref), pageName); s3.left++; s3.yours.push(String(w.label || name)); }
