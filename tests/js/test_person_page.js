@@ -127,6 +127,18 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       assert(!names.some((n) => /Progress|recent/.test(n)), "never the note under the heading " + JSON.stringify(names));
       await p.close();
     }
+    // ---- a JOB PAGE is never a review step: its Apply starts the application (Capital One) -----------
+    {
+      for (const btn of [`<a href="#apply" class="btn">Apply</a>`, `<button type="button">Apply Now</button>`, `<a href="#a">Apply for this job</a>`]) {
+        const p = await open(`<!doctype html><html><body><main>
+          <h1>Business Analysis Manager - SBB Deposits Strategy</h1><p>McLean, VA</p>
+          <h2>Basic Qualifications</h2><ul><li>Bachelor's degree</li><li>At least 4 years of experience in analysis</li></ul>
+          ${btn}</main></body></html>`);
+        const rv = await p.evaluate(() => window.TailorAutofill.reviewReadOnly());
+        assert(!rv.review, "a job page's Apply is no review step's Submit " + btn + " " + JSON.stringify(rv));
+        await p.close();
+      }
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);

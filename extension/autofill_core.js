@@ -7134,8 +7134,15 @@ function qsaSafe(sel, root) {
     try { bk = pageButtonKind(); } catch (e) { bk = { kind: "", words: "" }; }
     // the step's name: Workday's progress bar, else the page's own heading (Amazon: "Review & submit")
     const name = pageName() || (qsaDeep("h1, h2, [role='heading']").filter(boxShown).map((h) => String(h.innerText || h.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /\b(review|summary)\b/i.test(t)) || "");
-    const review = boxes === 0 && (bk.kind === "submit" || /\b(review|summary)\b/i.test(name));
-    return { review, boxes, button: bk.words || "", name };
+    // (2026-12-03, Capital One: a JOB PAGE's "Apply" was taken for the site's Submit, so the agent
+    // never pressed it) a job posting's Apply STARTS an application: never a review step. The button
+    // must be a real final submit ("Submit", "Submit application", "Send"), or the step is named Review
+    let jobPage = false;
+    try { jobPage = jobPageOnly() || !!jobSignals().start; } catch (e) { jobPage = false; }
+    const words = String(bk.words || "");
+    const finalSubmit = bk.kind === "submit" && !/^apply\b/i.test(words) && /\b(submit|send|finish|complete)\b/i.test(words);
+    const review = boxes === 0 && !jobPage && (finalSubmit || /\b(review|summary)\b/i.test(name));
+    return { review, boxes, button: review ? words : "", name, job_page: jobPage };
   }
   // (2026-12-03) the page the app is working on, read cheaply: its address, its step, and whether
   // it is the site's "application received" page (a run on a page that is gone ends at once)

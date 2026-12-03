@@ -32,7 +32,9 @@ const GOVT_NO = "I was NEVER a government employee OR I left government employme
 const URL0 = "https://massgeneralbrigham.wd1.myworkdayjobs.com/en-US/MGBExternal/job/R1/apply/applyManually";
 
 function fakePane(P) {
-  const view = () => (P.review
+  const view = () => (P.job
+    ? ["Business Analysis Manager - SBB Deposits Strategy", "McLean, VA", "Basic Qualifications", "[9]<a>Apply</a>"]
+    : P.review
     ? ["Review", "Step 5 of 5", "My Experience", "Viva Technologies Ghana", "[9]<button>Submit</button>"]
     : ["My Experience", "Step 3 of 5",
        '[3]<input label="Job Title" value="Product and Operations Analyst" required>',
@@ -44,7 +46,7 @@ function fakePane(P) {
     reload: () => {},
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
     executeJavaScript: async (expr) => {
-      if (expr.includes("reviewReadOnly")) return P.review ? { review: true, boxes: 0, button: "Submit", name: "Review" } : { review: false, boxes: 2 };
+      if (expr.includes("reviewReadOnly")) return P.review ? { review: true, boxes: 0, button: "Submit", name: "Review" } : P.job ? { review: false, boxes: 0, button: "", name: "", job_page: true } : { review: false, boxes: 2 };
       if (expr.includes("closeLists")) { P.closed++; return 0; }
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
@@ -57,7 +59,7 @@ function fakePane(P) {
       if (expr.includes("TailorAutofill.leftover()")) return [];
       if (expr.includes("personChose")) return false;
       if (expr.includes("pageCheck")) return { required_empty: [], errors: [] };
-      if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? (P.review ? "Submit" : "Save and Continue") : "";
+      if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? (P.review ? "Submit" : P.job ? "Apply" : "Save and Continue") : "";
       if (expr.includes("TailorAgent.act(")) {
         const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
         P.acts.push(a);
@@ -156,6 +158,15 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(r && r.ready, "ready to submit " + JSON.stringify(r));
     assert(took < 2000, "within 2 s (" + took + "ms)");
     assert(s.P.saves === 0, "Submit never pressed");
+  }
+
+  // ---- 3a. a JOB page (Capital One) is no review step: the agent runs and presses its Apply ---------
+  {
+    let n = 0;
+    const s = setup((P) => (P.saves ? READY : (n++, ok([{ op: "click", index: 9 }]))), { job: true });
+    await runFinish(s);
+    assert(steps(s).length >= 1, "the agent ran on the job page");
+    assert(s.P.saves >= 1, "and pressed its Apply (" + s.P.saves + ")");
   }
 
   // ---- 3b. a question the walk handed over is never answered by the agent, its radios included ------
