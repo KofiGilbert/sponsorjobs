@@ -136,8 +136,8 @@ def test_the_trail_words_from_the_shell():
 
 
 @pytest.mark.skipif(not shutil.which("node"), reason="needs node")
-def test_the_orb_with_a_three_line_bubble_never_covers_the_field_being_filled():
-    # the view is the ball AND its bubble: a field under the default corner sends it elsewhere
+def test_the_orb_with_its_bubble_stays_in_its_corner_while_a_field_is_filled_under_it():
+    # (2026-12-03, Kofi: "stop shifting the orb around") a field under the corner moves nothing
     pane = {"x": 1000, "y": 90, "width": 850, "height": 1000}
     field = {"x": 1500, "y": 960, "width": 300, "height": 40}           # the field the pointer is on
     script = ("const {orbRect}=require(process.argv[1]);"
@@ -146,10 +146,10 @@ def test_the_orb_with_a_three_line_bubble_never_covers_the_field_being_filled():
             "zoom": 1, "avoid": [field]}
     r = json.loads(subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "orb_view.js"), json.dumps(args)],
                                   capture_output=True, text=True, check=True).stdout)
-    rc = r["rect"]
-    assert r["moved"]
-    assert (rc["x"] + rc["width"] <= field["x"] or rc["x"] >= field["x"] + field["width"]
-            or rc["y"] + rc["height"] <= field["y"] or rc["y"] >= field["y"] + field["height"]), r
+    args2 = dict(args, avoid=[])
+    r2 = json.loads(subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "orb_view.js"), json.dumps(args2)],
+                                   capture_output=True, text=True, check=True).stdout)
+    assert not r["moved"] and r["rect"] == r2["rect"], r
 
 
 def _fn(src: str, head: str) -> str:
