@@ -541,6 +541,15 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const oth = await otherFallback(failed);
     if (oth) return oth;
     await closeList(drv, R);
+    // the words last searched never stay in the box (the walk read "Other" back as the answer)
+    for (let k = 0; k < 30; k++) {
+      const st0 = await drv.js(`window.TailorAutofill.wdInputState(${R})`);
+      if (!st0 || !st0.value) break;
+      if (!st0.focused) { const at = await drv.js(`window.TailorAutofill.wdOpenAt(${R}, false)`); if (!at || !at.ok) break; await drv.click(at.x, at.y); await sleep(150); }
+      await drv.key("Backspace");
+      await sleep(50);
+    }
+    await closeList(drv, R);
     if (eduKind) failed.add("@not-listed");
     return say(target + " isn't on their list", { labels: [...pool.keys()].slice(0, 12), why_code: "list", suggest: "Other", not_listed: true });
   };
@@ -736,13 +745,19 @@ async function searchIn(drv, R, text, o) {
       if (r2 && r2.ok && r2.key === r.key) return r2;
     }
   }
+  // (2026-12-03, the bench: Capital One's "Other" was read as "No Items" from the search before it,
+  // still on the screen) a "No Items" already showing before this search says nothing about it: it
+  // counts only once the list has had time to answer this search
+  const stale0 = !!(await drv.js(`window.TailorAutofill.wdNoItems ? window.TailorAutofill.wdNoItems(${R}) : false`));
+  const tEnter = Date.now();
   await drv.key("Enter");                                              // the search itself
   let lastRows = null, none = 0;
   for (let k = 0; k < 34; k++) {
     await sleep(120);
     // the list says it has nothing for it ("No matches found", "No Items."): the answer, at once
     if (await drv.js(`window.TailorAutofill.wdNoItems ? window.TailorAutofill.wdNoItems(${R}) : false`)) {
-      if (++none >= 2) { log("prompt search: “" + text + "” showed No Items"); return { ok: true, none: true, rows: [] }; }
+      if (stale0 && Date.now() - tEnter < 1500) continue;
+      if (++none >= (stale0 ? 3 : 2)) { log("prompt search: “" + text + "” showed No Items"); return { ok: true, none: true, rows: [] }; }
       continue;
     }
     none = 0;
