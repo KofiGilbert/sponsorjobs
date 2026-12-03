@@ -366,6 +366,7 @@ test("Gartner's Field of Study (no 'Business Analytics'; a search with no match 
     { want: "Business Analytics", question: "Field of Study", kind: "field", context: "MBA - Business Analytics (STEM)" });
   assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
   eq((await state(p)).edus[0].field, "Business Administration/Management", "closest to an MBA in Business Analytics");
+  eq((await p.evaluate("fx.searches")).map((x) => x[1]), ["Business Analytics", "Business"], "the whole term, then its main word: two searches");
   assert(logs.some((l) => /whole list came back|showed nothing|No Items/.test(l)), "the unfiltered list was seen as no match\n" + logs.join("\n"));
   await p.close();
 });
@@ -692,6 +693,18 @@ test("a school the list does not have (No Items): ONE search, then 'Other' at on
   assert(r2.ok && r2.other && r2.held, "it stands " + JSON.stringify(r2));
   eq((await p.evaluate("fx.searches")).length, 2, "nothing searched again");
   eq((await state(p)).edus[0].school, "Other", "still Other");
+  await p.close();
+});
+test("a field of study with no match: the whole term, then its main word, then 'Other': exactly two searches (never a third term)", async () => {
+  const p = await open("?gartnerfields=1&other=1");
+  const logs = [];
+  const drv = Object.assign(drvOf(p, logs), { memo: {} });
+  const r = await wd.fillWorkdayPrompt(drv, await refOf(p, FIELD), { want: "Zymurgy Studies", question: "Field of Study", kind: "field", context: "MS - Zymurgy Studies" }, { budgetMs: 20000 });
+  assert(r.ok && r.other, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq((await p.evaluate("fx.searches")).map((x) => x[1]), ["Zymurgy Studies", "Zymurgy", "Other"], "two searches, then Other");
+  const r2 = await wd.fillWorkdayPrompt(drv, await refOf(p, FIELD), { want: "Zymurgy Studies", question: "Field of Study", kind: "field", context: "MS - Zymurgy Studies" }, { budgetMs: 20000, second: true });
+  assert(r2.ok && r2.held, JSON.stringify(r2));
+  eq((await p.evaluate("fx.searches")).length, 3, "nothing searched again");
   await p.close();
 });
 test("no school on the list and no Other: handed over once, by name, with why; never searched again", async () => {

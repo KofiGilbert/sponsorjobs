@@ -475,6 +475,9 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     // (a field of study keeps its words searched alone, each once: Gartner's list had no "Business
     // Analytics" but "Analytics" found its true meaning; a school is a name, not a meaning)
     if (kind === "school") order = order.slice(0, 1);
+    // (2026-12-03, the coordinator's call) a field of study: TWO searches at most, the whole term once,
+    // then its main word once ("Business" of "Business Analytics"), then "Other"
+    if (kind === "field") order = [...new Set([order[0], words[0]].filter(Boolean).map(String))].filter((t, i, a) => a.findIndex((x) => canon(x) === canon(t)) === i).slice(0, 2);
     // (2026-12-03, Capital One: "Cape Coast", "University of Cape Coast", again and again, by the walk
     // and the agent) a term that found nothing on this field is never searched there again in the run
     const failed = memoFor(drv, question, intent.context, ref);

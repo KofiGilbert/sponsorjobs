@@ -429,6 +429,7 @@
     "Finance", "Geography", "History", "Information Systems", "International Business", "Journalism", "Law", "Management", "Marketing",
     "Mathematics", "Nursing", "Philosophy", "Sociology", "Business Analytics", "Agricultural Economics", "Home Economics", "Managerial Economics"];
   for (let i = 0; i < 50; i++) FIELDS.push("Aa Example Field " + String(i + 1).padStart(3, "0"));   // a long list, as on Workday
+  if (qs.get("other") === "1") FIELDS.push("Other");
   FIELDS.sort();
   // Tyson's own list, as read live (in its order, abridged)
   const DEGREES = ["High School", "GED", "Certificate/ Diploma", "DCS", "Associate's Degree", "Bachelor's Degree", "Masters", "Doctorate",
