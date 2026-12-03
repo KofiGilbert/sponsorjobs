@@ -165,6 +165,22 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       assert(h.captcha && h.x > 0 && h.y > 0, "the human check and where its box is " + JSON.stringify(h));
       await page.evaluate(CORE);
       eq(await page.evaluate(() => window.TailorAutofill.pageBlocker()), "captcha", "the engine says so too");
+      // (Intuit) an INVISIBLE reCAPTCHA on a job page: its corner badge and its hidden challenge frame
+      // are no check; nothing to tick, the page's Apply Now is pressed
+      const job = "<p>" + "You will lead real-time operations analytics for the strategy team, partnering with finance and product. ".repeat(40) + "</p>";
+      await page.setContent(`<!doctype html><html><head><title>Staff Business Data Analyst | Intuit Careers</title></head><body>
+        <h1>Staff Business Data Analyst, Strategy and Operations</h1>${job}<a href="#apply" id="apply">Apply Now</a>
+        <div class="grecaptcha-badge" style="width:256px;height:60px;position:fixed;right:-186px;bottom:14px">
+          <iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?ar=1&k=6LeT0k0rAAAAAFMKexample&co=aHR0cHM6&hl=en&v=abc&size=invisible" width="256" height="60"></iframe></div>
+        <div style="visibility:hidden;position:absolute;top:-10000px;left:0"><iframe title="recaptcha challenge" src="https://www.google.com/recaptcha/api2/bframe?hl=en&v=abc&k=6LeT0k0rAAAAAFMKexample" style="width:400px;height:580px"></iframe></div>
+      </body></html>`);
+      eq((await page.evaluate(HUMAN_CHECK_JS)).captcha, false, "an invisible reCAPTCHA is no human check");
+      await page.evaluate(CORE);
+      eq(await page.evaluate(() => window.TailorAutofill.pageBlocker()), "", "nor for the engine");
+      // a visible reCAPTCHA checkbox on a form is one
+      await page.setContent(`<!doctype html><html><head><title>Apply</title></head><body>${job}
+        <div class="g-recaptcha" data-sitekey="6Lexample"><iframe title="reCAPTCHA" src="https://www.google.com/recaptcha/api2/anchor?ar=1&k=6Lexample&size=normal" width="304" height="78"></iframe></div></body></html>`);
+      eq((await page.evaluate(HUMAN_CHECK_JS)).captcha, true, "a visible checkbox is a check");
       // an application page that speaks of a background check is no human check
       await page.setContent(`<!doctype html><html><head><title>Apply</title></head><body><h2>Voluntary Disclosures</h2>
         <p>Offers are subject to a background check and a security clearance.</p><label>Name <input></label></body></html>`);

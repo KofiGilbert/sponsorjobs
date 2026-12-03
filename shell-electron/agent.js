@@ -432,21 +432,40 @@ const QUIET_READ = "(window.__tailorQuiet ? Date.now() - window.__tailorQuiet.at
 // closed shadow root): its frames, its markers, its words, its title. -> {captcha, x, y} (the box's
 // centre in the page, when it shows) or {captcha: false}
 const HUMAN_CHECK_JS = `(() => { /*sj-human*/
-  const shown = (e) => { try { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; } catch (x) { return false; } };
+  // (2026-12-03, Intuit: an INVISIBLE reCAPTCHA's anchor and bframe frames, nothing to tick, were taken
+  // for a check and the run stopped) only a check the person can SEE and that blocks counts: a frame or
+  // widget of a real size, on the page where it can be seen, never hidden, see-through, off-screen,
+  // the invisible kind ("size=invisible") or its corner badge; or a whole challenge page
+  const blocking = (e) => {
+    try {
+      if (e.closest && e.closest(".grecaptcha-badge, .grecaptcha-logo")) return false;
+      if (/[?&]size=invisible\\b/i.test(String(e.getAttribute("src") || "")) || /invisible/i.test(String(e.getAttribute("data-size") || ""))) return false;
+      const r = e.getBoundingClientRect();
+      if (r.width < 150 || r.height < 50) return false;
+      if (r.top < -50 || r.left < -50 || r.left > (window.innerWidth || 1200)) return false;
+      for (let n = e, i = 0; n && n.nodeType === 1 && i < 8; n = n.parentElement, i++) {
+        const cs = getComputedStyle(n);
+        if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) < 0.1) return false;
+        if (n.getAttribute("aria-hidden") === "true") return false;
+      }
+      return true;
+    } catch (x) { return false; }
+  };
   let box = null;
   for (const f of document.querySelectorAll("iframe")) {
     const src = String(f.getAttribute("src") || "").toLowerCase();
-    if (/recaptcha|hcaptcha|turnstile|challenges\\.cloudflare|arkoselabs|funcaptcha|\\bcaptcha\\b/.test(src) && shown(f)) { box = f; break; }
+    if (/recaptcha|hcaptcha|turnstile|challenges\\.cloudflare|arkoselabs|funcaptcha|\\bcaptcha\\b/.test(src) && blocking(f)) { box = f; break; }
   }
-  if (!box) for (const e of document.querySelectorAll(".cf-turnstile, [data-sitekey], #challenge-stage, #challenge-form, .g-recaptcha, .h-captcha, [id^='cf-chl-widget']")) if (shown(e)) { box = e; break; }
-  const words = String((document.body && (document.body.innerText || document.body.textContent)) || "").slice(0, 6000).toLowerCase();
+  if (!box) for (const e of document.querySelectorAll(".cf-turnstile, [data-sitekey], #challenge-stage, #challenge-form, .g-recaptcha, .h-captcha, [id^='cf-chl-widget']")) if (blocking(e)) { box = e; break; }
+  // a whole challenge page: its words ARE the page (a short page), or its title says so
+  const body = String((document.body && (document.body.innerText || document.body.textContent)) || "");
+  const words = body.slice(0, 6000).toLowerCase();
   const title = String(document.title || "").toLowerCase();
-  const said = /verify (that )?you('| a)?re (a )?human|are you (a )?human|i'?m not a robot|complete the captcha|press (and|&) hold|checking (if the site connection is secure|your browser)|performing security verification/.test(words)
+  const page = body.trim().length < 2500 || /^just a moment|attention required|security check/.test(title);
+  const said = page && (/verify (that )?you('| a)?re (a )?human|are you (a )?human|i'?m not a robot|complete the captcha|press (and|&) hold|checking (if the site connection is secure|your browser)|performing security verification/.test(words)
     || (/security check/.test(words + " " + title) && /human|ray id|support id|cloudflare|robot/.test(words))
-    || /^just a moment|attention required/.test(title);
-  const cfScript = !!document.querySelector("script[src*='challenges.cloudflare.com'], input[name='cf-turnstile-response'], input[name='g-recaptcha-response'], textarea[name='h-captcha-response']");
-  if (!box && !said && !cfScript) return { captcha: false };
-  if (!box && !said) return { captcha: false };              // a widget's script alone, nothing asked
+    || /^just a moment|attention required/.test(title));
+  if (!box && !said) return { captcha: false };
   let x = 0, y = 0;
   if (box) { const r = box.getBoundingClientRect(); x = Math.round(r.left + Math.min(28, r.width / 2)); y = Math.round(r.top + r.height / 2); }
   return { captcha: true, x, y, words: said };
