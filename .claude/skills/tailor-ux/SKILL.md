@@ -885,3 +885,17 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   a dialog. Any line about a site names the company the app knows, never its host. A toast never
   repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
   already shows. Desktop app only.
+- 2026-12-03 (after applying): when the site's own confirmation marked an application Applied (the
+  sent detector fired AND the engine matched the record: `assist:applied` with `matched: true`), the
+  Orb celebrates once, then after 3 s the Browser and Apply mode close and the Tracker opens full
+  width with that card ringed in Applied (`.is-just-moved`, a --good ring that fades; still under
+  reduced motion) and one toast, "{Company} moved to Applied", whose action "See the page" reopens
+  the Browser (the page is kept, never thrown away). No prompt, no dialog. Never on a less sure
+  signal (no match, the person's "Yes, I sent it"), never while the apply agent owns the pane, and
+  not if the person opened another page or closed the Browser during the wait
+  (ui/static/after_apply.js). Home's Today strip leaves out every job acted on (applied,
+  interviewing, offer, rejected, closed), by the record's job key and its address, and refills from
+  the next roles; the Jobs page keeps them with a quiet outlined "Applied" tag (`.fr-applied`, in
+  place of the "Your resume · N%" chip). Pattern: a recommendation feed drops what you acted on, a
+  search list marks it (LinkedIn marks "Applied" on search cards; people install extensions to
+  hide them, which says hiding belongs only where the list is a suggestion).

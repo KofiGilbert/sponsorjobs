@@ -1860,6 +1860,7 @@
   }
 
   // The engine saw the site's "application received" page after the person submitted.
+  let AFTER_APPLY_CANCEL = null;
   if (window.tailorShell && window.tailorShell.onApplied) {
     window.tailorShell.onApplied((info) => {
       // (2026-11-26) the site took it: the status line says so briefly, the outlines go
@@ -1877,6 +1878,19 @@
       }
       if (info && info.matched && $("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
       if (info && info.matched && $("#view-tracker")?.classList.contains("is-active")) loadTracker();
+      // (2026-12-03) then the Browser closes and the Tracker opens full width with this card in
+      // Applied (ui/static/after_apply.js), only for a confirmation that marked it Applied
+      if (window.SJAfterApply) {
+        if (AFTER_APPLY_CANCEL) AFTER_APPLY_CANCEL();
+        const shown = () => !!(window.Panel && window.Panel.isOpen("browser"));
+        const view = () => ((document.querySelector(".view.is-active") || {}).id || "");
+        AFTER_APPLY_CANCEL = window.SJAfterApply.plan(info, { paneShown: shown(), agentOn: AGENT.on }, {
+          setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
+          snapshot: () => ({ view: view(), paneShown: shown() }),
+          closePane: () => window.Panel.close(),
+          showTracker: (sid) => afterApplyShowTracker(sid),
+        });
+      }
     });
   }
 
@@ -2555,7 +2569,7 @@
             <div class="fr-co-name">${esc(coName(j))}</div>
             ${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}
           </div>
-          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
+          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_applied ? ` <span class="fr-applied">${esc(sjT("jobs.appliedTag", "Applied"))}</span>` : j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
           <div class="fr-loc">${esc(usLocation(j.location))}</div>
           <div class="fr-tags">${tags}</div>
           <div class="fr-meta">
@@ -7099,6 +7113,34 @@
     board.hidden = !none && TRK_VIEW !== "board";
     table.hidden = none || TRK_VIEW !== "table";
     if (none || TRK_VIEW === "board") renderTrackerBoard(); else renderTrackerTable();
+    trkFlashPending();
+  }
+  // (2026-12-03) The card an application just moved, shown once the Tracker opens after the
+  // site's confirmation (after_apply.js): scrolled into view and ringed for a moment, plus one
+  // toast whose action reopens the page (the Browser still holds it). No dialog.
+  let TRK_FLASH = null;                  // {sid, at}
+  function trkFlashPending() {
+    const f = TRK_FLASH;
+    if (!f || Date.now() - f.at > 20000) { TRK_FLASH = null; return; }
+    const sel = f.sid ? `[data-sid="${CSS.escape(String(f.sid))}"]` : "";
+    const card = sel ? document.querySelector(`#trkBoard:not([hidden]) .trk-card${sel}, #trkTable:not([hidden]) ${sel}`) : null;
+    if (f.sid && !card && TRK_CARDS.length) return;   // not on this render yet (the board loads next)
+    TRK_FLASH = null;
+    if (card) {
+      card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      card.classList.remove("is-just-moved"); void card.offsetWidth; card.classList.add("is-just-moved");
+      setTimeout(() => card.classList.remove("is-just-moved"), 2600);
+    }
+    const c = f.sid ? TRK_CARDS.find(x => x.source_id === f.sid) : null;
+    const who = c ? coName(c) : "";
+    toast(who ? trkT("tracker.movedAppliedCo", "{c} moved to Applied").replace("{c}", who)
+              : trkT("tracker.movedApplied", "Moved to Applied"),
+          window.Panel ? { label: trkT("tracker.seePage", "See the page"), run: () => window.Panel.open("browser") } : null, 8000);
+  }
+  function afterApplyShowTracker(sid) {
+    TRK_FLASH = { sid: sid || null, at: Date.now() };
+    if ($("#view-tracker")?.classList.contains("is-active")) loadTracker();
+    else navTo("tracker");
   }
 
   // "Follow-ups due 3" and "Resume ready 5": quick filters, each shown only while it has some.
