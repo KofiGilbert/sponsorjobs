@@ -311,6 +311,18 @@ async function walkRun(deps) {
       dbg("pre-filled \u201c" + String(o.label || r).slice(0, 50) + "\u201d holds \u201c" + String(o.stale || "").slice(0, 30) + "\u201d, not in the profile: named to the person");
     };
     for (const [r, o] of [...byRef]) if (o.op === "stale") await staleOne(r, o);
+    // (2026-12-03, the bench: U.S. Bank's Middle Name kept "Avery Quinn") a box the profile says must be
+    // empty (a middle name the person does not have): emptied the page's own way, read back; one that
+    // will not empty is named to the person
+    for (const [r, o] of [...byRef]) {
+      if (o.op !== "clear") continue;
+      byRef.delete(r); done.add(r);
+      const c = ctxOf(r);
+      await c.js(`window.TailorAutofill.setText(${q(r)}, "")`, 3000);
+      const now = String((await c.js(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(r)}) : ""`, 2000)) || "");
+      if (!now) { dbg("pre-filled \u201c" + String(o.label || r).slice(0, 50) + "\u201d held \u201c" + String(o.stale || "").slice(0, 30) + "\u201d, the profile has none: emptied"); continue; }
+      await staleOne(r, Object.assign({}, o, { op: "stale" }));
+    }
     const keep = new Set();
     for (const [r, o] of [...byRef]) {
       if (o.op === "upload" || o.op === "fill" || o.op === "date") continue;
@@ -522,7 +534,7 @@ async function walkRun(deps) {
         if ((choice || op.op === "select") && c.top && deps.prompt) {
           const wi = await cjs(`window.TailorAutofill.wdInfo ? window.TailorAutofill.wdInfo(${q(ref)}) : null`, 2000);
           wd = !!(wi && wi.ok);
-          if (wd && wi.searchable) wdBudget = Math.max(wdBudget, 16000);
+          if (wd && wi.searchable) wdBudget = Math.max(wdBudget, 28000);   // a searched list: two searches and its Other (2026-12-03)
         }
         const wdTry = async (ms, second) => {
           try { wdr = await deps.prompt(ref, intent, { budgetMs: ms, second: !!second }); } catch (e) { wdr = null; }
@@ -729,7 +741,17 @@ function segValue(part, text) {
   if (!t) return 0;
   const inRange = (n, lo, hi) => (n >= lo && n <= hi ? n : 0);
   if (part === "y") { const m = t.match(/\b(?:19|20)\d{2}\b/); return m ? Number(m[0]) : 0; }
-  if (part === "d") return /^\d{1,2}$/.test(t) ? inRange(Number(t), 1, 31) : 0;
+  if (part === "d") {
+    // (2026-12-03, the bench: CC-305's Date is today split Month / Day / Year; the plan says "12/03/2026")
+    if (/^\d{1,2}$/.test(t)) return inRange(Number(t), 1, 31);
+    let m = t.match(/^(\d{1,2})\s*[/.-]\s*(\d{1,2})\s*[/.-]\s*(?:19|20)\d{2}$/);          // MM/DD/YYYY
+    if (m) return inRange(Number(m[2]), 1, 31);
+    m = t.match(/^(?:19|20)\d{2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*(\d{1,2})$/);                 // YYYY-MM-DD
+    if (m) return inRange(Number(m[1]), 1, 31);
+    m = t.match(/\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+(\d{1,2})\b/i);  // March 3, 2026
+    if (m) return inRange(Number(m[1]), 1, 31);
+    return 0;
+  }
   if (part !== "m") return 0;
   if (/^\d{1,2}$/.test(t)) return inRange(Number(t), 1, 12);
   const name = t.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?=\s|$|\d|,)/);

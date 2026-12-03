@@ -52,7 +52,11 @@ const FACTS = {
       const stu = by(/currently a student/i), study = by(/area\(s\) of study/i), unit = by(/address line 2/i);
       assert(stu && stu.op === "select" && stu.text === "No" && stu.fix && stu.from === "profile", "the student answer corrected to No " + JSON.stringify(got));
       assert(study && study.op === "fill" && study.text === "Business Analytics" && study.fix, "N/A becomes the profile's field " + JSON.stringify(got));
-      assert(unit && unit.op === "stale" && unit.stale === "APT 1735B", "the unit number named to the person " + JSON.stringify(got));
+      assert(unit && unit.op === "clear" && unit.stale === "APT 1735B", "the whole saved address has no unit: emptied " + JSON.stringify(got));
+      // only a street saved: the profile does not say, so it is named to the person
+      const part = await p.evaluate((f) => window.TailorAutofill.staleAnswers(f), Object.assign({}, FACTS, { fields: { street: "5035 S East End Ave" } }));
+      const u2 = part.find((o) => /address line 2/i.test(o.label));
+      assert(u2 && u2.op === "stale", "named when the profile does not say " + JSON.stringify(part));
       assert(!by(/address line 1/i) && !by(/gpa/i), "what agrees, or what the profile does not speak to, is left alone " + JSON.stringify(got));
       // still a student (the school ends next year), the unit in the saved address: nothing
       const agree = await p.evaluate((f) => window.TailorAutofill.staleAnswers(f), Object.assign({}, FACTS, {
@@ -82,10 +86,8 @@ const FACTS = {
         stu: (document.querySelector("input[name=stu]:checked") || {}).value || "" }));
       assert(st.stu === "No", "the student answer corrected: " + JSON.stringify(st) + why);
       assert(st.st === "Business Analytics", "the area of study from the profile: " + JSON.stringify(st) + why);
-      assert(st.a2 === "APT 1735B", "the unit number left as it is (only the person knows): " + JSON.stringify(st) + why);
-      assert(out.needs.some((n) => /address line 2/i.test(n)), "and named to the person " + JSON.stringify(out.needs) + why);
-      const note = out.notes.find((n) => /address line 2/i.test(n.label));
-      assert(note && note.why_code === "stale" && /old answer/.test(note.why) && /APT 1735B/.test(note.why), "with why " + JSON.stringify(out.notes));
+      assert(st.a2 === "", "the old unit number emptied (the whole saved address has none): " + JSON.stringify(st) + why);
+      assert(!out.needs.some((n) => /address line 2/i.test(n)), "and not handed over " + JSON.stringify(out.needs) + why);
       await p.close();
     }
   } finally { await browser.close(); }

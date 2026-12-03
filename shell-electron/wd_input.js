@@ -305,14 +305,20 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   const long = (lv, rows) => lv.setsize > 60 || rows.length > 60;
   // a row pressed only where it IS: centred, still (two reads 120 ms apart agree), under the point
   const press = async (label) => {
-    for (let k = 0; k < 8 && alive(); k++) {
+    // (2026-12-03, the bench: Gartner's "Economics" sat some 60 rows down a list drawn 9 rows at a
+    // time: "could not reach the choice") down the whole list until it is drawn or the list ends
+    let notDrawn = 0, atEnd = false;
+    for (let k = 0; k < 60 && alive(); k++) {
       const at = await drv.js(`window.TailorAutofill.wdRowStable(${R}, ${q(label)})`);
       if (at && at.ok) { await drv.click(at.x, at.y); return true; }
       if (at && at.why === "not drawn") {
+        if (atEnd) break;
         // not drawn now (a long list draws a window of it): from the top, down until it is
-        await drv.js(`window.TailorAutofill.wdScroll(${R}, ${k === 0 ? "true" : "false"})`);
+        const s2 = await drv.js(`window.TailorAutofill.wdScroll(${R}, ${notDrawn === 0 ? "true" : "false"})`);
+        notDrawn++;
+        atEnd = notDrawn > 1 && !!(s2 && s2.atEnd);
         await sleep(140);
-      }
+      } else if (k >= 8) break;
     }
     return false;
   };

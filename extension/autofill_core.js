@@ -6145,6 +6145,17 @@ function qsaSafe(sel, root) {
     const fieldOf = String((edu.find((e) => e.field) || {}).field || "").trim();
     const ff = f.fields || {};
     const home = canon([ff.address, ff.street, ff.address2].filter(Boolean).join(" ")).replace(/\s+/g, "");
+    // the person's names: the middle one is what the full name holds between the first and the last
+    const who = (() => {
+      const full = cleanText(ff.name || ""), first = cleanText(ff.first_name || ""), last = cleanText(ff.last_name || "");
+      if (!full && !first) return { known: false, middle: "" };
+      let mid = String(ff.middle_name || "").trim();
+      if (!mid && full) {
+        const w = full.split(/\s+/);
+        if (w.length > 2 && (!first || canon(w[0]) === canon(first)) && (!last || canon(w[w.length - 1]) === canon(last))) mid = w.slice(1, -1).join(" ");
+      }
+      return { known: true, middle: mid };
+    })();
     const seen = new Set();
     for (const fl of extractForm({})) {
       if (!fl || !fl.ref || seen.has(fl.ref)) continue;
@@ -6160,8 +6171,16 @@ function qsaSafe(sel, root) {
         out.push({ ref: fl.ref, op, text: "No", from: "profile", fix: true, label: lab, stale: val });
       } else if (STALE_STUDY.test(lab) && fieldOf && STALE_NA.test(val) && op !== "check") {
         out.push({ ref: fl.ref, op, text: fieldOf, from: "profile", fix: true, label: lab, stale: val });
+      } else if (/\bmiddle (name|initial)s?\b/i.test(lab) && op === "fill" && who.known) {
+        // (2026-12-03, the bench: U.S. Bank's Middle Name kept "Avery Quinn" from an earlier fill) a
+        // middle name the profile does not have is cleared; another than the profile's is put right
+        if (!who.middle) out.push({ ref: fl.ref, op: "clear", label: lab, stale: val, from: "profile" });
+        else if (canon(val) !== canon(who.middle)) out.push({ ref: fl.ref, op, text: who.middle, from: "profile", fix: true, label: lab, stale: val });
       } else if (STALE_UNIT.test(lab) && op === "fill" && home && !home.includes(canon(val).replace(/\s+/g, ""))) {
-        out.push({ ref: fl.ref, op: "stale", label: lab, stale: val });
+        // the saved address is whole (street, and its city or ZIP) and has no such unit: it clearly
+        // says there is none, so the box is emptied; with only a street saved, it is named to the person
+        const whole = !!(ff.street && (ff.city || ff.zip || /\b\d{5}\b/.test(String(ff.address || ""))));
+        out.push(whole ? { ref: fl.ref, op: "clear", label: lab, stale: val, from: "profile" } : { ref: fl.ref, op: "stale", label: lab, stale: val });
       }
     }
     return out;
