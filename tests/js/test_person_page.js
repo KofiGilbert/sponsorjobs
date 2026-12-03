@@ -187,6 +187,23 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       eq((await page.evaluate(HUMAN_CHECK_JS)).captcha, false, "a background check is no captcha");
       await page.close();
     }
+    // ---- Avature's "SELECT YOUR RESUME": a sign-in AND a first-time way in (Intuit) --------------------
+    {
+      const page = await open(`<!doctype html><html><body><h2>SELECT YOUR RESUME</h2>
+        <form id="login"><h3>Already registered?</h3><p>Login (Username/Password)</p>
+          <label>Username <input name="u"></label><label>Password <input type="password" name="p"></label><button type="submit">Login</button></form>
+        <section id="first"><h3>First time here?</h3>
+          <button type="button" id="wo">Without Resume<br><small>Upload CV later</small></button>
+          <button type="button" id="cp">Copy &amp; Paste<br><small>Paste CV</small></button>
+          <button type="button" id="mc" onclick="document.getElementById('fi').hidden = false">My Computer<br><small>Upload CV file</small></button>
+          <input type="file" id="fi" hidden></section></body></html>`);
+      const g = await page.evaluate(() => window.TailorAutofill.guestPath());
+      assert(g && g.upload && /my computer/i.test(g.button) && g.offers, "the first-time way, by its upload button " + JSON.stringify(g));
+      await page.setContent(`<!doctype html><html><body><h2>Sign in</h2><form><label>Email <input></label><label>Password <input type="password"></label><button>Sign in</button></form></body></html>`);
+      await page.evaluate(CORE);
+      eq(await page.evaluate(() => window.TailorAutofill.guestPath()), null, "a sign-in page with no other way in");
+      await page.close();
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);

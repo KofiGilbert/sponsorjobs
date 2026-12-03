@@ -1474,7 +1474,33 @@ function qsaSafe(sel, root) {
   // pressed: a button or link worded as an upload, in the area of the question's words (or of the
   // resume's). Its centre in viewport pixels, for the shell's upload through the page's own file
   // chooser (shell-electron/chooser.js); null when there is none. Never a cover letter's.
-  const UPLOAD_BTN_RE = /^(?:upload|browse|attach)\b.{0,30}$|^(?:choose|select|add) (?:a |your )?(?:file|files|r[eé]sum[eé]|cv|document)\b|\b(?:upload|attach) (?:a |your |new )?(?:file|r[eé]sum[eé]|cv|document)\b/i;
+  const UPLOAD_BTN_RE = /^my computer\b.{0,30}$|^(?:upload|browse|attach)\b.{0,30}$|^(?:choose|select|add) (?:a |your )?(?:file|files|r[eé]sum[eé]|cv|document)\b|\b(?:upload|attach) (?:a |your |new )?(?:file|r[eé]sum[eé]|cv|document)\b/i;
+  // (2026-12-03, Intuit on Avature: "SELECT YOUR RESUME": "Already registered? Login" beside "First
+  // time here? Without Resume / Copy & Paste / My Computer") a page that offers a way in WITHOUT an
+  // account beside its sign-in. -> {upload: a resume can go in (a file box, or a button like "My
+  // Computer" / "Upload CV file" outside the sign-in form), button: its words} or null
+  const GUEST_WORDS = /\b(first time here|new (user|candidate|applicant)s?|apply without (an )?(account|registering|logging in)|continue (as|without) (a )?(guest|account)|without (an )?account|don'?t have an account|not registered)\b/i;
+  function guestPath() {
+    const words = (el) => cleanText(String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || ""));
+    const pw = qsaDeep("input[type='password']").filter(boxShown);
+    // the sign-in box: the largest box around the password that says nothing of the other way in
+    let login = null;
+    if (pw.length) {
+      for (let n = pw[0].parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
+        const t = cleanText(String(n.innerText || n.textContent || ""));
+        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => UPLOAD_BTN_RE.test(words(b)))) break;
+        login = n;
+      }
+    }
+    const outside = (el) => !(login && login.contains(el));
+    const btns = qsaDeep("button, a, [role='button'], label, input[type='button']").filter((b) => boxShown(b) && outside(b));
+    // the way that takes a file now (never "Without Resume / Upload CV later" or "Copy & Paste")
+    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
+    const files = qsaDeep("input[type='file']").filter((f) => !f.disabled && outside(f) && !isLetterBox(f));
+    const said = GUEST_WORDS.test(cleanText(document.body ? (document.body.innerText || document.body.textContent || "") : "").slice(0, 8000));
+    if (!said && !up) return null;
+    return { upload: !!(up || files.length), button: up ? words(up).slice(0, 60) : "", files: files.length, offers: said };
+  }
   function uploadButtonPoint(label) {
     const want = canon(label || "").slice(0, 40);
     const words = (b) => cleanText(b.getAttribute("aria-label") || b.textContent || b.value || "");
@@ -7779,7 +7805,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

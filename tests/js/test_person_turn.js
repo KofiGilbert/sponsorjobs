@@ -33,7 +33,10 @@ const GOVT_NO = "I was NEVER a government employee OR I left government employme
 const URL0 = "https://massgeneralbrigham.wd1.myworkdayjobs.com/en-US/MGBExternal/job/R1/apply/applyManually";
 
 function fakePane(P) {
-  const view = () => (P.job
+  const view = () => (P.avature && !P.attached
+    ? ["SELECT YOUR RESUME", "Already registered? Login (Username/Password)", '[3]<input label="Username" value="">', '[4]<input type=password label="Password" value="">',
+       "[5]<button>Login</button>", "First time here?", "[6]<button>Without Resume</button>", "[7]<button>My Computer</button>"]
+    : P.job
     ? ["Business Analysis Manager - SBB Deposits Strategy", "McLean, VA", "Basic Qualifications", "[9]<a>Apply</a>"]
     : P.review
     ? ["Review", "Step 5 of 5", "My Experience", "Viva Technologies Ghana", "[9]<button>Submit</button>"]
@@ -48,6 +51,7 @@ function fakePane(P) {
     navigationHistory: { canGoBack: () => true, goBack: () => { if (P.human > 0) P.navDuringCheck = (P.navDuringCheck || 0) + 1; }, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
     executeJavaScript: async (expr) => {
       // (Capital One) Cloudflare's human check after Apply: it shows for P.human looks
+      if (expr.includes("guestPath")) return P.avature ? { upload: true, button: "My Computer", files: 1, offers: true } : null;
       if (expr.includes("sj-human")) { if (P.human > 0) { P.human--; return { captcha: true, x: 40, y: 300, words: true }; } return { captcha: false }; }
       if (expr.includes("reviewReadOnly")) return P.review ? { review: true, boxes: 0, button: "Submit", name: "Review" } : P.job ? { review: false, boxes: 0, button: "", name: "", job_page: true } : { review: false, boxes: 2 };
       if (expr.includes("closeLists")) { P.closed++; return 0; }
@@ -198,6 +202,23 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(!/Script failed|Something went wrong|renderer console/i.test(said), "no raw error on the bubble: " + said);
     assert(!(r && r.reason === "error"), "the run did not stop on it " + JSON.stringify(r));
     assert(s.P.views >= 3 && steps(s).length >= 1, "it read the page again and carried on (" + s.P.views + " reads)");
+  }
+
+  // ---- 3e. Avature's sign-in page with a first-time way in (Intuit): the resume goes in, no sign-in ------
+  {
+    let attaches = 0;
+    const hold = {};
+    const s = setup(() => READY, { avature: true }, { attachResume: async () => { attaches++; if (hold.P) hold.P.attached = true; return true; } });
+    hold.P = s.P;
+    const orig = s.P;
+    const r = await s.agent.run(41, { url: URL0, company: "Intuit", lane: "assisted", autonomous: false, finish: true, resumePath: "/tmp/Kofi Gilbert Resume.pdf",
+                                      finishWhy: "Some required fields are still empty", resume: { entry: null, state: null, samePage: true } });
+    const said = s.progress.map((x) => String(x.message || ""));
+    assert(!said.some((l) => /can't sign in for you/i.test(l)), "never 'I can't sign in for you' " + JSON.stringify(said));
+    assert(attaches === 1, "the resume went in once, the first-time way (" + attaches + ")");
+    assert(said.some((l) => /Attached your resume/.test(l)), "and it says so " + JSON.stringify(said));
+    assert(!(r && r.reason === "sign-in"), "not stopped at the sign-in " + JSON.stringify(r));
+    assert(orig === s.P, "same page");
   }
 
   // ---- 3d. a human check (Cloudflare's Turnstile on Workday): nothing touched, one line, then on ------

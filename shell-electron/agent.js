@@ -2756,9 +2756,34 @@ function createAgent(deps) {
       progress(recordId, "stopped", line, { reason: "sign-in", steps: history.length, url: url || where(), signin_failed: true });
       return finish({ ok: false, reason: "sign-in", steps: history.length }, false);
     };
+    // (2026-12-03, Intuit on Avature: "I can't sign in for you", then "My Computer: this one's yours")
+    // a sign-in page that also offers a way in WITHOUT an account ("First time here? ... My Computer /
+    // Upload CV file"): with no saved sign-in for the site, that way is taken: this application's
+    // resume goes in through the page's own file box (or its button's file chooser), read back, and
+    // the run carries on to the next step. Never a sign-in or a new account here.
+    const guestTurn = async (wc, url) => {
+      if (!opts.resumePath) return null;
+      let g = null;
+      try { g = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", true); } catch (e) { g = null; }
+      if (!g || !g.upload) return null;
+      const attach = (fn, what) => guard(fn(), 20000, what).catch((e) => { if (e && e.stopped) throw e; return false; });
+      let got = g.files ? await attach(() => deps.attachResume(wc, opts.resumePath), "attach") : false;
+      if (!got && deps.attachViaChooser) got = await attach(() => deps.attachViaChooser(wc, opts.resumePath, g.button || "resume"), "chooser");
+      if (!got) { dlog("autofill only", "the first-time path on " + hostOf(url) + " would not take the resume"); return null; }
+      auth(hostOf(url)).guest = true;                     // this site's sign-in is no wall for the run now
+      dlog("autofill only", "a sign-in page with a first-time path on " + hostOf(url) + ": the resume went in through \u201c" + (g.button || "its file box") + "\u201d");
+      feed.push("upload", "Attached", "your resume (the first-time way, no account)", { state: "done" });
+      progress(recordId, "running", "Attached your resume. Carrying on", { step: feed.step });
+      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(shell) attached the resume through the page's first-time path: " + (g.button || "its file box")], results: ["attached; continue"] });
+      pendingNudges.push("This site offers a first-time path without an account, and the shell attached the person's resume through it (" + (g.button || "its file box") + "). Never log in, create an account or reset a password here: carry on with the application's next step.");
+      try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* as it is */ }
+      return SIGNED_IN;
+    };
     const signinStop = async (wc, v, url) => {
       const saved = await savedTurn(wc, url);
       if (saved) return saved;
+      const guest = await guestTurn(wc, url);
+      if (guest) return guest;
       const line = autofillFirstLine(opts.company);
       const tgt = v && v.text ? (signinTarget(v.text) || buttonIndex(v.text, /^(sign ?in|log ?in) with\b/i)) : 0;
       if (tgt) await handLight(wc, tgt, "Sign in or create your account here");
@@ -3247,7 +3272,7 @@ function createAgent(deps) {
         // Autofill only: a sign-in or create-account wall stops the run here, before the fill, the
         // site's notices or any model step look at it.
         const only = autofillOnly(hostOf(url)) || !!(await learnMail(hostOf(url))).agentOff;
-        if (only && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if (only && !auth(hostOf(url)).guest && (sig.blocker === "auth" || (await pageNow(wc)).wall)) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
 
         // 1. the deterministic engine first (not on a sign-in page: the portal account goes
         //    through the brain's placeholders, never the profile fill). At the first sign-in or
@@ -3396,7 +3421,7 @@ function createAgent(deps) {
         if (filled) { ladder.key = ""; }                      // progress: a new problem starts a fresh ladder
         runUrls.add(url);
         curV = v;
-        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if ((opts.finish || (await learnMail(hostOf(url))).agentOff) && !auth(hostOf(url)).guest && signinWall(v.text, url)) { const sv = await signinStop(wc, v, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         // (2026-11-19, iCIMS) A required upload box still empty: the application's own resume goes
         // in through the page's file box, else through its upload button's file chooser (the
         // debugger's), never as a question. Twice in vain and the run stops: a site problem.
@@ -3636,7 +3661,7 @@ function createAgent(deps) {
         }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
         // and a dialog can open a beat after the click (never a model step on a sign-in wall).
-        if (only && !forced && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+        if (only && !forced && !auth(hostOf(url)).guest && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
         const nudges = pendingNudges.splice(0);
         const last = hashes.slice(-LOOP_WINDOW);
         const repeats = (h) => last.filter((x) => x === h).length;
@@ -4482,7 +4507,7 @@ function createAgent(deps) {
             dlog("step " + step + " settle: " + why + " in " + (Date.now() - t0) + " ms");
             // Autofill only: the click opened a sign-in or create-account wall (Workday's Sign In
             // dialog, its Create Account page): the stop comes now, not after another step
-            if (why === "wall") { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
+            if (why === "wall" && !auth(hostOf(url)).guest) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
             if (why === "navigated" || (wc.getURL() || "") !== before) { results[results.length - 1] += ", page changed"; break; }
           }
         }
