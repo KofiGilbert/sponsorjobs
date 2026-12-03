@@ -72,12 +72,33 @@
 
   // list: the chat's .msg elements, oldest first. keyOf(el): a key that stays the same for the same
   // element (the app page keeps one per element), so a click on a copy finds its original.
+  // (2026-12-03, Kofi: the mini chat showed "Filled the page / Clicking Apply Now to start / Attached
+  // your resume" x17 / "Read the page / Page 1: 16 filled; yours: ..." / "Checked your answers") the
+  // chat is the conversation between the person and the Orb only: a fill's or a run's progress
+  // (the fill's checklist, a run's live steps) lives in the Orb's bubble, one line at a time, never
+  // here. A run that ended keeps one short card: its heading and its last line.
+  const cls = (el) => " " + String((el && el.className) || "") + " ";
+  function progressOnly(el) {
+    const c = cls(el);
+    return / fill-msg /.test(c) || (/ apply-msg /.test(c) && / is-live /.test(c));
+  }
+  function runCard(el) {
+    if (!/ apply-msg /.test(cls(el))) return null;
+    const head = el.querySelector && el.querySelector(".ap-head-t, .bm-head");
+    const now = el.querySelector && el.querySelector(".ap-now");
+    const words = [head ? textOf(head) : "", now ? textOf(now) : ""].filter(Boolean);
+    return words.length ? words.join("\n") : null;
+  }
   function messages(list, keyOf) {
-    const all = Array.prototype.slice.call(list || []).filter((el) => el && !isHidden(el));
+    const all = Array.prototype.slice.call(list || []).filter((el) => el && !isHidden(el) && !progressOnly(el));
     const out = [];
     for (const el of all) {
       const role = roleOf(el);
-      const text = textOf(el);
+      const card = runCard(el);
+      const text = card != null ? card : textOf(el);
+      // the same words twice in a row are one message
+      const prev = out[out.length - 1];
+      if (prev && prev.role === role && prev.text === text && text) continue;
       const btns = role === "agent" ? buttonsOf(el).slice(0, MAX_BTNS).map((b, i) => ({
         i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
         primary: / btn-primary /.test(" " + String(b.className || "") + " ") })) : [];

@@ -63,6 +63,26 @@ function e(tag, cls, kids, extra) {
     eq(a.btns, [{ i: 0, label: "Apply", primary: true }, { i: 1, label: "Edit", primary: false }, { i: 2, label: "Download", primary: false }]);
     eq(out[0].role, "user"); eq(out[0].text, "line 4");
   });
+  await test("the chat is the conversation only: a fill's checklist and a run's live steps never show; a finished run is one short card; the same words twice are one (Kofi, 2026-12-03)", () => {
+    const qs = (kids) => ({ querySelector(sel) { for (const k of kids) if (sel.split(",").some((x) => (" " + k.className + " ").includes(" " + x.trim().replace(/^\./, "") + " "))) return k; return null; } });
+    const head = e("span", "ap-head-t", [t("Applying to Staff Business Data Analyst at Intuit")]);
+    const steps = e("div", "bm-live", [e("p", "", [t("Attached your resume (the first-time way)")]), e("p", "", [t("Attached your resume (the first-time way)")])]);
+    const end = e("div", "ap-now", [t("Check your answers, then press Submit")]);
+    const card = e("div", "msg agent apply-msg", [e("div", "msg-bubble bm-bubble", [head, steps, end])], qs([head, end]));
+    const list = [
+      e("div", "msg user", [e("div", "msg-bubble", [t("Tailor me a resume for Intuit")])]),
+      e("div", "msg agent build-msg fill-msg", [e("div", "msg-bubble", [t("Read the page"), e("br"), t("Page 1: 16 filled; yours: Home country")])]),
+      e("div", "msg agent apply-msg is-live", [e("div", "msg-bubble", [t("Clicking Apply Now to start"), e("br"), t("Attached your resume")])]),
+      card,
+      e("div", "msg agent", [e("div", "msg-bubble", [t("Your resume is ready.")])]),
+      e("div", "msg agent", [e("div", "msg-bubble", [t("Your resume is ready.")])]),
+    ];
+    const out = C.messages(list, (el) => String(list.indexOf(el)));
+    eq(out.map((m) => [m.role, m.text]), [
+      ["user", "Tailor me a resume for Intuit"],
+      ["agent", "Applying to Staff Business Data Analyst at Intuit\nCheck your answers, then press Submit"],
+      ["agent", "Your resume is ready."]], "no progress, one card, no repeat");
+  });
   await test("a row of suggestions with no words still shows, as its buttons", () => {
     const out = C.messages([e("div", "agent-acts orb-suggest", [e("button", "btn", [t("What's waiting on me?")])])], () => "x");
     eq(out.length, 1); eq(out[0].text, ""); eq(out[0].btns[0].label, "What's waiting on me?");

@@ -4414,6 +4414,12 @@
   // the assistant's turn is flowing text across the chat column, no bubble and no avatar, with
   // its build row and its buttons inline in the same turn. The person's own words stay a pill.
   function bubble(role, html) {
+    // (2026-12-03) the same words twice in a row are never shown twice
+    const last = chat.lastElementChild;
+    if (role !== "user" && last && last.classList.contains("msg") && last.classList.contains(role) && !last.classList.contains("is-working")) {
+      const lb = last.querySelector(".msg-bubble");
+      if (lb && lb.innerHTML === String(html)) { chat.scrollTop = chat.scrollHeight; return last; }
+    }
     const m = el("div", "msg " + role);
     m.innerHTML = `<div class="msg-bubble${role === "agent" ? " msg-flow" : ""}">${html}</div>`;
     chat.appendChild(m); chat.scrollTop = chat.scrollHeight; return m;
@@ -6110,7 +6116,9 @@
       return;
     }
     const live = c.el.querySelector(".bm-live");
-    if (live && c.events.length) live.innerHTML = bmStepsHTML(c.events, st === "running");
+    // (2026-12-03, Kofi: "Attached your resume" x17) the same step twice in a row is one line
+    const evs = c.events.filter((e, i, a) => i === 0 || [e.verb, e.summary, e.detail].join("|") !== [a[i - 1].verb, a[i - 1].summary, a[i - 1].detail].join("|"));
+    if (live && evs.length) live.innerHTML = bmStepsHTML(evs, st === "running");
     const now = c.el.querySelector(".ap-now");
     if (now) now.textContent = st === "running" ? "" : unDash(info.message || "");
     chat.scrollTop = chat.scrollHeight;
