@@ -307,7 +307,10 @@ def test_autofill_types_at_the_computer_and_resume_building_writes():
     assert "orbWriting" not in app[i:i + 1000]
     j = app.index("async function withWorking(fn, label)")
     assert "orbWriting(+1)" in app[j:j + 600] and "orbFilling" not in app[j:j + 600]
-    assert 'work: (ORB.filling || 0) > 0 || mood === "working" ? "type" : "write",' in app
-    assert "filling: (ORB.filling || 0) > 0" in app
+    assert 'work: orbFillingNow() || mood === "working" ? "type" : "write",' in app
+    assert "filling: orbFillingNow()" in app
+    # (2026-12-03) a run of several pages is one piece of typing: a fill's end lingers before he
+    # puts the computer away, so the next page's fill finds him still typing
+    assert "function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }" in app
     # the typing loop is left only at its seam (first or last quarter second), no jump into putcomp
     assert 'const at = loop === "type" ? TYPE_AT() : PUT_AT;' in js

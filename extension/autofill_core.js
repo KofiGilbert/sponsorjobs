@@ -3946,6 +3946,270 @@ function qsaSafe(sel, root) {
     return s || "";
   }
 
+  // ---- (2026-12-03) Workday's prompts and select buttons, the deterministic way ------------------
+  // The shell drives these with real clicks (main.js fillWorkdayPrompt); the page only reads and
+  // points. Live DOM (Tyson Foods, read only): the field's input carries data-uxi-multiselect-id,
+  // and every row of ITS list carries the same id (the phone code's list never mixes in). A row is
+  // [role=option][data-automation-id=menuItem] > promptLeafNode > promptOption[data-automation-label].
+  // A CATEGORY row says data-uxi-multiselectlistitem-hassidecharm="true" / -type="2", draws a chevron
+  // and has no radio, though it is ALSO a promptLeafNode marked "not checked" like an answer (the
+  // trap). A LEAF row: hassidecharm="false", type="1", input[type=radio][data-automation-id=radioBtn].
+  // A long level is drawn a window at a time (aria-setsize 16, 9 rows drawn): scrolled and merged.
+  function wdField(ref) {
+    const el = elByRef(ref);
+    if (!el) return null;
+    const box = el.closest("[data-automation-id^='formField']") || el.closest("[data-automation-id='multiSelectContainer']") || el.parentElement;
+    const btn = tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "") ? el
+      : (box ? qsaSafe("button[aria-haspopup='listbox']", box).find(boxShown) : null) || null;
+    const ms = el.closest("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']") || (box ? qsaSafe("[data-automation-id='multiSelectContainer'], [data-uxi-widget-type='multiselect']", box)[0] : null);
+    const input = (box ? qsaSafe("input[data-uxi-widget-type='selectinput'], input[data-automation-id='monikerSearchBox'], input[data-automation-id='searchBox']", box) : []).find(boxShown)
+      || (tagOf(el) === "INPUT" && isWidgetInput(el) ? el : null);
+    const msid = (input && input.getAttribute("data-uxi-multiselect-id")) || (el.getAttribute && el.getAttribute("data-uxi-multiselect-id")) || (ms && ms.id) || "";
+    if (!msid && !btn) return null;
+    const ids = new Set([msid, ms && ms.id].filter(Boolean));
+    return { el, box, btn: msid ? null : btn, ms, input, msid, ids, kind: msid ? "prompt" : "button" };
+  }
+  // The rows of the field's own list: every element carrying its multiselect id, as its option row
+  // (never the field's input or its chosen pills).
+  function wdOwnRows(f) {
+    const out = [];
+    for (const id of f.ids) {
+      for (const n of qsaDeep(`[data-uxi-multiselect-id='${CSS.escape(id)}']`)) {
+        if (n === f.input || n === f.el || (f.box && f.box.contains(n))) continue;
+        if (n.closest && n.closest("[data-automation-id='selectedItemList']")) continue;
+        const o = n.getAttribute("role") === "option" ? n : (n.closest && n.closest("[role='option']"));
+        if (o && !out.includes(o)) out.push(o);
+      }
+    }
+    return out;
+  }
+  // wholly inside the window (no scroll needed to press it)
+  const wdInView = (n) => { const r = n.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= innerHeight && r.right <= innerWidth && r.width > 0; };
+  const wdCenter = (n) => { const r = n.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), w: r.width, h: r.height }; };
+  // The field: is it a Workday prompt or select button, where to press to open it, and whether
+  // another list is open on the page. {ok, kind, x, y, alt, others, label}
+  function wdInfo(ref) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    const open = f.kind === "prompt" ? (f.input || f.el) : f.btn;
+    // brought into view at once (a smooth scroll would still be moving when the shell presses)
+    if (!wdInView(open)) { try { open.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    const at = wdCenter(open);
+    const altEl = f.box ? ["promptSearchButton", "promptIcon"].map((id) => qsaSafe(`[data-automation-id='${id}']`, f.box).find(boxShown)).find(Boolean) : null;
+    const searchEl = f.box ? qsaSafe("[data-automation-id='promptSearchButton']", f.box).find(boxShown) : null;
+    const others = wdLists().filter((l) => !wdMine(f, l)).length;
+    return { ok: true, kind: f.kind, x: at.x, y: at.y, alt: altEl ? wdCenter(altEl) : null, search: searchEl ? wdCenter(searchEl) : null,
+             searchable: !!(f.kind === "prompt" && f.input), others, label: widgetLabel(f.el) || boxLabel(f.el) || "" };
+  }
+  // Every list open on the page now (Workday's popups, any listbox drawn on screen).
+  function wdLists() {
+    return qsaDeep("[data-automation-widget='wd-popup'], [role='listbox']").filter((b) => boxShown(b)
+      && !(b.closest && b.closest("[data-automation-id='selectedItemList']")) && b.getAttribute("data-automation-id") !== "selectedItemList"
+      && qsaSafe("[role='option']", b).length > 0 && !(b.parentElement && b.parentElement.closest("[data-automation-widget='wd-popup']")));
+  }
+  // Is this open list the field's own? (its rows carry the field's multiselect id, the popup says it
+  // is tied to it, or the select button names it)
+  function wdMine(f, list) {
+    if (f.msid) {
+      if (f.ids.has(list.getAttribute("data-associated-widget") || "")) return true;
+      const tagged = qsaSafe("[data-uxi-multiselect-id]", list);
+      if (tagged.some((o) => f.ids.has(o.getAttribute("data-uxi-multiselect-id")))) return true;
+      // a list that names no field at all: the field's only when it is the one new list since
+      // the shell's press on it
+      const named = list.getAttribute("data-associated-widget") || tagged.length;
+      return !named && !!(_wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
+    }
+    const ids = String((f.btn && (f.btn.getAttribute("aria-controls") || f.btn.getAttribute("aria-owns"))) || "").split(/\s+/).filter(Boolean);
+    if (ids.some((id) => list.id === id || (list.querySelector && list.querySelector("#" + CSS.escape(id))))) return true;
+    return !!(f.btn && _wdMark && _wdMark.ref === f.ref && !_wdMark.seen.has(list));
+  }
+  // Before the shell's click on a select button: the lists already open (the one the click opens
+  // is the field's when the button names none).
+  let _wdMark = null;
+  function wdMark(ref) { _wdMark = { ref, seen: new WeakSet(wdLists()) }; return true; }
+  // This field's open list as it is drawn now: {ok, rows: [{label, cat, pos, x, y, w, h}], setsize,
+  // back, key, title}. ok false when the field's list is not open (or two lists claim it).
+  function wdRows(ref) {
+    const f = wdField(ref);
+    if (!f) return { ok: false, why: "no field" };
+    f.ref = ref;
+    const mine = wdLists().filter((l) => wdMine(f, l));
+    let rows;
+    if (f.msid) {
+      rows = wdOwnRows(f).filter(boxShown);
+      if (!rows.length && mine.length === 1) rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+    } else {
+      if (mine.length !== 1) return { ok: false, why: mine.length ? "two lists" : "no list" };
+      rows = qsaSafe("[role='option']", mine[0]).filter(boxShown);
+    }
+    rows = rows.filter((o) => !(o.closest && o.closest("[data-automation-id='selectedItemList']")) && !rows.some((p) => p !== o && o.contains(p)));
+    if (!rows.length) return { ok: false, why: "no list" };
+    const list = mine[0] || rows[0].closest("[data-automation-id='activeListContainer'], [role='listbox']") || rows[0].parentElement;
+    const out = rows.map((o) => {
+      const label = wdRowLabel(o);
+      const side = o.getAttribute("data-uxi-multiselectlistitem-hassidecharm"), type = o.getAttribute("data-uxi-multiselectlistitem-type");
+      const tick = qsaSafe("input[type='radio'], input[type='checkbox'], [data-automation-id='radioBtn']", o).length > 0;
+      const chevron = qsaSafe("[class*='chevron-right'], [data-automation-id*='chevronRight' i]", o).length > 0 || /listbox|menu|true/i.test(o.getAttribute("aria-haspopup") || "");
+      const cat = side === "true" || type === "2" || (side == null && type == null && chevron && !tick);
+      const c = wdCenter(o);
+      return { label, cat, pos: Number(o.getAttribute("aria-posinset")) || 0, x: c.x, y: c.y, w: c.w, h: c.h };
+    }).filter((r) => r.label);
+    const setsize = Math.max(0, ...rows.map((o) => Number(o.getAttribute("aria-setsize")) || 0));
+    const pop = rows[0].closest("[data-automation-widget='wd-popup']") || list;
+    const back = pop ? qsaSafe(BACK_SEL, pop).find(boxShown) : null;
+    const title = pop ? cleanText((qsaSafe("[data-automation-id='promptTitle']", pop)[0] || {}).textContent || "") : "";
+    return { ok: true, rows: out, setsize, back: back ? wdCenter(back) : null, key: out.map((r) => r.label).join("|"), title };
+  }
+  // A row's own words: its promptOption's label, else its text.
+  function wdRowLabel(o) {
+    const opt = qsaSafe("[data-automation-id='promptOption']", o)[0];
+    return cleanText((opt && opt.getAttribute("data-automation-label")) || (opt && opt.textContent) || o.textContent || "");
+  }
+  // A long list drawn a window at a time: scrolled on (``top``: back to its start).
+  function wdScroll(ref, top) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    f.ref = ref;
+    const rows = f.msid ? wdOwnRows(f).filter(boxShown) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i")).filter(boxShown);
+    let sc = rows[0] ? rows[0].parentElement : null;
+    while (sc && sc !== document.body && !(sc.scrollHeight > sc.clientHeight + 2 && /(auto|scroll)/.test(getComputedStyle(sc).overflowY))) sc = sc.parentElement;
+    if (!sc || sc === document.body) return { ok: true, atEnd: true };
+    const was = sc.scrollTop;
+    sc.scrollTop = top ? 0 : sc.scrollTop + Math.max(20, sc.clientHeight * 0.8);
+    try { sc.dispatchEvent(new Event("scroll", { bubbles: true })); } catch (e) { /* fine */ }
+    return { ok: true, atEnd: !top && sc.scrollTop === was };
+  }
+  // The row with these exact words, brought into view: its centre and whether a press there lands
+  // on it (nothing drawn over it). {ok, x, y, hit, cat}
+  function wdRowAt(ref, label) {
+    const f = wdField(ref);
+    if (!f) return { ok: false };
+    f.ref = ref;
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    const o = all.find((x) => wdRowLabel(x) === label);
+    if (!o || !boxShown(o)) return { ok: false };
+    try { o.scrollIntoView({ block: "nearest", behavior: "instant" }); } catch (e) { /* fine */ }
+    const c = wdCenter(o);
+    let hit = false;
+    try { const t = document.elementFromPoint(c.x, c.y); hit = !!t && (o === t || o.contains(t)); } catch (e) { hit = false; }
+    return { ok: true, x: c.x, y: c.y, w: c.w, h: c.h, hit };
+  }
+  // What the field holds now: its pills, or a select button's own words ("" for its "Select One").
+  function wdPicked(ref) {
+    const f = wdField(ref);
+    if (!f) return [];
+    if (f.kind === "button") { const t = cleanText(f.btn.textContent || ""); return t && !isPlaceholderText(t) && !/^select\b/i.test(t) ? [t] : []; }
+    // each pill's own label (its promptOption), never the words of its delete control
+    const own = qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body);
+    if (own.length) {
+      return own.map((pl) => {
+        const opt = qsaSafe("[data-automation-id='promptOption']", pl)[0];
+        return cleanText((opt && (opt.getAttribute("data-automation-label") || opt.textContent)) || pl.getAttribute("title") || pl.textContent || "");
+      }).filter(Boolean);
+    }
+    return chosenPills(f.input || f.el);
+  }
+  // The field's search box, focused, its text selected (the shell types an exact choice's words to
+  // filter the list; never Enter or Tab, which take the first row, whatever it is).
+  function wdSearchBox(ref, keep) {
+    const f = wdField(ref);
+    const box = f && f.input;
+    if (!box) return { ok: false };
+    try {
+      box.focus({ preventScroll: true });
+      if (keep) { const n = String(box.value || "").length; if (box.setSelectionRange) box.setSelectionRange(n, n); }
+      else if (box.select) box.select();
+    } catch (e) { /* fine */ }
+    return { ok: deepActive() === box, text: String(box.value || "") };
+  }
+  // Other lists open on the page are closed with a press on a neutral spot (never Escape: on
+  // Workday it can leave the step).
+  async function wdCloseOthers(ref) {
+    const f = wdField(ref);
+    if (!f) return 0;
+    f.ref = ref;
+    let n = 0;
+    for (let i = 0; i < 2; i++) {
+      const others = wdLists().filter((l) => !wdMine(f, l));
+      if (!others.length) break;
+      pressAway(f.el); await sleep(STEP_MS * 2); n++;
+    }
+    return n;
+  }
+  // After a correction: every pill but the chosen one goes, each with its own delete.
+  async function wdKeepOnly(ref, label) {
+    const f = wdField(ref);
+    if (!f || f.kind !== "prompt" || !label) return 0;
+    let n = 0;
+    for (const pill of qsaSafe("[data-automation-id='selectedItem']", f.ms || f.box || document.body)) {
+      if (sameLoose(cleanText(pill.textContent || ""), label)) continue;
+      const del = qsaSafe("[data-automation-id='DELETE_charm'], [aria-label='Delete' i], [aria-label^='remove' i]", pill.closest("li") || pill)[0];
+      if (del) { press(del); n++; await sleep(STEP_MS * 2); }
+    }
+    return n;
+  }
+  // A neutral spot to press to close a list (never Escape): a heading above the field that no
+  // list covers, else the page's own blank margin. {ok, x, y}
+  function wdNeutral(ref) {
+    const f = wdField(ref);
+    const el = f ? f.el : null;
+    const ok = (n) => {
+      if (!n || !boxShown(n)) return null;
+      const r = n.getBoundingClientRect();
+      const x = Math.round(r.left + Math.min(r.width / 2, 30)), y = Math.round(r.top + r.height / 2);
+      if (x < 0 || y < 0 || x >= innerWidth || y >= innerHeight) return null;
+      let t = null;
+      try { t = document.elementFromPoint(x, y); } catch (e) { t = null; }
+      if (!t || !(t === n || n.contains(t))) return null;
+      if (t.closest && t.closest("button, a, input, select, textarea, label, [role='button'], [role='option'], [role='listbox'], [data-automation-widget='wd-popup']")) return null;
+      return { ok: true, x, y };
+    };
+    const heads = qsaDeep("h1, h2, h3, h4, h5, h6, [role='heading'], legend").filter(boxShown);
+    const above = el ? heads.filter((h) => precedes(h, el)) : heads;
+    for (const h of above.reverse().concat(heads)) { const p = ok(h); if (p) return p; }
+    return ok(document.body) || { ok: false };
+  }
+  // A list's choice by meaning for the routine (no model): the label meaning the answer, by its
+  // own words, a degree's level, or an "Other …" of the category. "" when none is sure.
+  function wdChoose(labels, want, o) {
+    const L = (labels || []).map(String);
+    const w = String(want || "").trim();
+    if (w) {
+      const eq = L.find((x) => sameLoose(x, w)) || L.find((x) => canon(x) === canon(w));
+      if (eq) return eq;
+      // the answer's own opening words ("MBA - Business Analytics (STEM)": "MBA"; "Bachelor of
+      // Arts in Economics": "Bachelor of Arts"), the longest such label
+      const cw = canon(w) + " ";
+      const pre = L.filter((x) => canon(x).length >= 2 && cw.startsWith(canon(x) + " ")).sort((a, b) => canon(b).length - canon(a).length);
+      if (pre.length) return pre[0];
+      const lv = degreeLevelOf(w);
+      if (lv) { const hits = L.filter((x) => degreeLevelOf(x) === lv); if (hits.length === 1) return hits[0]; }
+      const mean = L.filter((x) => sameMeaning(x, w) && Math.min(canon(x).length, canon(w).length) >= 3);
+      if (mean.length === 1) return mean[0];
+      // the answer's words whole inside one label ("United States" in "United States of America (+1)")
+      if (canon(w).length >= 4) {
+        const inc = L.filter((x) => (" " + canon(x) + " ").includes(" " + canon(w) + " "));
+        if (inc.length === 1) return inc[0];
+      }
+    }
+    if (o && o.other) {
+      const oth = L.filter((x) => /^other\b/i.test(x));
+      return oth.find((x) => /job|board|online|internet|web/i.test(x)) || oth[0] || "";
+    }
+    return "";
+  }
+  // A degree's level from its words ("MBA - Business Analytics (STEM)" is a master's).
+  function degreeLevelOf(t) {
+    const s = String(t || "");
+    if (/\b(ph\.?\s?d|doctor(ate)?|d\.?phil|ed\.?d)\b/i.test(s)) return "doctorate";
+    if (/\b(master'?s?|m\.?\s?s\.?c?|m\.?\s?a\.?|mba|m\.?eng|mph|mfa|m\.?ed)\b/i.test(s)) return "masters";
+    if (/\b(bachelor'?s?|b\.?\s?s\.?c?|b\.?\s?a\.?|b\.?eng|b\.?tech|undergraduate)\b/i.test(s)) return "bachelors";
+    if (/\b(associate'?s?|a\.?\s?a\.?s?)\b/i.test(s)) return "associates";
+    if (/\b(high school|secondary|ged)\b/i.test(s)) return "high school";
+    return "";
+  }
+  const refOf = (el) => (el ? fieldRef(el) : "");
+
   // ---- ARIA radio groups (and Yes/No button pairs with aria-pressed), ARIA checkboxes
   function ariaRadioGroups() {
     const groups = new Map();
@@ -4434,6 +4698,96 @@ function qsaSafe(sel, root) {
     }
     return null;
   }
+  // ---- (2026-12-03, Tyson Foods: every From / To month came out "02") a date is ONE answer ------
+  // The walk typed each segment as a text box: in the empty Year its select-all and Backspace
+  // stepped back into the Month and erased it, then the year's "2026" went into the Month ("2" is
+  // no month's first digit, so Workday wrote "02" and moved on). A date's segments are now typed
+  // together by the shell (wd_input.js typeDate): a real press on a segment, Backspace only while
+  // that segment itself holds digits, its digits, and then the WHOLE date read back.
+  function segGroupOf(sp) {
+    let best = sp.parentElement || sp;
+    for (let n = sp.parentElement, i = 0; n && i < 6; n = n.parentElement, i++) {
+      const parts = qsaSafe(SPIN_SEL, n).map(spinPart);
+      if (parts.length > 3 || new Set(parts).size !== parts.length) break;
+      best = n;
+      if (/^formField-/.test(n.getAttribute("data-automation-id") || "") || tagOf(n) === "FIELDSET") break;
+    }
+    return best;
+  }
+  function segOf(ref) {
+    const el = elByRef(ref);
+    if (!el) return null;
+    if (el.matches && el.matches(SPIN_SEL)) return el;
+    return qsaSafe(SPIN_SEL, el)[0] || null;
+  }
+  const isDateSeg = (el) => !!el && tagOf(el) === "INPUT" && !!(el.matches && el.matches(SPIN_SEL));
+  function dateLabelOf(sp) {
+    const box = sp.closest("[data-automation-id^='formField'], fieldset") || segGroupOf(sp);
+    const lab = box ? qsaSafe("legend, label", box).find((l) => cleanLabel(l.textContent)) : null;
+    return lab ? cleanLabel(lab.textContent) : boxLabel(sp);
+  }
+  // The date a segment belongs to, brought into view: {ok, segs: [{part, ref, x, y, have,
+  // focused}], label, err}
+  function dateInfo(ref, o) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false };
+    const g = segGroupOf(sp);
+    if (!(o && o.still) && !wdInView(g)) { try { g.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ } }
+    const act = deepActive();
+    const segs = qsaSafe(SPIN_SEL, g).filter(boxShown).map((x) => {
+      const r = x.getBoundingClientRect();
+      return { part: spinPart(x), ref: fieldRef(x), x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), have: spinDigits(x), focused: act === x };
+    });
+    return { ok: segs.length > 0, segs, label: dateLabelOf(sp), err: dateError(g) };
+  }
+  // Which segment of the date holds the caret now ("m" / "d" / "y", "" for none).
+  function dateFocus(ref) {
+    const sp = segOf(ref);
+    if (!sp) return "";
+    const act = deepActive();
+    const hit = qsaSafe(SPIN_SEL, segGroupOf(sp)).find((x) => x === act);
+    return hit ? spinPart(hit) : "";
+  }
+  // The read-back of a whole date: every segment it was meant to hold, compared as numbers
+  // ("3" is "03"). {ok, segs: [{part, have, want, ok}], err}
+  function dateCheck(ref, when) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false, segs: [], err: "", why: "the date is gone" };
+    const g = segGroupOf(sp);
+    const segs = [];
+    for (const x of qsaSafe(SPIN_SEL, g)) {
+      const part = spinPart(x);
+      const want = Number((when || {})[part]) || 0;
+      if (!want) continue;
+      const have = spinDigits(x);
+      segs.push({ part, have, want: String(want), ok: !!have && Number(have) === want });
+    }
+    return { ok: segs.length > 0 && segs.every((x) => x.ok), segs, err: dateError(g) };
+  }
+  // For the walk: which of these refs are date segments, and the date each belongs to (its first
+  // segment's ref). {ref: {part, key}}
+  function dateSegs(refs) {
+    const out = {};
+    for (const r of refs || []) {
+      const el = elByRef(r);
+      if (!isDateSeg(el)) continue;
+      const first = qsaSafe(SPIN_SEL, segGroupOf(el))[0] || el;
+      out[r] = { part: spinPart(el), key: fieldRef(first), label: dateLabelOf(el) };
+    }
+    return out;
+  }
+  // A date set the page's own way (a frame, or the second way): the measured recipe per segment.
+  async function setDate(ref, when) {
+    const sp = segOf(ref);
+    if (!sp) return { ok: false, segs: [] };
+    if (!qsaSafe(SPIN_SEL, segGroupOf(sp)).some(boxShown)) return { ok: false, segs: [], hidden: true };   // gone from view (a current job's To)
+    const parts = qsaSafe(SPIN_SEL, segGroupOf(sp)).map((x) => ({ el: x, text: String(Number((when || {})[spinPart(x)]) || "") }))
+      .filter((p) => p.text && p.text !== "0").map((p) => Object.assign(p, { text: spinPart(p.el) === "y" ? p.text : p.text.padStart(2, "0") }));
+    await commitSpins(parts);
+    await sleep(STEP_MS);
+    return dateCheck(ref, when);
+  }
+
   // After the shell typed the queued date segments: which date groups now hold what was typed.
   // A group that does is counted and logged as filled; a segment that does not is remembered as
   // a miss (tried once more after the form changes, then left for the person or the agent).
@@ -5102,11 +5456,28 @@ function qsaSafe(sel, root) {
         secs = sectionsOf(kind);
         if (secs.length <= n0) break;
       }
-      for (let i = 0; i < Math.min(items.length, secs.length); i++) {
-        const item = items[i], box = secs[i].box;
+      // each section's entry: the one its company (school) box already names, else the next one
+      // not placed yet, in the profile's order (a section the site's resume parse or an earlier run
+      // filled is never given another job's dates)
+      const nameRe = kind === "work" ? HIST_LABELS.company : HIST_LABELS.school;
+      const used = new Set();
+      const placed = secs.map((sec) => {
+        const named = sectionValue(sec, nameRe).value;
+        const hit = named ? items.findIndex((it, k) => !used.has(k) && sameOrg(kind === "work" ? it.company : it.school, named)) : -1;
+        if (hit >= 0) used.add(hit);
+        return { sec, named, hit, sure: hit >= 0 };
+      });
+      for (const p of placed) {
+        if (p.hit >= 0 || p.named) continue;
+        const k = items.findIndex((it, k2) => !used.has(k2));
+        if (k >= 0) { used.add(k); p.hit = k; }
+      }
+      for (const p of placed) {
+        if (p.hit < 0) continue;                         // a job (school) the profile does not have
+        const item = items[p.hit], box = p.sec.box;
         const textFor = kind === "work"
           ? { title: item.title, company: item.company, location: item.location, description: item.description }
-          : { school: item.school };
+          : { school: item.school, field: item.field };
         for (const el of qsaSafe("input, textarea", box)) {
           if (inPopupList(el) || el.disabled || el.readOnly || el.getAttribute("role") === "spinbutton") continue;
           if (/^(hidden|file|radio|submit|button)$/i.test(el.type || "")) continue;
@@ -5118,24 +5489,37 @@ function qsaSafe(sel, root) {
           }
           const key = Object.keys(textFor).find((k) => HIST_LABELS[k].test(lab));
           if (!key || !textFor[key]) continue;
-          if (isWidgetInput(el)) {
-            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history" });
+          if (isWidgetInput(el) || isPromptInput(el)) {
+            if (!comboValue(el) && !chosenPills(el).length) ops.push({ ref: fieldRef(el), op: "select", text: String(textFor[key]), from: "history", kind: key });
             continue;
           }
           if (emptyBox(el)) ops.push({ ref: fieldRef(el), op: "fill", text: String(textFor[key]), from: "history" });
         }
-        // the From / To dates, segment by segment (each a box the walk types into)
+        // (2026-12-03, Tyson Foods) a school's Degree is a select button ("Select One"): its level
+        if (kind === "edu" && item.degree) {
+          for (const b of qsaSafe("button[aria-haspopup='listbox']", box)) {
+            if (!boxShown(b) || !HIST_LABELS.degree.test(boxLabel(b) || widgetLabel(b) || "")) continue;
+            const shows = cleanText(b.textContent || "");
+            if (!shows || isPlaceholderText(shows) || /^select\b/i.test(shows)) ops.push({ ref: fieldRef(b), op: "select", text: String(item.degree), from: "history", kind: "degree" });
+          }
+        }
+        // the From / To dates: ONE answer each (month and year typed together and read back
+        // together); a date that already says the profile's is left, a wrong one in a section that
+        // is surely this job (its company says so) is corrected
         const dates = [[HIST_LABELS.from, item.start]].concat(item.current && kind === "work" ? [] : [[HIST_LABELS.to, item.end]]);
         for (const [re, when] of dates) {
           if (!when || !when.y) continue;
           const g = dateGroup(box, re);
           const spins = g ? qsaSafe(SPIN_SEL, g) : [];
-          if (!spins.length || spins.every((sp) => spinDigits(sp))) continue;          // complete: the person's
-          for (const sp of spins) {
-            const part = spinPart(sp);
-            const v = part === "m" ? (when.m ? String(when.m).padStart(2, "0") : "") : part === "y" ? String(when.y) : "";
-            if (v && !spinDigits(sp)) ops.push({ ref: fieldRef(sp), op: "fill", text: v, from: "history", date: re === HIST_LABELS.from ? "From" : "To" });
-          }
+          if (!spins.length) continue;
+          const want = { m: spins.some((sp) => spinPart(sp) === "m") ? Number(when.m) || 0 : 0, y: Number(when.y) };
+          const parts = spins.filter((sp) => spinPart(sp) === "y" || (spinPart(sp) === "m" && want.m));
+          if (!parts.length) continue;
+          if (parts.every((sp) => Number(spinDigits(sp)) === want[spinPart(sp)])) continue;        // already the profile's
+          const complete = spins.every((sp) => spinDigits(sp));
+          if (complete && !p.sure) continue;                 // a whole date in a section not surely this job: the person's
+          ops.push({ ref: fieldRef(spins[0]), op: "date", when: want, parts: spins.map((sp) => fieldRef(sp)), from: "history",
+                     label: dateLabelOf(spins[0]) || (re === HIST_LABELS.from ? "From" : "To"), fix: complete });
         }
       }
     }
@@ -5775,6 +6159,9 @@ function qsaSafe(sel, root) {
     const el = elByRef(ref);
     if (!el || !("value" in el) || /^(SELECT)$/.test(tagOf(el))) return { ok: false };
     if (isWidgetInput(el) || el.getAttribute("role") === "combobox" || /^(checkbox|radio|file|hidden)$/i.test(el.type || "")) return { ok: false };
+    // (2026-12-03) a date segment is never typed as a text box: select-all and Backspace in an
+    // empty one step back into the segment before it and erase it (wd_input.js typeDate types it)
+    if (isDateSeg(el)) return { ok: false, date: true };
     // only a box that takes a stream of keys: a date, time, number, colour or range box takes its
     // value whole (the page's own way), a password is never typed here
     if (tagOf(el) === "INPUT" && !/^(text|email|tel|url|search|)$/i.test(el.getAttribute("type") || "")) return { ok: false };
@@ -6828,5 +7215,7 @@ function qsaSafe(sel, root) {
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
+    wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

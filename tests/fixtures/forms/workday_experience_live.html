@@ -1,0 +1,352 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Experience (Workday live-DOM fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .spin{width:44px}
+  .wd-popup{position:absolute;width:380px;background:#fff;border:1px solid #999;z-index:5}
+  [data-automation-id='activeListContainer']{position:relative;overflow-y:auto}
+  .vrow{position:absolute;left:0;right:0;height:30px;display:flex;align-items:center;justify-content:space-between;padding:0 8px;box-sizing:border-box;cursor:pointer;background:#fff}
+  .vrow [data-automation-id='promptLeafNode']{display:flex;align-items:center;gap:6px;flex:1}
+  .wd-icon{width:12px;height:12px}
+  .sr{position:absolute;left:-9999px}
+  [data-automation-id='promptHeader']{display:flex;gap:8px;padding:4px 8px;border-bottom:1px solid #ccc}
+  [data-automation-id='selectedItemList']{display:inline-flex;gap:4px;margin:0;padding:0;list-style:none}
+  ul.wd-select{position:absolute;background:#fff;border:1px solid #999;margin:0;padding:0;list-style:none;z-index:6;width:240px}
+  ul.wd-select li{padding:4px 8px;cursor:pointer}
+  section{margin:10px 0}
+</style></head>
+<body>
+<!-- A Workday "My Experience" step modelled on what was read on Tyson Foods' live application
+     (2026-12-03, read only; the values here are made up):
+     * a prompt's input carries data-uxi-multiselect-id and EVERY row of its own list carries the
+       same id (another field's list, the phone's country code, never mixes in);
+     * a row is [role=option][data-automation-id=menuItem] > promptLeafNode > promptOption
+       [data-automation-label]. A CATEGORY row says data-uxi-multiselectlistitem-hassidecharm="true"
+       and -type="2", draws a chevron and has no radio, but is ALSO a promptLeafNode whose aria-label
+       says "<name> not checked", like an answer (the trap). A LEAF row says hassidecharm="false",
+       type="1" and holds input[type=radio][data-automation-id=radioBtn];
+     * a level is drawn a window at a time: aria-setsize 16 with 9 rows in the page; scrolling
+       draws the rest (rows outside the window are not in the page at all);
+     * one real press on a leaf row picks it (a selectedItem pill) and closes the list;
+     * Enter or Tab in the prompt's box takes the list's FIRST answer row ("job board" became
+       CareerBuilder);
+     * a date is formField-startDate / -endDate > dateInputWrapper (role=group) > Month and Year
+       spinbuttons (dateSectionMonth-input / dateSectionYear-input). Real keys: two digits fill
+       the Month and move on to the Year ("2" alone is no month's first digit: it becomes "02" and
+       moves on); Backspace empties a segment that holds digits and, in an EMPTY one, steps back
+       into the segment before it and empties THAT (how the walk's "2026" made every month 02);
+     * Degree is a select button (button[aria-haspopup=listbox], "Select One").
+     Assumed, not read live: the school list's search (as you type here; ?schoolsearch=enter: only
+     Enter searches, and a search with one result takes it by itself), the lists' exact pixel sizes.
+     Query: ?stickyphone=1 the phone code's list stays open when the page is pressed elsewhere,
+     ?prefill=wrong the two jobs are there already with every From month "02", ?edu=0 no education. -->
+<h2 id="pageHead">My Experience</h2>
+<section id="srcSec"><h3>How did you hear about us</h3><div id="srcHost"></div></section>
+<section id="phoneSec"><h3>Phone</h3><div id="phoneHost"></div></section>
+<div id="work" role="group" aria-labelledby="wh"><h3 id="wh">Work Experience</h3><div id="workList"></div>
+  <button type="button" id="addWork">Add Another</button></div>
+<div id="edu" role="group" aria-labelledby="eh"><h3 id="eh">Education</h3><div id="eduList"></div>
+  <button type="button" id="addEdu">Add Another</button></div>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+<script>
+  const qs = new URLSearchParams(location.search);
+  const h = (tag, attrs, kids) => { const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+    for (const c of kids || []) e.appendChild(c); return e; };
+  const svg = (cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    s.setAttribute("class", cls + " wd-icon"); s.setAttribute("focusable", "false"); s.setAttribute("role", "presentation"); return s; };
+  let seq = 0;
+  window.fx = { keys: [], picks: [], catPicks: [], opens: {} };
+  // ---------------------------------------------------------------- a prompt (multiselect)
+  const ROW = 30, WIN = 9;
+  let openPop = null;                           // {el, owner, sticky}
+  const pops = new Set();
+  function prompt(host, o) {
+    const fid = o.id || ("p" + (seq++));
+    const msid = o.msid;
+    const input = h("input", { type: "text", id: fid, placeholder: "Search", autocomplete: "off", "data-uxi-widget-type": "selectinput",
+      "data-uxi-multiselect-id": msid, "data-automation-id": "searchBox", "aria-invalid": o.required ? "true" : "false" });
+    if (o.required) input.setAttribute("aria-required", "true");
+    const aria = h("div", { class: "sr", "data-automation-id": "promptAriaInstruction", text: "0 items selected" });
+    const icon = h("span", { "data-automation-id": "promptIcon", "aria-hidden": "true" }, [svg("wd-icon-prompts")]);
+    const list = h("ul", { "data-automation-id": "selectedItemList", role: "listbox", "aria-label": "items selected" });
+    const msc = h("div", { "data-automation-id": "multiSelectContainer", "data-uxi-widget-type": "multiselect", id: msid }, [
+      list, h("div", { "data-automation-id": "multiselectInputContainer" }, [input, aria, icon])]);
+    const alert = h("p", { "data-automation-id": "inputAlert", text: "Error: The field " + o.label + " is required and must have a value." });
+    const field = h("div", { "data-automation-id": "formField-" + o.aid }, [h("label", { for: fid, text: o.label + (o.required ? "*" : "") }), msc]);
+    if (o.required) field.appendChild(alert);
+    host.appendChild(field);
+    const st = { chosen: "", level: o.tree, title: "", pop: null };
+    const leaves = (nodes) => nodes.flatMap((n) => (n.kids ? leaves(n.kids) : [n]));
+    const pick = (label) => {
+      window.fx.picks.push([msid, label]);
+      st.chosen = label;
+      list.textContent = "";
+      const del = h("span", { "data-automation-id": "DELETE_charm", "aria-label": "Delete", role: "button" }, [svg("wd-icon-x-small")]);
+      const li = h("li", {}, [h("div", { "data-automation-id": "selectedItem", title: label },
+        [h("div", { "data-automation-id": "promptOption", "data-automation-label": label, text: label }), del])]);
+      del.addEventListener("click", () => { li.remove(); st.chosen = ""; aria.textContent = "0 items selected"; input.setAttribute("aria-invalid", o.required ? "true" : "false"); });
+      list.appendChild(li);
+      aria.textContent = "1 item selected";
+      input.setAttribute("aria-invalid", "false");
+      if (alert.isConnected) alert.remove();
+      input.value = "";
+      close();
+    };
+    const close = () => { if (st.pop) { st.pop.remove(); pops.delete(st.pop); st.pop = null; } if (openPop && openPop.owner === msc) openPop = null; };
+    const draw = (nodes, title) => {
+      if (st.pop && !st.pop.isConnected) st.pop = null;        // closed by a press elsewhere
+      if (!st.pop) {
+        const r = msc.getBoundingClientRect();
+        st.pop = h("div", { "data-automation-widget": "wd-popup", "data-associated-widget": msid, class: "wd-popup",
+                            style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
+        document.body.appendChild(st.pop);
+        pops.add(st.pop);
+        openPop = { el: st.pop, owner: msc, sticky: !!o.sticky };
+        window.fx.opens[msid] = (window.fx.opens[msid] || 0) + 1;
+      }
+      st.pop.textContent = "";
+      st.level = nodes; st.title = title || "";
+      if (title) {
+        const back = h("div", { role: "button", tabindex: "0", "data-automation-id": "promptBackButton", "aria-label": "Back" }, [svg("wd-icon-chevron-left-small"), document.createTextNode("<")]);
+        back.addEventListener("click", () => draw(o.tree, ""));
+        st.pop.appendChild(h("div", { "data-automation-id": "promptHeader" }, [back, h("span", { "data-automation-id": "promptTitle", text: title })]));
+      }
+      const lb = h("div", { "data-automation-id": "activeListContainer", role: "listbox", "aria-label": o.label, tabindex: "0",
+                            style: `height:${Math.max(1, Math.min(WIN, nodes.length)) * ROW}px` });
+      const spacer = h("div", { style: `position:relative;height:${Math.max(1, nodes.length) * ROW}px` });
+      lb.appendChild(spacer);
+      if (!nodes.length) spacer.appendChild(h("div", { "data-automation-id": "noItems", text: "No Items." }));
+      const render = () => {
+        spacer.textContent = "";
+        const first = Math.floor(lb.scrollTop / ROW);
+        for (let i = first; i < Math.min(nodes.length, first + WIN + 1); i++) {
+          const n = nodes[i], cat = !!n.kids;
+          const inner = [h("div", { "data-automation-id": "promptOption", "data-automation-label": n.label, text: n.label })];
+          if (!cat) inner.unshift(h("input", { type: "radio", "data-automation-id": "radioBtn", tabindex: "-1" }));
+          const row = h("div", { class: "vrow", role: "option", "data-automation-id": "menuItem", "data-uxi-multiselect-id": msid,
+            "data-uxi-multiselectlistitem-hassidecharm": cat ? "true" : "false", "data-uxi-multiselectlistitem-type": cat ? "2" : "1",
+            "aria-setsize": String(nodes.length), "aria-posinset": String(i + 1), "aria-label": n.label + " not checked", tabindex: "-1",
+            style: `top:${i * ROW}px` }, [h("div", { "data-automation-id": "promptLeafNode" }, inner)]);
+          if (cat) row.appendChild(svg("wd-icon-chevron-right-small"));
+          row.addEventListener("click", () => {
+            if (cat) { window.fx.catPicks.push([msid, n.label]); draw(n.kids, n.label); }
+            else pick(n.label);
+          });
+          spacer.appendChild(row);
+        }
+      };
+      lb.addEventListener("scroll", render);
+      render();
+      st.pop.appendChild(lb);
+    };
+    // as you type: the rows holding the typed words; on Enter (?schoolsearch=enter) a looser
+    // search, like the site's: any row holding any of the longer words typed
+    const results = (text) => leaves(o.tree).filter((n) => n.label.toLowerCase().includes(text.toLowerCase()));
+    const loose = (text) => { const ws = text.toLowerCase().split(/\s+/).filter((w) => w.length >= 4);
+      return leaves(o.tree).filter((n) => ws.some((w) => n.label.toLowerCase().includes(w))); };
+    const isOpen = () => !!(st.pop && st.pop.isConnected);
+    input.addEventListener("click", () => { if (!isOpen()) draw(o.tree, ""); });
+    icon.addEventListener("click", () => { if (isOpen()) close(); else draw(o.tree, ""); });
+    let deb = null;
+    input.addEventListener("input", () => {
+      if (o.search !== "type") return;
+      clearTimeout(deb);
+      deb = setTimeout(() => { const t = input.value.trim(); draw(t ? results(t) : o.tree, ""); }, 250);
+    });
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === "Tab") {
+        window.fx.keys.push([msid, e.key]);
+        const t = input.value.trim();
+        if (e.key === "Enter" && o.search === "enter" && t) {
+          e.preventDefault();
+          const r = loose(t);
+          if (r.length === 1) pick(r[0].label); else draw(r, "");
+          return;
+        }
+        // the trap: Enter or Tab takes the list's FIRST answer row
+        if (isOpen()) { const first = (st.level || []).find((n) => !n.kids); if (first) { e.preventDefault(); pick(first.label); } }
+      }
+    });
+    return { field, input, msc, value: () => st.chosen, open: () => { if (!isOpen()) draw(o.tree, ""); }, close };
+  }
+  // a press anywhere else closes a list (never Escape); a sticky one (?stickyphone=1) stays
+  document.addEventListener("mousedown", (e) => {
+    for (const p of [...pops]) {
+      if (p.contains(e.target)) continue;
+      const msc = document.getElementById(p.getAttribute("data-associated-widget"));
+      if (msc && msc.contains(e.target)) continue;
+      if (p.getAttribute("data-sticky") === "1") continue;
+      p.remove(); pops.delete(p);
+      if (openPop && openPop.el === p) openPop = null;
+    }
+  }, true);
+  // ---------------------------------------------------------------- the date segments
+  function dateField(host, aid, label, parts, required) {
+    const lid = "dl" + (seq++);
+    const box = h("div", { "data-automation-id": "formField-" + aid, role: "group", "aria-labelledby": lid },
+      [h("label", { id: lid, text: label + (required ? "*" : "") })]);
+    const wrap = h("div", { "data-automation-id": "dateInputWrapper", role: "group" });
+    const segs = [];
+    for (const part of parts) {
+      const empty = part === "Month" ? "MM" : "YYYY";
+      const input = h("input", { type: "text", role: "spinbutton", class: "spin", "aria-label": part, "aria-valuetext": empty,
+        "aria-valuemin": "1", "aria-valuemax": part === "Month" ? "12" : "9999", "data-automation-id": "dateSection" + part + "-input",
+        id: "d" + (seq++) });
+      if (required) input.setAttribute("aria-required", "true");
+      const shown = h("span", { "data-automation-id": "dateSection" + part + "-display", "aria-hidden": "true", text: empty });
+      const seg = { part, input, shown, kept: 0, buf: "" };
+      seg.show = () => {
+        const v = seg.kept ? (part === "Month" ? String(seg.kept).padStart(2, "0") : String(seg.kept)) : seg.buf;
+        input.value = v;
+        if (seg.kept) { input.setAttribute("aria-valuenow", String(seg.kept)); input.setAttribute("aria-valuetext", v); }
+        else { input.removeAttribute("aria-valuenow"); input.setAttribute("aria-valuetext", seg.buf || empty); }
+        shown.textContent = v || empty;
+      };
+      segs.push(seg);
+      wrap.appendChild(h("span", { "data-automation-id": "dateSection" + part }, [input, shown]));
+    }
+    const commit = (seg, n) => { seg.kept = n; seg.buf = ""; seg.show(); window.fx.dateLog = (window.fx.dateLog || []).concat([[aid, seg.part, n]]); };
+    segs.forEach((seg, i) => {
+      const next = segs[i + 1], prev = segs[i - 1];
+      seg.input.addEventListener("keydown", (e) => {
+        if (/^\d$/.test(e.key) && !e.metaKey && !e.ctrlKey) {
+          e.preventDefault();
+          const d = Number(e.key);
+          if (seg.part === "Month") {
+            if (seg.kept && !seg.buf) { seg.kept = 0; }                    // a fresh digit starts over
+            if (!seg.buf) {
+              if (d >= 2) { commit(seg, d); if (next) next.input.focus(); }
+              else { seg.buf = String(d); seg.show(); }
+            } else if (seg.buf === "0") {
+              if (d >= 1) { commit(seg, d); if (next) next.input.focus(); }
+            } else if (seg.buf === "1") {
+              if (d <= 2) { commit(seg, 10 + d); if (next) next.input.focus(); }
+              else { commit(seg, 1); if (next) next.input.focus(); }
+            }
+          } else {
+            if (seg.kept && !seg.buf) seg.kept = 0;
+            seg.buf = (seg.buf + String(d)).slice(0, 4);
+            if (seg.buf.length === 4) commit(seg, Number(seg.buf)); else seg.show();
+          }
+          return;
+        }
+        if (e.key === "Backspace") {
+          e.preventDefault();
+          if (seg.kept || seg.buf) { seg.kept = 0; seg.buf = ""; seg.show(); return; }
+          // an EMPTY segment: Backspace steps back into the one before it and empties that
+          if (prev) { prev.kept = 0; prev.buf = ""; prev.show(); prev.input.focus(); }
+        }
+      });
+      // a value the page's own script set (insertText, the engine's measured recipe): taken whole
+      seg.input.addEventListener("input", (e) => {
+        const dd = seg.input.value.replace(/\D/g, "");
+        if (dd) { seg.kept = Number(dd); seg.buf = ""; }
+        else if (e.inputType === "deleteContentBackward") { seg.kept = 0; seg.buf = ""; }
+        seg.show();
+      });
+      seg.input.addEventListener("blur", () => { if (seg.buf) commit(seg, Number(seg.buf)); });
+    });
+    box.appendChild(wrap);
+    host.appendChild(box);
+    return { box, segs, value: () => segs.map((s) => s.part[0] + ":" + (s.kept || "")).join(" "),
+             set: (m, y) => { for (const s of segs) { s.kept = s.part === "Month" ? m : y; s.buf = ""; s.show(); } } };
+  }
+  // ---------------------------------------------------------------- a select button
+  let openSel = null;
+  function selectButton(host, aid, label, options) {
+    const id = "s" + (seq++), lbid = id + "-list";
+    const btn = h("button", { type: "button", id, "aria-haspopup": "listbox", "aria-controls": lbid, "aria-required": "true", text: "Select One" });
+    const field = h("div", { "data-automation-id": "formField-" + aid }, [h("label", { for: id, text: label + "*" }), btn]);
+    host.appendChild(field);
+    btn.addEventListener("click", () => {
+      if (openSel) { openSel.remove(); openSel = null; return; }
+      const r = btn.getBoundingClientRect();
+      const ul = h("ul", { role: "listbox", id: lbid, class: "wd-select", style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
+      for (const t of ["Select One"].concat(options)) {
+        const li = h("li", { role: "option", "aria-selected": btn.textContent === t ? "true" : "false", text: t });
+        li.addEventListener("click", () => { btn.textContent = t; ul.remove(); openSel = null; });
+        ul.appendChild(li);
+      }
+      document.body.appendChild(ul);
+      openSel = ul;
+    });
+    document.addEventListener("mousedown", (e) => { if (openSel && !openSel.contains(e.target) && e.target !== btn) { openSel.remove(); openSel = null; } }, true);
+    return { btn, value: () => (btn.textContent === "Select One" ? "" : btn.textContent) };
+  }
+  // ---------------------------------------------------------------- the page
+  const leaf = (label) => ({ label });
+  const cat = (label, kids) => ({ label, kids: kids.map(leaf) });
+  const BOARDS = ["CareerBuilder", "Dice", "Glassdoor", "Handshake", "Hispanic Jobs", "Indeed", "Ladders", "LinkedIn", "Monster",
+                  "Recruit Military", "SimplyHired", "The Muse", "Wellfound", "ZipRecruiter", "Built In", "Other Job Board"];
+  const SOURCE = [cat("Agency", ["Staffing Agency", "Recruiting Firm"]), cat("College / University", ["Career Fair", "Career Center", "Professor"]),
+                  cat("Employee Referral", ["Current Employee", "Former Employee"]), cat("Job Boards", BOARDS),
+                  cat("Social Media", ["Facebook", "Instagram", "X", "YouTube"]), leaf("Tyson Website"), leaf("Other")];
+  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: SOURCE, required: true });
+  const COUNTRIES = ["Afghanistan (+93)", "Brazil (+55)", "Canada (+1)", "China (+86)", "France (+33)", "Germany (+49)", "Ghana (+233)",
+    "India (+91)", "Ireland (+353)", "Italy (+39)", "Japan (+81)", "Kenya (+254)", "Mexico (+52)", "Nigeria (+234)", "South Africa (+27)",
+    "Spain (+34)", "United Kingdom (+44)", "United States of America (+1)", "Vietnam (+84)", "Zambia (+260)"].map(leaf);
+  const phone = prompt(document.getElementById("phoneHost"), { aid: "countryPhoneCode", label: "Country Phone Code", msid: "ms-phone", tree: COUNTRIES, required: true });
+  if (qs.get("stickyphone") === "1") { const o = phone.open; phone.open = () => { o(); for (const p of pops) if (p.getAttribute("data-associated-widget") === "ms-phone") p.setAttribute("data-sticky", "1"); }; }
+  window.fxOpenPhone = () => phone.open();
+  const works = [], edus = [];
+  function workSection() {
+    const n = works.length + 1;
+    const g = h("div", { role: "group", "aria-labelledby": "w" + n, "data-automation-id": "workExperience-" + (40 + n) }, [h("h4", { id: "w" + n, text: "Work Experience " + n })]);
+    document.getElementById("workList").appendChild(g);
+    const text = (aid, label, req, tag) => { const id = "t" + (seq++); const el = h(tag || "input", Object.assign({ id, name: aid }, tag ? {} : { type: "text" }, req ? { "aria-required": "true" } : {}));
+      g.appendChild(h("div", { "data-automation-id": "formField-" + aid }, [h("label", { for: id, text: label + (req ? "*" : "") }), el])); return el; };
+    const w = { title: text("jobTitle", "Job Title", true), company: text("companyName", "Company", true), location: text("location", "Location", false) };
+    const cbid = "c" + (seq++);
+    w.current = h("input", { type: "checkbox", id: cbid, name: "currentlyWorkHere" });
+    g.appendChild(h("div", { "data-automation-id": "formField-currentlyWorkHere" }, [w.current, h("label", { for: cbid, text: "I currently work here" })]));
+    w.from = dateField(g, "startDate", "From", ["Month", "Year"], true);
+    w.to = dateField(g, "endDate", "To", ["Month", "Year"], true);
+    w.current.addEventListener("change", () => { w.to.box.style.display = w.current.checked ? "none" : ""; });
+    w.desc = text("roleDescription", "Role Description", false, "textarea");
+    works.push(w);
+    return w;
+  }
+  const SCHOOLS = [];
+  for (let i = 0; i < 110; i++) SCHOOLS.push("Example College " + String(i + 1).padStart(3, "0"));
+  SCHOOLS.push("DePaul University", "DePauw University", "University of Cape Coast", "University of Ghana", "Cape Cod Community College");
+  SCHOOLS.sort();
+  const FIELDS = ["Accounting", "Agricultural Business", "Anthropology", "Architecture", "Biology", "Business Administration", "Chemistry",
+    "Communications", "Computer Science", "Criminal Justice", "Data Science", "Design", "Economics", "Education", "Engineering", "English",
+    "Finance", "Geography", "History", "Information Systems", "International Business", "Journalism", "Law", "Management", "Marketing",
+    "Mathematics", "Nursing", "Philosophy", "Sociology", "Business Analytics"];
+  const DEGREES = ["High School or Equivalent", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "MBA", "Doctorate"];
+  function eduSection() {
+    const n = edus.length + 1;
+    const g = h("div", { role: "group", "aria-labelledby": "e" + n, "data-automation-id": "education-" + (70 + n) }, [h("h4", { id: "e" + n, text: "Education " + n })]);
+    document.getElementById("eduList").appendChild(g);
+    const e = {};
+    e.school = prompt(g, { aid: "schoolName", label: "School or University", msid: "ms-school-" + n, tree: SCHOOLS.map(leaf), required: true,
+                           search: qs.get("schoolsearch") === "enter" ? "enter" : "type" });
+    e.degree = selectButton(g, "degree", "Degree", DEGREES);
+    e.field = prompt(g, { aid: "fieldOfStudy", label: "Field of Study", msid: "ms-field-" + n, tree: FIELDS.map(leaf), search: "type" });
+    e.from = dateField(g, "firstYearAttended", "From", ["Year"], false);
+    e.to = dateField(g, "lastYearAttended", "To (Actual or Expected)", ["Year"], false);
+    edus.push(e);
+    return e;
+  }
+  workSection(); workSection();
+  if (qs.get("edu") !== "0") eduSection();
+  document.getElementById("addWork").addEventListener("click", () => workSection());
+  document.getElementById("addEdu").addEventListener("click", () => eduSection());
+  if (qs.get("prefill") === "wrong") {
+    works[0].title.value = "Founder"; works[0].company.value = "BlackOrigin"; works[0].current.checked = true; works[0].to.box.style.display = "none";
+    works[0].from.set(2, 2026);
+    works[1].title.value = "Analyst"; works[1].company.value = "Stanbic Bank"; works[1].from.set(2, 2018); works[1].to.set(2, 2024);
+  }
+  document.addEventListener("keydown", (e) => { if ((e.key === "Enter" || e.key === "Tab") && !(e.target && e.target.getAttribute && e.target.getAttribute("data-uxi-multiselect-id"))) window.fx.keys.push(["page", e.key]); }, true);
+  window.fxState = () => ({
+    source: src.value(), phone: phone.value(),
+    works: works.map((w) => ({ title: w.title.value, company: w.company.value, location: w.location.value, current: w.current.checked,
+                               from: w.from.value(), to: w.to.value() })),
+    edus: edus.map((e) => ({ school: e.school.value(), degree: e.degree.value(), field: e.field.value(), from: e.from.value(), to: e.to.value() })),
+    keys: window.fx.keys.slice(), picks: window.fx.picks.slice(), cats: window.fx.catPicks.slice(),
+    open: [...pops].map((p) => p.getAttribute("data-associated-widget")),
+  });
+</script>
+</body></html>

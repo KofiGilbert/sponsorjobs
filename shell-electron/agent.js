@@ -1168,6 +1168,37 @@ function createAgent(deps) {
     // list opens) and the options they show (click for real). Plain fields and buttons keep
     // the in-page path, which is faster and already proven on the mock and live forms.
     const line = viewLine(v.text, a.index);
+    // (2026-12-03, Tyson Foods on Workday) "choose in this field": a Workday prompt or select
+    // button is answered by the shell's routine (wd_input.js fillWorkdayPrompt) with the answer's
+    // words ("Category > Choice" for two levels): opened with a real press, its own list only,
+    // walked by labels, read back as its pill. A row of such a list is never pressed by index.
+    if (!ctx && deps.choosePrompt && (a.op === "select" || a.op === "type" || a.op === "click")) {
+      let wdq = null;
+      try {
+        wdq = await wc.executeJavaScript(`(() => { const T = window.TailorAutofill, A = window.TailorAgent;
+          const el = A && A.element(${Number(a.index) || 0}); if (!el || !T || !T.wdInfo) return null;
+          const opt = el.closest && el.closest("[role='option']");
+          const row = !!(opt && (opt.hasAttribute("data-uxi-multiselect-id") || (opt.closest("[data-automation-widget='wd-popup']") && opt.querySelector("[data-automation-id='promptOption'], [data-automation-id='promptLeafNode']")))
+                         && !opt.closest("[data-automation-id='selectedItemList']"));
+          if (row) return { row: true };
+          const ref = T.refOf(el); const i = T.wdInfo(ref);
+          return i && i.ok ? { ref, label: i.label || "" } : null; })()`, true);
+      } catch (e) { wdq = null; }
+      if (wdq && wdq.row) {
+        return { ok: false, note: "refused: a row of a Workday list is never pressed by itself; use select on the field with the answer's words (Category > Choice)" };
+      }
+      if (wdq && wdq.ref && (a.op === "select" || (a.op === "type" && String(a.text || "").trim()))) {
+        const want = String(a.op === "select" ? (a.option != null ? a.option : a.text || "") : a.text || "").trim();
+        if (/\{\{|\}\}/.test(want)) return { ok: false, note: "refused: an unrendered placeholder" };
+        const r = await deps.choosePrompt(wc, wdq.ref, { want, question: wdq.label || lineName(line) });
+        if (r && r.ok) return { ok: true, note: "picked " + ((r.path && r.path.length ? r.path.join(" > ") : (r.picked || []).join(", ")) || want), changed: true };
+        // (no answer at all: the debugger is someone else's, DevTools open) the page's own ways below
+        if (r) {
+          return { ok: false, note: "could not choose \u201c" + want.slice(0, 60) + "\u201d: " + String(r.why || "the list did not answer")
+            + (r.labels && r.labels.length ? "; its choices: " + r.labels.join(", ").slice(0, 200) : ""), changed: false };
+        }
+      }
+    }
     // The button of a sign-in or create-account form is that form's own, even when the site
     // calls it "Submit": never in a frame, and only on a page that is nothing but that form.
     const authBtn = !ctx && a.op === "click" && (authForm(v.text) || {}).button === a.index;

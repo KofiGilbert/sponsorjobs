@@ -2015,6 +2015,8 @@
         // (2026-12-02, U.S. Bank: "14 questions are yours" and "12 for you" at once) the finish's
         // hand-back says nothing itself: Autofill's end, from the live needs list, is the one line
         if (info.finish && info.state === "handover") { AGENT_LIVE = false; return; }
+        // (2026-12-03) the agent finishing the form keeps the Orb at his computer between pages
+        if (info.finish && info.state !== "handover" && typeof window.orbFillHold === "function") window.orbFillHold();
         // (2026-12-02) the agent finishing after Autofill tells its steps through the same trail
         // (no job title, no step count in the bubble); anything else it says waits for the trail
         if (!agentTrail(info)) {
@@ -17497,8 +17499,22 @@
   function orbWriting(step) { ORB.writing = Math.max(0, (ORB.writing || 0) + step); orbPush(); }
   window.orbWriting = orbWriting;
   // How many form fills are running (applyInPane): above zero the Orb types at his computer.
-  function orbFilling(step) { ORB.filling = Math.max(0, (ORB.filling || 0) + step); orbPush(); }
+  // (2026-12-03, Tyson Foods) a run of several pages is ONE piece of typing: when a page's fill
+  // ends he keeps typing for a while, so the next page (the agent's Save and Continue, then the
+  // page's own fill) finds him at his computer, never putting it away and taking it out again
+  const ORB_FILL_LINGER_MS = 9000;
+  function orbFilling(step) {
+    ORB.filling = Math.max(0, (ORB.filling || 0) + step);
+    if (step > 0) ORB.fillUntil = 0;
+    else if (!ORB.filling) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); }
+    orbPush();
+  }
+  // still at it: a fill running, or one that ended a moment ago (the run's next page may follow)
+  function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }
+  // the agent finishing the form keeps him typing (each of its steps holds the linger open)
+  function orbFillHold() { if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
   window.orbFilling = orbFilling;
+  window.orbFillHold = orbFillHold;
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
@@ -17553,7 +17569,7 @@
     const state = OrbCore ? OrbCore.state({
       offline: navigator.onLine === false, celebrating: flash === "celebrating",
       thinking: typeof AGENT !== "undefined" && AGENT.busy, mood, attention: flash === "attention",
-      writing: (ORB.writing || 0) > 0, filling: (ORB.filling || 0) > 0,
+      writing: (ORB.writing || 0) > 0, filling: orbFillingNow(),
       sleeping: !!(ORB.cfg && ORB.cfg.quiet) && !bubble,
     }) : "idle";
     // (2026-11-27) what the Orb must not cover in the app itself: the chat's input box (a nudge's
@@ -17570,7 +17586,7 @@
     const payload = {
       visible, anchor, kind, state, bubble, count: ORB.badge || 0, avoid,
       // which work a busy state is: a form being filled (Autofill's bar says so) types, else writes
-      work: (ORB.filling || 0) > 0 || mood === "working" ? "type" : "write",
+      work: orbFillingNow() || mood === "working" ? "type" : "write",
       theme: document.documentElement.getAttribute("data-theme") || "dark",
       lang: document.documentElement.lang || "en", labels: orbLabels(),
       muted: !!(ORB.cfg && ORB.cfg.muted), chime: ORB.chime,

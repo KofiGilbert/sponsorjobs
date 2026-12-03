@@ -76,7 +76,7 @@ def test_a_walked_page_fills_nothing_in_its_frames_out_of_sight():
     walk_at = run.index("walked = await guidedWalk(")
     assert run.index("fr = await openFrameSession(wc);") < walk_at
     assert run.index("walkFrames = await prepareWalkFrames(fr);") < walk_at
-    assert "walkFrames, fr)" in run[walk_at:walk_at + 260]
+    assert "walkFrames, fr, payload)" in run[walk_at:walk_at + 280]   # (and the profile's history)
     # after a walk: no engine pass, no form read, no plan in the frames (the out-of-sight pass)
     assert "if (havePayload && !walked && !noFrameFill) {" in run
     assert "if (!walked && !noFrameFill) for (const ctx of liveFrames) fields = fields.concat(await readForm(" in run

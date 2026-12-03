@@ -220,13 +220,52 @@ async function walkRun(deps) {
         if (Array.isArray(extra) && extra.length) {
           const base = plan && plan.ok ? plan : { ok: true, ops: [], left: [], cost: (plan && plan.cost) || 0 };
           const have = new Set((base.ops || []).map((o) => o.ref));
-          const add = extra.filter((o) => o && o.ref && !have.has(o.ref) && !done.has(o.ref));
-          base.ops = (base.ops || []).concat(add);
-          base.left = (base.left || []).filter((l) => !add.some((o) => o.ref === l.ref));
+          // a date from the profile is never one the plan answered: its segments' plan ops go
+          const add = extra.filter((o) => o && o.ref && !done.has(o.ref) && (o.op === "date" || !have.has(o.ref)));
+          const taken = new Set(add.filter((o) => o.op === "date").flatMap((o) => [o.ref].concat(o.parts || [])));
+          base.ops = (base.ops || []).filter((o) => !taken.has(o.ref)).concat(add);
+          base.left = (base.left || []).filter((l) => !add.some((o) => o.ref === l.ref) && !taken.has(l.ref));
           plan = base;
           dbg("round " + round + ": the profile's history answers " + add.length + " more");
         }
       } catch (e) { /* the plan stands */ }
+    }
+    // (2026-12-03, Tyson Foods: every From / To month came out "02") a date is ONE answer: the
+    // plan's answers for its Month / Year boxes (a model's guess, made without knowing which job
+    // the box is under) and the profile's own date become one "date" op per date, the profile's
+    // winning, typed together and read back together (deps.typeDate). A plan value that is no
+    // month (a year typed into the Month box is how "2026" became "02") or no year is dropped.
+    if (plan && plan.ok) {
+      const all = new Set((plan.ops || []).map((o) => o.ref).concat((plan.left || []).map((l) => l.ref)).concat(fields.map((f) => f.ref)));
+      const segs = {};
+      for (const c of ctxs) {
+        const mine = [...all].filter((r) => r && ctxOf(r) === c);
+        if (!mine.length) continue;
+        const got = await c.js(`window.TailorAutofill.dateSegs ? window.TailorAutofill.dateSegs(${q(mine)}) : {}`, 3000);
+        if (got && typeof got === "object") Object.assign(segs, got);
+      }
+      if (Object.keys(segs).length || (plan.ops || []).some((o) => o && o.op === "date")) {
+        const dates = new Map();
+        for (const o of plan.ops || []) if (o && o.op === "date" && !done.has(o.ref)) dates.set(o.ref, o);
+        for (const o of plan.ops || []) {
+          const si = o && segs[o.ref];
+          if (!si || o.op === "date" || done.has(o.ref)) continue;
+          const have = dates.get(si.key);
+          if (have && have.from === "history") continue;                  // the profile's date wins
+          // a date is a fact about the person: never a model's guess (the plan's fact gate says so too)
+          if (/^(ai|model|guess)$/i.test(String(o.from || ""))) { dbg("a guessed date for \u201c" + String(si.label || "a date").slice(0, 30) + "\u201d: not typed"); continue; }
+          const v = segValue(si.part, String(o.text != null ? o.text : o.value != null ? o.value : ""));
+          if (!v) { dbg("the plan's answer for \u201c" + String(si.label || "a date").slice(0, 30) + "\u201d is no " + ({ m: "month", y: "year", d: "day" }[si.part] || "date") + ": not typed"); continue; }
+          const d = have || { ref: si.key, op: "date", when: {}, parts: [], from: o.from || "plan", label: si.label };
+          d.when[si.part] = v;
+          if (!d.parts.includes(o.ref)) d.parts.push(o.ref);
+          dates.set(si.key, d);
+        }
+        plan.ops = (plan.ops || []).filter((o) => o && !segs[o.ref] && o.op !== "date").concat([...dates.values()]);
+        const covered = new Set([...dates.values()].flatMap((d) => [d.ref].concat(d.parts || [])));
+        plan.left = (plan.left || []).filter((l) => !covered.has(l.ref));
+        if (dates.size) dbg("round " + round + ": " + dates.size + " date" + (dates.size === 1 ? "" : "s") + " typed whole (" + [...dates.values()].map((d) => d.from).join(", ") + ")");
+      }
     }
     {
       const leftWords = ((plan && plan.left) || []).map((l) => String(l.label || (fields.find((f) => f.ref === l.ref) || {}).label || l.ref).slice(0, 40));
@@ -253,7 +292,7 @@ async function walkRun(deps) {
     // (the wrong "Yes" on "worked here before?"); then it is corrected, read back like any try.
     const keep = new Set();
     for (const [r, o] of [...byRef]) {
-      if (o.op === "upload" || o.op === "fill") continue;
+      if (o.op === "upload" || o.op === "fill" || o.op === "date") continue;
       const now = String((await ctxOf(r).js(`window.TailorAutofill.readAnswer ? window.TailorAutofill.readAnswer(${q(r)}) : ""`, 2000)) || "");
       if (!now) continue;
       const m = await ctxOf(r).js(`window.TailorAutofill.answerMatches(${q(r)}, ${q(String(o.text != null ? o.text : o.value || ""))})`, 2000);
@@ -298,7 +337,7 @@ async function walkRun(deps) {
       // is on the board (deps.ready, capped by the caller); the page was read and planned meanwhile
       if (deps.ready) { const t1 = Date.now(); try { await deps.ready(); } catch (e) { /* never in the fill's way */ } dbg("waited " + (Date.now() - t1) + "ms for the Orb"); }
       for (const c of ctxs) {
-        const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && !keep.has(r) && ctxOf(r) === c);
+        const mine = [...byRef.keys()].filter((r) => byRef.get(r).op !== "upload" && byRef.get(r).op !== "date" && !keep.has(r) && ctxOf(r) === c);
         if (mine.length) await c.js(`window.TailorAutofill.resetBoxes(${q(mine)})`, 4000);
       }
     }
@@ -362,6 +401,67 @@ async function walkRun(deps) {
         const u0 = out.uploaded;
         await upload(op, uploadPath, c);
         if (out.uploaded > u0) secFilled(here);
+      } else if (op.op === "date") {
+        // (2026-12-03, Tyson Foods) a date: its month and year typed together with real keys
+        // (deps.typeDate: a press on the segment, Backspace only in a segment that holds digits,
+        // the digits), the WHOLE date read back; the second way is the page's own commit, quietly;
+        // then it is the person's, with the date meant
+        const label = String(op.label || name);
+        await pt("Clicking: " + label);
+        await wait(t.move);
+        await pt("Filling: " + label);
+        const tf0 = Date.now();
+        const k = keyOf.get(ref) || "date:" + ref;
+        // a date no longer in view (a current job's To, hidden by "I currently work here"): nothing
+        // to type and nothing for the person
+        const vis = await cjs(`(() => { const i = window.TailorAutofill.dateInfo(${q(ref)}, { still: true }); return !!(i && i.ok); })()`, 2000);
+        if (vis === false) {
+          for (const p of op.parts || []) done.add(p);
+          dbg("date \u201c" + label.slice(0, 30) + "\u201d: no longer shown, left alone");
+          await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
+          done.add(ref);
+          continue;
+        }
+        let r = null, how = "";
+        if (c.top && deps.typeDate) {
+          try { r = await deps.typeDate(ref, op.when); how = "real keys"; } catch (e) { r = null; }
+        }
+        let took = !!(r && r.ok), why = r ? String(r.why || "") : "";
+        if (!took) {
+          let n = (tries.get(k) || 0) + 1;
+          tries.set(k, n);
+          if (n < MAX_TRIES) {
+            const r2 = await cjs(`window.TailorAutofill.setDate ? window.TailorAutofill.setDate(${q(ref)}, ${q(op.when)}) : null`, 6000);
+            took = !!(r2 && r2.ok);
+            how += (how ? ", then " : "") + "the page's own way";
+            if (!took) {
+              tries.set(k, n + 1);
+              if (r2 && Array.isArray(r2.segs)) why = "it holds " + r2.segs.map((x) => x.part + " " + (x.have || "empty")).join(", ");
+            }
+          }
+        }
+        for (const p of op.parts || []) done.add(p);
+        if (!took) {
+          missed = true;
+          const note = { why: "I couldn't fill this date", why_code: "box", suggest: dateWords(op.when) };
+          notes.set(k, note);
+          await cjs(`window.TailorAutofill.flash(${q(ref)}, false)`, 2000);
+          done.add(ref);
+          asked.add(ref);
+          await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
+          if (await cjs(`window.TailorAutofill.markNeeds(${q(ref)}, "", "", false)`, 3000)) {
+            await pt("Needs you: " + label);
+            out.needs.push(label);
+            out.notes.push(Object.assign({ label }, note));
+            here.left++;
+            await wait(t.needs);
+          }
+          dbg("date \u201c" + label.slice(0, 30) + "\u201d " + dateWords(op.when) + " (" + (op.from || "?") + "): " + (how || "no way") + ", handed over (" + (why || "?") + "), " + (Date.now() - t0) + "ms in all");
+          continue;
+        }
+        out.filled++;
+        secFilled(here);
+        dbg("date \u201c" + label.slice(0, 30) + "\u201d " + dateWords(op.when) + " (" + (op.from || "?") + (op.fix ? ", corrected" : "") + "): took by " + how + ", " + (Date.now() - tf0) + "ms");
       } else {
         await pt("Clicking: " + name);
         await wait(t.move);
@@ -373,6 +473,25 @@ async function walkRun(deps) {
         // the engine's own pick: a list's choice clicked, level by level)
         const choice = (await cjs(`(() => { const T = window.TailorAutofill; const el = T.findRef ? T.findRef(${q(ref)}) : null; return !!el && T.needsKind(el) === "choice"; })()`, 2000)) === true;
         let took = false, usedOps = false, wrong = "", lastCheck = "", siteRefused = false;
+        // (2026-12-03, Tyson Foods) a Workday prompt or select button goes to the shell's
+        // deterministic routine (wd_input.js fillWorkdayPrompt): opened with a real press, its own
+        // list only, levels walked by their labels, read back as the field's pill. Never an index
+        // into its list, never typed text with Enter (Enter takes the list's first row).
+        let wd = false, wdr = null;
+        const saved = deps.savedPath ? deps.savedPath(name) : null;
+        const intent = { want: answer, question: name, kind: op.kind || "", path: saved || undefined };
+        if ((choice || op.op === "select") && c.top && deps.prompt) {
+          const wi = await cjs(`window.TailorAutofill.wdInfo ? window.TailorAutofill.wdInfo(${q(ref)}) : null`, 2000);
+          wd = !!(wi && wi.ok);
+        }
+        const wdTry = async (ms, second) => {
+          try { wdr = await deps.prompt(ref, intent, { budgetMs: ms, second: !!second }); } catch (e) { wdr = null; }
+          if (wdr && !wdr.ok) lastCheck = "the list: " + String(wdr.why || "?");
+          if (wdr && wdr.ok && keep.has(ref) && wdr.picked && wdr.picked.length > 1) {
+            await cjs(`window.TailorAutofill.wdKeepOnly ? window.TailorAutofill.wdKeepOnly(${q(ref)}, ${q((wdr.path || []).slice(-1)[0] || "")}) : 0`, 4000);
+          }
+          return !!(wdr && wdr.ok);
+        };
         // was the box already marked invalid (or carrying an error or a hint that reads like one)?
         const invalid0 = op.op === "fill" && !choice
           ? (await cjs(`window.TailorAutofill.siteAccepts ? !window.TailorAutofill.siteAccepts(${q(ref)}) : false`, 2000)) === true : false;
@@ -420,6 +539,9 @@ async function walkRun(deps) {
         }
         if (op.op === "fill" && !choice && op.text) {
           usedOps = false;                               // a text box: its second way is the direct set
+        } else if (wd) {
+          took = await wdTry(Math.min(t.first + 2000, Math.max(3000, t.field - 2000)), false);
+          usedOps = true;
         } else if (keep.has(ref)) {
           // a wrong answer already in it, the person's own material says otherwise: changed the way a
           // person changes it (the engine's own pick leaves a list that holds a value alone)
@@ -430,7 +552,8 @@ async function walkRun(deps) {
           usedOps = true;
         }
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
-        took = await verify();
+        // the routine read its own pick back (the pill, still there, no error); else the read-back
+        took = wd && took ? true : await verify();
         t1ms = Date.now() - tf0;
         if (!took && keyOf.has(ref)) {
           const k = keyOf.get(ref);
@@ -445,14 +568,16 @@ async function walkRun(deps) {
             const ms = Math.round(Math.min(room, 4000));
             // a text box: its whole value at once, still as real input the site hears (typed text,
             // not keys), else the page's own way; a typing that was cut is finished, never left
+            let wd2 = false;
             if (second === "ops") {
               let whole = null;
               if (c.top && deps.type) { try { whole = await deps.type(ref, answer, { whole: true }); } catch (e) { whole = null; } }
               if (whole === null) await cjs(`window.TailorAutofill.setText(${q(ref)}, ${q(answer)})`, 3000);
             }
+            else if (wd) wd2 = await wdTry(Math.max(3000, ms), true);    // the other way in: its search, its own button
             else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
-            took = await verify();
+            took = wd2 ? true : await verify();
             t2ms = Date.now() - tf0 - t1ms;
             if (!took) { n++; tries.set(k, n); }
           } else if (n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }   // no other way left (or a wrong pick that stuck): theirs
@@ -497,7 +622,11 @@ async function walkRun(deps) {
           }
         }
         if (took) { out.filled++; secFilled(here); }
-        dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
+        // (2026-12-03) the way through a Workday list that worked, kept for this employer's site
+        if (took && wd && wdr && wdr.ok && Array.isArray(wdr.path) && wdr.path.length && deps.savePath) {
+          try { deps.savePath(name, wdr.path); } catch (e) { /* never in the walk's way */ }
+        }
+        dbg("field \u201c" + String(name).slice(0, 40) + "\u201d " + op.op + (wd ? " (the Workday list" + (wdr && wdr.path && wdr.path.length ? ": " + wdr.path.join(" > ") + ", " + (wdr.how || "") : "") + ")" : "") + (op.op === "fill" && !choice ? (real !== null ? " (real keys)" : " (the page's own typing)") : "")
             + ": try 1 " + t1ms + "ms" + (t2ms ? ", try 2 " + t2ms + "ms" : "")
             + (took ? ", took" : missed ? ", handed over" : ", did not take") + ", " + (Date.now() - t0) + "ms in all");
       }
@@ -526,6 +655,28 @@ async function walkRun(deps) {
   if (!live()) out.superseded = true;
   return out;
 }
+
+// A plan's answer for one segment of a date, as that segment's number: a month 1-12 ("03",
+// "March", "03/2026", "2026-03"), a year 1900-2099 (anywhere in the answer), a day 1-31. 0 when
+// the answer is no such thing (a year planned into the Month box: "2026" would type "02").
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function segValue(part, text) {
+  const t = String(text == null ? "" : text).trim();
+  if (!t) return 0;
+  const inRange = (n, lo, hi) => (n >= lo && n <= hi ? n : 0);
+  if (part === "y") { const m = t.match(/\b(?:19|20)\d{2}\b/); return m ? Number(m[0]) : 0; }
+  if (part === "d") return /^\d{1,2}$/.test(t) ? inRange(Number(t), 1, 31) : 0;
+  if (part !== "m") return 0;
+  if (/^\d{1,2}$/.test(t)) return inRange(Number(t), 1, 12);
+  const name = t.toLowerCase().match(/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?(?=\s|$|\d|,)/);
+  if (name) return MONTHS.indexOf(name[1]) + 1;
+  let m = t.match(/^(\d{1,2})\s*[/.-]\s*(?:\d{1,2}\s*[/.-]\s*)?(?:19|20)\d{2}$/);
+  if (m) return inRange(Number(m[1]), 1, 12);
+  m = t.match(/^(?:19|20)\d{2}\s*[/.-]\s*(\d{1,2})\b/);
+  if (m) return inRange(Number(m[1]), 1, 12);
+  return 0;
+}
+const dateWords = (w) => [w && w.m ? String(w.m).padStart(2, "0") : "", w && w.d ? String(w.d).padStart(2, "0") : "", w && w.y ? String(w.y) : ""].filter(Boolean).join("/");
 
 // A handed-over field's note: why, in a few words, and the answer the plan would have given (a
 // "Category > Choice" path said with an arrow), when there was one and it is short.
@@ -611,4 +762,5 @@ async function settledFrame(js, c) {
   }
 }
 
-module.exports = { walk, TIMING, MAX_TRIES, fieldKey, handNote, trailWords, orderAll, syncSight, bringIntoSight, frameSight };
+module.exports = {
+  segValue, walk, TIMING, MAX_TRIES, fieldKey, handNote, trailWords, orderAll, syncSight, bringIntoSight, frameSight };

@@ -132,8 +132,8 @@ def test_a_page_watch_fill_marks_the_orb_typing_and_always_releases_it():
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     i = main.index('page_fill: "start"')
-    seg = main[i:i + 1600]
-    assert "} finally {" in seg and 'page_fill: "end"' in seg and seg.index("} finally {") < seg.index('page_fill: "end"')
+    seg = main[i:main.index('page_fill: "end"', i) + 20]
+    assert len(seg) < 3000 and "} finally {" in seg and seg.index("} finally {") < seg.index('page_fill: "end"')
     j = app.index("if (info.page_fill) {")
     blk = app[j:j + 900]
     assert 'info.page_fill === "start" && !WATCH_FILL' in blk and "orbFilling(+1)" in blk       # never counted twice

@@ -1,0 +1,298 @@
+// Workday's dates and lists, driven the way a person drives them (2026-12-03, Tyson Foods' My
+// Experience, live): every From / To month had come out "02", the how-did-you-hear list was
+// answered by guessing, and Enter took a list's first row. Real headless Chromium on
+// tests/fixtures/forms/workday_experience_live.html (modelled on the live page's DOM), with real
+// presses and keys (Playwright's mouse and keyboard, as the shell's debugger sends them).
+// Run by tests/test_wd_input.py.
+"use strict";
+const path = require("path"), fs = require("fs");
+const ROOT = path.join(__dirname, "..", "..");
+function findPlaywright() {
+  for (const c of [process.env.SJ_PLAYWRIGHT_DIR, path.join(ROOT, "shell-electron", "node_modules", "playwright"),
+                   path.join(process.env.HOME || "", "sponsorjobs", "shell-electron", "node_modules", "playwright")]) {
+    if (c && fs.existsSync(path.join(c, "package.json"))) return require(c);
+  }
+  throw new Error("playwright not found (shell-electron devDependency)");
+}
+const { chromium } = findPlaywright();
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const POINTER = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
+const guided = require(path.join(ROOT, "shell-electron", "guided.js"));
+const wd = require(path.join(ROOT, "shell-electron", "wd_input.js"));
+const PAGE = "file://" + path.join(ROOT, "tests", "fixtures", "forms", "workday_experience_live.html");
+const assert = (c, m) => { if (!c) throw new Error(m); };
+const eq = (a, b, m) => assert(JSON.stringify(a) === JSON.stringify(b), (m || "") + ": " + JSON.stringify(a) + " != " + JSON.stringify(b));
+
+let browser;
+async function open(query) {
+  const p = await browser.newPage({ viewport: { width: 1100, height: 900 } });
+  await p.goto(PAGE + (query || ""));
+  await p.evaluate(CORE);
+  await p.evaluate(POINTER);
+  return p;
+}
+// the shell's driver, over Playwright's real mouse and keyboard
+const drvOf = (p, logs) => ({
+  js: (e) => p.evaluate(`(async () => (${e}))()`),
+  click: (x, y) => p.mouse.click(x, y),
+  key: (k) => p.keyboard.press(k),
+  insert: (t) => p.keyboard.insertText(t),
+  alive: () => true,
+  log: (l) => { if (logs) logs.push(l); },
+});
+const refOf = (p, sel) => p.evaluate(`window.TailorAutofill.refOf(document.querySelector(${JSON.stringify(sel)}))`);
+const W1 = "[data-automation-id='workExperience-41']";
+const MONTH = (sec, which) => `${sec} [data-automation-id='formField-${which}'] [data-automation-id='dateSectionMonth-input']`;
+const YEAR = (sec, which) => `${sec} [data-automation-id='formField-${which}'] [data-automation-id='dateSectionYear-input']`;
+const SRC = "#srcHost input[data-uxi-widget-type='selectinput']";
+const E1 = "[data-automation-id='education-71']";
+const state = (p) => p.evaluate("fxState()");
+
+const tests = [];
+const test = (name, fn) => tests.push({ name, fn });
+
+// ------------------------------------------------------------------------------------- dates
+test("the old way, reproduced: the Year's select-all and Backspace step back into the Month, and the year's '2026' types '02'", async () => {
+  const p = await open();
+  // the month as the walk typed any text box: focus, select-all, Backspace, the digits (it took)
+  await p.focus(MONTH(W1, "startDate"));
+  await p.keyboard.press("Meta+A"); await p.keyboard.press("Backspace"); await p.keyboard.type("03");
+  eq((await state(p)).works[0].from, "M:3 Y:", "the month took on its own");
+  // the year the same way: in the EMPTY year Backspace steps back into the month and empties it,
+  // and "2026" goes to the month: "2" is no month's first digit, so it becomes 02 and moves on
+  await p.focus(YEAR(W1, "startDate"));
+  await p.keyboard.press("Meta+A"); await p.keyboard.press("Backspace"); await p.keyboard.type("2026");
+  // the year's second try (the whole text at once) put the year right, and nobody looked at the month again
+  await p.focus(YEAR(W1, "startDate"));
+  await p.keyboard.press("Meta+A"); await p.keyboard.press("Backspace"); await p.keyboard.insertText("2026");
+  eq((await state(p)).works[0].from, "M:2 Y:2026", "every month came out 02");
+  await p.close();
+});
+
+test("typeDate: a press on the Month, its two digits, the Year, and the whole date read back", async () => {
+  const p = await open();
+  const logs = [];
+  const r = await wd.typeDate(drvOf(p, logs), await refOf(p, MONTH(W1, "startDate")), { m: 3, y: 2026 });
+  assert(r.ok, "took " + JSON.stringify(r));
+  eq(r.segs.map((s) => [s.part, Number(s.have)]), [["m", 3], ["y", 2026]], "month AND year read back");
+  const r2 = await wd.typeDate(drvOf(p, logs), await refOf(p, YEAR(W1, "endDate")), { m: 9, y: 2024 });
+  assert(r2.ok, "the To date (from its Year box) " + JSON.stringify(r2));
+  const st = await state(p);
+  eq([st.works[0].from, st.works[0].to], ["M:3 Y:2026", "M:9 Y:2024"], "both dates as the profile says");
+  eq(await p.evaluate("fx.keys"), [], "no Enter, no Tab");
+  await p.close();
+});
+
+test("typeDate: a wrong date already there (every month 02) is corrected, the year that is right is left", async () => {
+  const p = await open("?prefill=wrong");
+  const r = await wd.typeDate(drvOf(p), await refOf(p, MONTH(W1, "startDate")), { m: 3, y: 2026 });
+  assert(r.ok, JSON.stringify(r));
+  eq((await state(p)).works[0].from, "M:3 Y:2026", "corrected");
+  const log = await p.evaluate("fx.dateLog");
+  assert(!log.some(([aid, part]) => aid === "startDate" && part === "Year"), "the right year was never typed again " + JSON.stringify(log));
+  await p.close();
+});
+
+test("historyPlan: one date op per date with the profile's month and year; a wrong whole date only in a section that is surely that job", async () => {
+  const p = await open("?prefill=wrong");
+  const ops = await p.evaluate(`window.TailorAutofill.historyPlan(${JSON.stringify({ history: [
+    { title: "Founder", company: "BlackOrigin", start: { m: 3, y: 2026 }, end: null, current: true },
+    { title: "Analyst", company: "Stanbic Bank", start: { m: 2, y: 2018 }, end: { m: 9, y: 2024 }, current: false }], education: [] })})`);
+  const dates = ops.filter((o) => o.op === "date");
+  eq(dates.map((d) => [d.label, d.when.m, d.when.y, d.fix]), [["From", 3, 2026, true], ["To", 9, 2024, true]],
+     "BlackOrigin's From corrected, Stanbic's From already right, its To corrected");
+  assert(!ops.some((o) => o.op === "fill" && /^\d+$/.test(o.text)), "no segment typed as a text box " + JSON.stringify(ops));
+  await p.close();
+});
+
+// ------------------------------------------------------------------------------------- lists
+test("how did you hear, the plan knowing only the category: Job Boards opened, its 16 rows read (9 drawn), its Other picked", async () => {
+  const p = await open();
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Job Boards", question: "How Did You Hear About Us?" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(r.path, ["Job Boards", "Other Job Board"], "the category, then the board's Other (the 16th row, out of the drawn window)");
+  const st = await state(p);
+  eq(st.source, "Other Job Board", "the answer");
+  eq(st.cats, [["ms-source", "Job Boards"]], "the category opened its level, never taken as the answer");
+  eq(st.keys, [], "no Enter, no Tab: they take the list's first row");
+  eq(st.open, [], "its list closed");
+  await p.close();
+});
+
+test("how did you hear with the board known: Job Boards > LinkedIn", async () => {
+  const p = await open();
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, SRC), { want: "Job Boards > LinkedIn", question: "How Did You Hear About Us?" });
+  assert(r.ok, JSON.stringify(r));
+  eq((await state(p)).source, "LinkedIn", "the board");
+  await p.close();
+});
+
+test("the trap is real: Tab in the box takes the list's first row (how 'job board' became CareerBuilder)", async () => {
+  const p = await open();
+  await p.click(SRC);
+  await p.click("text=Job Boards");
+  await p.focus(SRC);                        // the caret back in the box, the board's list open
+  await p.keyboard.press("Tab");
+  eq((await state(p)).source, "CareerBuilder", "the first row, whatever was meant");
+  await p.close();
+});
+
+test("two lists open (the phone code's stays open): only the field's own rows, by its multiselect id", async () => {
+  const p = await open("?stickyphone=1");
+  await p.evaluate("fxOpenPhone()");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Job Boards > Indeed", question: "How Did You Hear About Us?" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  const st = await state(p);
+  eq([st.source, st.phone], ["Indeed", ""], "its own answer; the phone code untouched");
+  assert(st.picks.every(([ms]) => ms === "ms-source"), "nothing pressed in the other list " + JSON.stringify(st.picks));
+  await p.close();
+});
+
+test("a pick the model names that is not on the screen is refused; the list's own label is pressed", async () => {
+  const p = await open();
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, "#phoneHost input[data-uxi-widget-type='selectinput']"),
+    { want: "+1", question: "Country Phone Code" }, { pick: async (_q, labels) => (labels.includes("United States of America (+1)") ? "United States (+1)" : "") });
+  assert(!r.ok, "nothing invented " + JSON.stringify(r));
+  eq((await state(p)).phone, "", "left empty, never the first row");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, "#phoneHost input[data-uxi-widget-type='selectinput']"),
+    { want: "+1", question: "Country Phone Code" }, { pick: async (_q, labels) => labels.find((l) => /United States/.test(l)) || "" });
+  assert(r2.ok, JSON.stringify(r2));
+  eq((await state(p)).phone, "United States of America (+1)", "the model's pick among the labels shown");
+  await p.close();
+});
+
+test("School or University (a long list): searched by the exact name as typed text, the exact row pressed, no Enter", async () => {
+  const p = await open();
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, `${E1} [data-automation-id='formField-schoolName'] input`),
+    { want: "DePaul University", question: "School or University", kind: "school" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  const st = await state(p);
+  eq(st.edus[0].school, "DePaul University", "the school, not DePauw");
+  eq(st.keys, [], "no Enter, no Tab");
+  await p.close();
+});
+
+test("a list that searches only on Enter: Enter as the search; one result taken by itself is kept only when it IS the answer", async () => {
+  let p = await open("?schoolsearch=enter");
+  const sel = `${E1} [data-automation-id='formField-schoolName'] input`;
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, sel), { want: "DePaul University", question: "School or University", kind: "school" });
+  assert(r.ok, JSON.stringify(r));
+  eq((await state(p)).edus[0].school, "DePaul University", "the exact school");
+  await p.close();
+  p = await open("?schoolsearch=enter");
+  // the site's loose search finds one school for these words, and takes it by itself: not the answer
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, sel), { want: "Ghana Institute of Journalism", question: "School or University", kind: "school" });
+  assert(!r2.ok, "a result that is not the answer is not taken " + JSON.stringify(r2));
+  eq((await state(p)).edus[0].school, "", "taken back off: nothing wrong left in the field");
+  await p.close();
+});
+
+test("Degree (a select button): MBA - Business Analytics (STEM) is MBA; Bachelor of Arts in Economics and Sociology is a Bachelor's", async () => {
+  const p = await open();
+  const ref = await refOf(p, `${E1} button[aria-haspopup='listbox']`);
+  const r = await wd.fillWorkdayPrompt(drvOf(p), ref, { want: "MBA - Business Analytics (STEM)", question: "Degree", kind: "degree" });
+  assert(r.ok, JSON.stringify(r));
+  eq((await state(p)).edus[0].degree, "MBA", "the MBA");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p), ref, { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
+  assert(r2.ok, JSON.stringify(r2));
+  eq((await state(p)).edus[0].degree, "Bachelor's Degree", "its level");
+  await p.close();
+});
+
+test("Field of Study: the answer is the 30th row of a list drawn 9 at a time: scrolled to, then pressed", async () => {
+  const p = await open();
+  const r = await wd.fillWorkdayPrompt(drvOf(p), await refOf(p, `${E1} [data-automation-id='formField-fieldOfStudy'] input`),
+    { want: "Business Analytics", question: "Field of Study", kind: "field" });
+  assert(r.ok, JSON.stringify(r));
+  eq((await state(p)).edus[0].field, "Business Analytics", "the field");
+  await p.close();
+});
+
+// ------------------------------------------------------------------------------------ the walk
+test("the walk on My Experience: the plan's '2026' in every Month box loses to the profile's dates; lists by the routine", async () => {
+  const p = await open();
+  const logs = [];
+  const drv = drvOf(p, logs);
+  const m = { done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() };
+  const payload = {
+    history: [
+      { title: "Founder", company: "BlackOrigin", location: "Chicago, IL", description: "Built the product.", start: { m: 3, y: 2026 }, end: null, current: true },
+      { title: "Relationship Manager", company: "Stanbic Bank", location: "Accra, Ghana", description: "Ran accounts.", start: { m: 2, y: 2018 }, end: { m: 9, y: 2024 }, current: false },
+      { title: "Analyst", company: "Viva", location: "Accra, Ghana", description: "Analysed.", start: { m: 9, y: 2016 }, end: { m: 1, y: 2018 }, current: false },
+      { title: "Research Assistant", company: "CSIR", location: "Accra, Ghana", description: "Researched.", start: { m: 9, y: 2015 }, end: { m: 8, y: 2016 }, current: false }],
+    education: [
+      { school: "DePaul University", degree: "MBA - Business Analytics (STEM)", level: "masters", field: "Business Analytics", start: { m: 9, y: 2024 }, end: { m: 12, y: 2025 } },
+      { school: "University of Cape Coast", degree: "Bachelor of Arts in Economics and Sociology", level: "bachelors", field: "Economics and Sociology", start: { m: 9, y: 2011 }, end: { m: 5, y: 2015 } }],
+  };
+  const out = await guided.walk({
+    js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+    // a model that guesses dates without knowing the job: "2026" in every Month and Year box
+    plan: async (fields) => {
+      const ops = [], left = [];
+      for (const f of fields) {
+        if (/^(month|year|from|to)\b/i.test(f.label)) ops.push({ ref: f.ref, op: "fill", text: "2026", from: "ai" });
+        else if (/hear about/i.test(f.label)) ops.push({ ref: f.ref, op: "select", text: "Job Boards", from: "common_sense" });
+        else if (/phone code/i.test(f.label)) ops.push({ ref: f.ref, op: "select", text: "United States of America (+1)", from: "profile" });
+        else left.push({ ref: f.ref, label: f.label });
+      }
+      return { ok: true, ops, left, cost: 0 };
+    },
+    extraPlan: async () => p.evaluate(`window.TailorAutofill.historyPlan(${JSON.stringify(payload)})`),
+    typeDate: (ref, when) => wd.typeDate(drv, ref, when),
+    prompt: (ref, intent, o) => wd.fillWorkdayPrompt(drv, ref, intent, o),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(),
+    debug: (l) => logs.push(l),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+  const st = await state(p);
+  const why = "\n" + logs.join("\n");
+  if (process.env.SJ_TEST_LOG) console.log(logs.join("\n"));
+  eq(st.works.map((w) => [w.company, w.title, w.from, w.current ? "now" : w.to]), [
+    ["BlackOrigin", "Founder", "M:3 Y:2026", "now"],
+    ["Stanbic Bank", "Relationship Manager", "M:2 Y:2018", "M:9 Y:2024"],
+    ["Viva", "Analyst", "M:9 Y:2016", "M:1 Y:2018"],
+    ["CSIR", "Research Assistant", "M:9 Y:2015", "M:8 Y:2016"]], "every job with its own dates" + why);
+  eq(st.edus.map((e) => [e.school, e.degree, e.field, e.from, e.to]), [
+    ["DePaul University", "MBA", "Business Analytics", "Y:2024", "Y:2025"],
+    ["University of Cape Coast", "Bachelor's Degree", "Economics", "Y:2011", "Y:2015"]], "both schools" + why);
+  eq([st.source, st.phone], ["Other Job Board", "United States of America (+1)"], "the lists" + why);
+  eq(st.keys, [], "no Enter, no Tab anywhere" + why);
+  assert(!st.picks.some(([, l]) => ["Agency", "College / University", "Employee Referral", "Job Boards", "Social Media"].includes(l)), "no category taken as an answer");
+  eq(out.needs, [], "nothing left for the person" + why);
+  await p.close();
+});
+
+// ------------------------------------------------------------------- the sent watch (part C)
+test("the sent watch: a step's Save and Continue is the form moving on, never a send; Submit Application is", async () => {
+  const W = require(path.join(ROOT, "shell-electron", "applied_watch.js"));
+  const p = await browser.newPage({ viewport: { width: 900, height: 600 } });
+  await p.setContent(`<form onsubmit="return false"><input name="a" value="x"><button>Save and Continue</button>
+    <button aria-haspopup="listbox">Select One</button><button>Add</button></form>
+    <form id="f2" onsubmit="return false"><button>Submit Application</button></form>`);
+  const probe = () => p.evaluate(W.PAGE_PROBE_JS);
+  eq((await probe()).submitAt, 0, "nothing yet");
+  await p.click("text=Save and Continue");
+  await p.click("text=Select One");
+  await p.click("text=Add");
+  eq((await probe()).submitAt, 0, "a step's own buttons are not a send");
+  await p.click("text=Submit Application");
+  assert((await probe()).submitAt > 0, "the application's own Submit is");
+  await p.close();
+});
+
+(async () => {
+  browser = await chromium.launch();
+  let pass = 0, fail = 0;
+  const only = process.argv[2] ? new RegExp(process.argv[2], "i") : null;
+  for (const t of tests) {
+    if (only && !only.test(t.name)) continue;
+    try { await t.fn(); pass++; console.log("ok   " + t.name); }
+    catch (e) { fail++; console.log("FAIL " + t.name + "\n     " + String(e && e.stack || e).split("\n").slice(0, 12).join("\n     ")); }
+  }
+  await browser.close();
+  console.log(pass + " passed, " + fail + " failed");
+  process.exit(fail ? 1 : 0);
+})();

@@ -737,6 +737,7 @@ function postApp(path, body) {
 let _appCtx = null;                   // {recordId, anchor}
 let _lastCtx = null;                  // the one let go, for a way back
 let _fillBusy = 0;
+let _lastFillEnd = 0;                  // when the app's last fill of a page ended (ms)
 function appDriving() { return _fillBusy > 0 || agent.busy(); }
 function siteSaid(info) {
   if (!paneQuiet && win && !win.isDestroyed()) win.webContents.send("assist:site-said", info || {});
@@ -812,11 +813,20 @@ function armSuccessWatch(wc, startUrl, recordId) {
       sentDetect.signal({ kind: "page", how: "marker", frame: !hit, pageUrl: hit ? (wc.getURL() || "") : fr.url });
       return;
     }
+    // (2026-12-03, Tyson Foods) while the app itself fills or finishes the form (the walk, the
+    // page after Save and Continue, the agent), the page is the app's work in progress: the model
+    // is not asked about it, and nothing is said about a send (the walk's next step was read as a
+    // failed send: "The site did not take it yet" flashed, and after a dozen looks "Did you send
+    // your application?" came up mid-run)
+    if (appDriving() || (_pageWatch && _pageWatch.filling)) return;
     const v = await model.tick();
     if (_successWatch !== st) return;
-    if (v && v.stop) { disarmSuccessWatch("left-site"); return; }
-    // (2026-11-26) the page says the site did not take it, or the job closed: said plainly
-    if (v && v.problem) siteSaid({ kind: v.problem, recordId: recordId || null, moved: !!(v.res && v.res.moved) });
+    if (v && v.stop && !v.spent) { disarmSuccessWatch("left-site"); return; }
+    // (2026-11-26) the page says the site did not take it, or the job closed: said plainly (never
+    // while the app is at work on the form, nor right after a fill of the next step)
+    if (v && v.problem && !appDriving() && !(v.problem === "error" && Date.now() - _lastFillEnd < 20000)) {
+      siteSaid({ kind: v.problem, recordId: recordId || null, moved: !!(v.res && v.res.moved) });
+    }
     if (v && v.applied) sentDetect.signal({ kind: "page", how: "model", pageUrl: wc.getURL() || "", res: v.applied });
   };
   const timer = setInterval(check, 2500);
@@ -923,7 +933,8 @@ sentDetect.configure({
   // leaving with no evidence: the Browser bar (and the Orb's bubble over it) asks once
   onAsk: (a) => { if (!paneQuiet && win && !win.isDestroyed()) win.webContents.send("assist:ask-sent", a); },
   // (2026-11-26) the site answered the person's Submit with an error (4xx) or its own trouble (5xx)
-  onProblem: (p) => siteSaid({ kind: p.kind, recordId: p.recordId, status: p.status }),
+  // (never while the app itself is at work on the form: its own steps are not the person's Submit)
+  onProblem: (p) => { if (!appDriving()) siteSaid({ kind: p.kind, recordId: p.recordId, status: p.status }); },
 });
 const emulationLog = process.env.SJ_AGENT_DEBUG === "1" ? (line) => console.warn(line) : null;
 const isQuietPane = (wc) => !!(paneQuiet && pane && pane.webContents === wc);
@@ -1408,6 +1419,84 @@ async function typeReal(wc, ref, text, o) {
   finally { release(); }
 }
 const TYPE_KEYS_MAX = 120;             // characters sent as single keys before the rest goes in whole
+
+// ---- (2026-12-03, Tyson Foods' My Experience) Workday's dates and lists, driven the way a person
+// drives them (wd_input.js): a date's month and year typed together and read back together; a
+// prompt or select button opened with a real press and walked by its labels, its own list only.
+const wdInput = require("./wd_input");
+const wdLog = (line) => console.log("[walk] " + line);
+async function typeDateReal(wc, ref, when, o) {
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.typeDate(wdInput.cdpDriver(wc, { alive: o && o.alive, log: wdLog }), ref, when, {});
+  } catch (e) { return null; }
+  finally { release(); }
+}
+async function choosePromptReal(wc, ref, intent, o) {
+  o = o || {};
+  const release = acquireDebugger(wc);
+  if (!release) return null;
+  try {
+    await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
+    return await wdInput.fillWorkdayPrompt(wdInput.cdpDriver(wc, { alive: o.alive, log: wdLog }), ref, intent, o);
+  } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 80) }; }
+  finally { release(); }
+}
+// The engine's own plan for a set of fields (the walk's plan, and the routine's one-label pick).
+async function planFieldsFor(url, recordId, fields) {
+  try {
+    const resp = await net.fetch(SERVER + "/api/autoapply/plan", {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Tailor-Extension": "1", ...SESSION_HEADER },
+      body: JSON.stringify({ url, record_id: recordId, fields }), signal: AbortSignal.timeout(30000) });
+    return resp.ok ? await resp.json() : null;
+  } catch (e) { return null; }
+}
+// The routine's choice when no path, rule or meaning decides: the engine's plan (the person's saved
+// answers and rules first, the model last) picks ONE of the labels shown at this level; a level
+// under a category is offered as "Category > Choice" so the rules that know two levels apply
+// (how they heard: the board the job came from, else the category's Other). Anything that is not
+// one of the labels is refused (wd_input.js).
+function promptPicker(url, recordId) {
+  return async (question, labels, ctx) => {
+    const pre = ((ctx && ctx.sofar) || []).join(" > ");
+    const options = (pre ? [pre].concat(labels.map((l) => pre + " > " + l)) : labels.slice()).slice(0, 40);
+    const plan = await planFieldsFor(url, recordId, [{ ref: "wdpick", label: String(question || ""), type: "select", options, required: true }]);
+    const op = plan && plan.ok !== false ? (plan.ops || []).find((x) => x && x.ref === "wdpick") : null;
+    const v = op ? String(op.text != null ? op.text : op.value || "") : "";
+    const leaf = v.split(/\s+>\s+/).pop().trim();
+    return labels.includes(leaf) ? leaf : "";
+  };
+}
+// The way through a Workday list that worked, kept per employer site and question (the next
+// application there takes it first): userData/workday_paths.json, labels only, never a value the
+// person typed.
+const WD_PATHS = () => path.join(app.getPath("userData"), "workday_paths.json");
+let _wdPaths = null;
+const wdPathKey = (url, question) => {
+  let host = "";
+  try { host = new URL(url).hostname.toLowerCase(); } catch (e) { host = ""; }
+  return host + "|" + String(question || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+};
+function wdPaths() {
+  if (_wdPaths) return _wdPaths;
+  try { _wdPaths = JSON.parse(fs.readFileSync(WD_PATHS(), "utf8")) || {}; } catch (e) { _wdPaths = {}; }
+  return _wdPaths;
+}
+function savedPromptPath(url, question) {
+  const hit = wdPaths()[wdPathKey(url, question)];
+  return hit && Array.isArray(hit.path) && hit.path.length ? hit.path.slice(0, 4) : null;
+}
+function savePromptPath(url, question, pathLabels) {
+  const k = wdPathKey(url, question);
+  if (!k.split("|")[0] || !k.split("|")[1]) return;
+  const m = wdPaths();
+  m[k] = { path: pathLabels.slice(0, 4).map((x) => String(x).slice(0, 120)), at: Date.now() };
+  const keys = Object.keys(m);
+  if (keys.length > 500) for (const old of keys.sort((a, b) => (m[a].at || 0) - (m[b].at || 0)).slice(0, keys.length - 500)) delete m[old];
+  fs.promises.writeFile(WD_PATHS(), JSON.stringify(m)).catch(() => {});
+}
 async function searchPicks(wc, ops, capMs) {
   const none = { picked: 0, fields: 0, left_open: 0, trouble: [], timed_out: false, dead: false, ms: 0 };
   if (!ops || !ops.length) return none;
@@ -1525,6 +1614,14 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     // a text box typed with real keys (typeReal); null when they are not possible: the page's own way
     type: (ref, text, o) => fillKeys.capped(typeReal(wc, ref, text, Object.assign({}, o, { alive: () => run === _walkRun })), 12000)
       .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
+    // (2026-12-03) a date typed whole, a Workday list walked by its labels (wd_input.js)
+    typeDate: (ref, when) => fillKeys.capped(typeDateReal(wc, ref, when, { alive: () => run === _walkRun }), 12000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? null : r)),
+    prompt: (ref, intent, o) => fillKeys.capped(choosePromptReal(wc, ref, intent, Object.assign({}, o, {
+      alive: () => run === _walkRun, pick: promptPicker(url, recordId) })), (Number(o && o.budgetMs) || 10000) + 4000)
+      .then((r) => (r === fillKeys.TIMED_OUT ? { ok: false, why: "out of time" } : r)),
+    savedPath: (question) => savedPromptPath(wc.getURL() || url, question),
+    savePath: (question, p) => savePromptPath(wc.getURL() || url, question, p),
     page,
     // (2026-12-02, Tyson Foods) the work history and education sections from the person's profile,
     // for the boxes the plan leaves (TailorAutofill.historyPlan)
@@ -1540,14 +1637,7 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
-    plan: async (fields) => {
-      try {
-        const resp = await net.fetch(SERVER + "/api/autoapply/plan", {
-          method: "POST", headers: { "Content-Type": "application/json", "X-Tailor-Extension": "1", ...SESSION_HEADER },
-          body: JSON.stringify({ url, record_id: recordId, fields }), signal: AbortSignal.timeout(30000) });
-        return resp.ok ? await resp.json() : null;
-      } catch (e) { return null; }
-    },
+    plan: (fields) => planFieldsFor(url, recordId, fields),
     upload: async (refs, pathOf, fctx) => {
       const seen = [];
       if (fctx && fr) {                                  // a file box inside a frame: CDP in that frame
@@ -2283,6 +2373,10 @@ function armPageWatch(wc, recordId, page, sig) {
       // typing for its whole length, like Autofill's own: a start, and an end that always comes
       let res = null;
       sendProgress({ record_id: recordId || null, page: next, page_fill: "start", message: "Filling the page" });
+      // (2026-12-03) the app is at work on the form for the page's whole fill: no sent ask, no
+      // "the site did not take it" line, no model reading the half-filled page (see armSuccessWatch)
+      st.filling = true;
+      _fillBusy++;
       try {
         res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
         if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
@@ -2304,6 +2398,9 @@ function armPageWatch(wc, recordId, page, sig) {
                          page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
         }
       } finally {
+        st.filling = false;
+        _fillBusy--;
+        _lastFillEnd = Date.now();
         sendProgress({ record_id: recordId || null, page: next, page_fill: "end", message: "Filled the page" });
       }
       const after = await mainSignature(wc);
@@ -2585,7 +2682,7 @@ const _finishMsg = new Map();        // record -> the finish run's last line, fo
 ipcMain.handle("assist:apply", async (_e, opts) => {
   noteCompany(opts && opts.recordId, opts && opts.company);
   _fillBusy++;
-  try { return await assistApply(opts); } finally { _fillBusy--; }
+  try { return await assistApply(opts); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
 });
 // The last Autofill's options per application (its resume, its company, whether the agent may
 // finish): the pages the shell fills by itself after the person's Next finish the same way.
@@ -2717,6 +2814,21 @@ const agent = createAgent({
   version: app.getVersion(),
   pointerSource,
   stopSuccessWatch: () => disarmSuccessWatch("agent"),          // the agent's own watch recorded the send
+  // (2026-12-03) "choose in this field": a Workday prompt or select button answered by the shell's
+  // routine with the answer's words (wd_input.js), never an index into its open list
+  choosePrompt: (wc, ref, intent) => {
+    const real = wc && wc.__real ? wc.__real : wc;
+    const url = real.getURL() || "";
+    const rid = _appCtx ? _appCtx.recordId : null;
+    const saved = savedPromptPath(url, intent && intent.question);
+    return fillKeys.capped(choosePromptReal(real, ref, Object.assign({}, intent, saved ? { path: saved } : {}),
+      { budgetMs: 15000, pick: promptPicker(url, rid) }), 20000)
+      .then((r) => {
+        if (r === fillKeys.TIMED_OUT) return { ok: false, why: "out of time" };
+        if (r && r.ok && r.path && r.path.length) savePromptPath(url, intent && intent.question, r.path);
+        return r;
+      });
+  },
   // (2026-12-02) a saved sign-in at a wall: {ok, why, site} or null. The agent never sees it.
   savedSignin: async (wc, url) => {
     const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
