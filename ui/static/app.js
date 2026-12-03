@@ -2154,7 +2154,10 @@
       if (info.page_changed) {
         GUIDE_MSG = null; NEEDS_N = 0;
         const b = $("#bbFill");
-        if (b && b.textContent && !WATCH_FILL) say(null);
+        // (2026-12-03, Capital One: "Upload a file (5MB max): this one's yours." stayed on step 3 after
+        // the person's own Save and Continue) the old page's needs or end line goes at once, whatever
+        // is running; only a fill trail already telling the new page stays
+        if (b && b.textContent && !(FILL_TRAIL && FILL_TRAIL.active())) say(null);
         return;
       }
       if (info.page_fill) {

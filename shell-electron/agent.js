@@ -1185,6 +1185,14 @@ function createAgent(deps) {
     }
     const expr = `window.TailorAgent.act(${JSON.stringify(a)})`;
     const ctx = v.frameOf.get(a.index);
+    // (2026-12-03, Capital One) a survey or newsletter dialog over the page is closed with its own
+    // close button before a press (never a consent, terms or sign-in dialog: those are the person's)
+    if (!ctx && a.op === "click") {
+      try {
+        const shut = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.dismissSideOverlays ? window.TailorAutofill.dismissSideOverlays() : []", true);
+        if (Array.isArray(shut) && shut.length) { dlog("closed the site's " + shut.join(", ") + " before the press"); await delay(300); }
+      } catch (e) { /* the press goes on */ }
+    }
     if (!ctx) await pointAt(wc, a, viewLine(v.text, a.index));
     if (a.op === "upload") return upload(wc, fr, ctx, a.index, resumePath, a);
     // (2026-11-19) The person's name and street go in their own boxes only: a Workday candidate

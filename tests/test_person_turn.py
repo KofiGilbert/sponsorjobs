@@ -78,3 +78,12 @@ def test_a_review_step_says_check_then_submit_never_nothing_to_fill():
     for lang in ("en", "es", "fr", "de", "pt"):
         loc = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         assert "{b}" in loc["fill.reviewGo"] and loc["fill.submitWord"]
+
+
+def test_a_new_page_clears_the_old_pages_needs_line_and_overlays_are_closed_before_a_press():
+    # (2026-12-03, Capital One) the person's own Save and Continue: the old line goes whatever runs
+    i = APP.index("if (info.page_changed) {")
+    block = APP[i:i + 700]
+    assert "if (b && b.textContent && !(FILL_TRAIL && FILL_TRAIL.active())) say(null);" in block
+    agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
+    assert "window.TailorAutofill.dismissSideOverlays()" in agent

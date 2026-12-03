@@ -139,6 +139,19 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
         await p.close();
       }
     }
+    // ---- a survey dialog over the job page is closed; a consent dialog never (Capital One) -----------
+    {
+      const p = await open(`<!doctype html><html><body><main><h1>Business Analysis Manager</h1><a href="#apply" id="apply">Apply</a></main>
+        <dialog id="survale-survey-dialog" aria-label="Candidate Experience Survey" open><p>How was your experience?</p>
+          <button id="survale-survey-dialog-close" aria-label="Close survey" onclick="this.closest('dialog').close()">\u00d7</button></dialog>
+        <div role="dialog" aria-modal="true" aria-label="Privacy Notice and Consent"><p>Please accept</p><button>Close</button></div></body></html>`);
+      const shut = await p.evaluate(() => window.TailorAutofill.dismissSideOverlays());
+      assert(shut.length === 1 && /survey/i.test(shut[0]), "the survey closed " + JSON.stringify(shut));
+      const st = await p.evaluate(() => ({ survey: document.getElementById("survale-survey-dialog").open,
+        consent: !!document.querySelector("[aria-label='Privacy Notice and Consent']").offsetParent }));
+      assert(!st.survey && st.consent, "the survey is gone, the consent dialog is the person's " + JSON.stringify(st));
+      await p.close();
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);

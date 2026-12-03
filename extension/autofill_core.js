@@ -1585,11 +1585,43 @@ function qsaSafe(sel, root) {
     }
     return out;
   }
-  // What the area lists under this name: { copies, same, unsized, other }.
+  // (2026-12-03, Kofi: "if the resume uploaded was already there when we logged in and it is not the
+  // tailored resume then you can replace it with what we created") the files the area lists under
+  // ANOTHER name (the site's profile kept "Resume_2024.pdf"): rows with their own Delete / Remove
+  const FILE_WORD = /[A-Za-z0-9_()-][A-Za-z0-9_ ().-]*\.(pdf|docx?|rtf|txt|odt|pages)\b/i;
+  function foreignFiles(f, name) {
+    const area = f && uploadArea(f);
+    if (!area) return [];
+    const want = cleanText(name || "").toLowerCase();
+    const dels = deleteButtons(area);
+    const out = [];
+    for (const b of dels) {
+      let row = b;
+      while (row.parentElement && row.parentElement !== area && area.contains(row.parentElement)
+             && dels.filter((x) => row.parentElement.contains(x)).length === 1) row = row.parentElement;
+      const words = cleanText((row.innerText || row.textContent || "") + " " + (b.getAttribute("aria-label") || ""));
+      if (want && words.toLowerCase().includes(want)) continue;
+      if (!FILE_WORD.test(words)) continue;
+      out.push({ del: b, name: (words.match(FILE_WORD) || [""])[0] });
+    }
+    return out;
+  }
+  // What the area lists under this name: { copies, same, unsized, other, foreign }.
   function fileListing(f, name, size) {
     const e = fileEntries(f, name, size);
     const c = (k) => e.filter((x) => x.kind === k).length;
-    return { copies: e.length, same: c("same"), unsized: c("unsized"), other: c("other") };
+    return { copies: e.length, same: c("same"), unsized: c("unsized"), other: c("other"), foreign: foreignFiles(f, name).length };
+  }
+  // Remove what the site kept from before so this application's file replaces it: every file listed
+  // under another name, and under this name the copies that are not verified to be ours (another
+  // size, or none shown). Through the area's own Delete buttons only. Returns how many it removed.
+  function dropEarlierFiles(ref, name, size) {
+    const f = boxOf(ref);
+    const olds = foreignFiles(f, name).map((x) => x.del)
+      .concat(fileEntries(f, name, size).filter((x) => (x.kind === "other" || x.kind === "unsized") && x.del).map((x) => x.del));
+    let n = 0;
+    for (const d of olds.reverse()) { press(d); n++; }
+    return n;
   }
   // How many listed copies are verified to be this file (the same name AND size).
   function fileCopies(f, name, size) {
@@ -6810,9 +6842,23 @@ function qsaSafe(sel, root) {
     // successfully uploaded" was listed under it) a file box whose field lists an uploaded file is filled
     if (tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) {
       if (el.files && el.files.length) return true;
-      const box = el.closest("[data-automation-id^='formField'], [data-automation-id*='attachment' i], [data-automation-id*='file-upload' i]") || el.parentElement;
-      return !!(box && (qsaSafe("[data-automation-id*='file-upload-successful' i], [data-automation-id='fileName'], [data-automation-id*='uploadedFile' i]", box).some(boxShown)
-        || /\bsuccessfully uploaded\b/i.test(box.textContent || "")));
+      // (2026-12-03, Capital One: "Upload a file (5MB max): this one's yours" beside "Kofi Gilbert
+      // Resume.pdf 106.53 KB Successfully Uploaded!") the file box sits in a drop zone and the file
+      // is listed BESIDE it: every box around it up to its field (never one holding another file box)
+      // its words as shown (innerText keeps the line breaks: "…Resume.pdfUploaded: Just now" glued has no word edge)
+      const tx = (box) => String((typeof box.innerText === "string" && box.innerText.trim() ? box.innerText : box.textContent) || "");
+      const listed = (box) => qsaSafe("[data-automation-id*='file-upload-successful' i], [data-automation-id='fileName'], [data-automation-id*='uploadedFile' i]", box).some(boxShown)
+        || /\bsuccessfully uploaded\b|\bupload(ed)? successful(ly)?\b|\buploaded\s*:/i.test(tx(box))
+        // a listed file: its name and its size ("Kofi Gilbert Resume.pdf 106.53 KB"), never the box's
+        // own "Accepted: .pdf, .docx (5MB max)"
+        || (/[A-Za-z0-9_()-][A-Za-z0-9_ ()-]+\.(pdf|docx?|rtf|txt|odt)\b\s*\W{0,3}\s*\d+(\.\d+)?\s*(kb|mb)\b/i.test(tx(box))
+            && !/\bmax(imum)?\b/i.test(tx(box).match(/\.(pdf|docx?|rtf|txt|odt)\b\s*\W{0,3}\s*\d+(\.\d+)?\s*(kb|mb)\b[^\n]{0,8}/i)[0]));
+      for (let a = el.parentElement, i = 0; a && i < 8; a = a.parentElement, i++) {
+        if (i > 0 && qsaSafe("input[type='file']", a).length > 1) break;
+        if (listed(a)) return true;
+        if (a.matches && a.matches("[data-automation-id^='formField'], fieldset, form, section")) break;
+      }
+      return false;
     }
     return !!String(el.value || "").trim();
   }
@@ -7161,6 +7207,29 @@ function qsaSafe(sel, root) {
     const P = window.TailorPointer;
     const m = P && P.openModal ? P.openModal() : null;
     return m ? { title: (P.titleOf && P.titleOf(m)) || "the window on the page" } : null;
+  }
+  // (2026-12-03, Capital One: a "Candidate Experience Survey" dialog covered the job page's Apply)
+  // the site's own NON-essential overlays (a survey, feedback, a newsletter or job-alert sign-up)
+  // closed with their own close button, so the agent can press what is under them. Never a dialog
+  // that asks the person something the application needs (consent, terms, privacy, cookies, a
+  // sign-in, a verification). -> the names closed
+  const SIDE_OVERLAY = /\b(survey|feedback|newsletter|subscribe|job alerts?|talent (community|network)|stay (connected|in touch)|candidate experience|rate (us|your)|how (was|did) (your|we))\b/i;
+  const NEEDED_OVERLAY = /\b(consent|terms|privacy|cookies?|agree|accept|acknowledg|notice|sign ?in|log ?in|verif|password|application|apply)\b/i;
+  const CLOSE_WORDS = /^(close|dismiss|no,? thanks?|not now|maybe later|skip|cancel|x|\u00d7|\u2715)$/i;
+  function dismissSideOverlays() {
+    const closed = [];
+    for (const d of qsaDeep("dialog[open], [role='dialog'], [role='alertdialog'], [aria-modal='true']")) {
+      if (!boxShown(d)) continue;
+      const head = d.querySelector && d.querySelector("h1, h2, h3, [role='heading']");
+      const name = String(d.getAttribute("aria-label") || (head && head.textContent) || d.id || "").replace(/\s+/g, " ").trim();
+      const idWords = String(d.id || "").replace(/[-_]+/g, " ");
+      if (!SIDE_OVERLAY.test(name + " " + idWords) || NEEDED_OVERLAY.test(name)) continue;
+      const btn = qsaSafe("button, [role='button'], a", d).find((b) => boxShown(b) && (
+        /close|dismiss/i.test(String(b.id || "") + " " + String(b.className || "")) || CLOSE_WORDS.test(String(b.getAttribute("aria-label") || b.textContent || "").replace(/\s+/g, " ").trim())));
+      if (!btn) continue;
+      try { btn.click(); closed.push(name.slice(0, 60)); } catch (e) { /* the next one */ }
+    }
+    return closed;
   }
   /** Read the site's window like a person: the pointer on its title ("Reading: <title>"), its text
    * scrolled through at a readable pace for about ``ms`` (a few seconds, not all of it). */
@@ -7690,7 +7759,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers,
+    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

@@ -1192,6 +1192,10 @@ async function listedCheck(wc, ref, filePath, evalFn) {
   try {
     if (d.drop === "extra_same") await run(`window.TailorAutofill.dropDuplicateFiles(${r}, ${name}, ${size})`);
     else if (d.drop === "unsized_own") await run(`window.TailorAutofill.dropUnsizedCopy(${r}, ${name}, ${size})`);
+    else if (d.drop === "earlier") {
+      const n = await run(`window.TailorAutofill.dropEarlierFiles ? window.TailorAutofill.dropEarlierFiles(${r}, ${name}, ${size}) : 0`);
+      if (n) { console.log("[upload] replaced " + n + " file(s) the site kept from before with this application's"); await new Promise((res) => setTimeout(res, 800)); }
+    }
   } catch (e) { /* the copies stay; the Review answers list still shows the file */ }
   return Object.assign({ file }, d);
 }
@@ -1523,13 +1527,25 @@ async function typeDateReal(wc, ref, when, o) {
   } catch (e) { return null; }
   finally { release(); }
 }
+// (2026-12-03, Capital One: the same school searched again and again by the walk and the agent) what
+// the Workday routine searched in vain, per application (the pane's record, else its site), shared by
+// every walk and agent step of it, for two hours
+const _wdMemo = new Map();
+function wdMemoFor(wc) {
+  let host = "";
+  try { host = new URL(wc.getURL() || "").host; } catch (e) { host = ""; }
+  const k = _appCtx && _appCtx.recordId != null ? "rec:" + _appCtx.recordId : "site:" + host;
+  let m = _wdMemo.get(k);
+  if (!m || Date.now() - m.at > 2 * 3600 * 1000) { m = { at: Date.now() }; _wdMemo.set(k, m); while (_wdMemo.size > 30) _wdMemo.delete(_wdMemo.keys().next().value); }
+  return m;
+}
 async function choosePromptReal(wc, ref, intent, o) {
   o = o || {};
   const release = acquireDebugger(wc);
   if (!release) return null;
   try {
     await wc.debugger.sendCommand("Emulation.setFocusEmulationEnabled", { enabled: true });
-    return await wdInput.fillWorkdayPrompt(wdInput.cdpDriver(wc, { alive: o.alive, log: wdLog }), ref, intent, o);
+    return await wdInput.fillWorkdayPrompt(wdInput.cdpDriver(wc, { alive: o.alive, log: wdLog, memo: wdMemoFor(wc) }), ref, intent, o);
   } catch (e) { return { ok: false, why: String((e && e.message) || e).slice(0, 80) }; }
   finally { release(); }
 }
