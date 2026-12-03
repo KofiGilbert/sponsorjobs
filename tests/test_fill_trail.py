@@ -154,7 +154,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     code = "\n".join([
         "const T = (k, f) => f;",
         _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
-        _fn(APP, "  function needsLine(n, label, i) {"), _fn(APP, "  function allFilledLine(button) {"),
+        _fn(APP, "  function sentenceJoin(q, rest) {"), _fn(APP, "  function needsLine(n, label, i) {"), _fn(APP, "  function allFilledLine(button) {"),
         _fn(APP, "  function needsNote(d) {"), _fn(APP, "  function needsLineFor(n, label, i, d) {"),
         "const d = { why: \"I couldn't work this list\", why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
         "console.log(JSON.stringify([needsLineFor(1, 'How Did You Hear About Us?', 0, d),",
@@ -164,8 +164,9 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
     # (2026-12-03, the owner) the field by name first, never a count
-    assert out[0] == "how you found the job?: I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
-    assert out[1] == "Phone Number: this one is yours"
+    # (2026-12-03) one sentence: never "?:"
+    assert out[0] == "How you found the job? I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
+    assert out[1] == "Phone Number: this one's yours."
     assert out[2] == "All filled. Check it, then press Save and Continue"
     assert out[3] == "Postal Code: I couldn't fill this box. Please enter 60601 here."
 

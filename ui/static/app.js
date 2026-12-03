@@ -1699,9 +1699,20 @@
   // the way the Orb would say it; ``i``: the one the pointer is on now (Previous / Next), 0 first
   // (2026-12-03, the owner: never a bare count) the field by name first, on every needs line; Next
   // on the bar goes to the others
+  // (2026-12-03, Mass General Brigham: "worked here before?: this one is yours") one sentence: a
+  // question keeps its own "?" and the rest follows as its own sentence, never "?:"; anything else
+  // ("Work Experience 1 (BlackOrigin), From") is followed by ": "
+  function sentenceJoin(q, rest) {
+    const head = String(q || "").trim(), tail = String(rest || "").trim();
+    if (!tail) return head;
+    const cap = head.charAt(0).toUpperCase() + head.slice(1);
+    const end = /[.?!]$/.test(tail) ? tail : tail + ".";
+    if (/[?!.]$/.test(cap)) return cap + " " + end.charAt(0).toUpperCase() + end.slice(1);
+    return cap + ": " + (/^I\b/.test(end) ? end : end.charAt(0).toLowerCase() + end.slice(1));
+  }
   function needsLine(n, label, i) {
     const q = askShort(label) || label;
-    return T("fill.needsWhere", "{w}: this one is yours").replace("{w}", q);
+    return sentenceJoin(q, T("fill.yoursS", "This one's yours."));
   }
   // nothing left on the page: the pointer is on the page's own button; never pressed for them
   function allFilledLine(button) {
@@ -1727,14 +1738,13 @@
     if (d && d.entry) {
       const q0 = askShort(label) || label;
       const where = d.entry ? d.entry + ", " + q0 : q0;
-      if (d.suggest) return (d.why_code === "box" ? T("fill.needsWhereEnter", "{w}: please enter {s}") : T("fill.needsWherePick", "{w}: please pick {s}"))
-        .replace("{w}", where).replace("{s}", d.suggest);
-      return T("fill.needsWhere", "{w}: this one is yours").replace("{w}", where);
+      if (d.suggest) return sentenceJoin(where, (d.why_code === "box" ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest));
+      return sentenceJoin(where, T("fill.yoursS", "This one's yours."));
     }
     const note = needsNote(d);
     if (!note) return needsLine(n, label, i);
     const q = askShort(label) || label;
-    return T("fill.needsWhy", "{q}: {why}").replace("{q}", q).replace("{why}", note.trim());
+    return sentenceJoin(q, note.trim());
   }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
@@ -1747,12 +1757,18 @@
     [/salary|compensation|pay (range|expectation)/i, "aa.ask.salary", "expected salary?"],
     [/start date|when can you (start|begin)|notice period/i, "aa.ask.start", "start date?"],
     [/how did you (hear|find|learn)/i, "aa.ask.heard", "how you found the job?"],
-    [/(employed by|worked (for|at)|previously (worked|employed))/i, "aa.ask.worked", "worked here before?"],
+    [/(employed by|worked (for|at)|previously (worked|employed)|have worked at)/i, "aa.ask.worked", "worked here before?"],
     [/whats.?app|text messages|\bsms\b/i, "aa.ask.messages", "messages from the recruiter?"],
   ];
   function askShort(q) {
     const raw = String(q || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
     if (!raw) return "";
+    // (2026-12-03, Mass General Brigham) "worked here" keeps who "here" is
+    const co = (typeof FILL_CTX !== "undefined" && FILL_CTX.company) || "";
+    if (co && /(employed by|worked (for|at)|previously (worked|employed)|have worked at)/i.test(raw)) {
+      return /affiliate/i.test(raw) ? T("aa.ask.workedAffiliate", "worked at a {c} affiliate?").replace("{c}", co)
+                                     : T("aa.ask.workedAt", "worked at {c} before?").replace("{c}", co);
+    }
     for (const [rx, k, f] of ASK_SHORT) if (rx.test(raw)) return T(k, f);
     if (raw.length <= 48) return raw;
     const cut = raw.slice(0, 48);

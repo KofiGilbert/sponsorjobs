@@ -70,15 +70,31 @@ def test_the_bar_names_the_field_never_a_count_alone():
         ["allFilledLine", ["Save and Continue"]],
     ])
     # (2026-12-03, the owner: no bare counts, on every needs line) the field by name first
-    assert got[0] == "how you found the job?: this one is yours"
-    assert got[1] == "Phone Number: this one is yours"
-    assert got[2] == "Phone Number: this one is yours"
+    # (2026-12-03) one sentence, never "?:"
+    assert got[0] == "How you found the job? This one's yours."
+    assert got[1] == "Phone Number: this one's yours."
+    assert got[2] == "Phone Number: this one's yours."
     assert got[3] == "All filled. Check it, then press Save and Continue"
     assert got[4] == "All filled. Check it, then press Submit"
-    assert got[5] == "how you found the job?: this one is yours"
+    assert got[5] == "How you found the job? This one's yours."
     assert got[6] == "All filled. Check it, then press Save and Continue"
     for line in got:
-        assert "need you" not in line and "Details" not in line and "for you" not in line
+        assert "need you" not in line and "Details" not in line and "for you" not in line and "?:" not in line
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_worked_here_keeps_who_here_is():
+    """(Mass General Brigham, live) "worked here before?: this one is yours" lost the employer."""
+    i = APP.index("  const ASK_SHORT = [")
+    j = APP.index("  let GUIDE_MSG = null;", i)
+    k = APP.index("  function sentenceJoin(q, rest) {")
+    k2 = APP.index("  function allFilledLine(button) {", k)
+    src = ("const T = (k, f) => f; const FILL_CTX = { company: 'Mass General Brigham' };\n" + APP[i:j] + APP[k:k2]
+           + "\nprocess.stdout.write(needsLine(1, \"If you are currently working or have worked at one of the Mass General Brigham "
+           "affiliates listed below, please select 'Yes'\", 0));")
+    out = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
+    assert out.returncode == 0, out.stderr
+    assert out.stdout == "Worked at a Mass General Brigham affiliate? This one's yours."
 
 
 def test_the_page_after_next_ends_like_autofill():
