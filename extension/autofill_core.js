@@ -1499,7 +1499,16 @@ function qsaSafe(sel, root) {
     const files = qsaDeep("input[type='file']").filter((f) => !f.disabled && outside(f) && !isLetterBox(f));
     const said = GUEST_WORDS.test(cleanText(document.body ? (document.body.innerText || document.body.textContent || "") : "").slice(0, 8000));
     if (!said && !up) return null;
-    return { upload: !!(up || files.length), button: up ? words(up).slice(0, 60) : "", files: files.length, offers: said };
+    // the application's own questions on the page (outside the sign-in box): a chooser page has none
+    const fields = qsaDeep("input, select, textarea").filter((el) => {
+      const t = String(el.type || "").toLowerCase();
+      return boxShown(el) && outside(el) && !/^(hidden|submit|button|reset|image|search|password|file|checkbox|radio)$/.test(t)
+        && !(el.closest && el.closest("header, nav, [role='search']"));
+    }).length;
+    // a file box that already holds a file (the chooser gave it one)
+    const held = qsaDeep("input[type='file']").some((f) => f.files && f.files.length > 0);
+    return { upload: !!(up || files.length), button: up ? words(up).slice(0, 60) : "", files: files.length, offers: said,
+             login: !!login, fields, held, choice: !!up && (!!login || fields < 2) };
   }
   function uploadButtonPoint(label) {
     const want = canon(label || "").slice(0, 40);
@@ -1509,6 +1518,8 @@ function qsaSafe(sel, root) {
       if (!boxShown(b) || b.disabled) continue;
       const w = words(b);
       if (!w || w.length > 60 || !UPLOAD_BTN_RE.test(w) || LETTER_BOX_RE.test(w)) continue;
+      // (2026-12-03, Avature) never the way that takes no file now ("Without Resume / Upload CV later")
+      if (/\bwithout\b|\blater\b|\bpaste\b/i.test(w)) continue;
       let box = b.parentElement, near = "";
       for (let i = 0; box && i < 4; i++, box = box.parentElement) {
         near = cleanText(box.textContent || "").slice(0, 400);
@@ -1517,6 +1528,7 @@ function qsaSafe(sel, root) {
       if (LETTER_BOX_RE.test(near) && !RESUME_BOX_RE.test(near)) continue;
       let sc = 1;
       if (want && canon(near).includes(want)) sc += 5;
+      if (want && canon(w).includes(want)) sc += 6;           // the button named by its own words
       if (RESUME_BOX_RE.test(near) || RESUME_BOX_RE.test(w)) sc += 3;
       scored.push({ b, sc });
     }

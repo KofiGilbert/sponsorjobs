@@ -2331,6 +2331,7 @@
   "fill.reviewGo": "Vérifiez vos réponses, puis appuyez sur {b}",
   "fill.choosePassword": "Choisissez un mot de passe pour votre compte {c}.",
   "fill.choosePasswordNoCo": "Choisissez un mot de passe pour votre compte sur ce site.",
+  "fill.guestGo": "Première visite : appuyez sur {b} et choisissez votre CV. Je continue ensuite.",
   "bb.usePane": "Utiliser le CV pour {j}",
   "bb.usePaneNo": "Utiliser le CV adapté",
   "bb.paneAsk": "Est-ce la même offre ? Je peux la remplir avec le CV adapté.",

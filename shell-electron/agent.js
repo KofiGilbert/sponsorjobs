@@ -2762,20 +2762,51 @@ function createAgent(deps) {
     // resume goes in through the page's own file box (or its button's file chooser), read back, and
     // the run carries on to the next step. Never a sign-in or a new account here.
     const guestTurn = async (wc, url) => {
-      if (!opts.resumePath) return null;
+      if (!opts.resumePath || !deps.attachViaChooser) return null;
       let g = null;
-      try { g = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", true); } catch (e) { g = null; }
-      if (!g || !g.upload) return null;
+      const readG = async () => { try { return await (wc.__real || wc).executeJavaScript("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", true); } catch (e) { return null; } };
+      g = await readG();
+      if (!g || !g.upload || !g.choice) return null;
+      // (2026-12-03, Intuit live: "the resume went in" 120 times, nothing attached) ONE try per page,
+      // and nothing is claimed until it is read back: the page moved on (Avature: JobApplication ->
+      // RegistrationMethods -> Register, the site parsing the resume), or a file box holds the file
+      const A = auth(hostOf(url));
+      A.guestTried = A.guestTried || new Set();
+      const key = pagePath(wc.getURL() || url);
+      if (A.guestTried.has(key)) {
+        dlog("autofill only", "the first-time path on " + key + " was tried once and did not take: handed over");
+        return handBack("First time here: press " + (g.button || "My Computer") + " and choose your resume, then press Autofill.", true);
+      }
+      A.guestTried.add(key);
+      const before = pagePath(wc.getURL() || url);
+      const took = async (ms) => {
+        for (const t0 = Date.now(); Date.now() - t0 < ms; ) {
+          if (st.stop) return "";
+          if (pagePath(wc.getURL() || "") !== before) return "moved";
+          const g2 = await readG();
+          if (g2 && g2.held) return "held";
+          await delay(400);
+        }
+        return "";
+      };
       const attach = (fn, what) => guard(fn(), 20000, what).catch((e) => { if (e && e.stopped) throw e; return false; });
-      let got = g.files ? await attach(() => deps.attachResume(wc, opts.resumePath), "attach") : false;
-      if (!got && deps.attachViaChooser) got = await attach(() => deps.attachViaChooser(wc, opts.resumePath, g.button || "resume"), "chooser");
-      if (!got) { dlog("autofill only", "the first-time path on " + hostOf(url) + " would not take the resume"); return null; }
-      auth(hostOf(url)).guest = true;                     // this site's sign-in is no wall for the run now
-      dlog("autofill only", "a sign-in page with a first-time path on " + hostOf(url) + ": the resume went in through \u201c" + (g.button || "its file box") + "\u201d");
-      feed.push("upload", "Attached", "your resume (the first-time way, no account)", { state: "done" });
-      progress(recordId, "running", "Attached your resume. Carrying on", { step: feed.step });
-      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(shell) attached the resume through the page's first-time path: " + (g.button || "its file box")], results: ["attached; continue"] });
-      pendingNudges.push("This site offers a first-time path without an account, and the shell attached the person's resume through it (" + (g.button || "its file box") + "). Never log in, create an account or reset a password here: carry on with the application's next step.");
+      // the person's way: press its button; a chooser it opens gets this application's resume
+      await attach(() => deps.attachViaChooser(wc, opts.resumePath, g.button || "resume"), "chooser");
+      let how = await took(12000);
+      if (!how && g.files) {
+        await attach(() => deps.attachResume(wc, opts.resumePath), "attach");
+        how = await took(8000);
+      }
+      if (!how) {
+        dlog("autofill only", "the first-time path on " + before + " did not take the resume (nothing moved, no file held): handed over");
+        return handBack("First time here: press " + (g.button || "My Computer") + " and choose your resume, then press Autofill.", true);
+      }
+      A.guest = true;                                     // this site's sign-in is no wall for the run now
+      dlog("autofill only", "the first-time path on " + before + ": " + (how === "moved" ? "the site moved on to " + pagePath(wc.getURL() || "") : "the file box holds the resume") + " (\u201c" + (g.button || "its file box") + "\u201d)");
+      feed.push("upload", how === "moved" ? "Carrying on" : "Attached", how === "moved" ? "the first-time way, no account" : "your resume (the first-time way, no account)", { state: "done" });
+      progress(recordId, "running", how === "moved" ? "Carrying on, the first-time way" : "Attached your resume. Carrying on", { step: feed.step });
+      history.push({ step: feed.step, evaluation: "", memory: "", actions: ["(shell) the first-time path: " + (g.button || "its file box")], results: [how === "moved" ? "the page moved on" : "the file box holds the resume"] });
+      pendingNudges.push("This site offers a first-time path without an account, and the shell took it (" + (g.button || "its file box") + "). Never log in, create an account or reset a password here: carry on with the application's next step.");
       try { await deps.waitPaneLoad(SETTLE_CAP_MS); } catch (e) { /* as it is */ }
       return SIGNED_IN;
     };
@@ -3258,6 +3289,13 @@ function createAgent(deps) {
         }
         lastOn = url;
         { const hc = await humanCheck(wc, url); if (hc) { const w = await humanWait(wc, url, hc); if (w === true) continue stepLoop; return w; } }
+        // (2026-12-03, Intuit on Avature) a page that only offers ways in (Avature's RegistrationMethods:
+        // Without Resume / Copy & Paste / My Computer): the resume goes in the first-time way, once
+        if (opts.finish && opts.resumePath && !(auth(hostOf(url)).guestTried && auth(hostOf(url)).guestTried.has(pagePath(url)))) {
+          const gs = await guestTurn(wc, url);
+          if (gs === SIGNED_IN) continue stepLoop;
+          if (gs) return gs;
+        }
         await ensureScripts(wc);
         const sig = (await signature(wc)) || {};
         if (sig.success) {
@@ -3289,7 +3327,7 @@ function createAgent(deps) {
           if (t.stop) return stopped(t.stop.reason, t.stop.message, { url });
           if (t.park) return park("terms", t.park.question, { url, ask: batch ? undefined : t.park.ask });
         }
-        if (sig.blocker === "auth") {
+        if (sig.blocker === "auth" && !auth(hostOf(url)).guest) {
           // (2026-11-19, SuccessFactors) The engine stands back on a sign-in or create-account
           // form, but its required "Country/Region of Residence" list is the person's profile
           // country, never a credential: set here, so the notice behind it can open too.

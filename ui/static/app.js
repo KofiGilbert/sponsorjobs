@@ -1684,6 +1684,9 @@
     }
     // (2026-12-03, Intuit on Avature's Register) everything else filled: the account's password is
     // the person's, named once; never typed by the app
+    if (g && g.where === "guest") {
+      return T("fill.guestGo", "First time here: press {b} and choose your resume. I'll carry on from there.").replace("{b}", g.button || "My Computer");
+    }
     if (g && g.where === "password") {
       const co = FILL_CTX.company || "";
       return co ? T("fill.choosePassword", "Choose a password for your {c} account.").replace("{c}", co)

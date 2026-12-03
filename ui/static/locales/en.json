@@ -2331,6 +2331,7 @@
   "fill.reviewGo": "Check your answers, then press {b}",
   "fill.choosePassword": "Choose a password for your {c} account.",
   "fill.choosePasswordNoCo": "Choose a password for your account on this site.",
+  "fill.guestGo": "First time here: press {b} and choose your resume. I'll carry on from there.",
   "bb.usePane": "Use the resume for {j}",
   "bb.usePaneNo": "Use the resume I tailored",
   "bb.paneAsk": "Is this the same job? I can fill it with the resume you tailored.",

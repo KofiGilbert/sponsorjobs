@@ -46,12 +46,12 @@ function fakePane(P) {
       .concat(P.govt ? [`[43]<radio label="${GOVT.slice(0, 80)}" option="${GOVT_NO.slice(0, 40)}" checked=false>`] : [])
       .concat(["[9]<button>Save and Continue</button>"])).join("\n");
   const wc = {
-    getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
+    getURL: () => P.url || URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
     reload: () => { if (P.human > 0) P.navDuringCheck = (P.navDuringCheck || 0) + 1; },
     navigationHistory: { canGoBack: () => true, goBack: () => { if (P.human > 0) P.navDuringCheck = (P.navDuringCheck || 0) + 1; }, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
     executeJavaScript: async (expr) => {
       // (Capital One) Cloudflare's human check after Apply: it shows for P.human looks
-      if (expr.includes("guestPath")) return P.avature ? { upload: true, button: "My Computer", files: 1, offers: true } : null;
+      if (expr.includes("guestPath")) return P.avature && !P.attached ? { upload: true, button: "My Computer", files: 1, offers: true, login: true, fields: 0, choice: true, held: !!P.held } : null;
       if (expr.includes("sj-human")) { if (P.human > 0) { P.human--; return { captcha: true, x: 40, y: 300, words: true }; } return { captcha: false }; }
       if (expr.includes("reviewReadOnly")) return P.review ? { review: true, boxes: 0, button: "Submit", name: "Review" } : P.job ? { review: false, boxes: 0, button: "", name: "", job_page: true } : { review: false, boxes: 2 };
       if (expr.includes("closeLists")) { P.closed++; return 0; }
@@ -204,21 +204,35 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(s.P.views >= 3 && steps(s).length >= 1, "it read the page again and carried on (" + s.P.views + " reads)");
   }
 
-  // ---- 3e. Avature's sign-in page with a first-time way in (Intuit): the resume goes in, no sign-in ------
+  // ---- 3e. Avature's sign-in page with a first-time way in (Intuit): taken once, read back, no loop ------
+  const avRun = (s) => s.agent.run(41, { url: URL0, company: "Intuit", lane: "assisted", autonomous: false, finish: true, resumePath: "/tmp/Kofi Gilbert Resume.pdf",
+                                          finishWhy: "Some required fields are still empty", resume: { entry: null, state: null, samePage: true } });
   {
-    let attaches = 0;
+    // My Computer's chooser took the resume and the site moved on (its parse, then Register)
+    let presses = 0;
     const hold = {};
-    const s = setup(() => READY, { avature: true }, { attachResume: async () => { attaches++; if (hold.P) hold.P.attached = true; return true; } });
+    const s = setup(() => READY, { avature: true }, { attachViaChooser: async () => { presses++; hold.P.attached = true; hold.P.url = URL0.replace(/apply\/applyManually$/, "Register"); return true; },
+                                                     attachResume: async () => { throw new Error("not the hidden box first"); } });
     hold.P = s.P;
-    const orig = s.P;
-    const r = await s.agent.run(41, { url: URL0, company: "Intuit", lane: "assisted", autonomous: false, finish: true, resumePath: "/tmp/Kofi Gilbert Resume.pdf",
-                                      finishWhy: "Some required fields are still empty", resume: { entry: null, state: null, samePage: true } });
+    const r = await avRun(s);
     const said = s.progress.map((x) => String(x.message || ""));
     assert(!said.some((l) => /can't sign in for you/i.test(l)), "never 'I can't sign in for you' " + JSON.stringify(said));
-    assert(attaches === 1, "the resume went in once, the first-time way (" + attaches + ")");
-    assert(said.some((l) => /Attached your resume/.test(l)), "and it says so " + JSON.stringify(said));
+    assert(presses === 1, "My Computer pressed once (" + presses + ")");
+    assert(said.some((l) => /first-time way|Attached your resume/.test(l)), "and it says so " + JSON.stringify(said));
     assert(!(r && r.reason === "sign-in"), "not stopped at the sign-in " + JSON.stringify(r));
-    assert(orig === s.P, "same page");
+  }
+  {
+    // (live) the press "worked" but nothing moved and no file box holds a file: never claimed, never
+    // tried again, handed over once
+    let presses = 0, attaches = 0;
+    const s = setup(() => READY, { avature: true }, { attachViaChooser: async () => { presses++; return true; }, attachResume: async () => { attaches++; return true; } });
+    const t0 = Date.now();
+    const r = await avRun(s);
+    const said = s.progress.map((x) => String(x.message || ""));
+    assert(presses === 1 && attaches === 1, "one try each way, never a loop (" + presses + "/" + attaches + ")");
+    assert(!said.some((l) => /Attached your resume|first-time way/.test(l)), "nothing claimed " + JSON.stringify(said));
+    assert(said.some((l) => /First time here: press My Computer and choose your resume/.test(l)) || (r && r.reason === "needs-you"), "handed over once " + JSON.stringify(said) + " " + JSON.stringify(r));
+    assert(Date.now() - t0 < 60000, "and quickly");
   }
 
   // ---- 3d. a human check (Cloudflare's Turnstile on Workday): nothing touched, one line, then on ------

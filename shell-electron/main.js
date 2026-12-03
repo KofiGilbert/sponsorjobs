@@ -2732,6 +2732,15 @@ async function guideEnd(r) {
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
+  // (2026-12-03, Intuit on Avature: "Username: this one's yours" on a page that also offers a first-time
+  // way in) the sign-in box is never the person's question there: the first-time way is
+  {
+    const gp = await top("window.TailorAutofill && window.TailorAutofill.guestPath ? window.TailorAutofill.guestPath() : null", 2000);
+    if (ok(gp) && gp && gp.choice && gp.button) {
+      Object.assign(guide, { where: "guest", button: gp.button, needs: 0, label: "" });
+      if (gate) { gate.needs = 0; gate.items = []; }
+    }
+  }
   // (2026-12-03, Intuit on Avature's Register) the application's questions all answered and the
   // account's password boxes still empty: the password is the person's, named once, pointed to
   if (guide.where !== "needs" && !(gate && gate.needs)) {

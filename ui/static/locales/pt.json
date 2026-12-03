@@ -2331,6 +2331,7 @@
   "fill.reviewGo": "Confira suas respostas e depois clique em {b}",
   "fill.choosePassword": "Escolha uma senha para sua conta {c}.",
   "fill.choosePasswordNoCo": "Escolha uma senha para sua conta neste site.",
+  "fill.guestGo": "Primeira vez aqui: clique em {b} e escolha seu currículo. Eu continuo a partir daí.",
   "bb.usePane": "Usar o currículo para {j}",
   "bb.usePaneNo": "Usar o currículo que adaptei",
   "bb.paneAsk": "É a mesma vaga? Posso preencher com o currículo que você adaptou.",
