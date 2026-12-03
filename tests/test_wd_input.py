@@ -163,3 +163,8 @@ def test_a_sign_in_page_keeps_its_own_line():
     assert "if (s.password) return;" in pw
     core = (ROOT / "extension" / "autofill_core.js").read_text(encoding="utf-8")
     assert "password: qsaDeep(\"input[type='password']\").some((x) => boxShown(x))," in core
+
+
+def test_no_remembered_route_for_a_question_about_where_the_person_lives():
+    walk = _read("guided.js")
+    assert 'const perEntry = op.from === "history" || /\\b(live|living|reside|residing|resident|located|based|relocat\\w*)\\b/i.test(name);' in walk

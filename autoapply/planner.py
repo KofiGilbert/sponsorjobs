@@ -401,6 +401,20 @@ _RESIDE_Q = re.compile(r"\b(reside|live|living|located|based)\b.{0,40}\b(followi
 _NONE_OF = re.compile(r"\bnone of (the|these)\b|^no\b|\bnot in (any|one)\b|\bother location\b")
 
 
+def lives_in_named_place(label: str, applicant: dict) -> bool:
+    """True when a question about where the person lives (or will live) names their own city or
+    state in its words ("... any of these places: Chicago, Illinois; North Dakota; ...")."""
+    q = str(label or "")
+    if not re.search(r"\b(live|living|reside|residing|resident|located|based)\b", q, re.I):
+        return False
+    nq = _n(q)
+    city = _n((applicant or {}).get("city") or "")
+    if city and re.search(r"\b" + re.escape(city) + r"\b", nq):
+        return True
+    name, code = _state_codes(str((applicant or {}).get("state") or ""))
+    return bool(name and re.search(r"\b" + re.escape(name) + r"\b", nq))
+
+
 def residence_option(label: str, options, applicant: dict) -> str | None:
     """The choice that says where the person lives, from the profile's city and state: the option
     naming their city, else the one "No / None of the above" when no option names their city or
@@ -1205,6 +1219,16 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
 
         # 1a. "Do you currently reside in one of the following locations?": the profile's city;
         #     any other question about where they live: the profile's city and state
+        # (2026-12-03, Mass General Brigham: "Do you live in, or plan to live in, any of these places ...:
+        # Chicago, Illinois; North Dakota; ..." got No, and the person lives in Chicago) a question that
+        # names the person's own city or state is never answered No on a guess: theirs, named
+        if lives_in_named_place(label, ctx.applicant) and t in ("select", "radio", "checkbox"):
+            hit = ctx.library.lookup(label) if ctx.library is not None else None
+            if not hit:
+                out.left.append(f)
+                if any(workauth.polarity(o) is True for o in f.options or []):
+                    out.suggest[f.ref] = next(o for o in f.options if workauth.polarity(o) is True)
+                continue
         v = residence_option(label, f.options, ctx.applicant) or where_you_live(label, f.options, ctx.applicant, t)
         if v:
             out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="profile", sensitive=True))

@@ -480,7 +480,8 @@ async function walkRun(deps) {
         let wd = false, wdr = null;
         // a saved route only to the same answer, and never for a repeating section's own entry
         // (Education 2's Degree is not Education 1's)
-        const perEntry = op.from === "history";
+        // (and never for a question whose answer depends on where the person lives)
+        const perEntry = op.from === "history" || /\b(live|living|reside|residing|resident|located|based|relocat\w*)\b/i.test(name);
         const saved = deps.savedPath && !perEntry && !op.meant ? deps.savedPath(name, answer) : null;
         // (2026-12-03, Gartner and Tyson) a self-identification answer: the person's own saved words,
         // mapped to the list's own choices by meaning (wdChoose), never the planned label followed
