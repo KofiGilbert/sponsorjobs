@@ -776,6 +776,12 @@ function paneNavigated(wc, url) {
   }
 }
 ipcMain.handle("pane:same-job", (_e, a, b) => jobIdentity.sameJob(String(a || ""), String(b || "")));
+// (2026-12-03, Capital One: the builder's Apply opened capitalonecareers.com, its Apply led to
+// Workday, and Autofill there offered to tailor a resume) the application the pane is on, as the
+// shell's chain of pages says (the record's job page and every page it handed off to: its Apply
+// link, a redirect, a window it opened)
+ipcMain.handle("pane:app-ctx", () => ({ recordId: _appCtx ? _appCtx.recordId : null,
+                                        url: pane && !pane.webContents.isDestroyed() ? pane.webContents.getURL() || "" : "" }));
 
 let _successWatch = null;
 function armSuccessWatch(wc, startUrl, recordId) {

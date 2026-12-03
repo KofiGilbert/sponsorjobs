@@ -294,3 +294,63 @@ def test_the_app_sends_the_panes_application_with_an_unknown_page():
     assert "if (id != null) PANE_REC = { id };" in APP_JS
     assert "const hint = PANE_REC && !page.linkedin ? { record_hint: PANE_REC.id } : {};" in APP_JS
     assert "PANE_REC = null; });" in APP_JS                     # a new address typed is a new job
+
+
+# ---- (2026-12-03, Capital One) the record carries from its job page to the hiring system's form ------
+CO_JOB = "https://www.capitalonecareers.com/job/mclean/business-analysis-manager-sbb-deposits-strategy/1732/104090363632"
+CO_WD = ("https://capitalone.wd12.myworkdayjobs.com/Capital_One/job/McLean-VA/"
+         "Business-Analysis-Manager---SBB-Deposits-Strategy_R1005179-2/apply")
+CO_TITLE = "Business Analysis Manager - SBB Deposits Strategy"
+
+
+def _co_record(c):
+    recs = app._records()
+    try:
+        rid = recs.add(CO_TITLE, "Capital One", 85, "", data={
+            "jd_text": "Analysis.", "status": "ready", "render_profile": {"identity": {"name": "Test Person"}},
+            "source_job": {"url": CO_JOB, "source": "page", "source_id": ""}})
+    finally:
+        recs.close()
+    (c.tmp / "cv" / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test")
+    return rid
+
+
+def _wd_page(title, company="Capital One"):
+    import json as _j
+    ld = {"@context": "https://schema.org", "@type": "JobPosting", "title": title,
+          "hiringOrganization": {"@type": "Organization", "name": company},
+          "description": "<p>Lead analysis for the deposits strategy team. SQL, Python, stakeholder management.</p>" * 3}
+    return f'<html><head><script type="application/ld+json">{_j.dumps(ld)}</script></head><body><h1>{title}</h1><button>Start Your Application</button></body></html>'
+
+
+def test_the_chain_from_the_records_job_page_to_workday_keeps_the_record_and_learns_it(client, monkeypatch):
+    rid = _co_record(client)
+    monkeypatch.setattr(P, "read_open_page", lambda *a, **k: (_ for _ in ()).throw(AssertionError("read the posting")))
+    r = client.post("/api/browser/job", headers=H, json={"url": CO_WD, "record_hint": rid, "chain": True}).get_json()
+    assert r["known"] is True and r["record_id"] == rid, r
+    # learned: the next visit (no hint, no chain) is known by the page itself, its later steps too
+    for url in (CO_WD, CO_WD.replace("/apply", "/apply/applyManually")):
+        r = client.post("/api/browser/job", headers=H, json={"url": url}).get_json()
+        assert r["known"] is True and r["record_id"] == rid, (url, r)
+
+
+def test_no_chain_but_the_same_title_and_company_on_the_ats_page(client):
+    rid = _co_record(client)
+    r = client.post("/api/browser/job", headers=H, json={"url": CO_WD, "record_hint": rid, "html": _wd_page(CO_TITLE)}).get_json()
+    assert r["known"] is True and r["record_id"] == rid and r.get("by") == "title", r
+
+
+def test_a_pane_from_a_record_never_offers_to_tailor(client):
+    rid = _co_record(client)
+    # another job on the shared hiring system: not filled as this one, but its resume is offered,
+    # never "tailor a resume"
+    other = CO_WD.replace("Business-Analysis-Manager---SBB-Deposits-Strategy_R1005179-2", "Data-Engineer_R2000001")
+    r = client.post("/api/browser/job", headers=H, json={"url": other, "record_hint": rid, "html": _wd_page("Data Engineer")}).get_json()
+    assert not r.get("known") and r["pane_record"]["record_id"] == rid and "Capital One" in r["pane_record"]["label"], r
+    APP_JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    i = APP_JS.index("if (r && r.pane_record && r.pane_record.record_id != null) {")
+    assert i < APP_JS.index('{ id: "tailor", primary: true', i) and "return;\n    }" in APP_JS[i:i + 900]
+    # the shell's chain of pages is asked, and a context it still holds is never dropped
+    assert "hint.chain = true" in APP_JS and "window.tailorShell.appCtx" in APP_JS
+    MAIN = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    assert 'ipcMain.handle("pane:app-ctx"' in MAIN

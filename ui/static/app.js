@@ -1910,6 +1910,11 @@
     const id = FILL_CTX.id, job = FILL_CTX.job;
     let same = true;
     try { same = await window.tailorShell.sameJob(job, url); } catch { same = true; }
+    // (2026-12-03, Capital One) the shell's chain of pages still holds this application (the job
+    // page handed off to the hiring system's form): kept
+    if (!same && window.tailorShell.appCtx) {
+      try { const c = await window.tailorShell.appCtx(); if (c && c.recordId != null && String(c.recordId) === String(id)) same = true; } catch { /* as it was */ }
+    }
     if (!same && FILL_CTX.id === id && FILL_CTX.job === job && !FILL_BUSY) dropCtx();
   });
   // ``here``: the application is for the page open in the Browser now, so that page is its job from
@@ -1987,12 +1992,26 @@
     try { page = await window.tailorShell.readPage(); } catch { page = null; }
     if (page && page.url) {
       const hint = PANE_REC && !page.linkedin ? { record_hint: PANE_REC.id } : {};
+      // the shell followed the pane here from the record's own job page: the same application
+      if (hint.record_hint != null && window.tailorShell.appCtx) {
+        try { const c = await window.tailorShell.appCtx(); if (c && c.recordId != null && String(c.recordId) === String(PANE_REC.id)) hint.chain = true; } catch { /* no chain */ }
+      }
       try { r = await api("/api/browser/job", page.linkedin ? { url: page.url } : Object.assign({}, page, hint)); }
       catch (e) { r = (e && e.data) || { ok: false, error: e && e.message }; }
     }
     b.disabled = false; b.textContent = label;
     if (!page || !page.url) { say({ line: T("fill.noPage", "Nothing is open in the Browser tab yet."), tone: "wall" }); return; }
     if (r && r.known) { fillCtx(r.record_id, r.cv_path || "", "", true); await bbFillHere(); return; }
+    // (2026-12-03, Capital One: "Didn't we tailor a resume before reaching here!!!") the pane was opened
+    // from a record: never "tailor a resume"; its own resume is the one offered
+    if (r && r.pane_record && r.pane_record.record_id != null) {
+      const pr = r.pane_record;
+      const opts = [{ id: "pane", primary: true, label: pr.label ? T("bb.usePane", "Use the resume for {j}").replace("{j}", pr.label) : T("bb.usePaneNo", "Use the resume I tailored"),
+                      fn: async () => { fillCtx(pr.record_id, pr.cv_path || "", "", true); await bbFillHere(); } }];
+      if (!page.linkedin) opts.push({ id: "profile", label: T("bb.profileOnly", "Fill without a resume"), fn: () => bbFillProfileOnly() });
+      sayChoice({ line: T("bb.paneAsk", "Is this the same job? I can fill it with the resume you tailored."), options: opts });
+      return;
+    }
     if (!r || r.ok === false) {
       const why = (r && r.error) || T("bb.cantRead", "I could not read this job. Paste its description and I will tailor a resume from it.");
       const opts = [{ id: "paste", label: T("bb.pasteJd", "Paste the description"), primary: true,

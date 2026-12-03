@@ -16054,20 +16054,56 @@ def start_from_job():
 # way the guided Autofill then runs with a real resume and record, so the site's confirmation moves
 # the card to Applied (application:submitted). LinkedIn is never read or filled.
 
-def _record_hint_for_page(rid: int, url: str) -> dict | None:
-    """The application the Browser pane was opened for (``record_hint``: the builder's or the Tracker's
-    Apply), when the page open now is still its application (_same_application_site) and it has its
-    resume: a navigation inside the site never turns it into an unknown job."""
+def _hint_record(rid) -> dict | None:
+    """The pane's application (``record_hint``) when it exists with its resume on disk."""
+    if not str(rid or "").isdigit():
+        return None
     recs = _records()
     try:
-        r = recs.get(rid)
+        r = recs.get(int(rid))
     finally:
         recs.close()
-    if not r or not (WORKDIR / f"cv-{r['id']}.pdf").exists():
+    return r if r and (WORKDIR / f"cv-{r['id']}.pdf").exists() else None
+
+
+def _record_hint_for_page(rid: int, url: str, chain: bool = False) -> dict | None:
+    """The application the Browser pane was opened for (``record_hint``: the builder's or the Tracker's
+    Apply), when the page open now is still its application and it has its resume: a navigation inside
+    the site never turns it into an unknown job (_same_application_site). ``chain``: the shell followed
+    the pane from the record's own job page to this one (its Apply link, a redirect, a window it
+    opened: shell-electron/job_identity.js "hand-off from the job page"), so a hiring system many
+    employers share is this job too (2026-12-03, Capital One: capitalonecareers.com -> Workday)."""
+    r = _hint_record(rid)
+    if r is None:
         return None
+    if chain:
+        return r
     d = _record_data(r)
-    urls = [(d.get("source_job") or {}).get("url"), d.get("apply_url")]
+    urls = [(d.get("source_job") or {}).get("url"), d.get("apply_url")] + list(d.get("seen_urls") or [])
     return r if _same_application_site([u for u in urls if u], url) else None
+
+
+def _learn_page(rec: dict, url: str) -> None:
+    """(2026-12-03, Capital One) The record learns a page that is its job (the ATS form its job page
+    handed off to), so a later visit matches it directly (_record_for_page reads seen_urls)."""
+    try:
+        d = _record_data(rec)
+        seen = [u for u in (d.get("seen_urls") or []) if isinstance(u, str)]
+        if url and url not in seen and not (_page_keys(url) & _page_keys(*seen)):
+            recs = _records()
+            try:
+                recs.merge_data(rec["id"], {"seen_urls": (seen + [url])[-20:]})
+            finally:
+                recs.close()
+    except Exception:                                     # noqa: BLE001 - learning never blocks the fill
+        traceback.print_exc()
+
+
+def _same_job_words(a: str, b: str) -> bool:
+    """Two job titles (or two company names) that say the same: the same words, punctuation aside."""
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t or "").lower()).strip()
+    x, y = norm(a), norm(b)
+    return bool(x) and bool(y) and (x == y or (min(len(x), len(y)) >= 12 and (x in y or y in x)))
 
 
 def _record_for_page(keys: set) -> dict | None:
@@ -16077,7 +16113,7 @@ def _record_for_page(keys: set) -> dict | None:
         for r in recs.list(limit=300):
             d = _record_data(r)
             sj = d.get("source_job") or {}
-            cand = _page_keys(sj.get("url"), d.get("apply_url")) | _sid_keys(sj.get("source_id"))
+            cand = _page_keys(sj.get("url"), d.get("apply_url"), *(d.get("seen_urls") or [])) | _sid_keys(sj.get("source_id"))
             if cand & keys and (WORKDIR / f"cv-{r['id']}.pdf").exists():
                 return r
     finally:
@@ -16248,21 +16284,34 @@ def browser_job():
                                   f"and paste it, and I will tailor a resume from it.")})
     keys = _page_keys(url, b.get("canonical"))
     rec = _record_for_page(keys)
-    if rec is None and str(b.get("record_hint") or "").isdigit():
-        rec = _record_hint_for_page(int(b["record_hint"]), url)
+    hint = str(b.get("record_hint") or "")
+    if rec is None and hint.isdigit():
+        rec = _record_hint_for_page(int(hint), url, chain=bool(b.get("chain")))
+        if rec is not None:
+            _learn_page(rec, url)
     if rec is not None:
         return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     res = posting_read.read_open_page(url, html=str(b.get("html") or "")[:2_000_000],
                                       text=str(b.get("text") or "")[:200_000],
                                       canonical=str(b.get("canonical") or ""))
+    # (2026-12-03, Capital One) the pane came from a record and this page names the same job (its
+    # title, and its company when the page says one): it is that application, and the record learns it
+    hr = _hint_record(hint)
+    if hr is not None and res.get("ok") and _same_job_words(res.get("title"), hr.get("role")) \
+            and (not res.get("company") or _same_job_words(res.get("company"), hr.get("company"))):
+        _learn_page(hr, url)
+        return jsonify({"ok": True, "known": True, "record_id": hr["id"], "cv_path": _resume_upload_path(hr), "by": "title"})
+    # never "tailor a resume" when the pane was opened from a record: its resume is offered instead
+    pane = ({"record_id": hr["id"], "cv_path": _resume_upload_path(hr),
+             "label": " at ".join(x for x in (hr.get("role") or "", hr.get("company") or "") if x)} if hr is not None else None)
     if not res.get("ok"):
         return jsonify({"ok": False, "need_text": True, "url": url, "why": res.get("reason") or "",
-                        "error": posting_read.failure_message(res)})
+                        "error": posting_read.failure_message(res), "pane_record": pane})
     keys |= _page_keys(res.get("url"))
     sid, created = _browser_job_card(res, keys)
     line = posting_read.confirmation(res) + (" Added to To apply." if created else " It is on your Tracker.")
     return jsonify({"ok": True, "source_id": sid, "created": created, "title": res.get("title") or "",
-                    "company": res.get("company") or "", "line": line, "latest": _latest_resume()})
+                    "company": res.get("company") or "", "line": line, "latest": _latest_resume(), "pane_record": pane})
 
 
 @app.post("/api/browser/job/latest")
