@@ -87,3 +87,13 @@ def test_a_new_page_clears_the_old_pages_needs_line_and_overlays_are_closed_befo
     assert "if (b && b.textContent && !(FILL_TRAIL && FILL_TRAIL.active())) say(null);" in block
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
     assert "window.TailorAutofill.dismissSideOverlays()" in agent
+
+
+def test_the_finish_hand_back_words_are_never_a_text_wall_on_the_bubble():
+    # (2026-12-03, Capital One) "Waiting on you for <two questions cut mid-word>" under the needs line
+    assert 'r.agent.state !== "handover" && !/^waiting on you for\\b/i.test(r.agent.message)' in APP
+    agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
+    assert 'handBack("Waiting on you for " + wordsUpTo(persons[0], 80)' in agent
+    import subprocess
+    out = subprocess.run(["node", "-e", "const A=require('./shell-electron/agent.js');"], cwd=ROOT, capture_output=True, text=True)
+    assert out.returncode == 0, out.stderr

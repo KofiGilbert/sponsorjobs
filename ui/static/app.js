@@ -1843,7 +1843,10 @@
     if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
-    const said = r.agent && r.agent.message && !r.agent.ready ? r.agent.message : "";
+    // (2026-12-03, Capital One: "Waiting on you for Do you meet all of the Basic Qualifications for
+    // this role as specified in the jo; Do you have any close…" under the needs line) the finish's
+    // hand-back words are never shown: the needs line names one field at a time, Next the rest
+    const said = r.agent && r.agent.message && !r.agent.ready && r.agent.state !== "handover" && !/^waiting on you for\b/i.test(r.agent.message) ? r.agent.message : "";
     // (2026-12-01, NVIDIA) the agent stopped or paused with nothing left on the page for the
     // person: the bar says why, in its words, never "Nothing new to fill here"
     const stoppedWhy = said && !needs && /^(stopped|parked|guide)$/.test(String(r.agent.state || "")) ? said : "";

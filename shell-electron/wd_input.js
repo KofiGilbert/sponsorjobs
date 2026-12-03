@@ -213,6 +213,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   // list: it stands (never searched for again, by the walk or the agent)
   {
     const mem = memoFor(drv, question, intent.context, ref);
+    // the walk found it missing with no Other at all: handed over, never searched again (the agent too)
+    if (mem.has("@not-listed")) { log("prompt " + tag + ": “" + last + "” is not on their list (found before): not searched again"); return { ok: false, why: last + " isn't on their list", path: [], picked: [], why_code: "list", not_listed: true, held: true }; }
     if (mem.has("@other-taken")) {
       const now = await pillsNow();
       if (now.some((x) => /^other\b/i.test(String(x)))) { log("prompt " + tag + ": “" + last + "” is not on their list; its Other stands"); return { ok: true, picked: now, path: [now[now.length - 1]], how: "other", other: true, held: true }; }
@@ -465,7 +467,14 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       const best = closestByWords(labels, target, intent.context || "");
       return best ? { label: best, how: "closest" } : null;
     };
-    const order = terms.concat(words.filter((w) => !terms.some((t) => canon(t) === canon(w))));
+    let order = terms.concat(words.filter((w) => !terms.some((t) => canon(t) === canon(w))));
+    // (2026-12-03, Kofi: "you don't have to do it multiple times to realize you need to stop and type
+    // other") a school, field or degree: ONE search with the best term; nothing that means the answer
+    // and it is the list's "Other" at once
+    const eduKind = /^(school|field|degree)$/.test(kind);
+    // (a field of study keeps its words searched alone, each once: Gartner's list had no "Business
+    // Analytics" but "Analytics" found its true meaning; a school is a name, not a meaning)
+    if (kind === "school") order = order.slice(0, 1);
     // (2026-12-03, Capital One: "Cape Coast", "University of Cape Coast", again and again, by the walk
     // and the agent) a term that found nothing on this field is never searched there again in the run
     const failed = memoFor(drv, question, intent.context, ref);
@@ -476,6 +485,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       const single = words.some((w) => canon(w) === canon(term)) && !terms.some((t) => canon(t) === canon(term));
       const found = await searchIn(drv, R, term, { log, gap, alive, fullSize, mode: searchMode });
       if (!found) { miss(term); continue; }
+      if (found.none) { log("prompt " + tag + ": searched “" + term + "”: No Items"); miss(term); continue; }
       if (found.picked) {
         // the site took its one result by itself: kept only when it IS the answer (or, from one word
         // searched alone, a choice made only of the answer's own words: "Analytics" of "Business Analytics")
@@ -522,6 +532,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const oth = await otherFallback(failed);
     if (oth) return oth;
     await closeList(drv, R);
+    if (eduKind) failed.add("@not-listed");
     return say(target + " isn't on their list", { labels: [...pool.keys()].slice(0, 12), why_code: "list", suggest: "Other", not_listed: true });
   };
   const searchMode = drv.memo ? (drv.memo.mode = drv.memo.mode || {}) : {};
@@ -529,7 +540,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   // "Other" by itself), or its "Other ..." row pressed. -> the result, or null (no Other at all)
   const OTHER_RE = /^other\b/i;
   const otherFallback = async (failed) => {
-    if (!/^(school|field|degree)$/.test(kind) || !alive() || left() < 1500) return null;
+    if (!/^(school|field|degree)$/.test(kind) || !alive()) return null;
     const take = async (label, how) => {
       if (!(await press(label))) return null;
       pressed.push(label);
@@ -543,8 +554,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     const row = shown && shown.ok ? shown.rows.find((x) => OTHER_RE.test(String(x.label || ""))) : null;
     if (row) return take(row.label, "other");
     if (!info.searchable || (failed && failed.has("other"))) return null;
-    const found = await searchIn(drv, R, "Other", { log, gap, alive, fullSize, mode: searchMode });
-    if (!found) { if (failed) failed.add("other"); return null; }
+    const found = await searchIn(drv, R, "Other", { log, gap, alive, fullSize, mode: { insert: !!drv.insert || !!searchMode.insert } });
+    if (!found || found.none) { if (failed) failed.add("other"); return null; }
     if (found.picked) {
       if (found.picked.some((x) => OTHER_RE.test(String(x)))) {
         await closeList(drv, R);
@@ -717,9 +728,15 @@ async function searchIn(drv, R, text, o) {
     }
   }
   await drv.key("Enter");                                              // the search itself
-  let lastRows = null;
+  let lastRows = null, none = 0;
   for (let k = 0; k < 34; k++) {
     await sleep(120);
+    // the list says it has nothing for it ("No matches found", "No Items."): the answer, at once
+    if (await drv.js(`window.TailorAutofill.wdNoItems ? window.TailorAutofill.wdNoItems(${R}) : false`)) {
+      if (++none >= 2) { log("prompt search: “" + text + "” showed No Items"); return { ok: true, none: true, rows: [] }; }
+      continue;
+    }
+    none = 0;
     const p = (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
     if (p.length && p.join("|") !== pills0) { await sleep(300); return { picked: (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || p }; }
     const r = await drv.js(`window.TailorAutofill.wdRows(${R})`);

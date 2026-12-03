@@ -366,7 +366,7 @@ test("Gartner's Field of Study (no 'Business Analytics'; a search with no match 
     { want: "Business Analytics", question: "Field of Study", kind: "field", context: "MBA - Business Analytics (STEM)" });
   assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
   eq((await state(p)).edus[0].field, "Business Administration/Management", "closest to an MBA in Business Analytics");
-  assert(logs.some((l) => /whole list came back|showed nothing/.test(l)), "the unfiltered list was seen as no match\n" + logs.join("\n"));
+  assert(logs.some((l) => /whole list came back|showed nothing|No Items/.test(l)), "the unfiltered list was seen as no match\n" + logs.join("\n"));
   await p.close();
 });
 
@@ -678,36 +678,32 @@ test("a search box that keeps only the last key typed: read back after the first
   assert(searched.every((t) => t.length > 1), "never a one-letter search: " + JSON.stringify(searched));
   await p.close();
 });
-test("a school the list does not have: each term searched once, then its 'Other' and on, never a hand-over (Kofi)", async () => {
+test("a school the list does not have (No Items): ONE search, then 'Other' at once, and done; a later try or the agent never searches again (Kofi)", async () => {
   const p = await open("?lastkey=1&capecoast=gone&other=1");
   const logs = [];
-  const memo = {};
-  const drv = Object.assign(drvOf(p, logs), { memo });
-  const r = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 30000 });
+  const drv = Object.assign(drvOf(p, logs), { memo: {} });
+  const r = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 16000 });
   assert(r.ok && r.other, "Other taken " + JSON.stringify(r) + "\n" + logs.join("\n"));
   eq((await state(p)).edus[0].school, "Other", "the list's own Other");
-  const s1 = (await p.evaluate("fx.searches")).map((x) => x[1].toLowerCase());
-  eq(s1.length, new Set(s1).size, "no term searched twice " + JSON.stringify(s1));
-  // the agent (or a later walk) on the same field: the failed terms are never searched again
-  await p.evaluate(`(() => { const e = document.querySelector("${E2SCHOOL.replace(/"/g, '\\"')}"); return e; })()`);
-  const n1 = s1.length;
-  await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 20000, second: true });
-  const s2 = (await p.evaluate("fx.searches")).map((x) => x[1].toLowerCase());
-  assert(s2.slice(n1).every((t) => !s1.slice(0, -1).includes(t)), "a failed term is never searched again: " + JSON.stringify(s2));
+  eq((await p.evaluate("fx.searches")).map((x) => [x[1], x[2]]), [["Cape Coast", 0], ["Other", 1]], "one search with the best term, then Other");
+  assert(logs.some((l) => /No Items/.test(l)) && !logs.some((l) => /whole list came back/.test(l)), "No Items read as nothing found " + logs.join("\n"));
+  // the walk's second try, or the agent typing the school: nothing searched, the Other stands
+  const r2 = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 16000, second: true });
+  assert(r2.ok && r2.other && r2.held, "it stands " + JSON.stringify(r2));
+  eq((await p.evaluate("fx.searches")).length, 2, "nothing searched again");
+  eq((await state(p)).edus[0].school, "Other", "still Other");
   await p.close();
 });
 test("no school on the list and no Other: handed over once, by name, with why; never searched again", async () => {
   const p = await open("?capecoast=gone");
   const logs = [];
   const drv = Object.assign(drvOf(p, logs), { memo: {} });
-  const r = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 30000 });
+  const r = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 16000 });
   assert(!r.ok && r.not_listed && /University of Cape Coast isn't on their list/.test(r.why), JSON.stringify(r) + "\n" + logs.join("\n"));
-  const s1 = (await p.evaluate("fx.searches")).map((x) => x[1].toLowerCase());
-  const r2 = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 20000, second: true });
+  eq((await p.evaluate("fx.searches")).map((x) => x[1]), ["Cape Coast", "Other"], "one search, then Other");
+  const r2 = await wd.fillWorkdayPrompt(drv, await refOf(p, E2SCHOOL), CAPE, { budgetMs: 16000, second: true });
   assert(!r2.ok && r2.not_listed, JSON.stringify(r2));
-  const s2 = (await p.evaluate("fx.searches")).map((x) => x[1].toLowerCase());
-  eq(s2.length, new Set(s2).size, "no term searched twice, across both tries " + JSON.stringify(s2));
-  assert(s2.slice(s1.length).every((t) => !s1.includes(t)), "the second try never repeats the first's terms " + JSON.stringify(s2));
+  eq((await p.evaluate("fx.searches")).length, 2, "the second time searched nothing");
   await p.close();
 });
 test("an uploaded file listed beside its drop zone is filled: 'Successfully Uploaded!' and a name with its size (Capital One)", async () => {

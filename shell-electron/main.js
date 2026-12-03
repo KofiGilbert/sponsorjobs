@@ -1532,9 +1532,10 @@ async function typeDateReal(wc, ref, when, o) {
 // every walk and agent step of it, for two hours
 const _wdMemo = new Map();
 function wdMemoFor(wc) {
-  let host = "";
-  try { host = new URL(wc.getURL() || "").host; } catch (e) { host = ""; }
-  const k = _appCtx && _appCtx.recordId != null ? "rec:" + _appCtx.recordId : "site:" + host;
+  // per application FORM (its address without the query): never per record, which the walk's first
+  // try and its second (or the agent) could see differently (live: the second try searched it all again)
+  let k = "";
+  try { const u = new URL(wc.getURL() || ""); k = u.host + u.pathname.replace(/\/apply(\/[a-z]+)?\/?$/i, ""); } catch (e) { k = ""; }
   let m = _wdMemo.get(k);
   if (!m || Date.now() - m.at > 2 * 3600 * 1000) { m = { at: Date.now() }; _wdMemo.set(k, m); while (_wdMemo.size > 30) _wdMemo.delete(_wdMemo.keys().next().value); }
   return m;

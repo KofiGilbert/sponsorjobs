@@ -4206,6 +4206,21 @@ function qsaSafe(sel, root) {
   function wdMark(ref) { _wdMark = { ref, seen: new WeakSet(wdLists()) }; return true; }
   // This field's open list as it is drawn now: {ok, rows: [{label, cat, pos, x, y, w, h}], setsize,
   // back, key, title}. ok false when the field's list is not open (or two lists claim it).
+  // (2026-12-03, Capital One: "Cape Coast" showed "No matches found / No Items." and was read as "the
+  // whole list came back") the field's list says it has nothing for the search
+  const NO_ITEMS = /^(no items|no matches( found)?|no results( found)?|nothing found)\.?$/i;
+  function wdNoItems(ref) {
+    const f = wdField(ref);
+    if (!f) return false;
+    const pops = wdLists().filter((l) => wdMine(f, l));
+    const scopes = pops.length ? pops.map((l) => l.closest("[data-automation-widget='wd-popup'], [data-automation-id='popup']") || l.parentElement || l) : qsaDeep("[data-automation-widget='wd-popup'], [data-automation-id='popup'], [role='listbox']");
+    for (const sc of scopes) {
+      if (!sc) continue;
+      if (qsaSafe("[data-automation-id='noItems']", sc).some(boxShown)) return true;
+      if (qsaSafe("div, span, p, li", sc).some((e) => boxShown(e) && NO_ITEMS.test(cleanText(e.textContent || "")))) return true;
+    }
+    return false;
+  }
   function wdRows(ref) {
     const f = wdField(ref);
     if (!f) return { ok: false, why: "no field" };
@@ -7764,7 +7779,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

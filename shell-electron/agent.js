@@ -4327,7 +4327,8 @@ function createAgent(deps) {
                 hashes.pop();
                 results.push("held: the person's fields are still empty");
                 dlog("step " + step + " held " + name + ": the person's fields are empty: " + persons.join(", ").slice(0, 120));
-                if (opts.finish) return handBack("Waiting on you for " + persons.join("; ").slice(0, 160));
+                // one field by name, whole words (the bar's needs line names it and Next the rest)
+                if (opts.finish) return handBack("Waiting on you for " + wordsUpTo(persons[0], 80) + (persons.length > 1 ? " and " + (persons.length - 1) + " more" : ""));
                 observations.push("Held " + name + ": " + persons.join(", ").slice(0, 160) + " must be answered by the person first. Never press " + name + " while a required field is empty.");
                 const b = await askBatch(wc, v, step, reply, url, left, "page");
                 if (b.ret) return b.ret;
@@ -5264,6 +5265,13 @@ const NEXT_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|
 // (2026-12-03, Capital One) what a page that changed under a call says (the old document went with
 // its scripts): the page moved on, never an error of the run
 const NAV_ERR = /script failed to execute|execution context was destroyed|cannot find context|frame was detached|inspected target navigated|navigated or closed|render frame was disposed|webframemain.*(disposed|destroyed)/i;
+// a text cut at a word, never mid-word ("…as specified in the jo")
+function wordsUpTo(t, n) {
+  const s = String(t || "").replace(/\s+/g, " ").trim();
+  if (s.length <= n) return s;
+  const cut = s.slice(0, n);
+  return cut.slice(0, Math.max(20, cut.lastIndexOf(" "))).replace(/[\s,;:.-]+$/, "") + "\u2026";
+}
 function navError(e) { return !!e && NAV_ERR.test(String((e && e.message) || e)); }
 const NAV_RETRIES = 3;
 const PERSON_WAIT_MS = Number(process.env.SJ_PERSON_WAIT_MS) || 20000;   // how long a Next waits for the person to stop working on the page
