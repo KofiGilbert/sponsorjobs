@@ -2327,6 +2327,8 @@
   "trail.headDone": "Seite ausgefüllt",
   "trail.gotIt": "Verstanden. Weiter geht's.",
   "trail.filling": "{s} wird ausgefüllt",
+  "fill.submitWord": "Absenden",
+  "fill.reviewGo": "Prüfe deine Antworten und drücke dann {b}",
   "fill.why.list": "Mit dieser Liste kam ich nicht zurecht",
   "fill.why.box": "Dieses Feld konnte ich nicht ausfüllen",
   "fill.whyPick": "Bitte wähle hier {s}",

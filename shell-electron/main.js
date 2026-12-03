@@ -2705,6 +2705,12 @@ async function guideEnd(r) {
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
+  // (2026-12-03, Amazon's "Review & submit") a step that only shows the answers: the end line is
+  // "check your answers, then press <its Submit>", never "nothing new to fill"
+  if (guide.where !== "needs" && !(gate && gate.needs)) {
+    const rv = await top("window.TailorAutofill && window.TailorAutofill.reviewReadOnly ? window.TailorAutofill.reviewReadOnly() : null", 2000);
+    if (ok(rv) && rv && rv.review) { guide.review = true; if (!guide.button && rv.button) guide.button = rv.button; }
+  }
   if (gate) {
     // the gate's numbers are the end message's: "Filled N" is N fields holding an answer now, and
     // never "check it, then submit" while a required field is empty or wrong

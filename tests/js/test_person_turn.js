@@ -26,6 +26,9 @@ const { createAgent } = require(path.join(ROOT, "shell-electron", "agent.js"));
 const finishRules = require(path.join(ROOT, "shell-electron", "finish.js"));
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
+// Amazon's long question (the view cuts a label at 80 characters; the walk keeps it whole)
+const GOVT = "Are you currently or, in the past three years, have you been a direct employee of any government entity, or an employee of a company owned by a government entity?";
+const GOVT_NO = "I was NEVER a government employee OR I left government employment more than three years ago";
 const URL0 = "https://massgeneralbrigham.wd1.myworkdayjobs.com/en-US/MGBExternal/job/R1/apply/applyManually";
 
 function fakePane(P) {
@@ -33,8 +36,9 @@ function fakePane(P) {
     ? ["Review", "Step 5 of 5", "My Experience", "Viva Technologies Ghana", "[9]<button>Submit</button>"]
     : ["My Experience", "Step 3 of 5",
        '[3]<input label="Job Title" value="Product and Operations Analyst" required>',
-       '[4]<input label="Company" value="Viva Technologies Ghana" required>',
-       "[9]<button>Save and Continue</button>"]).join("\n");
+       '[4]<input label="Company" value="Viva Technologies Ghana" required>']
+      .concat(P.govt ? [`[43]<radio label="${GOVT.slice(0, 80)}" option="${GOVT_NO.slice(0, 40)}" checked=false>`] : [])
+      .concat(["[9]<button>Save and Continue</button>"])).join("\n");
   const wc = {
     getURL: () => URL0, isDestroyed: () => false, on: () => {}, removeListener: () => {}, session: null,
     reload: () => {},
@@ -79,7 +83,7 @@ function setup(brain, P0, depsMore) {
     acquireDebugger: () => null, frames: {},
     applyDecision: async () => ({ fill: true, click_submit: false }),
     isNewPage: () => false, attachResume: async () => false,
-    fieldMemory: () => ({ walked: new Set(), tries: new Map(), notes: new Map() }),
+    fieldMemory: () => P.mem || { walked: new Set(), tries: new Map(), notes: new Map() },
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] } : { hosts: ["massgeneralbrigham.wd1.myworkdayjobs.com"] }),
     postApp: async (p, b) => {
       posts.push([p, JSON.parse(JSON.stringify(b || {}))]);
@@ -152,6 +156,19 @@ const steps = (s) => s.posts.filter(([p]) => p === "/api/autoapply/agent/step");
     assert(r && r.ready, "ready to submit " + JSON.stringify(r));
     assert(took < 2000, "within 2 s (" + took + "ms)");
     assert(s.P.saves === 0, "Submit never pressed");
+  }
+
+  // ---- 3b. a question the walk handed over is never answered by the agent, its radios included ------
+  {
+    const guided = require(path.join(ROOT, "shell-electron", "guided.js"));
+    const mem = { walked: new Set(), tries: new Map([[guided.fieldKey({ label: GOVT, type: "radio" }), 2]]),
+                  notes: new Map([[guided.fieldKey({ label: GOVT, type: "radio" }), { why: "I couldn't tell which one is yours", why_code: "choice", suggest: "" }]]) };
+    let n = 0;
+    const s = setup(() => (n++ < 2 ? ok([{ op: "click", index: 43, source: "resume", class: "factual" }]) : READY), { govt: true, mem });
+    await runFinish(s);
+    assert(!s.P.acts.some((a) => a.index === 43), "the handed question's radio was never clicked " + JSON.stringify(s.P.acts));
+    const obs = steps(s).map(([, b]) => b).flatMap((b) => b.observations || []);
+    assert(obs.some((o) => /is left for the person/.test(o)), "the brain was told it is the person's");
   }
 
   // ---- 4. the page is gone: the run ends without a word of its own -----------------------------------

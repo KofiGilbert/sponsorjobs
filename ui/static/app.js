@@ -1693,6 +1693,9 @@
     // (2026-12-02, Chewy) in the page's own words: "Click Apply Now to start your application"
     if (!needs && !filled && g && g.where === "start") return g.button ? T("fill.startHereBtn", "This is the job page. Click {b} to start your application").replace("{b}", g.button)
                                                                        : T("fill.startHere", "This is the job page. Click Apply to start your application");
+    // (2026-12-03, Amazon's "Review & submit": "Nothing new to fill here") a review step that only
+    // shows the answers: check them, then press its own Submit, in its own words
+    if (!needs && g && g.review) return T("fill.reviewGo", "Check your answers, then press {b}").replace("{b}", g.button || T("fill.submitWord", "Submit"));
     // (2026-12-02) nothing left: the page's own button in its own words (Save and Continue, Submit)
     if (!needs && filled && g && g.button && /^(next|submit)$/.test(g.where || "")) return allFilledLine(g.button);
     // (2026-12-02) "submit" only when the page's button is its Submit (or nothing is known of the

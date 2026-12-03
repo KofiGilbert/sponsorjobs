@@ -66,3 +66,15 @@ def test_the_app_puts_the_computer_away_and_celebrates_once():
     assert "window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };" in APP
     assert "orbPoll(true)" in APP and "window.orbSubmitted" in APP
     assert 'r.reason === "page-gone"' in APP                               # never a wall line for a page that went
+
+
+def test_a_review_step_says_check_then_submit_never_nothing_to_fill():
+    # (2026-12-03, Amazon's "Review & submit" said "Nothing new to fill here")
+    assert 'if (!needs && g && g.review) return T("fill.reviewGo", "Check your answers, then press {b}")' in APP
+    i = APP.index("if (!needs && g && g.review)")
+    assert i < APP.index('T("fill.doneNone", "Nothing new to fill here")')
+    assert "guide.review = true; if (!guide.button && rv.button) guide.button = rv.button;" in MAIN
+    import json
+    for lang in ("en", "es", "fr", "de", "pt"):
+        loc = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        assert "{b}" in loc["fill.reviewGo"] and loc["fill.submitWord"]

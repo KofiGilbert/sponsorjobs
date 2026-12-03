@@ -2327,6 +2327,8 @@
   "trail.headDone": "Filled the page",
   "trail.gotIt": "Got it. Carrying on.",
   "trail.filling": "Filling {s}",
+  "fill.submitWord": "Submit",
+  "fill.reviewGo": "Check your answers, then press {b}",
   "fill.why.list": "I couldn't work this list",
   "fill.why.box": "I couldn't fill this box",
   "fill.whyPick": "Please pick {s} here",

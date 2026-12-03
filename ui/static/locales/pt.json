@@ -2327,6 +2327,8 @@
   "trail.headDone": "Página preenchida",
   "trail.gotIt": "Entendido. Continuando.",
   "trail.filling": "Preenchendo {s}",
+  "fill.submitWord": "Enviar",
+  "fill.reviewGo": "Confira suas respostas e depois clique em {b}",
   "fill.why.list": "Não consegui usar esta lista",
   "fill.why.box": "Não consegui preencher este campo",
   "fill.whyPick": "Escolha {s} aqui, por favor",

@@ -3984,13 +3984,38 @@ function qsaSafe(sel, root) {
     for (let i = 0; n && i < 4; i++, n = n.parentElement) if (n.contains(e)) return true;
     return false;
   }
+  // (2026-12-03, Amazon: the trail said "Work EligibilityProgress will be…") a heading's own words as
+  // the person sees them: its rendered text (innerText keeps the line breaks between its blocks),
+  // its first line only; textContent glued a note under the heading onto its name
+  function headText(h) {
+    let t = "";
+    try { t = typeof h.innerText === "string" && h.innerText.trim() ? h.innerText : ""; } catch (e) { t = ""; }
+    if (!t) {
+      // no layout (a hidden or detached node): the text of its blocks, one per line
+      const parts = [];
+      const walk = (n) => {
+        for (const c of n.childNodes || []) {
+          if (c.nodeType === 3) parts.push(c.nodeValue);
+          else if (c.nodeType === 1) {
+            const block = /^(DIV|P|BR|LI|UL|OL|SECTION|H[1-6]|SPAN)$/.test(tagOf(c)) && tagOf(c) !== "SPAN";
+            if (block) parts.push("\n");
+            walk(c);
+            if (block) parts.push("\n");
+          }
+        }
+      };
+      walk(h);
+      t = parts.join("");
+    }
+    return (String(t).split(/\n+/).map((x) => x.replace(/\s+/g, " ").trim()).find(Boolean)) || "";
+  }
   function formSections(refs) {
     const els = (refs || []).map((r) => [r, elByRef(r)]).filter(([, e]) => e);
     if (!els.length) return {};
     const labels = new Map(els.map(([r, e]) => [r, gn(rawLabel(e) || widgetLabel(e) || "")]));
     let best = null;
     for (const sel of SECTION_LEVELS) {
-      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(h.textContent) && !postingHeading(h));
+      const heads = qsaDeep(sel).filter((h) => boxShown(h) && sectionWords(headText(h)) && !postingHeading(h));
       if (!heads.length) continue;
       const of = {};
       const count = new Map();
@@ -4000,7 +4025,7 @@ function qsaSafe(sel, root) {
           if (h.contains(e)) continue;
           // a fieldset's legend covers its own fields only; a heading, what follows it
           if (tagOf(h) === "LEGEND" && !(h.parentElement && h.parentElement.contains(e))) continue;
-          if ((h.compareDocumentPosition(e) & 4) && nearField(h, e)) name = sectionWords(h.textContent);
+          if ((h.compareDocumentPosition(e) & 4) && nearField(h, e)) name = sectionWords(headText(h));
         }
         // a heading that is the field's own question is not a section
         if (name && gn(name) && labels.get(r) && labels.get(r).startsWith(gn(name))) name = "";
@@ -4011,7 +4036,7 @@ function qsaSafe(sel, root) {
       if (!named.length) continue;
       // one heading over every field is the page's (or the posting's) name, never a section: the
       // trail then says the Workday step's name, else "Page N"
-      if (named.length === 1 && !heads.some((h) => tagOf(h) === "LEGEND" && sectionWords(h.textContent) === [...count.keys()][0])) continue;
+      if (named.length === 1 && !heads.some((h) => tagOf(h) === "LEGEND" && sectionWords(headText(h)) === [...count.keys()][0])) continue;
       const avg = named.reduce((a, b) => a + b, 0) / named.length;
       const score = { of, n: named.length, avg, covered: named.reduce((a, b) => a + b, 0) };
       if (avg >= 2 && named.length <= 8 && (!best || score.covered > best.covered || (score.covered === best.covered && score.n > best.n))) best = score;
@@ -7059,7 +7084,8 @@ function qsaSafe(sel, root) {
     }).length;
     let bk = { kind: "", words: "" };
     try { bk = pageButtonKind(); } catch (e) { bk = { kind: "", words: "" }; }
-    const name = pageName();
+    // the step's name: Workday's progress bar, else the page's own heading (Amazon: "Review & submit")
+    const name = pageName() || (qsaDeep("h1, h2, [role='heading']").filter(boxShown).map((h) => String(h.innerText || h.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /\b(review|summary)\b/i.test(t)) || "");
     const review = boxes === 0 && (bk.kind === "submit" || /\b(review|summary)\b/i.test(name));
     return { review, boxes, button: bk.words || "", name };
   }

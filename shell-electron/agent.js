@@ -5168,7 +5168,10 @@ function listQuestion(viewText, a) {
 function fieldQuestion(viewText, a) {
   if (!a || !a.index) return "";
   const line = String(viewText || "").split("\n").find((l) => l.replace(/^\*/, "").startsWith("[" + a.index + "]")) || "";
-  if (!/^\*?\[\d+\]<(combobox|select|input|textarea|listbox)\b/.test(line)) return "";
+  // (2026-12-03, Amazon: the walk handed over "Are you currently or, in the past three years, have
+  // you been a direct employee of any government entity…" and the finish then clicked one of its
+  // radios) a choice of a question (radio, checkbox) is that question's field too
+  if (!/^\*?\[\d+\]<(combobox|select|input|textarea|listbox|radio|checkbox)\b/.test(line)) return "";
   return lineLabel(line);
 }
 // A page's address without its query: one page of the form, whatever the site appends.

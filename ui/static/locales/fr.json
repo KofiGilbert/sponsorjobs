@@ -2327,6 +2327,8 @@
   "trail.headDone": "Page remplie",
   "trail.gotIt": "Compris. Je continue.",
   "trail.filling": "Je remplis {s}",
+  "fill.submitWord": "Envoyer",
+  "fill.reviewGo": "Vérifiez vos réponses, puis appuyez sur {b}",
   "fill.why.list": "Je n'ai pas réussi à utiliser cette liste",
   "fill.why.box": "Je n'ai pas réussi à remplir ce champ",
   "fill.whyPick": "Choisis {s} ici, s'il te plaît",

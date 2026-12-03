@@ -100,6 +100,33 @@ const active = (p, app, o) => p.evaluate(([a, oo]) => window.TailorAutofill.pers
       assert(await p.evaluate(() => window.TailorAutofill.stepNumber()) === 5, "step 5");
       await p.close();
     }
+    // ---- Amazon's "Review & submit" (no progress bar): read only, its own Submit named ---------------
+    {
+      const p = await open(`<!doctype html><html><body><h1>Review &amp; submit</h1><h2>Contact information</h2>
+        <div>Phone</div><div>3125550100</div><button>Edit</button><button type="submit">Submit application</button></body></html>`);
+      const rv = await p.evaluate(() => window.TailorAutofill.reviewReadOnly());
+      assert(rv.review && /review/i.test(rv.name), "Amazon's Review & submit is read only " + JSON.stringify(rv));
+      assert(/submit application/i.test(rv.button), "its own Submit, in its own words " + JSON.stringify(rv));
+      await p.close();
+    }
+    // ---- a section's name is its heading's first line, never glued to the note under it (Amazon) ----
+    {
+      const p = await open(`<!doctype html><html><body><form>
+        <div role="heading" aria-level="2"><span>Work Eligibility</span><div>Progress will be saved when you continue.</div></div>
+        <label>Are you legally authorized to work in the country? <select name="a"><option></option><option>Yes</option></select></label>
+        <label>Will you require sponsorship? <select name="b"><option></option><option>No</option></select></label>
+        <div role="heading" aria-level="2"><span>Education</span><div>Your most recent school.</div></div>
+        <label>School <input name="c"></label><label>Area of study <input name="d"></label>
+      </form></body></html>`);
+      const names = await p.evaluate(() => {
+        const T = window.TailorAutofill;
+        const refs = T.extractForm({}).map((f) => f.ref);
+        return Object.values(T.formSections(refs));
+      });
+      assert(names.includes("Work Eligibility") && names.includes("Education"), "the sections by their names " + JSON.stringify(names));
+      assert(!names.some((n) => /Progress|recent/.test(n)), "never the note under the heading " + JSON.stringify(names));
+      await p.close();
+    }
     // ---- the confirmation page --------------------------------------------------------------------
     {
       const p = await open(DONE);

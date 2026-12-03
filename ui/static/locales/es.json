@@ -2327,6 +2327,8 @@
   "trail.headDone": "Página rellenada",
   "trail.gotIt": "Entendido. Sigo.",
   "trail.filling": "Rellenando {s}",
+  "fill.submitWord": "Enviar",
+  "fill.reviewGo": "Revisa tus respuestas y luego pulsa {b}",
   "fill.why.list": "No pude usar esta lista",
   "fill.why.box": "No pude rellenar esta casilla",
   "fill.whyPick": "Elige {s} aquí, por favor",
