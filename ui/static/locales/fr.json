@@ -2310,6 +2310,8 @@
   "set.signoutAsk": "Se déconnecter de tous les sites d'emploi maintenant ?",
   "set.signoutNo": "Annuler",
   "set.signoutDone": "Déconnecté de tous les sites d'emploi",
+  "ans.learned": "Apprise",
+  "ans.learnedTip": "Vous l'avez donnée sur une candidature. Les formulaires qui posent la même question l'utilisent.",
   "aa.sum.needsOne": "1 demande une action",
   "fill.startHereBtn": "C'est la page de l'offre. Clique sur {b} pour commencer ta candidature",
   "fill.doneSomeOne": "{f} sur {t} remplis. Il en reste un pour toi",

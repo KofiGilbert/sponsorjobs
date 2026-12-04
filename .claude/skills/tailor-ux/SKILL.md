@@ -885,3 +885,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   a dialog. Any line about a site names the company the app knows, never its host. A toast never
   repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
   already shows. Desktop app only.
+- 2026-12-02 (learn from your answers): what the person answers on an application page is saved
+  when they move on and reused on later forms, SILENTLY (owner: no "Learned N answers" line, no
+  "from your earlier answer" words on the pointer or the bar). The only place it shows is the
+  memory page's Other answers: the row's meta line says where ("You, on jobs.example.com, Dec 2"),
+  a dashed "Learned" tag (the Drafted tag's grammar, with a tooltip), and the row's existing Forget
+  removes it. Self-identification answers stay behind Show as before.

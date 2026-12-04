@@ -2310,6 +2310,8 @@
   "set.signoutAsk": "Sign out of every job site now?",
   "set.signoutNo": "Cancel",
   "set.signoutDone": "Signed out of all job sites",
+  "ans.learned": "Learned",
+  "ans.learnedTip": "You answered this on an application. Forms that ask the same use it.",
   "aa.sum.needsOne": "1 needs you",
   "fill.startHereBtn": "This is the job page. Click {b} to start your application",
   "fill.doneSomeOne": "Filled {f} of {t}. One is left for you",

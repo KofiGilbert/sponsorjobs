@@ -16738,7 +16738,7 @@
     }
     $("#ansList").innerHTML = add + rows.map(r => ANS.editing === r.key ? ansEditor(r) : `<div class="ans-row" data-key="${esc(r.key)}">
         <div class="ans-row-main">
-          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}</div>
+          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}${r.learned ? ` <span class="ans-tag" title="${esc(T("ans.learnedTip", "You answered this on an application. Forms that ask the same use it."))}">${esc(T("ans.learned", "Learned"))}</span>` : ""}</div>
           <div class="ans-a">${esc(r.answer)}</div>
           <div class="ans-meta">${esc([[r.from, r.when].filter(Boolean).join(", "), r.uses ? T(r.uses === 1 ? "ans.used1" : "ans.used", r.uses === 1 ? "Used once, {when}" : "Used {n} times, last {when}").replace("{n}", r.uses).replace("{when}", ansWhen(r.last_used)) : T("ans.notUsed", "Not used yet")].filter(Boolean).join(" · "))}</div>
         </div>

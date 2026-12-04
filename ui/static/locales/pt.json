@@ -2310,6 +2310,8 @@
   "set.signoutAsk": "Sair de todos os sites de vagas agora?",
   "set.signoutNo": "Cancelar",
   "set.signoutDone": "Você saiu de todos os sites de vagas",
+  "ans.learned": "Aprendida",
+  "ans.learnedTip": "Você respondeu isto numa candidatura. Formulários que perguntam o mesmo usam a resposta.",
   "aa.sum.needsOne": "1 precisa de você",
   "fill.startHereBtn": "Esta é a página da vaga. Clique em {b} para começar sua candidatura",
   "fill.doneSomeOne": "{f} de {t} preenchidos. Falta um para você",
