@@ -152,6 +152,12 @@ class CVRecords:
         self._conn.commit()
         return cur.rowcount > 0
 
+    def set_company(self, record_id: int, company: str) -> bool:
+        """Fill a record's company (a record read from a page with none takes its job's, 2026-12-03)."""
+        cur = self._conn.execute("UPDATE cv_record SET company=? WHERE id=?", (company, record_id))
+        self._conn.commit()
+        return cur.rowcount > 0
+
     def delete(self, record_id: int) -> bool:
         """Remove a record. Returns True if a row was deleted. (The caller cleans up the
         record's artifact files — the compiled CV / cover-letter PDF + text.)"""

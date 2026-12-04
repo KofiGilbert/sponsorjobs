@@ -218,6 +218,13 @@ class SessionStore:
                  meta.get("template_label"), meta.get("fill"), meta.get("job_id"),
                  meta.get("record_id"), body, meta.get("keywords"), meta.get("pdf")))
 
+    def rekey_job(self, old: str, new: str) -> int:
+        """Two Tracker cards for one job were merged: the sessions of the one that went belong to
+        the one that stays (ui/app.py _merge_duplicate_cards)."""
+        with self._lock, self._conn:
+            return self._conn.execute("UPDATE builder_sessions SET job_id=? WHERE job_id=?",
+                                      (new, old)).rowcount
+
     @staticmethod
     def _row(r) -> dict:
         return {k: r[k] for k in ("id", "created_at", "updated_at", "status", "stage", "role",
