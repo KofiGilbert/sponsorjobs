@@ -15,6 +15,9 @@ contextBridge.exposeInMainWorld("orbShell", {
   dragEnd: () => ipcRenderer.send("orb:drag-end"),
   move: (dx, dy) => ipcRenderer.send("orb:move", { dx, dy }),
   reset: () => ipcRenderer.send("orb:reset"),
-  // { kind: "open" | "act" | "menu" | "ready", ... } for the app page
+  // (2026-12-02) a press or wheel turn on the view's clear part, in this page's pixels: main.js hands
+  // it to the site or the app under it ({type: "down" | "up" | "wheel", x, y, dx, dy})
+  through: (d) => ipcRenderer.send("orb:through", d),
+  // { kind: "open" | "act" | "menu" | "ready" | "chat", ... } for the app page
   event: (data) => ipcRenderer.send("orb:event", data),
 });

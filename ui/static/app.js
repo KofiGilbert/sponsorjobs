@@ -1356,6 +1356,7 @@
         return "This site doesn't allow automated filling. It's open in the Browser tab, apply there yourself.";
       }
       if (why === "blocked") {
+        if (r.signin_line) return r.signin_line;     // (2026-12-02) the saved sign-in's own line, the one end line
         return r.blocker === "captcha"
           ? I18N.t("fill.againCaptcha", "This page has a captcha. Solve it, then press Autofill this page again.")
           : I18N.t("fill.againSignin", "This site wants you to sign in first. Sign in in the Browser tab, then press Autofill this page again.");
@@ -4414,6 +4415,12 @@
   // the assistant's turn is flowing text across the chat column, no bubble and no avatar, with
   // its build row and its buttons inline in the same turn. The person's own words stay a pill.
   function bubble(role, html) {
+    // (2026-12-03) the same words twice in a row are never shown twice
+    const last = chat.lastElementChild;
+    if (role !== "user" && last && last.classList.contains("msg") && last.classList.contains(role) && !last.classList.contains("is-working")) {
+      const lb = last.querySelector(".msg-bubble");
+      if (lb && lb.innerHTML === String(html)) { chat.scrollTop = chat.scrollHeight; return last; }
+    }
     const m = el("div", "msg " + role);
     m.innerHTML = `<div class="msg-bubble${role === "agent" ? " msg-flow" : ""}">${html}</div>`;
     chat.appendChild(m); chat.scrollTop = chat.scrollHeight; return m;
@@ -5623,6 +5630,11 @@
     const val = composerInput.value.trim();
     if (!val) return;
     composerInput.value = ""; autoGrow();
+    composerSend(val);
+  });
+  // One line from the person into the chat on screen: the composer, and the Orb's mini chat (the
+  // same chat, 2026-12-02), both come here, so a line typed in either shows in both.
+  function composerSend(val) {
     if (AGENT.on && orbMuteCmd(val)) return;       // "mute" / "unmute": the Orb's sounds, no AI call
     if (AGENT.on) {                                // assistant mode: not a resume-session turn
       // A posting or a link pasted here starts its tailoring, as it does in the Home box (the
@@ -5635,7 +5647,7 @@
     }
     if (applyLinkReply(val)) return;               // the link Apply asked for
     sendTurn(val, esc(val).replace(/\n/g, "<br>"));
-  });
+  }
 
   /* ---------------------------------------------------------------- assistant (Home agent)
      The same chat surface as the resume builder, with the header and composer relabelled.
@@ -6105,7 +6117,9 @@
       return;
     }
     const live = c.el.querySelector(".bm-live");
-    if (live && c.events.length) live.innerHTML = bmStepsHTML(c.events, st === "running");
+    // (2026-12-03, Kofi: "Attached your resume" x17) the same step twice in a row is one line
+    const evs = c.events.filter((e, i, a) => i === 0 || [e.verb, e.summary, e.detail].join("|") !== [a[i - 1].verb, a[i - 1].summary, a[i - 1].detail].join("|"));
+    if (live && evs.length) live.innerHTML = bmStepsHTML(evs, st === "running");
     const now = c.el.querySelector(".ap-now");
     if (now) now.textContent = st === "running" ? "" : unDash(info.message || "");
     chat.scrollTop = chat.scrollHeight;
@@ -16737,7 +16751,7 @@
     }
     $("#ansList").innerHTML = add + rows.map(r => ANS.editing === r.key ? ansEditor(r) : `<div class="ans-row" data-key="${esc(r.key)}">
         <div class="ans-row-main">
-          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}</div>
+          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}${r.learned ? ` <span class="ans-tag" title="${esc(T("ans.learnedTip", "You answered this on an application. Forms that ask the same use it."))}">${esc(T("ans.learned", "Learned"))}</span>` : ""}</div>
           <div class="ans-a">${esc(r.answer)}</div>
           <div class="ans-meta">${esc([[r.from, r.when].filter(Boolean).join(", "), r.uses ? T(r.uses === 1 ? "ans.used1" : "ans.used", r.uses === 1 ? "Used once, {when}" : "Used {n} times, last {when}").replace("{n}", r.uses).replace("{when}", ansWhen(r.last_used)) : T("ans.notUsed", "Not used yet")].filter(Boolean).join(" · "))}</div>
         </div>
@@ -17585,7 +17599,7 @@
   function orbLabels() {
     return { assistant: OT("orb.name", "Assistant"), waiting: OT("orb.waitingN", "{n} things wait on you"),
              mute: OT("orb.mute", "Mute sounds"), unmute: OT("orb.unmute", "Turn sounds on"),
-             off: OT("orb.off", "Turn off the assistant") };
+             off: OT("orb.off", "Hide the assistant"), reset: OT("orb.reset", "Put back in the corner") };
   }
   function orbAutofillBar() {
     const bar = $("#bbFill");
@@ -17733,6 +17747,7 @@
       theme: document.documentElement.getAttribute("data-theme") || "dark",
       lang: document.documentElement.lang || "en", labels: orbLabels(),
       muted: !!(ORB.cfg && ORB.cfg.muted), chime: ORB.chime,
+      chat: miniPayload(),                       // the mini chat (2026-12-02): open only when the person opened it
     };
     const key = JSON.stringify(payload);
     if (key === ORB.lastKey) return;             // nothing changed: no message
@@ -17770,7 +17785,7 @@
     const on = !!(ORB_SHELL && OrbCore && cfg.enabled);
     ORB.on = on && ORB.ready;
     document.documentElement.classList.toggle("orb-on", ORB.on);
-    if (!on) orbHideMsg();
+    if (!on) { orbHideMsg(); if (MINI) MINI.open = false; }
     if (on && !ORB.ready) orbSendBoot();
     orbPaintSettings();
     orbPush();
@@ -17974,10 +17989,11 @@
     bubble("agent", esc(OT("orb.why", "I filled each field from your saved profile and your resume for this job. Where I was not sure, I left it for you and the pointer shows it. Nothing is sent until you press Submit on the site."))
       + (said ? "<br><br>" + esc(said).replace(/\n/g, "<br>") : ""));
   }
-  async function orbOpenChat() {
+  async function orbOpenChat(o) {
     // (2026-12-01, the owner) an application open in the Browser: the Orb takes you straight back
-    // to it (its resume chat, the Browser showing the application), no list in between
-    if (await orbBackToApplication()) return;
+    // to it (its resume chat, the Browser showing the application), no list in between. The mini
+    // chat's "Open full chat" asks for the chat itself (o.chat).
+    if (!(o && o.chat) && await orbBackToApplication()) return;
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
     openAgent();
@@ -18028,8 +18044,10 @@
       if (d.kind === "ready") { ORB.ready = true; ORB.lastKey = ""; orbApplyConfig(); return; }
       if (!ORB.on) return;
       if (d.kind === "open") {
-        // a nudge on screen: its own button is the action; the ball opens the chat with it listed
-        orbOpenChat();
+        // (2026-12-02) one click on the Orb opens (or closes) his mini chat, at once
+        miniToggle(d.how);
+      } else if (d.kind === "chat") {
+        miniEvent(d);
       } else if (d.kind === "act") {
         orbAct(d);
       } else if (d.kind === "hover") {
@@ -18037,12 +18055,180 @@
       } else if (d.kind === "menu") {
         if (d.id === "off") {
           orbSettings({ enabled: false, from: "orb" });
-          toast(OT("orb.offToast", "Assistant off. Turn it back on in Settings, Appearance."));
+          toast(OT("orb.offToast", "Assistant hidden. Bring it back in Settings, Appearance."));
         } else orbSettings({ muted: d.id === "mute", from: "orb" });
       } else if (d.kind === "moved" || d.kind === "reset") {
         orbApi("/api/orb/event", { kind: d.kind }).catch(() => {});
       }
     });
+  }
+
+  /* ---------------------------------------------------------------- the Orb's mini chat (2026-12-02)
+     Owner approved. ONE click on the Orb (or Cmd/Ctrl+J anywhere in the window) opens a small chat
+     panel next to him (ui/static/orb_chat.js, in the Orb's own view); Escape, its x, the shortcut or
+     another click on the Orb closes it. It is NOT a second chat: it shows the last messages of the
+     chat the person is on (#chatScroll: the resume chat, or the assistant) and sends through that
+     chat's own send (composerSend), so a line typed in either shows in both. Its quick replies
+     follow what is happening (ui/static/orb_chat_core.js chips). "Open full chat" goes to that chat
+     (leaving Apply mode for the split). Research (2026-12-02): Intercom's launcher opens on one
+     click; a double click is hidden from people and fires by accident (Baymard: over half of users
+     40+ double-click links) and makes every single click wait; split chat histories annoy people
+     (ChatGPT's companion window); Clippy: never pop up uninvited. So it never opens by itself
+     (miniOpen runs only for the person's own click or keys), and it takes the keyboard only then. */
+  // var: orbSend may run before these lines are reached (hoisted as undefined, never a TDZ error)
+  var MINI = { open: false, at: 0, focus: 0, back: "", seq: 0, keys: new WeakMap() };
+  var MINI_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
+  // a key per chat element that stays with it, so a press on a copy finds its original
+  function miniKey(el) {
+    let k = MINI.keys.get(el);
+    if (!k) { k = "m" + (++MINI.seq); MINI.keys.set(el, k); }
+    return k;
+  }
+  // which chat is on: the assistant, a resume chat, or none yet
+  function miniConvo() {
+    if (AGENT.on) return "assistant";
+    return chat.querySelector(".msg") ? "resume" : "none";
+  }
+  function miniTitle(convo) {
+    if (convo !== "resume") return "";
+    if (LAST_WORK && (LAST_WORK.company || LAST_WORK.role)) return [orbShortCompany(LAST_WORK.company), LAST_WORK.role].filter(Boolean).join(" · ");
+    return (($("#builderRole") || {}).textContent || "").trim();
+  }
+  function miniBusy() { return !!(composerBusy || AGENT.busy || chat.querySelector(".msg.is-working")); }
+  // what is happening now, for the quick replies
+  function miniCtx(convo) {
+    const bar = orbAutofillBar();
+    const text = bar ? (bar.textContent || "") : "";
+    const url = (($("#bbUrl") || {}).value || "").trim();
+    const applyOn = !!(window.Panel && Panel.applyOn && Panel.applyOn());
+    const web = /^https?:\/\//i.test(url) && !/(^|\.)linkedin\.com\//i.test(url.replace(/^https?:\/\//i, ""));
+    return {
+      convo,
+      filling: (ORB.filling || 0) > 0 || orbBarMood() === "working",
+      stop: !!document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop"),
+      needs: !!bar && /\bneeds? you\b|left for you|skipp?ed\b|for you to\b/i.test(text),
+      application: applyOn || (web && (FILL_CTX.id != null || !!LAST_WORK)),
+      job: !!($("#view-jobs") && $("#view-jobs").classList.contains("is-active")
+              && document.querySelector("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open]")),
+    };
+  }
+  function miniPayload() {
+    if (!MINI || !MINI.open) return { open: false, back: MINI ? MINI.back : "" };
+    const C = window.OrbChatCore;
+    const convo = miniConvo();
+    const msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
+    const chips = C ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
+    return {
+      open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
+      labels: { name: OT("orb.name", "Assistant"), full: OT("orbChat.full", "Open full chat"),
+                close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
+                send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
+    };
+  }
+  // Only the person's own click (on the Orb or his bubble) or keys come here.
+  function miniOpen(how, at) {
+    if (!ORB.on) return;
+    MINI.open = true; MINI.back = "";
+    if (at) MINI.at = Date.now();               // from the bubble: at its line
+    MINI.focus = Date.now();                    // they asked for it: the keys go to its box
+    orbApi("/api/orb/event", { kind: "mini_chat", ref: String(how || "click") }).catch(() => {});
+    orbPush();
+  }
+  function miniClose(back) {
+    if (!MINI.open) return;
+    MINI.open = false; MINI.back = back || "";  // back "app": the keys go to the app page, not the site
+    orbPush();
+  }
+  function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
+  function miniEvent(d) {
+    if (d.op === "open") miniOpen(d.how || "bubble", d.at);
+    else if (d.op === "toggle") miniToggle(d.how);
+    else if (d.op === "close") miniClose();
+    else if (!MINI.open) return;
+    else if (d.op === "send") miniSend(String(d.text || ""));
+    else if (d.op === "chip") miniChip(String(d.id || ""), String(d.label || ""));
+    else if (d.op === "btn") miniBtn(d);
+    else if (d.op === "full") miniFull();
+  }
+  function miniSend(text) {
+    const val = String(text || "").trim().slice(0, 2000);
+    if (!val || miniBusy()) return;
+    // no chat yet: the assistant takes it, in the main chat, without leaving the page they are on
+    if (miniConvo() === "none") { resetBuilder(); setAgentMode(true); }
+    composerSend(val);
+  }
+  function miniChip(id, label) {
+    if (id === "pause") {
+      // the run's own Stop, exactly as if it were pressed on the bar (or the Orb's bubble)
+      const stop = document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop");
+      if (stop) stop.click();
+      else { try { window.tailorShell.agentStop(); } catch { /* nothing running */ } }
+    } else if (id === "why") miniWhy(label);
+    else if (id === "cont") miniContinue();
+    else if (id === "tailor") document.querySelector("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open]")?.click();
+    else if (id === "similar") miniSimilar();
+    else miniSend(label);                       // a question: said in the chat like any other
+  }
+  // "Why did you skip that?": answered here from what the fill said (its line and its Details), no AI
+  // call, in the main chat (so in both)
+  function miniWhy(label) {
+    const bar = $("#bbFill");
+    const now = bar && !bar.hidden ? ((bar.querySelector(".bb-fill-text, .bb-tr.is-now") || bar).textContent || "").trim() : "";
+    const box = bar && bar.querySelector(".bb-details-box");
+    const said = box ? (box.textContent || "").trim() : "";
+    bubble("user", esc(label || OT("orbChat.chip.why", "Why did you skip that?")));
+    bubble("agent", esc(OT("orbChat.whyA", "I leave a question for you when your saved answers don't cover it, or when the choice should be yours. Nothing is sent until you press Submit."))
+      + [now, said].filter(Boolean).map((t) => "<br><br>" + esc(t).replace(/\n/g, "<br>")).join(""));
+  }
+  async function miniContinue() {
+    const fh = $("#bbFillHere");
+    const here = (window.Panel && Panel.applyOn && Panel.applyOn()) || (window.Panel && Panel.isOpen("browser"));
+    if (here && fh && !fh.hidden && !fh.disabled) { fh.click(); return; }       // Autofill this page
+    if (await orbBackToApplication()) return;                                   // back to it, as before
+    if (fh && !fh.hidden && !fh.disabled) fh.click();
+  }
+  function miniSimilar() {
+    const t = (document.querySelector("#feedDetail .fd-title") || {}).textContent || "";
+    const q = window.OrbChatCore ? OrbChatCore.similarQuery(t) : t.trim();
+    const sb = $("#jfSearch");
+    if (!q || !sb) return;
+    sb.value = q;
+    sb.dispatchEvent(new Event("input", { bubbles: true }));
+  }
+  // a press on a message's button in the mini chat: the same button in the main chat
+  function miniBtn(d) {
+    const el = [...chat.children].find((x) => MINI.keys.get(x) === String(d.k));
+    if (!el || !window.OrbChatCore) return;
+    const b = OrbChatCore.buttonsOf(el)[Number(d.i)];
+    if (!b || b.disabled) return;
+    if ((b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60) !== String(d.label || "")) return;   // a frame old
+    b.click();
+  }
+  // "Open full chat": the same chat, full size. In Apply mode, Back to the split first.
+  async function miniFull() {
+    const convo = miniConvo();
+    miniClose("app");
+    if (convo === "none") { orbOpenChat({ chat: true }); return; }
+    if (window.Panel && Panel.applyOn && Panel.applyOn()) $("#bbLeave")?.click();
+    if (!$("#view-builder").classList.contains("is-active")) showView("builder");
+    chat.scrollTop = chat.scrollHeight;
+    composerInput.focus();
+  }
+  // Cmd/Ctrl+J on the app page (the Orb's page and the site in the pane send their own)
+  document.addEventListener("keydown", (e) => {
+    if (!ORB.on || !window.OrbChatCore || !OrbChatCore.isToggleKey(e, MINI_MAC)) return;
+    e.preventDefault(); e.stopPropagation();
+    miniToggle("key");
+  }, true);
+  // while it is open, what it shows follows the chat, the page and the fill
+  {
+    const repaint = () => { if (MINI.open) orbPush(); };
+    const mo = new MutationObserver(repaint);
+    mo.observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "disabled"] });
+    for (const v of document.querySelectorAll(".view")) mo.observe(v, { attributes: true, attributeFilter: ["class"] });
+    const fd = $("#feedDetail"), fh = $("#bbFillHere");
+    if (fd) mo.observe(fd, { childList: true });
+    if (fh) mo.observe(fh, { attributes: true, attributeFilter: ["hidden", "disabled"] });
   }
 
   async function orbStart() {

@@ -1,0 +1,89 @@
+/* The Orb's mini chat (2026-12-02, owner approved): a compact floating panel next to the Orb, in the
+   Orb's own transparent view (ui/static/orb_chat.js). The app's own tokens (styles.css is loaded on
+   the Orb's page with the app's theme), so it reads as a piece of the app: a card on the surface
+   colour, a hairline border, the one near-white primary (Send). The Orb's violet stays the Orb's: his
+   status row (the bubble folded in) and the box's focus ring. */
+
+/* the panel and the bubble are one thing: while the panel is open, the bubble is its last row */
+.orb-root.chat-open #orbBubble, .orb-root.chat-open .orb-badge { display: none !important; }
+
+.orb-chat { box-sizing: border-box; width: 340px; margin: 14px 14px 0; display: flex; flex-direction: column;
+  background: var(--surface); color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 14px;
+  box-shadow: var(--shadow-md); font: 13px/1.45 var(--sans, system-ui); user-select: text; -webkit-user-select: text;
+  overflow: hidden; --oc-room: 900px; animation: oc-in 160ms cubic-bezier(.2, .8, .2, 1); }
+.orb-chat[hidden], .orb-chat [hidden] { display: none !important; }
+.orb-root[data-vert="down"] .orb-chat { margin: 0 14px 14px; }
+@keyframes oc-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* the header: his face, his name (one line), the chat it is, Open full chat, close */
+.oc-head { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 12px; border-bottom: 1px solid var(--border); }
+.oc-av { flex: none; position: relative; width: 30px; height: 30px; border-radius: 50%; overflow: hidden;
+  background: color-mix(in srgb, #7957FC 16%, transparent); }
+/* the rest still's frame is 778x740 with his ball about 316 px across: this crops to the ball */
+.oc-av img { position: absolute; left: -22px; top: -20px; width: 74px; height: 70px; pointer-events: none; }
+.oc-who { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.oc-name { color: var(--ink); font-weight: 650; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-sub { color: var(--muted); font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-full { flex: none; border: 0; background: none; color: var(--muted); font: 500 12px/1 var(--sans, system-ui);
+  padding: 7px 7px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+.oc-full:hover { color: var(--ink); background: var(--surface-2); }
+.oc-x { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--muted); cursor: pointer; }
+.oc-x svg { width: 14px; height: 14px; }
+.oc-x:hover { color: var(--ink); background: var(--surface-2); }
+
+/* the messages: the same chat as the main one, the newest at the bottom */
+.oc-list { list-style: none; margin: 0; padding: 12px 12px 4px; display: flex; flex-direction: column; gap: 10px;
+  overflow-y: auto; overscroll-behavior: contain; min-height: 0;
+  max-height: max(96px, min(300px, calc(var(--oc-room) - 400px)));
+  /* a message scrolled under the header fades out instead of being cut by a hard edge */
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+.oc-msg { min-width: 0; }
+.oc-text { white-space: pre-line; overflow-wrap: anywhere; }
+.oc-msg.is-user { align-self: flex-end; max-width: 85%; }
+.oc-msg.is-user .oc-text { padding: 7px 11px; border-radius: 14px; border-top-right-radius: 4px;
+  background: var(--accent); color: var(--accent-ink); }
+.oc-msg.is-agent { color: var(--ink-2); }
+.oc-msg.is-working { color: var(--muted); }
+.oc-spin { display: inline-block; width: 11px; height: 11px; margin-right: 7px; vertical-align: -1px; border-radius: 50%;
+  border: 1.6px solid var(--border-strong); border-top-color: var(--ink-2); animation: oc-spin 800ms linear infinite; }
+@keyframes oc-spin { to { transform: rotate(360deg); } }
+.oc-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.oc-btn { border: 1px solid var(--border-strong); border-radius: 7px; background: transparent; color: var(--ink);
+  padding: 4px 10px; font: 500 12px/1.3 var(--sans, system-ui); cursor: pointer; }
+.oc-btn:hover { background: var(--surface-2); }
+.oc-btn.is-primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+
+/* his status line, folded in: the bubble's violet row with the same words and buttons */
+.orb-chat .oc-status.orb-bubble { width: auto; max-width: none; margin: 2px 0 0; box-shadow: none; animation: none; }
+.orb-chat .oc-status.orb-bubble::after { display: none; }
+.orb-chat .oc-status.is-flash { animation: oc-flash 900ms ease-out 1; }
+@keyframes oc-flash { 0% { box-shadow: 0 0 0 0 rgba(121, 87, 252, .55); } 100% { box-shadow: 0 0 0 8px rgba(121, 87, 252, 0); } }
+
+/* the quick replies: what is happening now */
+.oc-chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 0; }
+.oc-chip { border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); color: var(--ink-2);
+  padding: 5px 10px; font: 500 11.5px/1.2 var(--sans, system-ui); white-space: nowrap; cursor: pointer; }
+.oc-chip:hover { color: var(--ink); border-color: var(--muted); }
+
+/* Ask anything */
+.oc-ask { display: flex; align-items: center; gap: 6px; margin: 10px; padding: 4px 4px 4px 12px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: var(--surface-2); }
+.oc-ask:focus-within { border-color: #7957FC; }
+.oc-in { flex: 1 1 auto; min-width: 0; height: 28px; padding: 0; border: 0; outline: none; background: transparent;
+  color: var(--ink); font: 13px/1.4 var(--sans, system-ui); }
+.oc-in::placeholder { color: var(--muted); }
+.oc-send { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: var(--accent); color: var(--accent-ink); cursor: pointer; }
+.oc-send svg { width: 14px; height: 14px; }
+.oc-send:disabled { opacity: .4; cursor: default; }
+.orb-chat button:focus-visible { outline: 2px solid #7957FC; outline-offset: 1px; }
+
+/* no room without covering the form: one line, the latest words */
+.orb-chat.is-compact { width: 320px; }
+.oc-line { display: flex; align-items: center; gap: 6px; padding: 5px 5px 5px 12px; }
+.oc-line-t { flex: 1 1 auto; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: reduce) {
+  .orb-chat, .oc-spin, .orb-chat .oc-status.is-flash { animation: none !important; }
+}

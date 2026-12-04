@@ -247,6 +247,7 @@ function ensurePane() {
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
+  orbChatKeys(wc);                          // Cmd/Ctrl+J on the site opens the Orb's mini chat
   // A window the site opens (popup_policy.js, 2026-11-26): only http(s) is followed. Over an
   // application the person is filling (Dropbox, Google Drive, "Apply with ..."), it opens as a
   // small window of its own so the half-filled form stays in the pane; a window the app's own
@@ -553,6 +554,7 @@ async function createWindow() {
     },
   });
   win.setMenuBarVisibility(false);
+  orbChatKeys(win.webContents);             // where the keys were, for the Orb's mini chat to give back
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
 
@@ -1929,11 +1931,29 @@ const guided = require("./guided");
 // the one shared signal (applied_watch.js onSubmitted). The engine keeps only the background
 // questions among them, as the person's own answers (autoapply/legalai.py). Never a guess.
 const _snapshots = new Map();            // webContents id -> { at, url, items }
+// (2026-12-02) Learn from your answers (learn_answers.js): what the person answers on the page is
+// saved when they move on, silently (the owner: learning and reuse are never announced).
+let _learnRecord = null;
+const learner = require("./learn_answers").create({
+  post: (path, body) => postApp(path, body),
+  recordId: () => _learnRecord,
+});
+// while the app itself fills (a fill, the agent's finish) the page notes nothing
+function holdLearn(wc) {
+  return wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.learnHold && window.TailorAutofill.learnHold(true)", true).catch(() => null);
+}
+function armLearn(wc, recordId) {
+  _learnRecord = recordId == null ? null : recordId;
+  watchSnapshots(wc);                    // its console lines reach learner.onConsole
+  learner.watch(wc);
+  wc.executeJavaScript(require("./learn_answers").ARM_JS, true).catch(() => null);
+}
 function watchSnapshots(wc) {
   if (!wc || wc.__sjSnapWatch) return;
   wc.__sjSnapWatch = true;
   wc.on("console-message", (...args) => {
     const msg = typeof args[0] === "object" && args[0] && "message" in args[0] ? args[0].message : args[2];
+    if (learner.onConsole(wc, msg)) return;
     if (typeof msg === "string" && msg.startsWith("__sj_needs__")) {
       // the item that needs the person now (autofill_core tellNeeds): the bar names the same one
       try { const d = JSON.parse(msg.slice("__sj_needs__".length)); sayNeeds(wc, d); } catch (e) { /* not ours */ }
@@ -1972,6 +1992,7 @@ async function runAutoApplyOnPane(recordId, opts) {
                          message: "The page has no size yet (" + vp.width + " wide)." };
     await wc.insertCSS(FILLED_CSS);
     await wc.executeJavaScript(autofillCore(), true);
+    await holdLearn(wc);
     const pointer = !!opts.pointer && !opts.quietPane && await pointerOn(wc);
     const page = opts.page || pageNumberFor(wc, recordId, await mainSignature(wc));
     const blocker = await wc.executeJavaScript("window.TailorAutofill.pageBlocker()", true);
@@ -1984,13 +2005,15 @@ async function runAutoApplyOnPane(recordId, opts) {
         await afterSavedSignin(wc);
         return runAutoApplyOnPane(recordId, Object.assign({}, opts, { signedIn: true, page: 0 }));
       }
+      const signinLine = si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : "";
       sendProgress({ record_id: recordId || null, page, wall: "auth", filled: 0, left: [],
-                     message: si ? signinAuto.failLine(si.site || companyNow() || si.host, si.why) : wallMessage(page), signin_failed: !!si });
+                     message: signinLine || wallMessage(page), signin_failed: !!si });
       if (!opts.fromWatch) {
         armPageWatch(wc, recordId, page - 1, await mainSignature(wc));
         if (_pageWatch) _pageWatch.wallSaid = true;      // already said above
       }
-      return { ok: false, reason: "blocked", blocker, page };
+      // (2026-12-02) the saved sign-in did not get through: its line is the run's ONE end line
+      return Object.assign({ ok: false, reason: "blocked", blocker, page }, signinLine ? { signin_line: signinLine } : {});
     }
     // A job description page is not a form: its only boxes are the site's own job search,
     // and a fill once typed the person's city into Amazon's. Checked on the first page only
@@ -2332,6 +2355,8 @@ async function runAutoApplyOnPane(recordId, opts) {
     return { ok: false, reason: "inject-failed" };
   } finally {
     if (fr) fr.close();
+    // (2026-12-02) the page is the person's now: what they answer on it is learned
+    if (!wc.isDestroyed()) armLearn(wc, recordId);
   }
 }
 
@@ -2642,13 +2667,23 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   _fillBusy++;                       // the agent's own navigations never let the application go
   return finishAndEnd(opts || {}, report).finally(() => { _fillBusy--; });
 });
+let _agentSigninFailAt = 0;
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
   if (report && report.reason === "superseded") return report;       // a newer fill has the page
+  // (2026-12-02, live on U.S. Bank) the saved sign-in did not get through: the page is still the
+  // sign-in form, so no "Filled 1. Check it, then submit" end (the email box counted as filled) and
+  // no second line under it: the one line from the sign-in says what to do
+  if (report && report.reason === "blocked" && report.signin_line) return report;
   const t0 = Date.now();
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   if (r && r.reason === "page-gone") return r;
+  // the same when the finishing agent's saved sign-in did not get through: its line, not the
+  // sign-in form's own boxes as "One for you: Email Address"
+  if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message && _agentSigninFailAt >= t0) {
+    return Object.assign({}, r, { ok: false, reason: "blocked", blocker: "auth", signin_line: r.agent.message });
+  }
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
   // the pages the agent reached are this application's too
   if (wc && o.recordId != null && r && r.agent) noteFilled(o.recordId, wc.getURL() || "", true);
@@ -2875,6 +2910,7 @@ async function finishAfterAutofill(o, r) {
   }
   _finishMsg.delete(String(o.recordId));
   let res = null;
+  await holdLearn(wc);
   const work = watchWork(wc, o.recordId, "agent");
   try {
     res = await agent.run(o.recordId, {
@@ -2887,6 +2923,7 @@ async function finishAfterAutofill(o, r) {
   } finally {
     work.stop();
     await postApp("/api/autoapply/finish/end", {});
+    if (!wc.isDestroyed()) armLearn(wc, o.recordId);
   }
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
@@ -3057,6 +3094,7 @@ const agent = createAgent({
   savedSignin: async (wc, url) => {
     const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
     if (r && r.ok) await afterSavedSignin(wc && wc.__real ? wc.__real : wc);
+    if (r && !r.ok) _agentSigninFailAt = Date.now();     // the run ends on the sign-in's line (finishAndEnd)
     return r;
   },
 });
@@ -3210,7 +3248,7 @@ let orb = null;
 function ensureOrb() {
   if (!orb && win && !win.isDestroyed()) {
     orb = orbView.createOrb({ win, WebContentsView, server: SERVER, preload: path.join(__dirname, "orb_preload.js"),
-                              readPrefs, writePrefs,
+                              readPrefs, writePrefs, focusBack: orbFocusBack,
                               onReady: () => { if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "ready" }); } });
     orbIdleWatch();
     orbCursorTick();
@@ -3272,6 +3310,48 @@ ipcMain.on("orb:drag", (e, d) => { if (fromOrb(e)) orb.drag(d && d.dx, d && d.dy
 ipcMain.on("orb:drag-end", (e) => { if (fromOrb(e)) orb.dragEnd(); });
 ipcMain.on("orb:move", (e, d) => { if (fromOrb(e)) orb.move(d && d.dx, d && d.dy); });
 ipcMain.on("orb:reset", (e) => { if (fromOrb(e)) orb.reset(); });
+// ---- (2026-12-02, owner approved) the Orb's mini chat (ui/static/orb_chat.js). It lives in the Orb's
+// view. Cmd/Ctrl+J opens or closes it from anywhere in the window: the app page and the Orb's page
+// listen themselves; the site in the pane is told here (before the site sees the key). Closing it
+// gives the keys back to where they were (the site or the app), never to somewhere new.
+let _orbKeysAt = null;                   // the window's page or the site: whichever had the keys last
+function orbFocusBack(toApp) {
+  const app = win && !win.isDestroyed() ? win.webContents : null;
+  const wc = !toApp && _orbKeysAt && !_orbKeysAt.isDestroyed() ? _orbKeysAt : app;
+  try { if (wc) wc.focus(); } catch (e) { /* gone */ }
+}
+function orbChatKeys(wc) {
+  if (!wc) return;
+  wc.on("focus", () => { _orbKeysAt = wc; });
+  if (wc === (win && win.webContents)) return;     // the app page listens itself (app.js)
+  wc.on("before-input-event", (event, input) => {
+    if (!orb || !orbView.isChatKey(input, process.platform)) return;
+    event.preventDefault();
+    if (win && !win.isDestroyed()) win.webContents.send("orb:event", { kind: "chat", op: "toggle", how: "key" });
+  });
+}
+// A press (or a wheel turn) on the Orb view's clear part goes to what is under it: the site in the pane
+// where the pane is, else the app page. The view is a rectangle around the ball and its panel, so
+// without this a panel beside a narrow ball would leave a dead patch on the site.
+ipcMain.on("orb:through", (e, d) => {
+  if (!fromOrb(e) || !d || !win || win.isDestroyed()) return;
+  const p = orb.windowPoint({ x: Number(d.x), y: Number(d.y) });
+  if (!p) return;
+  let wc = win.webContents, ox = 0, oy = 0;
+  if (pane && !paneQuiet && !pane.webContents.isDestroyed()) {
+    const b = pane.getBounds();
+    if (b.width > 0 && p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height) { wc = pane.webContents; ox = b.x; oy = b.y; }
+  }
+  const x = p.x - ox, y = p.y - oy;
+  try {
+    if (d.type === "wheel") {
+      wc.sendInputEvent({ type: "mouseWheel", x, y, deltaX: -Number(d.dx || 0), deltaY: -Number(d.dy || 0), canScroll: true });
+    } else if (d.type === "down" || d.type === "up") {
+      if (d.type === "down") wc.focus();
+      wc.sendInputEvent({ type: d.type === "down" ? "mouseDown" : "mouseUp", x, y, button: "left", clickCount: 1 });
+    }
+  } catch (err) { /* gone */ }
+});
 ipcMain.on("orb:event", (e, data) => {
   if (!fromOrb(e) || !win || win.isDestroyed()) return;
   try { win.webContents.send("orb:event", JSON.parse(JSON.stringify(data || {}))); } catch (err) { /* not plain data */ }
