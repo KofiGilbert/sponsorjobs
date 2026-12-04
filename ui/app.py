@@ -8036,6 +8036,21 @@ def _recall_ctx(company: str = "", data: dict | None = None) -> dict:
     return out
 
 
+def _applied_employers() -> tuple:
+    """(2026-12-02) The employers the person has applications for (their records' company names):
+    a saved answer to a question naming one of them answers the same question about another
+    (autoapply/planner.py generalized)."""
+    try:
+        recs = _records()
+        try:
+            rows = recs._conn.execute("SELECT company FROM cv_record WHERE company<>'' GROUP BY company ORDER BY MAX(id) DESC LIMIT 400").fetchall()
+        finally:
+            recs.close()
+        return tuple(dict.fromkeys(str(r[0]).strip() for r in rows if str(r[0] or "").strip()))
+    except Exception:          # noqa: BLE001 - this employer only then
+        return ()
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8048,7 +8063,7 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company)
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -8153,11 +8168,17 @@ def _answers_payload(query: str = "", view: str = "") -> dict:
         from applicant import keys as _K
         from applicant import page as _P
         from applicant.store import STORE_ANSWERS
+        from applicant import learned as _L
         st = _brain()
         rows = _P.one_question(rows)
         for r in rows:
-            m = _P.meta(_P.newest(st, _K.fact_key(r["key"]), "", stores=(STORE_ANSWERS,)))
+            f = _P.newest(st, _K.fact_key(r["key"]), "", stores=(STORE_ANSWERS,))
+            m = _P.meta(f)
             r.update({"from": m["source"], "when": m["when"]})
+            # (2026-12-02) learned on a form: where, and how many earlier answers it replaced
+            lr = _L.parse_ref(f["source_ref"]) if f is not None else None
+            if lr is not None:
+                r.update({"learned": True, "site": lr["site"], "earlier": len(_L.history(st, r["key"]))})
         lib = _answer_lib()
         try:
             total = len(_P.one_question(lib.list()))
@@ -8218,6 +8239,48 @@ def answers_save():
     if row is None:
         return jsonify({"error": "That question can't be saved for reuse."}), 400
     return jsonify({"ok": True, "answer": row})
+
+
+@app.post("/api/answers/learn")
+@_guard
+def answers_learn():
+    """(2026-12-02, learn from your answers) What the person answered or changed on an application
+    page Autofill worked on, sent by the shell when they moved on (the site's Next or Submit, or the
+    page changed): {url, step, record_id, items: [{question, kind, options, value, was}]}. Each is
+    saved in the answer library as their own answer, learned on that site (applicant/learned.py),
+    and reused on any later form that asks the same, in any words. Returns {ok, learned: n,
+    sensitive: n} (counts only; nothing is announced, the owner 2026-12-02). Never a password, a code, a card
+    or an id number; never logged, never sent to a model (a choice question's topic is read from
+    the question and its options only)."""
+    from applicant import learned as _L
+    from autoapply import legalai
+    b = request.json or {}
+    items = [it for it in (b.get("items") or [])[:_L.MAX_ITEMS] if isinstance(it, dict)]
+    if not items:
+        return jsonify({"ok": True, "learned": 0, "sensitive": 0})
+    company = ""
+    if b.get("record_id") not in (None, ""):
+        try:
+            rec = _get_record(b.get("record_id"))
+        except Exception:      # noqa: BLE001 - no record: no company words to keep out
+            rec = None
+        company = str((rec or {}).get("company") or "")
+    lib = _answer_lib()
+    try:
+        if hasattr(lib, "via"):
+            lib.via = _L.VIA
+        got = _L.learn(lib, items, url=str(b.get("url") or ""), step=str(b.get("step") or ""), company=company,
+                       topic_of=legalai.topic, background_ask=bool(_prefs().get("bg_always_ask")))
+    finally:
+        lib.close()
+    st = _brain()
+    if st is not None and got:
+        try:
+            st.log("answers_learned", n=len(got), corrections=sum(1 for g in got if g["correction"]))
+        except Exception:      # noqa: BLE001 - the count is a convenience
+            pass
+    return jsonify({"ok": True, "learned": len(got), "sensitive": sum(1 for g in got if g["sensitive"]),
+                    "corrections": sum(1 for g in got if g["correction"])})
 
 
 @app.post("/api/answers/delete")
@@ -16408,6 +16471,7 @@ def autoapply_plan():
                            applicant=applicant, resume_path=resume, job_country=_job_country(data),
                            company=company, eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **_recall_ctx(company, data))
+        ctx.employers = _applied_employers()
         res = plan_known(fields, ctx)
         open_ = res.left + [f for f in res.rest if (f.type or "").lower() != "file"]
         if open_ and ctx.per_company:
@@ -16760,6 +16824,7 @@ def _known_answers_for(labels: list, rec, data: dict, applicant: dict, origins: 
                            job_country=_job_country(data or {}), company=company,
                            eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **recall)
+        ctx.employers = _applied_employers()
         if recall:
             # (Phase 4) new wordings: the cached mapping (or one call for the page)
             mapped, confirm, none = _label_maps([{"label": lab} for lab in labels], company, lib)

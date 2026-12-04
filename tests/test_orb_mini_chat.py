@@ -1,0 +1,122 @@
+"""(2026-12-02, owner approved) The Orb's mini chat: one click on the Orb opens a small chat panel next
+to him, the SAME conversation as the main chat. The behaviour runs under node and a headless Chromium
+(tests/js/test_orb_chat.js); here, that it passes and that the app page and the shell are wired the
+way the design says: the panel shows and sends through the main chat, it never opens by itself, no
+double click anywhere, Cmd/Ctrl+J from the site, "Hide the assistant" in the Orb's menu."""
+import json
+import pathlib
+import re
+import shutil
+import subprocess
+
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+APP = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+ORB = (ROOT / "ui" / "static" / "orb.js").read_text(encoding="utf-8")
+MAIN = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+VIEW = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
+HTML = (ROOT / "ui" / "templates" / "orb.html").read_text(encoding="utf-8")
+INDEX = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+
+
+def _fn(src, name):
+    """The body of `function name(...) {...}` (or `async function`), by brace counting."""
+    m = re.search(r"(?:async\s+)?function\s+" + re.escape(name) + r"\s*\([^)]*\)\s*\{", src)
+    assert m, name
+    i, depth = m.end(), 1
+    while depth:
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+    return src[m.start():i]
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="needs node")
+def test_the_mini_chat_node_and_page_suite():
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_orb_chat.js")], capture_output=True, text=True, timeout=300)
+    summary = (out.stdout.strip().splitlines() or [""])[-1]
+    assert out.returncode == 0, out.stdout[-4000:] + out.stderr[-2000:]
+    assert summary.endswith(", 0 failed") and not summary.startswith("0 passed"), summary
+
+
+def test_one_click_opens_it_and_there_is_no_double_click():
+    click = ORB[ORB.index('ball.addEventListener("click"'):ORB.index('ball.addEventListener("keydown"')]
+    assert "if (e.detail >= 2) return;" in click
+    assert "setTimeout" not in click and "S.reset()" not in click, "no delay and no reset on a double click"
+    assert "clickTimer" not in ORB
+    # "Put back in the corner" moved to the Orb's menu
+    assert 'id="orbReset"' in HTML and "S.reset(); S.event({ kind: \"reset\" })" in ORB
+    # the app: the Orb's open toggles the mini chat
+    handler = APP[APP.index("window.tailorShell.onOrbEvent((d) => {"):]
+    assert 'if (d.kind === "open") {' in handler and "miniToggle(d.how);" in handler[:handler.index('d.kind === "act"')]
+    assert 'd.kind === "chat"' in handler and "miniEvent(d);" in handler
+
+
+def test_it_never_opens_by_itself():
+    # MINI.open turns true in one place, and only the person's click or keys reach it
+    assert len(re.findall(r"MINI\.open\s*=\s*true", APP)) == 1 and "MINI.open = true" in _fn(APP, "miniOpen")
+    callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
+    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent")}
+    defn = APP.index("function miniOpen(")
+    for at in callers:
+        if at == defn + len("function "):
+            continue
+        assert any(APP.find(b) <= at < APP.find(b) + len(b) for b in bodies.values()), APP[at - 80:at + 40]
+    toggles = [m.start() for m in re.finditer(r"\bminiToggle\(", APP)]
+    for at in toggles:
+        ctx = APP[max(0, at - 400):at]
+        assert ("function miniToggle" in APP[at - 9:at + 12] or 'd.kind === "open"' in ctx or "isToggleKey" in ctx
+                or "function miniEvent" in ctx), APP[at - 120:at + 30]
+    for name in ("orbShowNudge", "orbPoll", "orbSend", "orbApplyConfig", "orbStart"):
+        assert "miniOpen(" not in _fn(APP, name) and "miniToggle(" not in _fn(APP, name), name
+    # the keys move only on the person's ask (a new focus token from miniOpen), never with new messages
+    assert "MINI.focus = Date.now();" in _fn(APP, "miniOpen")
+    assert len(re.findall(r"MINI\.focus\s*=", APP)) == 1
+    assert "c.focus && c.focus !== chat.focus" in VIEW
+
+
+def test_it_is_the_same_chat_as_the_main_one():
+    payload = _fn(APP, "miniPayload")
+    assert "C.messages([...chat.children], miniKey)" in payload, "the main chat's own messages"
+    assert "composerSend(val);" in _fn(APP, "miniSend"), "sent through the main chat's own send"
+    submit = APP[APP.index('$("#composer").addEventListener("submit"'):]
+    assert "composerSend(val);" in submit[:400], "the composer sends through the same function"
+    assert "chat: miniPayload()," in _fn(APP, "orbSend")
+    # a press on a copied button presses the original, checked by its words
+    btn = _fn(APP, "miniBtn")
+    assert "OrbChatCore.buttonsOf(el)" in btn and "b.click();" in btn and 'String(d.label || "")' in btn
+    # Open full chat: Back out of Apply mode to the split, then the chat
+    full = _fn(APP, "miniFull")
+    assert '$("#bbLeave")?.click()' in full and 'showView("builder")' in full and 'miniClose("app")' in full
+    assert INDEX.index("orb_chat_core.js") < INDEX.index("filename='app.js'")
+
+
+def test_the_chips_call_the_existing_actions():
+    chip = _fn(APP, "miniChip")
+    assert '"#bbFill .bb-stop, #bbFill .bb-tr-stop"' in chip and "agentStop()" in chip, "Pause = the run's own Stop"
+    assert "[data-fd-tailor], #feedDetail [data-fd-open]" in chip, "Tailor for this job = the job page's own button"
+    assert "orbBackToApplication()" in _fn(APP, "miniContinue") and '$("#bbFillHere")' in _fn(APP, "miniContinue")
+    assert '$("#jfSearch")' in _fn(APP, "miniSimilar")
+    assert '.bb-details-box' in _fn(APP, "miniWhy")
+
+
+def test_shortcut_and_clicks_beside_it_in_the_shell():
+    assert "orbChatKeys(wc);" in MAIN and "orbChatKeys(win.webContents);" in MAIN
+    keys = _fn(MAIN, "orbChatKeys")
+    assert 'before-input-event' in keys and "orbView.isChatKey(input, process.platform)" in keys
+    assert '{ kind: "chat", op: "toggle", how: "key" }' in keys
+    assert 'ipcMain.on("orb:through"' in MAIN and 'sendInputEvent({ type: "mouseWheel"' in MAIN
+    assert 'through: (d) => ipcRenderer.send("orb:through", d)' in (ROOT / "shell-electron" / "orb_preload.js").read_text()
+    assert "focusBack: orbFocusBack" in MAIN
+
+
+def test_hide_the_assistant_and_every_new_string_in_every_language():
+    en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
+    assert en["orb.off"] == "Hide the assistant" and en["orb.reset"] == "Put back in the corner"
+    keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
+    assert keys >= {"orbChat.full", "orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
+                    "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar"}
+    for code in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
+        missing = sorted(k for k in keys | {"orb.reset"} if not str(d.get(k, "")).strip())
+        assert not missing, (code, missing)

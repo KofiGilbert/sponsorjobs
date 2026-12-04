@@ -756,6 +756,7 @@ function qsaSafe(sel, root) {
   }
   function markFilled(el, from) {
     _gen++; tick(1);                         // the form changed; one more field done
+    learnNoteApp(el);                        // (2026-12-02) the app's own value: never learned
     pointTo(el);
     el.classList.add("tailor-filled");
     setTimeout(() => el.classList.remove("tailor-filled"), 2500);
@@ -7847,6 +7848,285 @@ function qsaSafe(sel, root) {
     return true;
   }
 
+  // ---- (2026-12-02, the owner) Learn from your answers -------------------------------------------
+  // "For questions we never anticipated on job boards we never visited before, the orb will keep
+  // learning my responses so that asking me repetitive questions keeps getting less and less."
+  // While Autofill is on a page, every field the PERSON answers or changes (one handed to them, an
+  // empty one, or one the app filled that they corrected) is noted on change or when they leave it,
+  // never per keystroke: the question, the kind of field, the choices shown, the value, and (a
+  // correction) what the app had put there. A field counts as theirs only after a real (trusted)
+  // press, click or key on it, and only when what it holds now differs from what it held at that
+  // first touch and from what the app itself filled: the app's own typing and picks set the
+  // baseline (learnNoteApp from markFilled), so they are never learned. When the person moves on
+  // (the site's Next, Save and Continue or Submit, or the page changes) the answers go to the shell
+  // as one console line only it reads ("__sj_learn__"), which saves them in the answer library
+  // (/api/answers/learn). Never a password, a verification or one-time code, a card number or
+  // security code, a government id, or a file. Mirrored in applicant/learned.py NEVER.
+  const LEARN_NEVER = /pass ?word|passcode|pass ?phrase|\bpin\b|verification|verify|one[- ]?time|\botp\b|security code|confirmation code|access code|sms code|\bcode sent\b|captcha|card ?number|credit card|debit card|\bcvv\b|\bcvc\b|\bcsc\b|expiry|expiration date|\biban\b|routing number|account number|sort code|social security|\bssn\b|\bsin\b|social insurance|national insurance|\bnino?\b|national id|national identity|government[- ]issued|government id|passport|driver'?s? licen[cs]e (number|no|#)|licen[cs]e number|tax (id|identification|number|file number)|\btin\b|\bitin\b|\bein\b|\bnric\b|\bcurp\b|\baadhaa?r\b|\bpan (card|number)\b|identity (card|document) number|id number/i;
+  const LEARN_NEVER_AC = /one-time-code|cc-|password|webauthn/i;
+  const LEARN_NEXT_RE = /^(next|next step|next page|continue|save (and|&) continue|save (and|&) next|save (and|&) proceed|proceed|review|review (and|&) submit|save|done)\b/i;
+  const _learnUnits = new Map();         // unit key -> { key, el, kind, base, app, options, at }
+  const _learnUnitOf = new WeakMap();    // a control -> its unit key
+  let _learnSeq = 0, _learnLastCombo = null, _learnTimer = null;
+  function learnUnit(target) {
+    const t = target && target.nodeType === 1 ? target : (target && target.parentElement) || null;
+    if (!t || !t.closest) return null;
+    let el = t.closest("input, select, textarea, [role='combobox'], [role='radio'], [role='checkbox'], [role='switch'], [data-uxi-widget-type='selectinput']");
+    if (!el) {
+      // a press on a list's own box (react-select's control around its search input): its one list
+      for (let n = t, i = 0; n && n.nodeType === 1 && i < 4 && !el; n = n.parentElement, i++) {
+        const c = qsaSafe(COMBO_SEL, n);
+        if (c.length > 1) break;
+        if (c.length === 1) el = c[0];
+      }
+    }
+    if (!el) return null;
+    if (inPopupList(el)) return null;            // a choice inside an open list: its box is the unit
+    let kind, rep = el;
+    const tg = tagOf(el), type = String(el.type || "").toLowerCase();
+    // (2026-12-03, Capital One / Gartner / Mass General Brigham on Workday: none of the person's answers
+    // to a select button ("Select One" -> "Yes") were learned: a button was refused as a button) a
+    // Workday select button is a list: its answer is the words it shows
+    if (learnListButton(el)) {
+      kind = "listbutton";
+    } else if (tg === "INPUT" && type === "radio") {
+      const root = rootOf(el);
+      const peers = el.name ? qsaSafe("input[type='radio']", root).filter((r) => r.name === el.name) : [el];
+      rep = peers[0] || el; kind = "radio";
+    } else if (tg === "INPUT" && type === "checkbox") {
+      const peers = checkboxGroup(el);
+      rep = peers.length > 1 ? peers[0] : el; kind = peers.length > 1 ? "checkboxes" : "checkbox";
+    } else if (el.getAttribute("role") === "radio") {
+      rep = el.closest("[role='radiogroup']") || el.parentElement || el; kind = "aria-radio";
+    } else if (/^(checkbox|switch)$/.test(el.getAttribute("role") || "")) {
+      kind = "checkbox";
+    } else if (isWidgetInput(el) || el.getAttribute("role") === "combobox") {
+      kind = "combobox";
+    } else if (tg === "SELECT") kind = "select";
+    else if (tg === "TEXTAREA") kind = "textarea";
+    else kind = type || "text";
+    let key = _learnUnitOf.get(rep);
+    if (!key) { key = "u" + (++_learnSeq); _learnUnitOf.set(rep, key); }
+    return { key, el: rep, kind, control: el };
+  }
+  function learnListButton(el) {
+    return !!el && tagOf(el) === "BUTTON" && /listbox/i.test(el.getAttribute("aria-haspopup") || "");
+  }
+  // a select button's answer: the words it shows, never its placeholder ("Select One")
+  function learnButtonWords(el) {
+    const t = cleanText(String(el.innerText || el.textContent || "").replace(/\s+/g, " "));
+    return !t || isPlaceholderText(t) || /^select( one)?$/i.test(t) ? "" : t;
+  }
+  function learnValue(u) {
+    const el = u.el;
+    try {
+      if (u.kind === "listbutton") return learnButtonWords(el);
+      if (u.kind === "radio") {
+        const root = rootOf(el);
+        const on = (el.name ? qsaSafe("input[type='radio']", root).filter((r) => r.name === el.name) : [el]).find((r) => r.checked);
+        return on ? cleanText(radioOptionText(on) || "") : "";
+      }
+      if (u.kind === "aria-radio") {
+        const on = qsaSafe("[role='radio'], button[aria-pressed]", el).find(isOn);
+        return on ? rawText(on) : "";
+      }
+      if (u.kind === "checkboxes") {
+        return checkboxGroup(el).filter((c) => c.checked).map((c) => {
+          const lab = checkboxLabel(c, rawLabel(c));
+          return cleanText(lab.includes(": ") ? lab.slice(lab.lastIndexOf(": ") + 2) : lab);
+        }).filter(Boolean).join(", ");
+      }
+      if (u.kind === "checkbox") {
+        const on = tagOf(el) === "INPUT" ? el.checked : el.getAttribute("aria-checked") === "true";
+        return on ? "Yes" : "";
+      }
+      if (u.kind === "select") {
+        const o = el.options[el.selectedIndex];
+        const t = o ? cleanText(o.textContent || o.value || "") : "";
+        return !o || o.value === "" || isPlaceholderText(t) ? "" : t;
+      }
+      if (u.kind === "combobox") {
+        const v = shownChoice(el) || comboValue(el) || chosenPills(el).join(", ");
+        return isPlaceholderText(v) ? "" : cleanText(v);
+      }
+      return String(el.value || "").trim();
+    } catch (e) { return ""; }
+  }
+  function learnQuestion(u) {
+    const el = u.el;
+    let q = "";
+    try {
+      if (u.kind === "radio" || u.kind === "checkboxes") q = groupQuestionText(el);
+      else if (u.kind === "aria-radio") q = widgetQuestion(el);
+      else if (u.kind === "combobox") q = widgetLabel(el);
+      else if (u.kind === "listbutton") {
+        // its field's own label (Workday: the formField's label; the button's aria-label holds its value too)
+        const box = el.closest("[data-automation-id^='formField']") || el.parentElement;
+        const lab = box ? box.querySelector("label, legend, [data-automation-id='promptLabel'], [id$='-label']") : null;
+        q = (lab && (lab.innerText || lab.textContent)) || rawLabel(el) || String(el.getAttribute("aria-label") || "").split(/\s+select one\b|\s+required\b/i)[0];
+      }
+      else q = cleanLabel(rawLabel(el) || el.getAttribute("aria-label") || "");
+    } catch (e) { q = ""; }
+    return cleanText(cleanLabel(q)).replace(/[\s*✱:]+$/, "").slice(0, 300);
+  }
+  function learnOptions(u) {
+    const el = u.el;
+    try {
+      if (u.kind === "select") return [...el.options].map((o) => cleanText(o.textContent || o.value)).filter((t) => t && !isPlaceholderText(t)).slice(0, 40);
+      if (u.kind === "radio") return qsaSafe("input[type='radio']", rootOf(el)).filter((r) => el.name ? r.name === el.name : r === el).map((r) => cleanText(radioOptionText(r))).filter(Boolean).slice(0, 40);
+      if (u.kind === "aria-radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).map(rawText).filter(Boolean).slice(0, 40);
+      if (u.kind === "checkboxes") return checkboxGroup(el).map((c) => { const l = checkboxLabel(c, rawLabel(c)); return cleanText(l.includes(": ") ? l.slice(l.lastIndexOf(": ") + 2) : l); }).filter(Boolean).slice(0, 40);
+      if (u.kind === "listbutton") {
+        // its own list (aria-controls) while it is open; else what was seen open before
+        const id = el.getAttribute("aria-controls");
+        const list = id ? (el.getRootNode && el.getRootNode().getElementById ? el.getRootNode().getElementById(id) : document.getElementById(id)) : null;
+        const open = list ? qsaSafe("[role='option']", list).map((o) => cleanText(o.innerText || o.textContent || "")).filter((t) => t && !isPlaceholderText(t)) : [];
+        if (open.length) _comboOptions.set(el, open);
+        return (open.length ? open : (_comboOptions.get(el) || [])).slice(0, 40);
+      }
+      if (u.kind === "combobox") {
+        const open = optionsFor(el).map((o) => cleanText(o.textContent || o.getAttribute("aria-label") || ""));
+        return (open.length ? open : (_comboOptions.get(el) || [])).filter((t) => t && !isPlaceholderText(t)).slice(0, 40);
+      }
+    } catch (e) { /* none */ }
+    return [];
+  }
+  // A field whose answer is never kept, whatever it holds.
+  function learnRefused(u, question) {
+    const el = u.control || u.el;
+    const type = String(el.type || "").toLowerCase();
+    if (u.kind !== "listbutton" && /^(password|file|hidden|submit|button|reset|image|search)$/.test(type)) return true;
+    if (LEARN_NEVER_AC.test(String(el.getAttribute("autocomplete") || ""))) return true;
+    if (LEARN_NEVER.test(question) || LEARN_NEVER.test(String(el.name || "") + " " + String(el.id || "") + " " + String(el.getAttribute("placeholder") || ""))) return true;
+    try { if (siteSearch(el) || honeypot(el)) return true; } catch (e) { /* fine */ }
+    // (2026-12-03, Tyson Foods: "School or University = DePaul University" and "Field of Study =
+    // Business Analytics" were learned as answers to every form) a field of a repeating section
+    // (Work Experience n, Education n, a language, a website) is that one entry's, never one answer
+    if (inRepeatingEntry(el)) return true;
+    return false;
+  }
+  const ENTRY_SEL = "[data-automation-id^='workExperience-'], [data-automation-id^='education-'], [data-automation-id^='language-'], [data-automation-id^='websites-'], [data-automation-id^='certification-']";
+  function inRepeatingEntry(el) {
+    if (!el) return false;
+    try { if (el.closest && el.closest(ENTRY_SEL)) return true; } catch (e) { /* fine */ }
+    for (const kind of ["work", "edu"]) {
+      let secs = [];
+      try { secs = sectionsOf(kind); } catch (e) { secs = []; }
+      if (secs.some((x) => x.box && x.box.contains(el))) return true;
+    }
+    return false;
+  }
+  function learnTouch(target) {
+    const u = learnUnit(target);
+    if (!u) return null;
+    let rec = _learnUnits.get(u.key);
+    if (!rec) {
+      const question = learnQuestion(u);
+      if (!question || learnRefused(u, question)) return null;
+      rec = { key: u.key, el: u.el, control: u.control, kind: u.kind, question, base: learnValue(u), app: "", options: [], at: Date.now() };
+      _learnUnits.set(u.key, rec);
+    }
+    if (u.kind === "combobox" || u.kind === "listbutton") _learnLastCombo = rec;
+    const opts = learnOptions(rec);
+    if (opts.length) rec.options = opts;
+    return rec;
+  }
+  /** The app filled this control (markFilled): what it holds now is the app's, the baseline. */
+  function learnNoteApp(el) {
+    try {
+      const u = learnUnit(el);
+      if (!u) return;
+      const v = learnValue(u);
+      const rec = _learnUnits.get(u.key);
+      _learnAppVals.set(u.key, v);
+      if (rec) { rec.base = v; rec.app = v; }
+    } catch (e) { /* never in the fill's way */ }
+  }
+  const _learnAppVals = new Map();       // unit key -> what the app filled there
+  // The answers the person gave since the last move-on: [{question, kind, options, value, was}].
+  function learnItems() {
+    const out = [];
+    for (const rec of _learnUnits.values()) {
+      if (!rec.el || !rec.el.isConnected) continue;
+      const v = learnValue(rec);
+      const app = _learnAppVals.has(rec.key) ? _learnAppVals.get(rec.key) : "";
+      if (!v || v === rec.base || (app && v === app)) continue;
+      if ((rec.kind !== "combobox" && rec.kind !== "listbutton") || !rec.options.length) { const o = learnOptions(rec); if (o.length) rec.options = o; }
+      out.push({ question: rec.question, kind: rec.kind, options: rec.options.slice(0, 40), value: v.slice(0, 4000), was: app && app !== v ? app.slice(0, 4000) : "" });
+    }
+    return out.slice(0, 60);
+  }
+  // The page's step, in its own words: the current step of its progress bar, else its heading.
+  function learnStep() {
+    try {
+      const cur = qsaDeep("[aria-current='step'], [data-automation-id='progressBarActiveStep']").find((x) => cleanText(x.innerText || x.textContent));
+      if (cur) return cleanText(cur.innerText || cur.textContent).slice(0, 80);
+      const h = qsaDeep("h1, h2, [role='heading']").find((x) => { try { return shown(x) && cleanText(x.innerText); } catch (e) { return false; } });
+      if (h) return cleanText(h.innerText).slice(0, 80);
+    } catch (e) { /* the title then */ }
+    return cleanText(document.title || "").slice(0, 80);
+  }
+  function learnSay(commit, held) {
+    const items = learnItems();
+    if (!items.length && !commit) return items;
+    try { console.debug("__sj_learn__" + JSON.stringify({ commit: !!commit, held: !!held, url: location.href, step: learnStep(), items })); } catch (e) { /* fine */ }
+    if (commit) {
+      // what was said is the baseline now: the same answer is not sent again from this page
+      for (const rec of _learnUnits.values()) { if (rec.el && rec.el.isConnected) rec.base = learnValue(rec); }
+    }
+    return items;
+  }
+  function learnSoon() {
+    clearTimeout(_learnTimer);
+    // a list's choice lands in its box a moment after the click (react-select, Workday)
+    _learnTimer = setTimeout(() => learnSay(false), 250);
+  }
+  // While the app itself fills (a fill, the agent's finish), nothing is noted: its own key presses
+  // and clicks go through the browser as real ones. What the person said so far is said first; on
+  // release, what every field holds is the new baseline (the app's own values are never learned).
+  let _learnHeld = false;
+  function learnHold(on) {
+    if (on) { if (!_learnHeld) learnSay(false, true); _learnHeld = true; return true; }
+    _learnHeld = false;
+    for (const rec of _learnUnits.values()) { if (rec.el && rec.el.isConnected) rec.base = learnValue(rec); }
+    return true;
+  }
+  function learnOnEvent(e) {
+    try {
+      if (!e || !e.isTrusted || _learnHeld) return;
+      const t = e.target;
+      if (e.type === "click" || e.type === "submit") {
+        const b = e.type === "submit" ? null : (t && t.closest ? t.closest("button, input[type='submit'], input[type='button'], [role='button'], a") : null);
+        const words = b ? String(b.innerText || b.value || b.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim() : "";
+        if (e.type === "submit" || (b && (submitLike(b) || LEARN_NEXT_RE.test(words)))) { clearTimeout(_learnTimer); learnSay(true); return; }
+      }
+      // a choice clicked in an open list belongs to the list's box (the one focused, else the last)
+      if (t && t.closest && inPopupList(t)) {
+        const a = t.getRootNode && t.getRootNode().activeElement;
+        const rec = (a && learnUnit(a) && learnTouch(a)) || _learnLastCombo;
+        if (rec) learnSoon();
+        return;
+      }
+      const rec = learnTouch(t);
+      if (rec && (e.type === "change" || e.type === "focusout" || e.type === "click")) learnSoon();
+    } catch (err) { /* never in the page's way */ }
+  }
+  /** Start noting the person's answers on this page (the top page and its same-origin frames). */
+  function armLearn() {
+    learnHold(false);
+    let n = 0;
+    for (const doc of searchRoots().filter((r) => r && r.nodeType === 9)) {
+      if (doc.__sjLearnArmed) continue;
+      doc.__sjLearnArmed = true;
+      n++;
+      for (const ev of ["pointerdown", "keydown", "change", "focusout", "click", "submit"]) doc.addEventListener(ev, learnOnEvent, true);
+      try { (doc.defaultView || window).addEventListener("pagehide", () => learnSay(false), true); } catch (e) { /* fine */ }
+    }
+    return n > 0;
+  }
+  /** What the person answered so far, without moving on (the shell's read before a page change). */
+  function learnPending() { return learnItems(); }
+
   // ---- (2026-11-26, the owner) The final check before "Check it, then submit" -----------------
   // Read every answerable field of this document (and its same-origin frames) fresh from the page:
   // required by the form (required, aria-required, an asterisk label, or the shell's reading of
@@ -8037,6 +8317,8 @@ function qsaSafe(sel, root) {
     siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
+    // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
+    armLearn, learnPending, learnSay, learnHold,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
