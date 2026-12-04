@@ -11,6 +11,7 @@
 //      a code, a captcha or a locked account is one try and a handover; Forgot and Create Account
 //      are never pressed; the honeypot is never typed in; the agent's page view hides the password;
 //      the pane's preload (pane_preload.js) notices the person's own sign-in and nothing else.
+//      A sign-in chooser (Apple / Google / LinkedIn / email) is passed by its email way only.
 // Made-up values only. tests/test_remember_signins.py runs it.
 "use strict";
 const os = require("os");
@@ -171,6 +172,7 @@ function partB() {
 
 function partC() {
   assert(auto.failLine("U.S. Bank", "wrong") === "Your saved U.S. Bank password didn't work. Sign in here and I'll update it.", "wrong line");
+  assert(auto.failLine("U.S. Bank", "timeout") === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "timeout line");
   assert(auto.verdict({ pw: 1, errors: ["Wrong email address or password."] }, []) === "wrong", "a new error with the box still there");
   assert(auto.verdict({ pw: 1, errors: ["Old notice"] }, ["Old notice"]) === "wait", "an error that was already there is not the answer");
   assert(auto.verdict({ pw: 0, errors: [] }, []) === "gone", "no password box: signed in");
@@ -238,6 +240,94 @@ async function partD() {
       assert(clicks.join(",") === "signInLink,email,password,click_filter:Sign In", "the Sign In link, a click into each box, then Sign In (a real click on Workday's filter): " + clicks.join(","));
       assert(never(clicks) && bee === "", "never Forgot or Create, the honeypot untouched");
       assert(!lines.join(" ").includes(CRED.password) && !JSON.stringify(r).includes(CRED.password), "the password in no log line or result");
+      await page.close();
+    }
+    // 1b. (2026-12-02, live on U.S. Bank) a Sign In that ignores a press right after the last key:
+    //     the box is left with Tab and the form settles first, so the first press is taken
+    {
+      const { r, page, lines } = await run("?start=signin&lag=300", CRED, { waitMs: 8000 });
+      const presses = await page.evaluate("window.__presses"), blurred = await page.evaluate("window.__blurred");
+      assert(r.ok && presses === 1 && blurred, "signed in with one press, the password box left first: " + JSON.stringify(r) + " presses " + presses + " blurred " + blurred);
+      assert(!lines.some((l) => /once more/.test(l)), "no second press needed");
+      await page.close();
+    }
+    // 1c. a press that got no answer at all: Sign In once more after 3 s, never a third time
+    {
+      const { r, clicks, page, lines } = await run("?start=signin&drop=1", CRED, { waitMs: 8000, retryMs: 1500 });
+      const signinPresses = clicks.filter((c) => /click_filter/.test(c)).length;
+      assert(r.ok && signinPresses === 2 && never(clicks), "the second press signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(lines.some((l) => /pressed once more/.test(l)), "the log says it pressed once more");
+      await page.close();
+    }
+    {
+      // a Sign In that never answers: two presses in all, then the honest timeout
+      const { r, clicks, page } = await run("?start=signin&lag=999999", CRED, { waitMs: 3500, retryMs: 1000 });
+      const signinPresses = clicks.filter((c) => /click_filter/.test(c)).length;
+      assert(!r.ok && r.why === "timeout" && signinPresses === 2, "two presses at most, then timeout: " + JSON.stringify(r) + " " + signinPresses);
+      await page.close();
+    }
+    // 1d. (2026-12-02, live) the Create Account page's Sign In link below the fold and still moving:
+    //     clicked only once it rests, so one click switches the form
+    {
+      const { r, clicks, page, lines } = await run("?start=create&move=300", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.filter((c) => c === "signInLink").length === 1 && never(clicks), "one click on the link, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(!lines.some((l) => /once more/.test(l)), "no second click needed");
+      await page.close();
+    }
+    // 1e. a link that did not answer the first click: once more, then signed in; never a third
+    {
+      const { r, clicks, page } = await run("?start=create&deaf=1", CRED, { waitMs: 8000, linkRetryMs: 800 });
+      assert(r.ok && clicks.filter((c) => c === "signInLink").length === 2 && never(clicks), "the second click switched the form: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      const { r, clicks, page } = await run("?start=create&deaf=9", CRED, { linkRetryMs: 500, linkMs: 800 });
+      const typed = await page.evaluate("document.getElementById('input-4').value + document.getElementById('input-5').value");
+      assert(!r.ok && r.why === "stuck" && clicks.filter((c) => c === "signInLink").length === 2 && never(clicks) && typed === "",
+             "two clicks at most, then stuck, nothing typed into the create form: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(auto.failLine("U.S. Bank", r.why) === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "the stuck line");
+      await page.close();
+    }
+    // 1f. (2026-12-03, live on Tyson Foods' Workday) a sign-in chooser: Apple / Google / LinkedIn,
+    //     "OR", "Sign in with email", no password box until email is chosen. Email is chosen,
+    //     never a company's sign-in, never the job page's "Email" share link, never Create Account.
+    const noOther = (clicks) => !clicks.some((c) => /SignInWith(Apple|Google|LinkedIn)|jobPostingMail|createAccount|forgotPassword|utilityButtonSignIn/.test(c));
+    {
+      const { r, clicks, page } = await run("?start=chooser", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.join(",") === "chooserEmail,email,password,click_filter:Sign In" && noOther(clicks),
+             "Sign in with email, then the form, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // the other order: the Create Account page's Sign In link leads to the chooser
+      const { r, clicks, page } = await run("?start=create&via=chooser", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks.join(",") === "signInLink,chooserEmail,email,password,click_filter:Sign In" && noOther(clicks),
+             "Sign In link, then email, signed in: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // a bare "Email" among the ways is taken; the page's "Email" share link above never
+      const { r, clicks, page } = await run("?start=chooser&bare=1", CRED, { waitMs: 8000 });
+      assert(r.ok && clicks[0] === "chooserEmail" && noOther(clicks), "the ways' own Email: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // "Sign in with email" did not answer the first click: once more, then signed in
+      const { r, clicks, page, lines } = await run("?start=chooser&mute=1", CRED, { waitMs: 8000, chooserMs: 800 });
+      assert(r.ok && clicks.filter((c) => c === "chooserEmail").length === 2 && noOther(clicks), "two clicks on email: " + JSON.stringify(r) + " " + clicks.join(","));
+      assert(lines.some((l) => /Sign in with email got no answer, clicked once more/.test(l)), "the log says so");
+      await page.close();
+    }
+    {
+      // never answers: two clicks, then stuck (said), nothing typed anywhere
+      const { r, clicks, page } = await run("?start=chooser&mute=9", CRED, { chooserMs: 600 });
+      assert(!r.ok && r.why === "stuck" && clicks.join(",") === "chooserEmail,chooserEmail", "two clicks, then stuck: " + JSON.stringify(r) + " " + clicks.join(","));
+      await page.close();
+    }
+    {
+      // only Apple / Google / LinkedIn: no way the app may take; nothing pressed (the #389 stop)
+      const { r, clicks, page } = await run("?start=chooser&ways=providers", CRED);
+      assert(!r.ok && r.why === "no-form" && clicks.length === 0, "no email way: nothing pressed: " + JSON.stringify(r) + " " + clicks.join(","));
       await page.close();
     }
     // 2. wrong password: one press, then the person's

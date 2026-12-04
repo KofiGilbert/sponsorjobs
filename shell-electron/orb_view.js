@@ -9,11 +9,13 @@
  * Where it sits: bottom right of its anchor, which the app page reports: the Browser pane while
  * that is showing (Autofill happens there), else the whole window. A quiet run's pane is out of
  * sight, so the page reports the window then. The person may drag it (a 4 px threshold tells a
- * click from a drag), the spot is kept per anchor, and a double click puts it back.
+ * click from a drag), the spot is kept per anchor, and its menu's "Put back in the corner" resets it
+ * (2026-12-02: no double click on the Orb any more; one click opens the mini chat).
  *
  * (2026-12-03, Kofi) It never moves by itself: the bottom right of the WINDOW (one spot, whether the
  * Browser pane shows or not), or where the person dragged it (kept, and kept across restarts). It
  * no longer steps aside for the pointer, a field or a button: the person drags it if it is in the way.
+ * The mini chat's panel may fold to one line over what the app reports it covers; the Orb stays.
  *
  * orbRect() is pure so tests can pin it (tests/test_orb_js.py). */
 "use strict";
@@ -57,6 +59,14 @@ function anchorOf(anchor, W, H) {
     : { x: 0, y: 0, width: W, height: H };
 }
 
+const PAD = 8;               // points kept clear around what the Orb must not cover
+const CHAT_SETTLE_MS = 1200; // the mini chat opens out again only after the full panel fits this long
+function hits(rect, avoid) {
+  return (avoid || []).some((v) => v && num(v.width, 0) > 0 && num(v.height, 0) > 0
+    && rect.x < v.x + v.width + PAD && rect.x + rect.width > v.x - PAD
+    && rect.y < v.y + v.height + PAD && rect.y + rect.height > v.y - PAD);
+}
+
 // (2026-12-03, Kofi: "stop shifting the orb around when typing or because you feel it is blocking
 // something, we will keep it in the bottom corner ... if the user wants to move it because it is
 // blocking something, the user can do that") The Orb's place never changes by itself: where the
@@ -77,6 +87,34 @@ function cursorInView(point, contentBounds, viewBounds, zoom) {
   return { x: Math.round((num(point && point.x, 0) - ox) / z), y: Math.round((num(point && point.y, 0) - oy) / z) };
 }
 
+// (2026-12-02, owner approved) The mini chat lives in this view, above (or below) the ball. It obeys
+// what the app reports it must not cover (the chat's own input box): the Orb never moves for it
+// (2026-12-03, Kofi); when the full panel would cover it, the panel folds to a single line.
+// args: orbRect's arguments with the panel's current content; full: the full panel's size (page px).
+function chatCompact(args, full) {
+  const avoid = (args && args.avoid) || [];
+  if (!avoid.length || !full) return false;
+  const r = orbRect(Object.assign({}, args, { content: full }));
+  return hits(r.rect, avoid);
+}
+
+// Cmd+J (Mac) / Ctrl+J (elsewhere) as Electron's before-input-event reports it: opens or closes the
+// mini chat from anywhere in the window, the job site in the pane included.
+function isChatKey(input, platform) {
+  const i = input || {};
+  if (i.type && i.type !== "keyDown") return false;
+  if (String(i.key || "").toLowerCase() !== "j" || i.shift || i.alt) return false;
+  return platform === "darwin" ? !!i.meta && !i.control : !!i.control && !i.meta;
+}
+
+// A point in the Orb page's CSS pixels -> window points (the inverse of cursorInView's view part).
+// A click on the view's clear part (around the panel or the bubble) is handed on to what is under it.
+function windowPoint(viewBounds, pt, zoom) {
+  const z = num(zoom, 1) > 0 ? num(zoom, 1) : 1;
+  return { x: Math.round(num(viewBounds && viewBounds.x, 0) + num(pt && pt.x, 0) * z),
+           y: Math.round(num(viewBounds && viewBounds.y, 0) + num(pt && pt.y, 0) * z) };
+}
+
 // The view itself. deps: { win, WebContentsView, server, preload, readPrefs, writePrefs }.
 function createOrb(deps) {
   const { win, WebContentsView, server, preload, readPrefs, writePrefs } = deps;
@@ -88,10 +126,14 @@ function createOrb(deps) {
   let content = { w: BOX, h: BOX };
   let place = { side: "right", vert: "up" };
   let drag = null;                    // { kind, r, b } at the drag's start
+  let avoid = [];                     // rects in window points the Orb must not cover (setAvoid)
   let shown = null;                   // the bounds set last, and the spot they came from
   let glideTimer = null;
   let idle = null;                    // the person's activity (setIdle), replayed when the page (re)loads
   let cursorKey = "";                 // the pointer's place last sent to the page (setCursor)
+  // the mini chat (2026-12-02): open, shrunk to one line, the full panel's last size, the focus asked for
+  let chat = { open: false, compact: false, full: null, focus: 0, fitAt: 0, timer: null };
+  const focusBack = deps.focusBack || (() => {});   // the window or the site, where the keys were before
 
   const zoom = () => { try { return win.webContents.getZoomFactor(); } catch (e) { return 1; } };
   const offsets = () => (readPrefs().orb || {});
@@ -128,7 +170,12 @@ function createOrb(deps) {
 
   function send() {
     if (!view || !ready || !last) return;
-    try { view.webContents.send("orb:update", Object.assign({}, last, { place })); } catch (e) { /* gone */ }
+    try { view.webContents.send("orb:update", Object.assign({}, last, { place: Object.assign({}, place, { compact: chat.open && chat.compact, room: room() }) })); } catch (e) { /* gone */ }
+  }
+
+  // the window's size in the Orb page's pixels: the mini chat's list never grows past it
+  function room() {
+    try { const b = win.getContentBounds(), z = zoom(); return { w: Math.round(b.width / z), h: Math.round(b.height / z) }; } catch (e) { return null; }
   }
 
   function sendIdle() {
@@ -144,9 +191,32 @@ function createOrb(deps) {
     const z = zoom();
     try { if (view.webContents.getZoomFactor() !== z) view.webContents.setZoomFactor(z); } catch (e) { /* gone */ }
     // (2026-12-03, Kofi) one place: the window's bottom right, or where the person dragged it; never
-    // the pane's or the column's corner (opening the Browser moved it), never stepping aside
+    // the pane's or the column's corner, never stepping aside
+    const anchor = null;
     const off = drag ? drag.now : offsetFor(SPOT);
-    const out = orbRect({ anchor: null, offset: off, content, win: size, zoom: z });
+    // while the person drags, it goes where their hand goes; else it steps aside when it must
+    // the app's own controls the page reports (the chat's input box), and in the pane what the
+    // page there shows (setAvoid)
+    const own = (state.avoid || []).map((r) => ({ x: num(r.x, 0) * z, y: num(r.y, 0) * z, width: num(r.width, 0) * z, height: num(r.height, 0) * z }));
+    const avoidAll = drag ? [] : own.concat(state.kind === "pane" ? avoid : []);
+    const out = orbRect({ anchor, offset: off, content, win: size, zoom: z });
+    // the mini chat: shrink to one line when the full panel fits nowhere free, back when it does
+    // (at once to one line, so it never covers the form; back to full only once the full panel has
+    // fitted for CHAT_SETTLE_MS, so it does not open and fold at every field the pointer passes)
+    if (chat.open && !drag) {
+      if (!chat.compact) chat.full = content;
+      const small = chatCompact({ anchor, offset: off, win: size, zoom: z, avoid: avoidAll }, chat.full);
+      clearTimeout(chat.timer);
+      if (small) {
+        chat.fitAt = 0;
+        if (!chat.compact) { chat.compact = true; send(); }
+      } else if (chat.compact) {
+        const now = Date.now();
+        if (!chat.fitAt) chat.fitAt = now;
+        if (now - chat.fitAt >= CHAT_SETTLE_MS) { chat.compact = false; chat.fitAt = 0; send(); }
+        else chat.timer = setTimeout(layout, CHAT_SETTLE_MS - (now - chat.fitAt) + 20);
+      }
+    }
     if (drag) drag.clamped = out.offset;
     const spot = Math.round(out.ball.x) + "," + Math.round(out.ball.y);
     // a new spot (stepping aside, or back): a short glide; a bubble growing in place: at once
@@ -181,6 +251,21 @@ function createOrb(deps) {
       last = Object.assign({}, p);
       delete last.anchor; delete last.avoid;
       if (state.visible) ensure();
+      // the mini chat: the person opened it (a click, the shortcut): the keys go to its box; closed
+      // while its box had them: back where they were. Never on its own: only a new focus ask moves them.
+      const c = p.chat || {};
+      const wasOpen = chat.open;
+      chat.open = !!(c.open && state.visible);
+      if (!chat.open) { chat.compact = false; chat.fitAt = 0; clearTimeout(chat.timer); }
+      if (chat.open && c.focus && c.focus !== chat.focus && view) {
+        chat.focus = c.focus;
+        try { view.webContents.focus(); } catch (e) { /* gone */ }
+      }
+      if (wasOpen && !chat.open && view) {
+        let had = false;
+        try { had = view.webContents.isFocused(); } catch (e) { had = false; }
+        if (had) focusBack(c.back === "app");
+      }
       // the app page (re)loaded and says hello: the Orb's page is already up, say so
       if (p.boot && ready) onReady();
       send();
@@ -188,7 +273,7 @@ function createOrb(deps) {
     },
     // From the Orb's page: its natural size in page pixels.
     size(s) {
-      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520)), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 640));
+      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520)), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 720));
       if (w === content.w && h === content.h) return;
       content = { w, h };
       layout();
@@ -220,8 +305,13 @@ function createOrb(deps) {
     },
     reset() { drag = null; saveOffset(SPOT, null); layout(); },
     // What the Orb must not cover in the Browser pane, in window points (main.js reads the page).
-    // (2026-12-03) nothing the page shows moves the Orb any more: kept for old callers, does nothing
-    setAvoid() {},
+    setAvoid(list) {
+      const next = (Array.isArray(list) ? list : []).slice(0, 16).map((r) => ({
+        x: Math.round(num(r.x, 0)), y: Math.round(num(r.y, 0)), width: Math.round(num(r.width, 0)), height: Math.round(num(r.height, 0)) }));
+      if (JSON.stringify(next) === JSON.stringify(avoid)) return;
+      avoid = next;
+      layout();
+    },
     // (2026-12-02, Kofi) is the person at the computer? main.js reports each second: seconds since the
     // last keyboard or mouse input anywhere (powerMonitor) and whether the screen is locked. The
     // Orb's page sleeps only after 5 minutes without input (orb.js), never while they are there.
@@ -254,6 +344,13 @@ function createOrb(deps) {
         `(window.__orbWhenWorking || window.__orbWhenWriting) ? (window.__orbWhenWorking || window.__orbWhenWriting)(${cap}) : false`, true).catch(() => false);
       return Promise.race([ask, new Promise((res) => setTimeout(() => res(false), cap + 500))]);
     },
+    // A click (or a wheel turn) on the view's clear part, in the Orb page's pixels: where it lands in
+    // the window, so main.js hands it to the site or the app under it.
+    windowPoint(pt) {
+      if (!view) return null;
+      try { return windowPoint(view.getBounds(), pt, zoom()); } catch (e) { return null; }
+    },
+    chatOpen() { return !!(view && chat.open); },
     // The pane was just created above us: come back on top.
     raise() { if (view) { try { win.contentView.addChildView(view); } catch (e) { /* window gone */ } } },
     layout,
@@ -267,4 +364,4 @@ function createOrb(deps) {
   };
 }
 
-module.exports = { orbRect, cursorInView, createOrb, BOX, MARGIN };
+module.exports = { orbRect, cursorInView, chatCompact, isChatKey, windowPoint, createOrb, BOX, MARGIN };
