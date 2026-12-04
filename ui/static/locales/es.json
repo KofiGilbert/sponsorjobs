@@ -2321,6 +2321,8 @@
   "set.signoutAsk": "¿Cerrar sesión en todos los sitios de empleo ahora?",
   "set.signoutNo": "Cancelar",
   "set.signoutDone": "Sesión cerrada en todos los sitios de empleo",
+  "ans.learned": "Aprendida",
+  "ans.learnedTip": "La diste en una solicitud. Los formularios que preguntan lo mismo la usan.",
   "aa.sum.needsOne": "1 te necesita",
   "fill.startHereBtn": "Esta es la página del empleo. Haz clic en {b} para empezar tu solicitud",
   "fill.doneSomeOne": "{f} de {t} rellenados. Queda uno para ti",

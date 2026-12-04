@@ -1356,6 +1356,7 @@
         return "This site doesn't allow automated filling. It's open in the Browser tab, apply there yourself.";
       }
       if (why === "blocked") {
+        if (r.signin_line) return r.signin_line;     // (2026-12-02) the saved sign-in's own line, the one end line
         return r.blocker === "captcha"
           ? I18N.t("fill.againCaptcha", "This page has a captcha. Solve it, then press Autofill this page again.")
           : I18N.t("fill.againSignin", "This site wants you to sign in first. Sign in in the Browser tab, then press Autofill this page again.");
@@ -16750,7 +16751,7 @@
     }
     $("#ansList").innerHTML = add + rows.map(r => ANS.editing === r.key ? ansEditor(r) : `<div class="ans-row" data-key="${esc(r.key)}">
         <div class="ans-row-main">
-          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}</div>
+          <div class="ans-q">${esc(r.question)}${r.source === "drafted" ? ` <span class="ans-tag" title="${esc(T("ans.draftedTip", "Drafted from your profile. Edit it to make it yours."))}">${esc(T("ans.drafted", "Drafted"))}</span>` : ""}${r.learned ? ` <span class="ans-tag" title="${esc(T("ans.learnedTip", "You answered this on an application. Forms that ask the same use it."))}">${esc(T("ans.learned", "Learned"))}</span>` : ""}</div>
           <div class="ans-a">${esc(r.answer)}</div>
           <div class="ans-meta">${esc([[r.from, r.when].filter(Boolean).join(", "), r.uses ? T(r.uses === 1 ? "ans.used1" : "ans.used", r.uses === 1 ? "Used once, {when}" : "Used {n} times, last {when}").replace("{n}", r.uses).replace("{when}", ansWhen(r.last_used)) : T("ans.notUsed", "Not used yet")].filter(Boolean).join(" · "))}</div>
         </div>

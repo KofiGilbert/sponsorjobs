@@ -2321,6 +2321,8 @@
   "set.signoutAsk": "Jetzt von allen Jobseiten abmelden?",
   "set.signoutNo": "Abbrechen",
   "set.signoutDone": "Von allen Jobseiten abgemeldet",
+  "ans.learned": "Gelernt",
+  "ans.learnedTip": "Sie haben das in einer Bewerbung beantwortet. Formulare mit derselben Frage verwenden es.",
   "aa.sum.needsOne": "1 braucht dich",
   "fill.startHereBtn": "Das ist die Stellenseite. Klicke auf {b}, um deine Bewerbung zu starten",
   "fill.doneSomeOne": "{f} von {t} ausgefüllt. Eins bleibt für dich",

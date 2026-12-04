@@ -395,6 +395,103 @@ def asks_worked_here(label: str, company: str, confirm=None) -> bool:
     return (confirm or {}).get(label) == "@previously_worked" and names_company(label, company)
 
 
+# ---- (2026-12-02, the owner on U.S. Bank: "have I not answered all these questions already!") ----
+# A question that names the employer being applied to ("Do you have an immediate family member
+# employed by U.S. Bank?") asks every employer's version of itself. For matching, the employer's
+# name becomes a placeholder, so an answer given at one employer ("Are any of your relatives
+# presently employed by Sidley Austin LLP?" No) answers the same question at another. Never the
+# facts that belong to ONE company: worked here, applied here, interviewed here.
+EMPLOYER = "this company"
+_SUFFIX_TAIL = r"(?:[\s,]+(?:inc|incorporated|llc|l\.l\.c|llp|l\.l\.p|pllc|lp|ltd|limited|corp|corporation|co|company|plc|gmbh|ag|n\.a|na)\b\.?)*"
+
+
+def employer_neutral(label: str, company: str) -> str:
+    """``label`` with the name of ``company`` (whole, or the distinctive first words a form
+    shortens it to) replaced by "this company". Unchanged when it does not name the company."""
+    lbl, parts = str(label or ""), _company_core(company).split()
+    if not lbl or not parts:
+        return lbl
+    for n in range(len(parts), 0, -1):
+        head = parts[:n]
+        if n == 1 and (len(head[0]) < 4 or head[0] in _COMMON_FIRST) and len(parts) > 1:
+            break
+        if n < len(parts) and len(" ".join(head)) < 4:
+            break
+        rx = re.compile(r"(?<![A-Za-z0-9])(?:the\s+)?" + r"[\W_]*".join(re.escape(w) for w in head)
+                        + r"(?![A-Za-z0-9])\.?" + _SUFFIX_TAIL + r"(?:'s)?", re.I)
+        if rx.search(lbl):
+            out = rx.sub(lambda m: EMPLOYER + ("'s" if m.group(0).lower().endswith("'s") else ""), lbl)
+            return " ".join(out.split())
+    return lbl
+
+
+def one_company_fact(label: str, company: str) -> bool:
+    """True for a fact about the person and ONE company, never carried to another employer:
+    worked here before, applied here before, interviewed here before."""
+    lbl = str(label or "")
+    for co in (company, EMPLOYER):
+        if co and (worked_here_question(lbl, co) or commonsense.applied_question(lbl, co)):
+            return True
+    return False
+
+
+def names_any_employer(label: str, ctx) -> bool:
+    return employer_neutral(label, ctx.company) != str(label or "")
+
+
+def about_people_there(label: str) -> bool:
+    """A question about someone else at the employer (a relative, anyone the person knows): a No
+    holds at every employer, a Yes belongs to the one it was given for."""
+    return bool(commonsense.relatives_question(label) or _SOMEONE_ELSE.search(str(label or "")))
+
+
+def _is_no(answer) -> bool:
+    return bool(re.match(r"^\W*no\b", str(answer or ""), re.I))
+
+
+def generalized(label: str, ctx) -> dict | None:
+    """The person's own answer to this question as another employer asked it: the saved rows are
+    read with every known employer's name as the placeholder (``ctx.employers`` and this
+    company), and matched by the library's own normalized wording. A question about relatives at
+    the employer also takes the newest answer to any wording of it. None when nothing fits, for a
+    one-company fact, and for a Yes about people there."""
+    lib = ctx.library
+    if lib is None or not hasattr(lib, "list") or one_company_fact(label, ctx.company):
+        return None
+    mine = employer_neutral(label, ctx.company)
+    if mine == label and EMPLOYER not in _n(label) and not commonsense.relatives_question(label):
+        return None
+    want = normalize(mine)
+    rel = commonsense.relatives_question(mine)
+    names = [c for c in dict.fromkeys([ctx.company, *(getattr(ctx, "employers", ()) or ())]) if str(c or "").strip()]
+    best = None
+    try:
+        rows = lib.list()
+    except Exception:          # noqa: BLE001 - nothing to generalize from
+        return None
+    for r in rows:
+        q, a = str(r.get("question") or ""), str(r.get("answer") or "").strip()
+        if r.get("source") != "you" or not a or str(r.get("key") or "").startswith("@"):
+            continue
+        qn = q
+        for c in names:
+            qn = employer_neutral(qn, c)
+            if qn != q:
+                break
+        same = normalize(qn) == want and (qn != q or EMPLOYER in _n(q))
+        if not same and not (rel and commonsense.relatives_question(q)):
+            continue
+        if one_company_fact(q, "") or any(one_company_fact(q, c) for c in names):
+            continue
+        if best is None or float(r.get("updated_at") or 0) > float(best.get("updated_at") or 0):
+            best = r
+    if best is None:
+        return None
+    if about_people_there(mine) and not _is_no(best["answer"]):
+        return None                                # a Yes was about that employer only
+    return best
+
+
 # "Do you currently reside in one of the following locations?" with places as the choices
 # ("Yes - Denver, CO", "Yes - New York, NY", "No - None of the above").
 _RESIDE_Q = re.compile(r"\b(reside|live|living|located|based)\b.{0,40}\b(following|these|listed|any of|one of)\b", re.I)
@@ -1059,6 +1156,9 @@ class KnownContext:
     # (2026-11-18) ``education``: the highest degree level the saved profile shows as completed
     # ("masters", "bachelors", ...; commonsense.highest_education), "" when it shows none.
     education: str = ""
+    # (2026-12-02) the employers the person has applications for (their records): a saved answer
+    # to a question that names one of them answers the same question about this one (generalized)
+    employers: tuple = ()
     # (2026-12-02) where the job was found (its feed: "linkedin", "greenhouse", ...), for the
     # how-did-you-hear list's second level (heard_answer)
     job_source: str = ""
@@ -1107,6 +1207,17 @@ def mapped_value(key: str, f: FormField, ctx: KnownContext) -> tuple | None:
     ``key`` (applicant/mapper.py), by the same rules the key's own wording gets. None when the
     key holds nothing usable here (the field is then the person's)."""
     label, t = f.label or "", (f.type or "text").lower()
+    if key.startswith("q:"):
+        # (2026-12-02, learn from your answers) the person's own answer to a question asked before
+        # in other words: used like a saved one, and a list takes only the choice that says the
+        # same (literal_for); none does: the field is theirs, never forced
+        key = key[2:]
+        row = ctx.library.best(key) if ctx.library is not None else None
+        if row and one_company_fact(str(row.get("question") or ""), ""):
+            return None
+        if row and (about_people_there(label) or about_people_there(str(row.get("question") or ""))) \
+                and (names_any_employer(label, ctx) or EMPLOYER in _n(label)) and not _is_no(row.get("answer")):
+            return None                    # a Yes about people at one employer is that employer's
     if key.startswith("workauth:"):
         kind = key.split(":", 1)[1]
         from applicant.expiry import EXPIRED_KINDS
@@ -1327,6 +1438,15 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=got[1], sensitive=True))
                 out.used_library.append(commonsense.RELATIVES_KEY)
                 continue
+            # (2026-12-02) no standing answer: their own No to this question at another employer
+            if commonsense.relatives_saved(ctx.library) != "ask" and not (ctx.library is not None and ctx.library.lookup(label)):
+                g = generalized(label, ctx)
+                v = _literal(f, g["answer"]) if g else None
+                if v:
+                    out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
+                    if g.get("key"):
+                        out.used_library.append(g["key"])
+                    continue
 
         # 1b. "Have you worked here before?": for THIS company (applicant/facts.py worked_here),
         #     also when the question names the company ("... working at Gusto or Symmetry ...")
@@ -1395,6 +1515,8 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         # 2. the answer library (a free-text citizenship question that asks for each country
         #    gets the second one too)
         hit = ctx.library.lookup(label) if ctx.library is not None else None
+        if not hit and not qkey0.startswith("@"):
+            hit = generalized(label, ctx)                  # (2026-12-02) answered at another employer
         if qkey0.startswith("@"):
             hit = keyed(ctx, qkey0, hit)                   # (Phase 4) withheld, or this country's
             if not hit and qkey0 in ctx.withhold:

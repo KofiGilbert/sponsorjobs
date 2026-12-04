@@ -65,6 +65,9 @@ def source_words(source: str, ref: str = "", store: str = "") -> str:
     src, ref = str(source or ""), str(ref or "")
     if src in ("resume", "chat", "telegram_chat", "drafted", "derived", "migration"):
         return _SOURCE[src]
+    if ref.startswith("learned:"):       # (2026-12-02) answered on a form, learned (applicant/learned.py)
+        site = ref[len("learned:"):].partition("|")[0]
+        return f"You, on {site}" if site else "You, on an application form"
     for head, words in _VIA:
         if ref.startswith(head):
             return words

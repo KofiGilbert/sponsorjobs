@@ -904,12 +904,17 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   control, and "Why did you skip that?" once something was left; idle on an application: "Continue my
   application"; a job open on Jobs: "Tailor for this job", "Similar jobs"; nothing going on outside a
   resume chat: "What's waiting on me?"); "Ask anything" with the near-white Send. It lives in the
-  Orb's own view and moves with him: it never covers the pointer, the field being filled, the field
-  the person types in, the field that needs them or the site's Submit; when the full panel fits
-  nowhere free it folds at once to ONE line (the latest words, Open full chat, the x) and opens out
-  again only after it has fitted for 1.2 s. A press beside the panel (the view's clear part) goes on
+  Orb's own view; the Orb never moves for it (2026-12-03, Kofi: "stop shifting the orb around"):
+  over what the app reports it would cover (the chat's input box) it folds at once to ONE line (the
+  latest words, Open full chat, the x) and opens out again only after it has fitted for 1.2 s. A press beside the panel (the view's clear part) goes on
   to the site under it. It never opens by itself (Clippy's lesson), and it takes the keyboard only
   when the person opened it; new messages never move the focus; closing gives the keys back to the
   site or the app. The Orb's menu: Mute sounds, Put back in the corner, Hide the assistant (the old
   "Turn off", same switch as Settings). Rules: ui/static/orb_chat_core.js, ui/static/orb_chat.js,
   shell-electron/orb_view.js (chatCompact). Screens: code/orb-assets/review_minichat/.
+- 2026-12-02 (learn from your answers): what the person answers on an application page is saved
+  when they move on and reused on later forms, SILENTLY (owner: no "Learned N answers" line, no
+  "from your earlier answer" words on the pointer or the bar). The only place it shows is the
+  memory page's Other answers: the row's meta line says where ("You, on jobs.example.com, Dec 2"),
+  a dashed "Learned" tag (the Drafted tag's grammar, with a tooltip), and the row's existing Forget
+  removes it. Self-identification answers stay behind Show as before.
