@@ -5241,6 +5241,9 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 /* Tracker: a job's resume and chat lines sit as two quiet lines under the title. */
 /* Jobs: "Your resume · 96%" after the title, and one line under the detail buttons. */
 .fr-mine { display: inline-block; font-size: 11px; font-weight: 600; color: var(--good); margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+/* A role already sent stays on Jobs with one quiet tag (Home leaves it out, 2026-12-03). */
+.fr-applied { display: inline-block; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; margin-left: 4px; vertical-align: 1px;
+  border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); white-space: nowrap; }
 .fd-mine { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: -6px 0 16px; }
 .fd-mine-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
 /* Resumes: a resume made in a session has a small chat glyph after its name. */
@@ -5755,3 +5758,14 @@ body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 }
 .bb-btn.am-dl { display: inline-flex; align-items: center; text-decoration: none; }
 .am-drawer-pdf { flex: 1 1 auto; width: 100%; border: 0; background: #0d0d0d; }
+
+/* (2026-12-03) The card an application just moved to Applied, when the Tracker opens after the
+   site's confirmation: a soft ring that fades (app.js trkFlashPending). Still under reduced motion. */
+.trk-card.is-just-moved, #trkTable .is-just-moved { animation: trk-just-moved 2.4s ease-out both; }
+@keyframes trk-just-moved {
+  0%, 45% { box-shadow: 0 0 0 2px var(--good), 0 0 0 6px color-mix(in srgb, var(--good) 22%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trk-card.is-just-moved, #trkTable .is-just-moved { animation: none; box-shadow: 0 0 0 2px var(--good); }
+}

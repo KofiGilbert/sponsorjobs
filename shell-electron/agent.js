@@ -672,6 +672,9 @@ function createAgent(deps) {
     return deps.sendProgress(Object.assign({ agent: true, record_id: recordId == null ? null : recordId,
                                              state, message }, feed ? { activity: feed.snap() } : {},
                                            batchOn && batchOn.quiet ? { quiet: true } : {},
+                                           // (2026-12-03) a visible batch moves on to its next job in this pane: the
+                                           // app never closes the pane under it (ui/static/after_apply.js)
+                                           batchOn ? { batch: true } : {},
                                            current && current.finish && String(current.recordId) === key ? { finish: true } : {}, extra || {}));
   };
   // A step on the feed, sent at once as a running update.
@@ -2185,7 +2188,7 @@ function createAgent(deps) {
         // the shared signal (applied_watch.js) is announced once, by the shell's success watch
         feed.close();
         feed.push("sent", "Sent", "by you, and the site confirmed it", { state: "done" });
-        progress(recordId, "submitted", "Submitted. Marked as applied.", { steps: history.length });
+        progress(recordId, "submitted", "Submitted. Marked as applied.", { steps: history.length, confirmed: true });
         return { ret: finish({ ok: true, submitted: true, steps: history.length }) };
       }
       if (r && r.reason === "parked") return { ret: await park("questions", shown, { url, left, ask: batch ? undefined : ask }) };
@@ -3301,7 +3304,7 @@ function createAgent(deps) {
         if (sig.success) {
           feed.close();
           feed.push("sent", "Sent", "and the site confirmed it", { state: "done" });
-          progress(recordId, "submitted", "The site confirmed the application.", { steps: step });
+          progress(recordId, "submitted", "The site confirmed the application.", { steps: step, confirmed: true });
           await deps.postApp("/api/autofill/applied", { url: applyUrl, page_url: url, record_id: recordId });
           return finish({ ok: true, submitted: true, steps: step });
         }
@@ -4018,7 +4021,7 @@ function createAgent(deps) {
         if (done && done.outcome === "submitted") {
           feed.close();
           feed.push("sent", "Sent", "and the site took it", { state: "done" });
-          progress(recordId, "submitted", "Submitted.", { steps: step });
+          progress(recordId, "submitted", "Submitted.", { steps: step, confirmed: true });
           await deps.postApp("/api/autofill/applied", { url: applyUrl, page_url: url, record_id: recordId });
           return finish({ ok: true, submitted: true, steps: step });
         }
