@@ -286,7 +286,7 @@ def test_orb_keeps_off_the_forms_next_button():
     do that") the Orb no longer steps aside for the form's buttons: it stays where it is, the person
     drags it."""
     view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
-    assert "pageFooterNextButton" not in view and "setAvoid() {}" in view
+    assert "pageFooterNextButton" not in view and "const out = orbRect({ anchor, offset: off, content, win: size, zoom: z });" in view
 
 
 def test_autofill_types_at_the_computer_and_resume_building_writes():

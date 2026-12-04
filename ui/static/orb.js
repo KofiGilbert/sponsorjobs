@@ -414,7 +414,8 @@
     ball.setAttribute("aria-label", n ? name + ", " + L("waiting", "{n} things wait on you").replace("{n}", n) : name);
     ball.title = name;
     $("#orbMute").textContent = data.muted ? L("unmute", "Turn sounds on") : L("mute", "Mute sounds");
-    $("#orbOff").textContent = L("off", "Turn off the assistant");
+    $("#orbOff").textContent = L("off", "Hide the assistant");
+    if ($("#orbReset")) $("#orbReset").textContent = L("reset", "Put back in the corner");
     menu.setAttribute("aria-label", name);
     renderBubble(data.bubble || null);
     if (data.chime && data.chime !== chimeSeen) { chimeSeen = data.chime; chime(); }
@@ -438,8 +439,11 @@
 
   // ---------------------------------------------------------------- the ball: click, drag, keys
   // A press that moves 4 px or more is a drag (the view follows, the spot is kept); less is a
-  // click. One click opens the chat; a double click puts the Orb back in its corner.
-  let press = null, dragged = false, clickTimer = null, frame = 0;
+  // click. (2026-12-02, owner approved) One click opens the mini chat (ui/static/orb_chat.js), at
+  // once: no double click at all (it is hidden from people, fires by accident and made every single
+  // click wait). The second click of a habitual double click is ignored, never a toggle back. "Put
+  // back in the corner" is in the Orb's menu.
+  let press = null, dragged = false, frame = 0;
   ball.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     press = { x: e.screenX, y: e.screenY, id: e.pointerId };
@@ -466,10 +470,8 @@
     if (dragged) { dragged = false; e.preventDefault(); return; }
     if (ready && (isAsleep() || pokeAsleep)) { pokeAsleep = false; e.preventDefault(); wakeUp(); return; }   // a poke wakes it, nothing else
     pokeAsleep = false;
-    if (e.detail === 0) { S.event({ kind: "open", how: "key" }); return; }     // Enter or Space
-    if (e.detail >= 2) { clearTimeout(clickTimer); clickTimer = null; S.reset(); S.event({ kind: "reset" }); return; }
-    clearTimeout(clickTimer);
-    clickTimer = setTimeout(() => { clickTimer = null; S.event({ kind: "open", how: "click" }); }, 240);
+    if (e.detail >= 2) return;                                                  // the same double click
+    S.event({ kind: "open", how: e.detail === 0 ? "key" : "click" });          // 0: Enter or Space
   });
   ball.addEventListener("keydown", (e) => {
     if (e.shiftKey && /^Arrow/.test(e.key)) {
@@ -499,6 +501,8 @@
   });
   $("#orbMute").addEventListener("click", () => { closeMenu(); S.event({ kind: "menu", id: data.muted ? "unmute" : "mute" }); });
   $("#orbOff").addEventListener("click", () => { closeMenu(); S.event({ kind: "menu", id: "off" }); });
+  const resetItem = $("#orbReset");
+  if (resetItem) resetItem.addEventListener("click", () => { closeMenu(); S.reset(); S.event({ kind: "reset" }); });
   window.addEventListener("blur", closeMenu);
 
   S.event({ kind: "ready" });

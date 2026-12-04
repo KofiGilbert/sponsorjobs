@@ -8,15 +8,47 @@
        the Browser bar it replaces; orb.css draws the ball. -->
   <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='orb.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='orb_chat.css') }}">
 </head>
 <body class="orb-page">
   <div class="orb-root" id="orbRoot" data-side="right" data-vert="up" data-state="idle">
+    <!-- (2026-12-02, owner approved) The mini chat: a small window onto the SAME chat the person is
+         on (the resume chat or the assistant), next to the Orb. One click on the Orb opens it, Cmd/Ctrl+J
+         toggles it, Escape or the x closes it. ui/static/orb_chat.js draws it from what the app page
+         sends; it never opens by itself. -->
+    <section class="orb-chat" id="orbChat" role="dialog" aria-labelledby="ocName" hidden>
+      <header class="oc-head">
+        <span class="oc-av" aria-hidden="true"><img src="{{ url_for('static', filename='orb/look_c.webp') }}" alt="" draggable="false"></span>
+        <span class="oc-who"><span class="oc-name" id="ocName">Assistant</span><span class="oc-sub" id="ocSub" hidden></span></span>
+        <button class="oc-full" id="ocFull" type="button">Open full chat &#8599;</button>
+        <button class="oc-x" id="ocClose" type="button" aria-label="Close" title="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </header>
+      <ol class="oc-list" id="ocList" aria-live="polite"></ol>
+      <div class="oc-chips" id="ocChips"></div>
+      <form class="oc-ask" id="ocAsk" autocomplete="off">
+        <input class="oc-in" id="ocIn" type="text" placeholder="Ask anything" aria-label="Ask anything" maxlength="2000">
+        <button class="oc-send" id="ocSend" type="submit" aria-label="Send" title="Send">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3.5M3.8 7.6 8 3.4l4.2 4.2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+      </form>
+      <!-- no room for the panel without covering the form: one line, the latest -->
+      <div class="oc-line" id="ocLine" hidden>
+        <span class="oc-line-t" id="ocLineT"></span>
+        <button class="oc-full" id="ocLineFull" type="button">Open full chat &#8599;</button>
+        <button class="oc-x" id="ocLineClose" type="button" aria-label="Close" title="Close">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+    </section>
     <div class="orb-bubble" id="orbBubble" role="status" aria-live="polite" hidden></div>
     <div class="orb-menu" id="orbMenu" role="menu" hidden>
       <button class="orb-mi" id="orbMute" type="button" role="menuitem">Mute sounds</button>
-      <button class="orb-mi" id="orbOff" type="button" role="menuitem">Turn off the assistant</button>
+      <button class="orb-mi" id="orbReset" type="button" role="menuitem">Put back in the corner</button>
+      <button class="orb-mi" id="orbOff" type="button" role="menuitem">Hide the assistant</button>
     </div>
-    <button class="orb" id="orb" type="button" aria-label="Assistant" aria-haspopup="menu">
+    <button class="orb" id="orb" type="button" aria-label="Assistant" aria-haspopup="dialog" aria-controls="orbChat" aria-expanded="false">
       <span class="orb-glow" aria-hidden="true"></span>
       <span class="orb-ring" aria-hidden="true"></span>
       <span class="orb-dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -84,5 +116,6 @@
     </button>
   </div>
   <script src="{{ url_for('static', filename='orb.js') }}"></script>
+  <script src="{{ url_for('static', filename='orb_chat.js') }}"></script>
 </body>
 </html>
