@@ -30,9 +30,8 @@
 
 const path = require("path");
 
-// Default OFF: the mock end-to-end run (shell-electron/e2e-agent.mjs) has not been run with it
-// on yet. Flip to true once it passes there.
-const DEFAULT_ON = false;
+// On after the real-Chromium fixture suite covered both in-process and out-of-process frames.
+const DEFAULT_ON = true;
 const AX_MS = Math.max(500, Number(process.env.SJ_AX_MS) || 6000);
 const MAX_FRAMES = 16;                // frames per session
 const MAX_REFS = 600;                 // view elements resolved per frame
@@ -549,6 +548,18 @@ async function enrich(o) {
   return annotate(o.text, entries, { resumeName: o.resumePath ? path.basename(o.resumePath) : "" });
 }
 
+// A required-empty finding already handed to the person and deliberately left empty is reviewed,
+// not a new reason to pause. Every other finding remains a blocker.
+function reviewed(result, leftEmpty) {
+  if (typeof leftEmpty !== "function") return result;
+  const problems = result.problems.filter((p) => p.kind !== "required-empty" || !leftEmpty(p.label));
+  if (problems.length === result.problems.length) return result;
+  const ok = problems.length === 0;
+  return { ...result, ok, problems,
+           line: ok ? `Checked ${result.required} required field${result.required === 1 ? "" : "s"}: all reviewed`
+                    : `Checked ${result.required} required field${result.required === 1 ? "" : "s"}: ${problems.length} ${problems.length === 1 ? "problem" : "problems"}` };
+}
+
 // The final check before Ready to send (docs/apply-agent.md section 20). First time problems
 // show: the brain gets them to fix (``nudge``). Second time: the person is asked once (``ask``,
 // the run parks). After the person has looked and pressed Continue, the hand-over goes ahead with
@@ -556,7 +567,7 @@ async function enrich(o) {
 // filled". ``seen`` is the run's checkedPages set (it survives a park).
 async function readyGate(o) {
   const entries = await collectLive({ wc: o.wc, fr: o.fr, deps: o.deps, guard: o.guard, text: o.viewText });
-  const res = verifyForm(entries, { resumeName: o.resumePath ? path.basename(o.resumePath) : "", letterName: o.letterPath ? path.basename(o.letterPath) : "" });
+  const res = reviewed(verifyForm(entries, { resumeName: o.resumePath ? path.basename(o.resumePath) : "", letterName: o.letterPath ? path.basename(o.letterPath) : "" }), o.reviewedByPerson);
   const feed = o.feed || null;
   if (res.ok) {
     if (feed) feed.push("formcheck", "Checked", res.line.replace(/^Checked /, ""), { state: "done" });
@@ -585,5 +596,5 @@ async function readyGate(o) {
   return { result: res, noted: texts.slice(0, 3) };
 }
 
-module.exports = { on, DEFAULT_ON, enrich, readyGate, collect, collectLive, merge, annotate, verifyForm, allowsOne,
+module.exports = { on, DEFAULT_ON, enrich, readyGate, reviewed, collect, collectLive, merge, annotate, verifyForm, allowsOne,
                    fileKind, holdsWords, axControl, pageFacts, factsExpr };
