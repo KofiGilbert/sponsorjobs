@@ -1593,6 +1593,38 @@ test("mock ATS ?phenom=1: the resume opens the Data Privacy Agreement, and the f
   await page.close();
 });
 
+test("a nested Material Apply control is listed once and its activation is verified", async ({ open }) => {
+  for (const trusted of [false, true]) {
+    const page = await open("material_apply.html");
+    await page.evaluate(AGENT);
+    const v = await page.evaluate("window.TailorAgent.view()");
+    const apply = indices(v.text).filter((i) => /<button role=button>Apply<\/button>/.test(line(v.text, i)));
+    assert.strictEqual(apply.length, 1, v.text);
+    assert.ok(!/Save job/.test(v.text), "an unrelated jsaction control is not promoted: " + v.text);
+    if (trusted) await realClick(page, apply[0]);
+    else {
+      const r = await page.evaluate(`window.TailorAgent.act({op: "click", index: ${apply[0]}})`);
+      assert.deepStrictEqual([r.ok, r.changed], [true, true], JSON.stringify(r));
+    }
+    assert.strictEqual(await page.evaluate("window.applyClicks"), 1);
+    assert.strictEqual(await page.evaluate("window.saveClicks"), 0);
+    assert.strictEqual(await page.evaluate("!document.getElementById('application').hidden"), true, "the form really opened");
+    if (!trusted) {
+      const again = await page.evaluate(`window.TailorAgent.act({op: "click", index: ${apply[0]}})`);
+      assert.deepStrictEqual([again.ok, again.note], [false, "element gone"]);
+      assert.strictEqual(await page.evaluate("window.applyClicks"), 1, "a stale action does not fire twice");
+    }
+    const opened = await page.evaluate("window.TailorAgent.view()");
+    assert.ok(/<input type=email label="Email address"/.test(opened.text), opened.text);
+    assert.ok(!/>Apply<\/button>/.test(opened.text), "the consumed Apply control is gone");
+    const submit = indices(opened.text).find((i) => />Submit application<\/button>/.test(line(opened.text, i)));
+    const blocked = await page.evaluate(`window.TailorAgent.act({op: "click", index: ${submit}})`);
+    assert.deepStrictEqual([blocked.ok, blocked.note], [false, "submit-guard"]);
+    assert.strictEqual(await page.evaluate("window.submitClicks"), 0);
+    await page.close();
+  }
+});
+
 // ------------------------------------------------------------------ runner
 (async () => {
   const { chromium } = findPlaywright();
