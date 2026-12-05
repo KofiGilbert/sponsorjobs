@@ -33,6 +33,7 @@
   const SUBMIT_RE = /^(submit( application)?|send( application)?|review and submit|complete application)$/i;
   const CAPTCHA_RE = /recaptcha|hcaptcha|\bcaptcha\b|turnstile|arkoselabs|funcaptcha|challenges\.cloudflare/i;
   const CLICK_ROLES = /^(button|link|option|menuitem|menuitemradio|menuitemcheckbox|tab|switch)$/;
+  const APPLY_CONTROL_RE = /^(apply( now| manually| online| for this (job|position|role))?|i'?m interested|start (your |my )?application|easy apply|apply with e-?mail)$/i;
   // The same custom-dropdown shapes the engine drives (its COMBO_SEL), so "select" lands on
   // Workday's listbox buttons and prompt boxes too, not only on role=combobox.
   const COMBO_SEL = "[role='combobox'], button[aria-haspopup='listbox'], [data-uxi-widget-type='selectinput']";
@@ -136,6 +137,15 @@
   // The kind the view prints for an element, or null when it is not interactive. The role of
   // an ARIA widget wins over its tag (a div role=checkbox is a checkbox), except for a
   // role=combobox WRAPPER around a real input (ARIA 1.1), which the walk descends into instead.
+  function customApply(el) {
+    if (tagOf(el) !== "DIV") return false;
+    const action = attrOf(el, "jsaction") || "";
+    if (!/(?:^|;)\s*click\s*:/i.test(action) || !APPLY_CONTROL_RE.test(textOf(el))) return false;
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (/(?:^|;)\s*click\s*:/i.test(attrOf(p, "jsaction") || "") && APPLY_CONTROL_RE.test(textOf(p))) return false;
+    }
+    return true;
+  }
   function kindOf(el) {
     const tag = tagOf(el);
     const role = norm(attrOf(el, "role"));
@@ -168,6 +178,7 @@
     if (CLICK_ROLES.test(role)) return role;
     if (tag === "A") return (el.hasAttribute("href") || role) ? "a" : null;
     if (tag === "SUMMARY") return "button";
+    if (customApply(el)) return "button";
     return null;
   }
 
@@ -789,8 +800,8 @@
     let url = "";
     try { url = String(location.href || ""); } catch (e) { url = ""; }
     let n = 0;
-    try { n = document.querySelectorAll("input, select, textarea, button, a, [role]").length; } catch (e) { n = 0; }
-    const t = (document.body && document.body.textContent) || "";
+    try { n = document.querySelectorAll("input, select, textarea, button, a, [role], [jsaction]").length; } catch (e) { n = 0; }
+    const t = (document.body && (document.body.innerText || document.body.textContent)) || "";
     return url + "|" + n + "|" + Math.round(t.length / 20);
   }
   function setValue(el, value) {

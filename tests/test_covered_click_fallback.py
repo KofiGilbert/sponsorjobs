@@ -20,3 +20,13 @@ def test_force_only_skips_the_cover_check_never_the_guards():
     assert body.index('note: "submit-guard"') < body.index("opts && opts.force ? null : covered(target)")
     assert body.index("policyLink(el)") < body.index("opts && opts.force")
     assert 'if (op === "click") return await doClick(el, { force: !!action.force, plain: !!action.plain });' in VIEW
+
+
+def test_custom_apply_retries_with_a_real_pointer_only_after_no_visible_change():
+    block = AGENT[AGENT.index("const customApplyClick ="):]
+    block = block[:block.index("// (2026-11-23, Gainwell)")]
+    assert 'APPLY_CTRL_RE.test(lineName(line))' in block
+    assert "out.changed !== true" in block
+    assert block.index("await delay(600)") < block.index("realClick(wc, a.index)")
+    assert block.index("realClick(wc, a.index)") < block.index('note: "Apply click did not change the page"')
+    assert "force: true" not in block
