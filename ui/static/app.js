@@ -2134,6 +2134,8 @@
       // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
       if (info.trail) { trailOn(info); return; }
       if (info.agent) {
+        if (info.batch) AFTER_APPLY_BATCH_AT = Date.now();
+        if (/^(batch-done|sendall-done)$/.test(info.state || "")) AFTER_APPLY_BATCH_AT = 0;
         // (2026-12-02, U.S. Bank: "14 questions are yours" and "12 for you" at once) the finish's
         // hand-back says nothing itself: Autofill's end, from the live needs list, is the one line
         if (info.finish && info.state === "handover") { AGENT_LIVE = false; return; }
@@ -2150,6 +2152,9 @@
           GUIDE_MSG = null;
           try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
           setTimeout(() => { const b = $("#bbFill"); if (b && /Submitted|Sent/.test(b.textContent || "")) say(null); }, 5000);
+          // (2026-12-03) the run ended on the site's confirmation: put the computer away,
+          // celebrate, then the Tracker (the same as the success watch's road)
+          afterConfirmed(info);
         }
         applyChatProgress(info);      // a run the builder's Apply started is told in its chat too
         if (/^(ready|submitted|stopped|parked|batch-done|sendall-done)$/.test(info.state || "")) {
@@ -2305,6 +2310,30 @@
     });
   }
 
+  // (2026-12-03) A sure confirmation, by either road (the shell's success watch above, or the apply
+  // agent's run ending on the site's confirmation, onAutoApplyProgress): the Orb puts his computer
+  // away and celebrates (the ribbons), then the Browser closes and the Tracker opens on the card
+  // (ui/static/after_apply.js has the rules). Both roads can report one confirmation a moment apart:
+  // the celebration counts once (orbCelebrate / orbConfetti) and the newer plan replaces the older.
+  let AFTER_APPLY_CANCEL = null;
+  let AFTER_APPLY_BATCH_AT = 0;          // a visible batch's last line: it owns the pane while it runs
+  function afterConfirmed(info) {
+    if (!window.SJAfterApply || !window.SJAfterApply.isSure(info)) return;
+    if (AFTER_APPLY_CANCEL) AFTER_APPLY_CANCEL();
+    const shown = () => !!(window.Panel && window.Panel.isOpen("browser"));
+    const view = () => ((document.querySelector(".view.is-active") || {}).id || "");
+    AFTER_APPLY_CANCEL = window.SJAfterApply.plan(info, {
+      paneShown: shown(), batchOn: Date.now() - AFTER_APPLY_BATCH_AT < 10 * 60 * 1000,
+    }, {
+      setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
+      snapshot: () => ({ view: view(), paneShown: shown() }),
+      endWork: () => { if (typeof window.orbWorkDone === "function") window.orbWorkDone(); },
+      celebrate: () => { orbCelebrate(); orbConfetti("submitted"); },
+      closePane: () => window.Panel.close(),
+      showTracker: (sid, rid) => afterApplyShowTracker(sid, rid),
+    });
+  }
+
   // The engine saw the site's "application received" page after the person submitted.
   if (window.tailorShell && window.tailorShell.onApplied) {
     window.tailorShell.onApplied((info) => {
@@ -2324,6 +2353,9 @@
       }
       if (info && info.matched && $("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
       if (info && info.matched && $("#view-tracker")?.classList.contains("is-active")) loadTracker();
+      // (2026-12-03) then the Browser closes and the Tracker opens full width with this card in
+      // Applied (ui/static/after_apply.js), only for a confirmation that marked it Applied
+      afterConfirmed(info);
     });
   }
 
@@ -3002,7 +3034,7 @@
             <div class="fr-co-name">${esc(coName(j))}</div>
             ${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}
           </div>
-          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
+          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_applied ? ` <span class="fr-applied">${esc(sjT("jobs.appliedTag", "Applied"))}</span>` : j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
           <div class="fr-loc">${esc(usLocation(j.location))}</div>
           <div class="fr-tags">${tags}</div>
           <div class="fr-meta">
@@ -7559,6 +7591,39 @@
     board.hidden = !none && TRK_VIEW !== "board";
     table.hidden = none || TRK_VIEW !== "table";
     if (none || TRK_VIEW === "board") renderTrackerBoard(); else renderTrackerTable();
+    trkFlashPending();
+  }
+  // (2026-12-03) The card an application just moved, shown once the Tracker opens after the
+  // site's confirmation (after_apply.js): scrolled into view and ringed for a moment, plus one
+  // toast whose action reopens the page (the Browser still holds it). No dialog.
+  let TRK_FLASH = null;                  // {sid, rid, at}
+  function trkFlashPending() {
+    const f = TRK_FLASH;
+    if (!f || Date.now() - f.at > 20000) { TRK_FLASH = null; return; }
+    // the agent's road names the record, not the card: the card that holds it
+    if (!f.sid && f.rid != null) {
+      const hit = TRK_CARDS.find(c => (c.record_ids || []).map(String).includes(String(f.rid)));
+      if (hit) f.sid = hit.source_id;
+    }
+    const sel = f.sid ? `[data-sid="${CSS.escape(String(f.sid))}"]` : "";
+    const card = sel ? document.querySelector(`#trkBoard:not([hidden]) .trk-card${sel}, #trkTable:not([hidden]) ${sel}`) : null;
+    if (f.sid && !card && TRK_CARDS.length) return;   // not on this render yet (the board loads next)
+    TRK_FLASH = null;
+    if (card) {
+      card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      card.classList.remove("is-just-moved"); void card.offsetWidth; card.classList.add("is-just-moved");
+      setTimeout(() => card.classList.remove("is-just-moved"), 2600);
+    }
+    const c = f.sid ? TRK_CARDS.find(x => x.source_id === f.sid) : null;
+    const who = c ? coName(c) : "";
+    toast(who ? trkT("tracker.movedAppliedCo", "{c} moved to Applied").replace("{c}", who)
+              : trkT("tracker.movedApplied", "Moved to Applied"),
+          window.Panel ? { label: trkT("tracker.seePage", "See the page"), run: () => window.Panel.open("browser") } : null, 8000);
+  }
+  function afterApplyShowTracker(sid, rid) {
+    TRK_FLASH = { sid: sid || null, rid: rid == null ? null : rid, at: Date.now() };
+    if ($("#view-tracker")?.classList.contains("is-active")) loadTracker();
+    else navTo("tracker");
   }
 
   // "Follow-ups due 3" and "Resume ready 5": quick filters, each shown only while it has some.
@@ -17711,6 +17776,9 @@
     orbCelebrate();
     if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
   };
+  // (2026-12-03) the site confirmed the application: the work is over, whatever run still holds
+  // its count (the finishing agent's ended at the confirmation): he puts the computer away
+  window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
