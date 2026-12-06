@@ -43,7 +43,7 @@
    ]
   },
   {
-   "url": "https://capitalone.wd12.myworkdayjobs.com/en-US/Capital_One/job/McLean-VA/Business-Analysis-Manager---SBB-Deposits-Strategy_R1005179-2/apply/applyManually?capecoast=gone&lastkey=1",
+   "url": "https://capitalone.wd12.myworkdayjobs.com/en-US/Capital_One/job/McLean-VA/Business-Analysis-Manager---SBB-Deposits-Strategy_R1005179-2/apply/applyManually?capecoast=gone&lastkey=1&other=1",
    "file": "workday_experience.html",
    "setup": "document.getElementById('addWork').click(); document.getElementById('addWork').click(); document.getElementById('addEdu').click();",
    "plan": {
