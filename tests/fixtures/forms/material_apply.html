@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Material Apply fixture</title>
+  <style>
+    body { margin: 40px; font: 16px Arial, sans-serif; color: #202124; }
+    main { max-width: 760px; margin: auto; }
+    .material-button { display: inline-block; padding: 12px 24px; border-radius: 24px; background: #1a73e8; color: white; cursor: pointer; }
+    .secondary { margin-left: 12px; background: #e8f0fe; color: #174ea6; }
+    form { margin-top: 28px; padding: 24px; border: 1px solid #dadce0; border-radius: 12px; }
+    label, input { display: block; }
+    input { width: 320px; margin: 8px 0 20px; padding: 10px; }
+    button { padding: 10px 20px; }
+    #status { margin-top: 16px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Data Analyst</h1>
+  <p>Example Company, Chicago</p>
+  <div id="apply" class="material-button" jsaction="click:cOuCgd; mouseenter:tfO1Yc; mouseleave:JywGue">
+    <div jsaction="click:cOuCgd"><span aria-hidden="true">Apply</span></div>
+  </div>
+  <div id="save" class="material-button secondary" jsaction="click:saveJob"><span aria-hidden="true">Save job</span></div>
+  <div id="status" role="status"></div>
+  <form id="application" hidden>
+    <h2>Application</h2>
+    <label for="email">Email address</label>
+    <input id="email" type="email" required>
+    <button id="submit" type="submit">Submit application</button>
+  </form>
+</main>
+<script>
+  window.applyClicks = 0;
+  window.saveClicks = 0;
+  window.submitClicks = 0;
+  document.getElementById("apply").addEventListener("click", () => {
+    window.applyClicks += 1;
+    document.getElementById("application").hidden = false;
+    document.getElementById("status").textContent = "Application opened";
+    document.getElementById("apply").remove();
+  });
+  document.getElementById("save").addEventListener("click", () => { window.saveClicks += 1; });
+  document.getElementById("application").addEventListener("submit", (event) => {
+    event.preventDefault();
+    window.submitClicks += 1;
+  });
+</script>
+</body>
+</html>
