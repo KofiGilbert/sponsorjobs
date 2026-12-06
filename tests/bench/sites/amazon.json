@@ -1,0 +1,111 @@
+{
+ "name": "Amazon (account.amazon.jobs)",
+ "record_id": 26,
+ "budget_ms": 120000,
+ "pages": [
+  {
+   "url": "https://account.amazon.jobs/en-US/applicant/jobs/10619093/apply",
+   "file": "amazon_application.html",
+   "plan": {
+    "First name": "Ama",
+    "Last name": "Mensah",
+    "Email": "ama.mensah@example.com",
+    "Phone number": "3125550142",
+    "Address line 1": "100 W Example St",
+    "Address line 2": "@skip",
+    "City": "Chicago",
+    "ZIP code": "60601",
+    "Are you currently a student?": "@skip",
+    "Area(s) of study": "@skip",
+    "Highest degree earned": "Master's degree",
+    "Will you now or in the future require sponsorship for employment visa status?": "Yes"
+   },
+   "key": [
+    {
+     "id": "First name",
+     "read": "css:#fn",
+     "want": "Ama"
+    },
+    {
+     "id": "Last name",
+     "read": "css:#ln",
+     "want": "Mensah"
+    },
+    {
+     "id": "Email",
+     "read": "css:#em",
+     "want": "ama.mensah@example.com"
+    },
+    {
+     "id": "Phone number",
+     "read": "css:#ph",
+     "want": {
+      "any_of": [
+       "3125550142",
+       "(312) 555-0142",
+       "312-555-0142"
+      ]
+     }
+    },
+    {
+     "id": "Address line 1",
+     "read": "css:#a1",
+     "want": "100 W Example St"
+    },
+    {
+     "id": "Address line 2 (old apartment kept by the site)",
+     "read": "css:#a2",
+     "want": {
+      "any_of": [
+       ""
+      ],
+      "person_ok": true
+     }
+    },
+    {
+     "id": "City",
+     "read": "css:#ci",
+     "want": "Chicago"
+    },
+    {
+     "id": "ZIP code",
+     "read": "css:#zp",
+     "want": "60601"
+    },
+    {
+     "id": "Currently a student (every school has ended)",
+     "read": "radio:student",
+     "want": {
+      "any_of": [
+       "No"
+      ],
+      "person_ok": true
+     },
+     "el": "input[name=student]"
+    },
+    {
+     "id": "Area(s) of study (site kept N/A)",
+     "read": "css:#st",
+     "want": {
+      "any_of": [
+       "Business Analytics",
+       "Business Analytics, Economics and Sociology",
+       "Business Analytics; Economics and Sociology"
+      ],
+      "person_ok": true
+     }
+    },
+    {
+     "id": "Highest degree earned",
+     "read": "css:#hd",
+     "want": "Master's degree"
+    },
+    {
+     "id": "Sponsorship now or in the future",
+     "read": "radio:sponsor",
+     "want": "Yes"
+    }
+   ]
+  }
+ ]
+}

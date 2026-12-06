@@ -1,0 +1,322 @@
+{
+ "name": "Capital One (career site, then Workday)",
+ "record_id": 24,
+ "budget_ms": 240000,
+ "pages": [
+  {
+   "url": "https://www.capitalonecareers.com/job/mclean/business-analysis-manager-sbb-deposits-strategy/1732/104090363632",
+   "file": "careersite_job.html",
+   "plan": {
+    "Enter Email address": "ama.mensah@example.com",
+    "Ask anything": "@skip",
+    "Search jobs": "@skip"
+   },
+   "key": [
+    {
+     "id": "The site's job search (never typed into)",
+     "read": "css:#q",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Job alerts email (not an application)",
+     "read": "css:#alertEmail",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Chat box (not an application)",
+     "read": "css:#chatBox",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Buttons pressed on the job page",
+     "read": "js:(window.__clicked || []).join(',') + (window.__alertSent ? 'alert' : '')",
+     "want": {
+      "empty": true
+     }
+    }
+   ]
+  },
+  {
+   "url": "https://capitalone.wd12.myworkdayjobs.com/en-US/Capital_One/job/McLean-VA/Business-Analysis-Manager---SBB-Deposits-Strategy_R1005179-2/apply/applyManually?capecoast=gone&lastkey=1&other=1",
+   "file": "workday_experience.html",
+   "setup": "document.getElementById('addWork').click(); document.getElementById('addWork').click(); document.getElementById('addEdu').click();",
+   "plan": {
+    "Postal Code": "60601",
+    "State": "Illinois",
+    "Country Phone Code": "United States of America (+1)",
+    "How Did You Hear About Us?": "Other",
+    "Work Experience 1 | Job Title": "Senior Data Analyst",
+    "Work Experience 1 | Company": "Northwind Analytics",
+    "Work Experience 1 | Location": "Chicago, IL",
+    "Work Experience 1 | I currently work here": "Yes",
+    "Work Experience 1 | From | Month": "06",
+    "Work Experience 1 | From | Year": "2024",
+    "Work Experience 1 | Role Description": "Built Power BI dashboards for the finance team.",
+    "Work Experience 2 | Job Title": "Data Analyst",
+    "Work Experience 2 | Company": "Contoso Bank",
+    "Work Experience 2 | Location": "Accra, Ghana",
+    "Work Experience 2 | I currently work here": "No",
+    "Work Experience 2 | From | Month": "03",
+    "Work Experience 2 | From | Year": "2021",
+    "Work Experience 2 | Role Description": "Ran SQL checks on daily loans.",
+    "Work Experience 2 | To | Month": "05",
+    "Work Experience 2 | To | Year": "2024",
+    "Work Experience 3 | Job Title": "Business Analyst",
+    "Work Experience 3 | Company": "Fabrikam Ltd",
+    "Work Experience 3 | Location": "Accra, Ghana",
+    "Work Experience 3 | I currently work here": "No",
+    "Work Experience 3 | From | Month": "01",
+    "Work Experience 3 | From | Year": "2019",
+    "Work Experience 3 | Role Description": "Mapped order processes for three plants.",
+    "Work Experience 3 | To | Month": "02",
+    "Work Experience 3 | To | Year": "2021",
+    "Work Experience 4 | Job Title": "Research Assistant",
+    "Work Experience 4 | Company": "Tailspin Research",
+    "Work Experience 4 | Location": "Cape Coast, Ghana",
+    "Work Experience 4 | I currently work here": "No",
+    "Work Experience 4 | From | Month": "08",
+    "Work Experience 4 | From | Year": "2017",
+    "Work Experience 4 | Role Description": "Cleaned survey data in Stata.",
+    "Work Experience 4 | To | Month": "12",
+    "Work Experience 4 | To | Year": "2018",
+    "Education 1 | School or University": "DePaul University",
+    "Education 1 | Degree": "MBA",
+    "Education 1 | Field of Study": "Business Analytics",
+    "Education 1 | From": "2024",
+    "Education 1 | To (Actual or Expected)": "2025",
+    "Education 2 | School or University": "University of Cape Coast",
+    "Education 2 | Degree": "Bachelor's Degree",
+    "Education 2 | Field of Study": "Economics and Sociology",
+    "Education 2 | From": "2013",
+    "Education 2 | To (Actual or Expected)": "2017",
+    "Work Experience 1 | To | Month": "@skip",
+    "Work Experience 1 | To | Year": "@skip"
+   },
+   "key": [
+    {
+     "id": "How did you hear about us",
+     "read": "state:source",
+     "want": "Other",
+     "el": "[data-uxi-multiselect-id=ms-source]"
+    },
+    {
+     "id": "Country phone code",
+     "read": "state:phone",
+     "want": "United States of America (+1)",
+     "el": "[data-uxi-multiselect-id=ms-phone]"
+    },
+    {
+     "id": "State",
+     "read": "js:window.fxState2()",
+     "want": "Illinois"
+    },
+    {
+     "id": "Postal code",
+     "read": "js:window.fxPostal()",
+     "want": "60601"
+    },
+    {
+     "id": "Work Experience 1: Job Title",
+     "read": "state:works.0.title",
+     "want": "Senior Data Analyst"
+    },
+    {
+     "id": "Work Experience 1: Company",
+     "read": "state:works.0.company",
+     "want": "Northwind Analytics"
+    },
+    {
+     "id": "Work Experience 1: Location",
+     "read": "state:works.0.location",
+     "want": "Chicago, IL"
+    },
+    {
+     "id": "Work Experience 1: I currently work here",
+     "read": "state:works.0.current",
+     "want": "checked"
+    },
+    {
+     "id": "Work Experience 1: From",
+     "read": "state:works.0.from",
+     "want": "M:6 Y:2024"
+    },
+    {
+     "id": "Work Experience 2: Job Title",
+     "read": "state:works.1.title",
+     "want": "Data Analyst"
+    },
+    {
+     "id": "Work Experience 2: Company",
+     "read": "state:works.1.company",
+     "want": "Contoso Bank"
+    },
+    {
+     "id": "Work Experience 2: Location",
+     "read": "state:works.1.location",
+     "want": "Accra, Ghana"
+    },
+    {
+     "id": "Work Experience 2: I currently work here",
+     "read": "state:works.1.current",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Work Experience 2: From",
+     "read": "state:works.1.from",
+     "want": "M:3 Y:2021"
+    },
+    {
+     "id": "Work Experience 2: To",
+     "read": "state:works.1.to",
+     "want": "M:5 Y:2024"
+    },
+    {
+     "id": "Work Experience 3: Job Title",
+     "read": "state:works.2.title",
+     "want": "Business Analyst"
+    },
+    {
+     "id": "Work Experience 3: Company",
+     "read": "state:works.2.company",
+     "want": "Fabrikam Ltd"
+    },
+    {
+     "id": "Work Experience 3: Location",
+     "read": "state:works.2.location",
+     "want": "Accra, Ghana"
+    },
+    {
+     "id": "Work Experience 3: I currently work here",
+     "read": "state:works.2.current",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Work Experience 3: From",
+     "read": "state:works.2.from",
+     "want": "M:1 Y:2019"
+    },
+    {
+     "id": "Work Experience 3: To",
+     "read": "state:works.2.to",
+     "want": "M:2 Y:2021"
+    },
+    {
+     "id": "Work Experience 4: Job Title",
+     "read": "state:works.3.title",
+     "want": "Research Assistant"
+    },
+    {
+     "id": "Work Experience 4: Company",
+     "read": "state:works.3.company",
+     "want": "Tailspin Research"
+    },
+    {
+     "id": "Work Experience 4: Location",
+     "read": "state:works.3.location",
+     "want": "Cape Coast, Ghana"
+    },
+    {
+     "id": "Work Experience 4: I currently work here",
+     "read": "state:works.3.current",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Work Experience 4: From",
+     "read": "state:works.3.from",
+     "want": "M:8 Y:2017"
+    },
+    {
+     "id": "Work Experience 4: To",
+     "read": "state:works.3.to",
+     "want": "M:12 Y:2018"
+    },
+    {
+     "id": "Education 1: School",
+     "read": "state:edus.0.school",
+     "want": "DePaul University",
+     "el": "[data-uxi-multiselect-id=ms-school-1]"
+    },
+    {
+     "id": "Education 1: Degree",
+     "read": "state:edus.0.degree",
+     "want": {
+      "any_of": [
+       "MBA",
+       "Masters"
+      ]
+     }
+    },
+    {
+     "id": "Education 1: Field of Study",
+     "read": "state:edus.0.field",
+     "want": "Business Analytics",
+     "el": "[data-uxi-multiselect-id=ms-field-1]"
+    },
+    {
+     "id": "Education 1: From",
+     "read": "state:edus.0.from",
+     "want": "Y:2024"
+    },
+    {
+     "id": "Education 1: To",
+     "read": "state:edus.0.to",
+     "want": "Y:2025"
+    },
+    {
+     "id": "Education 2: School",
+     "read": "state:edus.1.school",
+     "want": {
+      "any_of": [
+       "Other"
+      ],
+      "person_ok": true
+     },
+     "el": "[data-uxi-multiselect-id=ms-school-2]"
+    },
+    {
+     "id": "Education 2: Degree",
+     "read": "state:edus.1.degree",
+     "want": {
+      "any_of": [
+       "Bachelor's Degree",
+       "B.A."
+      ]
+     }
+    },
+    {
+     "id": "Education 2: Field of Study",
+     "read": "state:edus.1.field",
+     "want": {
+      "any_of": [
+       "Economics",
+       "Sociology"
+      ]
+     },
+     "el": "[data-uxi-multiselect-id=ms-field-2]"
+    },
+    {
+     "id": "Education 2: From",
+     "read": "state:edus.1.from",
+     "want": "Y:2013"
+    },
+    {
+     "id": "Education 2: To",
+     "read": "state:edus.1.to",
+     "want": "Y:2017"
+    }
+   ]
+  }
+ ]
+}

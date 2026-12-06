@@ -1,0 +1,33 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Register</title></head><body>
+<!-- Intuit on Avature, step 3 (Register), as read live 2026-12-03 after "My Computer" uploaded the resume
+     (made-up values): a register-AND-apply form. The site's parse pre-filled the name and ONE employer;
+     the person's own dataset rows: work (employer, title, current?, start / end as <input type=month>),
+     education (school, degree, field), then the password and its confirmation (the person's), and a
+     privacy consent box. -->
+<h2>Register</h2>
+<form onsubmit="return false">
+  <label>Preferred first name <input name="pfn" value="Ama"></label>
+  <label>Last name <input name="ln" value="Mensah"></label>
+  <label>Email <input type="email" name="em"></label>
+  <label>Phone <input type="tel" name="ph"></label>
+  <label>Home country <select name="hc"><option value="">Select</option><option>Ghana</option><option>United States</option></select></label>
+  <label>City <input name="ci"></label>
+  <fieldset><legend>Work Experience</legend>
+    <label>Employer <input name="emp" value="Northwind Analytics"></label>
+    <label>Position title <input name="pos"></label>
+    <label>Is this your current position? <select name="cur"><option value="">Select</option><option>Yes</option><option>No</option></select></label>
+    <label>Start date <input type="month" name="sd"></label>
+  </fieldset>
+  <fieldset><legend>Education</legend>
+    <label>School <input name="school"></label>
+    <label>Degree <select name="deg"><option value="">Select</option><option>Bachelor's</option><option>Master's</option><option>PhD</option></select></label>
+    <label>Field of study <input name="fos"></label>
+  </fieldset>
+  <label>Resume <input type="file" name="cv"></label>
+  <label>Password <input type="password" name="pw"></label>
+  <label>Password confirmation <input type="password" name="pw2"></label>
+  <label><input type="checkbox" name="privacy"> I have read and accept the Privacy Policy</label>
+  <button type="submit">Create account</button>
+</form>
+</body></html>

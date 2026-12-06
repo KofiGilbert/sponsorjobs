@@ -1,0 +1,76 @@
+{
+ "name": "Greenhouse (job-boards.greenhouse.io)",
+ "record_id": 11,
+ "budget_ms": 90000,
+ "pages": [
+  {
+   "url": "https://job-boards.greenhouse.io/examplecorp/jobs/4001234",
+   "file": "greenhouse_live.html",
+   "plan": {
+    "First Name": "Ama",
+    "Email": "ama.mensah@example.com",
+    "Phone | Country": "United States",
+    "Location (City)": "Chicago, IL",
+    "Resume/CV": {
+     "upload": "resume"
+    },
+    "Cover Letter": "@skip",
+    "How did you hear about us?: LinkedIn": "No",
+    "How did you hear about us?: Referral": "No",
+    "How did you hear about us?: Other": "Yes",
+    "Phone": "3125550142"
+   },
+   "key": [
+    {
+     "id": "First Name",
+     "read": "css:#first_name",
+     "want": "Ama"
+    },
+    {
+     "id": "Email",
+     "read": "css:#email",
+     "want": "ama.mensah@example.com"
+    },
+    {
+     "id": "Phone",
+     "read": "css:#phone",
+     "want": {
+      "any_of": [
+       "3125550142",
+       "(312) 555-0142",
+       "312-555-0142",
+       "312 555 0142"
+      ]
+     }
+    },
+    {
+     "id": "Phone country",
+     "read": "state:country",
+     "want": "United States +1"
+    },
+    {
+     "id": "Location (City)",
+     "read": "state:location",
+     "want": "Chicago, Illinois, United States"
+    },
+    {
+     "id": "Resume/CV",
+     "read": "css:#resume",
+     "want": "file:Ama Mensah Resume.pdf"
+    },
+    {
+     "id": "How did you hear: LinkedIn",
+     "read": "css:#hear_0",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "How did you hear: Other",
+     "read": "css:#hear_2",
+     "want": "checked"
+    }
+   ]
+  }
+ ]
+}

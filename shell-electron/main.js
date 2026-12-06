@@ -1971,6 +1971,7 @@ appliedWatch.onSubmitted((ev) => {
   postApp("/api/autoapply/background/capture", { record_id: ev.recordId, url: ev.url || snap.url, items: snap.items }).catch(() => null);
 });
 
+const benchCapture = require("./bench_capture");
 async function runAutoApplyOnPane(recordId, opts) {
   opts = opts || {};
   if (!pane) return { ok: false, reason: "no-page" };
@@ -2066,6 +2067,12 @@ async function runAutoApplyOnPane(recordId, opts) {
     _fillPhase = "reading your saved answers";
     const payload = await fetchAutofillPayload(recordId);
     lap("payload", "filling the page");
+    // (2026-12-03) the application bench's capture, off unless SJ_BENCH_CAPTURE=1: this page's
+    // structure, every value and the person's own words taken out (shell-electron/bench_capture.js)
+    if (benchCapture.enabled()) {
+      benchCapture.capture(wc, path.join(app.getPath("userData"), "bench_captures"), payload)
+        .then((f) => { if (f) console.log("[bench] page saved for the bench: " + path.basename(f)); }).catch(() => null);
+    }
     const havePayload = !!(payload && payload.loaded !== false);
     // (2026-11-26) Guided fill: the decisions first (the plan), then the walk, top to bottom, field
     // after field, with the drawn pointer. Nothing on the page is filled out of sight (the owner,

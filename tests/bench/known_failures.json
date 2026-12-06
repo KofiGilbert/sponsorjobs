@@ -1,0 +1,3 @@
+{
+ "_about": "Sites that do not meet the bench's bar on this branch yet, and why (tests/test_apply_bench.py). Only ever shrinks: a site listed here that passes fails the test until it is taken off. Since #388 (fix/workday-nested-prompt) every site passes."
+}
