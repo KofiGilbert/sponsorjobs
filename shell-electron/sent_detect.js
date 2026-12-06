@@ -44,6 +44,10 @@ const WEIGHT = {
 const FIRE_AT = 0.85;
 const CLICK_WINDOW_MS = 2 * 60 * 1000;     // what follows a click this soon is about that click
 const MIN_FILLED = 3;                      // a "reset" needs a form that really was filled
+// (2026-12-03, Tyson Foods on Workday) a press the page noted well before this application's watch
+// began (the job page's "Apply Manually", kept by the page across its steps) is not the person's
+// Submit: it never makes a later step change look like leaving after a send
+const PRE_ARM_MS = 15 * 1000;
 
 // --------------------------------------------------------------------------- sites and paths
 
@@ -266,6 +270,7 @@ function createDetector(o) {
   // to have come first (the replay suite caught the Instacart post being dropped this way).
   function onClick(st, at, filled, where) {
     if (!at || at <= st.clickAt) return;
+    if (st.armedAt && at < st.armedAt - PRE_ARM_MS) return;
     st.clickAt = at;
     st.clickFilled = Number(filled) || 0;
     st.clickWhere = where || "";
@@ -359,7 +364,7 @@ function createDetector(o) {
         return snapshot(cur);
       }
       if (cur && !cur.fired) this.leave("switched");
-      const st = { recordId, startUrl: a.startUrl || "", fillUrl: a.fillUrl || "", pageUrl: "",
+      const st = { recordId, startUrl: a.startUrl || "", fillUrl: a.fillUrl || "", pageUrl: "", armedAt: now(),
                    sites: new Set([siteOf(a.startUrl), siteOf(a.fillUrl)].filter(Boolean)),
                    clickAt: 0, clickFilled: 0, clickWhere: "", evidence: new Map(), early: [], fired: false, asked: false };
       if (a.again) fired.delete(keyOf(st));

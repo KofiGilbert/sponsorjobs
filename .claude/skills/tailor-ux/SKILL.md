@@ -824,13 +824,13 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the glow. It lives in its own small transparent view above the app and the in-app browser
   (shell-electron/orb_view.js, the pane is native so nothing in the page can sit above it), bottom
   right of the window, docked to the Browser pane while that shows; drag with a 4 px threshold,
-  the spot kept per anchor, double click resets, Shift and the arrows move it, right click for
-  Mute and Turn off. ONE message surface at a time: during Autofill its bubble IS the Browser
+  the spot kept per anchor, Shift and the arrows move it, right click for Mute, Put back in the
+  corner and Hide the assistant (2026-12-02: no double click on the Orb any more). ONE message surface at a time: during Autofill its bubble IS the Browser
   bar's status line (the same words and buttons; #bbFill hides while the Orb is on and comes back
   exactly as before when it is off). The bubble is violet with white words, one short line and up
   to three buttons, the line on top and the buttons under it on the right. Chat messages stay
-  avatar-less: a click on the Orb opens the existing assistant chat with what is waiting first and
-  suggested questions as quiet ghost buttons. Nudges only from real data, at most 3 unasked
+  avatar-less: a click on the Orb opens his mini chat (2026-12-02, below; "Open full chat" there is
+  the existing chat with what is waiting first and suggested questions as quiet ghost buttons). Nudges only from real data, at most 3 unasked
   bubbles a day, one per 30 minutes, never while typing or during Autofill, and the person clicks:
   the Orb never acts on its own. Off three ways: SJ_ORB=0, Settings, Appearance, or the broker's
   ORB_OFF remote switch. Rules: orb/rules.py.
@@ -885,3 +885,63 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   a dialog. Any line about a site names the company the app knows, never its host. A toast never
   repeats a line the bar (or the Orb's bubble, which stands in for the bar while the Orb is on)
   already shows. Desktop app only.
+- 2026-12-02 (owner approved): **the Orb's mini chat.** ONE click on the Orb opens a small chat panel
+  next to him; there is no double click anywhere on the Orb (hidden from people, fires by accident,
+  Baymard: over half of users 40+ double-click links, and it made every single click wait 240 ms).
+  The second click of a habitual double click is ignored, never a toggle back. Cmd+J (Ctrl+J) toggles
+  it from anywhere in the window, the site in the pane included; Escape or its x closes it. Reference:
+  Chewy's "Scout" widget and Intercom's launcher. It is NOT a second chat (split histories annoy
+  people, ChatGPT's companion window): it shows the last eight messages of the chat the person is on
+  (the resume chat, or the assistant), and a line typed there goes through the main chat's own send,
+  so it shows in both. The panel (340 px, the app's card: surface, hairline, 14 px radius): his face
+  cropped from the rest still and his name on ONE line with the chat's name as a quiet second line,
+  "Open full chat" (a link, to that chat full size; in Apply mode it goes Back to the split first),
+  the x; the messages (the person's words as the near-white pill, his as flowing text, a message's
+  own buttons under it, three at most); his status line folded in as the last row (the violet bubble
+  with the same words and buttons: the bubble and the panel are one thing, and a click on the
+  bubble's words opens the panel at that row); quick replies for what is happening, three at most
+  (filling: Pause, only when the run has a Stop, which then leaves the row so one action has one
+  control, and "Why did you skip that?" once something was left; idle on an application: "Continue my
+  application"; a job open on Jobs: "Tailor for this job", "Similar jobs"; nothing going on outside a
+  resume chat: "What's waiting on me?"); "Ask anything" with the near-white Send. It lives in the
+  Orb's own view; the Orb never moves for it (2026-12-03, Kofi: "stop shifting the orb around"):
+  over what the app reports it would cover (the chat's input box) it folds at once to ONE line (the
+  latest words, Open full chat, the x) and opens out again only after it has fitted for 1.2 s. A press beside the panel (the view's clear part) goes on
+  to the site under it. It never opens by itself (Clippy's lesson), and it takes the keyboard only
+  when the person opened it; new messages never move the focus; closing gives the keys back to the
+  site or the app. The Orb's menu: Mute sounds, Put back in the corner, Hide the assistant (the old
+  "Turn off", same switch as Settings). Rules: ui/static/orb_chat_core.js, ui/static/orb_chat.js,
+  shell-electron/orb_view.js (chatCompact). Screens: code/orb-assets/review_minichat/.
+- 2026-12-02 (learn from your answers): what the person answers on an application page is saved
+  when they move on and reused on later forms, SILENTLY (owner: no "Learned N answers" line, no
+  "from your earlier answer" words on the pointer or the bar). The only place it shows is the
+  memory page's Other answers: the row's meta line says where ("You, on jobs.example.com, Dec 2"),
+  a dashed "Learned" tag (the Drafted tag's grammar, with a tooltip), and the row's existing Forget
+  removes it. Self-identification answers stay behind Show as before.
+- 2026-12-03: While a resume builds, the chat shows ONE live line (Kofi: "the way Claude Code does
+  it"), replacing the 2026-11-09 growing ✓ checklist: the act spinner and the step it is on now, a
+  short plain present-tense phrase ending in "…" ("Crafting bullets in the job's own words…",
+  "Fitting the page…", "Compiling the PDF…"), keyed by the engine's verb in `BM_NOW` (app.js, locale
+  keys `bm.now.*`; tests/test_build_line.py fails when an engine verb has no line). The next step
+  REPLACES the line with a 0.24s fade-in (none under prefers-reduced-motion, where the spinner is a
+  still dot); finished steps leave nothing behind. When the build ends the line goes and the summary
+  row takes over; the past-tense steps stay where they were, inside that row's chevron. An error is
+  the usual flag-coloured chat line. Engine summaries must read as one sentence after their verb in
+  the past tense ("Fitted the page and kept the new version, ..."), never "verb kept: ...".
+  Screens: docs/design/build-line/contact-sheet.png (1893x1183 dark and light, 390 wide).
+- 2026-12-03 (after applying): when the site's own confirmation marked an application Applied (the
+  sent detector fired AND the engine matched the record: `assist:applied` with `matched: true`; or
+  the apply agent's run ended on the confirmation: a `submitted` line with `confirmed: true`, e.g. the
+  builder's Apply), the Orb puts his computer away and celebrates once (the ribbons), then after 3 s the Browser and Apply mode close and the Tracker opens full
+  width with that card ringed in Applied (`.is-just-moved`, a --good ring that fades; still under
+  reduced motion) and one toast, "{Company} moved to Applied", whose action "See the page" reopens
+  the Browser (the page is kept, never thrown away). No prompt, no dialog. Never on a less sure
+  signal (no match, the agent's "no confirmation" send, the person's "Yes, I sent it", a quiet Auto
+  run); the close never under a visible batch (it opens its next job in the pane), and not if the
+  person opened another page or closed the Browser during the wait
+  (ui/static/after_apply.js). Home's Today strip leaves out every job acted on (applied,
+  interviewing, offer, rejected, closed), by the record's job key and its address, and refills from
+  the next roles; the Jobs page keeps them with a quiet outlined "Applied" tag (`.fr-applied`, in
+  place of the "Your resume · N%" chip). Pattern: a recommendation feed drops what you acted on, a
+  search list marks it (LinkedIn marks "Applied" on search cards; people install extensions to
+  hide them, which says hiding belongs only where the list is a suggestion).

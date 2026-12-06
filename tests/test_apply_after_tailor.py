@@ -214,7 +214,9 @@ def test_the_link_is_asked_for_once():
     r = _fn("applyLinkReply")
     assert r.index("APPLY.ask = false") < r.index("https?:")   # cleared on any reply
     sub = APP_JS.split('$("#composer").addEventListener("submit"', 1)[1].split("\n  });\n", 1)[0]
-    assert "if (applyLinkReply(val)) return;" in sub
+    # (2026-12-02) the composer and the Orb's mini chat both send through composerSend
+    assert "composerSend(val);" in sub
+    assert "if (applyLinkReply(val)) return;" in _fn("composerSend")
 
 
 def test_a_decline_that_also_says_build_it_is_a_decline_and_never_a_project():

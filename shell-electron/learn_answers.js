@@ -1,0 +1,87 @@
+// Learn from your answers (2026-12-02, the owner: "the orb will keep learning my responses so that
+// asking me repetitive questions keeps getting less and less as the user keeps using the app").
+//
+// The page engine (extension/autofill_core.js armLearn) notes what the PERSON answers or changes on
+// an application page and says it on a console line only the shell reads:
+//   __sj_learn__{"commit": false, ...}  what they answered so far (kept here, not saved yet)
+//   __sj_learn__{"commit": true, ...}   they pressed the site's Next / Save and Continue / Submit
+// When they move on (a commit line, or the pane's page changes with answers still held) the
+// answers go to the engine (/api/answers/learn), which saves them in the answer library as their
+// own, learned on that site. Silently (the owner, 2026-12-02: learning and reuse are never
+// announced); the answers show on the memory page with where they came from. Kept apart from
+// main.js so it is tested without Electron and merges cleanly with the needs and hand-over code.
+"use strict";
+
+const PREFIX = "__sj_learn__";
+const MAX_AGE_MS = 30 * 60 * 1000;          // answers held longer than this are let go
+
+// deps: { post(path, body) -> Promise, recordId() -> id|null }
+function create(deps) {
+  const held = new Map();                    // webContents id -> { at, url, step, items }
+  const watched = new WeakSet();
+
+  async function send(id, d) {
+    held.delete(id);
+    const items = ((d && d.items) || []).map((x) => { const y = Object.assign({}, x); delete y.__said; return y; });
+    if (!items.length) return null;
+    const rid = deps.recordId ? deps.recordId() : null;
+    const r = await Promise.resolve(deps.post("/api/answers/learn", { url: d.url || "", step: d.step || "",
+                                                                       record_id: rid == null ? null : rid, items }))
+      .catch(() => null);
+    return r;
+  }
+
+  /** A console line from the pane: true when it was ours. */
+  function onConsole(wc, msg) {
+    if (typeof msg !== "string" || !msg.startsWith(PREFIX)) return false;
+    let d = null;
+    try { d = JSON.parse(msg.slice(PREFIX.length)); } catch (e) { return true; }
+    if (!d || !Array.isArray(d.items)) return true;
+    const id = wc && wc.id;
+    if (d.commit) {
+      // what was said before (pending, or before the app's own fill held the page) goes with it
+      const before = held.get(id);
+      const have = new Set(d.items.map((x) => x && x.question));
+      const items = (before && Date.now() - before.at <= MAX_AGE_MS ? before.items.filter((x) => x && !have.has(x.question)) : []).concat(d.items);
+      send(id, Object.assign({}, d, { items }));
+      return true;
+    }
+    // a pending line holds everything the page has not said yet; one from an earlier page (or
+    // before the app's fill) is kept beside it until the person moves on
+    const before = held.get(id);
+    const have = new Set(d.items.map((x) => x && x.question));
+    const keep = before && Date.now() - before.at <= MAX_AGE_MS ? before.items.filter((x) => x && !have.has(x.question) && x.__said) : [];
+    const items = keep.concat(d.items.map((x) => Object.assign({}, x)));
+    if (d.held) for (const x of items) x.__said = true;
+    if (items.length) held.set(id, { at: Date.now(), url: d.url || (before && before.url) || "", step: d.step || (before && before.step) || "", items });
+    else held.delete(id);
+    return true;
+  }
+
+  /** The pane's page changed: answers still held were given on the page the person left. */
+  function flush(wc) {
+    const id = wc && wc.id;
+    const d = held.get(id);
+    if (!d) return null;
+    if (Date.now() - d.at > MAX_AGE_MS) { held.delete(id); return null; }
+    return send(id, d);
+  }
+
+  /** Watch a pane's navigations once (a new page, or a step of a one-page app). */
+  function watch(wc) {
+    if (!wc || watched.has(wc)) return;
+    watched.add(wc);
+    const go = () => { flush(wc); };
+    try {
+      wc.on("did-navigate", go);
+      wc.on("did-navigate-in-page", (_e, _url, isMainFrame) => { if (isMainFrame !== false) go(); });
+    } catch (e) { /* not a webContents */ }
+  }
+
+  return { onConsole, flush, watch, held, PREFIX };
+}
+
+// The page engine starts noting the person's answers (after a fill, when the page is theirs).
+const ARM_JS = "window.TailorAutofill && window.TailorAutofill.armLearn && window.TailorAutofill.armLearn()";
+
+module.exports = { create, ARM_JS, PREFIX };

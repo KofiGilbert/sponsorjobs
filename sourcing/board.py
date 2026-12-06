@@ -333,6 +333,17 @@ class BoardMixin:
         self._conn.commit()
         return True
 
+    def move_links(self, old: str, new: str) -> None:
+        """Two cards for one job were merged: the contacts and the matched mail of the one that went
+        belong to the one that stays, and its notes too when the one that stays has none."""
+        self._conn.execute("UPDATE tracker_contact SET source_id=? WHERE source_id=?", (new, old))
+        self._conn.execute("UPDATE tracker_mail SET source_id=? WHERE source_id=?", (new, old))
+        row = self._conn.execute("SELECT notes FROM sourced_job WHERE source_id=?", (old,)).fetchone()
+        if row and (row["notes"] or "").strip():
+            self._conn.execute("UPDATE sourced_job SET notes=? WHERE source_id=? AND (notes IS NULL OR notes='')",
+                               (row["notes"], new))
+        self._conn.commit()
+
     def untrack(self, source_id: str, note: str = "", now: str | None = None) -> None:
         """Take a job off the board (stage NULL), logging the exit so the timeline is honest."""
         cur = self._conn.execute(

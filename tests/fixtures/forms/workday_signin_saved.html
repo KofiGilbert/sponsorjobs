@@ -4,8 +4,24 @@
      under a transparent "click_filter" div that takes the real click (so only a click at the
      button's place works, the way a person's does). A honeypot box "for robots only" sits after
      the password, as on the real page. Made-up account: pat@example.com / the ?pw= password.
-       ?start=create|signin  the page it opens on (default create)
+       ?start=create|signin|chooser  the page it opens on (default create). The chooser is the
+                  sign-in step Tyson Foods' Workday showed on 2026-12-03: "Sign in with Apple /
+                  Google / LinkedIn", "OR", a red "Sign in with email", and no password box until
+                  email is chosen (then the Sign In form)
        ?mode=ok|code|captcha|locked|verify  what Sign In with the right password leads to
+       ?lag=300   Sign In ignores a press that comes within 300 ms of the last key in the form
+                  (Workday checking its boxes and drawing the button again, seen live 2026-12-02)
+       ?drop=1    Sign In ignores the first press altogether (a press that was lost)
+       ?move=300  on the Create Account page the Sign In link sits below the fold and keeps moving
+                  for 300 ms after load (a banner settling), as seen live 2026-12-02
+       ?deaf=1    the Sign In link ignores its first click; ?deaf=9 ignores every click
+       ?via=chooser   the Create Account page's Sign In link leads to the chooser, not the form
+       ?mute=1    "Sign in with email" ignores its first click; ?mute=9 every click
+       ?bare=1    the chooser's email way says only "Email" (a job page "Email" share link sits
+                  above, far from the sign-in ways, and must never be taken)
+       ?ways=providers  the chooser has only Apple / Google / LinkedIn, no email way
+     window.__presses counts the Sign In presses that were taken, window.__blurred whether the
+     password box was left before the press.
      window.__clicks lists every automation id clicked (never Forgot or Create Account, the tests
      check). tests/js/test_remember_signins.js drives it. -->
 <html><head><meta charset="utf-8"><title>Create Account</title>
@@ -17,13 +33,18 @@
   input { display: block; width: 300px; height: 28px; margin: 4px 0 12px; }
 </style></head>
 <body>
-<header><button data-automation-id="utilityButtonSignIn">Sign In</button></header>
+<header><button data-automation-id="utilityButtonSignIn">Sign In</button>
+  <span>Share this job: <a href="#" data-automation-id="jobPostingMail">Email</a></span></header>
 <main id="main"></main>
 <script>
 const q = new URLSearchParams(location.search);
 const USER = "pat@example.com", PW = q.get("pw") || "Made-up-Pass1!";
 const MODE = q.get("mode") || "ok";
-window.__clicks = [];
+const LAG = Number(q.get("lag") || 0), DROP = q.get("drop") === "1";
+let lastKey = 0, dropped = false;
+document.addEventListener("keydown", () => { lastKey = Date.now(); }, true);
+document.addEventListener("input", () => { lastKey = Date.now(); }, true);
+window.__clicks = []; window.__presses = 0; window.__blurred = false;
 document.addEventListener("click", (e) => {
   const a = e.target.closest && e.target.closest("[data-automation-id]");
   if (a) window.__clicks.push(a.getAttribute("data-automation-id") + (a.getAttribute("aria-label") ? ":" + a.getAttribute("aria-label") : ""));
@@ -42,11 +63,37 @@ function create() {
     + '<button type="submit" data-automation-id="createAccountSubmitButton" tabindex="-2" aria-hidden="true">Create Account</button></div></form>'
     + '<div>Already have an account?<button data-automation-id="signInLink">Sign In</button></div>'
     + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div></div>';
-  document.querySelector('[data-automation-id="signInLink"]').addEventListener("click", () => setTimeout(signin, 300));
+  const link = document.querySelector('[data-automation-id="signInLink"]');
+  let deaf = Number(q.get("deaf") || 0);
+  link.addEventListener("click", () => { if (deaf > 0) { deaf--; return; } setTimeout(q.get("via") === "chooser" ? chooser : signin, 300); });
+  const MOVE = Number(q.get("move") || 0);
+  if (MOVE) {
+    // below the fold, and sliding down while a banner above it settles
+    const pad = document.createElement("div"); pad.id = "pad"; pad.style.height = "900px";
+    link.parentElement.before(pad);
+    const t0 = Date.now();
+    const iv = setInterval(() => { pad.style.height = (900 + Math.min(MOVE, Date.now() - t0)) + "px"; if (Date.now() - t0 > MOVE) clearInterval(iv); }, 16);
+  }
   document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
     const pw = document.getElementById("input-5").value;
     if (pw && pw === document.getElementById("input-6").value) setTimeout(() => after("ok"), 300);
   });
+}
+let mute = Number(q.get("mute") || 0);
+function chooser() {
+  document.title = "Sign In";
+  const email = q.get("ways") === "providers" ? ""
+    : '<button data-automation-id="chooserEmail" style="background:#c00;color:#fff;width:300px;height:40px">'
+      + (q.get("bare") === "1" ? "Email" : "Sign in with email") + '</button>';
+  main.innerHTML = '<div data-automation-id="signInContent"><h3>Sign In</h3><div class="ways">'
+    + '<div><button data-automation-id="SignInWithAppleButton" style="width:300px;height:40px">Sign in with Apple</button></div>'
+    + '<div><button data-automation-id="SignInWithGoogleButton" style="width:300px;height:40px">Sign in with Google</button></div>'
+    + '<div><button data-automation-id="SignInWithLinkedInButton" style="width:300px;height:40px">Sign in with LinkedIn</button></div>'
+    + '<div>OR</div><div>' + email + '</div></div>'
+    + '<div>Don\'t have an account yet?<button data-automation-id="createAccountLink">Create Account</button></div></div>';
+  const b = document.querySelector('[data-automation-id="chooserEmail"]');
+  if (b) b.addEventListener("click", () => { if (mute > 0) { mute--; return; } setTimeout(signin, 300); });
+  document.querySelector('[data-automation-id="createAccountLink"]').addEventListener("click", () => setTimeout(create, 300));
 }
 function signin() {
   document.title = "Sign In";
@@ -60,7 +107,11 @@ function signin() {
     + '<div><button data-automation-id="forgotPasswordLink">Forgot your password?</button></div>' + bee + '</div>';
   document.querySelector('[data-automation-id="createAccountLink"]').addEventListener("click", () => setTimeout(create, 300));
   document.querySelector('[data-automation-id="signInFormo"]').addEventListener("submit", (e) => e.preventDefault());
+  document.getElementById("input-5").addEventListener("blur", () => { window.__blurred = true; });
   document.querySelector('[data-automation-id="click_filter"]').addEventListener("click", () => {
+    if (LAG && Date.now() - lastKey < LAG) return;                // drawn again: this press is lost
+    if (DROP && !dropped) { dropped = true; return; }
+    window.__presses++;
     const u = document.getElementById("input-4").value, p = document.getElementById("input-5").value;
     setTimeout(() => {
       if (u !== USER || p !== PW) {
@@ -78,6 +129,6 @@ function after(mode) {
   document.title = "My Information";
   main.innerHTML = '<h2>My Information</h2><label for="fn">First Name</label><input id="fn" type="text"><button>Save and Continue</button>';
 }
-(q.get("start") === "signin" ? signin : create)();
+({ signin, chooser }[q.get("start")] || create)();
 </script>
 </body></html>

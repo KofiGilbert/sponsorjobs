@@ -130,65 +130,39 @@ def test_the_orb_page_builds_with_text_only_and_the_shell_guards_its_channels():
     assert "if (orb) orb.raise();" in main            # above the pane, every time it is made
 
 
-# ---------------------------------------------------------------- (2026-11-27, QA) never cover
+# ---------------------------------------------------------------- (2026-12-03, Kofi) never moves by itself
+# "stop shifting the orb around when typing or because you feel it is blocking something, we will
+# keep it in the bottom corner ... if the user wants to move it because it is blocking something, the
+# user can do that."
 PANE = {"x": 1000, "y": 90, "width": 850, "height": 1000}
 
 
-def _hit(a, b, pad=8):
-    return (a["x"] < b["x"] + b["width"] + pad and a["x"] + a["width"] > b["x"] - pad
-            and a["y"] < b["y"] + b["height"] + pad and a["y"] + a["height"] > b["y"] - pad)
-
-
 @pytest.mark.parametrize("zoom", [0.76, 1.0])
-def test_steps_aside_from_the_sites_submit_to_the_nearest_free_spot(zoom):
-    submit = {"x": 1700, "y": 1030, "width": 120, "height": 40}
-    r = _rect(anchor=PANE, offset=None, content={"w": 72, "h": 72}, win=WIN, zoom=zoom, avoid=[submit])
-    assert r["moved"] and not _hit(r["rect"], submit)
-    assert r["rect"]["y"] + r["rect"]["height"] > 1000          # still along the bottom edge, the nearest
-    assert r["offset"] == pytest.approx({"r": 16 * zoom, "b": 16 * zoom})   # the person's own spot is kept
+def test_a_fill_pointing_near_the_bottom_right_never_moves_the_orb(zoom):
+    still = _rect(anchor=None, offset=None, content={"w": 360, "h": 150}, win=WIN, zoom=zoom)
+    # the pointer, its field, the site's Submit and Save and Continue, all under the Orb's corner
+    near = [{"x": 1700, "y": 1030, "width": 120, "height": 40}, {"x": 1500, "y": 960, "width": 300, "height": 40},
+            {"x": 1600, "y": 1100, "width": 200, "height": 60}]
+    for avoid in ([], near[:1], near, [{"x": 0, "y": 0, "width": WIN["width"], "height": WIN["height"]}]):
+        r = _rect(anchor=None, offset=None, content={"w": 360, "h": 150}, win=WIN, zoom=zoom, avoid=avoid)
+        assert r["rect"] == still["rect"] and not r["moved"]
+    # its corner is the window's bottom right
+    assert abs(still["rect"]["x"] + still["rect"]["width"] - (WIN["width"] - 16 * zoom)) <= 1
 
 
-def test_the_bubble_counts_too_and_free_means_it_stays_put():
-    field = {"x": 1500, "y": 900, "width": 300, "height": 36}
-    r = _rect(anchor=PANE, offset=None, content={"w": 360, "h": 150}, win=WIN, zoom=1, avoid=[field])
-    assert r["moved"] and not _hit(r["rect"], field)
-    free = {"x": 1010, "y": 100, "width": 50, "height": 20}
-    r = _rect(anchor=PANE, offset=None, content={"w": 360, "h": 150}, win=WIN, zoom=1, avoid=[free])
-    assert not r["moved"] and r["rect"]["x"] + r["rect"]["width"] == 1850 - 16
-
-
-def test_a_dragged_spot_is_respected_until_it_covers_something():
+def test_a_dragged_spot_is_kept_whatever_it_covers():
     off = {"r": 400, "b": 300}
-    r = _rect(anchor=PANE, offset=off, content={"w": 72, "h": 72}, win=WIN, zoom=1, avoid=[])
-    assert not r["moved"] and r["rect"]["x"] == 1850 - 400 - 72
+    r = _rect(anchor=None, offset=off, content={"w": 72, "h": 72}, win=WIN, zoom=1)
     ptr = {"x": r["rect"]["x"] + 10, "y": r["rect"]["y"] + 10, "width": 40, "height": 40}
-    r2 = _rect(anchor=PANE, offset=off, content={"w": 72, "h": 72}, win=WIN, zoom=1, avoid=[ptr])
-    assert r2["moved"] and not _hit(r2["rect"], ptr)
+    r2 = _rect(anchor=None, offset=off, content={"w": 72, "h": 72}, win=WIN, zoom=1, avoid=[ptr])
+    assert r2["rect"] == r["rect"] and not r2["moved"]
 
 
-def test_nowhere_free_it_stays_where_it_was_put():
-    everything = {"x": 0, "y": 0, "width": WIN["width"], "height": WIN["height"]}
-    r = _rect(anchor=PANE, offset=None, content={"w": 72, "h": 72}, win=WIN, zoom=1, avoid=[everything])
-    assert not r["moved"]
-
-
-def test_the_avoid_probe_is_one_expression_and_the_shell_runs_it_only_on_the_pane():
-    script = ("const o=require(process.argv[1]);new Function('return '+o.ORB_AVOID_JS);"
-              "console.log(JSON.stringify(o.ORB_AVOID_JS.includes('tailor-submit-hint') && o.ORB_AVOID_JS.includes('data-sj-glow')))")
-    assert _node(script, ROOT / "shell-electron" / "orb_view.js") is True
+def test_the_shell_has_no_avoid_watch_and_one_spot_for_the_window():
+    view = (ROOT / "shell-electron" / "orb_view.js").read_text()
     main = (ROOT / "shell-electron" / "main.js").read_text()
-    assert "orb.dockedToPane() && pane && !paneQuiet" in main
-    assert "target()" in (ROOT / "extension" / "pointer_overlay.js").read_text()
-
-
-def test_a_bubble_over_the_chat_input_lifts_the_orb_just_above_it():
-    # the work column at 1440 x 806; the chat's input box along its bottom, ending left of the ball
-    main = {"x": 104, "y": 0, "width": 1294, "height": 806}
-    composer = {"x": 346, "y": 735, "width": 800, "height": 71}
-    r = _rect(anchor=main, offset=None, content={"w": 388, "h": 160}, win={"width": 1440, "height": 806}, zoom=1, avoid=[composer])
-    assert r["moved"] and not _hit(r["rect"], composer)
-    assert r["rect"]["y"] + r["rect"]["height"] <= 735 - 8 and r["rect"]["y"] + r["rect"]["height"] >= 735 - 30   # just above
-    assert r["side"] == "right"
-    # no bubble: the ball alone is clear of the box and stays in its corner
-    r = _rect(anchor=main, offset=None, content={"w": 72, "h": 72}, win={"width": 1440, "height": 806}, zoom=1, avoid=[composer])
-    assert not r["moved"]
+    assert "ORB_AVOID_JS" not in view and "ORB_AVOID_JS" not in main
+    assert "function orbAvoidWatch() {}" in main
+    # one anchor (the window) and nothing to step aside for (the mini chat's panel may fold, never move him)
+    assert "const anchor = null;" in view and "const out = orbRect({ anchor, offset: off, content, win: size, zoom: z });" in view
+    assert 'const SPOT = "window";' in view and "saveOffset(d.kind, d.clamped || d.now);" in view

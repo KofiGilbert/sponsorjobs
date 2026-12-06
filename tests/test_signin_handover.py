@@ -186,7 +186,7 @@ def test_the_sign_in_stop_is_said_whole():
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     app = (root / "ui" / "static" / "app.js").read_text(encoding="utf-8")
-    assert "if (line.length > 80 && !m.whole)" in app and "line: head, whole: !!stoppedWhy," in app
+    assert "if (line.length > 80 && !m.whole)" in app and "line: head, whole: !!stoppedWhy" in app
     assert 'm.whole ? "is-whole" : "is-one"' in app
     assert ".bb-fill-text.is-whole" in (root / "ui" / "static" / "orb.css").read_text(encoding="utf-8")
     assert ".bb-fill-text.is-whole" in (root / "ui" / "static" / "styles.css").read_text(encoding="utf-8")

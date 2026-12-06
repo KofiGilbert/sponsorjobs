@@ -7159,13 +7159,28 @@ def _mark_applied_from_page(body: dict) -> dict:
         if ev and (fresh or not cur.get("sent_evidence")):
             patch["sent_evidence"] = ev         # what showed it was sent, for the Tracker's timeline
         data = recs.merge_data(rec["id"], patch)
+        # (2026-12-03) every other record for this same job (a copy of the resume made for its
+        # application page) is sent too: one job, one state, on the Tracker and in Applications
+        from sourcing.job_identity import same_job
+        me = _job_desc_record(rec, cur)
+        for r in recs.list(limit=500):
+            if r["id"] == rec["id"]:
+                continue
+            d = _record_data(r)
+            if d.get("status") == "applied" or not same_job(me, _job_desc_record(r, d)):
+                continue
+            sib = stage_patch(d, "applied", _now_iso())
+            sib.update({k: patch[k] for k in ("submission", "sent_evidence") if k in patch})
+            sib["same_job_as"] = rec["id"]
+            recs.merge_data(r["id"], sib)
     finally:
         recs.close()
     if by_auto:
         ts, today = _now_ts_today()
         _rate_limiter().record(ts, today)          # it counts against the daily limit
         _auto_sent_notice(rec)
-    return {"ok": True, "matched": True, "record_id": rec["id"], "stage": data.get("stage"),
+    return {"ok": True, "matched": True, "record_id": rec["id"], "source_id": _board_key(rec)[0],
+            "stage": data.get("stage"),
             "applied_at": data.get("applied_at"), "follow_up_due": data.get("follow_up_due")}
 
 
@@ -7383,6 +7398,21 @@ def profile_autofill():
     answers = {k: prefs[k] for k in ("years_experience", "desired_salary", "earliest_start",
                                      "hear_about_us")
                if str(prefs.get(k) or "").strip()}
+    # (2026-12-02, U.S. Bank's Workday) how the person heard about jobs is often saved only in the
+    # answer library (their answer on an earlier application), not in the profile: the guided walk
+    # tries it on a list the plan could not answer and names it as the suggestion when it hands over
+    if "hear_about_us" not in answers:
+        try:
+            lib = _answer_lib()
+            try:
+                row = lib.lookup("How did you hear about us?")
+            finally:
+                lib.close()
+            heard = str((row or {}).get("answer") or "").strip()[:60]
+            if heard:
+                answers["hear_about_us"] = heard
+        except Exception:      # noqa: BLE001 - the payload never fails on the library
+            pass
     # The person's tailored CVs, so the extension can offer a résumé/variant selector (P6): the
     # contact fields are shared, but this points them at the right PDF to attach for THIS role.
     resumes = []
@@ -7949,7 +7979,16 @@ def _common_sense(company: str = "", rec=None) -> dict:
         education = max(levels, key=lambda lv: _CS.EDU_RANK.get(lv, -1))
     except Exception:          # noqa: BLE001 - no level then: the question stays the person's
         education = ""
-    return {"adult": adult, "applied_here": applied, "education": education}
+    # (2026-12-02) where the job was found, for how-did-you-hear's second level (planner.heard_answer)
+    source = ""
+    try:
+        if rec:
+            d = _record_data(rec)
+            sj = d.get("source_job") if isinstance(d.get("source_job"), dict) else {}
+            source = str(sj.get("source") or d.get("source") or rec.get("source") or "").strip().lower()
+    except Exception:          # noqa: BLE001 - then the category's Other
+        source = ""
+    return {"adult": adult, "applied_here": applied, "education": education, "job_source": source}
 
 
 def _salary_conflict():
@@ -8011,6 +8050,21 @@ def _recall_ctx(company: str = "", data: dict | None = None) -> dict:
     return out
 
 
+def _applied_employers() -> tuple:
+    """(2026-12-02) The employers the person has applications for (their records' company names):
+    a saved answer to a question naming one of them answers the same question about another
+    (autoapply/planner.py generalized)."""
+    try:
+        recs = _records()
+        try:
+            rows = recs._conn.execute("SELECT company FROM cv_record WHERE company<>'' GROUP BY company ORDER BY MAX(id) DESC LIMIT 400").fetchall()
+        finally:
+            recs.close()
+        return tuple(dict.fromkeys(str(r[0]).strip() for r in rows if str(r[0] or "").strip()))
+    except Exception:          # noqa: BLE001 - this employer only then
+        return ()
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8023,7 +8077,7 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company)
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -8128,11 +8182,17 @@ def _answers_payload(query: str = "", view: str = "") -> dict:
         from applicant import keys as _K
         from applicant import page as _P
         from applicant.store import STORE_ANSWERS
+        from applicant import learned as _L
         st = _brain()
         rows = _P.one_question(rows)
         for r in rows:
-            m = _P.meta(_P.newest(st, _K.fact_key(r["key"]), "", stores=(STORE_ANSWERS,)))
+            f = _P.newest(st, _K.fact_key(r["key"]), "", stores=(STORE_ANSWERS,))
+            m = _P.meta(f)
             r.update({"from": m["source"], "when": m["when"]})
+            # (2026-12-02) learned on a form: where, and how many earlier answers it replaced
+            lr = _L.parse_ref(f["source_ref"]) if f is not None else None
+            if lr is not None:
+                r.update({"learned": True, "site": lr["site"], "earlier": len(_L.history(st, r["key"]))})
         lib = _answer_lib()
         try:
             total = len(_P.one_question(lib.list()))
@@ -8193,6 +8253,48 @@ def answers_save():
     if row is None:
         return jsonify({"error": "That question can't be saved for reuse."}), 400
     return jsonify({"ok": True, "answer": row})
+
+
+@app.post("/api/answers/learn")
+@_guard
+def answers_learn():
+    """(2026-12-02, learn from your answers) What the person answered or changed on an application
+    page Autofill worked on, sent by the shell when they moved on (the site's Next or Submit, or the
+    page changed): {url, step, record_id, items: [{question, kind, options, value, was}]}. Each is
+    saved in the answer library as their own answer, learned on that site (applicant/learned.py),
+    and reused on any later form that asks the same, in any words. Returns {ok, learned: n,
+    sensitive: n} (counts only; nothing is announced, the owner 2026-12-02). Never a password, a code, a card
+    or an id number; never logged, never sent to a model (a choice question's topic is read from
+    the question and its options only)."""
+    from applicant import learned as _L
+    from autoapply import legalai
+    b = request.json or {}
+    items = [it for it in (b.get("items") or [])[:_L.MAX_ITEMS] if isinstance(it, dict)]
+    if not items:
+        return jsonify({"ok": True, "learned": 0, "sensitive": 0})
+    company = ""
+    if b.get("record_id") not in (None, ""):
+        try:
+            rec = _get_record(b.get("record_id"))
+        except Exception:      # noqa: BLE001 - no record: no company words to keep out
+            rec = None
+        company = str((rec or {}).get("company") or "")
+    lib = _answer_lib()
+    try:
+        if hasattr(lib, "via"):
+            lib.via = _L.VIA
+        got = _L.learn(lib, items, url=str(b.get("url") or ""), step=str(b.get("step") or ""), company=company,
+                       topic_of=legalai.topic, background_ask=bool(_prefs().get("bg_always_ask")))
+    finally:
+        lib.close()
+    st = _brain()
+    if st is not None and got:
+        try:
+            st.log("answers_learned", n=len(got), corrections=sum(1 for g in got if g["correction"]))
+        except Exception:      # noqa: BLE001 - the count is a convenience
+            pass
+    return jsonify({"ok": True, "learned": len(got), "sensitive": sum(1 for g in got if g["sensitive"]),
+                    "corrections": sum(1 for g in got if g["correction"])})
 
 
 @app.post("/api/answers/delete")
@@ -16030,13 +16132,66 @@ def start_from_job():
 # way the guided Autofill then runs with a real resume and record, so the site's confirmation moves
 # the card to Applied (application:submitted). LinkedIn is never read or filled.
 
+def _hint_record(rid) -> dict | None:
+    """The pane's application (``record_hint``) when it exists with its resume on disk."""
+    if not str(rid or "").isdigit():
+        return None
+    recs = _records()
+    try:
+        r = recs.get(int(rid))
+    finally:
+        recs.close()
+    return r if r and (WORKDIR / f"cv-{r['id']}.pdf").exists() else None
+
+
+def _record_hint_for_page(rid: int, url: str, chain: bool = False) -> dict | None:
+    """The application the Browser pane was opened for (``record_hint``: the builder's or the Tracker's
+    Apply), when the page open now is still its application and it has its resume: a navigation inside
+    the site never turns it into an unknown job (_same_application_site). ``chain``: the shell followed
+    the pane from the record's own job page to this one (its Apply link, a redirect, a window it
+    opened: shell-electron/job_identity.js "hand-off from the job page"), so a hiring system many
+    employers share is this job too (2026-12-03, Capital One: capitalonecareers.com -> Workday)."""
+    r = _hint_record(rid)
+    if r is None:
+        return None
+    if chain:
+        return r
+    d = _record_data(r)
+    urls = [(d.get("source_job") or {}).get("url"), d.get("apply_url")] + list(d.get("seen_urls") or [])
+    return r if _same_application_site([u for u in urls if u], url) else None
+
+
+def _learn_page(rec: dict, url: str) -> None:
+    """(2026-12-03, Capital One) The record learns a page that is its job (the ATS form its job page
+    handed off to), so a later visit matches it directly (_record_for_page reads seen_urls)."""
+    try:
+        d = _record_data(rec)
+        seen = [u for u in (d.get("seen_urls") or []) if isinstance(u, str)]
+        if url and url not in seen and not (_page_keys(url) & _page_keys(*seen)):
+            recs = _records()
+            try:
+                recs.merge_data(rec["id"], {"seen_urls": (seen + [url])[-20:]})
+            finally:
+                recs.close()
+    except Exception:                                     # noqa: BLE001 - learning never blocks the fill
+        traceback.print_exc()
+
+
+def _same_job_words(a: str, b: str) -> bool:
+    """Two job titles (or two company names) that say the same: the same words, punctuation aside."""
+    norm = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t or "").lower()).strip()
+    x, y = norm(a), norm(b)
+    return bool(x) and bool(y) and (x == y or (min(len(x), len(y)) >= 12 and (x in y or y in x)))
+
+
 def _record_for_page(keys: set) -> dict | None:
     """The newest tailored application whose job link is this page, with its resume on disk."""
     recs = _records()
     try:
         for r in recs.list(limit=300):
             d = _record_data(r)
-            cand = _page_keys((d.get("source_job") or {}).get("url"), d.get("apply_url"))
+            sj = d.get("source_job") or {}
+            cand = _page_keys(sj.get("url"), d.get("apply_url"), *(d.get("seen_urls") or [])) | _sid_keys(sj.get("source_id"))
             if cand & keys and (WORKDIR / f"cv-{r['id']}.pdf").exists():
                 return r
     finally:
@@ -16044,7 +16199,71 @@ def _record_for_page(keys: set) -> dict | None:
     return None
 
 
+def _record_for_job(res: dict, keys: set) -> dict | None:
+    """The newest tailored application for the job a page describes (sourcing/job_identity.py:
+    the requisition with the same title, or the same title at the same company), resume on disk."""
+    from sourcing.job_identity import describe, same_job
+    page = describe("", [res.get("url")], res.get("title") or "", res.get("company") or "", keys=keys)
+    if not page["title"]:
+        return None
+    recs = _records()
+    try:
+        for r in recs.list(limit=300):
+            if same_job(page, _job_desc_record(r)) and (WORKDIR / f"cv-{r['id']}.pdf").exists():
+                return r
+    finally:
+        recs.close()
+    return None
+
+
 _JOB_QUERY = _JOB_PARAMS                  # one list: the page key keeps these (_url_key)
+
+# (2026-12-03, Amazon) Hiring systems many employers share: on these the site alone never says the
+# page is the same application (another employer's form is the same site); only a shared job id does.
+_SHARED_ATS_SITES = {"myworkdayjobs.com", "myworkdaysite.com", "greenhouse.io", "lever.co", "ashbyhq.com",
+                     "workable.com", "smartrecruiters.com", "recruitee.com", "icims.com", "taleo.net",
+                     "successfactors.com", "successfactors.eu", "jobvite.com", "applytojob.com", "bamboohr.com",
+                     "breezy.hr", "paylocity.com", "ultipro.com", "ukg.com", "oraclecloud.com", "dayforcehcm.com",
+                     "linkedin.com", "indeed.com", "ziprecruiter.com", "glassdoor.com"}
+
+
+def _site_of(url) -> str:
+    from urllib.parse import urlparse
+    try:
+        host = (urlparse(str(url or "")).hostname or "").lower()
+    except ValueError:
+        return ""
+    parts = [p for p in host.split(".") if p]
+    if len(parts) >= 3 and len(parts[-1]) == 2 and parts[-2] in ("co", "com", "ac", "org", "net", "gov", "edu"):
+        return ".".join(parts[-3:])
+    return ".".join(parts[-2:])
+
+
+def _job_ids(url) -> set:
+    """The job ids an address carries (shell-electron/job_identity.js idOf, the same idea): runs of 5+
+    digits and UUIDs in its path and its query's values."""
+    from urllib.parse import urlparse, unquote
+    try:
+        u = urlparse(str(url or ""))
+    except ValueError:
+        return set()
+    text = unquote((u.path or "") + "?" + (u.query or "")).lower()
+    return set(re.findall(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", text)) | set(re.findall(r"(?<!\d)\d{5,}(?!\d)", text))
+
+
+def _same_application_site(rec_urls, page_url) -> bool:
+    """(2026-12-03, Amazon: Autofill on the application page asked to paste the description of the
+    job the person had just tailored for) Is the page open in the Browser still the application the
+    pane was opened for? The same job id; or the same site (never a hiring system many employers
+    share) with no other job's id in the address."""
+    page_ids = _job_ids(page_url)
+    rec_ids = set().union(*[_job_ids(u) for u in rec_urls if u]) if rec_urls else set()
+    if page_ids & rec_ids:
+        return True
+    site = _site_of(page_url)
+    if not site or site in _SHARED_ATS_SITES or site not in {_site_of(u) for u in rec_urls if u}:
+        return False
+    return not page_ids or not rec_ids
 
 
 def _page_keys(*urls) -> set:
@@ -16071,9 +16290,25 @@ def _page_keys(*urls) -> set:
             m = _WORKDAY_JOB.match(base)
             if m:
                 out.add(f"workday:{m.group(1)}/{m.group(2)}#{m.group(3)}")
+            # (2026-12-03, Amazon) the job page (amazon.jobs/en/jobs/<id>/<slug>) and its application
+            # on the account site (account.amazon.jobs/en-US/applicant/jobs/<id>/apply) are one job
+            m = _AMAZON_JOB.match(base)
+            if m:
+                out.add(f"amazonjobs#{m.group(1)}")
     return out
 
 
+def _sid_keys(source_id) -> set:
+    """The page keys a sourced job's own id names (amazonjobs:USA:10619093 -> amazonjobs#10619093),
+    so a record knows its job's pages even when its link is another form of the address."""
+    sid = str(source_id or "")
+    if sid.startswith("amazonjobs:") and sid.rsplit(":", 1)[-1].isdigit():
+        return {"amazonjobs#" + sid.rsplit(":", 1)[-1]}
+    return set()
+
+
+# Amazon's job pages and applications (keys are lowercased): the posting's number is the job
+_AMAZON_JOB = re.compile(r"^(?:[a-z0-9-]+\.)?amazon\.jobs/(?:[a-z]{2}(?:-[a-z]{2})?/)?(?:applicant/)?jobs/(\d+)(?:/|$)")
 # a language-region segment right after the host (Workday: /en-US/, /fr-CA/); never a 2-letter slug
 _LOCALE_SEG = re.compile(r"(?<=[a-z0-9.])/[a-z]{2}-[a-z]{2}/(?=[^/])")
 # the form's own steps under a job page (Workday: /apply/applyManually, /apply/autofillWithResume,
@@ -16095,9 +16330,18 @@ def _browser_job_card(res: dict, keys: set) -> tuple[str, bool]:
         if sid and w.stage_of(sid):
             return sid, False
         if not sid:
-            for j in w.board_jobs(None):
+            board = w.board_jobs(None)
+            for j in board:
                 if _page_keys(j.get("url")) & keys:
                     return j["source_id"], False
+            # (2026-12-03) the company's own application page for a job already on the board (the
+            # Workday requisition, or the same title at the same company): that job, never a second
+            # company-less card
+            from sourcing.job_identity import describe
+            hit = _same_board_job(describe("", [res.get("url")], res.get("title") or "", res.get("company") or "",
+                                           keys=keys), board)
+            if hit is not None:
+                return hit["source_id"], False
             sid = f"{PASTED_SOURCE}:web-" + hashlib.sha1(sorted(keys)[0].encode()).hexdigest()[:12]
             if w.stage_of(sid):
                 return sid, False
@@ -16144,19 +16388,39 @@ def browser_job():
                                   f"and paste it, and I will tailor a resume from it.")})
     keys = _page_keys(url, b.get("canonical"))
     rec = _record_for_page(keys)
+    hint = str(b.get("record_hint") or "")
+    if rec is None and hint.isdigit():
+        rec = _record_hint_for_page(int(hint), url, chain=bool(b.get("chain")))
+        if rec is not None:
+            _learn_page(rec, url)
     if rec is not None:
         return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     res = posting_read.read_open_page(url, html=str(b.get("html") or "")[:2_000_000],
                                       text=str(b.get("text") or "")[:200_000],
                                       canonical=str(b.get("canonical") or ""))
+    # (2026-12-03, Capital One) the pane came from a record and this page names the same job (its
+    # title, and its company when the page says one): it is that application, and the record learns it
+    hr = _hint_record(hint)
+    if hr is not None and res.get("ok") and _same_job_words(res.get("title"), hr.get("role")) \
+            and (not res.get("company") or _same_job_words(res.get("company"), hr.get("company"))):
+        _learn_page(hr, url)
+        return jsonify({"ok": True, "known": True, "record_id": hr["id"], "cv_path": _resume_upload_path(hr), "by": "title"})
+    # never "tailor a resume" when the pane was opened from a record: its resume is offered instead
+    pane = ({"record_id": hr["id"], "cv_path": _resume_upload_path(hr),
+             "label": " at ".join(x for x in (hr.get("role") or "", hr.get("company") or "") if x)} if hr is not None else None)
     if not res.get("ok"):
         return jsonify({"ok": False, "need_text": True, "url": url, "why": res.get("reason") or "",
-                        "error": posting_read.failure_message(res)})
+                        "error": posting_read.failure_message(res), "pane_record": pane})
     keys |= _page_keys(res.get("url"))
+    # (2026-12-03) a resume already tailored for this job under another address (the career site's
+    # page; this is its Workday form): that application, not a second one
+    rec = _record_for_job(res, keys)
+    if rec is not None:
+        return jsonify({"ok": True, "known": True, "record_id": rec["id"], "cv_path": _resume_upload_path(rec)})
     sid, created = _browser_job_card(res, keys)
     line = posting_read.confirmation(res) + (" Added to To apply." if created else " It is on your Tracker.")
     return jsonify({"ok": True, "source_id": sid, "created": created, "title": res.get("title") or "",
-                    "company": res.get("company") or "", "line": line, "latest": _latest_resume()})
+                    "company": res.get("company") or "", "line": line, "latest": _latest_resume(), "pane_record": pane})
 
 
 @app.post("/api/browser/job/latest")
@@ -16252,6 +16516,7 @@ def autoapply_plan():
                            applicant=applicant, resume_path=resume, job_country=_job_country(data),
                            company=company, eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **_recall_ctx(company, data))
+        ctx.employers = _applied_employers()
         res = plan_known(fields, ctx)
         open_ = res.left + [f for f in res.rest if (f.type or "").lower() != "file"]
         if open_ and ctx.per_company:
@@ -16305,7 +16570,8 @@ def autoapply_plan():
     if not plan:
         return jsonify({"ok": False, "needs_assist": True, "wants_letter": wants_letter, "cost": plan_cost,
                         "reason": "Could not plan this form confidently. Fill it in and I'll help.",
-                        "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {})} for f in res.left]})
+                        "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
     ops = resolve_plan(plan, applicant, resume_path=resume, letter_path=letter)
     if rec:                                 # (Phase 6) the memory page's history: filled from memory
         from applicant import page as _Pg
@@ -16315,8 +16581,9 @@ def autoapply_plan():
                    if o.origin in ("library", "eeo", "workauth", "derived", "eeo_decline") and o.ref in by_ref])
     return jsonify({"ok": True, "filled": len(ops), "wants_letter": wants_letter, "cost": plan_cost,
                     "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path,
-                             "sensitive": o.is_sensitive, "from": o.origin} for o in ops],
-                    "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {})} for f in res.left]})
+                             "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {})} for o in ops],
+                    "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
 
 
 @app.route("/api/autoapply/country-note", methods=["GET", "POST"])
@@ -16602,6 +16869,7 @@ def _known_answers_for(labels: list, rec, data: dict, applicant: dict, origins: 
                            job_country=_job_country(data or {}), company=company,
                            eeo_decline=_eeo_decline(), accept_notices=_accept_notices(),
                            **_common_sense(company, rec), **recall)
+        ctx.employers = _applied_employers()
         if recall:
             # (Phase 4) new wordings: the cached mapping (or one call for the page)
             mapped, confirm, none = _label_maps([{"label": lab} for lab in labels], company, lib)
@@ -22791,11 +23059,83 @@ def _jobs_personal(rows: list[dict], *, home: bool = False) -> list[dict]:
     (autoapply.learning.closed_to_visa, title=True; Kofi, 2026-10-27). Nothing is deleted: the
     board count is unchanged and a citizen sees every role. Measured on 215,733 roles: the title
     check hides 23. Company lists only mark rows (see _jobs_mark), they never hide them.
-    ``home`` is kept for the Home request's URL and is no longer different."""
+    ``home``: Home's "Today" strip also leaves out every job the person already applied to (or
+    moved on from: interviewing, offer, rejected, closed), so the strip makes room for roles they
+    have not acted on (Kofi, 2026-12-03). It filters before the page is cut, so the strip keeps its
+    length from the next best roles. The Jobs page keeps them, marked (_jobs_mark: ``my_applied``)."""
     from autoapply.learning import closed_to_visa, needs_sponsorship
+    if home:
+        acted = _applied_jobs()
+        if acted["ids"] or acted["urls"]:
+            rows = [j for j in rows if _applied_stage(j, acted) is None]
     if not needs_sponsorship(_load_prefs()):
         return rows
     return [j for j in rows if not closed_to_visa(j, title=True)]
+
+
+# The stages after a job was acted on. A job in any of them leaves Home's strip; the Jobs page
+# tags the ones that were really sent ("Applied"), never a job only closed.
+_ACTED_STAGES = ("applied", "interviewing", "offer", "rejected", "archived")
+_SENT_STAGES = ("applied", "interviewing", "offer", "rejected")
+
+
+def _applied_jobs() -> dict:
+    """{"ids": {source_id: stage}, "urls": {url key: stage}} for every job the person acted on: the
+    Tracker's own stage (a card dragged or moved there), and every application record that is
+    applied or later, matched by its job's key (source_id) and by its posting / apply address (a
+    record the board has not reconciled yet, e.g. just marked applied by the confirmation page).
+    The stage is "applied" for anything that was sent, else the board's own ("archived")."""
+    ids: dict[str, str] = {}
+    urls: dict[str, str] = {}
+
+    def put(sid, url_list, stage, sent):
+        st = "applied" if sent else stage
+        if sid and (ids.get(sid) != "applied"):
+            ids[str(sid)] = st
+        for u in url_list:
+            k = _url_key(u)
+            if k and urls.get(k) != "applied":
+                urls[k] = st
+    try:
+        w = _watchlist()
+        try:
+            for b in w.board_jobs():
+                st = b.get("stage")
+                if st in _ACTED_STAGES:
+                    put(b.get("source_id"), [b.get("url")], st, st in _SENT_STAGES or bool(b.get("applied_at")))
+        finally:
+            w.close()
+    except Exception:      # noqa: BLE001 - Home still shows; nothing is hidden by mistake
+        pass
+    try:
+        recs = _records()
+        try:
+            rows = recs.list(limit=10000)
+        finally:
+            recs.close()
+        for r in rows:
+            data = _record_data(r)
+            st = _record_board_stage(data)
+            if st not in _SENT_STAGES and not data.get("applied_at"):
+                continue
+            sid, _snap = _board_key(r)
+            sj = data.get("source_job") or {}
+            put(sid, [sj.get("url"), data.get("apply_url")], st, True)
+    except Exception:      # noqa: BLE001
+        pass
+    return {"ids": ids, "urls": urls}
+
+
+def _applied_stage(job: dict, acted: dict) -> str | None:
+    """The acted-on stage of one Jobs row (``_applied_jobs``), by its source_id, else its address."""
+    st = acted["ids"].get(str(job.get("source_id") or ""))
+    if st:
+        return st
+    for u in (job.get("url"), job.get("apply_url")):
+        k = _url_key(u) if u else ""
+        if k and k in acted["urls"]:
+            return acted["urls"][k]
+    return None
 
 
 def _job_sessions_info(sids) -> dict[str, dict]:
@@ -22866,8 +23206,15 @@ def tracker_continue():
 
 
 def _jobs_mark(page_rows: list[dict]) -> list[dict]:
-    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists."""
+    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists, and
+    ``my_applied`` ("applied") on a role the person already sent (the card's small "Applied" tag;
+    the Jobs page keeps applied roles, Home leaves them out)."""
     from autoapply.learning import mark_board
+    acted = _applied_jobs() if page_rows else {"ids": {}, "urls": {}}
+    if acted["ids"] or acted["urls"]:
+        for j in page_rows:
+            if _applied_stage(j, acted) == "applied":
+                j["my_applied"] = "applied"
     st = _learn_state()
     if not st.get("exclude") and not st.get("prioritize"):
         return page_rows
@@ -22901,6 +23248,140 @@ def _board_key(rec: dict) -> tuple[str, dict | None]:
                  "title": role, "url": sj.get("url") or "", "posted_at": (rec.get("created_at") or "")[:10]}
 
 
+# ---- one card per job (2026-12-03, Capital One on Kofi's Tracker) ----------------------------
+# The same posting reached the board twice: the feed's careersite row (resume tailored from Home,
+# then applied) and a company-less "pasted:web-..." card the Browser made when it read the
+# company's Workday application page, plus a second record for it ("Use my latest resume"). The
+# rule for "same job" is sourcing/job_identity.py: the id, a page key, the requisition number with
+# the same title, or (for a pasted or Browser-read job) the same title at the same company.
+
+def _job_desc_board(j: dict) -> dict:
+    from sourcing.job_identity import describe
+    return describe(j.get("source_id"), [j.get("url")], j.get("title") or "", j.get("company") or "",
+                    keys=_page_keys(j.get("url")))
+
+
+def _job_desc_record(rec: dict, data: dict | None = None) -> dict:
+    from sourcing.job_identity import describe
+    data = data if data is not None else _record_data(rec)
+    sj = data.get("source_job") or {}
+    urls = [sj.get("url"), data.get("apply_url")]
+    role, company = _record_label(rec, data)
+    sid = str(sj.get("source_id") or data.get("job_id") or "")
+    return describe(sid, urls, role, company, keys=_page_keys(*[u for u in urls if u]))
+
+
+def _same_board_job(desc: dict, board: list[dict], *, skip: str = "") -> dict | None:
+    """The board row that is the same job as ``desc`` (a feed row before a local one, then the
+    furthest stage), or None."""
+    from sourcing.board import RANK
+    from sourcing.job_identity import same_job
+    hits = [j for j in board if j.get("source_id") != skip and same_job(desc, _job_desc_board(j))]
+    if not hits:
+        return None
+    from sourcing.job_identity import is_local
+    hits.sort(key=lambda j: (is_local(j.get("source_id")), -RANK.get(j.get("stage") or "saved", 0)))
+    return hits[0]
+
+
+def _rekey_record(r: dict, job: dict) -> None:
+    """A record found to be the same job as a board row: it belongs to that row from now on (its
+    page address kept as the apply link), and a record with no company takes the job's."""
+    data = _record_data(r)
+    sj = dict(data.get("source_job") or {})
+    patch = {"source_job": {**sj, "source_id": job["source_id"], "url": job.get("url") or sj.get("url") or "",
+                            "source": job.get("source") or sj.get("source") or ""},
+             "job_id": job["source_id"], "merged_from": str(sj.get("source_id") or data.get("job_id") or "")}
+    if sj.get("url") and sj.get("url") != job.get("url") and not data.get("apply_url"):
+        patch["apply_url"] = sj["url"]
+    recs = _records()
+    try:
+        recs.merge_data(r["id"], patch)
+        if not (r.get("company") or "").strip() and job.get("company"):
+            recs.set_company(r["id"], job["company"])
+    finally:
+        recs.close()
+
+
+def _duplicate_card_plan(w) -> list[dict]:
+    """Every local card (a pasted description, a page read in the Browser) that is the same job as
+    another card on the board: [{dup, keep, reason}]. The card that stays is the feed's row when
+    there is one (it has the company, the logo and the sponsor data), else the one further along.
+    Read only: _merge_duplicate_cards acts on it, and a dry run just counts it."""
+    from sourcing.board import RANK
+    from sourcing.job_identity import is_local, same_job
+    board = [j for j in w.board_jobs(None)]
+    plan, gone = [], set()
+    for j in board:
+        sid = j.get("source_id") or ""
+        if not is_local(sid) or sid in gone:
+            continue
+        d = _job_desc_board(j)
+        best, why = None, ""
+        for k in board:
+            ks = k.get("source_id") or ""
+            if ks == sid or ks in gone:
+                continue
+            r = same_job(d, _job_desc_board(k))
+            if not r:
+                continue
+            # between two local cards, the one further along stays (on a tie, the first by id)
+            if is_local(ks):
+                rk, rj = RANK.get(k.get("stage") or "saved", 0), RANK.get(j.get("stage") or "saved", 0)
+                if rk < rj or (rk == rj and ks > sid):
+                    continue
+            if best is None or (is_local(best["source_id"]) and not is_local(ks)):
+                best, why = k, r
+        if best is not None:
+            plan.append({"dup": j, "keep": best, "reason": why})
+            gone.add(sid)
+    return plan
+
+
+def _merge_duplicate_cards(w, *, dry_run: bool = False) -> list[dict]:
+    """Fold each duplicate card into the one that stays (_duplicate_card_plan): its records and
+    resume sessions move to that job (a record with no company takes the job's), its contacts,
+    mail and notes follow, the card that stays takes the further stage (an applied card stays
+    applied), and the duplicate leaves the board for good. Safe to run on every board read; the
+    first run after this change cleans up the cards made before it."""
+    from sourcing.board import RANK
+    plan = _duplicate_card_plan(w)
+    if dry_run or not plan:
+        return plan
+    recs = _records()
+    try:
+        for p in plan:
+            rows = recs.list(limit=10000)          # fresh: an earlier merge may have moved some
+            dup, keep = p["dup"], p["keep"]
+            ds, ks = dup["source_id"], keep["source_id"]
+            company = keep.get("company") or dup.get("company") or ""
+            dst, kst = dup.get("stage") or "saved", keep.get("stage") or "saved"
+            final = dst if RANK.get(dst, 0) > RANK.get(kst, 0) and kst not in ("rejected", "archived") else kst
+            sent = final in ("applied", "interviewing", "offer", "rejected")
+            for r in rows:
+                data = _record_data(r)
+                if _board_key(r)[0] != ds:
+                    continue
+                _rekey_record(r, {**keep, "company": company})
+                if sent and data.get("status") != "applied":
+                    # the job was sent: an unsent copy of its resume is not a second thing to apply to
+                    from submit.tracker import stage_patch
+                    recs.merge_data(r["id"], {**stage_patch(data, "applied", keep.get("applied_at") or _now_iso()),
+                                              "same_job_as": ks})
+            try:
+                _session_store().rekey_job(ds, ks)
+            except Exception:      # noqa: BLE001 - the session still opens from its record
+                pass
+            w.move_links(ds, ks)
+            if final != kst:
+                w.move_stage(ks, dst, note="Merged a second card for this job",
+                             applied_at=dup.get("applied_at"))
+            w.remove_from_tracker(ds)
+    finally:
+        recs.close()
+    return plan
+
+
 def _record_board_stage(data: dict) -> str:
     """The board column one record belongs in: its funnel stage, except that a tailored record
     that is ready to apply (new, opened, or handed back by an old agent run) sits in "Ready to
@@ -22930,15 +23411,31 @@ def _board_reconcile(w) -> dict[str, list[dict]]:
     application. The board is never moved backwards from here: once the person drags a card,
     the board is the source of truth and the move patches the records instead."""
     from sourcing.board import CLOSED_POSTING, RANK, STAGES
+    from sourcing.job_identity import is_local
+    try:
+        _merge_duplicate_cards(w)            # one card per job (2026-12-03)
+    except Exception:      # noqa: BLE001 - the board still shows; a merge is retried next read
+        traceback.print_exc()
     recs = _records()
     try:
         rows = recs.list(limit=10000)
     finally:
         recs.close()
+    board = None
     by_job: dict[str, list[dict]] = {}
     first: dict[str, tuple[dict, dict | None]] = {}
     for r in rows:
         sid, snap = _board_key(r)
+        if is_local(sid) and w.stage_of(sid) is None:
+            # a record for a pasted or Browser-read job that is already on the board under the
+            # feed's own row joins that card instead of making a second one
+            if board is None:
+                board = w.board_jobs(None)
+            hit = _same_board_job(_job_desc_record(r), board, skip=sid)
+            if hit is not None:
+                sid = hit["source_id"]
+                snap = {**(snap or {}), "source_id": sid, "company": (snap or {}).get("company") or hit.get("company") or ""}
+                _rekey_record(r, hit)
         by_job.setdefault(sid, []).append(r)
         first.setdefault(sid, (r, snap))
     for sid, group in by_job.items():
@@ -23131,7 +23628,7 @@ def _board_card(j: dict, records: list[dict], today, sessions: dict | None = Non
         "follow_up_due": bool(fu and fu <= today and j.get("stage") in ("applied", "interviewing")),
         "visa": j.get("visa") or [], "sponsorship_stated": j.get("sponsorship_stated"),
         "has_notes": bool((j.get("notes") or "").strip()),
-        "record": rec,
+        "record": rec, "record_ids": [r["id"] for r in records],
         "has_session": sess is not None, "session": sess,
         "closed_at": j.get("closed_at") or None, "closed_reason": j.get("closed_reason") or "",
         **_card_lifecycle(j, records, sess, today, mail_at),

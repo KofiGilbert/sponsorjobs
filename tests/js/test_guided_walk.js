@@ -120,7 +120,8 @@ async function run(o) {
     const outlined = await page.evaluate("!!document.querySelector('#submit.tailor-submit-hint')");
     const clicked = await page.evaluate("document.getElementById('submit').dataset.clicked || ''");
     await b.close();
-    assert(end.where === "submit" && st && st.label === "Your turn: check and submit", "rests on Submit " + JSON.stringify([end, st]));
+    // (2026-12-02) the page's own button in its own words, on the bar and beside the pointer
+    assert(end.where === "submit" && end.button === "Submit application" && st && st.label === "Check it, then press Submit application", "rests on Submit " + JSON.stringify([end, st]));
     assert(st.side === "on" && st.x >= tip.left && st.x <= tip.right && st.y >= tip.top && st.y <= tip.bottom, "the tip ON the button " + JSON.stringify([st, tip]));
     assert(outlined && !clicked, "Submit outlined, never pressed");
   }
@@ -321,7 +322,7 @@ async function run(o) {
     assert(s4[0] === "c" && s4[1] === "Choose an answer", "on to the list " + JSON.stringify(s4));
     assert(s5[0] === "t" && s5[1] === "Fill this, then press Next" && chip, "a choice moves on by itself; the Next chip " + JSON.stringify([s5, chip]));
     assert(s6[0] === "t" && s6[1] === "Line one\nLine two", "Enter is a new line in a multi-line box " + JSON.stringify(s6));
-    assert(end.label === "All done. Press Submit when you're happy" && end.on && end.sent === 0, "the end ON Submit, never sent " + JSON.stringify(end));
+    assert(end.label === "All filled. Check it, then press Submit application" && end.on && end.sent === 0, "the end ON Submit, never sent " + JSON.stringify(end));
   }
 
   // ---- (Vestmark, 2026-11-26, the owner) a suggestion is typed in and left selected ("Suggested: I
