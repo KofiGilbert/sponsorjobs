@@ -918,3 +918,30 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   memory page's Other answers: the row's meta line says where ("You, on jobs.example.com, Dec 2"),
   a dashed "Learned" tag (the Drafted tag's grammar, with a tooltip), and the row's existing Forget
   removes it. Self-identification answers stay behind Show as before.
+- 2026-12-03: While a resume builds, the chat shows ONE live line (Kofi: "the way Claude Code does
+  it"), replacing the 2026-11-09 growing ✓ checklist: the act spinner and the step it is on now, a
+  short plain present-tense phrase ending in "…" ("Crafting bullets in the job's own words…",
+  "Fitting the page…", "Compiling the PDF…"), keyed by the engine's verb in `BM_NOW` (app.js, locale
+  keys `bm.now.*`; tests/test_build_line.py fails when an engine verb has no line). The next step
+  REPLACES the line with a 0.24s fade-in (none under prefers-reduced-motion, where the spinner is a
+  still dot); finished steps leave nothing behind. When the build ends the line goes and the summary
+  row takes over; the past-tense steps stay where they were, inside that row's chevron. An error is
+  the usual flag-coloured chat line. Engine summaries must read as one sentence after their verb in
+  the past tense ("Fitted the page and kept the new version, ..."), never "verb kept: ...".
+  Screens: docs/design/build-line/contact-sheet.png (1893x1183 dark and light, 390 wide).
+- 2026-12-03 (after applying): when the site's own confirmation marked an application Applied (the
+  sent detector fired AND the engine matched the record: `assist:applied` with `matched: true`; or
+  the apply agent's run ended on the confirmation: a `submitted` line with `confirmed: true`, e.g. the
+  builder's Apply), the Orb puts his computer away and celebrates once (the ribbons), then after 3 s the Browser and Apply mode close and the Tracker opens full
+  width with that card ringed in Applied (`.is-just-moved`, a --good ring that fades; still under
+  reduced motion) and one toast, "{Company} moved to Applied", whose action "See the page" reopens
+  the Browser (the page is kept, never thrown away). No prompt, no dialog. Never on a less sure
+  signal (no match, the agent's "no confirmation" send, the person's "Yes, I sent it", a quiet Auto
+  run); the close never under a visible batch (it opens its next job in the pane), and not if the
+  person opened another page or closed the Browser during the wait
+  (ui/static/after_apply.js). Home's Today strip leaves out every job acted on (applied,
+  interviewing, offer, rejected, closed), by the record's job key and its address, and refills from
+  the next roles; the Jobs page keeps them with a quiet outlined "Applied" tag (`.fr-applied`, in
+  place of the "Your resume · N%" chip). Pattern: a recommendation feed drops what you acted on, a
+  search list marks it (LinkedIn marks "Applied" on search cards; people install extensions to
+  hide them, which says hiding belongs only where the list is a suggestion).

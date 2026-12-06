@@ -650,13 +650,17 @@ button { font-family: inherit; cursor: pointer; }
 
 /* A build told in the chat (app.js buildMsgEl): Claude's collapsible tool steps, ChatGPT canvas's
    "Edited" note. No card of its own: the bubble drops its frame so the steps read as quiet work,
-   not as another message to read. While it runs, a muted "Working on your resume…" with the act
-   spinner and the steps one per line; done, one summary line with a chevron; open, the steps,
-   What changed, the written bullets and the cuts (Put back is a ghost button). Neutral greys. */
+   not as another message to read. While it runs, ONE muted line: the act spinner and the step it
+   is on now, which the next step replaces with a short fade (2026-12-03, Claude Code's
+   "Cooking…" line; no ✓ list while it builds); done, one summary line with a chevron; open, the
+   steps, What changed, the written bullets and the cuts (Put back is a ghost button). Neutral greys. */
 .build-msg, .apply-msg { max-width: 100%; width: 100%; }
 .build-msg .msg-bubble.bm-bubble, .apply-msg .msg-bubble.bm-bubble { flex: 1; min-width: 0; background: transparent; border: 0; box-shadow: none;
   padding: 3px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--muted); }
 .bm-head { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); }
+.bm-line { display: flex; align-items: center; gap: 8px; min-height: 20px; color: var(--muted); }
+.bm-now { min-width: 0; overflow-wrap: anywhere; animation: bm-now-in .24s ease-out both; }
+@keyframes bm-now-in { from { opacity: 0; transform: translateY(3px); } to { opacity: 1; transform: none; } }
 .bm-steps { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 3px; }
 .bm-step { display: grid; grid-template-columns: 14px minmax(0, 1fr); column-gap: 8px; align-items: baseline; color: var(--muted); }
 .bm-step .act-spin { align-self: center; }
@@ -2237,6 +2241,7 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .act-spin { animation: none; width: 8px; height: 8px; border: 0; background: var(--accent); }
   .act-caret { transition: none; }
+  .bm-now { animation: none; }
 }
 
 /* ---------------- profile section editor ---------------- */
@@ -5241,6 +5246,9 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 /* Tracker: a job's resume and chat lines sit as two quiet lines under the title. */
 /* Jobs: "Your resume · 96%" after the title, and one line under the detail buttons. */
 .fr-mine { display: inline-block; font-size: 11px; font-weight: 600; color: var(--good); margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
+/* A role already sent stays on Jobs with one quiet tag (Home leaves it out, 2026-12-03). */
+.fr-applied { display: inline-block; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; margin-left: 4px; vertical-align: 1px;
+  border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); white-space: nowrap; }
 .fd-mine { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: -6px 0 16px; }
 .fd-mine-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
 /* Resumes: a resume made in a session has a small chat glyph after its name. */
@@ -5755,3 +5763,14 @@ body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 }
 .bb-btn.am-dl { display: inline-flex; align-items: center; text-decoration: none; }
 .am-drawer-pdf { flex: 1 1 auto; width: 100%; border: 0; background: #0d0d0d; }
+
+/* (2026-12-03) The card an application just moved to Applied, when the Tracker opens after the
+   site's confirmation: a soft ring that fades (app.js trkFlashPending). Still under reduced motion. */
+.trk-card.is-just-moved, #trkTable .is-just-moved { animation: trk-just-moved 2.4s ease-out both; }
+@keyframes trk-just-moved {
+  0%, 45% { box-shadow: 0 0 0 2px var(--good), 0 0 0 6px color-mix(in srgb, var(--good) 22%, transparent); }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .trk-card.is-just-moved, #trkTable .is-just-moved { animation: none; box-shadow: 0 0 0 2px var(--good); }
+}

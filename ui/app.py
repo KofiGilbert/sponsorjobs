@@ -7179,7 +7179,8 @@ def _mark_applied_from_page(body: dict) -> dict:
         ts, today = _now_ts_today()
         _rate_limiter().record(ts, today)          # it counts against the daily limit
         _auto_sent_notice(rec)
-    return {"ok": True, "matched": True, "record_id": rec["id"], "stage": data.get("stage"),
+    return {"ok": True, "matched": True, "record_id": rec["id"], "source_id": _board_key(rec)[0],
+            "stage": data.get("stage"),
             "applied_at": data.get("applied_at"), "follow_up_due": data.get("follow_up_due")}
 
 
@@ -23058,11 +23059,83 @@ def _jobs_personal(rows: list[dict], *, home: bool = False) -> list[dict]:
     (autoapply.learning.closed_to_visa, title=True; Kofi, 2026-10-27). Nothing is deleted: the
     board count is unchanged and a citizen sees every role. Measured on 215,733 roles: the title
     check hides 23. Company lists only mark rows (see _jobs_mark), they never hide them.
-    ``home`` is kept for the Home request's URL and is no longer different."""
+    ``home``: Home's "Today" strip also leaves out every job the person already applied to (or
+    moved on from: interviewing, offer, rejected, closed), so the strip makes room for roles they
+    have not acted on (Kofi, 2026-12-03). It filters before the page is cut, so the strip keeps its
+    length from the next best roles. The Jobs page keeps them, marked (_jobs_mark: ``my_applied``)."""
     from autoapply.learning import closed_to_visa, needs_sponsorship
+    if home:
+        acted = _applied_jobs()
+        if acted["ids"] or acted["urls"]:
+            rows = [j for j in rows if _applied_stage(j, acted) is None]
     if not needs_sponsorship(_load_prefs()):
         return rows
     return [j for j in rows if not closed_to_visa(j, title=True)]
+
+
+# The stages after a job was acted on. A job in any of them leaves Home's strip; the Jobs page
+# tags the ones that were really sent ("Applied"), never a job only closed.
+_ACTED_STAGES = ("applied", "interviewing", "offer", "rejected", "archived")
+_SENT_STAGES = ("applied", "interviewing", "offer", "rejected")
+
+
+def _applied_jobs() -> dict:
+    """{"ids": {source_id: stage}, "urls": {url key: stage}} for every job the person acted on: the
+    Tracker's own stage (a card dragged or moved there), and every application record that is
+    applied or later, matched by its job's key (source_id) and by its posting / apply address (a
+    record the board has not reconciled yet, e.g. just marked applied by the confirmation page).
+    The stage is "applied" for anything that was sent, else the board's own ("archived")."""
+    ids: dict[str, str] = {}
+    urls: dict[str, str] = {}
+
+    def put(sid, url_list, stage, sent):
+        st = "applied" if sent else stage
+        if sid and (ids.get(sid) != "applied"):
+            ids[str(sid)] = st
+        for u in url_list:
+            k = _url_key(u)
+            if k and urls.get(k) != "applied":
+                urls[k] = st
+    try:
+        w = _watchlist()
+        try:
+            for b in w.board_jobs():
+                st = b.get("stage")
+                if st in _ACTED_STAGES:
+                    put(b.get("source_id"), [b.get("url")], st, st in _SENT_STAGES or bool(b.get("applied_at")))
+        finally:
+            w.close()
+    except Exception:      # noqa: BLE001 - Home still shows; nothing is hidden by mistake
+        pass
+    try:
+        recs = _records()
+        try:
+            rows = recs.list(limit=10000)
+        finally:
+            recs.close()
+        for r in rows:
+            data = _record_data(r)
+            st = _record_board_stage(data)
+            if st not in _SENT_STAGES and not data.get("applied_at"):
+                continue
+            sid, _snap = _board_key(r)
+            sj = data.get("source_job") or {}
+            put(sid, [sj.get("url"), data.get("apply_url")], st, True)
+    except Exception:      # noqa: BLE001
+        pass
+    return {"ids": ids, "urls": urls}
+
+
+def _applied_stage(job: dict, acted: dict) -> str | None:
+    """The acted-on stage of one Jobs row (``_applied_jobs``), by its source_id, else its address."""
+    st = acted["ids"].get(str(job.get("source_id") or ""))
+    if st:
+        return st
+    for u in (job.get("url"), job.get("apply_url")):
+        k = _url_key(u) if u else ""
+        if k and k in acted["urls"]:
+            return acted["urls"][k]
+    return None
 
 
 def _job_sessions_info(sids) -> dict[str, dict]:
@@ -23133,8 +23206,15 @@ def tracker_continue():
 
 
 def _jobs_mark(page_rows: list[dict]) -> list[dict]:
-    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists."""
+    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists, and
+    ``my_applied`` ("applied") on a role the person already sent (the card's small "Applied" tag;
+    the Jobs page keeps applied roles, Home leaves them out)."""
     from autoapply.learning import mark_board
+    acted = _applied_jobs() if page_rows else {"ids": {}, "urls": {}}
+    if acted["ids"] or acted["urls"]:
+        for j in page_rows:
+            if _applied_stage(j, acted) == "applied":
+                j["my_applied"] = "applied"
     st = _learn_state()
     if not st.get("exclude") and not st.get("prioritize"):
         return page_rows
@@ -23548,7 +23628,7 @@ def _board_card(j: dict, records: list[dict], today, sessions: dict | None = Non
         "follow_up_due": bool(fu and fu <= today and j.get("stage") in ("applied", "interviewing")),
         "visa": j.get("visa") or [], "sponsorship_stated": j.get("sponsorship_stated"),
         "has_notes": bool((j.get("notes") or "").strip()),
-        "record": rec,
+        "record": rec, "record_ids": [r["id"] for r in records],
         "has_session": sess is not None, "session": sess,
         "closed_at": j.get("closed_at") or None, "closed_reason": j.get("closed_reason") or "",
         **_card_lifecycle(j, records, sess, today, mail_at),

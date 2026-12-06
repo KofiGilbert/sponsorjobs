@@ -2134,6 +2134,8 @@
       // (2026-12-02) the fill's trail: a section at a time, paced in the bubble, kept in the chat
       if (info.trail) { trailOn(info); return; }
       if (info.agent) {
+        if (info.batch) AFTER_APPLY_BATCH_AT = Date.now();
+        if (/^(batch-done|sendall-done)$/.test(info.state || "")) AFTER_APPLY_BATCH_AT = 0;
         // (2026-12-02, U.S. Bank: "14 questions are yours" and "12 for you" at once) the finish's
         // hand-back says nothing itself: Autofill's end, from the live needs list, is the one line
         if (info.finish && info.state === "handover") { AGENT_LIVE = false; return; }
@@ -2150,6 +2152,9 @@
           GUIDE_MSG = null;
           try { window.tailorShell.guideStep && window.tailorShell.guideStep("done"); } catch { /* fine */ }
           setTimeout(() => { const b = $("#bbFill"); if (b && /Submitted|Sent/.test(b.textContent || "")) say(null); }, 5000);
+          // (2026-12-03) the run ended on the site's confirmation: put the computer away,
+          // celebrate, then the Tracker (the same as the success watch's road)
+          afterConfirmed(info);
         }
         applyChatProgress(info);      // a run the builder's Apply started is told in its chat too
         if (/^(ready|submitted|stopped|parked|batch-done|sendall-done)$/.test(info.state || "")) {
@@ -2305,6 +2310,30 @@
     });
   }
 
+  // (2026-12-03) A sure confirmation, by either road (the shell's success watch above, or the apply
+  // agent's run ending on the site's confirmation, onAutoApplyProgress): the Orb puts his computer
+  // away and celebrates (the ribbons), then the Browser closes and the Tracker opens on the card
+  // (ui/static/after_apply.js has the rules). Both roads can report one confirmation a moment apart:
+  // the celebration counts once (orbCelebrate / orbConfetti) and the newer plan replaces the older.
+  let AFTER_APPLY_CANCEL = null;
+  let AFTER_APPLY_BATCH_AT = 0;          // a visible batch's last line: it owns the pane while it runs
+  function afterConfirmed(info) {
+    if (!window.SJAfterApply || !window.SJAfterApply.isSure(info)) return;
+    if (AFTER_APPLY_CANCEL) AFTER_APPLY_CANCEL();
+    const shown = () => !!(window.Panel && window.Panel.isOpen("browser"));
+    const view = () => ((document.querySelector(".view.is-active") || {}).id || "");
+    AFTER_APPLY_CANCEL = window.SJAfterApply.plan(info, {
+      paneShown: shown(), batchOn: Date.now() - AFTER_APPLY_BATCH_AT < 10 * 60 * 1000,
+    }, {
+      setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t),
+      snapshot: () => ({ view: view(), paneShown: shown() }),
+      endWork: () => { if (typeof window.orbWorkDone === "function") window.orbWorkDone(); },
+      celebrate: () => { orbCelebrate(); orbConfetti("submitted"); },
+      closePane: () => window.Panel.close(),
+      showTracker: (sid, rid) => afterApplyShowTracker(sid, rid),
+    });
+  }
+
   // The engine saw the site's "application received" page after the person submitted.
   if (window.tailorShell && window.tailorShell.onApplied) {
     window.tailorShell.onApplied((info) => {
@@ -2324,6 +2353,9 @@
       }
       if (info && info.matched && $("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
       if (info && info.matched && $("#view-tracker")?.classList.contains("is-active")) loadTracker();
+      // (2026-12-03) then the Browser closes and the Tracker opens full width with this card in
+      // Applied (ui/static/after_apply.js), only for a confirmation that marked it Applied
+      afterConfirmed(info);
     });
   }
 
@@ -3002,7 +3034,7 @@
             <div class="fr-co-name">${esc(coName(j))}</div>
             ${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}
           </div>
-          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
+          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_applied ? ` <span class="fr-applied">${esc(sjT("jobs.appliedTag", "Applied"))}</span>` : j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
           <div class="fr-loc">${esc(usLocation(j.location))}</div>
           <div class="fr-tags">${tags}</div>
           <div class="fr-meta">
@@ -5148,8 +5180,8 @@
   });
   /* A build told in the chat (ui/session.py _builds), the way Claude shows its tool steps
      inline and collapsible and ChatGPT canvas leaves an "Edited" note in the chat with the
-     document beside it. While a build runs, ONE agent message: a quiet "Working on your
-     resume…" with a spinner and the steps appearing one by one (no times). When it is done it
+     document beside it. While a build runs, ONE live line: a spinner and the step it is on now
+     ("Crafting bullets in the job's own words…"), replaced in place (buildFeed). When it is done it
      collapses to one summary line with a chevron, made in code from the change data
      (tailoring/changes.py). Open, it lists the steps, what changed (each reworded bullet), the
      bullets written for the person to check and what the fit cut, with Put back on the newest
@@ -7559,6 +7591,39 @@
     board.hidden = !none && TRK_VIEW !== "board";
     table.hidden = none || TRK_VIEW !== "table";
     if (none || TRK_VIEW === "board") renderTrackerBoard(); else renderTrackerTable();
+    trkFlashPending();
+  }
+  // (2026-12-03) The card an application just moved, shown once the Tracker opens after the
+  // site's confirmation (after_apply.js): scrolled into view and ringed for a moment, plus one
+  // toast whose action reopens the page (the Browser still holds it). No dialog.
+  let TRK_FLASH = null;                  // {sid, rid, at}
+  function trkFlashPending() {
+    const f = TRK_FLASH;
+    if (!f || Date.now() - f.at > 20000) { TRK_FLASH = null; return; }
+    // the agent's road names the record, not the card: the card that holds it
+    if (!f.sid && f.rid != null) {
+      const hit = TRK_CARDS.find(c => (c.record_ids || []).map(String).includes(String(f.rid)));
+      if (hit) f.sid = hit.source_id;
+    }
+    const sel = f.sid ? `[data-sid="${CSS.escape(String(f.sid))}"]` : "";
+    const card = sel ? document.querySelector(`#trkBoard:not([hidden]) .trk-card${sel}, #trkTable:not([hidden]) ${sel}`) : null;
+    if (f.sid && !card && TRK_CARDS.length) return;   // not on this render yet (the board loads next)
+    TRK_FLASH = null;
+    if (card) {
+      card.scrollIntoView({ block: "nearest", inline: "nearest" });
+      card.classList.remove("is-just-moved"); void card.offsetWidth; card.classList.add("is-just-moved");
+      setTimeout(() => card.classList.remove("is-just-moved"), 2600);
+    }
+    const c = f.sid ? TRK_CARDS.find(x => x.source_id === f.sid) : null;
+    const who = c ? coName(c) : "";
+    toast(who ? trkT("tracker.movedAppliedCo", "{c} moved to Applied").replace("{c}", who)
+              : trkT("tracker.movedApplied", "Moved to Applied"),
+          window.Panel ? { label: trkT("tracker.seePage", "See the page"), run: () => window.Panel.open("browser") } : null, 8000);
+  }
+  function afterApplyShowTracker(sid, rid) {
+    TRK_FLASH = { sid: sid || null, rid: rid == null ? null : rid, at: Date.now() };
+    if ($("#view-tracker")?.classList.contains("is-active")) loadTracker();
+    else navTo("tracker");
   }
 
   // "Follow-ups due 3" and "Resume ready 5": quick filters, each shown only while it has some.
@@ -15126,6 +15191,7 @@
     "Reading the job": "Read the job", "Drafting": "Drafted", "Matching your experience": "Matched your experience",
     "Crafting bullets": "Crafted bullets", "Fitting the page": "Fitted the page", "Shortening": "Shortened",
     "Compiling": "Compiled", "Checking every line": "Checked every line",
+    "Planning": "Planned", "Writing": "Wrote", "Keeping": "Kept",
   };
   const feedPast = (verb) => {
     const v = String(verb || "");
@@ -15260,11 +15326,37 @@
   }
   const aaFeedHide = () => { const b = $("#bbFeed"); if (b) b.hidden = true; const a = $("#bbAnswers"); if (a) a.hidden = true; };
 
-  // ---- the resume builder: the build's live message in the CHAT while it builds (the steps
-  // appear one by one under "Working on your resume…"). Polls /api/activity while a session
-  // request is in flight (the build itself is one request); the response turns the message into
-  // its collapsed summary (finishBuild). A request that only asked a question reads the job and
-  // stops, so nothing shows until a build step starts, and nothing stays behind.
+  // ---- the resume builder: the build's live LINE in the CHAT while it builds. ONE line, the way
+  // Claude Code shows its work ("Cooking…"): a small spinner and the step it is on now, in short
+  // plain present tense ending in "…" (Kofi, 2026-12-03). Each new step REPLACES the line with a
+  // short fade, a finished step leaves no ✓ behind; the steps are still listed, past tense, under
+  // the build's summary row once it ends (buildMsgEl). Polls /api/activity while a session request
+  // is in flight (the build itself is one request); the response turns the line into the
+  // collapsed summary (finishBuild), an error removes it. A request that only asked a question
+  // reads the job and stops, so nothing shows until a build step starts, and nothing stays behind.
+  // The line's words, keyed by the engine's verb (ui/session.py, tailoring/assembler.py,
+  // tailoring/linefit.py); tests/test_build_line.py fails when a verb has no line here.
+  const BM_NOW = {
+    "Reading the job": ["bm.now.read", "Reading the job…"],
+    "Drafting": ["bm.now.draft", "Drafting your resume…"],
+    "Matching your experience": ["bm.now.match", "Matching your experience to the job…"],
+    "Reading the job's terms": ["bm.now.terms", "Reading the job's terms…"],
+    "Writing the job's terms into your bullets": ["bm.now.termsIn", "Writing the job's terms into your bullets…"],
+    "Crafting bullets": ["bm.now.bullets", "Crafting bullets in the job's own words…"],
+    "Planning the page": ["bm.now.plan", "Planning the page…"],
+    "Filling the page": ["bm.now.fill", "Filling the page…"],
+    "Fitting the page": ["bm.now.fit", "Fitting the page…"],
+    "Shortening": ["bm.now.shorten", "Shortening the longest bullets…"],
+    "Trying again": ["bm.now.again", "Trying again with more of your roles…"],
+    "Compiling": ["bm.now.compile", "Compiling the PDF…"],
+    "Checking every line": ["bm.now.check", "Checking every line…"],
+  };
+  const bmNowLine = (ev) => {
+    const v = String((ev && ev.verb) || "").trim();
+    const k = BM_NOW[v];
+    if (k) return T(k[0], k[1]);
+    return v ? unDash(v).replace(/[.…]+$/, "") + "…" : T("bm.working", "Working on your resume…");
+  };
   (function buildFeed() {
     const B = { inflight: 0, timer: null, since: 0, sig: "", done: new Set() };
     const liveEl = () => chat.querySelector(".build-msg.is-live");
@@ -15283,20 +15375,32 @@
       if (!run || (run.started || 0) < B.since || B.done.has(run.id)) return;
       const evs = run.events || [];
       if (!evs.some((e) => e.phase !== "read")) return;
-      const sig = JSON.stringify([run.id, run.ended, evs.map((e) => [e.verb, e.summary, e.state])]);
+      const words = bmNowLine(feedLast(evs));
+      const sig = JSON.stringify([run.id, words]);
       let m = liveEl();
       if (m && sig === B.sig) return;              // unchanged: no repaint, no repeated announcement
       B.sig = sig;
       if (!m) {
         m = el("div", "msg agent build-msg is-live");
-        m.innerHTML = `<div class="msg-bubble bm-bubble">`
-          + `<div class="bm-head" role="status" aria-live="polite"><span class="act-spin" aria-hidden="true"></span>`
-          + `<span>${esc(T("bm.working", "Working on your resume…"))}</span></div><div class="bm-live"></div></div>`;
+        const bub = el("div", "msg-bubble bm-bubble");
+        const line = el("div", "bm-line");
+        line.setAttribute("role", "status");
+        line.setAttribute("aria-live", "polite");
+        const spin = el("span", "act-spin");
+        spin.setAttribute("aria-hidden", "true");
+        line.appendChild(spin);
+        line.appendChild(el("span", "bm-now"));
+        bub.appendChild(line);
+        m.appendChild(bub);
         chat.appendChild(m);
       }
       m.dataset.run = run.id;
-      m.querySelector(".bm-live").innerHTML = bmStepsHTML(evs, true);
-      // The plain "Working…" bubble gives way to the steps while they show.
+      // The new step takes the old one's place: a fresh node so its fade-in plays (styles.css
+      // .bm-now), never a second line under it.
+      const now = el("span", "bm-now");
+      now.textContent = words;
+      m.querySelector(".bm-now").replaceWith(now);
+      // The plain "Working…" bubble gives way to the line while it shows.
       chat.querySelectorAll(".msg.is-working").forEach(w => { w.style.display = "none"; });
       chat.scrollTop = chat.scrollHeight;
     }
@@ -17672,6 +17776,9 @@
     orbCelebrate();
     if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
   };
+  // (2026-12-03) the site confirmed the application: the work is over, whatever run still holds
+  // its count (the finishing agent's ended at the confirmation): he puts the computer away
+  window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
