@@ -5180,8 +5180,8 @@
   });
   /* A build told in the chat (ui/session.py _builds), the way Claude shows its tool steps
      inline and collapsible and ChatGPT canvas leaves an "Edited" note in the chat with the
-     document beside it. While a build runs, ONE agent message: a quiet "Working on your
-     resume…" with a spinner and the steps appearing one by one (no times). When it is done it
+     document beside it. While a build runs, ONE live line: a spinner and the step it is on now
+     ("Crafting bullets in the job's own words…"), replaced in place (buildFeed). When it is done it
      collapses to one summary line with a chevron, made in code from the change data
      (tailoring/changes.py). Open, it lists the steps, what changed (each reworded bullet), the
      bullets written for the person to check and what the fit cut, with Put back on the newest
@@ -15191,6 +15191,7 @@
     "Reading the job": "Read the job", "Drafting": "Drafted", "Matching your experience": "Matched your experience",
     "Crafting bullets": "Crafted bullets", "Fitting the page": "Fitted the page", "Shortening": "Shortened",
     "Compiling": "Compiled", "Checking every line": "Checked every line",
+    "Planning": "Planned", "Writing": "Wrote", "Keeping": "Kept",
   };
   const feedPast = (verb) => {
     const v = String(verb || "");
@@ -15325,11 +15326,37 @@
   }
   const aaFeedHide = () => { const b = $("#bbFeed"); if (b) b.hidden = true; const a = $("#bbAnswers"); if (a) a.hidden = true; };
 
-  // ---- the resume builder: the build's live message in the CHAT while it builds (the steps
-  // appear one by one under "Working on your resume…"). Polls /api/activity while a session
-  // request is in flight (the build itself is one request); the response turns the message into
-  // its collapsed summary (finishBuild). A request that only asked a question reads the job and
-  // stops, so nothing shows until a build step starts, and nothing stays behind.
+  // ---- the resume builder: the build's live LINE in the CHAT while it builds. ONE line, the way
+  // Claude Code shows its work ("Cooking…"): a small spinner and the step it is on now, in short
+  // plain present tense ending in "…" (Kofi, 2026-12-03). Each new step REPLACES the line with a
+  // short fade, a finished step leaves no ✓ behind; the steps are still listed, past tense, under
+  // the build's summary row once it ends (buildMsgEl). Polls /api/activity while a session request
+  // is in flight (the build itself is one request); the response turns the line into the
+  // collapsed summary (finishBuild), an error removes it. A request that only asked a question
+  // reads the job and stops, so nothing shows until a build step starts, and nothing stays behind.
+  // The line's words, keyed by the engine's verb (ui/session.py, tailoring/assembler.py,
+  // tailoring/linefit.py); tests/test_build_line.py fails when a verb has no line here.
+  const BM_NOW = {
+    "Reading the job": ["bm.now.read", "Reading the job…"],
+    "Drafting": ["bm.now.draft", "Drafting your resume…"],
+    "Matching your experience": ["bm.now.match", "Matching your experience to the job…"],
+    "Reading the job's terms": ["bm.now.terms", "Reading the job's terms…"],
+    "Writing the job's terms into your bullets": ["bm.now.termsIn", "Writing the job's terms into your bullets…"],
+    "Crafting bullets": ["bm.now.bullets", "Crafting bullets in the job's own words…"],
+    "Planning the page": ["bm.now.plan", "Planning the page…"],
+    "Filling the page": ["bm.now.fill", "Filling the page…"],
+    "Fitting the page": ["bm.now.fit", "Fitting the page…"],
+    "Shortening": ["bm.now.shorten", "Shortening the longest bullets…"],
+    "Trying again": ["bm.now.again", "Trying again with more of your roles…"],
+    "Compiling": ["bm.now.compile", "Compiling the PDF…"],
+    "Checking every line": ["bm.now.check", "Checking every line…"],
+  };
+  const bmNowLine = (ev) => {
+    const v = String((ev && ev.verb) || "").trim();
+    const k = BM_NOW[v];
+    if (k) return T(k[0], k[1]);
+    return v ? unDash(v).replace(/[.…]+$/, "") + "…" : T("bm.working", "Working on your resume…");
+  };
   (function buildFeed() {
     const B = { inflight: 0, timer: null, since: 0, sig: "", done: new Set() };
     const liveEl = () => chat.querySelector(".build-msg.is-live");
@@ -15348,20 +15375,32 @@
       if (!run || (run.started || 0) < B.since || B.done.has(run.id)) return;
       const evs = run.events || [];
       if (!evs.some((e) => e.phase !== "read")) return;
-      const sig = JSON.stringify([run.id, run.ended, evs.map((e) => [e.verb, e.summary, e.state])]);
+      const words = bmNowLine(feedLast(evs));
+      const sig = JSON.stringify([run.id, words]);
       let m = liveEl();
       if (m && sig === B.sig) return;              // unchanged: no repaint, no repeated announcement
       B.sig = sig;
       if (!m) {
         m = el("div", "msg agent build-msg is-live");
-        m.innerHTML = `<div class="msg-bubble bm-bubble">`
-          + `<div class="bm-head" role="status" aria-live="polite"><span class="act-spin" aria-hidden="true"></span>`
-          + `<span>${esc(T("bm.working", "Working on your resume…"))}</span></div><div class="bm-live"></div></div>`;
+        const bub = el("div", "msg-bubble bm-bubble");
+        const line = el("div", "bm-line");
+        line.setAttribute("role", "status");
+        line.setAttribute("aria-live", "polite");
+        const spin = el("span", "act-spin");
+        spin.setAttribute("aria-hidden", "true");
+        line.appendChild(spin);
+        line.appendChild(el("span", "bm-now"));
+        bub.appendChild(line);
+        m.appendChild(bub);
         chat.appendChild(m);
       }
       m.dataset.run = run.id;
-      m.querySelector(".bm-live").innerHTML = bmStepsHTML(evs, true);
-      // The plain "Working…" bubble gives way to the steps while they show.
+      // The new step takes the old one's place: a fresh node so its fade-in plays (styles.css
+      // .bm-now), never a second line under it.
+      const now = el("span", "bm-now");
+      now.textContent = words;
+      m.querySelector(".bm-now").replaceWith(now);
+      // The plain "Working…" bubble gives way to the line while it shows.
       chat.querySelectorAll(".msg.is-working").forEach(w => { w.style.display = "none"; });
       chat.scrollTop = chat.scrollHeight;
     }
