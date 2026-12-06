@@ -1425,6 +1425,22 @@ function createAgent(deps) {
       if (e && e.navigated) return { ok: true, note: "page changed", changed: true };
       out = { ok: false, note: String(e && e.message || e).slice(0, 120) };
     }
+    // A Material/jsaction Apply is a plain div: some pages listen only to a trusted pointer.
+    // Retry it once only when the in-page click produced no visible change, and never report
+    // success merely because the event was dispatched.
+    const customApplyClick = /^\*?\[\d+\]<button role=button\b/.test(line) && APPLY_CTRL_RE.test(lineName(line));
+    if (!ctx && a.op === "click" && out && out.ok && out.changed !== true && customApplyClick) {
+      const fp = () => wc.executeJavaScript("(document.body && (document.body.innerText || document.body.textContent) || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role],[jsaction]').length", true).catch(() => "");
+      const urlBefore = wc.getURL() || "", fpBefore = await fp();
+      await delay(600);
+      if ((wc.getURL() || "") !== urlBefore || (await fp()) !== fpBefore) return Object.assign({}, out, { changed: true });
+      const real = await realClick(wc, a.index);
+      if (real) {
+        await delay(1200);
+        if ((wc.getURL() || "") !== urlBefore || (await fp()) !== fpBefore) return Object.assign({}, real, { changed: true });
+      }
+      return { ok: false, note: "Apply click did not change the page", changed: false };
+    }
     // (2026-11-23, Gainwell) a link or menu item whose click "worked" but changed nothing: its own
     // click alone, once (the page's Submit and policy-link guards still apply in that click).
     if (!ctx && a.op === "click" && out && out.ok && out.changed !== true && /^\*?\[\d+\]<a\b|role="?menuitem|<menuitem/i.test(line)) {
@@ -1442,7 +1458,7 @@ function createAgent(deps) {
       }
     }
     if (!ctx && a.op === "click" && out && /covered/.test(out.note || "")) {
-      const fp = () => wc.executeJavaScript("(document.body && document.body.textContent || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role]').length", true).catch(() => "");
+      const fp = () => wc.executeJavaScript("(document.body && (document.body.innerText || document.body.textContent) || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role],[jsaction]').length", true).catch(() => "");
       const urlBefore = wc.getURL() || "", fpBefore = await fp();
       const real = await realClick(wc, a.index);              // the pointer lands where the eye does
       if (real) {
