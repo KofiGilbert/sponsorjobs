@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .board import PASTED_SOURCE, TAILORED_SOURCE, BoardMixin, migrate_board
+from .sqlite_migrate import add_column
 from .quality import is_list_only
 
 DEFAULT_CRITERIA = {"titles": [], "locations": [], "remote": "any"}
@@ -73,23 +74,23 @@ class Watchlist(BoardMixin):
         # older DBs so pruning has a sane baseline instead of deleting everything.
         cols = {r[1] for r in c.execute("PRAGMA table_info(sourced_job)")}
         if "last_seen" not in cols:
-            c.execute("ALTER TABLE sourced_job ADD COLUMN last_seen TEXT")
+            add_column(c, "sourced_job", "last_seen", "TEXT")
             c.execute("UPDATE sourced_job SET last_seen=COALESCE(first_seen, CURRENT_TIMESTAMP)")
         # `salary` (added later): the aggregator feeds carry a pay string; older DBs just get an
         # empty column, so the board shows "Salary TBD" until the row is next refreshed.
         if "salary" not in cols:
-            c.execute("ALTER TABLE sourced_job ADD COLUMN salary TEXT DEFAULT ''")
+            add_column(c, "sourced_job", "salary", "TEXT DEFAULT ''")
         # `saved` (added later): the user's personal bookmark. Lives locally (never in the shared
         # kitchen) -- saving a kitchen role snapshots it into this table so the Saved list survives
         # even after the role ages out of the live feed.
         if "saved" not in cols:
-            c.execute("ALTER TABLE sourced_job ADD COLUMN saved INTEGER DEFAULT 0")
+            add_column(c, "sourced_job", "saved", "INTEGER DEFAULT 0")
         # `sponsorship_stated` (added later): whether the POSTING itself states visa sponsorship
         # (from freehire's enrichment). Tri-state: 1 = stated yes, 0 = stated no, NULL = the posting
         # is silent (unknown). Distinct from the DOL sponsor-history badge; older rows stay NULL
         # until their next refresh re-ingests the flag.
         if "sponsorship_stated" not in cols:
-            c.execute("ALTER TABLE sourced_job ADD COLUMN sponsorship_stated INTEGER")
+            add_column(c, "sourced_job", "sponsorship_stated", "INTEGER")
         # The tracker board (added later): stage / stage_at / applied_at / follow_up_at / notes on
         # this table, plus the activity + contact side tables. See sourcing/board.py.
         migrate_board(c)
@@ -107,12 +108,12 @@ class Watchlist(BoardMixin):
             last_error TEXT, error TEXT DEFAULT '', consecutive_errors INTEGER DEFAULT 0,
             updated_at TEXT, rows INTEGER, PRIMARY KEY(ats, board_id))""")
         if "rows" not in {r[1] for r in c.execute("PRAGMA table_info(board_crawl)")}:
-            c.execute("ALTER TABLE board_crawl ADD COLUMN rows INTEGER")
+            add_column(c, "board_crawl", "rows", "INTEGER")
         # `display_name` (added 2026-10-30): the brand a job card shows ("Kraken"), kept apart
         # from `company`, the legal filing name the sponsor badge matches on ("Payward Inc").
         # Blank means "tidy the legal name" (sourcing/brands.py).
         if "display_name" not in {r[1] for r in c.execute("PRAGMA table_info(watchlist)")}:
-            c.execute("ALTER TABLE watchlist ADD COLUMN display_name TEXT DEFAULT ''")
+            add_column(c, "watchlist", "display_name", "TEXT DEFAULT ''")
         # `closed_job` (added 2026-11-02): postings the free open-or-closed check
         # (sourcing/liveness.py) found closed by the employer. The Jobs board leaves them out, so
         # nobody tailors a resume for a dead posting twice.

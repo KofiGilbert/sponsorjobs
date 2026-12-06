@@ -20,6 +20,7 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from sourcing.filters import apply_facets
+from sourcing.sqlite_migrate import add_column
 
 # The facet fields a strategy stores, with their neutral (off) values. Anything else a client
 # sends is dropped, so a stale or hand-edited body cannot smuggle unknown keys into the store.
@@ -147,7 +148,7 @@ class StrategyStore:
         # `last_seen`: when the person last looked at this strategy's results. The digest counts
         # arrivals after it. Older rows get their updated_at, so they do not start with a flood.
         if "last_seen" not in cols:
-            c.execute("ALTER TABLE search_strategy ADD COLUMN last_seen TEXT")
+            add_column(c, "search_strategy", "last_seen", "TEXT")
             c.execute("UPDATE search_strategy SET last_seen=updated_at WHERE last_seen IS NULL")
         c.commit()
 

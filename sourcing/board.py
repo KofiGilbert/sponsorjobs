@@ -85,11 +85,8 @@ def date_of(value) -> date | None:
 def _add_column(c: sqlite3.Connection, table: str, name: str, ddl: str) -> None:
     """ALTER TABLE ADD COLUMN that tolerates a second connection having just added it (two opens
     of a fresh database at once: the app's request and a background check)."""
-    try:
-        c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
-    except sqlite3.OperationalError as exc:
-        if "duplicate column" not in str(exc).lower():
-            raise
+    from .sqlite_migrate import add_column
+    add_column(c, table, name, ddl)
 
 
 def migrate_board(c: sqlite3.Connection) -> None:

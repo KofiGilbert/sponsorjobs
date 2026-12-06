@@ -16,6 +16,17 @@ import sqlite3
 
 from backend.metering import DEFAULT_PLAN, LEGACY_PLANS, UsageStore
 
+
+def _add_column(c: sqlite3.Connection, table: str, name: str, ddl: str) -> None:
+    """ALTER TABLE ADD COLUMN that tolerates a second connection having just added it: two opens of
+    a fresh database at once both see the column missing, and the second ALTER then fails with
+    "duplicate column name" (2026-12-06). The column is there either way; anything else is raised."""
+    try:
+        c.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
+    except sqlite3.OperationalError as exc:
+        if "duplicate column" not in str(exc).lower():
+            raise
+
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     user           TEXT PRIMARY KEY,
@@ -56,12 +67,12 @@ class SqliteUsageStore(UsageStore):
         have = cols("users")
         for col in ("pass_until", "pass_seconds", "pass_packages"):
             if col not in have:
-                c.execute(f"ALTER TABLE users ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+                _add_column(c, "users", col, "INTEGER NOT NULL DEFAULT 0")
         if "packages" not in cols("usage"):
-            c.execute("ALTER TABLE usage ADD COLUMN packages INTEGER NOT NULL DEFAULT 0")
+            _add_column(c, "usage", "packages", "INTEGER NOT NULL DEFAULT 0")
         # The free plan's scored recorded practice interviews this month (2026-11-25).
         if "recorded_interviews" not in cols("usage"):
-            c.execute("ALTER TABLE usage ADD COLUMN recorded_interviews INTEGER NOT NULL DEFAULT 0")
+            _add_column(c, "usage", "recorded_interviews", "INTEGER NOT NULL DEFAULT 0")
         marks = ",".join("?" for _ in LEGACY_PLANS)
         c.execute(f"UPDATE users SET plan=? WHERE plan IN ({marks})", (DEFAULT_PLAN, *LEGACY_PLANS))
 
