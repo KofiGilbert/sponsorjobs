@@ -729,14 +729,13 @@ function qsaSafe(sel, root) {
 
   function fillSelect(el, value) {
     const want = norm(value);
-    for (const opt of el.options) {
-      if (norm(opt.value) === want || norm(opt.textContent) === want ||
-          norm(opt.textContent).startsWith(want)) {
-        setNativeValue(el, opt.value);
-        return true;
-      }
-    }
-    return false;
+    const opts = [...el.options].filter((opt) => !opt.disabled);
+    const exact = opts.find((opt) => norm(opt.value) === want || norm(opt.textContent) === want);
+    const prefix = opts.filter((opt) => norm(opt.textContent).startsWith(want));
+    const opt = exact || (prefix.length === 1 ? prefix[0] : null);
+    if (!opt) return false;
+    setNativeValue(el, opt.value);
+    return true;
   }
 
   // (2026-11-26) The visible pointer (extension/pointer_overlay.js), while the desktop shell
