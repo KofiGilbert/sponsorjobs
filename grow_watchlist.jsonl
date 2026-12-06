@@ -54948,3 +54948,6 @@
 {"name": "Alveo Technologies Inc", "norm": "alveo technologies", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "lever:alveotechnologies lists 0 US jobs", "status": "miss", "ts": 1796192301}
 {"name": "Terakeet", "norm": "terakeet", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:terakeet lists 0 US jobs", "status": "miss", "ts": 1796192301}
 {"name": "Trintech Inc", "norm": "trintech", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "workday:trintech.wd501/Trintech lists 0 US jobs", "status": "miss", "ts": 1796298364}
+{"name": "Prodigal Technologies Inc", "norm": "prodigal technologies", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:prodigal lists 0 US jobs", "status": "miss", "ts": 1796583503}
+{"name": "Step Computing Inc.", "norm": "step computing", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:step lists 0 US jobs", "status": "miss", "ts": 1796583503}
+{"name": "Cuyana Inc", "norm": "cuyana", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:cuyana lists 0 US jobs", "status": "miss", "ts": 1796583503}
