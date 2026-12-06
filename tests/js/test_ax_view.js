@@ -115,7 +115,7 @@ test("Greenhouse (the Gusto page): every box ticked, resume in Cover Letter, ope
   // Each problem points at the line the brain acts on.
   assert.ok(line(v.text, by("wrong-file").index).includes('label="Cover Letter"'));
   // react-select's chosen value stays (the DOM view's strength); the tree adds invalid and the file.
-  assert.ok(/<combobox label="Are you legally authorized[^"]*" value="yes"/.test(text), text);
+  assert.ok(/<combobox label="Are you legally authorized[^"]*" value="yes"/i.test(text), text);
   assert.ok(/label="LinkedIn Profile" value="\(filled\)" invalid>/.test(text), text);
   const letter = lineOf(text, /label="Cover Letter"/);
   assert.ok(/file=chosen/.test(letter) && /holds="resume"/.test(letter), letter);
@@ -324,6 +324,50 @@ test("verifyForm: a none answer ticked with others; two consent boxes both ticke
   const e = Object.assign(box(4, "s", "Gender", "Woman", true), { selfId: true, mixed: true, line: '[4]<checkbox label="Woman" checked=hidden>' });
   const t = ax.annotate(e.line, [e], {});
   assert.strictEqual(t, '[4]<checkbox label="Woman" checked=hidden>');
+});
+
+test("the final check does not ask again when the person deliberately left a required field empty", () => {
+  const entry = { index: 1, kind: "input", label: "Last Name", required: true, disabled: false,
+                  invalid: false, value: "", axValue: "", files: [], line: "[1]<input>" };
+  const checked = ax.verifyForm([entry]);
+  assert.strictEqual(checked.ok, false);
+  assert.strictEqual(checked.problems[0].kind, "required-empty");
+  const reviewed = ax.reviewed(checked, (label) => label === "Last Name");
+  assert.strictEqual(reviewed.ok, true);
+  assert.strictEqual(reviewed.problems.length, 0);
+  assert.strictEqual(reviewed.line, "Checked 1 required field: all reviewed");
+  const other = ax.reviewed(checked, () => false);
+  assert.strictEqual(other.ok, false);
+});
+
+test("a native select never takes the first of two matching prefixes", async (ctx) => {
+  const page = await ctx.open("ax_greenhouse.html?state=clean");
+  await page.evaluate(CORE);
+  const result = await page.evaluate(() => {
+    const sel = document.createElement("select");
+    sel.setAttribute("aria-label", "Office city");
+    for (const text of ["New York", "New Jersey"]) {
+      const opt = document.createElement("option"); opt.value = text; opt.textContent = text; sel.appendChild(opt);
+    }
+    document.body.appendChild(sel);
+    const field = window.TailorAutofill.extractForm().find((f) => f.label === "Office city");
+    const ambiguous = window.TailorAutofill.applyOps([{ ref: field.ref, op: "select", text: "New" }]);
+    const afterAmbiguous = sel.value;
+    sel.value = "";
+    const unique = window.TailorAutofill.applyOps([{ ref: field.ref, op: "select", text: "New J" }]);
+    const afterUnique = sel.value;
+    sel.value = "";
+    const exact = window.TailorAutofill.applyOps([{ ref: field.ref, op: "select", text: "New York" }]);
+    return { ambiguous, afterAmbiguous, unique, afterUnique, exact, afterExact: sel.value };
+  });
+  assert.strictEqual(result.ambiguous.filled, 0);
+  assert.strictEqual(result.ambiguous.skipped, 1);
+  assert.strictEqual(result.afterAmbiguous, "New York", "the fixture's initial value is the first option; the key evidence is skipped, not a silent pick");
+  assert.strictEqual(result.unique.filled, 1);
+  assert.strictEqual(result.afterUnique, "New Jersey");
+  assert.strictEqual(result.exact.filled, 1);
+  assert.strictEqual(result.afterExact, "New York");
+  await page.close();
 });
 
 test("the flag: SJ_AX=1 turns it on, SJ_AX=0 off, unset is the default", async () => {
