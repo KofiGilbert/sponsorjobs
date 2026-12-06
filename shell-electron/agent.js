@@ -2048,6 +2048,8 @@ function createAgent(deps) {
     // it empty", or their standing No to a required consent with no way to decline): dealt with,
     // never asked again this run, never filled, and flagged "Needs you" at Ready to send.
     const leftEmpty = (q) => ans.deferred.some((d) => d.leftEmpty && sameLabel(d.question, q));
+    const reviewedByPerson = (q) => answeredQ(q) || leftEmpty(q) || (ans.rows || []).some((r) =>
+      r.from === "you" && sameLabel(r.label, q) && String(r.value || "").trim());
     const markLeft = (q, at) => {
       let d = ans.deferred.find((x) => sameLabel(x.question, q));
       if (!d) { d = { question: String(q), options: [], all_options: [], partial: false, context: "", hint: "", page: at || 1 }; ans.deferred.push(d); }
@@ -3895,10 +3897,13 @@ function createAgent(deps) {
           // ---- SJ_AX hook 2 (shell-electron/ax_view.js, docs/apply-agent.md section 20): the final form
           // check. A blocker goes back to the brain once, then the person is asked once; never handed over unseen.
           if (require("./ax_view").on()) {
-            const g = await require("./ax_view").readyGate({ wc, fr, deps, guard, feed, seen: checkedPages, recordId, resumePath: opts.resumePath, viewText: v.text })
+            const g = await require("./ax_view").readyGate({ wc, fr, deps, guard, feed, seen: checkedPages, recordId, resumePath: opts.resumePath, viewText: v.text, reviewedByPerson })
               .catch((e) => { if (e && e.stopped) throw e; return null; });
             if (g && g.nudge) { pendingNudges.push(g.nudge); history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "", actions: ["(form check)"], results: g.results }); continue; }
-            if (g && g.ask) return park("person", g.ask, { url });
+            if (g && g.ask) {
+              if (!quiet) return park("person", g.ask, { url });
+              terms.criticIssues = (terms.criticIssues || []).concat(((g.result && g.result.problems) || []).map((p) => p.text));
+            }
             if (g && g.noted) terms.criticIssues = (terms.criticIssues || []).concat(g.noted);
           }
           // ---- end SJ_AX hook 2
