@@ -34,6 +34,8 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from .sqlite_migrate import add_column
+
 # HONEST client identifier — same spirit as sourcing/ats.py. Never a browser masquerade:
 # §7 forbids spoofing a UA / defeating bot detection to get through, even for public data.
 _UA = "resume-agent/1.0 (personal job search; +local)"
@@ -639,14 +641,14 @@ class SponsorDB:
         # Older DBs created before perm_certs existed get the column added.
         cols = {r[1] for r in self._conn.execute("PRAGMA table_info(sponsor_employer)")}
         if "perm_certs" not in cols:
-            self._conn.execute("ALTER TABLE sponsor_employer ADD COLUMN perm_certs INTEGER DEFAULT 0")
+            add_column(self._conn, "sponsor_employer", "perm_certs", "INTEGER DEFAULT 0")
         # Per-employer depth (2026-10), all additive so an older database keeps working:
         # the two DOL LCA attestation flags on the employer row, and three side tables for
         # the year-by-year history and the wage aggregate. The totals columns above stay the
         # badge's source of truth; these only add detail behind it.
         for col in ("h1b_dependent", "willful_violator"):
             if col not in cols:
-                self._conn.execute(f"ALTER TABLE sponsor_employer ADD COLUMN {col} INTEGER DEFAULT 0")
+                add_column(self._conn, "sponsor_employer", col, "INTEGER DEFAULT 0")
         # USCIS H-1B Employer Data Hub, one row per employer and fiscal year: initial and
         # continuing approvals AND denials (the seed carries only the approval total).
         self._conn.execute("""CREATE TABLE IF NOT EXISTS sponsor_h1b_year (
