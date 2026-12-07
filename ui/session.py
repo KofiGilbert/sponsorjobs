@@ -8777,7 +8777,7 @@ class WebIntake:
         terms = list(cov.get("missing_supported") or []) + list(cov.get("present") or [])
         return [t for t in dict.fromkeys(terms) if term_present(t, grounding)][:6]
 
-    def _unbacked_job_words(self, src: str, cand: str) -> list[str]:
+    def _unbacked_job_words(self, src: str, cand) -> list[str]:
         """Words of the job's unmet terms that a proposal brings in although the person's
         whole profile never mentions them: "Supplier relationship management" is unmet, the
         profile has no "supplier" anywhere, so a rewrite saying "supplier strategy" claims a
@@ -8798,7 +8798,7 @@ class WebIntake:
             for w in re.findall(r"[A-Za-z][A-Za-z-]{3,}", str(term)):
                 if w.lower() in {x.lower() for x in out}:
                     continue
-                if _grounded(w, cand) and not _grounded(w, whole):
+                if (cand is None or _grounded(w, cand)) and not _grounded(w, whole):
                     out.append(w)
         return out
 
@@ -8838,16 +8838,22 @@ class WebIntake:
         else:
             target = int(f.get("fit_chars") or len(src)) if not f["fits"] else int(len(src) * 1.08)
             terms = self._line_terms(ref, grounding)
+        # The model is told up front which of the job's words the person's material never shows,
+        # so it does not spend its tries on drafts the check below would refuse.
+        avoid = self._unbacked_job_words(src, None)
+        jd_for_model = self.jd + (("\n\nDo not use these words in the line: the person's own "
+                                   "material does not show them: " + ", ".join(avoid) + ".")
+                                  if avoid else "")
         why = "same"
         for _ in range(self._LINE_TRIES):
             try:
                 if kind == "shorten":
                     cand = _lf.clean_text(self.llm.fit_bullet(src, int(target * 0.6), target,
-                                                              self.jd, grounding) or "")
+                                                              jd_for_model, grounding) or "")
                     if not cand or len(cand) >= len(src):
                         cand = _lf.clean_text(self.llm.shorten_bullet(src, target) or "")
                 else:
-                    cand = _lf.clean_text(self.llm.reword_bullet(src, terms, target, self.jd) or "")
+                    cand = _lf.clean_text(self.llm.reword_bullet(src, terms, target, jd_for_model) or "")
             except Exception:  # noqa: BLE001 - said in one line, never a crash
                 return {"ok": False, "error": "The AI did not answer. Try again."}
             if not cand or norm(cand) == norm(src):
@@ -8968,43 +8974,43 @@ class WebIntake:
         self._pdf_v += 1
 
     def _line_rebuild(self, used: dict, undo) -> str:
-        """Put ``used`` on the page: the fast compile when it can run, else the full rebuild
-        from the profile (already changed by the caller). "" when the page took it; otherwise
-        ``undo()`` has put the profile back and the reason is returned."""
+        """Put ``used`` (the page as it is, with one line hidden, shown or moved) on the page.
+        "" when the page took it; otherwise ``undo()`` has put things back and the reason is
+        returned.
+
+        Never the full rebuild from the profile: that re-runs the one-page fill, which may pick
+        other lines and drop a whole project, so one Hide could reshuffle the resume (live on a
+        reopened Walmart session, 12-07: the saved ``dirty`` flag sent every line action there).
+        The fast compile when it runs, else a normal compile of the same page."""
         from tailoring import livefit as _lf
         from tailoring.assembler import extract_preamble, render_cv
+        from tailoring.compiler import compile_tex
         a = self.assembled
         two = "That would push the resume onto a second page, so it was not done."
-        fast = (os.environ.get("LIVEFIT_FAST", "1") != "0" and a is not None
-                and getattr(a, "ok", False) and getattr(a, "profile_used", None)
-                and not getattr(self, "dirty", False))
-        if fast:
-            pre = extract_preamble(self.template)
+        pre = extract_preamble(self.template)
+        tex = render_cv(pre, used, self.sections, probe=True, headings=self.headings)
+        res = None
+        if os.environ.get("LIVEFIT_FAST", "1") != "0":
             try:
-                res = _lf.fast_compile(render_cv(pre, used, self.sections, probe=True,
-                                                 headings=self.headings),
-                                       pre, self.workdir, jobname=f"{self.jobname}-live")
+                res = _lf.fast_compile(tex, pre, self.workdir, jobname=f"{self.jobname}-live")
+            except Exception:  # noqa: BLE001 - the normal compile below
+                res = None
+        if res is None or not getattr(res, "ok", False):
+            try:
+                res = compile_tex(tex, self.workdir, jobname=f"{self.jobname}-live")
             except Exception:  # noqa: BLE001
                 res = None
-            base_over = self._overfull_base
-            if base_over is None:
-                base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
-            if res is None or not (res.ok and res.pages == 1):
-                undo()
-                return two
-            if (res.overfull_count or 0) > base_over:
-                undo()
-                return "That would run a line past the right margin, so it was not done."
-            self._install_used(used, res)
-            return ""
-        self.dirty = True
-        self._assemble()
-        b = self.assembled
-        if not (b is not None and b.ok and b.compile and b.compile.pages == 1):
+        base_over = self._overfull_base
+        if base_over is None:
+            base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        if res is None or not (res.ok and res.pages == 1):
             undo()
-            self.dirty = True
-            self._assemble()
             return two
+        if (res.overfull_count or 0) > base_over:
+            undo()
+            return "That would run a line past the right margin, so it was not done."
+        self._install_used(used, res)
+        self._layout_cache = None
         return ""
 
     def _line_done(self, **extra) -> dict:

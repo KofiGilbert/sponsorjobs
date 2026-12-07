@@ -2483,5 +2483,6 @@
   "ws.whyWritten": "Aus deinem Material geschrieben",
   "ws.wrote1": "1 Zeile geschrieben",
   "ws.wroteN": "{n} Zeilen geschrieben",
-  "ws.yourResume": "Dein Lebenslauf"
+  "ws.yourResume": "Dein Lebenslauf",
+  "ws.off": "Aus"
 }

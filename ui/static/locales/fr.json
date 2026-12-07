@@ -2483,5 +2483,6 @@
   "ws.whyWritten": "Écrite à partir de vos éléments",
   "ws.wrote1": "1 ligne écrite",
   "ws.wroteN": "{n} lignes écrites",
-  "ws.yourResume": "Votre CV"
+  "ws.yourResume": "Votre CV",
+  "ws.off": "Désactivé"
 }

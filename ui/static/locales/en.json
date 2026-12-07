@@ -2483,5 +2483,6 @@
   "ws.whyWritten": "Written from your material",
   "ws.wrote1": "1 line written",
   "ws.wroteN": "{n} lines written",
-  "ws.yourResume": "Your resume"
+  "ws.yourResume": "Your resume",
+  "ws.off": "Off"
 }

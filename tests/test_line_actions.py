@@ -265,6 +265,31 @@ def test_hide_takes_the_line_off_and_add_brings_it_back(A, template_source, fake
 
 
 @requires_latex
+def test_hide_and_move_on_a_reopened_dirty_session_touch_only_that_line(A, template_source, fake_llm, monkeypatch):
+    """Live 12-07: a reopened session carries the saved ``dirty`` flag, and the line actions
+    then ran the full rebuild from the profile, which re-picked the lines and dropped a whole
+    project. Hide and move now only ever print the page as it is with that one change."""
+    s = _built(A, template_source, fake_llm)
+    s.dirty = True
+    def no_full_rebuild(*a, **k):
+        raise AssertionError("a line action ran the full rebuild")
+    monkeypatch.setattr(s, "_assemble", no_full_rebuild)
+    lay = s.layout()
+    texts = [x["text"] for x in lay["bullets"]]
+    grp = next(x for x in lay["bullets"] if len(_entry(lay, x["ref"])) >= 2)
+    r = s.hide_line(grp["ref"], True)
+    assert r["edit_ok"] is True, r.get("edit_error")
+    assert [x["text"] for x in r["layout"]["bullets"]] == [t for t in texts if t != grp["text"]]
+    r = s.hide_line(grp["ref"], False)
+    assert r["edit_ok"] is True, r.get("edit_error")
+    assert [x["text"] for x in r["layout"]["bullets"]] == texts
+    r = s.move_line(grp["ref"], "down")
+    assert r["edit_ok"] is True, r.get("edit_error")
+    after = [x["text"] for x in r["layout"]["bullets"]]
+    assert sorted(after) == sorted(texts) and after != texts
+
+
+@requires_latex
 def test_hide_refuses_the_only_line_and_unknown_lines(A, template_source, fake_llm):
     s = _built(A, template_source, fake_llm)
     lay = s.layout()

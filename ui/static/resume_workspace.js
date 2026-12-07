@@ -348,14 +348,28 @@
     const selOrg = W.sel ? (bulletOf(W.sel) || {}).org : null;
     let addShown = false;
     let html = "";
+    // Roles and projects switched off for this resume stay in the outline with the switch off,
+    // so the same switch brings them back (12-07: a project switched off vanished with its switch).
+    const offKind = { projects: "project", experience: "role" };
+    const offOf = (key) => (((st.choices || {}).items) || []).filter(i => i.kind === offKind[key] && !i.shown);
+    const offHTML = (key) => offOf(key).map(c => {
+      const name = String(c.label || "");
+      return `<div class="rw-group is-off"><div class="rw-group-h"><span class="rw-fold rw-fold-off">`
+        + `<span class="rw-org">${esc(name)}</span></span>`
+        + `<span class="rw-count">${esc(T("ws.off", "Off"))}</span>`
+        + `<button type="button" class="rw-sw" role="switch" aria-checked="false" data-show="${esc(c.id)}"`
+        + ` aria-label="${esc(fmt(T("ws.showOrg", "Show {org} on this resume"), { org: name }))}"><span class="rw-sw-k"></span></button></div></div>`;
+    }).join("");
     order.forEach(key => {
       const inSec = bullets().filter(b => b.section === key);
-      if (!inSec.length && present.size && !present.has(key)) return;
-      if (!inSec.length) {
+      const off = offOf(key);
+      if (!inSec.length && !off.length && present.size && !present.has(key)) return;
+      if (!inSec.length && !off.length) {
         html += `<div class="rw-sec rw-sec-plain">${esc(sectionLabel(key))}</div>`;
         return;
       }
       html += `<div class="rw-sec">${esc(sectionLabel(key))}</div>`;
+      if (!inSec.length) { html += offHTML(key); return; }
       const orgs = [];
       inSec.forEach(b => { if (!orgs.includes(b.org)) orgs.push(b.org); });
       orgs.forEach((org, oi) => {
@@ -391,6 +405,7 @@
         }
         html += `</div>`;
       });
+      html += offHTML(key);
     });
     html += `<button type="button" class="rw-add rw-add-sec" id="rwAddSec" aria-haspopup="true" aria-expanded="false">${ICON.plus}<span>${esc(T("ws.addSection", "Add a section"))}</span></button>`;
     return html;
