@@ -4968,6 +4968,7 @@
   // (2026-12-01, the owner) the resume chat the person last worked in: clicking the Orb offers to
   // pick it up again, first, above what waits
   let LAST_WORK = null;
+  let WS_LAST = null;     // the last state with a page, for the resume workspace (SJWsBridge)
   function applyState(st) {
     if (st && st.session_id && !AGENT.on && (st.role || st.company)) {
       LAST_WORK = { id: st.session_id, role: String(st.role || ""), company: String(st.company || ""), at: Date.now() };
@@ -4975,10 +4976,16 @@
     // The CV workspace lives in the side panel now. A NEW pdf (fresh build or
     // recompile after an edit) reveals the panel once - Claude-Code behavior: the
     // artifact appears when the work is done, and the chat stays in the center.
+    // (2026-12-07) The resume workspace (ui/static/resume_workspace.js): a finished tailoring lands
+    // on the clean real page ("Ready to send") instead of opening the side panel. An engine without
+    // the page layout route keeps today's panel exactly.
+    const wsTake = !!(st && window.SJWorkspace && SJWorkspace.takesOver(st, AGENT.on));
     if (st && st.pdf && window.Panel) {
-      Panel.noteBuild(st.pdf);
+      if (wsTake && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
+      else Panel.noteBuild(st.pdf);
     }
     if (!st) return;
+    if (st.pdf || st.preview) WS_LAST = st;
     paintTemplateUsed(st);
     paintLiveNav(st);
     // The build's own message first (its live steps already sit here while it ran), then
@@ -5052,6 +5059,7 @@
     }
     if (st.expired) $("#acceptNote").textContent = sjT("chat.recordNote", "Kept as a record. The job has closed.");
     paintApply(st);
+    if (window.SJWorkspace) SJWorkspace.onState(st, wsTake);
   }
 
   // The honesty check (a skill on the page the person's own profile cannot back) is the one
@@ -6040,6 +6048,36 @@
     }
   }
   $("#applyBtn")?.addEventListener("click", () => builderApply(""));
+
+  /* The resume workspace (ui/static/resume_workspace.js) acts through what the builder already has:
+     its api(), the same Apply run, the chat, the old edit page for names, dates and headings. */
+  window.SJWsBridge = {
+    api, toast, showView,
+    state: () => WS_LAST,
+    applyState,
+    // a saved edit: the side panel's PDF, the old edit page and the keyword report follow it
+    syncState: (st) => { applyChoiceState(st); if (st) WS_LAST = Object.assign({}, WS_LAST || {}, st); },
+    applyAvailable: (st) => {
+      const built = st.phase === "review" || (st.phase === "done" && !!st.pdf);
+      return !!(st.apply && built && !st.expired && st.one_page !== false && !st.blocked_finalize && window.tailorShell
+                && (APPLY_AGENT ? window.tailorShell.agentRun : window.tailorShell.assistApply));
+    },
+    applyBusy: () => APPLY.busy,
+    applyAsked: () => APPLY.ask,
+    apply: () => builderApply(""),
+    openChat: (draft) => {
+      showView("builder");
+      const box = $("#composerInput");
+      if (box && draft) { box.value = draft; box.dispatchEvent(new Event("input", { bubbles: true })); }
+      if (box) box.focus();
+    },
+    openSession: (id) => openSessionWorkspace(id),
+    changeTemplate: () => openTemplates("builder"),
+    openOldEditor: () => {
+      if (window.Panel) { Panel.open("cv"); Panel.setTab && Panel.setTab("cv"); }
+      showEdit();
+    },
+  };
 
   async function builderApply(url) {
     const btn = $("#applyBtn");
@@ -18679,6 +18717,13 @@
     },
     // A new visit to a resume chat: its resume is revealed again on the first state
     forgetPdf() { lastPdf = ""; },
+    // A build the resume workspace shows full width: the panel keeps the PDF but stays shut.
+    noteQuiet(pdfUrl) {
+      this.setContext("builder");
+      dl.setAttribute("href", pdfUrl);
+      lastPdf = pdfUrl;
+      railCv.classList.add("has-doc");
+    },
     // A build finished (or a bullet edit recompiled): builder context; reveal ONCE
     // per new pdf so closing the panel is respected on later messages.
     noteBuild(pdfUrl) {

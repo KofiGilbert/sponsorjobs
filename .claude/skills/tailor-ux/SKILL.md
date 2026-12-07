@@ -945,3 +945,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   place of the "Your resume · N%" chip). Pattern: a recommendation feed drops what you acted on, a
   search list marks it (LinkedIn marks "Applied" on search cards; people install extensions to
   hide them, which says hiding belongs only where the list is a suggestion).
+- 2026-12-07: **The resume workspace** (`ui/static/resume_workspace.js`, rules in `resume_guard.js`).
+  A finished chat build lands on a Ready view (the real page picture, a "Ready to send" card, Back
+  to chat / Download / Edit / Apply as the one primary). Edit opens Outline | the page | Fit. The page
+  is the compiled PDF (`/api/cv.png`) with clickable line boxes from `/api/session/layout`; the
+  outline and the page select together. Guardrails: typing past a line's space is undone with "Line
+  full. Shorten something to add more." (aria-live polite); a long paste is kept, its extra words
+  marked, with "Over by N words" and "Cut the marked words"; Apply is aria-disabled with "Fix 1 line
+  to apply" and names the line; "Add a line" and "Add a section" stay visible, greyed, with the
+  reason on hover and focus. No control without an engine route behind it (no "Shorten to fit", no
+  per-line hide or reorder yet). The workspace is full window width (no 1680px cap), and an engine
+  without the layout route keeps the old editor.

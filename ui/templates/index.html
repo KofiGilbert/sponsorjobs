@@ -361,6 +361,53 @@
         </div>
       </section>
 
+      <!-- ============ RESUME WORKSPACE (ui/static/resume_workspace.js) ============
+           "Ready to send" (the clean real page and a short summary), and Edit: Outline / Saved /
+           Versions on the left, the real compiled page in the middle with each line clickable,
+           the fit for this job on the right. Filled by resume_workspace.js; only shown when the
+           engine draws the page layout (GET /api/session/layout). -->
+      <section class="view view-resume" id="view-resume" data-mode="ready" aria-labelledby="rwRole">
+        <header class="rw-head">
+          <button class="btn btn-ghost btn-back rw-back" id="rwBack" type="button">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            <span data-i18n="ws.backChat">Back to chat</span>
+          </button>
+          <div class="rw-title">
+            <h1 class="rw-role" id="rwRole">Your resume</h1>
+            <p class="rw-co" id="rwCo" hidden></p>
+          </div>
+          <div class="rw-actions">
+            <a class="btn rw-dl" id="rwDownload" download hidden data-i18n="ws.download">Download</a>
+            <button class="btn btn-ghost rw-edit" id="rwEdit" type="button">Edit</button>
+            <span class="rw-applynote" id="rwApplyNote" hidden></span>
+            <button class="btn btn-primary rw-apply" id="rwApply" type="button" hidden aria-disabled="false"
+                    aria-describedby="rwApplyWhyText"><span data-i18n="ws.apply">Apply</span>
+              <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5 11l6-6M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+            <span class="rw-sr" id="rwApplyWhyText"></span>
+          </div>
+        </header>
+        <div class="rw-body">
+          <aside class="rw-left" id="rwLeft" aria-label="Your resume" data-i18n-aria="ws.leftLabel"></aside>
+          <div class="rw-center">
+            <div class="rw-stage" id="rwStage">
+              <div class="rw-page" id="rwPage">
+                <img class="rw-img" id="rwImg" alt="" hidden>
+                <div class="rw-boxes" id="rwBoxes" hidden></div>
+                <div class="rw-tools" id="rwTools" hidden></div>
+                <div class="rw-editor" id="rwEditor" contenteditable="plaintext-only" role="textbox" spellcheck="true" hidden></div>
+                <div class="rw-fix" id="rwFix" hidden></div>
+                <div class="rw-pop" id="rwPop" role="status" aria-live="polite" hidden></div>
+              </div>
+            </div>
+            <div class="rw-meter" id="rwMeter" role="status" aria-live="polite" hidden></div>
+          </div>
+          <aside class="rw-right" id="rwRight" aria-label="Fit for this job" data-i18n-aria="ws.fit"></aside>
+        </div>
+        <div class="rw-menu" id="rwSecMenu" hidden></div>
+        <div class="rw-tip" id="rwTip" role="tooltip" hidden></div>
+        <div class="rw-applywhy" id="rwApplyWhy" role="status" aria-live="polite" hidden></div>
+      </section>
+
       <!-- ============ APPLICATION PACKAGE (review a finished application) ============ -->
       <section class="view view-package" id="view-package">
         <header class="builder-head">
@@ -2323,5 +2370,7 @@
   <!-- The Orb's mini chat, its pure parts (which messages, which quick replies), node-tested. -->
   <script src="{{ url_for('static', filename='orb_chat_core.js') }}"></script>
   <script src="{{ url_for('static', filename='app.js') }}"></script>
+  <script src="{{ url_for('static', filename='resume_guard.js') }}"></script>
+  <script src="{{ url_for('static', filename='resume_workspace.js') }}"></script>
 </body>
 </html>
