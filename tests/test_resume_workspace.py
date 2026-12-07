@@ -109,6 +109,36 @@ def test_the_editing_tools_are_always_in_view_and_worded():
     assert "data-miss" in add and 'data-addline="orb"' in add and "G.addLine(" in add
 
 
+def test_the_building_state_is_the_resume_page_not_a_chat_screen():
+    """(2026-12-07, the owner) no full-page chat. A resume with no page yet shows this view in its
+    building state: a blank sheet, ONE live line, the tools grey with the reason. Without the Orb
+    the chat (one node app.js owns) sits in the right panel and goes home before a repaint."""
+    js = WS_JS.read_text(encoding="utf-8")
+    html = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    css = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
+    for el in ("rwBuild", "rwBuildLine", "rwBuildAnswer", "rwBuildUpload"):
+        assert f'id="{el}"' in html
+    assert 'id="rwBuildLine" role="status" aria-live="polite"' in html
+    assert "detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel," in js
+    assert 'v.dataset.mode = W.mode === "build" ? "build" : "edit";' in js
+    assert 'const building = W.mode === "build" ? T("ws.buildFirst", "Your resume is being written.") : "";' in js
+    assert 'const why = building || o.why || "";' in js
+    # the finished page takes over from the building state, as a fresh landing
+    assert "if (isOn() && W.mode !== \"build\") {" in js
+    assert 'if (!took) { if (W.mode === "build" && isOn()) paintBuild(); return; }' in js
+    # the chat node goes home BEFORE the panel's markup is replaced (it would be destroyed with it)
+    pp = js[js.index("  function paintPanel() {"):js.index("    delete host.dataset.chat;")]
+    assert pp.index('if (name !== "chat" && B().chatDock) B().chatDock(null);') < pp.index('host.innerHTML = "";')
+    assert 'W.mode === "build" ? (buildInfo().mini ? null : "chat")' in pp
+    assert "chatDock: (host) => {" in app and "to.appendChild(CHAT_PANEL)" in app and "buildInfo: () => {" in app
+    assert "SJWorkspace.buildTick()" in app
+    # an upload stays reachable: on the sheet, and in the editor's menu
+    assert '$("#rwBuildUpload")?.addEventListener("click", () => B().upload && B().upload());' in js
+    assert 'out.push(["upload", T("ws.uploadFile", "Upload a file")]);' in js
+    assert '.view-resume[data-mode="build"] .rw-actions' in css and ".view-resume { position: relative; }" not in css
+
+
 def test_names_titles_places_and_dates_are_edited_on_the_page():
     """Kofi, 2026-12-07: no second, side-by-side editor. What is not a bullet (a name, an employer,
     a title, a place, a date) is clicked and typed over on the page like a line."""

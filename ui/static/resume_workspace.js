@@ -132,10 +132,63 @@
 
   function setMode() { W.mode = "edit"; }
 
+  /* ------------------------------------------------------------------ the building state */
+  // (2026-12-07, the owner) there is no full-page chat. While a resume has no page yet (the job is
+  // being read, questions are being asked, the page is being written) this view shows a blank
+  // sheet with ONE live line of what the Orb is doing; the conversation is the Orb's small chat.
+  // Without the Orb (switched off, or the app in a browser) the same chat sits in the right panel.
+  function build() {
+    closeEditor(false);
+    W.mode = "build"; W.panel = null; W.cmp = null; W.sel = null;
+    B().showView && B().showView("resume");
+    paint();
+    return true;
+  }
+  const buildInfo = () => (B().buildInfo && B().buildInfo()) || {};
+  function paintBuild() {
+    const info = buildInfo();
+    $("#rwRole").textContent = info.role || (info.agent ? T("agent.kicker", "Assistant") : T("ws.newResume", "New resume"));
+    $("#rwCo").textContent = info.company || ""; $("#rwCo").hidden = !info.company;
+    paintRibbon();
+    paintPanel();
+    paintBuildLine();
+  }
+  function paintBuildLine() {
+    const host = $("#rwBuild");
+    if (!host) return;
+    const info = buildInfo();
+    // the Orb switched on or off under it: the chat moves between his small chat and the panel
+    if ((view().dataset.panel || "") !== (info.mini ? "" : "chat")) paintPanel();
+    host.hidden = false;
+    // one short line: the build's own step, or that a question waits (its words are in the chat)
+    const text = info.agent ? T("ws.buildAgent", "Paste a job in the chat and I will write your resume here.")
+      : info.line || (info.ask ? T("ws.buildAsk", "One question before I write it. Answer in the chat.") : T("ws.buildWait", "Your resume will appear here."));
+    const line = $("#rwBuildLine");
+    const spin = info.busy && !info.agent;
+    const html = (spin ? ICON.spin : "") + `<span>${esc(text)}</span>`;
+    if (line.dataset.k !== html) { line.dataset.k = html; line.innerHTML = html; }
+    line.classList.toggle("is-busy", !!spin);
+    view().dataset.agent = info.agent ? "1" : "";
+    // a question waits and the small chat is shut: one button opens it (docked, it is already there)
+    $("#rwBuildAnswer").hidden = !(info.ask && !info.busy && info.mini && !info.miniOpen);
+    // docked, the chat has its own upload button
+    $("#rwBuildUpload").hidden = !!info.agent || !info.mini;
+  }
+  /** The chat changed (a new line, a step of the build): the building page's line follows it. */
+  function buildTick() { if (W.mode === "build" && isOn()) paintBuildLine(); }
+  /** Without the Orb: the chat in the right panel, with words to start from. */
+  function chatPanel(draft) {
+    if (W.mode !== "build" && W.panel !== "chat") { if (W.cmp) W.cmp = null; W.panel = "chat"; paintBar(); paintRibbon(); paintPanel(); }
+    B().chatFocus && B().chatFocus(draft || "");
+  }
+
   function paint() {
     const v = view();
     if (!v) return;
-    v.dataset.mode = "edit";
+    v.dataset.mode = W.mode === "build" ? "build" : "edit";
+    if (W.mode === "build") { paintBuild(); return; }
+    const bh = $("#rwBuild"); if (bh) bh.hidden = true;
+    v.dataset.agent = "";
     paintBar();
     paintRibbon();
     paintPanel();
@@ -361,12 +414,13 @@
     if (!host) return;
     const b = W.cmp ? null : bulletOf(W.sel);
     const fld = W.cmp ? null : fieldOf(W.sel);
+    const building = W.mode === "build" ? T("ws.buildFirst", "Your resume is being written.") : "";
     const none = W.cmp ? T("ws.cmpFirst", "Go back from the comparison first.")
       : fld ? T("ws.bulletsOnly", "This tool works on bullet lines.") : T("ws.clickLine", "Click a line first.");
     const group = b ? entryLines(b) : [], at = b ? group.findIndex(x => x.ref === b.ref) : -1;
     const tool = (act, icon, label, o = {}) => {
       const busy = W.busy && W.busy.act === act;
-      const why = o.why || "";
+      const why = building || o.why || "";
       return `<button type="button" class="rw-rt${o.ai ? " is-ai" : ""}${o.live ? " is-live" : ""}" data-act="${act}"`
         + (why ? ` aria-disabled="true" data-why="${esc(why)}"` : "")
         + (o.pressed != null ? ` aria-pressed="${o.pressed}"` : "")
@@ -416,10 +470,26 @@
   function paintPanel() {
     const host = $("#rwRight");
     if (!host) return;
-    const name = W.cmp ? "cmp" : W.panel;
+    // building without the Orb's small chat: the chat itself is the panel
+    const name = W.mode === "build" ? (buildInfo().mini ? null : "chat") : W.cmp ? "cmp" : W.panel;
     host.hidden = !name;
     view().dataset.panel = name || "";
+    // the chat is one DOM node that app.js owns: it goes home before this panel is repainted
+    if (name !== "chat" && B().chatDock) B().chatDock(null);
     if (!name) { host.innerHTML = ""; return; }
+    if (name === "chat") {
+      const want = W.mode === "build" ? "build" : "edit";
+      if (host.dataset.chat !== want || !host.querySelector("[data-chat-host]")) {
+        host.dataset.chat = want;
+        host.setAttribute("aria-label", T("ws.chat", "Chat"));
+        host.innerHTML = `<div class="rw-ph"><h2 class="rw-ph-t">${esc(T("ws.chat", "Chat"))}</h2>`
+          + (want === "edit" ? `<button type="button" class="rw-ph-x" data-panel-close aria-label="${esc(T("ws.close", "Close"))}">${ICON.x}</button>` : "")
+          + `</div><div class="rw-chat-host" data-chat-host></div>`;
+      }
+      if (B().chatDock) B().chatDock(host.querySelector("[data-chat-host]"));
+      return;
+    }
+    delete host.dataset.chat;
     const title = { match: T("ws.jobWords", "Job words"), sections: T("ws.jobsProjects", "Jobs and projects"),
                     versions: T("ws.versions", "Versions"), cmp: T("ws.versions", "Versions") }[name];
     host.setAttribute("aria-label", title);
@@ -636,6 +706,7 @@
   function moreItems() {
     const out = [];
     if (B().changeTemplate) out.push(["template", T("ws.changeTemplate", "Change template")]);
+    if (B().upload) out.push(["upload", T("ws.uploadFile", "Upload a file")]);
     return out;
   }
   function toggleMore(force) {
@@ -651,6 +722,8 @@
   function moreAct(k) {
     toggleMore(false);
     if (k === "template") { closeEditor(true); clearUndo(); B().changeTemplate && B().changeTemplate(); }
+    // a transcript, a certificate, an older resume: read in the chat, which says what it found
+    if (k === "upload") { closeEditor(true); B().upload(); }
   }
   function moreKey(e) {
     const items = [...document.querySelectorAll("#rwMoreMenu .rw-mi")];
@@ -1304,7 +1377,8 @@
   /* ------------------------------------------------------------------ app.js's hooks */
   // applyState asks first: does this state land on the Ready view (so the side panel stays shut)?
   function takesOver(st, agentOn) {
-    if (W.available !== true || !st || !st.pdf || agentOn || st.expired) return false;
+    // a closed job's record still shows its page when it was opened from the building state
+    if (W.available !== true || !st || !st.pdf || agentOn || (st.expired && !(W.mode === "build" && isOn()))) return false;
     if (!(st.phase === "review" || st.phase === "done")) return false;
     if (window.Panel && Panel.applyOn && Panel.applyOn()) return false;
     if (isOn()) return true;                    // already here: refreshed in place
@@ -1325,11 +1399,11 @@
   async function onState(st, took) {
     if (!st) return;
     if (st.pdf || st.preview) W.st = Object.assign({}, W.st || {}, st);
-    if (!took) return;
+    if (!took) { if (W.mode === "build" && isOn()) paintBuild(); return; }
     if (st.session_id && st.session_id !== W.sid) { clearUndo(); W.panel = null; W.zoom = null; }
     if (st.session_id) W.sid = st.session_id;
     W.versions = null;
-    if (isOn()) {
+    if (isOn() && W.mode !== "build") {
       W.cmp = null;                             // the page changed under the comparison
       if (await loadLayout()) paint();
       return;
@@ -1345,6 +1419,8 @@
     if (!v || v.dataset.wired) return;
     v.dataset.wired = "1";
     $("#rwBack").addEventListener("click", () => { closeEditor(true); if (B().back) B().back(); });
+    $("#rwBuildUpload")?.addEventListener("click", () => B().upload && B().upload());
+    $("#rwBuildAnswer")?.addEventListener("click", () => B().openChat && B().openChat(""));
     $("#rwVersions")?.addEventListener("click", () => setPanel("versions"));
     $("#rwApply").addEventListener("click", onApply);
     $("#rwMore")?.addEventListener("click", (e) => { e.stopPropagation(); toggleMore(); });
@@ -1718,7 +1794,7 @@
   };
 
   window.SJWorkspace = {
-    detect, takesOver, onState, open, viewShown,
+    detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel,
     get available() { return W.available === true; },
     // for tests and the e2e: what the workspace holds now
     /** Re-read the page map and repaint (after a change made outside the workspace). */

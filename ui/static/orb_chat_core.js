@@ -8,16 +8,18 @@
  *
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
- *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary}]}
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}]}
  *   chips(ctx)            the quick replies for what is happening now, most useful first
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
  */
 (function (root) {
   "use strict";
-  const MAX_MSGS = 8;
-  const MAX_TEXT = 700;
-  const MAX_BTNS = 3;
+  // (2026-12-07, the owner) the small chat is the only chat: it carries the whole conversation of a
+  // resume build (every button and chip of a message, a long question in full), not a glimpse of it.
+  const MAX_MSGS = 14;
+  const MAX_TEXT = 4000;
+  const MAX_BTNS = 24;
   const SKIP = new Set(["BUTTON", "SCRIPT", "STYLE", "SVG", "svg", "TEMPLATE", "SELECT", "TEXTAREA", "INPUT", "IFRAME", "IMG", "VIDEO"]);
   const BLOCK = new Set(["DIV", "P", "LI", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "BLOCKQUOTE", "TABLE"]);
 
@@ -101,7 +103,9 @@
       if (prev && prev.role === role && prev.text === text && text) continue;
       const btns = role === "agent" ? buttonsOf(el).slice(0, MAX_BTNS).map((b, i) => ({
         i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
-        primary: / btn-primary /.test(" " + String(b.className || "") + " ") })) : [];
+        primary: / btn-primary /.test(" " + String(b.className || "") + " "),
+        // a chip or a choice that is picked shows as picked
+        on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(" " + String(b.className || "") + " ") })) : [];
       if (!text && !btns.length && role !== "working") continue;
       out.push({ k: String(keyOf ? keyOf(el) : out.length), role, text, btns });
     }

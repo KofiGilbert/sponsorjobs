@@ -164,7 +164,7 @@ async function openApp({ width, height, scale, theme }) {
 async function land(page) {
   await page.evaluate(async (st) => {
     await window.SJWorkspace.detect();
-    window.SJWsBridge.showView("builder");
+    window.SJWsBridge.showBuild({ fresh: true });
     window.SJWsBridge.applyState(st);
   }, BUILT);
   await page.waitForFunction(() => document.querySelector("#view-resume.is-active #rwImg")?.naturalWidth > 0, null, { timeout: 20000 });
@@ -549,15 +549,16 @@ try {
   await page.waitForFunction(() => window.SJWsBridge && window.SJWorkspace, null, { timeout: 15000 });
   await page.evaluate(async (st) => {
     await window.SJWorkspace.detect();
-    window.SJWsBridge.showView("builder");
+    window.SJWsBridge.showBuild({ fresh: true });
     window.SJWsBridge.applyState(st);
   }, BUILT);
   await sleep(1500);
   const old = await page.evaluate(() => ({
     available: window.SJWorkspace.available,
-    resume: document.querySelector("#view-resume").classList.contains("is-active"),
+    mode: document.querySelector("#view-resume").dataset.mode,
+    builder: document.querySelector("#view-builder").classList.contains("is-active"),
   }));
-  check("an engine without the layout route (set up in the browser) keeps today's editor", old.available === false && !old.resume, JSON.stringify(old));
+  check("an engine without the layout route (set up in the browser) never takes the page over, and never shows the chat screen", old.available === false && old.mode === "build" && !old.builder, JSON.stringify(old));
   pageErrors = pageErrors.concat(errs);
   await ctx.close();
 } catch (e) {

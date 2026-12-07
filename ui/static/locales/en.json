@@ -2550,5 +2550,15 @@
   "ws.addLineDraft": "Add a line to my resume about: ",
   "ws.jobWordsOn": "of the job's words are on your resume",
   "ws.bulletsOnly": "This tool works on bullet lines.",
-  "ws.dateNo": "That date was not understood. Write it like Sep 2024 - Dec 2025."
+  "ws.dateNo": "That date was not understood. Write it like Sep 2024 - Dec 2025.",
+  "ws.answer": "Answer",
+  "ws.uploadFile": "Upload a file",
+  "ws.newResume": "New resume",
+  "ws.buildWait": "Your resume will appear here.",
+  "ws.buildFirst": "Your resume is being written.",
+  "ws.chat": "Chat",
+  "orbChat.bigger": "Bigger",
+  "orbChat.smaller": "Smaller",
+  "ws.buildAsk": "One question before I write it. Answer in the chat.",
+  "ws.buildAgent": "Paste a job in the chat and I will write your resume here."
 }

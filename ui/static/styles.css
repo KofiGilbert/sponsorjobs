@@ -6125,3 +6125,28 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 @media (prefers-reduced-motion: reduce) {
   .rw-lbox, .rw-chev, .rw-sw, .rw-sw-k { transition: none; }
 }
+
+/* ---- The resume page while it is being written (no full-page chat, 2026-12-07) ---- */
+.view-resume[data-mode="build"] .rw-actions, .view-resume[data-mode="build"] .rw-stage, .view-resume[data-mode="build"] .rw-strip { display: none; }
+.rw-build { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; padding: 28px 28px 0; }
+.rw-build[hidden] { display: none; }
+/* the top of a sheet of paper: as wide as the real page, running off the bottom of the window */
+.rw-sheet { width: min(100%, 816px); height: 100%; background: #fff; border: 1px solid var(--border); border-bottom: 0; border-radius: 4px 4px 0 0;
+  box-shadow: var(--shadow-md); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 32px; box-sizing: border-box; }
+.rw-bline { display: flex; align-items: center; gap: 10px; max-width: 46ch; text-align: center; font-size: 15px; font-weight: 550; color: #18181b; min-width: 0; }
+.rw-bline svg { flex: none; width: 16px; height: 16px; }
+.rw-bacts { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.rw-bacts .btn { display: inline-flex; align-items: center; gap: 6px; }
+.rw-bacts .btn-ghost { color: #3f3f46; border: 1px solid #d4d4d8; background: #fff; }
+/* the chat, in the right panel when there is no Orb to hold it */
+.view-resume[data-panel="chat"] .rw-right { width: 400px; }
+.rw-chat-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.rw-chat-host .chat-panel { flex: 1 1 auto; min-height: 0; width: 100%; max-width: none; border: 0; display: flex; flex-direction: column; }
+.rw-chat-host .chat-head { display: none; }
+.rw-chat-host .chat-scroll { flex: 1 1 auto; min-height: 0; }
+.view-resume > .jd-gate { z-index: 20; }
+/* nothing to match yet, and the assistant has no page to edit */
+.view-resume[data-mode="build"] .rw-rmatch { display: none; }
+.view-resume[data-mode="build"][data-agent="1"] .rw-ribbon { display: none; }
+
+.home-note { margin: 0 0 10px; }

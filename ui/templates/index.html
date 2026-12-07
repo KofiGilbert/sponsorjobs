@@ -96,6 +96,7 @@
           <!-- The box, and under it the requests it understands. The list opens only on focus while
                the box is empty, and overlays the roles (no example text inside the box, 2026-10-27). -->
           <div class="home-ask">
+            <p class="jd-note home-note" id="homeNote" role="status" hidden></p>
             <div class="home-promptbox">
               <textarea id="homePrompt" rows="4" spellcheck="false" aria-label="Job description or request"
                 role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="homeSuggest"
@@ -346,19 +347,6 @@
         </div>
 
         <!-- JD entry gate (shown first when starting a new CV) -->
-        <div class="jd-gate" id="jdGate" hidden>
-          <div class="jd-card">
-            <span class="jd-kicker">New Resume</span>
-            <h2 class="jd-title">Paste the job description</h2>
-            <p class="jd-sub">I’ll draft from your saved profile and ask only what I can’t infer.</p>
-            <p class="jd-note" id="jdNote" role="status" hidden></p>
-            <textarea class="jd-input" id="jdInput" placeholder="Paste the full posting here…"></textarea>
-            <div class="jd-actions">
-              <button class="btn btn-ghost" id="jdCancel" type="button">Cancel</button>
-              <button class="btn btn-primary" id="jdStart" type="button">Start tailoring</button>
-            </div>
-          </div>
-        </div>
       </section>
 
       <!-- ============ RESUME WORKSPACE (ui/static/resume_workspace.js) ============
@@ -401,6 +389,18 @@
         <div class="rw-ribbon" id="rwRibbon" role="toolbar" aria-label="Editing tools" data-i18n-aria="ws.tools"></div>
         <div class="rw-body">
           <div class="rw-center">
+            <!-- while the resume is being written: a blank sheet and ONE live line of what the Orb is doing -->
+            <div class="rw-build" id="rwBuild" hidden>
+              <div class="rw-sheet">
+                <div class="rw-bline" id="rwBuildLine" role="status" aria-live="polite"></div>
+                <div class="rw-bacts">
+                  <button type="button" class="btn btn-primary btn-sm" id="rwBuildAnswer" hidden><span data-i18n="ws.answer">Answer</span></button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="rwBuildUpload">
+                    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 10.5V2.5M4.5 6L8 2.5 11.5 6M3 12.5h10" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                    <span data-i18n="ws.uploadFile">Upload a file</span></button>
+                </div>
+              </div>
+            </div>
             <div class="rw-stage" id="rwStage">
               <div class="rw-page" id="rwPage">
                 <img class="rw-img" id="rwImg" alt="" hidden>
@@ -426,6 +426,20 @@
           <aside class="rw-right" id="rwRight" aria-label="Panel" hidden></aside>
         </div>
         <div class="rw-menu" id="rwSecMenu" hidden></div>
+        <!-- no job description yet: asked for here, over the page (it used to sit on the chat screen) -->
+        <div class="jd-gate" id="jdGate" hidden>
+          <div class="jd-card">
+            <span class="jd-kicker">New Resume</span>
+            <h2 class="jd-title">Paste the job description</h2>
+            <p class="jd-sub">I’ll draft from your saved profile and ask only what I can’t infer.</p>
+            <p class="jd-note" id="jdNote" role="status" hidden></p>
+            <textarea class="jd-input" id="jdInput" placeholder="Paste the full posting here…"></textarea>
+            <div class="jd-actions">
+              <button class="btn btn-ghost" id="jdCancel" type="button">Cancel</button>
+              <button class="btn btn-primary" id="jdStart" type="button">Start tailoring</button>
+            </div>
+          </div>
+        </div>
         <div class="rw-tip" id="rwTip" role="tooltip" hidden></div>
         <div class="rw-applywhy" id="rwApplyWhy" role="status" aria-live="polite" hidden></div>
       </section>

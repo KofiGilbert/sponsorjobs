@@ -2550,5 +2550,15 @@
   "ws.addLineDraft": "Adicione ao meu currículo uma linha sobre: ",
   "ws.jobWordsOn": "das palavras da vaga estão no seu currículo",
   "ws.bulletsOnly": "Esta ferramenta funciona em linhas com marcador.",
-  "ws.dateNo": "Essa data não foi entendida. Escreva como Sep 2024 - Dec 2025."
+  "ws.dateNo": "Essa data não foi entendida. Escreva como Sep 2024 - Dec 2025.",
+  "ws.answer": "Responder",
+  "ws.uploadFile": "Enviar um arquivo",
+  "ws.newResume": "Novo currículo",
+  "ws.buildWait": "Seu currículo aparecerá aqui.",
+  "ws.buildFirst": "Seu currículo está sendo escrito.",
+  "ws.chat": "Chat",
+  "orbChat.bigger": "Maior",
+  "orbChat.smaller": "Menor",
+  "ws.buildAsk": "Uma pergunta antes de escrever. Responda no chat.",
+  "ws.buildAgent": "Cole uma vaga no chat e eu escrevo seu currículo aqui."
 }
