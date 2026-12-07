@@ -44,6 +44,7 @@
     saving: false,
     pngGen: 0,
     landed: "",           // the pdf the Ready view last landed on
+    sid: "",              // the session the workspace last showed
     sessions: null,
     kw: null,             // the missing term's card: {term, p, busy, error}
   };
@@ -882,15 +883,25 @@
     if (!(st.phase === "review" || st.phase === "done")) return false;
     if (window.Panel && Panel.applyOn && Panel.applyOn()) return false;
     if (isOn()) return true;                    // already here: refreshed in place
+    // A finished resume opened again (from Home, Resumes, or on app start) lands on its page,
+    // not on the old chat screen.
+    if (st.session_id && st.session_id !== W.sid) return true;
     // The finished tailoring (and a template switch) lands on the clean page; the chat's later
     // rebuilds keep the chat where it is.
     return !!(st.build && (st.build.kind === "draft" || st.build.kind === "template") && st.pdf !== W.landed);
+  }
+
+  // Another page opened (Home, Jobs, Resumes): the next time this resume is opened it lands on
+  // its page again. Back to chat keeps the chat for the rest of that visit.
+  function viewShown(name) {
+    if (name !== "builder" && name !== "resume") W.sid = "";
   }
 
   async function onState(st, took) {
     if (!st) return;
     if (st.pdf || st.preview) W.st = Object.assign({}, W.st || {}, st);
     if (!took) return;
+    if (st.session_id) W.sid = st.session_id;
     if (isOn()) {
       if (await loadLayout()) paint();
       return;
@@ -1052,7 +1063,7 @@
   };
 
   window.SJWorkspace = {
-    detect, takesOver, onState, open,
+    detect, takesOver, onState, open, viewShown,
     get available() { return W.available === true; },
     // for tests and the e2e: what the workspace holds now
     /** Re-read the page map and repaint (after a change made outside the workspace). */

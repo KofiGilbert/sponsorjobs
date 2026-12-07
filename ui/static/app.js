@@ -207,6 +207,7 @@
     // Another page opened while an application had the whole screen: back to the split, so the
     // page asked for is seen (ui/static/apply_mode.js)
     if (window.Panel && Panel.viewShown) Panel.viewShown(name);
+    if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
