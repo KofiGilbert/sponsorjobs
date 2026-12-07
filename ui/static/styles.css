@@ -5874,6 +5874,8 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .rw-line:hover .rw-lbox { background: rgba(24, 24, 27, 0.05); box-shadow: 0 0 0 1px rgba(24, 24, 27, 0.2); }
 .rw-line { cursor: text; }
 .rw-editor.is-field { white-space: nowrap; overflow: hidden; }
+.rw-editor.is-field.is-block { white-space: pre-wrap; overflow: visible; }
+.rw-editor.is-heading { font-variant: small-caps; font-weight: 700; }
 .rw-line.is-term .rw-lbox { background: rgba(47, 125, 93, 0.14); box-shadow: 0 0 0 1px rgba(47, 125, 93, 0.5); }
 .rw-line.is-sel .rw-lbox { box-shadow: 0 0 0 1.5px #18181b; }
 .rw-line.is-over .rw-lbox { box-shadow: 0 0 0 1.5px #c2410c; background: rgba(234, 88, 12, 0.08); }

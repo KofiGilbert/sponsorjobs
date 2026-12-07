@@ -43,6 +43,8 @@ _FIELDS = (
     "_saved_v", "entry", "_auto_added", "_floor_said", "hidden_lines",
     # this resume's versions (ui/versions.py) and the better-project cards kept hidden
     "_versions", "_version_cur", "_better_kept",
+    # the person's own section headings, typed over the template's on the page
+    "heading_overrides",
 )
 _SETS = ("kept_trims", "_born_rules")
 # What a restored page does not need and would only bloat the row.

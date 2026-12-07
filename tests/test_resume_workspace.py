@@ -148,11 +148,13 @@ def test_names_titles_places_and_dates_are_edited_on_the_page():
     # the page map lists them with their boxes, addressed for the two existing save routes
     assert '"fields": fields,' in sess and "def _page_fields(self, pdf_path)" in sess
     assert "def field_boxes(pdf_path, groups" in lf
-    assert '"d:" if kind == "date" else "f:"' in sess
-    assert 'date ? "/api/session/date" : "/api/session/field"' in js and "ref: ref.slice(2)" in js
+    # (and since the same day the headings: h:<key> saves through /api/session/heading)
+    assert '{"date": "d:", "heading": "h:"}.get(kind, "f:")' in sess
+    assert 'date ? "/api/session/date" : head ? "/api/session/heading" : "/api/session/field"' in js
+    assert "ref: ref.slice(2)" in js
     # they get a box on the page, open the same edit box, and are steps for Undo
     assert 'class="rw-line is-field' in js and "const itemOf = (ref) => bulletOf(ref) || fieldOf(ref);" in js
-    save = js[js.index("  async function saveField(ref, text) {"):js.index("  /* ------------------------------------------------------------------ Undo and Redo */")]
+    save = js[js.index("  async function saveField(ref, text, prev) {"):js.index("  /* ------------------------------------------------------------------ Undo and Redo */")]
     assert "pushUndo({" in save and 'T("ws.dateNo"' in save
     # typing in one is not checked against a line budget (its save is the gate)
     assert "if (!W.ed || isField(W.ed.ref)) return;" in js

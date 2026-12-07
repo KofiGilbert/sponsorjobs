@@ -1004,3 +1004,13 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the person's in a grey one on the right; offered answers as white pills one per row (radius 30); a
   floating 48 px input pill at the foot. No Bigger/Smaller switch: it was never asked for. Lesson: a
   named reference is the spec; measure it and copy it, and propose any extra control first.
+- **2026-12-07 - Everything on the page is edited in place (PR "page-edit-all").** Section
+  headings, the contact links, the summary, each skills line and the Interests line open the same
+  edit box on their own words as a bullet or a title does; there is no second editor. A heading
+  types in its own bold small capitals at its own size and saves a rename for this resume only
+  (empty gives the template's heading back). A link's box shows the full address over the word the
+  page prints ("In", "GitHub"); the word stays the template's choice, and an empty address removes
+  the link. A skills line is "Category: items" in one box. The Interests box shows the person's
+  own interests; hobby words folded in from their activities stay with those activities. With any
+  of these selected, Edit text is on and the bullet tools say "This tool works on bullet lines."
+  Undo of a skills line puts the whole Skills block back, since one term lives on one line.

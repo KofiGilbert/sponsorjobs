@@ -106,11 +106,14 @@
   const bullets = () => (W.layout && W.layout.bullets) || [];
   const bulletOf = (ref) => bullets().find(b => b.ref === ref) || null;
   const isEditable = (b) => !!b && b.editable !== false;
-  // The names, employers, titles, places and dates on the page (the layout's "fields"): clicked
-  // and typed over in place like a line, saved through /api/session/field or /api/session/date.
+  // Everything on the page that is not a bullet (the layout's "fields"): names, employers,
+  // titles, places, dates, the section headings, the contact links (typed as the full address over
+  // the word the page prints), the summary, each skills line and the Interests line. Clicked and
+  // typed over in place like a line, saved through /api/session/field, /date or /heading.
   const fields = () => (W.layout && W.layout.fields) || [];
   const fieldOf = (ref) => fields().find(f => f.ref === ref) || null;
-  const isField = (ref) => /^[fd]:/.test(String(ref || ""));
+  const isField = (ref) => /^[fdh]:/.test(String(ref || ""));
+  const isBlock = (f) => !!(f && f.block);
   const itemOf = (ref) => bulletOf(ref) || fieldOf(ref);
   const nameOf = (b) => (b && isField(b.ref) ? b.label : G.lineName(b));
   const overList = () => Object.keys(W.drafts).map(ref => {
@@ -947,6 +950,8 @@
     box.hidden = false;
     box.setAttribute("aria-label", fmt(T("ws.editing", "Editing {line}"), { line: nameOf(b) }));
     box.classList.toggle("is-field", isField(ref));
+    box.classList.toggle("is-block", isField(ref) && isBlock(b));
+    box.classList.toggle("is-heading", b.kind === "heading");
     setEditorText(text, d ? d.fit : null, null);
     placeEditor();
     box.focus();
@@ -964,6 +969,26 @@
     const box = $("#rwEditor");
     const lay = W.layout;
     const px = G.boxesPx(b.lines, lay.page.w_pt, $("#rwImg").clientWidth);
+    if (isField(b.ref) && isBlock(b)) {
+      // the summary, a skills line or the Interests line: the box is the text column, from the
+      // field's left edge to the right margin, wrapping at the page's own line pitch and size
+      const geo = lay.geometry || {};
+      const L = Math.min(...px.map(r => r.left));
+      // the right margin: the page's left margin (the leftmost field) plus the text width
+      const margin = Math.min(...fields().flatMap(f => f.lines.map(l => l[0])));
+      const textR = geo.text_width_pt ? (margin + geo.text_width_pt) * k
+        : Math.max(...px.map(r => r.left + r.width), ...bullets().map(x => Math.max(...x.lines.map(l => (l[0] + l[2]) * k))));
+      const pitch = geo.baselineskip_pt || (b.lines.length > 1 ? (b.lines[1][1] - b.lines[0][1]) : b.lines[0][3] * 1.25);
+      box.style.textAlign = "left";
+      box.style.left = (L - 6) + "px";
+      box.style.top = (px[0].top - 4) + "px";
+      box.style.width = (textR - L + 12) + "px";
+      box.style.fontSize = (pitch * 0.8 * k) + "px";
+      box.style.lineHeight = (pitch * k) + "px";
+      box.style.minHeight = (px[px.length - 1].top + px[px.length - 1].height - px[0].top + 8) + "px";
+      placeFix();
+      return;
+    }
     if (isField(b.ref)) {
       // a short field: the box sits on its words, with room to type, growing away from the
       // page edge it is set against (a place or a date at the right grows to the left)
@@ -973,7 +998,9 @@
       const h = px[0].height;
       const right = L > pageW * 0.5 && R > pageW * 0.8;
       const mid = !right && L > pageW * 0.25 && R < pageW * 0.75 && px.length === 1;
-      const w = Math.min(pageW - 16, Math.max(R - L + 12 + (px.length > 1 ? 0 : Math.max(120, h * 8)), 180));
+      // a link's box shows its full address over the short word the page prints ("In")
+      const want = b.link ? String(b.text || "").length * Math.max(h / 1.22, 9) * 0.56 + 28 : 0;
+      const w = Math.min(pageW - 16, Math.max(R - L + 12 + (px.length > 1 ? 0 : Math.max(120, h * 8)), 180, want));
       const left = right ? R + 6 - w : mid ? (L + R) / 2 - w / 2 : L - 6;
       box.style.left = Math.max(8, Math.min(left, pageW - w - 8)) + "px";
       box.style.top = (top - 4) + "px";
@@ -981,8 +1008,10 @@
       box.style.textAlign = right ? "right" : mid ? "center" : "left";
       // never smaller than the page's body text (a small-caps or all-digit box measures short)
       const body = ((lay.geometry || {}).baselineskip_pt || 12) * 0.8 * k;
-      box.style.fontSize = Math.max(body, h / 1.22) + "px";
-      box.style.lineHeight = (px.length > 1 ? (px[1].top - px[0].top) : Math.max(h, body * 1.25)) + "px";
+      // a heading types at its own size, in its own bold small capitals (.is-heading)
+      const fz = b.size_pt ? b.size_pt * k : Math.max(body, h / 1.22);
+      box.style.fontSize = fz + "px";
+      box.style.lineHeight = (px.length > 1 ? (px[1].top - px[0].top) : Math.max(h, body * 1.25, fz * 1.15)) + "px";
       box.style.minHeight = (bot - top + 8) + "px";
       placeFix();
       return;
@@ -1160,15 +1189,19 @@
     return true;
   }
 
-  // A name, employer, title, place or date: the engine rebuilds the page and keeps the change
-  // only if it is still one page (a date only if it reads as a real date).
-  async function saveField(ref, text) {
+  // A field: the engine rebuilds the page and keeps the change only if it is still one page (a
+  // date only if it reads as a real date). ``prev`` is its text when the page no longer shows it
+  // (an emptied link, an Undo of that), so the step still has both ends.
+  async function saveField(ref, text, prev) {
     const f = fieldOf(ref);
-    if (!f) return false;
-    const was = f.text, date = ref.startsWith("d:");
+    if (!f && prev == null) return false;
+    const was = f ? f.text : prev, date = ref.startsWith("d:"), head = ref.startsWith("h:");
     W.saving = true; paintMeter();
     let st = null;
-    try { st = await B().api(date ? "/api/session/date" : "/api/session/field", { ref: ref.slice(2), text }); }
+    try {
+      st = await B().api(date ? "/api/session/date" : head ? "/api/session/heading" : "/api/session/field",
+        head ? { key: ref.slice(2), text } : { ref: ref.slice(2), text });
+    }
     catch (e) { toast(e.message || T("ws.saveFail", "That change was not saved. Try again.")); }
     W.saving = false;
     if (!st) { paintMeter(); return false; }
@@ -1180,11 +1213,34 @@
     await loadLayout();
     const now = fieldOf(ref);
     const kept = st.edit_ok !== false && (!now || now.text !== was);
-    if (kept) pushUndo({ undo: () => { W.sel = ref; return saveField(ref, was); }, redo: () => { W.sel = ref; return saveField(ref, text); } });
+    // a skills line's Undo puts the whole block back: "one term, one line" may have taken a term
+    // off another line when this one gained it
+    const block = /^f:skill-/.test(ref) && Array.isArray(st.skills_before) && st.skills_before.length ? st.skills_before : null;
+    if (kept) pushUndo({ undo: () => { W.sel = ref; return block ? saveSkills(block) : saveField(ref, was, now ? now.text : text); },
+                         redo: () => { W.sel = ref; return saveField(ref, text, was); } });
     if (!now && W.sel === ref) W.sel = null;
     paint();
     if (!kept) pop(st.edit_error || (date ? T("ws.dateNo", "That date was not understood. Write it like Sep 2024 - Dec 2025.") : T("ws.notKept", "That change was not kept.")), true);
     return kept;
+  }
+
+  // The whole Skills block at once, [[category, items], ...] in page order: one rebuild.
+  async function saveSkills(block) {
+    W.saving = true; paintMeter();
+    let st = null;
+    try { st = await B().api("/api/session/field", { ref: "skills", text: JSON.stringify(block) }); }
+    catch (e) { toast(e.message || T("ws.saveFail", "That change was not saved. Try again.")); }
+    W.saving = false;
+    if (!st) { paintMeter(); return false; }
+    if (st.edit_ok !== false) {
+      W.problems = []; W.versions = null;
+      W.st = Object.assign({}, W.st || {}, st);
+      if (B().syncState) B().syncState(st);
+    }
+    await loadLayout();
+    paint();
+    if (st.edit_ok === false) pop(st.edit_error || T("ws.notKept", "That change was not kept."), true);
+    return st.edit_ok !== false;
   }
 
   /* ------------------------------------------------------------------ Undo and Redo */

@@ -4454,6 +4454,15 @@ def edit_date():
     return jsonify(_session().edit_date(body.get("ref", ""), body.get("text", "")))
 
 
+@app.post("/api/session/heading")
+@_guard
+def edit_heading():
+    """Body {key, text}: rename one section heading on this resume, typed over it on the page.
+    Empty text gives the template's own heading back."""
+    body = request.json or {}
+    return jsonify(_session().edit_heading(str(body.get("key") or ""), str(body.get("text") or "")))
+
+
 @app.post("/api/session/shown")
 @_guard
 def session_shown():
