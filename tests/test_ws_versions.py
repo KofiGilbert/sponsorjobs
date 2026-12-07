@@ -247,3 +247,43 @@ def test_the_better_project_card_and_keep_mine(A, template_source, fake_llm):
     s._better_kept = []
     s.action_tokens["tok1"]["used"] = True
     assert s.better_project() is None
+
+
+@requires_latex
+def test_hide_and_move_update_your_edits_and_restore_brings_the_line_back(A, template_source, fake_llm):
+    s = _built(A, template_source, fake_llm)
+    orb_texts = _page_texts(s)
+    c = A.app.test_client()
+    lay = c.get("/api/session/layout").get_json()
+    # a role with at least three lines on the page: hide one, then move another
+    by_org: dict = {}
+    for b in lay["bullets"]:
+        if b["editable"]:
+            by_org.setdefault((b["section"], b["org"]), []).append(b)
+    group = next(g for g in by_org.values() if len(g) >= 3)
+    gone = group[0]
+    r = c.post("/api/session/line_hide", json={"ref": gone["ref"], "hidden": True}).get_json()
+    assert r["edit_ok"] is True, r.get("edit_error")
+    assert gone["text"] not in _page_texts(s)
+    vs = c.get("/api/session/versions").get_json()["versions"]
+    assert [v["kind"] for v in vs] == ["edit", "orb"] and vs[0]["current"]
+    first_at, edits_id = vs[0]["at"], vs[0]["id"]
+
+    lay = c.get("/api/session/layout").get_json()
+    mover = next(b for b in lay["bullets"] if b["editable"] and (b["section"], b["org"]) == (gone["section"], gone["org"]))
+    r = c.post("/api/session/line_move", json={"ref": mover["ref"], "dir": "down"}).get_json()
+    assert r["edit_ok"] is True, r.get("edit_error")
+    vs = c.get("/api/session/versions").get_json()["versions"]
+    assert [v["kind"] for v in vs] == ["edit", "orb"], "hide then move is one Your edits"
+    assert vs[0]["id"] == edits_id and vs[0]["at"] >= first_at and vs[0]["lines_changed"] >= 1
+    edited_texts = _page_texts(s)
+
+    st = c.post("/api/session/version_restore", json={"id": vs[1]["id"]}).get_json()
+    assert st["restore_ok"] is True and st["one_page"] is True
+    assert _page_texts(s) == orb_texts, "the Orb's version brings the hidden line back, in its place"
+    assert s.hidden_lines == [] and st["layout"]["hidden"] == []
+    # and back again: the line is hidden once more and listed as hidden
+    st = c.post("/api/session/version_restore", json={"id": edits_id}).get_json()
+    assert st["restore_ok"] is True
+    assert _page_texts(s) == edited_texts
+    assert [h["text"] for h in st["layout"]["hidden"]] == [gone["text"]]

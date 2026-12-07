@@ -3725,7 +3725,8 @@ class WebIntake:
         a = self.assembled
         if a is None or not getattr(a, "profile_used", None):
             return None
-        return _V.snapshot(self.profile, a.profile_used, self.session_choices, self.template_name)
+        return _V.snapshot(self.profile, a.profile_used, self.session_choices, self.template_name,
+                           getattr(self, "hidden_lines", None))
 
     def _note_version(self, kind: str = "edit") -> None:
         """The page changed and was kept: note it as a version of this resume ("orb" the Orb's
@@ -3800,9 +3801,12 @@ class WebIntake:
             return st
         snap = v.get("snap") or {}
         before = (_copy.deepcopy(self.profile), _copy.deepcopy(self.session_choices),
-                  self.assembled, self._written, self.dirty, self._overfull_base)
+                  self.assembled, self._written, self.dirty, self._overfull_base,
+                  _copy.deepcopy(self.hidden_lines or []))
         self.profile = _copy.deepcopy(snap.get("profile") or self.profile)
         self.session_choices = _copy.deepcopy(snap.get("choices") or {})
+        # the lines Hide had taken off that version's page (none on the main resume)
+        self.hidden_lines = _copy.deepcopy(snap.get("hidden") or [])
         used = snap.get("used")
         done = None
         if used and str(snap.get("template") or "") == str(self.template_name or ""):
@@ -3833,7 +3837,7 @@ class WebIntake:
             a = self.assembled
             if a is None or not a.ok or not a.compile or a.compile.pages != 1:
                 (self.profile, self.session_choices, self.assembled, self._written, self.dirty,
-                 self._overfull_base) = before
+                 self._overfull_base, self.hidden_lines) = before
                 back = self._page_from_used(_copy.deepcopy(self.assembled.profile_used))
                 if back is not None:
                     self._install_full_build(back[1])
@@ -9218,6 +9222,7 @@ class WebIntake:
         return ""
 
     def _line_done(self, **extra) -> dict:
+        self._note_version("edit")         # a version of this resume (ui/versions.py)
         self._persist()
         st = self._state()
         st["edit_ok"] = True

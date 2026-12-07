@@ -72,3 +72,14 @@ def test_the_saved_tab_better_project_and_upload():
     assert 'upload: () => $("#uploadFile")?.click()' in APP_JS
     # what the one-page fit cut comes back through the existing put-back route
     assert '"/api/cv/live/trim/restore"' in WS_JS
+
+
+def test_hidden_lines_sit_in_not_on_this_resume_above_upload():
+    """The lines Hide took off (the line-actions branch) are rows of the same list, before Upload."""
+    body = WS_JS[WS_JS.index("  function savedHTML() {"):WS_JS.index("  function savedPane()")]
+    assert "W.layout.hidden" in body and "data-unhide" in body
+    assert body.index("data-unhide") < body.index("data-upload")
+    assert "function savedPane() { return savedHTML(); }" in WS_JS
+    # a hide, a move or an unhide asks the Versions list again
+    lc = WS_JS[WS_JS.index("async function lineChange("):]
+    assert "W.versions = null" in lc[:lc.index("\n  }\n")]

@@ -13,7 +13,8 @@ page. That keeps a small list of snapshots of what is on the page, newest last:
 
 A snapshot is the session's own source of truth for the page: the durable profile (what the edit
 routes address), the page's own profile (``assembled.profile_used``, what is printed), the
-person's show/hide choices for this resume, and the template it was printed in. It is plain JSON,
+person's show/hide choices for this resume, the lines Hide took off it, and the template it was
+printed in. It is plain JSON,
 saved with the session (ui/builder_sessions.py), so it survives a restart.
 
 This module holds the parts with no session in them: the snapshot, its signature, the per-line
@@ -36,12 +37,14 @@ _OTHER_KEYS = ("identity", "summary", "skills", "education", "interests", "certi
 
 
 def snapshot(profile: dict | None, used: dict | None, choices: dict | None,
-             template: str | None) -> dict:
-    """What a version holds: deep copies, so a later edit never changes a stored version."""
+             template: str | None, hidden: list | None = None) -> dict:
+    """What a version holds: deep copies, so a later edit never changes a stored version.
+    ``hidden``: the lines Hide took off this page (WebIntake.hidden_lines)."""
     return {"profile": copy.deepcopy(profile or {}),
             "used": copy.deepcopy(used) if used else None,
             "choices": copy.deepcopy(choices or {}),
-            "template": str(template or "")}
+            "template": str(template or ""),
+            "hidden": copy.deepcopy(hidden or [])}
 
 
 def page_lines(used: dict | None, sections=None) -> list[dict]:
