@@ -2376,5 +2376,7 @@
   "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it.",
   "fill.why.wrong": "I picked the wrong choice and couldn't undo it",
   "fill.why.fix": "This answer doesn't match your profile and I couldn't change it",
-  "fill.doneAllGo": "Filled {f}. Check it, then carry on with the site's own button"
+  "fill.doneAllGo": "Filled {f}. Check it, then carry on with the site's own button",
+  "fill.stopped": "Stopped. The page is yours from here.",
+  "fill.stalledRun": "The page stopped answering, so I stopped. The page is yours from here."
 }

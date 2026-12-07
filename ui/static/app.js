@@ -1276,7 +1276,7 @@
     let r = null;
     // (2026-12-01) the bar says what is happening from the first moment: an old line (a button, a
     // question) read as "waiting on you" kept the Orb resting until the walk's first line came
-    try { say({ line: T("fill.reading", "Reading the page\u2026") }); } catch { /* the bar is optional */ }
+    try { say({ line: T("fill.reading", "Reading the page\u2026"), actions: fillStopActions() || [] }); } catch { /* the bar is optional */ }
     try { r = await window.tailorShell.assistApply(opts); } catch { r = null; }
     // the job this application was just filled on (its page in the Browser), see the sj:pane-url check
     try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || {}).value || ""; } catch { /* fine */ }
@@ -1362,6 +1362,9 @@
           : I18N.t("fill.againSignin", "This site wants you to sign in first. Sign in in the Browser tab, then press Autofill this page again.");
       }
       if (why === "no-page") return "Nothing is open in the Browser tab yet.";
+      // (2026-12-07) the run was cut: the person's Stop, or the page stopped answering
+      if (why === "stopped") return T("fill.stopped", "Stopped. The page is yours from here.");
+      if (why === "stalled" && r.cut) return T("fill.stalledRun", "The page stopped answering, so I stopped. The page is yours from here.");
       if (why === "email-step") return (r.email_step && r.email_step.message) || "";
       if (why === "declined") return T("fill.countryNo", "Not filled. You chose not to apply to this one.");
       if (why === "already-applied") return T("fill.skippedApplied", "Not filled: you already applied to this job");
@@ -1495,6 +1498,8 @@
       // word on the trail's lines
       const b = document.createElement("button");
       b.type = "button"; b.className = "bb-tr-stop"; b.setAttribute("aria-label", a.label); b.title = a.label;
+      // (2026-12-07, the owner: "no stop button for the user to press") its word beside the square
+      const w = document.createElement("span"); w.className = "bb-tr-stop-tx"; w.textContent = a.label; b.appendChild(w);
       b.addEventListener("click", a.fn); bar.appendChild(b);
     }
     bar.classList.add("is-trail");
@@ -1503,12 +1508,26 @@
   // var: say() may run before this line is reached (hoisted as undefined, never a TDZ error)
   var FILL_TRAIL = window.FillTrail ? window.FillTrail.createTrail({
     render: (v) => {
-      if (v && Array.isArray(v.lines)) { sayNow({ trail: v.lines, actions: TRAIL_ACTIONS }); return; }
+      if (v && Array.isArray(v.lines)) { sayNow({ trail: v.lines, actions: TRAIL_ACTIONS || fillStopActions() }); return; }
       TRAIL_ACTIONS = null;
       sayNow(v ? v.msg : null);
     },
   }) : null;
   var TRAIL_ACTIONS = null;              // the agent's Stop while it tells its steps on the trail
+  // (2026-12-07, Google Careers: "Checking your answers" for 8 hours, no Stop) the run's Stop shows
+  // for the WHOLE fill (the walk, a page filled after Next, the finish), on the bar and the Orb's
+  // bubble: it ends whatever is filling the page at once (main.js assist:stop), the page is theirs
+  function fillStopNow() {
+    const sh = window.tailorShell || {};
+    try { if (sh.fillStop) sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
+  }
+  function fillStopActions() {
+    const sh = window.tailorShell || {};
+    if (!sh.fillStop && !sh.agentStop) return null;
+    let on = false;
+    try { on = FILL_BUSY > 0 || !!WATCH_FILL || !!AGENT_LIVE; } catch { on = false; }
+    return on ? [{ label: T("aa.stop", "Stop"), fn: fillStopNow }] : null;
+  }
   var TRAIL_CLOSED = false;              // the fill's end line is up: its trail is over
   var WATCH_FILL = false, WATCH_FILL_T = null;   // a page-watch fill is running (the Orb types)
   var FILL_RUN = 0;                      // the newest Autofill run (an older one's result is stale)
@@ -1575,8 +1594,8 @@
     // nothing read the agent's step back, so its line never claims it happened: it keeps its own
     // words ("Correcting work authorization"), faded, with no tick
     AGENT_TRAIL_PREV = { key, past: text };
-    TRAIL_ACTIONS = window.tailorShell && window.tailorShell.agentStop
-      ? [{ label: T("aa.stop", "Stop"), fn: () => { try { window.tailorShell.agentStop(); } catch { /* fine */ } } }] : null;
+    TRAIL_ACTIONS = window.tailorShell && (window.tailorShell.fillStop || window.tailorShell.agentStop)
+      ? [{ label: T("aa.stop", "Stop"), fn: fillStopNow }] : null;
     trailChat({ op: "step", kind: "agent" }, key, text);
     FILL_TRAIL.step(key, text);
     return true;
@@ -1851,7 +1870,7 @@
     if (r && (r.stale || r.reason === "superseded" || r.reason === "page-gone")) return;    // an earlier run's late answer, or a page that went
     TRAIL_CLOSED = true; AGENT_LIVE = false;
     if (!r || r.reason === "email-step") return;      // the email-first step said its own line
-    if (r.ok === false && !r.guide) { say({ line: applyMessage(r), tone: "wall" }); return; }
+    if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r) }, r.reason === "stopped" ? {} : { tone: "wall" })); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
     // (2026-12-03, Capital One: "Waiting on you for Do you meet all of the Basic Qualifications for
@@ -18282,6 +18301,7 @@
       // the run's own Stop, exactly as if it were pressed on the bar (or the Orb's bubble)
       const stop = document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop");
       if (stop) stop.click();
+      else if (window.tailorShell && window.tailorShell.fillStop) fillStopNow();
       else { try { window.tailorShell.agentStop(); } catch { /* nothing running */ } }
     } else if (id === "why") miniWhy(label);
     else if (id === "cont") miniContinue();

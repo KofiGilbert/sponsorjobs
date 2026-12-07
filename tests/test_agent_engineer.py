@@ -391,3 +391,11 @@ def test_fill_budget_under_node():
                          cwd=str(ROOT), timeout=120)
     assert out.returncode == 0, out.stdout + out.stderr
     assert out.stdout.strip().endswith("ok")
+
+
+def test_fill_run_always_ends_under_node():
+    # (2026-12-07, Google Careers) every Autofill run ends: the person's Stop, no sign of life, too long
+    out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_fill_run.js")], capture_output=True, text=True,
+                         cwd=str(ROOT), timeout=120)
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert out.stdout.strip().endswith("ok")

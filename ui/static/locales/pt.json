@@ -2376,5 +2376,7 @@
   "fill.needsOneWhy": "Um para você: {q}. {why} Apontei para ele.",
   "fill.why.wrong": "Escolhi a opção errada e não consegui desfazer",
   "fill.why.fix": "Esta resposta não corresponde ao seu perfil e não consegui alterá-la",
-  "fill.doneAllGo": "{f} preenchidos. Confira e continue com o botão do site"
+  "fill.doneAllGo": "{f} preenchidos. Confira e continue com o botão do site",
+  "fill.stopped": "Parado. A partir daqui, a página é sua.",
+  "fill.stalledRun": "A página parou de responder, então parei. A partir daqui, a página é sua."
 }

@@ -4369,7 +4369,10 @@ function createAgent(deps) {
               try { personHere = !!(await wc.executeJavaScript(`(() => { const T = window.TailorAutofill, el = window.TailorAgent.element(${Number(a.index)}); return !!(T && T.personChose && el && T.personChose(el)); })()`, true)); }
               catch (e) { personHere = false; }
             }
-            const fixing = onLine && !same && (appSet || grounded) && !personHere && !radioFixes.has(grp);
+            // (2026-12-07, the owner: the check "confuses the orb to go back and change answers it is
+            // not suppose to be changing") finishing after Autofill fills what is EMPTY: an answered
+            // question is never corrected there, only when the page's own error names it
+            const fixing = !opts.finish && onLine && !same && (appSet || grounded) && !personHere && !radioFixes.has(grp);
             if (fixing) { radioFixes.add(grp); dlog("step " + step + " correcting the app's own answer on " + grp.slice(0, 40)); }
             if (onLine && !fixing && !errorNames(v.text, grp)) {
               hashes.pop();
@@ -4377,6 +4380,18 @@ function createAgent(deps) {
               observations.push("\u201c" + grp.slice(0, 80) + "\u201d is already answered" + (same ? " with that choice" : " by the person")
                 + ": never press its choices again unless the page's error names it.");
               dlog("step " + step + " held (answered radio): " + h);
+              continue;
+            }
+          }
+          // (2026-12-07, the owner) the same for a ticked box: finishing never unticks one (a click on
+          // it would), only when the page's own error names it
+          if (opts.finish && !quiet && a.op === "click" && a.index && !v.frameOf.has(a.index)) {
+            const line = viewLine(v.text, a.index);
+            if (/^\*?\[\d+\]<checkbox\b/.test(line) && /\bchecked=true\b/.test(line) && !errorNames(v.text, lineLabel(line))) {
+              hashes.pop();
+              results.push("held: it already holds an answer");
+              observations.push("\u201c" + lineLabel(line).slice(0, 80) + "\u201d is already ticked: never untick it unless the page's error names it.");
+              dlog("step " + step + " held (ticked box): " + h);
               continue;
             }
           }

@@ -187,8 +187,10 @@ def test_the_agents_generic_status_never_becomes_a_trail_line_and_stop_is_one_sm
     body = APP[i:APP.index("\n  }\n", i)]
     assert "!e.transient && !TRAIL_GENERIC.test(String(e.verb || \"\"))" in body
     assert "reading|working|thinking|deciding|waiting|looking|checking" in APP
-    # Stop is a square icon with its name as label and tooltip: no word on the trail's lines
+    # Stop: a square and its word in the button (2026-12-07, the owner: a Stop he can find), never a
+    # word on the trail's lines
     assert 'b.className = "bb-tr-stop"; b.setAttribute("aria-label", a.label); b.title = a.label;' in APP
+    assert 'w.className = "bb-tr-stop-tx"; w.textContent = a.label; b.appendChild(w);' in APP
     assert "b.textContent = a.label" not in APP[APP.index("  function trailDraw("):APP.index("  var FILL_TRAIL")]
     assert "!FILL_TRAIL.ending()" in APP                     # the safety net never wipes the last line
 

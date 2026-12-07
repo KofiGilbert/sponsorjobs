@@ -2376,5 +2376,7 @@
   "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt.",
   "fill.why.wrong": "Ich habe die falsche Auswahl getroffen und konnte sie nicht rückgängig machen",
   "fill.why.fix": "Diese Antwort passt nicht zu deinem Profil und ich konnte sie nicht ändern",
-  "fill.doneAllGo": "{f} ausgefüllt. Prüfe es und mach dann mit dem Button der Seite weiter"
+  "fill.doneAllGo": "{f} ausgefüllt. Prüfe es und mach dann mit dem Button der Seite weiter",
+  "fill.stopped": "Gestoppt. Ab hier gehört die Seite dir.",
+  "fill.stalledRun": "Die Seite hat nicht mehr geantwortet, also habe ich gestoppt. Ab hier gehört die Seite dir."
 }

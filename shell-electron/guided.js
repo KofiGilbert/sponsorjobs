@@ -720,9 +720,10 @@ async function walkRun(deps) {
   }
   // a window the last field opened (the resume going in): the caller deals with it
   { const m = await modalNow(); if (m) return stopFor(m); }
-  // the trail's last section ends; the check that follows is the caller's (its final check)
+  // the trail's last section ends. (2026-12-07, the owner: "checking your answers" is not useful,
+  // and it hung for 8 hours on Google Careers) no "Checking your answers" step: the run's end line
+  // (guideEnd, read-only) is what comes next, naming what is left for the person
   secEnd();
-  if (readDone) trail("step", "check");
   // the walk is over: the pointer goes (a pointer left behind sits over the wrong field once the
   // page moves); the run's end puts it where the person acts (guideEnd)
   await js("window.TailorPointer && window.TailorPointer.hide()", 2000);
