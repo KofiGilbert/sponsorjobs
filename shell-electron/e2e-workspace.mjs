@@ -289,8 +289,7 @@ async function run(view) {
   const fix = await text(page, "#rwFix");
   check(`[${tag}] a long paste is kept whole`, pasted.trim() === PASTE, `${pasted.length} of ${PASTE.length} characters`);
   check(`[${tag}] the words past the fit are marked`, marked.trim().length > 0 && PASTE.endsWith(marked.trim()), `"${marked.trim().slice(0, 60)}..."`);
-  check(`[${tag}] "Over by N words" and "Cut the marked words"`, /Over by \d+ words?/.test(fix) && /Cut the marked words/.test(fix), fix);
-  check(`[${tag}] no "Shorten to fit" without an engine path for it`, !/Shorten to fit/.test(fix));
+  check(`[${tag}] "Over by N words", "Shorten to fit" and "Cut the marked words"`, /Over by \d+ words?/.test(fix) && /Shorten to fit.*Cut the marked words/.test(fix), fix);
   const gate = await page.evaluate(() => ({
     dis: document.querySelector("#rwApply").getAttribute("aria-disabled"),
     note: document.querySelector("#rwApplyNote").hidden ? "" : document.querySelector("#rwApplyNote").textContent.trim(),
