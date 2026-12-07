@@ -55,8 +55,9 @@ def test_the_zoom_toggle_and_its_defaults():
 def test_versions_use_the_engine_routes():
     for route in ("/api/session/versions", "/api/session/version_restore", "/api/session/version_compare?id="):
         assert route in WS_JS, route
-    # this job first, then other jobs; Compare and Restore per row; the page's version marked
-    assert WS_JS.index('T("ws.thisJob"') < WS_JS.index('T("ws.otherJobs"')
+    # only this resume's versions (no other jobs in the editor); Compare and Restore per row
+    body = WS_JS[WS_JS.index("function versionsHTML"):WS_JS.index("async function loadVersions")]
+    assert "otherJobs" not in body and "data-open-session" not in body
     assert "data-vcompare" in WS_JS and "data-vrestore" in WS_JS and "is-cur" in WS_JS
     # compare marks the lines on the page and has a way back (the button and Escape)
     assert '"is-cmp"' in WS_JS and 'id="rwCmpBack"' in WS_JS and "endCompare()" in WS_JS

@@ -366,7 +366,6 @@
         + ` aria-selected="${W.tab === k}" aria-controls="rwPane" tabindex="${W.tab === k ? 0 : -1}">${esc(l)}</button>`).join("")
       + `</div><div class="rw-pane" id="rwPane" role="tabpanel">${W.tab === "outline" ? outlineHTML() : W.tab === "saved" ? savedPane() : versionsHTML()}</div>`
       + (W.tab === "outline" ? footHTML() : "");
-    if (W.tab === "versions" && W.sessions === null) loadSessions();
     if (W.tab === "versions" && W.versions === null) loadVersions();
   }
 
@@ -515,7 +514,7 @@
   function savedPane() { return savedHTML(); }
 
   function versionsHTML() {
-    let html = `<div class="rw-sec rw-sec-top">${esc(T("ws.thisJob", "This job"))}</div>`;
+    let html = "";
     if (!Array.isArray(W.versions)) html += `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
     else if (!W.versions.length) html += `<p class="rw-empty">${esc(T("ws.noVersions", "Versions of this resume show here."))}</p>`;
     else {
@@ -529,14 +528,8 @@
           + `</li>`;
       }).join("") + `</ul>`;
     }
-    html += `<div class="rw-sec">${esc(T("ws.otherJobs", "Other jobs"))}</div>`;
-    if (W.sessions === null) return html + `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
-    const others = W.sessions.filter(s => !s.live);
-    if (!others.length) return html + `<p class="rw-empty">${esc(T("ws.noOthers", "Resumes you tailor for other jobs show here."))}</p>`;
-    return html + `<ul class="rw-list">` + others.slice(0, 30).map(s =>
-      `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(s.role || T("ws.untitled", "Untitled resume"))}</div>`
-      + (s.company ? `<div class="rw-item-s">${esc(s.company)}</div>` : "") + `</div>`
-      + `<button type="button" class="rw-link" data-open-session="${esc(s.id)}">${esc(T("ws.open", "Open"))}</button></li>`).join("") + `</ul>`;
+    // only this resume: other jobs' resumes live on the Resumes page, not in its editor
+    return html;
   }
 
   async function loadVersions() {
@@ -690,12 +683,6 @@
   function upload() {
     if (B().upload) B().upload();
     else $("#uploadFile")?.click();
-  }
-
-  async function loadSessions() {
-    try { W.sessions = (await getJSON("/api/sessions")).sessions || []; }
-    catch { W.sessions = []; }
-    if (W.mode === "edit" && W.tab === "versions") paintLeft();
   }
 
   /* ------------------------------------------------------------------ right rail */
