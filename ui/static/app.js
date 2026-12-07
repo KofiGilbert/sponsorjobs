@@ -17973,7 +17973,10 @@
     const applyOn = !!(window.Panel && window.Panel.applyOn && window.Panel.applyOn());
     for (const sel of applyOn ? [".toast"] : ["#composer", ".toast"]) {
       for (const n of document.querySelectorAll(sel)) {
-        const r = n.getClientRects().length ? n.getBoundingClientRect() : null;
+        // only what is on show: a view that is not the active one is hidden, not removed, so its
+        // chat box still has a size (the small chat folded to one line to dodge a box nobody sees)
+        const shown = n.getClientRects().length && (!n.checkVisibility || n.checkVisibility({ visibilityProperty: true }));
+        const r = shown ? n.getBoundingClientRect() : null;
         if (r && r.width > 0 && r.height > 0) avoid.push({ x: Math.round(r.x), y: Math.round(r.y), width: Math.round(r.width), height: Math.round(r.height) });
       }
     }

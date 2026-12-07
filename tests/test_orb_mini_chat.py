@@ -171,3 +171,10 @@ def test_the_small_chat_carries_a_whole_build():
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         assert d.get("orbChat.bigger") and d.get("orbChat.smaller")
+
+
+def test_the_orb_only_dodges_what_is_on_show():
+    """A view that is not active is hidden (visibility), not removed, so the old chat's input box
+    still has a size. Dodging it folded the small chat to one line during a build (2026-12-07)."""
+    send = _fn(APP, "orbSend")
+    assert "n.checkVisibility({ visibilityProperty: true })" in send

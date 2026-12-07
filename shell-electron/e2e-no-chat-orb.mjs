@@ -169,18 +169,22 @@ try {
   const s1 = await win.evaluate(() => ({ view: (document.querySelector(".view.is-active") || {}).id, mode: document.querySelector("#view-resume").dataset.mode,
     panel: document.querySelector("#view-resume").dataset.panel || "", right: !document.querySelector("#rwRight").hidden,
     line: document.querySelector("#rwBuildLine").textContent.trim(), upload: !document.querySelector("#rwBuildUpload").hidden,
-    answer: !document.querySelector("#rwBuildAnswer").hidden, chatShown: !!document.querySelector("#chatScroll")?.getClientRects().length }));
+    answer: !document.querySelector("#rwBuildAnswer").hidden, chatShown: !!document.querySelector("#chatScroll")?.checkVisibility({ visibilityProperty: true, opacityProperty: true }) }));
   check("Start tailoring shows the resume page building, with NO chat column or panel on the page",
         s1.view === "view-resume" && s1.mode === "build" && !s1.right && s1.panel === "" && !s1.chatShown, JSON.stringify(s1));
   check("the sheet has one line and Upload a file", /question/i.test(s1.line) && s1.upload, s1.line);
   await shot("orb-build-page");
-  const o1 = await orbState("orb-chat-question");
+  let o1 = {}, waited = 0;
+  for (; waited < 40; waited++) { o1 = await orbState(); if ((o1.btns || []).length) break; await sleep(250); }
+  console.log("     (the question reached the small chat after " + waited * 250 + "ms)");
+  o1 = await orbState("orb-chat-question");
   check("the Orb's small chat opened for the start, with the question and its button", o1.open && o1.msgs.some((m) => /Welcome back|tailor/i.test(m))
         && o1.btns.some((b) => /build it for me/i.test(b)), JSON.stringify(o1).slice(0, 400));
   check("it has no Open full chat, and a Bigger button", o1.full === 0 && o1.size === "Bigger", JSON.stringify({ full: o1.full, size: o1.size }));
   await orbEval(`document.querySelector("#ocBig").click()`);
   await sleep(500);
   const o2 = await orbState("orb-chat-bigger");
+  console.log("     bigger: " + JSON.stringify({ big: o2.big, w: o2.w, size: o2.size }) + " " + await orbEval(`JSON.stringify({ cls: document.querySelector("#orbChat").className, vw: innerWidth, cssw: getComputedStyle(document.querySelector("#orbChat")).width, maxw: getComputedStyle(document.querySelector("#orbChat")).maxWidth })`));
   check("Bigger makes it a wider panel beside the page", o2.big && o2.w > o1.w + 80 && o2.size === "Smaller", `${o1.w} -> ${o2.w}`);
   // closed, the page offers Answer (a question waits); it opens the small chat again
   await orbEval(`document.querySelector("#ocClose").click()`);
