@@ -210,11 +210,12 @@
   }
   // where the resume page was opened from, for its Back
   let WS_FROM = "";
+  function noteWsFrom() {
+    const cur = ((document.querySelector(".view.is-active") || {}).id || "").replace("view-", "");
+    if (["dashboard", "cvs", "jobs", "tracker", "projects", "prep"].includes(cur)) WS_FROM = cur;
+  }
   function showView(name) {
-    if (name === "resume") {
-      const cur = ((document.querySelector(".view.is-active") || {}).id || "").replace("view-", "");
-      if (["dashboard", "cvs", "jobs", "tracker", "projects", "prep"].includes(cur)) WS_FROM = cur;
-    }
+    if (name === "resume") noteWsFrom();
     document.querySelectorAll(".view").forEach(v => v.classList.remove("is-active"));
     $("#view-" + name).classList.add("is-active");
     // The rail's Building item is the builder's own: highlighted while it is open.
