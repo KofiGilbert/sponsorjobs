@@ -781,6 +781,19 @@
     if (myLab && composedContains(myLab, hit)) return null;
     return hit;                                   // the element drawn over it
   }
+  // The real link or button inside a styled box, at the box's centre (what a person's press hits),
+  // or null when the box is itself the control or nothing real is there.
+  function innerControl(el) {
+    if (!el || /^(A|BUTTON|INPUT|SELECT|TEXTAREA|LABEL)$/.test(tagOf(el))) return null;
+    const { x, y } = centre(el);
+    let hit = null;
+    try {
+      const r = rootOf(el);
+      hit = (r.elementFromPoint ? r.elementFromPoint(x, y) : null) || viewOf(el).document.elementFromPoint(x, y);
+    } catch (e) { hit = null; }
+    const c = hit && hit.closest ? hit.closest("a[href], button") : null;
+    return c && c !== el && composedContains(el, c) ? c : null;
+  }
   // A short name for an element that covers another ("dialog \"Cookie settings\"", "div.banner").
   function coverName(n) {
     const box = (n.closest && n.closest("[role=dialog],[aria-modal=true],[class*=cookie],[id*=cookie],[class*=consent],"
@@ -838,7 +851,7 @@
     // choice) is clicked through the card the person sees.
     const toggle = isToggleInput(el) || /^(radio|checkbox|switch)$/.test(norm(attrOf(el, "role")));
     const was = toggle ? toggleOn(el) : null;
-    const target = isToggleInput(el) && (selfHidden(el) || !boxShown(el, true)) ? (toggleCard(el) || el) : el;
+    let target = isToggleInput(el) && (selfHidden(el) || !boxShown(el, true)) ? (toggleCard(el) || el) : el;
     try { if (target.scrollIntoView) target.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" }); } catch (e) { /* fine */ }
     await sleep(40);
     // (2026-11-23) ``force``: the shell's one fallback after a real pointer press landed on the
@@ -846,6 +859,17 @@
     // the element's own click. The Submit and policy-link guards above still apply.
     const cov = opts && opts.force ? null : covered(target);
     if (cov) return { ok: false, note: "covered by " + coverName(cov) + ": close or dismiss it first", changed: false };
+    // (2026-12-06, Google Careers: the agent said "Apply click did not change the page" on an Apply
+    // the person clicked fine) a styled box whose real link or button sits inside it, over its
+    // centre: a person's press lands on that inner control, and a click sent to the box never
+    // reaches a link inside it. The press goes where the person's would, under the same guards.
+    const inner = innerControl(target);
+    if (inner) {
+      const words = cleanText(ownText(inner) || attrOf(inner, "aria-label") || "");
+      if (SUBMIT_RE.test(words) && !authSubmit(inner)) return { ok: false, note: "submit-guard", changed: false };
+      if (policyLink(inner)) return { ok: false, note: "policy-link: tick the box instead, never open the notice", changed: false };
+      target = inner;
+    }
     const { x, y } = centre(target);
     const init = { button: 0, buttons: 1, clientX: x, clientY: y };
     // (2026-11-23) ``plain``: the element's own click alone, no pointer or mouse events first. An

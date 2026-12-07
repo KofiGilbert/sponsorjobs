@@ -2244,6 +2244,14 @@
       // (2026-12-01, ZipRecruiter) the site's "Continue with Google": opened nowhere, said here
       if (d.kind === "sso") {
         const who = ["Google", "Apple", "Microsoft"].includes(d.provider) ? d.provider : "";
+        // (2026-12-06, Google Careers) a job page whose Apply goes straight to the sign-in: there is
+        // no email way in, so the one honest line and the one button that works
+        if (d.form === false && window.tailorShell.openExternal) {
+          const line = (who ? T("bb.ssoJobLine", "{p} needs you signed in to apply, and it doesn't allow that inside apps. Open this job in your browser to apply there.").replace("{p}", who)
+                            : T("bb.ssoJobLineAny", "This site needs you signed in to apply, and that sign-in doesn't work inside apps. Open this job in your browser to apply there."));
+          say({ line, actions: [{ label: T("bb.ssoOpen", "Open in your browser"), primary: true, fn: () => { say(null); window.tailorShell.openExternal(); } }], whole: true });
+          return;
+        }
         const line = who ? T("bb.ssoLine", "{p} doesn't allow its sign-in inside apps. Use your email on this form instead, or open this job in your browser to finish there.").replace("{p}", who)
                          : T("bb.ssoLineAny", "That sign-in doesn't work inside apps. Use your email on this form instead, or open this job in your browser to finish there.");
         const acts = [{ label: T("bb.ssoEmail", "Use email here"), primary: true, fn: () => { say(null); window.tailorShell.focusPane?.(); } }];

@@ -2300,6 +2300,8 @@
   "bb.sitePopup": "The site opened its own window. Your form stays here",
   "bb.ssoLine": "{p} doesn't allow its sign-in inside apps. Use your email on this form instead, or open this job in your browser to finish there.",
   "bb.ssoLineAny": "That sign-in doesn't work inside apps. Use your email on this form instead, or open this job in your browser to finish there.",
+  "bb.ssoJobLine": "{p} needs you signed in to apply, and it doesn't allow that inside apps. Open this job in your browser to apply there.",
+  "bb.ssoJobLineAny": "This site needs you signed in to apply, and that sign-in doesn't work inside apps. Open this job in your browser to apply there.",
   "bb.ssoEmail": "Use email here",
   "bb.ssoOpen": "Open in your browser",
   "bb.jobClosedMoved": "This job is closed. I moved it to Closed",
