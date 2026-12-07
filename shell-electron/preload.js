@@ -80,6 +80,9 @@ contextBridge.exposeInMainWorld("tailorShell", {
   agentSend: (recordId, opts) => ipcRenderer.invoke("agent:send", recordId, opts || null),
   agentPoll: () => ipcRenderer.invoke("agent:poll"),
   agentStop: () => ipcRenderer.invoke("agent:stop"),
+  // (2026-12-07) the run's Stop: whatever is filling the page ends now (the walk, a page the watch
+  // fills, the finishing agent); the page is the person's
+  fillStop: () => ipcRenderer.invoke("assist:stop"),
   // The guided ask's Next: move on to the next field the person is asked to fill on the page.
   agentGuideNext: () => ipcRenderer.invoke("agent:guide-next"),
   // opts.quiet: Auto mode's background batch (out of sight, never asks).

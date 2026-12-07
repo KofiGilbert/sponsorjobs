@@ -216,12 +216,12 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     const s2 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7 }]))), freshMem(), { city: "Austin", picked: "x", radio: "Yes" });
     await s2.agent.run(34, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
     assert(!s2.P.acts.some((a) => a.index === 7), "the person's answer stands " + JSON.stringify(s2.P.acts));
-    // a draft's wrong Yes (nobody chose it on this page), and the brain's No grounded in the profile:
-    // corrected once
+    // a draft's Yes (nobody chose it on this page), and the brain's No grounded in the profile:
+    // (2026-12-07, the owner: the finish must not change answers it did not give) left as it is
     const s3 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7, source: "profile", evidence: "job1: never at U.S. Bank", class: "factual" }]))),
                      freshMem(), { city: "Austin", picked: "x", radio: "Yes" });
     await s3.agent.run(35, { url: URL0, company: "U.S. Bank", lane: "assisted", autonomous: false, finish: true, resume: { entry: null, state: null, samePage: true } });
-    assert(s3.P.acts.some((a) => a.index === 7) && s3.P.radio === "No", "the draft's wrong answer corrected " + JSON.stringify(s3.P.acts));
+    assert(!s3.P.acts.some((a) => a.index === 7) && s3.P.radio === "Yes", "an answer the app did not give is never overwritten " + JSON.stringify(s3.P.acts));
     // the same, but the person clicked Yes themselves on this page: theirs
     const s4 = setup((P) => (P.tried ? READY : (P.tried = true, ok([{ op: "click", index: 7, source: "profile", evidence: "job1", class: "factual" }]))),
                      freshMem(), { city: "Austin", picked: "x", radio: "Yes", personChose: true });

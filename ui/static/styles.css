@@ -2117,10 +2117,11 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-tr { grid-area: 1 / 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.35; }
 .bb-fill .bb-tr.is-now { color: var(--ink, inherit); font-weight: 650; }
 .bb-fill .bb-tr.is-out { opacity: 0; pointer-events: none; }
-/* the run's Stop beside the trail: a small square, top right; its name is its label and tooltip */
-.bb-fill .bb-tr-stop { flex: 0 0 auto; align-self: flex-start; width: 22px; height: 22px; padding: 0; border-radius: 6px;
-  border: 1px solid var(--border-strong); background: transparent; cursor: pointer; display: grid; place-items: center; }
-.bb-fill .bb-tr-stop::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: currentColor; opacity: .8; }
+/* the run's Stop beside the trail, top right: a square and its word (2026-12-07, the owner: a Stop he can find) */
+.bb-fill .bb-tr-stop { flex: 0 0 auto; align-self: flex-start; height: 22px; padding: 0 8px 0 7px; border-radius: 6px;
+  border: 1px solid var(--border-strong); background: transparent; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  color: inherit; font: inherit; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.bb-fill .bb-tr-stop::before { content: ""; flex: 0 0 auto; width: 8px; height: 8px; border-radius: 2px; background: currentColor; opacity: .8; }
 .bb-fill .bb-tr-stop:hover { background: var(--surface-2, rgba(255,255,255,.06)); }
 .bb-fill .bb-tr-stop:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 @media (prefers-reduced-motion: no-preference) {

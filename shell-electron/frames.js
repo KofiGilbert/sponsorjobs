@@ -222,14 +222,34 @@ async function axTagRequired(cdp, sessionId) {
   return n;
 }
 
+// (2026-12-07, Google Careers: "Checking your answers" for more than 8 hours) a frame that never
+// answers never holds a fill: every command has a time limit. An evaluate that awaits the page's
+// own work (a fill, a form read) gets a long one; its caller budgets it tighter (fillBudget).
+const CDP_MS = 15000;
+const CDP_AWAIT_MS = 120000;
+function cdpLimit(method, params) {
+  return /^Runtime\.(evaluate|callFunctionOn)$/.test(method) && params && params.awaitPromise ? CDP_AWAIT_MS : CDP_MS;
+}
+function withLimit(p, ms, method) {
+  let t = null;
+  const late = new Promise((_, reject) => {
+    t = setTimeout(() => reject(new Error("cdp " + method + ": no answer in " + ms + "ms")), ms);
+  });
+  return Promise.race([Promise.resolve(p), late]).finally(() => clearTimeout(t));
+}
+
 // Electron's webContents.debugger as the adapter above.
-function electronCdp(dbg) {
+function electronCdp(dbg, limits) {
   const fns = new Set();
   const relay = (_e, method, params, sessionId) => { for (const fn of fns) fn(method, params, sessionId); };
   dbg.on("message", relay);
+  const lim = limits || {};
   return {
-    send: (method, params, sessionId) => (sessionId ? dbg.sendCommand(method, params || {}, sessionId)
-                                                    : dbg.sendCommand(method, params || {})),
+    send: (method, params, sessionId) => {
+      const p = sessionId ? dbg.sendCommand(method, params || {}, sessionId) : dbg.sendCommand(method, params || {});
+      const ms = cdpLimit(method, params);
+      return withLimit(p, ms === CDP_MS ? (lim.ms || CDP_MS) : (lim.awaitMs || CDP_AWAIT_MS), method);
+    },
     on: (fn) => fns.add(fn),
     off: (fn) => fns.delete(fn),
     dispose: () => { try { dbg.removeListener("message", relay); } catch (e) { /* gone */ } },
@@ -237,4 +257,4 @@ function electronCdp(dbg) {
 }
 
 module.exports = { WORLD, crossOriginFrames, evalIn, injectEngine, injectAgentView, uploadInFrame, routeOps,
-                   prefixFor, electronCdp, originOf, tagOwner, injectPointerRelay, walkContexts, reopenFrame, axTagRequired };
+                   prefixFor, electronCdp, cdpLimit, withLimit, CDP_MS, CDP_AWAIT_MS, originOf, tagOwner, injectPointerRelay, walkContexts, reopenFrame, axTagRequired };

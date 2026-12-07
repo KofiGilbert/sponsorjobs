@@ -21,6 +21,7 @@ const http = require("http");
 const path = require("path");
 const frames = require("./frames");
 const fillBudget = require("./fill_budget");
+const fillRunMod = require("./fill_run");
 const paneGuard = require("./pane_guard");
 const { isNewPage, pageMessage, wallMessage } = require("./pagewatch");
 const { createAgent } = require("./agent");
@@ -1410,6 +1411,8 @@ async function cdpUploadFiles(wc, refs, filePath, seen) {
 // opened through CDP (shell-electron/frames.js). Only frames on hosts the engine's policy lets
 // SponsorJobs fill are returned. Returns null when there are none or the debugger is busy
 // (DevTools open): then the top page alone is filled, as before.
+const FRAME_EVAL_MS = 10000;          // one plain call into a frame (a phase's own budget runs longer)
+const FRAME_PHASE_MS = 120000;        // a phase's call (fillBudget.runPhase caps it tighter)
 async function openFrameSession(wc) {
   let count = 0;
   try { count = await wc.executeJavaScript("window.TailorAutofill.crossOriginFrames()", true); } catch (e) { count = 0; }
@@ -1441,7 +1444,9 @@ async function openFrameSession(wc) {
     }
     if (!ctxs.length) { close(); return null; }
     return { cdp, ctxs, close,
-             eval: (ctx, expr) => frames.evalIn(cdp, ctx, expr).catch(() => null) };
+             // a frame that never answers answers null after ms (default FRAME_EVAL_MS)
+             eval: (ctx, expr, ms) => fillKeys.capped(frames.evalIn(cdp, ctx, expr), ms || FRAME_EVAL_MS)
+               .then((v) => (v === fillKeys.TIMED_OUT ? null : v)) };
   } catch (e) {
     close();
     return null;
@@ -1712,6 +1717,30 @@ function walkSeen(pkey) {
 // truncating "5035 S " and "6302051") ONE walk per pane: a new one supersedes the one before, which
 // stops touching the page at once (guided.js drops its calls) and reports nothing.
 let _walkRun = 0;
+// (2026-12-07, Google Careers: "Checking your answers" for more than 8 hours, no Stop) every
+// Autofill run (the person's, a page the watch fills after their Next, the finish) runs under ONE
+// guard (fill_run.js): the person's Stop ends it at once, no sign of life for 2 minutes or 15
+// minutes in all ends it by itself. What a cut run was doing is dropped: the walk's calls (its run
+// number), the finishing agent, the pointer. Its late result says nothing.
+let _fillCutAt = 0;
+const fillRun = fillRunMod.createRunGuard({
+  busy: () => typeof agent !== "undefined" && agent.busy(),
+  onCut: (why) => cutFill(why),
+});
+function cutFill(why) {
+  if (why === "superseded") return;                   // the new run carries on with the page
+  _fillCutAt = Date.now();
+  _walkRun++;                                          // a walk's calls are dropped from now on
+  _fillPhase = "";
+  console.log("[fill] the run ends here: " + (why === "stopped" ? "the person pressed Stop" : "no sign of life (" + why + ")"));
+  try { if (typeof agent !== "undefined" && agent.busy()) agent.stop(why === "stopped" ? "person" : "stalled"); } catch (e) { /* not running */ }
+  // the person is taking over: a page they reach next is not filled behind their back
+  if (why === "stopped") disarmPageWatch();
+  const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
+  if (wc) fillKeys.capped(wc.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null), 2000);
+}
+// a fill (any part of it) that started before the last cut: it says and does nothing more
+function cutSince(t) { return _fillCutAt >= t; }
 async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
@@ -1988,6 +2017,14 @@ async function runAutoApplyOnPane(recordId, opts) {
   } catch (e) { return { ok: false, reason: "no-page" }; }
 
   let fr = null;
+  // (2026-12-07) a run cut since this fill began (the person's Stop, no sign of life): nothing more
+  // is read, filled, outlined or armed on the page; it is the person's
+  const born = Date.now();
+  const cutNow = () => {
+    if (!cutSince(born)) return null;
+    if (fr) { try { fr.close(); } catch (e) { /* gone */ } fr = null; }
+    return { ok: false, reason: "stopped", page: opts.page || 0 };
+  };
   // (the last walk's frames are let go only when this fill walks frames again, holdGuideFrames: a
   // fill that does not walk, the agent's plain retry, must not drop the person's needs-you fields)
   try {
@@ -2102,6 +2139,7 @@ async function runAutoApplyOnPane(recordId, opts) {
         console.log("[walk] superseded by a newer fill of the page: this run ends here");
         return { ok: false, reason: "superseded", page };
       }
+      { const c = cutNow(); if (c) return c; }
     }
     // (2026-11-26) a guided fill whose walk could not run (no pointer) fills nothing in frames: a
     // frame's form is never filled out of sight
@@ -2150,6 +2188,7 @@ async function runAutoApplyOnPane(recordId, opts) {
       if (Array.isArray(more)) for (const line of more) debugLine("engine: " + line);
     }
     lap("engine", "reading the form");
+    { const c = cutNow(); if (c) return c; }
     if (!fr) fr = await openFrameSession(wc);
     const liveFrames = [];
     for (const ctx of (fr ? fr.ctxs : [])) {
@@ -2158,7 +2197,7 @@ async function runAutoApplyOnPane(recordId, opts) {
       liveFrames.push(ctx);
       // (2026-11-26) a walked page's frames were walked too: nothing is filled out of sight
       if (havePayload && !walked && !noFrameFill) {
-        const p = await run("filling the page", "engine", (b) => fr.eval(ctx, fillExpr(b)), beatIn(ctx));
+        const p = await run("filling the page", "engine", (b) => fr.eval(ctx, fillExpr(b), FRAME_PHASE_MS), beatIn(ctx));
         pres.push(p); tally(p);
       }
     }
@@ -2191,7 +2230,7 @@ async function runAutoApplyOnPane(recordId, opts) {
     };
     // the page itself was walked: its boxes are done or the person's (frames are read as before)
     let fields = walked ? [] : await readForm((expr) => wc.executeJavaScript(expr, true), beatMain);
-    if (!walked && !noFrameFill) for (const ctx of liveFrames) fields = fields.concat(await readForm((expr) => fr.eval(ctx, expr), beatIn(ctx)));
+    if (!walked && !noFrameFill) for (const ctx of liveFrames) fields = fields.concat(await readForm((expr) => fr.eval(ctx, expr, FRAME_PHASE_MS), beatIn(ctx)));
     lap("extract", fields.length ? "the AI planned " + fields.length + " fields" : "checking what is left");
 
     let applied = { filled: 0, uploaded: 0, pending_upload: 0, skipped: 0 };
@@ -2246,7 +2285,7 @@ async function runAutoApplyOnPane(recordId, opts) {
           }
         }
         for (const [ctx, list] of routed.byFrame) {
-          const rep = await run("filling the planned fields", "ops", (b) => fr.eval(ctx, runOps(list, b)), beatIn(ctx));
+          const rep = await run("filling the planned fields", "ops", (b) => fr.eval(ctx, runOps(list, b), FRAME_PHASE_MS), beatIn(ctx));
           reports.push(rep);
           if (rep && (rep.uploads || []).length && resumePath) {
             for (const ref of rep.uploads) {
@@ -2279,6 +2318,7 @@ async function runAutoApplyOnPane(recordId, opts) {
       console.log("[fill] " + fillBudget.fillLogLine(stalled));
       return stalled;
     }
+    { const c = cutNow(); if (c) return c; }
     // What is still blank and needs the person, across the page and its frames.
     let left = (await wc.executeJavaScript("window.TailorAutofill.leftover()", true)) || [];
     for (const ctx of liveFrames) left = left.concat((await fr.eval(ctx, "window.TailorAutofill.leftover()")) || []);
@@ -2462,6 +2502,7 @@ async function dropResume(wc, filePath) {
 // presses Next or Submit itself, and at a sign-in / create-account wall it stops and says so;
 // once the person is past it, the next page fills as usual. One watch at a time, 30 minutes max.
 function sendProgress(info) {
+  fillRun.beat();                                       // a line said: the run is alive
   // A quiet (Auto) run: every line is marked, so the page shows no bar for it.
   if (paneQuiet && info && !info.quiet) info = Object.assign({}, info, { quiet: true });
   if (info && info.agent && info.finish && info.record_id != null) {
@@ -2583,8 +2624,11 @@ function armPageWatch(wc, recordId, page, sig) {
       st.filling = true; st.fillAt = Date.now();
       _fillBusy++;
       try {
-        res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
-        if (res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed()) {
+        // (2026-12-07) the same guard as the person's Autofill: their Stop ends it, a page that
+        // stops answering ends it, and the end line says so (fill_run.js)
+        const out = await fillRun.run(async () => {
+          res = await runAutoApplyOnPane(recordId, { page: next, fromWatch: true, pointer: true, guided: true, quiet: true });
+          if (!(res && res.ok !== false && !res.modal && _pageWatch === st && !wc.isDestroyed())) return null;
           let ended = null;
           // (2026-12-02, Tyson Foods' My Experience was left half empty) a page filled after the
           // person's Save and Continue ends the way Autofill's does: when Autofill was asked to
@@ -2598,7 +2642,12 @@ function armPageWatch(wc, recordId, page, sig) {
               finally { _fillBusy--; }
             } else ended = await guideEnd(res);
           } catch (e) { ended = res; }
-          const e2 = ended || res;
+          return { ended: ended || res };
+        });
+        if (out && out.cut) {
+          if (out.reason !== "superseded") sendProgress({ record_id: recordId || null, page: next, filled: 0, left: [], page_end: out, message: fillRunMod.cutLine(out.cut) });
+        } else if (out && out.ended) {
+          const e2 = out.ended;
           // the person moved on (or submitted): nothing is said about the page that went
           if (!(e2 && e2.reason === "page-gone")) sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
                          page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
@@ -2676,8 +2725,10 @@ async function applyDecision(url, pageUrl) {
 // own result): the agent finishes only what the fast fill left (finish.js needsFinish), or, for a
 // plain fill, the drawn pointer goes. The site's Submit is never pressed on this path.
 ipcMain.handle("assist:finish", (_e, opts, report) => {
+  // stopped by the person: the page is theirs, nothing more is checked, pointed at or finished
+  if (report && (report.reason === "stopped" || report.reason === "superseded")) return Promise.resolve(report);
   _fillBusy++;                       // the agent's own navigations never let the application go
-  return finishAndEnd(opts || {}, report).finally(() => { _fillBusy--; });
+  return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; });
 });
 let _agentSigninFailAt = 0;
 async function finishAndEnd(o, report) {
@@ -2953,7 +3004,14 @@ const _finishMsg = new Map();        // record -> the finish run's last line, fo
 ipcMain.handle("assist:apply", async (_e, opts) => {
   noteCompany(opts && opts.recordId, opts && opts.company);
   _fillBusy++;
-  try { return await assistApply(opts); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
+  try { return await fillRun.run(() => assistApply(opts)); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
+});
+// (2026-12-07) the person's Stop on the bar or the Orb's bubble: whatever is filling the page ends
+// now (the walk, the finishing agent, a page the watch is filling) and the page is theirs
+ipcMain.handle("assist:stop", async () => {
+  const was = fillRun.stop();
+  if (!was && agent.busy()) agent.stop("person");
+  return { ok: true, stopped: was };
 });
 // The last Autofill's options per application (its resume, its company, whether the agent may
 // finish): the pages the shell fills by itself after the person's Next finish the same way.
@@ -3010,6 +3068,7 @@ async function assistApply(opts) {
   // count from the moment the fill finished
   const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
   const filledOk = !!(report && report.ok !== false);
+  if (report && report.reason === "stopped") return report;   // cut (Stop, no sign of life): nothing more on the page
   if (report && report.reason === "blocked") return report;   // never fight an auth wall
   if (report && report.reason === "email-step") return report; // the person's step (emailStepTurn)
   // a job page with no form: the application is this job's, and its Apply hands off (job_identity.js)
