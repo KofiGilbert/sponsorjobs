@@ -30,9 +30,13 @@ def test_the_more_menu_is_a_real_menu_next_to_download():
     assert re.search(r'e\.key === "Escape"\) \{[^}]*toggleMore\(false\); \$\("#rwMore"\)\.focus\(\)', WS_JS)
     assert '"ArrowDown"' in WS_JS and '"ArrowUp"' in WS_JS
     assert 'document.addEventListener("mousedown"' in WS_JS
-    # it reuses what the outline's foot does: the template picker and the old editor
+    # it opens the template picker
     assert re.search(r'k === "template"\)[^\n]*B\(\)\.changeTemplate', WS_JS)
-    assert re.search(r'k === "names"\)[^\n]*B\(\)\.openOldEditor', WS_JS)
+    # names, dates, titles and places are edited on the page itself: the old side-by-side editor
+    # is not offered from the workspace, and the template picker's Back returns to the page
+    assert "openOldEditor" not in WS_JS and '"ws.names"' not in WS_JS
+    assert 'changeTemplate: () => openTemplates("resume")' in APP_JS
+    assert 'if (TPL_ORIGIN === "resume" && window.SJWorkspace) window.SJWorkspace.open();' in APP_JS
     assert "Custom mode" not in WS_JS, "Custom mode is a later PR"
 
 

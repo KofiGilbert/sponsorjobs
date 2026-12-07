@@ -106,6 +106,13 @@
   const bullets = () => (W.layout && W.layout.bullets) || [];
   const bulletOf = (ref) => bullets().find(b => b.ref === ref) || null;
   const isEditable = (b) => !!b && b.editable !== false;
+  // The names, employers, titles, places and dates on the page (the layout's "fields"): clicked
+  // and typed over in place like a line, saved through /api/session/field or /api/session/date.
+  const fields = () => (W.layout && W.layout.fields) || [];
+  const fieldOf = (ref) => fields().find(f => f.ref === ref) || null;
+  const isField = (ref) => /^[fd]:/.test(String(ref || ""));
+  const itemOf = (ref) => bulletOf(ref) || fieldOf(ref);
+  const nameOf = (b) => (b && isField(b.ref) ? b.label : G.lineName(b));
   const overList = () => Object.keys(W.drafts).map(ref => {
     const b = bulletOf(ref);
     return b ? { ref, org: b.org, index: b.index, label: b.label, words: W.drafts[ref].words } : null;
@@ -219,7 +226,9 @@
         + ` aria-label="${esc(name + ". " + b.text)}">`
         + `<span class="rw-mark" aria-hidden="true"></span>`
         + b.lines.map(() => `<span class="rw-lbox" aria-hidden="true"></span>`).join("") + `</div>`;
-    }).join("");
+    }).join("") + (W.cmp ? "" : fields().map(f => `<div class="rw-line is-field${W.sel === f.ref ? " is-sel" : ""}" data-ref="${esc(f.ref)}"`
+        + ` role="button" tabindex="0" aria-pressed="${W.sel === f.ref}" aria-label="${esc(f.label + ". " + f.text)}">`
+        + f.lines.map(() => `<span class="rw-lbox" aria-hidden="true"></span>`).join("") + `</div>`).join(""));
     placeBoxes();
   }
 
@@ -276,7 +285,7 @@
     if (!k) return;
     const lay = W.layout, imgW = $("#rwImg").clientWidth;
     document.querySelectorAll("#rwBoxes .rw-line").forEach(el => {
-      const b = bulletOf(el.dataset.ref);
+      const b = itemOf(el.dataset.ref);
       if (!b) return;
       const px = G.boxesPx(b.lines, lay.page.w_pt, imgW);
       if (!px.length) return;
@@ -351,7 +360,9 @@
     const host = $("#rwRibbon");
     if (!host) return;
     const b = W.cmp ? null : bulletOf(W.sel);
-    const none = W.cmp ? T("ws.cmpFirst", "Go back from the comparison first.") : T("ws.clickLine", "Click a line first.");
+    const fld = W.cmp ? null : fieldOf(W.sel);
+    const none = W.cmp ? T("ws.cmpFirst", "Go back from the comparison first.")
+      : fld ? T("ws.bulletsOnly", "This tool works on bullet lines.") : T("ws.clickLine", "Click a line first.");
     const group = b ? entryLines(b) : [], at = b ? group.findIndex(x => x.ref === b.ref) : -1;
     const tool = (act, icon, label, o = {}) => {
       const busy = W.busy && W.busy.act === act;
@@ -369,7 +380,7 @@
     let html = tool("undo", ICON.undo, T("ws.undo", "Undo"), { why: W.undo.length ? "" : T("ws.noUndo", "Nothing to undo yet.") })
       + tool("redo", ICON.redo, T("ws.redo", "Redo"), { why: W.redo.length ? "" : T("ws.noRedo", "Nothing to redo.") })
       + sep
-      + tool("edit", ICON.pen, T("ws.editText", "Edit text"), { why: line() })
+      + tool("edit", ICON.pen, T("ws.editText", "Edit text"), { why: fld ? "" : line() })
       + tool("rewrite", ICON.spark, T("ws.rewrite", "Rewrite"), { why: line(), ai: true, live: !!(P && P.kind === "rewrite") })
       + tool("shorten", ICON.short, T("ws.shorten", "Shorten"), { why: line(), ai: true, live: !!(P && P.kind === "shorten") })
       + sep
@@ -457,8 +468,7 @@
     return `<div class="rw-foot">`
       + (st.template_label ? `<div class="rw-foot-row"><span class="rw-foot-l">${esc(T("ws.template", "Template"))}</span>`
         + `<span class="rw-foot-v">${esc(st.template_label)}</span><button type="button" class="rw-link" id="rwTplChange">${esc(T("ws.change", "Change"))}</button></div>` : "")
-      + `<div class="rw-foot-row"><span class="rw-foot-l">${esc(T("ws.names", "Names, dates, headings"))}</span>`
-      + `<button type="button" class="rw-link" id="rwOldEditor">${esc(T("ws.edit", "Edit"))}</button></div></div>`;
+      + `</div>`;
   }
 
   function savedHTML() {
@@ -626,7 +636,6 @@
   function moreItems() {
     const out = [];
     if (B().changeTemplate) out.push(["template", T("ws.changeTemplate", "Change template")]);
-    if (B().openOldEditor) out.push(["names", T("ws.names", "Names, dates, headings")]);
     return out;
   }
   function toggleMore(force) {
@@ -642,7 +651,6 @@
   function moreAct(k) {
     toggleMore(false);
     if (k === "template") { closeEditor(true); clearUndo(); B().changeTemplate && B().changeTemplate(); }
-    else if (k === "names") { closeEditor(true); B().openOldEditor && B().openOldEditor(); }
   }
   function moreKey(e) {
     const items = [...document.querySelectorAll("#rwMoreMenu .rw-mi")];
@@ -759,9 +767,9 @@
   /* ------------------------------------------------------------------ selecting a line */
   function select(ref, { scroll = true, from = "" } = {}) {
     if (W.ed && W.ed.ref !== ref) closeEditor(true);
-    if (ref && !isEditable(bulletOf(ref))) return;
+    if (ref && !isEditable(itemOf(ref))) return;
     W.sel = ref;
-    const b = bulletOf(ref);
+    const b = itemOf(ref);
     paintBoxes();
     paintRibbon();
     if (!b) { hideTools(); return; }
@@ -855,7 +863,7 @@
   }
 
   function openEditor(ref, given) {
-    const b = bulletOf(ref);
+    const b = itemOf(ref);
     if (!b) return;
     hideTools();
     W.sel = ref;
@@ -864,7 +872,8 @@
     W.ed = { ref, saved: b.text, anchor: { text, caret: text.length }, kind: "" };
     const box = $("#rwEditor");
     box.hidden = false;
-    box.setAttribute("aria-label", fmt(T("ws.editing", "Editing {line}"), { line: G.lineName(b) }));
+    box.setAttribute("aria-label", fmt(T("ws.editing", "Editing {line}"), { line: nameOf(b) }));
+    box.classList.toggle("is-field", isField(ref));
     setEditorText(text, d ? d.fit : null, null);
     placeEditor();
     box.focus();
@@ -876,12 +885,36 @@
   }
 
   function placeEditor() {
-    const b = W.ed && bulletOf(W.ed.ref);
+    const b = W.ed && itemOf(W.ed.ref);
     const k = scale();
     if (!b || !k) return;
     const box = $("#rwEditor");
     const lay = W.layout;
     const px = G.boxesPx(b.lines, lay.page.w_pt, $("#rwImg").clientWidth);
+    if (isField(b.ref)) {
+      // a short field: the box sits on its words, with room to type, growing away from the
+      // page edge it is set against (a place or a date at the right grows to the left)
+      const pageW = $("#rwImg").clientWidth;
+      const L = Math.min(...px.map(r => r.left)), R = Math.max(...px.map(r => r.left + r.width));
+      const top = px[0].top, bot = px[px.length - 1].top + px[px.length - 1].height;
+      const h = px[0].height;
+      const right = L > pageW * 0.5 && R > pageW * 0.8;
+      const mid = !right && L > pageW * 0.25 && R < pageW * 0.75 && px.length === 1;
+      const w = Math.min(pageW - 16, Math.max(R - L + 12 + (px.length > 1 ? 0 : Math.max(120, h * 8)), 180));
+      const left = right ? R + 6 - w : mid ? (L + R) / 2 - w / 2 : L - 6;
+      box.style.left = Math.max(8, Math.min(left, pageW - w - 8)) + "px";
+      box.style.top = (top - 4) + "px";
+      box.style.width = w + "px";
+      box.style.textAlign = right ? "right" : mid ? "center" : "left";
+      // never smaller than the page's body text (a small-caps or all-digit box measures short)
+      const body = ((lay.geometry || {}).baselineskip_pt || 12) * 0.8 * k;
+      box.style.fontSize = Math.max(body, h / 1.22) + "px";
+      box.style.lineHeight = (px.length > 1 ? (px[1].top - px[0].top) : Math.max(h, body * 1.25)) + "px";
+      box.style.minHeight = (bot - top + 8) + "px";
+      placeFix();
+      return;
+    }
+    box.style.textAlign = "";
     // the bullet column: from this bullet's left edge to the right edge the page's lines reach
     // (the engine's geometry when it gives it: the bullet's text width and the line pitch; else
     // measured from the boxes)
@@ -921,7 +954,7 @@
   // Every change in the box: typing is checked and undone past the end of the line's space; a
   // paste or a delete is kept, and marked when it does not fit.
   async function onEditorInput(kind) {
-    if (!W.ed) return;
+    if (!W.ed || isField(W.ed.ref)) return;       // a field has no line budget: its save is the gate
     const box = $("#rwEditor");
     const ref = W.ed.ref;
     const text = plain(box), caret = caretOf(box);
@@ -1008,6 +1041,12 @@
 
   // Saved only when it fits: POST /api/session/bullet (still the final gate), then the new picture.
   async function commit(ref, text) {
+    if (isField(ref)) {
+      const f = fieldOf(ref);
+      text = String(text || "").replace(/\s+/g, " ").trim();
+      if (f && text !== f.text) await saveField(ref, text);
+      return;
+    }
     const b = bulletOf(ref);
     if (!b) return;
     text = String(text || "").replace(/\s+/g, " ").trim();
@@ -1046,6 +1085,33 @@
     });
     paint();
     return true;
+  }
+
+  // A name, employer, title, place or date: the engine rebuilds the page and keeps the change
+  // only if it is still one page (a date only if it reads as a real date).
+  async function saveField(ref, text) {
+    const f = fieldOf(ref);
+    if (!f) return false;
+    const was = f.text, date = ref.startsWith("d:");
+    W.saving = true; paintMeter();
+    let st = null;
+    try { st = await B().api(date ? "/api/session/date" : "/api/session/field", { ref: ref.slice(2), text }); }
+    catch (e) { toast(e.message || T("ws.saveFail", "That change was not saved. Try again.")); }
+    W.saving = false;
+    if (!st) { paintMeter(); return false; }
+    if (st.edit_ok !== false) {
+      W.problems = []; W.versions = null;
+      W.st = Object.assign({}, W.st || {}, st);
+      if (B().syncState) B().syncState(st);
+    }
+    await loadLayout();
+    const now = fieldOf(ref);
+    const kept = st.edit_ok !== false && (!now || now.text !== was);
+    if (kept) pushUndo({ undo: () => { W.sel = ref; return saveField(ref, was); }, redo: () => { W.sel = ref; return saveField(ref, text); } });
+    if (!now && W.sel === ref) W.sel = null;
+    paint();
+    if (!kept) pop(st.edit_error || (date ? T("ws.dateNo", "That date was not understood. Write it like Sep 2024 - Dec 2025.") : T("ws.notKept", "That change was not kept.")), true);
+    return kept;
   }
 
   /* ------------------------------------------------------------------ Undo and Redo */
@@ -1090,7 +1156,7 @@
       p.style.left = "";
       p.style.right = Math.max(8, box.parentElement.clientWidth - (box.offsetLeft + box.offsetWidth)) + "px";
     } else if (W.sel) {
-      const b = bulletOf(W.sel), k = scale();
+      const b = itemOf(W.sel), k = scale();
       if (b && k) { const r = G.boxesPx(b.lines, W.layout.page.w_pt, $("#rwImg").clientWidth); p.style.top = (r[r.length - 1].top + r[r.length - 1].height + 8) + "px"; p.style.left = r[0].left + "px"; p.style.right = ""; }
     }
     clearTimeout(popTimer);
@@ -1349,7 +1415,6 @@
       const sec = t.closest(".rw-secitem");
       if (sec) { closeMenu(); const s = (W.layout.sections || []).find(x => x.key === sec.dataset.sec); B().openChat && B().openChat(fmt(T("ws.addSecDraft", "Add a {label} section to my resume: "), { label: s ? s.label : sec.dataset.sec })); return; }
       if (t.closest("#rwTplChange")) { B().changeTemplate && B().changeTemplate(); return; }
-      if (t.closest("#rwOldEditor")) { closeEditor(true); B().openOldEditor && B().openOldEditor(); return; }
       // a click on the page outside a line, or anywhere else, puts the line down
       if (!t.closest("#rwTools, #rwEditor, #rwFix, #rwSecMenu, #rwPop")) {
         if (W.ed) closeEditor(true);

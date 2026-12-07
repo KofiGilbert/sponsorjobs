@@ -2550,5 +2550,7 @@
   "ws.writeLine": "Écrire une nouvelle ligne",
   "ws.tellOrbLine": "Dites à l'Orb ce qu'elle doit dire.",
   "ws.addLineDraft": "Ajoute à mon CV une ligne sur : ",
-  "ws.jobWordsOn": "des mots de l'offre sont dans votre CV"
+  "ws.jobWordsOn": "des mots de l'offre sont dans votre CV",
+  "ws.bulletsOnly": "Cet outil s'applique aux lignes à puces.",
+  "ws.dateNo": "Cette date n'a pas été comprise. Écrivez-la comme Sep 2024 - Dec 2025."
 }

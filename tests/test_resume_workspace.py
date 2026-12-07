@@ -103,6 +103,27 @@ def test_the_editing_tools_are_always_in_view_and_worded():
     assert "data-miss" in add and 'data-addline="orb"' in add and "G.addLine(" in add
 
 
+def test_names_titles_places_and_dates_are_edited_on_the_page():
+    """Kofi, 2026-12-07: no second, side-by-side editor. What is not a bullet (a name, an employer,
+    a title, a place, a date) is clicked and typed over on the page like a line."""
+    js = WS_JS.read_text(encoding="utf-8")
+    sess = (ROOT / "ui" / "session.py").read_text(encoding="utf-8")
+    lf = (ROOT / "tailoring" / "livefit.py").read_text(encoding="utf-8")
+    # the page map lists them with their boxes, addressed for the two existing save routes
+    assert '"fields": fields,' in sess and "def _page_fields(self, pdf_path)" in sess
+    assert "def field_boxes(pdf_path, groups" in lf
+    assert '"d:" if kind == "date" else "f:"' in sess
+    assert 'date ? "/api/session/date" : "/api/session/field"' in js and "ref: ref.slice(2)" in js
+    # they get a box on the page, open the same edit box, and are steps for Undo
+    assert 'class="rw-line is-field' in js and "const itemOf = (ref) => bulletOf(ref) || fieldOf(ref);" in js
+    save = js[js.index("  async function saveField(ref, text) {"):js.index("  /* ------------------------------------------------------------------ Undo and Redo */")]
+    assert "pushUndo({" in save and 'T("ws.dateNo"' in save
+    # typing in one is not checked against a line budget (its save is the gate)
+    assert "if (!W.ed || isField(W.ed.ref)) return;" in js
+    # the bullet tools say why they are grey on a field
+    assert 'T("ws.bulletsOnly"' in js
+
+
 def test_undo_and_redo_are_steps_of_this_visit():
     js = WS_JS.read_text(encoding="utf-8")
     assert "undo: [], redo: []," in js and "function pushUndo(step)" in js and "async function history(dir)" in js
@@ -110,7 +131,7 @@ def test_undo_and_redo_are_steps_of_this_visit():
     push = js[js.index("  function pushUndo(step) {"):js.index("  function clearUndo()")]
     assert "if (W.replaying) return;" in push and "W.redo = [];" in push
     # text edits, hide, move and the job / project switch are steps
-    assert js.count("pushUndo({") == 4
+    assert js.count("pushUndo({") == 5
     # a line is found again by its words when the page moved under it
     assert "function refFor(ref, text)" in js and "x.text === text" in js
     # what rebuilds the page another way forgets the steps

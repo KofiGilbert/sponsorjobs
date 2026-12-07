@@ -2550,5 +2550,7 @@
   "ws.writeLine": "Write a new line",
   "ws.tellOrbLine": "Tell the Orb what it should say.",
   "ws.addLineDraft": "Add a line to my resume about: ",
-  "ws.jobWordsOn": "of the job's words are on your resume"
+  "ws.jobWordsOn": "of the job's words are on your resume",
+  "ws.bulletsOnly": "This tool works on bullet lines.",
+  "ws.dateNo": "That date was not understood. Write it like Sep 2024 - Dec 2025."
 }
