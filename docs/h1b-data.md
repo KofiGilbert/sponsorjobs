@@ -134,8 +134,9 @@ Then publish the snapshot:
 * **Never double count.** The store records which fiscal years are in
   (`h1b_fys_ingested`) and the yearly import skips those. The snapshot carries its own
   version (`h1b_snapshot_version`) and is applied once.
-* **The bundled seed and yearly USCIS files still merge with MAX** (`merge_aggregated_rows`
-  / `ingest_h1b_rows`); only the snapshot path replaces.
+* **The bundled seed merges with MAX and yearly USCIS files replace their per-year rows**
+  (`merge_aggregated_rows` / `ingest_h1b_rows`); only the snapshot path replaces the whole
+  declared span. Re-importing a year leaves its employer total unchanged.
 
 ## 5. Checking it worked
 
@@ -164,8 +165,8 @@ for the three flags. `GET /api/sponsors/<name>/history` returns the same thing
 | Cap-exempt (likely) | the existing name and industry heuristic | `sponsor_employer.cap_exempt` | the seed |
 
 The per-year rows are SET per employer and year, never added, so a year imported twice (or
-the same year arriving from the seed and a download) cannot double. The approval TOTAL on
-the badge is untouched and still comes from the seed / snapshot.
+the same year arriving from the seed and a download) cannot double. Yearly imports apply only
+the change in those rows to the badge total; aggregate seed and snapshot totals remain intact.
 
 Maintainer routine:
 

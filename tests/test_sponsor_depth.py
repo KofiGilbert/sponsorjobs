@@ -100,11 +100,11 @@ def test_ingest_keeps_per_year_approvals_and_denials_and_sets_not_adds():
     assert by[2024]["perm"] == 2 and by[2023]["perm"] == 1 and by[2022]["perm"] == 0   # FY starts in October
     assert h["perm_total"] == 3 and h["h1b_total"] == 32
     assert h["approvals_5y"] == 32 and h["denials_5y"] == 6 and h["denial_rate_5y"] == pytest.approx(0.158, abs=0.001)
-    # Re-ingesting the same year doubles the total (additive, as before) but NOT the year row.
+    # Re-ingesting the same year leaves both the total and the year row unchanged.
     db.ingest_h1b_rows([r for r in _h1b_rows() if r["Fiscal Year"] == "2023"])
     by = {y["fy"]: y for y in db.history("Acme Corp")["years"]}
     assert by[2023]["approvals"] == 15
-    assert db.lookup("Acme Corp").h1b_approvals == 47
+    assert db.lookup("Acme Corp").h1b_approvals == 32
     db.close()
 
 

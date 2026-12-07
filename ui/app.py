@@ -15652,10 +15652,8 @@ def sponsors_refresh():
     # merging the same seed twice.)
     _join_h1b_seed()
     _load_bundled_h1b(db)
-    # H-1B ingest is ADDITIVE per employer (sums approvals across years), so ingesting a
-    # fiscal year that's ALREADY counted doubles that year's approvals. Track which FYs
-    # are ingested and skip them, otherwise every 'Update visa data' click corrupts the
-    # counts. `force` re-ingests (only meaningful after a manual DB reset).
+    # Fiscal years already counted are skipped. A forced refresh safely replaces their
+    # per-year rows and applies only the difference to employer totals.
     done = db.h1b_fys_ingested()
     ingested, loaded, errors, skipped, unavailable = 0, [], [], [], []
     for fy in fys:
