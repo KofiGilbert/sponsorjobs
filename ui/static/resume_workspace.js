@@ -1,0 +1,1064 @@
+// The resume workspace: "Ready to send" (the clean real page and a short summary) and the editing
+// workspace (Outline / Saved / Versions on the left, the REAL compiled page in the middle, the fit
+// for this job on the right). The page you edit is the PDF itself, drawn as a picture
+// (GET /api/cv.png), with each bullet's lines laid over it as clickable boxes from the engine's
+// layout (GET /api/session/layout, in PDF points). Approved mockups: docs/design/workspace.
+//
+// Guardrails stop rule-breaking edits AS THEY HAPPEN (resume_guard.js has the rules):
+//  - typing past the end of a line's space is undone at once, with "Line full. Shorten something
+//    to add more." (aria-live polite); the page never breaks;
+//  - a paste that is too long is kept whole, the words past the fit are marked, the fix bar offers
+//    "Cut the marked words", and Apply waits ("Fix 1 line to apply") while the page shows the last
+//    one-page version;
+//  - Apply asks the engine first (GET /api/session/apply_check) and names any line that stops it;
+//  - "Add a line" and "Add a section" stay visible, greyed, with the reason, never hidden.
+// Everything acts through endpoints that exist: /api/session/fit (fast, saves nothing),
+// /api/session/bullet (the final gate: it still refuses with edit_ok false), /api/session/shown,
+// the keyword preview/apply/add routes, /api/sessions. When the engine has no layout route (an
+// older engine: 404), nothing here runs and the builder works exactly as before.
+//
+// app.js hands this module what it needs through window.SJWsBridge (its api(), toast, views, the
+// Apply run) and calls SJWorkspace.takesOver(st) / SJWorkspace.onState(st) from applyState.
+(function () {
+  "use strict";
+  const G = window.SJGuard;
+  const $ = (s, r) => (r || document).querySelector(s);
+  const B = () => window.SJWsBridge || {};
+  const T = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+  const fmt = (s, v) => (G ? G.fmt(s, v) : s);
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  if (G && G.setTranslator) G.setTranslator(T);
+
+  const W = {
+    available: null,      // null: not asked yet; false: the engine has no layout route
+    mode: "ready",        // "ready" | "edit"
+    st: null,             // the session state (applyState's)
+    layout: null,         // GET /api/session/layout
+    sel: null,            // the selected bullet's ref
+    term: null,           // the key term lit up on the page
+    tab: "outline",
+    closed: new Set(),    // outline groups folded by the person
+    drafts: {},           // ref -> {text, fit, words}: a line still over its space (kept, not saved)
+    problems: [],         // what /apply_check named on the last Apply
+    ed: null,             // the open edit box: {ref, anchor:{text, caret}, saved}
+    saving: false,
+    pngGen: 0,
+    landed: "",           // the pdf the Ready view last landed on
+    sessions: null,
+    kw: null,             // the missing term's card: {term, p, busy, error}
+  };
+  const seq = G ? G.sequencer() : { next: () => 0, isLatest: () => true };
+
+  /* ------------------------------------------------------------------ engine calls */
+  // Raw fetches, never app.js's api(): a POST there starts the chat's build feed, and a fit check
+  // runs on every key.
+  async function getJSON(url) {
+    const r = await fetch(url, { headers: { Accept: "application/json" } });
+    const json = /json/i.test(r.headers.get("content-type") || "");
+    if (r.status === 404 && !json) { const e = new Error("no route"); e.noRoute = true; throw e; }
+    const d = json ? await r.json() : {};
+    if (!r.ok) { const e = new Error(d.error || "HTTP " + r.status); e.data = d; throw e; }
+    return d;
+  }
+  async function postJSON(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const json = /json/i.test(r.headers.get("content-type") || "");
+    if (r.status === 404 && !json) { const e = new Error("no route"); e.noRoute = true; throw e; }
+    const d = json ? await r.json() : {};
+    if (!r.ok) { const e = new Error(d.error || "HTTP " + r.status); e.data = d; throw e; }
+    return d;
+  }
+
+  // Asked once at start: does this engine draw the page for the workspace?
+  async function detect() {
+    if (W.available !== null) return W.available;
+    try { await getJSON("/api/session/layout"); W.available = true; }
+    catch (e) { W.available = !e.noRoute; }
+    return W.available;
+  }
+
+  async function loadLayout() {
+    let lay;
+    try { lay = await getJSON("/api/session/layout"); }
+    catch (e) { if (e.noRoute) W.available = false; return null; }
+    if (!lay || lay.ok === false || !lay.page) return null;
+    W.layout = lay;
+    // A line saved elsewhere since (the old editor, the chat) is no longer a draft.
+    Object.keys(W.drafts).forEach(ref => { if (!lay.bullets.some(b => b.ref === ref)) delete W.drafts[ref]; });
+    return lay;
+  }
+
+  /* ------------------------------------------------------------------ the view */
+  const view = () => $("#view-resume");
+  const isOn = () => !!view() && view().classList.contains("is-active");
+  const bullets = () => (W.layout && W.layout.bullets) || [];
+  const bulletOf = (ref) => bullets().find(b => b.ref === ref) || null;
+  const isEditable = (b) => !!b && b.editable !== false;
+  const overList = () => Object.keys(W.drafts).map(ref => {
+    const b = bulletOf(ref);
+    return b ? { ref, org: b.org, index: b.index, label: b.label, words: W.drafts[ref].words } : null;
+  }).filter(Boolean);
+
+  async function open(mode) {
+    if (!(await detect())) return false;
+    const st = (B().state && B().state()) || W.st;
+    if (st) W.st = st;
+    if (!(await loadLayout())) return false;
+    W.mode = mode === "edit" ? "edit" : "ready";
+    if (window.Panel && Panel.isOpen && Panel.isOpen("cv")) Panel.close();
+    B().showView && B().showView("resume");
+    paint();
+    return true;
+  }
+
+  function setMode(mode) {
+    closeEditor(true);
+    hideTools();
+    W.mode = mode;
+    paint();
+    if (mode === "edit") { const first = $("#rwTabs .rw-tab.is-on"); if (first) first.focus({ preventScroll: true }); }
+    else $("#rwEdit")?.focus({ preventScroll: true });
+  }
+
+  function paint() {
+    const v = view();
+    if (!v) return;
+    v.dataset.mode = W.mode;
+    paintBar();
+    paintPage();
+    paintMeter();
+    if (W.mode === "ready") paintReady(); else { paintLeft(); paintRight(); }
+    // the selected line's bar follows the page (its "Before:" can change under it)
+    if (W.mode === "edit" && W.sel && !W.ed && !$("#rwTools").hidden) showTools();
+  }
+
+  /* ------------------------------------------------------------------ top bar */
+  function paintBar() {
+    const st = W.st || {};
+    const role = String(st.role || "").trim(), co = String(st.company || "").trim();
+    $("#rwRole").textContent = role || T("ws.yourResume", "Your resume");
+    const sub = role ? co : (co || String(st.template_label || ""));
+    $("#rwCo").textContent = sub;
+    $("#rwCo").hidden = !sub;
+    const dl = $("#rwDownload");
+    if (st.pdf) { dl.href = st.pdf; dl.hidden = !!st.blocked_finalize; } else dl.hidden = true;
+    const edit = $("#rwEdit");
+    edit.textContent = "";
+    edit.insertAdjacentHTML("beforeend", W.mode === "edit"
+      ? `<span>${esc(T("ws.done", "Done"))}</span>`
+      : `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg><span>${esc(T("ws.edit", "Edit"))}</span>`);
+    paintApply();
+  }
+
+  function paintApply() {
+    const btn = $("#rwApply"), note = $("#rwApplyNote");
+    const can = !!(B().applyAvailable && B().applyAvailable(W.st || {}));
+    btn.hidden = !can;
+    const gate = G.applyGate(overList(), W.problems);
+    note.hidden = !can || !gate.blocked;
+    note.textContent = gate.note;
+    btn.setAttribute("aria-disabled", gate.blocked || (B().applyBusy && B().applyBusy()) ? "true" : "false");
+    btn.dataset.why = gate.blocked ? gate.reasons.join(" ") : "";
+    $("#rwApplyWhyText").textContent = btn.dataset.why;
+    if (!gate.blocked) $("#rwApplyWhy").hidden = true;   // fixed: the note that named it goes too
+  }
+
+  /* ------------------------------------------------------------------ the page */
+  function pngUrl() {
+    const lay = W.layout;
+    if (!lay || !lay.png) return "";
+    // sharp at the size it is drawn: ask for more dots on a large or dense screen
+    const img = $("#rwImg");
+    const cssW = (img && img.parentElement && img.parentElement.clientWidth) || 900;
+    const want = cssW * (window.devicePixelRatio || 1) / ((lay.page.w_pt || 612) / 72);
+    const dpi = want > 220 ? 288 : want > 150 ? 216 : 144;
+    let u = lay.png.replace(/([?&])dpi=\d+/, `$1dpi=${dpi}`);
+    if (!/[?&]dpi=/.test(u)) u += (u.includes("?") ? "&" : "?") + "dpi=" + dpi;
+    return u;
+  }
+
+  function paintPage() {
+    const img = $("#rwImg");
+    const url = pngUrl();
+    if (url && img.dataset.src !== url) {
+      // the new picture replaces the old one only once it has loaded: the page never flashes empty
+      const gen = ++W.pngGen;
+      const pre = new Image();
+      pre.onload = () => { if (gen !== W.pngGen) return; img.src = url; img.dataset.src = url; img.hidden = false; placeBoxes(); };
+      pre.onerror = () => { if (gen === W.pngGen) toast(T("ws.pageFail", "The page picture did not load. Try again.")); };
+      pre.src = url;
+    }
+    img.alt = T("ws.pageAlt", "Your resume, page 1, exactly as it will be sent");
+    paintBoxes();
+  }
+
+  function changed() {
+    const st = W.st || {};
+    return G.changedLines(bullets(), st.changes || {}, (st.coverage && st.coverage.present) || []);
+  }
+
+  function paintBoxes() {
+    const host = $("#rwBoxes");
+    if (!host) return;
+    if (W.mode !== "edit") { host.innerHTML = ""; host.hidden = true; return; }
+    host.hidden = false;
+    const ch = new Map(changed().map(c => [c.ref, c]));
+    const lit = new Set(W.term ? G.linesWithTerm(bullets(), W.term) : []);
+    // only the lines the engine can edit get a box (editable:false lines stay plain page)
+    host.innerHTML = bullets().filter(isEditable).map(b => {
+      const c = ch.get(b.ref);
+      const cls = ["rw-line", c ? "is-" + c.kind : "", W.sel === b.ref ? "is-sel" : "",
+                   W.drafts[b.ref] ? "is-over" : "", lit.has(b.ref) ? "is-term" : ""].filter(Boolean).join(" ");
+      const name = G.lineName(b);
+      return `<div class="${cls}" data-ref="${esc(b.ref)}" role="button" tabindex="0" aria-pressed="${W.sel === b.ref}"`
+        + ` aria-label="${esc(name + ". " + b.text)}">`
+        + `<span class="rw-mark" aria-hidden="true"></span>`
+        + b.lines.map(() => `<span class="rw-lbox" aria-hidden="true"></span>`).join("") + `</div>`;
+    }).join("");
+    placeBoxes();
+  }
+
+  function scale() {
+    const img = $("#rwImg");
+    if (!img || !W.layout || !img.clientWidth) return 0;
+    return img.clientWidth / (W.layout.page.w_pt || 612);
+  }
+
+  // Each bullet is one clickable box over its lines (their union); the line boxes inside it are
+  // drawn relative to it, so focus, hover and the change bar sit exactly on the words.
+  function placeBoxes() {
+    const k = scale();
+    if (!k) return;
+    const lay = W.layout, imgW = $("#rwImg").clientWidth;
+    document.querySelectorAll("#rwBoxes .rw-line").forEach(el => {
+      const b = bulletOf(el.dataset.ref);
+      if (!b) return;
+      const px = G.boxesPx(b.lines, lay.page.w_pt, imgW);
+      if (!px.length) return;
+      const pad = 3;
+      const L = Math.min(...px.map(r => r.left)) - pad, Tp = Math.min(...px.map(r => r.top)) - 1;
+      const R = Math.max(...px.map(r => r.left + r.width)) + pad, Bt = Math.max(...px.map(r => r.top + r.height)) + 1;
+      Object.assign(el.style, { left: L + "px", top: Tp + "px", width: (R - L) + "px", height: (Bt - Tp) + "px" });
+      const spans = el.querySelectorAll(".rw-lbox");
+      px.forEach((r, i) => {
+        const sp = spans[i];
+        if (!sp) return;
+        Object.assign(sp.style, { left: (r.left - pad - L) + "px", top: (r.top - 1 - Tp) + "px",
+                                  width: (r.width + 2 * pad) + "px", height: (r.height + 2) + "px" });
+      });
+      const mark = el.querySelector(".rw-mark");
+      if (mark) Object.assign(mark.style, { left: (-11 * k) + "px", top: "1px", height: (Bt - Tp - 2) + "px" });
+    });
+    if (W.ed) placeEditor();
+    if (W.sel && !$("#rwTools").hidden) placeTools();
+  }
+
+  function paintMeter() {
+    const m = $("#rwMeter");
+    if (W.mode !== "edit") { m.hidden = true; return; }
+    m.hidden = false;
+    const r = G.meter((W.layout && W.layout.fill) || {}, overList().length);
+    m.dataset.tone = r.tone;
+    m.innerHTML = (r.tone === "warn" ? ICON.warn : ICON.check) + `<span>${esc(W.saving ? T("ws.updating", "Updating the page") : r.text)}</span>`;
+  }
+
+  /* ------------------------------------------------------------------ Ready view */
+  function keyTerms(st) {
+    const cov = (st && st.coverage) || {};
+    const present = cov.present || [], missing = [...(cov.missing_supported || []), ...(cov.missing || [])];
+    return { present, missing, total: Number(cov.terms) || present.length + missing.length };
+  }
+  function honest(st) {
+    const checks = ((st && st.review) || {}).checks || [];
+    const h = checks.find(c => c.id === "honesty");
+    return !h || h.level === "pass" ? null : h;
+  }
+
+  function paintReady() {
+    const st = W.st || {};
+    const host = $("#rwRight");
+    const fill = (W.layout && W.layout.fill) || {};
+    const free = Number(fill.free_lines) || 0;
+    const onePage = st.one_page !== false;
+    const kt = keyTerms(st);
+    const rew = ((st.changes || {}).reworded || []).length;
+    const wrote = ((st.changes || {}).written || []).length;
+    const h = honest(st);
+    const ready = onePage && !st.blocked_finalize && !h;
+    const row = (ok, head, sub) => `<li class="rw-check${ok ? "" : " is-warn"}">${ok ? ICON.check : ICON.warn}`
+      + `<div><div class="rw-check-h">${esc(head)}</div>${sub ? `<div class="rw-check-s">${esc(sub)}</div>` : ""}</div></li>`;
+    const rows = [];
+    rows.push(row(onePage, onePage ? (free <= 0 ? T("ws.pageFull", "One page, full")
+      : (free === 1 ? T("ws.free1", "One page, 1 line free") : fmt(T("ws.freeN", "One page, {n} lines free"), { n: free })))
+      : T("ws.notOnePage", "More than one page"), ""));
+    if (kt.total) {
+      rows.push(row(true, fmt(T("ws.terms", "{n} of {m} key terms"), { n: kt.present.length, m: kt.total }),
+        kt.missing.length ? fmt(T("ws.missing", "Missing: {list}"), { list: kt.missing.join(", ") }) : T("ws.allTerms", "Every key term is on it")));
+    }
+    if (rew || wrote) {
+      const head = rew ? (rew === 1 ? T("ws.rew1", "1 line reworded") : fmt(T("ws.rewN", "{n} lines reworded"), { n: rew }))
+        : (wrote === 1 ? T("ws.wrote1", "1 line written") : fmt(T("ws.wroteN", "{n} lines written"), { n: wrote }));
+      rows.push(row(!h, head, h ? fmt(T("ws.check", "Check: {list}"), { list: (h.items || []).join(", ") }) : T("ws.fromProfile", "All from your profile")));
+    }
+    host.innerHTML = `<section class="rw-card rw-ready" aria-labelledby="rwReadyH">`
+      + `<h2 class="rw-card-h" id="rwReadyH">${esc(ready ? T("ws.ready", "Ready to send") : T("ws.checkFirst", "Check before you send"))}</h2>`
+      + `<ul class="rw-checks">${rows.join("")}</ul>`
+      + (rew || wrote ? `<button type="button" class="rw-link" id="rwSeeChanged">${esc(T("ws.seeChanged", "See what changed"))}</button>` : "")
+      + `</section>`;
+    $("#rwLeft").innerHTML = "";
+  }
+
+  /* ------------------------------------------------------------------ left rail */
+  const SECTION_LABEL = { experience: "Experience", projects: "Projects", skills: "Skills", education: "Education",
+                          extracurricular: "Activities", interests: "Interests", summary: "Summary" };
+  function sectionLabel(key) {
+    const s = ((W.layout && W.layout.sections) || []).find(x => x.key === key);
+    return (s && s.label) || T("ws.sec." + key, SECTION_LABEL[key] || key);
+  }
+  function choiceFor(org) {
+    const items = ((W.st && W.st.choices) || {}).items || [];
+    return items.find(i => String(i.label || "").trim().toLowerCase() === String(org || "").trim().toLowerCase()) || null;
+  }
+
+  function paintLeft() {
+    const host = $("#rwLeft");
+    const tabs = [["outline", T("ws.outline", "Outline")], ["saved", T("ws.saved", "Saved")], ["versions", T("ws.versions", "Versions")]];
+    host.innerHTML = `<div class="rw-tabs" id="rwTabs" role="tablist" aria-label="${esc(T("ws.leftLabel", "Your resume"))}">`
+      + tabs.map(([k, l]) => `<button type="button" role="tab" class="rw-tab${W.tab === k ? " is-on" : ""}" data-tab="${k}"`
+        + ` aria-selected="${W.tab === k}" aria-controls="rwPane" tabindex="${W.tab === k ? 0 : -1}">${esc(l)}</button>`).join("")
+      + `</div><div class="rw-pane" id="rwPane" role="tabpanel">${W.tab === "outline" ? outlineHTML() : W.tab === "saved" ? savedHTML() : versionsHTML()}</div>`
+      + (W.tab === "outline" ? footHTML() : "");
+    if (W.tab === "versions" && W.sessions === null) loadSessions();
+  }
+
+  function outlineHTML() {
+    const st = W.st || {};
+    const order = (st.template_sections && st.template_sections.length ? st.template_sections : ["experience", "projects", "skills", "education"]);
+    const present = new Set(((W.layout && W.layout.sections) || []).filter(s => s.present).map(s => s.key));
+    const ch = new Map(changed().map(c => [c.ref, c]));
+    const fill = (W.layout && W.layout.fill) || {};
+    const add = G.addLine(fill.free_lines);
+    const selOrg = W.sel ? (bulletOf(W.sel) || {}).org : null;
+    let addShown = false;
+    let html = "";
+    order.forEach(key => {
+      const inSec = bullets().filter(b => b.section === key);
+      if (!inSec.length && present.size && !present.has(key)) return;
+      if (!inSec.length) {
+        html += `<div class="rw-sec rw-sec-plain">${esc(sectionLabel(key))}</div>`;
+        return;
+      }
+      html += `<div class="rw-sec">${esc(sectionLabel(key))}</div>`;
+      const orgs = [];
+      inSec.forEach(b => { if (!orgs.includes(b.org)) orgs.push(b.org); });
+      orgs.forEach((org, oi) => {
+        const rows = inSec.filter(b => b.org === org);
+        const gid = key + ":" + org;
+        const open = !W.closed.has(gid);
+        const c = choiceFor(org);
+        const sw = c ? `<button type="button" class="rw-sw" role="switch" aria-checked="${c.shown ? "true" : "false"}" data-show="${esc(c.id)}"`
+          + ` aria-label="${esc(fmt(T("ws.showOrg", "Show {org} on this resume"), { org }))}"><span class="rw-sw-k"></span></button>` : "";
+        html += `<div class="rw-group${open ? " is-open" : ""}">`
+          + `<div class="rw-group-h"><button type="button" class="rw-fold" data-group="${esc(gid)}" aria-expanded="${open}">`
+          + `${ICON.chev}<span class="rw-org">${esc(org || sectionLabel(key))}</span></button>`
+          + `<span class="rw-count">${esc(rows.length === 1 ? T("ws.lines1", "1 line") : fmt(T("ws.linesN", "{n} lines"), { n: rows.length }))}</span>${sw}</div>`;
+        if (open) {
+          html += `<ul class="rw-rows">` + rows.map(b => {
+            const cc = ch.get(b.ref);
+            const dot = W.drafts[b.ref] ? `<span class="rw-dot is-over" title="${esc(T("ws.overDot", "Over its space"))}"></span>`
+              : cc ? `<span class="rw-dot is-${cc.kind}" title="${esc(cc.why)}"></span>` : "";
+            if (!isEditable(b)) return `<li><span class="rw-row is-fixed" title="${esc(b.text)}"><span class="rw-row-t">${esc(b.text)}</span></span></li>`;
+            return `<li><button type="button" class="rw-row${W.sel === b.ref ? " is-sel" : ""}" data-ref="${esc(b.ref)}" aria-current="${W.sel === b.ref}"`
+              + ` title="${esc(b.text)}"><span class="rw-row-t">${esc(b.text)}</span>${dot}</button></li>`;
+          }).join("") + `</ul>`;
+          // "Add a line" sits under the selected line's group, else the first one: greyed with the
+          // reason while the page is full. Adding a line has no engine route yet, so with room on
+          // the page it is not offered at all (no button that cannot act).
+          const here = selOrg ? org === selOrg : (oi === 0 && !addShown);
+          if (here && !addShown && add.disabled) {
+            addShown = true;
+            html += `<button type="button" class="rw-add" aria-disabled="true" data-why="${esc(add.reason)}"`
+              + ` aria-describedby="rwAddLineWhy">${ICON.plus}<span>${esc(T("ws.addLine", "Add a line"))}</span></button>`
+              + `<span class="rw-sr" id="rwAddLineWhy">${esc(add.reason)}</span>`;
+          }
+        }
+        html += `</div>`;
+      });
+    });
+    html += `<button type="button" class="rw-add rw-add-sec" id="rwAddSec" aria-haspopup="true" aria-expanded="false">${ICON.plus}<span>${esc(T("ws.addSection", "Add a section"))}</span></button>`;
+    return html;
+  }
+
+  function footHTML() {
+    const st = W.st || {};
+    return `<div class="rw-foot">`
+      + (st.template_label ? `<div class="rw-foot-row"><span class="rw-foot-l">${esc(T("ws.template", "Template"))}</span>`
+        + `<span class="rw-foot-v">${esc(st.template_label)}</span><button type="button" class="rw-link" id="rwTplChange">${esc(T("ws.change", "Change"))}</button></div>` : "")
+      + `<div class="rw-foot-row"><span class="rw-foot-l">${esc(T("ws.names", "Names, dates, headings"))}</span>`
+      + `<button type="button" class="rw-link" id="rwOldEditor">${esc(T("ws.edit", "Edit"))}</button></div></div>`;
+  }
+
+  function savedHTML() {
+    const items = (((W.st || {}).choices || {}).items || []).filter(i => !i.shown);
+    if (!items.length) return `<p class="rw-empty">${esc(T("ws.savedEmpty", "Everything you saved for this kind of role is on this resume."))}</p>`;
+    return `<div class="rw-sec">${esc(T("ws.notOn", "Not on this resume"))}</div><ul class="rw-list">` + items.map(i =>
+      `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(i.label)}</div>`
+      + `<div class="rw-item-s">${esc(i.why || (i.kind === "project" ? T("ws.kindProject", "Project") : T("ws.kindRole", "Role")))}</div></div>`
+      + `<button type="button" class="rw-link" data-show-on="${esc(i.id)}">${esc(T("ws.add", "Add"))}</button></li>`).join("") + `</ul>`;
+  }
+
+  function versionsHTML() {
+    if (W.sessions === null) return `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
+    const others = W.sessions.filter(s => !s.live);
+    if (!others.length) return `<p class="rw-empty">${esc(T("ws.noOthers", "Resumes you tailor for other jobs show here."))}</p>`;
+    return `<div class="rw-sec">${esc(T("ws.otherJobs", "Other jobs"))}</div><ul class="rw-list">` + others.slice(0, 30).map(s =>
+      `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(s.role || T("ws.untitled", "Untitled resume"))}</div>`
+      + (s.company ? `<div class="rw-item-s">${esc(s.company)}</div>` : "") + `</div>`
+      + `<button type="button" class="rw-link" data-open-session="${esc(s.id)}">${esc(T("ws.open", "Open"))}</button></li>`).join("") + `</ul>`;
+  }
+
+  async function loadSessions() {
+    try { W.sessions = (await getJSON("/api/sessions")).sessions || []; }
+    catch { W.sessions = []; }
+    if (W.mode === "edit" && W.tab === "versions") paintLeft();
+  }
+
+  /* ------------------------------------------------------------------ right rail */
+  function paintRight() {
+    const st = W.st || {};
+    const host = $("#rwRight");
+    const kt = keyTerms(st);
+    const pct = kt.total ? Math.round(kt.present.length / kt.total * 100) : 0;
+    let html = "";
+    if (kt.total) {
+      html += `<section class="rw-card" aria-labelledby="rwFitH"><div class="rw-card-top"><h2 class="rw-card-h" id="rwFitH">${esc(T("ws.fit", "Fit for this job"))}</h2>`
+        + `<span class="rw-card-n">${esc(fmt(T("ws.terms", "{n} of {m} key terms"), { n: kt.present.length, m: kt.total }))}</span></div>`
+        + `<div class="rw-bar" role="img" aria-label="${esc(pct + "%")}"><span style="width:${pct}%"></span></div>`
+        + `<div class="rw-lbl">${esc(T("ws.onResume", "On your resume"))}</div><div class="rw-chips">`
+        + kt.present.map(t => `<button type="button" class="rw-chip${W.term === t ? " is-on" : ""}" data-term="${esc(t)}" aria-pressed="${W.term === t}">${ICON.tick}${esc(t)}</button>`).join("")
+        + `</div>`;
+      if (kt.missing.length) {
+        html += `<div class="rw-lbl">${esc(T("ws.missingL", "Missing"))}</div><div class="rw-chips">`
+          + kt.missing.map(t => `<button type="button" class="rw-chip is-miss${W.kw && W.kw.term === t ? " is-on" : ""}" data-miss="${esc(t)}">${ICON.plus}${esc(t)}</button>`).join("")
+          + `</div>` + kwCardHTML();
+      }
+      html += `</section>`;
+    }
+    const ch = changed();
+    html += `<section class="rw-card" aria-labelledby="rwChH" id="rwChanged"><div class="rw-card-top"><h2 class="rw-card-h" id="rwChH">${esc(T("ws.changed", "What changed"))}</h2>`
+      + `<span class="rw-card-n">${esc(ch.length === 1 ? T("ws.lines1", "1 line") : fmt(T("ws.linesN", "{n} lines"), { n: ch.length }))}</span></div>`
+      + (ch.length ? `<ul class="rw-changes">` + ch.map(c => `<li class="rw-change"><span class="rw-dot is-${c.kind}" aria-hidden="true"></span>`
+          + `<button type="button" class="rw-change-t" data-ref="${esc(c.ref)}"><span class="rw-change-h">${esc(G.lineName(c))}</span><span class="rw-change-s">${esc(c.why)}</span></button>`
+          + (c.before ? `<button type="button" class="rw-link" data-undo="${esc(c.ref)}">${esc(T("ws.undo", "Undo"))}</button>` : "") + `</li>`).join("") + `</ul>`
+        : `<p class="rw-empty">${esc(T("ws.noChanges", "Your lines are as you wrote them."))}</p>`)
+      + `</section>`;
+    const gaps = ((((st.review || {}).checks) || []).find(c => c.id === "gaps") || {}).items || [];
+    const asks = ((st.coverage || {}).requirements) || [];
+    const all = [...gaps, ...asks.filter(a => !gaps.includes(a))];
+    if (all.length) {
+      const open = !!W.gapsOpen;
+      html += `<section class="rw-card rw-gaps"><button type="button" class="rw-gaps-h" id="rwGapsBtn" aria-expanded="${open}" aria-controls="rwGapsBody">`
+        + `${ICON.chev}<span class="rw-card-h">${esc(T("ws.gaps", "Gaps to consider"))}</span><span class="rw-card-n">${all.length}</span></button>`
+        + `<div id="rwGapsBody"${open ? "" : " hidden"}>`
+        + (gaps.length ? `<p class="rw-gaps-p">${esc(T("ws.gapsWhy", "The job asks for these and your profile does not show them. Add them only if they are true."))}</p>`
+          + `<ul class="rw-gaps-l">${gaps.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : "")
+        + (asks.length ? `<div class="rw-lbl">${esc(T("ws.jobAsks", "The job asks for"))}</div><ul class="rw-gaps-l">${asks.map(g => `<li>${esc(g)}</li>`).join("")}</ul>` : "")
+        + `</div></section>`;
+    }
+    host.innerHTML = html;
+  }
+
+  function kwCardHTML() {
+    const k = W.kw;
+    if (!k) return "";
+    if (k.busy) return `<div class="rw-kw" role="status">${esc(T("ws.kwWorking", "Looking through your profile"))}</div>`;
+    if (k.error) return `<div class="rw-kw" role="status"><p class="rw-kw-n">${esc(k.error)}</p><div class="rw-kw-a"><button type="button" class="rw-link" data-kw="close">${esc(T("ws.notNow", "Not now"))}</button></div></div>`;
+    const p = k.p || {};
+    if (p.ok && p.supported) {
+      const ev = p.evidence || {};
+      return `<div class="rw-kw"><p class="rw-kw-d">${esc(p.draft || "")}</p>`
+        + `<p class="rw-kw-n">${esc(fmt(T("ws.kwFrom", "From your profile: {label}."), { label: ev.label || p.label || "" }))}</p>`
+        + `<div class="rw-kw-a"><button type="button" class="btn btn-ghost btn-sm" data-kw="apply">${esc(T("ws.kwAdd", "Add it"))}</button>`
+        + `<button type="button" class="rw-link" data-kw="close">${esc(T("ws.notNow", "Not now"))}</button></div></div>`;
+    }
+    return `<div class="rw-kw"><p class="rw-kw-n">${esc(fmt(T("ws.kwSkill", "{term} is not in your profile yet. Add it to your Skills line?"), { term: k.term }))}</p>`
+      + `<div class="rw-kw-a"><button type="button" class="btn btn-ghost btn-sm" data-kw="add">${esc(T("ws.kwAdd", "Add it"))}</button>`
+      + `<button type="button" class="rw-link" data-kw="close">${esc(T("ws.notNow", "Not now"))}</button></div></div>`;
+  }
+
+  /* ------------------------------------------------------------------ selecting a line */
+  function select(ref, { scroll = true, from = "" } = {}) {
+    if (W.ed && W.ed.ref !== ref) closeEditor(true);
+    if (ref && !isEditable(bulletOf(ref))) return;
+    W.sel = ref;
+    const b = bulletOf(ref);
+    // its group opens, so the outline always shows the selected line
+    if (b) W.closed.delete(b.section + ":" + b.org);
+    paintBoxes();
+    if (W.mode === "edit") paintLeft();
+    if (!b) { hideTools(); return; }
+    showTools();
+    if (scroll && from !== "page") {
+      const el = $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"] .rw-lbox`);
+      el && el.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
+    const row = $(`#rwLeft .rw-row[data-ref="${cssEsc(ref)}"]`);
+    if (row && from !== "outline") row.scrollIntoView({ block: "nearest" });
+  }
+  const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"'));
+
+  function showTools() {
+    const b = bulletOf(W.sel);
+    if (!b) return;
+    const c = changed().find(x => x.ref === b.ref);
+    const t = $("#rwTools");
+    t.innerHTML = `<div class="rw-tools-row" role="toolbar" aria-label="${esc(G.lineName(b))}">`
+      + `<button type="button" class="rw-tool" data-act="edit">${ICON.pen}<span>${esc(T("ws.edit", "Edit"))}</span></button>`
+      + (c && c.before ? `<button type="button" class="rw-tool" data-act="original">${ICON.undo}<span>${esc(T("ws.original", "Original"))}</span></button>` : "")
+      + `</div>`
+      + (c && c.before ? `<div class="rw-tools-before"><span>${esc(T("ws.before", "Before:"))}</span> <s>${esc(c.before)}</s></div>` : "");
+    t.hidden = false;
+    placeTools();
+  }
+  function hideTools() { const t = $("#rwTools"); if (t) { t.hidden = true; t.innerHTML = ""; } }
+  function placeTools() {
+    const b = bulletOf(W.sel), t = $("#rwTools");
+    const k = scale();
+    if (!b || !k || t.hidden) return;
+    const px = G.boxesPx(b.lines, W.layout.page.w_pt, $("#rwImg").clientWidth);
+    const pageW = $("#rwImg").clientWidth;
+    const top = px[0].top, bot = px[px.length - 1].top + px[px.length - 1].height;
+    t.style.left = Math.max(8, Math.min(px[0].left - 8, pageW - t.offsetWidth - 8)) + "px";
+    // above the line when there is room on the page, else under it
+    const above = top - t.offsetHeight - 8;
+    t.style.top = (above > 8 ? above : bot + 8) + "px";
+  }
+
+  /* ------------------------------------------------------------------ the edit box */
+  function caretOf(el) {
+    const s = window.getSelection();
+    if (!s || !s.rangeCount || !el.contains(s.anchorNode)) return (el.textContent || "").length;
+    const r = s.getRangeAt(0).cloneRange();
+    r.selectNodeContents(el);
+    r.setEnd(s.anchorNode, s.anchorOffset);
+    return r.toString().length;
+  }
+  function setCaret(el, n) {
+    const s = window.getSelection();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let left = Math.max(0, n), node = walk.nextNode(), last = null;
+    while (node) {
+      if (left <= node.length) { const r = document.createRange(); r.setStart(node, left); r.collapse(true); s.removeAllRanges(); s.addRange(r); return; }
+      left -= node.length; last = node; node = walk.nextNode();
+    }
+    const r = document.createRange();
+    if (last) r.setStart(last, last.length); else r.setStart(el, 0);
+    r.collapse(true); s.removeAllRanges(); s.addRange(r);
+  }
+  const plain = (el) => (el.textContent || "").replace(/[\r\n]+/g, " ");
+
+  // The box's text, with the words past the fit marked when the line is over.
+  function setEditorText(text, fitAt, caret) {
+    const box = $("#rwEditor");
+    if (fitAt == null || fitAt >= text.length) box.textContent = text;
+    else {
+      const o = G.overflow(text, fitAt);
+      box.innerHTML = esc(o.fit) + `<mark class="rw-overmark">${esc(o.over)}</mark>`;
+    }
+    if (caret != null) setCaret(box, caret);
+  }
+
+  function openEditor(ref) {
+    const b = bulletOf(ref);
+    if (!b) return;
+    hideTools();
+    W.sel = ref;
+    const d = W.drafts[ref];
+    const text = d ? d.text : b.text;
+    W.ed = { ref, saved: b.text, anchor: { text, caret: text.length }, kind: "" };
+    const box = $("#rwEditor");
+    box.hidden = false;
+    box.setAttribute("aria-label", fmt(T("ws.editing", "Editing {line}"), { line: G.lineName(b) }));
+    setEditorText(text, d ? d.fit : null, null);
+    placeEditor();
+    box.focus();
+    setCaret(box, text.length);
+    paintBoxes();
+    paintFix();
+  }
+
+  function placeEditor() {
+    const b = W.ed && bulletOf(W.ed.ref);
+    const k = scale();
+    if (!b || !k) return;
+    const box = $("#rwEditor");
+    const lay = W.layout;
+    const px = G.boxesPx(b.lines, lay.page.w_pt, $("#rwImg").clientWidth);
+    // the bullet column: from this bullet's left edge to the right edge the page's lines reach
+    // (the engine's geometry when it gives it: the bullet's text width and the line pitch; else
+    // measured from the boxes)
+    const geo = lay.geometry || {};
+    const right = geo.item_width_pt ? px[0].left + geo.item_width_pt * k
+      : Math.max(...bullets().map(x => Math.max(...x.lines.map(l => l[0] + l[2])))) * k;
+    const pitch = geo.baselineskip_pt || (b.lines.length > 1 ? (b.lines[1][1] - b.lines[0][1]) : b.lines[0][3] * 1.25);
+    const lh = pitch * k;
+    box.style.left = (px[0].left - 6) + "px";
+    box.style.top = (px[0].top - 4) + "px";
+    box.style.width = (right - px[0].left + 12) + "px";
+    box.style.fontSize = (pitch * 0.8 * k) + "px";
+    box.style.lineHeight = lh + "px";
+    box.style.minHeight = (px[px.length - 1].top + px[px.length - 1].height - px[0].top + 8) + "px";
+    placeFix();
+  }
+
+  function closeEditor(commitIt) {
+    if (!W.ed) return;
+    const ed = W.ed;
+    const box = $("#rwEditor");
+    if (commitIt) commit(ed.ref, plain(box));
+    W.ed = null;
+    box.hidden = true; box.textContent = "";
+    hidePop();
+    paintFix();
+    paintBoxes();
+  }
+
+  async function fitCheck(ref, text) {
+    try { return await postJSON("/api/session/fit", { ref, text }); }
+    catch (e) { return { ok: false, error: e.message }; }
+  }
+
+  // Every change in the box: typing is checked and undone past the end of the line's space; a
+  // paste or a delete is kept, and marked when it does not fit.
+  async function onEditorInput(kind) {
+    if (!W.ed) return;
+    const box = $("#rwEditor");
+    const ref = W.ed.ref;
+    const text = plain(box), caret = caretOf(box);
+    if (kind === "paste" || kind === "delete") W.ed.anchor = { text, caret };
+    const k = seq.next();
+    let r = await fitCheck(ref, text);
+    // a busy or warming engine: ask again, briefly, so a slip is never let through by a hiccup
+    for (let i = 0; i < 3 && (!r || r.ok === false) && seq.isLatest(k); i++) {
+      await new Promise(res => setTimeout(res, 120 * (i + 1)));
+      if (seq.isLatest(k)) r = await fitCheck(ref, text);
+    }
+    if (!seq.isLatest(k) || !W.ed || W.ed.ref !== ref) return;
+    if (!r || r.ok === false) return;           // the engine could not say: the save is the gate
+    const act = G.decide(kind, !!r.fits);
+    if (act === "accept") {
+      W.ed.anchor = { text, caret };
+      if (W.drafts[ref]) { delete W.drafts[ref]; setEditorText(text, null, caretOf(box)); }
+      hidePop();
+    } else if (act === "revert") {
+      let a = W.ed.anchor;
+      // typed fast at the end of the line, past answers that came back too late: keep what fit
+      // (the engine's longest fitting prefix), not just the last text it saw
+      const n = Number(r.fit_chars) || 0;
+      if (caret >= text.length && text.startsWith(a.text) && n > a.text.length) {
+        const keep = text.slice(0, n).replace(/\s+$/, "");
+        a = { text: keep, caret: keep.length };
+        W.ed.anchor = a;
+      }
+      const d = W.drafts[ref];
+      setEditorText(a.text, d ? d.fit : null, a.caret);
+      pop(T("ws.lineFull", "Line full. Shorten something to add more."));
+    } else {
+      const o = G.overflow(text, r.fit_chars);
+      W.drafts[ref] = { text, fit: o.at, words: Math.max(1, o.words) };
+      setEditorText(text, o.at, caret);
+      hidePop();
+    }
+    paintFix(); paintApply(); paintMeter(); markOutline();
+  }
+
+  function markOutline() {
+    document.querySelectorAll("#rwBoxes .rw-line").forEach(el => el.classList.toggle("is-over", !!W.drafts[el.dataset.ref]));
+  }
+
+  // The fix bar under a line that is over: "Over by N words" and "Cut the marked words". (The
+  // mockup's "Shorten to fit" needs an engine route that shortens one line; there is none yet.)
+  function paintFix() {
+    const bar = $("#rwFix");
+    const d = W.ed && W.drafts[W.ed.ref];
+    if (!d) { bar.hidden = true; bar.innerHTML = ""; return; }
+    bar.innerHTML = `<span class="rw-fix-n" role="status">${ICON.warn}${esc(G.overLabel(d.words))}</span>`
+      + `<button type="button" class="rw-tool" data-fix="cut">${esc(T("ws.cut", "Cut the marked words"))}</button>`;
+    bar.hidden = false;
+    placeFix();
+  }
+  function placeFix() {
+    const bar = $("#rwFix"), box = $("#rwEditor");
+    if (bar.hidden || box.hidden) return;
+    bar.style.left = box.style.left;
+    bar.style.top = (box.offsetTop + box.offsetHeight + 6) + "px";
+  }
+
+  async function cutMarked() {
+    if (!W.ed) return;
+    const ref = W.ed.ref, d = W.drafts[ref];
+    if (!d) return;
+    const text = G.cutToFit(d.text, d.fit);
+    const r = await fitCheck(ref, text);
+    if (r && r.ok !== false && !r.fits) {        // the cut still does not fit: mark again
+      const o = G.overflow(text, r.fit_chars);
+      W.drafts[ref] = { text, fit: o.at, words: Math.max(1, o.words) };
+      setEditorText(text, o.at, text.length);
+    } else {
+      delete W.drafts[ref];
+      W.ed.anchor = { text, caret: text.length };
+      setEditorText(text, null, text.length);
+    }
+    $("#rwEditor").focus();
+    setCaret($("#rwEditor"), text.length);
+    paintFix(); paintApply(); paintMeter(); markOutline();
+  }
+
+  // Saved only when it fits: POST /api/session/bullet (still the final gate), then the new picture.
+  async function commit(ref, text) {
+    const b = bulletOf(ref);
+    if (!b) return;
+    text = String(text || "").replace(/\s+/g, " ").trim();
+    if (W.drafts[ref]) { W.drafts[ref].text = text; paint(); return; }   // over: kept, not saved
+    if (!text || text === b.text) return;
+    await save(ref, text);
+  }
+
+  async function save(ref, text) {
+    W.saving = true; paintMeter();
+    let st = null;
+    try { st = await B().api("/api/session/bullet", { ref, text }); }
+    catch (e) { toast(e.message || T("ws.saveFail", "That change was not saved. Try again.")); }
+    W.saving = false;
+    if (!st) { paintMeter(); return false; }
+    if (st.edit_ok === false) {
+      // the final gate refused (in the engine's "pdf" checker mode /fit cannot say, so this is
+      // where a too-long line stops): the page keeps the last good text, and the engine's
+      // message names the line and its limit
+      delete W.drafts[ref];
+      if (st.layout && st.layout.page) W.layout = st.layout;
+      paint();
+      if (W.sel) showTools();
+      pop(st.edit_error || T("ws.notKept", "That change was not kept."), true);
+      return false;
+    }
+    W.problems = [];
+    W.st = st;
+    if (B().syncState) B().syncState(st);
+    if (st.layout && st.layout.page) W.layout = st.layout; else await loadLayout();
+    paint();
+    if (W.sel) showTools();
+    return true;
+  }
+
+  /* ------------------------------------------------------------------ notes */
+  let popTimer = 0;
+  function pop(text, long) {
+    const p = $("#rwPop");
+    p.innerHTML = ICON.warn + `<span>${esc(text)}</span>`;
+    p.hidden = false;
+    const box = $("#rwEditor");
+    if (!box.hidden) {
+      p.style.top = (box.offsetTop + box.offsetHeight + 6 + ($("#rwFix").hidden ? 0 : $("#rwFix").offsetHeight + 6)) + "px";
+      p.style.left = "";
+      p.style.right = Math.max(8, box.parentElement.clientWidth - (box.offsetLeft + box.offsetWidth)) + "px";
+    } else if (W.sel) {
+      const b = bulletOf(W.sel), k = scale();
+      if (b && k) { const r = G.boxesPx(b.lines, W.layout.page.w_pt, $("#rwImg").clientWidth); p.style.top = (r[r.length - 1].top + r[r.length - 1].height + 8) + "px"; p.style.left = r[0].left + "px"; p.style.right = ""; }
+    }
+    clearTimeout(popTimer);
+    popTimer = setTimeout(hidePop, long ? 6000 : 3200);
+  }
+  function hidePop() { clearTimeout(popTimer); const p = $("#rwPop"); if (p) p.hidden = true; }
+  const toast = (m) => (B().toast ? B().toast(m) : null);
+
+  // A disabled control says why on hover AND on focus.
+  function tipShow(el) {
+    const why = el && el.getAttribute("aria-disabled") === "true" ? el.dataset.why : "";
+    const tip = $("#rwTip");
+    if (!why) { tip.hidden = true; return; }
+    tip.textContent = why;
+    tip.hidden = false;
+    const r = el.getBoundingClientRect(), host = view().getBoundingClientRect();
+    const left = Math.min(r.left - host.left, host.width - tip.offsetWidth - 12);
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = (r.bottom - host.top + 8) + "px";
+  }
+  function tipHide() { const t = $("#rwTip"); if (t) t.hidden = true; }
+
+  /* ------------------------------------------------------------------ Apply */
+  async function onApply() {
+    const btn = $("#rwApply");
+    if (B().applyBusy && B().applyBusy()) return;
+    if (W.ed) closeEditor(true);
+    let gate = G.applyGate(overList(), W.problems);
+    if (gate.blocked && overList().length) {
+      applyWhy(gate.reasons);
+      const first = overList()[0];
+      if (W.mode !== "edit") setMode("edit");
+      select(first.ref);
+      openEditor(first.ref);                    // straight to the line, its fix bar under it
+      return;
+    }
+    let chk = null;
+    try { chk = await getJSON("/api/session/apply_check"); }
+    catch (e) { chk = e.noRoute ? { ok: true, problems: [] } : null; }
+    if (!chk) { applyWhy([T("ws.checkFail", "Could not check the page. Try Apply again.")]); return; }
+    W.problems = (chk.problems || []).filter(p => p && (p.label || p.issue));
+    paintApply();
+    gate = G.applyGate(overList(), W.problems);
+    if (gate.blocked) { applyWhy(gate.reasons); return; }
+    btn.blur();
+    await B().apply();
+    // Apply asked for the application's link: that question is in the chat
+    if (B().applyAsked && B().applyAsked()) B().openChat && B().openChat("");
+  }
+  function applyWhy(reasons) {
+    const box = $("#rwApplyWhy");
+    box.innerHTML = `<ul>${reasons.map(r => `<li>${esc(r)}</li>`).join("")}</ul>`;
+    box.hidden = false;
+    clearTimeout(applyWhy.t);
+    applyWhy.t = setTimeout(() => { box.hidden = true; }, 7000);
+  }
+
+  /* ------------------------------------------------------------------ Add a section */
+  function toggleSectionMenu(force) {
+    const menu = $("#rwSecMenu"), btn = $("#rwAddSec");
+    const open = force != null ? force : menu.hidden;
+    if (!open) { menu.hidden = true; btn && btn.setAttribute("aria-expanded", "false"); return; }
+    const fill = (W.layout && W.layout.fill) || {};
+    const items = G.sectionMenu(W.layout.sections || [], fill.free_lines);
+    menu.innerHTML = `<div class="rw-lbl">${esc(T("ws.addSection", "Add a section"))}</div>`
+      + (items.length ? items.map(it => `<button type="button" class="rw-secitem" data-sec="${esc(it.key)}" aria-disabled="${it.disabled}"`
+          + (it.disabled ? ` aria-describedby="rwSecWhy-${esc(it.key)}"` : "") + `>${ICON.plus}<span class="rw-secitem-t">`
+          + `<span class="rw-secitem-h">${esc(it.label)}</span>`
+          + (it.reason ? `<span class="rw-secitem-s" id="rwSecWhy-${esc(it.key)}">${esc(it.reason)}`
+            + (it.templates.length ? ` ${esc(fmt(T("ws.templatesThatDo", "Templates that do: {list}."), { list: it.templates.join(", ") }))}` : "") + `</span>`
+            : `<span class="rw-secitem-s">${esc(T("ws.tellOrb", "Tell the Orb what to put in it."))}</span>`)
+          + `</span></button>`).join("")
+        : `<p class="rw-empty">${esc(T("ws.allSections", "Every section this template has is on your resume."))}</p>`);
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    const r = btn.getBoundingClientRect(), host = view().getBoundingClientRect();
+    menu.style.left = (r.right - host.left + 12) + "px";
+    menu.style.top = Math.max(70, Math.min(r.top - host.top - menu.offsetHeight + r.height, host.height - menu.offsetHeight - 12)) + "px";
+    const first = menu.querySelector(".rw-secitem");
+    first && first.focus();
+  }
+
+  /* ------------------------------------------------------------------ keyword card */
+  async function kwOpen(term) {
+    if (W.kw && W.kw.term === term && !W.kw.busy) { W.kw = null; paintRight(); return; }
+    W.kw = { term, busy: true };
+    paintRight();
+    let p = null;
+    try { p = await B().api("/api/cv/live/keyword/preview", { term }); }
+    catch (e) { W.kw = { term, error: e.message || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    if (!W.kw || W.kw.term !== term) return;
+    if (p && p.supported && p.ok === false) { W.kw = { term, error: p.reason || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    W.kw = { term, p };
+    paintRight();
+  }
+  async function kwDo(how) {
+    const k = W.kw;
+    if (!k) return;
+    if (how === "close") { W.kw = null; paintRight(); return; }
+    W.kw = { term: k.term, busy: true };
+    paintRight();
+    let st = null;
+    try {
+      st = how === "apply" ? await B().api("/api/cv/live/keyword/apply", { term: k.term, draft: k.p.draft })
+        : await B().api("/api/cv/live/keyword/add", { term: k.term });
+    } catch (e) { W.kw = { term: k.term, error: e.message || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    if (st && st.ok === false) { W.kw = { term: k.term, error: st.reason || T("ws.kwFail", "Could not add this keyword.") }; paintRight(); return; }
+    W.kw = null;
+    if (B().applyState) B().applyState(st);      // the chat says what the build did; onState repaints here
+  }
+
+  /* ------------------------------------------------------------------ app.js's hooks */
+  // applyState asks first: does this state land on the Ready view (so the side panel stays shut)?
+  function takesOver(st, agentOn) {
+    if (W.available !== true || !st || !st.pdf || agentOn || st.expired) return false;
+    if (!(st.phase === "review" || st.phase === "done")) return false;
+    if (window.Panel && Panel.applyOn && Panel.applyOn()) return false;
+    if (isOn()) return true;                    // already here: refreshed in place
+    // The finished tailoring (and a template switch) lands on the clean page; the chat's later
+    // rebuilds keep the chat where it is.
+    return !!(st.build && (st.build.kind === "draft" || st.build.kind === "template") && st.pdf !== W.landed);
+  }
+
+  async function onState(st, took) {
+    if (!st) return;
+    if (st.pdf || st.preview) W.st = Object.assign({}, W.st || {}, st);
+    if (!took) return;
+    if (isOn()) {
+      if (await loadLayout()) paint();
+      return;
+    }
+    W.landed = st.pdf;
+    W.drafts = {}; W.problems = []; W.sel = null; W.term = null; W.kw = null; W.sessions = null;
+    await open("ready");
+  }
+
+  /* ------------------------------------------------------------------ events */
+  function wire() {
+    const v = view();
+    if (!v || v.dataset.wired) return;
+    v.dataset.wired = "1";
+    $("#rwBack").addEventListener("click", () => { closeEditor(true); B().showView && B().showView("builder"); });
+    $("#rwEdit").addEventListener("click", () => setMode(W.mode === "edit" ? "ready" : "edit"));
+    $("#rwApply").addEventListener("click", onApply);
+    v.addEventListener("click", (e) => {
+      const t = e.target;
+      // a disabled control explains itself, never acts
+      const dis = t.closest('[aria-disabled="true"]');
+      if (dis && v.contains(dis)) { e.preventDefault(); tipShow(dis); if (dis.id === "rwApply") onApply(); return; }
+      if (t.closest("#rwSeeChanged")) { setMode("edit"); setTimeout(() => $("#rwChanged")?.scrollIntoView({ block: "start", behavior: "smooth" }), 50); return; }
+      const tab = t.closest(".rw-tab");
+      if (tab) { W.tab = tab.dataset.tab; paintLeft(); $(`#rwTabs .rw-tab[data-tab="${W.tab}"]`)?.focus(); return; }
+      const fold = t.closest(".rw-fold");
+      if (fold) { const g = fold.dataset.group; if (W.closed.has(g)) W.closed.delete(g); else W.closed.add(g); paintLeft(); $(`#rwLeft .rw-fold[data-group="${cssEsc(g)}"]`)?.focus(); return; }
+      const sw = t.closest(".rw-sw");
+      if (sw) { showRole(sw.dataset.show, sw.getAttribute("aria-checked") !== "true", sw); return; }
+      const on = t.closest("[data-show-on]");
+      if (on) { showRole(on.dataset.showOn, true, on); return; }
+      const sess = t.closest("[data-open-session]");
+      if (sess) { B().openSession && B().openSession(sess.dataset.openSession); return; }
+      const row = t.closest(".rw-row, .rw-change-t");
+      if (row) { if (W.mode !== "edit") setMode("edit"); select(row.dataset.ref, { from: row.classList.contains("rw-row") ? "outline" : "" }); return; }
+      const line = t.closest("#rwBoxes .rw-line");
+      if (line) { select(line.dataset.ref, { from: "page" }); return; }
+      const tool = t.closest("#rwTools [data-act]");
+      if (tool) { toolAct(tool.dataset.act); return; }
+      const fix = t.closest("[data-fix]");
+      if (fix) { e.preventDefault(); if (fix.dataset.fix === "cut") cutMarked(); return; }
+      const undo = t.closest("[data-undo]");
+      if (undo) { original(undo.dataset.undo); return; }
+      const chip = t.closest("[data-term]");
+      if (chip) { W.term = W.term === chip.dataset.term ? null : chip.dataset.term; paintRight(); paintBoxes(); litScroll(); return; }
+      const miss = t.closest("[data-miss]");
+      if (miss) { kwOpen(miss.dataset.miss); return; }
+      const kw = t.closest("[data-kw]");
+      if (kw) { kwDo(kw.dataset.kw); return; }
+      if (t.closest("#rwGapsBtn")) { W.gapsOpen = !W.gapsOpen; paintRight(); $("#rwGapsBtn")?.focus(); return; }
+      if (t.closest("#rwAddSec")) { toggleSectionMenu(); return; }
+      const sec = t.closest(".rw-secitem");
+      if (sec) { toggleSectionMenu(false); const s = (W.layout.sections || []).find(x => x.key === sec.dataset.sec); B().openChat && B().openChat(fmt(T("ws.addSecDraft", "Add a {label} section to my resume: "), { label: s ? s.label : sec.dataset.sec })); return; }
+      if (t.closest("#rwTplChange")) { B().changeTemplate && B().changeTemplate(); return; }
+      if (t.closest("#rwOldEditor")) { closeEditor(true); B().openOldEditor && B().openOldEditor(); return; }
+      // a click on the page outside a line, or anywhere else, puts the line down
+      if (!t.closest("#rwTools, #rwEditor, #rwFix, #rwSecMenu, #rwPop")) {
+        if (W.ed) closeEditor(true);
+        if (t.closest("#rwStage") && W.sel) { W.sel = null; hideTools(); paintBoxes(); paintLeft(); }
+      }
+      if (!t.closest("#rwSecMenu, #rwAddSec")) toggleSectionMenu(false);
+    });
+    v.addEventListener("keydown", (e) => {
+      if (e.target.closest && e.target.closest("#rwEditor")) return;
+      const line = e.target.closest && e.target.closest("#rwBoxes .rw-line");
+      if (line && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); select(line.dataset.ref, { from: "page" }); $("#rwTools .rw-tool")?.focus(); return; }
+      if (e.target.closest && e.target.closest("#rwTabs") && (e.key === "ArrowRight" || e.key === "ArrowLeft")) {
+        const tabs = ["outline", "saved", "versions"], i = tabs.indexOf(W.tab);
+        W.tab = tabs[(i + (e.key === "ArrowRight" ? 1 : 2)) % 3]; paintLeft(); $(`#rwTabs .rw-tab[data-tab="${W.tab}"]`)?.focus(); return;
+      }
+      if (e.key === "Escape") {
+        if (!$("#rwSecMenu").hidden) { toggleSectionMenu(false); $("#rwAddSec")?.focus(); return; }
+        if (!$("#rwTools").hidden) { const r = W.sel; hideTools(); $(`#rwBoxes .rw-line[data-ref="${cssEsc(r)}"]`)?.focus(); }
+      }
+    });
+    // disabled controls explain on hover and on focus
+    v.addEventListener("mouseover", (e) => { const d = e.target.closest && e.target.closest('[aria-disabled="true"][data-why]'); if (d) tipShow(d); });
+    v.addEventListener("mouseout", (e) => { const d = e.target.closest && e.target.closest('[aria-disabled="true"][data-why]'); if (d && !d.contains(e.relatedTarget)) tipHide(); });
+    v.addEventListener("focusin", (e) => { const d = e.target.closest && e.target.closest('[aria-disabled="true"][data-why]'); if (d) tipShow(d); else tipHide(); });
+
+    const box = $("#rwEditor");
+    box.addEventListener("input", (e) => {
+      if (e.isComposing) return;                  // IME: checked on compositionend
+      onEditorInput(G.inputKind(e.inputType));
+    });
+    box.addEventListener("compositionend", () => onEditorInput("type"));
+    // Leaving the box (Tab, a click elsewhere) puts the line down; the window losing focus does not.
+    box.addEventListener("focusout", () => setTimeout(() => {
+      if (!W.ed || !document.hasFocus()) return;
+      const a = document.activeElement;
+      if (a === box || (a && a.closest && a.closest("#rwFix"))) return;
+      closeEditor(true);
+    }, 0));
+    // the fix bar's buttons keep the caret in the box
+    $("#rwFix").addEventListener("mousedown", (e) => e.preventDefault());
+    $("#rwTools").addEventListener("mousedown", (e) => { if (W.ed) e.preventDefault(); });
+    box.addEventListener("keydown", (e) => {
+      if (e.isComposing) return;
+      if (e.key === "Enter") { e.preventDefault(); const ref = W.ed && W.ed.ref; closeEditor(true); if (ref) $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"]`)?.focus(); }
+      else if (e.key === "Escape") {
+        e.preventDefault();
+        const ref = W.ed && W.ed.ref;
+        if (ref) delete W.drafts[ref];             // Escape puts the line back as it was
+        closeEditor(false);
+        paintApply(); paintMeter();
+        if (ref) $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"]`)?.focus();
+      }
+    });
+    new ResizeObserver(() => { placeBoxes(); if (W.layout && $("#rwImg").dataset.src !== pngUrl()) paintPage(); }).observe($("#rwStage"));
+  }
+
+  function litScroll() {
+    if (!W.term) return;
+    const first = $("#rwBoxes .rw-line.is-term .rw-lbox");
+    first && first.scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  function toolAct(act) {
+    if (act === "edit") openEditor(W.sel);
+    else if (act === "original") original(W.sel);
+  }
+
+  // Original: the line as it was before tailoring, through the same gate as any edit.
+  async function original(ref) {
+    const c = changed().find(x => x.ref === ref);
+    if (!c || !c.before) return;
+    const r = await fitCheck(ref, c.before);
+    if (r && r.ok !== false && !r.fits) {
+      W.sel = ref; paintBoxes();
+      pop(T("ws.origNoFit", "Your original words are longer than this line's space now. Shorten something first."), true);
+      return;
+    }
+    delete W.drafts[ref];
+    await save(ref, c.before);
+  }
+
+  async function showRole(id, show, btn) {
+    if (!id) return;
+    if (btn) btn.setAttribute("aria-busy", "true");
+    let st = null;
+    try { st = await B().api("/api/session/shown", { id, show }); }
+    catch (e) { toast(e.message); }
+    if (btn) btn.removeAttribute("aria-busy");
+    if (!st) return;
+    W.st = Object.assign({}, W.st || {}, st);
+    if (B().syncState) B().syncState(st);
+    if (st.choice_error) toast(st.choice_error);
+    if (await loadLayout()) paint();
+  }
+
+  const ICON = {
+    check: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    tick: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.5l2.5 2.5L12 5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    warn: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5l6 11H2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.5v3.2M8 11.6v.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    plus: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
+    chev: `<svg class="rw-ic rw-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    pen: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+    undo: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 6.5H10a3 3 0 0 1 0 6H7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 4l-2.5 2.5L7.5 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  };
+
+  window.SJWorkspace = {
+    detect, takesOver, onState, open,
+    get available() { return W.available === true; },
+    // for tests and the e2e: what the workspace holds now
+    /** Re-read the page map and repaint (after a change made outside the workspace). */
+    refresh: async () => { if (await loadLayout()) paint(); },
+    _state: () => ({ mode: W.mode, sel: W.sel, drafts: JSON.parse(JSON.stringify(W.drafts)), problems: W.problems.slice(), editing: W.ed ? W.ed.ref : null }),
+  };
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { wire(); detect(); });
+  else { wire(); detect(); }
+})();

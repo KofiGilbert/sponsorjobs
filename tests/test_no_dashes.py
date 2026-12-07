@@ -34,7 +34,8 @@ HTML_DASH = re.compile(r"&(mdash|ndash|#8211|#8212|#x201[34]);", re.I)
 
 # Files whose STRINGS reach the person, via the UI or via a prompt.
 PY_FILES = ["ui/session.py", "ui/app.py", "llm/base.py", "llm/anthropic_client.py"]
-WEB_FILES = ["ui/static/app.js", "ui/templates/index.html"]
+WEB_FILES = ["ui/static/app.js", "ui/templates/index.html",
+             "ui/static/resume_workspace.js", "ui/static/resume_guard.js"]   # the resume workspace
 WEB_FILES += [str(p) for p in sorted(Path("ui/static/locales").glob("*.json"))]   # translated copy too
 
 # The OTHER modules whose string literals reach the person: Telegram messages (notify/),
