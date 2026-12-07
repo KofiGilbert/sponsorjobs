@@ -8841,9 +8841,9 @@ class WebIntake:
         # The model is told up front which of the job's words the person's material never shows,
         # so it does not spend its tries on drafts the check below would refuse.
         avoid = self._unbacked_job_words(src, None)
-        jd_for_model = self.jd + (("\n\nDo not use these words in the line: the person's own "
-                                   "material does not show them: " + ", ".join(avoid) + ".")
-                                  if avoid else "")
+        # First, not last: the model reads only the start of the job text (1,500 characters).
+        jd_for_model = (("Do not use these words in the line, the person's own material does "
+                         "not show them: " + ", ".join(avoid) + ".\n\n") if avoid else "") + self.jd
         why = "same"
         failed: list[str] = []     # what the last refused draft tripped (for the log and tests)
         for _ in range(self._LINE_TRIES):
