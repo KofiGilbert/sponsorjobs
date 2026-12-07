@@ -199,7 +199,7 @@ function e(tag, cls, kids, extra) {
     msgs: [{ k: "m1", role: "user", text: "Make it shorter", btns: [] },
            { k: "m2", role: "agent", text: "Done. Your resume is one page.", btns: [{ i: 0, label: "Apply", primary: true }] }],
     chips: [{ id: "pause", label: "Pause" }, { id: "why", label: "Why did you skip that?" }], busy: false,
-    labels: { name: "Assistant", full: "Open full chat", close: "Close", ask: "Ask anything", send: "Send" } }, over || {});
+    labels: { name: "Assistant", close: "Close", ask: "Ask anything", send: "Send" } }, over || {});
   const base0 = { state: "idle", labels: {}, place: { side: "right", vert: "up" } };
   await push(Object.assign({}, base0, { chat: { open: false } }));
   await events();
@@ -261,18 +261,29 @@ function e(tag, cls, kids, extra) {
     eq(await events(), [], "not while the chat is busy");
     eq(await page.inputValue("#ocIn"), "second", "the words wait in the box");
   });
-  await test("page: Escape, the x and Open full chat", async () => {
+  await test("page: Escape and the x close it; nothing opens a full-page chat", async () => {
     await page.focus("#ocIn"); await page.keyboard.press("Escape");
     await page.click("#ocClose");
-    await page.click("#ocFull");
-    eq(await events(), [{ kind: "chat", op: "close" }, { kind: "chat", op: "close" }, { kind: "chat", op: "full" }]);
+    eq(await events(), [{ kind: "chat", op: "close" }, { kind: "chat", op: "close" }]);
+    eq(await page.$$eval("#ocFull, #ocLineFull, .oc-full", (x) => x.length), 0);
+  });
+  await test("page: words handed over land in the box once, never over typing", async () => {
+    await page.fill("#ocIn", "");
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, draft: { text: "Add a line about ", at: 7 } }) }));
+    await page.waitForTimeout(30);
+    eq(await page.inputValue("#ocIn"), "Add a line about ");
+    await page.fill("#ocIn", "mine");
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, draft: { text: "Add a line about ", at: 7 } }) }));
+    await page.waitForTimeout(30);
+    eq(await page.inputValue("#ocIn"), "mine");
+    await page.fill("#ocIn", "");
   });
   await test("page: Cmd/Ctrl+J toggles from the Orb's page", async () => {
     await page.focus("#ocIn"); await page.keyboard.press(MOD + "+j");
     await page.focus("#orb"); await page.keyboard.press(MOD + "+KeyJ");
     eq(await events(), [{ kind: "chat", op: "toggle", how: "key" }, { kind: "chat", op: "toggle", how: "key" }]);
   });
-  await test("page: no room: one line with the latest words, Open full chat and the x", async () => {
+  await test("page: no room: one line with the latest words and the x", async () => {
     await push(Object.assign({}, base0, { bubble: BAR, place: { side: "right", vert: "up", compact: true }, chat: CHAT({ focus: 1 }) }));
     await page.waitForTimeout(30);
     assert(await shown("#ocLine") && !(await shown("#ocList")) && !(await shown("#ocAsk")) && !(await shown(".oc-head")), "one line only");

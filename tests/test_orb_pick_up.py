@@ -34,7 +34,7 @@ def test_an_open_application_is_where_the_orb_takes_you():
     """(2026-12-01) "why can't i go back to the application page": with a job page still loaded in
     the Browser, the Orb reopens that resume chat and shows the Browser, no list first. (2026-12-02)
     A click on the Orb opens his mini chat now; its "Continue my application" does this, and so does
-    the full chat opened from anywhere but the mini chat's own "Open full chat"."""
+    the full chat opened from anywhere but the chat asking for itself (o.chat)."""
     i = APP.index("async function orbOpenChat(o)")
     assert APP[i:i + 500].index("if (!(o && o.chat) && await orbBackToApplication()) return;") > 0
     k = APP.index("async function miniContinue()")

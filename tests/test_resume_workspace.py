@@ -62,6 +62,12 @@ def test_the_view_and_its_scripts_are_on_the_page():
     # a back link, never a close button
     back = re.search(r'<[^>]*id="rwBack"[^>]*>', html).group(0)
     assert "btn-back" in back
+    # (2026-12-07, the owner) it goes back to the page the person came from, never to a chat screen
+    assert 'data-i18n="ws.back">Back<' in html and "Back to chat" not in html
+    ws = WS_JS.read_text(encoding="utf-8")
+    assert 'if (B().back) B().back(); });' in ws and 'showView("builder")' not in ws
+    app = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'back: () => navTo(WS_FROM || "dashboard"),' in app
     # the guard loads before the controller, and both after app.js
     i_app = html.index("filename='app.js'")
     i_guard = html.index("filename='resume_guard.js'")
@@ -192,7 +198,7 @@ def test_resume_not_cv_in_the_english_copy():
 
 def test_a_reopened_finished_resume_lands_on_its_page():
     """Opening a finished resume again (Home, Resumes, app start) shows its page, not the old chat;
-    Back to chat keeps the chat for that visit, and leaving for another page resets it."""
+    Leaving for another page resets it."""
     js = WS_JS.read_text(encoding="utf-8")
     assert "st.session_id !== W.sid" in js, "a reopened session no longer lands on the workspace"
     assert "W.sid = st.session_id" in js

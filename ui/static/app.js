@@ -195,7 +195,14 @@
   setRail(true);   // the rail is the only sidebar now (2026-10-09); no toggle, no expanded state
 
   /* ---------------------------------------------------------------- views */
+  // where the resume page was opened from, for its Back
+  let WS_FROM = "";
+  function noteWsFrom() {
+    const cur = ((document.querySelector(".view.is-active") || {}).id || "").replace("view-", "");
+    if (["dashboard", "cvs", "jobs", "tracker", "projects", "prep"].includes(cur)) WS_FROM = cur;
+  }
   function showView(name) {
+    if (name === "resume") noteWsFrom();
     document.querySelectorAll(".view").forEach(v => v.classList.remove("is-active"));
     $("#view-" + name).classList.add("is-active");
     // The rail's Building item is the builder's own: highlighted while it is open.
@@ -6067,12 +6074,11 @@
     applyBusy: () => APPLY.busy,
     applyAsked: () => APPLY.ask,
     apply: () => builderApply(""),
-    openChat: (draft) => {
-      showView("builder");
-      const box = $("#composerInput");
-      if (box && draft) { box.value = draft; box.dispatchEvent(new Event("input", { bubbles: true })); }
-      if (box) box.focus();
-    },
+    // (2026-12-07, the owner) there is no full-page chat to go to: the Orb's small chat opens
+    // beside the page, with the words to start from in its box
+    openChat: (draft) => miniFromEditor(draft),
+    // the editor's Back: the page the person came from (Home, Resumes, Jobs, the Tracker)
+    back: () => navTo(WS_FROM || "dashboard"),
     openSession: (id) => openSessionWorkspace(id),
     changeTemplate: () => openTemplates("resume"),
     // the Saved tab's Upload: the chat's own file picker and upload route
@@ -18172,8 +18178,8 @@
   }
   async function orbOpenChat(o) {
     // (2026-12-01, the owner) an application open in the Browser: the Orb takes you straight back
-    // to it (its resume chat, the Browser showing the application), no list in between. The mini
-    // chat's "Open full chat" asks for the chat itself (o.chat).
+    // to it (its resume chat, the Browser showing the application), no list in between (o.chat
+    // asks for the chat itself).
     if (!(o && o.chat) && await orbBackToApplication()) return;
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
@@ -18250,8 +18256,8 @@
      another click on the Orb closes it. It is NOT a second chat: it shows the last messages of the
      chat the person is on (#chatScroll: the resume chat, or the assistant) and sends through that
      chat's own send (composerSend), so a line typed in either shows in both. Its quick replies
-     follow what is happening (ui/static/orb_chat_core.js chips). "Open full chat" goes to that chat
-     (leaving Apply mode for the split). Research (2026-12-02): Intercom's launcher opens on one
+     follow what is happening (ui/static/orb_chat_core.js chips). There is no full-page chat to go to from it
+     (2026-12-07, the owner: the small chat is the chat). Research (2026-12-02): Intercom's launcher opens on one
      click; a double click is hidden from people and fires by accident (Baymard: over half of users
      40+ double-click links) and makes every single click wait; split chat histories annoy people
      (ChatGPT's companion window); Clippy: never pop up uninvited. So it never opens by itself
@@ -18301,7 +18307,8 @@
     const chips = C ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
     return {
       open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
-      labels: { name: OT("orb.name", "Assistant"), full: OT("orbChat.full", "Open full chat"),
+      draft: MINI.draft || null,
+      labels: { name: OT("orb.name", "Assistant"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
     };
@@ -18320,6 +18327,11 @@
     MINI.open = false; MINI.back = back || "";  // back "app": the keys go to the app page, not the site
     orbPush();
   }
+  // The person pressed "Write a new line" (or "Tell the Orb") in the editor: their own click.
+  function miniFromEditor(draft) {
+    if (draft) MINI.draft = { text: String(draft), at: Date.now() };
+    miniOpen("editor");
+  }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
   function miniEvent(d) {
     if (d.op === "open") miniOpen(d.how || "bubble", d.at);
@@ -18329,7 +18341,6 @@
     else if (d.op === "send") miniSend(String(d.text || ""));
     else if (d.op === "chip") miniChip(String(d.id || ""), String(d.label || ""));
     else if (d.op === "btn") miniBtn(d);
-    else if (d.op === "full") miniFull();
   }
   function miniSend(text) {
     const val = String(text || "").trim().slice(0, 2000);
@@ -18385,16 +18396,6 @@
     if (!b || b.disabled) return;
     if ((b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60) !== String(d.label || "")) return;   // a frame old
     b.click();
-  }
-  // "Open full chat": the same chat, full size. In Apply mode, Back to the split first.
-  async function miniFull() {
-    const convo = miniConvo();
-    miniClose("app");
-    if (convo === "none") { orbOpenChat({ chat: true }); return; }
-    if (window.Panel && Panel.applyOn && Panel.applyOn()) $("#bbLeave")?.click();
-    if (!$("#view-builder").classList.contains("is-active")) showView("builder");
-    chat.scrollTop = chat.scrollHeight;
-    composerInput.focus();
   }
   // Cmd/Ctrl+J on the app page (the Orb's page and the site in the pane send their own)
   document.addEventListener("keydown", (e) => {

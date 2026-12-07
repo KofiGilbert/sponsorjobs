@@ -225,7 +225,7 @@ async function run(view) {
     primary: [...document.querySelectorAll("#view-resume .btn-primary, #view-resume .is-primary")].filter((b) => b.offsetWidth).length,
     apply: !!document.querySelector("#rwApply")?.offsetWidth,
   }));
-  check(`[${tag}] top bar: a back link, Download PDF, and Apply as the one primary`, /Back/.test(bar.back) && bar.dl === "Download PDF" && bar.apply && bar.primary === 1, JSON.stringify(bar));
+  check(`[${tag}] top bar: a back link, Download PDF, and Apply as the one primary`, bar.back === "Back" && bar.dl === "Download PDF" && bar.apply && bar.primary === 1, JSON.stringify(bar));
   await page.hover('#rwRibbon [data-act="rewrite"]');
   await sleep(200);
   check(`[${tag}] a grey tool explains itself on hover`, /Click a line first\./.test(await text(page, "#rwTip")));
@@ -281,6 +281,15 @@ async function run(view) {
   const back2 = (await fetch(BASE + "/api/session/layout").then((r) => r.json())).fields || [];
   check(`[${tag}] Undo puts the date and the title back`, back2.find((f) => f.ref === TITLE.ref)?.text === "Senior Data Analyst" && back2.find((f) => f.ref === DATE.ref)?.text === DATE.text);
   await page.keyboard.press("Escape");
+
+  // Back goes to the page the person came from, never to a full-page chat
+  await page.click("#rwBack");
+  await sleep(500);
+  const afterBack = await page.evaluate(() => (document.querySelector(".view.is-active") || {}).id || "");
+  check(`[${tag}] Back leaves for the app's own pages, never the chat screen`, afterBack !== "view-builder" && afterBack !== "view-resume" && afterBack !== "", afterBack);
+  await page.evaluate(() => window.SJWorkspace.open());
+  await page.waitForFunction(() => document.querySelector("#view-resume").classList.contains("is-active"), null, { timeout: 15000 }).catch(() => {});
+  await sleep(400);
 
   // Change template opens the picker, and its Back returns to this page (not the chat)
   await page.click("#rwMore");

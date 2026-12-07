@@ -1317,7 +1317,7 @@
   }
 
   // Another page opened (Home, Jobs, Resumes): the next time this resume is opened it lands on
-  // its page again. Back to chat keeps the chat for the rest of that visit.
+  // its page again.
   function viewShown(name) {
     if (name !== "builder" && name !== "resume") W.sid = "";
   }
@@ -1344,7 +1344,7 @@
     const v = view();
     if (!v || v.dataset.wired) return;
     v.dataset.wired = "1";
-    $("#rwBack").addEventListener("click", () => { closeEditor(true); B().showView && B().showView("builder"); });
+    $("#rwBack").addEventListener("click", () => { closeEditor(true); if (B().back) B().back(); });
     $("#rwVersions")?.addEventListener("click", () => setPanel("versions"));
     $("#rwApply").addEventListener("click", onApply);
     $("#rwMore")?.addEventListener("click", (e) => { e.stopPropagation(); toggleMore(); });
