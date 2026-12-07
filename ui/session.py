@@ -3848,6 +3848,12 @@ class WebIntake:
         self._written = [w for w in self._written if w.get("bullet") in on_page]
         self.dirty = False
         self._version_cur = v["id"]
+        if not snap.get("used"):
+            # The main resume has no printed page of its own: remember the page it printed now,
+            # so leaving it does not note that same page again as "Your edits".
+            now = self._version_snap()
+            if now is not None:
+                v["sig"] = _V.signature(now, self.sections)
         self._persist()
         st = self._state()
         st.update({"restore_ok": True, "edit_ok": True, "restored": v["id"]})

@@ -189,6 +189,9 @@ def test_the_main_resume_is_a_version_and_restores_in_the_saved_words(A, templat
         else base["experience"][0]["bullets"]
     base_words = "Ran the weekly sales report for the regional managers"
     org_bullets[0] = base_words
+    # more saved lines than one page holds, so the main resume's printed page is a cut of it
+    org_bullets.extend(f"Reconciled the store {k} stock count against the warehouse ledger every "
+                       f"week and flagged gaps above two percent to the area manager" for k in range(14))
     s = _built(A, template_source, fake_llm, base=base)
     c = A.app.test_client()
     vs = c.get("/api/session/versions").get_json()["versions"]
@@ -202,6 +205,13 @@ def test_the_main_resume_is_a_version_and_restores_in_the_saved_words(A, templat
     vs2 = c.get("/api/session/versions").get_json()["versions"]
     assert next(v for v in vs2 if v["current"])["kind"] == "base"
     assert any(v["kind"] == "orb" for v in vs2), "the Orb's version is still there to go back to"
+    # going back to the Orb's version from the main resume adds no extra "Your edits" entry
+    orb = next(v for v in vs2 if v["kind"] == "orb")
+    st = c.post("/api/session/version_restore", json={"id": orb["id"]}).get_json()
+    assert st["restore_ok"] is True
+    vs3 = c.get("/api/session/versions").get_json()["versions"]
+    assert [v["kind"] for v in vs3] == ["orb", "base"], vs3
+    assert next(v for v in vs3 if v["current"])["kind"] == "orb"
 
 
 @requires_latex
