@@ -1083,6 +1083,12 @@ def _locked(fn):
     return run
 
 
+# Which version a build makes (ui/versions.py): the Orb's own build, its follow-ups (the job's
+# terms, a page fill) that finish it, a template switch; anything else changes the page for the
+# person ("Your edits": a project added or swapped, a keyword, a cut put back).
+_VERSION_KIND = {"draft": "orb", "keywords": "orb_more", "fill": "orb_more", "template": "template"}
+
+
 def _builds(kind: str):
     """One build or rebuild of the page, told in the chat (Claude and ChatGPT show their work in
     the conversation, the document beside it). Opens the live activity run (ui/activity.py) the
@@ -1102,6 +1108,9 @@ def _builds(kind: str):
                     out = fn(self, *a, **kw)
             finally:
                 self._bt = None
+            if self._pdf_v != bt["v0"] and self.assembled is not None:
+                # A new page was kept: it is a version of this resume (ui/versions.py).
+                self._note_version(_VERSION_KIND.get(kind, "edit"))
             rec = self._record_build(bt, r, out)
             if rec is not None:
                 if isinstance(out, dict) and "phase" in out:
@@ -1308,6 +1317,12 @@ class WebIntake:
         # typed, uploaded, or chose), laid over their saved profile until it is saved
         # (tailoring/facts.py, _fact_anchor). Nothing else may change a fact on the page.
         self._fact_edits: list = []
+        # This resume's versions (ui/versions.py, the workspace's Versions tab): snapshots of the
+        # page, newest last, and the one on the page now. "Keep mine" on a better project hides
+        # that suggestion's card for this resume.
+        self._versions: list = []
+        self._version_cur = ""
+        self._better_kept: list = []
 
         saved = memory.load(profile_name)
         if saved:
@@ -3470,6 +3485,7 @@ class WebIntake:
             self._make_ask(want, want, [item_id], [its[item_id]["label"]])
         self.dirty = True
         self._assemble()
+        self._note_version("edit")
         return self._state()
 
     @_locked
@@ -3485,6 +3501,7 @@ class WebIntake:
         self._make_ask("swap", "prefer", [to_id, from_id], [its[to_id]["label"], its[from_id]["label"]])
         self.dirty = True
         self._assemble()
+        self._note_version("edit")
         return self._state()
 
     @_locked
@@ -3701,6 +3718,194 @@ class WebIntake:
         return {"items": out_items, "ask": self.choice_ask,
                 "overlap": self.overlap_ask if (self.overlap_ask and not self.choice_ask) else None,
                 "can_save": st is not None}
+
+    # ------------------------------------------------------------------ versions (ui/versions.py)
+    def _version_snap(self) -> dict | None:
+        from ui import versions as _V
+        a = self.assembled
+        if a is None or not getattr(a, "profile_used", None):
+            return None
+        return _V.snapshot(self.profile, a.profile_used, self.session_choices, self.template_name,
+                           getattr(self, "hidden_lines", None))
+
+    def _note_version(self, kind: str = "edit") -> None:
+        """The page changed and was kept: note it as a version of this resume ("orb" the Orb's
+        build, "orb_more" what finishes it, "template" a template switch, "edit" anything the
+        person did; consecutive edits collapse into one "Your edits"). Every path that changes
+        the page calls this once it has kept the new page; inside a build, the build notes it
+        when it ends (_builds)."""
+        from ui import versions as _V
+        if self._bt is not None:
+            return
+        snap = self._version_snap()
+        if snap is None:
+            return
+        label = ""
+        if kind == "template":
+            label = str((self.manifest or {}).get("display_name") or self.template_name or "")
+        try:
+            self._versions, self._version_cur = _V.note(
+                self._versions, self._version_cur, kind, snap, sections=self.sections,
+                base=self._change_base if (kind in ("orb", "orb_more") or not self._versions) else None,
+                label=label)
+        except Exception:      # noqa: BLE001 - a version note never fails the edit it follows
+            pass
+
+    def versions_list(self) -> dict:
+        """GET /api/session/versions: this resume's versions, newest first."""
+        from ui import versions as _V
+        if self.assembled is None:
+            return {"ok": False, "error": "The resume isn't built yet.", "versions": []}
+        if not self._versions:
+            self._note_version("edit")         # a resume kept from before versions: the page now
+        return {"ok": True, "versions": _V.public(self._versions, self._version_cur)}
+
+    def _page_from_used(self, used: dict):
+        """Print ``used`` exactly as it is in this template: the compile result when it is one
+        page with no new overfull line, else None. The page on screen is not touched."""
+        from tailoring.assembler import extract_preamble, render_cv
+        from tailoring.compiler import compile_tex
+        a = self.assembled
+        try:
+            pre = extract_preamble(self.template)
+            tex = render_cv(pre, used, self.sections, headings=self.headings)
+            res = compile_tex(render_cv(pre, used, self.sections, probe=True, headings=self.headings),
+                              self.workdir, jobname=f"{self.jobname}-check")
+        except Exception:      # noqa: BLE001
+            return None
+        base_over = self._overfull_base
+        if base_over is None:
+            base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        if not (res and res.ok and res.pages == 1 and (res.overfull_count or 0) <= base_over):
+            return None
+        return tex, res
+
+    @_locked
+    def version_restore(self, vid: str) -> dict:
+        """POST /api/session/version_restore: put a version back on the page. It goes through
+        the normal compile and must stay one page; the version on the page now is kept first,
+        so a restore can itself be undone from the same list."""
+        import copy as _copy
+        from tailoring.assembler import TARGET_FILL, _rendered_cv_text
+        from tailoring.keywords import build_coverage_report
+        from ui import versions as _V
+        if self.assembled is None:
+            return self._refused("The resume isn't built yet.", restore_ok=False)
+        self._note_version("edit")                 # the page you leave stays in the list
+        v = _V.find(self._versions, str(vid or ""))
+        if v is None:
+            return self._refused("That version is no longer here.", restore_ok=False)
+        if v["id"] == self._version_cur:
+            st = self._state(); st.update({"restore_ok": True, "edit_ok": True})
+            st["layout"] = self._layout_or_none()
+            return st
+        snap = v.get("snap") or {}
+        before = (_copy.deepcopy(self.profile), _copy.deepcopy(self.session_choices),
+                  self.assembled, self._written, self.dirty, self._overfull_base,
+                  _copy.deepcopy(self.hidden_lines or []))
+        self.profile = _copy.deepcopy(snap.get("profile") or self.profile)
+        self.session_choices = _copy.deepcopy(snap.get("choices") or {})
+        # the lines Hide had taken off that version's page (none on the main resume)
+        self.hidden_lines = _copy.deepcopy(snap.get("hidden") or [])
+        used = snap.get("used")
+        done = None
+        if used and str(snap.get("template") or "") == str(self.template_name or ""):
+            done = self._page_from_used(_copy.deepcopy(used))
+        if done is not None:
+            tex, res = done
+            a = _copy.copy(self.assembled)
+            a.profile_used = _copy.deepcopy(used)
+            a.tex_source = tex
+            a.compile = res
+            a.ok = True
+            a.fill_ratio = res.fill_ratio
+            a.status = ("underfull" if (a.fill_ratio is not None and a.fill_ratio < TARGET_FILL)
+                        else "clean")
+            a.fast_build = False
+            try:
+                a.coverage = build_coverage_report(self.jd, _rendered_cv_text(a.profile_used, self.sections),
+                                                   a.profile_used, terms=list(a.coverage.all_terms))
+            except Exception:  # noqa: BLE001 - the report is refreshed on the next build
+                pass
+            self.assembled = a
+            self._install_full_build(res)
+        else:
+            # No printed page in the snapshot (the main resume), or another template: build the
+            # page from the version's material, the normal way, with no rewording.
+            self.dirty = True
+            self._assemble()
+            a = self.assembled
+            if a is None or not a.ok or not a.compile or a.compile.pages != 1:
+                (self.profile, self.session_choices, self.assembled, self._written, self.dirty,
+                 self._overfull_base, self.hidden_lines) = before
+                back = self._page_from_used(_copy.deepcopy(self.assembled.profile_used))
+                if back is not None:
+                    self._install_full_build(back[1])
+                return self._refused("That version no longer fits on one page, so the page was "
+                                     "left as it is.", restore_ok=False)
+        on_page = {str(x) for _r, _e, r in _ranked(self.assembled.profile_used or {})
+                   for x in r.get("bullets") or []}
+        self._written = [w for w in self._written if w.get("bullet") in on_page]
+        self.dirty = False
+        self._version_cur = v["id"]
+        if not snap.get("used"):
+            # The main resume has no printed page of its own: remember the page it printed now,
+            # so leaving it does not note that same page again as "Your edits".
+            now = self._version_snap()
+            if now is not None:
+                v["sig"] = _V.signature(now, self.sections)
+        self._persist()
+        st = self._state()
+        st.update({"restore_ok": True, "edit_ok": True, "restored": v["id"]})
+        st["layout"] = self._layout_or_none()
+        return st
+
+    def version_compare(self, vid: str) -> dict:
+        """GET /api/session/version_compare: every line that differs between a version and the
+        page now, {ref, label, before, after} (ref None for a line no longer on the page)."""
+        from ui import versions as _V
+        v = _V.find(self._versions, str(vid or ""))
+        if v is None or self.assembled is None:
+            return {"ok": False, "error": "That version is no longer here.", "lines": []}
+        snap = v.get("snap") or {}
+        old_used = snap.get("used") or snap.get("profile") or {}
+        now = self._page_refs()
+        old = _V.page_lines(old_used, self.sections)
+        lines = []
+        for d in _V.diff_lines(old, now, only_shared_groups=not snap.get("used")):
+            n, o = d["new"], d["old"]
+            ln = n or o
+            lines.append({"ref": (n or {}).get("ref"), "org": ln["org"], "section": ln["section"],
+                          "index": ln["index"], "label": self._bullet_label(ln),
+                          "before": (o or {}).get("text", ""), "after": (n or {}).get("text", "")})
+        return {"ok": True, "id": v["id"], "kind": v.get("kind"), "label": v.get("label") or "",
+                "at": v.get("at"), "lines": lines}
+
+    def better_project(self) -> dict | None:
+        """The project of theirs that fits this job better than one on the page (the projects
+        verdict's [Swap it in], _project_verdict), while it is still open: not used, not "Keep
+        mine", not already on the page. {token, name, terms, replaces, action}."""
+        for tok, rec in reversed(list((self.action_tokens or {}).items())):
+            if not isinstance(rec, dict) or rec.get("kind") != "swap_project" or rec.get("used"):
+                continue
+            if tok in (self._better_kept or []):
+                continue
+            entry = rec.get("entry") or {}
+            name = str(rec.get("name") or entry.get("org") or entry.get("name") or "").strip()
+            if not name or self._on_page(str(entry.get("org") or name)):
+                continue
+            return {"token": tok, "name": name, "terms": [str(t) for t in rec.get("terms") or []][:3],
+                    "replaces": str(rec.get("drop_name") or ""),
+                    "action": "swap" if rec.get("drop") else "add"}
+        return None
+
+    @_locked
+    def keep_mine(self, token: str) -> dict:
+        """"Keep mine" on the better-project card: the card goes for this resume; the page stays."""
+        tok = str(token or "")
+        if tok and tok not in self._better_kept:
+            self._better_kept = list(self._better_kept or []) + [tok]
+        return {"ok": True, "better_project": self.better_project()}
 
     # ------------------------------------------------------------------ gate
     def _effective_essentials(self) -> dict:
@@ -4509,6 +4714,8 @@ class WebIntake:
             except Exception:  # noqa: BLE001 - the page works without its switches
                 pass
             s["one_page"] = bool(self.assembled.ok and self.assembled.compile.pages == 1)
+            # The workspace's Saved tab: a project of theirs that fits this job better, on top.
+            s["better_project"] = self.better_project()
             s["apply"] = self.apply_target()     # the footer's Apply (ui/app.py session_apply)
             # Flagged placeholder projects block finalization until resolved.
             sugg = self._suggested_projects()
@@ -6652,7 +6859,8 @@ class WebIntake:
                     drop_name = ""
             tok = _secrets.token_urlsafe(18)
             self.action_tokens[tok] = {"kind": "swap_project", "entry": entry_for(best), "drop": drop,
-                                       "drop_name": drop_name, "used": False, "at": _time.time()}
+                                       "drop_name": drop_name, "used": False, "at": _time.time(),
+                                       "name": bname, "terms": shows}
             label = "Swap it in" if drop else "Add it"
             verdict = {"text": text, "exact": [bname],
                        "card": {"type": "buttons", "offer": self.PROJECT_OFFER,
@@ -8158,6 +8366,7 @@ class WebIntake:
                 break
         self._note_fact_edits(mark)          # the title they chose is theirs
         self._assemble()
+        self._note_version("edit")
         return self._state()
 
     @_locked
@@ -8185,6 +8394,7 @@ class WebIntake:
                 st["layout"] = self._layout_or_none()
                 return st
             self._persist()
+            self._note_version("edit")
         st = self._state(); st["edit_ok"] = True
         st["layout"] = self._layout_or_none()
         return st
@@ -8278,6 +8488,7 @@ class WebIntake:
             st["edit_error"] = "That change would push the resume onto a second page, so it was not kept. Shorten it, or trim something else first."
             return st
         self._persist()
+        self._note_version("edit")
         st = self._state(); st["edit_ok"] = True
         return st
 
@@ -8595,6 +8806,7 @@ class WebIntake:
         self._written = [w for w in self._written if w.get("bullet") in on_page]
         self._pdf_v += 1
         self._persist()
+        self._note_version("edit")
         st = self._state()
         st["edit_ok"] = True
         st["layout"] = self._layout_or_none()
@@ -9016,6 +9228,7 @@ class WebIntake:
         return ""
 
     def _line_done(self, **extra) -> dict:
+        self._note_version("edit")         # a version of this resume (ui/versions.py)
         self._persist()
         st = self._state()
         st["edit_ok"] = True
@@ -9173,6 +9386,7 @@ class WebIntake:
                 self.dirty = True
                 self._assemble()   # recompile so the PDF preview updates
                 self._persist()
+                self._note_version("edit")
         return self._state()
 
     def coverage_dict(self):

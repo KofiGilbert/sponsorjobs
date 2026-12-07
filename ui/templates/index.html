@@ -378,6 +378,13 @@
           </div>
           <div class="rw-actions">
             <a class="btn rw-dl" id="rwDownload" download hidden data-i18n="ws.download">Download</a>
+            <div class="rw-more-wrap">
+              <button class="btn btn-ghost rw-more" id="rwMore" type="button" aria-haspopup="menu" aria-expanded="false"
+                      aria-controls="rwMoreMenu" aria-label="More" data-i18n-aria="ws.more">
+                <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3" fill="currentColor"/><circle cx="8" cy="8" r="1.3" fill="currentColor"/><circle cx="12.5" cy="8" r="1.3" fill="currentColor"/></svg>
+              </button>
+              <div class="rw-more-menu" id="rwMoreMenu" role="menu" aria-label="More" data-i18n-aria="ws.more" hidden></div>
+            </div>
             <button class="btn btn-ghost rw-edit" id="rwEdit" type="button">Edit</button>
             <span class="rw-applynote" id="rwApplyNote" hidden></span>
             <button class="btn btn-primary rw-apply" id="rwApply" type="button" hidden aria-disabled="false"
@@ -399,7 +406,13 @@
                 <div class="rw-pop" id="rwPop" role="status" aria-live="polite" hidden></div>
               </div>
             </div>
-            <div class="rw-meter" id="rwMeter" role="status" aria-live="polite" hidden></div>
+            <div class="rw-strip">
+              <div class="rw-meter" id="rwMeter" role="status" aria-live="polite" hidden></div>
+              <select class="rw-zoom" id="rwZoom" aria-label="Zoom" data-i18n-aria="ws.zoom">
+                <option value="width" data-i18n="ws.fitWidth">Fit width</option>
+                <option value="page" data-i18n="ws.fitPage">Fit page</option>
+              </select>
+            </div>
           </div>
           <aside class="rw-right" id="rwRight" aria-label="Fit for this job" data-i18n-aria="ws.fit"></aside>
         </div>
