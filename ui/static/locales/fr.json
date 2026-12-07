@@ -2300,6 +2300,8 @@
   "bb.sitePopup": "Le site a ouvert sa propre fenêtre. Votre formulaire reste ici",
   "bb.ssoLine": "{p} n'autorise pas sa connexion dans les applis. Utilisez votre e-mail sur ce formulaire, ou ouvrez cette offre dans votre navigateur pour finir là-bas.",
   "bb.ssoLineAny": "Cette connexion ne marche pas dans les applis. Utilisez votre e-mail sur ce formulaire, ou ouvrez cette offre dans votre navigateur pour finir là-bas.",
+  "bb.ssoJobLine": "{p} demande d'être connecté pour postuler et ne l'autorise pas dans les applis. Ouvrez cette offre dans votre navigateur pour postuler là-bas.",
+  "bb.ssoJobLineAny": "Ce site demande d'être connecté pour postuler, et cette connexion ne marche pas dans les applis. Ouvrez cette offre dans votre navigateur pour postuler là-bas.",
   "bb.ssoEmail": "Utiliser l'e-mail ici",
   "bb.ssoOpen": "Ouvrir dans votre navigateur",
   "bb.jobClosedMoved": "Cette offre est fermée. Je l'ai déplacée dans Fermées",

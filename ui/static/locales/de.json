@@ -2300,6 +2300,8 @@
   "bb.sitePopup": "Die Seite hat ein eigenes Fenster geöffnet. Dein Formular bleibt hier",
   "bb.ssoLine": "{p} erlaubt seine Anmeldung nicht in Apps. Nutze stattdessen deine E-Mail in diesem Formular, oder öffne diese Stelle in deinem Browser und mach dort weiter.",
   "bb.ssoLineAny": "Diese Anmeldung geht nicht in Apps. Nutze stattdessen deine E-Mail in diesem Formular, oder öffne diese Stelle in deinem Browser und mach dort weiter.",
+  "bb.ssoJobLine": "{p} verlangt eine Anmeldung zum Bewerben und erlaubt sie nicht in Apps. Öffne diese Stelle in deinem Browser und bewirb dich dort.",
+  "bb.ssoJobLineAny": "Diese Seite verlangt eine Anmeldung zum Bewerben, und die geht nicht in Apps. Öffne diese Stelle in deinem Browser und bewirb dich dort.",
   "bb.ssoEmail": "E-Mail hier nutzen",
   "bb.ssoOpen": "Im Browser öffnen",
   "bb.jobClosedMoved": "Diese Stelle ist geschlossen. Ich habe sie nach Geschlossen verschoben",
