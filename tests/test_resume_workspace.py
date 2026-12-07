@@ -117,3 +117,14 @@ def test_resume_not_cv_in_the_english_copy():
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     for k in _ws_keys():
         assert not re.search(r"\bCVs?\b|résumé", en[k]), (k, en[k])
+
+
+def test_a_reopened_finished_resume_lands_on_its_page():
+    """Opening a finished resume again (Home, Resumes, app start) shows its page, not the old chat;
+    Back to chat keeps the chat for that visit, and leaving for another page resets it."""
+    js = WS_JS.read_text(encoding="utf-8")
+    assert "st.session_id !== W.sid" in js, "a reopened session no longer lands on the workspace"
+    assert "W.sid = st.session_id" in js
+    assert re.search(r'function viewShown\(name\)\s*\{\s*if \(name !== "builder" && name !== "resume"\) W\.sid = ""', js)
+    app = APP_JS.read_text(encoding="utf-8")
+    assert "SJWorkspace.viewShown(name)" in app, "showView no longer tells the workspace a page changed"
