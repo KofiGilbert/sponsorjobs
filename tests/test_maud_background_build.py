@@ -1,0 +1,110 @@
+"""(2026-12-07, the owner) Tailor & apply keeps the person on the page they clicked it on (the job
+board): Maud writes the resume in the corner, the bubble over Maud says the step, a waiting question
+(with Answer) and that it is ready; the job's own button says the same. The resume page opens when
+the resume is done if they are still there; if they moved on, the bubble offers Open instead of
+pulling them away. And Maud's small chat has the upload button the old chat screen had (a resume, a
+transcript, a certificate). The page behaviour runs in shell-electron/e2e-maud-bg.mjs; here, the
+wiring and the rules that keep it honest."""
+import json
+import pathlib
+import re
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+APP = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+CHAT = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
+ORB_HTML = (ROOT / "ui" / "templates" / "orb.html").read_text(encoding="utf-8")
+INDEX = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+
+
+def _fn(src, name):
+    m = re.search(r"(?:async\s+)?function\s+" + re.escape(name) + r"\s*\([^)]*\)\s*\{", src)
+    assert m, name
+    i, depth = m.end(), 1
+    while depth:
+        depth += {"{": 1, "}": -1}.get(src[i], 0)
+        i += 1
+    return src[m.start():i]
+
+
+def test_tailor_stays_on_the_page_with_maud_on():
+    body = _fn(APP, "tailorJob")
+    # with Maud on, the build runs in the background; without, the building page shows it as before
+    assert "if (ORB.on && curViewName() !== \"resume\") bgStart(sid);" in body
+    assert "else showBuild({ fresh: true, chat: true });" in body
+    # a second press on the same job never starts it again: it answers or opens
+    assert body.index("bgJobAct()") < body.index("++START_GEN")
+
+
+def test_the_bubble_never_opens_the_chat_by_itself():
+    for name in ("bgStart", "bgPaint", "bgReady", "bgEnd", "bgJobBtns"):
+        assert "miniOpen(" not in _fn(APP, name) and "miniAnswer()" not in _fn(APP, name).replace(
+            'run: () => miniAnswer()', ""), name
+    # Answer is a button the person presses (the bubble's, or the job's own)
+    callers = [m.start() for m in re.finditer(r"\bminiAnswer\(\)", APP)]
+    for at in callers:
+        ctx = APP[at - 120:at + 20]
+        assert "run: () => miniAnswer()" in ctx or 'state === "ask") miniAnswer()' in ctx or "function miniAnswer" in ctx, ctx
+
+
+def test_the_bubble_steps_aside_for_the_chat_and_the_page():
+    body = _fn(APP, "bgPaint")
+    assert 'curViewName() === "resume"' in body and "MINI && MINI.open" in body
+    # repainted when the chat changes, the small chat opens or closes, and the page changes
+    assert "SJWorkspace.buildTick(); bgPaint(); })" in APP
+    assert "bgPaint();" in _fn(APP, "miniOpen") and "bgPaint();" in _fn(APP, "miniClose")
+    assert "bgPaint()" in _fn(APP, "showView")
+    # a new question: one look and one chime, keyed so it never repeats
+    assert "info.ask !== BG_BUILD.askKey" in body and "ORB.chime = Date.now()" in body
+
+
+def test_done_opens_only_if_they_stayed():
+    body = _fn(APP, "applyState")
+    assert "if (wsTake && bgStillThere()) bgEnd();" in body
+    assert "else { bgHold = true; wsTake = false; bgReady(st); }" in body
+    # moved on: the side panel stays shut too (no resume popping over the page they went to)
+    assert "(wsTake || bgHold) && Panel.noteQuiet" in body
+    still = _fn(APP, "bgStillThere")
+    assert "BG_BUILD.from" in still and "ORB_OVERLAYS" in still and "applyOn" in still
+
+
+def test_server_nudges_wait_while_a_build_talks():
+    assert "if (!box || !n || BG_BUILD) return;" in _fn(APP, "orbShowNudge")
+    assert "ORB.nudge || BG_BUILD) q.set(\"peek\", \"1\")" in _fn(APP, "orbPoll")
+    assert "bgEnd();" in _fn(APP, "resetBuilder")
+
+
+def test_a_failed_start_ends_the_bubble_and_says_why():
+    body = _fn(APP, "tailorJob")
+    assert "bgEnd(); askForJdText(" in body
+    assert "if (gen === START_GEN && BG_BUILD) { bgEnd();" in body and "toast(msg" in body
+
+
+def test_upload_in_maud_chat_uses_the_same_route():
+    old = re.search(r'id="uploadFile" accept="([^"]+)"', INDEX).group(1)
+    new = re.search(r'id="ocFile" type="file" accept="([^"]+)"', ORB_HTML).group(1)
+    assert old == new
+    assert 'id="ocAttach"' in ORB_HTML and ORB_HTML.index('id="ocAttach"') < ORB_HTML.index('id="ocIn"')
+    assert 'ev("upload", { name: f.name, type: f.type || "", data:' in CHAT
+    assert 'd.op === "upload" && !miniBusy()) miniUpload(d)' in _fn(APP, "miniEvent")
+    assert "uploadDoc(new File(" in _fn(APP, "miniUpload")
+    assert '"/api/session/upload"' in _fn(APP, "uploadDoc")
+    # the old picker goes the same way
+    assert "if (file) uploadDoc(file);" in APP
+
+
+def test_new_words_in_every_language():
+    keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.answer", "orb.bg.btnOpen",
+            "orb.bg.btnAsk", "orb.bg.btnBusy", "orbChat.attach", "orbChat.tooBig", "orbChat.readFail"]
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        missing = [k for k in keys if not d.get(k)]
+        assert not missing, (lang, missing)
+        assert all("—" not in d[k] and "–" not in d[k] for k in keys), lang
+
+
+def test_the_bubble_shows_the_question_not_the_greeting():
+    assert "const q = bgQuestion() || info.ask;" in _fn(APP, "bgPaint")
+    q = _fn(APP, "bgQuestion")
+    assert 'match(/[^.!?]*\\?/g)' in q and '!msgs[i].classList.contains("user")' in q
+    # no "Tailor for this job" suggestion while that job is being written
+    assert "job: !BG_BUILD &&" in _fn(APP, "miniCtx")

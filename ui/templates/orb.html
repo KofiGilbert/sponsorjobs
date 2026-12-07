@@ -27,6 +27,12 @@
       <ol class="oc-list" id="ocList" aria-live="polite"></ol>
       <div class="oc-chips" id="ocChips"></div>
       <form class="oc-ask" id="ocAsk" autocomplete="off">
+        <!-- (2026-12-07) upload a resume, a transcript or a certificate, as the old chat screen's
+             button did: the file goes to the app page, which reads it the same way -->
+        <button class="oc-attach" id="ocAttach" type="button" aria-label="Upload a resume, transcript or certificate" title="Upload a resume, transcript or certificate">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13.5 6.5 7.6 12.4a1.6 1.6 0 0 0 2.3 2.3l6-6a3.2 3.2 0 0 0-4.5-4.5l-6 6a4.8 4.8 0 0 0 6.8 6.8l5.3-5.3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <input id="ocFile" type="file" accept=".docx,.pdf,.pptx,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp" hidden>
         <input class="oc-in" id="ocIn" type="text" placeholder="Ask anything" aria-label="Ask anything" maxlength="2000">
         <button class="oc-send" id="ocSend" type="submit" aria-label="Send" title="Send">
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 10 17 3.5 13.6 16.5 9.6 11.2 3 10Zm6.6 1.2L17 3.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>

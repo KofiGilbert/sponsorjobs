@@ -142,6 +142,14 @@
 .oc-send { width: 34px; height: 34px; border-radius: 10px; background: transparent; color: #7957FC; }
 .oc-send svg { width: 20px; height: 20px; }
 .oc-send:disabled { color: var(--sc-send); opacity: 1; }
+/* Scout's left icon in the pill: here the upload (a resume, a transcript, a certificate) */
+.oc-ask { padding-left: 6px; }
+.oc-attach { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px;
+  background: transparent; color: var(--sc-icon); cursor: pointer; }
+.oc-attach svg { width: 20px; height: 20px; }
+.oc-attach:hover { color: var(--sc-ink); background: color-mix(in srgb, var(--sc-ink) 6%, transparent); }
+.oc-attach:disabled { color: var(--sc-send); cursor: default; background: transparent; }
+.orb-chat.is-drop { box-shadow: 0 0 0 2px #7957FC, 0 1px 15px 2px rgba(0, 0, 0, .16); }
 
 /* folded to one line over a form: no tall panel then */
 .orb-chat.is-compact { height: auto; width: 340px; border-radius: 16px; }

@@ -311,6 +311,30 @@ function e(tag, cls, kids, extra) {
     eq(await page.inputValue("#ocIn"), "mine");
     await page.fill("#ocIn", "");
   });
+  await test("page: the upload button sits at the left of the box and sends the picked file as data", async () => {
+    await push(Object.assign({}, base0, { place: { side: "right", vert: "up", compact: false, room: { w: 1440, h: 806 } }, chat: CHAT({ focus: 1 }) }));
+    await page.waitForTimeout(30);
+    const r = await page.evaluate(() => {
+      const a = document.querySelector("#ocAttach").getBoundingClientRect(), i = document.querySelector("#ocIn").getBoundingClientRect();
+      return { left: a.right <= i.left + 1, label: document.querySelector("#ocAttach").getAttribute("aria-label"),
+               accept: document.querySelector("#ocFile").getAttribute("accept") };
+    });
+    assert(r.left, "left of the input");
+    eq(r.label, "Upload a resume, transcript or certificate");
+    eq(r.accept, ".docx,.pdf,.pptx,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp", "the same files as the old chat's button");
+    await events();
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#ocAttach")]);
+    await chooser.setFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 hi") });
+    await page.waitForTimeout(80);
+    const ev = await events();
+    eq(ev.length, 1);
+    eq([ev[0].op, ev[0].name, ev[0].type], ["upload", "transcript.pdf", "application/pdf"]);
+    eq(Buffer.from(ev[0].data.split(",")[1], "base64").toString(), "%PDF-1.4 hi", "the bytes arrive whole");
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, busy: true }) }));
+    await page.waitForTimeout(20);
+    eq(await page.$eval("#ocAttach", (x) => x.disabled), true, "not while the chat is busy");
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1 }) }));
+  });
   await test("page: Cmd/Ctrl+J toggles from the Orb's page", async () => {
     await page.focus("#ocIn"); await page.keyboard.press(MOD + "+j");
     await page.focus("#orb"); await page.keyboard.press(MOD + "+KeyJ");

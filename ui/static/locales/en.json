@@ -2558,5 +2558,16 @@
   "ws.buildFirst": "Your resume is being written.",
   "ws.chat": "Chat",
   "ws.buildAsk": "One question before I write it. Answer in the chat.",
-  "ws.buildAgent": "Paste a job in the chat and I will write your resume here."
+  "ws.buildAgent": "Paste a job in the chat and I will write your resume here.",
+  "orb.bg.loading": "Reading the job...",
+  "orb.bg.readyAt": "Your resume for {co} is ready.",
+  "orb.bg.ready": "Your resume is ready.",
+  "orb.bg.open": "Open",
+  "orb.bg.answer": "Answer",
+  "orb.bg.btnOpen": "Open your resume →",
+  "orb.bg.btnAsk": "Answer Maud's question",
+  "orb.bg.btnBusy": "Writing your resume...",
+  "orbChat.attach": "Upload a resume, transcript or certificate",
+  "orbChat.tooBig": "That file is over 25 MB. Try a smaller copy.",
+  "orbChat.readFail": "Couldn't read that file."
 }

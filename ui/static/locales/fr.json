@@ -2558,5 +2558,16 @@
   "ws.buildFirst": "Votre CV est en cours de rédaction.",
   "ws.chat": "Discussion",
   "ws.buildAsk": "Une question avant de l'écrire. Répondez dans la discussion.",
-  "ws.buildAgent": "Collez une offre dans la discussion et j'écrirai votre CV ici."
+  "ws.buildAgent": "Collez une offre dans la discussion et j'écrirai votre CV ici.",
+  "orb.bg.loading": "Lecture de l'offre...",
+  "orb.bg.readyAt": "Votre CV pour {co} est prêt.",
+  "orb.bg.ready": "Votre CV est prêt.",
+  "orb.bg.open": "Ouvrir",
+  "orb.bg.answer": "Répondre",
+  "orb.bg.btnOpen": "Ouvrir votre CV →",
+  "orb.bg.btnAsk": "Répondre à Maud",
+  "orb.bg.btnBusy": "Rédaction de votre CV...",
+  "orbChat.attach": "Importer un CV, un relevé de notes ou un certificat",
+  "orbChat.tooBig": "Le fichier dépasse 25 Mo. Essayez une copie plus petite.",
+  "orbChat.readFail": "Impossible de lire ce fichier."
 }

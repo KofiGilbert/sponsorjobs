@@ -1014,3 +1014,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   own interests; hobby words folded in from their activities stay with those activities. With any
   of these selected, Edit text is on and the bullet tools say "This tool works on bullet lines."
   Undo of a skills line puts the whole Skills block back, since one term lives on one line.
+- 2026-12-07 (night): Tailor & apply keeps the person where they clicked it (Kofi: "why not stay on the
+  job board ... and just use the bubble updates on top of her head"). NN/g: let long processes run in the
+  background; a spinner alone does not tell people whether to wait. With Maud on, the build runs in the
+  background: the bubble over Maud is the build's one line (the step with an inline spinner; a waiting
+  question's own sentence with Answer, plus one look and one chime; "Your resume for X is ready." with
+  Open and Not now), and the job's own button says the same (Writing your resume..., Answer Maud's
+  question, Open your resume). Done while still on that page: the resume page opens. Moved on: never
+  pulled away, the bubble offers Open. The bubble steps aside while the small chat or the resume page is
+  on screen. Maud's chat has the old chat screen's upload (Scout's left icon in the input pill, same
+  file types, same route, drop on the panel too). Without Maud the building page shows the build as before.
+  e2e: shell-electron/e2e-maud-bg.mjs. Screens: docs/design/maud-bg/.
