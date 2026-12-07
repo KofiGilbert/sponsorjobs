@@ -1293,6 +1293,9 @@ class WebIntake:
         # What the one-page fit cut that the person put back (assembler.trim_id): never cut
         # again on this resume; the next thing goes instead (assembler._shrink_once).
         self.kept_trims: set = set()
+        # Lines the person took off this page (the workspace's Hide): {key, section, org, title,
+        # text, index}. Their words stay in the profile; only this page leaves them out.
+        self.hidden_lines: list[dict] = []
         # The base resume "What changed" is measured against (tailoring/changes.py): the saved
         # profile a tailored build started from. None for a page drafted from the chat.
         self._change_base: dict | None = None
@@ -3100,6 +3103,7 @@ class WebIntake:
         retracted. With no active constraints this is just a copy (behavior unchanged)."""
         import copy
         prof = copy.deepcopy(self.profile)
+        self._drop_hidden_lines(prof)
         avoid = self._avoid_token_sets()
         if not avoid:
             return prof
@@ -8107,6 +8111,7 @@ class WebIntake:
                        for b in r.get("bullets") or []}
             self._written = [w for w in self._written if w.get("bullet") in on_page]
         self.profile = self._whole_profile_after_render(self.assembled.profile_used)
+        self._keep_hidden_lines()
         comp = getattr(self.assembled, "compile", None)
         self._overfull_base = getattr(comp, "overfull_count", None) if comp is not None else None
         self._pdf_v += 1
@@ -8440,6 +8445,7 @@ class WebIntake:
                          {"item_width_pt": None, "text_width_pt": None, "baselineskip_pt": bskip}),
             "bullets": bullets,
             "sections": sections,
+            "hidden": self._hidden_list(),
             "custom": bool(getattr(self, "custom_mode", False)),
             "checker": kind,
             "fast": bool(getattr(a, "fast_build", False)),
@@ -8691,6 +8697,440 @@ class WebIntake:
             self._install_full_build(res)
         return {"ok": True, "problems": problems, "clear": not problems,
                 "pages": res.pages, "pdf": f"/api/cv.pdf?job={self.jobname}&v={self._pdf_v}"}
+
+    # -- line actions: the workspace's toolbar for one line ---------------------------------- #
+    # Shorten and Rewrite only PROPOSE words: nothing is saved, the person keeps the draft
+    # through /api/session/bullet (the same gate as typing) or drops it. Hide and move change
+    # the page: a bullet's words are never edited, only whether it prints and its place inside
+    # its own role or project. The preamble and the formatting are never touched (CLAUDE.md
+    # section 8), and the page stays one page with no new overfull line.
+    _LINE_TRIES = 3
+
+    @staticmethod
+    def _entry_org(section: str, e: dict) -> str:
+        if section == "extracurricular":
+            return str(e.get("title") or "").strip()
+        return str(e.get("org") or e.get("name") or e.get("title") or "").strip()
+
+    def _ref_entry(self, ref: str) -> tuple[str, dict, dict]:
+        """(section, entry, role) of a bullet address in the durable profile."""
+        p = self.profile or {}
+        m = re.fullmatch(r"g(\d+)-r(\d+)-b\d+", str(ref or ""))
+        if m:
+            projects = p.get("projects") or []
+            ents = projects + (p.get("experience") or [])
+            gi, ri = int(m[1]), int(m[2])
+            if gi < len(ents) and isinstance(ents[gi], dict):
+                e = ents[gi]
+                roles = e.get("roles") if isinstance(e.get("roles"), list) and e.get("roles") else [e]
+                r = roles[ri] if ri < len(roles) and isinstance(roles[ri], dict) else e
+                return ("projects" if gi < len(projects) else "experience"), e, r
+        m = re.fullmatch(r"x(\d+)-b\d+", str(ref or ""))
+        if m:
+            xs = p.get("extracurricular") or []
+            xi = int(m[1])
+            if xi < len(xs) and isinstance(xs[xi], dict):
+                return "extracurricular", xs[xi], xs[xi]
+        return "", {}, {}
+
+    def _line_key(self, ref: str, text: str) -> str:
+        from tailoring import livefit as _lf
+        sec, e, _r = self._ref_entry(ref)
+        return _lf.item_key(sec, self._entry_org(sec, e), text) if sec else ""
+
+    def _line_on_page(self, ref: str):
+        """The layout's bullet for ``ref``, or None."""
+        lay = self.layout()
+        if not lay.get("ok"):
+            return None
+        return next((x for x in lay["bullets"] if x["ref"] == ref and ref), None)
+
+    def _line_material(self, ref: str):
+        """What a proposal for this line may draw on: (grounding text, fact-gate material)."""
+        from tailoring.fact_gate import known_material
+        from tailoring.keywords import profile_text
+        _sec, e, r = self._ref_entry(ref)
+        siblings = [str(x) for x in (r.get("bullets") or [])] if isinstance(r, dict) else []
+        grounding = (profile_text(e) if e else "") + "\n" + "\n".join(siblings)
+        known = known_material(self.profile or {}, self.essentials or {}, e or {}, siblings,
+                               *self._brain_material())
+        return grounding, known
+
+    def shorten_line(self, ref: str, text: str = "") -> dict:
+        """POST /api/session/shorten: the same line in fewer words, so it fits its allowed lines
+        (a draft that is over), or takes less room (a line that already fits). Every number and
+        name stays; nothing is saved."""
+        return self._propose_line("shorten", ref, text)
+
+    def rewrite_line(self, ref: str, text: str = "") -> dict:
+        """POST /api/session/rewrite: the line reworded toward this job's key terms, from the
+        person's own material for that line only, within its allowed lines. Nothing is saved."""
+        return self._propose_line("rewrite", ref, text)
+
+    def _line_terms(self, ref: str, grounding: str) -> list[str]:
+        """The job's terms this line's own entry supports: the missing ones first."""
+        from tailoring.keywords import term_present
+        try:
+            cov = self.coverage_dict()
+        except Exception:      # noqa: BLE001 - a reword works with no terms too
+            return []
+        terms = list(cov.get("missing_supported") or []) + list(cov.get("present") or [])
+        return [t for t in dict.fromkeys(terms) if term_present(t, grounding)][:6]
+
+    def _unbacked_job_words(self, src: str, cand) -> list[str]:
+        """Words of the job's unmet terms that a proposal brings in although the person's
+        whole profile never mentions them: "Supplier relationship management" is unmet, the
+        profile has no "supplier" anywhere, so a rewrite saying "supplier strategy" claims a
+        domain the person never worked in (live on a Walmart sourcing job, 12-07). A word the
+        profile does use somewhere ("management") is left to the per-role skill check."""
+        from tailoring.keywords import _grounded, profile_text
+        try:
+            cov = self.coverage_dict()
+        except Exception:      # noqa: BLE001 - no coverage, nothing to compare against
+            return []
+        supported = {str(t).lower() for t in cov.get("missing_supported") or []}
+        unmet = [t for t in cov.get("missing") or [] if str(t).lower() not in supported]
+        if not unmet:
+            return []
+        whole = profile_text(self.profile or {}) + "\n" + src
+        out: list[str] = []
+        for term in unmet:
+            for w in re.findall(r"[A-Za-z][A-Za-z-]{3,}", str(term)):
+                if w.lower() in {x.lower() for x in out}:
+                    continue
+                if (cand is None or _grounded(w, cand)) and not _grounded(w, whole):
+                    out.append(w)
+        return out
+
+    def _propose_line(self, kind: str, ref: str, text: str = "") -> dict:
+        from tailoring import livefit as _lf
+        from tailoring.fact_gate import figures, gate_rewrite
+        from tailoring.filler import is_padded, tacked_on_terms
+        from tailoring.keywords import introduced_skills
+        if self.assembled is None or not getattr(self.assembled, "ok", False):
+            return {"ok": False, "error": "The resume isn't built yet."}
+        b = self._line_on_page(ref)
+        if b is None:
+            return {"ok": False, "error": "That line isn't on the page."}
+        src = _lf.clean_text(text) if str(text or "").strip() else b["text"]
+        f = self.fit(ref, src)
+        if not f.get("ok"):
+            return {"ok": False, "error": f.get("error") or "That line can't be checked now."}
+        norm = lambda t: re.sub(r"[^a-z0-9]+", " ", str(t or "").lower()).strip()
+        grounding, known = self._line_material(ref)
+        if kind == "shorten":
+            if not f["fits"]:
+                target = int(f.get("fit_chars") or 0)
+            else:
+                lines = int(f.get("lines") or 1)
+                target = 0
+                chk = self._livefit_checker()
+                if lines > 1 and chk is not None:
+                    bold = bool((getattr(self.assembled, "profile_used", None) or {}).get("bold_metrics"))
+                    try:
+                        target = int(_lf.fit_check(chk, src, lines - 1, bold)["fit_chars"])
+                    except Exception:  # noqa: BLE001
+                        target = 0
+                if not target:
+                    target = int(len(src) * 0.85)
+            target = max(24, min(target, len(src) - 1))
+            terms: list = []
+        else:
+            target = int(f.get("fit_chars") or len(src)) if not f["fits"] else int(len(src) * 1.08)
+            terms = self._line_terms(ref, grounding)
+        # The model is told up front which of the job's words the person's material never shows,
+        # so it does not spend its tries on drafts the check below would refuse.
+        avoid = self._unbacked_job_words(src, None)
+        # First, not last: the model reads only the start of the job text (1,500 characters).
+        jd_for_model = (("Do not use these words in the line, the person's own material does "
+                         "not show them: " + ", ".join(avoid) + ".\n\n") if avoid else "") + self.jd
+        why = "same"
+        failed: list[str] = []     # what the last refused draft tripped (for the log and tests)
+        for _ in range(self._LINE_TRIES):
+            try:
+                if kind == "shorten":
+                    cand = _lf.clean_text(self.llm.fit_bullet(src, int(target * 0.6), target,
+                                                              jd_for_model, grounding) or "")
+                    if not cand or len(cand) >= len(src):
+                        cand = _lf.clean_text(self.llm.shorten_bullet(src, target) or "")
+                else:
+                    cand = _lf.clean_text(self.llm.reword_bullet(src, terms, target, jd_for_model) or "")
+            except Exception:  # noqa: BLE001 - said in one line, never a crash
+                return {"ok": False, "error": "The AI did not answer. Try again."}
+            if not cand or norm(cand) == norm(src):
+                why = "same"
+                target = max(24, int(target * 0.9)) if kind == "shorten" else target
+                continue
+            bad = list(gate_rewrite(src, cand, known=known)) + self._unbacked_job_words(src, cand)
+            if kind == "shorten":
+                bad += sorted(figures(src) - figures(cand))        # a number is never cut
+            else:
+                bad += (introduced_skills(src, cand, grounding, self.jd)
+                        + tacked_on_terms(src, cand) + (["padding"] if is_padded(src, cand) else []))
+            if bad:
+                why = "fact"
+                failed = [str(x) for x in bad][:6]
+                continue
+            fc = self.fit(ref, cand)
+            if not fc.get("fits") or (kind == "shorten" and len(cand) >= len(src)):
+                why = "long"
+                target = max(24, int(min(target, len(cand)) * 0.9))
+                continue
+            return {"ok": True, "text": cand, "before": src, "fits": True,
+                    "lines": fc.get("lines"), "max_lines": fc.get("max_lines")}
+        msg = {
+            "shorten": {"same": "Could not make it shorter. Try Edit.",
+                        "fact": "Could not shorten it without losing a fact. Try Edit.",
+                        "long": "Could not make it fit. Cut the marked words or edit it."},
+            "rewrite": {"same": "This line already reads well for this job.",
+                        "fact": "Could not reword it without changing a fact. Try Edit.",
+                        "long": "Could not reword it to fit. Try Edit."},
+        }[kind][why]
+        return {"ok": False, "error": msg, "failed": failed, "fits": bool(f["fits"]),
+                "lines": f.get("lines"), "max_lines": f.get("max_lines")}
+
+    # Hide and move change the page itself.
+    def _hidden_list(self) -> list[dict]:
+        """The lines taken off this page, each with the address that brings it back."""
+        out = []
+        slots = self._bullet_slots()
+        refs = {}
+        for r, (bl, i) in slots.items():
+            refs.setdefault(self._line_key(r, bl[i]), r)
+        for h in self.hidden_lines or []:
+            ref = refs.get(h.get("key"))
+            if ref:
+                out.append({"ref": ref, "section": h.get("section"), "org": h.get("org"),
+                            "text": h.get("text"),
+                            "label": f"{h.get('org') or str(h.get('section') or '').title()}"})
+        return out
+
+    def _drop_hidden_lines(self, prof: dict) -> None:
+        """Leave the hidden lines out of a render copy (``_render_profile``)."""
+        from tailoring import livefit as _lf
+        keys = {h.get("key") for h in self.hidden_lines or []}
+        if not keys:
+            return
+        for sec in ("projects", "experience", "extracurricular"):
+            for e in prof.get(sec) or []:
+                if not isinstance(e, dict):
+                    continue
+                org = self._entry_org(sec, e)
+                roles = [e] if sec == "extracurricular" else (e.get("roles") or [e])
+                for r in roles:
+                    bl = r.get("bullets") if isinstance(r, dict) else None
+                    if isinstance(bl, list) and len(bl) > 1:
+                        kept = [x for x in bl if _lf.item_key(sec, org, x) not in keys]
+                        r["bullets"] = kept or bl
+
+    def _keep_hidden_lines(self) -> None:
+        """A full rebuild keeps the profile whole: a hidden line the render left out is put back
+        into the durable profile, in its place, so it can come back to the page."""
+        from tailoring import livefit as _lf
+        for h in self.hidden_lines or []:
+            sec = h.get("section")
+            for e in (self.profile or {}).get(sec) or []:
+                if not isinstance(e, dict) or _lf.item_key(self._entry_org(sec, e)) != _lf.item_key(h.get("org")):
+                    continue
+                roles = [e] if sec == "extracurricular" else (e.get("roles") or [e])
+                role = next((r for r in roles if isinstance(r, dict) and _lf.item_key(r.get("title") or "")
+                             == _lf.item_key(h.get("title") or "")), roles[0] if roles else None)
+                if not isinstance(role, dict):
+                    continue
+                bl = role.setdefault("bullets", [])
+                at = next((i for i, x in enumerate(bl)
+                           if _lf.item_key(sec, h.get("org"), x) == h.get("key")), None)
+                text = bl.pop(at) if at is not None else h.get("text")
+                bl.insert(min(int(h.get("index") or 0), len(bl)), text)
+                break
+
+    def _page_entry_lines(self, page: list, pb: dict) -> list:
+        same = lambda x: (x["section"], x["org"], x["title"]) == (pb["section"], pb["org"], pb["title"])
+        return [x for x in page if same(x)]
+
+    def _install_used(self, used: dict, res) -> None:
+        """Make a fast compile of ``used`` the page (the same install as ``_fast_edit_bullet``)."""
+        from tailoring.assembler import TARGET_FILL, _rendered_cv_text, extract_preamble, render_cv
+        from tailoring.keywords import build_coverage_report
+        a = self.assembled
+        final = self.workdir / f"{self.jobname}.pdf"
+        os.replace(res.pdf_path, final)
+        res.pdf_path = final
+        pre = extract_preamble(self.template)
+        a.profile_used = used
+        a.tex_source = render_cv(pre, used, self.sections, headings=self.headings)
+        a.compile = res
+        a.pdf_path = final
+        a.fill_ratio = res.fill_ratio
+        a.ok = True
+        a.status = ("underfull" if (a.fill_ratio is not None and a.fill_ratio < TARGET_FILL)
+                    else "clean")
+        a.fast_build = True
+        try:
+            a.coverage = build_coverage_report(self.jd, _rendered_cv_text(used, self.sections),
+                                               used, terms=list(a.coverage.all_terms))
+        except Exception:      # noqa: BLE001 - the report is refreshed on the next build
+            pass
+        on_page = {str(x) for _r, _e, r in _ranked(used) for x in r.get("bullets") or []}
+        self._written = [w for w in self._written if w.get("bullet") in on_page]
+        self._pdf_v += 1
+
+    def _line_rebuild(self, used: dict, undo) -> str:
+        """Put ``used`` (the page as it is, with one line hidden, shown or moved) on the page.
+        "" when the page took it; otherwise ``undo()`` has put things back and the reason is
+        returned.
+
+        Never the full rebuild from the profile: that re-runs the one-page fill, which may pick
+        other lines and drop a whole project, so one Hide could reshuffle the resume (live on a
+        reopened Walmart session, 12-07: the saved ``dirty`` flag sent every line action there).
+        The fast compile when it runs, else a normal compile of the same page."""
+        from tailoring import livefit as _lf
+        from tailoring.assembler import extract_preamble, render_cv
+        from tailoring.compiler import compile_tex
+        a = self.assembled
+        two = "That would push the resume onto a second page, so it was not done."
+        pre = extract_preamble(self.template)
+        tex = render_cv(pre, used, self.sections, probe=True, headings=self.headings)
+        res = None
+        if os.environ.get("LIVEFIT_FAST", "1") != "0":
+            try:
+                res = _lf.fast_compile(tex, pre, self.workdir, jobname=f"{self.jobname}-live")
+            except Exception:  # noqa: BLE001 - the normal compile below
+                res = None
+        if res is None or not getattr(res, "ok", False):
+            try:
+                res = compile_tex(tex, self.workdir, jobname=f"{self.jobname}-live")
+            except Exception:  # noqa: BLE001
+                res = None
+        base_over = self._overfull_base
+        if base_over is None:
+            base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        if res is None or not (res.ok and res.pages == 1):
+            undo()
+            return two
+        if (res.overfull_count or 0) > base_over:
+            undo()
+            return "That would run a line past the right margin, so it was not done."
+        self._install_used(used, res)
+        self._layout_cache = None
+        return ""
+
+    def _line_done(self, **extra) -> dict:
+        self._persist()
+        st = self._state()
+        st["edit_ok"] = True
+        st.update(extra)
+        st["layout"] = self._layout_or_none()
+        return st
+
+    @_locked
+    def hide_line(self, ref: str, hidden: bool = True) -> dict:
+        """POST /api/session/line_hide: take one bullet off this page, or put it back. Its words
+        stay in the profile, listed under "Not on this resume" with Add."""
+        if self.assembled is None or not getattr(self.assembled, "profile_used", None):
+            return self._refused("The resume isn't built yet.")
+        return self._hide(ref) if hidden else self._unhide(ref)
+
+    def _hide(self, ref: str) -> dict:
+        import copy as _copy
+        page = self._page_refs()
+        pb = next((x for x in page if x["ref"] == ref and ref), None)
+        if pb is None:
+            return self._refused("That line isn't on the page.")
+        org = pb["org"] or pb["section"].title()
+        if len(self._page_entry_lines(page, pb)) <= 1:
+            return self._refused(f"This is the only line under {org}. Switch {org} off in the outline instead.")
+        used = _copy.deepcopy(self.assembled.profile_used)
+        slot = self._used_slot(used, pb)
+        if slot is None:
+            return self._refused("That line can't be hidden.")
+        bl, i = slot
+        bl.pop(i)
+        slots = self._bullet_slots()
+        rec = {"key": pb["key"], "section": pb["section"], "org": pb["org"], "title": pb["title"],
+               "text": pb["text"], "index": slots[ref][1] if ref in slots else pb["index"]}
+        self.hidden_lines.append(rec)
+        err = self._line_rebuild(used, lambda: self.hidden_lines.remove(rec))
+        if err:
+            return self._refused(err)
+        return self._line_done(hidden_ref=ref)
+
+    def _unhide(self, ref: str) -> dict:
+        import copy as _copy
+        from tailoring import livefit as _lf
+        slots = self._bullet_slots()
+        key = self._line_key(ref, slots[ref][0][slots[ref][1]]) if ref in slots else None
+        rec = next((h for h in self.hidden_lines or [] if key and h.get("key") == key), None)
+        if rec is None:
+            return self._refused("That line is not hidden.")
+        sec, org, title = rec["section"], rec["org"], rec.get("title") or ""
+        used = _copy.deepcopy(self.assembled.profile_used)
+        role = None
+        for e in used.get(sec) or []:
+            if not isinstance(e, dict) or _lf.item_key(self._entry_org(sec, e)) != _lf.item_key(org):
+                continue
+            roles = [e] if sec == "extracurricular" else (e.get("roles") or [e])
+            role = next((r for r in roles if isinstance(r, dict)
+                         and _lf.item_key(r.get("title") or "") == _lf.item_key(title)), None)
+            if role is not None:
+                break
+        name = org or sec.title()
+        if role is None:
+            return self._refused(f"Show {name} on this resume first.")
+        # its place: after the lines that come before it in the person's own order
+        _s, _e, prole = self._ref_entry(ref)
+        on = {_lf.item_key(sec, org, x) for x in role.get("bullets") or []}
+        at = 0
+        for x in (prole.get("bullets") or []):
+            k = _lf.item_key(sec, org, x)
+            if k == rec["key"]:
+                break
+            if k in on:
+                at += 1
+        role.setdefault("bullets", []).insert(at, rec["text"])
+        self.hidden_lines.remove(rec)
+        err = self._line_rebuild(used, lambda: self.hidden_lines.append(rec))
+        if err:
+            return self._refused("No room on the page for this line. Hide or shorten another line first."
+                                 if "second page" in err else err)
+        return self._line_done(shown_ref=ref)
+
+    @_locked
+    def move_line(self, ref: str, direction: str) -> dict:
+        """POST /api/session/line_move: swap a bullet with its neighbour inside the same role or
+        project. ``moved_to`` is the address the line has now, so the selection follows it."""
+        import copy as _copy
+        if self.assembled is None or not getattr(self.assembled, "profile_used", None):
+            return self._refused("The resume isn't built yet.")
+        if direction not in ("up", "down"):
+            return self._refused("Move it up or down.")
+        page = self._page_refs()
+        pb = next((x for x in page if x["ref"] == ref and ref), None)
+        if pb is None:
+            return self._refused("That line isn't on the page.")
+        group = self._page_entry_lines(page, pb)
+        k = group.index(pb) + (-1 if direction == "up" else 1)
+        if not 0 <= k < len(group):
+            return self._refused("Already the first line here." if direction == "up"
+                                 else "Already the last line here.")
+        nb = group[k]
+        slots = self._bullet_slots()
+        if not nb["ref"] or nb["ref"] not in slots or ref not in slots:
+            return self._refused("That line can't move.")
+        used = _copy.deepcopy(self.assembled.profile_used)
+        s1, s2 = self._used_slot(used, pb), self._used_slot(used, nb)
+        if s1 is None or s2 is None:
+            return self._refused("That line can't move.")
+        s1[0][s1[1]], s2[0][s2[1]] = s2[0][s2[1]], s1[0][s1[1]]
+        (bl1, i1), (bl2, i2) = slots[ref], slots[nb["ref"]]
+
+        def swap():
+            bl1[i1], bl2[i2] = bl2[i2], bl1[i1]
+        swap()
+        err = self._line_rebuild(used, swap)
+        if err:
+            return self._refused(err)
+        return self._line_done(moved_to=nb["ref"])
 
     @staticmethod
     def _bullet_label(pb: dict) -> str:

@@ -14,6 +14,8 @@
 //  - "Add a line" and "Add a section" stay visible, greyed, with the reason, never hidden.
 // Everything acts through endpoints that exist: /api/session/fit (fast, saves nothing),
 // /api/session/bullet (the final gate: it still refuses with edit_ok false), /api/session/shown,
+// the line toolbar's /api/session/shorten and /rewrite (proposals, nothing saved: Keep goes
+// through /bullet) and /line_hide and /line_move (change the page, keep one page),
 // the keyword preview/apply/add routes, /api/sessions. When the engine has no layout route (an
 // older engine: 404), nothing here runs and the builder works exactly as before.
 //
@@ -47,6 +49,8 @@
     sid: "",              // the session the workspace last showed
     sessions: null,
     kw: null,             // the missing term's card: {term, p, busy, error}
+    prop: null,           // a Rewrite / Shorten draft in the edit box: {ref, kind, before, draft, inBox}
+    busy: null,           // a line action on its way: {ref, act}
   };
   const seq = G ? G.sequencer() : { next: () => 0, isLatest: () => true };
 
@@ -260,7 +264,9 @@
     m.hidden = false;
     const r = G.meter((W.layout && W.layout.fill) || {}, overList().length);
     m.dataset.tone = r.tone;
-    m.innerHTML = (r.tone === "warn" ? ICON.warn : ICON.check) + `<span>${esc(W.saving ? T("ws.updating", "Updating the page") : r.text)}</span>`;
+    m.innerHTML = (r.tone === "warn" ? ICON.warn : ICON.check) + `<span>${esc(W.saving ? T("ws.updating", "Updating the page") : r.text)}</span>`
+      + (overList().length && !W.saving ? `<button type="button" class="rw-tool is-main rw-meter-fix" data-fix="meter"`
+        + (W.busy && W.busy.act === "fit" ? ' aria-busy="true"' : "") + `>${esc(T("ws.shortenFit", "Shorten to fit"))}</button>` : "");
   }
 
   /* ------------------------------------------------------------------ Ready view */
@@ -327,7 +333,7 @@
     host.innerHTML = `<div class="rw-tabs" id="rwTabs" role="tablist" aria-label="${esc(T("ws.leftLabel", "Your resume"))}">`
       + tabs.map(([k, l]) => `<button type="button" role="tab" class="rw-tab${W.tab === k ? " is-on" : ""}" data-tab="${k}"`
         + ` aria-selected="${W.tab === k}" aria-controls="rwPane" tabindex="${W.tab === k ? 0 : -1}">${esc(l)}</button>`).join("")
-      + `</div><div class="rw-pane" id="rwPane" role="tabpanel">${W.tab === "outline" ? outlineHTML() : W.tab === "saved" ? savedHTML() : versionsHTML()}</div>`
+      + `</div><div class="rw-pane" id="rwPane" role="tabpanel">${W.tab === "outline" ? outlineHTML() : W.tab === "saved" ? savedPane() : versionsHTML()}</div>`
       + (W.tab === "outline" ? footHTML() : "");
     if (W.tab === "versions" && W.sessions === null) loadSessions();
   }
@@ -342,14 +348,28 @@
     const selOrg = W.sel ? (bulletOf(W.sel) || {}).org : null;
     let addShown = false;
     let html = "";
+    // Roles and projects switched off for this resume stay in the outline with the switch off,
+    // so the same switch brings them back (12-07: a project switched off vanished with its switch).
+    const offKind = { projects: "project", experience: "role" };
+    const offOf = (key) => (((st.choices || {}).items) || []).filter(i => i.kind === offKind[key] && !i.shown);
+    const offHTML = (key) => offOf(key).map(c => {
+      const name = String(c.label || "");
+      return `<div class="rw-group is-off"><div class="rw-group-h"><span class="rw-fold rw-fold-off">`
+        + `<span class="rw-org">${esc(name)}</span></span>`
+        + `<span class="rw-count">${esc(T("ws.off", "Off"))}</span>`
+        + `<button type="button" class="rw-sw" role="switch" aria-checked="false" data-show="${esc(c.id)}"`
+        + ` aria-label="${esc(fmt(T("ws.showOrg", "Show {org} on this resume"), { org: name }))}"><span class="rw-sw-k"></span></button></div></div>`;
+    }).join("");
     order.forEach(key => {
       const inSec = bullets().filter(b => b.section === key);
-      if (!inSec.length && present.size && !present.has(key)) return;
-      if (!inSec.length) {
+      const off = offOf(key);
+      if (!inSec.length && !off.length && present.size && !present.has(key)) return;
+      if (!inSec.length && !off.length) {
         html += `<div class="rw-sec rw-sec-plain">${esc(sectionLabel(key))}</div>`;
         return;
       }
       html += `<div class="rw-sec">${esc(sectionLabel(key))}</div>`;
+      if (!inSec.length) { html += offHTML(key); return; }
       const orgs = [];
       inSec.forEach(b => { if (!orgs.includes(b.org)) orgs.push(b.org); });
       orgs.forEach((org, oi) => {
@@ -385,6 +405,7 @@
         }
         html += `</div>`;
       });
+      html += offHTML(key);
     });
     html += `<button type="button" class="rw-add rw-add-sec" id="rwAddSec" aria-haspopup="true" aria-expanded="false">${ICON.plus}<span>${esc(T("ws.addSection", "Add a section"))}</span></button>`;
     return html;
@@ -406,6 +427,18 @@
       `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(i.label)}</div>`
       + `<div class="rw-item-s">${esc(i.why || (i.kind === "project" ? T("ws.kindProject", "Project") : T("ws.kindRole", "Role")))}</div></div>`
       + `<button type="button" class="rw-link" data-show-on="${esc(i.id)}">${esc(T("ws.add", "Add"))}</button></li>`).join("") + `</ul>`;
+  }
+
+  // The lines taken off this page (Hide) sit under "Not on this resume" too, each with Add.
+  function savedPane() {
+    const lines = (W.layout && W.layout.hidden) || [];
+    if (!lines.length) return savedHTML();
+    const items = (((W.st || {}).choices || {}).items || []).filter(i => !i.shown);
+    return (items.length ? savedHTML() : `<div class="rw-sec">${esc(T("ws.notOn", "Not on this resume"))}</div>`)
+      + `<ul class="rw-list">` + lines.map(h => `<li class="rw-item"><div class="rw-item-t">`
+        + `<div class="rw-item-h" title="${esc(h.text)}">${esc(h.text)}</div>`
+        + `<div class="rw-item-s">${esc(fmt(T("ws.hiddenFrom", "A line from {org}"), { org: h.label || h.org || "" }))}</div></div>`
+        + `<button type="button" class="rw-link" data-unhide="${esc(h.ref)}">${esc(T("ws.add", "Add"))}</button></li>`).join("") + `</ul>`;
   }
 
   function versionsHTML() {
@@ -508,14 +541,47 @@
   }
   const cssEsc = (s) => (window.CSS && CSS.escape ? CSS.escape(s) : String(s).replace(/"/g, '\\"'));
 
+  // The lines of the same role or project, in page order (Move stays inside them).
+  function entryLines(b) {
+    return bullets().filter(x => x.section === b.section && x.org === b.org && (x.title || "") === (b.title || ""));
+  }
+
   function showTools() {
     const b = bulletOf(W.sel);
     if (!b) return;
-    const c = changed().find(x => x.ref === b.ref);
     const t = $("#rwTools");
+    const P = W.prop;
+    if (P && W.ed && P.ref === b.ref) {
+      // a Rewrite / Shorten draft is in the box: keep it, or put back what was there
+      t.innerHTML = `<div class="rw-tools-row" role="toolbar" aria-label="${esc(G.lineName(b))}">`
+        + `<button type="button" class="rw-tool is-main" data-act="keep">${ICON.tick}<span>${esc(T("ws.keep", "Keep"))}</span></button>`
+        + `<button type="button" class="rw-tool" data-act="drop">${ICON.undo}<span>${esc(T("ws.undo", "Undo"))}</span></button></div>`
+        + `<div class="rw-tools-before"><span>${esc(T("ws.before", "Before:"))}</span> <s>${esc(P.before)}</s></div>`;
+      t.hidden = false;
+      placeTools();
+      return;
+    }
+    const c = changed().find(x => x.ref === b.ref);
+    const group = entryLines(b), at = group.findIndex(x => x.ref === b.ref);
+    const tool = (act, icon, label, opts = {}) => {
+      const busy = W.busy && W.busy.ref === b.ref && W.busy.act === act;
+      const why = opts.why || "";
+      return `<button type="button" class="rw-tool${opts.icon ? " is-icon" : ""}" data-act="${act}"`
+        + (why ? ` aria-disabled="true" data-why="${esc(why)}"` : "")
+        + (busy ? ` aria-busy="true"` : "")
+        + (opts.icon ? ` aria-label="${esc(label)}" title="${esc(label)}">${busy ? ICON.spin : icon}`
+          : `>${busy ? ICON.spin : icon}<span>${esc(label)}</span>`) + `</button>`;
+    };
     t.innerHTML = `<div class="rw-tools-row" role="toolbar" aria-label="${esc(G.lineName(b))}">`
-      + `<button type="button" class="rw-tool" data-act="edit">${ICON.pen}<span>${esc(T("ws.edit", "Edit"))}</span></button>`
-      + (c && c.before ? `<button type="button" class="rw-tool" data-act="original">${ICON.undo}<span>${esc(T("ws.original", "Original"))}</span></button>` : "")
+      + tool("edit", ICON.pen, T("ws.edit", "Edit"))
+      + tool("rewrite", ICON.spark, T("ws.rewrite", "Rewrite"))
+      + tool("shorten", ICON.short, T("ws.shorten", "Shorten"))
+      + (c && c.before ? tool("original", ICON.undo, T("ws.original", "Original")) : "")
+      + tool("hide", ICON.eye, T("ws.hide", "Hide"),
+             { why: group.length <= 1 ? T("ws.onlyLine", "This is the only line here. Switch it off in the outline.") : "" })
+      + `<span class="rw-tools-sep" aria-hidden="true"></span>`
+      + tool("up", ICON.up, T("ws.moveUp", "Move up"), { icon: true, why: at <= 0 ? T("ws.firstLine", "Already the first line here.") : "" })
+      + tool("down", ICON.down, T("ws.moveDown", "Move down"), { icon: true, why: at >= group.length - 1 ? T("ws.lastLine", "Already the last line here.") : "" })
       + `</div>`
       + (c && c.before ? `<div class="rw-tools-before"><span>${esc(T("ws.before", "Before:"))}</span> <s>${esc(c.before)}</s></div>` : "");
     t.hidden = false;
@@ -569,13 +635,13 @@
     if (caret != null) setCaret(box, caret);
   }
 
-  function openEditor(ref) {
+  function openEditor(ref, given) {
     const b = bulletOf(ref);
     if (!b) return;
     hideTools();
     W.sel = ref;
-    const d = W.drafts[ref];
-    const text = d ? d.text : b.text;
+    const d = given != null ? null : W.drafts[ref];
+    const text = given != null ? given : (d ? d.text : b.text);
     W.ed = { ref, saved: b.text, anchor: { text, caret: text.length }, kind: "" };
     const box = $("#rwEditor");
     box.hidden = false;
@@ -586,6 +652,7 @@
     setCaret(box, text.length);
     paintBoxes();
     paintFix();
+    if (W.prop && W.prop.ref === ref) showTools();
   }
 
   function placeEditor() {
@@ -618,6 +685,7 @@
     const box = $("#rwEditor");
     if (commitIt) commit(ed.ref, plain(box));
     W.ed = null;
+    if (W.prop && W.prop.ref === ed.ref) { W.prop = null; hideTools(); }
     box.hidden = true; box.textContent = "";
     hidePop();
     paintFix();
@@ -677,13 +745,15 @@
     document.querySelectorAll("#rwBoxes .rw-line").forEach(el => el.classList.toggle("is-over", !!W.drafts[el.dataset.ref]));
   }
 
-  // The fix bar under a line that is over: "Over by N words" and "Cut the marked words". (The
-  // mockup's "Shorten to fit" needs an engine route that shortens one line; there is none yet.)
+  // The fix bar under a line that is over: "Over by N words", "Shorten to fit" (the engine
+  // rewords it into the line's space, every number and name kept) and "Cut the marked words".
   function paintFix() {
     const bar = $("#rwFix");
     const d = W.ed && W.drafts[W.ed.ref];
     if (!d) { bar.hidden = true; bar.innerHTML = ""; return; }
+    const busy = W.busy && W.busy.ref === W.ed.ref && W.busy.act === "fit";
     bar.innerHTML = `<span class="rw-fix-n" role="status">${ICON.warn}${esc(G.overLabel(d.words))}</span>`
+      + `<button type="button" class="rw-tool is-main" data-fix="shorten"${busy ? ' aria-busy="true"' : ""}>${busy ? ICON.spin : ICON.short}<span>${esc(T("ws.shortenFit", "Shorten to fit"))}</span></button>`
       + `<button type="button" class="rw-tool" data-fix="cut">${esc(T("ws.cut", "Cut the marked words"))}</button>`;
     bar.hidden = false;
     placeFix();
@@ -942,7 +1012,11 @@
       const tool = t.closest("#rwTools [data-act]");
       if (tool) { toolAct(tool.dataset.act); return; }
       const fix = t.closest("[data-fix]");
-      if (fix) { e.preventDefault(); if (fix.dataset.fix === "cut") cutMarked(); return; }
+      if (fix) { e.preventDefault(); if (fix.dataset.fix === "cut") cutMarked(); else shortenToFit(); return; }
+      const unhide = t.closest("[data-unhide]");
+      if (unhide) { unhideLine(unhide.dataset.unhide, unhide); return; }
+      const popUndo = t.closest("[data-pop-undo]");
+      if (popUndo) { const f = popUndo._undo; hidePop(); if (f) f(); return; }
       const undo = t.closest("[data-undo]");
       if (undo) { original(undo.dataset.undo); return; }
       const chip = t.closest("[data-term]");
@@ -997,6 +1071,7 @@
     }, 0));
     // the fix bar's buttons keep the caret in the box
     $("#rwFix").addEventListener("mousedown", (e) => e.preventDefault());
+    $("#rwMeter").addEventListener("mousedown", (e) => { if (e.target.closest("[data-fix]")) e.preventDefault(); });
     $("#rwTools").addEventListener("mousedown", (e) => { if (W.ed) e.preventDefault(); });
     box.addEventListener("keydown", (e) => {
       if (e.isComposing) return;
@@ -1020,8 +1095,168 @@
   }
 
   function toolAct(act) {
+    if (W.busy) return;                            // one line action at a time
     if (act === "edit") openEditor(W.sel);
     else if (act === "original") original(W.sel);
+    else if (act === "rewrite" || act === "shorten") propose(act, W.sel);
+    else if (act === "keep") keepProp();
+    else if (act === "drop") dropProp();
+    else if (act === "hide") hideLine(W.sel);
+    else if (act === "up" || act === "down") moveLine(W.sel, act);
+  }
+
+  /* ------------------------------------------------------------------ line actions */
+  // Rewrite and Shorten ask the engine for a draft (nothing is saved): it opens in the edit box
+  // with the old words in "Before:"; Keep (or Enter) saves it through /api/session/bullet, Undo
+  // (or Escape) puts back what was there.
+  async function propose(kind, ref) {
+    const b = bulletOf(ref);
+    if (!b || W.busy) return;
+    W.busy = { ref, act: kind };
+    showTools();
+    let r = null;
+    try { r = await postJSON(kind === "rewrite" ? "/api/session/rewrite" : "/api/session/shorten", { ref }); }
+    catch (e) { r = { ok: false, error: e.noRoute ? T("ws.notHere", "This needs a newer engine.") : e.message }; }
+    W.busy = null;
+    if (W.sel !== ref) return;
+    if (!r || !r.ok) { showTools(); pop(r && r.error ? r.error : T("ws.tryAgain", "That did not work. Try again."), true); return; }
+    W.prop = { ref, kind, before: b.text, draft: null, inBox: false };
+    openEditor(ref, r.text);
+  }
+
+  // "Shorten to fit" on a line that is over (the fix bar, or the meter): the draft in the box,
+  // shortened by the engine into the line's space.
+  async function shortenToFit() {
+    if (W.busy) return;
+    let ref = W.ed && W.drafts[W.ed.ref] ? W.ed.ref : null;
+    if (!ref) {
+      const first = overList()[0];
+      if (!first) return;
+      ref = first.ref;
+      if (W.mode !== "edit") setMode("edit");
+      select(ref);
+      openEditor(ref);
+    }
+    const d = W.drafts[ref];
+    if (!d) return;
+    W.busy = { ref, act: "fit" };
+    paintFix(); paintMeter();
+    let r = null;
+    try { r = await postJSON("/api/session/shorten", { ref, text: d.text }); }
+    catch (e) { r = { ok: false, error: e.message }; }
+    W.busy = null;
+    paintFix(); paintMeter();
+    if (!W.ed || W.ed.ref !== ref) return;
+    if (!r || !r.ok) { pop(r && r.error ? r.error : T("ws.tryAgain", "That did not work. Try again."), true); return; }
+    W.prop = { ref, kind: "shorten", before: d.text, draft: Object.assign({}, d), inBox: true };
+    delete W.drafts[ref];
+    W.ed.anchor = { text: r.text, caret: r.text.length };
+    setEditorText(r.text, null, r.text.length);
+    $("#rwEditor").focus();
+    setCaret($("#rwEditor"), r.text.length);
+    paintFix(); paintApply(); paintMeter(); markOutline();
+    showTools();
+  }
+
+  function keepProp() {
+    const ref = W.ed && W.ed.ref;
+    closeEditor(true);
+    if (ref) $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"]`)?.focus();
+  }
+
+  function dropProp() {
+    const P = W.prop;
+    if (!P || !W.ed) return;
+    const ref = P.ref;
+    if (P.inBox) {
+      // back to the over draft that was in the box, its extra words marked again
+      W.prop = null;
+      if (P.draft) W.drafts[ref] = P.draft;
+      W.ed.anchor = { text: P.before, caret: P.before.length };
+      setEditorText(P.before, P.draft ? P.draft.fit : null, P.before.length);
+      hideTools();
+      $("#rwEditor").focus();
+      paintFix(); paintApply(); paintMeter(); markOutline();
+      return;
+    }
+    delete W.drafts[ref];
+    closeEditor(false);
+    paintApply(); paintMeter();
+    showTools();
+    $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"]`)?.focus();
+  }
+
+  // Hide and move change the page; the engine answers with the new page map.
+  async function lineChange(url, body) {
+    W.saving = true; paintMeter();
+    let st = null;
+    try { st = await B().api(url, body); }
+    catch (e) { toast(e.message || T("ws.saveFail", "That change was not saved. Try again.")); }
+    W.saving = false;
+    W.busy = null;
+    if (!st) { paintMeter(); if (W.sel) showTools(); return null; }
+    if (st.edit_ok === false) {
+      if (st.layout && st.layout.page) W.layout = st.layout;
+      paint();
+      if (W.sel) showTools();
+      pop(st.edit_error || T("ws.notKept", "That change was not kept."), true);
+      return null;
+    }
+    W.problems = [];
+    W.st = st;
+    if (B().syncState) B().syncState(st);
+    if (st.layout && st.layout.page) W.layout = st.layout; else await loadLayout();
+    return st;
+  }
+
+  async function hideLine(ref) {
+    const b = bulletOf(ref);
+    if (!b) return;
+    const k = scale(), box = k ? G.boxesPx(b.lines, W.layout.page.w_pt, $("#rwImg").clientWidth)[0] : null;
+    W.busy = { ref, act: "hide" };
+    showTools();
+    const st = await lineChange("/api/session/line_hide", { ref, hidden: true });
+    if (!st) return;
+    delete W.drafts[ref];
+    W.sel = null;
+    hideTools();
+    paint();
+    popUndo(T("ws.hidden", "Line hidden. It is in Saved."), () => unhideLine(ref), box);
+  }
+
+  async function unhideLine(ref, btn) {
+    if (W.busy) return;
+    W.busy = { ref, act: "unhide" };
+    if (btn) btn.setAttribute("aria-busy", "true");
+    const st = await lineChange("/api/session/line_hide", { ref, hidden: false });
+    if (btn) btn.removeAttribute("aria-busy");
+    if (!st) { paint(); return; }
+    paint();
+    if (W.mode === "edit" && bulletOf(ref)) select(ref);
+  }
+
+  async function moveLine(ref, dir) {
+    W.busy = { ref, act: dir };
+    showTools();
+    const st = await lineChange("/api/session/line_move", { ref, dir });
+    if (!st) return;
+    const to = st.moved_to || ref;
+    delete W.drafts[ref];
+    W.sel = to;
+    paint();
+    select(to, { from: "page" });
+    $(`#rwTools [data-act="${dir}"]`)?.focus();
+  }
+
+  // A short note with Undo (after Hide), near where the line was.
+  function popUndo(text, undo, at) {
+    const p = $("#rwPop");
+    p.innerHTML = `<span>${esc(text)}</span><button type="button" class="rw-pop-undo" data-pop-undo>${esc(T("ws.undo", "Undo"))}</button>`;
+    p.querySelector("[data-pop-undo]")._undo = undo;
+    p.hidden = false;
+    if (at) { p.style.top = at.top + "px"; p.style.left = at.left + "px"; p.style.right = ""; }
+    clearTimeout(popTimer);
+    popTimer = setTimeout(hidePop, 8000);
   }
 
   // Original: the line as it was before tailoring, through the same gate as any edit.
@@ -1060,6 +1295,12 @@
     chev: `<svg class="rw-ic rw-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
     pen: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M10.5 2.5l3 3L6 13H3v-3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
     undo: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 6.5H10a3 3 0 0 1 0 6H7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M7.5 4l-2.5 2.5L7.5 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    spark: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l1.3 4 4 1.3-4 1.3L8 12.6l-1.3-4-4-1.3 4-1.3z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>`,
+    short: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 5h11M2.5 8h7M2.5 11h4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+    eye: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 2.5l11 11M6.9 4.1A6.5 6.5 0 0 1 14.5 8a9 9 0 0 1-2 2.4M4.2 4.2A9 9 0 0 0 1.5 8s2.6 4.5 6.5 4.5a6 6 0 0 0 2.8-.7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    up: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13V3M4 7l4-4 4 4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    down: `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M4 9l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+    spin: `<svg class="rw-ic rw-spin" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2.5a5.5 5.5 0 1 1-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`,
   };
 
   window.SJWorkspace = {

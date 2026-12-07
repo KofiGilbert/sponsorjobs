@@ -4401,6 +4401,38 @@ def session_fit():
     return jsonify(_session().fit(str(body.get("ref") or ""), str(body.get("text") or "")))
 
 
+@app.post("/api/session/shorten")
+@_guard
+def session_shorten():
+    """One line in fewer words, so it fits its space. A proposal: nothing is saved."""
+    body = request.json or {}
+    return jsonify(_session().shorten_line(str(body.get("ref") or ""), str(body.get("text") or "")))
+
+
+@app.post("/api/session/rewrite")
+@_guard
+def session_rewrite():
+    """One line reworded toward this job, from the person's own material. Nothing is saved."""
+    body = request.json or {}
+    return jsonify(_session().rewrite_line(str(body.get("ref") or ""), str(body.get("text") or "")))
+
+
+@app.post("/api/session/line_hide")
+@_guard
+def session_line_hide():
+    """Take one bullet off this page, or put it back (hidden: false)."""
+    body = request.json or {}
+    return jsonify(_session().hide_line(str(body.get("ref") or ""), bool(body.get("hidden", True))))
+
+
+@app.post("/api/session/line_move")
+@_guard
+def session_line_move():
+    """Swap one bullet with its neighbour inside the same role or project."""
+    body = request.json or {}
+    return jsonify(_session().move_line(str(body.get("ref") or ""), str(body.get("dir") or "")))
+
+
 @app.get("/api/session/apply_check")
 @_guard
 def session_apply_check():
