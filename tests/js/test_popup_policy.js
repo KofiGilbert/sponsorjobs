@@ -27,8 +27,9 @@ const GSI = "https://accounts.google.com/gsi/transform?client_id=made-up";
 assert(P.idpOf(GSI) === "Google" && P.idpOf("https://appleid.apple.com/auth/authorize?x=1") === "Apple", "the provider by its host");
 assert(P.idpOf("https://login.microsoftonline.com/common/oauth2") === "Microsoft" && P.idpOf("https://login.live.com/oauth20") === "Microsoft", "Microsoft");
 assert(P.idpOf(JOB) === "" && P.idpOf("https://accounts.google.com.evil.example/x") === "" && P.idpOf("not a url") === "", "nothing else");
-assert(P.decide({ valid: true, idp: "Google", ownBrowser: true, formHeld: true }) === "sso", "a sign-in service from the pane: held, not the person's browser");
-assert(P.decide({ valid: true, idp: "Google", appDriving: true }) === "sso", "held while the app drives too");
+assert(P.decide({ valid: true, idp: "Google", ownBrowser: true, formHeld: true }) === "child", "a site's Google sign-in window: in the app, not the person's browser");
+assert(P.decide({ valid: true, idp: "Google" }) === "child", "in its own window even with no form held, so it hands back to its opener");
+assert(P.decide({ valid: true, idp: "Google", appDriving: true }) === "deny", "never a window the app's own click opened");
 // the app's own flows still open in the person's own browser
 for (const u of ["https://console.anthropic.com/settings/keys", "https://checkout.stripe.com/c/pay/cs_made_up",
                  "https://billing.stripe.com/p/session/made_up", "https://github.com/login/device", "https://github.com/apps/made-up/installations/new",
