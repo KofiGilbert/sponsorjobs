@@ -8177,6 +8177,38 @@ function qsaSafe(sel, root) {
     } catch (e) { /* fine */ }
     return false;
   }
+  // (2026-12-07, Google Careers' "Please indicate your race / ethnic group (choose all that apply)*",
+  // the owner: "why the orb clearly not say it has missed one answer") a pick-any list drawn as a
+  // listbox that is always open on the page (role=option rows, aria-selected; the real checkboxes
+  // inside are hidden): ONE question, named by the list. The app never answers it (the person's own,
+  // often self-identification); the end check names it when it is required and nothing is picked.
+  // A dropdown's popup (a combobox owns it, or it sits in a dialog or a menu) is not one.
+  function pickAnyQuestion(lb) {
+    for (let n = lb.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      const aria = n.getAttribute && n.getAttribute("aria-label");
+      if (aria) return cleanText(aria);
+      const own = [...n.childNodes].filter((c) => c.nodeType === 3).map((c) => c.nodeValue).join(" ");
+      if (cleanText(own)) return cleanText(own);
+    }
+    return "";
+  }
+  function pickAnyLists() {
+    const out = [];
+    for (const r of searchRoots()) {
+      for (const lb of qsaSafe("[role='listbox'][aria-multiselectable='true']", r)) {
+        if (!shown(lb) || (lb.closest && lb.closest("[role='combobox'], [role='dialog'], [role='menu']"))) continue;
+        if (lb.id && qsaSafe(`[aria-controls~="${CSS.escape(lb.id)}"], [aria-owns~="${CSS.escape(lb.id)}"]`, rootOf(lb)).length) continue;
+        const opts = qsaSafe("[role='option']", lb).filter((o) => shown(o));
+        if (opts.length < 2) continue;
+        const question = pickAnyQuestion(lb);
+        const required = lb.getAttribute("aria-required") === "true" || /\(required\)\s*$/i.test(question) || REQUIRED_MARK.test(question);
+        const picked = opts.some((o) => o.getAttribute("aria-selected") === "true" || o.getAttribute("aria-checked") === "true");
+        const label = cleanLabel(lb.getAttribute("aria-label") || question.replace(/\s*\(required\)\s*$/i, ""));
+        out.push({ el: lb, ref: fieldRef(lb), label, required, picked });
+      }
+    }
+    return out;
+  }
   function verifyForm() {
     return withRoots(() => {
       const out = { needs: [], invalid: [], dup_uploads: [], multi_ticked: [], filled: 0, total: 0 };
@@ -8185,6 +8217,7 @@ function qsaSafe(sel, root) {
         const el = elByRef(f.ref);
         if (!el || seen.has(el)) continue;
         seen.add(el);
+        if (el.closest && el.closest("[role='listbox'][aria-multiselectable='true']")) continue;   // its list is the question (below)
         if (!shown(visibleBox(el)) && !(tagOf(el) === "INPUT" && /^file$/i.test(el.type || ""))) continue;
         const has = holdsAnswer(el, f);
         out.total++;
@@ -8198,6 +8231,13 @@ function qsaSafe(sel, root) {
           const n = deleteButtons(uploadArea(el) || el.parentElement || el).length;
           if (n > 1) out.dup_uploads.push({ ref: f.ref, label, files: n });
         }
+      }
+      for (const p of pickAnyLists()) {
+        if (seen.has(p.el)) continue;
+        seen.add(p.el);
+        out.total++;
+        if (p.picked) out.filled++;
+        else if (p.required) out.needs.push({ ref: p.ref, label: p.label });
       }
       for (const r of searchRoots()) {
         for (const g of qsaSafe("[role='radiogroup']", r)) {
@@ -8247,6 +8287,8 @@ function qsaSafe(sel, root) {
       const label = cleanLabel(f.label);
       if (label && !out.includes(label)) out.push(label);
     }
+    // a pick-any list with nothing picked (pickAnyLists): named once
+    try { for (const p of withRoots(() => pickAnyLists())) if (p.required && !p.picked && p.label && !out.includes(p.label)) out.push(p.label); } catch (e) { /* as it is */ }
     // a list whose search did not finish, or is still open: the person's (or the agent's) to look at
     for (const label of searchTroubles()) if (!out.includes(label)) out.push(label);
     return out;
@@ -8319,7 +8361,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
