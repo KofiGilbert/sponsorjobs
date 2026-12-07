@@ -12,16 +12,18 @@ makes no accept/reject decision itself.
 
 from __future__ import annotations
 
+import errno
 import os
 import re
 import shutil
 import subprocess
 import sys
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 
 # "Output written on resume.pdf (1 page, 12345 bytes)."
-_PAGES = re.compile(r"Output written on .*?\((\d+)\s+pages?", re.IGNORECASE)
+_PAGES = re.compile(r"Output written on .*?\((\d+)\s+pages?", re.IGNORECASE | re.DOTALL)
 # "Overfull \hbox (12.3pt too wide) in paragraph at lines 84--86"
 _OVERFULL = re.compile(
     r"Overfull \\hbox \(([\d.]+)pt too wide\).*?at lines (\d+)--(\d+)",
@@ -188,7 +190,7 @@ class Overfull:
 
 @dataclass
 class CompileResult:
-    ok: bool                       # exit code 0 AND a PDF was produced
+    ok: bool                       # exit code 0 AND a valid PDF was installed
     returncode: int
     pages: int | None
     overfulls: list[Overfull] = field(default_factory=list)
@@ -197,6 +199,7 @@ class CompileResult:
     pdf_path: Path | None = None
     tex_path: Path | None = None
     fill_ratio: float | None = None  # ONLY meaningful when pages == 1; see parse_fill
+    error: str = ""
 
     @property
     def overfull_keys(self) -> set[tuple[int, int]]:
@@ -235,6 +238,74 @@ def parse_fill(log: str) -> float | None:
     return used / available
 
 
+DISK_FULL_ERROR = "Your disk is full. Free some space and try again."
+PDF_BUILD_ERROR = "The PDF could not be built. Your previous PDF was kept."
+_DISK_FULL_LOG = re.compile(
+    r"no space left on device|disk (?:is )?full|(?:could not|can['’]?t|cannot|unable to|failed to) write",
+    re.IGNORECASE,
+)
+
+
+class PdfInstallError(RuntimeError):
+    pass
+
+
+def valid_pdf(path: str | os.PathLike) -> bool:
+    path = Path(path)
+    try:
+        size = path.stat().st_size
+        if size < 8:
+            return False
+        with path.open("rb") as f:
+            if f.read(4) != b"%PDF":
+                return False
+            f.seek(max(0, size - 2048))
+            return b"%%EOF" in f.read()
+    except OSError:
+        return False
+
+
+def compile_error(log: str = "", exc: BaseException | None = None, invalid: bool = False) -> str:
+    if (isinstance(exc, OSError) and exc.errno == errno.ENOSPC) or _DISK_FULL_LOG.search(log or ""):
+        return DISK_FULL_ERROR
+    return PDF_BUILD_ERROR if invalid else ""
+
+
+def installing_jobname(jobname: str) -> str:
+    return f"{jobname}-install-{uuid.uuid4().hex[:12]}"
+
+
+def install_pdf(src: str | os.PathLike, dst: str | os.PathLike) -> Path:
+    src, dst = Path(src), Path(dst)
+    if not valid_pdf(src):
+        raise PdfInstallError(PDF_BUILD_ERROR)
+    if src == dst:
+        return dst
+    try:
+        os.replace(src, dst)
+    except OSError as exc:
+        raise PdfInstallError(compile_error(exc=exc, invalid=True)) from exc
+    return dst
+
+
+def copy_pdf(src: str | os.PathLike, dst: str | os.PathLike) -> Path:
+    src, dst = Path(src), Path(dst)
+    tmp = dst.with_name(f"{dst.stem}.install-{uuid.uuid4().hex}{dst.suffix}")
+    try:
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(src, tmp)
+        return install_pdf(tmp, dst)
+    except PdfInstallError:
+        raise
+    except OSError as exc:
+        raise PdfInstallError(compile_error(exc=exc, invalid=True)) from exc
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def compile_tex(
     tex_source: str,
     workdir: str | os.PathLike,
@@ -248,21 +319,28 @@ def compile_tex(
     caller (self-heal loop) may recompile with adjusted content.
     """
     workdir = Path(workdir)
-    workdir.mkdir(parents=True, exist_ok=True)
     tex_path = workdir / f"{jobname}.tex"
-    tex_path.write_text(tex_source, encoding="utf-8")
+    try:
+        workdir.mkdir(parents=True, exist_ok=True)
+        tex_path.write_text(tex_source, encoding="utf-8")
+    except OSError as exc:
+        return CompileResult(ok=False, returncode=exc.errno or -1, pages=None,
+                             log=str(exc), pdf_path=None, tex_path=tex_path,
+                             error=compile_error(exc=exc, invalid=True))
 
     exe = pdflatex or find_pdflatex()
+    candidate = installing_jobname(jobname)
     cmd = [
         exe,
         "-interaction=nonstopmode",
         "-halt-on-error",
-        f"-jobname={jobname}",
+        f"-jobname={candidate}",
         # MiKTeX: install missing packages automatically, no prompt.
         "--enable-installer",
         str(tex_path.name),
     ]
     env = tex_env(exe)   # its own bin dir first on PATH; see the helper
+    os_error = None
     try:
         proc = subprocess.run(
             cmd,
@@ -280,19 +358,42 @@ def compile_tex(
         stdout = (exc.stdout or b"").decode("utf-8", "replace") if isinstance(
             exc.stdout, bytes
         ) else (exc.stdout or "")
+    except OSError as exc:
+        returncode, os_error, stdout = exc.errno or -1, exc, str(exc)
 
-    # pdflatex writes the authoritative log to <jobname>.log; prefer it.
-    log_path = workdir / f"{jobname}.log"
+    # pdflatex writes the authoritative log beside the intermediate PDF; prefer it.
+    candidate_log = workdir / f"{candidate}.log"
     log = ""
-    if log_path.exists():
-        log = log_path.read_text(encoding="utf-8", errors="replace")
+    try:
+        if candidate_log.exists():
+            log = candidate_log.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        os_error = os_error or exc
     if not log:
         log = stdout
 
     pages, overfulls, total = parse_log(log)
-    pdf_path = workdir / f"{jobname}.pdf"
-    produced = pdf_path.exists() and pdf_path.stat().st_size > 0
+    candidate_pdf = workdir / f"{candidate}.pdf"
+    final_pdf = workdir / f"{jobname}.pdf"
+    produced = valid_pdf(candidate_pdf)
     ok = returncode == 0 and produced
+    error = compile_error(log, os_error, invalid=returncode == 0 and not produced)
+    if ok:
+        try:
+            install_pdf(candidate_pdf, final_pdf)
+        except PdfInstallError as exc:
+            ok, error = False, str(exc)
+    for ext in (".log", ".aux", ".out"):
+        side = workdir / f"{candidate}{ext}"
+        if side.exists():
+            try:
+                os.replace(side, workdir / f"{jobname}{ext}")
+            except OSError:
+                pass
+    try:
+        candidate_pdf.unlink(missing_ok=True)
+    except OSError:
+        pass
 
     return CompileResult(
         ok=ok,
@@ -301,7 +402,8 @@ def compile_tex(
         overfulls=overfulls,
         overfull_count=total,
         log=log,
-        pdf_path=pdf_path if produced else None,
+        pdf_path=final_pdf if ok else None,
         tex_path=tex_path,
         fill_ratio=parse_fill(log),
+        error=error,
     )

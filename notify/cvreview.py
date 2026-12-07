@@ -33,9 +33,10 @@ from __future__ import annotations
 import json
 import re
 import secrets
-import shutil
 import time
 from pathlib import Path
+
+from tailoring.compiler import copy_pdf
 
 from . import cvdoc
 from .channel import ChannelError
@@ -512,7 +513,7 @@ class CVReview:
             return self._say(channel, MSG_NO_CHANGE)
         pid = "e" + secrets.token_hex(4)
         pending_pdf = self.workdir / f"cv-{int(rid)}-pending.pdf"
-        shutil.copyfile(out["pdf"], pending_pdf)
+        copy_pdf(out["pdf"], pending_pdf)
         pending = {"id": pid, "doc": out["doc"], "base": out["base"],
                    "report": out["report"], "notes": out["notes"],
                    "coverage": out["coverage"], "instruction": instruction,
@@ -751,14 +752,14 @@ class CVReview:
         if not versions:
             v1 = self.workdir / f"cv-{int(rid)}-v1.pdf"
             if cur_pdf.exists():
-                shutil.copyfile(cur_pdf, v1)
+                copy_pdf(cur_pdf, v1)
             versions.append({"v": 1, "at": "", "note": "as tailored", "doc": ctx["doc"],
                              "base": ctx["base"], "coverage": ctx["data"].get("coverage") or {},
                              "pdf": v1.name, "edit": ""})
         n = max(v["v"] for v in versions) + 1
         vpdf = self.workdir / f"cv-{int(rid)}-v{n}.pdf"
-        shutil.copyfile(pending_pdf, vpdf)
-        shutil.copyfile(pending_pdf, cur_pdf)
+        copy_pdf(pending_pdf, vpdf)
+        copy_pdf(pending_pdf, cur_pdf)
         pending_pdf.unlink(missing_ok=True)
         doc = pend["doc"]
         versions.append({"v": n, "at": _iso(self.now()), "note": (pend.get("instruction") or "")[:120],
@@ -817,7 +818,7 @@ class CVReview:
         if not src.exists():
             channel.send("I can't find the earlier version on this computer.")
             return "Missing"
-        shutil.copyfile(src, self.pdf_path(rid))
+        copy_pdf(src, self.pdf_path(rid))
         doc = prev["doc"]
         cov = prev.get("coverage") or {}
         self._merge(rid, {"page_profile": doc["profile"], "sections": doc["sections"],

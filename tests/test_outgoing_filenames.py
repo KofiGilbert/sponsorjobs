@@ -45,15 +45,15 @@ def test_safe_person_name_strips_separators_and_control_chars():
 
 def test_upload_copy_names_refreshes_and_keeps_one(tmp_path):
     src = tmp_path / "cv-7.pdf"
-    src.write_bytes(b"%PDF-1 v1")
+    src.write_bytes(b"%PDF-1 v1\n%%EOF\n")
     d = tmp_path / "uploads" / "7"
     p = upload_copy(src, d, "Kofi Gilbert Resume.pdf")
-    assert p.name == "Kofi Gilbert Resume.pdf" and p.read_bytes() == b"%PDF-1 v1"
+    assert p.name == "Kofi Gilbert Resume.pdf" and p.read_bytes() == b"%PDF-1 v1\n%%EOF\n"
     assert src.exists()                                     # storage name untouched
     later = time.time() + 5
-    src.write_bytes(b"%PDF-1 v2 longer")
+    src.write_bytes(b"%PDF-1 v2 longer\n%%EOF\n")
     os.utime(src, (later, later))
-    assert upload_copy(src, d, "Kofi Gilbert Resume.pdf").read_bytes() == b"%PDF-1 v2 longer"
+    assert upload_copy(src, d, "Kofi Gilbert Resume.pdf").read_bytes() == b"%PDF-1 v2 longer\n%%EOF\n"
     upload_copy(src, d, "Kofi A Gilbert Resume.pdf")        # renamed -> old copy removed
     assert [x.name for x in d.iterdir()] == ["Kofi A Gilbert Resume.pdf"]
 
@@ -95,7 +95,7 @@ def _app(tmp_path, monkeypatch, name="Kofi Gilbert"):
     rid = recs.add("Engineer", "Acme", 70, "", data={"status": "ready",
                                                      "cover_letter": "Dear team"})
     recs.close()
-    (app.WORKDIR / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 fake")
+    (app.WORKDIR / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 fake\n%%EOF\n")
     return app, rid
 
 
@@ -146,7 +146,7 @@ def test_in_app_upload_path_is_a_named_copy(tmp_path, monkeypatch):
     p = Path(app._resume_upload_path(rec))
     assert p.name == "Kofi Gilbert Resume.pdf"
     assert p.parent == app.WORKDIR / "uploads" / str(rid)
-    assert p.read_bytes() == b"%PDF-1.4 fake"
+    assert p.read_bytes() == b"%PDF-1.4 fake\n%%EOF\n"
     assert (app.WORKDIR / f"cv-{rid}.pdf").exists()
 
 

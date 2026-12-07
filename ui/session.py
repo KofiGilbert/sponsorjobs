@@ -16,7 +16,6 @@ import functools
 import json
 import os
 import re
-import shutil
 import threading
 from pathlib import Path
 
@@ -25,6 +24,7 @@ from ui import activity as _activity
 from tailoring.assembler import assemble_cv, normalize_profile
 from tailoring.assembler import ranked_roles as _ranked
 from tailoring.conform import date_lacks_month, is_full_address
+from tailoring.compiler import copy_pdf, install_pdf
 
 
 # Boilerplate a job-board paste sweeps in, "Company logo", "Apply now", a URL, etc.
@@ -3374,6 +3374,11 @@ class WebIntake:
 
     def _after_build(self):
         """After a build: the overlapping-roles question, asked once per pair (8.3)."""
+        from tailoring.build_artifacts import prune_resume_builds
+        try:
+            prune_resume_builds(self.workdir, self.records.list(limit=1000000), self)
+        except Exception:      # noqa: BLE001 - housekeeping never fails the build
+            pass
         if self.overlap_ask is not None or self.choice_ask is not None:
             return
         st = self._rules_store()
@@ -4478,6 +4483,9 @@ class WebIntake:
                                   or self.cv_selection.get("excluded")):
             s["selection"] = self.cv_selection
         if self.assembled is not None:
+            build_error = getattr(getattr(self.assembled, "compile", None), "error", "")
+            if build_error:
+                s["error"] = build_error
             s["coverage"] = self.coverage_dict()
             s["review"] = self.review_dict()   # honest pre-send check (fabrication guard + fit)
             s["flags"] = self.title_flags()
@@ -8557,6 +8565,8 @@ class WebIntake:
         base_over = self._overfull_base
         if base_over is None:
             base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        if getattr(res, "error", ""):
+            return self._refused(res.error)
         if not (res.ok and res.pages == 1):
             return self._refused("That change would push the resume onto a second page, so it "
                                  "was not kept. Shorten it, or trim something else first.")
@@ -8564,7 +8574,10 @@ class WebIntake:
             return self._refused("That change would run a line past the right margin, so it was "
                                  "not kept. Break up the long word, or shorten it.")
         final = self.workdir / f"{self.jobname}.pdf"
-        os.replace(res.pdf_path, final)
+        try:
+            install_pdf(res.pdf_path, final)
+        except RuntimeError as exc:
+            return self._refused(str(exc))
         res.pdf_path = final
         # The person's own words, as typed: into the durable profile and onto the page.
         slots = self._bullet_slots()
@@ -8599,8 +8612,7 @@ class WebIntake:
         the fast preview build."""
         a = self.assembled
         final = self.workdir / f"{self.jobname}.pdf"
-        if Path(res.pdf_path) != final:
-            os.replace(res.pdf_path, final)
+        install_pdf(res.pdf_path, final)
         res.pdf_path = final
         a.compile, a.pdf_path, a.fast_build = res, final, False
         if res.fill_ratio is not None:
@@ -8641,6 +8653,8 @@ class WebIntake:
             return {"ok": False, "error": "The resume isn't built yet.", "problems": []}
         problems: list = []
         tex, res = self._full_compile()
+        if not res.ok and getattr(res, "error", ""):
+            return {"ok": False, "error": res.error, "problems": []}
         if not res.ok:
             problems.append({"ref": None, "label": "The page", "issue": "does not compile"})
         elif res.pages != 1:
@@ -8688,7 +8702,10 @@ class WebIntake:
                         problems.append({"ref": ref, "label": label,
                                          "issue": f"is over by {over} word{'s' if over != 1 else ''}"})
         if not problems and getattr(a, "fast_build", False):
-            self._install_full_build(res)
+            try:
+                self._install_full_build(res)
+            except RuntimeError as exc:
+                return {"ok": False, "error": str(exc), "problems": []}
         return {"ok": True, "problems": problems, "clear": not problems,
                 "pages": res.pages, "pdf": f"/api/cv.pdf?job={self.jobname}&v={self._pdf_v}"}
 
@@ -9737,9 +9754,12 @@ class WebIntake:
         self._last_record_id = rec_id   # remember it so a repeat accept() is idempotent
         self._saved_v = self._pdf_v
         job = f"cv-{rec_id}"
-        self._ensure_full_build()          # the saved file is a normal build, never the fast preview
-        if self.assembled.pdf_path and Path(self.assembled.pdf_path).exists():
-            shutil.copyfile(self.assembled.pdf_path, self.workdir / f"{job}.pdf")
+        try:
+            self._ensure_full_build()      # the saved file is a normal build, never the fast preview
+            if self.assembled.pdf_path and Path(self.assembled.pdf_path).exists():
+                copy_pdf(self.assembled.pdf_path, self.workdir / f"{job}.pdf")
+        except RuntimeError as exc:
+            return {"ok": False, "error": str(exc)}
         # Persist everything so nothing is re-asked next time.
         self.memory.save(self.profile_name, self.profile, self.essentials,
                          self.prior_history + self.history)
