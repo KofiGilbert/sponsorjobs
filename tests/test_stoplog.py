@@ -30,7 +30,8 @@ def test_only_the_listed_fields_survive_and_texts_are_scrubbed():
            "name": "Avery Example", "answers": {"Gender": "Male"}, "resume": "my whole resume", "typed": "5550102000"}
     e = stoplog.build(raw, ME)
     assert set(e) == {"at", "host", "ats", "page_kind", "type", "question", "options", "reason", "steps", "cost", "version"}
-    flat = json.dumps(e)
+    # "at" is the clock: digits like 555 can appear in it by chance, so it is left out of the scan
+    flat = json.dumps({k: v for k, v in e.items() if k != "at"})
     for bad in ("Avery", "avery.example", "555", "010-2000", "12 Sample Street", "acme.test", "token=abc", "whole resume", "Male"):
         assert bad not in flat, bad
     assert e["host"] == "acme.wd1.myworkdayjobs.com" and e["ats"] == "workday"
