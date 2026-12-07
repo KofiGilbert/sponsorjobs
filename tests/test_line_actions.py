@@ -310,3 +310,24 @@ def test_move_refuses_at_the_ends(A, template_source, fake_llm):
     assert r["edit_ok"] is False and "last" in r["edit_error"]
     assert s.move_line(group[0]["ref"], "sideways")["edit_ok"] is False
     assert s._pdf_v == v
+
+
+# ------------------------------------------------------------------ the toolbar in the workspace
+
+def test_the_workspace_wires_the_toolbar_to_the_routes():
+    from pathlib import Path
+    js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "resume_workspace.js").read_text(encoding="utf-8")
+    for route in ("/api/session/shorten", "/api/session/rewrite", "/api/session/line_hide",
+                  "/api/session/line_move"):
+        assert route in js, route
+    # Edit, Rewrite, Shorten, Original, Hide, then up and down, in that order
+    order = [js.index(f'tool("{a}"') for a in ("edit", "rewrite", "shorten", "original", "hide", "up", "down")]
+    assert order == sorted(order)
+    assert "rw-tools-sep" in js
+    # the fix bar offers Shorten to fit before Cut the marked words, and so does the meter
+    assert js.index('data-fix="shorten"') < js.index('data-fix="cut"')
+    assert 'data-fix="meter"' in js
+    # a draft is kept or dropped, never saved by the proposal itself
+    assert 'data-act="keep"' in js and 'data-act="drop"' in js
+    # hidden lines come back from Saved
+    assert "data-unhide" in js and "W.layout.hidden" in js
