@@ -6074,6 +6074,8 @@
     },
     openSession: (id) => openSessionWorkspace(id),
     changeTemplate: () => openTemplates("builder"),
+    // the Saved tab's Upload: the chat's own file picker and upload route
+    upload: () => $("#uploadFile")?.click(),
     openOldEditor: () => {
       if (window.Panel) { Panel.open("cv"); Panel.setTab && Panel.setTab("cv"); }
       showEdit();

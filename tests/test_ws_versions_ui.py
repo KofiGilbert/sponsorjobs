@@ -1,0 +1,74 @@
+"""The resume workspace's Versions and Saved tabs, the ... menu and the zoom, checked statically
+(the engine side is tests/test_ws_versions.py; every ws.* word is checked in every language by
+tests/test_resume_workspace.py)."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+WS_JS = (ROOT / "ui" / "static" / "resume_workspace.js").read_text(encoding="utf-8")
+APP_JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+INDEX = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+CSS = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
+
+
+def _tag(el_id: str) -> str:
+    return re.search(r'<[^>]*id="%s"[^>]*>' % el_id, INDEX).group(0)
+
+
+def test_the_more_menu_is_a_real_menu_next_to_download():
+    more, menu = _tag("rwMore"), _tag("rwMoreMenu")
+    assert 'aria-haspopup="menu"' in more and 'aria-expanded="false"' in more
+    assert 'aria-controls="rwMoreMenu"' in more and 'data-i18n-aria="ws.more"' in more
+    assert 'role="menu"' in menu and "hidden" in menu
+    # Download, then the menu, then Apply (the one primary)
+    assert INDEX.index('id="rwDownload"') < INDEX.index('id="rwMore"') < INDEX.index('id="rwApply"')
+    # items are menuitems; the arrow keys move, Escape closes and gives focus back, a click
+    # outside closes it
+    assert 'role="menuitem"' in WS_JS
+    assert re.search(r'e\.key === "Escape"\) \{[^}]*toggleMore\(false\); \$\("#rwMore"\)\.focus\(\)', WS_JS)
+    assert '"ArrowDown"' in WS_JS and '"ArrowUp"' in WS_JS
+    assert 'document.addEventListener("mousedown"' in WS_JS
+    # it reuses what the outline's foot does: the template picker and the old editor
+    assert re.search(r'k === "template"\)[^\n]*B\(\)\.changeTemplate', WS_JS)
+    assert re.search(r'k === "names"\)[^\n]*B\(\)\.openOldEditor', WS_JS)
+    assert "Custom mode" not in WS_JS, "Custom mode is a later PR"
+
+
+def test_the_zoom_toggle_and_its_defaults():
+    zoom = _tag("rwZoom")
+    assert zoom.startswith("<select") and 'data-i18n-aria="ws.zoom"' in zoom
+    assert 'value="width" data-i18n="ws.fitWidth"' in INDEX and 'value="page" data-i18n="ws.fitPage"' in INDEX
+    # the Ready view shows the whole page; Edit starts as wide as its column
+    assert 'zoom: { ready: "page", edit: "width" }' in WS_JS
+    # the page is sized from the stage's height and the page's own shape, and the boxes are
+    # placed again after any resize
+    assert "W.layout.page.h_pt" in WS_JS
+    assert "new ResizeObserver(() => { applyZoom(); placeBoxes();" in WS_JS
+    # the strip under the page: status at the left, zoom at the right, never inside the live region
+    strip = INDEX[INDEX.index('class="rw-strip"'):INDEX.index('id="rwZoom"')]
+    assert 'id="rwMeter"' in strip and strip.count("</div>") >= 1
+    assert ".rw-zoom { margin-left: auto;" in CSS
+
+
+def test_versions_use_the_engine_routes():
+    for route in ("/api/session/versions", "/api/session/version_restore", "/api/session/version_compare?id="):
+        assert route in WS_JS, route
+    # this job first, then other jobs; Compare and Restore per row; the page's version marked
+    assert WS_JS.index('T("ws.thisJob"') < WS_JS.index('T("ws.otherJobs"')
+    assert "data-vcompare" in WS_JS and "data-vrestore" in WS_JS and "is-cur" in WS_JS
+    # compare marks the lines on the page and has a way back (the button and Escape)
+    assert '"is-cmp"' in WS_JS and 'id="rwCmpBack"' in WS_JS and "endCompare()" in WS_JS
+    assert ".rw-line.is-cmp .rw-lbox" in CSS
+
+
+def test_the_saved_tab_better_project_and_upload():
+    assert "st.better_project" in WS_JS
+    assert '"/api/session/better_keep"' in WS_JS
+    assert '"/api/session/action", { token: bp.token, choice: "swap" }' in WS_JS
+    assert 'T("ws.notOn"' in WS_JS and 'T("ws.uploadDoc"' in WS_JS and "data-upload" in WS_JS
+    # the upload reuses the chat's own file picker and route
+    assert 'upload: () => $("#uploadFile")?.click()' in APP_JS
+    # what the one-page fit cut comes back through the existing put-back route
+    assert '"/api/cv/live/trim/restore"' in WS_JS

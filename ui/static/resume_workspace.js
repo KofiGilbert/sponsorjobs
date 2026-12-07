@@ -51,6 +51,10 @@
     kw: null,             // the missing term's card: {term, p, busy, error}
     prop: null,           // a Rewrite / Shorten draft in the edit box: {ref, kind, before, draft, inBox}
     busy: null,           // a line action on its way: {ref, act}
+    versions: null,       // GET /api/session/versions (this job's versions), null: ask again
+    vBusy: false,
+    cmp: null,            // a version laid over the page: {id, name, lines}
+    zoom: { ready: "page", edit: "width" },   // "page": the whole page in view; "width": the column
   };
   const seq = G ? G.sequencer() : { next: () => 0, isLatest: () => true };
 
@@ -119,6 +123,7 @@
   function setMode(mode) {
     closeEditor(true);
     hideTools();
+    if (mode !== "edit") W.cmp = null;
     W.mode = mode;
     paint();
     if (mode === "edit") { const first = $("#rwTabs .rw-tab.is-on"); if (first) first.focus({ preventScroll: true }); }
@@ -130,6 +135,7 @@
     if (!v) return;
     v.dataset.mode = W.mode;
     paintBar();
+    applyZoom();
     paintPage();
     paintMeter();
     if (W.mode === "ready") paintReady(); else { paintLeft(); paintRight(); }
@@ -207,12 +213,14 @@
     if (!host) return;
     if (W.mode !== "edit") { host.innerHTML = ""; host.hidden = true; return; }
     host.hidden = false;
-    const ch = new Map(changed().map(c => [c.ref, c]));
+    // comparing with a version: the lines that differ are marked, not this build's changes
+    const ch = new Map(W.cmp ? [] : changed().map(c => [c.ref, c]));
+    const cmp = new Set(W.cmp ? W.cmp.lines.map(l => l.ref).filter(Boolean) : []);
     const lit = new Set(W.term ? G.linesWithTerm(bullets(), W.term) : []);
     // only the lines the engine can edit get a box (editable:false lines stay plain page)
     host.innerHTML = bullets().filter(isEditable).map(b => {
       const c = ch.get(b.ref);
-      const cls = ["rw-line", c ? "is-" + c.kind : "", W.sel === b.ref ? "is-sel" : "",
+      const cls = ["rw-line", c ? "is-" + c.kind : "", cmp.has(b.ref) ? "is-cmp" : "", W.sel === b.ref ? "is-sel" : "",
                    W.drafts[b.ref] ? "is-over" : "", lit.has(b.ref) ? "is-term" : ""].filter(Boolean).join(" ");
       const name = G.lineName(b);
       return `<div class="${cls}" data-ref="${esc(b.ref)}" role="button" tabindex="0" aria-pressed="${W.sel === b.ref}"`
@@ -220,6 +228,29 @@
         + `<span class="rw-mark" aria-hidden="true"></span>`
         + b.lines.map(() => `<span class="rw-lbox" aria-hidden="true"></span>`).join("") + `</div>`;
     }).join("");
+    placeBoxes();
+  }
+
+  // Fit page: the whole page in view (the Ready view's default); Fit width: the page as wide as
+  // its column (the Edit view's). Everything over the page is placed from the picture's own width
+  // (scale(), G.boxesPx), so the line boxes stay on the words at either size.
+  function applyZoom() {
+    const page = $("#rwPage"), stage = $("#rwStage"), sel = $("#rwZoom");
+    if (!page || !stage) return;
+    const z = W.zoom[W.mode] === "page" ? "page" : "width";
+    if (sel && sel.value !== z) sel.value = z;
+    view().dataset.zoom = z;
+    if (z !== "page" || !W.layout || !W.layout.page) { page.style.maxWidth = ""; return; }
+    const cs = getComputedStyle(stage);
+    const h = stage.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
+    const w = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const ratio = (W.layout.page.w_pt || 612) / (W.layout.page.h_pt || 792);
+    page.style.maxWidth = Math.max(240, Math.min(w, Math.floor(h * ratio) + 2)) + "px";
+  }
+  function setZoom(z) {
+    W.zoom[W.mode] = z === "page" ? "page" : "width";
+    applyZoom();
+    paintPage();
     placeBoxes();
   }
 
@@ -336,6 +367,7 @@
       + `</div><div class="rw-pane" id="rwPane" role="tabpanel">${W.tab === "outline" ? outlineHTML() : W.tab === "saved" ? savedPane() : versionsHTML()}</div>`
       + (W.tab === "outline" ? footHTML() : "");
     if (W.tab === "versions" && W.sessions === null) loadSessions();
+    if (W.tab === "versions" && W.versions === null) loadVersions();
   }
 
   function outlineHTML() {
@@ -421,34 +453,243 @@
   }
 
   function savedHTML() {
-    const items = (((W.st || {}).choices || {}).items || []).filter(i => !i.shown);
-    if (!items.length) return `<p class="rw-empty">${esc(T("ws.savedEmpty", "Everything you saved for this kind of role is on this resume."))}</p>`;
-    return `<div class="rw-sec">${esc(T("ws.notOn", "Not on this resume"))}</div><ul class="rw-list">` + items.map(i =>
-      `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(i.label)}</div>`
-      + `<div class="rw-item-s">${esc(i.why || (i.kind === "project" ? T("ws.kindProject", "Project") : T("ws.kindRole", "Role")))}</div></div>`
-      + `<button type="button" class="rw-link" data-show-on="${esc(i.id)}">${esc(T("ws.add", "Add"))}</button></li>`).join("") + `</ul>`;
+    const st = W.st || {};
+    const bp = st.better_project;
+    let html = "";
+    if (bp) {
+      const why = [bp.terms && bp.terms.length ? fmt(T("ws.betterCovers", "Covers {terms}."), { terms: bp.terms.join(", ") }) : "",
+                   bp.replaces ? fmt(T("ws.betterReplaces", "Would replace {name}."), { name: bp.replaces }) : ""].filter(Boolean).join(" ");
+      html += `<div class="rw-sec rw-sec-top">${esc(T("ws.betterH", "Better project for this job"))}</div>`
+        + `<div class="rw-best"><div class="rw-best-h">${esc(bp.name)}</div>`
+        + (why ? `<div class="rw-best-s">${esc(why)}</div>` : "")
+        + `<div class="rw-best-a"><button type="button" class="btn btn-ghost btn-sm" data-better="swap">`
+        + `${esc(bp.action === "swap" ? T("ws.swapIn", "Swap it in") : T("ws.kwAdd", "Add it"))}</button>`
+        + `<button type="button" class="rw-link" data-better="keep">${esc(bp.action === "swap" ? T("ws.keepMine", "Keep mine") : T("ws.notNow", "Not now"))}</button></div></div>`;
+    }
+    // Not on this resume: the roles and projects left off, and what the one-page fit cut
+    const items = ((st.choices || {}).items || []).filter(i => !i.shown);
+    const cuts = (st.trims || []).filter(t => ["bullet", "sentence", "project", "role"].includes(t.kind) && t.text);
+    const rows = items.map(i => `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h is-wrap">${esc(i.label)}</div>`
+        + `<div class="rw-item-s">${esc(i.why || (i.kind === "project" ? T("ws.kindProject", "Project") : T("ws.kindRole", "Role")))}</div></div>`
+        + `<button type="button" class="rw-link" data-show-on="${esc(i.id)}">${esc(T("ws.add", "Add"))}</button></li>`)
+      .concat(((W.layout && W.layout.hidden) || []).map(h => `<li class="rw-item"><div class="rw-item-t">`
+        + `<div class="rw-item-h is-wrap">${esc(h.text)}</div>`
+        + `<div class="rw-item-s">${esc(fmt(T("ws.hiddenFrom", "A line from {org}"), { org: h.label || h.org || "" }))}</div></div>`
+        + `<button type="button" class="rw-link" data-unhide="${esc(h.ref)}">${esc(T("ws.add", "Add"))}</button></li>`))
+      .concat(cuts.map(t => `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h is-wrap">${esc(t.text)}</div>`
+        + (t.label ? `<div class="rw-item-s">${esc(t.label)}</div>` : "") + `</div>`
+        + `<button type="button" class="rw-link" data-putback="${esc(t.id)}">${esc(T("ws.add", "Add"))}</button></li>`));
+    html += `<div class="rw-sec${bp ? "" : " rw-sec-top"}">${esc(T("ws.notOn", "Not on this resume"))}</div>`
+      + (rows.length ? "" : `<p class="rw-empty">${esc(T("ws.savedEmpty", "Everything you saved for this kind of role is on this resume."))}</p>`)
+      + `<ul class="rw-list rw-list-saved">${rows.join("")}`
+      + `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h is-wrap">${esc(T("ws.uploadDoc", "Upload a certificate or transcript"))}</div></div>`
+      + `<button type="button" class="rw-link" data-upload="1">${esc(T("ws.upload", "Upload"))}</button></li></ul>`;
+    return html;
   }
 
-  // The lines taken off this page (Hide) sit under "Not on this resume" too, each with Add.
-  function savedPane() {
-    const lines = (W.layout && W.layout.hidden) || [];
-    if (!lines.length) return savedHTML();
-    const items = (((W.st || {}).choices || {}).items || []).filter(i => !i.shown);
-    return (items.length ? savedHTML() : `<div class="rw-sec">${esc(T("ws.notOn", "Not on this resume"))}</div>`)
-      + `<ul class="rw-list">` + lines.map(h => `<li class="rw-item"><div class="rw-item-t">`
-        + `<div class="rw-item-h" title="${esc(h.text)}">${esc(h.text)}</div>`
-        + `<div class="rw-item-s">${esc(fmt(T("ws.hiddenFrom", "A line from {org}"), { org: h.label || h.org || "" }))}</div></div>`
-        + `<button type="button" class="rw-link" data-unhide="${esc(h.ref)}">${esc(T("ws.add", "Add"))}</button></li>`).join("") + `</ul>`;
+  /* ------------------------------------------------------------------ versions */
+  function vName(v) {
+    if (!v) return "";
+    if (v.kind === "orb") return T("ws.vOrb", "Tailored by the Orb");
+    if (v.kind === "base") return T("ws.vBase", "Your main resume");
+    if (v.kind === "template") return v.label ? fmt(T("ws.vTemplate", "Template: {name}"), { name: v.label }) : T("ws.vTemplateNew", "New template");
+    return T("ws.vEdits", "Your edits");
   }
+  function vWhen(at) {
+    const d = new Date(Number(at || 0) * 1000);
+    if (!at || isNaN(d)) return "";
+    const lang = document.documentElement.lang || undefined;
+    const time = d.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" });
+    if (d.toDateString() === new Date().toDateString()) return fmt(T("ws.today", "Today {time}"), { time });
+    return d.toLocaleDateString(lang, { month: "short", day: "numeric" }) + " " + time;
+  }
+  function vMeta(v) {
+    if (v.kind === "base") return T("ws.vBefore", "Before tailoring");
+    const n = v.kind === "edit" ? Number(v.lines_changed) || 0 : 0;
+    const lines = n ? (n === 1 ? T("ws.vChanged1", "1 line changed") : fmt(T("ws.vChangedN", "{n} lines changed"), { n })) : "";
+    return [v.current ? T("ws.now", "Now") : vWhen(v.at), lines].filter(Boolean).join(" · ");
+  }
+
+  // The lines taken off this page (Hide) sit under "Not on this resume" too, each with Add
+  // (savedHTML lists them with the roles, projects and cuts, above Upload).
+  function savedPane() { return savedHTML(); }
 
   function versionsHTML() {
-    if (W.sessions === null) return `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
+    let html = `<div class="rw-sec rw-sec-top">${esc(T("ws.thisJob", "This job"))}</div>`;
+    if (!Array.isArray(W.versions)) html += `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
+    else if (!W.versions.length) html += `<p class="rw-empty">${esc(T("ws.noVersions", "Versions of this resume show here."))}</p>`;
+    else {
+      html += `<ul class="rw-list rw-vlist">` + W.versions.map(v => {
+        const on = W.cmp && W.cmp.id === v.id;
+        return `<li class="rw-item rw-vr${v.current ? " is-cur" : ""}${on ? " is-cmp" : ""}"><span class="rw-vd" aria-hidden="true"></span>`
+          + `<div class="rw-item-t"><div class="rw-item-h">${esc(vName(v))}</div><div class="rw-item-s">${esc(vMeta(v))}</div></div>`
+          + (v.current ? `<span class="rw-sr">${esc(T("ws.onPage", "On the page now"))}</span>`
+            : `<div class="rw-vr-a"><button type="button" class="rw-link" data-vcompare="${esc(v.id)}" aria-pressed="${on ? "true" : "false"}">${esc(T("ws.compare", "Compare"))}</button>`
+              + `<button type="button" class="rw-link" data-vrestore="${esc(v.id)}">${esc(T("ws.restore", "Restore"))}</button></div>`)
+          + `</li>`;
+      }).join("") + `</ul>`;
+    }
+    html += `<div class="rw-sec">${esc(T("ws.otherJobs", "Other jobs"))}</div>`;
+    if (W.sessions === null) return html + `<p class="rw-empty">${esc(T("ws.loading", "Loading"))}</p>`;
     const others = W.sessions.filter(s => !s.live);
-    if (!others.length) return `<p class="rw-empty">${esc(T("ws.noOthers", "Resumes you tailor for other jobs show here."))}</p>`;
-    return `<div class="rw-sec">${esc(T("ws.otherJobs", "Other jobs"))}</div><ul class="rw-list">` + others.slice(0, 30).map(s =>
+    if (!others.length) return html + `<p class="rw-empty">${esc(T("ws.noOthers", "Resumes you tailor for other jobs show here."))}</p>`;
+    return html + `<ul class="rw-list">` + others.slice(0, 30).map(s =>
       `<li class="rw-item"><div class="rw-item-t"><div class="rw-item-h">${esc(s.role || T("ws.untitled", "Untitled resume"))}</div>`
       + (s.company ? `<div class="rw-item-s">${esc(s.company)}</div>` : "") + `</div>`
       + `<button type="button" class="rw-link" data-open-session="${esc(s.id)}">${esc(T("ws.open", "Open"))}</button></li>`).join("") + `</ul>`;
+  }
+
+  async function loadVersions() {
+    if (W.vBusy) return;
+    W.vBusy = true;
+    try { const r = await getJSON("/api/session/versions"); W.versions = (r && r.versions) || []; }
+    catch { W.versions = []; }
+    W.vBusy = false;
+    if (W.mode === "edit" && W.tab === "versions") paintLeft();
+  }
+
+  // Compare: the lines that differ from that version are marked on the page and listed on the
+  // right; Back (or Escape) leaves it.
+  async function compare(id) {
+    if (W.cmp && W.cmp.id === id) { endCompare(); return; }
+    let r = null;
+    try { r = await getJSON("/api/session/version_compare?id=" + encodeURIComponent(id)); }
+    catch (e) { toast(e.message || T("ws.cmpFail", "Could not compare. Try again.")); return; }
+    if (!r || r.ok === false) { toast((r && r.error) || T("ws.cmpFail", "Could not compare. Try again.")); return; }
+    closeEditor(true); hideTools();
+    W.sel = null; W.term = null; W.kw = null;
+    W.cmp = { id, name: vName((W.versions || []).find(v => v.id === id) || r), lines: r.lines || [] };
+    paint();
+    const first = $("#rwBoxes .rw-line.is-cmp .rw-lbox");
+    first && first.scrollIntoView({ block: "center", behavior: "smooth" });
+    $("#rwCmpBack")?.focus({ preventScroll: true });
+  }
+  function endCompare() {
+    const id = W.cmp && W.cmp.id;
+    W.cmp = null;
+    paint();
+    if (id) $(`#rwLeft [data-vcompare="${cssEsc(id)}"]`)?.focus({ preventScroll: true });
+  }
+
+  function compareHTML() {
+    const c = W.cmp, n = c.lines.length;
+    return `<section class="rw-card rw-cmp" aria-labelledby="rwCmpH"><div class="rw-card-top">`
+      + `<span class="rw-lbl rw-cmp-k">${esc(T("ws.cmpWith", "Compared with"))}</span>`
+      + `<button type="button" class="rw-link" id="rwCmpBack">${esc(T("ws.back", "Back"))}</button></div>`
+      + `<h2 class="rw-card-h" id="rwCmpH">${esc(c.name)}</h2>`
+      + `<div class="rw-card-n rw-cmp-n">${esc(n === 1 ? T("ws.cmpDiff1", "1 line differs") : fmt(T("ws.cmpDiffN", "{n} lines differ"), { n }))}</div>`
+      + (n ? `<ul class="rw-changes">` + c.lines.map(l => `<li class="rw-change"><span class="rw-dot is-cmp" aria-hidden="true"></span>`
+          + `<${l.ref ? `button type="button" class="rw-change-t" data-ref="${esc(l.ref)}"` : `div class="rw-change-t"`}>`
+          + `<span class="rw-change-h">${esc(G.lineName({ org: l.org, index: l.index }))}</span>`
+          + `<span class="rw-change-s"><span class="rw-cmp-l">${esc(T("ws.cmpThen", "Then"))}</span> ${l.before ? `<s>${esc(l.before)}</s>` : esc(T("ws.cmpNew", "Not on that version"))}</span>`
+          + `<span class="rw-change-s rw-cmp-now"><span class="rw-cmp-l">${esc(T("ws.now", "Now"))}</span> ${esc(l.after || T("ws.cmpGone", "Not on the page now"))}</span>`
+          + `</${l.ref ? "button" : "div"}></li>`).join("") + `</ul>`
+        : `<p class="rw-empty">${esc(T("ws.cmpSame", "The same as the page now."))}</p>`)
+      + `<div class="rw-cmp-a"><button type="button" class="btn btn-ghost btn-sm" data-vrestore="${esc(c.id)}">${esc(T("ws.restoreThis", "Restore this version"))}</button></div>`
+      + `</section>`;
+  }
+
+  // Restore: the engine rebuilds the page the normal way and keeps it one page; the version on
+  // the page now stays in the list, so this can be undone the same way.
+  async function restore(id, btn) {
+    if (W.restoring) return;
+    W.restoring = true;
+    if (btn) btn.setAttribute("aria-busy", "true");
+    closeEditor(true); hideTools();
+    W.saving = true; paintMeter();
+    let st = null;
+    try { st = await B().api("/api/session/version_restore", { id }); }
+    catch (e) { toast(e.message || T("ws.restoreFail", "That version was not restored. Try again.")); }
+    W.saving = false; W.restoring = false;
+    if (btn) btn.removeAttribute("aria-busy");
+    if (!st) { paintMeter(); return; }
+    W.versions = null;
+    if (st.restore_ok === false) {
+      if (st.layout && st.layout.page) W.layout = st.layout;
+      paint();
+      toast(st.edit_error || T("ws.restoreFail", "That version was not restored. Try again."));
+      return;
+    }
+    W.cmp = null; W.drafts = {}; W.problems = []; W.sel = null;
+    W.st = st;
+    if (B().syncState) B().syncState(st);
+    if (st.layout && st.layout.page) W.layout = st.layout; else await loadLayout();
+    paint();
+    toast(T("ws.restored", "Restored. The version you left is in Versions."));
+  }
+
+  /* ------------------------------------------------------------------ the ... menu */
+  function moreItems() {
+    const out = [];
+    if (B().changeTemplate) out.push(["template", T("ws.changeTemplate", "Change template")]);
+    if (B().openOldEditor) out.push(["names", T("ws.names", "Names, dates, headings")]);
+    return out;
+  }
+  function toggleMore(force) {
+    const menu = $("#rwMoreMenu"), btn = $("#rwMore");
+    if (!menu || !btn) return;
+    const open = force != null ? force : menu.hidden;
+    if (!open) { menu.hidden = true; btn.setAttribute("aria-expanded", "false"); return; }
+    menu.innerHTML = moreItems().map(([k, l]) => `<button type="button" role="menuitem" class="rw-mi" data-more="${k}" tabindex="-1">${esc(l)}</button>`).join("");
+    menu.hidden = false;
+    btn.setAttribute("aria-expanded", "true");
+    menu.querySelector(".rw-mi")?.focus();
+  }
+  function moreAct(k) {
+    toggleMore(false);
+    if (k === "template") { closeEditor(true); B().changeTemplate && B().changeTemplate(); }
+    else if (k === "names") { closeEditor(true); B().openOldEditor && B().openOldEditor(); }
+  }
+  function moreKey(e) {
+    const items = [...document.querySelectorAll("#rwMoreMenu .rw-mi")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = items.length;
+      items[(i + (e.key === "ArrowDown" ? 1 : n - 1) + n) % n]?.focus();
+    } else if (e.key === "Home" || e.key === "End") { e.preventDefault(); items[e.key === "Home" ? 0 : items.length - 1]?.focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); toggleMore(false); $("#rwMore").focus(); }
+    else if (e.key === "Tab") toggleMore(false);
+  }
+
+  /* ------------------------------------------------------------------ Saved tab actions */
+  async function better(how, btn) {
+    const bp = (W.st || {}).better_project;
+    if (!bp) return;
+    if (how === "keep") {
+      let r = null;
+      try { r = await postJSON("/api/session/better_keep", { token: bp.token }); } catch (e) { toast(e.message); return; }
+      W.st = Object.assign({}, W.st, { better_project: (r && r.better_project) || null });
+      paintLeft();
+      $("#rwTabs .rw-tab.is-on")?.focus({ preventScroll: true });
+      return;
+    }
+    if (btn) btn.setAttribute("aria-busy", "true");
+    let st = null;
+    try { st = await B().api("/api/session/action", { token: bp.token, choice: "swap" }); }
+    catch (e) { toast(e.message || T("ws.swapFail", "That project was not added. Try again.")); }
+    if (btn) btn.removeAttribute("aria-busy");
+    if (!st) return;
+    if (st.action_ok === false) { toast(st.action_error || T("ws.swapFail", "That project was not added. Try again.")); return; }
+    W.versions = null;
+    if (B().applyState) B().applyState(st);   // the chat says what it did; onState repaints here
+  }
+
+  async function putBack(id, btn) {
+    if (btn) btn.setAttribute("aria-busy", "true");
+    let st = null;
+    try { st = await B().api("/api/cv/live/trim/restore", { id }); }
+    catch (e) { toast(e.message); }
+    if (btn) btn.removeAttribute("aria-busy");
+    if (!st) return;
+    if (st.put_back_ok === false && st.put_back_error) toast(st.put_back_error);
+    W.versions = null;
+    if (B().applyState) B().applyState(st);
+  }
+
+  function upload() {
+    if (B().upload) B().upload();
+    else $("#uploadFile")?.click();
   }
 
   async function loadSessions() {
@@ -461,6 +702,7 @@
   function paintRight() {
     const st = W.st || {};
     const host = $("#rwRight");
+    if (W.cmp) { host.innerHTML = compareHTML(); return; }
     const kt = keyTerms(st);
     const pct = kt.total ? Math.round(kt.present.length / kt.total * 100) : 0;
     let html = "";
@@ -814,6 +1056,7 @@
       return false;
     }
     W.problems = [];
+    W.versions = null;
     W.st = st;
     if (B().syncState) B().syncState(st);
     if (st.layout && st.layout.page) W.layout = st.layout; else await loadLayout();
@@ -972,12 +1215,14 @@
     if (st.pdf || st.preview) W.st = Object.assign({}, W.st || {}, st);
     if (!took) return;
     if (st.session_id) W.sid = st.session_id;
+    W.versions = null;
     if (isOn()) {
+      W.cmp = null;                             // the page changed under the comparison
       if (await loadLayout()) paint();
       return;
     }
     W.landed = st.pdf;
-    W.drafts = {}; W.problems = []; W.sel = null; W.term = null; W.kw = null; W.sessions = null;
+    W.drafts = {}; W.problems = []; W.sel = null; W.term = null; W.kw = null; W.sessions = null; W.cmp = null;
     await open("ready");
   }
 
@@ -989,8 +1234,19 @@
     $("#rwBack").addEventListener("click", () => { closeEditor(true); B().showView && B().showView("builder"); });
     $("#rwEdit").addEventListener("click", () => setMode(W.mode === "edit" ? "ready" : "edit"));
     $("#rwApply").addEventListener("click", onApply);
+    $("#rwMore")?.addEventListener("click", (e) => { e.stopPropagation(); toggleMore(); });
+    $("#rwMore")?.addEventListener("keydown", (e) => { if (e.key === "ArrowDown") { e.preventDefault(); toggleMore(true); } });
+    $("#rwMoreMenu")?.addEventListener("keydown", moreKey);
+    $("#rwZoom")?.addEventListener("change", (e) => setZoom(e.target.value));
+    // the ... menu closes on a click anywhere outside it, in the workspace or not
+    document.addEventListener("mousedown", (e) => {
+      const m = $("#rwMoreMenu");
+      if (m && !m.hidden && !e.target.closest("#rwMoreMenu, #rwMore")) toggleMore(false);
+    });
     v.addEventListener("click", (e) => {
       const t = e.target;
+      const mi = t.closest("#rwMoreMenu [data-more]");
+      if (mi) { moreAct(mi.dataset.more); return; }
       // a disabled control explains itself, never acts
       const dis = t.closest('[aria-disabled="true"]');
       if (dis && v.contains(dis)) { e.preventDefault(); tipShow(dis); if (dis.id === "rwApply") onApply(); return; }
@@ -1003,10 +1259,20 @@
       if (sw) { showRole(sw.dataset.show, sw.getAttribute("aria-checked") !== "true", sw); return; }
       const on = t.closest("[data-show-on]");
       if (on) { showRole(on.dataset.showOn, true, on); return; }
+      const vc = t.closest("[data-vcompare]");
+      if (vc) { compare(vc.dataset.vcompare); return; }
+      const vr = t.closest("[data-vrestore]");
+      if (vr) { restore(vr.dataset.vrestore, vr); return; }
+      if (t.closest("#rwCmpBack")) { endCompare(); return; }
+      const bt = t.closest("[data-better]");
+      if (bt) { better(bt.dataset.better, bt); return; }
+      const pb = t.closest("[data-putback]");
+      if (pb) { putBack(pb.dataset.putback, pb); return; }
+      if (t.closest("[data-upload]")) { upload(); return; }
       const sess = t.closest("[data-open-session]");
       if (sess) { B().openSession && B().openSession(sess.dataset.openSession); return; }
       const row = t.closest(".rw-row, .rw-change-t");
-      if (row) { if (W.mode !== "edit") setMode("edit"); select(row.dataset.ref, { from: row.classList.contains("rw-row") ? "outline" : "" }); return; }
+      if (row && row.dataset.ref) { if (W.mode !== "edit") setMode("edit"); select(row.dataset.ref, { from: row.classList.contains("rw-row") ? "outline" : "" }); return; }
       const line = t.closest("#rwBoxes .rw-line");
       if (line) { select(line.dataset.ref, { from: "page" }); return; }
       const tool = t.closest("#rwTools [data-act]");
@@ -1048,6 +1314,7 @@
       }
       if (e.key === "Escape") {
         if (!$("#rwSecMenu").hidden) { toggleSectionMenu(false); $("#rwAddSec")?.focus(); return; }
+        if (W.cmp && $("#rwTools").hidden) { endCompare(); return; }
         if (!$("#rwTools").hidden) { const r = W.sel; hideTools(); $(`#rwBoxes .rw-line[data-ref="${cssEsc(r)}"]`)?.focus(); }
       }
     });
@@ -1085,7 +1352,7 @@
         if (ref) $(`#rwBoxes .rw-line[data-ref="${cssEsc(ref)}"]`)?.focus();
       }
     });
-    new ResizeObserver(() => { placeBoxes(); if (W.layout && $("#rwImg").dataset.src !== pngUrl()) paintPage(); }).observe($("#rwStage"));
+    new ResizeObserver(() => { applyZoom(); placeBoxes(); if (W.layout && $("#rwImg").dataset.src !== pngUrl()) paintPage(); }).observe($("#rwStage"));
   }
 
   function litScroll() {
@@ -1203,6 +1470,7 @@
       return null;
     }
     W.problems = [];
+    W.versions = null;                        // the page changed: Versions asks again
     W.st = st;
     if (B().syncState) B().syncState(st);
     if (st.layout && st.layout.page) W.layout = st.layout; else await loadLayout();
@@ -1282,6 +1550,7 @@
     if (btn) btn.removeAttribute("aria-busy");
     if (!st) return;
     W.st = Object.assign({}, W.st || {}, st);
+    W.versions = null;
     if (B().syncState) B().syncState(st);
     if (st.choice_error) toast(st.choice_error);
     if (await loadLayout()) paint();
