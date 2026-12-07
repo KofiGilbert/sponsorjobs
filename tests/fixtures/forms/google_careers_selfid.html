@@ -1,0 +1,47 @@
+<!doctype html>
+<!-- (2026-12-07) The shape of Google Careers' voluntary self-identification step: a pick-any list
+     drawn as a listbox that is always open (role=option rows with aria-selected; the real checkboxes
+     inside are hidden), its question in the wrapper's aria-label "(required)" and in the text with a
+     "*". Plus answered radio groups and a dropdown whose popup is also a multi-select listbox (owned
+     by its combobox: never a question of its own). Made-up page; the structure is the real site's. -->
+<html><head><meta charset="utf-8"><title>Self-identification</title>
+<style>
+  body { font: 14px sans-serif; margin: 24px; }
+  ul[role=listbox] { list-style: none; padding: 0; margin: 8px 0; }
+  li[role=option] { padding: 8px 10px; cursor: pointer; border: 1px solid #ccc; margin: 4px 0; }
+  li[role=option][aria-selected=true] { background: #dbe7ff; }
+  li input[type=checkbox] { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  #popup { position: absolute; left: 400px; top: 40px; background: #fff; border: 1px solid #999; }
+</style></head>
+<body>
+<form id="f" onsubmit="event.preventDefault(); document.body.dataset.submitted = Number(document.body.dataset.submitted || 0) + 1;">
+  <div role="radiogroup" aria-label="Gender radio input" aria-required="true">
+    <p>Gender*</p>
+    <label><input type="radio" name="g" value="m" checked> Male</label>
+    <label><input type="radio" name="g" value="f"> Female</label>
+  </div>
+  <p class="q">Please indicate your race / ethnic group (choose all that apply)*<div aria-label="Please indicate your race / ethnic group (choose all that apply) (required)" style="display:flex;flex-direction:column">
+    <ul id="race" role="listbox" tabindex="0" aria-label="Race/Ethnic group" aria-multiselectable="true">
+      <li role="option" aria-label="Black or African American" aria-selected="false"><input type="checkbox" name="c202" value="2" tabindex="-1" aria-hidden="true"><span aria-hidden="true">Black or African American</span></li>
+      <li role="option" aria-label="Asian" aria-selected="false"><input type="checkbox" name="c203" value="3" tabindex="-1" aria-hidden="true"><span aria-hidden="true">Asian</span></li>
+      <li role="option" aria-label="White (Not of Hispanic Origin)" aria-selected="false"><input type="checkbox" name="c204" value="4" tabindex="-1" aria-hidden="true"><span aria-hidden="true">White (Not of Hispanic Origin)</span></li>
+      <li role="option" aria-label="I choose not to disclose" aria-selected="false"><input type="checkbox" name="c205" value="5" tabindex="-1" aria-hidden="true"><span aria-hidden="true">I choose not to disclose</span></li>
+    </ul>
+  </div></p>
+  <div>
+    <label id="locl">Locations*</label>
+    <div role="combobox" aria-labelledby="locl" aria-controls="popup" aria-expanded="true" tabindex="0">Mountain View</div>
+    <ul id="popup" role="listbox" aria-multiselectable="true" aria-label="Location options">
+      <li role="option" aria-selected="true">Mountain View</li>
+      <li role="option" aria-selected="false">New York</li>
+    </ul>
+  </div>
+  <button type="submit">Next</button>
+</form>
+<script>
+  for (const li of document.querySelectorAll("#race [role=option]")) li.addEventListener("click", () => {
+    const on = li.getAttribute("aria-selected") !== "true";
+    li.setAttribute("aria-selected", String(on)); li.querySelector("input").checked = on;
+  });
+</script>
+</body></html>

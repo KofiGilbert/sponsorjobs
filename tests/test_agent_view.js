@@ -875,6 +875,27 @@ test("a styled Apply box presses the real link inside it; the footer language li
   await page.close();
 });
 
+// (2026-12-07, Google Careers: "why the orb clearly not say it has missed one answer") a pick-any
+// list drawn as an always-open listbox is ONE question: the end check names it when it is required
+// and nothing is picked, its hidden checkboxes are never questions of their own, a dropdown's popup
+// list is never one, and once the person picks an option nothing is left.
+test("an always-open pick-any list is one named question in the end check", async ({ open }) => {
+  const page = await open("google_careers_selfid.html");
+  await page.evaluate(CORE);
+  const lists = await page.evaluate(() => window.TailorAutofill.pickAnyLists().map((p) => [p.label, p.required, p.picked]));
+  assert.deepStrictEqual(lists, [["Race/Ethnic group", true, false]], "one list, the popup is not one: " + JSON.stringify(lists));
+  const g = await page.evaluate(() => window.TailorAutofill.verifyAndMark());
+  assert.deepStrictEqual(g.items, ["Race/Ethnic group"], "named in the end check: " + JSON.stringify(g));
+  assert.ok((await page.evaluate(() => window.TailorAutofill.leftover())).includes("Race/Ethnic group"), "and in what is left");
+  assert.strictEqual(await page.evaluate(() => document.querySelector("#race").hasAttribute("data-sj-glow")
+    || !!document.querySelector("#race").closest("[data-sj-glow]") || window.TailorAutofill.needsList().length > 0), true, "pointed to");
+  await page.click("#race [aria-label='Asian']");
+  const after = await page.evaluate(() => window.TailorAutofill.verifyForm());
+  assert.deepStrictEqual(after.needs, [], "picked: nothing left: " + JSON.stringify(after));
+  assert.strictEqual(await page.evaluate(() => document.body.dataset.submitted || "0"), "0", "never submitted");
+  await page.close();
+});
+
 // ------------------------------------------------------------------ verified actions (2026-11-16)
 // From a study of vercel-labs/agent-browser (Apache-2.0): hidden-input cards are promoted into the
 // view, required groups show in the page check, clicks on boxes are read back, and a dropdown pick
