@@ -2550,5 +2550,7 @@
   "ws.writeLine": "Neue Zeile schreiben",
   "ws.tellOrbLine": "Sag dem Orb, was darin stehen soll.",
   "ws.addLineDraft": "Füge meinem Lebenslauf eine Zeile hinzu über: ",
-  "ws.jobWordsOn": "der Job-Begriffe stehen in deinem Lebenslauf"
+  "ws.jobWordsOn": "der Job-Begriffe stehen in deinem Lebenslauf",
+  "ws.bulletsOnly": "Dieses Werkzeug wirkt auf Aufzählungszeilen.",
+  "ws.dateNo": "Dieses Datum wurde nicht verstanden. Schreibe es wie Sep 2024 - Dec 2025."
 }

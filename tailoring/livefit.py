@@ -883,6 +883,85 @@ def line_boxes(pm: PageMap, span: tuple[int, int] | None, bullet: bool = True) -
     return out
 
 
+def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list[list[float]]]:
+    """Where each short field (a name, an employer, a title, a place, a date) sits on page 1.
+
+    ``groups`` is a list of groups; a group is ``[(ref, text), ...]`` whose FIRST item is the
+    anchor (an entry's employer, a school). The anchor is the first unclaimed place its words
+    appear; the rest of the group are the nearest unclaimed matches after it, so a title or a
+    place that repeats down the page ("Creator", "Accra, GH") goes to its own entry. Matching
+    is on letters and digits only (linefit._key), as for bullets. Returns ref -> [[x, y, w, h],
+    ...] (top-left origin, points), one box per line the field sits on; a field that is not on
+    the page is left out."""
+    import pypdfium2 as pdfium
+
+    from .linefit import _key
+    from .preview import PDFIUM_LOCK
+
+    chars: list[tuple[float, float, float, float]] = []   # loose box per key character
+    key = []
+    with PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(str(pdf_path))
+        try:
+            page = doc[0]
+            _w, h = page.get_size()
+            tp = page.get_textpage()
+            for i in range(tp.count_chars()):
+                k = _key(tp.get_text_range(i, 1))
+                if not k:
+                    continue
+                b = tp.get_charbox(i)
+                if b[2] <= b[0] + 0.05:
+                    continue
+                lb = tp.get_charbox(i, loose=True)
+                box = (b[0], h - lb[3], b[2], h - lb[1])     # x0, top, x1, bottom
+                for c in k:
+                    key.append(c)
+                    chars.append(box)
+        finally:
+            doc.close()
+    text = "".join(key)
+    claimed = [False] * len(text)
+
+    def find(want: str, start: int) -> int:
+        at = text.find(want, start)
+        while at >= 0 and any(claimed[at:at + len(want)]):
+            at = text.find(want, at + 1)
+        return at
+
+    def boxes(at: int, n: int) -> list[list[float]]:
+        rows: list[list[float]] = []
+        for x0, top, x1, bot in chars[at:at + n]:
+            if rows and abs(rows[-1][1] - top) < 3.0 and x0 >= rows[-1][0] - 1.0:
+                r = rows[-1]
+                r[2] = max(r[2], x1); r[1] = min(r[1], top); r[3] = max(r[3], bot)
+            else:
+                rows.append([x0, top, x1, bot])
+        return [[round(x0, 2), round(top, 2), round(max(0.0, x1 - x0), 2), round(max(0.0, bot - top), 2)]
+                for x0, top, x1, bot in rows]
+
+    out: dict[str, list[list[float]]] = {}
+    for group in groups:
+        base = 0
+        for gi, (ref, value) in enumerate(group):
+            want = _norm_key(value)
+            if len(want) < 2:
+                continue
+            at = find(want, base if gi else 0)
+            if at < 0 and gi:
+                at = find(want, 0)
+            if at < 0:
+                if gi == 0:
+                    base = 0
+                continue
+            for j in range(at, at + len(want)):
+                claimed[j] = True
+            out[ref] = boxes(at, len(want))
+            if gi == 0:
+                base = at
+    return out
+
+
 def baseline_from_page(pm: PageMap, default: float = 12.0) -> float:
     """The body's baseline skip read off the page (the most common gap between baselines), for
     when no TeX check runs."""

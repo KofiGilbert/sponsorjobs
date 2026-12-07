@@ -2550,5 +2550,7 @@
   "ws.writeLine": "Escrever uma nova linha",
   "ws.tellOrbLine": "Diga ao Orb o que ela deve dizer.",
   "ws.addLineDraft": "Adicione ao meu currículo uma linha sobre: ",
-  "ws.jobWordsOn": "das palavras da vaga estão no seu currículo"
+  "ws.jobWordsOn": "das palavras da vaga estão no seu currículo",
+  "ws.bulletsOnly": "Esta ferramenta funciona em linhas com marcador.",
+  "ws.dateNo": "Essa data não foi entendida. Escreva como Sep 2024 - Dec 2025."
 }

@@ -8645,6 +8645,10 @@ class WebIntake:
         sections = _lf.section_rules(self.manifest, used, sections=self.sections,
                                      headings=self.headings, chk=chk, baselineskip=bskip,
                                      free_lines=free)
+        try:
+            fields = self._page_fields(a.pdf_path)
+        except Exception:  # noqa: BLE001 - the page map never fails for its names and dates
+            fields = []
         return {
             "ok": True,
             "png": f"/api/cv.png?job={self.jobname}&v={self._pdf_v}",
@@ -8655,12 +8659,73 @@ class WebIntake:
                           "baselineskip_pt": geo.baselineskip} if geo else
                          {"item_width_pt": None, "text_width_pt": None, "baselineskip_pt": bskip}),
             "bullets": bullets,
+            "fields": fields,
             "sections": sections,
             "hidden": self._hidden_list(),
             "custom": bool(getattr(self, "custom_mode", False)),
             "checker": kind,
             "fast": bool(getattr(a, "fast_build", False)),
         }
+
+    def _page_fields(self, pdf_path) -> list:
+        """The names, employers, titles, places and dates on the page, each with its box and the
+        address its edit route takes: ``f:<ref>`` saves through edit_field, ``d:<ref>`` through
+        edit_date. Only what is found on the page is listed (a click needs something to land on)."""
+        from tailoring import livefit as _lf
+        p = self.profile or {}
+        slots, dslots = self._field_slots(), self._date_slots()
+        groups, meta = [], {}
+
+        def val(d, k):
+            v = d.get(k) if isinstance(d, dict) else None
+            return str(v).strip() if isinstance(v, str) else ""
+
+        def add(group, ref, text, label, kind="field"):
+            table = dslots if kind == "date" else slots
+            if text and ref in table:
+                full = ("d:" if kind == "date" else "f:") + ref
+                group.append((full, text))
+                meta[full] = {"ref": full, "kind": kind, "label": label, "text": text}
+
+        ident = p.get("identity") if isinstance(p.get("identity"), dict) else {}
+        g = []
+        add(g, "id-name", val(ident, "name"), "Name")
+        groups.append(g)
+        for k, label in (("address", "Address"), ("city", "City"), ("phone", "Phone"), ("email", "Email")):
+            g = []
+            add(g, f"id-{k}", val(ident, k), label)
+            groups.append(g)
+        for i, e in enumerate(p.get("education") or []):
+            g = []
+            school = val(e, "school")
+            add(g, f"edu-{i}-school", school, "School")
+            add(g, f"edu-{i}-degree", val(e, "degree"), f"{school or 'Education'}, degree")
+            add(g, f"edu-{i}-location", val(e, "location"), f"{school or 'Education'}, place")
+            add(g, f"edu-{i}", val(e, "date"), f"{school or 'Education'}, date", "date")
+            add(g, f"edu-{i}-courses", val(e, "courses"), f"{school or 'Education'}, courses")
+            groups.append(g)
+        projects = p.get("projects") or []
+        for gi, e in enumerate(projects + (p.get("experience") or [])):
+            if not isinstance(e, dict):
+                continue
+            is_proj = gi < len(projects)
+            org = val(e, "org")
+            g = []
+            add(g, f"ent-{gi}-org", org, "Project name" if is_proj else "Employer")
+            add(g, f"ent-{gi}-location", val(e, "location"), f"{org}, place")
+            for ri, r in enumerate(e.get("roles") or [e]):
+                add(g, f"ent-{gi}-r{ri}-title", val(r, "title"), f"{org}, title")
+                dref = f"proj-{gi}" if is_proj else f"exp-{gi - len(projects)}-{ri}"
+                add(g, dref, val(e if is_proj else r, "dates"), f"{org}, dates", "date")
+            groups.append(g)
+        for xi, it in enumerate(p.get("extracurricular") or []):
+            g = []
+            title = val(it, "title")
+            add(g, f"extra-{xi}-title", title, "Activity")
+            add(g, f"extra-{xi}", val(it, "date"), f"{title}, date", "date")
+            groups.append(g)
+        found = _lf.field_boxes(pdf_path, [g for g in groups if g])
+        return [dict(meta[ref], lines=boxes) for ref, boxes in found.items() if boxes]
 
     def fit(self, ref: str, text: str) -> dict:
         """Would ``text`` fit bullet ``ref`` (POST /api/session/fit)? Read-only and lock-free, so

@@ -971,3 +971,10 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   First-click test fixes: "Sections" became "Jobs and projects", "Job match" became "Job words",
   "Download" became "Download PDF", "Add line" opens the job's missing words plus the Orb, Hide says
   where the line went. Screens: docs/design/workspace/a-*.png.
+- 2026-12-07 (night): One editor, no second one. The workspace no longer links to the old side-by-side
+  editor ("Names, dates, headings" is gone from the menu and the panel foot). A name, an employer, a
+  title, a place or a date is clicked and typed over on the page like a bullet line, saved through the
+  same field and date routes, and is a step for Undo. With one selected, the bullet tools are grey and
+  say "This tool works on bullet lines." Change template opens the picker and its Back returns to the
+  page being edited, not the chat. Not yet on the page: section headings (they come from the template),
+  and a field the page does not show as typed (a link shown as "In").

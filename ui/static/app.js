@@ -545,7 +545,7 @@
   function openTemplates(origin) {
     TPL_ORIGIN = origin || "cvs";
     const l = $("#tplBackLbl");
-    if (l) l.textContent = TPL_ORIGIN === "builder" ? "Back"
+    if (l) l.textContent = TPL_ORIGIN === "builder" || TPL_ORIGIN === "resume" ? "Back"
                          : TPL_ORIGIN === "newcv" ? "Home" : T("nav.cvs", "Resumes");
     loadTemplates(); showView("templates");
   }
@@ -553,7 +553,8 @@
   $("#cvsMoreCvs")?.addEventListener("click", () => { CV_EXPANDED = !CV_EXPANDED; renderCvManager(); });
   $("#cvsSearch")?.addEventListener("input", (e) => { CV_QUERY = e.target.value.trim().toLowerCase(); renderCvManager(); });
   $("#tplBack")?.addEventListener("click", () => {
-    if (TPL_ORIGIN === "builder") showView("builder");
+    if (TPL_ORIGIN === "resume" && window.SJWorkspace) window.SJWorkspace.open();   // back to the page being edited
+    else if (TPL_ORIGIN === "builder" || TPL_ORIGIN === "resume") showView("builder");
     else if (TPL_ORIGIN === "newcv") { loadDashboard(); showView("dashboard"); }
     else { loadCvs(); showView("cvs"); }
   });
@@ -6073,7 +6074,7 @@
       if (box) box.focus();
     },
     openSession: (id) => openSessionWorkspace(id),
-    changeTemplate: () => openTemplates("builder"),
+    changeTemplate: () => openTemplates("resume"),
     // the Saved tab's Upload: the chat's own file picker and upload route
     upload: () => $("#uploadFile")?.click(),
     openOldEditor: () => {

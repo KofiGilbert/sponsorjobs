@@ -243,6 +243,57 @@ async function run(view) {
   await shot(page, `a-line-${tag}`);
   await page.keyboard.press("Escape");
 
+  // Names, titles, places and dates are edited on the page too (no second editor)
+  const flds = (await fetch(BASE + "/api/session/layout").then((r) => r.json())).fields || [];
+  const has = (re) => flds.some((f) => re.test(f.ref) && f.lines.length);
+  check(`[${tag}] the page map places the name, an employer, a title, a place and a date`,
+        has(/^f:id-name$/) && has(/^f:ent-\d+-org$/) && has(/^f:ent-\d+-r0-title$/) && has(/^f:ent-\d+-location$/) && has(/^d:exp-/), `${flds.length} fields`);
+  const TITLE = flds.find((f) => /^f:ent-\d+-r0-title$/.test(f.ref) && f.text === "Senior Data Analyst");
+  await page.click(`#rwBoxes .rw-line[data-ref="${TITLE.ref}"]`);
+  await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
+  const onField = await page.evaluate(() => ({
+    text: document.querySelector("#rwEditor").textContent,
+    edit: document.querySelector('#rwRibbon [data-act="edit"]').getAttribute("aria-disabled") !== "true",
+    why: document.querySelector('#rwRibbon [data-act="rewrite"]').dataset.why || "" }));
+  check(`[${tag}] a click on a title opens it for typing; the bullet tools say why they are grey`,
+        onField.text === "Senior Data Analyst" && onField.edit && /bullet lines/.test(onField.why), JSON.stringify(onField));
+  await page.keyboard.press("Meta+A");
+  await page.keyboard.type("Lead Data Analyst");
+  await shot(page, `a-field-${tag}`);
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 1, null, { timeout: 40000 }).catch(() => {});
+  const titleNow = ((await fetch(BASE + "/api/session/layout").then((r) => r.json())).fields || []).find((f) => f.ref === TITLE.ref);
+  check(`[${tag}] Enter saves the title onto the page`, titleNow && titleNow.text === "Lead Data Analyst", titleNow ? titleNow.text : "gone");
+  const DATE = flds.find((f) => /^d:exp-/.test(f.ref));
+  await page.click(`#rwBoxes .rw-line[data-ref="${DATE.ref}"]`);
+  await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
+  await page.keyboard.press("Meta+A");
+  await page.keyboard.type("Feb 2022 - Present");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 2, null, { timeout: 40000 }).catch(() => {});
+  const dateNow = ((await fetch(BASE + "/api/session/layout").then((r) => r.json())).fields || []).find((f) => f.ref === DATE.ref);
+  check(`[${tag}] a date is typed over on the page the same way`, dateNow && /Feb 2022/.test(dateNow.text), `${DATE.text} -> ${dateNow ? dateNow.text : "gone"}`);
+  // a step leaves Undo at once and lands on Redo when its save is done: wait for the landing
+  await page.click('#rwRibbon [data-act="undo"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().redo === 1, null, { timeout: 40000 }).catch(() => {});
+  await page.click('#rwRibbon [data-act="undo"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().redo === 2, null, { timeout: 40000 }).catch(() => {});
+  const back2 = (await fetch(BASE + "/api/session/layout").then((r) => r.json())).fields || [];
+  check(`[${tag}] Undo puts the date and the title back`, back2.find((f) => f.ref === TITLE.ref)?.text === "Senior Data Analyst" && back2.find((f) => f.ref === DATE.ref)?.text === DATE.text);
+  await page.keyboard.press("Escape");
+
+  // Change template opens the picker, and its Back returns to this page (not the chat)
+  await page.click("#rwMore");
+  const more = await text(page, "#rwMoreMenu");
+  await page.click('#rwMoreMenu [data-more="template"]');
+  await page.waitForFunction(() => document.querySelector("#view-templates")?.classList.contains("is-active"), null, { timeout: 10000 }).catch(() => {});
+  const inPicker = await page.$eval("#view-templates", (e) => e.classList.contains("is-active"));
+  await page.click("#tplBack");
+  await page.waitForFunction(() => document.querySelector("#view-resume").classList.contains("is-active"), null, { timeout: 15000 }).catch(() => {});
+  check(`[${tag}] the menu has no second editor, and the template picker's Back returns to the page`,
+        !/Names/.test(more) && inPicker && await page.$eval("#view-resume", (e) => e.classList.contains("is-active")), `${more} picker=${inPicker}`);
+  await page.evaluate(() => { document.querySelector("#rwStage").scrollTop = 0; });
+
   // Rewrite: a draft in the line, with Use this, Try again, Keep mine
   await page.click(`#rwBoxes .rw-line[data-ref="${STANBIC[2].ref}"]`);
   await page.click('#rwRibbon [data-act="rewrite"]');
