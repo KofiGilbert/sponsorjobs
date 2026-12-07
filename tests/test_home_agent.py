@@ -420,7 +420,7 @@ def test_ui_source_has_the_box_the_pills_and_the_strings():
         assert ex in html
     assert 'id="homeSuggest"' in html and ".home-suggest-row" in css
     assert "/api/agent/ask" in js and "/api/agent/go" in js
-    assert "Your assistant. Ask for a search, a resume, or an update." in js
+    assert "Ask Maud for a search, a resume, or an update." in js
     assert "function openAgent" in js and "setAgentMode(false)" in js
     for p in sorted((ROOT / "ui" / "static" / "locales").glob("*.json")):
         d = json.loads(p.read_text(encoding="utf-8"))

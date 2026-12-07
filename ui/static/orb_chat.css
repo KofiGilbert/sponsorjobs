@@ -90,6 +90,58 @@
 
 /* a picked chip or choice */
 .oc-btn.is-on { background: var(--surface-2); border-color: var(--ink-2); font-weight: 600; }
-/* Bigger: more room for a long conversation, beside the page (never the whole window) */
-.orb-chat.is-big { width: 460px; }
-.orb-chat.is-big .oc-list { max-height: max(96px, min(560px, calc(var(--oc-room) - 300px))); }
+
+/* (2026-12-07, Kofi: "copy the style") The panel copies Chewy's Scout, measured in his Chrome:
+   360 wide, as tall as the window allows (19 from the top, his ball below it), radius 24, white, a soft
+   shadow and no border; a 69 px header (36 px round face, name 18/600); bot words in a pale tinted
+   bubble (radius 12), the person's words in a grey one on the right; the offered answers as white
+   pills one per row (radius 30, 1 px grey); a floating input pill at the foot (48 tall, radius 16).
+   Scout's brand blue is the Orb's violet here. The height is set by orb_chat.js (--oc-h). */
+.orb-chat { --sc-ink: #353B46; --sc-muted: #6B7280; --sc-bot: #F7F5FF; --sc-bot-line: #E4DCFF; --sc-me: #FAFAFA;
+  --sc-me-line: #E1E1E1; --sc-pill-line: #8E8E8E; --sc-bg: #FFFFFF; --sc-icon: #575757; --sc-send: #AEB5C2;
+  width: 360px; height: var(--oc-h, auto); margin: 19px 14px 12px; border: 0; border-radius: 24px; background: var(--sc-bg);
+  color: var(--sc-ink); box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .16); font: 14px/20px var(--sans, system-ui); }
+:root[data-theme="dark"] .orb-chat { --sc-ink: #ECECEF; --sc-muted: #A1A1AA; --sc-bot: #24203A; --sc-bot-line: #3B3266;
+  --sc-me: #27272A; --sc-me-line: #3F3F46; --sc-pill-line: #71717A; --sc-bg: #18181B; --sc-icon: #A1A1AA; --sc-send: #71717A;
+  box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .5); }
+.oc-head { flex: none; height: 69px; box-sizing: border-box; gap: 12px; padding: 16px 14px 16px 18px; border-bottom: 1px solid color-mix(in srgb, var(--sc-ink) 8%, transparent); }
+.oc-av { width: 36px; height: 36px; background: #7957FC; }
+.oc-av img { left: -18px; top: -16px; width: 74px; height: 70px; }
+.oc-name { color: var(--sc-ink); font-size: 18px; font-weight: 600; line-height: 22px; }
+.oc-sub { color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+.oc-x { width: 30px; height: 30px; color: var(--sc-icon); border-radius: 8px; }
+.oc-x svg { width: 18px; height: 18px; }
+.oc-x:hover { color: var(--sc-ink); background: color-mix(in srgb, var(--sc-ink) 6%, transparent); }
+
+.oc-list { flex: 1 1 auto; max-height: none; padding: 18px 18px 8px; gap: 12px; }
+.oc-text { font-size: 14px; line-height: 20px; }
+.oc-msg.is-agent { align-self: flex-start; max-width: 100%; color: var(--sc-ink); }
+.oc-msg.is-agent > .oc-text { display: inline-block; max-width: 270px; box-sizing: border-box; padding: 8px 16px; border-radius: 12px;
+  background: var(--sc-bot); border: 1px solid var(--sc-bot-line); }
+.oc-msg.is-user { max-width: 260px; }
+.oc-msg.is-user .oc-text { padding: 8px 16px; border-radius: 12px; background: var(--sc-me); color: var(--sc-ink); border: 1px solid var(--sc-me-line); }
+.oc-msg.is-working { color: var(--sc-muted); padding-left: 2px; }
+
+/* the offered answers: Scout's pills, one per row; a long list (skills) wraps */
+.oc-btns { flex-direction: column; align-items: flex-start; gap: 11px; margin-top: 12px; }
+.oc-btns.is-many { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+.oc-btn, .oc-chip { max-width: 100%; box-sizing: border-box; border: 1px solid var(--sc-pill-line); border-radius: 30px; background: var(--sc-bg);
+  color: var(--sc-ink); padding: 8px 16px; font: 400 14px/18px var(--sans, system-ui); text-align: center; white-space: normal; cursor: pointer; }
+.oc-btn:hover, .oc-chip:hover { border-color: #7957FC; background: color-mix(in srgb, #7957FC 6%, var(--sc-bg)); color: var(--sc-ink); }
+.oc-btn.is-primary { background: var(--sc-bg); color: var(--sc-ink); border-color: #7957FC; font-weight: 600; }
+.oc-btn.is-on { background: color-mix(in srgb, #7957FC 10%, var(--sc-bg)); border-color: #7957FC; font-weight: 600; }
+.oc-chips { flex: none; flex-direction: column; align-items: flex-start; gap: 11px; padding: 4px 18px 6px; }
+
+/* the foot: a floating input pill */
+.oc-ask { flex: none; height: 48px; box-sizing: border-box; margin: 12px 16px 18px; padding: 5px 6px 5px 16px; border: 0; border-radius: 16px;
+  background: var(--sc-bg); box-shadow: 0 0 8px rgba(0, 0, 0, .15); }
+:root[data-theme="dark"] .oc-ask { box-shadow: 0 0 0 1px var(--sc-me-line); }
+.oc-ask:focus-within { box-shadow: 0 0 0 1.5px #7957FC, 0 0 8px rgba(0, 0, 0, .12); border: 0; }
+.oc-in { height: 34px; font-size: 16px; color: var(--sc-ink); }
+.oc-in::placeholder { color: var(--sc-muted); }
+.oc-send { width: 34px; height: 34px; border-radius: 10px; background: transparent; color: #7957FC; }
+.oc-send svg { width: 20px; height: 20px; }
+.oc-send:disabled { color: var(--sc-send); opacity: 1; }
+
+/* folded to one line over a form: no tall panel then */
+.orb-chat.is-compact { height: auto; width: 340px; border-radius: 16px; }

@@ -33,7 +33,6 @@
   let data = {};
   let isOpen = false;
   let focusSeen = 0, atSeen = 0, draftSeen = 0;
-  let big = false;                 // the person's own choice, kept while the app is open
   let msgKey = "", chipKey = "", statusKey = "";
   const ev = (op, extra) => S.event(Object.assign({ kind: "chat", op }, extra || {}));
   const L = (k, f) => { const c = data.chat || {}; return (c.labels && c.labels[k]) || f; };
@@ -79,7 +78,7 @@
     li.appendChild(t);
     if (Array.isArray(m.btns) && m.btns.length) {
       const row = document.createElement("div");
-      row.className = "oc-btns";
+      row.className = "oc-btns" + (m.btns.length > 4 ? " is-many" : "");
       for (const b of m.btns) {
         const x = document.createElement("button");
         x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "");
@@ -153,6 +152,19 @@
     return m ? String(m.text || "").split("\n")[0] : L("ask", "Ask anything");
   }
 
+  // Scout's height: from 19 px under the window's top down to the ball (what sits under the panel in
+  // this view, the ball and the gap, is measured, so a bigger ball still fits)
+  function fitHeight(compact) {
+    if (compact) { panel.style.removeProperty("--oc-h"); return; }
+    const room = data.place && data.place.room;
+    if (!room || !(room.h > 0)) return;
+    // above the panel 19 px, under it 12 px, the root's 4 px gap, the ball, and the view's 16 px margin
+    const ballH = Math.ceil(ball.getBoundingClientRect().height) || 72;
+    const h = Math.round(Math.min(760, Math.max(380, room.h - 19 - 12 - 4 - ballH - 16)));
+    panel.style.setProperty("--oc-h", h + "px");
+    panel.dataset.fit = room.h + "," + ballH + "," + h;   // for the e2e: what it measured
+  }
+
   function render(d) {
     data = d || {};
     const c = data.chat || {};
@@ -168,13 +180,9 @@
     head.hidden = compact; form.hidden = compact; line.hidden = !compact;
     const room = data.place && data.place.room;
     if (room && room.h > 0) panel.style.setProperty("--oc-room", Math.round(room.h) + "px");
-    $("#ocName").textContent = L("name", "Assistant");
+    $("#ocName").textContent = L("name", "Maud");
     const sub = $("#ocSub");
     sub.textContent = c.title || ""; sub.hidden = !c.title;
-    // Bigger / Smaller: more room for a long conversation, beside the page, never the whole window
-    const sz = $("#ocBig");
-    if (sz) { sz.textContent = big ? L("smaller", "Smaller") : L("bigger", "Bigger"); sz.setAttribute("aria-pressed", big ? "true" : "false"); }
-    panel.classList.toggle("is-big", big && !compact);
     for (const id of ["#ocClose", "#ocLineClose"]) { $(id).setAttribute("aria-label", L("close", "Close")); $(id).title = L("close", "Close"); }
     input.placeholder = L("ask", "Ask anything"); input.setAttribute("aria-label", L("ask", "Ask anything"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
@@ -182,7 +190,8 @@
     // words the app page hands over to start from (the editor's "Write a new line"): put in the
     // box once, never over what the person is typing
     if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
-    panel.setAttribute("aria-label", L("name", "Assistant"));
+    panel.setAttribute("aria-label", L("name", "Maud"));
+    fitHeight(compact);
     if (compact) { list.hidden = true; chipsBox.hidden = true; lineT.textContent = latestLine(c); msgKey = ""; statusKey = ""; chipKey = ""; }
     else { drawList(c); drawChips(c); }
     // opened, or opened again from the bubble: at the latest line
@@ -211,7 +220,6 @@
     input.value = "";
   });
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
-  $("#ocBig")?.addEventListener("click", () => { big = !big; ev("size", { big }); render(data); });
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ev("close"); }
   });

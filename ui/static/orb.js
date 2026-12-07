@@ -410,11 +410,11 @@
     const n = Number(data.count) || 0;
     badge.hidden = !n || !!data.bubble;
     badge.textContent = n > 9 ? "9+" : String(n);
-    const name = L("assistant", "Assistant");
+    const name = L("assistant", "Maud");
     ball.setAttribute("aria-label", n ? name + ", " + L("waiting", "{n} things wait on you").replace("{n}", n) : name);
     ball.title = name;
     $("#orbMute").textContent = data.muted ? L("unmute", "Turn sounds on") : L("mute", "Mute sounds");
-    $("#orbOff").textContent = L("off", "Hide the assistant");
+    $("#orbOff").textContent = L("off", "Hide Maud");
     if ($("#orbReset")) $("#orbReset").textContent = L("reset", "Put back in the corner");
     menu.setAttribute("aria-label", name);
     renderBubble(data.bubble || null);

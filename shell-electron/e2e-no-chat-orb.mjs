@@ -142,7 +142,7 @@ const ORB_STATE = `(() => { const p = document.querySelector("#orbChat"); const 
   return JSON.stringify({ open: vis(p), big: !!p && p.classList.contains("is-big"), w: p ? Math.round(p.getBoundingClientRect().width) : 0,
     msgs: [...document.querySelectorAll("#ocList .oc-msg")].map((m) => m.className.replace("oc-msg ", "") + ": " + (m.querySelector(".oc-text")?.textContent || "").slice(0, 70)),
     btns: [...document.querySelectorAll("#ocList .oc-btn")].map((b) => b.textContent.trim()),
-    full: document.querySelectorAll("#ocFull, #ocLineFull").length, size: (document.querySelector("#ocBig") || {}).textContent || "" }); })()`;
+    full: document.querySelectorAll("#ocFull, #ocLineFull").length, size: document.querySelectorAll("#ocBig, .oc-size").length, h: p ? Math.round(p.getBoundingClientRect().height) : 0, vh: innerHeight, fit: p ? p.dataset.fit : "", top: p ? Math.round(p.getBoundingClientRect().top) : 0, dpr: devicePixelRatio }); })()`;
 const orbState = async (shotName) => JSON.parse((await orbEval(ORB_STATE, shotName)) || "{}");
 
 try {
@@ -180,12 +180,8 @@ try {
   o1 = await orbState("orb-chat-question");
   check("the Orb's small chat opened for the start, with the question and its button", o1.open && o1.msgs.some((m) => /Welcome back|tailor/i.test(m))
         && o1.btns.some((b) => /build it for me/i.test(b)), JSON.stringify(o1).slice(0, 400));
-  check("it has no Open full chat, and a Bigger button", o1.full === 0 && o1.size === "Bigger", JSON.stringify({ full: o1.full, size: o1.size }));
-  await orbEval(`document.querySelector("#ocBig").click()`);
-  await sleep(500);
-  const o2 = await orbState("orb-chat-bigger");
-  console.log("     bigger: " + JSON.stringify({ big: o2.big, w: o2.w, size: o2.size }) + " " + await orbEval(`JSON.stringify({ cls: document.querySelector("#orbChat").className, vw: innerWidth, cssw: getComputedStyle(document.querySelector("#orbChat")).width, maxw: getComputedStyle(document.querySelector("#orbChat")).maxWidth })`));
-  check("Bigger makes it a wider panel beside the page", o2.big && o2.w > o1.w + 80 && o2.size === "Smaller", `${o1.w} -> ${o2.w}`);
+  check("it is Scout's panel: no Open full chat, no size switch, 360 wide and tall", o1.full === 0 && o1.size === 0 && o1.w === 360 && o1.h > 500,
+        JSON.stringify({ full: o1.full, size: o1.size, w: o1.w, h: o1.h, vh: o1.vh, fit: o1.fit, top: o1.top, dpr: o1.dpr }));
   // closed, the page offers Answer (a question waits); it opens the small chat again
   await orbEval(`document.querySelector("#ocClose").click()`);
   await sleep(600);
