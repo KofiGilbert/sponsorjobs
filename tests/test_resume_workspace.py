@@ -50,8 +50,8 @@ def test_the_scripts_parse(path):
 def test_the_view_and_its_scripts_are_on_the_page():
     html = INDEX.read_text(encoding="utf-8")
     assert 'id="view-resume"' in html
-    for el in ("rwBack", "rwDownload", "rwEdit", "rwApply", "rwApplyNote", "rwImg", "rwBoxes",
-               "rwEditor", "rwFix", "rwPop", "rwMeter", "rwLeft", "rwRight", "rwSecMenu", "rwTip"):
+    for el in ("rwBack", "rwDownload", "rwVersions", "rwApply", "rwApplyNote", "rwRibbon", "rwImg", "rwBoxes",
+               "rwEditor", "rwFix", "rwPop", "rwMeter", "rwZoom", "rwLegend", "rwRight", "rwSecMenu", "rwTip"):
         assert f'id="{el}"' in html, f"#{el} is missing from the workspace"
     # the note after a revert is read out, politely
     pop = re.search(r'<[^>]*id="rwPop"[^>]*>', html).group(0)
@@ -67,6 +67,56 @@ def test_the_view_and_its_scripts_are_on_the_page():
     i_guard = html.index("filename='resume_guard.js'")
     i_ws = html.index("filename='resume_workspace.js'")
     assert i_app < i_guard < i_ws
+
+
+def test_the_editing_tools_are_always_in_view_and_worded():
+    """Direction A, "Toolbar on top" (Kofi, 2026-12-07): one editing screen. The tools row sits
+    under the top bar from the first second, every tool is a word, the line tools are grey with
+    the reason until a line is clicked, and a click on a line puts the cursor in it."""
+    html = INDEX.read_text(encoding="utf-8")
+    js = WS_JS.read_text(encoding="utf-8")
+    # the row is between the top bar and the page, and there is no Edit / Done switch or left rail
+    assert html.index('class="rw-head"') < html.index('id="rwRibbon"') < html.index('id="rwStage"')
+    assert 'id="rwEdit"' not in html and 'id="rwLeft"' not in html and "paintReady" not in js
+    assert 'data-i18n="ws.downloadPdf"' in html, "Download says the file type"
+    row = js[js.index("  function paintRibbon() {"):js.index("  function paintLeft()")]
+    for act, key in (("undo", "ws.undo"), ("redo", "ws.redo"), ("edit", "ws.editText"), ("rewrite", "ws.rewrite"),
+                     ("shorten", "ws.shorten"), ("up", "ws.moveUp"), ("down", "ws.moveDown"), ("hide", "ws.hide"),
+                     ("addline", "ws.addLineT"), ("sections", "ws.jobsProjects")):
+        assert re.search(r'tool\("%s", ICON\.\w+, T\("%s"' % (act, re.escape(key)), row), act
+    assert "<span>${esc(label)}</span>" in row, "a tool is never an icon alone"
+    assert 'T("ws.clickLine"' in row and "aria-disabled" in row and "data-why" in row
+    assert 'T("ws.jobWords"' in row and 'data-act="match"' in row
+    # a click on a line selects it and opens the edit box
+    assert re.search(r'if \(line\) \{ select\(line\.dataset\.ref, \{ from: "page" \}\); if \(!W\.cmp\) openEditor\(line\.dataset\.ref\)', js)
+    # the tools row never takes the cursor out of the line being edited
+    assert '["#rwRibbon", "#rwZoom", "#rwSecMenu"].forEach' in js
+    # one panel at a time on the right, closed until asked for
+    assert 'panel: null,' in js and 'function setPanel(name)' in js
+    for name in ('"match"', '"sections"', '"versions"'):
+        assert name in js[js.index("  function paintPanel() {"):js.index("  function sectionsHTML()")]
+    # a draft from Rewrite or Shorten: Use this, Try again, Keep mine
+    note = js[js.index("  function showTools() {"):js.index("  function hideTools()")]
+    assert note.index('T("ws.useThis"') < note.index('T("ws.tryAgainB"') < note.index('T("ws.keepMine"')
+    # Add line offers the job's missing words and the Orb
+    add = js[js.index("  function toggleAddMenu(btn) {"):js.index("  /* ------------------------------------------------------------------ keyword card */")]
+    assert "data-miss" in add and 'data-addline="orb"' in add and "G.addLine(" in add
+
+
+def test_undo_and_redo_are_steps_of_this_visit():
+    js = WS_JS.read_text(encoding="utf-8")
+    assert "undo: [], redo: []," in js and "function pushUndo(step)" in js and "async function history(dir)" in js
+    # a step's own saves are not new steps, and a new step clears Redo
+    push = js[js.index("  function pushUndo(step) {"):js.index("  function clearUndo()")]
+    assert "if (W.replaying) return;" in push and "W.redo = [];" in push
+    # text edits, hide, move and the job / project switch are steps
+    assert js.count("pushUndo({") == 4
+    # a line is found again by its words when the page moved under it
+    assert "function refFor(ref, text)" in js and "x.text === text" in js
+    # what rebuilds the page another way forgets the steps
+    for fn in ("async function restore(", "async function kwDo(", "async function better(", "async function putBack("):
+        body = js[js.index(fn):]
+        assert "clearUndo()" in body[:body.index("\n  }\n")], fn
 
 
 def test_app_js_hands_finished_builds_to_the_workspace():

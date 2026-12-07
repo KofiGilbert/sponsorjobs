@@ -1,6 +1,6 @@
-/* End-to-end test of the resume workspace (docs/design/workspace, approved 2026-12-07):
- * the Ready view, the editor where the page is the real compiled PDF, and the guardrails that
- * stop an edit from breaking the page as it happens.
+/* End-to-end test of the resume workspace (direction A, "Toolbar on top", approved 2026-12-07):
+ * one editing screen with the tools row always in view, the page as the real compiled PDF, one
+ * panel on the right, and the guardrails that stop an edit from breaking the page as it happens.
  *
  *   node e2e-workspace.mjs            assert only
  *   SHOTS=1 node e2e-workspace.mjs    also write the design screenshots to docs/design/workspace/
@@ -15,7 +15,7 @@
  *
  * Runs the whole flow at Kofi's window (1893x1183) at 100% and at his 76% zoom, light, and the
  * main screens dark, and measures the layout over the DOM each time: no sideways scroll, the
- * rails inside the window, the page picture fully visible across.
+ * panel inside the window, the page picture fully visible across.
  */
 import { spawn, spawnSync } from "child_process";
 import fs from "fs";
@@ -32,7 +32,7 @@ const PY = process.env.TAILOR_PYTHON || "/Users/kofigilbert/code/resume-agent/.v
 const PORT = Number(process.env.WS_PORT || 57120);
 const BASE = `http://127.0.0.1:${PORT}`;
 const SHOTS = process.env.SHOTS === "1";
-const SHOT_DIR = path.join(REPO, "docs", "design", "workspace");
+const SHOT_DIR = process.env.SHOT_DIR || path.join(REPO, "docs", "design", "workspace");
 const results = [];
 const check = (name, pass, detail = "") => {
   results.push({ name, pass: !!pass, detail });
@@ -176,7 +176,7 @@ async function measure(page) {
     const r = (s) => document.querySelector(s)?.getBoundingClientRect();
     const se = document.scrollingElement;
     const vw = window.innerWidth;
-    const img = r("#rwImg"), stage = r("#rwStage"), left = r("#rwLeft"), right = r("#rwRight");
+    const img = r("#rwImg"), stage = r("#rwStage"), left = r("#rwRibbon"), right = r("#rwRight");
     const shown = (x) => x && x.width > 0;
     return {
       sideways: se.scrollWidth - se.clientWidth,
@@ -203,57 +203,113 @@ async function run(view) {
   const { ctx, page, errs } = await openApp(view);
   await land(page);
 
-  // Ready (frame 8)
+  // One screen: the tools are there from the first second
   const mode = await page.$eval("#view-resume", (e) => e.dataset.mode);
-  const ready = await text(page, "#rwRight");
-  check(`[${tag}] a finished build lands on Ready`, mode === "ready" && /Ready to send/.test(ready), ready.slice(0, 90));
-  if (full) {
-    check(`[${tag}] Ready names the missing key terms`, /key terms/.test(ready) && /Missing/i.test(ready));
-    check(`[${tag}] Ready says it is all from the profile`, /All from your profile/.test(ready));
-    const bar = await page.evaluate(() => ({
-      back: document.querySelector("#rwBack")?.textContent.trim(),
-      primary: [...document.querySelectorAll("#view-resume .btn-primary, #view-resume .is-primary")].filter((b) => b.offsetWidth).length,
-      apply: !!document.querySelector("#rwApply")?.offsetWidth,
-    }));
-    check(`[${tag}] top bar: a back link and Apply as the one primary`, /Back/.test(bar.back) && bar.apply && bar.primary === 1, JSON.stringify(bar));
-  }
+  const row = await page.evaluate(() => [...document.querySelectorAll("#rwRibbon .rw-rt, #rwRibbon .rw-rmatch")].map((b) => ({
+    t: b.textContent.replace(/\s+/g, " ").trim(), act: b.dataset.act, off: b.getAttribute("aria-disabled") === "true", why: b.dataset.why || "",
+    w: b.getBoundingClientRect().width })));
+  const words = row.map((b) => b.t).join(" | ");
+  check(`[${tag}] a finished build lands on the editor, its tools in view`, mode === "edit" && row.length >= 10 && row.every((b) => b.w > 0), words);
   let m = await measure(page);
-  check(`[${tag}] Ready: no sideways scroll, page fully visible`, m.sideways <= 0 && m.rightIn && m.imgIn && m.stageScroll <= 0, JSON.stringify(m));
-  await shot(page, `ready-${tag}`);
-
-  // Workspace (frames 2, 3)
-  await page.click("#rwEdit");
-  await page.waitForFunction(() => document.querySelector("#view-resume").dataset.mode === "edit");
-  await sleep(500);
-  m = await measure(page);
-  check(`[${tag}] workspace: three columns, nothing clipped`, m.sideways <= 0 && m.leftIn && m.rightIn && m.imgIn && m.stageScroll <= 0, JSON.stringify(m));
-  if (full) {
-    const left = await text(page, "#rwLeft");
-    check(`[${tag}] the outline lists the page's roles`, /Stanbic Bank/.test(left) && /Hubtel/.test(left), left.slice(0, 80));
-  }
-  await shot(page, `workspace-${tag}`);
+  check(`[${tag}] nothing clipped, no sideways scroll, the panel closed`, m.sideways <= 0 && m.leftIn && m.rightIn && m.imgIn && m.stageScroll <= 0
+        && await page.$eval("#rwRight", (e) => e.hidden), JSON.stringify(m));
+  await shot(page, `a-first-${tag}`);
   if (!full) { await ctx.close(); return errs; }
+  check(`[${tag}] every tool is a word`, /Undo \| Redo \| Edit text \| Rewrite \| Shorten \| Move up \| Move down \| Hide \| Add line \| Jobs and projects \| Job words ?\d+ of \d+/.test(words), words);
+  const lineTools = row.filter((b) => ["edit", "rewrite", "shorten", "up", "down", "hide"].includes(b.act));
+  check(`[${tag}] the line tools are grey until a line is clicked, and say so`, lineTools.length === 6 && lineTools.every((b) => b.off && /Click a line first\./.test(b.why)));
+  const bar = await page.evaluate(() => ({
+    back: document.querySelector("#rwBack")?.textContent.trim(),
+    dl: document.querySelector("#rwDownload")?.textContent.trim(),
+    primary: [...document.querySelectorAll("#view-resume .btn-primary, #view-resume .is-primary")].filter((b) => b.offsetWidth).length,
+    apply: !!document.querySelector("#rwApply")?.offsetWidth,
+  }));
+  check(`[${tag}] top bar: a back link, Download PDF, and Apply as the one primary`, /Back/.test(bar.back) && bar.dl === "Download PDF" && bar.apply && bar.primary === 1, JSON.stringify(bar));
+  await page.hover('#rwRibbon [data-act="rewrite"]');
+  await sleep(200);
+  check(`[${tag}] a grey tool explains itself on hover`, /Click a line first\./.test(await text(page, "#rwTip")));
+  await page.mouse.move(2, 2);
 
-  // Select a line: the page and the outline mirror each other
+  // Click a line: the cursor is in it and its tools wake up
   await page.click(`#rwBoxes .rw-line[data-ref="${TYPE_REF}"]`);
-  await sleep(300);
+  await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
   const sel = await page.evaluate((ref) => ({
     page: document.querySelector(`#rwBoxes .rw-line[data-ref="${ref}"]`)?.classList.contains("is-sel"),
-    outline: document.querySelector(`#rwLeft .rw-row[data-ref="${ref}"]`)?.classList.contains("is-sel"),
-    tools: !document.querySelector("#rwTools").hidden,
+    typing: document.activeElement === document.querySelector("#rwEditor"),
+    on: ["edit", "rewrite", "shorten", "hide"].every((a) => document.querySelector(`#rwRibbon [data-act="${a}"]`).getAttribute("aria-disabled") !== "true"),
   }), TYPE_REF);
-  check(`[${tag}] selecting a line on the page selects it in the outline`, sel.page && sel.outline && sel.tools, JSON.stringify(sel));
-  await shot(page, `selected-${tag}`);
-  // and the other way
-  const other = STANBIC[2].ref;
-  await page.click(`#rwLeft .rw-row[data-ref="${other}"]`);
-  await sleep(200);
-  const back = await page.$eval(`#rwBoxes .rw-line[data-ref="${other}"]`, (e) => e.classList.contains("is-sel"));
-  check(`[${tag}] selecting in the outline lights the line on the page`, back);
+  check(`[${tag}] a click on a line puts the cursor in it and wakes its tools`, sel.page && sel.typing && sel.on, JSON.stringify(sel));
+  await shot(page, `a-line-${tag}`);
+  await page.keyboard.press("Escape");
+
+  // Rewrite: a draft in the line, with Use this, Try again, Keep mine
+  await page.click(`#rwBoxes .rw-line[data-ref="${STANBIC[2].ref}"]`);
+  await page.click('#rwRibbon [data-act="rewrite"]');
+  await page.waitForFunction(() => /Use this/.test(document.querySelector("#rwTools").textContent), null, { timeout: 30000 }).catch(() => {});
+  const draft = await text(page, "#rwTools");
+  check(`[${tag}] Rewrite shows a draft with Use this, Try again, Keep mine`, /Use this.*Try again.*Keep mine.*Before:/.test(draft), draft.slice(0, 120));
+  await shot(page, `a-rewrite-${tag}`);
+  await page.click('#rwTools [data-act="drop"]');
+  await sleep(300);
+  const keptMine = (await fetch(BASE + "/api/session/layout").then((r) => r.json())).bullets.find((b) => b.ref === STANBIC[2].ref).text;
+  check(`[${tag}] Keep mine leaves the line as it was`, keptMine === STANBIC[2].text);
+
+  // Move and Hide are steps: Undo takes each one back
+  const order = async () => (await fetch(BASE + "/api/session/layout").then((r) => r.json())).bullets.filter((b) => /stanbic/i.test(b.org)).map((b) => b.text);
+  const order0 = await order();
+  await page.click(`#rwBoxes .rw-line[data-ref="${STANBIC[1].ref}"]`);
+  await page.click('#rwRibbon [data-act="down"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 1, null, { timeout: 30000 }).catch(() => {});
+  const order1 = await order();
+  check(`[${tag}] Move down moves the line`, order1[2] === order0[1] && order1[1] === order0[2], order1.map((t) => t.slice(0, 18)).join(" / "));
+  await page.click('#rwRibbon [data-act="hide"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 2, null, { timeout: 30000 }).catch(() => {});
+  const order2 = await order();
+  const hidNote = await text(page, "#rwPop");
+  check(`[${tag}] Hide takes the line off and says where it went`, order2.length === order0.length - 1 && /Line hidden\. It is in Jobs and projects\./.test(hidNote), hidNote);
+  await page.click('#rwRibbon [data-act="undo"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 1 && window.SJWorkspace._state().redo === 1, null, { timeout: 30000 }).catch(() => {});
+  await page.click('#rwRibbon [data-act="undo"]');
+  await page.waitForFunction(() => window.SJWorkspace._state().undo === 0 && window.SJWorkspace._state().redo === 2, null, { timeout: 30000 }).catch(() => {});
+  const order3 = await order();
+  check(`[${tag}] Undo, twice, puts the page back as it was`, JSON.stringify(order3) === JSON.stringify(order0), order3.map((t) => t.slice(0, 18)).join(" / "));
+  await page.keyboard.press("Escape");
+
+  // The panel: Job words, Jobs and projects, Versions, one at a time
+  await page.click('#rwRibbon [data-act="match"]');
+  await sleep(300);
+  const jw = await text(page, "#rwRight");
+  check(`[${tag}] Job words: the count, the missing words, the ones on the page`, /^Job words ?\d+ of \d+ ?of the job's words are on your resume.*Missing.*On your resume/.test(jw), jw.slice(0, 110));
+  m = await measure(page);
+  check(`[${tag}] with the panel open: nothing clipped`, m.sideways <= 0 && m.rightIn && m.imgIn && m.stageScroll <= 0, JSON.stringify(m));
+  await shot(page, `a-job-words-${tag}`);
+  await page.click('#rwRibbon [data-act="sections"]');
+  await sleep(300);
+  const jp = await text(page, "#rwRight");
+  check(`[${tag}] Jobs and projects lists the roles with their switches`, /^Jobs and projects/.test(jp) && /Stanbic Bank/.test(jp) && /Hubtel/.test(jp)
+        && (await page.$$("#rwRight .rw-sw")).length >= 3 && /Not on this resume/.test(jp), jp.slice(0, 90));
+  await shot(page, `a-jobs-projects-${tag}`);
+  await page.click("#rwVersions");
+  await page.waitForFunction(() => document.querySelectorAll("#rwRight .rw-vr").length > 0, null, { timeout: 15000 }).catch(() => {});
+  const vs = await text(page, "#rwRight");
+  check(`[${tag}] Versions opens in the same panel`, /^Versions/.test(vs) && (await page.$$("#rwRight .rw-ph")).length === 1, vs.slice(0, 90));
+  await shot(page, `a-versions-${tag}`);
+  await page.click("#rwRight [data-panel-close]");
+  check(`[${tag}] the panel closes`, await page.$eval("#rwRight", (e) => e.hidden));
+
+  // Zoom: minus and plus step, the percent fits the whole page
+  const z0 = await page.$eval("#rwZoomPct", (e) => e.textContent);
+  await page.click("#rwZoomIn");
+  const z1 = await page.$eval("#rwZoomPct", (e) => e.textContent);
+  await page.click("#rwZoomPct");
+  await sleep(300);
+  const fit = await page.evaluate(() => { const i = document.querySelector("#rwImg").getBoundingClientRect(), s = document.querySelector("#rwStage").getBoundingClientRect();
+    return { z: document.querySelector("#rwZoomPct").textContent, whole: i.top >= s.top - 1 && i.bottom <= s.bottom + 1 }; });
+  check(`[${tag}] zoom steps up, and the percent fits the whole page`, parseInt(z1) > parseInt(z0) && fit.whole, `${z0} -> ${z1} -> ${fit.z}`);
+  await page.evaluate(() => { document.querySelector("#rwStage").scrollTop = 0; });
 
   // Line full (frame 9): really type past the end
   await page.click(`#rwBoxes .rw-line[data-ref="${TYPE_REF}"]`);
-  await page.click('#rwTools [data-act="edit"]');
   await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
   const before = await page.$eval("#rwEditor", (e) => e.textContent);
   await page.keyboard.press("End");
@@ -272,13 +328,12 @@ async function run(view) {
   check(`[${tag}] and says why, politely`, /Line full\. Shorten something to add more\./.test(pop), pop);
   const fitNow = await post("/api/session/fit", { ref: TYPE_REF, text: after });
   check(`[${tag}] what is left still fits`, fitNow.fits, JSON.stringify(fitNow));
-  await shot(page, `line-full-${tag}`);
+  await shot(page, `a-line-full-${tag}`);
   await page.keyboard.press("Escape");
   await sleep(300);
 
   // Paste over (frame 10): never cut, the extra words marked
   await page.click(`#rwBoxes .rw-line[data-ref="${PASTE_REF}"]`);
-  await page.click('#rwTools [data-act="edit"]');
   await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
   await page.keyboard.press("Meta+A");
   await page.evaluate((t) => navigator.clipboard.writeText(t), PASTE);
@@ -297,14 +352,14 @@ async function run(view) {
   }));
   check(`[${tag}] Apply waits: "Fix 1 line to apply"`, gate.dis === "true" && gate.note === "Fix 1 line to apply", JSON.stringify(gate));
   check(`[${tag}] the meter shows the last one-page version`, /Showing your last one-page version while you fix this line\./.test(gate.meter), gate.meter);
-  await shot(page, `paste-over-${tag}`);
+  await shot(page, `a-paste-over-${tag}`);
 
   // Apply while over (frame 11): named, and the line opens
   await page.click("#rwApply", { force: true });
   await sleep(500);
   const why = await text(page, "#rwApplyWhy");
   check(`[${tag}] Apply names the line that is over`, /(line|bullet) \d+ is over by \d+ words?\./.test(why), why);
-  await shot(page, `apply-blocked-${tag}`);
+  await shot(page, `a-apply-blocked-${tag}`);
 
   // Cut the marked words
   await page.click('#rwFix [data-fix="cut"]', { force: true });
@@ -332,8 +387,8 @@ async function run(view) {
   await page.evaluate(async () => { await window.SJWorkspace.detect(); });
 
 
-  // Add a line, greyed (frame 12). It shows (greyed) only on a full page; if this build left
-  // room, the page map is made to say full for this step, and the check says so.
+  // Add line: the job's missing words and the Orb, and the reason when the page is full. If this
+  // build left room, the page map is made to say full for this step, and the check says so.
   const realFree = Number(((await fetch(BASE + "/api/session/layout").then((r) => r.json())).fill || {}).free_lines) || 0;
   if (realFree > 0) {
     await page.route("**/api/session/layout*", async (route) => {
@@ -344,14 +399,17 @@ async function run(view) {
     await page.evaluate(() => window.SJWorkspace.refresh());
     await sleep(300);
   }
-  const add = await page.$("#rwLeft .rw-add[aria-disabled=true]");
-  if (add) await add.scrollIntoViewIfNeeded();
-  await page.mouse.move(2, 2);
-  await page.focus("#rwLeft .rw-add[aria-disabled=true]").catch(() => {});      // keyboard focus explains it too
-  await sleep(400);
-  const tip = await text(page, "#rwTip");
-  check(`[${tag}] "Add a line" is greyed on a full page, with the reason${realFree > 0 ? " (page made full in the browser)" : ""}`, !!add && /Page is full\. Hide or shorten a line to add one\./.test(tip), tip);
-  await shot(page, `add-line-${tag}`, { keepMouse: true });
+  await page.keyboard.press("Escape");
+  await page.click('#rwRibbon [data-act="addline"]');
+  await sleep(300);
+  const addMenu = await text(page, "#rwSecMenu");
+  check(`[${tag}] "Add line" offers the job's missing words and the Orb, and says the page is full${realFree > 0 ? " (page made full in the browser)" : ""}`,
+        /Add a job word/.test(addMenu) && /Write a new line/.test(addMenu) && /Page is full\. Hide or shorten a line to add one\./.test(addMenu)
+        && (await page.$$("#rwSecMenu [data-miss]")).length > 0, addMenu.slice(0, 140));
+  await shot(page, `a-add-line-${tag}`);
+  await page.keyboard.press("Escape");
+  await page.click('#rwRibbon [data-act="sections"]');
+  await sleep(200);
 
   // Add a section: a menu, each greyed with why
   await page.click("#rwAddSec");
@@ -361,8 +419,9 @@ async function run(view) {
   const still = await page.evaluate(() => ({ main: document.querySelector(".main").scrollTop,
     view: document.querySelector("#view-resume").scrollTop, head: Math.round(document.querySelector(".rw-head").getBoundingClientRect().top) }));
   check(`[${tag}] after editing, the top bar has not moved`, still.main === 0 && still.view === 0 && still.head >= 0, JSON.stringify(still));
-  await shot(page, `add-section-${tag}`);
+  await shot(page, `a-add-section-${tag}`);
   await page.keyboard.press("Escape");
+  await page.click("#rwRight [data-panel-close]");
   if (realFree > 0) { await page.unroute("**/api/session/layout*"); await page.evaluate(() => window.SJWorkspace.refresh()); }
 
   // The engine's "pdf" checker mode: /fit cannot say (fits:true, lines:null), so the save is the
@@ -374,7 +433,6 @@ async function run(view) {
   });
   const keep = (await fetch(BASE + "/api/session/layout").then((r) => r.json())).bullets.find((b) => b.ref === PASTE_REF).text;
   await page.click(`#rwBoxes .rw-line[data-ref="${PASTE_REF}"]`);
-  await page.click('#rwTools [data-act="edit"]');
   await page.waitForFunction(() => !document.querySelector("#rwEditor").hidden);
   await page.keyboard.press("Meta+A");
   await page.evaluate((t) => navigator.clipboard.writeText(t), PASTE + " " + PASTE);

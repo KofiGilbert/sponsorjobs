@@ -36,20 +36,24 @@ def test_the_more_menu_is_a_real_menu_next_to_download():
     assert "Custom mode" not in WS_JS, "Custom mode is a later PR"
 
 
-def test_the_zoom_toggle_and_its_defaults():
+def test_the_zoom_steps_and_its_default():
     zoom = _tag("rwZoom")
-    assert zoom.startswith("<select") and 'data-i18n-aria="ws.zoom"' in zoom
-    assert 'value="width" data-i18n="ws.fitWidth"' in INDEX and 'value="page" data-i18n="ws.fitPage"' in INDEX
-    # the Ready view shows the whole page; Edit starts as wide as its column
-    assert 'zoom: { ready: "page", edit: "width" }' in WS_JS
-    # the page is sized from the stage's height and the page's own shape, and the boxes are
-    # placed again after any resize
-    assert "W.layout.page.h_pt" in WS_JS
+    assert 'role="group"' in zoom and 'data-i18n-aria="ws.zoom"' in zoom
+    # minus, the percent (a click fits the whole page), plus
+    assert INDEX.index('id="rwZoomOut"') < INDEX.index('id="rwZoomPct"') < INDEX.index('id="rwZoomIn"')
+    assert 'data-i18n-aria="ws.zoomOut"' in INDEX and 'data-i18n-aria="ws.zoomIn"' in INDEX
+    assert "const PAGE_W = 816, ZOOMS = [" in WS_JS
+    assert '$("#rwZoomPct")?.addEventListener("click", () => setZoom(fitPct("page")))' in WS_JS
+    # it starts as large as shows the whole page: never under 100%, never wider than its column
+    assert 'W.zoom = Math.min(fitPct("width"), Math.max(100, Math.min(150, fitPct("page"))));' in WS_JS
+    # the page is sized from the stage and the page's own shape, and the boxes are placed again
+    # after any resize
+    assert "pg.h_pt" in WS_JS
     assert "new ResizeObserver(() => { applyZoom(); placeBoxes();" in WS_JS
-    # the strip under the page: status at the left, zoom at the right, never inside the live region
-    strip = INDEX[INDEX.index('class="rw-strip"'):INDEX.index('id="rwZoom"')]
-    assert 'id="rwMeter"' in strip and strip.count("</div>") >= 1
-    assert ".rw-zoom { margin-left: auto;" in CSS
+    # the strip under the page: zoom, the page's status, the legend; zoom is outside the live region
+    strip = INDEX[INDEX.index('class="rw-strip"'):INDEX.index('id="rwLegend"')]
+    assert strip.index('id="rwZoom"') < strip.index('id="rwMeter"')
+    assert ".rw-page { position: relative; width: 816px;" in CSS
 
 
 def test_versions_use_the_engine_routes():
