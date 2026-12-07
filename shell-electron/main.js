@@ -320,7 +320,14 @@ const opensInOwnBrowser = popupPolicy.opensInOwnBrowser;
 const ssoGuard = popupPolicy.ssoGuard({
   openExternal: (url) => shell.openExternal(url),
   paneUrl: () => (pane && !pane.webContents.isDestroyed() ? pane.webContents.getURL() : ""),
-  say: ({ provider }) => siteSaid({ kind: "sso", provider, recordId: _appCtx ? _appCtx.recordId : null }),
+  // ``form``: whether the page held is an application form (it may have an email way in) or a
+  // job page whose Apply goes straight to the sign-in (Google Careers: no other way in)
+  say: ({ provider }) => {
+    const recordId = _appCtx ? _appCtx.recordId : null;
+    const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
+    const ask = wc ? wc.executeJavaScript("(() => { const T = window.TailorAutofill; return T && T.applicationForm ? !!T.applicationForm() : true; })()", true).catch(() => true) : Promise.resolve(true);
+    ask.then((form) => siteSaid({ kind: "sso", provider, recordId, form: form !== false }));
+  },
 });
 
 // ``fromAgent``: the apply agent opening a page for its own run. Anything else is the person
@@ -3071,6 +3078,7 @@ ipcMain.handle("autoapply:run", async (_e, url, recordId) => {
 // are pressed without asking). One run at a time.
 const agent = createAgent({
   getPane: () => pane, openInPane: (url) => openInPane(url, true), waitPaneLoad, autofillCore, agentViewSource,
+  ssoHeld: () => ssoGuard.lastHeld(),
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
   personActive,
   // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and

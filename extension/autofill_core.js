@@ -2537,6 +2537,9 @@ function qsaSafe(sel, root) {
       if (tag === "SELECT" || out.includes(el)) continue;
       if (el.getAttribute("aria-disabled") === "true" || el.disabled) continue;
       if (siteSearch(el)) continue;                        // a typeahead job search, not a question
+      // (2026-12-06, Google Careers) the footer's "Select language" list is the site's, never the
+      // application's: the same side-widget rule as every native box (extractForm)
+      if (sideWidget(el)) continue;
       // ARIA 1.1: a wrapper says role=combobox and holds the real text input. Use the input.
       if (tag !== "INPUT" && tag !== "BUTTON" && qsaSafe("input", el).some((i) => String(i.type || "text") !== "hidden")) continue;
       if (!boxShown(el) && !boxShown(controlOf(el))) continue;
@@ -7237,6 +7240,9 @@ function qsaSafe(sel, root) {
       const cands = qsaDeep("button, input[type='submit'], [role='button'], a").filter((b) => shown(b)
         && SUBMIT_WORDS.test(buttonWords(b)) && !sideButton(b));
       sub = cands[cands.length - 1] || null;
+      // (2026-12-06, Google Careers) a job page's Apply STARTS the application: never outlined as
+      // the person's Submit, and said as "start" to every reader (the agent presses it)
+      if (sub && startNotSubmit(sub)) return { el: sub, words: buttonWords(sub) || "Apply", kind: "start" };
       if (sub) { injectStyle(); try { sub.classList.add("tailor-submit-hint"); } catch (e) { /* fine */ } }
     }
     if (sub) return { el: sub, words: buttonWords(sub) || "Submit", kind: "submit" };
@@ -7264,7 +7270,7 @@ function qsaSafe(sel, root) {
     if (typeof label === "function") label = label(b);
     // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
     // the START of the application, not its Submit: never "Your turn: check and submit" there
-    const start = b.kind === "submit" && startNotSubmit(sub);
+    const start = b.kind === "start" || (b.kind === "submit" && startNotSubmit(sub));
     if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = startLabel(b.words); }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);

@@ -43,6 +43,7 @@ assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/mad
   const opened = [], said = [];
   let paneUrl = JOB;
   const g = P.ssoGuard({ openExternal: (u) => opened.push(u), paneUrl: () => paneUrl, say: (x) => said.push(x.provider) });
+  assert(g.lastHeld() === null, "nothing held yet");
   // the site's popup
   assert(g.window(GSI) === true && opened.length === 0 && said.join() === "Google", "a popup to Google: no openExternal, the line is sent");
   assert(g.window(JOB + "/apply") === false && said.length === 1, "any other window is not the guard's");
@@ -50,6 +51,8 @@ assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/mad
   let prevented = 0;
   const ev = (main) => ({ isMainFrame: main, preventDefault: () => { prevented++; } });
   assert(g.navigate(ev(true), "https://appleid.apple.com/auth/authorize?x=1") === true && prevented === 1 && said[1] === "Apple", "the page going to Apple: held");
+  // (2026-12-06) the agent reads the last hold: the bar is quiet while it drives
+  assert(g.lastHeld() && g.lastHeld().provider === "Apple" && Date.now() - g.lastHeld().at < 1000, "the hold is remembered for the agent");
   assert(g.navigate(ev(false), "https://accounts.google.com/gsi/button?x=1") === false && prevented === 1, "the site's own Google button frame is left alone");
   assert(g.navigate(ev(true), JOB + "/apply") === false && prevented === 1, "the site's own pages are not held");
   assert(g.navigate({ preventDefault: () => { prevented++; } }, GSI, true) === true && prevented === 2, "Electron's older arguments: the main frame");

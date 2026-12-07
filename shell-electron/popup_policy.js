@@ -104,8 +104,16 @@ function idpOf(url) {
 //   navigate(e, url, main)   a navigation of the page (will-navigate, will-redirect): held
 //   openJob()                "Open in your browser": the job page itself, never the sign-in
 function ssoGuard(deps) {
-  const said = (provider) => { try { deps.say({ provider }); } catch (e) { /* the bar is gone */ } };
+  // the last sign-in held ({provider, at}): the apply agent reads it, since the bar is quiet while
+  // it drives (2026-12-06, Google Careers: the agent's Apply went to Google's sign-in, held, and the
+  // run looped on Apply and Sign in, saying "Apply click did not change the page")
+  let held = null;
+  const said = (provider) => {
+    held = { provider, at: Date.now() };
+    try { deps.say({ provider }); } catch (e) { /* the bar is gone */ }
+  };
   return {
+    lastHeld() { return held; },
     window(url) {
       const p = idpOf(url);
       if (!p) return false;

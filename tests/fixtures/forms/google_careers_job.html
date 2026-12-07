@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Google Careers-shaped job page fixture</title>
+  <!-- (2026-12-06) The shape of a Google Careers job page: the blue "Apply" is a Material div
+       (jsaction ripple only); the real control is a transparent link laid over it INSIDE it,
+       with aria-label "Apply" and no text. A person's press lands on the link. The footer holds
+       the site's "Select language" list (a role=combobox div), which is never the application. -->
+  <style>
+    body { margin: 0; font: 16px Arial, sans-serif; color: #202124; }
+    header { display: flex; justify-content: space-between; padding: 16px 40px; border-bottom: 1px solid #dadce0; }
+    main { max-width: 760px; margin: 40px auto; min-height: 900px; }
+    .btn { position: relative; display: inline-block; padding: 10px 24px; border-radius: 4px; background: #1a73e8; color: white; }
+    .btn a.overlay { position: absolute; inset: -6px 0; }
+    footer { padding: 24px 40px; border-top: 1px solid #dadce0; }
+    [role=combobox] { display: inline-block; width: 200px; padding: 12px; border: 1px solid #dadce0; }
+  </style>
+</head>
+<body>
+<header><span>Careers</span><a href="./job_page.html?signin=1">Sign in</a></header>
+<main>
+  <h1>Business Data Scientist</h1>
+  <p>Example Company, San Jose, CA</p>
+  <div class="wrap" jsaction="JIbuQc:lUErtb">
+    <div id="apply-box" class="btn" jscontroller="nKuFpb" jsaction="click:cOuCgd; mousedown:UX7yZ; mouseup:lbsD7e">
+      <span class="label">Apply</span>
+      <a class="overlay" id="apply-action-button" aria-label="Apply" href="./material_apply.html?from=google"></a>
+    </div>
+  </div>
+  <h2>Minimum qualifications</h2>
+  <ul><li>Master's degree in a quantitative discipline.</li><li>3 years of experience with AI products.</li></ul>
+</main>
+<footer>
+  <div role="combobox" aria-label="Select language" aria-expanded="false" tabindex="0">English</div>
+</footer>
+<script>
+  window.boxClicks = 0;
+  document.getElementById("apply-box").addEventListener("click", (e) => { if (e.target === e.currentTarget) window.boxClicks += 1; });
+</script>
+</body>
+</html>

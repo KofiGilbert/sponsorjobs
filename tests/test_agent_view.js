@@ -852,6 +852,29 @@ test("a covered element is not clicked: the step fails and names the cover; an u
   await page.close();
 });
 
+// (2026-12-06, Google Careers: "I was able to click the apply button on this page") the blue Apply is
+// a styled box with the real link laid over it, inside it. A click sent to the box never reaches the
+// link; the press goes where a person's would: the inner link. The footer's language list is the
+// site's, never a field, and the job page's Apply is the START of an application, never its Submit.
+test("a styled Apply box presses the real link inside it; the footer language list is not a field", async ({ open }) => {
+  const page = await open("google_careers_job.html");
+  await page.evaluate(CORE);
+  await page.evaluate(AGENT);
+  const fields = await page.evaluate(() => window.TailorAutofill.extractForm({}).map((f) => f.label));
+  assert.deepStrictEqual(fields, [], "the footer's language list is the site's, never a field");
+  assert.strictEqual(await page.evaluate(() => window.TailorAutofill.applicationForm()), false);
+  assert.deepStrictEqual(await page.evaluate(() => window.TailorAutofill.pageButtonKind()), { kind: "start", words: "Apply" });
+  assert.strictEqual(await page.evaluate(() => document.querySelectorAll(".tailor-submit-hint").length), 0,
+                     "a job page's Apply is never outlined as the person's Submit");
+  const v = await page.evaluate("window.TailorAgent.view()");
+  const apply = indices(v.text).find((i) => /Apply/.test(line(v.text, i)) && !/Sign in/.test(line(v.text, i)));
+  assert.ok(apply, v.text);
+  const nav = page.waitForURL(/material_apply\.html\?from=google/, { timeout: 5000 });
+  await page.evaluate(`window.TailorAgent.act({op: "click", index: ${apply}})`).catch(() => null);  // the page leaves mid-call
+  await nav;
+  await page.close();
+});
+
 // ------------------------------------------------------------------ verified actions (2026-11-16)
 // From a study of vercel-labs/agent-browser (Apache-2.0): hidden-input cards are promoted into the
 // view, required groups show in the page check, clicks on boxes are read back, and a dropdown pick

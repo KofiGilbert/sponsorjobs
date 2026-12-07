@@ -223,6 +223,10 @@ function idpName(url) {
 }
 const IDP_LINE = (name) => "This application asks you to sign in with your " + name + " account. I never sign in to or create "
   + name + " accounts for you. Sign in yourself in the Browser tab, then press Continue and I will finish.";
+// (2026-12-06, Google Careers) the page's Apply went to the sign-in service and the app held it
+// (Google refuses its sign-in inside apps): only the person's own browser gets further
+const SSO_HELD_LINE = (name) => (name || "This site") + " needs you signed in to apply, and it doesn't allow that inside apps. "
+  + "Press Open in browser at the top to apply there.";
 const SURVEY_LINE = (host) => "This employer needs a short survey on another site (" + host + "). Do it yourself, then press Continue and I will finish.";
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1431,7 +1435,7 @@ function createAgent(deps) {
     const customApplyClick = /^\*?\[\d+\]<button role=button\b/.test(line) && APPLY_CTRL_RE.test(lineName(line));
     if (!ctx && a.op === "click" && out && out.ok && out.changed !== true && customApplyClick) {
       const fp = () => wc.executeJavaScript("(document.body && (document.body.innerText || document.body.textContent) || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role],[jsaction]').length", true).catch(() => "");
-      const urlBefore = wc.getURL() || "", fpBefore = await fp();
+      const urlBefore = wc.getURL() || "", fpBefore = await fp(), tPress = Date.now() - 2000;
       await delay(600);
       if ((wc.getURL() || "") !== urlBefore || (await fp()) !== fpBefore) return Object.assign({}, out, { changed: true });
       const real = await realClick(wc, a.index);
@@ -1439,6 +1443,8 @@ function createAgent(deps) {
         await delay(1200);
         if ((wc.getURL() || "") !== urlBefore || (await fp()) !== fpBefore) return Object.assign({}, real, { changed: true });
       }
+      const held = deps.ssoHeld ? deps.ssoHeld() : null;
+      if (held && held.at >= tPress) return { ok: false, note: "Apply went to " + held.provider + "'s sign-in, which only works in the person's own browser", changed: false };
       return { ok: false, note: "Apply click did not change the page", changed: false };
     }
     // (2026-11-23, Gainwell) a link or menu item whose click "worked" but changed nothing: its own
@@ -3261,6 +3267,13 @@ function createAgent(deps) {
           // the person's own Google/Microsoft/Apple account: never typed into, never created here
           dlog("identity", "step " + step + " " + hostOf(url) + " (" + idp + ")");
           return park("person", IDP_LINE(idp), { url, pageUrl: lastOn || applyUrl, identity: idp });
+        }
+        // the page tried to go to a sign-in service during this run and was held in place: said
+        // once, never another press of Apply or Sign in
+        const held = deps.ssoHeld ? deps.ssoHeld() : null;
+        if (held && held.at >= runStart) {
+          dlog("identity", "step " + step + " held sign-in (" + held.provider + ")");
+          return park("person", SSO_HELD_LINE(held.provider), { url, pageUrl: lastOn || applyUrl, identity: held.provider });
         }
         if (!onSite(hosts, url)) {
           const h = hostOf(url), fromHost = hostOf(lastOn);
