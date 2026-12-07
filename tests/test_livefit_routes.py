@@ -82,7 +82,8 @@ def test_layout_is_the_contract(A, template_source, fake_llm):
                           "max_lines", "room_pt"}
         assert b["ref"] and b["lines"] and b["budget_lines"] == len(b["lines"])
         assert b["checker_lines"] == b["budget_lines"]            # TeX agrees with the page
-        assert b["max_lines"] == b["budget_lines"] + (fill["free_lines"] if fill["free_lines"] >= 1 else 0)
+        assert b["max_lines"] == max(b["budget_lines"],
+                                     min(b["budget_lines"] + fill["free_lines"], L.BULLET_MAX_LINES))
         for x, y, w, h in b["lines"]:
             assert 0 < x < 612 and 0 < y < 792 and w > 0 and h > 0
     refs = {b["ref"] for b in lay["bullets"]}
@@ -264,3 +265,33 @@ def test_a_restored_page_keeps_its_map(A, template_source, fake_llm):
     assert [b["budget_lines"] for b in lay["bullets"]] == [b["budget_lines"] for b in before["bullets"]]
     b = lay["bullets"][0]
     assert r.edit_bullet(b["ref"], b["text"] + " again")["edit_ok"] is True
+
+
+@requires_latex
+def test_a_bullet_never_grows_into_a_paragraph(A, template_source, fake_llm):
+    """BULLET_MAX_LINES: with free lines on the page a 1-line bullet may reach 2 lines, never 3,
+    by fit, by the save gate or by Apply; a bullet already 3 lines long keeps its 3."""
+    s = _built(A, template_source, fake_llm)
+    lay = s.layout()
+    assert lay["fill"]["free_lines"] >= 5 and L.BULLET_MAX_LINES == 2
+    chk = s._livefit_checker()
+    one = next(b for b in lay["bullets"] if b["budget_lines"] == 1)
+    assert one["max_lines"] == 2
+    two = _grow_to(chk, one["text"], 2)
+    three = _grow_to(chk, one["text"], 3)
+    assert s.fit(one["ref"], two)["fits"] is True
+    r = s.fit(one["ref"], three)
+    assert r["fits"] is False and r["max_lines"] == 2 and r["lines"] == 3
+    v = s._pdf_v
+    st = s.edit_bullet(one["ref"], three)
+    assert st["edit_ok"] is False and s._pdf_v == v
+    st = s.edit_bullet(one["ref"], two)
+    assert st["edit_ok"] is True
+    grown = next(b for b in st["layout"]["bullets"] if b["ref"] == one["ref"])
+    assert grown["budget_lines"] == 2 and grown["max_lines"] == 2
+    # The person's own 3-line bullet is never squeezed: it keeps 3, and may not grow to 4.
+    long3 = next(b for b in st["layout"]["bullets"] if b["budget_lines"] == 3)
+    assert long3["max_lines"] == 3
+    assert s.fit(long3["ref"], long3["text"])["fits"] is True
+    assert s.fit(long3["ref"], _grow_to(chk, long3["text"], 4))["fits"] is False
+    assert s.apply_check()["clear"] is True

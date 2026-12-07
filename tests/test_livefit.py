@@ -75,6 +75,15 @@ def test_free_lines_come_from_the_fill_probe():
     assert L.fill_from_log("", 12.0, 0.9, 775.0)["free_lines"] == 6
 
 
+def test_a_bullet_may_grow_to_two_lines_and_keeps_what_it_has():
+    assert L.BULLET_MAX_LINES == 2
+    assert L.allowed_lines(1, 5) == 2          # room on the page, but never a paragraph
+    assert L.allowed_lines(1, 0) == 1          # a full page: no growth
+    assert L.allowed_lines(2, 5) == 2
+    assert L.allowed_lines(3, 5) == 3          # the person's own long bullet keeps its lines
+    assert L.allowed_lines(3, 0) == 3
+
+
 def test_page_bullets_follow_the_template_order():
     m = _manifest(ROOT / "config" / "templates" / "software.json")
     got = L.page_bullets(person(), m["sections"])

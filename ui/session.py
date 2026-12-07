@@ -8422,7 +8422,7 @@ class WebIntake:
             bullets.append({
                 "ref": b["ref"], "section": b["section"], "org": b["org"], "title": b["title"],
                 "index": b["index"], "label": label, "text": b["text"], "lines": boxes,
-                "budget_lines": n, "max_lines": (n + free if free >= 1 else n) if rules else None,
+                "budget_lines": n, "max_lines": _lf.allowed_lines(n, free) if rules else None,
                 "room_pt": round(float(room), 2), "editable": b["ref"] is not None,
                 "checker_lines": f.lines if f is not None else None,
             })
@@ -8458,6 +8458,7 @@ class WebIntake:
             return {"ok": False, "error": "That bullet isn't on the page."}
         raw = str(text or "")
         clean = _lf.clean_text(raw)
+        # The layout's max_lines is already capped (livefit.allowed_lines, BULLET_MAX_LINES).
         max_lines = b["max_lines"] if b["max_lines"] is not None else b["budget_lines"]
         chk = self._livefit_checker()
         if chk is None:
@@ -8530,6 +8531,7 @@ class WebIntake:
         if slot is None:
             return None
         bold = bool(used.get("bold_metrics"))
+        # The layout's max_lines is already capped (livefit.allowed_lines, BULLET_MAX_LINES).
         max_lines = b["max_lines"] if b["max_lines"] is not None else b["budget_lines"]
         chk = self._livefit_checker()
         if chk is not None and self._rules_on():
@@ -8674,7 +8676,8 @@ class WebIntake:
                 ref = pb["ref"]
                 if sp is None:
                     continue
-                budget = sp[1] - sp[0] + 1
+                # The page shows the words as saved, so there are no free lines to grant here.
+                budget = _lf.allowed_lines(sp[1] - sp[0] + 1, 0)
                 if chk is not None:
                     try:
                         r = _lf.fit_check(chk, pb["text"], budget, bold)

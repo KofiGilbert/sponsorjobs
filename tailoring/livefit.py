@@ -904,6 +904,18 @@ def right_edge(pm: PageMap) -> float:
 _FILL = re.compile(r"TAILORFILL=([\d.]+)pt:([\d.]+)pt")
 
 
+# A bullet never becomes a paragraph: typing may grow it to this many lines at most, however much
+# free room the page has. A bullet already longer (the person's own text) keeps its lines.
+BULLET_MAX_LINES = 2
+
+
+def allowed_lines(budget_lines: int, free_lines: int = 0) -> int:
+    """The most lines a bullet may take: what it has now, plus the page's free lines, but never
+    grown past BULLET_MAX_LINES (and never less than it has now)."""
+    budget, free = int(budget_lines), max(0, int(free_lines))
+    return max(budget, min(budget + free, BULLET_MAX_LINES))
+
+
 def fill_from_log(log: str, baselineskip: float, fill_ratio: float | None = None,
                   text_height: float = 0.0) -> dict:
     """{used_pt, total_pt, free_lines} from the compile's TAILORFILL probe. A page restored from
