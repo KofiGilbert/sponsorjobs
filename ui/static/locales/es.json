@@ -2302,6 +2302,8 @@
   "bb.ssoLineAny": "Ese inicio de sesión no funciona dentro de apps. Usa tu correo en este formulario, o abre este empleo en tu navegador para terminar allí.",
   "bb.ssoJobLine": "{p} te pide iniciar sesión para postularte y no lo permite dentro de apps. Abre este empleo en tu navegador para postularte allí.",
   "bb.ssoJobLineAny": "Este sitio te pide iniciar sesión para postularte, y ese inicio de sesión no funciona dentro de apps. Abre este empleo en tu navegador para postularte allí.",
+  "bb.ssoOpened": "Abierto en tu navegador. {p} solo permite iniciar sesión allí, así que termina la postulación en esa ventana.",
+  "bb.ssoOpenedAny": "Abierto en tu navegador. Ese inicio de sesión solo funciona allí, así que termina la postulación en esa ventana.",
   "bb.ssoEmail": "Usar correo aquí",
   "bb.ssoOpen": "Abrir en tu navegador",
   "bb.jobClosedMoved": "Esta oferta está cerrada. La moví a Cerradas",
