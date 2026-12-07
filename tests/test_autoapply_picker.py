@@ -257,6 +257,24 @@ def test_rank_puts_a_sponsor_ahead_at_an_equal_fit_and_counts_pending():
     assert res["pending"] == 1 and res["scored"] == 2
 
 
+def test_rank_lets_a_readable_duplicate_through_after_a_pending_copy():
+    rows = [_job("pending", "Backend Engineer", "Acme", url="https://acme.example/jobs/1"),
+            _job("readable", "Backend Engineer", "Acme", url="https://acme.example/jobs/1")]
+    scores = {"pending": picker.PENDING, "readable": 90}
+    res = picker.rank(rows, records=[], score_fn=lambda j: scores[j["source_id"]],
+                      count=1, min_fit=60)
+    assert [j["source_id"] for j in res["jobs"]] == ["readable"]
+    assert res["pending"] == 1 and res["scored"] == 1
+
+
+def test_requisition_alias_uses_the_whole_cleaned_company_name():
+    airline = picker.req_key("United Airlines", "Engineer", "workday:one:12345")
+    healthcare = picker.req_key("United Healthcare", "Engineer", "workday:two:12345")
+    assert airline != healthcare
+    assert picker.req_key("Cisco", "Engineer", "careersite:cisco:12345") == \
+        picker.req_key("Cisco Systems Inc", "Engineer", "workday:cisco:12345")
+
+
 def test_is_sponsor_matches_the_chip_the_row_shows():
     assert picker.is_sponsor({"visa": [{"code": "H-1B"}]})
     assert picker.is_sponsor({"ad_stance": "offered"})
@@ -329,19 +347,43 @@ def test_upnext_waits_for_descriptions_it_does_not_have_and_scores_them_later(tm
     app._memory().save("default", PROFILE, {}, [])
     app._AA_FIT_CACHE.clear()
     monkeypatch.setattr(app, "_feed_serving", lambda: True)
-    monkeypatch.setattr(app, "_aa_jd_on_disk", lambda sid: GOOD_JD if sid == "g1" else None)
     warmed = []
     monkeypatch.setattr(app, "_aa_warm", lambda jobs: warmed.extend(j["source_id"] for j in jobs))
+    monkeypatch.setattr(app, "_aa_jd_on_disk",
+                        lambda sid: GOOD_JD if sid == "g1" or sid in warmed else None)
     d = client.get("/api/autoapply/upnext?count=5").get_json()
     assert [j["source_id"] for j in d["jobs"]] == ["g1"] and d["pending"] == 1
     assert "g2" in warmed
     # The background scorer (here: by hand) fills the cache; the next request shows both.
-    app._AA_FIT_CACHE[(str(app.DB_PATH), app._aa_profile_sig(), "g2")] = 95
+    cached_job = {"source_id": "g2", "jd_text": GOOD_JD}
+    app._AA_FIT_CACHE[app._aa_fit_cache_key(cached_job, app._aa_profile_sig())] = 95
     app._aa_warm_bump()
     d = client.get("/api/autoapply/upnext?count=5").get_json()
     assert {j["source_id"]: j["fit"] for j in d["jobs"]}["g2"] == 95 and d["pending"] == 0
     got = [j["fit"] for j in d["jobs"]]
     assert len(got) == 2 and got == sorted(got, reverse=True)
+
+
+def test_fit_cache_recomputes_when_the_description_changes(tmp_path, monkeypatch):
+    monkeypatch.setattr(app, "DB_PATH", str(tmp_path / "fit.db"))
+    monkeypatch.setattr(app, "_aa_profile_sig", lambda profile=None: "profile")
+    monkeypatch.setattr(app, "_feed_serving", lambda: False)
+    calls = []
+    scores = {"old description": 70, "new description": 90}
+
+    def score(job):
+        calls.append(job["jd_text"])
+        return scores[job["jd_text"]]
+
+    monkeypatch.setattr(app, "_aa_fit", score)
+    app._AA_FIT_CACHE.clear()
+    scorer = app._aa_scorer([])
+    job = {"source_id": "job", "jd_text": "old description"}
+    assert scorer(dict(job)) == 70
+    assert scorer(dict(job)) == 70
+    job["jd_text"] = "new description"
+    assert scorer(job) == 90
+    assert calls == ["old description", "new description"]
 
 
 def test_up_next_rows_never_say_best_match():
