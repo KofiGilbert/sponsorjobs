@@ -4384,6 +4384,30 @@ def bullet():
     return jsonify(_session().edit_bullet(body.get("ref", ""), body.get("text", "")))
 
 
+# The resume workspace's guardrails (tailoring/livefit.py, WebIntake.layout/fit/apply_check).
+@app.get("/api/session/layout")
+@_guard
+def session_layout():
+    """The page map: every bullet's line boxes, its line budget and room, the page's free lines,
+    and the template's section rules."""
+    return jsonify(_session().layout())
+
+
+@app.post("/api/session/fit")
+@_guard
+def session_fit():
+    """Would this text fit this bullet? Exact (TeX itself), read-only, a few milliseconds."""
+    body = request.json or {}
+    return jsonify(_session().fit(str(body.get("ref") or ""), str(body.get("text") or "")))
+
+
+@app.get("/api/session/apply_check")
+@_guard
+def session_apply_check():
+    """The Apply gate: the real compile, one page, no new overfull line, every bullet in budget."""
+    return jsonify(_session().apply_check())
+
+
 @app.post("/api/session/field")
 @_guard
 def edit_field():
@@ -4700,6 +4724,58 @@ def cv_pdf():
                          download_name=nice, max_age=0)
     resp.headers["Cache-Control"] = "no-store"
     return resp
+
+
+@app.get("/api/cv.png")
+@_guard
+def cv_png():
+    """Page 1 of a built resume as a PNG (the workspace draws its guides over it)."""
+    import io
+    job = request.args.get("job", "cv")
+    name = "".join(ch for ch in job if ch.isalnum() or ch in "-_") + ".pdf"
+    path = WORKDIR / name
+    if not path.exists():
+        return jsonify({"error": "not built yet"}), 404
+    try:
+        dpi = int(float(request.args.get("dpi", 144)))
+    except (TypeError, ValueError):
+        dpi = 144
+    dpi = max(36, min(300, dpi))
+    resp = send_file(io.BytesIO(_pdf_page_png(path, dpi)), mimetype="image/png", max_age=0)
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+def _pdf_page_png(path, dpi: int) -> bytes:
+    """Render page 1 with pypdfium2 (under the PDFium lock); Pillow encodes it when present,
+    else a plain zlib PNG writer, so no extra dependency is needed."""
+    import io
+
+    import pypdfium2 as pdfium
+    from tailoring.preview import PDFIUM_LOCK
+    with PDFIUM_LOCK:
+        doc = pdfium.PdfDocument(str(path))
+        try:
+            bmp = doc[0].render(scale=dpi / 72.0, rev_byteorder=True)
+            try:
+                buf = io.BytesIO()
+                bmp.to_pil().save(buf, format="PNG")
+                return buf.getvalue()
+            except Exception:      # noqa: BLE001 - no Pillow: encode it ourselves
+                w, h, stride, n = bmp.width, bmp.height, bmp.stride, bmp.n_channels
+                raw = bytes(bmp.buffer)
+        finally:
+            doc.close()
+    import struct
+    import zlib
+    color = {1: 0, 3: 2, 4: 6}[n]
+    rows = b"".join(b"\x00" + raw[y * stride: y * stride + w * n] for y in range(h))
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, color, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 3)) + chunk(b"IEND", b""))
 
 
 @app.get("/api/cv.docx")

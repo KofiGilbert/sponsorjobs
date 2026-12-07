@@ -8107,6 +8107,8 @@ class WebIntake:
                        for b in r.get("bullets") or []}
             self._written = [w for w in self._written if w.get("bullet") in on_page]
         self.profile = self._whole_profile_after_render(self.assembled.profile_used)
+        comp = getattr(self.assembled, "compile", None)
+        self._overfull_base = getattr(comp, "overfull_count", None) if comp is not None else None
         self._pdf_v += 1
         self.dirty = False
         self._after_build()
@@ -8158,9 +8160,14 @@ class WebIntake:
         import copy as _copy
         slots = self._bullet_slots()
         if ref in slots:
+            # The fast path (tailoring/livefit.py): checked line by line by TeX, then the page
+            # compiled from its precompiled preamble, exactly what was typed and nothing else.
+            fast = self._fast_edit_bullet(ref, text)
+            if fast is not None:
+                return fast
             bl, i = slots[ref]
             before = _copy.deepcopy(self.profile)
-            bl[i] = str(text or "").strip()[: self._FIELD_LIMIT]
+            bl[i] = self._clean_bullet(text)
             self.dirty = True
             self._assemble()   # recompile so the PDF preview (the source of truth) updates
             a = self.assembled
@@ -8170,9 +8177,11 @@ class WebIntake:
                 self._assemble()
                 st = self._state(); st["edit_ok"] = False
                 st["edit_error"] = "That change would push the resume onto a second page, so it was not kept. Shorten it, or trim something else first."
+                st["layout"] = self._layout_or_none()
                 return st
             self._persist()
         st = self._state(); st["edit_ok"] = True
+        st["layout"] = self._layout_or_none()
         return st
 
     # -- whole-page editing ------------------------------------------------------------- #
@@ -8281,6 +8290,408 @@ class WebIntake:
                 for bi in range(len(bl)):
                     slots[f"x{xi}-b{bi}"] = (bl, bi)
         return slots
+
+    # -- live fit: the resume workspace's guardrails (tailoring/livefit.py) ----------------- #
+    # The page map (every bullet's lines on the page, the page's free lines, the template's
+    # sections), the exact per-keystroke line check, the fast edit compile and the Apply gate.
+    # A bullet may never gain a line unless the page has a free line to give it.
+    custom_mode = False          # "Custom mode (rules off)": a later PR; the flag is in the layout
+    _layout_cache = None         # ((pdf version, pdf path, custom), layout)
+    _overfull_base = None        # overfull boxes on the last full build: an edit adds none
+
+    @staticmethod
+    def _clean_bullet(text) -> str:
+        from tailoring.livefit import clean_text
+        return clean_text(text)[: WebIntake._FIELD_LIMIT]
+
+    def _rules_on(self) -> bool:
+        return not bool(getattr(self, "custom_mode", False))
+
+    def _livefit_checker(self):
+        """The exact line checker for this resume's preamble (warm, else one-shot), or None."""
+        from tailoring import livefit as _lf
+        from tailoring.assembler import extract_preamble
+        try:
+            return _lf.get_checker(extract_preamble(self.template), self.workdir)
+        except Exception:      # noqa: BLE001 - the PDF measurement still works
+            return None
+
+    def _page_refs(self) -> list:
+        """The page's bullets in page order (livefit.page_bullets), each with the address the
+        edit routes use (``_bullet_slots``), or ref None when no stored bullet matches it."""
+        from tailoring import livefit as _lf
+        a = self.assembled
+        used = getattr(a, "profile_used", None) or {}
+        page = _lf.page_bullets(used, self.sections)
+        exact: dict = {}
+        loose: dict = {}
+        p = self.profile or {}
+        projects = p.get("projects", []) or []
+        for gi, e in enumerate(projects + (p.get("experience", []) or [])):
+            if not isinstance(e, dict):
+                continue
+            sec = "projects" if gi < len(projects) else "experience"
+            org = e.get("org") or e.get("name") or e.get("title") or ""
+            for ri, r in enumerate(e.get("roles") or [e]):
+                bl = r.get("bullets") if isinstance(r, dict) else None
+                if isinstance(bl, list):
+                    for bi, b in enumerate(bl):
+                        ref = f"g{gi}-r{ri}-b{bi}"
+                        exact.setdefault(_lf.item_key(sec, org, b), []).append(ref)
+                        loose.setdefault(_lf.item_key(sec, b), []).append(ref)
+        for xi, it in enumerate(p.get("extracurricular", []) or []):
+            bl = it.get("bullets") if isinstance(it, dict) else None
+            if isinstance(bl, list):
+                for bi, b in enumerate(bl):
+                    ref = f"x{xi}-b{bi}"
+                    exact.setdefault(_lf.item_key("extracurricular", it.get("title") or "", b),
+                                     []).append(ref)
+                    loose.setdefault(_lf.item_key("extracurricular", b), []).append(ref)
+        taken: set = set()
+        for pb in page:
+            ref = None
+            for pool, k in ((exact, pb["key"]), (loose, _lf.item_key(pb["section"], pb["text"]))):
+                for cand in pool.get(k) or []:
+                    if cand not in taken:
+                        ref = cand
+                        break
+                if ref:
+                    break
+            if ref:
+                taken.add(ref)
+            pb["ref"] = ref
+        return page
+
+    def layout(self, force: bool = False) -> dict:
+        """The page map for the workspace (GET /api/session/layout). Cached per compiled page."""
+        a = self.assembled
+        pdf = getattr(a, "pdf_path", None) if a is not None else None
+        if a is None or not pdf or not Path(pdf).exists():
+            return {"ok": False, "error": "The resume isn't built yet."}
+        key = (self._pdf_v, str(pdf), bool(getattr(self, "custom_mode", False)))
+        c = self._layout_cache
+        if c is not None and c[0] == key and not force:
+            return c[1]
+        lay = self._compute_layout(a)
+        self._layout_cache = (key, lay)
+        return lay
+
+    def _layout_or_none(self):
+        try:
+            return self.layout()
+        except Exception:      # noqa: BLE001 - an edit's answer never fails for its page map
+            return None
+
+    def _compute_layout(self, a) -> dict:
+        from tailoring import livefit as _lf
+        from tailoring.assembler import extract_preamble
+        chk = self._livefit_checker()
+        if os.environ.get("LIVEFIT_FAST", "1") != "0":
+            _lf.prewarm_format(extract_preamble(self.template), self.workdir)
+        pm = _lf.page_lines(a.pdf_path)
+        geo = getattr(chk, "geometry", None) if chk is not None else None
+        bskip = geo.baselineskip if geo else _lf.baseline_from_page(pm)
+        fill = _lf.fill_from_log(getattr(getattr(a, "compile", None), "log", "") or "", bskip,
+                                 getattr(a, "fill_ratio", None),
+                                 geo.text_height if geo else 0.0)
+        free = int(fill["free_lines"])
+        used = getattr(a, "profile_used", None) or {}
+        bold = bool(used.get("bold_metrics"))
+        page = self._page_refs()
+        spans = _lf.locate(pm.lines, [b["text"] for b in page])
+        texs = [_lf.bullet_tex(b["text"], bold) for b in page]
+        fits = [None] * len(page)
+        kind = "pdf"
+        if chk is not None:
+            try:
+                fits = _lf.measure_many(chk, [("bullet", t) for t in texs])
+                kind = chk.kind
+            except Exception:  # noqa: BLE001 - the PDF measurement stands in
+                fits = [None] * len(page)
+        redge = _lf.right_edge(pm)
+        rules = self._rules_on()
+        bullets = []
+        for b, sp, f in zip(page, spans, fits):
+            boxes = _lf.line_boxes(pm, sp)
+            n = len(boxes) or (f.lines if f is not None else 0)
+            if f is not None and not f.error:
+                room = f.room_pt
+            else:
+                room = max(0.0, redge - pm.lines[sp[1]].x1) if sp else 0.0
+            label = f"{b['org'] or b['section'].title()}, bullet {b['index'] + 1}"
+            bullets.append({
+                "ref": b["ref"], "section": b["section"], "org": b["org"], "title": b["title"],
+                "index": b["index"], "label": label, "text": b["text"], "lines": boxes,
+                "budget_lines": n, "max_lines": (n + free if free >= 1 else n) if rules else None,
+                "room_pt": round(float(room), 2), "editable": b["ref"] is not None,
+                "checker_lines": f.lines if f is not None else None,
+            })
+        sections = _lf.section_rules(self.manifest, used, sections=self.sections,
+                                     headings=self.headings, chk=chk, baselineskip=bskip,
+                                     free_lines=free)
+        return {
+            "ok": True,
+            "png": f"/api/cv.png?job={self.jobname}&v={self._pdf_v}",
+            "version": self._pdf_v,
+            "page": {"w_pt": round(pm.width, 2), "h_pt": round(pm.height, 2)},
+            "fill": fill,
+            "geometry": ({"item_width_pt": geo.item_width, "text_width_pt": geo.text_width,
+                          "baselineskip_pt": geo.baselineskip} if geo else
+                         {"item_width_pt": None, "text_width_pt": None, "baselineskip_pt": bskip}),
+            "bullets": bullets,
+            "sections": sections,
+            "custom": bool(getattr(self, "custom_mode", False)),
+            "checker": kind,
+            "fast": bool(getattr(a, "fast_build", False)),
+        }
+
+    def fit(self, ref: str, text: str) -> dict:
+        """Would ``text`` fit bullet ``ref`` (POST /api/session/fit)? Read-only and lock-free, so
+        a keystroke check never waits behind a chat turn; it reads the last page map."""
+        from tailoring import livefit as _lf
+        c = self._layout_cache
+        lay = c[1] if c is not None and c[0][0] == self._pdf_v else self.layout()
+        if not lay.get("ok"):
+            return {"ok": False, "error": lay.get("error") or "The resume isn't built yet."}
+        b = next((x for x in lay["bullets"] if x["ref"] == ref and ref), None)
+        if b is None:
+            return {"ok": False, "error": "That bullet isn't on the page."}
+        raw = str(text or "")
+        clean = _lf.clean_text(raw)
+        max_lines = b["max_lines"] if b["max_lines"] is not None else b["budget_lines"]
+        chk = self._livefit_checker()
+        if chk is None:
+            # Nothing can judge new text before a compile here; the save is the gate.
+            return {"ok": True, "lines": None, "max_lines": max_lines, "fits": True,
+                    "room_pt": None, "fit_chars": len(raw), "checker": "pdf"}
+        bold = bool((getattr(self.assembled, "profile_used", None) or {}).get("bold_metrics"))
+        r = _lf.fit_check(chk, clean, max_lines, bold)
+        fits = bool(r["fits"]) or not self._rules_on()
+        return {"ok": True, "lines": r["lines"], "max_lines": max_lines, "fits": fits,
+                "room_pt": r["room_pt"], "fit_chars": _lf.orig_prefix_len(raw, r["fit_chars"]),
+                "overfull": bool(r.get("overfull")), "checker": chk.kind,
+                "error": r.get("error") or ""}
+
+    def _refused(self, msg: str, **extra) -> dict:
+        st = self._state()
+        st["edit_ok"] = False
+        st["edit_error"] = msg
+        st.update(extra)
+        st["layout"] = self._layout_or_none()
+        return st
+
+    def _used_slot(self, used: dict, bullet: dict):
+        """The (list, index) inside ``used`` (the page's own profile) for a page bullet."""
+        from tailoring import livefit as _lf
+        want = bullet.get("key") or _lf.item_key(bullet["section"], bullet["org"], bullet["text"])
+        loose = _lf.item_key(bullet["section"], bullet["text"])
+        hits = []
+        sec = bullet["section"]
+        for e in used.get(sec) or []:
+            if not isinstance(e, dict):
+                continue
+            org = (e.get("title") if sec == "extracurricular"
+                   else e.get("org") or e.get("name") or e.get("title")) or ""
+            roles = [e] if sec == "extracurricular" else (e.get("roles") or [e])
+            for r in roles:
+                bl = r.get("bullets") if isinstance(r, dict) else None
+                if isinstance(bl, list):
+                    for i, t in enumerate(bl):
+                        if _lf.item_key(sec, org, t) == want:
+                            return bl, i
+                        if _lf.item_key(sec, t) == loose:
+                            hits.append((bl, i))
+        return hits[0] if len(hits) == 1 else None
+
+    def _fast_edit_bullet(self, ref: str, text: str):
+        """Save one bullet the fast way, or return None for the full rebuild. Refuses (the
+        server-side gate) anything that would make the bullet take more lines than it may, push
+        the page past one page, or add an overfull line."""
+        import copy as _copy
+        from tailoring import livefit as _lf
+        from tailoring.assembler import TARGET_FILL, _rendered_cv_text, extract_preamble, render_cv
+        from tailoring.keywords import build_coverage_report
+        if os.environ.get("LIVEFIT_FAST", "1") == "0":
+            return None
+        a = self.assembled
+        if a is None or not getattr(a, "ok", False) or not getattr(a, "profile_used", None) \
+                or getattr(self, "dirty", False):
+            return None
+        lay = self.layout()
+        if not lay.get("ok"):
+            return None
+        b = next((x for x in lay["bullets"] if x["ref"] == ref), None)
+        clean = self._clean_bullet(text)
+        if b is None or not clean:
+            return None                       # not on the page, or emptied: the full rebuild
+        used = _copy.deepcopy(a.profile_used)
+        page_b = next((pb for pb in self._page_refs() if pb["ref"] == ref), None)
+        slot = self._used_slot(used, page_b) if page_b else None
+        if slot is None:
+            return None
+        bold = bool(used.get("bold_metrics"))
+        max_lines = b["max_lines"] if b["max_lines"] is not None else b["budget_lines"]
+        chk = self._livefit_checker()
+        if chk is not None and self._rules_on():
+            try:
+                r = _lf.fit_check(chk, clean, max_lines, bold)
+            except Exception:  # noqa: BLE001 - the compile below is still the gate
+                r = None
+            if r is not None and not r["fits"]:
+                over = len(clean[r["fit_chars"]:].split())
+                why = (f"{b['label']} would need {r['lines']} lines and may use {max_lines}"
+                       + (f" (over by {over} word{'s' if over != 1 else ''})" if over else "")
+                       + ". It was not kept. Shorten it, or make room on the page first.")
+                return self._refused(why, edit_fit={**r, "max_lines": max_lines})
+        bl, i = slot
+        if _lf.render_text(bl[i]) == _lf.render_text(clean):
+            st = self._state(); st["edit_ok"] = True; st["layout"] = self._layout_or_none()
+            return st
+        bl[i] = clean
+        pre = extract_preamble(self.template)
+        res = _lf.fast_compile(render_cv(pre, used, self.sections, probe=True,
+                                         headings=self.headings),
+                               pre, self.workdir, jobname=f"{self.jobname}-live")
+        base_over = self._overfull_base
+        if base_over is None:
+            base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        if not (res.ok and res.pages == 1):
+            return self._refused("That change would push the resume onto a second page, so it "
+                                 "was not kept. Shorten it, or trim something else first.")
+        if (res.overfull_count or 0) > base_over:
+            return self._refused("That change would run a line past the right margin, so it was "
+                                 "not kept. Break up the long word, or shorten it.")
+        final = self.workdir / f"{self.jobname}.pdf"
+        os.replace(res.pdf_path, final)
+        res.pdf_path = final
+        # The person's own words, as typed: into the durable profile and onto the page.
+        slots = self._bullet_slots()
+        if ref in slots:
+            pbl, pi = slots[ref]
+            pbl[pi] = clean
+        a.profile_used = used
+        a.tex_source = render_cv(pre, used, self.sections, headings=self.headings)
+        a.compile = res
+        a.pdf_path = final
+        a.fill_ratio = res.fill_ratio
+        a.ok = True
+        a.status = ("underfull" if (a.fill_ratio is not None and a.fill_ratio < TARGET_FILL)
+                    else "clean")
+        a.fast_build = True
+        try:
+            a.coverage = build_coverage_report(self.jd, _rendered_cv_text(used, self.sections),
+                                               used, terms=list(a.coverage.all_terms))
+        except Exception:      # noqa: BLE001 - the report is refreshed on the next build
+            pass
+        on_page = {str(x) for _r, _e, r in _ranked(used) for x in r.get("bullets") or []}
+        self._written = [w for w in self._written if w.get("bullet") in on_page]
+        self._pdf_v += 1
+        self._persist()
+        st = self._state()
+        st["edit_ok"] = True
+        st["layout"] = self._layout_or_none()
+        return st
+
+    def _install_full_build(self, res, bump: bool = True) -> None:
+        """Make a normal (full) compile the page: the file Apply and Download hand over is never
+        the fast preview build."""
+        a = self.assembled
+        final = self.workdir / f"{self.jobname}.pdf"
+        if Path(res.pdf_path) != final:
+            os.replace(res.pdf_path, final)
+        res.pdf_path = final
+        a.compile, a.pdf_path, a.fast_build = res, final, False
+        if res.fill_ratio is not None:
+            a.fill_ratio = res.fill_ratio
+        if bump:
+            self._pdf_v += 1
+        else:
+            self._layout_cache = None      # same page, new file: the map is read again
+
+    def _full_compile(self):
+        from tailoring.assembler import extract_preamble, render_cv
+        from tailoring.compiler import compile_tex
+        a = self.assembled
+        pre = extract_preamble(self.template)
+        tex = render_cv(pre, a.profile_used or {}, self.sections, probe=True,
+                        headings=self.headings)
+        return tex, compile_tex(tex, self.workdir, jobname=f"{self.jobname}-check")
+
+    def _ensure_full_build(self, bump: bool = False) -> None:
+        """After fast edits, compile the page the normal way once before it is handed over."""
+        a = self.assembled
+        if a is None or not getattr(a, "fast_build", False) or not getattr(a, "profile_used", None):
+            return
+        try:
+            _tex, res = self._full_compile()
+        except Exception:      # noqa: BLE001 - the fast build is the same page; keep it
+            return
+        if res.ok and res.pages == 1:
+            self._install_full_build(res, bump=bump)
+
+    @_locked
+    def apply_check(self) -> dict:
+        """The Apply gate (GET /api/session/apply_check): the real, full compile of the page as it
+        is, and every problem named: {ok, problems: [{ref, label, issue}], clear}."""
+        from tailoring import livefit as _lf
+        a = self.assembled
+        if a is None or not getattr(a, "profile_used", None):
+            return {"ok": False, "error": "The resume isn't built yet.", "problems": []}
+        problems: list = []
+        tex, res = self._full_compile()
+        if not res.ok:
+            problems.append({"ref": None, "label": "The page", "issue": "does not compile"})
+        elif res.pages != 1:
+            problems.append({"ref": None, "label": "The page",
+                             "issue": f"runs onto {res.pages} pages"})
+        base_over = self._overfull_base
+        if base_over is None:
+            base_over = getattr(getattr(a, "compile", None), "overfull_count", 0) or 0
+        used = a.profile_used or {}
+        bold = bool(used.get("bold_metrics"))
+        page = self._page_refs()
+        if res.ok and (res.overfull_count or 0) > base_over:
+            lines = tex.splitlines()
+            hit = False
+            for pb in page:
+                needle = "\\item " + _lf.bullet_tex(pb["text"], bold)
+                at = [n + 1 for n, ln in enumerate(lines) if ln.strip() == needle]
+                if at and any(o.line_start <= at[0] <= o.line_end for o in res.overfulls):
+                    hit = True
+                    problems.append({"ref": pb["ref"], "label": self._bullet_label(pb),
+                                     "issue": "runs past the right margin"})
+            if not hit:
+                problems.append({"ref": None, "label": "The page",
+                                 "issue": "has a line that runs past the right margin"})
+        # Every bullet within its budget: TeX sets its words in no more lines than the page
+        # gives it.
+        if res.ok and res.pdf_path:
+            pm = _lf.page_lines(res.pdf_path)
+            spans = _lf.locate(pm.lines, [pb["text"] for pb in page])
+            chk = self._livefit_checker()
+            for pb, sp in zip(page, spans):
+                label = self._bullet_label(pb)
+                ref = pb["ref"]
+                if sp is None:
+                    continue
+                budget = sp[1] - sp[0] + 1
+                if chk is not None:
+                    try:
+                        r = _lf.fit_check(chk, pb["text"], budget, bold)
+                    except Exception:  # noqa: BLE001
+                        continue
+                    if not r["fits"]:
+                        over = len(_lf.clean_text(pb["text"])[r["fit_chars"]:].split())
+                        problems.append({"ref": ref, "label": label,
+                                         "issue": f"is over by {over} word{'s' if over != 1 else ''}"})
+        if not problems and getattr(a, "fast_build", False):
+            self._install_full_build(res)
+        return {"ok": True, "problems": problems, "clear": not problems,
+                "pages": res.pages, "pdf": f"/api/cv.pdf?job={self.jobname}&v={self._pdf_v}"}
+
+    @staticmethod
+    def _bullet_label(pb: dict) -> str:
+        return f"{pb.get('org') or str(pb.get('section') or '').title()}, bullet {pb['index'] + 1}"
 
     def _date_slots(self):
         """Map a date field on the CV to (entry, field) so the edit-view date picker can
@@ -9323,6 +9734,7 @@ class WebIntake:
         self._last_record_id = rec_id   # remember it so a repeat accept() is idempotent
         self._saved_v = self._pdf_v
         job = f"cv-{rec_id}"
+        self._ensure_full_build()          # the saved file is a normal build, never the fast preview
         if self.assembled.pdf_path and Path(self.assembled.pdf_path).exists():
             shutil.copyfile(self.assembled.pdf_path, self.workdir / f"{job}.pdf")
         # Persist everything so nothing is re-asked next time.
