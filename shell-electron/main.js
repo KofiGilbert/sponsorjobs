@@ -3068,6 +3068,7 @@ async function assistApply(opts) {
   // count from the moment the fill finished
   const report = await runAutoApplyOnPane(recordId, { pointer: true, guided: true, quiet: true });
   const filledOk = !!(report && report.ok !== false);
+  if (report && report.reason === "stopped") return report;   // cut (Stop, no sign of life): nothing more on the page
   if (report && report.reason === "blocked") return report;   // never fight an auth wall
   if (report && report.reason === "email-step") return report; // the person's step (emailStepTurn)
   // a job page with no form: the application is this job's, and its Apply hands off (job_identity.js)
