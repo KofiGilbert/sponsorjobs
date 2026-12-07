@@ -956,3 +956,18 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   reason on hover and focus. No control without an engine route behind it (no "Shorten to fit", no
   per-line hide or reorder yet). The workspace is full window width (no 1680px cap), and an engine
   without the layout route keeps the old editor.
+- 2026-12-07 (supersedes the Ready view and the three-column workspace): the resume editor is ONE
+  screen, direction A "Toolbar on top" (Kofi picked it from three mockups after rejecting a text-heavy
+  rail layout, a page with a floating dock, "nothing tells me it is a page where editing happens", and
+  a card rail, "looks like a word matching page"). Rule: the editing tools are in view from the first
+  second and job match is secondary. Top bar (back, role, Versions, Download PDF, the one primary
+  Apply), then a row of tools that are always a word with an icon (Undo, Redo, Edit text, Rewrite,
+  Shorten, Move up, Move down, Hide, Add line, Jobs and projects, and "Job words n of m" at the right),
+  grey with "Click a line first." until a line is clicked. A click on a line puts the cursor in it. One
+  panel at the right, closed until asked for (Job words, Jobs and projects, Versions). The page sits on
+  a quiet canvas at a real zoom (minus, percent, plus; the percent fits the whole page). Violet is the
+  AI's colour (Rewrite, Shorten, a draft with Use this / Try again / Keep mine), amber marks a reworded
+  line (named once under the page: "Reworded for this job"), green a job word that is on the page.
+  First-click test fixes: "Sections" became "Jobs and projects", "Job match" became "Job words",
+  "Download" became "Download PDF", "Add line" opens the job's missing words plus the Orb, Hide says
+  where the line went. Screens: docs/design/workspace/a-*.png.

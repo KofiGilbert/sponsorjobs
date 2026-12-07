@@ -363,10 +363,12 @@ def test_the_workspace_wires_the_toolbar_to_the_routes():
     for route in ("/api/session/shorten", "/api/session/rewrite", "/api/session/line_hide",
                   "/api/session/line_move"):
         assert route in js, route
-    # Edit, Rewrite, Shorten, Original, Hide, then up and down, in that order
-    order = [js.index(f'tool("{a}"') for a in ("edit", "rewrite", "shorten", "original", "hide", "up", "down")]
+    # the tools row: Edit text, Rewrite, Shorten, then Move up, Move down, Hide, in that order
+    order = [js.index(f'tool("{a}"') for a in ("edit", "rewrite", "shorten", "up", "down", "hide")]
     assert order == sorted(order)
-    assert "rw-tools-sep" in js
+    assert "rw-rsep" in js
+    # a reworded line offers its words from before tailoring, on the line itself
+    assert 'data-act="original"' in js and 'T("ws.useOriginal"' in js
     # the fix bar offers Shorten to fit before Cut the marked words, and so does the meter
     assert js.index('data-fix="shorten"') < js.index('data-fix="cut"')
     assert 'data-fix="meter"' in js

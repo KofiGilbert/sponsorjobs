@@ -362,11 +362,11 @@
       </section>
 
       <!-- ============ RESUME WORKSPACE (ui/static/resume_workspace.js) ============
-           "Ready to send" (the clean real page and a short summary), and Edit: Outline / Saved /
-           Versions on the left, the real compiled page in the middle with each line clickable,
-           the fit for this job on the right. Filled by resume_workspace.js; only shown when the
+           one editing screen (direction A, "Toolbar on top", approved 2026-12-07): a top bar, a row of
+           labelled editing tools, the real compiled page with each line clickable, and one panel
+           on the right (Job words, Jobs and projects, or Versions) that opens on demand. Filled by resume_workspace.js; only shown when the
            engine draws the page layout (GET /api/session/layout). -->
-      <section class="view view-resume" id="view-resume" data-mode="ready" aria-labelledby="rwRole">
+      <section class="view view-resume" id="view-resume" data-mode="edit" aria-labelledby="rwRole">
         <header class="rw-head">
           <button class="btn btn-ghost btn-back rw-back" id="rwBack" type="button">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -377,7 +377,12 @@
             <p class="rw-co" id="rwCo" hidden></p>
           </div>
           <div class="rw-actions">
-            <a class="btn rw-dl" id="rwDownload" download hidden data-i18n="ws.download">Download</a>
+            <button class="btn btn-ghost rw-hbtn" id="rwVersions" type="button" aria-pressed="false">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><circle cx="8" cy="8" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 5v3.2l2 1.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span data-i18n="ws.versions">Versions</span></button>
+            <a class="btn btn-ghost rw-hbtn rw-dl" id="rwDownload" download hidden>
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 2.5v7.5M4.8 7L8 10.2 11.2 7M3 13h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span data-i18n="ws.downloadPdf">Download PDF</span></a>
             <div class="rw-more-wrap">
               <button class="btn btn-ghost rw-more" id="rwMore" type="button" aria-haspopup="menu" aria-expanded="false"
                       aria-controls="rwMoreMenu" aria-label="More" data-i18n-aria="ws.more">
@@ -385,7 +390,6 @@
               </button>
               <div class="rw-more-menu" id="rwMoreMenu" role="menu" aria-label="More" data-i18n-aria="ws.more" hidden></div>
             </div>
-            <button class="btn btn-ghost rw-edit" id="rwEdit" type="button">Edit</button>
             <span class="rw-applynote" id="rwApplyNote" hidden></span>
             <button class="btn btn-primary rw-apply" id="rwApply" type="button" hidden aria-disabled="false"
                     aria-describedby="rwApplyWhyText"><span data-i18n="ws.apply">Apply</span>
@@ -393,8 +397,9 @@
             <span class="rw-sr" id="rwApplyWhyText"></span>
           </div>
         </header>
+        <!-- the editing tools: always in view, each one a word. Grey until a line is clicked. -->
+        <div class="rw-ribbon" id="rwRibbon" role="toolbar" aria-label="Editing tools" data-i18n-aria="ws.tools"></div>
         <div class="rw-body">
-          <aside class="rw-left" id="rwLeft" aria-label="Your resume" data-i18n-aria="ws.leftLabel"></aside>
           <div class="rw-center">
             <div class="rw-stage" id="rwStage">
               <div class="rw-page" id="rwPage">
@@ -407,14 +412,18 @@
               </div>
             </div>
             <div class="rw-strip">
+              <div class="rw-zoom" id="rwZoom" role="group" aria-label="Zoom" data-i18n-aria="ws.zoom">
+                <button type="button" class="rw-zb" id="rwZoomOut" aria-label="Zoom out" data-i18n-aria="ws.zoomOut">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+                <button type="button" class="rw-zp" id="rwZoomPct" title="Fit page" data-i18n-title="ws.fitPage">100%</button>
+                <button type="button" class="rw-zb" id="rwZoomIn" aria-label="Zoom in" data-i18n-aria="ws.zoomIn">
+                  <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
+              </div>
               <div class="rw-meter" id="rwMeter" role="status" aria-live="polite" hidden></div>
-              <select class="rw-zoom" id="rwZoom" aria-label="Zoom" data-i18n-aria="ws.zoom">
-                <option value="width" data-i18n="ws.fitWidth">Fit width</option>
-                <option value="page" data-i18n="ws.fitPage">Fit page</option>
-              </select>
+              <button type="button" class="rw-legend" id="rwLegend" hidden></button>
             </div>
           </div>
-          <aside class="rw-right" id="rwRight" aria-label="Fit for this job" data-i18n-aria="ws.fit"></aside>
+          <aside class="rw-right" id="rwRight" aria-label="Panel" hidden></aside>
         </div>
         <div class="rw-menu" id="rwSecMenu" hidden></div>
         <div class="rw-tip" id="rwTip" role="tooltip" hidden></div>
