@@ -273,7 +273,7 @@ function createOrb(deps) {
     },
     // From the Orb's page: its natural size in page pixels.
     size(s) {
-      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520)), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 720));
+      const w = Math.max(BOX, Math.min(num(s && s.w, BOX), 520)), h = Math.max(BOX, Math.min(num(s && s.h, BOX), 1600));   // the window clamps it (place)
       if (w === content.w && h === content.h) return;
       content = { w, h };
       layout();

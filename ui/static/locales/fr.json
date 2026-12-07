@@ -2557,8 +2557,6 @@
   "ws.buildWait": "Votre CV apparaîtra ici.",
   "ws.buildFirst": "Votre CV est en cours de rédaction.",
   "ws.chat": "Discussion",
-  "orbChat.bigger": "Plus grand",
-  "orbChat.smaller": "Plus petit",
   "ws.buildAsk": "Une question avant de l'écrire. Répondez dans la discussion.",
   "ws.buildAgent": "Collez une offre dans la discussion et j'écrirai votre CV ici."
 }

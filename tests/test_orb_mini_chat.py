@@ -178,14 +178,19 @@ def test_the_small_chat_carries_a_whole_build():
     assert 'aria-pressed") === "true"' in core                      # a picked chip shows as picked
     oc = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
     css = (ROOT / "ui" / "static" / "orb_chat.css").read_text(encoding="utf-8")
-    # Bigger / Smaller: a word, the person's own press, a wider panel (never the window)
-    assert 'id="ocBig"' in HTML and 'L("bigger", "Bigger")' in oc and 'L("smaller", "Smaller")' in oc
-    assert ".orb-chat.is-big { width: 460px; }" in css and ".oc-btns { display: flex; flex-wrap: wrap;" in css
-    assert 'bigger: OT("orbChat.bigger", "Bigger"), smaller: OT("orbChat.smaller", "Smaller"),' in _fn(APP, "miniPayload")
+    # (2026-12-07, Kofi) Scout's panel, measured in his Chrome: no size switch, one tall panel
+    assert "ocBig" not in HTML and "Bigger" not in oc and "is-big" not in css
+    assert "width: 360px; height: var(--oc-h, auto);" in css and "border-radius: 24px;" in css
+    assert "box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .16);" in css
+    assert ".oc-btns { flex-direction: column; align-items: flex-start; gap: 11px;" in css     # one answer per row
+    assert "border-radius: 30px;" in css and "height: 48px;" in css                            # pills, the input pill
+    fit = oc[oc.index("function fitHeight(compact) {"):oc.index("function render(d) {")]
+    assert 'panel.style.setProperty("--oc-h", h + "px")' in fit and "room.h - 19" in fit
+    assert "bigger" not in _fn(APP, "miniPayload")
     import json
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
-        assert d.get("orbChat.bigger") and d.get("orbChat.smaller")
+        assert "orbChat.bigger" not in d and "orbChat.smaller" not in d
 
 
 def test_the_orb_only_dodges_what_is_on_show():

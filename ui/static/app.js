@@ -18381,7 +18381,7 @@
     return {
       open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
-      labels: { name: OT("orb.name", "Assistant"), bigger: OT("orbChat.bigger", "Bigger"), smaller: OT("orbChat.smaller", "Smaller"),
+      labels: { name: OT("orb.name", "Assistant"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
     };

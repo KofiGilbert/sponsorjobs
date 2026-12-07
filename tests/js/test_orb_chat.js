@@ -272,23 +272,13 @@ function e(tag, cls, kids, extra) {
     eq(await events(), [{ kind: "chat", op: "close" }, { kind: "chat", op: "close" }]);
     eq(await page.$$eval("#ocFull, #ocLineFull, .oc-full", (x) => x.length), 0);
   });
-  await test("page: Bigger and Smaller: more room beside the page, never the whole window", async () => {
-    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1 }) }));
-    await page.waitForTimeout(30);
-    const w0 = await page.$eval("#orbChat", (x) => x.getBoundingClientRect().width);
-    eq(await page.$eval("#ocBig", (x) => x.textContent), "Bigger");
-    await page.click("#ocBig");
+  await test("page: Scout's panel: 360 wide, as tall as the window allows, no size switch", async () => {
+    await push(Object.assign({}, base0, { place: { side: "right", vert: "up", compact: false, room: { w: 1440, h: 806 } }, chat: CHAT({ focus: 1 }) }));
     await page.waitForTimeout(60);
-    const w1 = await page.$eval("#orbChat", (x) => x.getBoundingClientRect().width);
-    eq(await page.$eval("#ocBig", (x) => x.textContent + "/" + x.getAttribute("aria-pressed")), "Smaller/true");
-    assert(w1 > w0 + 80 && w1 <= 480, "wider, still a panel: " + w0 + " -> " + w1);
-    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1 }) }));
-    await page.waitForTimeout(30);
-    eq(await page.$eval("#orbChat", (x) => x.classList.contains("is-big")), true, "kept across updates");
-    await page.click("#ocBig");
-    await page.waitForTimeout(60);
-    eq(await page.$eval("#orbChat", (x) => Math.round(x.getBoundingClientRect().width)), Math.round(w0));
-    eq((await events()).filter((x) => x.op === "size").map((x) => x.big), [true, false]);
+    const r = await page.$eval("#orbChat", (x) => { const b = x.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height) }; });
+    eq(r.w, 360);
+    assert(r.h >= 560 && r.h <= 700, "tall like Scout: " + r.h);
+    eq(await page.$$eval("#ocBig, .oc-size", (x) => x.length), 0);
   });
   await test("page: an intake question with many chips: every one shows, wrapped, picked ones marked, each pressable", async () => {
     const btns = [];

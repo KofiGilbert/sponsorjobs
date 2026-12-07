@@ -998,3 +998,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   that could not be read, and "Reuse for a similar job" all land on Home with its own box empty and
   focused; a one-line note above the box says why when there is a reason. What is typed there then is
   the job, whatever its length.
+- 2026-12-07 (night): The Orb's chat copies Chewy's Scout (Kofi's reference), measured in his Chrome:
+  360 wide, as tall as the window allows above the Orb (19 from the top), radius 24, white, soft shadow,
+  no border; a 69 px header (36 px round face, name 18/600, close); bot words in a pale violet bubble,
+  the person's in a grey one on the right; offered answers as white pills one per row (radius 30); a
+  floating 48 px input pill at the foot. No Bigger/Smaller switch: it was never asked for. Lesson: a
+  named reference is the spec; measure it and copy it, and propose any extra control first.

@@ -2557,8 +2557,6 @@
   "ws.buildWait": "Seu currículo aparecerá aqui.",
   "ws.buildFirst": "Seu currículo está sendo escrito.",
   "ws.chat": "Chat",
-  "orbChat.bigger": "Maior",
-  "orbChat.smaller": "Menor",
   "ws.buildAsk": "Uma pergunta antes de escrever. Responda no chat.",
   "ws.buildAgent": "Cole uma vaga no chat e eu escrevo seu currículo aqui."
 }

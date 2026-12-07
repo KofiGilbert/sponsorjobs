@@ -2557,8 +2557,6 @@
   "ws.buildWait": "Dein Lebenslauf erscheint hier.",
   "ws.buildFirst": "Dein Lebenslauf wird gerade geschrieben.",
   "ws.chat": "Chat",
-  "orbChat.bigger": "Größer",
-  "orbChat.smaller": "Kleiner",
   "ws.buildAsk": "Eine Frage, bevor ich schreibe. Antworte im Chat.",
   "ws.buildAgent": "Füge eine Stelle in den Chat ein, dann schreibe ich deinen Lebenslauf hier."
 }
