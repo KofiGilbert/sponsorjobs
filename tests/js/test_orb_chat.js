@@ -43,25 +43,30 @@ function e(tag, cls, kids, extra) {
     eq(C.textOf(m), "Your resume is ready.\nApply now?\nSecond paragraph");
   });
   await test("long words are cut at a word with an ellipsis", () => {
-    const s = C.textOf(e("div", "msg agent", [t("word ".repeat(300))]));
-    assert(s.length <= 700 && s.endsWith("\u2026") && !/\s\u2026$/.test(s), s.slice(-20));
+    // (2026-12-07) the small chat is the only chat: a long question shows in full (it scrolls in
+    // the panel); only a runaway text is cut
+    const whole = C.textOf(e("div", "msg agent", [t("word ".repeat(300))]));
+    eq(whole.length, 1499, "a long question is whole");
+    const s = C.textOf(e("div", "msg agent", [t("word ".repeat(1200))]));
+    assert(s.length <= 4000 && s.endsWith("\u2026") && !/\s\u2026$/.test(s), s.slice(-20));
   });
-  await test("messages: roles, the agent's own buttons (three at most), the last eight, keyed", () => {
+  await test("messages: roles, every button of a message (picked ones marked), the last fourteen, keyed", () => {
     const list = [];
-    for (let i = 0; i < 10; i++) list.push(e("div", "msg user", [e("div", "msg-bubble", [t("line " + i)])]));
+    for (let i = 0; i < 20; i++) list.push(e("div", "msg user", [e("div", "msg-bubble", [t("line " + i)])]));
     list.push(e("div", "msg agent", [e("div", "msg-bubble", [t("Here you go")]),
       e("div", "agent-acts", [e("button", "btn btn-sm btn-primary", [t("Apply")]), e("button", "btn", [t("Not now")], { disabled: true }),
-        e("button", "btn", [t("Edit")]), e("button", "btn", [t("Download")]), e("button", "btn", [t("More")])])]));
+        e("button", "btn", [t("Edit")]), e("button", "btn", [t("Download")]), e("button", "btn kw-chip is-on", [t("+ SQL")])])]));
     list.push(e("div", "msg agent is-working", [e("div", "msg-bubble", [e("span", "spin"), t("Thinking...")])]));
     list.push(e("div", "msg agent", [t("gone")], { hidden: true }));
     const keys = new Map();
     const out = C.messages(list, (el) => { if (!keys.has(el)) keys.set(el, "k" + keys.size); return keys.get(el); });
-    eq(out.length, 8, "eight at most");
+    eq(out.length, 14, "fourteen at most");
     eq(out[out.length - 1].role, "working");
     const a = out[out.length - 2];
     eq(a.role, "agent"); eq(a.text, "Here you go");
-    eq(a.btns, [{ i: 0, label: "Apply", primary: true }, { i: 1, label: "Edit", primary: false }, { i: 2, label: "Download", primary: false }]);
-    eq(out[0].role, "user"); eq(out[0].text, "line 4");
+    eq(a.btns, [{ i: 0, label: "Apply", primary: true, on: false }, { i: 1, label: "Edit", primary: false, on: false },
+                { i: 2, label: "Download", primary: false, on: false }, { i: 3, label: "+ SQL", primary: false, on: true }]);
+    eq(out[0].role, "user"); eq(out[0].text, "line 8");
   });
   await test("the chat is the conversation only: a fill's checklist and a run's live steps never show; a finished run is one short card; the same words twice are one (Kofi, 2026-12-03)", () => {
     const qs = (kids) => ({ querySelector(sel) { for (const k of kids) if (sel.split(",").some((x) => (" " + k.className + " ").includes(" " + x.trim().replace(/^\./, "") + " "))) return k; return null; } });
@@ -266,6 +271,44 @@ function e(tag, cls, kids, extra) {
     await page.click("#ocClose");
     eq(await events(), [{ kind: "chat", op: "close" }, { kind: "chat", op: "close" }]);
     eq(await page.$$eval("#ocFull, #ocLineFull, .oc-full", (x) => x.length), 0);
+  });
+  await test("page: Bigger and Smaller: more room beside the page, never the whole window", async () => {
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1 }) }));
+    await page.waitForTimeout(30);
+    const w0 = await page.$eval("#orbChat", (x) => x.getBoundingClientRect().width);
+    eq(await page.$eval("#ocBig", (x) => x.textContent), "Bigger");
+    await page.click("#ocBig");
+    await page.waitForTimeout(60);
+    const w1 = await page.$eval("#orbChat", (x) => x.getBoundingClientRect().width);
+    eq(await page.$eval("#ocBig", (x) => x.textContent + "/" + x.getAttribute("aria-pressed")), "Smaller/true");
+    assert(w1 > w0 + 80 && w1 <= 480, "wider, still a panel: " + w0 + " -> " + w1);
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1 }) }));
+    await page.waitForTimeout(30);
+    eq(await page.$eval("#orbChat", (x) => x.classList.contains("is-big")), true, "kept across updates");
+    await page.click("#ocBig");
+    await page.waitForTimeout(60);
+    eq(await page.$eval("#orbChat", (x) => Math.round(x.getBoundingClientRect().width)), Math.round(w0));
+    eq((await events()).filter((x) => x.op === "size").map((x) => x.big), [true, false]);
+  });
+  await test("page: an intake question with many chips: every one shows, wrapped, picked ones marked, each pressable", async () => {
+    const btns = [];
+    for (let i = 0; i < 12; i++) btns.push({ i, label: "+ Skill " + i, primary: false, on: i === 2 });
+    btns.push({ i: 12, label: "Swap it in", primary: true, on: false });
+    const long = "Which of these should I show for this role? ".repeat(30).trim();
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [{ k: "q1", role: "agent", text: long, btns }] }) }));
+    await page.waitForTimeout(40);
+    const got = await page.$$eval("#ocList .oc-btn", (xs) => xs.map((x) => ({ t: x.textContent, on: x.classList.contains("is-on"), r: x.getBoundingClientRect() })));
+    eq(got.length, 13);
+    assert(got[2].on && !got[3].on, "the picked chip is marked");
+    const panel = await page.$eval("#orbChat", (x) => x.getBoundingClientRect());
+    assert(got.every((b) => b.r.left >= panel.left - 1 && b.r.right <= panel.right + 1), "every chip inside the panel");
+    assert(new Set(got.map((b) => Math.round(b.r.top))).size > 1, "they wrap to more rows");
+    eq(await page.$eval("#ocList .oc-text", (x) => x.textContent.length), long.length, "the question is whole");
+    assert(await page.$eval("#ocList", (x) => x.scrollHeight > x.clientHeight), "it scrolls inside the panel");
+    await events();
+    await page.$eval("#ocList", (x) => { x.scrollTop = x.scrollHeight; });
+    await page.click("#ocList .oc-btn >> text=Swap it in");
+    eq(await events(), [{ kind: "chat", op: "btn", k: "q1", i: 12, label: "Swap it in" }]);
   });
   await test("page: words handed over land in the box once, never over typing", async () => {
     await page.fill("#ocIn", "");

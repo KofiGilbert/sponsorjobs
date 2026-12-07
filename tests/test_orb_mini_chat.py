@@ -56,7 +56,7 @@ def test_it_never_opens_by_itself():
     # MINI.open turns true in one place, and only the person's click or keys reach it
     assert len(re.findall(r"MINI\.open\s*=\s*true", APP)) == 1 and "MINI.open = true" in _fn(APP, "miniOpen")
     callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
-    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor")}
+    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild")}
     defn = APP.index("function miniOpen(")
     for at in callers:
         if at == defn + len("function "):
@@ -91,7 +91,7 @@ def test_it_is_the_same_chat_as_the_main_one():
     for src in (APP, orb_html, orb_js):
         assert "miniFull" not in src and "ocFull" not in src and "ocLineFull" not in src and "orbChat.full" not in src
     # the editor's "Write a new line" opens it with the words to start from, never the big chat
-    assert "openChat: (draft) => miniFromEditor(draft)," in APP
+    assert "openChat: (draft) => { if (ORB.on) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); }," in APP
     oc = _fn(APP, "miniFromEditor")
     assert 'miniOpen("editor")' in oc and "showView" not in oc and "MINI.draft = " in oc
     assert "draft: MINI.draft || null," in _fn(APP, "miniPayload")
@@ -128,3 +128,46 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
         missing = sorted(k for k in keys | {"orb.reset"} if not str(d.get(k, "")).strip())
         assert not missing, (code, missing)
+
+
+def test_there_is_no_full_page_chat_to_show():
+    """(2026-12-07, the owner) "We made the chat a pop up and we removed the full chat." Nothing
+    shows the old chat screen: every start, reopen and return goes through showBuild (the resume
+    page: its page when there is one, else its building state), and the conversation is the Orb's
+    small chat, opened only for the person's own click."""
+    ws = (ROOT / "ui" / "static" / "resume_workspace.js").read_text(encoding="utf-8")
+    for src in (APP, ws, ORB, HTML, (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")):
+        assert not re.search(r"""showView\(\s*["']builder["']\s*\)""", src)
+    sb = _fn(APP, "showBuild")
+    assert "ws.build();" in sb and "ws.open().then((ok) => { if (!ok) ws.build(); });" in sb and "if (o && o.chat) miniForBuild();" in sb
+    # the person's own starts open the small chat; a load at start or a return never does
+    assert "showBuild({ fresh: true, chat: true });" in _fn(APP, "tailorJob")
+    assert "showBuild({ fresh: true, chat: true });" in _fn(APP, "openBuilder")
+    assert "chat: true" not in _fn(APP, "resumeBuilder") and "showBuild({ fresh: true });" in _fn(APP, "resumeBuilder")
+    assert _fn(APP, "miniForBuild").count("miniOpen(") == 1 and "if (ORB.on && !MINI.open)" in _fn(APP, "miniForBuild")
+    # the assistant: the small chat on the page the person is on; the page's chat panel without the Orb
+    agent = _fn(APP, "openAgent")
+    assert "if (ORB.on) miniForBuild(); else window.SJWorkspace.build();" in agent and "showView" not in agent
+    # a new chat has no page: the building state shows, never the page of the chat before
+    assert "WS_LAST = null;" in _fn(APP, "resetBuilder")
+    # the paste gate sits over the resume page now
+    resume = INDEX[INDEX.index('id="view-resume"'):INDEX.index('id="view-package"')]
+    builder = INDEX[INDEX.index('id="view-builder"'):INDEX.index('id="view-resume"')]
+    assert 'id="jdGate"' in resume and 'id="jdGate"' not in builder
+    assert '$("#jdCancel").addEventListener("click", () => { $("#jdGate").hidden = true; navTo(WS_FROM || "dashboard"); });' in APP
+
+
+def test_the_small_chat_carries_a_whole_build():
+    core = (ROOT / "ui" / "static" / "orb_chat_core.js").read_text(encoding="utf-8")
+    assert "const MAX_BTNS = 24;" in core and "const MAX_TEXT = 4000;" in core and "const MAX_MSGS = 14;" in core
+    assert 'aria-pressed") === "true"' in core                      # a picked chip shows as picked
+    oc = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
+    css = (ROOT / "ui" / "static" / "orb_chat.css").read_text(encoding="utf-8")
+    # Bigger / Smaller: a word, the person's own press, a wider panel (never the window)
+    assert 'id="ocBig"' in HTML and 'L("bigger", "Bigger")' in oc and 'L("smaller", "Smaller")' in oc
+    assert ".orb-chat.is-big { width: 460px; }" in css and ".oc-btns { display: flex; flex-wrap: wrap;" in css
+    assert 'bigger: OT("orbChat.bigger", "Bigger"), smaller: OT("orbChat.smaller", "Smaller"),' in _fn(APP, "miniPayload")
+    import json
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
+        assert d.get("orbChat.bigger") and d.get("orbChat.smaller")

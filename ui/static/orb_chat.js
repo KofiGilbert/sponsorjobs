@@ -33,6 +33,7 @@
   let data = {};
   let isOpen = false;
   let focusSeen = 0, atSeen = 0, draftSeen = 0;
+  let big = false;                 // the person's own choice, kept while the app is open
   let msgKey = "", chipKey = "", statusKey = "";
   const ev = (op, extra) => S.event(Object.assign({ kind: "chat", op }, extra || {}));
   const L = (k, f) => { const c = data.chat || {}; return (c.labels && c.labels[k]) || f; };
@@ -81,7 +82,8 @@
       row.className = "oc-btns";
       for (const b of m.btns) {
         const x = document.createElement("button");
-        x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "");
+        x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "");
+        if (b.on) x.setAttribute("aria-pressed", "true");
         x.textContent = b.label;
         x.addEventListener("click", () => ev("btn", { k: m.k, i: b.i, label: b.label }));
         row.appendChild(x);
@@ -169,6 +171,10 @@
     $("#ocName").textContent = L("name", "Assistant");
     const sub = $("#ocSub");
     sub.textContent = c.title || ""; sub.hidden = !c.title;
+    // Bigger / Smaller: more room for a long conversation, beside the page, never the whole window
+    const sz = $("#ocBig");
+    if (sz) { sz.textContent = big ? L("smaller", "Smaller") : L("bigger", "Bigger"); sz.setAttribute("aria-pressed", big ? "true" : "false"); }
+    panel.classList.toggle("is-big", big && !compact);
     for (const id of ["#ocClose", "#ocLineClose"]) { $(id).setAttribute("aria-label", L("close", "Close")); $(id).title = L("close", "Close"); }
     input.placeholder = L("ask", "Ask anything"); input.setAttribute("aria-label", L("ask", "Ask anything"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
@@ -205,6 +211,7 @@
     input.value = "";
   });
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
+  $("#ocBig")?.addEventListener("click", () => { big = !big; ev("size", { big }); render(data); });
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ev("close"); }
   });

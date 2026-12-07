@@ -9,7 +9,7 @@ APP = (Path(__file__).resolve().parents[1] / "ui" / "static" / "app.js").read_te
 def test_a_new_visit_reveals_the_resume_again():
     i = APP.index("async function resumeBuilder()")
     body = APP[i:i + 600]
-    assert "Panel.forgetPdf()" in body and body.index("Panel.forgetPdf()") < body.index('showView("builder")')
+    assert "Panel.forgetPdf()" in body and body.index("Panel.forgetPdf()") < body.index("showBuild(")
     assert 'forgetPdf() { lastPdf = ""; },' in APP
 
 

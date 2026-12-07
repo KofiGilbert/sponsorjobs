@@ -195,6 +195,19 @@
   setRail(true);   // the rail is the only sidebar now (2026-10-09); no toggle, no expanded state
 
   /* ---------------------------------------------------------------- views */
+  // (2026-12-07, the owner) There is no full-page chat. Everything that used to open the chat
+  // screen comes here: the resume page, showing the page when this chat has one, else its
+  // building state (a blank sheet and one live line; ui/static/resume_workspace.js build()). The
+  // conversation is the Orb's small chat; o.chat opens it (only for the person's own click).
+  //   o.fresh  a new start or a load follows: never show the page of the chat before
+  //   o.chat   the person just started or reopened this: open the small chat beside the page
+  function showBuild(o) {
+    const ws = window.SJWorkspace;
+    const page = !(o && o.fresh) && WS_LAST && WS_LAST.pdf && !AGENT.on;
+    if (page) ws.open().then((ok) => { if (!ok) ws.build(); });
+    else ws.build();
+    if (o && o.chat) miniForBuild();
+  }
   // where the resume page was opened from, for its Back
   let WS_FROM = "";
   function showView(name) {
@@ -560,7 +573,7 @@
   $("#cvsSearch")?.addEventListener("input", (e) => { CV_QUERY = e.target.value.trim().toLowerCase(); renderCvManager(); });
   $("#tplBack")?.addEventListener("click", () => {
     if (TPL_ORIGIN === "resume" && window.SJWorkspace) window.SJWorkspace.open();   // back to the page being edited
-    else if (TPL_ORIGIN === "builder" || TPL_ORIGIN === "resume") showView("builder");
+    else if (TPL_ORIGIN === "builder" || TPL_ORIGIN === "resume") showBuild();
     else if (TPL_ORIGIN === "newcv") { loadDashboard(); showView("dashboard"); }
     else { loadCvs(); showView("cvs"); }
   });
@@ -1224,7 +1237,7 @@
     const btn = $("#pkgVarBtn"); btn.disabled = true;
     note.textContent = I18N.t("pkg.buildingVariant", "Building the variant…");
     try {
-      showView("builder"); $("#jdGate").hidden = true;
+      showBuild({ fresh: true }); $("#jdGate").hidden = true;
       await withWorking(async () => { applyState(await api(`/api/record/${PKG_ID}/variant`, { template, exclude_orgs: exclude })); });
       note.textContent = "";
     } catch (err) {
@@ -4054,7 +4067,7 @@
   async function tailorJob(sid) {
     const gen = ++START_GEN;
     resetBuilder();
-    showView("builder");
+    showBuild({ fresh: true, chat: true });
     $("#jdGate").hidden = true;
     const wk = working("Loading the role…");
     try {
@@ -5341,6 +5354,7 @@
 
   /* ---------------------------------------------------------------- flow control */
   function resetBuilder() {
+    WS_LAST = null;                // a new chat has no page yet (showBuild shows its building state)
     chat.innerHTML = ""; setStep("details"); setCoverage(0);
     $("#coverage").hidden = true; $("#editToggle").hidden = true;
     $("#covDetail").hidden = true;
@@ -5451,7 +5465,7 @@
     START_ENTRY = entry || (typeof template === "string" && template ? "template" : "tailor");
     if (AGENT.on) setAgentMode(false);   // the builder's own header and composer are back
     resetBuilder();
-    showView("builder");
+    showBuild({ fresh: true, chat: true });
     JD_HELD = {};
     jdNote("");
     $("#jdInput").value = "";
@@ -5471,7 +5485,7 @@
   }
   function askForJdText(message, data) {
     resetBuilder();
-    showView("builder");
+    showBuild({ fresh: true });
     JD_HELD = { url: (data && data.url) || "", source_id: (data && data.source_id) || "" };
     $("#jdInput").value = "";
     jdNote(message);
@@ -5484,8 +5498,10 @@
     // (2026-12-01, the owner) coming back to a resume chat shows its resume again, even when the
     // panel was closed on the last visit (only the chat opened, no resume and no Apply button)
     if (window.Panel && Panel.forgetPdf) Panel.forgetPdf();
-    showView("builder");
-    if (!(await restoreSession())) openBuilder();
+    showBuild({ fresh: true });
+    if (!(await restoreSession())) { openBuilder(); return; }
+    // an unfinished one reopened by the person: its question is in the small chat, opened for them
+    if (window.SJWorkspace._state().mode === "build") miniForBuild();
   }
 
   // Template-first: New Resume opens the template gallery (choose a look, preview it),
@@ -5494,7 +5510,7 @@
   $("#newCvBtn").addEventListener("click", () => openTemplates("newcv"));
   // "change" goes to the picker, where "Use this template" comes straight back here.
   $("#builderTplChange")?.addEventListener("click", () => openTemplates("builder"));
-  $("#jdCancel").addEventListener("click", () => showView("dashboard"));
+  $("#jdCancel").addEventListener("click", () => { $("#jdGate").hidden = true; navTo(WS_FROM || "dashboard"); });
   $("#backBtn").addEventListener("click", () => {
     if (AGENT.on) setAgentMode(false);   // Back from the assistant returns Home too
     loadDashboard(); showView("dashboard");
@@ -5623,7 +5639,9 @@
   async function useTplFromPreview() {
     const t = CV_TEMPLATES[TPL_IDX];
     if (!t || TPL_SWITCHING) return;
-    if (TPL_ORIGIN === "builder") {
+    // from the chat's header or from the editor's menu: the open resume switches template (a
+    // pick from the editor started a NEW resume instead, since its origin was renamed "resume")
+    if (TPL_ORIGIN === "builder" || TPL_ORIGIN === "resume") {
       let active = false;
       try { active = !!(await api("/api/session/state")).active; } catch { /* none: a new one */ }
       if (active) return switchTemplate(t);
@@ -5651,8 +5669,8 @@
     }
     closeTplPreview();
     if (AGENT.on) setAgentMode(false);
-    showView("builder");
-    await restoreSession();      // the same chat, its new line, the new header and preview
+    showBuild({ fresh: true });
+    await restoreSession();      // the same chat, its new line, the new header and page
   }
   function tplModalKeys(e) {
     if (e.key === "Escape") closeTplPreview();
@@ -5768,8 +5786,9 @@
     // it read as broken (2026-12-01)
     if (window.Panel && Panel.isOpen("cv")) Panel.close();
     $("#jdGate").hidden = true;
-    showView("builder");
-    composerInput.focus();
+    // the assistant has no page of its own: its chat is the Orb's small chat, on the page the
+    // person is on. Without the Orb it is the chat panel of the resume page.
+    if (ORB.on) miniForBuild(); else window.SJWorkspace.build();
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   function agentReply(r) {
@@ -6059,8 +6078,13 @@
 
   /* The resume workspace (ui/static/resume_workspace.js) acts through what the builder already has:
      its api(), the same Apply run, the chat, the old edit page for names, dates and headings. */
+  const CHAT_PANEL = document.querySelector("#view-builder .chat-panel");
+  const CHAT_HOME = CHAT_PANEL ? CHAT_PANEL.parentNode : null;
+  // the building page's one line follows the chat (a step of the build, a question, an error)
+  new MutationObserver(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); })
+    .observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
   window.SJWsBridge = {
-    api, toast, showView,
+    api, toast, showView, showBuild,
     state: () => WS_LAST,
     applyState,
     // a saved edit: the side panel's PDF, the old edit page and the keyword report follow it
@@ -6075,7 +6099,33 @@
     apply: () => builderApply(""),
     // (2026-12-07, the owner) there is no full-page chat to go to: the Orb's small chat opens
     // beside the page, with the words to start from in its box
-    openChat: (draft) => miniFromEditor(draft),
+    openChat: (draft) => { if (ORB.on) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); },
+    // The chat is ONE node (its messages, its box, its upload). Without the Orb's small chat the
+    // resume page shows it in its right panel: host, or null to send it home.
+    chatDock: (host) => {
+      const to = host || CHAT_HOME;
+      if (CHAT_PANEL && to && CHAT_PANEL.parentNode !== to) { to.appendChild(CHAT_PANEL); chat.scrollTop = chat.scrollHeight; }
+    },
+    chatFocus: (draft) => {
+      const box = $("#composerInput");
+      if (box && draft) { box.value = draft; box.dispatchEvent(new Event("input", { bubbles: true })); }
+      if (box) box.focus();
+    },
+    // what the building page says: the build's live line, else the question that waits
+    buildInfo: () => {
+      const C = window.OrbChatCore;
+      const first = (el) => (C && el ? (C.textOf(el).split("\n").filter(Boolean).pop() || "") : "");
+      const head = (el) => (C && el ? (C.textOf(el).split("\n").find(Boolean) || "") : "");
+      const live = [...chat.querySelectorAll(".msg.is-working, .build-msg.is-live")].pop();
+      const msgs = [...chat.children].filter((x) => x.classList && x.classList.contains("msg") && !x.hidden);
+      const last = msgs[msgs.length - 1];
+      const busy = !!(composerBusy || AGENT.busy || live);
+      const rc = AGENT.on ? [] : String(($("#builderRole") || {}).textContent || "").split(" \u00b7 ");
+      const fresh = rc[0] === I18N.t("agent.newResume", "New Resume");
+      return { role: fresh ? "" : (rc[0] || "").trim(), company: (rc[1] || "").trim(), busy, agent: AGENT.on,
+               line: live ? first(live) : "", ask: !busy && last && !last.classList.contains("user") ? head(last).slice(0, 220) : "",
+               mini: !!ORB.on, miniOpen: !!(MINI && MINI.open) };
+    },
     // the editor's Back: the page the person came from (Home, Resumes, Jobs, the Tracker)
     back: () => navTo(WS_FROM || "dashboard"),
     openSession: (id) => openSessionWorkspace(id),
@@ -6580,7 +6630,7 @@
   $("#memBack")?.addEventListener("click", () => {
     const o = MEM.origin;
     if (o === "package") showView("package");
-    else if (o === "builder") showView("builder");
+    else if (o === "builder") showBuild();
     else if (o === "settings") { showView("dashboard"); loadDashboard(); openSettings(); }
     else navTo("autoapply");   // agent off, navTo lands on the Tracker
   });
@@ -18307,7 +18357,7 @@
     return {
       open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
-      labels: { name: OT("orb.name", "Assistant"),
+      labels: { name: OT("orb.name", "Assistant"), bigger: OT("orbChat.bigger", "Bigger"), smaller: OT("orbChat.smaller", "Smaller"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
     };
@@ -18320,16 +18370,25 @@
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
     orbApi("/api/orb/event", { kind: "mini_chat", ref: String(how || "click") }).catch(() => {});
     orbPush();
+    miniTick();
   }
+  // the building page's Answer button shows only while the small chat is shut
+  function miniTick() { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); }
   function miniClose(back) {
     if (!MINI.open) return;
     MINI.open = false; MINI.back = back || "";  // back "app": the keys go to the app page, not the site
     orbPush();
+    miniTick();
   }
   // The person pressed "Write a new line" (or "Tell the Orb") in the editor: their own click.
   function miniFromEditor(draft) {
     if (draft) MINI.draft = { text: String(draft), at: Date.now() };
     miniOpen("editor");
+  }
+  // The person just started a build or opened the assistant (their own click): the chat opens
+  // beside the page. Never from a load at start or a state that arrives by itself.
+  function miniForBuild() {
+    if (ORB.on && !MINI.open) miniOpen("build");
   }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
   function miniEvent(d) {

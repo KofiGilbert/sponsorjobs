@@ -983,3 +983,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   Tracker), and the editor's "Write a new line" opens the mini chat with the words to start from in its
   box. Nothing in the editor or the mini chat leads to a full-page chat. Still owed: the first build of a
   resume (Start tailoring, Tailor and apply, New Resume) still runs on the old chat screen.
+- 2026-12-07 (night): No full-page chat while a resume is built either. Every start, reopen and return
+  (Start tailoring, Tailor and apply, New Resume, Continue tailoring, a template switch, a variant, the
+  assistant) goes through showBuild: the resume page, showing its page when there is one, else a
+  building state (Back, the role and company, a blank sheet with ONE live line of what the Orb is doing,
+  Upload a file, the tools grey with "Your resume is being written."). The conversation is the Orb's
+  small chat: it opens for the person's own start, shows every button and chip of a message and a long
+  question in full, and has a Bigger / Smaller button (a wider panel, never the window). With the small
+  chat shut and a question waiting, the sheet shows Answer. Without the Orb (switched off, or the app in
+  a browser) the same chat sits in the page's right panel. The paste gate sits over the resume page.
+  The old chat screen's markup stays in the page as the chat's home and is never shown; a test fails if
+  any code calls showView("builder").

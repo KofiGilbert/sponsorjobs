@@ -2550,5 +2550,15 @@
   "ws.addLineDraft": "Füge meinem Lebenslauf eine Zeile hinzu über: ",
   "ws.jobWordsOn": "der Job-Begriffe stehen in deinem Lebenslauf",
   "ws.bulletsOnly": "Dieses Werkzeug wirkt auf Aufzählungszeilen.",
-  "ws.dateNo": "Dieses Datum wurde nicht verstanden. Schreibe es wie Sep 2024 - Dec 2025."
+  "ws.dateNo": "Dieses Datum wurde nicht verstanden. Schreibe es wie Sep 2024 - Dec 2025.",
+  "ws.answer": "Antworten",
+  "ws.uploadFile": "Datei hochladen",
+  "ws.newResume": "Neuer Lebenslauf",
+  "ws.buildWait": "Dein Lebenslauf erscheint hier.",
+  "ws.buildFirst": "Dein Lebenslauf wird gerade geschrieben.",
+  "ws.chat": "Chat",
+  "orbChat.bigger": "Größer",
+  "orbChat.smaller": "Kleiner",
+  "ws.buildAsk": "Eine Frage, bevor ich schreibe. Antworte im Chat.",
+  "ws.buildAgent": "Füge eine Stelle in den Chat ein, dann schreibe ich deinen Lebenslauf hier."
 }
