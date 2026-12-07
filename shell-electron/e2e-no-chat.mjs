@@ -239,16 +239,15 @@ async function run(tag, w, h, full) {
   await page.click("#view-templates [data-use]");
   await page.waitForSelector("#tplModalUse", { state: "visible", timeout: 10000 });
   await page.click("#tplModalUse");
-  await page.waitForFunction(() => !document.querySelector("#jdGate").hidden, null, { timeout: 15000 }).catch(() => {});
-  await sleep(400);
+  await page.waitForFunction(() => document.querySelector("#view-dashboard").classList.contains("is-active"), null, { timeout: 15000 }).catch(() => {});
+  await sleep(600);
   s = await state(page);
-  const gateBox = await page.evaluate(() => { const g = document.querySelector("#jdGate"), r = g.getBoundingClientRect(), v = document.querySelector("#view-resume").getBoundingClientRect();
-    return { in: g.closest(".view")?.id, covers: Math.abs(r.width - v.width) < 2 && Math.abs(r.height - v.height) < 2, card: document.querySelector("#jdGate .jd-card").getBoundingClientRect().width }; });
-  check(`[${tag}] New Resume asks for the job over the resume page (the paste gate moved with it)`, s.view === "view-resume" && s.gate && gateBox.in === "view-resume" && gateBox.covers && gateBox.card > 300, JSON.stringify({ s, gateBox }));
-  await shot(page, `paste-gate-${tag}`);
+  const homeAsk = await page.evaluate(() => ({ focus: document.activeElement && document.activeElement.id, gate: !document.querySelector("#jdGate").hidden }));
+  check(`[${tag}] New Resume lands on Home with its box ready: there is no separate paste page`, s.view === "view-dashboard" && !homeAsk.gate && homeAsk.focus === "homePrompt", JSON.stringify({ v: s.view, homeAsk }));
+  await shot(page, `new-resume-home-${tag}`);
   const JD2 = JD.replace("Acme Corp", "Globex").replace("Acme Corp", "Globex").replace("Data Analyst", "Reporting Analyst").replace("Data Analyst", "Reporting Analyst");
-  await page.fill("#jdInput", JD2);
-  await page.click("#jdStart");
+  await page.fill("#homePrompt", JD2);
+  await page.click("#homeGo");
   await page.waitForFunction(() => document.querySelector("#jdGate").hidden && document.querySelectorAll("#chatScroll .msg.agent:not(.is-working)").length > 0
     && !document.querySelector("#chatScroll .msg.is-working"), null, { timeout: 60000 });
   await sleep(300);

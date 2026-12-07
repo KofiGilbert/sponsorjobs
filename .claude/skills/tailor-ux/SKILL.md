@@ -994,3 +994,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   a browser) the same chat sits in the page's right panel. The paste gate sits over the resume page.
   The old chat screen's markup stays in the page as the chat's home and is never shown; a test fails if
   any code calls showView("builder").
+- 2026-12-08: No separate "Paste the job description" page. New Resume (after its template), a link
+  that could not be read, and "Reuse for a similar job" all land on Home with its own box empty and
+  focused; a one-line note above the box says why when there is a reason. What is typed there then is
+  the job, whatever its length.

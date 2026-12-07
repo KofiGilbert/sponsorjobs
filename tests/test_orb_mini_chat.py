@@ -157,6 +157,21 @@ def test_there_is_no_full_page_chat_to_show():
     assert '$("#jdCancel").addEventListener("click", () => { $("#jdGate").hidden = true; navTo(WS_FROM || "dashboard"); });' in APP
 
 
+
+def test_there_is_no_separate_paste_page():
+    """Kofi, 2026-12-08: the old "Paste the job description" page is gone. Home's own box is where a
+    job is pasted; the hidden gate only carries the start."""
+    ob = _fn(APP, "openBuilder")
+    assert '$("#jdGate").hidden = false' not in APP
+    assert "askOnHome(\"\");" in ob and '$("#jdGate").hidden = true;' in ob
+    ask = _fn(APP, "askOnHome")
+    assert 'showView("dashboard")' in ask and '$("#homePrompt")' in ask and "box.focus()" in ask
+    need = _fn(APP, "askForJdText")
+    assert "askOnHome(message);" in need and "held: { url:" in need
+    assert "if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }" in APP
+    assert 'id="homeNote"' in INDEX
+
+
 def test_the_small_chat_carries_a_whole_build():
     core = (ROOT / "ui" / "static" / "orb_chat_core.js").read_text(encoding="utf-8")
     assert "const MAX_BTNS = 24;" in core and "const MAX_TEXT = 4000;" in core and "const MAX_MSGS = 14;" in core

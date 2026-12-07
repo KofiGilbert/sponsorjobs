@@ -703,7 +703,7 @@
     const dash = $("#view-dashboard");
     const sync = () => dash.classList.toggle("home-typing", !!box.value.trim());
     const tailor = (text) => {
-      openBuilder();
+      openBuilder(undefined, undefined, true);
       $("#jdInput").value = text;
       $("#jdStart").click();
     };
@@ -711,7 +711,8 @@
       const text = box.value.trim();
       if (!text) { box.focus(); return; }   // the button did nothing at all on an empty box
       box.value = ""; sync();
-      if (looksLikeJd(text)) { tailor(text); return; }
+      // asked for here (New Resume, or a link that could not be read): what is typed is the job
+      if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }
       openAgent();
       const r = await agentAsk(text);
       if (r && r.kind !== "agent") { tailor(text); return; }   // the server read it as a posting
@@ -5461,21 +5462,44 @@
 
   // New CV means NEW. Work in progress is reached from the sidebar entry, so this never
   // has to guess which of the two the person meant.
-  function openBuilder(template, entry) {
+  // (2026-12-08, the owner) there is no separate "Paste the job description" page: Home's own box
+  // is where a job is pasted. hasText: the words are already in hand (Home's box, the small chat),
+  // so the build starts now. Without them, the person lands on Home with the box ready, and the
+  // template and the link they came with are kept for that start.
+  let HOME_PENDING = {};
+  function askOnHome(note) {
+    HOME_PENDING.ask = true;
+    loadDashboard(); showView("dashboard");
+    const n = $("#homeNote");
+    if (n) { n.textContent = note || ""; n.hidden = !note; }
+    const box = $("#homePrompt");
+    if (box) { box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus();
+      // a closing dialog (the template preview) hands the focus back to its opener a moment later
+      setTimeout(() => { if ($("#view-dashboard").classList.contains("is-active") && HOME_PENDING.ask) box.focus(); }, 120); }
+  }
+  function openBuilder(template, entry, hasText) {
     if (typeof template === "string") SELECTED_TEMPLATE = template;
-    START_ENTRY = entry || (typeof template === "string" && template ? "template" : "tailor");
-    if (AGENT.on) setAgentMode(false);   // the builder's own header and composer are back
+    if (AGENT.on) setAgentMode(false);
+    if (!hasText) {
+      START_ENTRY = entry || (typeof template === "string" && template ? "template" : "tailor");
+      HOME_PENDING = { entry: START_ENTRY };
+      JD_HELD = {};
+      askOnHome("");
+      return;
+    }
+    const p = HOME_PENDING; HOME_PENDING = {};
+    START_ENTRY = entry || p.entry || "tailor";
     resetBuilder();
     showBuild({ fresh: true, chat: true });
-    JD_HELD = {};
+    JD_HELD = p.held || {};
     jdNote("");
+    const n = $("#homeNote"); if (n) n.hidden = true;
     $("#jdInput").value = "";
-    $("#jdGate").hidden = false;
-    $("#jdInput").focus();
+    $("#jdGate").hidden = true;          // never shown: it only carries the start
   }
 
-  // A link the server could not read (or a job with no description): the paste box comes back
-  // with the server's one line, empty and focused, and remembers the link (and the job) so the
+  // A link the server could not read (or a job with no description): Home's box comes back with
+  // the server's one line, empty and focused, and the link (and the job) are remembered so the
   // pasted text still belongs to that job.
   let JD_HELD = {};
   function jdNote(text) {
@@ -5486,12 +5510,8 @@
   }
   function askForJdText(message, data) {
     resetBuilder();
-    showBuild({ fresh: true });
-    JD_HELD = { url: (data && data.url) || "", source_id: (data && data.source_id) || "" };
-    $("#jdInput").value = "";
-    jdNote(message);
-    $("#jdGate").hidden = false;
-    $("#jdInput").focus();
+    HOME_PENDING = { entry: START_ENTRY, held: { url: (data && data.url) || "", source_id: (data && data.source_id) || "" } };
+    askOnHome(message);
   }
 
   async function resumeBuilder() {
@@ -5740,7 +5760,7 @@
       // assistant says "Paste a job here"); before, the server's {kind: "jd"} answer was dropped.
       agentAsk(val).then(r => {
         if (!r || r.kind === "agent") return;
-        openBuilder(); $("#jdInput").value = val; $("#jdStart").click();
+        openBuilder(undefined, undefined, true); $("#jdInput").value = val; $("#jdStart").click();
       });
       return;
     }

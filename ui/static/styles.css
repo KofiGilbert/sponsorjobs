@@ -6148,3 +6148,5 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* nothing to match yet, and the assistant has no page to edit */
 .view-resume[data-mode="build"] .rw-rmatch { display: none; }
 .view-resume[data-mode="build"][data-agent="1"] .rw-ribbon { display: none; }
+
+.home-note { margin: 0 0 10px; }
