@@ -4370,9 +4370,10 @@ function createAgent(deps) {
               catch (e) { personHere = false; }
             }
             // (2026-12-07, the owner: the check "confuses the orb to go back and change answers it is
-            // not suppose to be changing") finishing after Autofill fills what is EMPTY: an answered
-            // question is never corrected there, only when the page's own error names it
-            const fixing = !opts.finish && onLine && !same && (appSet || grounded) && !personHere && !radioFixes.has(grp);
+            // not suppose to be changing") finishing after Autofill never overwrites an answer the app
+            // did not give (a draft's, the site's): only its OWN wrong pick, once, or what the page's
+            // own error names
+            const fixing = onLine && !same && (appSet || (grounded && !opts.finish)) && !personHere && !radioFixes.has(grp);
             if (fixing) { radioFixes.add(grp); dlog("step " + step + " correcting the app's own answer on " + grp.slice(0, 40)); }
             if (onLine && !fixing && !errorNames(v.text, grp)) {
               hashes.pop();
