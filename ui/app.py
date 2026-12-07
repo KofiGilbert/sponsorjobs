@@ -4471,6 +4471,37 @@ def session_swap():
     return jsonify(_session().swap_role(str(body.get("from") or ""), str(body.get("to") or "")))
 
 
+# This resume's versions (ui/versions.py, the workspace's Versions tab): the Orb's build, your main
+# resume, your edits. Restore goes through the normal compile and keeps one page; the version on
+# the page is kept first, so a restore can be undone from the same list.
+@app.get("/api/session/versions")
+@_guard
+def session_versions():
+    return jsonify(_session().versions_list())
+
+
+@app.post("/api/session/version_restore")
+@_guard
+def session_version_restore():
+    body = request.json or {}
+    return jsonify(_session().version_restore(str(body.get("id") or "")))
+
+
+@app.get("/api/session/version_compare")
+@_guard
+def session_version_compare():
+    """Every line that differs between a version and the page now: {ref, label, before, after}."""
+    return jsonify(_session().version_compare(str(request.args.get("id") or "")))
+
+
+@app.post("/api/session/better_keep")
+@_guard
+def session_better_keep():
+    """"Keep mine" on the Saved tab's better-project card: the card goes for this resume."""
+    body = request.json or {}
+    return jsonify(_session().keep_mine(str(body.get("token") or "")))
+
+
 @app.post("/api/session/choice")
 @_guard
 def session_choice():

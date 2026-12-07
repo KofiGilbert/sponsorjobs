@@ -41,6 +41,8 @@ _FIELDS = (
     "last_declined", "_project_offered", "rank_state", "expired_noted", "job_id",
     "_skills_job", "_outside_work_checked", "inferred_terms", "_terms_placed_for", "_terms_result",
     "_saved_v", "entry", "_auto_added", "_floor_said", "hidden_lines",
+    # this resume's versions (ui/versions.py) and the better-project cards kept hidden
+    "_versions", "_version_cur", "_better_kept",
 )
 _SETS = ("kept_trims", "_born_rules")
 # What a restored page does not need and would only bloat the row.
