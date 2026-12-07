@@ -686,7 +686,7 @@ def _saved_jobs_view():
     facets = dict(q=a.get("q", ""), loc=a.get("loc", ""), days=a.get("days", 0),
                   remote=a.get("remote", ""),
                   visa=[v for v in a.get("visa", "").split(",") if v], level=a.get("level", ""),
-                  pay=a.get("pay", 0), sort=a.get("sort", ""))
+                  pay=a.get("pay", 0), sort=a.get("sort", ""), sponsored=a.get("sponsored", ""))
     filtered = apply_facets(jobs, **facets)
     page_jobs, count, page, per_page = paginate(filtered, a.get("page", 1), a.get("per_page", 30))
     return jsonify({"jobs": page_jobs, "count": count, "total": len(jobs), "page": page,

@@ -440,6 +440,22 @@ def test_prune_source_removes_only_that_feed():
     assert [j["source"] for j in left] == ["freehire"]      # adzuna gone, freehire kept
 
 
+def test_prune_source_preserves_saved_dismissed_and_tracked_rows():
+    w = Watchlist(":memory:")
+    w.upsert_jobs([
+        {"source_id": f"adzuna::{i}", "source": "adzuna", "company": "A", "title": f"T{i}",
+         "location": "", "remote": "", "url": "", "jd_text": "preview", "posted_at": ""}
+        for i in range(4)
+    ])
+    w.set_saved("adzuna::0", True)
+    w.dismiss("adzuna::1")
+    w.track_job("adzuna::2", "applied")
+
+    assert w.prune_source("adzuna") == 1
+    left = {r[0] for r in w._conn.execute("SELECT source_id FROM sourced_job")}
+    assert left == {"adzuna::0", "adzuna::1", "adzuna::2"}
+
+
 # -- compliance guard ---------------------------------------------------- #
 
 def test_no_red_lane_code_in_sourcing():

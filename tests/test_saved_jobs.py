@@ -65,3 +65,23 @@ def test_save_route_then_saved_view_lists_it(app):
 
 def test_save_route_needs_a_source_id(app):
     assert app.app.test_client().post("/api/jobs/save", json={"saved": True}).status_code == 400
+
+
+def test_saved_view_honors_the_sponsored_filter(app):
+    w = app._watchlist()
+    try:
+        rows = [dict(_KJOB, source_id=f"freehire::{sid}", title=title, jd_text="Build.",
+                     sponsorship_stated=stated)
+                for sid, title, stated in (("yes", "Sponsored Analyst", True),
+                                           ("no", "Unsponsored Analyst", False))]
+        w.upsert_jobs(rows)
+        for row in rows:
+            w.set_saved(row["source_id"], True)
+    finally:
+        w.close()
+
+    c = app.app.test_client()
+    assert c.get("/api/jobs?saved=1").get_json()["count"] == 2
+    view = c.get("/api/jobs?saved=1&sponsored=1").get_json()
+    assert view["count"] == 1 and view["total"] == 2
+    assert [j["title"] for j in view["jobs"]] == ["Sponsored Analyst"]
