@@ -63,4 +63,22 @@ assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/mad
   paneUrl = "";
   assert(g.openJob() === false, "no page, nothing opened");
 }
+{
+  // (2026-12-06, Kofi: "still not letting me click it") Google Careers' Apply goes to Google's
+  // sign-in with continue=<the application>: the person's browser opens on the application itself
+  const JOBG = "https://www.google.com/about/careers/applications/jobs/results/1104?utm_source=x";
+  const APPLY = "https://www.google.com/about/careers/applications/apply?jobId=Ci9&loc=US";
+  const SIGN = "https://accounts.google.com/ServiceLogin?passive=1209600&continue=" + encodeURIComponent(APPLY) + "&followup=" + encodeURIComponent(APPLY);
+  assert(P.returnUrl(SIGN, JOBG) === APPLY, "the application page it comes back to: " + P.returnUrl(SIGN, JOBG));
+  const EVIL = "https://accounts.google.com/ServiceLogin?continue=" + encodeURIComponent("https://evil.example/x");
+  assert(P.returnUrl(EVIL, JOBG) === "", "never a page on another site");
+  assert(P.returnUrl("https://accounts.google.com/ServiceLogin?continue=javascript:alert(1)", JOBG) === "", "never a non-web link");
+  assert(P.returnUrl(SIGN, "not a url") === "", "no page, nothing");
+  const opened = [];
+  const g = P.ssoGuard({ openExternal: (u) => opened.push(u), paneUrl: () => JOBG, say: () => {} });
+  assert(g.target() === JOBG, "before any hold: the job page");
+  g.navigate({ isMainFrame: true, preventDefault: () => {} }, SIGN);
+  assert(g.lastHeld().url === SIGN, "the hold keeps where it was going");
+  assert(g.openJob() === true && opened[0] === APPLY, "after the hold: the application page opens: " + opened.join());
+}
 console.log("popup policy ok");

@@ -2302,6 +2302,8 @@
   "bb.ssoLineAny": "Esse login não funciona dentro de apps. Use seu e-mail neste formulário, ou abra esta vaga no seu navegador para terminar lá.",
   "bb.ssoJobLine": "O {p} pede que você entre para se candidatar e não permite isso dentro de apps. Abra esta vaga no seu navegador para se candidatar lá.",
   "bb.ssoJobLineAny": "Este site pede que você entre para se candidatar, e esse login não funciona dentro de apps. Abra esta vaga no seu navegador para se candidatar lá.",
+  "bb.ssoOpened": "Aberto no seu navegador. O {p} só permite entrar por lá, então termine a candidatura nessa janela.",
+  "bb.ssoOpenedAny": "Aberto no seu navegador. Esse login só funciona por lá, então termine a candidatura nessa janela.",
   "bb.ssoEmail": "Usar e-mail aqui",
   "bb.ssoOpen": "Abrir no seu navegador",
   "bb.jobClosedMoved": "Esta vaga está encerrada. Eu a movi para Encerradas",

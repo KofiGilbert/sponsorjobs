@@ -2302,6 +2302,8 @@
   "bb.ssoLineAny": "That sign-in doesn't work inside apps. Use your email on this form instead, or open this job in your browser to finish there.",
   "bb.ssoJobLine": "{p} needs you signed in to apply, and it doesn't allow that inside apps. Open this job in your browser to apply there.",
   "bb.ssoJobLineAny": "This site needs you signed in to apply, and that sign-in doesn't work inside apps. Open this job in your browser to apply there.",
+  "bb.ssoOpened": "Opened in your browser. {p} only allows its sign-in there, so finish this application in that window.",
+  "bb.ssoOpenedAny": "Opened in your browser. This sign-in only works there, so finish this application in that window.",
   "bb.ssoEmail": "Use email here",
   "bb.ssoOpen": "Open in your browser",
   "bb.jobClosedMoved": "This job is closed. I moved it to Closed",

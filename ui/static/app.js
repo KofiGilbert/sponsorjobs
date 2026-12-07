@@ -2246,6 +2246,11 @@
         const who = ["Google", "Apple", "Microsoft"].includes(d.provider) ? d.provider : "";
         // (2026-12-06, Google Careers) a job page whose Apply goes straight to the sign-in: there is
         // no email way in, so the one honest line and the one button that works
+        if (d.opened) {
+          say({ line: who ? T("bb.ssoOpened", "Opened in your browser. {p} only allows its sign-in there, so finish this application in that window.").replace("{p}", who)
+                          : T("bb.ssoOpenedAny", "Opened in your browser. This sign-in only works there, so finish this application in that window."), whole: true });
+          return;
+        }
         if (d.form === false && window.tailorShell.openExternal) {
           const line = (who ? T("bb.ssoJobLine", "{p} needs you signed in to apply, and it doesn't allow that inside apps. Open this job in your browser to apply there.").replace("{p}", who)
                             : T("bb.ssoJobLineAny", "This site needs you signed in to apply, and that sign-in doesn't work inside apps. Open this job in your browser to apply there."));

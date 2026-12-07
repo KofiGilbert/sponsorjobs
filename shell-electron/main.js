@@ -326,7 +326,16 @@ const ssoGuard = popupPolicy.ssoGuard({
     const recordId = _appCtx ? _appCtx.recordId : null;
     const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
     const ask = wc ? wc.executeJavaScript("(() => { const T = window.TailorAutofill; return T && T.applicationForm ? !!T.applicationForm() : true; })()", true).catch(() => true) : Promise.resolve(true);
-    ask.then((form) => siteSaid({ kind: "sso", provider, recordId, form: form !== false }));
+    ask.then((form) => {
+      // (2026-12-06, Kofi: "still not letting me click it") the person's own Apply on a job page
+      // that goes straight to the sign-in: their click carries on in their own browser, where the
+      // sign-in works, on the application itself. Never while the app is driving the page.
+      if (form === false && !appDriving() && ssoGuard.openJob()) {
+        siteSaid({ kind: "sso", provider, recordId, form: false, opened: true });
+        return;
+      }
+      siteSaid({ kind: "sso", provider, recordId, form: form !== false });
+    });
   },
 });
 

@@ -103,21 +103,46 @@ function idpOf(url) {
 //   window(url)              a window the page opens: true when it was a sign-in service (held)
 //   navigate(e, url, main)   a navigation of the page (will-navigate, will-redirect): held
 //   openJob()                "Open in your browser": the job page itself, never the sign-in
+// The page a sign-in service would send the person back to (its ``continue`` / ``followup``), when
+// it is on the pane page's own site: Google Careers' Apply goes to accounts.google.com with
+// continue=<the application page>. Anything else (another site, not http) is never opened.
+function siteOf(host) { return String(host || "").toLowerCase().split(".").slice(-2).join("."); }
+function returnUrl(idpUrl, paneUrl) {
+  try {
+    const u = new URL(idpUrl), from = new URL(paneUrl);
+    for (const k of ["continue", "followup"]) {
+      const v = u.searchParams.get(k);
+      if (!v) continue;
+      const r = new URL(v);
+      if (/^https?:$/.test(r.protocol) && !idpOf(r.href) && siteOf(r.hostname) === siteOf(from.hostname)) return r.href;
+    }
+  } catch (e) { /* not a URL */ }
+  return "";
+}
+
 function ssoGuard(deps) {
   // the last sign-in held ({provider, at}): the apply agent reads it, since the bar is quiet while
   // it drives (2026-12-06, Google Careers: the agent's Apply went to Google's sign-in, held, and the
   // run looped on Apply and Sign in, saying "Apply click did not change the page")
   let held = null;
-  const said = (provider) => {
-    held = { provider, at: Date.now() };
-    try { deps.say({ provider }); } catch (e) { /* the bar is gone */ }
+  const said = (provider, url) => {
+    held = { provider, at: Date.now(), url: url || "" };
+    try { deps.say({ provider, url: url || "" }); } catch (e) { /* the bar is gone */ }
+  };
+  // (2026-12-06, Kofi: "still not letting me click it") where the person's browser should open: the
+  // page the sign-in would come back to (Google's application itself), else the job page
+  const target = () => {
+    const page = deps.paneUrl() || "";
+    if (!/^https?:/i.test(page) || idpOf(page)) return "";
+    const back = held && Date.now() - held.at < 10 * 60 * 1000 ? returnUrl(held.url, page) : "";
+    return back || page;
   };
   return {
     lastHeld() { return held; },
     window(url) {
       const p = idpOf(url);
       if (!p) return false;
-      said(p);
+      said(p, url);
       return true;
     },
     navigate(e, url, mainFrame) {
@@ -125,16 +150,17 @@ function ssoGuard(deps) {
       const p = main ? idpOf(url) : "";
       if (!p) return false;
       if (e && typeof e.preventDefault === "function") e.preventDefault();
-      said(p);
+      said(p, url);
       return true;
     },
+    target,
     openJob() {
-      const url = deps.paneUrl() || "";
-      if (!/^https?:/i.test(url) || idpOf(url)) return false;
+      const url = target();
+      if (!url) return false;
       deps.openExternal(url);
       return true;
     },
   };
 }
 
-module.exports = { decide, childOptions, opensInOwnBrowser, idpOf, ssoGuard, OWN_BROWSER_HOSTS, IDP_HOSTS };
+module.exports = { decide, childOptions, opensInOwnBrowser, idpOf, ssoGuard, returnUrl, OWN_BROWSER_HOSTS, IDP_HOSTS };

@@ -2302,6 +2302,8 @@
   "bb.ssoLineAny": "Diese Anmeldung geht nicht in Apps. Nutze stattdessen deine E-Mail in diesem Formular, oder öffne diese Stelle in deinem Browser und mach dort weiter.",
   "bb.ssoJobLine": "{p} verlangt eine Anmeldung zum Bewerben und erlaubt sie nicht in Apps. Öffne diese Stelle in deinem Browser und bewirb dich dort.",
   "bb.ssoJobLineAny": "Diese Seite verlangt eine Anmeldung zum Bewerben, und die geht nicht in Apps. Öffne diese Stelle in deinem Browser und bewirb dich dort.",
+  "bb.ssoOpened": "In deinem Browser geöffnet. {p} erlaubt die Anmeldung nur dort, also schließ die Bewerbung in diesem Fenster ab.",
+  "bb.ssoOpenedAny": "In deinem Browser geöffnet. Diese Anmeldung geht nur dort, also schließ die Bewerbung in diesem Fenster ab.",
   "bb.ssoEmail": "E-Mail hier nutzen",
   "bb.ssoOpen": "Im Browser öffnen",
   "bb.jobClosedMoved": "Diese Stelle ist geschlossen. Ich habe sie nach Geschlossen verschoben",
