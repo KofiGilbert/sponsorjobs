@@ -1,5 +1,5 @@
 /* The Orb's mini chat, on the Orb's page (2026-12-02, owner approved). A small panel next to the Orb:
-   the Orb's name and face, "Open full chat", a close x, the last few messages of the SAME chat the
+   the Orb's name and face, a close x, the last few messages of the SAME chat the
    person is on (the resume chat or the assistant), quick replies for what is happening, and an "Ask
    anything" box. Reference: Chewy's "Scout" widget and Intercom's launcher.
 
@@ -32,7 +32,7 @@
 
   let data = {};
   let isOpen = false;
-  let focusSeen = 0, atSeen = 0;
+  let focusSeen = 0, atSeen = 0, draftSeen = 0;
   let msgKey = "", chipKey = "", statusKey = "";
   const ev = (op, extra) => S.event(Object.assign({ kind: "chat", op }, extra || {}));
   const L = (k, f) => { const c = data.chat || {}; return (c.labels && c.labels[k]) || f; };
@@ -169,11 +169,13 @@
     $("#ocName").textContent = L("name", "Assistant");
     const sub = $("#ocSub");
     sub.textContent = c.title || ""; sub.hidden = !c.title;
-    for (const id of ["#ocFull", "#ocLineFull"]) $(id).textContent = L("full", "Open full chat") + " \u2197";
     for (const id of ["#ocClose", "#ocLineClose"]) { $(id).setAttribute("aria-label", L("close", "Close")); $(id).title = L("close", "Close"); }
     input.placeholder = L("ask", "Ask anything"); input.setAttribute("aria-label", L("ask", "Ask anything"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
     sendBtn.disabled = !!c.busy;
+    // words the app page hands over to start from (the editor's "Write a new line"): put in the
+    // box once, never over what the person is typing
+    if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
     panel.setAttribute("aria-label", L("name", "Assistant"));
     if (compact) { list.hidden = true; chipsBox.hidden = true; lineT.textContent = latestLine(c); msgKey = ""; statusKey = ""; chipKey = ""; }
     else { drawList(c); drawChips(c); }
@@ -202,7 +204,6 @@
     ev("send", { text: text.slice(0, 2000) });
     input.value = "";
   });
-  for (const id of ["#ocFull", "#ocLineFull"]) $(id).addEventListener("click", () => ev("full"));
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ev("close"); }

@@ -56,7 +56,7 @@ def test_it_never_opens_by_itself():
     # MINI.open turns true in one place, and only the person's click or keys reach it
     assert len(re.findall(r"MINI\.open\s*=\s*true", APP)) == 1 and "MINI.open = true" in _fn(APP, "miniOpen")
     callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
-    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent")}
+    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor")}
     defn = APP.index("function miniOpen(")
     for at in callers:
         if at == defn + len("function "):
@@ -85,9 +85,17 @@ def test_it_is_the_same_chat_as_the_main_one():
     # a press on a copied button presses the original, checked by its words
     btn = _fn(APP, "miniBtn")
     assert "OrbChatCore.buttonsOf(el)" in btn and "b.click();" in btn and 'String(d.label || "")' in btn
-    # Open full chat: Back out of Apply mode to the split, then the chat
-    full = _fn(APP, "miniFull")
-    assert '$("#bbLeave")?.click()' in full and 'showView("builder")' in full and 'miniClose("app")' in full
+    # (2026-12-07, the owner) the small chat IS the chat: nothing in it opens a full-page chat
+    orb_html = (ROOT / "ui" / "templates" / "orb.html").read_text(encoding="utf-8")
+    orb_js = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
+    for src in (APP, orb_html, orb_js):
+        assert "miniFull" not in src and "ocFull" not in src and "ocLineFull" not in src and "orbChat.full" not in src
+    # the editor's "Write a new line" opens it with the words to start from, never the big chat
+    assert "openChat: (draft) => miniFromEditor(draft)," in APP
+    oc = _fn(APP, "miniFromEditor")
+    assert 'miniOpen("editor")' in oc and "showView" not in oc and "MINI.draft = " in oc
+    assert "draft: MINI.draft || null," in _fn(APP, "miniPayload")
+    assert "c.draft.at !== draftSeen" in orb_js
     assert INDEX.index("orb_chat_core.js") < INDEX.index("filename='app.js'")
 
 
@@ -114,7 +122,7 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert en["orb.off"] == "Hide the assistant" and en["orb.reset"] == "Put back in the corner"
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
-    assert keys >= {"orbChat.full", "orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
+    assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
                     "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar"}
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))

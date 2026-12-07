@@ -15,7 +15,7 @@
 .orb-root[data-vert="down"] .orb-chat { margin: 0 14px 14px; }
 @keyframes oc-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
-/* the header: his face, his name (one line), the chat it is, Open full chat, close */
+/* the header: his face, his name (one line), the chat it is, close */
 .oc-head { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 12px; border-bottom: 1px solid var(--border); }
 .oc-av { flex: none; position: relative; width: 30px; height: 30px; border-radius: 50%; overflow: hidden;
   background: color-mix(in srgb, #7957FC 16%, transparent); }

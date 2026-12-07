@@ -978,3 +978,8 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   say "This tool works on bullet lines." Change template opens the picker and its Back returns to the
   page being edited, not the chat. Not yet on the page: section headings (they come from the template),
   and a field the page does not show as typed (a link shown as "In").
+- 2026-12-07 (night): The small chat is the chat. The Orb's mini chat has no "Open full chat" link, the
+  editor's back link reads "Back" and returns to the page the person came from (Home, Resumes, Jobs, the
+  Tracker), and the editor's "Write a new line" opens the mini chat with the words to start from in its
+  box. Nothing in the editor or the mini chat leads to a full-page chat. Still owed: the first build of a
+  resume (Start tailoring, Tailor and apply, New Resume) still runs on the old chat screen.
