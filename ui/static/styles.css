@@ -6102,11 +6102,20 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .rw-secitem[aria-disabled="true"] { cursor: not-allowed; }
 .rw-secitem[aria-disabled="true"] .rw-secitem-h { color: var(--faint); }
 
+/* the tools row always fits its window: it tightens before anything is cut off */
+@container (max-width: 1420px) {
+  .rw-ribbon { padding: 7px 16px; }
+  .rw-rt { padding: 0 8px; gap: 6px; }
+  .rw-rsep { margin: 0 5px; }
+  .rw-rmatch { padding: 0 10px; gap: 7px; }
+}
 @container (max-width: 1240px) {
   .rw-head { padding: 10px 16px; }
   .rw-ribbon { padding: 6px 12px; }
-  .rw-rt { padding: 0 8px; gap: 6px; font-size: 13px; }
-  .rw-rsep { margin: 0 4px; }
+  .rw-rt { padding: 0 6px; gap: 5px; font-size: 12.5px; }
+  .rw-rt .rw-ic { width: 14px; height: 14px; }
+  .rw-rsep { margin: 0 3px; }
+  .rw-rmatch .rw-segs { display: none; }
   .rw-strip { padding: 8px 16px; }
   .rw-stage { padding: 20px 16px 28px; }
   .rw-right { width: 300px; }

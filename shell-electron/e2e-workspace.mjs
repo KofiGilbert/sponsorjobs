@@ -209,7 +209,8 @@ async function run(view) {
     t: b.textContent.replace(/\s+/g, " ").trim(), act: b.dataset.act, off: b.getAttribute("aria-disabled") === "true", why: b.dataset.why || "",
     w: b.getBoundingClientRect().width })));
   const words = row.map((b) => b.t).join(" | ");
-  check(`[${tag}] a finished build lands on the editor, its tools in view`, mode === "edit" && row.length >= 10 && row.every((b) => b.w > 0), words);
+  const cutOff = await page.$eval("#rwRibbon", (e) => e.scrollWidth - e.clientWidth);
+  check(`[${tag}] a finished build lands on the editor, its tools in view, none cut off`, mode === "edit" && row.length >= 10 && row.every((b) => b.w > 0) && cutOff <= 0, `${words} (cut off ${cutOff}px)`);
   let m = await measure(page);
   check(`[${tag}] nothing clipped, no sideways scroll, the panel closed`, m.sideways <= 0 && m.leftIn && m.rightIn && m.imgIn && m.stageScroll <= 0
         && await page.$eval("#rwRight", (e) => e.hidden), JSON.stringify(m));
@@ -473,6 +474,8 @@ const VIEWS = [
   { tag: "1893-light", width: 1893, height: 1183, scale: 1, theme: "light", full: true },
   { tag: "1893-76pct-light", width: 2491, height: 1557, scale: 0.76, theme: "light", full: true },
   { tag: "1893-dark", width: 1893, height: 1183, scale: 1, theme: "dark", full: false },
+  { tag: "1440-light", width: 1440, height: 806, scale: 1, theme: "light", full: false },
+  { tag: "1200-light", width: 1200, height: 800, scale: 1, theme: "light", full: false },
 ];
 let pageErrors = [];
 try {
