@@ -255,7 +255,6 @@ function ensurePane() {
   wc.setWindowOpenHandler(({ url }) => {
     const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet });
-    if (act === "sso") { ssoGuard.window(url); return { action: "deny" }; }
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
     if (act === "external") { shell.openExternal(url); return { action: "deny" }; }
     if (act === "deny") return { action: "deny" };
@@ -299,10 +298,9 @@ function ensurePane() {
   };
   wc.on("will-navigate", onReturn);
   wc.on("will-redirect", onReturn);
-  // the page itself going to a sign-in service (a redirect from the site's own "Sign in with
-  // Google" route, a link): held there, and the bar says why (popup_policy.js ssoGuard)
-  wc.on("will-navigate", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });
-  wc.on("will-redirect", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });
+  // (2026-12-06, Kofi) the page going to a sign-in service (Google Careers' Apply, a site's "Sign in
+  // with Google" route) loads here like any page: the person signs in in the app. The apply agent
+  // never types there (agent.js idpName: it stops and hands the sign-in to the person).
   // a navigation may hand the page to a new process: what it is told about itself is sent again
   wc.on("did-navigate", () => {
     try { if (wc.debugger.isAttached()) focusEmulation.apply(wc.debugger, { quiet: isQuietPane(wc), log: emulationLog }); } catch (e) { /* gone */ }
@@ -326,16 +324,7 @@ const ssoGuard = popupPolicy.ssoGuard({
     const recordId = _appCtx ? _appCtx.recordId : null;
     const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
     const ask = wc ? wc.executeJavaScript("(() => { const T = window.TailorAutofill; return T && T.applicationForm ? !!T.applicationForm() : true; })()", true).catch(() => true) : Promise.resolve(true);
-    ask.then((form) => {
-      // (2026-12-06, Kofi: "still not letting me click it") the person's own Apply on a job page
-      // that goes straight to the sign-in: their click carries on in their own browser, where the
-      // sign-in works, on the application itself. Never while the app is driving the page.
-      if (form === false && !appDriving() && ssoGuard.openJob()) {
-        siteSaid({ kind: "sso", provider, recordId, form: false, opened: true });
-        return;
-      }
-      siteSaid({ kind: "sso", provider, recordId, form: form !== false });
-    });
+    ask.then((form) => siteSaid({ kind: "sso", provider, recordId, form: form !== false }));
   },
 });
 

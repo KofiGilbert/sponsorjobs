@@ -14,14 +14,14 @@
 // Pure (no Electron): tests/js/test_popup_policy.js runs it under node.
 "use strict";
 
-//   sso       (2026-12-01, ZipRecruiter) a job site's "Continue with Google" (Apple, Microsoft):
-//             opened nowhere. Google refuses its sign-in inside apps, and in the person's own
-//             browser the sign-in went on without the app, with nothing to bring them back. The
-//             bar says so and offers the email form or the job in their own browser (ssoGuard).
+// A job site's "Continue with Google" (Apple, Microsoft) window: (2026-12-06, Kofi: "there is no rule
+// that says we cannot open this job application in this app ... this is also a browser") it opens
+// in the app as the site's own small window, so the sign-in can hand back to the page that opened
+// it. The person signs in there themselves; a window the app's own click opened is never followed.
 function decide(o) {
   o = o || {};
   if (!o.valid) return "deny";
-  if (o.idp) return "sso";
+  if (o.idp) return o.appDriving ? "deny" : "child";
   if (o.ownBrowser) return "external";
   if (o.appDriving) return "deny";
   if (o.formHeld) return "child";

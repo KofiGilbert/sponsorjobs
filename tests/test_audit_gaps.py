@@ -313,26 +313,24 @@ def test_a_site_window_never_replaces_a_filled_form():
     assert "another service" in brain
 
 
-def test_a_job_sites_google_sign_in_opens_nowhere():
+def test_a_job_sites_google_sign_in_opens_in_the_app():
     """Live 2026-12-01 (ZipRecruiter): the site's "Continue with Google" opened Google's sign-in in the
-    person's own Chrome and nothing brought them back. From the pane it now opens nowhere; the bar
-    says why and offers the email form or the job page in their own browser (popup_policy.js,
-    tests/js/test_popup_policy.js). The app's own sign-ins still open outside."""
+    person's own Chrome and nothing brought them back. Then (12-01..12-06) it opened nowhere. Kofi,
+    2026-12-06: "there is no rule that says we cannot open this job application in this app ... this
+    is also a browser". Now a sign-in window opens in the app as the site's own window (so it hands
+    back to its opener), and the page going to the sign-in loads in the pane like any page. A window
+    the app's own click opened is never followed, and the app's own sign-ins still open outside."""
     main = _src("shell-electron/main.js")
     pane = _between(main, "function ensurePane()", "\n}\n")
-    assert "idp: popupPolicy.idpOf(url)" in pane and 'if (act === "sso") { ssoGuard.window(url); return { action: "deny" }; }' in pane
-    assert 'wc.on("will-navigate", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });' in pane
-    assert 'wc.on("will-redirect", (e, url, inPlace, isMainFrame) => { ssoGuard.navigate(e, url, isMainFrame); });' in pane
-    assert 'ipcMain.on("pane:external", () => { ssoGuard.openJob(); });' in main
-    assert 'kind: "sso"' in main and "const opensInOwnBrowser = popupPolicy.opensInOwnBrowser;" in main
+    assert "idp: popupPolicy.idpOf(url)" in pane and 'act === "sso"' not in pane
+    assert "ssoGuard.navigate" not in pane                     # never held: the sign-in loads here
+    assert 'ipcMain.on("pane:external", () => { ssoGuard.openJob(); });' in main   # Open in browser stays
+    policy = _src("shell-electron/popup_policy.js")
+    assert 'if (o.idp) return o.appDriving ? "deny" : "child";' in policy
     open_in_pane = _between(main, "function openInPane(url, fromAgent) {", "\n}\n")
     assert "if (opensInOwnBrowser(url)) { shell.openExternal(url); return; }" in open_in_pane   # the app's own flows
-    said = _between(_src("ui/static/app.js"), "window.tailorShell.onSiteSaid((d) => {", "\n    });\n")
-    assert 'd.kind === "sso"' in said and "bb.ssoEmail" in said and "bb.ssoOpen" in said and "window.tailorShell.openExternal()" in said
-    for lang in ("en", "es", "pt", "fr", "de"):
-        loc = json.loads(_src(f"ui/static/locales/{lang}.json"))
-        assert all(loc.get(k) for k in ("bb.ssoLine", "bb.ssoLineAny", "bb.ssoEmail", "bb.ssoOpen")), lang
-        assert "{p}" in loc["bb.ssoLine"], lang
+    agent = _src("shell-electron/agent.js")
+    assert "IDP_LINE(idp)" in agent                            # the agent never signs in for the person
 
 
 def test_a_drop_only_box_gets_the_resume_in_sight():
