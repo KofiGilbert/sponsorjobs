@@ -1185,6 +1185,19 @@ class WebIntake:
     def sections(self, value) -> None:
         self._template_sections = list(value or [])
 
+    # The section headings the page prints: the template's own (its manifest), with the person's
+    # own renames on top (``heading_overrides``, typed over the heading on the page, kept with this
+    # resume). An empty rename gives the template's heading back.
+    @property
+    def headings(self) -> dict:
+        own = getattr(self, "heading_overrides", None) or {}
+        return {**dict(getattr(self, "_template_headings", None) or {}),
+                **{k: v for k, v in own.items() if str(v or "").strip()}}
+
+    @headings.setter
+    def headings(self, value) -> None:
+        self._template_headings = dict(value or {})
+
     def _has_interests(self) -> bool:
         return self._section_filled("interests", getattr(self, "profile", None) or {},
                                     getattr(self, "essentials", None) or {},
@@ -1216,6 +1229,7 @@ class WebIntake:
         # for shetty; nothing extra for the summary-first template).
         self.sections = sections(self.manifest)
         self.headings = headings(self.manifest)
+        self.heading_overrides: dict = {}
         self.required_fill = required_sections(self.manifest)
         self.llm = llm
         self.memory = memory
@@ -8151,8 +8165,9 @@ class WebIntake:
         from intake.template_manifest import (headings, identity_fields, load_manifest,
                                                required_sections, sections)
         keep = {k: getattr(self, k, None) for k in (
-            "template", "template_name", "manifest", "identity_fields", "sections", "headings",
-            "required_fill", "assembled", "profile", "_written", "_pdf_v", "dirty")}
+            "template", "template_name", "manifest", "identity_fields", "sections",
+            "_template_headings", "required_fill", "assembled", "profile", "_written", "_pdf_v",
+            "dirty")}
         old_label = str((self.manifest or {}).get("display_name") or self.template_name or "")
         man = load_manifest(name)
         label = str((man or {}).get("display_name") or name)
@@ -8427,6 +8442,7 @@ class WebIntake:
                     slots[f"edu-{i}-{k}"] = (e, k)
         skills = p.get("skills")
         if isinstance(skills, dict):
+            slots["skills"] = (p, "skills")     # the whole block at once (Undo of a skills line)
             for i, k in enumerate(list(skills.keys())):
                 slots[f"skill-{i}"] = (skills, k)
         for gi, e in enumerate((p.get("projects") or []) + (p.get("experience") or [])):
@@ -8455,7 +8471,24 @@ class WebIntake:
         container, key = slots[ref]
         before = _copy.deepcopy(self.profile)
         mark, edits_before = self._fact_mark(), list(self._fact_edits)
-        if ref.startswith("skill-"):
+        if ref == "skills":
+            # The whole Skills block as JSON [[category, items], ...] in page order: what Undo of
+            # one skills line sends, because "one term, one line" may have taken a term off
+            # another line too. (Pairs, not an object: a JSON object's keys get sorted on the way.)
+            try:
+                block = json.loads(text)
+            except ValueError:
+                block = None
+            if isinstance(block, dict):
+                block = list(block.items())
+            block = {str(kv[0]).strip(): str(kv[1]).strip() for kv in block
+                     if isinstance(kv, (list, tuple)) and len(kv) == 2
+                     and str(kv[0]).strip() and str(kv[1]).strip()} if isinstance(block, list) else {}
+            if not block:
+                st = self._state(); st["edit_ok"] = False; st["edit_error"] = "That part of the page cannot be edited."
+                return st
+            self.profile["skills"] = block
+        elif ref.startswith("skill-"):
             # A skills line is "Label: items". Editing the label renames the group.
             label, _, items = text.partition(":")
             if items.strip():
@@ -8487,6 +8520,68 @@ class WebIntake:
             st = self._state(); st["edit_ok"] = False
             st["edit_error"] = "That change would push the resume onto a second page, so it was not kept. Shorten it, or trim something else first."
             return st
+        self._persist()
+        self._note_version("edit")
+        st = self._state(); st["edit_ok"] = True
+        if ref.startswith("skill-") and isinstance(before.get("skills"), dict):
+            st["skills_before"] = [[k, v] for k, v in before["skills"].items()]   # for Undo
+        return st
+
+    # -- section headings, typed over on the page ----------------------------------------- #
+    _HEADING_LIMIT = 60
+
+    def _heading_texts(self) -> dict:
+        """Heading key -> the words it prints now (plain text), for the headings this page's
+        sections print. The template's own, or the person's rename (``heading_overrides``)."""
+        from tailoring.assembler import HEADING_DEFAULTS, heading_key
+        from tailoring.latex_text import unescape_latex
+        secs = list(self.sections or [])
+        keys = [heading_key(sec) for sec in secs]
+        if "interests" not in secs and "extracurricular" in secs:
+            keys.append("additional")          # render_cv's trailing Interests line
+        heads = self.headings
+        return {k: unescape_latex(str(heads.get(k) or HEADING_DEFAULTS[k])).strip()
+                for k in dict.fromkeys(keys) if k in HEADING_DEFAULTS}
+
+    @_locked
+    def edit_heading(self, key: str, text: str):
+        """Rename one section heading on this resume (POST /api/session/heading). Only the
+        heading's words change (the template's own heading macro prints them); the page must stay
+        one page with no new overfull line, else the old heading stays. Empty text gives the
+        template's own heading back. Returns the state plus ``edit_ok`` / ``edit_error``."""
+        from intake.template_manifest import headings as _manifest_headings
+        from tailoring.assembler import HEADING_DEFAULTS
+        from tailoring.latex_text import escape_latex, unescape_latex
+        key = str(key or "").strip()
+        text = " ".join(str(text or "").split())[: self._HEADING_LIMIT]
+
+        def no(msg):
+            st = self._state(); st["edit_ok"] = False; st["edit_error"] = msg
+            return st
+
+        if key not in self._heading_texts():
+            return no("That heading is not on this resume.")
+        before = dict(getattr(self, "heading_overrides", None) or {})
+        own = dict(before)
+        template_own = unescape_latex(str(_manifest_headings(self.manifest or {}).get(key)
+                                          or HEADING_DEFAULTS[key])).strip()
+        if not text or text == template_own:
+            own.pop(key, None)
+        else:
+            own[key] = escape_latex(text)
+        if own == before:
+            st = self._state(); st["edit_ok"] = True
+            return st
+        self.heading_overrides = own
+        self.dirty = True
+        self._assemble()
+        a = self.assembled
+        if (a is None or not a.ok or (a.compile and a.compile.pages and a.compile.pages > 1)
+                or a.attempts > 1):
+            self.heading_overrides = before
+            self._assemble()
+            return no("That heading would push the resume onto a second page, so it was not "
+                      "kept. Use fewer words.")
         self._persist()
         self._note_version("edit")
         st = self._state(); st["edit_ok"] = True
@@ -8668,32 +8763,74 @@ class WebIntake:
         }
 
     def _page_fields(self, pdf_path) -> list:
-        """The names, employers, titles, places and dates on the page, each with its box and the
-        address its edit route takes: ``f:<ref>`` saves through edit_field, ``d:<ref>`` through
-        edit_date. Only what is found on the page is listed (a click needs something to land on)."""
+        """Everything on the page that is not a bullet, each with its box and the address its
+        edit route takes: ``f:<ref>`` saves through edit_field, ``d:<ref>`` through edit_date,
+        ``h:<key>`` through edit_heading. Names, employers, titles, places and dates; the section
+        headings; the contact line's links (the box sits on the word the page prints, "In" or
+        "GitHub", and its text is the full address); the summary, each skills line ("Category:
+        items", both parts typed in the one box) and the Interests line. Only what is found on
+        the page is listed (a click needs something to land on)."""
         from tailoring import livefit as _lf
+        from tailoring.assembler import LINK_LABELS, heading_key, interests_line
         p = self.profile or {}
+        a = self.assembled
+        used = (getattr(a, "profile_used", None) if a is not None else None) or p
         slots, dslots = self._field_slots(), self._date_slots()
+        heads = self._heading_texts()
         groups, meta = [], {}
 
         def val(d, k):
             v = d.get(k) if isinstance(d, dict) else None
             return str(v).strip() if isinstance(v, str) else ""
 
-        def add(group, ref, text, label, kind="field"):
-            table = dslots if kind == "date" else slots
+        def add(group, ref, text, label, kind="field", find=None, **extra):
+            table = dslots if kind == "date" else heads if kind == "heading" else slots
             if text and ref in table:
-                full = ("d:" if kind == "date" else "f:") + ref
-                group.append((full, text))
-                meta[full] = {"ref": full, "kind": kind, "label": label, "text": text}
+                full = {"date": "d:", "heading": "h:"}.get(kind, "f:") + ref
+                group.append((full, find or text))
+                meta[full] = {"ref": full, "kind": kind, "label": label, "text": text, **extra}
 
         ident = p.get("identity") if isinstance(p.get("identity"), dict) else {}
         g = []
         add(g, "id-name", val(ident, "name"), "Name")
         groups.append(g)
-        for k, label in (("address", "Address"), ("city", "City"), ("phone", "Phone"), ("email", "Email")):
-            g = []
+        # the contact line, left to right, its links last as the words the page prints
+        g = []
+        for k, label in (("address", "Address"), ("phone", "Phone"), ("email", "Email")):
             add(g, f"id-{k}", val(ident, k), label)
+        for word, k in LINK_LABELS:
+            add(g, f"id-{k}", val(ident, k), {"linkedin": "LinkedIn", "github": "GitHub"}.get(
+                k, k.title()) + " link", find=word, link=True)
+        groups.append(g)
+        g = []
+        add(g, "id-city", val(ident, "city"), "City")
+        groups.append(g)
+        # the headings, in page order; the summary, skills and interests go with their heading
+        secs = list(self.sections or [])
+        fold = "extracurricular" not in secs
+        hkeys = [heading_key(sec) for sec in secs]
+        if "interests" not in secs and "extracurricular" in secs:
+            hkeys.append("additional")
+        for hk in dict.fromkeys(hkeys):
+            g = []
+            add(g, hk, heads.get(hk, ""), "Heading", "heading")
+            if hk == "summary":
+                add(g, "summary", val(used, "summary"), "Summary", block=True)
+            elif hk == "skills" and isinstance(p.get("skills"), dict):
+                shown = used.get("skills") if isinstance(used.get("skills"), dict) else {}
+                for i, label in enumerate(list(p["skills"].keys())):
+                    items = str(shown.get(label) or "").strip()
+                    if items and str(label).strip():
+                        add(g, f"skill-{i}", f"{str(label).strip()}: {items}",
+                            f"Skills, {str(label).strip()}", block=True)
+            elif hk == "additional":
+                # The box covers the printed line; its text is the person's own Interests. The
+                # hobby words the page folds in from their activities come from those entries,
+                # so saving this line never copies them into the Interests.
+                own = p.get("interests")
+                own = ", ".join(str(x) for x in own) if isinstance(own, list) else str(own or "").strip()
+                add(g, "interests", own, "Interests", block=True,
+                    find=interests_line(used, fold_entries=fold and "interests" in secs))
             groups.append(g)
         for i, e in enumerate(p.get("education") or []):
             g = []
@@ -8724,8 +8861,17 @@ class WebIntake:
             add(g, f"extra-{xi}-title", title, "Activity")
             add(g, f"extra-{xi}", val(it, "date"), f"{title}, date", "date")
             groups.append(g)
-        found = _lf.field_boxes(pdf_path, [g for g in groups if g])
-        return [dict(meta[ref], lines=boxes) for ref, boxes in found.items() if boxes]
+        large = {r for r, m in meta.items() if m["kind"] == "heading"}
+        size: dict = {}
+        found = _lf.field_boxes(pdf_path, [g for g in groups if g], large=large, sizes_out=size)
+        out = []
+        for ref, boxes in found.items():
+            if boxes:
+                f = dict(meta[ref], lines=boxes)
+                if f["kind"] == "heading" and size.get(ref):
+                    f["size_pt"] = size[ref]          # the edit box types at the heading's size
+                out.append(f)
+        return out
 
     def fit(self, ref: str, text: str) -> dict:
         """Would ``text`` fit bullet ``ref`` (POST /api/session/fit)? Read-only and lock-free, so

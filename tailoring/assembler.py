@@ -118,6 +118,20 @@ def _label(key: str, default: str) -> str:
     return str(v).strip() if v and str(v).strip() else default
 
 
+# Each heading's key (what a manifest's "headings" and the person's own rename on the page set)
+# and the words it prints when nobody renamed it. The Interests line prints under "additional".
+HEADING_DEFAULTS = {
+    "summary": "Summary", "education": "Education", "skills": "Skills", "projects": "Projects",
+    "experience": "Experience", "extracurricular": "Extracurricular",
+    "certifications": "Licenses \\& Certifications", "additional": "Additional Information",
+}
+
+
+def heading_key(section: str) -> str:
+    """The heading key a section prints under."""
+    return "additional" if section == "interests" else section
+
+
 # Headings sit exactly where the template puts them: no stretch glue between sections, ever.
 # A short page ends earlier and leaves white space at the bottom (Kofi, 2026-11-06).
 def _heading(title: str) -> str:
@@ -160,6 +174,10 @@ def _bullets(items: list[str], bold: bool = False) -> str:
     return f"\\begin{{itemize}}\n{lines}\n\\end{{itemize}}\n"
 
 
+# The contact line's links print as a word, never the address (the template's choice).
+LINK_LABELS = (("In", "linkedin"), ("GitHub", "github"), ("Website", "website"), ("Blog", "blog"))
+
+
 def _header(profile: dict) -> str:
     ident = profile.get("identity", {})
     name = _esc(ident.get("name", ""))
@@ -175,8 +193,7 @@ def _header(profile: dict) -> str:
     # product) for people who have one instead of (or besides) a blog. LinkedIn shows as the
     # linked word "In", beside "GitHub" ("... | In | GitHub"), the style Kofi confirmed from his
     # own resume (2026-11-10); hyperref colours both blue.
-    for label, key in (("In", "linkedin"), ("GitHub", "github"),
-                       ("Website", "website"), ("Blog", "blog")):
+    for label, key in LINK_LABELS:
         if ident.get(key):
             contact_bits.append(f"\\href{{{_link_url(ident[key])}}}{{{label}}}")
     contact = " | ".join(contact_bits)

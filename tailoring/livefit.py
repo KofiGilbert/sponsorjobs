@@ -883,7 +883,9 @@ def line_boxes(pm: PageMap, span: tuple[int, int] | None, bullet: bool = True) -
     return out
 
 
-def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list[list[float]]]:
+def field_boxes(pdf_path, groups: list[list[tuple[str, str]]],
+                large: set | frozenset = frozenset(),
+                sizes_out: dict | None = None) -> dict[str, list[list[float]]]:
     """Where each short field (a name, an employer, a title, a place, a date) sits on page 1.
 
     ``groups`` is a list of groups; a group is ``[(ref, text), ...]`` whose FIRST item is the
@@ -892,13 +894,18 @@ def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list
     place that repeats down the page ("Creator", "Accra, GH") goes to its own entry. Matching
     is on letters and digits only (linefit._key), as for bullets. Returns ref -> [[x, y, w, h],
     ...] (top-left origin, points), one box per line the field sits on; a field that is not on
-    the page is left out."""
+    the page is left out.
+
+    A ref in ``large`` (a section heading) only matches type clearly larger than the body's, so
+    "Experience" goes to its heading, never to the word inside a bullet above it. ``sizes_out``,
+    when given, receives each found ref's font size in points (its first character's)."""
     import pypdfium2 as pdfium
 
     from .linefit import _key
     from .preview import PDFIUM_LOCK
 
     chars: list[tuple[float, float, float, float]] = []   # loose box per key character
+    sizes: list[float] = []                               # its font size
     key = []
     with PDFIUM_LOCK:
         doc = pdfium.PdfDocument(str(pdf_path))
@@ -915,17 +922,25 @@ def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list
                     continue
                 lb = tp.get_charbox(i, loose=True)
                 box = (b[0], h - lb[3], b[2], h - lb[1])     # x0, top, x1, bottom
+                try:
+                    size = float(pdfium.raw.FPDFText_GetFontSize(tp, i))
+                except Exception:  # noqa: BLE001 - no size: never counts as large
+                    size = 0.0
                 for c in k:
                     key.append(c)
                     chars.append(box)
+                    sizes.append(size)
         finally:
             doc.close()
     text = "".join(key)
     claimed = [False] * len(text)
 
-    def find(want: str, start: int) -> int:
+    body = sorted(sizes)[len(sizes) // 2] if sizes else 0.0
+
+    def find(want: str, start: int, big: bool = False) -> int:
         at = text.find(want, start)
-        while at >= 0 and any(claimed[at:at + len(want)]):
+        while at >= 0 and (any(claimed[at:at + len(want)])
+                           or (big and min(sizes[at:at + len(want)]) < body * 1.15)):
             at = text.find(want, at + 1)
         return at
 
@@ -947,9 +962,10 @@ def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list
             want = _norm_key(value)
             if len(want) < 2:
                 continue
-            at = find(want, base if gi else 0)
+            big = ref in large
+            at = find(want, base if gi else 0, big)
             if at < 0 and gi:
-                at = find(want, 0)
+                at = find(want, 0, big)
             if at < 0:
                 if gi == 0:
                     base = 0
@@ -957,6 +973,8 @@ def field_boxes(pdf_path, groups: list[list[tuple[str, str]]]) -> dict[str, list
             for j in range(at, at + len(want)):
                 claimed[j] = True
             out[ref] = boxes(at, len(want))
+            if sizes_out is not None:
+                sizes_out[ref] = round(sizes[at], 2)
             if gi == 0:
                 base = at
     return out
