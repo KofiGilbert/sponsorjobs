@@ -248,6 +248,13 @@ def test_tag_jobs_publishes_the_us_flag_for_filtering():
     assert jobs[0]["us"] is True and jobs[1]["us"] is False
 
 
+def test_slash_separated_locations_count_as_us_when_any_worksite_is_us():
+    from sourcing.sponsors import looks_us
+    assert looks_us("London, UK / McLean, Virginia") is True
+    assert looks_us("Pune, India / Kalamazoo, Michigan") is True
+    assert looks_us("London / Pune, India") is False
+
+
 def test_an_unreadable_location_loses_the_badge_rather_than_guessing():
     """This module's own rule: a wrong sponsor badge is worse than a missing one."""
     db = _db()
@@ -275,6 +282,17 @@ def test_multi_year_ingest_aggregates_and_tracks_fy_range():
     assert g.h1b_approvals == 10 + 40 + 20 + 80              # summed across years
     assert g.h1b_first_fy == 2021 and g.h1b_last_fy == 2023
     assert "FY2021 to 2023" in g.badges()[0]["detail"]   # dash-free copy (no en-dash range)
+
+
+def test_h1b_ingest_fills_an_unknown_first_year_from_later_dated_rows():
+    db = SponsorDB(":memory:")
+    db.ingest_h1b_rows([{"Employer": "ACME CORP", "Initial Approval": "5",
+                         "Continuing Approval": "2"}])
+    db.ingest_h1b_rows([_row("ACME CORP", 3, 1, fy=2024)])
+
+    rec = db.lookup("Acme")
+    assert rec.h1b_first_fy == 2024
+    assert rec.h1b_last_fy == 2024
 
 
 def test_repeat_h1b_import_is_idempotent_and_new_years_still_add():

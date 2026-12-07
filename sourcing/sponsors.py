@@ -160,7 +160,7 @@ def names_foreign(location: str) -> bool:
 
 
 # Separators between the places of a multi-location posting ("New York, US; Pune, India").
-_PLACE_SPLIT = re.compile(r"\s*(?:;|\||\n)\s*")
+_PLACE_SPLIT = re.compile(r"\s*(?:;|\||\n)\s*|\s+/\s+")
 
 
 def _one_place_us(text: str) -> bool:
@@ -797,7 +797,9 @@ class SponsorDB:
                 "ON CONFLICT(norm_name) DO UPDATE SET "
                 "h1b_approvals=MAX(h1b_approvals, ?) + ?, "
                 "h1b_last_fy=MAX(h1b_last_fy, excluded.h1b_last_fy), "
-                "h1b_first_fy=MIN(h1b_first_fy, excluded.h1b_first_fy), "
+                "h1b_first_fy=CASE WHEN h1b_first_fy=0 THEN excluded.h1b_first_fy "
+                "WHEN excluded.h1b_first_fy=0 THEN h1b_first_fy "
+                "ELSE MIN(h1b_first_fy, excluded.h1b_first_fy) END, "
                 "cap_exempt=MAX(cap_exempt, excluded.cap_exempt)",
                 (norm, a["display"], a["appr"], a["fy_max"], a["fy_min"], a["naics"],
                  a["state"], int(a["cap"]), a["undated"], delta))

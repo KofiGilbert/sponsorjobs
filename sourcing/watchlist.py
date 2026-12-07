@@ -513,11 +513,14 @@ class Watchlist(BoardMixin):
         return n
 
     def prune_source(self, source: str) -> int:
-        """Delete every row from a given feed source. Used to retire Adzuna, whose API only
+        """Delete unprotected rows from a given feed source. Used to retire Adzuna, whose API only
         licensed a ~500-char preview of each posting -- once we stop ingesting it, the existing
-        truncated rows should go too rather than linger for the 21-day stale window. Returns how
-        many were removed."""
-        cur = self._conn.execute("DELETE FROM sourced_job WHERE source=?", (source,))
+        truncated rows should go too rather than linger for the 21-day stale window. Saved,
+        dismissed and tracked rows are never pruned, as in prune_stale. Returns how many were
+        removed."""
+        cur = self._conn.execute(
+            "DELETE FROM sourced_job WHERE source=? "
+            "AND saved=0 AND dismissed=0 AND (stage IS NULL OR stage='')", (source,))
         self._conn.commit()
         return cur.rowcount
 
