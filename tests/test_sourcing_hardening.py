@@ -248,14 +248,16 @@ def test_sponsors_import_ingests_an_h1b_csv(tmp_path, monkeypatch):
     import ui.app as app
     monkeypatch.setattr(app, "_DATA", tmp_path)
     monkeypatch.setattr(app, "_SPONSORS", {})      # fresh cached DB under tmp_path
-    csv_text = "Employer,Initial Approval,Continuing Approval\nAcme Corp,5,2\n"
-    r = app.app.test_client().post(
-        "/api/sponsors/import",
-        data={"file": (BytesIO(csv_text.encode()), "h1b_datahubexport-2023.csv")},
-        content_type="multipart/form-data")
-    j = r.get_json()
-    assert r.status_code == 200 and j.get("ok") and j.get("kind") == "H-1B", j
-    assert app._sponsors().lookup("Acme").h1b_approvals == 7    # 5 + 2 summed and looked up
+    csv_text = ("Fiscal Year,Employer,Initial Approval,Continuing Approval\n"
+                "2023,Acme Corp,5,2\n")
+    for _ in range(2):
+        r = app.app.test_client().post(
+            "/api/sponsors/import",
+            data={"file": (BytesIO(csv_text.encode()), "h1b_datahubexport-2023.csv")},
+            content_type="multipart/form-data")
+        j = r.get_json()
+        assert r.status_code == 200 and j.get("ok") and j.get("kind") == "H-1B", j
+    assert app._sponsors().lookup("Acme").h1b_approvals == 7
 
 
 # ============================ test-gap: refresh isolates one bad feed ============================
