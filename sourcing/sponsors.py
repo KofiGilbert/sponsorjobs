@@ -762,7 +762,7 @@ class SponsorDB:
                 if not norm:
                     continue
                 a = agg.setdefault(norm, {"display": variant.strip().title(), "appr": 0,
-                                          "fy_max": 0, "fy_min": 0, "naics": naics,
+                                          "undated": 0, "fy_max": 0, "fy_min": 0, "naics": naics,
                                           "state": state, "cap": False})
                 a["appr"] += approvals
                 a["fy_max"] = max(a["fy_max"], fy)
@@ -772,8 +772,12 @@ class SponsorDB:
                 if fy:
                     y = years.setdefault((norm, fy), [0, 0, 0, 0])
                     y[0] += ia; y[1] += idn; y[2] += ca; y[3] += cdn
-        # The per-year detail (approvals AND denials) is SET per employer and year, so
-        # re-adding a year never doubles it, unlike the additive total above.
+                else:
+                    a["undated"] += approvals
+        previous = self._stored_year_values(
+            "sponsor_h1b_year", "initial_approvals + continuing_approvals", years, agg)
+        # The per-year detail (approvals AND denials) is SET per employer and year. Apply only
+        # its change to the total, preserving any baseline loaded from an aggregate seed.
         self._conn.executemany(
             "INSERT INTO sponsor_h1b_year(norm_name, fy, initial_approvals, initial_denials, "
             "continuing_approvals, continuing_denials) VALUES(?,?,?,?,?,?) "
@@ -782,35 +786,50 @@ class SponsorDB:
             "continuing_approvals=excluded.continuing_approvals, "
             "continuing_denials=excluded.continuing_denials",
             [(n, fy, *v) for (n, fy), v in years.items()])
+        previous_by_norm = {}
+        for (norm, _fy), value in previous.items():
+            previous_by_norm[norm] = previous_by_norm.get(norm, 0) + value
         for norm, a in agg.items():
+            delta = a["appr"] - a["undated"] - previous_by_norm.get(norm, 0)
             self._conn.execute(
                 "INSERT INTO sponsor_employer(norm_name, display_name, h1b_approvals, "
                 "h1b_last_fy, h1b_first_fy, naics, state, cap_exempt) VALUES(?,?,?,?,?,?,?,?) "
                 "ON CONFLICT(norm_name) DO UPDATE SET "
-                "h1b_approvals=h1b_approvals+excluded.h1b_approvals, "
+                "h1b_approvals=MAX(h1b_approvals, ?) + ?, "
                 "h1b_last_fy=MAX(h1b_last_fy, excluded.h1b_last_fy), "
                 "h1b_first_fy=MIN(h1b_first_fy, excluded.h1b_first_fy), "
                 "cap_exempt=MAX(cap_exempt, excluded.cap_exempt)",
                 (norm, a["display"], a["appr"], a["fy_max"], a["fy_min"], a["naics"],
-                 a["state"], int(a["cap"])))
+                 a["state"], int(a["cap"]), a["undated"], delta))
         self._conn.commit()
         self._invalidate_index()
         return len(agg)
 
-    def _upsert_flag(self, agg: dict, col: str, addvalue: bool = False) -> int:
-        """Merge a per-employer flag/count (perm_certs or e_verify) into existing rows,
-        creating a row for employers not yet seen. `agg`: norm -> {display, val}."""
+    def _stored_year_values(self, table: str, value: str, years: dict, agg: dict) -> dict:
+        """Stored values for the incoming (employer, fiscal year) keys, in bounded queries."""
+        fys = sorted({fy for _norm, fy in years})
+        norms = list(agg)
+        if not fys or not norms:
+            return {}
+        out = {}
+        fy_marks = ",".join("?" * len(fys))
+        for start in range(0, len(norms), 800):
+            chunk = norms[start:start + 800]
+            norm_marks = ",".join("?" * len(chunk))
+            rows = self._conn.execute(
+                f"SELECT norm_name, fy, {value} FROM {table} "
+                f"WHERE fy IN ({fy_marks}) AND norm_name IN ({norm_marks})",
+                (*fys, *chunk))
+            out.update({(r[0], int(r[1])): int(r[2] or 0) for r in rows})
+        return out
+
+    def _upsert_flag(self, agg: dict, col: str) -> int:
+        """Merge a per-employer flag or already-aggregated count without doubling it."""
         for norm, a in agg.items():
-            if addvalue:
-                self._conn.execute(
-                    f"INSERT INTO sponsor_employer(norm_name, display_name, {col}) "
-                    f"VALUES(?,?,?) ON CONFLICT(norm_name) DO UPDATE SET "
-                    f"{col}={col}+excluded.{col}", (norm, a["display"], a["val"]))
-            else:
-                self._conn.execute(
-                    f"INSERT INTO sponsor_employer(norm_name, display_name, {col}) "
-                    f"VALUES(?,?,?) ON CONFLICT(norm_name) DO UPDATE SET "
-                    f"{col}=MAX({col}, excluded.{col})", (norm, a["display"], a["val"]))
+            self._conn.execute(
+                f"INSERT INTO sponsor_employer(norm_name, display_name, {col}) "
+                f"VALUES(?,?,?) ON CONFLICT(norm_name) DO UPDATE SET "
+                f"{col}=MAX({col}, excluded.{col})", (norm, a["display"], a["val"]))
         self._conn.commit()
         self._invalidate_index()
         return len(agg)
@@ -832,12 +851,28 @@ class SponsorDB:
                 norm = normalize_employer(variant)
                 if not norm:
                     continue
-                a = agg.setdefault(norm, {"display": variant.strip().title(), "val": 0})
+                a = agg.setdefault(norm, {"display": variant.strip().title(), "val": 0,
+                                          "undated": 0})
                 a["val"] += 1
                 if fy:
                     years[(norm, fy)] = years.get((norm, fy), 0) + 1
+                else:
+                    a["undated"] += 1
+        previous = self._stored_year_values("sponsor_perm_year", "certs", years, agg)
+        deltas = {norm: 0 for norm in agg}
+        for key, count in years.items():
+            old = previous.get(key, 0)
+            deltas[key[0]] += max(old, count) - old
         self._set_perm_years(years)
-        return self._upsert_flag(agg, "perm_certs", addvalue=True)
+        for norm, a in agg.items():
+            self._conn.execute(
+                "INSERT INTO sponsor_employer(norm_name, display_name, perm_certs) VALUES(?,?,?) "
+                "ON CONFLICT(norm_name) DO UPDATE SET "
+                "perm_certs=MAX(perm_certs, ?) + ?",
+                (norm, a["display"], a["val"], a["undated"], deltas[norm]))
+        self._conn.commit()
+        self._invalidate_index()
+        return len(agg)
 
     def _set_perm_years(self, years: dict) -> None:
         """Per-year PERM counts take the larger value per (employer, fiscal year): a file
@@ -1106,7 +1141,7 @@ class SponsorDB:
                 if norm:
                     a = agg.setdefault(norm, {"display": variant.strip().title(), "val": 0})
                     a["val"] += n
-        return self._upsert_flag(agg, "perm_certs", addvalue=True)
+        return self._upsert_flag(agg, "perm_certs")
 
     def ingest_everify_rows(self, rows) -> int:
         """E-Verify-enrolled employers (STEM-OPT eligible) from ANY official E-Verify
@@ -1128,7 +1163,7 @@ class SponsorDB:
                 norm = normalize_employer(variant)
                 if norm:
                     agg.setdefault(norm, {"display": variant.strip().title(), "val": 1})
-        return self._upsert_flag(agg, "e_verify", addvalue=False)
+        return self._upsert_flag(agg, "e_verify")
 
     def count(self) -> int:
         return self._conn.execute("SELECT COUNT(*) FROM sponsor_employer").fetchone()[0]
@@ -1270,7 +1305,7 @@ class SponsorDB:
 
     def h1b_fys_ingested(self) -> set[int]:
         """The fiscal years already counted into h1b_approvals (meta `h1b_fys_ingested`).
-        Year-by-year ingest is additive, so a caller must skip these or counts double."""
+        Callers can skip these to avoid unnecessary downloads; re-ingesting one is also safe."""
         try:
             return {int(x) for x in json.loads(self.get_meta("h1b_fys_ingested") or "[]")}
         except (ValueError, TypeError):

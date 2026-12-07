@@ -1,6 +1,5 @@
-"""POST /api/sponsors/refresh must be IDEMPOTENT: H-1B ingest sums approvals across
-fiscal years, so re-ingesting an already-counted year doubles the counts. Each click of
-'Update visa data' previously corrupted sponsors.db — this pins the fix.
+"""POST /api/sponsors/refresh skips years already counted, and a forced re-import replaces
+those year rows without changing employer totals.
 """
 
 from __future__ import annotations
@@ -42,9 +41,9 @@ def test_refresh_force_reingests(tmp_path, monkeypatch):
     a = _fresh_app(tmp_path, monkeypatch)
     client = a.app.test_client()
     client.post("/api/sponsors/refresh", json={"fiscal_years": [2023]})
-    client.post("/api/sponsors/refresh", json={"fiscal_years": [2023], "force": True})
-    # force re-ingests the same year -> additive (this is the manual-reset escape hatch).
-    assert a._sponsors().lookup("Google").h1b_approvals == 900
+    r = client.post("/api/sponsors/refresh", json={"fiscal_years": [2023], "force": True}).get_json()
+    assert r["loaded_fys"] == [2023]
+    assert a._sponsors().lookup("Google").h1b_approvals == 450
 
 
 def test_default_refresh_pulls_new_years_and_skips_shipped(tmp_path, monkeypatch):

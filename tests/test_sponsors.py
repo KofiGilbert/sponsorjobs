@@ -277,6 +277,25 @@ def test_multi_year_ingest_aggregates_and_tracks_fy_range():
     assert "FY2021 to 2023" in g.badges()[0]["detail"]   # dash-free copy (no en-dash range)
 
 
+def test_repeat_h1b_import_is_idempotent_and_new_years_still_add():
+    db = SponsorDB(":memory:")
+    fy2023 = [_row("GOOGLE LLC", 5, 2, fy=2023)]
+    db.ingest_h1b_rows(fy2023)
+    db.ingest_h1b_rows(fy2023)
+    assert db.lookup("Google").h1b_approvals == 7
+
+    db.ingest_h1b_rows([_row("GOOGLE LLC", 3, 1, fy=2024)])
+    assert db.lookup("Google").h1b_approvals == 11
+
+
+def test_yearless_h1b_import_does_not_double():
+    db = SponsorDB(":memory:")
+    rows = [{"Employer": "ACME CORP", "Initial Approval": "5", "Continuing Approval": "2"}]
+    db.ingest_h1b_rows(rows)
+    db.ingest_h1b_rows(rows)
+    assert db.lookup("Acme").h1b_approvals == 7
+
+
 def test_perm_ingest_adds_green_card_badge():
     """DOL PERM certified cases -> perm_certs -> a Green-card badge, aggregated onto
     the same employer that already has H-1B history."""
@@ -297,6 +316,22 @@ def test_perm_ingest_adds_green_card_badge():
     assert nc and nc.perm_certs == 1 and nc.h1b_approvals == 0
 
 
+def test_repeat_perm_imports_are_idempotent_and_new_years_still_add():
+    db = SponsorDB(":memory:")
+    rows = [
+        {"EMPLOYER_NAME": "ACME CORP", "CASE_STATUS": "Certified", "DECISION_DATE": "2023-11-02"},
+        {"EMPLOYER_NAME": "ACME CORP", "CASE_STATUS": "Certified", "DECISION_DATE": "2024-11-02"},
+    ]
+    db.ingest_perm_rows(rows)
+    db.ingest_perm_rows(rows)
+    assert db.lookup("Acme").perm_certs == 2
+
+    undated = [{"EMPLOYER_NAME": "UNDATED CO", "CASE_STATUS": "Certified"}]
+    db.ingest_perm_rows(undated)
+    db.ingest_perm_rows(undated)
+    assert db.lookup("Undated Co").perm_certs == 1
+
+
 def test_bundled_perm_counts_ingest():
     """The pre-aggregated bundled green-card list (EMPLOYER_NAME, PERM_CERTS) that ships
     with the app ingests straight into perm_certs."""
@@ -306,7 +341,11 @@ def test_bundled_perm_counts_ingest():
         {"EMPLOYER_NAME": "SOME BUNDLED CO LLC", "PERM_CERTS": "3"},
         {"EMPLOYER_NAME": "IGNORED", "PERM_CERTS": "0"},   # zero -> skipped
     ])
-    assert n == 2
+    n2 = db.ingest_perm_counts([
+        {"EMPLOYER_NAME": "GOOGLE LLC", "PERM_CERTS": "1200"},
+        {"EMPLOYER_NAME": "SOME BUNDLED CO LLC", "PERM_CERTS": "3"},
+    ])
+    assert n == 2 and n2 == 2
     assert db.lookup("Google").perm_certs == 1200
     assert any(b["code"] == "GREEN-CARD" for b in db.lookup("Google").badges())
 
