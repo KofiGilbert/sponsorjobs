@@ -168,8 +168,8 @@ templates load (`packaging/texlive-packages.txt`). It is installed by
   - **pdfTeX** (the pdflatex program) and **fontname**, GPL-2; **kpathsea** (file lookup
     library), LGPL-2.1.
   - **LaTeX** kernel and most macro packages (amsmath, amscls, geometry, graphics,
-    hyperref, listings, microtype, tools, xcolor, etoolbox, the Oberdiek utilities and
-    others), **LaTeX Project Public License 1.3c** or earlier 1.x; **enumitem** and
+    hyperref, listings, microtype, mylatexformat, tools, xcolor, etoolbox, the Oberdiek
+    utilities and others), **LaTeX Project Public License 1.3c** or earlier 1.x; **enumitem** and
     **hyph-utf8**, MIT; **graphics-cfg** and **tex-ini-files**, public domain.
   - Fonts: **Computer Modern** (cm, Knuth's licence), **AMS fonts** (SIL Open Font
     License 1.1), **EC fonts** (free, see the package), **CM-Super** Type 1 fonts (GPL, which

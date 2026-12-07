@@ -57,6 +57,12 @@ uniquecounter
 url
 xcolor
 
+# The fast edit compile (tailoring/livefit.py) precompiles each template's preamble into a
+# format with mylatexformat. Not opened by a normal template build, so the --deps scan above does
+# not list it: keep it when replacing the list. Without it the edit path falls back to the full
+# compile (slower, same result).
+mylatexformat
+
 # Fonts: Computer Modern (cm, amsfonts), the T1 European Modern metrics (ec) and their
 # Type 1 outlines (cm-super), and the font-name map pdflatex consults.
 cm
