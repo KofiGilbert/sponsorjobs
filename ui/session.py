@@ -8845,6 +8845,7 @@ class WebIntake:
                                    "material does not show them: " + ", ".join(avoid) + ".")
                                   if avoid else "")
         why = "same"
+        failed: list[str] = []     # what the last refused draft tripped (for the log and tests)
         for _ in range(self._LINE_TRIES):
             try:
                 if kind == "shorten":
@@ -8868,6 +8869,7 @@ class WebIntake:
                         + tacked_on_terms(src, cand) + (["padding"] if is_padded(src, cand) else []))
             if bad:
                 why = "fact"
+                failed = [str(x) for x in bad][:6]
                 continue
             fc = self.fit(ref, cand)
             if not fc.get("fits") or (kind == "shorten" and len(cand) >= len(src)):
@@ -8884,7 +8886,7 @@ class WebIntake:
                         "fact": "Could not reword it without changing a fact. Try Edit.",
                         "long": "Could not reword it to fit. Try Edit."},
         }[kind][why]
-        return {"ok": False, "error": msg, "fits": bool(f["fits"]),
+        return {"ok": False, "error": msg, "failed": failed, "fits": bool(f["fits"]),
                 "lines": f.get("lines"), "max_lines": f.get("max_lines")}
 
     # Hide and move change the page itself.
