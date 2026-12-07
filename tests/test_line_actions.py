@@ -197,6 +197,24 @@ def test_rewrite_that_invents_is_refused(A, template_source, fake_llm):
 
 
 @requires_latex
+def test_rewrite_never_brings_in_a_job_domain_the_profile_never_mentions(A, template_source, fake_llm):
+    """Live 12-07 on a Walmart sourcing job: a banking line came back as "sourcing
+    recommendations ... supplier strategy". The job's unmet terms ("Strategic sourcing",
+    "Supplier relationship management") name a domain the person never worked in, so a
+    proposal that says "sourcing" or "supplier" is refused, while a word the profile does use
+    elsewhere is not blocked by this check."""
+    llm = _Reworder(fake_llm, out=lambda t: t.rstrip(".") + ", shaping supplier strategy.")
+    s = _built(A, template_source, llm)
+    b = next(x for x in s.layout()["bullets"] if "120 stores" in x["text"])
+    s.coverage_dict = lambda: {"missing": ["Strategic sourcing", "Supplier relationship management"],
+                               "missing_supported": [], "present": []}
+    assert s._unbacked_job_words(b["text"], "Cut sourcing costs for 120 stores") == ["sourcing"]
+    assert s._unbacked_job_words(b["text"], b["text"]) == []
+    r = s.rewrite_line(b["ref"])
+    assert r["ok"] is False and "fact" in r["error"]
+
+
+@requires_latex
 def test_rewrite_that_will_not_fit_is_refused(A, template_source, fake_llm):
     s0 = _built(A, template_source, fake_llm)
     chk = s0._livefit_checker()

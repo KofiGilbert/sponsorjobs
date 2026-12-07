@@ -8777,6 +8777,31 @@ class WebIntake:
         terms = list(cov.get("missing_supported") or []) + list(cov.get("present") or [])
         return [t for t in dict.fromkeys(terms) if term_present(t, grounding)][:6]
 
+    def _unbacked_job_words(self, src: str, cand: str) -> list[str]:
+        """Words of the job's unmet terms that a proposal brings in although the person's
+        whole profile never mentions them: "Supplier relationship management" is unmet, the
+        profile has no "supplier" anywhere, so a rewrite saying "supplier strategy" claims a
+        domain the person never worked in (live on a Walmart sourcing job, 12-07). A word the
+        profile does use somewhere ("management") is left to the per-role skill check."""
+        from tailoring.keywords import _grounded, profile_text
+        try:
+            cov = self.coverage_dict()
+        except Exception:      # noqa: BLE001 - no coverage, nothing to compare against
+            return []
+        supported = {str(t).lower() for t in cov.get("missing_supported") or []}
+        unmet = [t for t in cov.get("missing") or [] if str(t).lower() not in supported]
+        if not unmet:
+            return []
+        whole = profile_text(self.profile or {}) + "\n" + src
+        out: list[str] = []
+        for term in unmet:
+            for w in re.findall(r"[A-Za-z][A-Za-z-]{3,}", str(term)):
+                if w.lower() in {x.lower() for x in out}:
+                    continue
+                if _grounded(w, cand) and not _grounded(w, whole):
+                    out.append(w)
+        return out
+
     def _propose_line(self, kind: str, ref: str, text: str = "") -> dict:
         from tailoring import livefit as _lf
         from tailoring.fact_gate import figures, gate_rewrite
@@ -8829,7 +8854,7 @@ class WebIntake:
                 why = "same"
                 target = max(24, int(target * 0.9)) if kind == "shorten" else target
                 continue
-            bad = list(gate_rewrite(src, cand, known=known))
+            bad = list(gate_rewrite(src, cand, known=known)) + self._unbacked_job_words(src, cand)
             if kind == "shorten":
                 bad += sorted(figures(src) - figures(cand))        # a number is never cut
             else:
