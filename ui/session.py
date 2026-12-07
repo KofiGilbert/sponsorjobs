@@ -3741,7 +3741,7 @@ class WebIntake:
             return
         label = ""
         if kind == "template":
-            label = "Template: " + str((self.manifest or {}).get("display_name") or self.template_name or "")
+            label = str((self.manifest or {}).get("display_name") or self.template_name or "")
         try:
             self._versions, self._version_cur = _V.note(
                 self._versions, self._version_cur, kind, snap, sections=self.sections,
