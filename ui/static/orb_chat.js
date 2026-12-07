@@ -180,7 +180,7 @@
     head.hidden = compact; form.hidden = compact; line.hidden = !compact;
     const room = data.place && data.place.room;
     if (room && room.h > 0) panel.style.setProperty("--oc-room", Math.round(room.h) + "px");
-    $("#ocName").textContent = L("name", "Assistant");
+    $("#ocName").textContent = L("name", "Maud");
     const sub = $("#ocSub");
     sub.textContent = c.title || ""; sub.hidden = !c.title;
     for (const id of ["#ocClose", "#ocLineClose"]) { $(id).setAttribute("aria-label", L("close", "Close")); $(id).title = L("close", "Close"); }
@@ -190,7 +190,7 @@
     // words the app page hands over to start from (the editor's "Write a new line"): put in the
     // box once, never over what the person is typing
     if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
-    panel.setAttribute("aria-label", L("name", "Assistant"));
+    panel.setAttribute("aria-label", L("name", "Maud"));
     fitHeight(compact);
     if (compact) { list.hidden = true; chipsBox.hidden = true; lineT.textContent = latestLine(c); msgKey = ""; statusKey = ""; chipKey = ""; }
     else { drawList(c); drawChips(c); }

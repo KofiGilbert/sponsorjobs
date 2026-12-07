@@ -204,7 +204,7 @@ function e(tag, cls, kids, extra) {
     msgs: [{ k: "m1", role: "user", text: "Make it shorter", btns: [] },
            { k: "m2", role: "agent", text: "Done. Your resume is one page.", btns: [{ i: 0, label: "Apply", primary: true }] }],
     chips: [{ id: "pause", label: "Pause" }, { id: "why", label: "Why did you skip that?" }], busy: false,
-    labels: { name: "Assistant", close: "Close", ask: "Ask anything", send: "Send" } }, over || {});
+    labels: { name: "Maud", close: "Close", ask: "Ask anything", send: "Send" } }, over || {});
   const base0 = { state: "idle", labels: {}, place: { side: "right", vert: "up" } };
   await push(Object.assign({}, base0, { chat: { open: false } }));
   await events();

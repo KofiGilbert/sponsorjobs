@@ -132,7 +132,7 @@ def test_a_build_and_edits_make_two_versions(A, template_source, fake_llm):
     assert vs["ok"] is True
     assert [v["kind"] for v in vs["versions"]] == ["edit", "orb"]
     assert vs["versions"][0]["current"] is True and vs["versions"][0]["lines_changed"] == 2
-    assert vs["versions"][1]["label"] == "Tailored by the Orb"
+    assert vs["versions"][1]["label"] == "Tailored by Maud"
     assert s._version_cur == vs["versions"][0]["id"]
 
 

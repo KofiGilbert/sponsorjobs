@@ -30,7 +30,7 @@ import time
 
 CAP = 10                        # entries kept for one resume (the main resume always stays)
 KINDS = ("orb", "base", "edit", "template")
-LABELS = {"orb": "Tailored by the Orb", "base": "Your main resume", "edit": "Your edits",
+LABELS = {"orb": "Tailored by Maud", "base": "Your main resume", "edit": "Your edits",
           "template": "New template"}
 # The page's text outside the bullets that a change can touch (a skill added, a title chosen).
 _OTHER_KEYS = ("identity", "summary", "skills", "education", "interests", "certifications")

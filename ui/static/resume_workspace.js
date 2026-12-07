@@ -147,7 +147,7 @@
   const buildInfo = () => (B().buildInfo && B().buildInfo()) || {};
   function paintBuild() {
     const info = buildInfo();
-    $("#rwRole").textContent = info.role || (info.agent ? T("agent.kicker", "Assistant") : T("ws.newResume", "New resume"));
+    $("#rwRole").textContent = info.role || (info.agent ? T("agent.kicker", "Maud") : T("ws.newResume", "New resume"));
     $("#rwCo").textContent = info.company || ""; $("#rwCo").hidden = !info.company;
     paintRibbon();
     paintPanel();
@@ -579,7 +579,7 @@
   /* ------------------------------------------------------------------ versions */
   function vName(v) {
     if (!v) return "";
-    if (v.kind === "orb") return T("ws.vOrb", "Tailored by the Orb");
+    if (v.kind === "orb") return T("ws.vOrb", "Tailored by Maud");
     if (v.kind === "base") return T("ws.vBase", "Your original resume");
     if (v.kind === "template") return v.label ? fmt(T("ws.vTemplate", "Template: {name}"), { name: v.label }) : T("ws.vTemplateNew", "New template");
     return T("ws.vEdits", "Your edits");
@@ -1322,7 +1322,7 @@
           + `<span class="rw-secitem-h">${esc(it.label)}</span>`
           + (it.reason ? `<span class="rw-secitem-s" id="rwSecWhy-${esc(it.key)}">${esc(it.reason)}`
             + (it.templates.length ? ` ${esc(fmt(T("ws.templatesThatDo", "Templates that do: {list}."), { list: it.templates.join(", ") }))}` : "") + `</span>`
-            : `<span class="rw-secitem-s">${esc(T("ws.tellOrb", "Tell the Orb what to put in it."))}</span>`)
+            : `<span class="rw-secitem-s">${esc(T("ws.tellOrb", "Tell Maud what to put in it."))}</span>`)
           + `</span></button>`).join("")
         : `<p class="rw-empty">${esc(T("ws.allSections", "Every section this template has is on your resume."))}</p>`));
   }
@@ -1341,7 +1341,7 @@
         + `</div>` : "")
       + `<button type="button" class="rw-secitem" data-addline="orb">${ICON.spark}<span class="rw-secitem-t">`
       + `<span class="rw-secitem-h">${esc(T("ws.writeLine", "Write a new line"))}</span>`
-      + `<span class="rw-secitem-s">${esc(T("ws.tellOrbLine", "Tell the Orb what it should say."))}</span></span></button>`
+      + `<span class="rw-secitem-s">${esc(T("ws.tellOrbLine", "Tell Maud what it should say."))}</span></span></button>`
       + (add.disabled ? `<p class="rw-menu-note">${ICON.warn}<span>${esc(add.reason)}</span></p>` : ""));
   }
 

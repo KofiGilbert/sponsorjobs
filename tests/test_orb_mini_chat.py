@@ -120,7 +120,7 @@ def test_shortcut_and_clicks_beside_it_in_the_shell():
 
 def test_hide_the_assistant_and_every_new_string_in_every_language():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
-    assert en["orb.off"] == "Hide the assistant" and en["orb.reset"] == "Put back in the corner"
+    assert en["orb.off"] == "Hide Maud" and en["orb.reset"] == "Put back in the corner"
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
     assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
                     "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar"}

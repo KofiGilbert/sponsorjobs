@@ -5786,13 +5786,13 @@
     const view = $("#view-builder");
     view.classList.toggle("agent-mode", on);
     const kicker = view.querySelector(".builder-kicker");
-    if (kicker) kicker.textContent = on ? agentT("agent.kicker", "Assistant") : BUILDER_WORDS.kicker;
+    if (kicker) kicker.textContent = on ? agentT("agent.kicker", "Maud") : BUILDER_WORDS.kicker;
     $("#builderRole").textContent = on ? "" : agentT("agent.newResume", "New Resume");
     $("#steps").hidden = on;
     $("#builderTpl").hidden = true;
     const sub = view.querySelector(".chat-head-sub");
     // Agent off, the assistant tailors one job at a time: no searches or batch runs to offer.
-    if (sub) sub.textContent = on ? (APPLY_AGENT ? agentT("agent.sub", "Your assistant. Ask for a search, a resume, or an update.")
+    if (sub) sub.textContent = on ? (APPLY_AGENT ? agentT("agent.sub", "Ask Maud for a search, a resume, or an update.")
                                                  : agentT("agent.subA", "Paste a job and I will tailor your resume for it."))
                                   : BUILDER_WORDS.sub;
     composerInput.placeholder = on ? (APPLY_AGENT ? agentT("agent.placeholder", "Ask for a search, a resume, or an update.")
@@ -17851,9 +17851,9 @@
     return r.json();
   }
   function orbLabels() {
-    return { assistant: OT("orb.name", "Assistant"), waiting: OT("orb.waitingN", "{n} things wait on you"),
+    return { assistant: OT("orb.name", "Maud"), waiting: OT("orb.waitingN", "{n} things wait on you"),
              mute: OT("orb.mute", "Mute sounds"), unmute: OT("orb.unmute", "Turn sounds on"),
-             off: OT("orb.off", "Hide the assistant"), reset: OT("orb.reset", "Put back in the corner") };
+             off: OT("orb.off", "Hide Maud"), reset: OT("orb.reset", "Put back in the corner") };
   }
   function orbAutofillBar() {
     const bar = $("#bbFill");
@@ -18315,7 +18315,7 @@
       } else if (d.kind === "menu") {
         if (d.id === "off") {
           orbSettings({ enabled: false, from: "orb" });
-          toast(OT("orb.offToast", "Assistant hidden. Bring it back in Settings, Appearance."));
+          toast(OT("orb.offToast", "Maud is hidden. Bring Maud back in Settings, Appearance."));
         } else orbSettings({ muted: d.id === "mute", from: "orb" });
       } else if (d.kind === "moved" || d.kind === "reset") {
         orbApi("/api/orb/event", { kind: d.kind }).catch(() => {});
@@ -18381,7 +18381,7 @@
     return {
       open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
-      labels: { name: OT("orb.name", "Assistant"),
+      labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
     };
