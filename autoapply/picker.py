@@ -70,11 +70,11 @@ def req_key(company: str, title: str, source_id: str) -> str:
     different openings never merge."""
     tail = str(source_id or "").rsplit(":", 1)[-1]
     m = _REQ.findall(tail)
-    words = [w for w in _TOKEN.findall((company or "").lower()) if w not in _LEGAL]
+    company_k = " ".join(w for w in _TOKEN.findall((company or "").lower()) if w not in _LEGAL)
     title_k = " ".join(_TOKEN.findall((title or "").lower()))
-    if not (m and words and title_k):
+    if not (m and company_k and title_k):
         return ""
-    return f"req:{words[0]}::{title_k}::{m[-1]}"
+    return f"req:{company_k}::{title_k}::{m[-1]}"
 
 
 def _record_keys(rec: dict) -> list[str]:
@@ -396,7 +396,6 @@ def rank(rows: list[dict], *, records: list[dict], score_fn, count: int, min_fit
         keys = _job_keys(j, loose=False)
         if any(k in run_keys for k in keys):
             continue
-        run_keys.update(keys)
         try:
             pct = score_fn(j)
         except Exception:   # noqa: BLE001 - one unreadable posting never stops the list
@@ -408,6 +407,7 @@ def rank(rows: list[dict], *, records: list[dict], score_fn, count: int, min_fit
         if pct is None:
             unscored += 1
             continue
+        run_keys.update(keys)
         j["fit"] = int(pct)
         if pct < min_fit:
             below += 1

@@ -54,8 +54,22 @@ def url_key(url: str) -> str:
     return urlunsplit(("https", host, path, urlencode(query), ""))
 
 
-_TRAILING_LOCATION = re.compile(
-    r"\s*[\(\[（]\s*(remote|hybrid|on-?site|[a-z .,'-]+)\s*[\)\]）]\s*$", re.I)
+_TRAILING_BRACKET = re.compile(
+    r"\s*[\(\[（]\s*([a-z .,'-]+?)\s*[\)\]）]\s*$", re.I)
+_WORK_MODE = re.compile(r"remote|hybrid|on[- ]?site", re.I)
+
+
+def _without_trailing_place(title: str) -> str:
+    match = _TRAILING_BRACKET.search(title)
+    if not match:
+        return title
+    place = match.group(1).strip()
+    from .sponsors import looks_us, names_foreign
+    if _WORK_MODE.fullmatch(place) or looks_us(place) or names_foreign(place):
+        return title[:match.start()]
+    return title
+
+
 _SEPARATORS = re.compile(r"\s*(?:;|\||·|/|\bor\b)\s*", re.I)
 
 
@@ -71,7 +85,7 @@ def role_key(company: str, title: str, location: str = "") -> str:
     those inconsistently. Locations split on ";", "|", "·", "/" and "or", never on a
     comma, and are sorted so a board reordering its city list is still one posting.
     """
-    company_k, title_k = _fold(company), _fold(_TRAILING_LOCATION.sub("", str(title or "")))
+    company_k, title_k = _fold(company), _fold(_without_trailing_place(str(title or "")))
     if not (company_k and title_k):
         return ""
     places = sorted({_fold(p) for p in _SEPARATORS.split(str(location or "")) if _fold(p)})

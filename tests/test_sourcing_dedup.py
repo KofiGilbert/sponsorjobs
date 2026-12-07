@@ -25,6 +25,16 @@ def test_role_key_ignores_trailing_location_tags_and_city_order():
     assert role_key("", "Engineer") == ""
 
 
+def test_role_key_keeps_role_words_but_strips_real_places_and_work_modes():
+    assert role_key("Acme", "Software Engineer (Backend)", "Remote") != \
+        role_key("Acme", "Software Engineer (Frontend)", "Remote")
+    assert role_key("Acme", "Software Engineer (Backend)", "Remote") != \
+        role_key("Acme", "Software Engineer", "Remote")
+    for place in ("Remote", "Hybrid", "On-site", "Austin, TX", "London, UK"):
+        assert role_key("Acme", f"Software Engineer ({place})", "Remote") == \
+            role_key("Acme", "Software Engineer", "Remote")
+
+
 def _job(sid, company, title, url, location="Remote"):
     return {"source_id": sid, "source": sid.split(":")[0], "company": company, "title": title,
             "location": location, "remote": "remote", "url": url, "jd_text": "x", "posted_at": ""}

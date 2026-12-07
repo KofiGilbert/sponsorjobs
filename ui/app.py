@@ -20780,7 +20780,7 @@ def _aa_server_board(board: list[dict], filters: dict, titles: list[str]) -> lis
 
 _AA_SERVER_BOARD: dict = {}
 _AA_CAND_CACHE: dict = {}
-_AA_FIT_CACHE: dict = {}         # (db, profile, source_id) -> fit | None, so a role is scored once
+_AA_FIT_CACHE: dict = {}         # (db, profile, source_id, JD hash) -> fit | None
 _AA_FIT_MAX = 60000
 _AA_SHARDS: "OrderedDict[Path, tuple]" = OrderedDict()   # JD shards on disk, parsed (LRU)
 # A parsed shard is ~6 MB of text and a fit is scored once then cached (_AA_FIT_CACHE), so a few
@@ -20832,6 +20832,13 @@ def _aa_jd_on_disk(sid: str) -> str | None:
     return html_to_text(jd).strip() if jd else None
 
 
+def _aa_fit_cache_key(job: dict, sig: str) -> tuple:
+    import hashlib
+    jd = str(job.get("jd_text") or "")
+    digest = hashlib.sha256(jd.encode("utf-8")).hexdigest()
+    return (str(DB_PATH), sig, str(job.get("source_id") or ""), digest)
+
+
 def _aa_scorer(rows: list[dict], *, deadline: float | None = None, network: bool = False):
     """The fit scorer the picker calls (autoapply.picker.rank): a role scored before (for this
     profile) answers from memory; one whose description is on this machine (on the row, in the
@@ -20843,7 +20850,7 @@ def _aa_scorer(rows: list[dict], *, deadline: float | None = None, network: bool
     feed = _feed_serving()
     need = [str(j.get("source_id") or "") for j in rows[:POOL * 2]
             if j.get("source_id") and not (j.get("jd_text") or "").strip()
-            and (str(DB_PATH), sig, str(j.get("source_id"))) not in _AA_FIT_CACHE]
+            and _aa_fit_cache_key(j, sig) not in _AA_FIT_CACHE]
     local: dict = {}
     if need:
         w = _watchlist()
@@ -20856,8 +20863,8 @@ def _aa_scorer(rows: list[dict], *, deadline: float | None = None, network: bool
 
     def score(job: dict):
         sid = str(job.get("source_id") or "")
-        key = (str(DB_PATH), sig, sid)
-        if sid and key in _AA_FIT_CACHE:
+        key = _aa_fit_cache_key(job, sig)
+        if sid and (job.get("jd_text") or "").strip() and key in _AA_FIT_CACHE:
             return _AA_FIT_CACHE[key]
         if deadline is not None and time.monotonic() > deadline:
             return PENDING
@@ -20867,6 +20874,9 @@ def _aa_scorer(rows: list[dict], *, deadline: float | None = None, network: bool
                 job["jd_text"] = jd
             elif feed and not network:
                 return PENDING
+        key = _aa_fit_cache_key(job, sig)
+        if sid and key in _AA_FIT_CACHE:
+            return _AA_FIT_CACHE[key]
         pct = _aa_fit(job)
         if sid:
             if len(_AA_FIT_CACHE) > _AA_FIT_MAX:
