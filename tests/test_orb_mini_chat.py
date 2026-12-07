@@ -56,7 +56,7 @@ def test_it_never_opens_by_itself():
     # MINI.open turns true in one place, and only the person's click or keys reach it
     assert len(re.findall(r"MINI\.open\s*=\s*true", APP)) == 1 and "MINI.open = true" in _fn(APP, "miniOpen")
     callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
-    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild")}
+    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild", "miniAnswer")}
     defn = APP.index("function miniOpen(")
     for at in callers:
         if at == defn + len("function "):

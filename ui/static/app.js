@@ -208,6 +208,7 @@
     else ws.build();
     if (o && o.chat) miniForBuild();
   }
+  const curViewName = () => ((document.querySelector(".view.is-active") || {}).id || "").replace("view-", "");
   // where the resume page was opened from, for its Back
   let WS_FROM = "";
   function noteWsFrom() {
@@ -228,6 +229,7 @@
     // page asked for is seen (ui/static/apply_mode.js)
     if (window.Panel && Panel.viewShown) Panel.viewShown(name);
     if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
+    if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
@@ -3203,6 +3205,7 @@
       <div class="fd-jd" id="fdJd"><span class="muted">Loading the full description…</span></div>
       <div class="fd-company" id="fdCompany"></div>`;
     det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
+    bgJobBtns();
     det.querySelectorAll("[data-fd-open]").forEach(b => b.addEventListener("click", async e => {
       const sid = e.currentTarget.dataset.fdOpen;
       if (!(await openJobWorkspace(sid))) tailorJob(sid);
@@ -4067,11 +4070,17 @@
   // first job's header over the second's, and the first's "build it for me" built the other.
   let START_GEN = 0;
   async function tailorJob(sid) {
+    // the job being written in the background: its button follows the build (Answer, Open)
+    if (BG_BUILD && BG_BUILD.job === String(sid)) { bgJobAct(); return; }
     const gen = ++START_GEN;
     resetBuilder();
-    showBuild({ fresh: true, chat: true });
+    // (2026-12-07, the owner) Tailor & apply keeps the person on the page they clicked it on (the
+    // job board): Maud writes in the corner, the bubble over Maud says each step and any question,
+    // and the resume page opens when the resume is done. Without Maud the building page shows it.
+    if (ORB.on && curViewName() !== "resume") bgStart(sid);
+    else showBuild({ fresh: true, chat: true });
     $("#jdGate").hidden = true;
-    const wk = working("Loading the role…");
+    const wk = working(OT("orb.bg.loading", "Reading the job..."));
     try {
       const st = await api("/api/session/start_job", { source_id: sid });
       wk.remove();
@@ -4082,9 +4091,10 @@
       wk.remove();
       // No description saved and none readable from its link: ask for the text (never tailor
       // a role from its title alone).
-      if (gen === START_GEN && e.data && e.data.need_text) { askForJdText(e.message, e.data); return; }
+      if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
       // A closed posting is never tailored: the engine checked it first (free, no AI).
       const msg = e.data && e.data.closed ? I18N.t("job.closedNothingSpent", "This job is closed. Nothing was spent.") : e.message;
+      if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(msg, null, 8000); return; }
       if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(msg)}</span>`);
     }
   }
@@ -5002,9 +5012,16 @@
     // (2026-12-07) The resume workspace (ui/static/resume_workspace.js): a finished tailoring lands
     // on the clean real page ("Ready to send") instead of opening the side panel. An engine without
     // the page layout route keeps today's panel exactly.
-    const wsTake = !!(st && window.SJWorkspace && SJWorkspace.takesOver(st, AGENT.on));
+    let wsTake = !!(st && window.SJWorkspace && SJWorkspace.takesOver(st, AGENT.on));
+    // Built while the person stayed on the page they clicked Tailor on: the resume page opens if
+    // they are still there; if they moved on, Maud's bubble says it is ready, with Open.
+    let bgHold = false;
+    if (BG_BUILD && st && st.pdf && (st.phase === "review" || st.phase === "done")) {
+      if (wsTake && bgStillThere()) bgEnd();
+      else { bgHold = true; wsTake = false; bgReady(st); }
+    }
     if (st && st.pdf && window.Panel) {
-      if (wsTake && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
+      if ((wsTake || bgHold) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
       else Panel.noteBuild(st.pdf);
     }
     if (!st) return;
@@ -5356,6 +5373,7 @@
 
   /* ---------------------------------------------------------------- flow control */
   function resetBuilder() {
+    bgEnd();
     WS_LAST = null;                // a new chat has no page yet (showBuild shows its building state)
     chat.innerHTML = ""; setStep("details"); setCoverage(0);
     $("#coverage").hidden = true; $("#editToggle").hidden = true;
@@ -6023,10 +6041,13 @@
   /* ONE upload button, any document (CV, transcript, or certificate). Local
      extraction + OCR; the server reads it and figures out what it is. */
   $("#uploadBtn").addEventListener("click", () => $("#uploadFile").click());
-  $("#uploadFile").addEventListener("change", async (e) => {
+  $("#uploadFile").addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";                 // allow re-uploading the same file
-    if (!file) return;
+    if (file) uploadDoc(file);
+  });
+  // (2026-12-07) Maud's small chat has the same upload: its file arrives here and goes the same way
+  async function uploadDoc(file) {
     bubble("user", "📄 " + esc(file.name));
     const form = new FormData();
     form.append("file", file);
@@ -6036,7 +6057,21 @@
       if (!res.ok) { bubble("agent", esc(st.error || "Couldn't read that file.")); return; }
       applyState(st);
     }, "Reading your document…");
-  });
+  }
+  // a file from Maud's chat: {name, type, data (a data: URL)} or why it could not come
+  function miniUpload(d) {
+    const name = String(d.name || "file").slice(0, 200);
+    if (d.tooBig) { toast(OT("orbChat.tooBig", "That file is over 25 MB. Try a smaller copy.").replace("{name}", name), null, 8000); return; }
+    const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(String(d.data || ""));
+    if (d.failed || !m) { toast(OT("orbChat.readFail", "Couldn't read that file."), null, 8000); return; }
+    let bytes;
+    try {
+      const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
+      bytes = new Uint8Array(raw.length);
+      for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    } catch { toast(OT("orbChat.readFail", "Couldn't read that file."), null, 8000); return; }
+    uploadDoc(new File([bytes], name, { type: String(d.type || m[1] || "") }));
+  }
 
   // Accept & Save, the same from the builder or from the pane over any other page (Kofi, test
   // build 13: clicked on Home, nothing visibly changed). "Saving…" while it runs; then a toast
@@ -6102,7 +6137,7 @@
   const CHAT_PANEL = document.querySelector("#view-builder .chat-panel");
   const CHAT_HOME = CHAT_PANEL ? CHAT_PANEL.parentNode : null;
   // the building page's one line follows the chat (a step of the build, a question, an error)
-  new MutationObserver(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); })
+  new MutationObserver(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); bgPaint(); })
     .observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
   window.SJWsBridge = {
     api, toast, showView, showBuild,
@@ -18084,7 +18119,8 @@
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");
-    if (!box || !n) return;
+    if (!box || !n || BG_BUILD) return;
+    delete box.dataset.bg;
     box.textContent = "";
     const text = el("span", "bb-fill-text is-one");
     text.textContent = n.text;
@@ -18110,6 +18146,134 @@
     clearTimeout(ORB.nudgeTimer);
     ORB.nudgeTimer = setTimeout(() => { orbHideMsg(); orbPush(); }, 45000);
   }
+  // ---- a resume being written while the person stays where they are (2026-12-07, the owner:
+  // "why not stay on the job board where I clicked tailor, till the resume is tailored, and just
+  // use the bubble updates on top of her head"). The bubble over Maud is the build's one line:
+  //   writing   the step it is on ("Matching your experience to the job..."), no buttons
+  //   question  the question's first line and Answer, which opens the small chat at it (a soft
+  //             chime and a look once per new question; never opens the chat by itself)
+  //   ready     "Your resume for <company> is ready." with Open (only when they moved on; still on
+  //             the page they started from, the resume page simply opens)
+  // The bubble steps aside while the small chat is open (the chat shows the same words) and while
+  // the resume page itself is on screen (its own line says it).
+  var BG_BUILD = null;
+  function bgStart(job) {
+    orbHideMsg();
+    BG_BUILD = { from: curViewName() || "jobs", job: String(job || ""), ready: null, askKey: "", key: "" };
+    bgPaint();
+  }
+  function bgEnd() {
+    if (!BG_BUILD) return;
+    BG_BUILD = null;
+    bgJobBtns();
+    const box = $("#orbMsg");
+    if (box && box.dataset.bg) { box.hidden = true; box.textContent = ""; delete box.dataset.bg; }
+    if (typeof orbPush === "function") orbPush();
+  }
+  // still on the page Tailor was pressed on, with nothing over it
+  function bgStillThere() {
+    if (!BG_BUILD || curViewName() !== BG_BUILD.from) return false;
+    if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return false;
+    return !(window.Panel && Panel.applyOn && Panel.applyOn());
+  }
+  function bgReady(st) {
+    if (!BG_BUILD || BG_BUILD.ready) return;
+    BG_BUILD.ready = { sid: st.session_id || "", company: orbShortCompany(st.company || "") };
+    orbCelebrate();
+    bgPaint();
+  }
+  function bgPaint() {
+    if (!BG_BUILD) return;
+    const box = $("#orbMsg");
+    if (!box) return;
+    const info = (window.SJWsBridge && SJWsBridge.buildInfo) ? SJWsBridge.buildInfo() : {};
+    BG_BUILD.state = BG_BUILD.ready ? "ready" : (info.busy || !info.ask) ? "busy" : "ask";
+    bgJobBtns();
+    const onPage = curViewName() === "resume";
+    if (!ORB.on || onPage || (MINI && MINI.open)) {
+      if (box.dataset.bg && !box.hidden) { box.hidden = true; box.textContent = ""; BG_BUILD.key = ""; }
+      return;
+    }
+    let text = "", btn = null, spin = false;
+    if (BG_BUILD.ready) {
+      const co = BG_BUILD.ready.company;
+      text = co ? OT("orb.bg.readyAt", "Your resume for {co} is ready.").replace("{co}", co) : OT("orb.bg.ready", "Your resume is ready.");
+      btn = { label: OT("orb.bg.open", "Open"), run: () => bgJobAct() };
+    } else if (info.busy) {
+      text = info.line || OT("orb.bg.loading", "Reading the job..."); spin = true;
+    } else if (info.ask) {
+      // the question itself, not the greeting before it
+      const q = bgQuestion() || info.ask;
+      text = q.length > 160 ? q.slice(0, 159).replace(/\s+\S*$/, "") + "…" : q;
+      btn = { label: OT("orb.bg.answer", "Answer"), run: () => miniAnswer() };
+    } else {
+      text = OT("orb.bg.loading", "Reading the job...");
+      spin = true;
+    }
+    const key = [text, btn ? btn.label : "", spin ? 1 : 0, BG_BUILD.ready ? 1 : 0].join("|");
+    if (key === BG_BUILD.key && !box.hidden) return;
+    BG_BUILD.key = key;
+    orbHideMsgOnly(box);
+    box.dataset.bg = "1";
+    const t = el("span", "bb-fill-text is-one");
+    if (spin) t.appendChild(el("span", "act-spin"));       // inline, before the step's words
+    t.appendChild(document.createTextNode(text));
+    box.appendChild(t);
+    if (btn) {
+      const b = el("button", "btn btn-sm btn-primary");
+      b.type = "button"; b.textContent = btn.label;
+      b.addEventListener("click", btn.run);
+      box.appendChild(b);
+    }
+    if (BG_BUILD.ready) {
+      const later = el("button", "btn btn-sm btn-ghost");
+      later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
+      later.addEventListener("click", () => bgEnd());
+      box.appendChild(later);
+    }
+    box.hidden = false;
+    // a new question: Maud looks up and chimes once
+    if (!BG_BUILD.ready && !spin && info.ask && info.ask !== BG_BUILD.askKey) {
+      BG_BUILD.askKey = info.ask;
+      ORB.chime = Date.now();
+      orbFlash("attention", 900);
+    }
+    orbPush();
+  }
+  // The job's own Tailor & apply button says the same thing where the person clicked it.
+  function bgJobBtns() {
+    document.querySelectorAll("[data-fd-tailor]").forEach((b) => {
+      if (!b.dataset.label) b.dataset.label = b.textContent;
+      const mine = BG_BUILD && BG_BUILD.job === b.dataset.fdTailor;
+      const st = mine ? (BG_BUILD.state || "busy") : "";
+      const label = st === "ready" ? OT("orb.bg.btnOpen", "Open your resume \u2192")
+        : st === "ask" ? OT("orb.bg.btnAsk", "Answer Maud's question")
+        : st === "busy" ? OT("orb.bg.btnBusy", "Writing your resume...") : b.dataset.label;
+      const html = (st === "busy" ? '<span class="act-spin" aria-hidden="true"></span>' : "") + esc(label);
+      if (b.dataset.k !== html) { b.dataset.k = html; b.innerHTML = html; }
+      b.classList.toggle("is-writing", st === "busy");
+      b.setAttribute("aria-busy", st === "busy" ? "true" : "false");
+    });
+  }
+  function bgJobAct() {
+    if (!BG_BUILD) return;
+    if (BG_BUILD.ready) { const sid = BG_BUILD.ready.sid; bgEnd(); if (sid) openSessionWorkspace(sid); else resumeBuilder(); }
+    else if (BG_BUILD.state === "ask") miniAnswer();
+    // still writing: nothing to start again (the bubble over Maud says the step)
+  }
+  // The waiting question's own sentence: in Maud's last messages, the last sentence that asks
+  // something ("...or should I tailor what I have to the Data Analyst role at Acme Corp?").
+  function bgQuestion() {
+    const C = window.OrbChatCore;
+    const msgs = [...chat.querySelectorAll(":scope > .msg")].filter((m) => !m.hidden && !m.classList.contains("is-working"));
+    if (!C || !msgs.length) return "";
+    for (let i = msgs.length - 1; i >= 0 && !msgs[i].classList.contains("user"); i--) {
+      const qs = (C.textOf(msgs[i]) || "").replace(/\s+/g, " ").match(/[^.!?]*\?/g);
+      if (qs && qs.length) return qs[qs.length - 1].trim();
+    }
+    return "";
+  }
+  function orbHideMsgOnly(box) { box.textContent = ""; ORB.nudge = null; clearTimeout(ORB.nudgeTimer); }
   // (2026-11-27, QA) one concrete action per line: Draft email opens that job's Tracker panel and
   // drafts the follow-up (the person sends it), Answer opens the panel with its question, Apply is
   // the Tracker's own Apply (Autofill; never Submit), Practice opens Interview prep for that job.
@@ -18202,7 +18366,7 @@
     if (!ORB.on || !ORB.cfg) return;
     const autofill = !!orbAutofillBar() || !!(typeof AGENT !== "undefined" && AGENT.busy);
     const q = new URLSearchParams({ typing: orbTyping() ? "1" : "0", autofill: autofill ? "1" : "0" });
-    if (peek || !ORB.cfg.nudges || ORB.nudge) q.set("peek", "1");
+    if (peek || !ORB.cfg.nudges || ORB.nudge || BG_BUILD) q.set("peek", "1");
     let r = null;
     try { r = await orbApi("/api/orb/nudge?" + q.toString()); } catch { return; }
     if (!r) return;
@@ -18368,7 +18532,8 @@
       stop: !!document.querySelector("#bbFill .bb-stop, #bbFill .bb-tr-stop"),
       needs: !!bar && /\bneeds? you\b|left for you|skipp?ed\b|for you to\b/i.test(text),
       application: applyOn || (web && (FILL_CTX.id != null || !!LAST_WORK)),
-      job: !!($("#view-jobs") && $("#view-jobs").classList.contains("is-active")
+      // (a resume being written in the background: no "Tailor for this job" while it is)
+      job: !BG_BUILD && !!($("#view-jobs") && $("#view-jobs").classList.contains("is-active")
               && document.querySelector("#feedDetail [data-fd-tailor], #feedDetail [data-fd-open]")),
     };
   }
@@ -18383,7 +18548,8 @@
       draft: MINI.draft || null,
       labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
-                send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking...") },
+                send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
+                attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
     };
   }
   // Only the person's own click (on the Orb or his bubble) or keys come here.
@@ -18393,6 +18559,7 @@
     if (at) MINI.at = Date.now();               // from the bubble: at its line
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
     orbApi("/api/orb/event", { kind: "mini_chat", ref: String(how || "click") }).catch(() => {});
+    bgPaint();
     orbPush();
     miniTick();
   }
@@ -18401,6 +18568,7 @@
   function miniClose(back) {
     if (!MINI.open) return;
     MINI.open = false; MINI.back = back || "";  // back "app": the keys go to the app page, not the site
+    bgPaint();
     orbPush();
     miniTick();
   }
@@ -18414,6 +18582,9 @@
   function miniForBuild() {
     if (ORB.on && !MINI.open) miniOpen("build");
   }
+  // Answer, on Maud's bubble or on the job's button while a question waits (the person's click):
+  // the small chat opens at the question
+  function miniAnswer() { miniOpen("bubble", true); }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
   function miniEvent(d) {
     if (d.op === "open") miniOpen(d.how || "bubble", d.at);
@@ -18423,6 +18594,7 @@
     else if (d.op === "send") miniSend(String(d.text || ""));
     else if (d.op === "chip") miniChip(String(d.id || ""), String(d.label || ""));
     else if (d.op === "btn") miniBtn(d);
+    else if (d.op === "upload" && !miniBusy()) miniUpload(d);
   }
   function miniSend(text) {
     const val = String(text || "").trim().slice(0, 2000);

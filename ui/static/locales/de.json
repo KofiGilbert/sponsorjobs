@@ -2558,5 +2558,16 @@
   "ws.buildFirst": "Dein Lebenslauf wird gerade geschrieben.",
   "ws.chat": "Chat",
   "ws.buildAsk": "Eine Frage, bevor ich schreibe. Antworte im Chat.",
-  "ws.buildAgent": "Füge eine Stelle in den Chat ein, dann schreibe ich deinen Lebenslauf hier."
+  "ws.buildAgent": "Füge eine Stelle in den Chat ein, dann schreibe ich deinen Lebenslauf hier.",
+  "orb.bg.loading": "Lese die Stelle...",
+  "orb.bg.readyAt": "Dein Lebenslauf für {co} ist fertig.",
+  "orb.bg.ready": "Dein Lebenslauf ist fertig.",
+  "orb.bg.open": "Öffnen",
+  "orb.bg.answer": "Antworten",
+  "orb.bg.btnOpen": "Lebenslauf öffnen →",
+  "orb.bg.btnAsk": "Maud antworten",
+  "orb.bg.btnBusy": "Lebenslauf wird geschrieben...",
+  "orbChat.attach": "Lebenslauf, Zeugnis oder Zertifikat hochladen",
+  "orbChat.tooBig": "Die Datei ist größer als 25 MB. Versuche eine kleinere Kopie.",
+  "orbChat.readFail": "Die Datei konnte nicht gelesen werden."
 }

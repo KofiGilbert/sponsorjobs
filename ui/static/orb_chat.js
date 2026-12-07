@@ -27,6 +27,8 @@
   if (!S || !root || !panel || !ball) return;
   const head = panel.querySelector(".oc-head"), list = $("#ocList"), chipsBox = $("#ocChips");
   const form = $("#ocAsk"), input = $("#ocIn"), sendBtn = $("#ocSend");
+  const attach = $("#ocAttach"), fileIn = $("#ocFile");
+  const MAX_FILE = 25 * 1024 * 1024;           // the engine takes 32 MB a request; base64 adds a third
   const line = $("#ocLine"), lineT = $("#ocLineT");
   const mac = /Mac/i.test((navigator && (navigator.platform || navigator.userAgent)) || "");
 
@@ -187,6 +189,7 @@
     input.placeholder = L("ask", "Ask anything"); input.setAttribute("aria-label", L("ask", "Ask anything"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
     sendBtn.disabled = !!c.busy;
+    if (attach) { attach.disabled = !!c.busy; attach.setAttribute("aria-label", L("attach", "Upload a resume, transcript or certificate")); attach.title = L("attach", "Upload a resume, transcript or certificate"); }
     // words the app page hands over to start from (the editor's "Write a new line"): put in the
     // box once, never over what the person is typing
     if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
@@ -220,6 +223,31 @@
     input.value = "";
   });
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
+  // ---------------------------------------------------------------- upload (a resume, a transcript, a certificate)
+  // The file is picked here (the person's own click; a picker can't be opened from another page)
+  // and handed to the app page as data, which sends it to the same upload route as before.
+  function sendFile(f) {
+    if (!f) return;
+    if (f.size > MAX_FILE) { ev("upload", { name: f.name, tooBig: true }); return; }
+    const r = new FileReader();
+    r.onload = () => ev("upload", { name: f.name, type: f.type || "", data: String(r.result || "") });
+    r.onerror = () => ev("upload", { name: f.name, failed: true });
+    r.readAsDataURL(f);
+  }
+  if (attach && fileIn) {
+    attach.addEventListener("click", () => { if (!attach.disabled) fileIn.click(); });
+    fileIn.addEventListener("change", () => { const f = fileIn.files && fileIn.files[0]; fileIn.value = ""; sendFile(f); });
+    // a file dropped on the panel goes the same way
+    panel.addEventListener("dragover", (e) => { if (e.dataTransfer && [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); panel.classList.add("is-drop"); } });
+    panel.addEventListener("dragleave", (e) => { if (!panel.contains(e.relatedTarget)) panel.classList.remove("is-drop"); });
+    panel.addEventListener("drop", (e) => {
+      panel.classList.remove("is-drop");
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (!f) return;
+      e.preventDefault();
+      if (!attach.disabled) sendFile(f);
+    });
+  }
   panel.addEventListener("keydown", (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); ev("close"); }
   });

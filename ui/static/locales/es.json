@@ -2558,5 +2558,16 @@
   "ws.buildFirst": "Tu currículum se está escribiendo.",
   "ws.chat": "Chat",
   "ws.buildAsk": "Una pregunta antes de escribirlo. Responde en el chat.",
-  "ws.buildAgent": "Pega una oferta en el chat y escribiré tu currículum aquí."
+  "ws.buildAgent": "Pega una oferta en el chat y escribiré tu currículum aquí.",
+  "orb.bg.loading": "Leyendo la oferta...",
+  "orb.bg.readyAt": "Tu currículum para {co} está listo.",
+  "orb.bg.ready": "Tu currículum está listo.",
+  "orb.bg.open": "Abrir",
+  "orb.bg.answer": "Responder",
+  "orb.bg.btnOpen": "Abrir tu currículum →",
+  "orb.bg.btnAsk": "Responder a Maud",
+  "orb.bg.btnBusy": "Escribiendo tu currículum...",
+  "orbChat.attach": "Subir un currículum, expediente o certificado",
+  "orbChat.tooBig": "El archivo supera los 25 MB. Prueba con una copia más pequeña.",
+  "orbChat.readFail": "No se pudo leer el archivo."
 }
