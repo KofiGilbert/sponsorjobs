@@ -1004,3 +1004,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the person's in a grey one on the right; offered answers as white pills one per row (radius 30); a
   floating 48 px input pill at the foot. No Bigger/Smaller switch: it was never asked for. Lesson: a
   named reference is the spec; measure it and copy it, and propose any extra control first.
+- 2026-12-07 (night): Tailor & apply keeps the person where they clicked it (Kofi: "why not stay on the
+  job board ... and just use the bubble updates on top of her head"). NN/g: let long processes run in the
+  background; a spinner alone does not tell people whether to wait. With Maud on, the build runs in the
+  background: the bubble over Maud is the build's one line (the step with an inline spinner; a waiting
+  question's own sentence with Answer, plus one look and one chime; "Your resume for X is ready." with
+  Open and Not now), and the job's own button says the same (Writing your resume..., Answer Maud's
+  question, Open your resume). Done while still on that page: the resume page opens. Moved on: never
+  pulled away, the bubble offers Open. The bubble steps aside while the small chat or the resume page is
+  on screen. Maud's chat has the old chat screen's upload (Scout's left icon in the input pill, same
+  file types, same route, drop on the panel too). Without Maud the building page shows the build as before.
+  e2e: shell-electron/e2e-maud-bg.mjs. Screens: docs/design/maud-bg/.

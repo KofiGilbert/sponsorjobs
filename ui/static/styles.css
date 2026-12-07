@@ -6150,3 +6150,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .view-resume[data-mode="build"][data-agent="1"] .rw-ribbon { display: none; }
 
 .home-note { margin: 0 0 10px; }
+
+/* (2026-12-07) A job's Tailor & apply while Maud writes its resume in the background: the button
+   says the step's state where the person clicked it (Writing, Answer Maud's question, Open). */
+.btn.is-writing { gap: 8px; cursor: default; }
+.btn.is-writing .act-spin { border-color: color-mix(in srgb, currentColor 30%, transparent); border-top-color: currentColor; }
+/* the spinner of Maud's writing line sits before the words, in the bubble's own white */
+.bb-fill-text .act-spin { display: inline-block; vertical-align: -1px; margin-right: 8px;
+  border-color: color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; }
