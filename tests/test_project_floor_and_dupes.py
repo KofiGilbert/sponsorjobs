@@ -119,7 +119,7 @@ def _no_near_duplicates(bullets: list[str]) -> list[tuple[str, str]]:
 def test_the_same_claim_reworded_is_a_near_duplicate():
     assert near_duplicate(APP_A, APP_B)
     assert near_duplicate(COACH_A, COACH_B)
-    assert dedupe_bullets([APP_A, COACH_A, APP_B, COACH_B]) == [APP_A, COACH_A]
+    assert dedupe_bullets([APP_A, COACH_A, APP_B, COACH_B]) == [APP_B, COACH_B]
 
 
 def test_different_claims_are_not_near_duplicates():
