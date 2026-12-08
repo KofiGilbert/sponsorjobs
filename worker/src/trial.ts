@@ -15,7 +15,8 @@
 import { sha256Hex } from "./accounts";
 import type { Env } from "./env";
 import { intVar } from "./env";
-import { countSend, mailerFrom } from "./mailer";
+import { emailHtml } from "./email_layout";
+import { countSend, type Mail, mailerFrom } from "./mailer";
 import { type Access, accessOf, DAY_SECONDS, EMPTY_STATE, PASSES, TRIAL_RESUMES, TRIAL_SECONDS } from "./metering";
 import { TRIAL_COLUMNS, trialFields } from "./store";
 
@@ -174,21 +175,38 @@ export async function allowPreviewRead(db: D1Database, env: Env, accountId: stri
 
 export const REMINDER_SUBJECT = "Your SponsorJobs free trial ends tomorrow";
 export const PLANS_URL = "https://sponsorjobs.ai/pricing.html";
-export const REMINDER_TEXT = `Your free trial ends tomorrow. See the plans: ${PLANS_URL}\n`;
+
+/** The reminder: what they did with the trial, what they keep, what a plan opens, one button
+ * (the shape of Zapier's and Airtable's "trial ends tomorrow" e-mails; src/email_layout.ts). */
+export function reminderMail(to: string, used: number): Mail {
+  const did = used > 0
+    ? `You have tailored ${used} of your ${TRIAL_RESUMES} trial resumes.`
+    : "You have not tailored a resume yet. There is still a day to try it.";
+  const keep = "After tomorrow you keep your resumes and a preview of 10 jobs. " +
+               "A plan opens every job and lets you keep tailoring.";
+  const why = "You got this because you started a SponsorJobs trial with this email.";
+  return {
+    to, subject: REMINDER_SUBJECT,
+    text: `Your trial ends tomorrow.\n\n${did}\n\n${keep}\n\nSee plans: ${PLANS_URL}\n\n${why}\n`,
+    html: emailHtml({ preheader: "Pick a plan to keep tailoring resumes and see every job.",
+                      heading: "Your trial ends tomorrow", lines: [did, keep],
+                      button: { label: "See plans", url: PLANS_URL }, footnote: why }),
+  };
+}
 /** At most this many reminders a run (hourly), well inside Resend's free 100 e-mails a day. */
 export const REMINDERS_PER_RUN = 50;
 
 /** The trials that end in the next day and have not been reminded: started between 7 and 6 days
  * ago, resumes left, an e-mail, and no paid plan running. */
 export async function trialsToRemind(db: D1Database, now: number, limit = REMINDERS_PER_RUN):
-    Promise<Array<{ account_id: string; email: string }>> {
+    Promise<Array<{ account_id: string; email: string; used: number }>> {
   const r = await db.prepare(
-    "SELECT a.account_id, a.email FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
+    "SELECT a.account_id, a.email, a.trial_resumes_used AS used FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
     "WHERE a.trial_started_at IS NOT NULL AND a.trial_reminded_at IS NULL AND a.email IS NOT NULL " +
     "AND a.trial_started_at > ?1 - ?2 AND a.trial_started_at <= ?1 - (?2 - ?3) AND a.trial_resumes_used < ?4 " +
     `AND NOT (COALESCE(u.plan, 'free') IN (${passList()}) AND COALESCE(u.pass_until, 0) > ?1) ` +
     "ORDER BY a.trial_started_at LIMIT ?5",
-  ).bind(now, TRIAL_SECONDS, DAY_SECONDS, TRIAL_RESUMES, limit).all<{ account_id: string; email: string }>();
+  ).bind(now, TRIAL_SECONDS, DAY_SECONDS, TRIAL_RESUMES, limit).all<{ account_id: string; email: string; used: number }>();
   return r.results;
 }
 
@@ -208,7 +226,7 @@ export async function sendTrialReminders(env: Env, now: number): Promise<{ sent:
       .bind(now, t.account_id).first();
     if (!mine) continue;
     try {
-      await mailer.send({ to: t.email, subject: REMINDER_SUBJECT, text: REMINDER_TEXT });
+      await mailer.send(reminderMail(t.email, Number(t.used) || 0));
       sent++;
       await countSend(env.DB, now);
     } catch (err) {

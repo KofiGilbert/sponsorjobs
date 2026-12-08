@@ -22,6 +22,7 @@
 // the reminder does not depend on which customer e-mails are switched on in Stripe.
 
 import { emailOf } from "./accounts";
+import { emailHtml } from "./email_layout";
 import { type Billing, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
@@ -260,6 +261,13 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
       text: `Your SponsorJobs ${name} renews on ${date}. You will be charged ${price}, and it renews ${every} until you cancel.\n\n` +
             "Nothing to do if you want to keep it. To cancel, open SponsorJobs, click your account, then Your plan, " +
             "then Cancel renewal. You keep the plan until the end of the period you paid for.\n",
+      html: emailHtml({
+        preheader: `You will be charged ${price} on ${date}.`,
+        heading: `Your plan renews on ${date}`,
+        lines: [`Your ${name} renews for ${price}, then ${every} until you cancel. Nothing to do if you want to keep it.`,
+                "To cancel, open SponsorJobs, click your account, then Your plan, then Cancel renewal. " +
+                "You keep the plan until the end of the period you paid for."],
+      }),
     });
   } catch (err) {
     // Let a redelivery try again, and make Stripe redeliver.

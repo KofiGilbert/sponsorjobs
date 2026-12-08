@@ -15,6 +15,7 @@
 // carrying the bearer token in the URL FRAGMENT (#token=...), which browsers never send to a server.
 
 import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
+import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
@@ -104,6 +105,9 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
       subject: `Your SponsorJobs code is ${code}`,
       text: `Your SponsorJobs code is ${code}. It expires in 10 minutes.\n\n` +
             "If you did not ask for it, you can ignore this email.\n",
+      html: emailHtml({ preheader: `${code} is your code. It expires in 10 minutes.`,
+                        heading: "Your sign-in code", code, lines: ["It expires in 10 minutes."],
+                        footnote: "If you did not ask for it, you can ignore this email." }),
     });
   } catch (err) {
     console.error(`sign-in code e-mail failed (${mailer.name}):`, err instanceof Error ? err.message : err);

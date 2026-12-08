@@ -11,7 +11,7 @@ import {
   TRIAL_SECONDS, trialView,
 } from "../src/metering";
 import {
-  canonicalTrialEmail, deviceFrom, REMINDER_SUBJECT, REMINDER_TEXT, sendTrialReminders, startTrialIfEligible,
+  canonicalTrialEmail, deviceFrom, REMINDER_SUBJECT, reminderMail, sendTrialReminders, startTrialIfEligible,
   trialsToRemind,
 } from "../src/trial";
 import worker from "../src/index";
@@ -440,10 +440,11 @@ describe("the 'ends tomorrow' reminder", () => {
     expect(mails).toHaveLength(1);
     expect(mails[0].subject).toBe(REMINDER_SUBJECT);
     expect(mails[0].subject).toBe("Your SponsorJobs free trial ends tomorrow");
-    expect(mails[0].text).toBe(REMINDER_TEXT);
     expect(mails[0].text).toContain("https://sponsorjobs.ai/pricing.html");
-    expect(mails[0].text.trim().split("\n")).toHaveLength(1);
-    expect(mails[0].subject + mails[0].text).not.toMatch(/[–—]| - /);
+    expect(mails[0].html).toContain("https://sponsorjobs.ai/pricing.html");
+    expect(mails[0].html).toContain(">See plans</a>");
+    expect(mails[0].html).toContain("https://sponsorjobs.ai/email-logo.png");
+    expect(mails[0].subject + mails[0].text + mails[0].html).not.toMatch(/[–—]| - /);
     const row = await env.DB.prepare("SELECT trial_reminded_at FROM accounts WHERE account_id = ?").bind(id)
       .first<{ trial_reminded_at: number }>();
     expect(row!.trial_reminded_at).toBe(now + 3600);
@@ -457,3 +458,16 @@ describe("the 'ends tomorrow' reminder", () => {
     expect((await trialsToRemind(env.DB, now)).map((r) => r.account_id)).toContain(id);
   });
 });
+
+describe("the reminder's words", () => {
+  it("says what they did with the trial, what they keep and what a plan opens", () => {
+    const two = reminderMail("a@b.co", 2);
+    expect(two.text).toContain("You have tailored 2 of your 3 trial resumes.");
+    expect(two.text).toContain("a preview of 10 jobs");
+    expect(two.html).toContain("Your trial ends tomorrow</h1>");
+    const none = reminderMail("a@b.co", 0);
+    expect(none.text).toContain("You have not tailored a resume yet.");
+    expect(none.text + none.html).not.toMatch(/résumé|\bCV\b|[–—]/);
+  });
+});
+
