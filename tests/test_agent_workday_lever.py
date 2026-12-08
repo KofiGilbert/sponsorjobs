@@ -96,7 +96,9 @@ def test_office_and_hybrid_location_come_from_the_profile_city():
     assert office_option(hybrid, ["DC", "NYC", "Boston", "Chicago", "None of these locations"], me) == "Chicago"
     assert office_option(hybrid, ["DC", "NYC", "None of these locations"], me) == "None of these locations"
     assert office_option(hybrid, ["DC", "NYC"], me) is None                 # unclear: theirs
-    assert office_option("Which location are you applying for?", ["Boston, MA"], {}) is None   # no city saved
+    # (2026-12-08, the owner) the ONE place offered is the place applied for, city saved or not
+    assert office_option("Which location are you applying for?", ["Boston, MA"], {}) == "Boston, MA"
+    assert office_option("Which location are you applying for?", ["Boston, MA", "Denver, CO"], {}) is None   # no city saved
     assert office_option("How did you hear about us?", ["Chicago Tribune"], me) is None
 
 

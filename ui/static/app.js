@@ -2025,9 +2025,19 @@
     const b = $("#bbFillHere");
     if (b && !APPLY_AGENT && window.tailorShell && window.tailorShell.assistApply) b.hidden = false;
   }
+  // (2026-12-08, the owner: "why this side by side view when we stopped it !") Autofill this page is
+  // filling an application, so the site takes the whole content area (Apply mode), the same as
+  // Apply from the Tracker or the resume. It never fills squeezed beside the resume editor.
+  function fillFullWidth() {
+    if (!window.Panel || !Panel.enterApply || (Panel.applyOn && Panel.applyOn())) return;
+    const view = (($(".view.is-active") || {}).id || "").replace(/^view-/, "");
+    const ctx = applyCtx(view, FILL_CTX.id, !!FILL_CTX.cv);
+    Panel.enterApply({ origin: view, sid: ctx.sid });
+  }
   async function bbFillHere(o) {
     const b = $("#bbFillHere");
     if (!b || b.disabled) return;
+    fillFullWidth();
     // (2026-11-26) No application behind this page (a job opened from the address bar or a link):
     // read the job from the page first and offer a resume for it. ``profileOnly``: the person
     // chose to fill it from the saved profile without a resume.
@@ -5040,6 +5050,8 @@
       // still there: the page opens; the job's button keeps "Tailoring..." until it is on screen
       if (wsTake && bgStillThere()) { BG_BUILD.opening = true; setTimeout(() => { if (BG_BUILD && BG_BUILD.opening) bgEnd(); }, 8000); }
       else { bgHold = true; wsTake = false; bgReady(st); }
+      // (2026-12-08, PG&E) the Tracker drawn while it was written still said "Tailoring": redraw it
+      if (curViewName() === "tracker") trkReloadCards();
     }
     if (st && st.pdf && window.Panel) {
       if ((wsTake || bgHold) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
@@ -18879,6 +18891,7 @@
     dl.hidden = name !== "cv" || !dl.getAttribute("href");
     paintRail();
     amSet({ type: "panel", open: body.classList.contains("panel-open"), tab: name });
+    amFull();
     requestAnimationFrame(sendBounds);
   }
 
@@ -18888,7 +18901,17 @@
     if (tab === "cv") railCv.classList.remove("has-doc");   // seen it
     paintRail();
     amSet({ type: "panel", open: true, tab });
+    amFull();
     requestAnimationFrame(sendBounds);
+  }
+  // (2026-12-08, the owner: "why this side by side view when we stopped it !") the Browser never
+  // sits beside a page: whenever it shows, the site takes the whole content area (Apply mode),
+  // and leaving Apply mode closes it (amSet). There is no split left to return to.
+  function amFull() {
+    if (!shell || !AM || !amLeave || am.on) return;
+    if (!(body.classList.contains("panel-open") && tab === "browser")) return;
+    const origin = amView();
+    amSet({ type: "enter", origin, sid: amCtx(origin).sid });
   }
   function close() {
     body.classList.remove("panel-open");
@@ -18904,8 +18927,9 @@
   // scroll are where they were. Resume opens the tailored resume as a drawer over the site; the
   // native pane ends where the drawer begins. Escape closes the drawer and never leaves Apply mode
   // (forms use Escape). The rules: ui/static/apply_mode.js.
-  // Opening the Browser by hand (the rail, a link) stays beside the chat: that is looking
-  // something up while you work, side by side; Apply mode is for filling one application.
+  // (2026-12-08, supersedes "opening the Browser by hand stays beside the chat") the Browser is
+  // never side by side with a page: opening it by any route is Apply mode (amFull), and leaving
+  // Apply mode closes it.
   const AM = window.SJApplyMode || null;
   let am = AM ? AM.CLOSED : { on: false, drawer: false, origin: "", sid: null };
   const amLeave = document.getElementById("bbLeave");
@@ -18958,6 +18982,9 @@
     // the Orb's pick-up opens it beside the chat. Another page opened in the app keeps the mark.
     if (was.on && !am.on && ev.type !== "view" && AM) AM.remember(amStore, was.sid, false);
     amPaint();
+    // Back, or another page opened: the site goes away with Apply mode, never left beside the page
+    if (was.on && !am.on && (ev.type === "back" || ev.type === "view")
+        && body.classList.contains("panel-open") && tab === "browser") close();
     // loaded once the drawer has its size, so the PDF fits its width (a hidden frame fit to nothing)
     if (load) requestAnimationFrame(() => { amPdf.src = load; });
     if (was.drawer && !am.drawer && amDrawer.contains(document.activeElement)) amResBtn.focus();
