@@ -4,12 +4,19 @@
 // read-then-write in JavaScript: two requests from the same account can run on different
 // isolates at the same moment, and a read-modify-write would lose one of the updates.
 
-import { AccountState, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS } from "./metering";
+import {
+  AccountState, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS, TRIAL_RESUMES,
+  TRIAL_SECONDS,
+} from "./metering";
 
 export const FREE_POOL_USER = "__free_pool__"; // the free tier's shared daily budget lives here
 
 interface UserRow { plan: string; pass_until: number; pass_seconds: number; pass_packages: number; credit_seconds: number }
 interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?: number; agent_finishes?: number }
+interface TrialRow {
+  email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
+  trial_last_package: number | null; trial_ended_reason: string | null;
+}
 
 /** The admin dashboard's free-pool override (admin_settings "free_pool_cap"): a token count, or
  * null for the deploy's FREE_POOL_DAILY_TOKENS. 0 pauses the free AI. */
@@ -20,43 +27,79 @@ export function poolCapOverride(raw: string | null | undefined): number | null {
   return Number.isFinite(n) && n >= 0 ? n : null;
 }
 
+/** The trial columns of an accounts row, as AccountState fields (migrations/0020_trial.sql). */
+export function trialFields(tr: TrialRow | undefined): Partial<AccountState> {
+  return {
+    hasEmail: Boolean(tr?.email), trialStartedAt: tr?.trial_started_at ?? null,
+    trialResumesUsed: tr?.trial_resumes_used ?? 0, trialTokens: tr?.trial_tokens ?? 0,
+    trialLastPackage: tr?.trial_last_package ?? null, trialEndedReason: tr?.trial_ended_reason ?? null,
+  };
+}
+
+export const TRIAL_COLUMNS =
+  "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason";
+
 /** Everything one request needs about an account, plus today's free-pool spend and the pool's
- * override, in one batch (one round trip to D1 instead of four). */
+ * override, in one batch (one round trip to D1 instead of five). */
 export async function loadState(db: D1Database, user: string, period: string, day: string):
     Promise<{ state: AccountState; freePoolTokens: number; freePoolCap: number | null }> {
-  const [u, use, pool, cap] = await db.batch([
+  const [u, use, pool, cap, acct] = await db.batch([
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?")
       .bind(user),
     db.prepare("SELECT llm_tokens, packages, recorded_interviews, agent_finishes FROM usage WHERE user = ? AND period = ?").bind(user, period),
     db.prepare("SELECT llm_tokens, packages FROM usage WHERE user = ? AND period = ?").bind(FREE_POOL_USER, day),
     db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
+    db.prepare(`SELECT ${TRIAL_COLUMNS} FROM accounts WHERE account_id = ?`).bind(user),
   ]);
   const ur = (u!.results[0] as UserRow | undefined);
   const us = (use!.results[0] as UsageRow | undefined);
   const pr = (pool!.results[0] as UsageRow | undefined);
+  const trial = trialFields(acct!.results[0] as TrialRow | undefined);
   const state: AccountState = ur
     ? { plan: ur.plan, passUntil: ur.pass_until, passSeconds: ur.pass_seconds,
         passPackages: ur.pass_packages, creditSeconds: ur.credit_seconds,
         llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0 }
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial }
     : { ...EMPTY_STATE, llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0 };
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial };
   const capRow = (cap!.results[0] as { value: string } | undefined);
   return { state, freePoolTokens: pr?.llm_tokens ?? 0, freePoolCap: poolCapOverride(capRow?.value) };
 }
 
-/** Add the tokens a completion spent; returns the account's new monthly total. The free pool is
- * charged in the same batch when the caller is on the free tier. */
+/** Add the tokens a completion spent; returns the account's new monthly total, or, with `trial`,
+ * the new total over the whole trial (accounts.trial_tokens, the trial's safety net). The free
+ * pool is charged in the same batch when the caller is not on a paid plan. */
 export async function recordLlm(db: D1Database, user: string, period: string, tokens: number,
-                                poolDay: string | null): Promise<number> {
+                                poolDay: string | null, trial = false): Promise<number> {
   const add = (who: string, per: string) => db.prepare(
     "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
     "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens " +
     "RETURNING llm_tokens").bind(who, per, tokens);
   const stmts = [add(user, period)];
   if (poolDay) stmts.push(add(FREE_POOL_USER, poolDay));
-  const [mine] = await db.batch<{ llm_tokens: number }>(stmts);
-  return mine!.results[0]!.llm_tokens;
+  if (trial) {
+    stmts.push(db.prepare("UPDATE accounts SET trial_tokens = trial_tokens + ? WHERE account_id = ? RETURNING trial_tokens")
+      .bind(tokens, user));
+  }
+  const res = await db.batch<{ llm_tokens?: number; trial_tokens?: number }>(stmts);
+  if (trial) {
+    const t = res[res.length - 1]!.results[0]?.trial_tokens;
+    if (t !== undefined) return t;
+  }
+  return res[0]!.results[0]!.llm_tokens!;
+}
+
+/** Start one tailored resume of the free trial: one guarded UPDATE, so the check (trial running,
+ * under 3 resumes) and the count are one atomic step and two starts at once cannot both take the
+ * last one. Also notes when it started (TRIAL_FINISH_GRACE). Returns the resumes used now, or null
+ * when the trial had none left (or is over). */
+export async function takeTrialPackage(db: D1Database, user: string, now: number): Promise<number | null> {
+  const row = await db.prepare(
+    "UPDATE accounts SET trial_resumes_used = trial_resumes_used + 1, trial_last_package = ?1 " +
+    "WHERE account_id = ?2 AND trial_started_at IS NOT NULL AND trial_started_at > ?1 - ?3 " +
+    "AND trial_resumes_used < ?4 RETURNING trial_resumes_used")
+    .bind(now, user, TRIAL_SECONDS, TRIAL_RESUMES).first<{ trial_resumes_used: number }>();
+  return row ? row.trial_resumes_used : null;
 }
 
 /** Take one package from the active pass's balance. The WHERE clause is the allowance check, so

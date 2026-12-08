@@ -5,7 +5,8 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { decodeCursor, encodeCursor, forgetIndexVersion, ftsAll } from "../src/search";
 import { forgetAccounts } from "../src/installauth";
-import { call, env, freshIp, newAccount } from "./helpers";
+import { forgetAccess } from "../src/trial";
+import { call, env, freshIp, newAccount, previewAccount, startTrial } from "./helpers";
 
 const N = 1200;   // more than the depth limit
 const db = env.SEARCH_DB!;
@@ -41,11 +42,17 @@ async function setMeta(m: Record<string, string>) {
 const setVersion = (v: string) => setMeta({ index_version: v });
 
 // A fresh network and a fresh account per call, so neither limiter couples tests. The account is
-// the dev header (DEV_HEADER_AUTH=1, no database row); "token checks" below uses real tokens.
+// the dev header (DEV_HEADER_AUTH=1); "token checks" below uses real tokens. Each one is on a free
+// trial (an accounts row with trial_started_at), so it gets the whole board; "the preview" below
+// checks an account without one.
 let userSeq = 0;
-const get = (path: string, headers: Record<string, string> = {}, extra: Record<string, any> = {}) =>
-  call(path, { headers: { "CF-Connecting-IP": freshIp(), "X-Tailor-User": `acct_s${++userSeq}`, ...headers },
-               env: { DEV_HEADER_AUTH: "1", ...extra } });
+const get = async (path: string, headers: Record<string, string> = {}, extra: Record<string, any> = {}) => {
+  const id = `acct_s${++userSeq}`;
+  await env.DB.prepare("INSERT OR IGNORE INTO accounts(account_id, trial_started_at) VALUES(?, ?)")
+    .bind(id, Math.floor(Date.now() / 1000)).run();
+  return call(path, { headers: { "CF-Connecting-IP": freshIp(), "X-Tailor-User": id, ...headers },
+                      env: { DEV_HEADER_AUTH: "1", ...extra } });
+};
 // A real bearer token, the dev header off (production).
 const getAs = (token: string, path: string, headers: Record<string, string> = {}) =>
   call(path, { token, headers: { "CF-Connecting-IP": freshIp(), ...headers }, env: { DEV_HEADER_AUTH: "0" } });
@@ -302,6 +309,52 @@ describe("token checks (SponsorJobs installs only)", () => {
     await call("/account/revoke", { method: "POST", token: a.token });
     forgetAccounts();                                // as when the cached minute has passed
     expect((await getAs(a.token, "/v1/jobs/search?limit=1")).status).toBe(401);
+  });
+});
+
+describe("the preview: no trial and no plan (2026-12-08)", () => {
+  it("one page of at most 10 rows, filters applied, no next page, preview: true", async () => {
+    const pv = await previewAccount();
+    const r = await getAs(pv.token, "/v1/jobs/search?limit=30&q=engineer");
+    expect(r.status).toBe(200);
+    expect(r.data.preview).toBe(true);
+    expect(r.data.jobs).toHaveLength(10);
+    expect(r.data.next_cursor).toBeNull();
+    // a trial account asking the same gets its 30 and a next page; the preview's 10 are its first 10
+    const t = await newAccount();
+    const full = await getAs(t.token, "/v1/jobs/search?limit=30&q=engineer");
+    expect(full.data.jobs).toHaveLength(30);
+    expect(full.data.next_cursor).toBeTruthy();
+    expect(full.data.preview).toBeUndefined();
+    expect(r.data.jobs).toEqual(full.data.jobs.slice(0, 10));
+    // fewer asked, fewer given; the cached page a trial account then reads is not the preview's
+    const few = await getAs(pv.token, "/v1/jobs/search?limit=4&q=engineer");
+    expect(few.data.jobs).toHaveLength(4);
+    const t10 = await getAs(t.token, "/v1/jobs/search?limit=10&q=engineer");
+    expect(t10.data.next_cursor).toBeTruthy();
+    expect(t10.data.preview).toBeUndefined();
+  });
+
+  it("no next page and no Auto-apply pool: 403 preview_only", async () => {
+    const pv = await previewAccount();
+    const t = await newAccount();
+    const cursor = (await getAs(t.token, "/v1/jobs/search?limit=10")).data.next_cursor;
+    for (const path of [`/v1/jobs/search?limit=10&cursor=${encodeURIComponent(cursor)}`, "/v1/jobs/candidates?limit=10"]) {
+      const r = await getAs(pv.token, path);
+      expect(r.status).toBe(403);
+      expect(r.data).toEqual({ error: "Start your free trial to see every job.", reason: "preview_only" });
+    }
+    expect((await getAs(t.token, "/v1/jobs/candidates?limit=10")).status).toBe(200);
+  });
+
+  it("a trial that ends is a preview again", async () => {
+    const a = await newAccount();
+    expect((await getAs(a.token, "/v1/jobs/search?limit=20")).data.jobs).toHaveLength(20);
+    await startTrial(a.id, 0, 3);                       // all three resumes started
+    forgetAccess();
+    const r = await getAs(a.token, "/v1/jobs/search?limit=20");
+    expect(r.data.jobs).toHaveLength(10);
+    expect(r.data.preview).toBe(true);
   });
 });
 

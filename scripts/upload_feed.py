@@ -8,6 +8,8 @@ S3-compatible API.
 Order matters: JD shards first, then the list parts, then jobs.json.gz, then manifest.json last,
 so a client that reads the manifest never points at data that isn't there yet. Headers per object:
   jobs.json.gz   Content-Type application/json, Content-Encoding gzip, Cache-Control max-age=600
+  preview.json.gz  the same (the 10 job preview for accounts without a trial or a plan), uploaded
+                 just before the list parts
   jd/*.json.gz   same, Cache-Control max-age=86400
   parts/jobs-<version>-<nnn>.json.gz, parts/s-<sha>.json.gz, parts/d-<sha>.json.gz,
   parts/r-<sha>.json.gz, parts/x-<sha>.json.gz (the slice)
@@ -37,7 +39,7 @@ if str(ROOT) not in sys.path:
 
 import json  # noqa: E402
 
-from sourcing.feedfile import JD_DIR, JOBS_FILE, MANIFEST_FILE, PARTS_DIR  # noqa: E402
+from sourcing.feedfile import JD_DIR, JOBS_FILE, MANIFEST_FILE, PARTS_DIR, PREVIEW_FILE  # noqa: E402
 
 SPONSOR_DIR = "sponsors"            # scripts/build_sponsor_index.py writes <out>/sponsors/
 
@@ -54,7 +56,7 @@ def object_headers(rel_path: str) -> dict:
     rel = rel_path.replace(os.sep, "/")
     if rel in (MANIFEST_FILE, HISTORY_FILE):
         return {"ContentType": "application/json", "CacheControl": CACHE_MANIFEST}
-    if rel == JOBS_FILE:
+    if rel in (JOBS_FILE, PREVIEW_FILE):
         return {"ContentType": "application/json", "ContentEncoding": "gzip", "CacheControl": CACHE_LIST}
     if rel.startswith(PARTS_DIR + "/") and rel.endswith(".json.gz"):
         return {"ContentType": "application/json", "ContentEncoding": "gzip",
@@ -70,7 +72,7 @@ def object_headers(rel_path: str) -> dict:
 
 def plan(out_dir) -> list[tuple[Path, str]]:
     """(local_path, relative key) in upload order: shards, the sponsor index (its shards, then its
-    manifest) when it was built, the list parts, list, manifest."""
+    manifest) when it was built, the preview (when built), the list parts, list, manifest."""
     out = Path(out_dir)
     for name in (JOBS_FILE, MANIFEST_FILE):
         if not (out / name).exists():
@@ -84,7 +86,8 @@ def plan(out_dir) -> list[tuple[Path, str]]:
     for p, rel in parts:
         if not p.exists():
             raise FileNotFoundError(f"{p} missing: the manifest lists it")
-    return ([(p, f"{JD_DIR}/{p.name}") for p in shards] + sponsors + parts
+    preview = [(out / PREVIEW_FILE, PREVIEW_FILE)] if (out / PREVIEW_FILE).exists() else []
+    return ([(p, f"{JD_DIR}/{p.name}") for p in shards] + sponsors + preview + parts
             + [(out / JOBS_FILE, JOBS_FILE), (out / MANIFEST_FILE, MANIFEST_FILE)])
 
 

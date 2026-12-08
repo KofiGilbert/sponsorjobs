@@ -41,12 +41,27 @@ export async function call(path: string, o: CallOpts = {}) {
   return { status: res.status, data, text };
 }
 
-/** Register an anonymous account the way the app does; returns its id and token. */
-export async function newAccount(): Promise<{ id: string; token: string }> {
+/** Register an account the way the app does; returns its id and token. Since the free trial
+ * (2026-12-08) an account without a plan and without a trial is a PREVIEW (no AI, 10 jobs), so by
+ * default the account is put on a fresh trial, which allows what the old free plan allowed (minus
+ * the apply agent) and keeps the tests about other things readable. `{ trial: false }` gives the
+ * plain preview account the app gets on first run. */
+export async function newAccount(o: { trial?: boolean } = {}): Promise<{ id: string; token: string }> {
   const r = await call("/account/register", { method: "POST", headers: { "CF-Connecting-IP": freshIp() } });
   if (r.status !== 200) throw new Error(`register failed: ${r.status} ${r.text}`);
+  if (o.trial !== false) await startTrial(r.data.account_id);
   return { id: r.data.account_id, token: r.data.token };
 }
+
+/** Put an account on a free trial that started `ago` seconds ago (0 = now), with `used` resumes. */
+export async function startTrial(id: string, ago = 0, used = 0) {
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare("UPDATE accounts SET trial_started_at = ?, trial_resumes_used = ? WHERE account_id = ?")
+    .bind(now - ago, used, id).run();
+}
+
+/** A plain account with no trial and no plan: the 10 job preview, no AI. */
+export const previewAccount = () => newAccount({ trial: false });
 
 /** Put an account on an active pass, as a completed purchase would (phase 1 cannot sell one). */
 export async function givePass(user: string, name: string = "pass30", packages?: number) {

@@ -15,6 +15,13 @@ import {
 } from "../src/botauth";
 import { call, freshIp, givePass, newAccount, signedInAccount } from "./helpers";
 
+/** Signing is for the apply agent, which is paid only (2026-12-08): an account on a running plan. */
+async function paidAccount() {
+  const a = await signedInAccount();
+  await givePass(a.id);
+  return a;
+}
+
 // A fixed seed (32 bytes, base64url), so the public key and the keyid are the same on every run.
 const SEED = "AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA";
 const KEYED: Partial<Env> = { AGENT_SIGNING_KEY: SEED };
@@ -141,7 +148,7 @@ describe("the key directory", () => {
 describe("POST /agent/sign", () => {
   it("answers the three headers in Cloudflare's shape, and the signature verifies for that host", async () => {
     const { key, kid } = await publicKey();
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     const r = await sign(token, "Jobs.Example.COM");
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toBe("no-store");
@@ -168,7 +175,7 @@ describe("POST /agent/sign", () => {
   });
 
   it("every signature is fresh (a new nonce), and a host with a port is fine", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     const a = await sign(token, "jobs.example.com:8443");
     const b = await sign(token, "jobs.example.com:8443");
     expect(a.status).toBe(200);
@@ -186,7 +193,7 @@ describe("POST /agent/sign", () => {
   });
 
   it("400 bad_authority for anything that is not a bare host", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     for (const bad of ["", "https://jobs.example.com", "jobs.example.com/apply", "user@jobs.example.com",
                        "jobs example.com", "-jobs.example.com", "jobs.example.com:", "x".repeat(254), 42, null]) {
       const r = await sign(token, bad);
@@ -196,39 +203,38 @@ describe("POST /agent/sign", () => {
   });
 
   it(`429 rate_limited after ${SIGNS_PER_MINUTE} signatures in a minute, per account`, async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     for (let i = 0; i < SIGNS_PER_MINUTE; i++) expect((await sign(token, "jobs.example.com")).status, `call ${i}`).toBe(200);
     const r = await sign(token, "jobs.example.com");
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("rate_limited");
-    const other = await signedInAccount();
+    const other = await paidAccount();
     expect((await sign(other.token, "jobs.example.com")).status).toBe(200);   // another account is fine
   });
 });
 
 describe("POST /agent/sign: who may ask, and for what", () => {
-  it("403 sign_in_required for an anonymous account; a verified e-mail or a paid plan may sign", async () => {
-    const anon = await newAccount();
-    const r = await sign(anon.token, "jobs.example.com");
-    expect(r.status).toBe(403);
-    expect(r.data.reason).toBe("sign_in_required");
+  it("402 paid_only without a paid plan: anonymous, signed in, or on the free trial; a paid plan may sign", async () => {
+    for (const a of [await newAccount({ trial: false }), await newAccount(), await signedInAccount()]) {
+      const r = await sign(a.token, "jobs.example.com");
+      expect(r.status).toBe(402);
+      expect(r.data.reason).toBe("paid_only");
+    }
     const paid = await newAccount();
     await givePass(paid.id);
     expect((await sign(paid.token, "jobs.example.com")).status).toBe(200);
-    const s = await signedInAccount();
-    expect((await sign(s.token, "jobs.example.com")).status).toBe(200);
   });
 
-  it("an expired paid plan without an e-mail is anonymous again", async () => {
-    const a = await newAccount();
+  it("an expired paid plan may not sign any more", async () => {
+    const a = await signedInAccount();
     const { env } = await import("./helpers");
     await env.DB.prepare("INSERT INTO users(user, plan, pass_until) VALUES(?, 'pass30', ?)")
       .bind(a.id, Math.floor(Date.now() / 1000) - 60).run();
-    expect((await sign(a.token, "jobs.example.com")).data.reason).toBe("sign_in_required");
+    expect((await sign(a.token, "jobs.example.com")).data.reason).toBe("paid_only");
   });
 
   it("a hiring system's host is signed without a site; anything else needs the run's site", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     expect((await sign(token, "acme.wd5.myworkdayjobs.com", KEYED, {})).status).toBe(200);
     expect((await sign(token, "boards.greenhouse.io", KEYED, { site: "careers.acme.com" })).status).toBe(200);
     expect((await sign(token, "ecqa.fa.us2.oraclecloud.com", KEYED, {})).status).toBe(200);
@@ -250,7 +256,7 @@ describe("POST /agent/sign: who may ask, and for what", () => {
   });
 
   it("never signs for a job board that forbids automation", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     for (const [a, site] of [["www.linkedin.com", "www.linkedin.com"], ["uk.indeed.com", "uk.indeed.com"],
                              ["careers.acme.com", "www.linkedin.com"]]) {
       const r = await sign(token, a, KEYED, { site });
@@ -261,20 +267,20 @@ describe("POST /agent/sign: who may ask, and for what", () => {
   });
 
   it("429 daily_limit past the per-account cap a day", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     const env = { ...KEYED, SIGNS_PER_ACCOUNT_PER_DAY: "3" };
     for (let i = 0; i < 3; i++) expect((await sign(token, "jobs.example.com", env)).status).toBe(200);
     const r = await sign(token, "jobs.example.com", env);
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("daily_limit");
-    expect((await sign((await signedInAccount()).token, "jobs.example.com", env)).status).toBe(200);
+    expect((await sign((await paidAccount()).token, "jobs.example.com", env)).status).toBe(200);
   });
 
   it("429 daily_limit past the per-network cap a day, across accounts", async () => {
     const ip = freshIp();
     const env = { ...KEYED, SIGNS_PER_IP_PER_DAY: "2" };
-    const a = await signedInAccount();
-    const b = await signedInAccount();
+    const a = await paidAccount();
+    const b = await paidAccount();
     expect((await sign(a.token, "jobs.example.com", env, { site: "jobs.example.com", ip })).status).toBe(200);
     expect((await sign(b.token, "jobs.example.com", env, { site: "jobs.example.com", ip })).status).toBe(200);
     expect((await sign(b.token, "jobs.example.com", env, { site: "jobs.example.com", ip })).data.reason).toBe("daily_limit");
@@ -282,7 +288,7 @@ describe("POST /agent/sign: who may ask, and for what", () => {
   });
 
   it("429 site_limit past the number of distinct application sites a day; hiring systems are not counted", async () => {
-    const { token } = await signedInAccount();
+    const { token } = await paidAccount();
     const env = { ...KEYED, SIGN_SITES_PER_DAY: "2" };
     expect((await sign(token, "careers.one.example", env)).status).toBe(200);
     expect((await sign(token, "jobs.two.example", env)).status).toBe(200);
@@ -298,14 +304,14 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     const lines: string[] = [];
     const spy = vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => { lines.push(a.join(" ")); });
     try {
-      const { token } = await signedInAccount();
+      const { token } = await paidAccount();
       await sign(token, "secret-employer.example", KEYED, {});
       await sign((await newAccount()).token, "secret-employer.example");
     } finally {
       spy.mockRestore();
     }
     expect(lines.some((l) => l.includes("not_apply_site"))).toBe(true);
-    expect(lines.some((l) => l.includes("sign_in_required"))).toBe(true);
+    expect(lines.some((l) => l.includes("paid_only"))).toBe(true);
     expect(lines.join("\n")).not.toContain("secret-employer");
   });
 });

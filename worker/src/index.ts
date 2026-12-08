@@ -29,13 +29,15 @@ import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
-  avatarSecondsLeft, CALL_SAFETY_SECONDS, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor, packagesLeft,
-  monthResets, passActive, periodOf, planFor, QuotaExceeded, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, tierFor,
+  accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
+  packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, previewRefusal, QuotaExceeded, recordedLeft,
+  requireLlm, soldIntervals, status, subscriptionPlan, tierFor, trialView,
 } from "./metering";
 import {
   addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionUsed, loadState, markAvatarEnded,
-  recordAvatarSession, recordLlm, takeFinish, takeFreePackage, takeFreeRecorded, takePassPackage,
+  recordAvatarSession, recordLlm, takeFinish, takeFreeRecorded, takePassPackage, takeTrialPackage,
 } from "./store";
+import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
@@ -120,7 +122,14 @@ const accountRevoke: Handler = async ({ req, env }) => {
 const meUsage: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
-  const [{ state }, sub] = await Promise.all([loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)), liveSub(env.DB, user)]);
+  let [{ state }, sub] = await Promise.all([loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)), liveSub(env.DB, user)]);
+  // An account that confirmed its e-mail before the free trial existed (2026-12-08) starts its trial
+  // here, so nobody is locked out at once (src/trial.ts; same rules as at sign-in).
+  if (state.hasEmail && (state.trialStartedAt ?? null) === null && !state.trialEndedReason && !passActive(state, now)) {
+    if ((await startTrialIfEligible(env.DB, user, now, deviceFrom(req))) !== "skipped") {
+      ({ state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)));
+    }
+  }
   const st = status(state, now, env);
   // `subscription`: whether a renewing plan renews and when (null for free and for one-time passes).
   return json({ plan: st.tier, ...st, subscription: subView(sub) });
@@ -158,11 +167,17 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     }
   }
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day);
+  // The Orb chat, Autofill, assisted apply and the apply agent are paid only, also in the trial
+  // (2026-12-08). The app names what a call is for in `purpose`; anything else is tailoring.
+  const purpose = String(b.purpose ?? "").trim().toLowerCase();
+  if (PAID_ONLY_PURPOSES.has(purpose) && !passActive(state, now)) {
+    return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
+  }
   try {
     requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)));
   } catch (e) {
     if (e instanceof QuotaExceeded) {
-      return json({ error: e.message, reason: e.reason, tier: tierFor(state, now) }, 402);
+      return json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
     }
     throw e;
   }
@@ -209,7 +224,8 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   await recordOk(env, now);
   const spent = out.input_tokens + out.output_tokens;
-  const used = await recordLlm(env.DB, user, period, spent, free ? day : null);
+  // Not paid means the trial (or its last resume finishing): its tokens count over the whole trial.
+  const used = await recordLlm(env.DB, user, period, spent, free ? day : null, free);
   const cap = plan.llmTokenCap;
   const tokens = { used, cap, over_cap: cap !== null && used > cap };
   // Tool-use callers get the content blocks and the stop reason too (llm/broker_client.py
@@ -223,22 +239,38 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
 };
 
 const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
-  // Called ONCE at the start of a tailoring run on the bundled AI; one run is one package.
+  // Called ONCE at the start of a tailoring run on the bundled AI; one run is one package. A paid
+  // plan takes it from the period's balance; the free trial from its 3 (a resume counts when it
+  // starts, finished or not); the preview has none.
   const user = await identify(req, env);
   if (!user) return noUser();
   const period = periodOf(nowMs);
   const { state } = await loadState(env.DB, user, period, dayOf(nowMs));
-  const active = passActive(state, now);
-  const taken = active ? await takePassPackage(env.DB, user, now, period) : await takeFreePackage(env.DB, user, period);
-  if (taken === null) {
-    const error = active ? "this pass's tailored packages are used up"
-                         : "the free plan's 3 tailored packages this month are used up";
-    return json({ error, reason: "package_limit", tier: tierFor(state, now), packages_left: 0 }, 402);
+  const access = accessOf(state, now);
+  const tier = tierFor(state, now);
+  if (access === "paid") {
+    const taken = await takePassPackage(env.DB, user, now, period);
+    if (taken === null) {
+      return json({ error: "this pass's tailored packages are used up", reason: "package_limit",
+                    tier, packages_left: 0 }, 402);
+    }
+    return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft({ ...state, passPackages: taken }, now),
+                  tier, access, trial: trialView(state, now) });
   }
-  const after = active ? { ...state, passPackages: taken } : { ...state, packagesUsed: taken };
-  return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft(after, now),
-                tier: tierFor(state, now) });
+  const used = access === "trial" ? await takeTrialPackage(env.DB, user, now) : null;
+  if (used === null) {
+    const after = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, 3) } : state;
+    const e = previewRefusal(after, now);
+    return json({ error: e.message, reason: e.reason, tier, access: accessOf(after, now), packages_left: 0,
+                  trial: trialView(after, now) }, 402);
+  }
+  const after = { ...state, trialResumesUsed: used, trialLastPackage: now };
+  return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft(after, now), tier,
+                access: accessOf(after, now), trial: trialView(after, now) });
 };
+
+/** What /llm/complete's optional `purpose` names that only a paid plan includes. */
+const PAID_ONLY_PURPOSES = new Set(["orb", "chat", "autofill", "agent", "apply"]);
 
 /** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free plan
  * includes 1 scored recorded interview per calendar month, counted here in one guarded statement;
@@ -251,6 +283,10 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const { state } = await loadState(env.DB, user, period, dayOf(nowMs));
   const tier = tierFor(state, now);
   if (recordedLeft(state, now) === null) return json({ recorded_left: null, tier });
+  if (accessOf(state, now) === "preview") {
+    const e = previewRefusal(state, now);
+    return json({ error: e.message, reason: e.reason, tier, recorded_left: 0 }, 402);
+  }
   const used = await takeFreeRecorded(env.DB, user, period);
   if (used === null) {
     return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
@@ -261,9 +297,10 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
 
 /** The app calls this ONCE per application when the apply agent steps in after the fast
  * Autofill (required fields still empty, more pages, or a job page instead of the form). Each
- * plan includes that many a calendar month (Plan.agentFinishes: free 3, Student 40, Standard 60),
+ * paid plan includes that many a calendar month (Plan.agentFinishes: Student 40, Standard 60),
  * counted here in one guarded statement. 402 finish_limit when used up: the app then keeps to the
- * fast Autofill and says when it resets. Autofill alone is never counted. */
+ * fast Autofill and says when it resets. Autofill alone is never counted. Without a paid plan
+ * (the free trial too, 2026-12-08): 402 paid_only. */
 const applyFinish: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
@@ -272,6 +309,11 @@ const applyFinish: Handler = async ({ req, env, now, nowMs }) => {
   const tier = tierFor(state, now);
   const limit = planFor(state, now).agentFinishes;
   const resets = monthResets(nowMs);
+  // Paid only, also in the free trial (2026-12-08).
+  if (!passActive(state, now)) {
+    return json({ error: "The apply agent comes with a paid plan.", reason: "paid_only", tier,
+                  finishes_left: 0, finishes_limit: 0, finishes_reset: resets }, 402);
+  }
   const used = await takeFinish(env.DB, user, period, limit);
   if (used === null) {
     return json({ error: "this month's agent finishes are used up", reason: "finish_limit", tier,
@@ -701,5 +743,11 @@ export default {
    * right for a D1 hiccup; a message to no alias is rejected inside receiveMail instead. */
   async email(message: ForwardableEmailMessage, env: Env, _ctx: ExecutionContext): Promise<void> {
     await receiveMail(message, env, Math.floor(Date.now() / 1000));
+  },
+
+  /** The cron trigger (wrangler.jsonc "triggers", hourly): e-mail each free trial that ends in the
+   * next day its one reminder (src/trial.ts). */
+  async scheduled(_ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(sendTrialReminders(env, Math.floor(Date.now() / 1000)));
   },
 } satisfies ExportedHandler<Env>;

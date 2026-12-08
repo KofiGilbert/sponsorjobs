@@ -11,7 +11,7 @@ import { MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
 import type { StopGroup } from "./stoplog";
-import { INTERVIEW_SECONDS, PLANS, SUBSCRIPTION_PLANS } from "./metering";
+import { EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, trialView } from "./metering";
 import {
   ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, maskEmail, menu, mini, num,
   PASS_LABEL, pageTitle, railList, shortNum, siteBars, table, usd, when,
@@ -171,6 +171,19 @@ export function usersPage(o: { rows: UserRow[]; total: number; q: string; filter
 
 // ---- one person --------------------------------------------------------------------------------- //
 
+/** The free trial in one line: "None", "Active, 1 of 3 resumes, ends 12-15", "Ended (time)". */
+type TrialCols = Pick<UserDetail, "trial_started_at" | "trial_resumes_used" | "trial_ended_reason">;
+const trialOf = (u: TrialCols, now: number) =>
+  trialView({ ...EMPTY_STATE, trialStartedAt: u.trial_started_at ?? null, trialResumesUsed: u.trial_resumes_used ?? 0,
+              trialEndedReason: u.trial_ended_reason ?? null }, now);
+
+export function trialLine(u: TrialCols, now: number): string {
+  const t = trialOf(u, now);
+  if (t.state === "none") return "None";
+  if (t.state === "ended") return `Ended (${t.ended_reason})`;
+  return `Active, ${t.resumes_total - t.resumes_left} of ${t.resumes_total} resumes, ends ${day(t.ends_at!).slice(5)}`;
+}
+
 export type UserAct = "pass" | "interviews" | "suspend";
 
 /** One person, in the kit's grammar: four number cards, a chart, a short details list, one action
@@ -181,7 +194,9 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
   const onPass = u.plan !== "free";
   const daysLeftN = onPass ? Math.max(0, Math.ceil((u.pass_until - now) / 86_400)) : 0;
   const interviewsLeft = (onPass ? u.pass_seconds : 0) / INTERVIEW_SECONDS + u.credit_seconds / INTERVIEW_SECONDS;
-  const freeUsed = u.months.find((m) => m.period === new Date(now * 1000).toISOString().slice(0, 7))?.packages ?? 0;
+  // No monthly free plan since 2026-12-08: without a plan the numbers are the free trial's.
+  const trialUsed = u.trial_resumes_used ?? 0;
+  const trialLeft = trialOf(u, now).resumes_left;
   const head = title(u.email ? (o.revealed ? u.email : maskEmail(u.email)) : "Anonymous account",
     `<span class="filters">${planBadge(u.plan)}<span class="fsep"></span>${u.suspended_at ? badge("Suspended", "bad") : badge("Active", "ok")}` +
     (u.email && !o.revealed ? `<span class="fsep"></span><form method="post" action="${id}/reveal"><button class="btn" type="submit">Show full e-mail</button></form>` : "") + `</span>`);
@@ -194,6 +209,7 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
     ["Devices", num(u.sessions)],
     ["Telegram", u.telegram.linked ? (u.telegram.paused ? "Paused" : "Linked") : "No"],
     ["Alias", u.alias ? `${esc((o.revealed ? u.alias.address : maskEmail(u.alias.address)).split("@")[0]!)}` : "No"],
+    ["Trial", esc(trialLine(u, now))],
   ]);
 
   const reason = `<input type="text" name="reason" required minlength="3" maxlength="300" placeholder="Reason" aria-label="Reason">`;
@@ -216,8 +232,8 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
   return head +
     kpi("Plan", ({ free: "Free", pass30: "Job Hunt", pass90: "Season", student_monthly: "Student", student_quarterly: "Student",
                    standard_monthly: "Standard", standard_quarterly: "Standard" } as Record<string, string>)[u.plan] ?? u.plan, { tone: "a" }) +
-    kpi(onPass ? "Days Left" : "Free Packages", onPass ? num(daysLeftN) : `${num(freeUsed)} / ${num(PLANS.free!.packages)}`, { tone: "b" }) +
-    kpi("Packages Left", onPass ? num(u.pass_packages) : num(Math.max(0, PLANS.free!.packages - freeUsed)), { tone: "a" }) +
+    kpi(onPass ? "Days Left" : "Trial Resumes", onPass ? num(daysLeftN) : `${num(trialUsed)} / ${num(TRIAL_RESUMES)}`, { tone: "b" }) +
+    kpi("Packages Left", onPass ? num(u.pass_packages) : num(trialLeft), { tone: "a" }) +
     kpi("Interviews Left", num(interviewsLeft), { tone: "b" }) +
     card("AI Use", barChart(months.map((m) => ({ label: m.label, value: m.value, display: `${num(m.value)} tokens` })),
       { aria: "AI tokens per month, last 6 months", single: true }), { span: 3 }) +

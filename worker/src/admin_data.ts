@@ -106,11 +106,16 @@ export interface UserDetail {
   interviews: Array<{ started: number; used: number; ended: number }>;
   telegram: { linked: boolean; paused: boolean; linked_at: string | null };
   alias: { address: string; created_at: number; mails_30d: number } | null;
+  // The free trial (2026-12-08, src/trial.ts)
+  trial_started_at: number | null;
+  trial_resumes_used: number;
+  trial_ended_reason: string | null;
 }
 
 export async function userDetail(db: D1Database, id: string, now: number): Promise<UserDetail | null> {
   const [acct, user, toks, months, iv, tg, alias] = await db.batch([
-    db.prepare("SELECT account_id, email, created_at, email_at, suspended_at FROM accounts WHERE account_id = ?").bind(id),
+    db.prepare("SELECT account_id, email, created_at, email_at, suspended_at, trial_started_at, trial_resumes_used, " +
+               "trial_ended_reason FROM accounts WHERE account_id = ?").bind(id),
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?").bind(id),
     db.prepare("SELECT COUNT(*) AS n FROM tokens WHERE account_id = ?").bind(id),
     db.prepare("SELECT period, llm_tokens AS tokens, packages, pass_packages FROM usage WHERE user = ? " +
@@ -121,7 +126,8 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
                "FROM mail_aliases m WHERE m.user = ?").bind(now - 30 * DAY_SECONDS, id),
   ]);
   const a = acct!.results[0] as { account_id: string; email: string | null; created_at: number | null; email_at: number | null;
-                                  suspended_at: number | null } | undefined;
+                                  suspended_at: number | null; trial_started_at: number | null; trial_resumes_used: number;
+                                  trial_ended_reason: string | null } | undefined;
   if (!a) return null;
   const u = user!.results[0] as { plan: string; pass_until: number; pass_seconds: number; pass_packages: number;
                                   credit_seconds: number } | undefined;

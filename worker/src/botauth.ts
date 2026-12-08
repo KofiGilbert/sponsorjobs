@@ -44,9 +44,9 @@
 //
 // Who may ask, and for what (2026-11-23). A signature vouches for the request under our name, so
 // it is not handed to anyone with a token:
-//  - The account must have a verified e-mail (a completed e-mail code or Google sign-in) or a paid
-//    plan. Anonymous device accounts are free and quick to make; they get 403 sign_in_required and
-//    their requests go out unsigned, as before signing existed.
+//  - The account must have a paid plan running: the apply agent is paid only, also in the free
+//    trial (2026-12-08). Any other account gets 402 paid_only and its requests go out unsigned, as
+//    before signing existed. (Before 2026-12-08 a verified e-mail was enough.)
 //  - The authority must be a job application site (src/applysites.ts, the app's own lists): a
 //    hiring system's host, or the application site of the apply run the request belongs to. The
 //    app sends that run's apply host as `site`; the authority must be that host or on its domain.
@@ -254,14 +254,12 @@ async function allowSign(db: D1Database, user: string, now: number): Promise<boo
   return r!.results.length > 0;
 }
 
-/** May this account have requests signed? A verified e-mail (attached only after a proven code or
- * Google sign-in, src/accounts.ts signInWithEmail) or a paid plan that is still running. */
+/** May this account have requests signed? Only with a paid plan that is still running (the apply
+ * agent is paid only, 2026-12-08). */
 async function maySign(db: D1Database, user: string, now: number): Promise<boolean> {
-  const row = await db.prepare(
-    "SELECT a.email, u.plan, u.pass_until FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
-    "WHERE a.account_id = ?").bind(user).first<{ email: string | null; plan: string | null; pass_until: number | null }>();
+  const row = await db.prepare("SELECT plan, pass_until FROM users WHERE user = ?")
+    .bind(user).first<{ plan: string | null; pass_until: number | null }>();
   if (!row) return false;
-  if (row.email) return true;
   const plan = PLANS[row.plan ?? ""];
   return Boolean(plan && isPass(plan) && (row.pass_until ?? 0) > now);
 }
@@ -324,7 +322,7 @@ export async function agentSign(req: Request, env: Env, now: number): Promise<Re
   const user = await identify(req, env);
   if (!user) return json({ error: "no user" }, 401);
   if (!(await maySign(env.DB, user, now))) {
-    return refuse("sign_in_required", 403, "signing needs a signed-in account");
+    return refuse("paid_only", 402, "The apply agent comes with a paid plan.");
   }
   const b = await body(req);
   const authority = normaliseAuthority(b.authority);

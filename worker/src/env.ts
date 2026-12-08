@@ -111,6 +111,9 @@ export interface Env {
   FEED_R2_PREFIX?: string;              // key prefix in the bucket; default "feed" (the workflow's R2_PREFIX)
   FEED_ACCOUNT_LIMITER?: RateLimit;     // Workers rate limits (wrangler.jsonc "ratelimits")
   FEED_IP_LIMITER?: RateLimit;
+  // The free trial (src/trial.ts): description shards a PREVIEW account (no trial running, no plan)
+  // may read a day; default 30. Plain var.
+  PREVIEW_JD_PER_DAY?: string;
 }
 
 /** A numeric var with a fallback, so a missing or mistyped value never turns into NaN limits. */

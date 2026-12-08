@@ -60,6 +60,10 @@
   // behaviour that ships. Nothing here needs a newer flag.
   "compatibility_date": "2026-08-22",
   "observability": { "enabled": true },
+  // Cron (the `scheduled` handler in src/index.ts): once an hour, e-mail each free trial that ends in
+  // the next day its one "ends tomorrow" reminder (src/trial.ts). Cron triggers are free (the free
+  // plan allows 5 per account); each run is one Worker invocation.
+  "triggers": { "crons": ["17 * * * *"] },
 
   "d1_databases": [
     {
@@ -131,6 +135,9 @@
     // (starts "Iv"), and its URL name from github.com/apps/<slug>. The client secret is set with
     // `npx wrangler secret put GITHUB_APP_CLIENT_SECRET`. Empty = /github/* answers 503.
     "GITHUB_APP_CLIENT_ID": "Iv23liNCdQ0JXEWABKeE",
-    "GITHUB_APP_SLUG": "sponsorjobs"
+    "GITHUB_APP_SLUG": "sponsorjobs",
+    // The free trial (src/trial.ts): job description shards a PREVIEW account (no trial running,
+    // no plan) may read a day. It needs only the 10 shown jobs' descriptions.
+    "PREVIEW_JD_PER_DAY": "30"
   }
 }
