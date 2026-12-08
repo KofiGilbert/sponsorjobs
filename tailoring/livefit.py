@@ -46,7 +46,8 @@ from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .compiler import CompileResult, compile_tex, find_pdflatex, no_window_kwargs, tex_env
+from .compiler import (CompileResult, PdfInstallError, compile_error, compile_tex, find_pdflatex,
+                       install_pdf, installing_jobname, no_window_kwargs, tex_env, valid_pdf)
 
 # --------------------------------------------------------------------------- #
 # Text: normalised and escaped exactly as the page renders it
@@ -719,22 +720,26 @@ def fast_compile(tex_source: str, preamble: str, workdir, jobname: str = "resume
     exe = find_pdflatex()
     workdir.mkdir(parents=True, exist_ok=True)
     tex_path = workdir / f"{jobname}.tex"
-    tex_path.write_text(tex_source, encoding="utf-8")
-    for stale in (workdir / f"{jobname}.pdf",):
-        try:
-            stale.unlink()
-        except OSError:
-            pass
+    try:
+        tex_path.write_text(tex_source, encoding="utf-8")
+    except OSError:
+        res = compile_tex(tex_source, workdir, jobname=jobname, timeout=timeout)
+        res.fast = False
+        return res
+    candidate = installing_jobname(jobname)
     cmd = [exe, f"-fmt={fmt.with_suffix('')}", "-interaction=nonstopmode", "-halt-on-error",
-           "-no-shell-escape", f"-jobname={jobname}", tex_path.name]
+           "-no-shell-escape", f"-jobname={candidate}", tex_path.name]
+    os_error = None
     try:
         proc = subprocess.run(cmd, cwd=str(workdir), env=tex_env(exe), capture_output=True,
                               text=True, timeout=timeout, **no_window_kwargs())
         rc, stdout = proc.returncode, proc.stdout or ""
     except subprocess.TimeoutExpired:
         rc, stdout = -1, ""
+    except OSError as exc:
+        rc, os_error, stdout = exc.errno or -1, exc, str(exc)
     from .compiler import parse_fill, parse_log
-    log_path = workdir / f"{jobname}.log"
+    log_path = workdir / f"{candidate}.log"
     log = log_path.read_text(encoding="utf-8", errors="replace") if log_path.exists() else stdout
     if rc != 0:
         # A failure is confirmed by the normal compile, so a format problem never reads as the
@@ -743,11 +748,24 @@ def fast_compile(tex_source: str, preamble: str, workdir, jobname: str = "resume
         res.fast = False
         return res
     pages, overfulls, total = parse_log(log)
-    pdf = workdir / f"{jobname}.pdf"
-    produced = pdf.exists() and pdf.stat().st_size > 0
-    res = CompileResult(ok=rc == 0 and produced, returncode=rc, pages=pages, overfulls=overfulls,
-                        overfull_count=total, log=log, pdf_path=pdf if produced else None,
-                        tex_path=tex_path, fill_ratio=parse_fill(log))
+    candidate_pdf = workdir / f"{candidate}.pdf"
+    final_pdf = workdir / f"{jobname}.pdf"
+    produced = valid_pdf(candidate_pdf)
+    error = compile_error(log, os_error, invalid=not produced)
+    installed = None
+    if produced:
+        try:
+            installed = install_pdf(candidate_pdf, final_pdf)
+        except PdfInstallError as exc:
+            error = str(exc)
+    if log_path.exists():
+        try:
+            log_path.replace(workdir / f"{jobname}.log")
+        except OSError:
+            pass
+    res = CompileResult(ok=installed is not None, returncode=rc, pages=pages, overfulls=overfulls,
+                        overfull_count=total, log=log, pdf_path=installed,
+                        tex_path=tex_path, fill_ratio=parse_fill(log), error=error)
     res.fast = True
     return res
 

@@ -10,8 +10,9 @@ files keep their internal names; only the outgoing name changes.
 from __future__ import annotations
 
 import re
-import shutil
 from pathlib import Path
+
+from tailoring.compiler import copy_pdf
 
 _LABELS = {"resume": "Resume", "cover": "Cover Letter"}
 # Path separators, Windows-reserved characters, and control characters never belong in a
@@ -52,5 +53,5 @@ def upload_copy(src, dest_dir, filename: str) -> Path:
                 pass
     if not dest.exists() or dest.stat().st_mtime < src.stat().st_mtime \
             or dest.stat().st_size != src.stat().st_size:
-        shutil.copy2(src, dest)
+        copy_pdf(src, dest)
     return dest

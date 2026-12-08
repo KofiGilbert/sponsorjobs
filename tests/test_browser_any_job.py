@@ -110,7 +110,7 @@ def _old_resume(c):
             "jd_text": "SQL.", "status": "ready", "render_profile": {"identity": {"name": "Test Person"}}})
     finally:
         recs.close()
-    (c.tmp / "cv" / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test")
+    (c.tmp / "cv" / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test\n%%EOF\n")
     return rid
 
 
@@ -311,7 +311,7 @@ def _co_record(c):
             "source_job": {"url": CO_JOB, "source": "page", "source_id": ""}})
     finally:
         recs.close()
-    (c.tmp / "cv" / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test")
+    (c.tmp / "cv" / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 test\n%%EOF\n")
     return rid
 
 

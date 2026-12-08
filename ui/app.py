@@ -16603,8 +16603,11 @@ def browser_job_latest():
         rec = recs.get(rid)
     finally:
         recs.close()
-    import shutil
-    shutil.copyfile(WORKDIR / f"cv-{old['id']}.pdf", WORKDIR / f"cv-{rid}.pdf")
+    from tailoring.compiler import copy_pdf
+    try:
+        copy_pdf(WORKDIR / f"cv-{old['id']}.pdf", WORKDIR / f"cv-{rid}.pdf")
+    except RuntimeError as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 500
     return jsonify({"ok": True, "record_id": rid, "cv_path": _resume_upload_path(rec)})
 
 
@@ -24358,6 +24361,18 @@ def _board_suggestions(recruiters: list[dict]) -> None:
         entry["suggest"] = suggest_stage(entry, jobs)
 
 
+def _prune_cv_build() -> None:
+    from tailoring.build_artifacts import prune_resume_builds
+    recs = _records()
+    try:
+        rows = recs.list(limit=1000000)
+    except Exception:      # noqa: BLE001 - without the records, deleting nothing is safest
+        return
+    finally:
+        recs.close()
+    prune_resume_builds(WORKDIR, rows, _SESSION.get("s"))
+
+
 def main() -> None:
     """Run SponsorJobs as a desktop app: serve locally, then open its own window.
 
@@ -24371,6 +24386,7 @@ def main() -> None:
     """
     import threading
 
+    _prune_cv_build()
     _brain()               # the applicant brain: migrate the legacy stores once (applicant/migrate.py)
     start_auto_updater()   # keep the job feed fresh on its own (only if RESUME_AGENT_AUTOUPDATE=1)
     start_notify_loop()    # Telegram: taps, job-match alerts, the away digest (every 30 s)

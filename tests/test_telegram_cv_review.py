@@ -117,7 +117,7 @@ class FakeCompile:
     def __call__(self, tex, workdir, jobname="cv"):
         self.calls += 1
         pdf = Path(workdir) / f"{jobname}.pdf"
-        pdf.write_bytes(b"%PDF-1.4 fake " + str(self.calls).encode())
+        pdf.write_bytes(b"%PDF-1.4 fake " + str(self.calls).encode() + b"\n%%EOF\n")
         if self.verdict is not None:
             return self.verdict(pdf)
         longest = max((len(ln) for ln in tex.splitlines() if "\\item" in ln), default=0)
@@ -143,7 +143,7 @@ def env(tmp_path):
                                       "missing": ["Kafka"], "missing_supported": []},
                          "source_job": {"url": "https://jobs.example.com/1"}})
     recs.close()
-    (tmp_path / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 original")
+    (tmp_path / f"cv-{rid}.pdf").write_bytes(b"%PDF-1.4 original\n%%EOF\n")
     state = NotifyState(tmp_path / "notify_state.json")
     profile_updates = []
 
@@ -258,7 +258,7 @@ def test_send_pdf_warns_once_and_show_changes(env):
     # The person gets the file under the name an employer gets, never the internal cv-<id>.pdf.
     assert len(ch.docs) == 2
     assert Path(ch.docs[0]["path"]).name == export_filename(BASE["identity"]["name"], "resume")
-    assert Path(ch.docs[0]["path"]).read_bytes() == b"%PDF-1.4 original"
+    assert Path(ch.docs[0]["path"]).read_bytes() == b"%PDF-1.4 original\n%%EOF\n"
     assert "48 hours" in MSG_PDF_WARNING and "Telegram's servers" in MSG_PDF_WARNING
     _tap(rv, ch, "chg")
     assert any("E1.2\nBefore: Ran profit reviews" in t for t in ch.texts())
@@ -305,7 +305,7 @@ def test_rewrite_is_confined_to_the_target_and_accept_saves_a_version(env):
     _tap(rv, ch, "undo")
     d = _data(env)
     assert d["version"] == 1 and d["page_profile"] == _page()
-    assert (env["dir"] / f"cv-{env['rid']}.pdf").read_bytes() == b"%PDF-1.4 original"
+    assert (env["dir"] / f"cv-{env['rid']}.pdf").read_bytes() == b"%PDF-1.4 original\n%%EOF\n"
     assert "back to version 1" in ch.texts()[-1]
 
 
