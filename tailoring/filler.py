@@ -273,8 +273,8 @@ def borrows_from_sibling(before: str, candidate: str, siblings) -> bool:
 # a category and reports totals": no long shared run of
 # words, so ``same_fact`` let both through. Two bullets whose stemmed content words mostly
 # coincide state one claim, whatever the connecting words.
-NEAR_DUP_OVERLAP = 0.7   # this share of the shorter bullet's content words is on the other...
-NEAR_DUP_JACCARD = 0.45  # ...and this share of both bullets' content words together
+NEAR_DUP_OVERLAP = 0.63  # the banking variants share 0.636 of the shorter bullet's content
+NEAR_DUP_JACCARD = 0.41  # ...and 0.412 of both bullets' content words together
 NEAR_DUP_MIN_WORDS = 4   # a bullet with fewer content words is too short to judge this way
 
 
@@ -294,16 +294,16 @@ def _dup_stems(text: str) -> set[str]:
 def near_duplicate(a: str, b: str) -> bool:
     """True when two bullets make the same claim: ``same_fact`` (a shared clause, or the same
     distinctive figures), or the same claim reworded, most of their stemmed content words in
-    common (``NEAR_DUP_OVERLAP`` of the shorter one and ``NEAR_DUP_JACCARD`` of both). Two
-    bullets that each state a number the other does not are two facts (a build and its result)."""
+    common (``NEAR_DUP_OVERLAP`` of the shorter one and ``NEAR_DUP_JACCARD`` of both). Their
+    number sets must match: different results are different facts."""
     a, b = str(a or ""), str(b or "")
     if not a.strip() or not b.strip():
         return False
+    na, nb = _numbers(a), _numbers(b)
+    if na != nb:
+        return False
     if same_fact(a, b):
         return True
-    na, nb = _numbers(a), _numbers(b)
-    if na - nb and nb - na:
-        return False
     sa, sb = _dup_stems(a), _dup_stems(b)
     if min(len(sa), len(sb)) < NEAR_DUP_MIN_WORDS:
         return False
@@ -312,16 +312,21 @@ def near_duplicate(a: str, b: str) -> bool:
             and shared / len(sa | sb) >= NEAR_DUP_JACCARD)
 
 
-def dedupe_bullets(bullets: list) -> list:
-    """``bullets`` with any bullet that repeats an EARLIER one in the same entry dropped
-    (``near_duplicate``: the same fact, or the same claim reworded). Order kept; the first
-    wording of a claim wins."""
-    out: list = []
-    for b in bullets or []:
-        if isinstance(b, str) and any(isinstance(k, str) and near_duplicate(b, k) for k in out):
+def dedupe_bullets(bullets: list, score=None) -> list:
+    """One bullet per claim in the same entry. ``score`` is the bullet's job match; the higher
+    score wins a duplicate pair, or the later variant wins a tie. Original order is kept."""
+    score = score or (lambda _b: 0)
+    kept: list[int] = []
+    for i, bullet in enumerate(bullets or []):
+        twins = [j for j in kept if isinstance(bullet, str) and isinstance(bullets[j], str)
+                 and near_duplicate(bullet, bullets[j])]
+        if not twins:
+            kept.append(i)
             continue
-        out.append(b)
-    return out
+        champion = max(twins + [i], key=lambda j: (score(bullets[j]), j))
+        kept = [j for j in kept if j not in twins] + [champion]
+    wanted = set(kept)
+    return [b for i, b in enumerate(bullets or []) if i in wanted]
 
 
 # --------------------------------------------------------------------------- #
