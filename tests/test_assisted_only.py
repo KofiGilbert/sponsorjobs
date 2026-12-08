@@ -77,7 +77,7 @@ def test_the_switch_is_off_by_default_and_only_1_turns_it_on(A, monkeypatch):
 def test_the_page_and_the_settings_carry_the_switch(A, monkeypatch):
     mod, c = A
     page = c.get("/").get_data(as_text=True)
-    assert '<html lang="en" data-apply-agent="0">' in page
+    assert '<html lang="en" data-apply-agent="0"' in page
     # (six tabs) Home offers one job at a time: no batch idea at all
     assert "Tailor my resume for a job I paste" in page and "Find 5 data analytics roles" not in page
     assert "apply for me" not in page

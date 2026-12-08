@@ -536,7 +536,8 @@ def _broker_auth_for(url: str | None) -> dict:
     account token never leaves for a third-party address."""
     if not url or not _same_origin(url, BROKER_URL):
         return {}
-    return {"token": _account_token, "on_unauthorized": _recover_from_401}
+    from llm.device import device_id
+    return {"token": _account_token, "on_unauthorized": _recover_from_401, "device": device_id}
 
 
 # -- server-side search (docs/server-search-plan.md, phase 3) --------------------------------- #
@@ -566,6 +567,201 @@ def _remote_search():
             rs = RemoteSearch(base, _DATA, **_broker_auth_for(base))
             _REMOTE_SEARCH[key] = rs
     return rs
+
+
+# -- the free trial (2026-12-08) ---------------------------------------------------------------- #
+# No monthly free plan: one trial (3 tailored resumes or 7 days), then a plan. The broker says what
+# this account may do in /me/usage: access "preview" (no trial yet, or one that ended), "trial" or
+# "paid", with the trial's state and the preview's size. An older broker that does not say keeps
+# the app exactly as before (_access_state is None). In the preview the Jobs page shows the first
+# PREVIEW_SIZE jobs of any search, in full, and everything else stays usable on this computer.
+PREVIEW_SIZE = 10
+_ACCESS_TTL = 60.0               # /me/usage is read at most once a minute for the board
+_ACCESS_CACHE: dict = {"at": 0.0, "val": None, "seen": None}
+_ACCESS_LOCK = threading.Lock()
+
+
+def _ends_at_iso(v) -> str | None:
+    """The trial's end as an ISO 8601 UTC string for the page. The broker sends UNIX seconds (an
+    int); an ISO string is still accepted as is."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)) and v > 0:
+        from datetime import datetime, timezone
+        try:
+            return datetime.fromtimestamp(float(v), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    return None
+
+
+def _access_from_usage(usage) -> dict | None:
+    """{"access", "trial", "preview_size"} from a /me/usage answer, or None when the broker does
+    not report access (an older broker: behave as before)."""
+    if not isinstance(usage, dict):
+        return None
+    acc = usage.get("access")
+    if acc not in ("preview", "trial", "paid"):
+        return None
+    t = usage.get("trial") if isinstance(usage.get("trial"), dict) else {}
+    state = t.get("state") if t.get("state") in ("none", "active", "ended") else "none"
+
+    def _n(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
+    why = t.get("ended_reason")
+    trial = {"state": state, "ends_at": _ends_at_iso(t.get("ends_at")),
+             "resumes_left": _n(t.get("resumes_left")), "resumes_total": _n(t.get("resumes_total")),
+             "ended_reason": why if why in ("time", "resumes", "email", "device") else None}
+    size = usage.get("preview_size")
+    size = size if isinstance(size, int) and not isinstance(size, bool) and 1 <= size <= 50 else PREVIEW_SIZE
+    return {"access": acc, "trial": trial, "preview_size": size}
+
+
+def _access_checkable() -> bool:
+    """Is there a broker whose answer decides access? The official app, or a job list read from the
+    broker's own locked route. A community install on its own feed never asks."""
+    return _official() or bool(_broker_auth_for(_feed_base_url()))
+
+
+def _note_access(val: dict | None) -> None:
+    """Remember the account's access and tell the job list: in the preview its cached full copy
+    is hidden; when a trial starts or a plan is bought it is served (and fetched) again."""
+    with _ACCESS_LOCK:
+        before = (_ACCESS_CACHE.get("seen") or {}).get("access")
+        _ACCESS_CACHE.update(at=time.time(), val=val)
+        if val is not None:
+            _ACCESS_CACHE["seen"] = val
+    if val is None or not _feed_base_url():
+        return
+    try:
+        sf = _static_feed()
+        preview = val["access"] == "preview"
+        was = sf.preview_only
+        sf.set_preview(preview)
+        if was and not preview:
+            sf.start_refresh(force=True)          # the whole list again, at once
+        if before and before != val["access"]:
+            with _STATIC_FEEDS_LOCK:
+                _REMOTE_SEARCH.clear()            # a cached 10-row search page is not the board
+    except Exception:                             # noqa: BLE001 - the board asks again later
+        traceback.print_exc()
+
+
+def _access_state(force: bool = False) -> dict | None:
+    """This account's access (see _access_from_usage), read from /me/usage at most once a minute.
+    None when it is not known: no broker decides it, the broker is too old to say, or it cannot be
+    reached and never answered before."""
+    if not _access_checkable():
+        return None
+    now = time.time()
+    if not force and now - float(_ACCESS_CACHE.get("at") or 0) < _ACCESS_TTL:
+        return _ACCESS_CACHE.get("val")
+    st, usage = _broker_get("/me/usage")
+    if st == 0:                                   # unreachable: keep the last answer
+        with _ACCESS_LOCK:
+            _ACCESS_CACHE["at"] = now
+        return _ACCESS_CACHE.get("seen")
+    val = _access_from_usage(usage) if st == 200 else None
+    _note_access(val)
+    return val
+
+
+def _in_preview() -> bool:
+    """Does the Jobs page show the 10-job preview? The broker's access says so, or (an answer not
+    known yet) the job list was refused with 403 preview_only."""
+    if not _feed_base_url():
+        return False
+    acc = _access_state()
+    if acc is not None:
+        return acc["access"] == "preview"
+    try:
+        return _static_feed().preview_only
+    except Exception:                             # noqa: BLE001 - not a preview then
+        return False
+
+
+def _paid_access() -> bool:
+    """May this account use the paid-only parts (Maud's chat, Autofill, the apply agent)? True when
+    the broker says "paid", and when it does not say at all (an older broker: as before)."""
+    acc = _access_state()
+    return acc is None or acc["access"] == "paid"
+
+
+def _paid_only_refusal():
+    """The answer a paid-only route gives an account on the trial or the preview (402 paid_only,
+    which the page turns into the small plan prompt), or None when it may go on."""
+    if _paid_access():
+        return None
+    from llm.broker_client import PAID_ONLY_TEXT
+    return jsonify({"ok": False, "error": PAID_ONLY_TEXT, "reason": "paid_only"}), 402
+
+
+def _llm_for(purpose: str):
+    """The app's model for one paid-only part, tagged with what it is for ("orb", "chat",
+    "autofill", "agent"): the broker reads ``purpose`` and refuses it with 402 paid_only unless the
+    account is paid. Other parts call _make_llm() untagged."""
+    llm = _make_llm()
+    try:
+        llm.purpose = purpose
+    except Exception:              # noqa: BLE001 - a client that cannot take the tag runs as is
+        pass
+    return llm
+
+
+def _is_plan_refusal(exc: Exception) -> bool:
+    """A broker refusal the plan prompt answers (not an outage): no trial yet, trial over, or a
+    paid-only part on the trial."""
+    return getattr(exc, "reason", "") in ("trial_not_started", "trial_ended", "paid_only")
+
+
+def _jobs_preview_view():
+    """/api/jobs for a preview account: the first jobs of THIS search (every filter works), from
+    the server's preview search (at most 10 rows), else the broker's open preview list filtered
+    here. Never the cached full list, never a page 2. The count line reads the board's real size
+    from the feed's manifest."""
+    from sourcing.filters import apply_facets
+    from sourcing.remotesearch import SearchUnavailable
+    a = request.args
+    facets = _facets(a)
+    home = a.get("home") == "1"
+    acc = _access_state() or {}
+    size = int(acc.get("preview_size") or PREVIEW_SIZE)
+    sf = _static_feed()
+    hidden = _dismissed_ids() | _closed_job_ids()
+    rows: list[dict] | None = None
+    search_total = None
+    try:
+        res = _remote_search().search(facets, limit=size)
+        rows = [r for r in res.get("jobs") or [] if r.get("source_id") not in hidden]
+        search_total = res.get("board_count") or res.get("total")
+    except (SearchUnavailable, Exception):        # noqa: BLE001 - the preview file serves
+        rows = None
+    header: dict = {}
+    if rows is None:
+        prow, header = sf.preview_rows()
+        rows = [r for r in apply_facets(prow, **facets) if r.get("source_id") not in hidden]
+    rows = _jobs_personal(rows, home=home)[:size]
+    sf.remember(rows)
+    page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in rows]))
+    saved = _saved_ids()
+    if saved:
+        for j in page_jobs:
+            j["saved"] = j.get("source_id") in saved
+    total = sf.board_total()
+    if not total:
+        for v in (header.get("board_count"), header.get("count"), search_total):
+            if isinstance(v, int) and v > 0:
+                total = v
+                break
+    return jsonify({"jobs": page_jobs, "count": len(page_jobs), "total": int(total or 0),
+                    "scope": facets["scope"], "fit_ranked": False, "page": 1, "per_page": size,
+                    "refreshed_at": header.get("generated_at"), "newest_at": _newest_arrival(page_jobs),
+                    "stale": False, "source": "central", "preview": True, "preview_size": size,
+                    "access": acc.get("access") or "preview",
+                    "trial": acc.get("trial") or {"state": "none"},
+                    "attribution": _page_attribution(page_jobs, header.get("attribution"))})
 
 
 def _start_feed_download() -> None:
@@ -908,19 +1104,46 @@ def _ai_provider() -> str:
     return p if p in _PROVIDERS else "anthropic"
 
 
+def _official() -> bool:
+    """The official installer (TAILOR_EDITION=official): it runs on SponsorJobs' own AI through the
+    broker and has NO own-key path at all (the free trial decision, 2026-12-08). The community
+    edition built from GitHub keeps its own key."""
+    return os.environ.get("TAILOR_EDITION") == "official"
+
+
 def _make_llm():
     """The backend for the app's AI.
 
     By default Claude is BUNDLED: calls route through SponsorJobs' managed broker (the company key,
     metered per plan), so the user needs NO key of their own. The 'local-first / no upload' promise
     still holds -- the broker is a thin, stateless pass-through for the paid AI only; nothing is
-    stored server-side (see docs/bundled-api-backend.md). Two ways to run on your OWN key instead
+    stored server-side (see docs/bundled-api-backend.md).
+
+    The official edition has no own-key path (2026-12-08): it is the broker or a plain "the AI is
+    unavailable", never a saved key. The community edition keeps its two ways to run on its OWN key
     (bring-your-own): choose OpenAI as the provider, or set TAILOR_OWN_KEY=1 with an Anthropic key
-    saved. If the managed broker is unreachable we fall back to a saved key when there is one.
+    saved; and if the managed broker is unreachable it falls back to a saved key.
     FakeLLM is a test double, allowed ONLY under pytest/dev, never shipped."""
     if os.environ.get("RESUME_AGENT_FAKE_LLM") == "1" and _under_test_or_dev():
         from llm.base import FakeLLM
         return FakeLLM()
+    if _official():
+        from llm.broker_client import BrokerLLM
+        if not _broker_reachable():
+            raise Unavailable(
+                "service_down",
+                "SponsorJobs' AI is briefly unavailable. Check your connection and try again in a "
+                "minute.")
+        tok = _account_token()
+        if not tok:
+            # The hosted broker accepts accounts only, never the dev header. Without a token
+            # every call would 401 and the CV import would quietly fall back to a dumb parse
+            # (seen 2026-10-07 when the sign-up limit was hit). Say what happened instead.
+            raise Unavailable(
+                "no_account",
+                "SponsorJobs could not set up your account just now (too many new sign-ups from "
+                "this network today, or the service is busy). Try again in a while.")
+        return BrokerLLM(model=os.environ.get("RESUME_AGENT_MODEL"), auth_token=tok)
     provider = _ai_provider()
     if provider == "openai":
         return _make_byo_llm("openai")   # OpenAI stays BYO; bundling is Anthropic-only for now
@@ -931,15 +1154,6 @@ def _make_llm():
     if not prefer_own and _broker_reachable():
         from llm.broker_client import BrokerLLM
         tok = _account_token()
-        if not tok and os.environ.get("TAILOR_EDITION") == "official":
-            # The hosted broker accepts accounts only, never the dev header. Without a token
-            # every call would 401 and the CV import would quietly fall back to a dumb parse
-            # (seen 2026-10-07 when the sign-up limit was hit). Say what happened instead.
-            raise Unavailable(
-                "no_account",
-                "SponsorJobs could not set up your free account just now (too many new "
-                "sign-ups from this network today, or the service is busy). Try again in a "
-                "while, or add your own AI key under Settings, Advanced.")
         return BrokerLLM(model=os.environ.get("RESUME_AGENT_MODEL"), auth_token=tok)
     if not own_key:
         raise Unavailable(
@@ -951,9 +1165,13 @@ def _make_llm():
 
 
 def _make_byo_llm(provider: str):
-    """Bring-your-own-key path: call the provider directly with the user's saved key. Requires a
-    connection and the key; fails loudly if either is missing. Reads the key through `_cred`, so a
-    key held by App Lock (encrypted at rest) is found when unlocked."""
+    """Bring-your-own-key path (community edition only): call the provider directly with the
+    user's saved key. Requires a connection and the key; fails loudly if either is missing. Reads
+    the key through `_cred`, so a key held by App Lock (encrypted at rest) is found when unlocked.
+    The official edition never runs on a saved key (2026-12-08)."""
+    if _official():
+        raise Unavailable("service_down", "SponsorJobs' AI is briefly unavailable. Try again in a "
+                                          "minute.")
     key = _cred(_PROVIDER_KEY[provider])
     if not key:
         raise Unavailable(
@@ -1024,10 +1242,10 @@ def _count_package(llm):
 
       * own key (BYOK) or OpenAI: never counted, unlimited -> the same llm;
       * bundled and allowed -> the same llm;
-      * bundled and used up, with an Anthropic key saved -> that key (BYOK keeps tailoring
-        unlimited on free);
-      * bundled and used up, no key -> BrokerUnavailable('upgrade_required'), which the UI turns
-        into the passes offer.
+      * bundled and used up, community edition with an Anthropic key saved -> that key;
+      * bundled and used up otherwise (always in the official edition, which has no own key) ->
+        BrokerUnavailable('upgrade_required'), or the trial's own reason ('trial_not_started',
+        'trial_ended'), which the UI turns into the plans or sign-up prompt.
 
     A broker that is too old to know the route (404) or briefly unreachable never blocks a run;
     the per-call token cap on the broker is the safety net either way."""
@@ -1039,15 +1257,23 @@ def _count_package(llm):
         # The free plan's last tailored resume of the month was just used: the upgrade moment.
         if st == 200 and isinstance(data, dict) and data.get("tier") == "free" \
                 and data.get("packages_left") == 0:
-            _flag_upgrade_moment("free_resumes_used")
+            # On the free trial packages_left is the trial's resumes left: its last one, not a month's
+            acc = _ACCESS_CACHE.get("val") or {}
+            trial = data.get("access") == "trial" or acc.get("access") in ("trial", "preview")
+            _flag_upgrade_moment("trial_resumes_used" if trial else "free_resumes_used")
         return llm
-    if _cred("ANTHROPIC_API_KEY"):
+    from llm.broker_client import TRIAL_ENDED_TEXT, TRIAL_START_TEXT
+    why = str((data or {}).get("reason") or "")
+    if why == "trial_not_started":
+        raise BrokerUnavailable(TRIAL_START_TEXT, "trial_not_started")
+    if why == "trial_ended":
+        raise BrokerUnavailable(TRIAL_ENDED_TEXT, "trial_ended")
+    if not _official() and _cred("ANTHROPIC_API_KEY"):
         return _make_byo_llm("anthropic")
     tier = str((data or {}).get("tier") or "free")
     msg = (FREE_RESUMES_USED_LINE
            if tier == "free" else
-           "This period's tailored packages are used up. They refill when your plan renews, or add "
-           "your own AI key for unlimited tailoring.")
+           "This period's tailored resumes are used up. They refill when your plan renews.")
     raise BrokerUnavailable(msg, "upgrade_required")
 
 
@@ -1733,7 +1959,10 @@ _FAILURE_TEXT = {
     "rate_limited": "your AI provider is rate limiting right now. Try again in a few minutes.",
     "busy": "your AI provider is overloaded right now. Try again in a few minutes.",
     "offline": "this computer looks offline. I'll be able to do it once it's back online.",
-    "upgrade_required": "you've used the AI allowance on your plan. Open SponsorJobs to see the plans, or add your own AI key.",
+    "upgrade_required": "you've used the AI allowance on your plan. Open SponsorJobs to see the plans.",
+    "trial_not_started": "your free trial has not started yet. Open SponsorJobs and confirm your email to start it.",
+    "trial_ended": "your free trial has ended. Open SponsorJobs to see the plans.",
+    "paid_only": "this comes with a plan. Open SponsorJobs to see the plans.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
     "ai_company": ("SponsorJobs' AI is temporarily unavailable. Your plan and packages are not "
@@ -1763,7 +1992,10 @@ def _guard(fn):
                 body["reason"] = reason
             if getattr(exc, "limit", ""):
                 body["limit"] = exc.limit             # "ai": the month's AI, not the resumes
-            # 503: SponsorJobs is temporarily unable to work, which is not the caller's fault.
+            # 402: a plan is needed (the free trial); 503: SponsorJobs is temporarily unable to
+            # work, which is not the caller's fault.
+            if reason in ("trial_not_started", "trial_ended", "paid_only"):
+                return jsonify(body), 402
             return jsonify(body), (503 if reason else 400)
     wrapper.__name__ = fn.__name__
     if getattr(fn, "_tailor_extension_route", False):   # keep _extension_only's mark visible
@@ -2055,6 +2287,10 @@ def autofill_finish_start():
     if _on_bundled_ai() and not (rid not in (None, "") and _finish_claimed(rid, period)):
         st, data = _broker_post("/apply/finish", {})
         d = data if isinstance(data, dict) else {}
+        if st == 402 and d.get("reason") in ("paid_only", "trial_not_started", "trial_ended"):
+            # the free trial: the agent's finish is paid only (finishes_left is 0 unless paid)
+            from llm.broker_client import PAID_ONLY_TEXT
+            return jsonify({"ok": False, "reason": "paid_only", "left": 0, "note": PAID_ONLY_TEXT})
         if st == 402:
             return jsonify({"ok": False, "reason": "used_up", "left": 0, "limit": d.get("finishes_limit"),
                             "resets": d.get("finishes_reset") or "",
@@ -2239,7 +2475,7 @@ def lock_now():
 def index():
     # The one apply-agent switch, on the page from its first paint (<html data-apply-agent>):
     # app.js reads it synchronously, and CSS hides every agent-only control while it is "0".
-    return render_template("index.html", apply_agent=_apply_agent_enabled())
+    return render_template("index.html", apply_agent=_apply_agent_enabled(), official=_official())
 
 
 @app.get("/api/health")
@@ -5378,16 +5614,24 @@ def jobs_list():
     if request.args.get("saved") == "1":
         return _saved_jobs_view()
     feed_url = _feed_base_url()
+    if feed_url and _in_preview():
+        # The free trial's preview (2026-12-08): 10 full jobs of this search, the board's size, no
+        # pages. The full list cached from an earlier plan stays on disk, hidden.
+        return _jobs_preview_view()
     if feed_url:
         # STATIC feed (docs/feed.md): the slim list is downloaded at most hourly into the data dir
         # and filtered + paginated HERE with the same sourcing/filters the kitchen used, so one
         # download serves every facet change. Any failure with nothing cached falls back to the
         # local crawl below (flagged `degraded`, so the client keeps its last good board).
-        from sourcing.feedclient import FeedLoading
+        from sourcing.feedclient import FeedLoading, FeedPreviewOnly
         try:
             from sourcing.filters import apply_facets, paginate
             sf = _static_feed()
-            jobs, header = sf.jobs()
+            try:
+                jobs, header = sf.jobs()
+            except FeedPreviewOnly:
+                # The list was just refused with 403 preview_only: quietly the preview, no error.
+                return _jobs_preview_view()
             # A feed that downloaded fine but holds no jobs at all is NOT an authoritative empty
             # board (an empty jobs.json.gz from a bad central crawl, a fresh bucket): it is served
             # like an unreachable one, so the local path below runs with `degraded` set and the
@@ -5908,12 +6152,16 @@ def apikey_status():
     masked = (key[:7] + "…" + key[-4:]) if len(key) > 14 else ("set" if key else "")
     # Editions (decided 2026-10-07): the official installer runs on SponsorJobs' own AI, so a
     # person never has to see a key; the open-source build from GitHub is bring-your-own. The
-    # official UI hides the key ONLY while the managed AI is actually reachable, so an outage
-    # still leaves the own-key path open instead of a dead end.
-    edition = "official" if os.environ.get("TAILOR_EDITION") == "official" else "community"
+    # official app has NO own-key path at all (the free trial decision, 2026-12-08): every key
+    # control is hidden there ("managed" is always true), outage or not.
+    edition = "official" if _official() else "community"
+    if edition == "official":
+        return jsonify({"configured": False, "masked": "", "provider": "anthropic",
+                        "provider_label": _PROVIDER_LABEL["anthropic"], "edition": edition,
+                        "managed": True})
     return jsonify({"configured": bool(key), "masked": masked, "provider": provider,
                     "provider_label": _PROVIDER_LABEL[provider], "edition": edition,
-                    "managed": edition == "official" and _broker_reachable()})
+                    "managed": False})
 
 
 @app.get("/api/whereami")
@@ -5930,6 +6178,10 @@ def whereami():
 def apikey_save():
     """Verify a pasted key against the chosen PROVIDER with a 1-token test call, then persist
     it locally (git-ignored) and remember the provider choice."""
+    if _official():
+        # No own key in the official app (2026-12-08); the community edition is for that.
+        return jsonify({"ok": False, "error": "SponsorJobs' AI is included. Your own key is for "
+                                              "the community edition."}), 400
     body = request.json or {}
     key = (body.get("key") or "").strip()
     provider = (body.get("provider") or _ai_provider()).strip().lower()
@@ -11900,7 +12152,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
         traceback.print_exc()
         reason = _classify_outage(exc)
         msg = ("Your AI allowance ran out partway through. Top it up, then build again."
-               if reason in ("upgrade_required", "no_credit") else
+               if reason in ("upgrade_required", "no_credit", "trial_ended", "trial_not_started") else
                # Ours, not theirs: no top-up, no key, no connection talk (llm/broker_client.py).
                _FAILURE_TEXT["ai_company"] if reason == "ai_company" else
                "The AI is busy right now. Build again in a moment." if reason == "ai_transient" else
@@ -13799,13 +14051,13 @@ def _account_token() -> str | None:
     if tok:
         return tok
     import requests
-    from llm.broker_client import BROKER_USER_AGENT
+    from llm.broker_client import broker_headers
     # Two tries: this is the first call a fresh install ever makes, and one slow response
     # (a cold edge, a flaky network) must not turn into "could not set up your account".
     for attempt, timeout in enumerate((10, 20)):
         try:
             r = requests.post(f"{BROKER_URL}/account/register", timeout=timeout,
-                              headers={"User-Agent": BROKER_USER_AGENT})
+                              headers=broker_headers())
             if r.status_code == 200:
                 tok = (r.json() or {}).get("token")
                 if tok:
@@ -13821,10 +14073,10 @@ def _account_token() -> str | None:
 
 def _broker_headers() -> dict:
     """Auth for a broker call: the account's bearer token when we have one, else the dev header."""
-    from llm.broker_client import BROKER_USER_AGENT
+    from llm.broker_client import broker_headers
     tok = _account_token()
     auth = {"Authorization": f"Bearer {tok}"} if tok else {"X-Tailor-User": _BROKER_USER}
-    return {**auth, "User-Agent": BROKER_USER_AGENT}
+    return {**auth, **broker_headers()}
 
 
 def _token_is_stale() -> bool:
@@ -13836,8 +14088,9 @@ def _token_is_stale() -> bool:
     if not tok:
         return False
     try:
-        r = requests.get(f"{BROKER_URL}/me/usage", headers={"Authorization": f"Bearer {tok}"},
-                         timeout=10)
+        from llm.broker_client import broker_headers
+        r = requests.get(f"{BROKER_URL}/me/usage", headers={"Authorization": f"Bearer {tok}",
+                                                             **broker_headers()}, timeout=10)
     except requests.RequestException:
         return False
     return r.status_code == 401
@@ -13902,7 +14155,14 @@ def account_status():
              "finishes_left": u.get("finishes_left"), "finishes_limit": u.get("finishes_limit"),
              "finishes_reset": u.get("finishes_reset"),
              # A renewing plan: whether and when it renews (or when it ends), for "Renews on ...".
-             "subscription": u.get("subscription") if isinstance(u.get("subscription"), dict) else None}
+             "subscription": u.get("subscription") if isinstance(u.get("subscription"), dict) else None,
+             "edition": "official" if _official() else "community"}
+    # The free trial (2026-12-08): what this account may do. Absent (an older broker): as before.
+    acc = _access_from_usage(u) if st2 == 200 else None
+    if st2 == 200 and _access_checkable():
+        _note_access(acc)
+    if acc is not None:
+        extra.update(acc)
     if st != 200 or not data:
         return jsonify({"email": None, "reachable": st != 0, **extra})
     return jsonify({"email": data.get("email"), "reachable": True, **extra})
@@ -13949,7 +14209,11 @@ def _google_start_url(via: str) -> str:
     from urllib.parse import quote
     callback = (f"{request.host_url.rstrip('/')}/account/google/done?via={via}"
                 f"&n={_new_signin_nonce()}")
-    return f"{BROKER_URL}/account/google/start?redirect={quote(callback, safe='')}"
+    # The browser cannot send X-SJ-Device, so the hashed device id rides on the URL (never raw).
+    from llm.device import device_id
+    dev = device_id()
+    tail = f"&device={dev}" if re.fullmatch(r"[0-9a-f]{64}", dev or "") else ""
+    return f"{BROKER_URL}/account/google/start?redirect={quote(callback, safe='')}{tail}"
 
 
 @app.get("/api/account/google/url")
@@ -14043,8 +14307,9 @@ def account_adopt():
                         "reason": "stale_signin"}), 400
     import requests
     try:
+        from llm.broker_client import broker_headers
         r = requests.get(f"{BROKER_URL}/me/usage",
-                         headers={"Authorization": f"Bearer {token}"}, timeout=15)
+                         headers={"Authorization": f"Bearer {token}", **broker_headers()}, timeout=15)
     except requests.RequestException:
         return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
     if r.status_code != 200:
@@ -14136,10 +14401,10 @@ def _broker_revoke_token(tok: str | None) -> bool:
     if not tok:
         return False
     import requests
-    from llm.broker_client import BROKER_USER_AGENT
+    from llm.broker_client import broker_headers
     try:
         r = requests.post(f"{BROKER_URL}/account/revoke", timeout=5,
-                          headers={"Authorization": f"Bearer {tok}", "User-Agent": BROKER_USER_AGENT})
+                          headers={"Authorization": f"Bearer {tok}", **broker_headers()})
         return r.status_code == 200
     except Exception:   # noqa: BLE001 - offline or any error: sign-out still happens locally
         return False
@@ -16169,12 +16434,13 @@ def _feed_detail_response(job: dict):
     from sourcing.ats import salary_from_text
     from sourcing.filters import salary_insight
     jd = job.get("jd_text") or ""
+    limited = bool(job.pop("jd_limited", False))
     if not (job.get("salary") or "").strip():
         job["salary"] = salary_from_text(jd)
     return jsonify({"job": job, "jd": jd, "match": _job_match(jd, job.get("title", "")),
                     "terms": _jd_terms(jd),
                     "pay_insight": salary_insight(job, _static_feed().benchmarks()),
-                    "jd_preview": False})
+                    "jd_preview": False, **({"jd_limited": True} if limited else {})})
 
 
 def _feed_job_with_jd(sid: str) -> dict | None:
@@ -16188,7 +16454,14 @@ def _feed_job_with_jd(sid: str) -> dict | None:
     if row is None:
         return None
     job = dict(row)
-    jd = (sf.jd(sid) or "").strip()
+    jd, limited = sf.jd_or_limit(sid)
+    jd = (jd or "").strip()
+    if limited and not jd:
+        # A preview account has read its share of descriptions (429 preview_limit): the job shows
+        # without one and a quiet line, and the company's board is not asked behind its back.
+        job["jd_text"] = ""
+        job["jd_limited"] = True
+        return job
     if not jd:
         # The shard has no description, so the crawl never checked this row's JD for a
         # citizenship / clearance / no-sponsorship bar: check it now that we have it. A role that
@@ -16624,6 +16897,9 @@ def autoapply_plan():
     from autoapply import KnownContext, applicant_from_record, build_fill_plan, plan_known, resolve_plan
     from autoapply.fields import FormField
     from submit.policy import fill_permitted
+    refused = _paid_only_refusal()                    # Autofill is paid only (the free trial)
+    if refused:
+        return refused
     b = request.json or {}
     url = str(b.get("url") or "").strip()
     if not fill_permitted(url):
@@ -16688,7 +16964,7 @@ def autoapply_plan():
                     res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
         if res.rest:
             try:
-                llm = _make_llm()
+                llm = _llm_for("autofill")
             except Exception:                            # no model: what we know still fills
                 llm = None
             if llm is not None:
@@ -17557,7 +17833,7 @@ def _ask_reader():
     answers). autoapply/asks.py bounds the call; the broker client also gets one short try
     instead of two of 120 seconds, so a stalled read never holds the person's reply."""
     try:
-        llm = _make_llm()
+        llm = _llm_for("agent")
     except Exception:          # noqa: BLE001 - no model: the deterministic reading
         return None
     if isinstance(getattr(llm, "timeout", None), (int, float)):
@@ -19877,7 +20153,7 @@ def autoapply_agent_step():
     from applicant import redact as _R
     withheld = _brain_do(_R.sensitive_values) or []
     try:
-        llm = _make_llm()
+        llm = _llm_for("agent")
     except Exception as exc:                     # noqa: BLE001 - no key, no plan: say so, never "needs you"
         kind = brain.classify_error(exc) or _classify_outage(exc) or "no_key"
         return jsonify({"ok": False, "reason": "no-reply", "fatal": kind, "error": kind + ": " + str(exc)[:200],
@@ -20365,7 +20641,7 @@ def autoapply_agent_critic():
     filled = [str(x)[:200] for x in (b.get("filled") or [])[:120] if isinstance(x, str)]
     files = [str(x) for x in (b.get("files") or [])[:4] if x in ("resume", "cover_letter")]
     out = brain.critic({"view": view[:14000], "plan": b.get("plan") or [], "left": left, "filled": filled,
-                        "files": files}, _make_llm(), values=values, withheld=withheld)
+                        "files": files}, _llm_for("agent"), values=values, withheld=withheld)
     return jsonify(out)
 
 
@@ -20426,7 +20702,7 @@ def autoapply_agent_cover_letter():
             try:
                 from drafting import cover_letter as _cover_letter
                 from autoapply.brain import estimate_cost
-                llm = _make_llm()
+                llm = _llm_for("agent")
                 text = str(_cover_letter(jd, _saved_full_profile(), llm, role=rec.get("role") or "",
                                          company=rec.get("company") or "").get("cover_letter") or "").strip()
                 # (2026-11-26) what the letter cost, for the run's one cost figure
@@ -20720,10 +20996,10 @@ def _tailor_job_unattended(job: dict, llm, tex: str, tname: str, scratch: str) -
     try:
         llm = _count_package(llm)
     except BrokerUnavailable as exc:
-        if exc.reason != "upgrade_required":
+        if exc.reason not in ("upgrade_required", "trial_not_started", "trial_ended"):
             raise
         return {"ok": False, "role": job.get("title") or "a role", "reason": str(exc),
-                "upgrade": True}
+                "upgrade": True, "plan_reason": exc.reason}
     jd = job.get("jd_text") or (f"{job.get('title', '')} at {job.get('company', '')}. "
                                 f"{job.get('location', '')}.")
     session = WebIntake(jd, tex, llm, _memory(), _records(), WORKDIR,
@@ -21191,7 +21467,7 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
         return {"error": err, "summary": summary, "passed": passed, "min_fit": min_fit,
                 "focus": focus_meta, "nothing": True}, 400
 
-    llm = _make_llm()   # real model; clear error if the key/connectivity is missing
+    llm = _llm_for("agent")   # real model; clear error if the key/connectivity is missing
     tex, tname = _load_template(None)
     # Tailor into a throwaway scratch profile, never the shared "default" row: each session
     # LOADS the pristine "default" (so every role tailors from the real base) but PERSISTS to
@@ -21297,10 +21573,11 @@ def _autopilot_save(st: dict) -> None:
 def _autopilot_packages_left():
     """Tailored packages left on the pass, from the broker, or None when unknown: the broker
     is unreachable or not signed in, or the person runs on their own key (never counted)."""
-    if _ai_provider() == "openai":
-        return None
-    if os.environ.get("TAILOR_OWN_KEY") == "1" and _cred("ANTHROPIC_API_KEY"):
-        return None
+    if not _official():
+        if _ai_provider() == "openai":
+            return None
+        if os.environ.get("TAILOR_OWN_KEY") == "1" and _cred("ANTHROPIC_API_KEY"):
+            return None
     if not _broker_reachable():
         return None
     st, usage = _broker_get("/me/usage")
@@ -21706,12 +21983,14 @@ def _agent_parse(text: str) -> dict:
     offline). A tiny prompt on the app's usual backend; never counted as a package."""
     from agent.home import parse_request, parse_request_rules
     try:
-        llm = _make_llm()
+        llm = _llm_for("orb")         # Maud's chat: paid only (the free trial, 2026-12-08)
     except Exception:                 # noqa: BLE001 - no model: the rules still answer
         return parse_request_rules(text)
     try:
         return parse_request(llm, text)
-    except Exception:                 # noqa: BLE001
+    except Exception as exc:          # noqa: BLE001
+        if _is_plan_refusal(exc):     # the broker said "a plan": the page shows the plan prompt
+            raise
         return parse_request_rules(text)
 
 
@@ -21752,7 +22031,7 @@ def _agent_plan(intent: dict) -> dict:
     n, note = cap_count(intent.get("count"), left)
     if n <= 0:
         return {"text": "No packages left on your plan, so I cannot tailor right now. They refill "
-                        "when it renews, or add your own AI key under Applications.", "buttons": []}
+                        "when it renews.", "buttons": []}
     min_fit = _aa_min_fit()
     score = _aa_scorer(rows, deadline=time.monotonic() + UPNEXT_BUDGET_S)
     res = rank(rows, records=_aa_records(), score_fn=score, count=n, min_fit=min_fit)
@@ -21866,6 +22145,9 @@ def agent_ask():
         _orb_turn("assistant", out.get("text") or "")
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "orb_" + question}, "mode": "local", **out})
     if mode == "ai":
+        refused = _paid_only_refusal()    # Maud's chat is paid only (the free trial, 2026-12-08)
+        if refused:
+            return refused
         intent = _agent_parse(text)
         _orb_spend(now)
     else:
@@ -22378,7 +22660,7 @@ def orb_chat_close():
         if len([t for t in turns if t["role"] == "you"]) >= 1 and orb.chat_mode(now) == "ai":
             convo = "\n".join(f"{t['role']}: {t['text']}" for t in turns[-20:])
             try:
-                llm = _make_llm()
+                llm = _llm_for("orb")
                 narrate = getattr(llm, "narrate", None)
                 if callable(narrate):
                     topics = " ".join(str(narrate(_ORB_SUMMARY_SYSTEM, convo, max_tokens=80) or "").split())

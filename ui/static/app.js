@@ -61,21 +61,21 @@
       pk: "outage.busy.p",
       p: "The model is overloaded at the moment. This usually clears in a minute.",
     },
-    // Bundled (managed AI) paywall: the person used the tailored resumes on their tier (Free: 3 a
-    // month; a plan: its balance). Different from no_credit (a bring-your-own-key wallet); the fix
-    // is a plan, so the button opens the ONE plans panel. No price is written here.
+    // Bundled (managed AI) paywall: the plan's allowance (its tailored resumes, or its AI) is used
+    // for this period. The fix is the plans panel, so the button opens the ONE plans panel. No
+    // price here, and no own key (the free trial decision, 2026-12-08). The trial's own refusals
+    // (trial_not_started, trial_ended) and the paid-only parts (paid_only) open the plan prompt
+    // instead (showOutage hands them to window.__planPrompt).
     upgrade_required: {
-      hk: "outage.upgrade.h", h: "You've used this month's free resumes",
-      pk: "upg.freeResumesUsed", p: "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month.",
+      hk: "outage.upgradePlan.h", h: "You've used your plan's allowance for now",
+      pk: "outage.upgradePlan.p", p: "It refills when your plan renews. See the plans for more.",
       btnk: "outage.upgrade.btn", btn: "See plans",
     },
-    // (2026-12-08) the free plan's month of AI is used (data.limit "ai"), not its resumes: the
-    // same See plans, in true words (showOutage picks it for upgrade_required)
-    upgrade_ai: {
-      hk: "outage.upgradeAi.h", h: "You've used this month's free AI",
-      pk: "outage.upgradeAi.p", p: "A plan keeps you going, or add your own AI key.",
-      btnk: "outage.upgrade.btn", btn: "See plans",
-    },
+    // Present so every caller knows these are handled (no extra toast): showOutage opens the plan
+    // prompt for them instead of this modal.
+    trial_not_started: { plan: true },
+    trial_ended: { plan: true },
+    paid_only: { plan: true },
     service_down: {
       hk: "outage.serviceDown.h", h: "SponsorJobs' AI is briefly unavailable",
       pk: "outage.serviceDown.p",
@@ -100,7 +100,13 @@
   let lastOutageReason = null;   // so the fix button knows which action to take
 
   function showOutage(reason, limit) {
-    const o = reason === "upgrade_required" && limit === "ai" ? OUTAGE.upgrade_ai : OUTAGE[reason];
+    // The free trial (2026-12-08): not started, ended, or a paid-only part. A plan prompt, not an
+    // outage and never "free resumes this month".
+    if (reason === "trial_not_started" || reason === "trial_ended" || reason === "paid_only") {
+      if (window.__planPrompt) window.__planPrompt(reason);
+      return;
+    }
+    const o = OUTAGE[reason];
     const box = $("#downModal");
     if (!o || !box) return;
     lastOutageReason = reason;
@@ -121,6 +127,24 @@
     box.hidden = false;
   }
   function hideOutage() { const b = $("#downModal"); if (b) b.hidden = true; }
+
+  /* ---- The free trial (2026-12-08, the owner's pricing change). No monthly free plan: one trial
+     (3 tailored resumes or 7 days), then a plan. The broker says what the account may do
+     (/api/account/status: access preview | trial | paid, and the trial); no access at all (an older
+     broker) locks nothing. Maud's chat, Autofill, assisted apply and the apply agent are paid only,
+     the trial included; a click on one opens the small plan prompt (window.__planPrompt), never an
+     error. Maud's status bubble (no AI) stays for everyone. Rules and words: trial_core.js. */
+  var SJ_ACCT = null;          // the last /api/account/status, set by loadAccount
+  function paidLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.paidLocked(SJ_ACCT)); }
+  // true: go ahead. false: locked, and the plan prompt is up for `kind` (chat, autofill, agent).
+  function planGate(kind) {
+    if (!paidLocked()) return true;
+    if (window.__planPrompt) window.__planPrompt(kind);
+    return false;
+  }
+  // Is the conversation in Maud's small chat? Only with Maud on AND a plan; otherwise the resume
+  // page shows the same chat in its own panel (as with Maud switched off).
+  function orbChatOn() { try { return !!ORB.on && !paidLocked(); } catch { return false; } }
 
   // A link opened in the person's own browser by the engine (no desktop shell): POST only.
   function openOutside(url) {
@@ -722,6 +746,9 @@
       box.value = ""; sync();
       // asked for here (New Resume, or a link that could not be read): what is typed is the job
       if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }
+      // Maud's assistant chat is paid only (the free trial, 2026-12-08): on the trial or the
+      // preview what is typed is the job to tailor for.
+      if (paidLocked()) { tailor(text); return; }
       openAgent();
       const r = await agentAsk(text);
       if (r && r.kind !== "agent") { tailor(text); return; }   // the server read it as a posting
@@ -1268,6 +1295,8 @@
   // into view and outlined for the person.
   async function applyInPane(opts) {
     if (!window.tailorShell || !window.tailorShell.assistApply) return null;
+    // the last net under every Autofill entry: paid only (2026-12-08); `stale` keeps callers quiet
+    if (!planGate("autofill")) return { ok: false, reason: "paid_only", stale: true };
     // the whole Autofill is the app's own: its navigations (opening the job, the country read)
     // never let the application go
     FILL_BUSY++;
@@ -1953,6 +1982,7 @@
 
   async function pkgFill(here) {
     if (!window.tailorShell || !PKG_ID) return;
+    if (!planGate("autofill")) return;             // paid only (the free trial, 2026-12-08)
     const note = $("#pkgAssistNote");
     const url = (PKG_FILL_URL || $("#pkgAssistUrl").value || "").trim();
     if (!here && !/^https?:\/\//i.test(url)) {
@@ -2044,6 +2074,7 @@
   async function bbFillHere(o) {
     const b = $("#bbFillHere");
     if (!b || b.disabled) return;
+    if (!planGate("autofill")) return;             // paid only, the trial included (2026-12-08)
     fillFullWidth();
     // (2026-11-26) No application behind this page (a job opened from the address bar or a link):
     // read the job from the page first and offer a resume for it. ``profileOnly``: the person
@@ -2780,6 +2811,7 @@
   function viaLink(j) {
     const a = viaSource(j);
     if (!a) return "";
+    if (FEED_PREVIEW) return `<div class="fd-via">${esc(viaText(a))}</div>`;   // no way to the posting in the preview
     return `<div class="fd-via"><a href="${safeHref(j.url || a.url)}" target="_blank" rel="noopener">${esc(viaText(a))}</a></div>`;
   }
 
@@ -3058,6 +3090,10 @@
   let FEED_ALLTOTAL = 0;    // unfiltered board size (the big "N live roles" number)
   let FEED_COUNT_LABEL = ""; // server search: "about 812" / "1,000+" in place of the exact count
   let FEED_SEARCH_NOTE = ""; // server search offline: the board shows the recent slice only
+  // The free trial's preview (2026-12-08): no trial yet, or one that ended. The board is the first
+  // 10 jobs of the search in full, one count line, one "Get all N jobs", no pages. Every filter
+  // still works; saved-search alerts are locked; a job's main button reads "Sign up to apply".
+  let FEED_PREVIEW = null;   // null, or {access, trial} from the engine's preview answer
   const JOBS_PER_PAGE = 30; // page size requested from the server
   // A windowed run of page numbers around the current page, so a long list doesn't spray 40 buttons.
   function pageWindow(cur, pages) {
@@ -3066,6 +3102,10 @@
   }
   // Server-driven pager: pages computed from the server's filtered total, not the loaded page.
   function pagerHtml() {
+    if (FEED_PREVIEW && window.SJTrial) {
+      // no page numbers in the preview: one primary button under the 10th card
+      return `<div class="feed-pager pv-more"><button class="btn btn-primary pv-getall" type="button">${esc(SJTrial.getAllLabel(FEED_ALLTOTAL, T))}</button></div>`;
+    }
     const total = FEED_TOTAL;
     const pages = Math.max(1, Math.ceil(total / JOBS_PER_PAGE));
     const start = (JOBS_PAGE - 1) * JOBS_PER_PAGE;
@@ -3085,6 +3125,20 @@
   }
   // Any filter beyond the Saved toggle (search, location, facets): the Saved list's empty state
   // says "nothing saved yet" only when nothing else is narrowing it.
+  // The account as the preview sees it: the board's own answer, else the account status.
+  function previewAcct() { return FEED_PREVIEW || SJ_ACCT || { access: "preview", trial: { state: "none" } }; }
+  function trialGoFrom(go) { if (window.__trialGo) window.__trialGo(go); }
+  // In the preview the saved-searches row shows one locked pill instead of "Save this search".
+  function paintPreviewChrome() {
+    const pv = !!FEED_PREVIEW;
+    const save = $("#stratSaveBtn"), lock = $("#stratLocked"), form = $("#stratForm");
+    if (lock) lock.hidden = !pv;
+    if (save) save.classList.toggle("is-pv-hidden", pv);
+    if (form && pv) form.hidden = true;
+    $("#feed")?.classList.toggle("is-preview", pv);
+    $("#stratRail")?.classList.toggle("is-preview", pv);   // no "save them" invitation beside the lock
+  }
+  $("#stratLocked")?.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct())));
   function jfNarrowed() {
     return !!(JF_SEARCH || JF_LOC || JF_REMOTE || JF_LEVEL || JF_DATE || JF_PAY || JF_SPONSORED || VISA_SET.size);
   }
@@ -3097,6 +3151,7 @@
     if (JOB_FOCUS && !jobs.some(j => j.source_id === JOB_FOCUS.source_id)) jobs.unshift(JOB_FOCUS);
     renderActiveFilters();
     renderNote();
+    paintPreviewChrome();
     // No roles (no results, an empty Saved list): no detail pane to fill, so the message gets
     // the full width instead of sitting beside a large empty "pick a role" box.
     $("#feed")?.classList.toggle("is-empty", !jobs.length);
@@ -3145,6 +3200,7 @@
     }).join("") + pagerHtml();
     list.querySelectorAll("[data-sid]").forEach(b =>
       b.addEventListener("click", () => { if (JOB_FOCUS && b.dataset.sid !== JOB_FOCUS.source_id) JOB_FOCUS = null; selectJob(b.dataset.sid); }));
+    list.querySelector(".pv-getall")?.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct())));
     list.querySelectorAll(".feed-pager [data-page]").forEach(b =>
       b.addEventListener("click", () => {
         const p = Number(b.dataset.page);
@@ -3170,6 +3226,8 @@
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
   function fdMainBtn(j, small) {
     const cls = "btn btn-primary" + (small ? " btn-sm" : "");
+    // the preview (the free trial, 2026-12-08): the job opens in full, applying needs a sign-up
+    if (FEED_PREVIEW) return `<button class="${cls}" data-fd-signup type="button">${esc(T("preview.signUpApply", "Sign up to apply"))}</button>`;
     return j.my_session
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
@@ -3233,7 +3291,7 @@
       <div class="fd-match" id="fdMatch"></div>
       <div class="fd-actions">
         ${fdMainBtn(j)}
-        <a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting ↗</a>
+        ${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting ↗</a>`}
         <button class="btn btn-ghost fd-save ${j.saved ? "is-saved" : ""}" data-fd-save="${esc(j.source_id)}" type="button" aria-pressed="${j.saved ? "true" : "false"}">${j.saved ? "★ Saved" : "☆ Save"}</button>
         <button class="btn btn-ghost" data-fd-dismiss="${esc(j.source_id)}" type="button">Dismiss</button>
       </div>
@@ -3241,6 +3299,7 @@
       <div class="fd-jd" id="fdJd"><span class="muted">Loading the full description…</span></div>
       <div class="fd-company" id="fdCompany"></div>`;
     det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
+    det.querySelectorAll("[data-fd-signup]").forEach(b => b.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct()))));
     bgJobBtns();
     det.querySelectorAll("[data-fd-open]").forEach(b => b.addEventListener("click", async e => {
       const sid = e.currentTarget.dataset.fdOpen;
@@ -3310,7 +3369,16 @@
       const j = LAST_JOBS.find(x => x.source_id === SELECTED_SID) || {};
       if (el) el.insertAdjacentHTML("beforeend",
         `<div class="jd-preview-note">This source shares only a preview of this posting. `
-        + `${j.url ? `<a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the full description ↗</a>` : "Open the posting for the full description."}</div>`);
+        + `${j.url && !FEED_PREVIEW ? `<a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the full description ↗</a>` : "Open the posting for the full description."}</div>`);
+    }
+    // (2026-12-08) a preview account has read its share of descriptions: the job without one and
+    // one quiet line, never an error
+    if (data.jd_limited) {
+      const el = $("#fdJd");
+      const ended = SJTrial.trialState(previewAcct()) === "ended";
+      if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(ended
+        ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
+        : T("preview.jdLimited", "Start your free trial to read more job descriptions."))}</div>`);
     }
     renderCompany(data.job);
     // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
@@ -3896,6 +3964,7 @@
         // grace exceeded and still no live feed -> fall through and show local (better than nothing)
       }
       clearReconnect();
+      FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : null;
       FEED_SOURCE = r.source || "local";
       FEED_NEWEST = r.newest_at || null;
       FEED_TOTAL = r.count != null ? r.count : (r.jobs || []).length;
@@ -3961,7 +4030,19 @@
   function renderNote() {
     const el = $("#jobsNote");
     if (!el) return;
-    el.classList.remove("feed-note-quiet", "feed-note-stale");   // only the age line below sets them
+    el.classList.remove("feed-note-quiet", "feed-note-stale", "feed-note-preview");   // only the lines below set them
+    if (FEED_PREVIEW && window.SJTrial) {
+      // "Showing 10 of 254,813 jobs that sponsor visas", and at the right "Your free trial has
+      // ended. See plans" or "Start your free trial".
+      const st = previewAcct();
+      const side = SJTrial.sideLink(st, T);
+      el.classList.add("feed-note-preview");
+      el.title = "";
+      el.innerHTML = `<span class="pv-count">${esc(SJTrial.countLine(LAST_JOBS.length, FEED_ALLTOTAL, T))}</span>`
+        + `<span class="pv-side">${side.text ? esc(side.text) + " " : ""}<button class="link-btn pv-go" type="button" data-pv-go="${esc(side.go)}">${esc(side.link)}</button></span>`;
+      el.querySelector("[data-pv-go]")?.addEventListener("click", (e) => trialGoFrom(e.currentTarget.dataset.pvGo));
+      return;
+    }
     const total = FEED_ALLTOTAL, shown = FEED_TOTAL;
     // "N of M" where M is every live job, so Sponsors only stays honest about what it leaves out.
     const count = FEED_COUNT_LABEL
@@ -5874,7 +5955,7 @@
     $("#jdGate").hidden = true;
     // the assistant has no page of its own: its chat is the Orb's small chat, on the page the
     // person is on. Without the Orb it is the chat panel of the resume page.
-    if (ORB.on) miniForBuild(); else window.SJWorkspace.build();
+    if (orbChatOn()) miniForBuild(); else window.SJWorkspace.build();
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   function agentReply(r) {
@@ -6202,7 +6283,7 @@
     apply: () => builderApply(""),
     // (2026-12-07, the owner) there is no full-page chat to go to: the Orb's small chat opens
     // beside the page, with the words to start from in its box
-    openChat: (draft) => { if (ORB.on) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); },
+    openChat: (draft) => { if (orbChatOn()) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); },
     // The chat is ONE node (its messages, its box, its upload). Without the Orb's small chat the
     // resume page shows it in its right panel: host, or null to send it home.
     chatDock: (host) => {
@@ -6227,7 +6308,7 @@
       const fresh = rc[0] === I18N.t("agent.newResume", "New Resume");
       return { role: fresh ? "" : (rc[0] || "").trim(), company: (rc[1] || "").trim(), busy, agent: AGENT.on,
                line: live ? first(live) : "", ask: !busy && last && !last.classList.contains("user") ? head(last).slice(0, 220) : "",
-               mini: !!ORB.on, miniOpen: !!(MINI && MINI.open) };
+               mini: orbChatOn(), miniOpen: !!(MINI && MINI.open) };
     },
     // the editor's Back: the page the person came from (Home, Resumes, Jobs, the Tracker)
     back: () => navTo(WS_FROM || "dashboard"),
@@ -12798,19 +12879,13 @@
       const lbl = $("#aiChipLabel"); if (lbl) lbl.textContent = AI_CONFIGURED ? T("ai.connected", "AI connected") : T("ai.connect", "Connect AI");
       const mk = $("#aiMasked"); if (mk) mk.textContent = s.masked || "";
       const sl = $("#setKeyLabel"); if (sl) sl.textContent = `${s.provider_label || "Anthropic"} API key`;
-      // Official edition with the managed AI up: no key talk anywhere. The key stays reachable
-      // under Settings as an optional advanced choice.
-      MANAGED_AI = !!s.managed;
       // The official app sells SponsorJobs' AI and interviewer; bringing your own key is what the
-      // open-source edition is for (Kofi, 2026-10-10). So in the official app every own-key option
-      // (Settings tab, menu item, Upgrade button, interview gate) is hidden, not just played down.
+      // open-source edition is for (Kofi, 2026-10-10). Since the free trial (2026-12-08) the
+      // official app has no own-key path at all, outage or not: every own-key option (Settings tab,
+      // menu item, Upgrade button, interview gate) is hidden.
+      MANAGED_AI = !!s.managed || document.documentElement.dataset.edition === "official";
       document.documentElement.classList.toggle("is-managed", MANAGED_AI);
       const gk = $("#menuGetKey"); if (gk) gk.hidden = MANAGED_AI;
-      if (MANAGED_AI) {
-        if (sl) sl.textContent = T("ai.ownKey", "Advanced: your own AI key");
-        const st = $("#setKeyState");
-        if (st && !s.configured) st.textContent = "Optional. SponsorJobs' AI is included.";
-      }
       return s;
     } catch { return { configured: false }; }
   }
@@ -13203,13 +13278,52 @@
     paintPlan();
   }
   function closeUpgrade() { if (upgModal) upgModal.hidden = true; r2Recheck(); }
+
+  // The plan prompt (the free trial, 2026-12-08): one heading, one line, one button. `kind` is the
+  // locked part (chat, autofill, agent) or the broker's refusal (trial_not_started, trial_ended,
+  // paid_only). Before any trial the AI refusal starts the email sign-in (it starts the trial);
+  // everything else opens the plans panel.
+  const PLAN_PROMPTS = {
+    chat: ["plan.chatH", "Chat with Maud comes with a plan", "plan.chatP", "Ask Maud about your search and your applications, any time."],
+    autofill: ["plan.fillH", "Autofill comes with a plan", "plan.fillP", "Maud fills job applications for you, top to bottom, and you press Submit."],
+    agent: ["plan.agentH", "The apply agent comes with a plan", "plan.agentP", "It finishes applications for you while you watch."],
+    paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
+    trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
+    trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring. Everything you made stays on this computer."],
+  };
+  let PLAN_PROMPT_GO = "plans";
+  window.__planPrompt = (kind) => {
+    const box = $("#planPrompt");
+    const p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
+    if (!box) { openUpgrade(); return; }
+    PLAN_PROMPT_GO = kind === "trial_not_started" ? "signin" : "plans";
+    $("#planPromptH").textContent = T(p[0], p[1]);
+    $("#planPromptP").textContent = T(p[2], p[3]);
+    $("#planPromptGo").textContent = PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
+                                                                 : T("outage.upgrade.btn", "See plans");
+    box.dataset.kind = kind || "";
+    box.hidden = false;
+    setTimeout(() => $("#planPromptGo")?.focus(), 30);
+  };
+  function closePlanPrompt() { const b = $("#planPrompt"); if (b) b.hidden = true; }
+  $("#planPromptClose")?.addEventListener("click", closePlanPrompt);
+  $("#planPromptLater")?.addEventListener("click", closePlanPrompt);
+  $("#planPrompt")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closePlanPrompt(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#planPrompt")?.hidden) closePlanPrompt(); });
+  $("#planPromptGo")?.addEventListener("click", () => { closePlanPrompt(); trialGo(PLAN_PROMPT_GO); });
+  // "Start your free trial" (the email sign-in starts it) or the plans panel.
+  function trialGo(go) {
+    if (go === "signin" && !ACCT_EMAIL) openSignin({ kind: "trial" });
+    else openUpgrade();
+  }
+  window.__trialGo = trialGo;
   $("#menuUpgrade")?.addEventListener("click", openUpgrade);
   // "Get an API key" opens the connect-AI picker in setup mode, so you choose Claude or
   // OpenAI first; the "get your key" step then links to that provider's console.
   $("#menuGetKey")?.addEventListener("click", () => { closeAcctMenu(); openAiModal(true); });
   $("#upgClose")?.addEventListener("click", closeUpgrade);
   upgModal?.addEventListener("click", (e) => { if (e.target === upgModal) closeUpgrade(); });
-  // Free stays unlimited on the person's own AI key.
+  // Community edition only (the button is .byok-only, hidden in the official app).
   $("#upgOwnKey")?.addEventListener("click", () => { closeUpgrade(); openAiModal(true); });
 
   // ---- Upgrade moments (owner decision 2026-11-25). Each is one plain line and a "See plans"
@@ -13222,6 +13336,12 @@
   };
   // The free plan's 3rd tailored resume of the month was just used (the engine says so once).
   window.__upgradeMoment = (kind) => {
+    // (2026-12-08) the free trial's last resume was just used: no "this month" about it
+    if (kind === "trial_resumes_used") {
+      toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
+            { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+      return;
+    }
     if (kind !== "free_resumes_used") return;
     toast(T("upg.freeResumesUsed", "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."),
           { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
@@ -13367,6 +13487,7 @@
     if (b.kind === "pack") return T("signin.whyPack", "Sign in to buy extra live interviews");
     if (b.kind === "student") return T("signin.whyStudent", "Sign in to check your student status");
     if (b.kind === "plan") return T("signin.whyPlan", "Sign in to get your plan");
+    if (b.kind === "trial") return T("signin.whyTrial", "Confirm your email to start your free trial");
     const name = PASS_NAMES[b.id] ? PASS_NAMES[b.id]() : T("upg.pass30Name", "Job Hunt Pass");
     return T("signin.whyPass", "Sign in to get your {pass}").replace("{pass}", name);
   }
@@ -13581,7 +13702,10 @@
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
     const sub = onPass && s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
-    const name = onPass ? PASS_NAMES[s.plan]() : T("upg.freeName", "Free");
+    const name = onPass ? PASS_NAMES[s.plan]()
+      : s.access === "trial" ? T("trial.name", "Free trial")
+      : s.access === "preview" ? T("trial.noPlan", "No plan")
+      : T("upg.freeName", "Free");
     const until = onPass ? fmtDate(s.pass_until) : "";
     const el = $("#acctPlan"); if (el) el.textContent = name;
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
@@ -13624,14 +13748,40 @@
     const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = onPass ? T("acct.yourPass", "Your plan") : T("acct.passes", "See plans");
   }
   async function loadAccount() {
+    const before = SJ_ACCT && SJ_ACCT.access;
     try {
       const s = await api("/api/account/status");
       ACCT_STATUS = s || null;
+      SJ_ACCT = s || null;
       ACCT_EMAIL = (s && s.email) || null;
       ACCT_PLAN = (s && s.plan) || null;
     } catch (e) { /* leave the current labels */ }
     paintIdentity();
     paintPlan();
+    paintTrialLines();
+    // A trial just started or a plan was bought (or the trial ended): the board follows at once.
+    const now = SJ_ACCT && SJ_ACCT.access;
+    if (before && now && before !== now && $("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+  }
+  // The one quiet trial line on Home and Jobs (trial_core.js words). After the trial, Home says it
+  // ended with See plans; Jobs says it in its count line instead.
+  function paintTrialLines() {
+    const st = SJ_ACCT || {};
+    const line = window.SJTrial ? SJTrial.trialLine(st, Date.now(), T, (window.I18N && I18N.getLang && I18N.getLang()) || undefined) : "";
+    const ended = window.SJTrial && SJTrial.trialState(st) === "ended" && SJTrial.access(st) === "preview";
+    for (const id of ["#homeTrialLine", "#jobsTrialLine"]) {
+      const el = $(id); if (!el) continue;
+      el.textContent = "";
+      if (line) { el.textContent = line; el.hidden = false; continue; }
+      if (ended && id === "#homeTrialLine") {
+        el.append(document.createTextNode(T("preview.ended", "Your free trial has ended.") + " "));
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "link-btn trial-link"; b.textContent = T("preview.seePlans", "See plans");
+        b.addEventListener("click", openUpgrade);
+        el.append(b); el.hidden = false; continue;
+      }
+      el.hidden = true;
+    }
   }
   function showWelcomePass() {
     const s = ACCT_STATUS || {};
@@ -13654,6 +13804,7 @@
   window.tailorShell?.onReturned?.(() => loadAccount());
   const loadPlanBadge = loadAccount;
   document.addEventListener("i18n:changed", paintIdentity);
+  document.addEventListener("i18n:changed", paintTrialLines);
   loadAccount();
 
   // Returning from Stripe Checkout. Close the plans panel and confirm in THIS window (not inside
@@ -15148,6 +15299,7 @@
     // /api/session/apply, with the Auto-apply board not loaded); ``opts.autonomous`` with it.
     const it = (opts && opts.item) || ((AA.item && AA.item.id === id) ? AA.item : aaFind(id));
     if (!it) return null;
+    if (!planGate((opts && opts.autonomous) ? "agent" : "autofill")) return null;   // paid only (2026-12-08)
     const here = !!(opts && opts.here);
     if (!here && !/^https?:\/\//i.test(it.apply_url || "")) { aaNote(id, T("aa.noLink", "This application has no link. Open it in the Tracker and add the job link.")); return null; }
     if (!window.tailorShell) { window.open(it.apply_url, "_blank", "noopener"); return null; }
@@ -18528,6 +18680,7 @@
     // to it (its resume chat, the Browser showing the application), no list in between (o.chat
     // asks for the chat itself).
     if (!(o && o.chat) && await orbBackToApplication()) return;
+    if (!planGate("chat")) return;                 // paid only (the free trial, 2026-12-08)
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
     openAgent();
@@ -18665,6 +18818,13 @@
   // Only the person's own click (on the Orb or his bubble) or keys come here.
   function miniOpen(how, at) {
     if (!ORB.on) return;
+    // Maud's chat is paid only, the trial included (2026-12-08). A build or an answer the person
+    // started goes on in the resume page's own chat panel; their click on Maud shows the prompt.
+    if (paidLocked()) {
+      if (how === "build" || how === "editor") return;
+      planGate("chat");
+      return;
+    }
     MINI.open = true; MINI.back = "";
     if (at) MINI.at = Date.now();               // from the bubble: at its line
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
@@ -18690,11 +18850,15 @@
   // The person just started a build or opened the assistant (their own click): the chat opens
   // beside the page. Never from a load at start or a state that arrives by itself.
   function miniForBuild() {
-    if (ORB.on && !MINI.open) miniOpen("build");
+    if (orbChatOn() && !MINI.open) miniOpen("build");
   }
   // Answer, on Maud's bubble or on the job's button while a question waits (the person's click):
   // the small chat opens at the question
-  function miniAnswer() { miniOpen("bubble", true); }
+  function miniAnswer() {
+    // without Maud's chat (paid only) the question waits in the resume page's chat panel
+    if (paidLocked() && window.SJWorkspace && SJWorkspace.chatPanel) { SJWorkspace.chatPanel(""); return; }
+    miniOpen("bubble", true);
+  }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
   function miniEvent(d) {
     if (d.op === "open") miniOpen(d.how || "bubble", d.at);

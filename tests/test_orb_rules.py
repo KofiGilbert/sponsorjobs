@@ -267,7 +267,8 @@ def test_autofill_waits_for_the_orb_to_write():
     view = (ROOT / "shell-electron" / "orb_view.js").read_text(encoding="utf-8")
     orb = (ROOT / "ui" / "static" / "orb.js").read_text(encoding="utf-8")
     i = app.index("async function applyInPane(opts)")
-    assert "orbFilling(+1)" in app[i:i + 1000] and "orbFilling(-1)" in app[i:i + 1000]
+    # (+300: the free trial's paid-only gate sits at the top of applyInPane, 2026-12-08)
+    assert "orbFilling(+1)" in app[i:i + 1300] and "orbFilling(-1)" in app[i:i + 1300]
     assert "ready: () => (orb && orb.whenWriting ? orb.whenWriting(ORB_READY_MS) : null)" in main
     assert "const ORB_READY_MS = 7000;" in main
     assert "whenWriting(ms)" in view and "cap + 500" in view

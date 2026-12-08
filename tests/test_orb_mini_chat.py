@@ -91,7 +91,8 @@ def test_it_is_the_same_chat_as_the_main_one():
     for src in (APP, orb_html, orb_js):
         assert "miniFull" not in src and "ocFull" not in src and "ocLineFull" not in src and "orbChat.full" not in src
     # the editor's "Write a new line" opens it with the words to start from, never the big chat
-    assert "openChat: (draft) => { if (ORB.on) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); }," in APP
+    # (2026-12-08) orbChatOn(): the Orb is on AND the account may use Maud's chat (paid only)
+    assert "openChat: (draft) => { if (orbChatOn()) miniFromEditor(draft); else window.SJWorkspace.chatPanel(draft); }," in APP
     oc = _fn(APP, "miniFromEditor")
     assert 'miniOpen("editor")' in oc and "showView" not in oc and "MINI.draft = " in oc
     assert "draft: MINI.draft || null," in _fn(APP, "miniPayload")
@@ -144,10 +145,10 @@ def test_there_is_no_full_page_chat_to_show():
     assert "showBuild({ fresh: true, chat: true });" in _fn(APP, "tailorJob")
     assert "showBuild({ fresh: true, chat: true });" in _fn(APP, "openBuilder")
     assert "chat: true" not in _fn(APP, "resumeBuilder") and "showBuild({ fresh: true });" in _fn(APP, "resumeBuilder")
-    assert _fn(APP, "miniForBuild").count("miniOpen(") == 1 and "if (ORB.on && !MINI.open)" in _fn(APP, "miniForBuild")
+    assert _fn(APP, "miniForBuild").count("miniOpen(") == 1 and "if (orbChatOn() && !MINI.open)" in _fn(APP, "miniForBuild")
     # the assistant: the small chat on the page the person is on; the page's chat panel without the Orb
     agent = _fn(APP, "openAgent")
-    assert "if (ORB.on) miniForBuild(); else window.SJWorkspace.build();" in agent and "showView" not in agent
+    assert "if (orbChatOn()) miniForBuild(); else window.SJWorkspace.build();" in agent and "showView" not in agent
     # a new chat has no page: the building state shows, never the page of the chat before
     assert "WS_LAST = null;" in _fn(APP, "resetBuilder")
     # the paste gate sits over the resume page now

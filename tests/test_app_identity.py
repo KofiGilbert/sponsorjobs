@@ -24,7 +24,9 @@ def A(tmp_path, monkeypatch):
 
 def test_broker_headers_uses_a_stored_bearer_token(A, monkeypatch):
     monkeypatch.setattr(A, "_cred", lambda name: "tok_stored" if name == "TAILOR_ACCOUNT_TOKEN" else None)
-    assert A._broker_headers() == {"Authorization": "Bearer tok_stored", "User-Agent": BROKER_USER_AGENT}
+    h = A._broker_headers()
+    h.pop("X-SJ-Device", None)                                            # the hashed computer id (llm/device.py)
+    assert h == {"Authorization": "Bearer tok_stored", "User-Agent": BROKER_USER_AGENT}
 
 
 def test_account_token_registers_once_and_saves_it(A, monkeypatch):
@@ -50,7 +52,9 @@ def test_falls_back_to_the_dev_header_when_the_broker_is_unreachable(A, monkeypa
         raise requests.RequestException("broker down")
 
     monkeypatch.setattr(requests, "post", boom)
-    assert A._broker_headers() == {"X-Tailor-User": "local", "User-Agent": BROKER_USER_AGENT}             # dev/offline still works
+    h = A._broker_headers()
+    h.pop("X-SJ-Device", None)
+    assert h == {"X-Tailor-User": "local", "User-Agent": BROKER_USER_AGENT}             # dev/offline still works
 
 
 def _client(A):

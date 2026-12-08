@@ -6160,3 +6160,25 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* the spinner of Maud's writing line sits before the words, in the bubble's own white */
 .bb-fill-text .act-spin { display: inline-block; vertical-align: -1px; margin-right: 8px;
   border-color: color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; }
+
+/* ============ The free trial (2026-12-08) ============
+   One quiet trial line (Home, Jobs); the preview's count line (left the count, right the trial
+   link), one primary "Get all N jobs" under the 10th card in place of the pager, the locked
+   saved-searches pill, and the small plan prompt. No blur anywhere. */
+.trial-line { margin: 6px 0 0; font-size: 12.5px; color: var(--muted); }
+.trial-line .trial-link, .feed-note-preview .pv-go { color: var(--ink-2); font-size: inherit; padding: 0; text-decoration: underline;
+  text-underline-offset: 2px; }
+.trial-line .trial-link:hover, .feed-note-preview .pv-go:hover { color: var(--ink); }
+.feed-note.feed-note-preview { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.feed-note-preview .pv-count { color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.feed-note-preview .pv-side { color: var(--muted); }
+.feed-pager.pv-more { position: static; justify-content: center; border-top: 0; padding: 18px 4px 22px; background: none; }
+.feed-pager.pv-more .btn { min-width: 220px; }
+.strat-save-btn.is-pv-hidden { display: none !important; }
+.strat-lock { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 500;
+  cursor: pointer; }
+.strat-lock:hover { color: var(--ink); border-color: var(--border-strong); }
+.strat-lock[hidden] { display: none; }
+.plan-prompt .plan-prompt-mark { color: var(--ink-2); }
+.strat-rail.is-preview .strat-empty { display: none; }
