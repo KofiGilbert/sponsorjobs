@@ -90,6 +90,7 @@
   "prep.tile1Name": "Entrevista grabada",
   "prep.tile2Status": "Solo Ronda 2",
   "prep.tile2D": "Veinte minutos con un entrevistador en vivo.",
+  "prep.tile2DTrial": "Cinco minutos con un entrevistador en vivo, gratis en tu prueba.",
   "prep.tile2Name": "Entrevista en vivo",
   "prep.needRole": "Escribe el puesto para el que te entrevistan.",
   "prep.needJd": "Pega la descripción del puesto para que podamos armar la entrevista.",
@@ -2615,11 +2616,8 @@
   "trial.chatUsed": "El chat se agotó en esta prueba. Tus currículums siguen funcionando, y un plan mantiene el chat.",
   "r2.trialLine": "Prueba gratis: una entrevista de 5 minutos",
   "r2.trialUsed": "Ya usaste tu entrevista de prueba. Las entrevistas completas vienen con un plan.",
-  "r2.tileTrial": "Entrevista de prueba de 5 minutos",
   "r2.tileTrialUsed": "Entrevista de prueba usada",
   "rep.trialPlan": "Las entrevistas de práctica completas de 20 minutos vienen con un plan.",
-  "plan.ivUsedH": "Ya usaste tu entrevista de prueba",
-  "plan.ivUsedP": "Las entrevistas en vivo completas de 20 minutos vienen con un plan.",
   "r2.tooShort": "La llamada fue demasiado corta para contar. Puedes empezar tu entrevista de prueba otra vez.",
   "r2.startAgain": "Empezar de nuevo"
 }

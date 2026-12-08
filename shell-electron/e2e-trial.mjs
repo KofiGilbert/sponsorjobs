@@ -130,7 +130,9 @@ async function orbEval(expr) {
 }
 const ORB_STATE = `(() => { const p = document.querySelector("#orbChat"); const vis = (e) => !!e && !e.hidden && e.getClientRects().length > 0;
   return JSON.stringify({ open: vis(p), msgs: [...document.querySelectorAll("#ocList .oc-msg")].map((m) => (m.querySelector(".oc-text")?.textContent || "").trim()),
-    btns: [...document.querySelectorAll("#ocList .oc-btn")].map((b) => b.textContent.trim()) }); })()`;
+    btns: [...document.querySelectorAll("#ocList .oc-btn")].map((b) => b.textContent.trim()),
+    // no empty bubbles: every text bubble has words in it
+    empty: [...document.querySelectorAll("#ocList .oc-text, #ocList .oc-status")].filter((t) => !t.textContent.trim()).length }); })()`;
 const orbState = async () => JSON.parse((await orbEval(ORB_STATE)) || "{}");
 
 try {
@@ -209,6 +211,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await sleep(3500);
   const a = await orbState();
   check("(a) Maud's chat opened and answered, no plan prompt", a.open && a.msgs.length >= 2 && !(await planPromptUp()), JSON.stringify(a).slice(0, 400));
+  check("(a) Maud's chat draws no empty bubble", a.empty === 0, String(a.empty));
   await shot("a-maud-chat-trial");
 
   // ---- (e) the trial's chat is used up: one line in her chat, See plans, never a wall --------------
@@ -228,6 +231,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   check("(e) Maud says chat is used up in one line with See plans, no wall, no plan prompt",
         e.msgs.some((m) => /Chat is used up for this trial/.test(m)) && e.btns.includes("See plans") && !wall && !(await planPromptUp()),
         JSON.stringify({ last: e.msgs.slice(-2), btns: e.btns, wall }));
+  check("(e) Maud's chat draws no empty bubble", e.empty === 0, String(e.empty));
   await shot("e-maud-chat-used");
   await orbEval(`document.querySelector("#ocClose")?.click()`);
   await win.keyboard.press("Escape");
@@ -251,8 +255,13 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await win.click('.nav-item[data-nav="prep"]');
   await win.waitForSelector("#tileRound2", { timeout: 20000 });
   await sleep(1500);
-  const note = await win.evaluate(() => { const n = document.querySelector("#tileRound2Note"); return n && !n.hidden ? n.textContent.trim() : ""; });
-  check("(c) the Round 2 tile says 5-minute trial interview", note === "5-minute trial interview", note);
+  const tile = await win.evaluate(() => {
+    const n = document.querySelector("#tileRound2Note");
+    return { note: n && !n.hidden ? n.textContent.trim() : "", body: document.querySelector("#tileRound2 .prep-tile-d")?.textContent.trim(),
+             tags: [...document.querySelectorAll("[data-pass-tag]")].filter((t) => !t.hidden && t.getClientRects().length).length };
+  });
+  check("(c) the Live tile says it once: five minutes, free in the trial, no Plan tags, no extra note",
+        tile.body === "Five minutes with a live interviewer, free in your trial." && !tile.note && tile.tags === 0, JSON.stringify(tile));
   await shot("c1-interview-tile");
   await win.click("#tileRound2");
   await win.waitForSelector("#prepOpenRole", { timeout: 20000 });
@@ -355,7 +364,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await shot("f1-trial-interview-used-intro");
   // A status a moment old (opened before the first interview ended) still offers it: the start is
   // refused (402: the engine's own check, or the broker's trial_interview_used), and the page shows
-  // the plan prompt.
+  // the same inline line, with no plan prompt on top.
   await win.evaluate(() => {
     const real = window.fetch;
     window.fetch = (u, o) => String(u).startsWith("/api/interview/round2/status")
@@ -373,12 +382,12 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await win.waitForSelector("#liveBegin", { timeout: 20000 });
   await sleep(800);
   await win.click("#liveBegin");
-  await win.waitForFunction(() => { const b = document.querySelector("#planPrompt"); return !!b && !b.hidden; }, null, { timeout: 30000 }).catch(() => {});
-  await sleep(500);
-  const pp = await win.evaluate(() => ({ up: !document.querySelector("#planPrompt").hidden, h: document.querySelector("#planPromptH").textContent.trim(),
-    p: document.querySelector("#planPromptP").textContent.trim(), go: document.querySelector("#planPromptGo").textContent.trim() }));
-  check("(f) a second trial interview opens the plan prompt saying the trial interview is used",
-        pp.up && pp.h === "Your trial interview is used" && pp.p === "Full 20-minute live interviews come with a plan." && pp.go === "See plans", JSON.stringify(pp));
+  await win.waitForFunction(() => /used your trial interview/.test(document.querySelector("#r2Act .r2-act-line")?.textContent || ""), null, { timeout: 30000 }).catch(() => {});
+  await sleep(800);
+  const pp = await win.evaluate(() => ({ line: document.querySelector("#r2Act .r2-act-line")?.textContent.trim() || "",
+    go: !!document.querySelector("#r2Act #r2Plans, #r2Act .btn-primary"), modal: !!document.querySelector("#planPrompt") && !document.querySelector("#planPrompt").hidden }));
+  check("(f) a second trial interview says it once, inline, with no plan prompt on top",
+        /used your trial interview/.test(pp.line) && pp.go && !pp.modal, JSON.stringify(pp));
   await shot("f-second-interview-plan-prompt");
 } catch (err) {
   check("the run finished", false, String(err && err.stack || err).slice(0, 600));

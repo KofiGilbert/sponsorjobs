@@ -90,6 +90,7 @@
   "prep.tile1Name": "Recorded interview",
   "prep.tile2Status": "Round 2 only",
   "prep.tile2D": "Twenty minutes with a live interviewer.",
+  "prep.tile2DTrial": "Five minutes with a live interviewer, free in your trial.",
   "prep.tile2Name": "Live interview",
   "prep.needRole": "Type the role you're interviewing for.",
   "prep.needJd": "Paste the job description so we can build the interview.",
@@ -2615,11 +2616,8 @@
   "trial.chatUsed": "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.",
   "r2.trialLine": "Free trial: one 5-minute interview",
   "r2.trialUsed": "You've used your trial interview. Full interviews come with a plan.",
-  "r2.tileTrial": "5-minute trial interview",
   "r2.tileTrialUsed": "Trial interview used",
   "rep.trialPlan": "Full 20-minute practice interviews come with a plan.",
-  "plan.ivUsedH": "Your trial interview is used",
-  "plan.ivUsedP": "Full 20-minute live interviews come with a plan.",
   "r2.tooShort": "That call was too short to count. You can start your trial interview again.",
   "r2.startAgain": "Start again"
 }

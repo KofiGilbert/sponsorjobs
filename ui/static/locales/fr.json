@@ -90,6 +90,7 @@
   "prep.tile1Name": "Entretien enregistré",
   "prep.tile2Status": "Tour 2 seulement",
   "prep.tile2D": "Vingt minutes avec un recruteur en direct.",
+  "prep.tile2DTrial": "Cinq minutes avec un recruteur en direct, gratuit pendant votre essai.",
   "prep.tile2Name": "Entretien en direct",
   "prep.needRole": "Saisissez le poste pour lequel vous passez l'entretien.",
   "prep.needJd": "Collez la description du poste pour que nous puissions construire l'entretien.",
@@ -2615,11 +2616,8 @@
   "trial.chatUsed": "Le chat est épuisé pour cet essai. Vos CV fonctionnent toujours, et une formule garde le chat actif.",
   "r2.trialLine": "Essai gratuit : un entretien de 5 minutes",
   "r2.trialUsed": "Vous avez utilisé votre entretien d'essai. Les entretiens complets font partie d'une formule.",
-  "r2.tileTrial": "Entretien d'essai de 5 minutes",
   "r2.tileTrialUsed": "Entretien d'essai utilisé",
   "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule.",
-  "plan.ivUsedH": "Votre entretien d'essai est utilisé",
-  "plan.ivUsedP": "Les entretiens en direct complets de 20 minutes font partie d'une formule.",
   "r2.tooShort": "L'appel était trop court pour compter. Vous pouvez relancer votre entretien d'essai.",
   "r2.startAgain": "Recommencer"
 }

@@ -4,7 +4,8 @@ During an ACTIVE trial: Maud's chat and Autofill open (locked only in the previe
 tests/test_trial_app.py), ONE 5-minute live interview, and the broker may refuse Maud's chat with
 402 trial_chat_used once the trial's share is spent. Pinned here, offline, on a temp data dir:
   * Round 2's status, start, briefing, timing and end for the trial interview;
-  * a second trial interview (402 trial_interview_used) reaches the page as the plan prompt;
+  * a second trial interview (402 trial_interview_used) reaches the page as one inline line (no
+    plan prompt on top);
   * the trial timekeeper: last question early, the goodbye at 4:30, never over an answer, the
     call ended well inside the broker's 6-minute stop;
   * trial_chat_used: its own reason end to end, one line in Maud's chat, never a wall;
@@ -133,13 +134,13 @@ def test_a_second_trial_interview_is_a_402_the_page_turns_into_the_plan_prompt(c
     d = r.get_json()
     assert d["error"] == "round2_unavailable" and d["reason"] == "trial_interview_used"
     assert d["offer"] == "passes" and d["can_buy"] is False
-    # the page: the 402 with that reason opens the plan prompt with its own words
+    # the page: the 402 with that reason says it once, inline (the intro's line and its See plans),
+    # with no plan prompt on top
     begin = APP_JS.split("async function beginLive()", 1)[1][:2500]
-    assert 'data.reason === "trial_interview_used" || data.reason === "trial_used"' in begin
-    assert 'window.__planPrompt("trial_interview_used")' in begin
-    assert 'trial_interview_used: ["plan.ivUsedH", "Your trial interview is used", "plan.ivUsedP", ' \
-           '"Full 20-minute live interviews come with a plan."]' in APP_JS
-    assert EN["plan.ivUsedH"] == "Your trial interview is used"
+    used = begin.split('data.reason === "trial_interview_used" || data.reason === "trial_used"', 1)[1][:400]
+    assert 'renderR2Act({ available: false, reason: "trial_used", trial: true });' in used
+    assert "__planPrompt" not in used.split("return;", 1)[0]
+    assert "trial_interview_used: [" not in APP_JS and "plan.ivUsedH" not in EN
 
 
 def test_a_short_trial_interview_is_scored_from_the_broker_transcript(client, monkeypatch):
@@ -197,12 +198,18 @@ def test_the_report_after_a_trial_interview_has_one_plan_line_under_the_score():
 
 def test_the_live_interview_entry_says_it_is_a_5_minute_trial_interview():
     assert EN["r2.trialLine"] == "Free trial: one 5-minute interview"
-    assert EN["r2.tileTrial"] == "5-minute trial interview"
+    assert EN["prep.tile2DTrial"] == "Five minutes with a live interviewer, free in your trial."
+    assert "r2.tileTrial" not in EN
     act = APP_JS.split("function renderR2Act(st) {", 1)[1][:1800]
     assert 'T("r2.trialLine", "Free trial: one 5-minute interview")' in act
     assert 'st.reason === "trial_used"' in act
-    tile = APP_JS.split("async function paintRound2Tile() {", 1)[1][:900]
-    assert 'T("r2.tileTrial", "5-minute trial interview")' in tile
+    tile = APP_JS.split("async function paintRound2Tile() {", 1)[1][:1400]
+    # said once, in the tile's body; no Plan tags and no extra note while the trial interview is open
+    assert 'T(key, "Five minutes with a live interviewer, free in your trial.")' in tile
+    assert 'window.__trialIvOpen = trial;' in tile and "paintPassTags();" in tile
+    assert 'el.hidden = !st || st.available || st.reason === "unreachable";' in tile
+    tags = APP_JS.split("function paintPassTags() {", 1)[1][:400]
+    assert "t.hidden = onPass || !!window.__trialIvOpen;" in tags
 
 
 
@@ -323,15 +330,15 @@ def test_maud_says_chat_is_used_up_in_one_line_with_see_plans():
 
 def test_new_trial_words_have_no_dashes_and_say_resume():
     import ui.app as A
-    words = [EN[k] for k in ("trial.chatUsed", "r2.trialLine", "r2.trialUsed", "r2.tileTrial",
-                             "r2.tileTrialUsed", "rep.trialPlan", "plan.ivUsedH", "plan.ivUsedP")]
+    words = [EN[k] for k in ("trial.chatUsed", "r2.trialLine", "r2.trialUsed", "prep.tile2DTrial",
+                             "r2.tileTrialUsed", "rep.trialPlan")]
     words += [A.TRIAL_GOODBYE, A._PAL_TRIAL_STRUCTURE]
     for w in words:
         assert not re.search("[–—]", w), w
         assert not re.search(r"\bCVs?\b|résumé", w), w
     for lang in ("de", "es", "fr", "pt"):
         loc = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
-        for k in ("trial.chatUsed", "r2.trialLine", "rep.trialPlan", "plan.ivUsedH"):
+        for k in ("trial.chatUsed", "r2.trialLine", "rep.trialPlan", "prep.tile2DTrial"):
             assert loc.get(k) and not re.search("[–—]", loc[k]), (lang, k)
 
 
@@ -455,3 +462,13 @@ def test_the_dev_broker_meters_the_trial_call():
     assert r["stop"] is True
     b.post("/avatar/session/end", json={"conversation_id": "fake-sess-1"}, headers=H)
     assert b.get("/me/usage", headers=H).get_json()["trial_interview_seconds"] == 0   # counted: used
+
+
+def test_maud_chat_draws_no_empty_bubble_for_a_message_of_buttons_only():
+    """The empty pill under Maud's answer: the chat's suggestions are a message with buttons and no
+    words, and the small chat drew a text bubble for it anyway (its padding made the pill)."""
+    js = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
+    body = js.split("function msgEl(m) {", 1)[1].split("\n  }\n", 1)[0]
+    assert 'if (m.role === "working" || (m.text || "").trim()) {' in body
+    css = (ROOT / "ui" / "static" / "orb_chat.css").read_text(encoding="utf-8")
+    assert ".oc-text:empty { display: none; }" in css

@@ -90,6 +90,7 @@
   "prep.tile1Name": "Aufgezeichnetes Interview",
   "prep.tile2Status": "Nur Runde 2",
   "prep.tile2D": "Zwanzig Minuten mit einem Live-Interviewer.",
+  "prep.tile2DTrial": "Fünf Minuten mit einem Live-Interviewer, kostenlos in deinem Test.",
   "prep.tile2Name": "Live-Interview",
   "prep.needRole": "Gib die Stelle ein, für die du interviewt wirst.",
   "prep.needJd": "Füge die Stellenbeschreibung ein, damit wir das Interview aufbauen können.",
@@ -2615,11 +2616,8 @@
   "trial.chatUsed": "Der Chat ist für diese Testphase aufgebraucht. Deine Lebensläufe funktionieren weiter, und mit einem Plan geht der Chat weiter.",
   "r2.trialLine": "Kostenlose Testphase: ein 5-Minuten-Interview",
   "r2.trialUsed": "Du hast dein Test-Interview genutzt. Volle Interviews gibt es mit einem Plan.",
-  "r2.tileTrial": "5-Minuten-Test-Interview",
   "r2.tileTrialUsed": "Test-Interview genutzt",
   "rep.trialPlan": "Volle 20-Minuten-Übungsinterviews gibt es mit einem Plan.",
-  "plan.ivUsedH": "Dein Test-Interview ist genutzt",
-  "plan.ivUsedP": "Volle 20-Minuten-Live-Interviews gibt es mit einem Plan.",
   "r2.tooShort": "Der Anruf war zu kurz, um zu zählen. Du kannst dein Test-Interview neu starten.",
   "r2.startAgain": "Neu starten"
 }

@@ -11310,9 +11310,19 @@
     const st = await round2Status();
     const el = $("#tileRound2Note"); if (!el) return;
     const trial = !!(st && st.available && st.source === "trial");
-    el.hidden = !st || (st.available && !trial) || st.reason === "unreachable";
-    el.textContent = trial ? T("r2.tileTrial", "5-minute trial interview")
-      : st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
+    // While the trial's interview is open the Live tile says it once, in its body: no "Plan" tags,
+    // no extra note. Paid and preview keep the plain tile.
+    window.__trialIvOpen = trial;
+    paintPassTags();
+    const d = $("#tileRound2 .prep-tile-d");
+    if (d) {
+      const key = trial ? "prep.tile2DTrial" : "prep.tile2D";
+      d.setAttribute("data-i18n", key);
+      d.textContent = trial ? T(key, "Five minutes with a live interviewer, free in your trial.")
+        : T(key, "Twenty minutes with a live interviewer.");
+    }
+    el.hidden = !st || st.available || st.reason === "unreachable";
+    el.textContent = st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
       : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileNoPass", "Included with a paid plan");
   }
   // "Start interview": validate, build a prep for the role, then start the chosen interview. The
@@ -12318,11 +12328,11 @@
     if (r.status === 403) { toast(T("r2.notPassed", "Pass Round 1 first to unlock Round 2.")); quitLive(); return; }
     if (r.status === 402 || data.error === "round2_unavailable") {
       stopScrStream(); SCR_PHASE = "idle"; renderR2Intro();
-      // the trial's one live interview is done (2026-12-08): the plan prompt says so, whether the
-      // engine's own check saw it (trial_used) or the broker refused the start (trial_interview_used)
+      // the trial's one live interview is done (2026-12-08): the page says so once, inline (no
+      // modal on top), whether the engine's own check saw it (trial_used) or the broker refused
+      // the start (trial_interview_used)
       if (data.reason === "trial_interview_used" || data.reason === "trial_used") {
         renderR2Act({ available: false, reason: "trial_used", trial: true });
-        if (window.__planPrompt) window.__planPrompt("trial_interview_used");
         paintRound2Tile();
         return;
       }
@@ -13366,7 +13376,6 @@
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring. Everything you made stays on this computer."],
-    trial_interview_used: ["plan.ivUsedH", "Your trial interview is used", "plan.ivUsedP", "Full 20-minute live interviews come with a plan."],
   };
   let PLAN_PROMPT_GO = "plans";
   window.__planPrompt = (kind) => {
@@ -13775,6 +13784,13 @@
   // avatar, the plan and what is left in the account menu, the menu item becomes "Your pass",
   // and the plans panel marks the current one.
   let ACCT_STATUS = null;
+  // The "Plan" tags hide on a plan, and while the trial's own live interview is open.
+  function paintPassTags() {
+    let s = {};
+    try { s = ACCT_STATUS || {}; } catch { /* called before the account state is set up */ }
+    const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
+    document.querySelectorAll("[data-pass-tag]").forEach(t => { t.hidden = onPass || !!window.__trialIvOpen; });
+  }
   function paintPlan() {
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
@@ -13788,7 +13804,7 @@
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
-    document.querySelectorAll("[data-pass-tag]").forEach(t => { t.hidden = onPass; });
+    paintPassTags();
     const btn = $("#acctBtn"); if (btn) btn.title = onPass ? (sub ? name : `${name} until ${until}`) : T("upg.freePlan", "Free plan");
     const box = $("#acctMenuPlan");
     if (box) {

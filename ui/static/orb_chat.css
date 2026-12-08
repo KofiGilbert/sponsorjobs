@@ -125,6 +125,9 @@
 /* the offered answers: Scout's pills, one per row; a long list (skills) wraps */
 .oc-btns { flex-direction: column; align-items: flex-start; gap: 11px; margin-top: 12px; }
 .oc-btns.is-many { flex-direction: row; flex-wrap: wrap; gap: 8px; }
+/* buttons with no words above them (the chat's suggestions) start at the top */
+.oc-msg > .oc-btns:first-child { margin-top: 0; }
+.oc-text:empty { display: none; }
 .oc-btn, .oc-chip { max-width: 100%; box-sizing: border-box; border: 1px solid var(--sc-pill-line); border-radius: 30px; background: var(--sc-bg);
   color: var(--sc-ink); padding: 8px 16px; font: 400 14px/18px var(--sans, system-ui); text-align: center; white-space: normal; cursor: pointer; }
 .oc-btn:hover, .oc-chip:hover { border-color: #7957FC; background: color-mix(in srgb, #7957FC 6%, var(--sc-bg)); color: var(--sc-ink); }
