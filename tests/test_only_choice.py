@@ -72,3 +72,20 @@ def test_a_saved_source_the_list_lacks_falls_back_to_common_sense():
     f2 = FormField(ref="h2", label="How Did You Hear About Us?", type="select", options=opts + ["University Job Board"], required=True)
     r2 = p.plan_known([f2], KnownContext(library=Lib()))
     assert {a.ref: a.value for a in r2.actions}.get("h2") == "University Job Board"
+
+
+def test_a_source_saved_at_another_company_never_becomes_other():
+    """(2026-12-08, Zillow) "Capital One Event", saved on the Capital One form, came out as Zillow's
+    "Other". A saved source counts only when the list has it; else the common-sense board."""
+    class Lib:
+        def lookup(self, label):
+            return {"answer": "Capital One Event", "key": "@heard_about"} if "hear" in label.lower() else None
+        def mark_used(self, k):
+            pass
+    opts = ["Afrotech", "Mexico - Tech Week", "Indeed", "LinkedIn", "Other Job Board", "Other"]
+    f = FormField(ref="h", label="How Did You Hear About Us?", type="select", options=opts, required=True)
+    r = p.plan_known([f], KnownContext(library=Lib()))
+    got = {a.ref: a.value for a in r.actions}
+    assert got.get("h") not in (None, "Other"), (got, [x.ref for x in r.left])
+    assert p.heard_listed("Job Boards > University Job Board", "University Job Board")
+    assert not p.heard_listed("Other", "Capital One Event")

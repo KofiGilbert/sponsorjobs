@@ -2576,5 +2576,7 @@
   "orb.bg.leaveOff": "Ne pas l'inclure",
   "orb.bg.upload": "Importer un CV",
   "orb.bg.reading": "Lecture de ta réponse...",
-  "tracker.openResume": "Ouvrir le CV"
+  "tracker.openResume": "Ouvrir le CV",
+  "outage.upgradeAi.h": "Vous avez utilisé l'IA gratuite de ce mois",
+  "outage.upgradeAi.p": "Une formule vous permet de continuer, ou ajoutez votre propre clé d'IA."
 }

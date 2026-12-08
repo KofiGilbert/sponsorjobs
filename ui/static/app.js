@@ -69,6 +69,13 @@
       pk: "upg.freeResumesUsed", p: "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month.",
       btnk: "outage.upgrade.btn", btn: "See plans",
     },
+    // (2026-12-08) the free plan's month of AI is used (data.limit "ai"), not its resumes: the
+    // same See plans, in true words (showOutage picks it for upgrade_required)
+    upgrade_ai: {
+      hk: "outage.upgradeAi.h", h: "You've used this month's free AI",
+      pk: "outage.upgradeAi.p", p: "A plan keeps you going, or add your own AI key.",
+      btnk: "outage.upgrade.btn", btn: "See plans",
+    },
     service_down: {
       hk: "outage.serviceDown.h", h: "SponsorJobs' AI is briefly unavailable",
       pk: "outage.serviceDown.p",
@@ -92,8 +99,8 @@
   let lastCall = null;   // so "Try again" can actually retry the thing that failed
   let lastOutageReason = null;   // so the fix button knows which action to take
 
-  function showOutage(reason) {
-    const o = OUTAGE[reason];
+  function showOutage(reason, limit) {
+    const o = reason === "upgrade_required" && limit === "ai" ? OUTAGE.upgrade_ai : OUTAGE[reason];
     const box = $("#downModal");
     if (!o || !box) return;
     lastOutageReason = reason;
@@ -150,7 +157,7 @@
       // No key yet: this is the moment it is needed, so ask for it right here (just in time),
       // rather than at first launch or behind a "you have no key" screen.
       else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
-      else if (data.reason) showOutage(data.reason);
+      else if (data.reason) showOutage(data.reason, data.limit);
       const err = new Error(data.error || ("HTTP " + r.status));
       err.reason = data.reason || "";
       err.data = data;

@@ -2576,5 +2576,7 @@
   "orb.bg.leaveOff": "Dejarlo fuera",
   "orb.bg.upload": "Subir un currículum",
   "orb.bg.reading": "Leyendo tu respuesta...",
-  "tracker.openResume": "Abrir currículum"
+  "tracker.openResume": "Abrir currículum",
+  "outage.upgradeAi.h": "Has usado la IA gratuita de este mes",
+  "outage.upgradeAi.p": "Un plan te permite seguir, o añade tu propia clave de IA."
 }

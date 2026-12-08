@@ -2576,5 +2576,7 @@
   "orb.bg.leaveOff": "Leave it off",
   "orb.bg.upload": "Upload a resume",
   "orb.bg.reading": "Reading your answer...",
-  "tracker.openResume": "Open resume"
+  "tracker.openResume": "Open resume",
+  "outage.upgradeAi.h": "You've used this month's free AI",
+  "outage.upgradeAi.p": "A plan keeps you going, or add your own AI key."
 }
