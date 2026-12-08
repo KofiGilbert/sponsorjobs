@@ -17,7 +17,7 @@
 import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
-import { deviceFrom, startTrialAfterSignIn } from "./trial";
+import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json", ...headers } });
@@ -198,10 +198,11 @@ export async function googleStart(req: Request, env: Env, now: number): Promise<
   const challenge = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   await env.DB.batch([
     env.DB.prepare("DELETE FROM oauth_states WHERE expires <= ?").bind(now),
-    // The app's device hash (X-SJ-Device, src/trial.ts) rides along to the callback, which is a
-    // browser redirect and cannot carry the header itself.
+    // The app's device hash (src/trial.ts) rides along to the callback, which is a browser redirect
+    // and cannot carry the header itself. The header when the app loads this page itself; the
+    // `device` query parameter when it opens the system browser (which cannot send a header).
     env.DB.prepare("INSERT INTO oauth_states(state_hash, redirect, account_id, verifier, expires, device_hash) VALUES(?, ?, ?, ?, ?, ?)")
-      .bind(await sha256Hex(state), target, caller, verifier, now + OAUTH_STATE_TTL_SECONDS, deviceFrom(req)),
+      .bind(await sha256Hex(state), target, caller, verifier, now + OAUTH_STATE_TTL_SECONDS, deviceFrom(req) ?? deviceFromQuery(req)),
   ]);
   const q = new URLSearchParams({
     client_id: env.GOOGLE_CLIENT_ID!,

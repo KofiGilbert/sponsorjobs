@@ -14,8 +14,9 @@
 --                       short while after it, so a resume started just before the trial ends can
 --                       finish
 --   trial_ended_reason  'email' or 'device' when this account can never start a trial because that
---                       e-mail or that computer already had one; NULL otherwise (a trial that ran
---                       out by time or resumes is read from the columns above, not stored)
+--                       e-mail or that computer already had one; 'paid_before' when the account has
+--                       had a paid plan or pass (trials are for new customers); NULL otherwise (a
+--                       trial that ran out by time or resumes is read from the columns above)
 --   trial_reminded_at   unix seconds the "ends tomorrow" e-mail went out; NULL = not sent
 --
 -- Existing accounts get NULLs and zeros: nobody has a trial yet. An account with a confirmed e-mail

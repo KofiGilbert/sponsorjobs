@@ -165,7 +165,9 @@ export const TRIAL_FINISH_GRACE = 2 * 3600;
 
 export type Access = "preview" | "trial" | "paid";
 export type TrialState = "none" | "active" | "ended";
-export type TrialEndedReason = "time" | "resumes" | "email" | "device";
+// "paid_before": the account has had a paid plan or pass at some time (trials are for new
+// customers, owner decision 2026-12-08), so it gets no trial.
+export type TrialEndedReason = "time" | "resumes" | "email" | "device" | "paid_before";
 
 /** What one request needs to know about an account, read in one go. */
 export interface AccountState {
@@ -184,7 +186,7 @@ export interface AccountState {
   trialResumesUsed?: number;
   trialTokens?: number; // over the whole trial
   trialLastPackage?: number | null; // unix seconds the last trial resume started
-  trialEndedReason?: string | null; // "email" | "device": this account can never start a trial
+  trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
 }
 
 export const EMPTY_STATE: AccountState = {
@@ -236,7 +238,9 @@ export function trialView(s: AccountState, now: number): {
   const used = s.trialResumesUsed ?? 0;
   const base = { resumes_total: TRIAL_RESUMES };
   if (start === null) {
-    const why = s.trialEndedReason === "email" || s.trialEndedReason === "device" ? s.trialEndedReason : null;
+    // A plan or pass at some time (the stored plan keeps its name after it ends) means no trial.
+    const why: TrialEndedReason | null = PASSES.includes(s.plan) || s.trialEndedReason === "paid_before" ? "paid_before"
+      : s.trialEndedReason === "email" || s.trialEndedReason === "device" ? s.trialEndedReason : null;
     if (why) return { ...base, state: "ended", ends_at: null, resumes_left: 0, ended_reason: why };
     return { ...base, state: "none", ends_at: null, resumes_left: TRIAL_RESUMES, ended_reason: null };
   }
@@ -262,6 +266,9 @@ function trialAiOpen(s: AccountState, now: number): boolean {
 export function previewRefusal(s: AccountState, now: number): QuotaExceeded {
   const t = trialView(s, now);
   if (t.state === "none") return new QuotaExceeded("Start your free trial to tailor resumes.", "trial_not_started");
+  if (t.ended_reason === "paid_before") {
+    return new QuotaExceeded("Your plan has ended. A plan keeps you going.", "trial_ended");
+  }
   if (t.ended_reason === "email") {
     return new QuotaExceeded("This email already had a free trial. A plan keeps you going.", "trial_ended");
   }

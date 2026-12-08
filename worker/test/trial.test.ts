@@ -41,15 +41,20 @@ describe("the trial's rules (pure)", () => {
     expect(accessOf(trial({ trialResumesUsed: 3 }), T0 + 60)).toBe("preview");
     expect(trialView(trial({ trialResumesUsed: 3 }), T0 + 9 * DAY_SECONDS).ended_reason).toBe("resumes");
     // an e-mail or a computer that already had one
-    for (const why of ["email", "device"]) {
+    for (const why of ["email", "device", "paid_before"]) {
       expect(trialView({ ...EMPTY_STATE, trialEndedReason: why }, T0))
         .toEqual({ state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: why });
     }
   });
 
-  it("a paid plan is paid, trial or not", () => {
+  it("a paid plan is paid, trial or not; once it ends, the account had a plan and gets no trial", () => {
     const paid = { ...EMPTY_STATE, plan: "standard_monthly", passUntil: T0 + 99 };
     expect(accessOf(paid, T0)).toBe("paid");
+    expect(accessOf(paid, T0 + 99)).toBe("preview");
+    expect(trialView(paid, T0 + 99)).toMatchObject({ state: "ended", ended_reason: "paid_before" });
+    expect(previewRefusal(paid, T0 + 99).message).toBe("Your plan has ended. A plan keeps you going.");
+    // a trial that ran before the plan keeps its own story
+    expect(trialView({ ...paid, trialStartedAt: T0 - 30 * DAY_SECONDS }, T0 + 99).ended_reason).toBe("time");
     expect(accessOf({ ...paid, trialStartedAt: T0 - 30 * DAY_SECONDS }, T0)).toBe("paid");
   });
 
@@ -208,7 +213,35 @@ describe("the trial starts with a confirmed e-mail", () => {
     const r = await emailSignIn(freshEmail(), { token: a.token, device: dev() });
     const u = await usage(r.token);
     expect(u.access).toBe("paid");
-    expect(u.trial.state).toBe("none");
+    expect(u.trial).toMatchObject({ state: "ended", ended_reason: "paid_before" });
+  });
+
+  it("an account that ever had a plan or pass gets no trial when it lapses, nor does its inbox", async () => {
+    const base = `lapsed${++seq}x${Date.now()}`;
+    const a = await previewAccount();
+    await env.DB.prepare("INSERT INTO users(user, plan, pass_until) VALUES(?, 'student_monthly', ?)")
+      .bind(a.id, nowS() - 60).run();                                       // the plan ended a minute ago
+    const r = await emailSignIn(`${base}@gmail.com`, { token: a.token, device: dev() });
+    const u = await usage(r.token, dev());
+    expect(u.access).toBe("preview");
+    expect(u.trial).toEqual({ state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" });
+    const c = await call("/llm/complete", { token: r.token, body: { prompt: "hi" } });
+    expect(c.status).toBe(402);
+    expect(c.data).toMatchObject({ reason: "trial_ended", error: "Your plan has ended. A plan keeps you going." });
+    // the same inbox under another spelling, on another computer: no trial either
+    const other = await emailSignIn(`${base}+new@gmail.com`, { device: dev() });
+    expect((await usage(other.token)).trial.ended_reason).toBe("email");
+  });
+
+  it("a lapsed account that confirmed its e-mail long ago gets no trial on /me/usage", async () => {
+    const a = await previewAccount();
+    await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(freshEmail(), a.id).run();
+    await env.DB.prepare("INSERT INTO users(user, plan, pass_until) VALUES(?, 'pass30', ?)").bind(a.id, nowS() - 86_400).run();
+    const u = await usage(a.token, dev());
+    expect([u.access, u.trial.state, u.trial.ended_reason]).toEqual(["preview", "ended", "paid_before"]);
+    const row = await env.DB.prepare("SELECT trial_started_at, trial_ended_reason FROM accounts WHERE account_id = ?")
+      .bind(a.id).first<{ trial_started_at: number | null; trial_ended_reason: string }>();
+    expect(row).toEqual({ trial_started_at: null, trial_ended_reason: "paid_before" });
   });
 
   it("two accounts racing for the same computer: only one trial", async () => {
@@ -224,13 +257,14 @@ describe("the trial starts with a confirmed e-mail", () => {
     expect(out.filter((o) => o === "device")).toHaveLength(3);
   });
 
-  it("Continue with Google carries the device hash from the start to the callback", async () => {
+  it("Continue with Google carries the device hash from the start to the callback (header or ?device=)", async () => {
     const GOOGLE: Partial<Env> = { GOOGLE_CLIENT_ID: "cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "gsecret" };
-    const run = async (email: string, device: string) => {
+    const run = async (email: string, device: string, how: "header" | "query" = "header") => {
       const go = (path: string, headers: Record<string, string>) =>
         worker.fetch(new Request(`https://broker.test${path}`, { headers }), { ...env, ...GOOGLE } as Env);
-      const s = await go(`/account/google/start?redirect=${encodeURIComponent("http://127.0.0.1:57000/done")}`,
-                         { "X-SJ-Device": device });
+      const redirect = `?redirect=${encodeURIComponent("http://127.0.0.1:57000/done")}`;
+      const s = how === "header" ? await go(`/account/google/start${redirect}`, { "X-SJ-Device": device })
+                                 : await go(`/account/google/start${redirect}&device=${encodeURIComponent(device)}`, {});
       const state = new URL(s.headers.get("Location")!).searchParams.get("state")!;
       const enc = (x: unknown) => btoa(JSON.stringify(x)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({
@@ -243,6 +277,18 @@ describe("the trial starts with a confirmed e-mail", () => {
     const d = dev();
     expect((await usage(await run(freshEmail(), d))).access).toBe("trial");
     expect((await usage(await run(freshEmail(), d))).trial.ended_reason).toBe("device");
+    // the system browser cannot send a header: the same hash as ?device= counts the same
+    expect((await usage(await run(freshEmail(), d, "query"))).trial.ended_reason).toBe("device");
+    const q = dev();
+    expect((await usage(await run(freshEmail(), q, "query"))).access).toBe("trial");
+    expect((await usage(await run(freshEmail(), q, "header"))).trial.ended_reason).toBe("device");
+    // not 64 lowercase hex: ignored (the trial starts on the e-mail alone)
+    for (const bad of [q.toUpperCase(), q.slice(1), "x".repeat(64)]) {
+      expect((await usage(await run(freshEmail(), bad, "query"))).access).toBe("trial");
+    }
+    const stored = await env.DB.prepare("SELECT COUNT(*) AS n FROM trial_claims WHERE key = ?").bind(`d:${q.toUpperCase()}`)
+      .first<{ n: number }>();
+    expect(stored!.n).toBe(0);
   });
 });
 
@@ -341,6 +387,7 @@ describe("the admin page", () => {
     expect(at(T0 - 8 * DAY_SECONDS)).toBe("Ended (time)");
     expect(at(T0, 3)).toBe("Ended (resumes)");
     expect(at(null, 0, "device")).toBe("Ended (device)");
+    expect(at(null, 0, "paid_before")).toBe("Ended (paid before)");
   });
 });
 

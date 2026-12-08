@@ -180,7 +180,7 @@ const trialOf = (u: TrialCols, now: number) =>
 export function trialLine(u: TrialCols, now: number): string {
   const t = trialOf(u, now);
   if (t.state === "none") return "None";
-  if (t.state === "ended") return `Ended (${t.ended_reason})`;
+  if (t.state === "ended") return `Ended (${(t.ended_reason ?? "").replace("_", " ")})`;
   return `Active, ${t.resumes_total - t.resumes_left} of ${t.resumes_total} resumes, ends ${day(t.ends_at!).slice(5)}`;
 }
 

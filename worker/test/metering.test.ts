@@ -52,7 +52,7 @@ describe("plans", () => {
                          packages_left: 60, recorded_left: null, avatar_seconds_left: 3600,
                          finishes_left: 60, finishes_limit: 60, finishes_reset: "2026-06-01",
                          llm_model: "claude-sonnet-5-5", access: "paid", preview_size: 10,
-                         trial: { state: "none", ends_at: null, resumes_left: 3, resumes_total: 3, ended_reason: null } });
+                         trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" } });
     expect(status(onPass("pass90"), T0, NO_ENV).interviews_left).toBe(9);
   });
 

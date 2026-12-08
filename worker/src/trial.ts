@@ -21,6 +21,13 @@ import { TRIAL_COLUMNS, trialFields } from "./store";
 
 export const DEVICE_HEADER = "X-SJ-Device";
 
+/** A device hash passed as a query parameter (`device=<64 hex>`): Google sign-in opens
+ * /account/google/start in the system browser, which cannot send the header. Lowercase hex only. */
+export function deviceFromQuery(req: Request): string | null {
+  const v = new URL(req.url).searchParams.get("device") ?? "";
+  return /^[0-9a-f]{64}$/.test(v) ? v : null;
+}
+
 /** The request's device hash (lowercase hex), or null when the header is missing or malformed. */
 export function deviceFrom(req: Request): string | null {
   const v = (req.headers.get(DEVICE_HEADER) ?? "").trim().toLowerCase();
@@ -44,23 +51,33 @@ export function canonicalTrialEmail(email: string): string {
 
 const passList = () => PASSES.map((n) => `'${n}'`).join(", ");   // our own constants, not input
 
-/** Start the account's trial if it may have one: it has a confirmed e-mail, no paid plan running,
- * no trial yet, and neither its e-mail nor this device ever had one. When the e-mail or the device
- * did, the account is marked (trial_ended_reason 'email' or 'device') and never starts one.
+/** Start the account's trial if it may have one: it has a confirmed e-mail, has never had a paid
+ * plan or pass, no trial yet, and neither its e-mail nor this device ever had one. When the e-mail
+ * or the device did, the account is marked (trial_ended_reason 'email' or 'device') and never starts
+ * one. An account that has had a plan or pass (now or before; trials are for new customers) is
+ * marked 'paid_before', and its e-mail is claimed, so another account on the same inbox gets no
+ * trial either.
  *
  * One D1 batch (a transaction): both claims are written only if NEITHER key belongs to another
  * account, then the trial starts only if both keys are this account's. Two accounts racing for the
  * same e-mail or computer cannot both start. Returns what happened. */
 export async function startTrialIfEligible(db: D1Database, accountId: string, now: number, device: string | null):
-    Promise<"started" | "email" | "device" | "skipped"> {
+    Promise<"started" | "email" | "device" | "paid_before" | "skipped"> {
   const row = await db.prepare(
     "SELECT a.email, a.trial_started_at, a.trial_ended_reason, u.plan, u.pass_until FROM accounts a " +
     "LEFT JOIN users u ON u.user = a.account_id WHERE a.account_id = ?")
     .bind(accountId).first<{ email: string | null; trial_started_at: number | null; trial_ended_reason: string | null;
                              plan: string | null; pass_until: number | null }>();
   if (!row || !row.email || row.trial_started_at !== null || row.trial_ended_reason) return "skipped";
-  if (row.plan && PASSES.includes(row.plan) && (row.pass_until ?? 0) > now) return "skipped";   // paid
   const e = `e:${await sha256Hex(canonicalTrialEmail(row.email))}`;
+  if (row.plan && PASSES.includes(row.plan)) {           // a plan or pass, running or ended
+    await db.batch([
+      db.prepare("INSERT OR IGNORE INTO trial_claims(key, account_id, at) VALUES(?, ?, ?)").bind(e, accountId, now),
+      db.prepare("UPDATE accounts SET trial_ended_reason = 'paid_before' WHERE account_id = ? " +
+                 "AND trial_started_at IS NULL AND trial_ended_reason IS NULL").bind(accountId),
+    ]);
+    return "paid_before";
+  }
   const d = device ? `d:${device}` : null;
   const [, started] = await db.batch([
     db.prepare(
