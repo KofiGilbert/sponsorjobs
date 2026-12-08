@@ -216,3 +216,7 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-root.has-scenes .orb:focus-visible .orb-look.is-on { filter: drop-shadow(0 0 2px var(--sj-pointer)); }
 .orb-root.has-scenes[data-state="offline"] .orb-look { filter: grayscale(1) brightness(.95); }
 @media (prefers-reduced-motion: reduce) { .orb-look.is-on, .orb-look.is-leaving { transition: none; } }
+/* (2026-12-07) a question while a resume is tailored: the box to answer in, a full row under it */
+.orb-bubble .bb-ask-in { flex: 1 1 100%; height: 32px; font-size: 13px; }
+.orb-bubble .bb-ask-in::placeholder { color: rgba(255, 255, 255, .72); }
+.orb-bubble .bb-ask-in:focus { outline: 2px solid #ffffff; outline-offset: 0; }

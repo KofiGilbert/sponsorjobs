@@ -2563,11 +2563,14 @@
   "orb.bg.readyAt": "Dein Lebenslauf für {co} ist fertig.",
   "orb.bg.ready": "Dein Lebenslauf ist fertig.",
   "orb.bg.open": "Öffnen",
-  "orb.bg.answer": "Antworten",
   "orb.bg.btnOpen": "Lebenslauf öffnen →",
-  "orb.bg.btnAsk": "Maud antworten",
-  "orb.bg.btnBusy": "Lebenslauf wird geschrieben...",
+  "orb.bg.btnBusy": "Wird angepasst...",
   "orbChat.attach": "Lebenslauf, Zeugnis oder Zertifikat hochladen",
   "orbChat.tooBig": "Die Datei ist größer als 25 MB. Versuche eine kleinere Kopie.",
-  "orbChat.readFail": "Die Datei konnte nicht gelesen werden."
+  "orbChat.readFail": "Die Datei konnte nicht gelesen werden.",
+  "orb.bg.typeAnswer": "Antwort eingeben",
+  "orb.bg.send": "Senden",
+  "orb.bg.leaveOff": "Weglassen",
+  "orb.bg.upload": "Lebenslauf hochladen",
+  "orb.bg.reading": "Lese deine Antwort..."
 }

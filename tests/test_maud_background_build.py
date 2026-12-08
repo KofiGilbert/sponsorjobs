@@ -36,14 +36,13 @@ def test_tailor_stays_on_the_page_with_maud_on():
 
 
 def test_the_bubble_never_opens_the_chat_by_itself():
-    for name in ("bgStart", "bgPaint", "bgReady", "bgEnd", "bgJobBtns"):
-        assert "miniOpen(" not in _fn(APP, name) and "miniAnswer()" not in _fn(APP, name).replace(
-            'run: () => miniAnswer()', ""), name
-    # Answer is a button the person presses (the bubble's, or the job's own)
+    for name in ("bgStart", "bgPaint", "bgReady", "bgEnd", "bgJobBtns", "bgJobAct"):
+        assert "miniOpen(" not in _fn(APP, name) and "miniAnswer()" not in _fn(APP, name), name
+    # the chat opens only from a button the person presses (Upload, for a new user with nothing saved)
     callers = [m.start() for m in re.finditer(r"\bminiAnswer\(\)", APP)]
     for at in callers:
         ctx = APP[at - 120:at + 20]
-        assert "run: () => miniAnswer()" in ctx or 'state === "ask") miniAnswer()' in ctx or "function miniAnswer" in ctx, ctx
+        assert 'addEventListener("click", () => miniAnswer())' in ctx or "function miniAnswer" in ctx, ctx
 
 
 def test_the_bubble_steps_aside_for_the_chat_and_the_page():
@@ -59,7 +58,8 @@ def test_the_bubble_steps_aside_for_the_chat_and_the_page():
 
 def test_done_opens_only_if_they_stayed():
     body = _fn(APP, "applyState")
-    assert "if (wsTake && bgStillThere()) bgEnd();" in body
+    assert "if (wsTake && bgStillThere()) { BG_BUILD.opening = true;" in body
+    assert 'if (BG_BUILD.opening && curViewName() === "resume") { bgEnd(); return; }' in _fn(APP, "bgPaint")
     assert "else { bgHold = true; wsTake = false; bgReady(st); }" in body
     # moved on: the side panel stays shut too (no resume popping over the page they went to)
     assert "(wsTake || bgHold) && Panel.noteQuiet" in body
@@ -93,8 +93,9 @@ def test_upload_in_maud_chat_uses_the_same_route():
 
 
 def test_new_words_in_every_language():
-    keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.answer", "orb.bg.btnOpen",
-            "orb.bg.btnAsk", "orb.bg.btnBusy", "orbChat.attach", "orbChat.tooBig", "orbChat.readFail"]
+    keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.btnOpen", "orb.bg.btnBusy",
+            "orb.bg.typeAnswer", "orb.bg.reading", "orb.bg.send", "orb.bg.leaveOff", "orb.bg.upload",
+            "orbChat.attach", "orbChat.tooBig", "orbChat.readFail"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         missing = [k for k in keys if not d.get(k)]
@@ -108,3 +109,28 @@ def test_the_bubble_shows_the_question_not_the_greeting():
     assert 'match(/[^.!?]*\\?/g)' in q and '!msgs[i].classList.contains("user")' in q
     # no "Tailor for this job" suggestion while that job is being written
     assert "job: !BG_BUILD &&" in _fn(APP, "miniCtx")
+
+
+def test_a_saved_profile_builds_without_asking():
+    # (2026-12-07, the owner) the click on Tailor & apply is the answer to "build it from my profile?"
+    body = _fn(APP, "tailorJob")
+    assert 'if (BG_BUILD && st && st.can_autobuild) {' in body
+    assert 'sendTurn("just build it from my saved profile", "")' in body
+
+
+def test_a_real_question_is_answered_in_the_bubble():
+    paint = _fn(APP, "bgPaint")
+    assert "if (ask) bgAskBox(box, decline);" in paint
+    box = _fn(APP, "bgAskBox")
+    assert 'el("input", "bb-ask-in")' in box and "sendTurn(v, esc(v))" in box
+    assert '#declineRequiredAction button' in box and 'orb.bg.leaveOff' in box
+    assert "BG_BUILD.returning === false" in box          # Upload only for someone with nothing saved
+    # the job's button never asks: Tailoring... until it is ready
+    btns = _fn(APP, "bgJobBtns")
+    assert "Answer Maud" not in APP and 'OT("orb.bg.btnBusy", "Tailoring...")' in btns
+
+
+def test_the_bubble_never_cuts_a_word():
+    # the question is shown in whole sentences (a 220-character cut once ended the bubble on "Ei")
+    assert "text = bgSentences(q, 240);" in _fn(APP, "bgPaint")
+    assert "return last;" in _fn(APP, "bgQuestion")

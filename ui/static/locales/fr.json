@@ -2563,11 +2563,14 @@
   "orb.bg.readyAt": "Votre CV pour {co} est prêt.",
   "orb.bg.ready": "Votre CV est prêt.",
   "orb.bg.open": "Ouvrir",
-  "orb.bg.answer": "Répondre",
   "orb.bg.btnOpen": "Ouvrir votre CV →",
-  "orb.bg.btnAsk": "Répondre à Maud",
-  "orb.bg.btnBusy": "Rédaction de votre CV...",
+  "orb.bg.btnBusy": "Adaptation...",
   "orbChat.attach": "Importer un CV, un relevé de notes ou un certificat",
   "orbChat.tooBig": "Le fichier dépasse 25 Mo. Essayez une copie plus petite.",
-  "orbChat.readFail": "Impossible de lire ce fichier."
+  "orbChat.readFail": "Impossible de lire ce fichier.",
+  "orb.bg.typeAnswer": "Tapez votre réponse",
+  "orb.bg.send": "Envoyer",
+  "orb.bg.leaveOff": "Ne pas l'inclure",
+  "orb.bg.upload": "Importer un CV",
+  "orb.bg.reading": "Lecture de ta réponse..."
 }
