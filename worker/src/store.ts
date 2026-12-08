@@ -5,8 +5,9 @@
 // isolates at the same moment, and a read-modify-write would lose one of the updates.
 
 import {
-  AccountState, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS, TRIAL_RESUMES,
-  TRIAL_SECONDS,
+  AccountState, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS,
+  TRIAL_CALL_SAFETY_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_RESUMES, TRIAL_SECONDS,
+  type TrialSession,
 } from "./metering";
 
 export const FREE_POOL_USER = "__free_pool__"; // the free tier's shared daily budget lives here
@@ -16,6 +17,7 @@ interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?:
 interface TrialRow {
   email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
   trial_last_package: number | null; trial_ended_reason: string | null; trial_interview_at?: number | null;
+  trial_interview_retries?: number;
 }
 
 /** The admin dashboard's free-pool override (admin_settings "free_pool_cap"): a token count, or
@@ -33,12 +35,13 @@ export function trialFields(tr: TrialRow | undefined): Partial<AccountState> {
     hasEmail: Boolean(tr?.email), trialStartedAt: tr?.trial_started_at ?? null,
     trialResumesUsed: tr?.trial_resumes_used ?? 0, trialTokens: tr?.trial_tokens ?? 0,
     trialLastPackage: tr?.trial_last_package ?? null, trialEndedReason: tr?.trial_ended_reason ?? null,
-    trialInterviewAt: tr?.trial_interview_at ?? null,
+    trialInterviewAt: tr?.trial_interview_at ?? null, trialInterviewRetries: tr?.trial_interview_retries ?? 0,
   };
 }
 
 export const TRIAL_COLUMNS =
-  "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason, trial_interview_at";
+  "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason, trial_interview_at, " +
+  "trial_interview_retries";
 
 /** Everything one request needs about an account, plus today's free-pool spend and the pool's
  * override, in one batch (one round trip to D1 instead of five). */
@@ -115,11 +118,44 @@ export async function takeTrialInterview(db: D1Database, user: string, now: numb
   return Boolean(row);
 }
 
-/** Give the trial interview back when its room could not be made (Tavus failed): only the claim
- * made at `at`, so a later successful claim is never undone. */
-export async function releaseTrialInterview(db: D1Database, user: string, at: number): Promise<void> {
-  await db.prepare("UPDATE accounts SET trial_interview_at = NULL WHERE account_id = ? AND trial_interview_at = ?")
-    .bind(user, at).run();
+/** The latest room of the account's trial interview, or null when it never had one. */
+export async function latestTrialSession(db: D1Database, user: string): Promise<TrialSession | null> {
+  return await db.prepare(
+    "SELECT started, ended, used FROM avatar_sessions WHERE user = ? AND trial = 1 ORDER BY started DESC, rowid DESC LIMIT 1")
+    .bind(user).first<TrialSession>();
+}
+
+/** Claim the trial's interview AGAIN after a call that counted under a minute (a give-back). One
+ * guarded UPDATE: the claim must still be the one this request read (`prevAt`, `prevRetries`), the
+ * trial running, fewer than TRIAL_INTERVIEW_GIVE_BACKS give-backs, and the claim's latest room over
+ * (ended, or past Tavus's hard stop) with under TRIAL_INTERVIEW_GIVE_BACK_SECONDS counted. Two
+ * re-claims at once: the first moves trial_interview_at, so the second matches nothing. True when
+ * this call re-claimed it. */
+export async function retakeTrialInterview(db: D1Database, user: string, now: number, prevAt: number,
+                                           prevRetries: number): Promise<boolean> {
+  const row = await db.prepare(
+    `UPDATE accounts SET trial_interview_at = ?1, trial_interview_retries = trial_interview_retries + 1
+     WHERE account_id = ?2 AND trial_interview_at = ?3 AND trial_interview_retries = ?4
+       AND trial_interview_retries < ?5
+       AND trial_started_at IS NOT NULL AND trial_started_at > ?1 - ?6 AND trial_resumes_used < ?7
+       AND (SELECT s.started >= accounts.trial_interview_at AND s.used < ?8 AND (s.ended > 0 OR ?1 - s.started > ?9)
+            FROM avatar_sessions s WHERE s.user = ?2 AND s.trial = 1
+            ORDER BY s.started DESC, s.rowid DESC LIMIT 1) = 1
+     RETURNING trial_interview_at`,
+  ).bind(now, user, prevAt, prevRetries, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_SECONDS, TRIAL_RESUMES,
+         TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_CALL_SAFETY_SECONDS).first<{ trial_interview_at: number }>();
+  return Boolean(row);
+}
+
+/** Undo a claim when its room could not be made (Tavus failed): only the claim made at `at`, so a
+ * later successful claim is never undone. A first claim goes back to unused; a re-claim goes back
+ * to the previous claim and gives its give-back back too. */
+export async function releaseTrialInterview(db: D1Database, user: string, at: number,
+                                            prev: { at: number; retries: number } | null = null): Promise<void> {
+  await db.prepare(
+    "UPDATE accounts SET trial_interview_at = ?, trial_interview_retries = COALESCE(?, trial_interview_retries) " +
+    "WHERE account_id = ? AND trial_interview_at = ?")
+    .bind(prev ? prev.at : null, prev ? prev.retries : null, user, at).run();
 }
 
 /** Take one package from the active pass's balance. The WHERE clause is the allowance check, so

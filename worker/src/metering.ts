@@ -13,6 +13,10 @@ export const CALL_SAFETY_SECONDS = 1260;
 // stop one minute later so the interviewer has room to say goodbye.
 export const TRIAL_INTERVIEW_SECONDS = 300;
 export const TRIAL_CALL_SAFETY_SECONDS = 360;
+// A trial interview that counted under a minute (camera trouble, closed by mistake, the
+// interviewer never appeared) is given back, at most twice per account (owner decision 2026-12-08).
+export const TRIAL_INTERVIEW_GIVE_BACK_SECONDS = 60;
+export const TRIAL_INTERVIEW_GIVE_BACKS = 2;
 export const DAY_SECONDS = 86_400;
 
 export const FREE_MODEL = "claude-haiku-4-5";
@@ -197,13 +201,17 @@ export interface AccountState {
   trialLastPackage?: number | null; // unix seconds the last trial resume started
   trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
   trialInterviewAt?: number | null; // unix seconds the trial's one live interview started; null = unused
+  trialInterviewRetries?: number; // times the trial's interview was given back (short calls)
 }
+
+/** The account's latest trial interview room (avatar_sessions with trial = 1). */
+export interface TrialSession { started: number; ended: number; used: number }
 
 export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
   llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0,
   hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
-  trialEndedReason: null, trialInterviewAt: null,
+  trialEndedReason: null, trialInterviewAt: null, trialInterviewRetries: 0,
 };
 
 /** A pass counts only while its end time is in the future; an unknown or retired plan name is
@@ -296,9 +304,22 @@ export const PAID_ONLY_MESSAGE = "This comes with a paid plan.";
  * during an active trial whose interview is unused, else 0 (also 0 on a paid plan, whose own
  * interviews are in avatarSecondsLeft). Kept apart from avatarSecondsLeft on purpose: older app
  * installs read avatar_seconds_left >= INTERVIEW_SECONDS as "on a paid plan". */
-export function trialInterviewSeconds(s: AccountState, now: number): number {
-  if (passActive(s, now)) return 0;
-  return trialActive(s, now) && (s.trialInterviewAt ?? null) === null ? TRIAL_INTERVIEW_SECONDS : 0;
+export function trialInterviewSeconds(s: AccountState, now: number, last: TrialSession | null = null): number {
+  if (passActive(s, now) || !trialActive(s, now)) return 0;
+  return (s.trialInterviewAt ?? null) === null || trialInterviewGiveBack(s, last, now) ? TRIAL_INTERVIEW_SECONDS : 0;
+}
+
+/** May the trial's used interview be given back? Its latest room belongs to the current claim
+ * (started at or after it), is OVER (ended, or past Tavus's hard stop), counted under a minute,
+ * and the account has had fewer than TRIAL_INTERVIEW_GIVE_BACKS give-backs. A room still running
+ * never qualifies, so it can never open a second one. store.retakeTrialInterview makes the same
+ * check in its guarded UPDATE; this is the read-only view (/me/usage and the start's pre-check). */
+export function trialInterviewGiveBack(s: AccountState, last: TrialSession | null, now: number): boolean {
+  const at = s.trialInterviewAt ?? null;
+  if (at === null || !last || !trialActive(s, now)) return false;
+  if ((s.trialInterviewRetries ?? 0) >= TRIAL_INTERVIEW_GIVE_BACKS) return false;
+  const over = last.ended > 0 || now - last.started > TRIAL_CALL_SAFETY_SECONDS;
+  return last.started >= at && over && last.used < TRIAL_INTERVIEW_GIVE_BACK_SECONDS;
 }
 
 export function avatarSecondsLeft(s: AccountState, now: number): number {
@@ -377,7 +398,8 @@ export function requireTrialChat(s: AccountState, now: number): void {
 }
 
 /** The /me/usage summary, same keys as Meter.status. */
-export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: string; TAILOR_PASS_MODEL?: string }) {
+export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: string; TAILOR_PASS_MODEL?: string },
+                       lastTrialSession: TrialSession | null = null) {
   const active = passActive(s, now);
   const secs = avatarSecondsLeft(s, now);
   return {
@@ -391,9 +413,10 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     finishes_limit: planFor(s, now).agentFinishes,
     finishes_reset: monthResets(now * 1000),
     avatar_seconds_left: secs,
-    // The trial's one live interview (300 while it can be started, else 0): never folded into
-    // avatar_seconds_left or interviews_left, which older apps read as "on a paid plan".
-    trial_interview_seconds: trialInterviewSeconds(s, now),
+    // The trial's one live interview (300 while it can be started, or given back after a call
+    // under a minute, else 0): never folded into avatar_seconds_left or interviews_left, which
+    // older apps read as "on a paid plan".
+    trial_interview_seconds: trialInterviewSeconds(s, now, lastTrialSession),
     llm_model: modelFor(planFor(s, now), env),
     // The free trial (2026-12-08): what the account may use now, the trial's state, and how many
     // jobs a preview shows.

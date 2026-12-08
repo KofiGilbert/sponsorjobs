@@ -32,12 +32,12 @@ import {
   accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, previewRefusal, QuotaExceeded, recordedLeft,
   requireLlm, requireTrialChat, soldIntervals, status, subscriptionPlan, tierFor, trialActive, TRIAL_CALL_SAFETY_SECONDS,
-  TRIAL_INTERVIEW_SECONDS, trialView,
+  trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
   addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionIsTrial, sessionUsed, loadState,
-  markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, takeFinish, takeFreeRecorded, takePassPackage,
-  takeTrialInterview, takeTrialPackage,
+  latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview, takeFinish,
+  takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -132,7 +132,10 @@ const meUsage: Handler = async ({ req, env, now, nowMs }) => {
       ({ state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)));
     }
   }
-  const st = status(state, now, env);
+  // The trial interview's latest room, only while a claimed interview might be given back.
+  const last = (state.trialInterviewAt ?? null) !== null && trialActive(state, now) && !passActive(state, now)
+    ? await latestTrialSession(env.DB, user) : null;
+  const st = status(state, now, env, last);
   // `subscription`: whether a renewing plan renews and when (null for free and for one-time passes).
   return json({ plan: st.tier, ...st, subscription: subView(sub) });
 };
@@ -361,12 +364,23 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
   const left = avatarSecondsLeft(state, now);
   const who = { tier: tierFor(state, now), access: accessOf(state, now) };
   let trial = false;
+  let prevClaim: { at: number; retries: number } | null = null;   // set when this start is a give-back
   if (left < INTERVIEW_SECONDS) {
     const active = passActive(state, now);
     if (!active && trialActive(state, now)) {
       // The trial's one interview. The claim is the check: a second start, even at the same moment,
-      // finds it taken.
-      if ((state.trialInterviewAt ?? null) !== null || !(await takeTrialInterview(env.DB, user, now))) {
+      // finds it taken. A used one comes back when its call counted under a minute and is over (at
+      // most twice): that also covers an app that crashed and never called end.
+      const at = state.trialInterviewAt ?? null;
+      let claimed = false;
+      if (at === null) {
+        claimed = await takeTrialInterview(env.DB, user, now);
+      } else if (trialInterviewGiveBack(state, await latestTrialSession(env.DB, user), now)) {
+        const retries = state.trialInterviewRetries ?? 0;
+        claimed = await retakeTrialInterview(env.DB, user, now, at, retries);
+        if (claimed) prevClaim = { at, retries };
+      }
+      if (!claimed) {
         return json({ error: "Your free trial's live interview is used. A plan keeps you going.",
                       reason: "trial_interview_used", ...who, remaining: 0 }, 402);
       }
@@ -396,7 +410,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
   } catch (err) {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
     // No room was made: the trial's interview is given back, so the person can try again.
-    if (trial) await releaseTrialInterview(env.DB, user, now);
+    if (trial) await releaseTrialInterview(env.DB, user, now, prevClaim);
     return json({ error: "the interview service is unavailable" }, 502);
   }
 };

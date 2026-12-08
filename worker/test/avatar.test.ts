@@ -263,6 +263,122 @@ describe("the free trial's one live interview (5 minutes)", () => {
     expect((await call("/avatar/session/start", { token, body: {}, env: TAVUS })).status).toBe(200);
   });
 
+  // ---- a call that counted under a minute is given back, at most twice ---------------------- //
+  const rooms = () => {
+    const ids: string[] = [];
+    const sent = stubTavus(() => {
+      const cid = `c_gb_${ids.length + 1}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      ids.push(cid);
+      return { body: { conversation_id: cid, conversation_url: `https://tavus.daily.co/${cid}` } };
+    });
+    return { ids, sent };
+  };
+  const start = (token: string) => call("/avatar/session/start", { token, body: {}, env: TAVUS });
+  const beat = (token: string, cid: string, seconds: number) =>
+    call("/avatar/heartbeat", { token, body: { seconds, conversation_id: cid }, env: TAVUS });
+  const endRoom = (cid: string) =>
+    env.DB.prepare("UPDATE avatar_sessions SET ended = ? WHERE conversation_id = ?").bind(Math.floor(Date.now() / 1000), cid).run();
+  /** Move the claim and its room `secs` into the past, as if the call started that long ago. */
+  const age = async (user: string, cid: string, secs: number) => {
+    await env.DB.prepare("UPDATE accounts SET trial_interview_at = trial_interview_at - ? WHERE account_id = ?").bind(secs, user).run();
+    await env.DB.prepare("UPDATE avatar_sessions SET started = started - ? WHERE conversation_id = ?").bind(secs, cid).run();
+  };
+  const retries = async (user: string) => (await env.DB.prepare(
+    "SELECT trial_interview_retries AS n FROM accounts WHERE account_id = ?").bind(user).first<{ n: number }>())!.n;
+
+  it("a call that counted under a minute and ended is given back: offered again, and a new room opens", async () => {
+    const { ids, sent } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await beat(token, ids[0]!, 30);
+    await beat(token, ids[0]!, 29);                                  // 59 s counted
+    expect((await usage(token)).trial_interview_seconds).toBe(0);    // still running: not offered
+    await endRoom(ids[0]!);
+    expect((await usage(token)).trial_interview_seconds).toBe(300);
+    const r = await start(token);
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ trial: true, max_seconds: 300, provider_session_id: ids[1] });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]!.body.properties.max_call_duration).toBe(360);
+    expect(await retries(id)).toBe(1);
+    expect((await usage(token)).trial_interview_seconds).toBe(0);    // the new room is running
+  });
+
+  it("given back at most twice", async () => {
+    const { ids, sent } = rooms();
+    const { id, token } = await newAccount();
+    for (let i = 0; i < 3; i++) {                                    // the claim, then 2 give-backs
+      expect((await start(token)).status).toBe(200);
+      await beat(token, ids[i]!, 10);
+      await endRoom(ids[i]!);
+    }
+    expect(await retries(id)).toBe(2);
+    expect((await usage(token)).trial_interview_seconds).toBe(0);
+    const r = await start(token);
+    expect(r.status).toBe(402);
+    expect(r.data.reason).toBe("trial_interview_used");
+    expect(sent).toHaveLength(3);
+  });
+
+  it("a call that counted a minute or more is not given back (61 s, and exactly 60 s)", async () => {
+    for (const secs of [61, 60]) {
+      const { ids, sent } = rooms();
+      const { token } = await newAccount();
+      expect((await start(token)).status).toBe(200);
+      await beat(token, ids[0]!, 30);
+      await beat(token, ids[0]!, secs - 30);
+      await endRoom(ids[0]!);
+      expect((await usage(token)).trial_interview_seconds).toBe(0);
+      const r = await start(token);
+      expect(r.status).toBe(402);
+      expect(r.data.reason).toBe("trial_interview_used");
+      expect(sent).toHaveLength(1);
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("a room still running blocks a second start; once past the 6 minute hard stop (the app crashed) it is given back", async () => {
+    const { ids, sent } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await beat(token, ids[0]!, 10);                                  // never ended: the app crashed
+    let r = await start(token);
+    expect(r.status).toBe(402);
+    expect(r.data.reason).toBe("trial_interview_used");
+    await age(id, ids[0]!, 300);                                     // 5 minutes in: still inside the hard stop
+    expect((await start(token)).status).toBe(402);
+    expect((await usage(token)).trial_interview_seconds).toBe(0);
+    await age(id, ids[0]!, 61);                                      // 6:01: Tavus has ended it
+    expect((await usage(token)).trial_interview_seconds).toBe(300);
+    r = await start(token);
+    expect(r.status).toBe(200);
+    expect(sent).toHaveLength(2);
+  });
+
+  it("two give-back starts at the same moment: exactly one room", async () => {
+    const { ids, sent } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await endRoom(ids[0]!);                                          // 0 s counted: the interviewer never appeared
+    const both = await Promise.all([start(token), start(token)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(both.find((r) => r.status === 402)!.data.reason).toBe("trial_interview_used");
+    expect(sent).toHaveLength(2);
+    expect(await retries(id)).toBe(1);
+  });
+
+  it("a Tavus failure on a give-back leaves it available", async () => {
+    const { ids } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await endRoom(ids[0]!);
+    vi.restoreAllMocks();
+    stubTavus(() => ({ status: 500, body: { message: "down" } }));
+    expect((await start(token)).status).toBe(502);
+    expect(await retries(id)).toBe(0);
+    expect((await usage(token)).trial_interview_seconds).toBe(300);
+  });
+
   it("an ended trial gets no interview and shows 0", async () => {
     const sent = stubTavus(trialRoom().reply);
     const { id, token } = await newAccount();
