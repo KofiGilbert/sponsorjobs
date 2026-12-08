@@ -12237,7 +12237,6 @@
       ${stats.length ? `<div class="r1-stats" id="r2Facts" data-n="${stats.length}">${r1StatsHtml({ stats })}</div>` : ""}
       <p class="r1-retake" id="r2Left"></p>
       <ul class="r1-points">
-        ${point("cam", "r2.notice1", "The call runs live through our video partner, Tavus.")}
         ${point("lock", "r2.notice2", "We don't keep your video. Your report stays on this computer.")}
         ${point("eyeOff", "r1.notice3", "No facial analysis. Only your words are scored.")}
       </ul>
@@ -12630,12 +12629,17 @@
       const d = await api("/api/interviews/cvi/end", { interview_id: id });
       if (!r2OnDone()) return;
       // (2026-12-08) A trial call under a minute (camera trouble, closed by accident) does not
-      // count: the broker gives the trial interview back (at most twice). Then say so and offer it
-      // again; never the "trial interview used" ending. A minute or more is scored as planned.
+      // count: the broker gives the trial interview back (at most twice). Then the person is back
+      // on the live interview's start screen, with no message (the owner); never the "trial
+      // interview used" ending. A minute or more is scored as planned.
       if (opt && opt.trial && opt.secs < 60) {
         const st = await round2Status();
         if (!r2OnDone()) return;
-        if (st && st.available && st.source === "trial") { renderR2TooShort(); return; }
+        if (st && st.available && st.source === "trial") {
+          paintRound2Tile();
+          startRound2(R2_CTX && R2_CTX.prep_id, R2_CTX && R2_CTX.screen_id, !!(R2_CTX && R2_CTX.skip_screen), R2_PREP);
+          return;
+        }
       }
       REPORT_ROLE = ((d && d.interview) || {}).role || "";
       renderR2Report((d && d.report) || {}, id, { trial: ((d && d.interview) || {}).source === "trial" });
@@ -12657,15 +12661,6 @@
       <p class="r1-done-sub r2-nostart-sub">${esc(T("r2.noStartSub", "Nothing was said, so there is nothing to score. You can join again now."))}</p>
       <div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="cviRetry" type="button">${esc(T("r2.tryAgain", "Join again"))}</button></div>` });
     $("#cviRetry")?.addEventListener("click", r2GoDevices);
-  }
-  // The trial call was too short to count and the trial interview is back: one line, start again.
-  function renderR2TooShort() {
-    paintRound2Tile();
-    $("#liveStage").innerHTML = r1Stage("nostart", { solo: true, body: `
-      ${r1Label(T("r2.eyebrow", "Round 2 · live interview"))}
-      <p class="r1-done-sub r2-nostart-sub">${esc(T("r2.tooShort", "That call was too short to count. You can start your trial interview again."))}</p>
-      <div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r2Again" type="button">${esc(T("r2.startAgain", "Start again"))}</button></div>` });
-    $("#r2Again")?.addEventListener("click", () => startRound2(R2_CTX && R2_CTX.prep_id, "", true, R2_PREP));
   }
   function renderR2Report(rep, interviewId, ro) {
     rep = rep || {};

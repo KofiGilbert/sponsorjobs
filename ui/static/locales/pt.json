@@ -1154,7 +1154,6 @@
   "r2.statRange": "{a} a {b}",
   "r2.statQuestions": "perguntas, com acompanhamento",
   "r2.statReport": "relatório com nota",
-  "r2.notice1": "A chamada acontece ao vivo pelo nosso parceiro de vídeo, Tavus.",
   "r2.notice2": "Não guardamos o seu vídeo. O seu relatório fica neste computador.",
   "r2.planLine": "As entrevistas ao vivo fazem parte de todos os planos.",
   "r2.usedUp": "Você usou as entrevistas ao vivo deste período. Elas voltam quando o seu plano renovar.",
@@ -2617,7 +2616,5 @@
   "r2.trialLine": "Teste grátis: uma entrevista de 5 minutos",
   "r2.trialUsed": "Você já usou sua entrevista de teste. As entrevistas completas vêm com um plano.",
   "r2.tileTrialUsed": "Entrevista de teste usada",
-  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano.",
-  "r2.tooShort": "A chamada foi curta demais para contar. Você pode começar sua entrevista de teste de novo.",
-  "r2.startAgain": "Começar de novo"
+  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano."
 }

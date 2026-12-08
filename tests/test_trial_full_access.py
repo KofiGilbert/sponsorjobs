@@ -378,18 +378,16 @@ def test_the_dev_broker_honours_the_trial_contract(monkeypatch):
 
 
 # --------------------------------------------------------------------------- a trial call too short to count
-def test_a_trial_call_under_a_minute_is_offered_again_not_scored_as_used():
-    fin = APP_JS.split("async function r2Finish(id, opt) {", 1)[1][:1800]
+def test_a_trial_call_under_a_minute_goes_back_to_the_start_screen_not_scored_as_used():
+    fin = APP_JS.split("async function r2Finish(id, opt) {", 1)[1][:2000]
     assert "if (opt && opt.trial && opt.secs < 60) {" in fin
-    assert 'if (st && st.available && st.source === "trial") { renderR2TooShort(); return; }' in fin
+    # given back: straight to the live interview's start screen, with no message (the owner)
+    back = fin.split('if (st && st.available && st.source === "trial") {', 1)[1][:300]
+    assert "startRound2(R2_CTX && R2_CTX.prep_id" in back and "return;" in back
     end = APP_JS.split("async function endCvi(opt) {", 1)[1][:900]
     assert "CVI_HEARD && CVI_HEARD_AT ? (Date.now() - CVI_HEARD_AT) / 1000 : 0" in end
     assert 'const trial = !!(R2 && R2.source === "trial");' in end
-    short = APP_JS.split("function renderR2TooShort() {", 1)[1][:900]
-    assert 'T("r2.tooShort", "That call was too short to count. You can start your trial interview again.")' in short
-    assert "startRound2(" in short and "paintRound2Tile();" in short
-    assert "plan" not in EN["r2.tooShort"].lower()
-    assert not re.search("[\u2013\u2014]", EN["r2.tooShort"])
+    assert "renderR2TooShort" not in APP_JS and "r2.tooShort" not in EN and "r2.startAgain" not in EN
 
 
 def test_the_dev_broker_gives_a_short_trial_call_back_at_most_twice():

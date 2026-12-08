@@ -1154,7 +1154,6 @@
   "r2.statRange": "{a} à {b}",
   "r2.statQuestions": "questions, avec relances",
   "r2.statReport": "rapport noté",
-  "r2.notice1": "L'appel passe en direct par notre partenaire vidéo, Tavus.",
   "r2.notice2": "Nous ne gardons pas votre vidéo. Votre rapport reste sur cet ordinateur.",
   "r2.planLine": "Les entretiens en direct font partie de chaque formule.",
   "r2.usedUp": "Vous avez utilisé les entretiens en direct de cette période. Ils reviennent au renouvellement de votre formule.",
@@ -2617,7 +2616,5 @@
   "r2.trialLine": "Essai gratuit : un entretien de 5 minutes",
   "r2.trialUsed": "Vous avez utilisé votre entretien d'essai. Les entretiens complets font partie d'une formule.",
   "r2.tileTrialUsed": "Entretien d'essai utilisé",
-  "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule.",
-  "r2.tooShort": "L'appel était trop court pour compter. Vous pouvez relancer votre entretien d'essai.",
-  "r2.startAgain": "Recommencer"
+  "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule."
 }

@@ -300,7 +300,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
     } };
   });
   // (g) a call closed within a minute (camera trouble, by accident) does not count: the broker gives
-  // the trial interview back, and the page says so in one line with Start again
+  // the trial interview back, and the page goes back to the live interview's start screen with no message
   const joinAndEnd = async (wait) => {
     await win.click("#r2Begin");
     await win.waitForSelector("#liveBegin", { timeout: 20000 });
@@ -311,23 +311,18 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   };
   await joinAndEnd(2500);
   await win.click("#cviEnd"); await sleep(300); await win.click("#cviEndGo");
-  await win.waitForSelector("#r2Again", { timeout: 60000 }).catch(() => {});
+  await win.waitForSelector("#r2Act #r2Begin", { timeout: 60000 }).catch(() => {});
   await sleep(600);
-  const short = await win.evaluate(() => ({ line: document.querySelector(".r2-nostart-sub")?.textContent.trim(),
-    btn: document.querySelector("#r2Again")?.textContent.trim(), report: !!document.querySelector(".a2") }));
-  check("(g) a call under a minute: too short to count, Start again, no report and no plan ending",
-        short.line === "That call was too short to count. You can start your trial interview again." && short.btn === "Start again" && !short.report && !(await planPromptUp()),
+  const short = await win.evaluate(() => ({ left: document.querySelector("#r2Left")?.textContent.trim(),
+    begin: !!document.querySelector("#r2Act #r2Begin"), msg: !!document.querySelector(".r2-nostart-sub"), report: !!document.querySelector(".a2") }));
+  check("(g) a call under a minute: back on the start screen, no message, no report and no plan ending",
+        short.begin && short.left === "Free trial: one 5-minute interview" && !short.msg && !short.report && !(await planPromptUp()),
         JSON.stringify(short));
-  await shot("g-trial-call-too-short");
   const beats = await win.evaluate(() => window.__beats.slice());
   const dev = await fetch(BROKER + "/dev/trial", { headers: { "X-Tailor-User": "local" } }).then((r) => r.json());
   check("(g) the trial call sent its heartbeat (seconds counted from the interviewer's arrival), and the broker gave it back",
         beats.length >= 1 && beats.every((b) => b.interview_id && b.seconds > 0 && b.seconds < 60) && dev.given_back === 1,
         JSON.stringify({ beats, dev }));
-  await win.click("#r2Again");
-  await win.waitForSelector("#r2Act #r2Begin", { timeout: 30000 });
-  const again = await win.evaluate(() => document.querySelector("#r2Left")?.textContent.trim());
-  check("(g) Start again: the trial interview is there again", again === "Free trial: one 5-minute interview", again);
   // from here the dev broker counts every call (the faked call below is a few seconds long)
   await post(BROKER + "/dev/trial", { state: "active", min_seconds: 0 });
 
