@@ -3,8 +3,8 @@
 Instead of calling Anthropic directly with the user's OWN key (that is what AnthropicLLM does),
 this routes every completion through Tailor's managed broker (backend/broker.py) over loopback.
 The broker holds the company Anthropic key server-side and meters usage per plan, so the default
-experience needs NO key from the user. Power users who add their own key fall back to AnthropicLLM
-(bring-your-own) in ui.app._make_llm.
+experience needs NO key from the user. The community edition (built from GitHub) runs on its own
+key through AnthropicLLM instead (ui.app._make_llm); the official app has no own-key path.
 
 Why a subclass: AnthropicLLM already carries ~30 specialised prompt/parse methods
 (generate_intake_questions, draft_cover_letter, coach_interview_answer, ...). Every one of them
@@ -82,9 +82,29 @@ def _log_usage(payload: dict, out: dict) -> None:
         pass
 
 
-# (2026-12-08) the free plan's monthly AI allowance is used up (the broker's 402 "token_cap"): told as
-# AI used, not as "free resumes" (the owner hit it on Projects ideas and was told his resumes ran out)
-AI_LIMIT_TEXT = "You've used this month's free AI. A plan keeps you going, or add your own AI key."
+# (2026-12-08) the plan's AI allowance is used up (the broker's 402 "token_cap"): told as AI used,
+# not as resumes (the owner hit it on Projects ideas and was told his resumes ran out). No own-key
+# talk: the official app has no own key (the free trial decision, 2026-12-08).
+AI_LIMIT_TEXT = "You've used the AI included in your plan for now. It refills when your plan renews."
+# The free trial (2026-12-08): no monthly free plan, one trial of 3 tailored resumes or 7 days,
+# started by confirming an email. The broker refuses AI with 402 and one of these reasons.
+TRIAL_START_TEXT = "Confirm your email to start your free trial: 3 tailored resumes or 7 days."
+TRIAL_ENDED_TEXT = "Your free trial has ended. A plan keeps you going."
+PAID_ONLY_TEXT = "This comes with a plan."
+# Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
+PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only")
+
+
+def broker_device_headers() -> dict:
+    """X-SJ-Device for every broker request (llm/device.py): the hashed id of this computer."""
+    from llm.device import device_headers
+    return device_headers()
+
+
+def broker_headers() -> dict:
+    """The headers every request to the broker carries besides its auth: who is calling, and the
+    hashed device id (one free trial per computer)."""
+    return {"User-Agent": BROKER_USER_AGENT, **broker_device_headers()}
 
 
 class BrokerUnavailable(RuntimeError):
@@ -204,7 +224,8 @@ class BrokerLLM(AnthropicLLM):
     def _send(self, payload: dict) -> dict:
         """POST /llm/complete and return the broker's whole JSON answer."""
         data = json.dumps(payload).encode()
-        headers = {"Content-Type": "application/json", "User-Agent": BROKER_USER_AGENT}
+        headers = {"Content-Type": "application/json", "User-Agent": BROKER_USER_AGENT,
+                   **broker_device_headers()}
         if self.auth_token:
             headers["Authorization"] = f"Bearer {self.auth_token}"   # the app's own account
         else:
@@ -270,7 +291,14 @@ class BrokerLLM(AnthropicLLM):
             if why == "company":
                 return AI_COMPANY_TEXT, "ai_company", None
             return AI_TRANSIENT_TEXT, "ai_transient", retry_after
-        if exc.code == 402 and body.get("reason") == "token_cap":
+        why = str(body.get("reason") or "")
+        if exc.code in (402, 403) and why == "trial_not_started":
+            return TRIAL_START_TEXT, "trial_not_started", None
+        if exc.code in (402, 403) and why == "trial_ended":
+            return TRIAL_ENDED_TEXT, "trial_ended", None
+        if exc.code in (402, 403) and why == "paid_only":
+            return PAID_ONLY_TEXT, "paid_only", None
+        if exc.code == 402 and why == "token_cap":
             return AI_LIMIT_TEXT, "upgrade_required", None
         if exc.code == 402:   # out of plan allowance -> a paywall moment, not a hard error
             return (detail or "You have used up the AI included in your plan for this period.",

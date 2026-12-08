@@ -1,0 +1,83 @@
+/* The free trial's words and rules (2026-12-08, the owner's pricing change). Pure: no page, no
+   network, so tests/test_trial_app.py runs it in node. app.js reads it as window.SJTrial.
+
+   The broker says what an account may do (/me/usage, passed through /api/account/status):
+   access "preview" (no trial yet, or a trial that ended), "trial" or "paid", and the trial's state.
+   No access at all (an older broker) means "as before": nothing is locked.
+
+   * Maud's chat, Autofill, assisted apply and the apply agent are paid only, the trial included.
+   * The preview's Jobs page: the first 10 jobs in full, one count line, one "Get all N jobs".
+   * One quiet trial line on Home and Jobs: "Free trial: 2 resumes left, ends Dec 15", and from
+     24 hours before the end "Your free trial ends tomorrow". */
+(function (root) {
+  "use strict";
+  const DAY = 24 * 3600 * 1000;
+  const plain = (k, f) => f;
+
+  function access(st) {
+    const a = st && st.access;
+    return a === "preview" || a === "trial" || a === "paid" ? a : null;
+  }
+  // The paid-only parts are locked when the broker says the account is not on a plan.
+  function paidLocked(st) {
+    const a = access(st);
+    return a !== null && a !== "paid";
+  }
+  function trialState(st) {
+    const t = st && st.trial;
+    return t && (t.state === "active" || t.state === "ended") ? t.state : "none";
+  }
+  // What a locked click opens: the email sign-in (it starts the trial) before any trial, the
+  // plans panel once a trial has started or ended.
+  function wants(st) {
+    return trialState(st) === "none" && access(st) === "preview" ? "signin" : "plans";
+  }
+  function fmtDay(ms, lang) {
+    const d = new Date(ms);
+    try { return d.toLocaleDateString(lang || "en-US", { month: "short", day: "numeric" }); }
+    catch (e) { return d.toDateString().slice(4, 10); }
+  }
+  // The one trial line, or "" when there is nothing to say (no trial running).
+  function trialLine(st, now, t, lang) {
+    t = t || plain;
+    const tr = st && st.trial;
+    if (!tr || tr.state !== "active") return "";
+    const end = Date.parse(tr.ends_at || "");
+    const at = typeof now === "number" ? now : Date.now();
+    if (!isNaN(end) && end - at <= DAY) return t("trial.endsTomorrow", "Your free trial ends tomorrow");
+    const parts = [];
+    const left = tr.resumes_left;
+    if (Number.isInteger(left)) {
+      parts.push(left === 1 ? t("trial.oneLeft", "1 resume left")
+                            : t("trial.nLeft", "{n} resumes left").replace("{n}", String(left)));
+    }
+    if (!isNaN(end)) parts.push(t("trial.endsOn", "ends {date}").replace("{date}", fmtDay(end, lang)));
+    if (!parts.length) return t("trial.on", "Free trial");
+    return t("trial.line", "Free trial: {rest}").replace("{rest}", parts.join(", "));
+  }
+  const num = (n) => Number(n || 0).toLocaleString("en-US");
+  // "Showing 10 of 254,813 jobs that sponsor visas" (the board's real size from the manifest).
+  function countLine(shown, total, t) {
+    t = t || plain;
+    if (total > 0) {
+      return t("preview.count", "Showing {n} of {total} jobs that sponsor visas")
+        .replace("{n}", String(shown)).replace("{total}", num(total));
+    }
+    return t("preview.countNoTotal", "Showing {n} jobs that sponsor visas").replace("{n}", String(shown));
+  }
+  // The right end of the count line, and the button under the 10th card.
+  function sideLink(st, t) {
+    t = t || plain;
+    return trialState(st) === "ended" || wants(st) === "plans"
+      ? { text: t("preview.ended", "Your free trial has ended."), link: t("preview.seePlans", "See plans"), go: "plans" }
+      : { text: "", link: t("preview.startTrial", "Start your free trial"), go: "signin" };
+  }
+  function getAllLabel(total, t) {
+    t = t || plain;
+    return total > 0 ? t("preview.getAll", "Get all {total} jobs").replace("{total}", num(total))
+                     : t("preview.getAllNoTotal", "Get all jobs");
+  }
+  const api = { access, paidLocked, trialState, wants, trialLine, countLine, sideLink, getAllLabel, DAY };
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+  else root.SJTrial = api;
+})(typeof window !== "undefined" ? window : this);

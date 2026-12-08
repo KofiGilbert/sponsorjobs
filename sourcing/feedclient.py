@@ -114,6 +114,30 @@ class FeedLoading(FeedUnavailable):
     """No cached feed yet, and the first download is running in the background right now."""
 
 
+class FeedPreviewOnly(FeedUnavailable):
+    """The broker answered 403 "preview_only": this account is on the preview (no trial or plan
+    yet, or a trial that ended). Not a failure to show: the board switches to its 10-job preview
+    and any full list cached from before stays hidden until access comes back."""
+
+
+PREVIEW_FILE = "preview.json.gz"   # the broker's small open list for preview accounts
+PREVIEW_TTL = 600                  # seconds a fetched preview list is reused
+TOTAL_TTL = CHECK_EVERY            # seconds the manifest's board size is reused
+
+
+def is_preview_refusal(body) -> bool:
+    """True when a 403 body is the broker's {"reason": "preview_only"} answer."""
+    if not body:
+        return False
+    try:
+        raw = body if isinstance(body, (bytes, bytearray)) else str(body).encode()
+        data = json.loads(raw.decode("utf-8", "replace") or "{}")
+    except Exception:                                     # noqa: BLE001 - not JSON: look for the word
+        return b"preview_only" in (body if isinstance(body, (bytes, bytearray)) else str(body).encode())
+    return isinstance(data, dict) and (data.get("reason") == "preview_only"
+                                       or data.get("error") == "preview_only")
+
+
 def is_placeholder(url: str) -> bool:
     """True for the unbought-domain placeholder (`https://tailor.example/feed`): `.example` is an
     RFC 2606 reserved TLD that can never resolve, so treating it as "no feed configured" keeps a
@@ -200,8 +224,16 @@ class StaticFeed:
                  timeout: float = DEFAULT_TIMEOUT, download=None, wait: float | None = None,
                  tries: int | None = None, retry_pause: float | None = None,
                  parts: bool | None = None, manifest_fetch=None, legacy_parts: bool = False,
-                 slice_only: bool = False, token=None, on_unauthorized=None):
+                 slice_only: bool = False, token=None, on_unauthorized=None, device=None):
         self.base_url = (base_url or "").rstrip("/")
+        # `device() -> str`: the install's hashed device id (llm/device.py), sent as X-SJ-Device
+        # on the locked route only, next to the token. None: no header.
+        self._device = device
+        # The broker said this account is on the preview (403 preview_only), or the app told us so
+        # from /me/usage: the cached full list is kept on disk but never served (jobs() raises).
+        self._preview_only = False
+        self._preview: tuple[float, list, dict] | None = None   # (fetched_at, rows, header)
+        self._total: tuple[float, int | None] | None = None      # (fetched_at, manifest count)
         # The locked route (module docstring): `token() -> str | None` makes every request carry
         # the account's bearer token; `on_unauthorized() -> bool` repairs a token the broker
         # rejected (True = worth one retry). Neither: an open feed, no header at all.
@@ -351,6 +383,8 @@ class StaticFeed:
                             # finds it in memory. Left to the request, a 190k-row list cost the
                             # first search after every refresh about 1.3 s (measured 2026-10-24).
                             self._load_cached()
+                except FeedPreviewOnly:
+                    pass                              # the preview: not an error, said nowhere
                 except Exception:                     # noqa: BLE001 - recorded in state + status
                     traceback.print_exc()
                 finally:
@@ -398,7 +432,8 @@ class StaticFeed:
                 "downloading": self.downloading(), "bytes": p.get("bytes") or 0,
                 "total": p.get("total"), "attempt": p.get("attempt") or 0,
                 "parts_done": p.get("parts_done") or 0, "parts_total": p.get("parts_total") or 0,
-                "error": "" if self.downloading() else (p.get("error") or ""),
+                "error": "" if (self.downloading() or self._preview_only) else (p.get("error") or ""),
+                "preview_only": self._preview_only,
                 "failing": bool(int(self._state.get("fail_count") or 0)),
                 "retry_in": max(0, int(float(self._state.get("last_fail") or 0)
                                        + self.retry_after() - self._clock()))
@@ -415,6 +450,13 @@ class StaticFeed:
                 with self._lock:
                     self._progress["error"] = ""
                 return landed
+            except FeedPreviewOnly as exc:
+                # Not an error: the account is on the preview. Backed off like a failure (so the
+                # list is asked for again at the next slot, in case access came back), said nowhere.
+                last = exc
+                with self._lock:
+                    self._progress["error"] = ""
+                break
             except Exception as exc:                      # noqa: BLE001 - retried, then raised
                 last = exc
                 with self._lock:
@@ -476,7 +518,15 @@ class StaticFeed:
             if not tok:
                 self._no_token_until = now + RETRY_AFTER
                 return None
-            return {"Authorization": f"Bearer {tok}"}
+            out = {"Authorization": f"Bearer {tok}"}
+            if self._device is not None:
+                try:
+                    dev = self._device()
+                except Exception:                         # noqa: BLE001 - the header is optional
+                    dev = ""
+                if dev:
+                    out["X-SJ-Device"] = dev
+            return out
 
     def _repair(self) -> bool:
         """A 401: let the app replace a token the broker no longer knows. True = retry once."""
@@ -508,9 +558,22 @@ class StaticFeed:
                 res = call(auth)
                 status = int(res[0])
             except urllib.error.HTTPError as exc:
+                if exc.code == 403:
+                    try:
+                        body = exc.read()
+                    except Exception:                     # noqa: BLE001 - no body to read
+                        body = b""
+                    if is_preview_refusal(body):
+                        self._mark_preview()
+                        raise FeedPreviewOnly("this account sees the job preview (HTTP 403 "
+                                              "preview_only)") from exc
+                    raise
                 if exc.code != 401 or self._token is None:
                     raise
                 status = 401
+            if status == 403 and len(res) > 2 and is_preview_refusal(res[2]):
+                self._mark_preview()
+                raise FeedPreviewOnly("this account sees the job preview (HTTP 403 preview_only)")
             if status != 401 or self._token is None:
                 return res
             if attempt == 0 and self._repair():
@@ -519,6 +582,84 @@ class StaticFeed:
                     continue
             break
         raise FeedUnavailable("the job list refused this install's account (HTTP 401)")
+
+    # -- the preview (2026-12-08: the free trial) ------------------------------------------ #
+
+    def _mark_preview(self) -> None:
+        self._preview_only = True
+
+    @property
+    def preview_only(self) -> bool:
+        """Is this account on the 10-job preview (said by a 403 preview_only, or by the app)?"""
+        return self._preview_only
+
+    def set_preview(self, on: bool) -> None:
+        """The app read the account's access from the broker (/me/usage). On: the cached list is
+        hidden. Off (a trial started or a plan was bought): the list is served again, and the
+        back-off a preview refusal left behind is cleared so the next request downloads at once."""
+        with self._lock:
+            was = self._preview_only
+            self._preview_only = bool(on)
+            if was and not on:
+                self._clear_failures()
+                self._state.pop("last_check", None)
+                try:
+                    self._save_state()
+                except Exception:                         # noqa: BLE001 - only the schedule
+                    traceback.print_exc()
+
+    def board_total(self) -> int | None:
+        """How many jobs the whole board holds, from the manifest's "count" (the number the
+        preview's "Showing 10 of N" line reads). Reused for an hour; None when it cannot be read.
+        Never raises."""
+        now = self._clock()
+        if self._total is not None and now - self._total[0] < TOTAL_TTL and self._total[1]:
+            return self._total[1]
+        n = None
+        if self.base_url:
+            try:
+                status, _, body = self._authed(lambda auth: self._manifest_fetch(
+                    f"{self.base_url}/{MANIFEST_FILE}",
+                    {"Accept": "application/json", "Cache-Control": "no-cache", **auth}))
+                if status == 200 and body:
+                    man = loads_maybe_gz(body)
+                    if isinstance(man, dict) and man.get("count") is not None:
+                        n = int(man["count"])
+            except Exception:                             # noqa: BLE001 - the line falls back
+                n = None
+        if n is None:
+            n = _int_or_none((self._header or {}).get("board_count")) \
+                or _int_or_none((self._header or {}).get("count"))
+        if n is not None:
+            self._total = (now, n)
+        return n
+
+    def preview_rows(self) -> tuple[list[dict], dict]:
+        """The broker's open preview list (/v1/feed/preview.json.gz): the fallback rows for a
+        preview account when search is unavailable. (rows, header), reused for PREVIEW_TTL
+        seconds; ([], {}) when it cannot be read. Never raises."""
+        now = self._clock()
+        if self._preview is not None and now - self._preview[0] < PREVIEW_TTL:
+            return self._preview[1], self._preview[2]
+        rows: list[dict] = []
+        header: dict = {}
+        if self.base_url:
+            try:
+                status, _, body = self._authed(lambda auth: self._fetch(
+                    f"{self.base_url}/{PREVIEW_FILE}", {"Accept": "application/json", **auth}))
+                if status == 200 and body:
+                    data = loads_maybe_gz(body)
+                    if isinstance(data, list):
+                        data = {"jobs": data}
+                    if isinstance(data, dict) and isinstance(data.get("jobs"), list):
+                        rows = [r for r in data["jobs"] if isinstance(r, dict) and r.get("source_id")]
+                        header = {k: v for k, v in data.items() if k != "jobs"}
+            except Exception:                             # noqa: BLE001 - nothing to show then
+                rows, header = [], {}
+        if rows:
+            self._preview = (now, rows, header)
+            self.remember(rows)
+        return rows, header
 
     def _download(self) -> bool:
         """One attempt: the parted download when the manifest lists parts, else the single file."""
@@ -769,6 +910,7 @@ class StaticFeed:
                 self._save_state()
                 return False
             os.replace(tmp, self.jobs_path)
+            self._preview_only = False                    # the whole list came: not a preview account
             self._state.update({"last_check": now, "generated_at": data.get("generated_at"),
                                 vkey: version})
             self._state.pop(other, None)
@@ -835,6 +977,7 @@ class StaticFeed:
         etag = next((v for k, v in (hdrs or {}).items() if k.lower() == "etag"), None)
         self._state.update({"last_check": now, "etag": etag,
                             "generated_at": data.get("generated_at")})
+        self._preview_only = False                        # the whole list came: not a preview account
         self._clear_failures()
         self._save_state()
         self._set(data, self.jobs_path.stat().st_mtime)
@@ -921,6 +1064,8 @@ class StaticFeed:
         if left > 0:
             self._dl_done.wait(left)
         with self._lock:
+            if self._preview_only:
+                raise FeedPreviewOnly("this account sees the job preview")
             self._load_cached()
             if self._jobs is None:
                 if self.downloading():
@@ -1085,6 +1230,14 @@ def fill_list_only_detail(job: dict, fetch=None) -> dict:
     except Exception:                                     # noqa: BLE001 - best-effort only
         return {}
     return out
+
+
+def _int_or_none(v) -> int | None:
+    try:
+        n = int(v)
+    except (TypeError, ValueError):
+        return None
+    return n if n > 0 else None
 
 
 def _safe(name: str) -> str:

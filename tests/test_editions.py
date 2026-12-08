@@ -1,7 +1,6 @@
-"""Editions (decided 2026-10-07). The official installer runs on SponsorJobs' own AI, so the app
-never asks for a key while that service is up; the open-source build from GitHub is
-bring-your-own-key. The key UI is hidden only while the managed AI is reachable, so an outage
-still leaves the own-key path open."""
+"""Editions (decided 2026-10-07, tightened 2026-12-08). The official installer runs on SponsorJobs'
+own AI and has NO own-key path at all (the free trial decision): the key UI is hidden even during an
+outage. The open-source build from GitHub is bring-your-own-key."""
 
 import importlib
 
@@ -30,12 +29,12 @@ def test_community_build_is_bring_your_own_key(app_mod, monkeypatch):
     assert s["edition"] == "community" and s["managed"] is False
 
 
-def test_official_build_hides_the_key_only_while_the_company_ai_is_up(app_mod, monkeypatch):
+def test_official_build_never_shows_the_key_even_in_an_outage(app_mod, monkeypatch):
     monkeypatch.setenv("TAILOR_EDITION", "official")
     monkeypatch.setattr(app_mod, "_broker_reachable", lambda: True)
     assert _status(app_mod)["managed"] is True
     monkeypatch.setattr(app_mod, "_broker_reachable", lambda: False)
-    assert _status(app_mod)["managed"] is False          # outage: the own-key path stays open
+    assert _status(app_mod)["managed"] is True           # no own-key path in the official app
 
 
 def test_the_broker_probe_is_remembered_for_a_minute(app_mod, monkeypatch):

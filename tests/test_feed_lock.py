@@ -249,7 +249,9 @@ def app_mod(tmp_path, monkeypatch):
 def test_the_app_sends_its_account_token_to_the_brokers_own_feed(app_mod, monkeypatch):
     monkeypatch.setattr(app_mod, "_account_token", lambda: "tok-123")
     sf = app_mod._static_feed()
-    assert sf._auth_headers() == {"Authorization": "Bearer tok-123"}
+    from llm.device import device_id
+    # (2026-12-08, the free trial) and the hashed device id, on the broker's own origin only
+    assert sf._auth_headers() == {"Authorization": "Bearer tok-123", "X-SJ-Device": device_id()}
     assert sf._on_unauthorized is app_mod._recover_from_401
 
 

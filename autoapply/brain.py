@@ -938,7 +938,8 @@ def not_ready(view: str, lines: dict | None = None) -> str:
 # plainly ("fatal"); a passing one is retried with backoff; anything else is a bad reply.
 # ``ai_company`` / ``ai_transient`` are the broker's own tags (llm/broker_client.py, PR #166):
 # OUR key failed (stop plainly, nothing to buy) / the model is busy (retried there and here).
-FATAL_REASONS = ("no_key", "no_credit", "upgrade_required", "access_off", "ai_company")
+FATAL_REASONS = ("no_key", "no_credit", "upgrade_required", "access_off", "ai_company",
+                 "trial_not_started", "trial_ended", "paid_only")
 TRANSIENT_REASONS = ("rate_limited", "busy", "offline", "service_down", "ai_transient")
 
 
@@ -969,6 +970,8 @@ def unavailable_message(reason: str) -> str:
             return AI_COMPANY_TEXT
         except Exception:                        # noqa: BLE001
             return "SponsorJobs' AI is temporarily unavailable. Nothing was changed; try again in a little while."
+    if reason in ("paid_only", "trial_not_started", "trial_ended"):
+        return "The apply agent comes with a plan. Nothing was changed; see the plans in SponsorJobs."
     if reason in ("no_credit", "upgrade_required"):
         return "SponsorJobs' AI is unavailable right now (credits). Nothing was changed; try again later."
     if reason == "no_key":

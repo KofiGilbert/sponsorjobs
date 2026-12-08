@@ -157,8 +157,9 @@ class RemoteSearch:
 
     def __init__(self, base_url: str, data_dir, fetch=None, clock=time.time,
                  timeout: float = TIMEOUT, cache_size: int = CACHE_SIZE, down_for: float = DOWN_FOR,
-                 token=None, on_unauthorized=None):
+                 token=None, on_unauthorized=None, device=None):
         self.base_url = (base_url or "").rstrip("/")
+        self._device = device                     # `device() -> str`: X-SJ-Device (llm/device.py)
         self.data_dir = Path(data_dir)
         self._fetch = fetch or _http_get
         self._clock = clock
@@ -187,7 +188,17 @@ class RemoteSearch:
             tok = self._token()
         except Exception:                           # noqa: BLE001 - no token = no search for now
             tok = None
-        return {"Authorization": f"Bearer {tok}"} if tok else None
+        if not tok:
+            return None
+        out = {"Authorization": f"Bearer {tok}"}
+        if self._device is not None:
+            try:
+                dev = self._device()
+            except Exception:                       # noqa: BLE001 - the header is optional
+                dev = ""
+            if dev:
+                out["X-SJ-Device"] = dev
+        return out
 
     # -- requests ---------------------------------------------------------------------------- #
 

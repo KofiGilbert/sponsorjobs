@@ -1045,3 +1045,17 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   link, Autofill this page, Apply) is Apply mode, the site over the whole content area, and leaving Apply
   mode closes the Browser. Supersedes the 12-02 "Back returns to the split" and "opening the Browser by
   hand stays beside the chat".
+- **2026-12-08, the free trial in the app (owner's pricing change).** No monthly free plan: one trial
+  (3 tailored resumes or 7 days), started by the email-code sign-in. Before a trial and after it the
+  Jobs page is a PREVIEW (modelled on Migrate Mate's page for people who have not paid): the first 10
+  jobs of the search as normal full cards, no blur anywhere, no page numbers; a count line under the
+  filters ("Showing 10 of 254,813 jobs that sponsor visas", at the right "Start your free trial" or
+  "Your free trial has ended. See plans"); one primary "Get all 254,813 jobs" under the 10th card;
+  every filter still works; the saved-searches row shows one locked pill ("Daily alerts for new
+  sponsor jobs come with a plan") and no "Save this search"; a job opens in full but its main button
+  (detail and sticky header) reads "Sign up to apply" and View posting is gone. Maud's chat, Autofill,
+  assisted apply and the apply agent are paid only, the trial included: a click opens the small plan
+  prompt (one heading, one line, one button), never an error; without a plan the resume chat sits in
+  the resume page's own panel, as with Maud off. One quiet trial line on Home and Jobs ("Free trial: 2
+  resumes left, ends Dec 15"; from 24 h before the end "Your free trial ends tomorrow"). No own AI key
+  anywhere in the official app. Words and rules: ui/static/trial_core.js.
