@@ -39,8 +39,13 @@ export interface Plan {
 }
 
 export const PLANS: Record<string, Plan> = {
+  // "free" is every account WITHOUT a paid plan (owner decision 2026-12-08). There is no monthly free
+  // allowance any more: these numbers are the FREE TRIAL's (TRIAL_* below), counted once over the
+  // whole trial, not a month: 3 tailored resumes, a 400k token safety net, the cheap model, 1 scored
+  // recorded interview, and no apply agent (paid only). Outside a trial (the preview) there is no AI
+  // at all (requireLlm).
   free: { name: "free", avatarSecondsIncluded: 0, llmModel: FREE_MODEL,
-          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, agentFinishes: 3 },
+          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, agentFinishes: 0 },
   pass30: { name: "pass30", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
             llmTokenCap: 8_000_000, packages: 60, days: 30, priceLabel: "$29", agentFinishes: 60 },
   pass90: { name: "pass90", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
@@ -138,6 +143,32 @@ export class QuotaExceeded extends Error {
   }
 }
 
+// ---- the free trial (owner decision 2026-12-08) ---------------------------------------------- //
+//
+// One free trial per person: 3 tailored resumes or 7 days, whichever comes first (a resume counts
+// when it STARTS, finished or not). It starts when the person confirms an e-mail (src/trial.ts),
+// once per e-mail and once per computer. Access is one of three:
+//   paid     an active pass or renewing plan (unchanged)
+//   trial    started, under 7 days old, fewer than 3 resumes started
+//   preview  everything else: a 10 job preview of the board (enforced in src/feed.ts and
+//            src/search.ts) and no AI at all.
+// The Orb chat, Autofill, assisted apply and the apply agent are paid only, also in the trial.
+
+export const TRIAL_DAYS = 7;
+export const TRIAL_SECONDS = TRIAL_DAYS * DAY_SECONDS;
+export const TRIAL_RESUMES = 3;
+/** Jobs a preview account sees (the search cap and the preview.json.gz fallback). */
+export const PREVIEW_SIZE = 10;
+/** A resume started in the trial may finish: its AI calls keep working this long after it started,
+ * even when that start used the trial's last resume or the 7 days end meanwhile. */
+export const TRIAL_FINISH_GRACE = 2 * 3600;
+
+export type Access = "preview" | "trial" | "paid";
+export type TrialState = "none" | "active" | "ended";
+// "paid_before": the account has had a paid plan or pass at some time (trials are for new
+// customers, owner decision 2026-12-08), so it gets no trial.
+export type TrialEndedReason = "time" | "resumes" | "email" | "device" | "paid_before";
+
 /** What one request needs to know about an account, read in one go. */
 export interface AccountState {
   plan: string; // stored plan name (may be a stale pass, or a retired tier)
@@ -149,11 +180,20 @@ export interface AccountState {
   packagesUsed: number; // free packages this calendar month
   recordedUsed: number; // free scored recorded practice interviews this calendar month
   finishesUsed: number; // applications the apply agent finished this calendar month (every plan)
+  // The free trial (migrations/0020_trial.sql). Absent in an older caller's object = no trial.
+  hasEmail?: boolean; // a confirmed e-mail is attached to the account
+  trialStartedAt?: number | null; // unix seconds, null = never started
+  trialResumesUsed?: number;
+  trialTokens?: number; // over the whole trial
+  trialLastPackage?: number | null; // unix seconds the last trial resume started
+  trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
 }
 
 export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
   llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0,
+  hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
+  trialEndedReason: null,
 };
 
 /** A pass counts only while its end time is in the future; an unknown or retired plan name is
@@ -177,25 +217,92 @@ export function modelFor(plan: Plan, env: { TAILOR_FREE_MODEL?: string; TAILOR_P
   return override || plan.llmModel;
 }
 
+/** The trial is running: started, under 7 days old, and fewer than 3 resumes started. */
+export function trialActive(s: AccountState, now: number): boolean {
+  const start = s.trialStartedAt ?? null;
+  return start !== null && now < start + TRIAL_SECONDS && (s.trialResumesUsed ?? 0) < TRIAL_RESUMES;
+}
+
+/** paid, trial or preview (see above). */
+export function accessOf(s: AccountState, now: number): Access {
+  if (passActive(s, now)) return "paid";
+  return trialActive(s, now) ? "trial" : "preview";
+}
+
+/** The trial as the app shows it (/me/usage `trial`). */
+export function trialView(s: AccountState, now: number): {
+  state: TrialState; ends_at: number | null; resumes_left: number; resumes_total: number;
+  ended_reason: TrialEndedReason | null;
+} {
+  const start = s.trialStartedAt ?? null;
+  const used = s.trialResumesUsed ?? 0;
+  const base = { resumes_total: TRIAL_RESUMES };
+  if (start === null) {
+    // A plan or pass at some time (the stored plan keeps its name after it ends) means no trial.
+    const why: TrialEndedReason | null = PASSES.includes(s.plan) || s.trialEndedReason === "paid_before" ? "paid_before"
+      : s.trialEndedReason === "email" || s.trialEndedReason === "device" ? s.trialEndedReason : null;
+    if (why) return { ...base, state: "ended", ends_at: null, resumes_left: 0, ended_reason: why };
+    return { ...base, state: "none", ends_at: null, resumes_left: TRIAL_RESUMES, ended_reason: null };
+  }
+  const ends = start + TRIAL_SECONDS;
+  if (trialActive(s, now)) {
+    return { ...base, state: "active", ends_at: ends, resumes_left: Math.max(0, TRIAL_RESUMES - used), ended_reason: null };
+  }
+  return { ...base, state: "ended", ends_at: ends, resumes_left: 0,
+           ended_reason: used >= TRIAL_RESUMES ? "resumes" : "time" };
+}
+
+/** May this non-paid account still have AI calls served? The running trial, or a trial resume that
+ * started less than TRIAL_FINISH_GRACE ago (so the last resume can finish). */
+function trialAiOpen(s: AccountState, now: number): boolean {
+  if (trialActive(s, now)) return true;
+  const last = s.trialLastPackage ?? null;
+  return (s.trialStartedAt ?? null) !== null && last !== null && now - last < TRIAL_FINISH_GRACE;
+}
+
+/** The refusal for an account with no AI (the preview), in plain words. The reason is
+ * "trial_not_started" before a trial and "trial_ended" after one (or when this e-mail or computer
+ * already had one: /me/usage `trial.ended_reason` says which). */
+export function previewRefusal(s: AccountState, now: number): QuotaExceeded {
+  const t = trialView(s, now);
+  if (t.state === "none") return new QuotaExceeded("Start your free trial to tailor resumes.", "trial_not_started");
+  if (t.ended_reason === "paid_before") {
+    return new QuotaExceeded("Your plan has ended. A plan keeps you going.", "trial_ended");
+  }
+  if (t.ended_reason === "email") {
+    return new QuotaExceeded("This email already had a free trial. A plan keeps you going.", "trial_ended");
+  }
+  if (t.ended_reason === "device") {
+    return new QuotaExceeded("This computer already had a free trial. A plan keeps you going.", "trial_ended");
+  }
+  return new QuotaExceeded("Your free trial has ended. A plan keeps you going.", "trial_ended");
+}
+
+/** The refusal for something only a paid plan includes (the Orb chat, Autofill, the apply agent). */
+export const PAID_ONLY_MESSAGE = "This comes with a paid plan.";
+
 export function avatarSecondsLeft(s: AccountState, now: number): number {
   const fromPass = passActive(s, now) ? Math.max(0, s.passSeconds) : 0;
   return fromPass + s.creditSeconds;
 }
 
+/** Tailored resumes left: the paid period's balance, the trial's (3 in all, not a month), or none. */
 export function packagesLeft(s: AccountState, now: number): number {
   if (passActive(s, now)) return Math.max(0, s.passPackages);
-  return Math.max(0, PLANS[DEFAULT_PLAN]!.packages - s.packagesUsed);
+  if (trialActive(s, now)) return Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
+  return 0;
 }
 
-/** Scored recorded practice interviews left this calendar month, or null for unlimited (every paid
- * plan). The free plan's count resets with the month, exactly like its free packages. */
+/** Scored recorded practice interviews left, or null for unlimited (every paid plan). The trial
+ * includes 1 (counted in the calendar month, like before); the preview none (scoring needs AI). */
 export function recordedLeft(s: AccountState, now: number): number | null {
   const allowance = planFor(s, now).recordedInterviews;
   if (allowance === undefined) return null;
+  if (!trialActive(s, now)) return 0;
   return Math.max(0, allowance - s.recordedUsed);
 }
 
-/** Applications the apply agent may still finish this calendar month, on the account's plan now. */
+/** Applications the apply agent may still finish this calendar month: paid plans only. */
 export function finishesLeft(s: AccountState, now: number): number {
   return Math.max(0, planFor(s, now).agentFinishes - s.finishesUsed);
 }
@@ -206,14 +313,23 @@ export function monthResets(nowMs: number): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
 }
 
-/** The pre-check before a model call: the monthly token safety net, including the estimated size
- * of THIS request, so one oversized prompt cannot overshoot a capped plan on the company key. */
+/** The pre-check before a model call. A paid plan: its monthly token safety net. The trial: the
+ * trial's token safety net over the whole trial. Both include the estimated size of THIS request,
+ * so one oversized prompt cannot overshoot a capped plan on the company key. The preview: no AI
+ * (previewRefusal). */
 export function requireLlm(s: AccountState, now: number, estTokens: number): void {
-  const cap = planFor(s, now).llmTokenCap;
-  if (cap === null) return;
-  if (s.llmTokens + Math.max(0, estTokens) > cap) {
-    throw new QuotaExceeded(
-      "this month's AI limit is reached; a paid plan or your own AI key keeps you going", "token_cap");
+  const est = Math.max(0, estTokens);
+  if (passActive(s, now)) {
+    const cap = planFor(s, now).llmTokenCap;
+    if (cap !== null && s.llmTokens + est > cap) {
+      throw new QuotaExceeded("This month's AI limit is reached. It starts again next month.", "token_cap");
+    }
+    return;
+  }
+  if (!trialAiOpen(s, now)) throw previewRefusal(s, now);
+  const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
+  if (cap !== null && (s.trialTokens ?? 0) + est > cap) {
+    throw new QuotaExceeded("Your free trial's AI limit is reached. A plan keeps you going.", "token_cap");
   }
 }
 
@@ -233,6 +349,11 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     finishes_reset: monthResets(now * 1000),
     avatar_seconds_left: secs,
     llm_model: modelFor(planFor(s, now), env),
+    // The free trial (2026-12-08): what the account may use now, the trial's state, and how many
+    // jobs a preview shows.
+    access: accessOf(s, now),
+    trial: trialView(s, now),
+    preview_size: PREVIEW_SIZE,
   };
 }
 

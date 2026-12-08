@@ -6,7 +6,8 @@ import { beforeAll, describe, expect, it } from "vitest";
 import worker from "../src/index";
 import type { Env } from "../src/env";
 import { forgetAccounts } from "../src/installauth";
-import { call, env, freshIp, newAccount } from "./helpers";
+import { forgetAccess } from "../src/trial";
+import { call, env, freshIp, givePass, newAccount, previewAccount, startTrial } from "./helpers";
 
 const bucket = env.FEED_BUCKET!;
 const MANIFEST = JSON.stringify({ generated_at: "2026-11-25T00:00:00Z", count: 2 });
@@ -35,6 +36,8 @@ beforeAll(async () => {
     httpMetadata: { contentType: "application/json", contentEncoding: "gzip",
                     cacheControl: "public, max-age=31536000, immutable" } });
   await bucket.put("feed/jd/0a.json.gz", PART, { httpMetadata: { contentType: "application/json", contentEncoding: "gzip" } });
+  await bucket.put("feed/jobs.json.gz", PART, { httpMetadata: { contentType: "application/json", contentEncoding: "gzip" } });
+  await bucket.put("feed/preview.json.gz", PART, { httpMetadata: { contentType: "application/json", contentEncoding: "gzip" } });
   await bucket.put("feed/manifest-history.json", "{}");
   await bucket.put("feed/sponsors/manifest.json", "{}");
   await bucket.put("state/latest.json", "{}");
@@ -141,6 +144,58 @@ describe("serving a file", () => {
     await bucket.put("other/manifest.json", "{\"count\":9}");
     const r = await feed("manifest.json", { token, env: { FEED_R2_PREFIX: "other" } });
     expect(await r.text()).toBe("{\"count\":9}");
+  });
+});
+
+describe("the preview: no trial and no plan (2026-12-08)", () => {
+  const PREVIEW_ONLY = { error: "Start your free trial to see every job.", reason: "preview_only" };
+
+  it("the whole list (jobs.json.gz, parts) is 403 preview_only; the manifest and preview.json.gz are served", async () => {
+    const { token } = await previewAccount();
+    for (const f of ["jobs.json.gz", "parts/s-0123456789abcdef0123.json.gz", "parts/no-such-part.json.gz"]) {
+      const r = await feed(f, { token });
+      expect(r.status).toBe(403);
+      expect(await r.json()).toEqual(PREVIEW_ONLY);
+    }
+    expect((await feed("manifest.json", { token })).status).toBe(200);
+    const pv = await feed("preview.json.gz", { token });
+    expect(pv.status).toBe(200);
+    expect(new Uint8Array(await pv.arrayBuffer())).toEqual(PART);
+  });
+
+  it("a trial or a paid plan reads everything; preview.json.gz is there for every account", async () => {
+    const trial = await newAccount();
+    const paid = await previewAccount();
+    await givePass(paid.id);
+    for (const { token } of [trial, paid]) {
+      for (const f of ["jobs.json.gz", "parts/s-0123456789abcdef0123.json.gz", "jd/0a.json.gz", "preview.json.gz"]) {
+        expect((await feed(f, { token })).status).toBe(200);
+      }
+    }
+  });
+
+  it("description shards: a small allowance a day for a preview account, then 429 preview_limit", async () => {
+    const { token } = await previewAccount();
+    const few = { PREVIEW_JD_PER_DAY: "2" };
+    expect((await feed("jd/0a.json.gz", { token, env: few })).status).toBe(200);
+    expect((await feed("jd/0a.json.gz", { token, env: few })).status).toBe(200);
+    const r = await feed("jd/0a.json.gz", { token, env: few });
+    expect(r.status).toBe(429);
+    expect(((await r.json()) as any).reason).toBe("preview_limit");
+    // another account has its own allowance; a trial account has no such limit
+    expect((await feed("jd/0a.json.gz", { token: (await previewAccount()).token, env: few })).status).toBe(200);
+    const t = await newAccount();
+    for (let i = 0; i < 4; i++) expect((await feed("jd/0a.json.gz", { token: t.token, env: few })).status).toBe(200);
+  });
+
+  it("a trial that just started opens the list at once; one that ended locks it again", async () => {
+    const a = await previewAccount();
+    expect((await feed("jobs.json.gz", { token: a.token })).status).toBe(403);
+    await startTrial(a.id);
+    expect((await feed("jobs.json.gz", { token: a.token })).status).toBe(200);   // a preview answer is never cached
+    await startTrial(a.id, 8 * 86_400);                                          // started 8 days ago: over
+    forgetAccess();                                                              // (a trial answer is kept a minute)
+    expect((await feed("jobs.json.gz", { token: a.token })).status).toBe(403);
   });
 });
 

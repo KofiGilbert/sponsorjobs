@@ -2,7 +2,11 @@
 // against the local D1 with Anthropic stubbed. No network, no real key.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { sha256Hex } from "../src/accounts";
-import { addLlmTokens, FREE_POOL_USER } from "../src/store";
+import { FREE_POOL_USER } from "../src/store";
+
+/** Tokens the free trial already used (they count over the whole trial, not the month). */
+const addTrialTokens = (id: string, n: number) =>
+  env.DB.prepare("UPDATE accounts SET trial_tokens = trial_tokens + ? WHERE account_id = ?").bind(n, id).run();
 import { dayOf, monthResets, periodOf } from "../src/metering";
 import { call, env, freshIp, givePass, newAccount, okReply, stubAnthropic } from "./helpers";
 
@@ -88,15 +92,18 @@ describe("accounts", () => {
 });
 
 describe("/me/usage", () => {
-  it("reports tier, pass and balances (free, then a pass)", async () => {
+  it("reports tier, pass and balances (the free trial, then a pass)", async () => {
     const { id, token } = await newAccount();
     expect((await call("/me/usage", { token })).data).toEqual({
       plan: "free", tier: "free", pass_until: null, interviews_left: 0, packages_left: 3, recorded_left: 1,
-      finishes_left: 3, finishes_limit: 3, finishes_reset: monthResets(Date.now()),
-      avatar_seconds_left: 0, llm_model: "claude-haiku-4-5", subscription: null });
+      finishes_left: 0, finishes_limit: 0, finishes_reset: monthResets(Date.now()),
+      avatar_seconds_left: 0, llm_model: "claude-haiku-4-5", subscription: null,
+      access: "trial", preview_size: 10,
+      trial: { state: "active", ends_at: expect.any(Number), resumes_left: 3, resumes_total: 3, ended_reason: null } });
     await givePass(id, "pass90");
     const b = (await call("/me/usage", { token })).data;
     expect(b.plan).toBe("pass90");
+    expect(b.access).toBe("paid");
     expect(b.tier).toBe("pass90");
     expect(b.pass_until).toBeGreaterThan(Date.now() / 1000);
     expect(b.avatar_seconds_left).toBe(10800);
@@ -214,9 +221,9 @@ describe("/llm/complete", () => {
     expect(sent).toHaveLength(2);
   });
 
-  it("free user over the monthly token cap gets 402 token_cap; a pass has a far higher cap", async () => {
+  it("a trial over its token cap gets 402 token_cap; a pass has a far higher cap", async () => {
     const { id, token } = await newAccount();
-    await addLlmTokens(env.DB, id, period(), 400_001);
+    await addTrialTokens(id, 400_001);
     const { sent } = stubAnthropic(okReply());
     const r = await call("/llm/complete", { token, body: { prompt: "hi" } });
     expect(r.status).toBe(402);
@@ -237,7 +244,7 @@ describe("/llm/complete", () => {
 
   it("a big history counts against the cap the same as a big prompt", async () => {
     const { id, token } = await newAccount();
-    await addLlmTokens(env.DB, id, period(), 300_000);
+    await addTrialTokens(id, 300_000);
     stubAnthropic(okReply());
     const huge = [{ role: "user", content: "x".repeat(800_000) }];       // ~200k tokens
     expect((await call("/llm/complete", { token, body: { messages: huge } })).status).toBe(402);
@@ -346,7 +353,7 @@ describe("/llm/complete tool use (the resume chat agent)", () => {
 
   it("the tool definitions count in the up-front estimate", async () => {
     const { id, token } = await newAccount();
-    await addLlmTokens(env.DB, id, period(), 399_000);                    // 1k under the free cap
+    await addTrialTokens(id, 399_000);                                    // 1k under the trial's cap
     const { sent } = stubAnthropic(toolReply());
     const tools = Array.from({ length: 4 }, (_, i) => ({ ...TOOL, name: `t${i}`, description: "d".repeat(7_000) }));
     expect((await call("/llm/complete", { token, body: { prompt: "hi", tools } })).status).toBe(402);
@@ -381,21 +388,24 @@ describe("/llm/complete tool use (the resume chat agent)", () => {
 });
 
 describe("/llm/package", () => {
-  it("counts runs and stops at the free three; a pass draws from its own balance", async () => {
+  it("counts runs and stops at the trial's three; a pass draws from its own balance", async () => {
     const { id, token } = await newAccount();
     for (const left of [2, 1, 0]) {
       const r = await call("/llm/package", { token, method: "POST" });
       expect(r.status).toBe(200);
-      expect(r.data).toEqual({ model: "claude-haiku-4-5", packages_left: left, tier: "free" });
+      expect(r.data).toMatchObject({ model: "claude-haiku-4-5", packages_left: left, tier: "free",
+                                     access: left > 0 ? "trial" : "preview" });
+      expect(r.data.trial.resumes_left).toBe(left);
     }
     const r = await call("/llm/package", { token, method: "POST" });
     expect(r.status).toBe(402);
-    expect(r.data).toEqual({ error: "the free plan's 3 tailored packages this month are used up",
-                             reason: "package_limit", tier: "free", packages_left: 0 });
+    expect(r.data).toMatchObject({ error: "Your free trial has ended. A plan keeps you going.",
+                                   reason: "trial_ended", tier: "free", access: "preview", packages_left: 0 });
+    expect(r.data.trial).toMatchObject({ state: "ended", ended_reason: "resumes", resumes_left: 0 });
     await givePass(id);
     const p = await call("/llm/package", { token, method: "POST" });
     expect(p.status).toBe(200);
-    expect(p.data).toEqual({ model: "claude-sonnet-5-5", packages_left: 59, tier: "pass30" });
+    expect(p.data).toMatchObject({ model: "claude-sonnet-5-5", packages_left: 59, tier: "pass30", access: "paid" });
     expect((await call("/llm/package", { method: "POST" })).status).toBe(401);
   });
 
@@ -449,7 +459,7 @@ describe("/llm/package", () => {
     expect(r.data.error).toBe("this pass's tailored packages are used up");
   });
 
-  it("parallel package starts never overspend the free allowance", async () => {
+  it("parallel package starts never overspend the trial's allowance", async () => {
     const { token } = await newAccount();
     const results = await Promise.all(
       Array.from({ length: 6 }, () => call("/llm/package", { token, method: "POST" })));

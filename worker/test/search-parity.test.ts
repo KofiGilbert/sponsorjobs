@@ -18,6 +18,9 @@ const db = env.SEARCH_DB!;
 interface Case { mode: "search" | "candidates"; params: Record<string, string>; ids: string[] }
 
 export async function loadFixture() {
+  // The parity account is on a free trial: a preview account sees 10 rows (search.test.ts).
+  await env.DB.prepare("INSERT OR IGNORE INTO accounts(account_id, trial_started_at) VALUES('acct_parity', ?)")
+    .bind(Math.floor(Date.now() / 1000)).run();
   await db.exec("DELETE FROM jobs; DELETE FROM extras; DELETE FROM search_meta; DELETE FROM search_usage;");
   for (const sql of fixture.statements) await db.prepare(sql).run();
   forgetIndexVersion();

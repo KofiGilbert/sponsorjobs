@@ -39,10 +39,11 @@ describe("plans", () => {
     });
   });
 
-  it("a new user is free on the cheap model with 3 packages", () => {
+  it("a new user is free on the cheap model, with no resumes until the trial starts; the trial has 3", () => {
     expect(tierFor(EMPTY_STATE, T0)).toBe(DEFAULT_PLAN);
     expect(modelFor(planFor(EMPTY_STATE, T0), NO_ENV)).toBe("claude-haiku-4-5");
-    expect(packagesLeft(EMPTY_STATE, T0)).toBe(3);
+    expect(packagesLeft(EMPTY_STATE, T0)).toBe(0);
+    expect(packagesLeft({ ...EMPTY_STATE, trialStartedAt: T0 }, T0)).toBe(3);
   });
 
   it("a pass gives its allowances and the better model", () => {
@@ -50,7 +51,8 @@ describe("plans", () => {
     expect(st).toEqual({ tier: "pass30", pass_until: T0 + 30 * DAY_SECONDS, interviews_left: 3,
                          packages_left: 60, recorded_left: null, avatar_seconds_left: 3600,
                          finishes_left: 60, finishes_limit: 60, finishes_reset: "2026-06-01",
-                         llm_model: "claude-sonnet-5-5" });
+                         llm_model: "claude-sonnet-5-5", access: "paid", preview_size: 10,
+                         trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" } });
     expect(status(onPass("pass90"), T0, NO_ENV).interviews_left).toBe(9);
   });
 
@@ -66,8 +68,8 @@ describe("plans", () => {
     const end = T0 + 30 * DAY_SECONDS;
     expect(tierFor(s, end - 1)).toBe("pass30");
     expect(tierFor(s, end)).toBe("free");
-    expect(status(s, end, NO_ENV)).toMatchObject({ pass_until: null, packages_left: 3, avatar_seconds_left: 0,
-                                                    llm_model: "claude-haiku-4-5" });
+    expect(status(s, end, NO_ENV)).toMatchObject({ pass_until: null, packages_left: 0, avatar_seconds_left: 0,
+                                                    llm_model: "claude-haiku-4-5", access: "preview" });
   });
 
   it("retired or unknown plan names read as free", () => {
@@ -76,16 +78,18 @@ describe("plans", () => {
     }
   });
 
-  it("the token cap is a monthly safety net that includes the request's estimate", () => {
+  it("the trial's token cap is a safety net over the whole trial that includes the request's estimate", () => {
     const cap = PLANS.free!.llmTokenCap!;
-    expect(() => requireLlm(EMPTY_STATE, T0, cap)).not.toThrow();
-    expect(() => requireLlm(EMPTY_STATE, T0, cap + 1)).toThrow(QuotaExceeded);
-    try {
-      requireLlm({ ...EMPTY_STATE, llmTokens: cap }, T0, 1);
-    } catch (e) {
-      expect((e as QuotaExceeded).reason).toBe("token_cap");
-    }
+    const trial = { ...EMPTY_STATE, trialStartedAt: T0 };
+    expect(() => requireLlm(trial, T0, cap)).not.toThrow();
+    expect(() => requireLlm(trial, T0, cap + 1)).toThrow(QuotaExceeded);
+    let reason = "";
+    try { requireLlm({ ...trial, trialTokens: cap }, T0, 1); } catch (e) { reason = (e as QuotaExceeded).reason; }
+    expect(reason).toBe("token_cap");
+    // the monthly counter no longer limits the trial (a trial can cross a month end)
+    expect(() => requireLlm({ ...trial, llmTokens: cap }, T0, 1)).not.toThrow();
     expect(() => requireLlm({ ...onPass("pass30"), llmTokens: cap }, T0, 1_000_000)).not.toThrow();
+    expect(() => requireLlm({ ...onPass("pass30"), llmTokens: 8_000_000 }, T0, 1)).toThrow(QuotaExceeded);
   });
 
   it("periods are UTC calendar months", () => {

@@ -16,6 +16,11 @@ filters it locally with sourcing/filters.py, and fetches one small JD shard when
                     ~10 MB download from zero (the CDN ignores Range). `version` is a hash of the
                     rows, so the names are content-addressed: a part never changes once published
                     and may be cached forever. Each part: {"version", "part", "parts", "jobs": [...]}.
+  preview.json.gz   THE PREVIEW (2026-12-08): the PREVIEW_SIZE newest sponsoring jobs, slim rows WITH
+                    their jd_text, {"feed_version", "generated_at", "count", "attribution", "jobs"}.
+                    The broker (worker/src/feed.ts) serves it to every account; an account without a
+                    free trial or a plan may not read the whole list, and reads this when server
+                    search is off or over its daily budget.
   manifest.json     tiny, uncompressed, never cached: {"generated_at", "count" (every job),
                     "sponsor_count" (jobs with sponsor_relevant true), "jobs_url", ...,
                     "parts": {"version", "count", "total_bytes", "attribution", "files":
@@ -48,6 +53,8 @@ from .dedup import DedupIndex
 
 FEED_VERSION = 1
 JOBS_FILE = "jobs.json.gz"
+PREVIEW_FILE = "preview.json.gz"
+PREVIEW_SIZE = 10                  # the broker's preview: worker/src/metering.ts PREVIEW_SIZE
 MANIFEST_FILE = "manifest.json"
 JD_DIR = "jd"
 JD_SHARDS = 256
@@ -700,6 +707,14 @@ def _read_ads(rows: list[dict], jd_by_id: dict) -> list:
         _ADS = ((), {})
 
 
+def preview_rows(slim: list[dict], jd_by_id: dict, size: int = PREVIEW_SIZE) -> list[dict]:
+    """The preview: the `size` newest sponsoring rows (sponsor_relevant, the board's recency order,
+    recency_key), each with its description as jd_text ("" when the crawl has none)."""
+    sponsoring = [r for r in slim if r.get("sponsor_relevant")]
+    newest = sorted(sponsoring, key=recency_key, reverse=True)[:size]
+    return [{**r, "jd_text": (jd_by_id.get(r.get("source_id")) or "").strip()} for r in newest]
+
+
 def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
                generated_at: str | None = None, part_bytes: int | None = None,
                prev_dir=None) -> dict:
@@ -734,6 +749,11 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
               "jobs": slim}
     whole = dumps_gz(header)
     (out / JOBS_FILE).write_bytes(whole)
+    preview = preview_rows(slim, jd_by_id)
+    (out / PREVIEW_FILE).write_bytes(dumps_gz({
+        "feed_version": FEED_VERSION, "generated_at": generated_at, "count": len(preview),
+        "attribution": {k: v for k, v in ATTRIBUTION.items() if k in {r.get("source") for r in preview}},
+        "jobs": preview}))
     parts = write_parts(out, slim, len(whole), target_bytes=part_bytes or PART_TARGET_BYTES)
     parts["attribution"] = header["attribution"]
     del whole
@@ -760,7 +780,8 @@ def write_feed(out_dir, rows: list[dict], jd_by_id: dict, *, jobs_url: str = "",
     manifest = {"feed_version": FEED_VERSION, "generated_at": generated_at, "count": len(slim),
                 "sponsor_count": sponsor_count,
                 "jobs_url": jobs_url or JOBS_FILE, "jd_shard_count": JD_SHARDS,
-                "jd_url_template": f"{JD_DIR}/{{shard}}.json.gz", "parts": parts, "stable": stable}
+                "jd_url_template": f"{JD_DIR}/{{shard}}.json.gz", "parts": parts, "stable": stable,
+                "preview": {"url": PREVIEW_FILE, "count": len(preview)}}
     if recent is not None:
         manifest["slice"] = recent
     (out / MANIFEST_FILE).write_text(json.dumps(manifest, indent=1) + "\n", encoding="utf-8")

@@ -277,6 +277,6 @@ describe("what is NOT an AI outage keeps its own answer", () => {
     for (let i = 0; i < 3; i++) expect((await call("/llm/package", { token, body: {} })).status).toBe(200);
     const r = await call("/llm/package", { token, body: {} });
     expect(r.status).toBe(402);
-    expect(r.data.reason).toBe("package_limit");
+    expect(r.data.reason).toBe("trial_ended");           // the free trial's three are used
   });
 });

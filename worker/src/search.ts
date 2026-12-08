@@ -28,6 +28,8 @@
 
 import type { Env } from "./env";
 import { accountFor, clientIp, overLimit } from "./installauth";
+import { PREVIEW_SIZE } from "./metering";
+import { accessFor } from "./trial";
 
 export const SEARCH_MAX = 50;
 export const CANDIDATES_MAX = 500;
@@ -715,6 +717,16 @@ export async function handleSearch(req: Request, env: Env, mode: Mode, nowMs: nu
     if (e instanceof BadParam) return reply({ error: e.message, param: e.param }, 400);
     throw e;
   }
+  // The free trial (2026-12-08, src/trial.ts): a PREVIEW account (no trial running, no paid plan)
+  // gets one page of at most PREVIEW_SIZE rows, filters applied, no next page, `preview: true`. The
+  // Auto-apply picker's pool is paid only. Trial and paid accounts are unchanged.
+  const preview = (await accessFor(env.DB, account, nowMs)) === "preview";
+  if (preview) {
+    if (mode === "candidates" || p.cursor) {
+      return reply({ error: "Start your free trial to see every job.", reason: "preview_only" }, 403);
+    }
+    p.limit = Math.min(p.limit, PREVIEW_SIZE);
+  }
   const info = await indexInfo(env.SEARCH_DB, nowMs);
   if (!info.v) return noIndex();
   const version = info.v;
@@ -755,7 +767,7 @@ export async function handleSearch(req: Request, env: Env, mode: Mode, nowMs: nu
     f: facetKey(p.facets), limit: String(p.limit), cursor: p.cursor, iv: version }).toString());
   if (cache) {
     const hit = await cache.match(key);
-    if (hit) { noteUsage(env.SEARCH_DB, nowMs, 0, ctx); return forClient(hit); }
+    if (hit) { noteUsage(env.SEARCH_DB, nowMs, 0, ctx); return preview ? previewed(forClient(hit)) : forClient(hit); }
   }
   const page = await searchPage(env, p.facets, p.limit, after, info, nowMs,
                                 { cap: mode === "candidates" ? CANDIDATES_SCAN_CAP : SCAN_CAP });
@@ -770,7 +782,19 @@ export async function handleSearch(req: Request, env: Env, mode: Mode, nowMs: nu
     const put = cache.put(key, res.clone());
     if (ctx) ctx.waitUntil(put); else await put;
   }
-  return forClient(res);
+  return preview ? previewed(forClient(res)) : forClient(res);
+}
+
+/** A preview account's copy of a page: at most PREVIEW_SIZE rows, no next page, `preview: true`.
+ * Made from the same (cached) page a paid account would get for those facets and that limit, so
+ * the edge cache is shared and never holds a preview copy. */
+async function previewed(r: Response): Promise<Response> {
+  const page = (await r.json()) as Record<string, unknown>;
+  const jobs = Array.isArray(page.jobs) ? page.jobs.slice(0, PREVIEW_SIZE) : [];
+  const out = { ...page, jobs, next_cursor: null, preview: true };
+  const headers = new Headers(r.headers);
+  headers.delete("content-length");
+  return new Response(JSON.stringify(out), { status: r.status, headers });
 }
 
 /** The copy the app gets: `private`, since it answered a request that carried a token (the edge

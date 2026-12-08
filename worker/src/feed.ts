@@ -13,13 +13,23 @@
 // cannot hammer the account database), then a per-account limit. Only the files the app reads are
 // served (FEED_FILE): never the upload history, the sponsor index or any other key in the bucket.
 // Nothing here logs a token, an account id or a path.
+//
+// The free trial (2026-12-08, src/trial.ts): a PREVIEW account (no trial running, no paid plan)
+// sees 10 jobs, enforced here, since the app is open source and a lock in it would not count. It
+// may read manifest.json (the app shows the total count from it), preview.json.gz (the 10 newest
+// sponsoring jobs with their descriptions, written by the feed build) and a small number of
+// description shards a day (PREVIEW_JD_PER_DAY); the whole list (jobs.json.gz, parts/*) answers
+// 403 preview_only. Trial and paid accounts read everything, as before.
 
 import type { Env } from "./env";
 import { accountFor, clientIp, overLimit } from "./installauth";
+import { accessFor, allowPreviewRead } from "./trial";
 
 export const FEED_ROUTE = /^\/v1\/feed\/(.+)$/;
-/** The files the app reads: the manifest, the single list, list parts, description shards. */
-export const FEED_FILE = /^(?:manifest\.json|jobs\.json\.gz|(?:jd|parts)\/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json\.gz)$/;
+/** The files the app reads: the manifest, the single list, the preview, list parts, description shards. */
+export const FEED_FILE = /^(?:manifest\.json|jobs\.json\.gz|preview\.json\.gz|(?:jd|parts)\/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\.json\.gz)$/;
+/** The whole job list: trial and paid accounts only. */
+const FULL_LIST = /^(?:jobs\.json\.gz|parts\/.+)$/;
 
 const json = (data: unknown, status: number, extra: Record<string, string> = {}) =>
   new Response(JSON.stringify(data), {
@@ -46,6 +56,15 @@ export async function handleFeed(req: Request, env: Env, nowMs: number): Promise
   // Not decoded: a feed file name never needs percent-encoding, so an encoded one is not a feed file.
   const file = new URL(req.url).pathname.match(FEED_ROUTE)?.[1] ?? "";
   if (!FEED_FILE.test(file)) return json({ error: "not found" }, 404);
+  const full = FULL_LIST.test(file);
+  if ((full || file.startsWith("jd/")) && (await accessFor(env.DB, account, nowMs)) === "preview") {
+    if (full) {
+      return json({ error: "Start your free trial to see every job.", reason: "preview_only" }, 403);
+    }
+    if (!(await allowPreviewRead(env.DB, env, account, nowMs))) {
+      return json({ error: "Start your free trial to read more job descriptions.", reason: "preview_limit" }, 429);
+    }
+  }
   if (!env.FEED_BUCKET) {
     return json({ error: "the job list is not set up on this server yet", reason: "feed_not_configured" }, 503);
   }

@@ -95,6 +95,25 @@ def test_write_feed_builds_list_shards_and_manifest(tmp_path):
     assert man["jobs_url"].endswith("/jobs.json.gz")
 
 
+def test_write_feed_writes_the_preview_the_newest_sponsoring_jobs_with_descriptions(tmp_path):
+    """preview.json.gz (2026-12-08): the 10 newest sponsor rows with their jd_text, for accounts
+    the broker shows only a preview (worker/src/feed.ts serves it to every account)."""
+    from sourcing.feedfile import PREVIEW_SIZE, preview_rows
+    assert PREVIEW_SIZE == 10
+    slim = [{"source_id": f"s{i}", "posted_at": f"2026-09-{i + 1:02d}", "sponsor_relevant": i % 2 == 0}
+            for i in range(25)]
+    got = preview_rows(slim, {"s24": " Read me. "})
+    assert [r["source_id"] for r in got] == [f"s{i}" for i in range(24, 4, -2)]
+    assert got[0]["jd_text"] == "Read me." and got[1]["jd_text"] == ""
+    m = write_feed(tmp_path, [_row("greenhouse:acme:1")], {"greenhouse:acme:1": "Build the thing."},
+                   generated_at="2026-09-30T12:00:00+00:00")
+    pv = loads_maybe_gz((tmp_path / "preview.json.gz").read_bytes())
+    assert pv["count"] == len(pv["jobs"]) == m["preview"]["count"] and m["preview"]["url"] == "preview.json.gz"
+    assert all(j["sponsor_relevant"] for j in pv["jobs"])
+    head = loads_maybe_gz((tmp_path / "jobs.json.gz").read_bytes())
+    assert pv["count"] == min(10, sum(1 for j in head["jobs"] if j["sponsor_relevant"]))
+
+
 def test_loads_maybe_gz_accepts_plain_json_too():
     assert loads_maybe_gz(b'{"a": 1}') == {"a": 1} and loads_maybe_gz(dumps_gz({"a": 1})) == {"a": 1}
 
@@ -259,7 +278,8 @@ def test_uploader_sets_headers_and_orders_manifest_last(tmp_path):
     write_feed(tmp_path, [_row("greenhouse:acme:1")], {"greenhouse:acme:1": "jd"})
     c = _FakeS3()
     keys = upload_feed.upload(tmp_path, c, "bucket", prefix="/feed/", log=lambda *a: None)
-    assert len(keys) == 260 and keys[-1] == "feed/manifest.json" and keys[-2] == "feed/jobs.json.gz"
+    assert len(keys) == 261 and keys[-1] == "feed/manifest.json" and keys[-2] == "feed/jobs.json.gz"
+    assert keys[-5] == "feed/preview.json.gz"                   # the preview, before the list parts
     assert keys[-4].startswith("feed/parts/jobs-")              # the list parts before the list
     assert keys[-3].startswith("feed/parts/s-")                 # ...the stable layout's too
     assert keys[0].startswith("feed/jd/")

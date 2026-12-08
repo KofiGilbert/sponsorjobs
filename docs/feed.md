@@ -20,6 +20,25 @@ bucket: the crawl state has its own private bucket (see "The crawl state" below)
 custom domain is still where the browser extension and the website read the sponsor index and the
 manifest, so it stays connected; the go-live step below blocks the job files on it.
 
+## The preview (2026-12-08)
+
+The free trial (`worker/src/trial.ts`, `worker/src/metering.ts`): an account with no trial running
+and no paid plan is a PREVIEW and sees 10 jobs. Enforced on the broker, since the app is open source:
+
+- `/v1/feed/jobs.json.gz` and `/v1/feed/parts/*` answer `403 {"error", "reason": "preview_only"}`.
+- `/v1/feed/manifest.json` stays readable (the app shows the total count from it).
+- `/v1/feed/preview.json.gz` is readable by every account: the 10 newest sponsoring jobs as slim rows
+  WITH `jd_text`, written by `sourcing/feedfile.write_feed` (listed in the manifest as
+  `"preview": {"url", "count"}`) and uploaded by `scripts/upload_feed.py` before the list parts.
+  It is the app's fallback when server search is off or over its daily budget.
+- `/v1/feed/jd/*` description shards: `PREVIEW_JD_PER_DAY` a day (default 30) per preview account,
+  then `429 preview_limit`.
+- `/v1/jobs/search`: at most 10 rows, `next_cursor: null`, `preview: true`; a cursor and
+  `/v1/jobs/candidates` answer `403 preview_only`.
+
+Trial and paid accounts read everything as before. A trial or paid answer is cached a minute per
+isolate; a preview answer never is, so a trial that just started opens the list at once.
+
 ## The locked route (2026-11-25)
 
 Goal: only SponsorJobs installs can read the job list, so a copycat app cannot read our crawl or
