@@ -191,11 +191,24 @@ def test_the_persons_own_cap_keeps_its_upgrade_reason(monkeypatch):
     with pytest.raises(BrokerUnavailable) as exc:
         BrokerLLM()._post({})
     assert exc.value.reason == "upgrade_required"
+    # (2026-12-08) and it says the month's AI is used, not "free resumes" (the UI picks upgrade_ai)
+    assert exc.value.limit == "ai" and str(exc.value) == bc.AI_LIMIT_TEXT
+
+
+def test_a_used_up_ai_month_is_not_told_as_free_resumes():
+    import pathlib
+    root = pathlib.Path(__file__).resolve().parents[1]
+    app_js = (root / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    app_py = (root / "ui" / "app.py").read_text(encoding="utf-8")
+    assert 'reason === "upgrade_required" && limit === "ai" ? OUTAGE.upgrade_ai' in app_js
+    assert "showOutage(data.reason, data.limit)" in app_js
+    assert 'body["limit"] = exc.limit' in app_py
+    assert "resume" not in bc.AI_LIMIT_TEXT.lower()
 
 
 def test_outage_texts_have_no_dashes_and_say_resume_not_cv():
     import re
-    for text in (bc.AI_COMPANY_TEXT, bc.AI_TRANSIENT_TEXT):
+    for text in (bc.AI_COMPANY_TEXT, bc.AI_TRANSIENT_TEXT, bc.AI_LIMIT_TEXT):
         assert not re.search(r"[–—]", text)
         assert " CV" not in text
 

@@ -2576,5 +2576,7 @@
   "orb.bg.leaveOff": "Weglassen",
   "orb.bg.upload": "Lebenslauf hochladen",
   "orb.bg.reading": "Lese deine Antwort...",
-  "tracker.openResume": "Lebenslauf öffnen"
+  "tracker.openResume": "Lebenslauf öffnen",
+  "outage.upgradeAi.h": "Du hast die kostenlose KI dieses Monats aufgebraucht",
+  "outage.upgradeAi.p": "Ein Tarif hält dich am Laufen, oder füge deinen eigenen KI-Schlüssel hinzu."
 }

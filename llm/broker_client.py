@@ -82,6 +82,11 @@ def _log_usage(payload: dict, out: dict) -> None:
         pass
 
 
+# (2026-12-08) the free plan's monthly AI allowance is used up (the broker's 402 "token_cap"): told as
+# AI used, not as "free resumes" (the owner hit it on Projects ideas and was told his resumes ran out)
+AI_LIMIT_TEXT = "You've used this month's free AI. A plan keeps you going, or add your own AI key."
+
+
 class BrokerUnavailable(RuntimeError):
     """The managed broker could not be reached, or refused the call (service down, or quota hit).
 
@@ -92,10 +97,12 @@ class BrokerUnavailable(RuntimeError):
     asked to buy anything), ``ai_transient`` (the model is busy; retried here first) or
     ``service_down`` (the broker itself is unreachable)."""
 
-    def __init__(self, message: str, reason: str = "", retry_after: float | None = None):
+    def __init__(self, message: str, reason: str = "", retry_after: float | None = None,
+                 limit: str = ""):
         super().__init__(message)
         self.reason = reason
         self.retry_after = retry_after
+        self.limit = limit             # "ai": the month's AI allowance, not the resume count
 
 
 class BrokerLLM(AnthropicLLM):
@@ -227,7 +234,8 @@ class BrokerLLM(AnthropicLLM):
                     wait = retry_after if retry_after is not None else 2 * transient
                     time.sleep(min(max(wait, 0), TRANSIENT_MAX_WAIT))
                     continue
-                raise BrokerUnavailable(message, reason, retry_after) from exc
+                raise BrokerUnavailable(message, reason, retry_after,
+                                        limit="ai" if message == AI_LIMIT_TEXT else "") from exc
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_exc = exc
                 attempt += 1
@@ -262,6 +270,8 @@ class BrokerLLM(AnthropicLLM):
             if why == "company":
                 return AI_COMPANY_TEXT, "ai_company", None
             return AI_TRANSIENT_TEXT, "ai_transient", retry_after
+        if exc.code == 402 and body.get("reason") == "token_cap":
+            return AI_LIMIT_TEXT, "upgrade_required", None
         if exc.code == 402:   # out of plan allowance -> a paywall moment, not a hard error
             return (detail or "You have used up the AI included in your plan for this period.",
                     "upgrade_required", None)

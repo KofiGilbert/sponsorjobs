@@ -1761,6 +1761,8 @@ def _guard(fn):
             body = {"error": str(exc)}
             if reason:
                 body["reason"] = reason
+            if getattr(exc, "limit", ""):
+                body["limit"] = exc.limit             # "ai": the month's AI, not the resumes
             # 503: SponsorJobs is temporarily unable to work, which is not the caller's fault.
             return jsonify(body), (503 if reason else 400)
     wrapper.__name__ = fn.__name__

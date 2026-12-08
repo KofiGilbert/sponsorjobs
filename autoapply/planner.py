@@ -908,6 +908,14 @@ def heard_is_own_site(options, source: str = "", company: str = "") -> bool:
     return src in _EMPLOYER_FEEDS and bool(top) and (_own_site(top, company) is not None or _own_site_path(opts, company) is not None)
 
 
+def heard_listed(pick: str, saved: str) -> bool:
+    """Is the list's pick the saved "how did you hear" answer itself (the same words, or the saved
+    words inside a longer choice: "University Job Board" in "Job Boards > University Job Board")?
+    A fuzzy stand-in ("Other" for "Capital One Event") is not."""
+    a, p = _n(saved), _n(pick)
+    return bool(a) and (a == p or a in p)
+
+
 def heard_answer(options, source: str = "", company: str = "") -> str | None:
     """How the person heard about the job, by common sense (2026-12-02, the owner: "isn't the
     answer to how did you hear about us common sense!"): the choice meaning a job board or online
@@ -1596,6 +1604,10 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             if qkey == "@citizenship" and not f.options and t in ("text", "textarea"):
                 ans = citizenship_text(label, ctx.library, ans)
             v = _literal(f, ans, qkey)
+            # (2026-12-08, Zillow) "Capital One Event", saved at Capital One, came out as Zillow's
+            # "Other": a saved source counts only when this list has it; else the common sense below
+            if v and qkey0 == commonsense.HEARD_KEY and f.options and not heard_listed(v, ans):
+                v = None
             if v:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
                 if hit.get("key"):
