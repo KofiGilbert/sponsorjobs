@@ -36,6 +36,10 @@ export interface EmailParts {
   /** A sign-in code shown large, in its own box, under the heading. */
   code?: string;
   button?: { label: string; url: string };
+  /** Short paragraphs under the button ("Questions? Just reply to this email."). */
+  after?: string[];
+  /** A person's sign-off, one line each ("Kofi", "Founder, SponsorJobs"). */
+  signoff?: string[];
   /** One small grey line under a rule (why they got it, or "ignore this if..."). */
   footnote?: string;
 }
@@ -54,6 +58,13 @@ export function emailHtml(p: EmailParts): string {
       `<a href="${esc(p.button.url)}" style="display:inline-block;padding:13px 26px;border-radius:999px;` +
       `font:500 15px/1 ${FONT};color:#FFFFFF;text-decoration:none">${esc(p.button.label)}</a>` +
       `</td></tr></table>`
+    : "";
+  const after = (p.after ?? []).map((t) =>
+    `<p style="margin:18px 0 0;font:400 15px/1.55 ${FONT};color:${BODY}">${esc(t)}</p>`).join("");
+  const sign = p.signoff?.length
+    ? `<p style="margin:18px 0 0;font:400 15px/1.5 ${FONT};color:${BODY}">` +
+      p.signoff.map((l, i) => i === 0 ? `<span style="color:${INK};font-weight:600">${esc(l)}</span>` : esc(l))
+        .join("<br>") + `</p>`
     : "";
   const foot = p.footnote
     ? `<p style="margin:24px 0 0;padding-top:16px;border-top:1px solid ${LINE};font:400 13px/1.5 ${FONT};` +
@@ -76,7 +87,7 @@ export function emailHtml(p: EmailParts): string {
     // the letter
     `<tr><td style="background:#FFFFFF;border:1px solid ${LINE};border-radius:14px;padding:32px 32px 28px">` +
     `<h1 style="margin:0 0 16px;font:650 22px/1.3 ${FONT};color:${INK}">${esc(p.heading)}</h1>` +
-    code + p.lines.map(para).join("") + button + foot +
+    code + p.lines.map(para).join("") + button + after + sign + foot +
     `</td></tr>` +
     // who sent it
     `<tr><td style="padding:16px 4px 0;font:400 12px/1.5 ${FONT};color:${MUTED}">` +

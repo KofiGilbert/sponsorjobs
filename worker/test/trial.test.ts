@@ -11,7 +11,7 @@ import {
   TRIAL_SECONDS, trialView,
 } from "../src/metering";
 import {
-  canonicalTrialEmail, deviceFrom, REMINDER_SUBJECT, reminderMail, sendTrialReminders, startTrialIfEligible,
+  canonicalTrialEmail, deviceFrom, endDay, reminderMail, sendTrialReminders, startTrialIfEligible,
   trialsToRemind,
 } from "../src/trial";
 import worker from "../src/index";
@@ -438,11 +438,11 @@ describe("the 'ends tomorrow' reminder", () => {
     expect(await sendTrialReminders(menv, now + 3600)).toEqual({ sent: 1, failed: 0 });
     expect(await sendTrialReminders(menv, now + 7200)).toEqual({ sent: 0, failed: 0 });
     expect(mails).toHaveLength(1);
-    expect(mails[0].subject).toBe(REMINDER_SUBJECT);
-    expect(mails[0].subject).toBe("Your SponsorJobs free trial ends tomorrow");
+    expect(mails[0].subject).toBe("Your SponsorJobs trial ends tomorrow");
+    expect(mails[0].reply_to).toBe("support@sponsorjobs.ai");
     expect(mails[0].text).toContain("https://sponsorjobs.ai/pricing.html");
     expect(mails[0].html).toContain("https://sponsorjobs.ai/pricing.html");
-    expect(mails[0].html).toContain(">See plans</a>");
+    expect(mails[0].html).toContain(">Keep full access</a>");
     expect(mails[0].html).toContain("https://sponsorjobs.ai/email-logo.png");
     expect(mails[0].subject + mails[0].text + mails[0].html).not.toMatch(/[–—]| - /);
     const row = await env.DB.prepare("SELECT trial_reminded_at FROM accounts WHERE account_id = ?").bind(id)
@@ -459,15 +459,48 @@ describe("the 'ends tomorrow' reminder", () => {
   });
 });
 
-describe("the reminder's words", () => {
-  it("says what they did with the trial, what they keep and what a plan opens", () => {
-    const two = reminderMail("a@b.co", 2);
-    expect(two.text).toContain("You have tailored 2 of your 3 trial resumes.");
-    expect(two.text).toContain("a preview of 10 jobs");
-    expect(two.html).toContain("Your trial ends tomorrow</h1>");
-    const none = reminderMail("a@b.co", 0);
-    expect(none.text).toContain("You have not tailored a resume yet.");
-    expect(none.text + none.html).not.toMatch(/résumé|\bCV\b|[–—]/);
+it("sends the early one three days before the end, once, and the day-before one after it", async () => {
+  const now = nowS() + 4000 * DAY_SECONDS;
+  const a = await previewAccount();
+  const started = now - 4 * DAY_SECONDS - 600;
+  await env.DB.prepare("UPDATE accounts SET email = ?, trial_started_at = ?, trial_resumes_used = 1 WHERE account_id = ?")
+    .bind(freshEmail(), started, a.id).run();
+  expect((await trialsToRemind(env.DB, now, "early")).map((r) => r.account_id)).toEqual([a.id]);
+  expect((await trialsToRemind(env.DB, now, "last")).map((r) => r.account_id)).not.toContain(a.id);
+  const mails: any[] = [];
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+    mails.push(await new Request(input as RequestInfo, init as RequestInit).json());
+    return new Response("{}", { status: 200 });
   });
+  const menv = { ...env, ...MAIL } as Env;
+  expect(await sendTrialReminders(menv, now)).toEqual({ sent: 1, failed: 0 });
+  expect(await sendTrialReminders(menv, now + 3600)).toEqual({ sent: 0, failed: 0 });
+  expect(mails[0].subject).toBe(`Your SponsorJobs trial ends ${endDay(started + 7 * DAY_SECONDS).weekday}`);
+  expect(await sendTrialReminders(menv, now + 2 * DAY_SECONDS + 1200)).toEqual({ sent: 1, failed: 0 });
+  expect(mails[1].subject).toBe("Your SponsorJobs trial ends tomorrow");
 });
 
+describe("the reminder's words", () => {
+  const ends = Date.UTC(2026, 11, 16, 20) / 1000;          // Wednesday Dec 16, 20:00 UTC (12:00 Pacific)
+  it("names the day, what they did, what they lose, the price, and a person to reply to", () => {
+    const two = reminderMail("a@b.co", 2, ends, "last", "249,000");
+    expect(two.html).toContain("Your trial ends Wednesday, December 16</h1>");
+    expect(two.text).toContain("You tailored 2 resumes for jobs that sponsor visas.");
+    expect(two.text).toContain("10 jobs instead of all 249,000");
+    expect(two.text).toContain("Your resumes stay on your computer.");
+    expect(two.text).toContain("$29 a month");
+    expect(two.text).toContain("Kofi\nFounder, SponsorJobs");
+    expect(reminderMail("a@b.co", 1, ends, "early", null).text).toContain("1 resume for jobs");
+    expect(reminderMail("a@b.co", 1, ends, "early", null).text).toContain("instead of every job");
+  });
+  it("nudges someone who has not tailored yet to try it", () => {
+    const none = reminderMail("a@b.co", 0, ends, "early", "249,000");
+    expect(none.subject).toBe("Your SponsorJobs trial ends Wednesday");
+    expect(none.html).toContain("3 free resumes left until Wednesday</h1>");
+    expect(none.text).toContain("click Tailor");
+    expect(none.text + none.html).not.toMatch(/résumé|\bCV\b|[–—]/);
+  });
+  it("names the Pacific day, so it is never later than the real end for a US reader", () => {
+    expect(endDay(Date.UTC(2026, 11, 17, 3) / 1000).weekday).toBe("Wednesday");   // Thu 03:00 UTC = Wed 19:00 PT
+  });
+});
