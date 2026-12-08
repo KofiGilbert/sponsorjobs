@@ -29,13 +29,15 @@ import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
-  accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
+  accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, previewRefusal, QuotaExceeded, recordedLeft,
-  requireLlm, soldIntervals, status, subscriptionPlan, tierFor, trialView,
+  requireLlm, requireTrialChat, soldIntervals, status, subscriptionPlan, tierFor, trialActive, TRIAL_CALL_SAFETY_SECONDS,
+  trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
-  addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionUsed, loadState, markAvatarEnded,
-  recordAvatarSession, recordLlm, takeFinish, takeFreeRecorded, takePassPackage, takeTrialPackage,
+  addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionIsTrial, sessionUsed, loadState,
+  latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview, takeFinish,
+  takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -130,7 +132,10 @@ const meUsage: Handler = async ({ req, env, now, nowMs }) => {
       ({ state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)));
     }
   }
-  const st = status(state, now, env);
+  // The trial interview's latest room, only while a claimed interview might be given back.
+  const last = (state.trialInterviewAt ?? null) !== null && trialActive(state, now) && !passActive(state, now)
+    ? await latestTrialSession(env.DB, user) : null;
+  const st = status(state, now, env, last);
   // `subscription`: whether a renewing plan renews and when (null for free and for one-time passes).
   return json({ plan: st.tier, ...st, subscription: subView(sub) });
 };
@@ -167,14 +172,20 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     }
   }
   const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day);
-  // The Orb chat, Autofill, assisted apply and the apply agent are paid only, also in the trial
-  // (2026-12-08). The app names what a call is for in `purpose`; anything else is tailoring.
+  // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is
+  // paid only. Maud (the Orb chat), Autofill and assisted apply come with a paid plan or a RUNNING
+  // trial (owner decision 2026-12-08: the trial is the whole app, with caps); a trial resume that is
+  // only finishing in its grace window does not reopen them.
   const purpose = String(b.purpose ?? "").trim().toLowerCase();
-  if (PAID_ONLY_PURPOSES.has(purpose) && !passActive(state, now)) {
+  const paid = passActive(state, now);
+  if ((PAID_ONLY_PURPOSES.has(purpose) && !paid) ||
+      (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialActive(state, now))) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
   try {
     requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)));
+    // In the trial, Maud may not spend the AI kept for the resumes left (trial_chat_used).
+    if (CHAT_PURPOSES.has(purpose)) requireTrialChat(state, now);
   } catch (e) {
     if (e instanceof QuotaExceeded) {
       return json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
@@ -269,8 +280,10 @@ const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
                 access: accessOf(after, now), trial: trialView(after, now) });
 };
 
-/** What /llm/complete's optional `purpose` names that only a paid plan includes. */
-const PAID_ONLY_PURPOSES = new Set(["orb", "chat", "autofill", "agent", "apply"]);
+/** What /llm/complete's optional `purpose` names that only a paid plan includes: the apply agent. */
+const PAID_ONLY_PURPOSES = new Set(["agent"]);
+/** Purposes a paid plan or a running free trial includes: Maud (the Orb chat), Autofill, assisted apply. */
+const TRIAL_OK_PURPOSES = new Set(["orb", "chat", "autofill", "apply"]);
 
 /** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free plan
  * includes 1 scored recorded interview per calendar month, counted here in one guarded statement;
@@ -338,22 +351,47 @@ const autofillEvents: Handler = async ({ req, env, now, nowMs }) => {
 
 const avatarOff = () => json({ error: "live interviews are not configured" }, 503);
 
-/** Mint one private interview room. Only an interview that can FINISH starts: the pass remainder
- * plus purchased credits must cover a full 15 minutes, so nobody is cut off midway. Tavus is also
- * told to end the call at 15 minutes, a hard stop that does not depend on the app's heartbeats. */
+/** Mint one private interview room. A paid plan: only an interview that can FINISH starts, so the
+ * pass remainder plus purchased credits must cover a full 20 minutes, and Tavus is told to end the
+ * call one minute later, a hard stop that does not depend on the app's heartbeats. The free trial
+ * (owner decision 2026-12-08): ONE interview of 5 minutes, claimed in one guarded statement, with
+ * Tavus's hard stop at 6 minutes; it never touches a balance. */
 const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
   if (!env.TAVUS_API_KEY) return avatarOff();
   const user = await identify(req, env);
   if (!user) return noUser();
   const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs));
   const left = avatarSecondsLeft(state, now);
+  const who = { tier: tierFor(state, now), access: accessOf(state, now) };
+  let trial = false;
+  let prevClaim: { at: number; retries: number } | null = null;   // set when this start is a give-back
   if (left < INTERVIEW_SECONDS) {
     const active = passActive(state, now);
-    return json({
-      error: active ? "this plan's live interviews are used up; buy an extra interview pack"
-                    : "live interviews come with a paid plan",
-      reason: active ? "no_interviews" : "pass_required", remaining: left,
-    }, 402);
+    if (!active && trialActive(state, now)) {
+      // The trial's one interview. The claim is the check: a second start, even at the same moment,
+      // finds it taken. A used one comes back when its call counted under a minute and is over (at
+      // most twice): that also covers an app that crashed and never called end.
+      const at = state.trialInterviewAt ?? null;
+      let claimed = false;
+      if (at === null) {
+        claimed = await takeTrialInterview(env.DB, user, now);
+      } else if (trialInterviewGiveBack(state, await latestTrialSession(env.DB, user), now)) {
+        const retries = state.trialInterviewRetries ?? 0;
+        claimed = await retakeTrialInterview(env.DB, user, now, at, retries);
+        if (claimed) prevClaim = { at, retries };
+      }
+      if (!claimed) {
+        return json({ error: "Your free trial's live interview is used. A plan keeps you going.",
+                      reason: "trial_interview_used", ...who, remaining: 0 }, 402);
+      }
+      trial = true;
+    } else {
+      return json({
+        error: active ? "this plan's live interviews are used up; buy an extra interview pack"
+                      : "live interviews come with a paid plan",
+        reason: active ? "no_interviews" : "pass_required", ...who, remaining: left,
+      }, 402);
+    }
   }
   const ctx = (await body(req)).context;
   const c = ctx && typeof ctx === "object" ? (ctx as Record<string, unknown>) : {};
@@ -361,14 +399,18 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
     const conv = await createConversation(env.TAVUS_API_KEY, {
       faceId: env.TAVUS_FACE_ID, palId: env.TAVUS_PAL_ID,
       context: String(c.prompt ?? "").slice(0, 20_000), greeting: String(c.greeting ?? "").slice(0, 600),
-      name: `SponsorJobs mock interview (${user})`, maxCallSeconds: CALL_SAFETY_SECONDS,
+      name: `SponsorJobs mock interview (${user})`,
+      maxCallSeconds: trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS,
     });
     if (!conv.conversationId || !conv.url) throw new Error("tavus returned no room");
-    await recordAvatarSession(env.DB, conv.conversationId, user, now);
-    return json({ remaining: left, session_url: conv.url, token: conv.token,
-                  provider_session_id: conv.conversationId });
+    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial);
+    const room = { session_url: conv.url, token: conv.token, provider_session_id: conv.conversationId };
+    if (trial) return json({ remaining: TRIAL_INTERVIEW_SECONDS, ...room, trial: true, max_seconds: TRIAL_INTERVIEW_SECONDS });
+    return json({ remaining: left, ...room });
   } catch (err) {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
+    // No room was made: the trial's interview is given back, so the person can try again.
+    if (trial) await releaseTrialInterview(env.DB, user, now, prevClaim);
     return json({ error: "the interview service is unavailable" }, 502);
   }
 };
@@ -383,9 +425,16 @@ const avatarHeartbeat: Handler = async ({ req, env, now }) => {
   let seconds: number;
   try { seconds = Math.max(0, pyInt(b.seconds)); } catch { return json({ error: "bad seconds" }, 400); }
   seconds = Math.min(seconds, INTERVIEW_SECONDS);
-  // With the interview named, charge it at most 15 minutes in total: the polite wrap-up after
-  // 15:00 is on us, and the person is never told to stop mid-answer because of it.
+  // With the interview named, charge it at most 20 minutes in total: the polite wrap-up after
+  // 20:00 is on us, and the person is never told to stop mid-answer because of it.
   const id = String(b.conversation_id ?? "").trim();
+  if (id && (await sessionIsTrial(env.DB, id, user))) {
+    // The free trial's interview: no balance is drawn down. Its seconds are counted on the session
+    // only, and the app is told to stop once they pass Tavus's own hard stop (6 minutes).
+    const used = await chargeableSeconds(env.DB, id, user, seconds, TRIAL_CALL_SAFETY_SECONDS);
+    return json({ remaining: Math.max(0, TRIAL_INTERVIEW_SECONDS - used), stop: used >= TRIAL_CALL_SAFETY_SECONDS,
+                  charged: 0, trial: true });
+  }
   if (id) {
     const before = await sessionUsed(env.DB, id, user);
     if (before < 0) return json({ error: "not found" }, 404);
