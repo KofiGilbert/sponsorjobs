@@ -215,7 +215,7 @@ export async function sponsorJobCount(env: Env): Promise<string | null> {
 /** A reminder e-mail. What the guides agree on (Postmark, Userlist, Copyhackers; no published
  * A/B test settles it, 2026-12-08): the exact day with its weekday, what they did with the
  * trial, the specific thing they lose, that their data is safe, the price, one button that names
- * the outcome, a real person signing, and replies that reach someone. Someone who has not
+ * the outcome, and replies that reach someone. Sent from the company, like Zapier's and Airtable's. Someone who has not
  * tailored a resume yet gets the nudge to try it instead of the loss. */
 export function reminderMail(to: string, used: number, endsAt: number, which: Reminder,
                              jobs: string | null): Mail {
@@ -234,14 +234,13 @@ export function reminderMail(to: string, used: number, endsAt: number, which: Re
     : ["Pick a job in SponsorJobs and click Tailor to get a resume made for it.",
        `After ${day.weekday} you see 10 jobs instead of ${all}. ${FROM_PRICE}`];
   const ask = "Questions? Just reply to this email.";
-  const sign = ["Kofi", "Founder, SponsorJobs"];
   const why = "You got this because you started a SponsorJobs trial with this email.";
   const button = { label: "Keep full access", url: PLANS_URL };
   return {
     to, subject, reply_to: SUPPORT_EMAIL,
     text: `${heading}\n\n${lines.join("\n\n")}\n\n${button.label}: ${PLANS_URL}\n\n${ask}\n\n` +
-          `${sign.join("\n")}\n\n${why}\n`,
-    html: emailHtml({ preheader: lines[0]!, heading, lines, button, after: [ask], signoff: sign,
+          `${why}\n`,
+    html: emailHtml({ preheader: lines[0]!, heading, lines, button, after: [ask],
                       footnote: why }),
   };
 }

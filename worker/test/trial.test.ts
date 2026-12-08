@@ -489,7 +489,7 @@ describe("the reminder's words", () => {
     expect(two.text).toContain("10 jobs instead of all 249,000");
     expect(two.text).toContain("Your resumes stay on your computer.");
     expect(two.text).toContain("$29 a month");
-    expect(two.text).toContain("Kofi\nFounder, SponsorJobs");
+    expect(two.text + two.html).not.toContain("Kofi");
     expect(reminderMail("a@b.co", 1, ends, "early", null).text).toContain("1 resume for jobs");
     expect(reminderMail("a@b.co", 1, ends, "early", null).text).toContain("instead of every job");
   });
