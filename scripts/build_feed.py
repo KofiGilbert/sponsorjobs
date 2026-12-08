@@ -357,6 +357,21 @@ def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
     return s
 
 
+def workday_gate_line(summary: dict, index: int = 0, count: int = 1) -> str:
+    """The log line for one crawl's Workday gate (sourcing/workday.py WorkdayRunGate): requests
+    used against the run's budget, the instances closed after a persistent 429, and how many
+    boards were deferred to the next run, by reason. Deferred boards are not errors."""
+    wd = summary.get("workday") or {}
+    reasons: dict[str, int] = {}
+    for d in summary.get("deferred") or []:
+        reasons[d.get("reason", "")] = reasons.get(d.get("reason", ""), 0) + 1
+    by = ", ".join(f"{n} {r}" for r, n in sorted(reasons.items())) or "none"
+    return (f"[build_feed] {'shard %d/%d ' % (index, count) if count > 1 else ''}"
+            f"workday: requests {wd.get('requests', 0)}/{wd.get('budget', '?')}, "
+            f"rate-limited hosts {wd.get('rate_limited_hosts') or []}, "
+            f"boards deferred {summary.get('boards_deferred', 0)} ({by})")
+
+
 class _CareerSiteLane:
     """Runs sourcing.careersite.crawl_sites in a background thread for the feed build."""
 
@@ -455,6 +470,7 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
                     f"boards {summary.get('boards_crawled')}/{len(boards)} from #{start}"
                     + (" (stopped at the time cap; the next run continues)"
                        if summary.get("stopped_early") else ""))
+                log(workday_gate_line(summary, index, count))
             if crawler is None and fetch is None and owns_lanes(index):
                 freehire_sponsor_pass(w, data_dir, log=log)
             if lane is not None:

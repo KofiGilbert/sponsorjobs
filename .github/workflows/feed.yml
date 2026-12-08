@@ -155,6 +155,10 @@ jobs:
           # country facet, so these are US rows.
           WORKDAY_MAX_JOBS: ${{ vars.WORKDAY_MAX_JOBS || 25000 }}
           WORKDAY_SPLIT_SECONDS: ${{ vars.WORKDAY_SPLIT_SECONDS || 600 }}
+          # Workday requests one shard's crawl may send per run (sourcing/workday.py WorkdayRunGate).
+          # Past it, and on an instance still answering 429 after the back-off, the remaining
+          # Workday boards are deferred (not failed) and read first next run.
+          WORKDAY_REQUEST_BUDGET: ${{ vars.WORKDAY_REQUEST_BUDGET || 6000 }}
           SMARTRECRUITERS_MAX_DETAIL_FEED: ${{ vars.SMARTRECRUITERS_MAX_DETAIL_FEED || 200 }}
           # The career-site lane (sourcing/careersite.py) runs beside shard 0's board pass: its own
           # wall-clock cap, job pages read per site per run, and hosts crawled at once (each host

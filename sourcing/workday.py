@@ -29,6 +29,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import urllib.error
 import zlib
 from datetime import date, timedelta
 from typing import NamedTuple
@@ -243,6 +244,119 @@ def _bounded(fetch, timeout: int):
     if fetch is fetch_json:
         return lambda url, **kw: fetch_json(url, timeout=timeout, **kw)
     return fetch
+
+
+# -- the run's request gate: a per-instance circuit breaker and a request budget ----------- #
+#
+# Since 2026-12-01 Workday has answered "429 Too Many Requests" to the feed build's GitHub runners
+# for about half the watched boards, on wd1, wd3 and wd5 alike and on different boards from one
+# day to the next: a request-volume limit on the runners' addresses, not a verdict on any board.
+# The bounded back-off above honours each 429, but a crawl that then went straight on to the
+# next board on the same instance kept tripping the limit for the rest of the run. The gate is
+# the run's memory of that: once an instance still says 429 after a request's retries, the run
+# asks it nothing more, and the boards it skips are DEFERRED (not failed) for the next run, which
+# reads the longest-unread boards first (service.fair_board_order). It also caps how many
+# Workday requests one run may send at all (env WORKDAY_REQUEST_BUDGET). It never routes around
+# a limit: no other address, no disguise, no retry beyond the existing back-off.
+DEFAULT_REQUEST_BUDGET = 6000   # Workday requests per crawl run (env WORKDAY_REQUEST_BUDGET);
+#                                 each feed-build shard (four, every 3 hours) has its own gate, so a
+#                                 build sends at most 4x this. Boards a run cannot reach are
+#                                 deferred and read first by the next run (3 hours later)
+DEFERRED_RATE_LIMITED = "deferred: host rate-limited"
+DEFERRED_BUDGET = "deferred: request budget spent"
+_INSTANCE_RE = re.compile(rf"^(?:[a-z0-9-]+\.)?(wd\d{{1,3}})\.{re.escape(WD_DOMAIN)}$")
+
+
+def instance_of(host_or_url: str) -> str:
+    """The Workday instance a tenant host (or a URL on one) lives on: "nvidia.wd5.myworkdayjobs.com"
+    -> "wd5.myworkdayjobs.com"; '' for anything that is not a Workday host. The instance is the
+    breaker's unit: the 429s of December 2026 hit many tenants of one instance together, and the
+    crawler already paces Workday per instance (growth.PoliteFetch's lanes)."""
+    text = str(host_or_url or "").strip().lower()
+    if "/" in text:
+        try:
+            text = (urlsplit(text).hostname or "").lower()
+        except ValueError:
+            return ""
+    m = _INSTANCE_RE.match(text)
+    return f"{m.group(1)}.{WD_DOMAIN}" if m else ""
+
+
+class HostDeferred(RuntimeError):
+    """A Workday request the run's gate did not send: the instance is rate-limited for the rest of
+    the run, or the run's request budget is spent. Not a failure of the board."""
+
+    def __init__(self, instance: str, reason: str):
+        super().__init__(f"{reason} ({instance})" if instance else reason)
+        self.instance = instance
+        self.reason = reason
+
+
+class WorkdayRunGate:
+    """One crawl run's Workday gate. `wrap(fetch)` gives a fetch that counts every Workday request
+    (each retry is a request too) against `budget`, and trips an instance's breaker once it has
+    answered 429 `trip_after` times in a row with no success in between -- a request that used up
+    its retries (MAX_RETRIES) on 429s. After that, and once the budget is spent, the wrapped fetch
+    raises HostDeferred instead of asking. Non-Workday URLs pass straight through, uncounted."""
+
+    def __init__(self, budget: int | None = None, trip_after: int = MAX_RETRIES + 1):
+        self.budget = _env_int("WORKDAY_REQUEST_BUDGET", DEFAULT_REQUEST_BUDGET) if budget is None else max(0, budget)
+        self.trip_after = max(1, trip_after)
+        self.used = 0
+        self.tripped: dict[str, str] = {}       # instance -> why it was closed for this run
+        self._streak: dict[str, int] = {}       # instance -> 429s in a row
+
+    def check(self, instance: str) -> str:
+        """Why a request to `instance` would not be sent now ('' when it would)."""
+        if instance in self.tripped:
+            return DEFERRED_RATE_LIMITED
+        if self.used >= self.budget:
+            return DEFERRED_BUDGET
+        return ""
+
+    def deferral(self, board_id: str) -> str:
+        """Why a Workday board should not be read this run ('' to read it)."""
+        try:
+            _, host, _ = parse_board_id(board_id)
+        except ValueError:
+            return ""                           # the adapter rejects it as before
+        return self.check(instance_of(host))
+
+    def wrap(self, fetch):
+        def gated(url, **kw):
+            inst = instance_of(url)
+            if not inst:
+                return fetch(url, **kw)
+            why = self.check(inst)
+            if why:
+                raise HostDeferred(inst, why)
+            self.used += 1
+            try:
+                out = fetch(url, **kw)
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429:
+                    n = self._streak[inst] = self._streak.get(inst, 0) + 1
+                    if n >= self.trip_after:
+                        self.tripped.setdefault(inst, f"HTTP 429 {n} times in a row")
+                raise
+            self._streak[inst] = 0
+            return out
+        return gated
+
+    def deferral_for_error(self, exc: BaseException) -> str:
+        """The deferral a board's failed read amounts to, '' for a real failure: the gate refused
+        the request, or the board's request was the one whose persistent 429 closed its instance
+        (the limit is the instance's, not the board's)."""
+        if isinstance(exc, HostDeferred):
+            return exc.reason
+        if (isinstance(exc, urllib.error.HTTPError) and exc.code == 429
+                and instance_of(str(getattr(exc, "filename", "") or "")) in self.tripped):
+            return DEFERRED_RATE_LIMITED
+        return ""
+
+    def summary(self) -> dict:
+        return {"requests": self.used, "budget": self.budget,
+                "rate_limited_hosts": sorted(self.tripped)}
 
 
 # -- the board adapter ------------------------------------------------------------ #
@@ -498,6 +612,8 @@ def workday_detail(detail_url: str, fetch=fetch_json, sleep=time.sleep) -> dict:
         return {}
     try:
         data = _request(fetch, detail_url, sleep) or {}
+    except HostDeferred:
+        raise                                         # the run's gate said stop: the caller must know
     except Exception:                                 # noqa: BLE001 - best-effort enrichment
         return {}
     info = data.get("jobPostingInfo") or {}
@@ -553,7 +669,8 @@ def fill_details(rows: list[dict], fetch=fetch_json, *, known_ids=(), max_detail
     """Fetch the JD (and exact location / date) for rows that still lack one and are not already
     held with a description (`known_ids`), at most `max_detail` per call (env WORKDAY_MAX_DETAIL,
     default 200). Rows left unfilled are still stored; the detail view fetches them on demand.
-    Returns how many were fetched."""
+    Returns how many were fetched. A HostDeferred from a gated fetch (WorkdayRunGate) propagates:
+    the run asks this instance nothing more, so the caller stops reading details."""
     if max_detail is None:
         max_detail = _env_int("WORKDAY_MAX_DETAIL", DEFAULT_MAX_DETAIL)
     known = set(known_ids or ())
