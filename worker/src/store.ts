@@ -15,7 +15,7 @@ interface UserRow { plan: string; pass_until: number; pass_seconds: number; pass
 interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?: number; agent_finishes?: number }
 interface TrialRow {
   email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
-  trial_last_package: number | null; trial_ended_reason: string | null;
+  trial_last_package: number | null; trial_ended_reason: string | null; trial_interview_at?: number | null;
 }
 
 /** The admin dashboard's free-pool override (admin_settings "free_pool_cap"): a token count, or
@@ -33,11 +33,12 @@ export function trialFields(tr: TrialRow | undefined): Partial<AccountState> {
     hasEmail: Boolean(tr?.email), trialStartedAt: tr?.trial_started_at ?? null,
     trialResumesUsed: tr?.trial_resumes_used ?? 0, trialTokens: tr?.trial_tokens ?? 0,
     trialLastPackage: tr?.trial_last_package ?? null, trialEndedReason: tr?.trial_ended_reason ?? null,
+    trialInterviewAt: tr?.trial_interview_at ?? null,
   };
 }
 
 export const TRIAL_COLUMNS =
-  "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason";
+  "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason, trial_interview_at";
 
 /** Everything one request needs about an account, plus today's free-pool spend and the pool's
  * override, in one batch (one round trip to D1 instead of five). */
@@ -100,6 +101,25 @@ export async function takeTrialPackage(db: D1Database, user: string, now: number
     "AND trial_resumes_used < ?4 RETURNING trial_resumes_used")
     .bind(now, user, TRIAL_SECONDS, TRIAL_RESUMES).first<{ trial_resumes_used: number }>();
   return row ? row.trial_resumes_used : null;
+}
+
+/** Claim the free trial's one live interview: one guarded UPDATE, so the check (trial running, its
+ * interview unused) and the claim are one atomic step and two starts at once cannot both get a
+ * room. True when this call claimed it. */
+export async function takeTrialInterview(db: D1Database, user: string, now: number): Promise<boolean> {
+  const row = await db.prepare(
+    "UPDATE accounts SET trial_interview_at = ?1 " +
+    "WHERE account_id = ?2 AND trial_interview_at IS NULL AND trial_started_at IS NOT NULL " +
+    "AND trial_started_at > ?1 - ?3 AND trial_resumes_used < ?4 RETURNING trial_interview_at")
+    .bind(now, user, TRIAL_SECONDS, TRIAL_RESUMES).first<{ trial_interview_at: number }>();
+  return Boolean(row);
+}
+
+/** Give the trial interview back when its room could not be made (Tavus failed): only the claim
+ * made at `at`, so a later successful claim is never undone. */
+export async function releaseTrialInterview(db: D1Database, user: string, at: number): Promise<void> {
+  await db.prepare("UPDATE accounts SET trial_interview_at = NULL WHERE account_id = ? AND trial_interview_at = ?")
+    .bind(user, at).run();
 }
 
 /** Take one package from the active pass's balance. The WHERE clause is the allowance check, so
@@ -200,9 +220,17 @@ export async function consumeAvatar(db: D1Database, user: string, seconds: numbe
 }
 
 /** Remember which account started a conversation, so only that account can end it and read it. */
-export async function recordAvatarSession(db: D1Database, id: string, user: string, now: number) {
-  await db.prepare("INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started) VALUES(?, ?, ?)")
-    .bind(id, user, now).run();
+export async function recordAvatarSession(db: D1Database, id: string, user: string, now: number, trial = false) {
+  await db.prepare("INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started, trial) VALUES(?, ?, ?, ?)")
+    .bind(id, user, now, trial ? 1 : 0).run();
+}
+
+/** Whether a conversation is the free trial's interview (its heartbeats draw down no balance).
+ * null when the conversation is not this account's. */
+export async function sessionIsTrial(db: D1Database, id: string, user: string): Promise<boolean | null> {
+  const r = await db.prepare("SELECT trial FROM avatar_sessions WHERE conversation_id = ? AND user = ?")
+    .bind(id, user).first<{ trial: number }>();
+  return r ? r.trial === 1 : null;
 }
 
 export async function avatarSessionOwner(db: D1Database, id: string): Promise<string | null> {

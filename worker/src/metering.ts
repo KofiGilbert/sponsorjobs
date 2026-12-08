@@ -9,6 +9,10 @@ export const INTERVIEW_SECONDS = 1200;   // one live interview: 20 minutes (2026
 // The interviewer wraps up at 20:00 and never cuts a person off mid-answer, so Tavus's own hard
 // stop sits one minute later as a safety net against a call left running by mistake.
 export const CALL_SAFETY_SECONDS = 1260;
+// The free trial's one live interview (owner decision 2026-12-08): 5 minutes, and Tavus's hard
+// stop one minute later so the interviewer has room to say goodbye.
+export const TRIAL_INTERVIEW_SECONDS = 300;
+export const TRIAL_CALL_SAFETY_SECONDS = 360;
 export const DAY_SECONDS = 86_400;
 
 export const FREE_MODEL = "claude-haiku-4-5";
@@ -41,9 +45,11 @@ export interface Plan {
 export const PLANS: Record<string, Plan> = {
   // "free" is every account WITHOUT a paid plan (owner decision 2026-12-08). There is no monthly free
   // allowance any more: these numbers are the FREE TRIAL's (TRIAL_* below), counted once over the
-  // whole trial, not a month: 3 tailored resumes, a 400k token safety net, the cheap model, 1 scored
-  // recorded interview, and no apply agent (paid only). Outside a trial (the preview) there is no AI
-  // at all (requireLlm).
+  // whole trial, not a month: 3 tailored resumes, a 400k token safety net shared by everything the
+  // trial does (TRIAL_RESUME_RESERVE_TOKENS keeps the resumes' share from Maud), the cheap model, 1
+  // scored recorded interview, 1 live interview of 5 minutes (TRIAL_INTERVIEW_SECONDS, not counted
+  // in avatarSecondsIncluded), and no apply agent (paid only). Outside a trial (the preview) there is
+  // no AI at all (requireLlm).
   free: { name: "free", avatarSecondsIncluded: 0, llmModel: FREE_MODEL,
           llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, agentFinishes: 0 },
   pass30: { name: "pass30", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
@@ -152,7 +158,10 @@ export class QuotaExceeded extends Error {
 //   trial    started, under 7 days old, fewer than 3 resumes started
 //   preview  everything else: a 10 job preview of the board (enforced in src/feed.ts and
 //            src/search.ts) and no AI at all.
-// The Orb chat, Autofill, assisted apply and the apply agent are paid only, also in the trial.
+// During an ACTIVE trial the person gets the whole app, with caps (owner decision 2026-12-08, later
+// the same day): Maud (the Orb chat), Autofill and assisted apply work; Maud cannot spend the AI
+// kept for the resumes left (requireTrialChat); one live interview of 5 minutes. The apply agent
+// stays paid only.
 
 export const TRIAL_DAYS = 7;
 export const TRIAL_SECONDS = TRIAL_DAYS * DAY_SECONDS;
@@ -187,13 +196,14 @@ export interface AccountState {
   trialTokens?: number; // over the whole trial
   trialLastPackage?: number | null; // unix seconds the last trial resume started
   trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
+  trialInterviewAt?: number | null; // unix seconds the trial's one live interview started; null = unused
 }
 
 export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
   llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0,
   hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
-  trialEndedReason: null,
+  trialEndedReason: null, trialInterviewAt: null,
 };
 
 /** A pass counts only while its end time is in the future; an unknown or retired plan name is
@@ -278,8 +288,18 @@ export function previewRefusal(s: AccountState, now: number): QuotaExceeded {
   return new QuotaExceeded("Your free trial has ended. A plan keeps you going.", "trial_ended");
 }
 
-/** The refusal for something only a paid plan includes (the Orb chat, Autofill, the apply agent). */
+/** The refusal for something only a paid plan includes (the apply agent always; Maud, Autofill and
+ * assisted apply outside a running trial). */
 export const PAID_ONLY_MESSAGE = "This comes with a paid plan.";
+
+/** The trial's live interview, in seconds, while it can still be started: TRIAL_INTERVIEW_SECONDS
+ * during an active trial whose interview is unused, else 0 (also 0 on a paid plan, whose own
+ * interviews are in avatarSecondsLeft). Kept apart from avatarSecondsLeft on purpose: older app
+ * installs read avatar_seconds_left >= INTERVIEW_SECONDS as "on a paid plan". */
+export function trialInterviewSeconds(s: AccountState, now: number): number {
+  if (passActive(s, now)) return 0;
+  return trialActive(s, now) && (s.trialInterviewAt ?? null) === null ? TRIAL_INTERVIEW_SECONDS : 0;
+}
 
 export function avatarSecondsLeft(s: AccountState, now: number): number {
   const fromPass = passActive(s, now) ? Math.max(0, s.passSeconds) : 0;
@@ -333,6 +353,29 @@ export function requireLlm(s: AccountState, now: number, estTokens: number): voi
   }
 }
 
+// What one tailored resume can use, kept back from Maud during a trial. Measured from the app's
+// own prompts (PR notes, 2026-12-08): a typical first run is about 58k input + 17k output = 75k
+// tokens, and a rebuild after a keyword or template change about 27k more, so one run plus one
+// rebuild is about 102k. 3 x 100k = 300k of the 400k pool, leaving Maud about 100k at the start.
+export const TRIAL_RESUME_RESERVE_TOKENS = 100_000;
+/** Purposes that are Maud: during a trial they may not eat into the resumes' reserve. */
+export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
+
+/** During a trial, Maud may use the trial's token pool only above what the resumes left need:
+ * refused (trial_chat_used) when the tokens left are under resumes left x the reserve. A paid plan
+ * is never checked here (its monthly safety net is requireLlm's). */
+export function requireTrialChat(s: AccountState, now: number): void {
+  if (passActive(s, now) || !trialActive(s, now)) return;
+  const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
+  if (cap === null) return;
+  const tokensLeft = cap - (s.trialTokens ?? 0);
+  const resumesLeft = Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
+  if (tokensLeft < resumesLeft * TRIAL_RESUME_RESERVE_TOKENS) {
+    throw new QuotaExceeded("Maud has used the chat your free trial includes. Your resumes still have their AI.",
+                            "trial_chat_used");
+  }
+}
+
 /** The /me/usage summary, same keys as Meter.status. */
 export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: string; TAILOR_PASS_MODEL?: string }) {
   const active = passActive(s, now);
@@ -348,6 +391,9 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     finishes_limit: planFor(s, now).agentFinishes,
     finishes_reset: monthResets(now * 1000),
     avatar_seconds_left: secs,
+    // The trial's one live interview (300 while it can be started, else 0): never folded into
+    // avatar_seconds_left or interviews_left, which older apps read as "on a paid plan".
+    trial_interview_seconds: trialInterviewSeconds(s, now),
     llm_model: modelFor(planFor(s, now), env),
     // The free trial (2026-12-08): what the account may use now, the trial's state, and how many
     // jobs a preview shows.

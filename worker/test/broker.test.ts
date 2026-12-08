@@ -97,7 +97,7 @@ describe("/me/usage", () => {
     expect((await call("/me/usage", { token })).data).toEqual({
       plan: "free", tier: "free", pass_until: null, interviews_left: 0, packages_left: 3, recorded_left: 1,
       finishes_left: 0, finishes_limit: 0, finishes_reset: monthResets(Date.now()),
-      avatar_seconds_left: 0, llm_model: "claude-haiku-4-5", subscription: null,
+      avatar_seconds_left: 0, trial_interview_seconds: 300, llm_model: "claude-haiku-4-5", subscription: null,
       access: "trial", preview_size: 10,
       trial: { state: "active", ends_at: expect.any(Number), resumes_left: 3, resumes_total: 3, ended_reason: null } });
     await givePass(id, "pass90");
@@ -108,6 +108,7 @@ describe("/me/usage", () => {
     expect(b.pass_until).toBeGreaterThan(Date.now() / 1000);
     expect(b.avatar_seconds_left).toBe(10800);
     expect(b.interviews_left).toBe(9);
+    expect(b.trial_interview_seconds).toBe(0);                     // paid: the trial's interview is not offered
     expect(b.packages_left).toBe(150);
     expect(b.llm_model).toBe("claude-sonnet-5-5");
   });

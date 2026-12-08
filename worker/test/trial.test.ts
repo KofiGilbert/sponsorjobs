@@ -1,14 +1,15 @@
 // The free trial (owner decision 2026-12-08): 3 tailored resumes or 7 days, whichever comes first,
 // started by a confirmed e-mail, once per e-mail and once per computer. Before and after it the
 // account is a PREVIEW: no AI, 10 jobs (the feed and search halves are in feed.test.ts and
-// search.test.ts). The Orb chat and the apply agent are paid only, also in the trial. The "ends
-// tomorrow" reminder goes out once from the hourly cron.
+// search.test.ts). A running trial is the whole app with caps (Maud, Autofill, assisted apply, one
+// 5 minute live interview in avatar.test.ts); the apply agent is paid only. The "ends tomorrow"
+// reminder goes out once from the hourly cron.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
-  accessOf, DAY_SECONDS, EMPTY_STATE, PLANS, previewRefusal, QuotaExceeded, requireLlm, status, TRIAL_FINISH_GRACE,
-  TRIAL_SECONDS, trialView,
+  accessOf, DAY_SECONDS, EMPTY_STATE, PLANS, previewRefusal, QuotaExceeded, requireLlm, requireTrialChat, status,
+  TRIAL_FINISH_GRACE, TRIAL_RESUME_RESERVE_TOKENS, TRIAL_SECONDS, trialView,
 } from "../src/metering";
 import {
   canonicalTrialEmail, deviceFrom, endDay, reminderMail, sendTrialReminders, startTrialIfEligible,
@@ -343,18 +344,74 @@ describe("the routes", () => {
     expect(row!.trial_tokens).toBe(42);
   });
 
-  it("the Orb chat, Autofill and the apply agent are paid only, also in the trial", async () => {
+  it("the trial is the whole app: Maud, Autofill and assisted apply work; the apply agent stays paid only", async () => {
     const t = await newAccount();
     const paid = await newAccount();
     await givePass(paid.id);
     stubAnthropic(okReply());
-    for (const purpose of ["orb", "chat", "autofill", "agent", "apply"]) {
-      const r = await call("/llm/complete", { token: t.token, body: { prompt: "hi", purpose } });
-      expect(r.status).toBe(402);
-      expect(r.data).toMatchObject({ reason: "paid_only", error: "This comes with a paid plan." });
+    for (const purpose of ["orb", "chat", "autofill", "apply"]) {
+      expect((await call("/llm/complete", { token: t.token, body: { prompt: "hi", purpose } })).status).toBe(200);
       expect((await call("/llm/complete", { token: paid.token, body: { prompt: "hi", purpose } })).status).toBe(200);
     }
+    const r = await call("/llm/complete", { token: t.token, body: { prompt: "hi", purpose: "agent" } });
+    expect(r.status).toBe(402);
+    expect(r.data).toEqual({ error: "This comes with a paid plan.", reason: "paid_only", tier: "free", access: "trial" });
+    expect((await call("/llm/complete", { token: paid.token, body: { prompt: "hi", purpose: "agent" } })).status).toBe(200);
     expect((await call("/llm/complete", { token: t.token, body: { prompt: "hi", purpose: "tailor" } })).status).toBe(200);
+  });
+
+  it("the preview and an ended trial still get no Maud, Autofill, assisted apply or agent", async () => {
+    const preview = await previewAccount();
+    const ended = await newAccount();
+    await startTrial(ended.id, 7 * DAY_SECONDS + 5);
+    // A resume that is only finishing in its grace window does not reopen them either.
+    const finishing = await newAccount();
+    await startTrial(finishing.id, 0, 3);
+    await env.DB.prepare("UPDATE accounts SET trial_last_package = ? WHERE account_id = ?").bind(nowS(), finishing.id).run();
+    const { sent } = stubAnthropic(okReply());
+    for (const a of [preview, ended, finishing]) {
+      for (const purpose of ["orb", "chat", "autofill", "apply", "agent"]) {
+        const r = await call("/llm/complete", { token: a.token, body: { prompt: "hi", purpose } });
+        expect(r.status).toBe(402);
+        expect(r.data).toMatchObject({ reason: "paid_only", error: "This comes with a paid plan.", access: "preview" });
+      }
+    }
+    expect(sent).toHaveLength(0);
+    // The finishing resume itself still gets its AI.
+    expect((await call("/llm/complete", { token: finishing.token, body: { prompt: "last resume" } })).status).toBe(200);
+  });
+
+  it("Maud keeps off the AI the resumes left need: trial_chat_used, while tailoring still works", async () => {
+    const { id, token } = await newAccount();
+    stubAnthropic(okReply());
+    const setTokens = (n: number, used = 0) =>
+      env.DB.prepare("UPDATE accounts SET trial_tokens = ?, trial_resumes_used = ? WHERE account_id = ?").bind(n, used, id).run();
+    // 3 resumes left: 300k kept back, so Maud may use the pool down to 300k left.
+    await setTokens(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS);
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "orb" } })).status).toBe(200);
+    await setTokens(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS + 1);
+    for (const purpose of ["orb", "chat"]) {
+      const r = await call("/llm/complete", { token, body: { prompt: "hi", purpose } });
+      expect(r.status).toBe(402);
+      expect(r.data).toEqual({ error: "Maud has used the chat your free trial includes. Your resumes still have their AI.",
+                               reason: "trial_chat_used", tier: "free", access: "trial" });
+      expect(r.data.error).not.toMatch(/[\u2013\u2014]/);
+    }
+    for (const purpose of ["tailor", "autofill", "apply"]) {
+      expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose } })).status).toBe(200);
+    }
+    // One resume started: only 200k kept back now, so Maud has room again.
+    await setTokens(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS + 1, 1);
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "chat" } })).status).toBe(200);
+  });
+
+  it("the chat reserve never applies to a paid plan", () => {
+    const paid = { ...EMPTY_STATE, plan: "pass30", passUntil: T0 + DAY_SECONDS, trialStartedAt: T0, trialTokens: 399_000 };
+    expect(reasonOf(() => requireTrialChat(paid, T0 + 10))).toBeNull();
+    expect(reasonOf(() => requireTrialChat(trial({ trialTokens: 399_000 }), T0 + 10))).toBe("trial_chat_used");
+    expect(reasonOf(() => requireTrialChat(trial({ trialTokens: 100_000 }), T0 + 10))).toBeNull();
+    // 3 x the reserve fits under the trial's pool, or Maud would get nothing at all.
+    expect(3 * TRIAL_RESUME_RESERVE_TOKENS).toBeLessThan(PLANS.free!.llmTokenCap!);
   });
 
   it("the third resume ends the trial, and that resume can still finish", async () => {
