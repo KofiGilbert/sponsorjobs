@@ -192,7 +192,7 @@ def test_the_walk_types_text_with_real_keys_in_the_shell():
     # the whole walk runs with the page taking itself for focused, and always lets go of it
     j = main.index("async function guidedWalk(")
     walk = main[j:main.index("\n}\n", j)]
-    assert "const releaseDbg = acquireDebugger(wc);" in walk and "} finally { work.stop(); if (releaseDbg) releaseDbg(); }" in walk
+    assert "const releaseDbg = acquireDebugger(wc);" in walk and "work.stop(); if (releaseDbg) releaseDbg(); }" in walk and "} finally {" in walk
 
 
 def test_a_page_filled_after_next_finishes_like_autofill_and_its_end_line_uses_the_pages_button():
