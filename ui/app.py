@@ -16636,7 +16636,7 @@ def autoapply_plan():
             fields.append(FormField(
                 ref=str(f["ref"]), label=str(f.get("label") or ""),
                 type=str(f.get("type") or "text"),
-                options=[str(o) for o in (f.get("options") or [])][:40],
+                options=[str(o) for o in (f.get("options") or [])][:200],      # a long list read whole (Zillow, 2026-12-08)
                 required=bool(f.get("required"))))
     if not fields:
         return jsonify({"ok": False, "needs_assist": True, "reason": "No form fields found."})

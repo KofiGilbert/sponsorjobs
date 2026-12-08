@@ -1039,3 +1039,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   Maud's bubble says the step, the resume page opens when it is done (or the bubble offers Open if the
   person moved on); a failed start is a toast, not a line in a hidden chat. The Tracker no longer calls a
   built-but-unsaved resume "Tailoring": its card says "Resume ready" and its button "Open resume".
+- 2026-12-08: The Browser is never side by side with a page (the owner: "why this side by side view when we
+  stopped it !"). Autofill this page entered no Apply mode, and Back (or another page opening) left Apply
+  mode with the site still beside the resume editor. Now opening the Browser by any route (the rail, a
+  link, Autofill this page, Apply) is Apply mode, the site over the whole content area, and leaving Apply
+  mode closes the Browser. Supersedes the 12-02 "Back returns to the split" and "opening the Browser by
+  hand stays beside the chat".

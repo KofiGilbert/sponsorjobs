@@ -8,6 +8,9 @@
 // uploads a file, never guesses free text (CLAUDE.md §7, assisted apply).
 (function () {
   "use strict";
+  // (2026-12-08, Zillow on Workday: "How Did You Hear About Us?" has ~60 sources; the first 40,
+  // A to M, held no "Job Board" or "Other", so the plan left it) a list is read whole, up to this
+  const MAX_CHOICES = 200;
   if (window.TailorAutofill) return;   // one engine per page, whoever injects first
 
   // ------------------------------------------------------------------ fill recipes
@@ -2177,7 +2180,7 @@ function qsaSafe(sel, root) {
                   type: fieldType(el), required: isRequired(el, label) };
       if (el.tagName.toLowerCase() === "select") {
         f.options = [...el.options].map((o) => (o.textContent || o.value).trim())
-          .filter((t) => t && !isPlaceholderText(t)).slice(0, 40);              // keeps "Choose not to disclose"
+          .filter((t) => t && !isPlaceholderText(t)).slice(0, MAX_CHOICES);              // keeps "Choose not to disclose"
       }
       fields.push(f);
     });
@@ -2189,7 +2192,7 @@ function qsaSafe(sel, root) {
       const ref = fieldRef(radios[0]);
       radios.forEach((r) => r.setAttribute("data-tailor-group", ref));
       fields.push({ ref, label: q.slice(0, 200), type: "radio",
-                    options: radios.map((r) => radioOptionText(r)).filter(Boolean).slice(0, 40),
+                    options: radios.map((r) => radioOptionText(r)).filter(Boolean).slice(0, MAX_CHOICES),
                     required: radios.some((r) => isRequired(r, "")) || REQUIRED_MARK.test(q) });
     }
     for (const f of widgetFields(onlyEmpty)) fields.push(f);                // custom dropdowns, ARIA radios/checkboxes
@@ -3190,7 +3193,7 @@ function qsaSafe(sel, root) {
     const first = optionsFor(el);
     let sawList = first.length > 0;
     if (sawList && !_comboOptions.has(el)) {
-      _comboOptions.set(el, first.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, 40));
+      _comboOptions.set(el, first.map((o) => (o.textContent || "").replace(/\s+/g, " ").trim()).filter(Boolean).slice(0, MAX_CHOICES));
     }
     if (!best && isInput && want.text) {
       for (const q of typeQueries(want.text)) {
@@ -3472,7 +3475,7 @@ function qsaSafe(sel, root) {
     const top = await settledOptions(el, left(HEARD_OPEN_MS));
     if (!top.length) return { ok: false, why: "no-list" };
     // the list as it opened is kept, so the form read does not open this dropdown again
-    if (!_comboOptions.has(el)) _comboOptions.set(el, top.map(choiceText).filter(Boolean).slice(0, 40));
+    if (!_comboOptions.has(el)) _comboOptions.set(el, top.map(choiceText).filter(Boolean).slice(0, MAX_CHOICES));
     // a "Category > Choice" path the plan chose from the form read: straight to it
     const parts = splitPath(answer);
     if (parts.length >= 2) return pathPick(el, parts, left, top);
@@ -3603,7 +3606,7 @@ function qsaSafe(sel, root) {
       const now = optionsFor(el);
       if (now.length && listKey(now) !== topKey) {
         const leaves = await settledOptions(el, left(400));
-        nestedSeen(el).set(name, leaves.map(choiceText).filter(Boolean).slice(0, 40));
+        nestedSeen(el).set(name, leaves.map(choiceText).filter(Boolean).slice(0, MAX_CHOICES));
         return leaves;
       }
     }
@@ -4711,7 +4714,7 @@ function qsaSafe(sel, root) {
       const ref = fieldRef(el);
       el.setAttribute("data-tailor-widget", "combobox");
       fields.push({ ref, label: label.slice(0, 200), type: "select", widget: "combobox",
-                    options: (_comboOptions.get(el) || []).slice(0, 40),
+                    options: (_comboOptions.get(el) || []).slice(0, MAX_CHOICES),
                     required: el.getAttribute("aria-required") === "true" || REQUIRED_MARK.test(rawLabel(el)) });
     }
     for (const g of ariaRadioGroups()) {
@@ -4722,7 +4725,7 @@ function qsaSafe(sel, root) {
       g.box.setAttribute("data-tailor-widget", "radio");
       g.radios.forEach((r) => r.setAttribute("data-tailor-group", ref));
       fields.push({ ref, label: q.slice(0, 200), type: "radio", widget: "radio",
-                    options: g.radios.map(rawText).filter(Boolean).slice(0, 40),
+                    options: g.radios.map(rawText).filter(Boolean).slice(0, MAX_CHOICES),
                     required: g.box.getAttribute("aria-required") === "true" });
     }
     for (const c of ariaCheckboxes()) {
@@ -4770,7 +4773,7 @@ function qsaSafe(sel, root) {
         const paths = await nestedPaths(el, opts2, (ms) => Math.max(0, Math.min(ms, end - Date.now())), 2);
         words = words.concat(paths);
       }
-      _comboOptions.set(el, words.slice(0, 40));
+      _comboOptions.set(el, words.slice(0, MAX_CHOICES));
       await closeCombo(el);
     }
     try { await closeOpened(); } catch (e) { /* the read stands */ }
@@ -7837,7 +7840,7 @@ function qsaSafe(sel, root) {
           const el = elByRef(f.ref);
           if (!el) continue;
           const v = tagOf(el) === "SELECT" ? ((el.options[el.selectedIndex] || {}).text || "") : (comboValue(el) || chosenPills(el).join(", "));
-          if (String(v || "").trim()) items.push({ question: cleanLabel(f.label).slice(0, 300), value: String(v).trim().slice(0, 200), options: f.options.slice(0, 40) });
+          if (String(v || "").trim()) items.push({ question: cleanLabel(f.label).slice(0, 300), value: String(v).trim().slice(0, 200), options: f.options.slice(0, MAX_CHOICES) });
         }
         console.debug("__sj_snapshot__" + JSON.stringify({ url: location.href, items: items.slice(0, 60) }));
       } catch (e) { /* never in the page's way */ }
@@ -7977,8 +7980,8 @@ function qsaSafe(sel, root) {
   function learnOptions(u) {
     const el = u.el;
     try {
-      if (u.kind === "select") return [...el.options].map((o) => cleanText(o.textContent || o.value)).filter((t) => t && !isPlaceholderText(t)).slice(0, 40);
-      if (u.kind === "radio") return qsaSafe("input[type='radio']", rootOf(el)).filter((r) => el.name ? r.name === el.name : r === el).map((r) => cleanText(radioOptionText(r))).filter(Boolean).slice(0, 40);
+      if (u.kind === "select") return [...el.options].map((o) => cleanText(o.textContent || o.value)).filter((t) => t && !isPlaceholderText(t)).slice(0, MAX_CHOICES);
+      if (u.kind === "radio") return qsaSafe("input[type='radio']", rootOf(el)).filter((r) => el.name ? r.name === el.name : r === el).map((r) => cleanText(radioOptionText(r))).filter(Boolean).slice(0, MAX_CHOICES);
       if (u.kind === "aria-radio") return qsaSafe("[role='radio'], button[aria-pressed]", el).map(rawText).filter(Boolean).slice(0, 40);
       if (u.kind === "checkboxes") return checkboxGroup(el).map((c) => { const l = checkboxLabel(c, rawLabel(c)); return cleanText(l.includes(": ") ? l.slice(l.lastIndexOf(": ") + 2) : l); }).filter(Boolean).slice(0, 40);
       if (u.kind === "listbutton") {
@@ -8057,7 +8060,7 @@ function qsaSafe(sel, root) {
       const app = _learnAppVals.has(rec.key) ? _learnAppVals.get(rec.key) : "";
       if (!v || v === rec.base || (app && v === app)) continue;
       if ((rec.kind !== "combobox" && rec.kind !== "listbutton") || !rec.options.length) { const o = learnOptions(rec); if (o.length) rec.options = o; }
-      out.push({ question: rec.question, kind: rec.kind, options: rec.options.slice(0, 40), value: v.slice(0, 4000), was: app && app !== v ? app.slice(0, 4000) : "" });
+      out.push({ question: rec.question, kind: rec.kind, options: rec.options.slice(0, MAX_CHOICES), value: v.slice(0, 4000), was: app && app !== v ? app.slice(0, 4000) : "" });
     }
     return out.slice(0, 60);
   }

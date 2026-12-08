@@ -595,7 +595,9 @@ _OFFICE_Q = re.compile(
     r"\bwhich (office|location|city|site)\b|\blocation (are you|you are|you're) applying\b"
     r"|\bpreferred (office|work )?location\b|\b(office|location) (preference|you would like)\b"
     r"|\bfrom one of (the|these|our) (locations|offices|cities|sites)\b"
-    r"|\bselect (one|a|your)( preferred)? (location|office)\b", re.I)
+    r"|\bselect (one|a|your)( preferred)? (location|office)\b"
+    # (2026-12-08, Microsoft Careers) "Where would you like to apply for <the job>?" (a location list)
+    r"|\bwhere would you like to (apply|work)\b", re.I)
 _CITY_ABBR = {"new york": ("nyc", "ny"), "washington": ("dc", "d c"), "los angeles": ("la",),
               "san francisco": ("sf",)}
 
@@ -607,6 +609,10 @@ def office_option(label: str, options, applicant: dict) -> str | None:
     opts = [str(o) for o in (options or []) if str(o).strip()]
     if not opts or not _OFFICE_Q.search(str(label or "")):
         return None
+    # (2026-12-08, Microsoft Careers: "Only 1 location available", and Maud handed it over) the one
+    # place the job is offered in is the place applied for
+    if len(opts) == 1 and not _NONE_OF.search(_n(opts[0])):
+        return opts[0]
     city = _n((applicant or {}).get("city") or "")
     if not city:
         return None
@@ -1594,8 +1600,16 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
                 if hit.get("key"):
                     out.used_library.append(hit["key"])
-            else:
-                out.left.append(f)
+                continue
+            # (2026-12-08, Zillow, the owner: "why is it failing to answer how did you hear about us
+            # again!") a saved source this list does not have: the common-sense one (a job board,
+            # the board the job came from, else Other), never handed over for it
+            if qkey0 == commonsense.HEARD_KEY and f.options:
+                v = heard_answer(f.options, ctx.job_source, ctx.company)
+                if v:
+                    out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN, sensitive=True))
+                    continue
+            out.left.append(f)
             continue
 
         # 3. this application's drafted screening answers
@@ -1637,6 +1651,16 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 out.actions.append(FillAction(f.ref, _op_for(f), source=ck, origin="profile"))
             else:
                 out.left.append(f)
+            continue
+
+        # 5b. (2026-12-08, the owner: Maud stuck on a list with "Only 1 location available") a
+        #     required list that offers ONE choice: that choice is the only way on. Never a fact
+        #     about the person (theirs to say), never self-identification or a legal question
+        #     (answered above, or theirs)
+        only = [str(o) for o in (f.options or []) if str(o).strip()]
+        if (f.required and t in ("select", "radio", "combobox") and len(only) == 1
+                and not is_fact_question(label) and not workauth.classify(label)):
+            out.actions.append(FillAction(f.ref, "select", value=only[0], origin="only_choice"))
             continue
 
         # 6. a question about the person that none of their material answers: theirs

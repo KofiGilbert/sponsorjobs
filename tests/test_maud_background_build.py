@@ -153,3 +153,10 @@ def test_the_bubble_never_cuts_a_word():
     # the question is shown in whole sentences (a 220-character cut once ended the bubble on "Ei")
     assert "text = bgSentences(q, 240);" in _fn(APP, "bgPaint")
     assert "return last;" in _fn(APP, "bgQuestion")
+
+
+def test_the_tracker_redraws_when_a_background_build_is_done():
+    # (2026-12-08, PG&E) the Tracker on screen while the resume was written kept saying "Tailoring"
+    body = _fn(APP, "applyState")
+    i = body.index("bgReady(st); }")
+    assert 'if (curViewName() === "tracker") trkReloadCards();' in body[i:i + 200]

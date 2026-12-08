@@ -46,7 +46,7 @@ def test_every_apply_path_enters_apply_mode():
     assert "if (!here && window.Panel && Panel.enterApply)" in body[:i]
     # before the fill starts (the agent's run and the one-page fill alike)
     assert i < body.index("if (AA_HAS_AGENT() && !here) {") < body.index("await applyInPane(")
-    # Autofill on the page already open ("here") does not change the layout
+    # Autofill on the page already open ("here") enters it from bbFillHere (fillFullWidth)
     assert "if (!here && window.Panel" in body
 
 
@@ -77,11 +77,21 @@ def test_the_drawer_insets_the_native_pane():
 def test_back_is_a_named_back_link_that_returns_to_the_split():
     assert 'id="bbLeave"' in HTML and "&#10005;" not in HTML[HTML.index('id="bbLeave"'):HTML.index('id="bbBack"')]
     assert 'amLeave.addEventListener("click", () => amSet({ type: "back" }))' in APP
-    # Back keeps the panel open on the Browser tab (the split as it was), and forgets the session's
-    # Apply mode so the Orb's pick-up opens it beside the chat
-    body = _fn("function amSet(ev)", 1600)
+    # (2026-12-08, the owner: no side by side) Back, or another page opened, closes the Browser with
+    # Apply mode, so the site is never left beside the page
+    body = _fn("function amSet(ev)", 2000)
     assert 'ev.type !== "view" && AM) AM.remember(amStore, was.sid, false)' in body
-    assert "close()" not in body
+    assert '(ev.type === "back" || ev.type === "view")' in body and 'tab === "browser") close();' in body
+
+
+def test_the_browser_never_opens_beside_a_page():
+    # opening the Browser by any route (the rail, a link, Autofill this page) is Apply mode
+    for name in ("function open(name)", "function setTab(name)"):
+        assert "amFull();" in _fn(name, 700), name
+    full = _fn("function amFull()", 500)
+    assert 'tab === "browser"' in full and 'amSet({ type: "enter", origin' in full
+    assert "fillFullWidth();" in _fn("async function bbFillHere(o)", 600)
+    assert "Panel.enterApply({ origin: view, sid: ctx.sid })" in _fn("function fillFullWidth()", 500)
 
 
 def test_escape_only_closes_the_drawer():
