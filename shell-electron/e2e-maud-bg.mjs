@@ -183,8 +183,32 @@ try {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
     const id = String(winId || "").split(":")[1];
     const out = path.join(SHOT_DIR, name + ".png");
-    const r = id ? spawnSync("screencapture", ["-x", "-o", "-l" + id, out]) : { status: 1 };
-    if (r.status !== 0 || !fs.existsSync(out)) await win.screenshot({ path: out }).catch(() => {});
+    // every view of the window (the app page, Maud's own view over it), stacked in order: works with
+    // the screen asleep, where screencapture gives a black frame
+    const parts = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      const views = [{ wc: w.webContents, b: { x: 0, y: 0, ...(() => { const [cw, ch] = w.getContentSize(); return { width: cw, height: ch }; })() } }]
+        .concat((w.contentView.children || []).filter((v) => v.webContents && (!v.getVisible || v.getVisible())).map((v) => ({ wc: v.webContents, b: v.getBounds() })));
+      const out = [];
+      for (const v of views) { try { const img = await v.wc.capturePage(); if (!img.isEmpty()) out.push({ png: img.toPNG().toString("base64"), b: v.b }); } catch {} }
+      return out;
+    });
+    const tmp = path.join(SHOT_DIR, "." + name + ".json");
+    fs.writeFileSync(tmp, JSON.stringify(parts));
+    const r = spawnSync(PY, ["-c", `
+import sys, json, base64, io
+from PIL import Image
+parts = json.load(open(sys.argv[1]))
+base = None
+for p in parts:
+    im = Image.open(io.BytesIO(base64.b64decode(p["png"]))).convert("RGBA")
+    if base is None:
+        sc = im.width / max(1, p["b"]["width"]); base = Image.new("RGBA", im.size, (0, 0, 0, 255))
+    im = im.resize((round(p["b"]["width"] * sc), round(p["b"]["height"] * sc)))
+    base.alpha_composite(im, (round(p["b"]["x"] * sc), round(p["b"]["y"] * sc)))
+base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
+    fs.rmSync(tmp, { force: true });
+    if (r.status !== 0 || !fs.existsSync(out)) { console.log("shot failed: " + (r.stderr || "").slice(-300)); await win.screenshot({ path: out }).catch(() => {}); }
   };
   await win.evaluate(() => {
     window.__seen = [];
