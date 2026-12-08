@@ -343,3 +343,18 @@ def test_parity_fixture_is_up_to_date():
     assert len(d["cases"]) >= 60
     assert any(c["ids"] for c in d["cases"]) and any(not c["ids"] for c in d["cases"])
     assert any(c["params"].get("scope") == "sponsors" for c in d["cases"])
+
+
+def test_search_opens_once_nearly_every_row_is_in(tmp_path):
+    # The live first load stopped at the daily budget with 180 of 299,643 rows left, day after day,
+    # because the feed changes faster than the free budget writes. 1% or less left is searchable.
+    rows = [_row(i, posted_at=f"2026-10-{1 + i % 20:02d}") for i in range(1000)]
+    day1 = datetime(2026, 11, 1, 12, tzinfo=timezone.utc).timestamp()
+    far = FakeD1()
+    rep = _load(far, tmp_path, rows, "a.gz", daily_writes=2000, now=day1)
+    assert not rep["complete"] and rep["left"] > 10 and far.meta().get("ready") != "1"
+    near, own = FakeD1(), tmp_path / "near"
+    own.mkdir()
+    rep = _load(near, own, rows, "b.gz", daily_writes=2050, now=day1)
+    assert not rep["complete"] and 0 < rep["left"] <= 10          # stopped, a few rows still to go
+    assert near.meta()["ready"] == "1" and rep["ready"]
