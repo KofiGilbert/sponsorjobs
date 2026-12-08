@@ -582,7 +582,13 @@ honour `Retry-After`, every request has a hard timeout, and each board is capped
 (`WORKDAY_MAX_JOBS`, default 1000 rows, 25,000 in the feed, where a board past Workday's 2,000-row
 list ceiling is split by its own facets, see "Giant Workday boards" below; `WORKDAY_MAX_DETAIL`,
 default 200 descriptions per board on a desktop refresh, `WORKDAY_MAX_DETAIL_FEED`, default 2000,
-600 in the feed workflow, for the central build). A
+600 in the feed workflow, for the central build). Each crawl run sends its Workday requests
+through one gate (`WorkdayRunGate`, added 2026-12-08 after Workday began answering 429 to the
+build's runners for about half the boards): an instance (`wd1`, `wd5`, ...) that still answers 429
+after a request's retries is asked nothing more that run, the run sends at most
+`WORKDAY_REQUEST_BUDGET` Workday requests (default 6000 per shard), and the boards skipped either
+way are recorded as deferred, not failed. The Workday boards are read longest-unread first, so a
+deferred board goes first next run. A
 board is `company,workday,{tenant}.wd{n}/{site}` in the watchlist, e.g.
 `nvidia.wd5/NVIDIAExternalCareerSite`; discovery adds one only after the site's own hiring
 organization or site name confirms the sponsor's brand word and the list returns at least one job.

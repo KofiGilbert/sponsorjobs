@@ -225,6 +225,7 @@ def select_checked_rows(ats: str, jobs: list[dict], criteria: dict, fetch=fetch_
         raise ValueError(f"not a list-only ATS: {ats!r}")
     if max_detail is None:
         max_detail = max_detail_for(ats)
+    from .workday import HostDeferred
     known = set(known_ids or ())
     kept: list[dict] = []
     fetched = unchecked = 0
@@ -247,7 +248,17 @@ def select_checked_rows(ats: str, jobs: list[dict], criteria: dict, fetch=fetch_
             continue
         else:
             fetched += 1
-            if not _fill_detail(ats, j, fetch, sleep):
+            try:
+                filled = _fill_detail(ats, j, fetch, sleep)
+            except HostDeferred:
+                # The run's Workday gate closed this instance (persistent 429) or spent its
+                # request budget: no more detail reads for this board. Rows already stored with a
+                # checked JD are still kept below; the rest wait for a later run, as when the
+                # per-board budget is spent.
+                max_detail = fetched = fetched - 1
+                unchecked += 1
+                continue
+            if not filled:
                 unchecked += 1                     # detail unreadable / blank: cannot be checked
                 continue
         if crawl_keeps(j, all_roles):
@@ -333,11 +344,33 @@ def matches_criteria(job: dict, criteria: dict) -> bool:
     return True
 
 
+def fair_board_order(boards: list[dict], store) -> list[dict]:
+    """`boards` with the Workday boards re-ordered among their OWN places, longest since a
+    successful read first: never read (no board_crawl row, or one with no successful read) first,
+    then the oldest. A successful read is the later of `last_ok` (a full read) and `last_partial`
+    (a read that stopped at a cap -- a board over Workday's 2,000-row ceiling never gets a full
+    one, and it re-saw its rows all the same). Every other board keeps its place, so the feed
+    build's resume cursor (a place in the list) still means the same thing, and Workday's requests
+    stay spread among the other ATSs'. Ties keep the incoming order. A board deferred by the
+    run's gate (workday.WorkdayRunGate) stamps no read, so it goes first next run instead of the
+    same boards always taking the run's Workday budget."""
+    slots = [i for i, b in enumerate(boards) if b.get("ats") == "workday"]
+    reads = getattr(store, "last_reads", None)
+    if len(slots) < 2 or reads is None:
+        return list(boards)
+    last = reads("workday")
+    wd = sorted((boards[i] for i in slots), key=lambda b: last.get(b.get("board_id"), "") or "")
+    out = list(boards)
+    for i, b in zip(slots, wd):
+        out[i] = b
+    return out
+
+
 def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail: int | None = None,
                       detail_budgets: dict[str, int] | None = None, sleep=time.sleep,
                       boards: list[dict] | None = None, time_budget: float | None = None,
                       clock=time.monotonic, include_aggregators: bool = True,
-                      all_roles: bool = False) -> dict:
+                      all_roles: bool = False, workday_gate=None) -> dict:
     """Fetch every watched company's official feed, filter by criteria, and
     upsert matches. Returns a summary the UI can show. `detail_budgets` is the per-board
     description budget of each list-only ATS ({"workday": n, "smartrecruiters": n}; default: env
@@ -350,7 +383,17 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
     it got. `include_aggregators=False` runs the board pass only (sections 2-3b are skipped): the
     feed build's second crawl shard leaves the aggregators to the first, so no API is hit twice.
     `all_roles=True` (the central feed build) stores every role, including the ones a visa holder
-    cannot take (crawl_keeps); the default keeps the desktop crawl to accessible roles."""
+    cannot take (crawl_keeps); the default keeps the desktop crawl to accessible roles.
+
+    Workday (2026-12-08): every Workday request goes through one run-wide gate
+    (`workday_gate`, default a fresh workday.WorkdayRunGate): an instance that still answers 429
+    after a request's retries is asked nothing more this run, and the run sends at most
+    WORKDAY_REQUEST_BUDGET Workday requests. A board the gate skips is DEFERRED, not failed:
+    store.record_deferred notes why without touching its error streak, and the summary's
+    `boards_deferred` / `workday` say how many and how much of the budget was used. The Workday
+    boards are read longest-unread first (fair_board_order), so deferred boards go first next run."""
+    from .workday import WorkdayRunGate
+    gate = workday_gate if workday_gate is not None else WorkdayRunGate()
     criteria = store.get_criteria()
     fetched = matched = new_total = duplicates = 0
     budgets = dict(detail_budgets or {})
@@ -359,9 +402,10 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
     unchecked = {ats: 0 for ats in DETAIL_BUDGET_ENV}
     errors: list[dict] = []
     started = clock()
-    boards = list(store.companies(active_only=True) if boards is None else boards)
+    boards = fair_board_order(list(store.companies(active_only=True) if boards is None else boards), store)
     crawled = 0
     stopped_early = False
+    deferred: list[dict] = []
     # The same opening reached through two feeds (a watched board and an aggregator)
     # is shown once. Seeded from what is already saved, so a re-listing of a known
     # posting under a new id is caught too.
@@ -383,9 +427,17 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
         if time_budget is not None and clock() - started >= time_budget:
             stopped_early = True                      # the cap is the whole point: stop, say so
             break
-        crawled += 1
+        crawled += 1                                  # the loop's place in `boards` (the resume cursor)
+        bfetch = fetch
+        if w["ats"] == "workday":
+            why = gate.deferral(w["board_id"])
+            if why:                                   # instance rate-limited / budget spent: not a read,
+                deferred.append({"company": w["company"], "board_id": w["board_id"], "reason": why})
+                store.record_deferred(w["ats"], w["board_id"], why)    # and not an error
+                continue
+            bfetch = gate.wrap(fetch)
         try:
-            jobs = normalize_jobs(w["ats"], w["board_id"], w["company"], fetch=fetch)
+            jobs = normalize_jobs(w["ats"], w["board_id"], w["company"], fetch=bfetch)
             fetched += len(jobs)
             # Did this read list the whole board? A read that stopped at a cap (the adapter's
             # own, or MAX_PER_COMPANY below) may have left live rows unlisted, so it is recorded
@@ -400,12 +452,17 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
             if w["ats"] in DETAIL_BUDGET_ENV:
                 if w["ats"] not in known:
                     known[w["ats"]] = store.source_ids_with_jd(w["ats"])
-                jobs, _, left = select_checked_rows(w["ats"], jobs, criteria, fetch,
+                jobs, _, left = select_checked_rows(w["ats"], jobs, criteria, bfetch,
                                                     known[w["ats"]], budgets.get(w["ats"]),
                                                     sleep=sleep, all_roles=all_roles)
                 unchecked[w["ats"]] += left
                 full = full and len(jobs) < MAX_PER_COMPANY   # it stops once `cap` rows are kept
         except Exception as exc:  # a bad board id / network blip shouldn't kill the run
+            why = gate.deferral_for_error(exc) if w["ats"] == "workday" else ""
+            if why:                                   # the instance's limit, not the board's fault
+                deferred.append({"company": w["company"], "board_id": w["board_id"], "reason": why})
+                store.record_deferred(w["ats"], w["board_id"], why)
+                continue
             errors.append({"company": w["company"], "error": str(exc)})
             store.record_crawl(w["ats"], w["board_id"], False, error=str(exc))
             continue
@@ -547,7 +604,8 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
             "salary_backfilled": backfilled, "pruned_adzuna": pruned_adzuna, "errors": errors,
             "companies": len(store.companies()),
             "boards_crawled": crawled, "boards_total": len(boards), "stopped_early": stopped_early,
-            "boards_disabled": disabled}
+            "boards_disabled": disabled, "boards_deferred": len(deferred), "deferred": deferred,
+            "workday": gate.summary()}
 
 
 # -- the first-open crawl ------------------------------------------------------------------ #

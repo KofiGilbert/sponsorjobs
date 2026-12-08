@@ -343,6 +343,26 @@ class Watchlist(BoardMixin):
                 "updated_at=CURRENT_TIMESTAMP", (ats, board_id, str(error or "")[:500]))
         self._conn.commit()
 
+    def record_deferred(self, ats: str, board_id: str, reason: str) -> None:
+        """Note that a run skipped this board on purpose (workday.WorkdayRunGate: its instance was
+        rate-limited, or the run's request budget was spent). Not a read: `last_ok`,
+        `last_partial`, `last_error` and the error streak are untouched, so the board neither
+        counts as failing nor as read (it goes first next run, service.fair_board_order); only
+        `error` says why it was skipped, e.g. "deferred: host rate-limited"."""
+        self._conn.execute(
+            "INSERT INTO board_crawl(ats, board_id, error, consecutive_errors, updated_at) "
+            "VALUES(?,?,?,0,CURRENT_TIMESTAMP) "
+            "ON CONFLICT(ats, board_id) DO UPDATE SET error=excluded.error, updated_at=CURRENT_TIMESTAMP",
+            (ats, board_id, str(reason or "")[:500]))
+        self._conn.commit()
+
+    def last_reads(self, ats: str) -> dict[str, str]:
+        """{board_id: time of its last successful read} for one ATS: the later of `last_ok` and
+        `last_partial`. Boards never read successfully are left out."""
+        return {r[0]: r[1] for r in self._conn.execute(
+            "SELECT board_id, max(coalesce(last_ok, ''), coalesce(last_partial, '')) FROM board_crawl "
+            "WHERE ats=? AND (last_ok IS NOT NULL OR last_partial IS NOT NULL)", (ats,))}
+
     def board_crawls(self) -> list[dict]:
         """Every board's recorded crawl outcome (see record_crawl)."""
         return [dict(r) for r in self._conn.execute(
