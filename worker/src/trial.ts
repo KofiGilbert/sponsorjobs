@@ -15,7 +15,8 @@
 import { sha256Hex } from "./accounts";
 import type { Env } from "./env";
 import { intVar } from "./env";
-import { countSend, mailerFrom } from "./mailer";
+import { emailHtml } from "./email_layout";
+import { countSend, type Mail, mailerFrom } from "./mailer";
 import { type Access, accessOf, DAY_SECONDS, EMPTY_STATE, PASSES, TRIAL_RESUMES, TRIAL_SECONDS } from "./metering";
 import { TRIAL_COLUMNS, trialFields } from "./store";
 
@@ -172,49 +173,125 @@ export async function allowPreviewRead(db: D1Database, env: Env, accountId: stri
 
 // ---- the reminder (the scheduled handler, wrangler.jsonc "triggers") ------------------------- //
 
-export const REMINDER_SUBJECT = "Your SponsorJobs free trial ends tomorrow";
 export const PLANS_URL = "https://sponsorjobs.ai/pricing.html";
-export const REMINDER_TEXT = `Your free trial ends tomorrow. See the plans: ${PLANS_URL}\n`;
+export const SUPPORT_EMAIL = "support@sponsorjobs.ai";
+/** The cheapest plan, as the plans page shows it (metering.ts PLANS: the student month). */
+export const FROM_PRICE = "Plans start at $29 a month for students and recent grads.";
 /** At most this many reminders a run (hourly), well inside Resend's free 100 e-mails a day. */
 export const REMINDERS_PER_RUN = 50;
 
-/** The trials that end in the next day and have not been reminded: started between 7 and 6 days
- * ago, resumes left, an e-mail, and no paid plan running. */
-export async function trialsToRemind(db: D1Database, now: number, limit = REMINDERS_PER_RUN):
-    Promise<Array<{ account_id: string; email: string }>> {
+/** The two reminders: three days before the end, and the day before. `column` marks it sent. */
+export type Reminder = "early" | "last";
+const LEAD: Record<Reminder, { seconds: number; column: string }> = {
+  early: { seconds: 3 * DAY_SECONDS, column: "trial_early_reminded_at" },
+  last: { seconds: DAY_SECONDS, column: "trial_reminded_at" },
+};
+
+/** The day the trial ends, as "Wednesday, December 16". Read on the Pacific clock, the latest
+ * of the US time zones, so the day we name is never later than the day it really ends wherever
+ * the reader is: anyone east of California is told the same day or one day early, never late. */
+export function endDay(endsAt: number): { weekday: string; full: string } {
+  const d = new Date(endsAt * 1000);
+  const tz = "America/Los_Angeles";
+  return {
+    weekday: d.toLocaleDateString("en-US", { weekday: "long", timeZone: tz }),
+    full: d.toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", timeZone: tz }),
+  };
+}
+
+/** The sponsoring jobs on the board, rounded down to the thousand ("249,000"), from the search
+ * index's own count; null when it cannot be read (the copy then says "every job"). */
+export async function sponsorJobCount(env: Env): Promise<string | null> {
+  try {
+    const r = await env.SEARCH_DB?.prepare("SELECT v FROM search_meta WHERE k = 'sponsor_rows'")
+      .first<{ v: string }>();
+    const n = Math.floor(Number(r?.v) / 1000) * 1000;
+    return n >= 1000 ? n.toLocaleString("en-US") : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A reminder e-mail. What the guides agree on (Postmark, Userlist, Copyhackers; no published
+ * A/B test settles it, 2026-12-08): the exact day with its weekday, what they did with the
+ * trial, the specific thing they lose, that their data is safe, the price, one button that names
+ * the outcome, and replies that reach someone. Sent from the company, like Zapier's and Airtable's. Someone who has not
+ * tailored a resume yet gets the nudge to try it instead of the loss. */
+export function reminderMail(to: string, used: number, endsAt: number, which: Reminder,
+                             jobs: string | null): Mail {
+  const day = endDay(endsAt);
+  const subject = which === "last" ? "Your SponsorJobs trial ends tomorrow"
+                                   : `Your SponsorJobs trial ends ${day.weekday}`;
+  const all = jobs ? `all ${jobs}` : "every job";
+  const left = TRIAL_RESUMES - used;
+  const heading = used > 0 ? `Your trial ends ${day.full}`
+                           : `${left} free resumes left until ${day.weekday}`;
+  const lines = used > 0
+    ? [`You tailored ${used} ${used === 1 ? "resume" : "resumes"} for jobs that sponsor visas.`,
+       `After that you see 10 jobs instead of ${all}, and you can no longer tailor resumes. ` +
+       "Your resumes stay on your computer.",
+       FROM_PRICE]
+    : ["Pick a job in SponsorJobs and click Tailor to get a resume made for it.",
+       `After ${day.weekday} you see 10 jobs instead of ${all}. ${FROM_PRICE}`];
+  const ask = "Questions? Just reply to this email.";
+  const why = "You got this because you started a SponsorJobs trial with this email.";
+  const button = { label: "Keep full access", url: PLANS_URL };
+  return {
+    to, subject, reply_to: SUPPORT_EMAIL,
+    text: `${heading}\n\n${lines.join("\n\n")}\n\n${button.label}: ${PLANS_URL}\n\n${ask}\n\n` +
+          `${why}\n`,
+    html: emailHtml({ preheader: lines[0]!, heading, lines, button, after: [ask],
+                      footnote: why }),
+  };
+}
+
+/** The trials due a reminder now: ending within the day after `lead` (early: 2 to 3 days left;
+ * last: under a day left), not yet sent that one, resumes left, an e-mail, and no paid plan. */
+export async function trialsToRemind(db: D1Database, now: number, which: Reminder = "last",
+                                     limit = REMINDERS_PER_RUN):
+    Promise<Array<{ account_id: string; email: string; used: number; started: number }>> {
+  const { seconds, column } = LEAD[which];
   const r = await db.prepare(
-    "SELECT a.account_id, a.email FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
-    "WHERE a.trial_started_at IS NOT NULL AND a.trial_reminded_at IS NULL AND a.email IS NOT NULL " +
-    "AND a.trial_started_at > ?1 - ?2 AND a.trial_started_at <= ?1 - (?2 - ?3) AND a.trial_resumes_used < ?4 " +
+    "SELECT a.account_id, a.email, a.trial_resumes_used AS used, a.trial_started_at AS started " +
+    "FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
+    `WHERE a.trial_started_at IS NOT NULL AND a.${column} IS NULL AND a.email IS NOT NULL ` +
+    "AND a.trial_started_at > ?1 - ?2 + (?3 - ?6) AND a.trial_started_at <= ?1 - ?2 + ?3 " +
+    "AND a.trial_resumes_used < ?4 " +
     `AND NOT (COALESCE(u.plan, 'free') IN (${passList()}) AND COALESCE(u.pass_until, 0) > ?1) ` +
     "ORDER BY a.trial_started_at LIMIT ?5",
-  ).bind(now, TRIAL_SECONDS, DAY_SECONDS, TRIAL_RESUMES, limit).all<{ account_id: string; email: string }>();
+  ).bind(now, TRIAL_SECONDS, seconds, TRIAL_RESUMES, limit, DAY_SECONDS)
+    .all<{ account_id: string; email: string; used: number; started: number }>();
   return r.results;
 }
 
-/** Send each trial ending tomorrow its one reminder. The account is marked BEFORE the e-mail goes
- * out (a guarded UPDATE, so two runs at once never send twice); a send that fails is unmarked, so
- * the next hourly run tries again while the trial still has a day left. */
+/** Send each trial its reminders. The account is marked BEFORE the e-mail goes out (a guarded
+ * UPDATE, so two runs at once never send twice); a send that fails is unmarked, so the next
+ * hourly run tries again while the window lasts. */
 export async function sendTrialReminders(env: Env, now: number): Promise<{ sent: number; failed: number }> {
   const mailer = mailerFrom(env);
   if (!mailer) {
     console.log("trial reminders: no mailer configured");
     return { sent: 0, failed: 0 };
   }
-  let sent = 0, failed = 0;
-  for (const t of await trialsToRemind(env.DB, now)) {
-    const mine = await env.DB.prepare(
-      "UPDATE accounts SET trial_reminded_at = ? WHERE account_id = ? AND trial_reminded_at IS NULL RETURNING account_id")
-      .bind(now, t.account_id).first();
-    if (!mine) continue;
-    try {
-      await mailer.send({ to: t.email, subject: REMINDER_SUBJECT, text: REMINDER_TEXT });
-      sent++;
-      await countSend(env.DB, now);
-    } catch (err) {
-      failed++;
-      console.error(`trial reminder failed (${mailer.name}):`, err instanceof Error ? err.message : err);
-      await env.DB.prepare("UPDATE accounts SET trial_reminded_at = NULL WHERE account_id = ?").bind(t.account_id).run();
+  let sent = 0, failed = 0, jobs: string | null | undefined;
+  for (const which of ["last", "early"] as const) {
+    const { column } = LEAD[which];
+    for (const t of await trialsToRemind(env.DB, now, which)) {
+      const mine = await env.DB.prepare(
+        `UPDATE accounts SET ${column} = ? WHERE account_id = ? AND ${column} IS NULL RETURNING account_id`)
+        .bind(now, t.account_id).first();
+      if (!mine) continue;
+      if (jobs === undefined) jobs = await sponsorJobCount(env);
+      try {
+        await mailer.send(reminderMail(t.email, Number(t.used) || 0, Number(t.started) + TRIAL_SECONDS,
+                                       which, jobs));
+        sent++;
+        await countSend(env.DB, now);
+      } catch (err) {
+        failed++;
+        console.error(`trial reminder failed (${mailer.name}):`, err instanceof Error ? err.message : err);
+        await env.DB.prepare(`UPDATE accounts SET ${column} = NULL WHERE account_id = ?`).bind(t.account_id).run();
+      }
     }
   }
   if (sent || failed) console.log(`trial reminders: ${sent} sent, ${failed} failed`);
