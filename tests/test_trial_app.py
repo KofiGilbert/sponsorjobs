@@ -441,9 +441,15 @@ def test_preview_words_and_locks():
     assert _node("S.sideLink({access:'preview',trial:{state:'none'}})")["link"] == "Start your free trial"
     assert _node("S.wants({access:'preview',trial:{state:'none'}})") == "signin"
     assert _node("S.wants({access:'preview',trial:{state:'ended'}})") == "plans"
-    # paid only, the trial included; an old broker (no access) locks nothing
-    assert _node("[S.paidLocked({access:'trial'}), S.paidLocked({access:'preview'}), "
-                 "S.paidLocked({access:'paid'}), S.paidLocked({tier:'free'})]") == [True, True, False, False]
+    # (2026-12-08) Maud's chat and Autofill open during an active trial, locked in the preview (no
+    # trial running, no plan); an old broker (no access) locks nothing
+    assert _node("[S.paidLocked({access:'trial',trial:{state:'active'}}), S.paidLocked({access:'preview'}), "
+                 "S.paidLocked({access:'paid'}), S.paidLocked({tier:'free'}), "
+                 "S.paidLocked({access:'preview',trial:{state:'ended'}}), "
+                 "S.paidLocked({access:'trial',trial:{state:'ended'}})]") == [False, True, False, False, True, True]
+    # the apply agent stays a plan only, the trial included
+    assert _node("[S.agentLocked({access:'trial',trial:{state:'active'}}), S.agentLocked({access:'preview'}), "
+                 "S.agentLocked({access:'paid'}), S.agentLocked({tier:'free'})]") == [True, True, False, False]
 
 
 def test_new_words_have_no_dashes_and_say_resume():
@@ -536,13 +542,32 @@ def test_a_paid_only_refusal_is_a_plan_prompt_not_an_outage(A, monkeypatch):
     assert r.status_code == 402 and r.get_json()["reason"] == "paid_only"
 
 
-def test_autofill_plan_and_maud_answer_402_paid_only_on_the_trial(A, monkeypatch):
+def test_autofill_plan_answers_402_paid_only_in_the_preview_and_opens_in_the_trial(A, monkeypatch):
+    # (2026-12-08) the whole app during an active trial: only the preview is refused
+    body = {"url": "https://boards.greenhouse.io/x/jobs/1", "fields": [{"ref": "a", "label": "Name"}]}
+    for usage in (PREVIEW, ENDED):
+        c = _preview_app(A, monkeypatch, _FakeFeed(full=_rows(3)), usage)
+        r = c.post("/api/autoapply/plan", json=body, headers={"X-Tailor-Extension": "1"})
+        assert r.status_code == 402 and r.get_json()["reason"] == "paid_only"
     trial = {"access": "trial", "trial": {"state": "active", "ends_at": 1765818000}}
     c = _preview_app(A, monkeypatch, _FakeFeed(full=_rows(3)), trial)
-    r = c.post("/api/autoapply/plan", json={"url": "https://boards.greenhouse.io/x/jobs/1",
-                                            "fields": [{"ref": "a", "label": "Name"}]},
-               headers={"X-Tailor-Extension": "1"})
-    assert r.status_code == 402 and r.get_json()["reason"] == "paid_only"
+    r = c.post("/api/autoapply/plan", json=body, headers={"X-Tailor-Extension": "1"})
+    assert r.get_json().get("reason") != "paid_only"
+    assert A._paid_access() is True and A._paid_only_refusal() is None
+
+
+def test_maud_and_autofill_are_open_in_an_active_trial_and_shut_in_the_preview(A, monkeypatch):
+    trial = {"access": "trial", "trial": {"state": "active", "ends_at": 1765818000}}
+    stale = {"access": "trial", "trial": {"state": "ended"}}
+    paid = {"access": "paid", "trial": {"state": "none"}}
+    for usage, open_ in ((PREVIEW, False), (ENDED, False), (stale, False), (trial, True), (paid, True)):
+        _preview_app(A, monkeypatch, _FakeFeed(full=_rows(3)), usage)
+        assert A._paid_access() is open_, usage
+        with A.app.app_context():
+            refused = A._paid_only_refusal()
+        assert (refused is None) is open_
+        if refused is not None:
+            assert refused[1] == 402 and refused[0].get_json()["reason"] == "paid_only"
 
 
 def test_google_sign_in_carries_the_hashed_device_on_the_url(A, monkeypatch):

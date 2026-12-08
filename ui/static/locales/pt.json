@@ -90,6 +90,7 @@
   "prep.tile1Name": "Entrevista gravada",
   "prep.tile2Status": "Só a Rodada 2",
   "prep.tile2D": "Vinte minutos com um entrevistador ao vivo.",
+  "prep.tile2DTrial": "Cinco minutos com um entrevistador ao vivo, grátis no seu teste.",
   "prep.tile2Name": "Entrevista ao vivo",
   "prep.needRole": "Digite a vaga para a qual você vai ser entrevistado.",
   "prep.needJd": "Cole a descrição da vaga para montarmos a entrevista.",
@@ -1153,7 +1154,6 @@
   "r2.statRange": "{a} a {b}",
   "r2.statQuestions": "perguntas, com acompanhamento",
   "r2.statReport": "relatório com nota",
-  "r2.notice1": "A chamada acontece ao vivo pelo nosso parceiro de vídeo, Tavus.",
   "r2.notice2": "Não guardamos o seu vídeo. O seu relatório fica neste computador.",
   "r2.planLine": "As entrevistas ao vivo fazem parte de todos os planos.",
   "r2.usedUp": "Você usou as entrevistas ao vivo deste período. Elas voltam quando o seu plano renovar.",
@@ -2611,5 +2611,10 @@
   "trial.nLeft": "restam {n} currículos",
   "trial.endsOn": "termina em {date}",
   "trial.on": "Teste grátis",
-  "trial.line": "Teste grátis: {rest}"
+  "trial.line": "Teste grátis: {rest}",
+  "trial.chatUsed": "O chat acabou neste teste. Seus currículos continuam funcionando, e um plano mantém o chat.",
+  "r2.trialLine": "Teste grátis: uma entrevista de 5 minutos",
+  "r2.trialUsed": "Você já usou sua entrevista de teste. As entrevistas completas vêm com um plano.",
+  "r2.tileTrialUsed": "Entrevista de teste usada",
+  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano."
 }

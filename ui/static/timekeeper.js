@@ -9,6 +9,10 @@
 //
 // Pure: everything outside (sending notes, ending the call, the clock, timers) is passed in, so
 // tests/timekeeper.test.mjs drives it with a simulated clock.
+//
+// The free trial's interview (2026-12-08) runs on the same keeper with its own marks: no
+// `candidate_questions` mark (that turn never comes), a `close_at` before `total`, and the trial
+// goodbye in `goodbye`.
 (function (root) {
   function create(t, io) {
     // awaitingAnswer: the interviewer has just spoken (usually a question) and the candidate has
@@ -31,8 +35,9 @@
     const atNextPause = (fn, wait, patient) => {
       const thinking = patient && tk.awaitingAnswer;
       // The interviewer is mid-sentence: a note now makes it cut itself off and restart ("That"
-      // then the close, 2026-10-10). Wait for it to finish; its stopped_speaking runs this.
-      if (tk.palTalking) { tk.afterPal = fn; return; }
+      // then the close, 2026-10-10). Wait for it to finish; its stopped_speaking runs this. A
+      // patient request asks again then, so a question it just asked gets its answer first.
+      if (tk.palTalking) { tk.afterPal = patient ? () => atNextPause(fn, wait, patient) : fn; return; }
       if (!tk.userTalking && !thinking) { tk.waitingPause = null; fn(); return; }
       const until = io.now() + (tk.userTalking ? wait : thinkGrace) * 1000;
       tk.waitingPause = { fn, thinking: !tk.userTalking,
@@ -88,12 +93,17 @@
         tk.candQ = true;
         atNextPause(() => io.say("Time is nearly up. Thank them for the answer and ask whether they have one question for you."), t.pause_wait, true);
       }
-      if (!tk.closing && now >= t.total) {
+      // The close. `close_at` (the trial interview, 2026-12-08: 4:30 of 5:00) asks for it before
+      // the end, with the exact goodbye in `goodbye`; `close_patient` hears an answer under way out
+      // first (up to answer_grace), so the goodbye never cuts the person off.
+      if (!tk.closing && now >= (t.close_at || t.total)) {
         tk.closing = true;
         atNextPause(() => {
           tk.closeSentAt = io.now();
-          io.say("The time is up. Close the interview now: thank the candidate warmly, tell them their feedback report is ready, and say goodbye.");
-        }, t.close_wait);
+          io.say(t.goodbye
+            ? `The time is up. Close the interview now: say exactly these words, then stop: "${t.goodbye}"`
+            : "The time is up. Close the interview now: thank the candidate warmly, tell them their feedback report is ready, and say goodbye.");
+        }, t.close_wait, !!t.close_patient);
       }
       // Backstop only. Normally the call ends just after the goodbye (above). Never sooner than
       // 20 seconds after the close was asked for, so the goodbye itself is never cut.

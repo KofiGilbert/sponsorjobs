@@ -70,14 +70,18 @@
     const li = document.createElement("li");
     li.className = "oc-msg is-" + (m.role === "user" ? "user" : m.role === "working" ? "working" : "agent");
     li.dataset.k = m.k;
-    const t = document.createElement("div");
-    t.className = "oc-text";
-    if (m.role === "working") {
-      const sp = document.createElement("span"); sp.className = "oc-spin"; sp.setAttribute("aria-hidden", "true");
-      t.appendChild(sp);
-      t.appendChild(document.createTextNode(m.text || L("thinking", "Thinking...")));
-    } else t.textContent = m.text || "";
-    li.appendChild(t);
+    // A message of buttons only (the chat's suggestions) has no words: no text bubble, or it
+    // draws as an empty pill above the buttons.
+    if (m.role === "working" || (m.text || "").trim()) {
+      const t = document.createElement("div");
+      t.className = "oc-text";
+      if (m.role === "working") {
+        const sp = document.createElement("span"); sp.className = "oc-spin"; sp.setAttribute("aria-hidden", "true");
+        t.appendChild(sp);
+        t.appendChild(document.createTextNode(m.text || L("thinking", "Thinking...")));
+      } else t.textContent = m.text;
+      li.appendChild(t);
+    }
     if (Array.isArray(m.btns) && m.btns.length) {
       const row = document.createElement("div");
       row.className = "oc-btns" + (m.btns.length > 4 ? " is-many" : "");

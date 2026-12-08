@@ -683,15 +683,19 @@ def _in_preview() -> bool:
 
 
 def _paid_access() -> bool:
-    """May this account use the paid-only parts (Maud's chat, Autofill, the apply agent)? True when
-    the broker says "paid", and when it does not say at all (an older broker: as before)."""
+    """May this account use Maud's chat and Autofill? True on a plan, during an active trial (the
+    owner, 2026-12-08: the whole app in the trial, with caps the broker keeps), and when the broker
+    does not say at all (an older broker: as before). False only in the preview: no trial running
+    and no plan. The apply agent's own calls are tagged "agent" and the broker refuses those."""
     acc = _access_state()
-    return acc is None or acc["access"] == "paid"
+    if acc is None or acc["access"] == "paid":
+        return True
+    return acc["access"] == "trial" and (acc.get("trial") or {}).get("state") != "ended"
 
 
 def _paid_only_refusal():
-    """The answer a paid-only route gives an account on the trial or the preview (402 paid_only,
-    which the page turns into the small plan prompt), or None when it may go on."""
+    """The answer a paid-only route gives an account in the preview (402 paid_only, which the page
+    turns into the small plan prompt), or None when it may go on."""
     if _paid_access():
         return None
     from llm.broker_client import PAID_ONLY_TEXT
@@ -711,9 +715,10 @@ def _llm_for(purpose: str):
 
 
 def _is_plan_refusal(exc: Exception) -> bool:
-    """A broker refusal the plan prompt answers (not an outage): no trial yet, trial over, or a
-    paid-only part on the trial."""
-    return getattr(exc, "reason", "") in ("trial_not_started", "trial_ended", "paid_only")
+    """A broker refusal the plan prompt answers (not an outage): no trial yet, trial over, a
+    paid-only part, or the trial's chat used up (Maud says so in her chat)."""
+    return getattr(exc, "reason", "") in ("trial_not_started", "trial_ended", "paid_only",
+                                          "trial_chat_used")
 
 
 def _jobs_preview_view():
@@ -1963,6 +1968,7 @@ _FAILURE_TEXT = {
     "trial_not_started": "your free trial has not started yet. Open SponsorJobs and confirm your email to start it.",
     "trial_ended": "your free trial has ended. Open SponsorJobs to see the plans.",
     "paid_only": "this comes with a plan. Open SponsorJobs to see the plans.",
+    "trial_chat_used": "chat with Maud is used up for this trial. A plan keeps it going.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
     "ai_company": ("SponsorJobs' AI is temporarily unavailable. Your plan and packages are not "
@@ -1994,7 +2000,7 @@ def _guard(fn):
                 body["limit"] = exc.limit             # "ai": the month's AI, not the resumes
             # 402: a plan is needed (the free trial); 503: SponsorJobs is temporarily unable to
             # work, which is not the caller's fault.
-            if reason in ("trial_not_started", "trial_ended", "paid_only"):
+            if reason in ("trial_not_started", "trial_ended", "paid_only", "trial_chat_used"):
                 return jsonify(body), 402
             return jsonify(body), (503 if reason else 400)
     wrapper.__name__ = fn.__name__
@@ -13899,6 +13905,27 @@ def _cvi_timing() -> dict:
                                                               "think_grace": 10, "answer_grace": 30}[name])
     out["minutes"] = max(1, round(out["total"] / 60))
     return out
+
+
+# The free trial's ONE live interview (the owner, 2026-12-08): 5 minutes, an intro and about 2
+# questions, no candidate-questions segment. The last main question is called at 2:30 so it has
+# time to be answered; at 4:30 the interviewer closes with the trial goodbye, at the candidate's
+# next pause (patient: an answer under way is heard out, up to answer_grace). The broker stops the
+# call at 6:00 whatever happens; hard_end is this page's own backstop well before that.
+TRIAL_INTERVIEW_SECONDS = 300
+TRIAL_GOODBYE = ("That brings us to the end of your trial interview. Thank you for practising with "
+                 "me today. Full 20-minute interviews come with a SponsorJobs plan. Your feedback is "
+                 "ready for you now.")
+
+
+def _cvi_trial_timing() -> dict:
+    """The timekeeper's marks for the trial interview (seconds; see _cvi_timing for each name).
+    ``close_at`` is when the goodbye is asked for (``total`` stays the length the pill counts down);
+    there is no ``candidate_questions`` mark, so that turn never comes."""
+    return {"total": TRIAL_INTERVIEW_SECONDS, "close_at": 270, "answer_nudge": 90,
+            "answer_step_in": 120, "pause_wait": 10, "last_question": 150, "close_wait": 40,
+            "close_patient": True, "hard_end": 325, "think_grace": 10, "answer_grace": 40,
+            "goodbye": TRIAL_GOODBYE, "minutes": TRIAL_INTERVIEW_SECONDS // 60, "trial": True}
 # The transcript lands a few seconds after a conversation ends; how long to wait between the
 # (at most three) fetch attempts. Tests set it to 0.
 _TRANSCRIPT_WAIT_S = 2.0
@@ -13962,19 +13989,28 @@ def _round2_status() -> dict:
     Otherwise unavailable with the reason: 'no_pass' (no active pass; `offer: "passes"`),
     'no_minutes' (an active pass whose interviews are used up; `offer: "packs"`, buyable while
     the pass lasts) or 'unreachable' (the broker can't be reached; try again). Also reports
-    `tier`, `pass_until` and whether extra interviews can be bought (`can_buy`, `packs`)."""
+    `tier`, `pass_until` and whether extra interviews can be bought (`can_buy`, `packs`).
+    The free trial (2026-12-08) has ONE 5-minute interview: while /me/usage reports
+    `trial_interview_seconds` > 0 and no paid interviews are available, it is available with
+    source 'trial' (`trial: true`, `minutes: 5`); once used, 'trial_used'."""
     # The cheap 2 s loopback health check first, so a down broker never stalls this status call
     # behind the longer account/usage timeouts.
     reachable = _broker_reachable()
     st, usage = _broker_get("/me/usage") if reachable else (0, None)
-    tier, secs, pass_until = None, 0, None
+    tier, secs, pass_until, trial_secs, trial_known, acc = None, 0, None, 0, False, None
     if st == 200 and isinstance(usage, dict):
         tier = str(usage.get("tier") or usage.get("plan") or "")
         pass_until = usage.get("pass_until")
+        acc = usage.get("access")
         try:
             secs = max(0, int(usage.get("avatar_seconds_left") or 0))
         except (TypeError, ValueError):
             secs = 0
+        # The free trial's one 5-minute interview (2026-12-08): 300 while unused in an active
+        # trial, else 0. A broker too old to say leaves the trial with no live interview, as before.
+        trial_known = "trial_interview_seconds" in usage
+        v = usage.get("trial_interview_seconds")
+        trial_secs = v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
     on_pass = tier in _PASS_TIERS
     packs = _round2_packs() if reachable and st == 200 and on_pass else []
     extra = {"can_buy": bool(packs), "packs": packs, "tier": tier or None,
@@ -13982,6 +14018,13 @@ def _round2_status() -> dict:
              "offer": "packs" if on_pass else ("passes" if st == 200 else None)}
     if secs >= ROUND2_INTERVIEW_SECONDS:
         return {"available": True, "reason": "ok", "source": "plan", "minutes_left": secs // 60, **extra}
+    if trial_secs > 0 and not on_pass:
+        return {"available": True, "reason": "ok", "source": "trial", "minutes_left": None,
+                "trial": True, "minutes": TRIAL_INTERVIEW_SECONDS // 60, **extra}
+    if not on_pass and trial_known and acc == "trial":
+        # an active trial whose one live interview is done: a plan brings the full ones
+        return {"available": False, "reason": "trial_used", "source": None, "minutes_left": None,
+                "trial": True, **extra}
     reason = "no_minutes" if on_pass else ("no_pass" if st == 200 else "unreachable")
     return {"available": False, "reason": reason, "source": None,
             "minutes_left": secs // 60 if on_pass else None, **extra}
@@ -14613,6 +14656,17 @@ _PAL_SYSTEM_PROMPT = (
     "If the candidate is silent for a few seconds after a question, "
     "say 'Take your time' once; if the silence goes on, rephrase the question in one short sentence."
 )
+# The trial interview's structure (2026-12-08), sent in place of the 20-minute one: 5 minutes, an
+# intro and about 2 questions, no time for the candidate's questions, and the goodbye a TIME NOTE
+# hands over at 4:30.
+_PAL_TRIAL_STRUCTURE = (
+    "THIS IS A 5-MINUTE TRIAL PRACTICE INTERVIEW. It replaces the structure above: "
+    "(1) introduce yourself in one sentence, say this is a 5-minute practice interview, and ask "
+    "the candidate to introduce themselves briefly; (2) ask about 2 main questions, ONE AT A TIME, "
+    "and at most ONE short follow-up in total; (3) there is no time for the candidate's questions, "
+    "so never ask whether they have a question for you; (4) close only when a TIME NOTE asks you "
+    "to, with the exact words it gives."
+)
 _PAL_GREETING = ("Hi, thanks for joining. I'll be interviewing you today. To start, could you tell "
                  "me a little about yourself and what drew you to this role?")
 
@@ -14635,22 +14689,35 @@ def _round2_plan(prep: dict, facts: list[dict] | None = None) -> list[dict]:
     return out
 
 
-def _round2_briefing(prep: dict, profile: dict, facts: list[dict] | None = None) -> str:
+def _round2_briefing(prep: dict, profile: dict, facts: list[dict] | None = None,
+                     trial: bool = False) -> str:
     """The per-interview briefing (Tavus `conversational_context`): interviewer persona for this
     company/role, the interview's length and structure, the JD and the person's résumé/profile, and the
-    questions to cover. Sent to Tavus to steer the interviewer; not stored by us."""
+    questions to cover. Sent to Tavus to steer the interviewer; not stored by us. ``trial``: the
+    free trial's 5-minute interview, an intro and about 2 questions, no candidate's questions."""
     role = (prep.get("role") or "the role").strip()
     company = (prep.get("company") or "").strip()
     jd = str(prep.get("jd") or "").strip()
     who = f"the {role} role" + (f" at {company}" if company else "")
-    lines = [
-        f"You are the hiring manager for {who}, interviewing this candidate in a "
-        f"{_cvi_timing()['minutes']}-minute practice "
-        "interview. Introduce yourself as the hiring manager for this team.",
-        "Ask one question at a time, listen to the whole answer, probe with short follow-ups, and "
-        f"keep to: intro, {ROUND2_Q_MIN} to {ROUND2_Q_MAX} questions, the candidate's questions, close.",
-    ]
+    if trial:
+        lines = [
+            f"You are the hiring manager for {who}, interviewing this candidate in a "
+            f"{TRIAL_INTERVIEW_SECONDS // 60}-minute practice interview, a free trial. Introduce "
+            "yourself as the hiring manager for this team.",
+            "Ask one question at a time and listen to the whole answer. Keep to: intro, about 2 "
+            "questions, close. There is no segment for the candidate's questions.",
+        ]
+    else:
+        lines = [
+            f"You are the hiring manager for {who}, interviewing this candidate in a "
+            f"{_cvi_timing()['minutes']}-minute practice "
+            "interview. Introduce yourself as the hiring manager for this team.",
+            "Ask one question at a time, listen to the whole answer, probe with short follow-ups, and "
+            f"keep to: intro, {ROUND2_Q_MIN} to {ROUND2_Q_MAX} questions, the candidate's questions, close.",
+        ]
     plan = _round2_plan(prep, facts)
+    if trial:
+        plan = plan[:2]
     if plan:
         lines.append("QUESTIONS TO COVER (adapt the wording, ask in a natural order):")
         lines += [f"- {q['q']} (probes: {q['competency']})" for q in plan]
@@ -14701,16 +14768,26 @@ def interviews_cvi_start():
         return jsonify({"error": "round2_unavailable", **status}), 402
     profile = (_memory().load("default") or {}).get("profile") or {}
     facts = _verified_project_facts(prep)
-    briefing = _round2_briefing(prep, profile, facts)
+    # The free trial's one interview (2026-12-08): 5 minutes, its own briefing and timing.
+    trial = status.get("source") == "trial"
+    briefing = _round2_briefing(prep, profile, facts, trial=trial)
     role = prep.get("role", "")
-    source = "plan"
+    source = "trial" if trial else "plan"
+    system = f"{_PAL_SYSTEM_PROMPT}\n\n{_PAL_TRIAL_STRUCTURE}" if trial else _PAL_SYSTEM_PROMPT
     # The company account has no PAL of ours, so the interviewer's standing instructions ride in
     # the context with the briefing, and the opening line goes as the custom greeting.
     st, data = _broker_post("/avatar/session/start", {"context": {
-        "prompt": f"{_PAL_SYSTEM_PROMPT}\n\n{briefing}", "greeting": _PAL_GREETING}})
+        "prompt": f"{system}\n\n{briefing}", "greeting": _PAL_GREETING}})
     if st == 0:
         return jsonify({"error": "service_unavailable",
                         "message": "The interview service isn't reachable right now."}), 503
+    if st == 402 and (data or {}).get("reason") == "trial_interview_used":
+        # The trial's one live interview is done (a second start, or a stale status): the page
+        # shows the plan prompt saying so.
+        return jsonify({"error": "round2_unavailable", "reason": "trial_interview_used",
+                        "source": None, "trial": True, "can_buy": False, "packs": [],
+                        "offer": "passes",
+                        "message": (data or {}).get("error") or "Your trial interview is used."}), 402
     if st == 402:
         on_pass = (data or {}).get("reason") == "no_interviews" or status.get("tier") in _PASS_TIERS
         return jsonify({"error": "round2_unavailable", "reason": "no_minutes" if on_pass else "no_pass",
@@ -14720,16 +14797,22 @@ def interviews_cvi_start():
     if st != 200 or not data or not data.get("session_url"):
         return jsonify({"error": "service_error", "message": "Couldn't start the live interview."}), 502
     join_url, conversation_id = data["session_url"], str(data.get("provider_session_id") or "")
+    if data.get("trial") and not trial:
+        # the broker ran it as the trial's interview after all (the status was a moment old): the
+        # call is 5 minutes, so the timekeeper must close it in 5 (the briefing already went)
+        trial, source = True, "trial"
+    max_minutes = TRIAL_INTERVIEW_SECONDS // 60 if trial else ROUND2_MAX_MINUTES
     iv = {"id": uuid.uuid4().hex[:12], "prep_id": prep.get("id"), "screen_id": screen_id or None,
           "skipped_screen": not screen_id, "role": role, "company": prep.get("company", ""),
           "source": source, "conversation_id": conversation_id,
-          "started": int(time.time()), "max_minutes": ROUND2_MAX_MINUTES,
+          "started": int(time.time()), "max_minutes": max_minutes,
           "plan": _round2_plan(prep, facts), "report": None, "transcript": []}
     interviews = _load_interviews()
     interviews.append(iv)
     _save_interviews(interviews)
     return jsonify({"interview_id": iv["id"], "join_url": join_url, "conversation_id": conversation_id,
-                    "max_minutes": ROUND2_MAX_MINUTES, "source": source, "timing": _cvi_timing(),
+                    "max_minutes": max_minutes, "source": source,
+                    "timing": _cvi_trial_timing() if trial else _cvi_timing(), "trial": trial,
                     "role": role, "company": iv["company"], "disclaimer": SIMULATION_DISCLAIMER})
 
 
@@ -14887,7 +14970,7 @@ def interviews_cvi_end():
     from backend.tavus_client import parse_transcript_text
     turns: list = []
     cid = iv.get("conversation_id") or ""
-    if iv.get("source") == "plan" and cid:
+    if iv.get("source") in ("plan", "trial") and cid:
         # Plan path: the company key lives on the broker, which ends the conversation and hands
         # the transcript straight back (it keeps nothing). It can lag the end by a few seconds.
         for attempt in range(3):
@@ -14924,7 +15007,8 @@ def interviews_cvi_end():
         ends = [float(t.get("seconds_from_start") or 0) + float(t.get("duration") or 0)
                 for t in turns if t.get("seconds_from_start") is not None]
         duration_s = int(max(ends)) if ends else max(0, now - int(iv.get("started") or now))
-    duration_s = min(duration_s, ROUND2_MAX_MINUTES * 60)
+    # (a trial interview is 5 minutes, and the broker stops it at 6)
+    duration_s = min(duration_s, (6 if iv.get("source") == "trial" else ROUND2_MAX_MINUTES) * 60)
     profile = (_memory().load("default") or {}).get("profile") or {}
     report = _score_live_dialogue(iv, turns, profile, duration_s)
     iv["report"], iv["ended"] = report, now

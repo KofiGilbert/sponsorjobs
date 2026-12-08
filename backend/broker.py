@@ -24,6 +24,7 @@ import os
 from flask import Flask, jsonify, redirect, request
 
 from backend.broker_tools import BadRequest, tool_args
+from backend.dev_trial import DEV_TRANSCRIPT, DevTrial
 from backend.metering import InMemoryStore, Meter, QuotaExceeded
 from backend.providers import FakeProvider
 
@@ -93,22 +94,32 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
     def _free(user: str) -> bool:
         return not meter.plan_for(user).is_pass
 
+    # DEV ONLY (backend/dev_trial.py): the free trial's contract, off until POST /dev/trial.
+    dev_trial = DevTrial()
+
     @app.route("/avatar/session/start", methods=["POST"])
     def avatar_start():
         user = identify(request)
         if not user:
             return jsonify(error="no user"), 401
         period = period_fn()
-        try:
-            meter.require_avatar(user, period)
-        except QuotaExceeded as exc:
-            return jsonify(error=str(exc), reason=exc.reason,
-                           remaining=meter.avatar_seconds_left(user, period)), 402
+        trial_extra = {}
+        if dev_billing and not meter.can_start_avatar(user, period):
+            t = dev_trial.avatar_start(not _free(user), meter.tier_for(user))
+            if t and t[0] == "refuse":
+                return jsonify(**t[1]), 402
+            trial_extra = t[1] if t else {}
+        if not trial_extra:
+            try:
+                meter.require_avatar(user, period)
+            except QuotaExceeded as exc:
+                return jsonify(error=str(exc), reason=exc.reason,
+                               remaining=meter.avatar_seconds_left(user, period)), 402
         try:
             session = provider.start_avatar_session(user, _body().get("context"))
         except Exception:   # provider/network failure: fail clean, never leak the exception detail
             return jsonify(error="the interview service is unavailable"), 502
-        return jsonify(remaining=meter.avatar_seconds_left(user, period), **session)
+        return jsonify(**{"remaining": meter.avatar_seconds_left(user, period), **trial_extra, **session})
 
     @app.route("/avatar/heartbeat", methods=["POST"])
     def avatar_heartbeat():
@@ -121,6 +132,10 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
             seconds = max(0, int(_body().get("seconds", 0)))   # never negative; bad input is a 400, not a 500
         except (TypeError, ValueError):
             return jsonify(error="bad seconds"), 400
+        if dev_billing and _free(user):
+            t = dev_trial.heartbeat(seconds)       # DEV: the trial call's own meter
+            if t is not None:
+                return jsonify(**t)
         r = meter.consume_avatar(user, period_fn(), seconds)
         return jsonify(remaining=r["remaining"], stop=r["remaining"] <= 0)
 
@@ -149,6 +164,11 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
             est_chars += sum(len(str(m.get("content", ""))) for m in messages if isinstance(m, dict))
         # Estimate input tokens up front so a single oversized prompt can't blow past a capped plan
         # on the company key (the plain check only sees usage AFTER the spend). ~1 token / 4 chars.
+        if dev_billing:
+            refused = dev_trial.llm_refusal(str(body.get("purpose") or ""), not _free(user),
+                                            meter.tier_for(user))
+            if refused:
+                return jsonify(**refused), 402
         try:
             meter.require_llm(user, period, est_tokens=max(1, est_chars // 4))
         except QuotaExceeded as exc:
@@ -221,7 +241,32 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
         if not user:
             return jsonify(error="no user"), 401
         st = meter.status(user, period_fn())
-        return jsonify(plan=st["tier"], **st)
+        extra = dev_trial.usage(not _free(user)) if dev_billing else {}
+        return jsonify(plan=st["tier"], **st, **extra)
+
+    # -- DEV trial (never in production: see dev_billing and backend/dev_trial.py) --------- #
+    @app.route("/dev/trial", methods=["GET", "POST"])
+    def dev_trial_route():
+        if not dev_billing:
+            return jsonify(error="not available"), 403
+        if request.method == "GET":
+            return jsonify(dev_trial.public())
+        try:
+            return jsonify(dev_trial.set(_body()))
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+
+    @app.route("/avatar/session/end", methods=["POST"])
+    def avatar_session_end():
+        """DEV ONLY: a fake session's dialogue, so a faked call is scored like a real one (the
+        Worker ends the real Tavus conversation and hands its transcript back)."""
+        if not dev_billing:
+            return jsonify(error="not available"), 404
+        if not identify(request):
+            return jsonify(error="no user"), 401
+        cid = str(_body().get("conversation_id") or "")
+        dev_trial.session_end()
+        return jsonify(transcript=DEV_TRANSCRIPT if cid.startswith("fake-sess-") else [])
 
     # -- DEV billing stubs (never in production: see dev_billing) -------------------------- #
     @app.route("/billing/plan", methods=["POST"])

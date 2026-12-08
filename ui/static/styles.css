@@ -4923,6 +4923,10 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .a2-stat-n { font-size: 12px; color: var(--muted); margin-top: 4px; }
 .a2-stat-n b { font-weight: 600; }
 .a2-why { font-size: 14px; line-height: 1.65; color: var(--ink-2); max-width: 82ch; margin: 24px 0 0; }
+/* After the free trial's 5-minute interview (2026-12-08): one quiet line and "See plans", right
+   under the score band. Nothing else. */
+.a2-plan { display: flex; align-items: center; gap: 14px; margin: 14px 0 0; }
+.a2-plan p { margin: 0; font-size: 13px; color: var(--muted); }
 .a2-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 16px; margin-top: 22px; }
 @media (max-width: 900px) { .a2-two { grid-template-columns: 1fr; } }
 .a2-two .a2-card { padding: 22px 24px; }
@@ -6182,3 +6186,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .strat-lock[hidden] { display: none; }
 .plan-prompt .plan-prompt-mark { color: var(--ink-2); }
 .strat-rail.is-preview .strat-empty { display: none; }
+
+/* Maud's chat after the trial's share of chat is spent (2026-12-08): "See plans" under her line. */
+.msg-bubble .chat-plans { display: table; margin-top: 10px; }

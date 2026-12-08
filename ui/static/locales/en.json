@@ -90,6 +90,7 @@
   "prep.tile1Name": "Recorded interview",
   "prep.tile2Status": "Round 2 only",
   "prep.tile2D": "Twenty minutes with a live interviewer.",
+  "prep.tile2DTrial": "Five minutes with a live interviewer, free in your trial.",
   "prep.tile2Name": "Live interview",
   "prep.needRole": "Type the role you're interviewing for.",
   "prep.needJd": "Paste the job description so we can build the interview.",
@@ -1153,7 +1154,6 @@
   "r2.statRange": "{a} to {b}",
   "r2.statQuestions": "questions, with follow-ups",
   "r2.statReport": "scored report",
-  "r2.notice1": "The call runs live through our video partner, Tavus.",
   "r2.notice2": "We don't keep your video. Your report stays on this computer.",
   "r2.planLine": "Live interviews are part of every plan.",
   "r2.usedUp": "You've used this period's live interviews. They refill when your plan renews.",
@@ -2611,5 +2611,10 @@
   "trial.nLeft": "{n} resumes left",
   "trial.endsOn": "ends {date}",
   "trial.on": "Free trial",
-  "trial.line": "Free trial: {rest}"
+  "trial.line": "Free trial: {rest}",
+  "trial.chatUsed": "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.",
+  "r2.trialLine": "Free trial: one 5-minute interview",
+  "r2.trialUsed": "You've used your trial interview. Full interviews come with a plan.",
+  "r2.tileTrialUsed": "Trial interview used",
+  "rep.trialPlan": "Full 20-minute practice interviews come with a plan."
 }
