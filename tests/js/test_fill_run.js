@@ -83,7 +83,34 @@ const never = () => new Promise(() => {});              // a frame call that nev
     try { await g.run(async () => { throw new Error("boom"); }); } catch (e) { threw = /boom/.test(e.message); }
     assert(threw && !g.active(), "an error is the caller's, the guard is free");
   }
+  // 10. (2026-12-08, Microsoft Careers) a field the walk cannot get past ends the run as stuck,
+  // naming the field, even while lines keep coming (talking is not progress)
+  {
+    const cuts = [];
+    const g = R.createRunGuard({ idleMs: 100000, stuckMs: 60, pollMs: 10, onCut: (why, r) => cuts.push(why + ":" + (r.field && r.field.ref)) });
+    const t0 = Date.now();
+    let going = true;
+    const v = await g.run(async () => { g.field({ name: "Where would you like to apply", ref: "r7", top: true }); while (going) { await sleep(10); g.beat(); } });
+    going = false;
+    assert(v.ok === false && v.reason === "stuck" && v.cut === "stuck" && v.field === "Where would you like to apply", "stuck, named: " + JSON.stringify(v));
+    assert(Date.now() - t0 < 1000, "soon");
+    assert(cuts.join() === "stuck:r7", "the caller gets the field to hand over: " + cuts.join());
+  }
+  // 11. fields that keep coming are progress; between fields (a page read again, the plan) and
+  // after the walk (the finish) there is no field in hand, so no stuck end
+  {
+    const g = R.createRunGuard({ idleMs: 100000, stuckMs: 60, pollMs: 10 });
+    const v = await g.run(async () => {
+      for (let i = 0; i < 8; i++) { g.field({ name: "f" + i, ref: "r" + i }); await sleep(30); }
+      g.field(null); await sleep(150);                  // round 2's read and plan
+      assert(g.current() === null, "no field in hand between rounds");
+      g.field({ name: "late", ref: "rl" }); await sleep(20); g.walkDone(); await sleep(150);   // the finish
+      return { ok: true };
+    });
+    assert(v && v.ok === true, "a walk that moves is never stuck: " + JSON.stringify(v));
+  }
   // 9. the end lines: plain, the page is the person's
+  assert(/stuck on \u201cLocation\u201d.*Done/.test(R.cutLine("stuck", "Location")) && /Done/.test(R.cutLine("stuck")), R.cutLine("stuck", "Location"));
   assert(/^Stopped\. The page is yours/.test(R.cutLine("stopped")), R.cutLine("stopped"));
   assert(/stopped answering/.test(R.cutLine("stalled")) && /yours/.test(R.cutLine("too-long")), R.cutLine("stalled"));
   console.log("ok");

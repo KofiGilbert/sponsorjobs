@@ -1390,6 +1390,9 @@
       // (2026-12-07) the run was cut: the person's Stop, or the page stopped answering
       if (why === "stopped") return T("fill.stopped", "Stopped. The page is yours from here.");
       if (why === "stalled" && r.cut) return T("fill.stalledRun", "The page stopped answering, so I stopped. The page is yours from here.");
+      // (2026-12-08, Microsoft Careers) a field she could not get past: named, the pointer on it
+      if (why === "stuck") return r.field ? T("fill.stuckOn", "I got stuck on \u201c{f}\u201d. Please fill it here, then press Done.").replace("{f}", r.field)
+                                          : T("fill.stuck", "I got stuck here. Please carry on from here, then press Done.");
       if (why === "email-step") return (r.email_step && r.email_step.message) || "";
       if (why === "declined") return T("fill.countryNo", "Not filled. You chose not to apply to this one.");
       if (why === "already-applied") return T("fill.skippedApplied", "Not filled: you already applied to this job");
@@ -1542,9 +1545,19 @@
   // (2026-12-07, Google Careers: "Checking your answers" for 8 hours, no Stop) the run's Stop shows
   // for the WHOLE fill (the walk, a page filled after Next, the finish), on the bar and the Orb's
   // bubble: it ends whatever is filling the page at once (main.js assist:stop), the page is theirs
-  function fillStopNow() {
+  async function fillStopNow() {
     const sh = window.tailorShell || {};
-    try { if (sh.fillStop) sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
+    let r = null;
+    try { if (sh.fillStop) r = await sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
+    if (r && r.tracked) return;          // the run's own end says "Stopped" (guideSay)
+    // (2026-12-08, Microsoft Careers: Stop did nothing, the bubble stayed on "Reading the page")
+    // nothing tracked in the shell: the bar and the bubble still stop at once, and a late answer
+    // from whatever was running is stale
+    FILL_RUN++; TRAIL_CLOSED = true; AGENT_LIVE = false;
+    if (WATCH_FILL) { WATCH_FILL = false; clearTimeout(WATCH_FILL_T); }
+    if (FILL_TRAIL) FILL_TRAIL.reset();
+    if (typeof window.orbFillStop === "function") window.orbFillStop();
+    try { say({ line: T("fill.stopped", "Stopped. The page is yours from here.") }); } catch { /* the bar is optional */ }
   }
   function fillStopActions() {
     const sh = window.tailorShell || {};
@@ -1895,6 +1908,12 @@
     if (r && (r.stale || r.reason === "superseded" || r.reason === "page-gone")) return;    // an earlier run's late answer, or a page that went
     TRAIL_CLOSED = true; AGENT_LIVE = false;
     if (!r || r.reason === "email-step") return;      // the email-first step said its own line
+    // stuck on a field: it is the person's, and Done carries on with the rest of the page
+    if (r.reason === "stuck") {
+      say({ line: applyMessage(r), actions: [{ label: T("fill.stuckDone", "Done"), primary: true,
+            fn: () => { say(null); document.getElementById("bbFillHere")?.click(); } }] });
+      return;
+    }
     if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r) }, r.reason === "stopped" ? {} : { tone: "wall" })); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details

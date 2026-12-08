@@ -401,6 +401,8 @@ async function walkRun(deps) {
         }
       }
       const name = w.label || "this field";
+      // (2026-12-08) a field reached is progress; a run stuck on one names it (fill_run.js)
+      if (deps.field) { try { deps.field(name, ref, !!c.top); } catch (e) { /* never in the walk's way */ } }
       const pt = c.top ? (label) => js(`window.TailorAutofill.pointAt(${q(ref)}, ${q(label)})`, 3000)
                        : async (label) => {
                          const r = await cjs(`window.TailorAutofill.refRect(${q(ref)})`, 2000);
@@ -717,6 +719,8 @@ async function walkRun(deps) {
       const spent = Date.now() - t0;
       if (spent < t.min) await wait(t.min - spent);
     }
+    // between rounds (the page read again, the plan) no field is in hand
+    if (deps.field) { try { deps.field(null); } catch (e) { /* never in the walk's way */ } }
   }
   // a window the last field opened (the resume going in): the caller deals with it
   { const m = await modalNow(); if (m) return stopFor(m); }

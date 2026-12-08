@@ -1725,18 +1725,31 @@ let _walkRun = 0;
 let _fillCutAt = 0;
 const fillRun = fillRunMod.createRunGuard({
   busy: () => typeof agent !== "undefined" && agent.busy(),
-  onCut: (why) => cutFill(why),
+  onCut: (why, r) => cutFill(why, r),
 });
-function cutFill(why) {
+function cutFill(why, r) {
   if (why === "superseded") return;                   // the new run carries on with the page
   _fillCutAt = Date.now();
   _walkRun++;                                          // a walk's calls are dropped from now on
   _fillPhase = "";
-  console.log("[fill] the run ends here: " + (why === "stopped" ? "the person pressed Stop" : "no sign of life (" + why + ")"));
+  console.log("[fill] the run ends here: " + (why === "stopped" ? "the person pressed Stop" : why === "stuck" ? "a field took too long" : "no sign of life (" + why + ")"));
   try { if (typeof agent !== "undefined" && agent.busy()) agent.stop(why === "stopped" ? "person" : "stalled"); } catch (e) { /* not running */ }
   // the person is taking over: a page they reach next is not filled behind their back
   if (why === "stopped") disarmPageWatch();
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
+  // (2026-12-08, Microsoft Careers) stuck on a field: that field is the person's now. It is
+  // outlined and pointed at by name (the bar says it, with Done), and the next Autofill on this
+  // page leaves it to them (never refilled over their pick)
+  const f = why === "stuck" && r && r.field && r.field.ref ? r.field : null;
+  if (f) {
+    console.log("[fill] stuck on \u201c" + String(f.name || "").slice(0, 40) + "\u201d: handed to the person");
+    if (f.pkey) { const d = _walkAsked.get(f.pkey); if (d) d.add(f.ref); }
+    if (wc && f.top) {
+      const ref = JSON.stringify(f.ref), lab = JSON.stringify("Needs you: " + String(f.name || "this field"));
+      fillKeys.capped(wc.executeJavaScript(`(() => { const T = window.TailorAutofill; if (!T) return false; try { T.markNeeds(${ref}, "", "", false); } catch (e) {} return T.pointAt(${ref}, ${lab}); })()`, true).catch(() => null), 3000);
+      return;
+    }
+  }
   if (wc) fillKeys.capped(wc.executeJavaScript("window.TailorPointer && window.TailorPointer.hide()", true).catch(() => null), 2000);
 }
 // a fill (any part of it) that started before the last cut: it says and does nothing more
@@ -1822,8 +1835,10 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
       const n = await cdpUploadFiles(wc, refs, pathOf, seen); return { n, seen };
     },
     say: (t) => { if (run === _walkRun) say(t); },
+    // a field reached: progress (fill_run.js), and the field a stuck run hands to the person
+    field: (name, ref, top) => { if (run === _walkRun) fillRun.field(ref ? { name: String(name || ""), ref, top: !!top, pkey } : null); },
   });
-  } finally { work.stop(); if (releaseDbg) releaseDbg(); }
+  } finally { if (run === _walkRun) fillRun.walkDone(); work.stop(); if (releaseDbg) releaseDbg(); }
 }
 
 // ---- (2026-11-26) The walk inside frames another origin serves (iCIMS and similar) -------------
@@ -2489,9 +2504,9 @@ async function dropResume(wc, filePath) {
   finally { release(); }
   if (!r || !r.ok) return false;
   await new Promise((res) => setTimeout(res, 1500));
-  const took = await wc.executeJavaScript(`window.TailorAutofill.dropTook(${JSON.stringify(zones[0].ref)}, ${JSON.stringify(path.basename(filePath))})`, true).catch(() => false);
-  if (took) armContactGuard(wc);
-  return !!took;
+  const took = await fillKeys.capped(wc.executeJavaScript(`window.TailorAutofill.dropTook(${JSON.stringify(zones[0].ref)}, ${JSON.stringify(path.basename(filePath))})`, true).catch(() => false), 5000);
+  if (took === true) armContactGuard(wc);
+  return took === true;
 }
 
 // ------------------------------------------------------------- multi-page forms
@@ -2552,6 +2567,10 @@ function armPageWatch(wc, recordId, page, sig) {
                timer: null, debounce: null, handlers: [] };
   const check = async (reason) => {
     if (st.busy || _pageWatch !== st || !pane || pane.webContents !== wc || wc.isDestroyed()) return;
+    // (2026-12-08, Microsoft Careers: the person's Autofill went silent and Stop did nothing) a watch
+    // armed on an earlier page never starts a fill while another fill runs (a list the walk opened
+    // looked like a new page): it superseded the person's run, which then had no Stop to answer
+    if (_fillBusy > 0 || fillRun.active()) return;
     if (Date.now() - st.active > PAGE_WATCH_IDLE_MS) { disarmPageWatch(); return; }
     st.busy = true;
     try {
@@ -2645,7 +2664,7 @@ function armPageWatch(wc, recordId, page, sig) {
           return { ended: ended || res };
         });
         if (out && out.cut) {
-          if (out.reason !== "superseded") sendProgress({ record_id: recordId || null, page: next, filled: 0, left: [], page_end: out, message: fillRunMod.cutLine(out.cut) });
+          if (out.reason !== "superseded") sendProgress({ record_id: recordId || null, page: next, filled: 0, left: [], page_end: out, message: fillRunMod.cutLine(out.cut, out.field) });
         } else if (out && out.ended) {
           const e2 = out.ended;
           // the person moved on (or submitted): nothing is said about the page that went
@@ -3010,8 +3029,10 @@ ipcMain.handle("assist:apply", async (_e, opts) => {
 // now (the walk, the finishing agent, a page the watch is filling) and the page is theirs
 ipcMain.handle("assist:stop", async () => {
   const was = fillRun.stop();
-  if (!was && agent.busy()) agent.stop("person");
-  return { ok: true, stopped: was };
+  // (2026-12-08, Microsoft Careers: Stop did nothing) nothing tracked is no reason to do nothing:
+  // a walk, the finishing agent, the watch and the pointer are all let go all the same
+  if (!was) cutFill("stopped");
+  return { ok: true, stopped: true, tracked: was };
 });
 // The last Autofill's options per application (its resume, its company, whether the agent may
 // finish): the pages the shell fills by itself after the person's Next finish the same way.
@@ -3082,13 +3103,16 @@ async function assistApply(opts) {
 
   const base = Object.assign({}, report && report.ok !== false ? report : { filled: 0 },
                              { ok: true, resume_attached: attached });
-  const wall = (report && report.captcha) ? "captcha" : await wc.executeJavaScript(WALL_JS, true);
+  // every call on the page has an end (a page that never answers never holds the run)
+  let wall = (report && report.captcha) ? "captcha" : await fillKeys.capped(wc.executeJavaScript(WALL_JS, true).catch(() => null), 5000);
+  if (wall === fillKeys.TIMED_OUT) wall = null;
   if (wall) return { ...base, submitted: false, reason: wall };
 
   // Ask again with the page that is open NOW: a redirect to another host is judged on its own.
   const now = await applyDecision(startUrl, wc.getURL() || "");
   const mayClick = !!submit && now.click_submit === true;
-  const res = await wc.executeJavaScript(submitScript(mayClick), true);
+  let res = await fillKeys.capped(wc.executeJavaScript(submitScript(mayClick), true).catch(() => null), 8000);
+  if (res === fillKeys.TIMED_OUT) res = null;
   if (!mayClick || !res || !res.clicked) {
     return { ...base, submitted: false,
              reason: res && res.covered_by ? "submit-covered"
