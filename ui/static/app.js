@@ -3371,6 +3371,15 @@
         `<div class="jd-preview-note">This source shares only a preview of this posting. `
         + `${j.url && !FEED_PREVIEW ? `<a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the full description ↗</a>` : "Open the posting for the full description."}</div>`);
     }
+    // (2026-12-08) a preview account has read its share of descriptions: the job without one and
+    // one quiet line, never an error
+    if (data.jd_limited) {
+      const el = $("#fdJd");
+      const ended = SJTrial.trialState(previewAcct()) === "ended";
+      if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(ended
+        ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
+        : T("preview.jdLimited", "Start your free trial to read more job descriptions."))}</div>`);
+    }
     renderCompany(data.job);
     // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
     // figure from the posting body, so reflect it in the header instead of leaving "Salary TBD".
@@ -13327,6 +13336,12 @@
   };
   // The free plan's 3rd tailored resume of the month was just used (the engine says so once).
   window.__upgradeMoment = (kind) => {
+    // (2026-12-08) the free trial's last resume was just used: no "this month" about it
+    if (kind === "trial_resumes_used") {
+      toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
+            { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+      return;
+    }
     if (kind !== "free_resumes_used") return;
     toast(T("upg.freeResumesUsed", "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."),
           { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);

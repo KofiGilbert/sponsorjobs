@@ -455,3 +455,162 @@ def test_new_words_have_no_dashes_and_say_resume():
     for t in texts:
         assert not re.search("[–—]", t)
         assert not re.search(r"\bCVs?\b", t)
+
+
+# --------------------------------------------------------------------------- the broker's contract (PR #446)
+def test_trial_end_in_unix_seconds_reaches_the_page_as_iso():
+    import ui.app as A
+    ends = 1765818000                                          # 2025-12-15T17:00:00Z
+    got = A._access_from_usage({"access": "trial", "trial": {"state": "active", "ends_at": ends,
+                                                              "resumes_left": 2, "resumes_total": 3}})
+    assert got["trial"]["ends_at"] == "2025-12-15T17:00:00Z"
+    iso = A._access_from_usage({"access": "trial", "trial": {"state": "active",
+                                                             "ends_at": "2026-12-15T12:00:00Z"}})
+    assert iso["trial"]["ends_at"] == "2026-12-15T12:00:00Z"   # an ISO string still works
+    for bad in (None, True, -5, "", [1]):
+        assert A._access_from_usage({"access": "trial", "trial": {"state": "active",
+                                                                  "ends_at": bad}})["trial"]["ends_at"] is None
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_trial_line_shows_the_end_day_from_unix_seconds():
+    import ui.app as A
+    ends = 1765818000
+    st = A._access_from_usage({"access": "trial", "trial": {"state": "active", "ends_at": ends,
+                                                             "resumes_left": 2, "resumes_total": 3}})
+    line = _node(f"S.trialLine({json.dumps(st)}, {(ends - 5 * 86400) * 1000}, null, 'en-US')")
+    assert line == "Free trial: 2 resumes left, ends Dec 15"
+
+
+def test_paid_only_parts_send_their_purpose_to_the_broker(monkeypatch):
+    import llm.broker_client as bc
+    sent = []
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+        def read(self): return b'{"text": "ok"}'
+
+    def fake(req, timeout=None):
+        sent.append(json.loads(req.data.decode()))
+        return Resp()
+    monkeypatch.setattr(bc.urllib.request, "urlopen", fake)
+    llm = bc.BrokerLLM(auth_token="tok")
+    llm._post({"prompt": "p"})
+    assert "purpose" not in sent[-1]                           # tailoring: untagged
+    llm.purpose = "autofill"
+    llm._post({"prompt": "p"})
+    assert sent[-1]["purpose"] == "autofill"
+
+
+def test_the_app_tags_maud_autofill_and_the_agent():
+    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
+    assert src.count('_llm_for("orb")') >= 2                   # Maud's chat and its close summary
+    assert '_llm_for("autofill")' in src
+    assert src.count('_llm_for("agent")') >= 4                 # step, critic, letter, asks, run
+
+
+def test_a_paid_only_refusal_is_a_plan_prompt_not_an_outage(A, monkeypatch):
+    from llm.broker_client import BrokerUnavailable
+    monkeypatch.setattr(A, "_paid_access", lambda: True)       # the broker is the one to refuse
+
+    class _Refuses:
+        purpose = None
+
+        def __getattr__(self, name):
+            raise BrokerUnavailable("This comes with a plan.", "paid_only")
+    monkeypatch.setattr(A, "_make_llm", lambda: _Refuses())
+    import agent.home as H
+    monkeypatch.setattr(H, "parse_request",
+                        lambda llm, text: (_ for _ in ()).throw(BrokerUnavailable("x", "paid_only")))
+    with pytest.raises(BrokerUnavailable):
+        A._agent_parse("find me data jobs")
+    # the guard answers 402 with the reason, which the page turns into the plan prompt
+    app = A.app
+
+    @app.get("/api/_test_refusal")
+    @A._guard
+    def _r():
+        raise BrokerUnavailable("This comes with a plan.", "paid_only")
+    r = app.test_client().get("/api/_test_refusal")
+    assert r.status_code == 402 and r.get_json()["reason"] == "paid_only"
+
+
+def test_autofill_plan_and_maud_answer_402_paid_only_on_the_trial(A, monkeypatch):
+    trial = {"access": "trial", "trial": {"state": "active", "ends_at": 1765818000}}
+    c = _preview_app(A, monkeypatch, _FakeFeed(full=_rows(3)), trial)
+    r = c.post("/api/autoapply/plan", json={"url": "https://boards.greenhouse.io/x/jobs/1",
+                                            "fields": [{"ref": "a", "label": "Name"}]},
+               headers={"X-Tailor-Extension": "1"})
+    assert r.status_code == 402 and r.get_json()["reason"] == "paid_only"
+
+
+def test_google_sign_in_carries_the_hashed_device_on_the_url(A, monkeypatch):
+    import llm.device as dev
+    monkeypatch.setattr(dev, "_CACHED", "c" * 64)
+    with A.app.test_request_context("/", base_url="http://127.0.0.1:57010"):
+        url = A._google_start_url("app")
+    assert url.startswith(A.BROKER_URL + "/account/google/start?redirect=")
+    assert url.endswith("&device=" + "c" * 64)
+    from urllib.parse import parse_qs, urlsplit
+    q = parse_qs(urlsplit(url).query)
+    assert q["device"] == ["c" * 64] and "device" not in q["redirect"][0]
+
+
+def test_preview_rows_from_the_manifest_url_carry_their_descriptions(tmp_path):
+    from sourcing.feedclient import StaticFeed
+    seen = []
+    rows = [dict(r, jd_text=f"About role {i}") for i, r in enumerate(_rows(10))]
+
+    def fetch(url, headers):
+        seen.append(url)
+        if url.endswith("manifest.json"):
+            return 200, {}, json.dumps({"count": 254813, "preview": {"url": "preview/v2.json.gz",
+                                                                     "count": 10}}).encode()
+        if url.endswith("preview/v2.json.gz"):
+            return 200, {}, gzip.compress(json.dumps({"feed_version": 1, "generated_at": "x", "count": 10,
+                                                      "attribution": "a", "jobs": rows}).encode())
+        raise AssertionError(url)                             # no JD shard is fetched
+    sf = StaticFeed("https://b.example/v1/feed", tmp_path / "fc", fetch=fetch, token=lambda: "tok")
+    got, header = sf.preview_rows()
+    assert "https://b.example/v1/feed/preview/v2.json.gz" in seen
+    assert len(got) == 10 and "jd_text" not in got[0] and header["attribution"] == "a"
+    assert sf.jd(got[3]["source_id"]) == "About role 3"
+
+
+def test_a_429_preview_limit_shows_the_job_without_a_description(A, monkeypatch, tmp_path):
+    from sourcing.feedclient import StaticFeed
+
+    def fetch(url, headers):
+        if "/jd/" in url:
+            raise urllib.error.HTTPError(url, 429, "Too Many", {},
+                                         io.BytesIO(b'{"error":"preview_limit","reason":"preview_limit"}'))
+        raise AssertionError(url)
+    sf = StaticFeed("https://b.example/v1/feed", tmp_path / "fc", fetch=fetch, token=lambda: "tok")
+    sid = _rows(1)[0]["source_id"]
+    assert sf.jd_or_limit(sid) == (None, True)
+    sf.remember(_rows(1))
+    monkeypatch.setattr(A, "_static_feed", lambda: sf)
+    monkeypatch.setattr(A, "_feed_serving", lambda: True)
+    import sourcing.feedclient as FC
+    monkeypatch.setattr(FC, "fetch_board_jd", lambda job, fetch=None: (_ for _ in ()).throw(AssertionError("no board")))
+    r = A.app.test_client().get("/api/jobs/detail?source_id=" + sid)
+    d = r.get_json()
+    assert r.status_code == 200 and d["jd"] == "" and d["jd_limited"] is True and "error" not in d
+    assert "data.jd_limited" in APP_JS and "preview.jdLimited" in APP_JS
+
+
+def test_candidates_403_preview_only_does_not_pause_the_search(tmp_path):
+    from sourcing.remotesearch import RemoteSearch, SearchPreviewOnly
+    calls = []
+
+    def fetch(url, auth, timeout):
+        calls.append(url)
+        if "/candidates" in url:
+            return 403, b'{"error":"preview_only","reason":"preview_only"}'
+        return 200, json.dumps({"jobs": _rows(10), "next_cursor": None, "preview": True}).encode()
+    rs = RemoteSearch("https://b.example", tmp_path / "rs", token=lambda: "tok", fetch=fetch)
+    with pytest.raises(SearchPreviewOnly):
+        rs.candidates({}, ["Data Engineer"])
+    assert not rs.down()
+    assert len(rs.search({"q": "data"}, limit=10)["jobs"]) == 10

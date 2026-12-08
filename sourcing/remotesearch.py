@@ -61,6 +61,11 @@ class SearchUnavailable(RuntimeError):
     """The search API could not answer (offline, down, a bad reply): serve the slice instead."""
 
 
+class SearchPreviewOnly(SearchUnavailable):
+    """The route is closed to a preview account (403 preview_only). The callers fall back as for
+    any unavailable search; nothing is backed off."""
+
+
 class StaleCursor(RuntimeError):
     """409: the cursor belongs to an older index. Start the query again from page 1."""
 
@@ -78,7 +83,13 @@ def _http_get(url: str, headers: dict, timeout: float) -> tuple[int, bytes]:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return int(getattr(resp, "status", 200) or 200), resp.read()
     except urllib.error.HTTPError as exc:
-        return exc.code, b""
+        body = b""
+        if exc.code == 403:                         # its reason (preview_only) decides what follows
+            try:
+                body = exc.read() or b""
+            except Exception:                       # noqa: BLE001 - no body
+                body = b""
+        return exc.code, body
 
 
 def _int(v) -> int:
@@ -243,6 +254,10 @@ class RemoteSearch:
                 self._lru.clear()
                 self._starts.clear()
             raise StaleCursor("the search index changed")
+        if status == 403 and b"preview_only" in (body or b""):
+            # (2026-12-08) a preview account may not read this route (/v1/jobs/candidates): not
+            # an outage, so the search itself is not paused for it
+            raise SearchPreviewOnly("this account sees the job preview (403 preview_only)")
         if status == 503:                           # not loaded yet, or out of today's allowance
             self._failed(BUSY_FOR)
             raise SearchUnavailable("search is not available right now (503)")

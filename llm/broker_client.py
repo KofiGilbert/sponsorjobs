@@ -139,6 +139,9 @@ class BrokerLLM(AnthropicLLM):
         self.user = user or os.environ.get("TAILOR_BROKER_USER", "local")
         self.auth_token = auth_token   # bearer token -> the app's own account; else the dev header
         self.timeout = timeout
+        # What a paid-only part's calls are for ("orb", "chat", "autofill", "agent"); sent as
+        # ``purpose`` on /llm/complete so the broker refuses them (402 paid_only) unless paid.
+        self.purpose: str | None = None
 
     # -- the two low-level calls every specialised method funnels through -------------------- #
     def _complete(self, system: str, user: str, max_tokens: int = 1024,
@@ -223,6 +226,9 @@ class BrokerLLM(AnthropicLLM):
 
     def _send(self, payload: dict) -> dict:
         """POST /llm/complete and return the broker's whole JSON answer."""
+        purpose = getattr(self, "purpose", None)
+        if purpose and "purpose" not in payload:
+            payload = {**payload, "purpose": purpose}
         data = json.dumps(payload).encode()
         headers = {"Content-Type": "application/json", "User-Agent": BROKER_USER_AGENT,
                    **broker_device_headers()}

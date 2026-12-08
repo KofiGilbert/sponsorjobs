@@ -581,6 +581,22 @@ _ACCESS_CACHE: dict = {"at": 0.0, "val": None, "seen": None}
 _ACCESS_LOCK = threading.Lock()
 
 
+def _ends_at_iso(v) -> str | None:
+    """The trial's end as an ISO 8601 UTC string for the page. The broker sends UNIX seconds (an
+    int); an ISO string is still accepted as is."""
+    if isinstance(v, bool):
+        return None
+    if isinstance(v, (int, float)) and v > 0:
+        from datetime import datetime, timezone
+        try:
+            return datetime.fromtimestamp(float(v), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(v, str) and v.strip():
+        return v.strip()
+    return None
+
+
 def _access_from_usage(usage) -> dict | None:
     """{"access", "trial", "preview_size"} from a /me/usage answer, or None when the broker does
     not report access (an older broker: behave as before)."""
@@ -595,7 +611,7 @@ def _access_from_usage(usage) -> dict | None:
     def _n(v):
         return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else None
     why = t.get("ended_reason")
-    trial = {"state": state, "ends_at": t.get("ends_at") if isinstance(t.get("ends_at"), str) else None,
+    trial = {"state": state, "ends_at": _ends_at_iso(t.get("ends_at")),
              "resumes_left": _n(t.get("resumes_left")), "resumes_total": _n(t.get("resumes_total")),
              "ended_reason": why if why in ("time", "resumes", "email", "device") else None}
     size = usage.get("preview_size")
@@ -671,6 +687,33 @@ def _paid_access() -> bool:
     the broker says "paid", and when it does not say at all (an older broker: as before)."""
     acc = _access_state()
     return acc is None or acc["access"] == "paid"
+
+
+def _paid_only_refusal():
+    """The answer a paid-only route gives an account on the trial or the preview (402 paid_only,
+    which the page turns into the small plan prompt), or None when it may go on."""
+    if _paid_access():
+        return None
+    from llm.broker_client import PAID_ONLY_TEXT
+    return jsonify({"ok": False, "error": PAID_ONLY_TEXT, "reason": "paid_only"}), 402
+
+
+def _llm_for(purpose: str):
+    """The app's model for one paid-only part, tagged with what it is for ("orb", "chat",
+    "autofill", "agent"): the broker reads ``purpose`` and refuses it with 402 paid_only unless the
+    account is paid. Other parts call _make_llm() untagged."""
+    llm = _make_llm()
+    try:
+        llm.purpose = purpose
+    except Exception:              # noqa: BLE001 - a client that cannot take the tag runs as is
+        pass
+    return llm
+
+
+def _is_plan_refusal(exc: Exception) -> bool:
+    """A broker refusal the plan prompt answers (not an outage): no trial yet, trial over, or a
+    paid-only part on the trial."""
+    return getattr(exc, "reason", "") in ("trial_not_started", "trial_ended", "paid_only")
 
 
 def _jobs_preview_view():
@@ -1214,7 +1257,10 @@ def _count_package(llm):
         # The free plan's last tailored resume of the month was just used: the upgrade moment.
         if st == 200 and isinstance(data, dict) and data.get("tier") == "free" \
                 and data.get("packages_left") == 0:
-            _flag_upgrade_moment("free_resumes_used")
+            # On the free trial packages_left is the trial's resumes left: its last one, not a month's
+            acc = _ACCESS_CACHE.get("val") or {}
+            trial = data.get("access") == "trial" or acc.get("access") in ("trial", "preview")
+            _flag_upgrade_moment("trial_resumes_used" if trial else "free_resumes_used")
         return llm
     from llm.broker_client import TRIAL_ENDED_TEXT, TRIAL_START_TEXT
     why = str((data or {}).get("reason") or "")
@@ -1946,7 +1992,10 @@ def _guard(fn):
                 body["reason"] = reason
             if getattr(exc, "limit", ""):
                 body["limit"] = exc.limit             # "ai": the month's AI, not the resumes
-            # 503: SponsorJobs is temporarily unable to work, which is not the caller's fault.
+            # 402: a plan is needed (the free trial); 503: SponsorJobs is temporarily unable to
+            # work, which is not the caller's fault.
+            if reason in ("trial_not_started", "trial_ended", "paid_only"):
+                return jsonify(body), 402
             return jsonify(body), (503 if reason else 400)
     wrapper.__name__ = fn.__name__
     if getattr(fn, "_tailor_extension_route", False):   # keep _extension_only's mark visible
@@ -2238,6 +2287,10 @@ def autofill_finish_start():
     if _on_bundled_ai() and not (rid not in (None, "") and _finish_claimed(rid, period)):
         st, data = _broker_post("/apply/finish", {})
         d = data if isinstance(data, dict) else {}
+        if st == 402 and d.get("reason") in ("paid_only", "trial_not_started", "trial_ended"):
+            # the free trial: the agent's finish is paid only (finishes_left is 0 unless paid)
+            from llm.broker_client import PAID_ONLY_TEXT
+            return jsonify({"ok": False, "reason": "paid_only", "left": 0, "note": PAID_ONLY_TEXT})
         if st == 402:
             return jsonify({"ok": False, "reason": "used_up", "left": 0, "limit": d.get("finishes_limit"),
                             "resets": d.get("finishes_reset") or "",
@@ -14156,7 +14209,11 @@ def _google_start_url(via: str) -> str:
     from urllib.parse import quote
     callback = (f"{request.host_url.rstrip('/')}/account/google/done?via={via}"
                 f"&n={_new_signin_nonce()}")
-    return f"{BROKER_URL}/account/google/start?redirect={quote(callback, safe='')}"
+    # The browser cannot send X-SJ-Device, so the hashed device id rides on the URL (never raw).
+    from llm.device import device_id
+    dev = device_id()
+    tail = f"&device={dev}" if re.fullmatch(r"[0-9a-f]{64}", dev or "") else ""
+    return f"{BROKER_URL}/account/google/start?redirect={quote(callback, safe='')}{tail}"
 
 
 @app.get("/api/account/google/url")
@@ -16377,12 +16434,13 @@ def _feed_detail_response(job: dict):
     from sourcing.ats import salary_from_text
     from sourcing.filters import salary_insight
     jd = job.get("jd_text") or ""
+    limited = bool(job.pop("jd_limited", False))
     if not (job.get("salary") or "").strip():
         job["salary"] = salary_from_text(jd)
     return jsonify({"job": job, "jd": jd, "match": _job_match(jd, job.get("title", "")),
                     "terms": _jd_terms(jd),
                     "pay_insight": salary_insight(job, _static_feed().benchmarks()),
-                    "jd_preview": False})
+                    "jd_preview": False, **({"jd_limited": True} if limited else {})})
 
 
 def _feed_job_with_jd(sid: str) -> dict | None:
@@ -16396,7 +16454,14 @@ def _feed_job_with_jd(sid: str) -> dict | None:
     if row is None:
         return None
     job = dict(row)
-    jd = (sf.jd(sid) or "").strip()
+    jd, limited = sf.jd_or_limit(sid)
+    jd = (jd or "").strip()
+    if limited and not jd:
+        # A preview account has read its share of descriptions (429 preview_limit): the job shows
+        # without one and a quiet line, and the company's board is not asked behind its back.
+        job["jd_text"] = ""
+        job["jd_limited"] = True
+        return job
     if not jd:
         # The shard has no description, so the crawl never checked this row's JD for a
         # citizenship / clearance / no-sponsorship bar: check it now that we have it. A role that
@@ -16832,6 +16897,9 @@ def autoapply_plan():
     from autoapply import KnownContext, applicant_from_record, build_fill_plan, plan_known, resolve_plan
     from autoapply.fields import FormField
     from submit.policy import fill_permitted
+    refused = _paid_only_refusal()                    # Autofill is paid only (the free trial)
+    if refused:
+        return refused
     b = request.json or {}
     url = str(b.get("url") or "").strip()
     if not fill_permitted(url):
@@ -16896,7 +16964,7 @@ def autoapply_plan():
                     res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
         if res.rest:
             try:
-                llm = _make_llm()
+                llm = _llm_for("autofill")
             except Exception:                            # no model: what we know still fills
                 llm = None
             if llm is not None:
@@ -17765,7 +17833,7 @@ def _ask_reader():
     answers). autoapply/asks.py bounds the call; the broker client also gets one short try
     instead of two of 120 seconds, so a stalled read never holds the person's reply."""
     try:
-        llm = _make_llm()
+        llm = _llm_for("agent")
     except Exception:          # noqa: BLE001 - no model: the deterministic reading
         return None
     if isinstance(getattr(llm, "timeout", None), (int, float)):
@@ -20085,7 +20153,7 @@ def autoapply_agent_step():
     from applicant import redact as _R
     withheld = _brain_do(_R.sensitive_values) or []
     try:
-        llm = _make_llm()
+        llm = _llm_for("agent")
     except Exception as exc:                     # noqa: BLE001 - no key, no plan: say so, never "needs you"
         kind = brain.classify_error(exc) or _classify_outage(exc) or "no_key"
         return jsonify({"ok": False, "reason": "no-reply", "fatal": kind, "error": kind + ": " + str(exc)[:200],
@@ -20573,7 +20641,7 @@ def autoapply_agent_critic():
     filled = [str(x)[:200] for x in (b.get("filled") or [])[:120] if isinstance(x, str)]
     files = [str(x) for x in (b.get("files") or [])[:4] if x in ("resume", "cover_letter")]
     out = brain.critic({"view": view[:14000], "plan": b.get("plan") or [], "left": left, "filled": filled,
-                        "files": files}, _make_llm(), values=values, withheld=withheld)
+                        "files": files}, _llm_for("agent"), values=values, withheld=withheld)
     return jsonify(out)
 
 
@@ -20634,7 +20702,7 @@ def autoapply_agent_cover_letter():
             try:
                 from drafting import cover_letter as _cover_letter
                 from autoapply.brain import estimate_cost
-                llm = _make_llm()
+                llm = _llm_for("agent")
                 text = str(_cover_letter(jd, _saved_full_profile(), llm, role=rec.get("role") or "",
                                          company=rec.get("company") or "").get("cover_letter") or "").strip()
                 # (2026-11-26) what the letter cost, for the run's one cost figure
@@ -21399,7 +21467,7 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
         return {"error": err, "summary": summary, "passed": passed, "min_fit": min_fit,
                 "focus": focus_meta, "nothing": True}, 400
 
-    llm = _make_llm()   # real model; clear error if the key/connectivity is missing
+    llm = _llm_for("agent")   # real model; clear error if the key/connectivity is missing
     tex, tname = _load_template(None)
     # Tailor into a throwaway scratch profile, never the shared "default" row: each session
     # LOADS the pristine "default" (so every role tailors from the real base) but PERSISTS to
@@ -21915,12 +21983,14 @@ def _agent_parse(text: str) -> dict:
     offline). A tiny prompt on the app's usual backend; never counted as a package."""
     from agent.home import parse_request, parse_request_rules
     try:
-        llm = _make_llm()
+        llm = _llm_for("orb")         # Maud's chat: paid only (the free trial, 2026-12-08)
     except Exception:                 # noqa: BLE001 - no model: the rules still answer
         return parse_request_rules(text)
     try:
         return parse_request(llm, text)
-    except Exception:                 # noqa: BLE001
+    except Exception as exc:          # noqa: BLE001
+        if _is_plan_refusal(exc):     # the broker said "a plan": the page shows the plan prompt
+            raise
         return parse_request_rules(text)
 
 
@@ -22075,6 +22145,9 @@ def agent_ask():
         _orb_turn("assistant", out.get("text") or "")
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "orb_" + question}, "mode": "local", **out})
     if mode == "ai":
+        refused = _paid_only_refusal()    # Maud's chat is paid only (the free trial, 2026-12-08)
+        if refused:
+            return refused
         intent = _agent_parse(text)
         _orb_spend(now)
     else:
@@ -22587,7 +22660,7 @@ def orb_chat_close():
         if len([t for t in turns if t["role"] == "you"]) >= 1 and orb.chat_mode(now) == "ai":
             convo = "\n".join(f"{t['role']}: {t['text']}" for t in turns[-20:])
             try:
-                llm = _make_llm()
+                llm = _llm_for("orb")
                 narrate = getattr(llm, "narrate", None)
                 if callable(narrate):
                     topics = " ".join(str(narrate(_ORB_SUMMARY_SYSTEM, convo, max_tokens=80) or "").split())

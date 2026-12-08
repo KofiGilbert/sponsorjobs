@@ -138,6 +138,23 @@ def is_preview_refusal(body) -> bool:
                                        or data.get("error") == "preview_only")
 
 
+def _is_preview_limit(exc) -> bool:
+    """A 429 (raised, or its body) that is the broker's {"reason": "preview_limit"}."""
+    if isinstance(exc, (bytes, bytearray)):
+        body = bytes(exc)
+    else:
+        try:
+            body = exc.read() or b""
+        except Exception:                                 # noqa: BLE001 - no body: not ours
+            return False
+    try:
+        data = json.loads(body.decode("utf-8", "replace") or "{}")
+    except Exception:                                     # noqa: BLE001
+        return b"preview_limit" in body
+    return isinstance(data, dict) and (data.get("reason") == "preview_limit"
+                                       or data.get("error") == "preview_limit")
+
+
 def is_placeholder(url: str) -> bool:
     """True for the unbought-domain placeholder (`https://tailor.example/feed`): `.example` is an
     RFC 2606 reserved TLD that can never resolve, so treating it as "no feed configured" keeps a
@@ -233,6 +250,8 @@ class StaticFeed:
         # from /me/usage: the cached full list is kept on disk but never served (jobs() raises).
         self._preview_only = False
         self._preview: tuple[float, list, dict] | None = None   # (fetched_at, rows, header)
+        self._preview_href: str | None = None    # the manifest's "preview": {"url"} when it lists one
+        self._preview_jd: dict = {}              # source_id -> jd_text carried by the preview rows
         self._total: tuple[float, int | None] | None = None      # (fetched_at, manifest count)
         # The locked route (module docstring): `token() -> str | None` makes every request carry
         # the account's bearer token; `on_unauthorized() -> bool` repairs a token the broker
@@ -625,6 +644,9 @@ class StaticFeed:
                     man = loads_maybe_gz(body)
                     if isinstance(man, dict) and man.get("count") is not None:
                         n = int(man["count"])
+                    pv = man.get("preview") if isinstance(man, dict) else None
+                    if isinstance(pv, dict) and isinstance(pv.get("url"), str) and pv["url"].strip():
+                        self._preview_href = pv["url"].strip()
             except Exception:                             # noqa: BLE001 - the line falls back
                 n = None
         if n is None:
@@ -643,23 +665,48 @@ class StaticFeed:
             return self._preview[1], self._preview[2]
         rows: list[dict] = []
         header: dict = {}
+        jds: dict = {}
         if self.base_url:
+            if self._preview_href is None:
+                self.board_total()                        # reads the manifest's "preview" block
+            url = self._preview_url()
             try:
                 status, _, body = self._authed(lambda auth: self._fetch(
-                    f"{self.base_url}/{PREVIEW_FILE}", {"Accept": "application/json", **auth}))
+                    url, {"Accept": "application/json", **auth}))
                 if status == 200 and body:
                     data = loads_maybe_gz(body)
                     if isinstance(data, list):
                         data = {"jobs": data}
                     if isinstance(data, dict) and isinstance(data.get("jobs"), list):
-                        rows = [r for r in data["jobs"] if isinstance(r, dict) and r.get("source_id")]
+                        # {feed_version, generated_at, count, attribution, jobs}: each row carries
+                        # its jd_text, kept apart so the list stays light and jd() needs no shard
+                        for r in data["jobs"]:
+                            if not (isinstance(r, dict) and r.get("source_id")):
+                                continue
+                            r = dict(r)
+                            jd = r.pop("jd_text", None)
+                            if isinstance(jd, str) and jd.strip():
+                                jds[r["source_id"]] = jd
+                            rows.append(r)
                         header = {k: v for k, v in data.items() if k != "jobs"}
             except Exception:                             # noqa: BLE001 - nothing to show then
-                rows, header = [], {}
+                rows, header, jds = [], {}, {}
         if rows:
             self._preview = (now, rows, header)
+            self._preview_jd = jds
             self.remember(rows)
         return rows, header
+
+    def _preview_url(self) -> str:
+        """Where the open preview list is: the manifest's "preview" url (absolute, or relative to
+        the feed), else /v1/feed/preview.json.gz."""
+        href = self._preview_href
+        if href:
+            if href.startswith(("http://", "https://")):
+                return href
+            from urllib.parse import urljoin
+            return urljoin(self.base_url.rstrip("/") + "/", href)
+        return f"{self.base_url}/{PREVIEW_FILE}"
 
     def _download(self) -> bool:
         """One attempt: the parted download when the manifest lists parts, else the single file."""
@@ -1125,29 +1172,50 @@ class StaticFeed:
     def jd(self, source_id: str) -> str | None:
         """The JD text for one role from its shard (cached a day), or None when the shard lacks it
         or can't be fetched. Never raises."""
+        return self.jd_or_limit(source_id)[0]
+
+    def jd_or_limit(self, source_id: str) -> tuple[str | None, bool]:
+        """(the JD text or None, limited). ``limited`` is True when the broker refused the shard
+        with 429 preview_limit (a preview account has read its share of descriptions): the job is
+        shown without one and a quiet line, never an error. Never raises."""
+        jd = self._preview_jd.get(source_id)
+        if jd:
+            return jd, False
         shard = shard_for(source_id)
         path = self.cache_dir / JD_DIR / f"{shard}.json.gz"
         fresh = path.exists() and (self._clock() - path.stat().st_mtime) < JD_TTL
+        limited = False
         if not fresh and self.base_url:               # no feed configured: nowhere to fetch a shard from
             try:
                 status, _, body = self._authed(
                     lambda auth: self._fetch(f"{self.base_url}/{JD_DIR}/{shard}.json.gz", dict(auth)))
-                if status == 200:
+                if status == 429 and _is_preview_limit(body or b""):
+                    limited = True
+                elif status == 200:
                     data = loads_maybe_gz(body)
                     if isinstance(data, dict):
                         path.parent.mkdir(parents=True, exist_ok=True)
                         _atomic_write(path, body if body[:2] == b"\x1f\x8b"
                                       else gzip.compress(body, mtime=0))
                         os.utime(path, None)
-                        return data.get(source_id) or None
+                        return data.get(source_id) or None, False
+            except urllib.error.HTTPError as exc:
+                if exc.code == 429 and _is_preview_limit(exc):
+                    limited = True                        # quiet: a stale shard may still answer
+                else:
+                    traceback.print_exc()
+            except FeedPreviewOnly:                       # the account is on the preview: no shard
+                pass
             except Exception:                             # noqa: BLE001 - fall back to a stale shard
                 traceback.print_exc()
         if path.exists():
             try:
-                return (loads_maybe_gz(path.read_bytes()) or {}).get(source_id) or None
+                got = (loads_maybe_gz(path.read_bytes()) or {}).get(source_id) or None
             except Exception:                             # noqa: BLE001 - corrupt shard = no JD
-                return None
-        return None
+                got = None
+            if got:
+                return got, False
+        return None, limited
 
 
 def fetch_board_jd(job: dict, fetch=None) -> str:
