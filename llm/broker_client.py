@@ -91,8 +91,11 @@ AI_LIMIT_TEXT = "You've used the AI included in your plan for now. It refills wh
 TRIAL_START_TEXT = "Confirm your email to start your free trial: 3 tailored resumes or 7 days."
 TRIAL_ENDED_TEXT = "Your free trial has ended. A plan keeps you going."
 PAID_ONLY_TEXT = "This comes with a plan."
+# The trial keeps the AI its 3 resumes need: once its share for Maud's chat is spent the broker
+# refuses her chat with 402 "trial_chat_used". Maud says so in one line; the resumes still work.
+TRIAL_CHAT_USED_TEXT = "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going."
 # Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
-PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only")
+PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used")
 
 
 def broker_device_headers() -> dict:
@@ -304,6 +307,8 @@ class BrokerLLM(AnthropicLLM):
             return TRIAL_ENDED_TEXT, "trial_ended", None
         if exc.code in (402, 403) and why == "paid_only":
             return PAID_ONLY_TEXT, "paid_only", None
+        if exc.code == 402 and why == "trial_chat_used":
+            return TRIAL_CHAT_USED_TEXT, "trial_chat_used", None
         if exc.code == 402 and why == "token_cap":
             return AI_LIMIT_TEXT, "upgrade_required", None
         if exc.code == 402:   # out of plan allowance -> a paywall moment, not a hard error

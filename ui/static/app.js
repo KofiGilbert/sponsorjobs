@@ -131,18 +131,21 @@
   /* ---- The free trial (2026-12-08, the owner's pricing change). No monthly free plan: one trial
      (3 tailored resumes or 7 days), then a plan. The broker says what the account may do
      (/api/account/status: access preview | trial | paid, and the trial); no access at all (an older
-     broker) locks nothing. Maud's chat, Autofill, assisted apply and the apply agent are paid only,
-     the trial included; a click on one opens the small plan prompt (window.__planPrompt), never an
-     error. Maud's status bubble (no AI) stays for everyone. Rules and words: trial_core.js. */
+     broker) locks nothing. During an active trial the whole app is open (the owner, 2026-12-08):
+     Maud's chat, Autofill and assisted apply, with caps the broker keeps. They lock only in the
+     preview (no trial running and no plan); the apply agent stays paid only. A click on a locked
+     part opens the small plan prompt (window.__planPrompt), never an error. Maud's status bubble
+     (no AI) stays for everyone. Rules and words: trial_core.js. */
   var SJ_ACCT = null;          // the last /api/account/status, set by loadAccount
   function paidLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.paidLocked(SJ_ACCT)); }
+  function agentLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.agentLocked(SJ_ACCT)); }
   // true: go ahead. false: locked, and the plan prompt is up for `kind` (chat, autofill, agent).
   function planGate(kind) {
-    if (!paidLocked()) return true;
+    if (!(kind === "agent" ? agentLocked() : paidLocked())) return true;
     if (window.__planPrompt) window.__planPrompt(kind);
     return false;
   }
-  // Is the conversation in Maud's small chat? Only with Maud on AND a plan; otherwise the resume
+  // Is the conversation in Maud's small chat? Only with Maud on AND a plan or a trial; otherwise the resume
   // page shows the same chat in its own panel (as with Maud switched off).
   function orbChatOn() { try { return !!ORB.on && !paidLocked(); } catch { return false; } }
 
@@ -746,8 +749,8 @@
       box.value = ""; sync();
       // asked for here (New Resume, or a link that could not be read): what is typed is the job
       if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }
-      // Maud's assistant chat is paid only (the free trial, 2026-12-08): on the trial or the
-      // preview what is typed is the job to tailor for.
+      // Maud's assistant chat needs a plan or a running trial (2026-12-08): in the preview what
+      // is typed is the job to tailor for.
       if (paidLocked()) { tailor(text); return; }
       openAgent();
       const r = await agentAsk(text);
@@ -1295,7 +1298,7 @@
   // into view and outlined for the person.
   async function applyInPane(opts) {
     if (!window.tailorShell || !window.tailorShell.assistApply) return null;
-    // the last net under every Autofill entry: paid only (2026-12-08); `stale` keeps callers quiet
+    // the last net under every Autofill entry: a plan or a running trial (2026-12-08); `stale` keeps callers quiet
     if (!planGate("autofill")) return { ok: false, reason: "paid_only", stale: true };
     // the whole Autofill is the app's own: its navigations (opening the job, the country read)
     // never let the application go
@@ -1982,7 +1985,7 @@
 
   async function pkgFill(here) {
     if (!window.tailorShell || !PKG_ID) return;
-    if (!planGate("autofill")) return;             // paid only (the free trial, 2026-12-08)
+    if (!planGate("autofill")) return;             // a plan or a running trial (2026-12-08)
     const note = $("#pkgAssistNote");
     const url = (PKG_FILL_URL || $("#pkgAssistUrl").value || "").trim();
     if (!here && !/^https?:\/\//i.test(url)) {
@@ -2074,7 +2077,7 @@
   async function bbFillHere(o) {
     const b = $("#bbFillHere");
     if (!b || b.disabled) return;
-    if (!planGate("autofill")) return;             // paid only, the trial included (2026-12-08)
+    if (!planGate("autofill")) return;             // a plan or a running trial (2026-12-08)
     fillFullWidth();
     // (2026-11-26) No application behind this page (a job opened from the address bar or a link):
     // read the job from the page first and offer a resume for it. ``profileOnly``: the person
@@ -4652,8 +4655,23 @@
     if (typeof orbWriting === "function") orbWriting(+1);
     // A failure the outage screen already explains (no key, limit reached, offline) is not
     // repeated as a chat bubble: the person read the same sentence twice (2026-10-07).
-    try { await fn(); } catch (e) { if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(e.message)}</span>`); }
+    try { await fn(); } catch (e) {
+      if (e.reason === "trial_chat_used") chatUsedBubble();
+      else if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(e.message)}</span>`);
+    }
     finally { w.remove(); if (typeof orbWriting === "function") orbWriting(-1); }
+  }
+  // (2026-12-08) The trial's share of Maud's chat is spent (the broker's 402 trial_chat_used; it
+  // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
+  // The button sits inside the message, so Maud's small chat shows it too.
+  function chatUsedBubble() {
+    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.")));
+    const box = m && m.querySelector(".msg-bubble");
+    if (!box || box.querySelector(".chat-plans")) return;
+    const b = el("button", "btn btn-ghost btn-sm chat-plans");
+    b.type = "button"; b.textContent = T("outage.upgrade.btn", "See plans");
+    b.addEventListener("click", () => { if (window.__trialGo) window.__trialGo("plans"); });
+    box.appendChild(b);
   }
 
   /* ---------------------------------------------------------------- state -> UI */
@@ -11291,9 +11309,11 @@
   async function paintRound2Tile() {
     const st = await round2Status();
     const el = $("#tileRound2Note"); if (!el) return;
-    el.hidden = !st || st.available || st.reason === "unreachable";
-    el.textContent = st && st.reason === "no_minutes"
-      ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileNoPass", "Included with a paid plan");
+    const trial = !!(st && st.available && st.source === "trial");
+    el.hidden = !st || (st.available && !trial) || st.reason === "unreachable";
+    el.textContent = trial ? T("r2.tileTrial", "5-minute trial interview")
+      : st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
+      : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileNoPass", "Included with a paid plan");
   }
   // "Start interview": validate, build a prep for the role, then start the chosen interview. The
   // full mock runs Round 1 first; a pass carries the same prep into Round 2.
@@ -12165,14 +12185,21 @@
     if (GUIDED) showGuidedProgress(2);
     // The bare stage first, so the app's chrome never flashes back while the intro loads.
     $("#liveStage").innerHTML = r1Stage("intro", { call: true, body: "" });
-    const [prep] = await Promise.all([known && known.id === prepId ? known : prepById(prepId), r2LoadConfig()]);
+    // the account's status before the intro is drawn, so a trial's 5 minutes never flash as 20
+    const [prep, , st] = await Promise.all([known && known.id === prepId ? known : prepById(prepId), r2LoadConfig(), round2Status()]);
     R2_PREP = prep || { id: prepId }; R2_CTX.role = prepRole(R2_PREP);
     renderR2Intro();
-    renderR2Act(await round2Status());
+    renderR2Act(st);
   }
   // What to expect, as a stat row like Round 1's: the length, the questions, the report.
-  function r2Stats() {
+  function r2Stats(trial) {
     const c = R2_CFG; if (!c) return [];
+    // the free trial's one interview (2026-12-08): 5 minutes, about 2 questions
+    if (trial) {
+      return [[T("r1.unitMin", "{n} min").replace("{n}", String(trial.minutes || 5)), T("r2.statLive", "live, on video")],
+              ["2", T("r2.statQuestions", "questions, with follow-ups")],
+              ["1", T("r2.statReport", "scored report")]];
+    }
     return [[T("r1.unitMin", "{n} min").replace("{n}", String(c.minutes)), T("r2.statLive", "live, on video")],
             [T("r2.statRange", "{a} to {b}").replace("{a}", String(c.questions_min)).replace("{b}", String(c.questions_max)), T("r2.statQuestions", "questions, with follow-ups")],
             ["1", T("r2.statReport", "scored report")]];
@@ -12217,13 +12244,19 @@
   function renderR2Act(st) {
     const box = $("#r2Act"); if (!box) return;
     const left = $("#r2Left");
-    if (left) left.textContent = st && st.available && st.minutes_left != null ? r2InterviewsLeft(st.minutes_left) : "";
+    const trial = !!(st && st.available && st.source === "trial");
+    if (left) left.textContent = trial ? T("r2.trialLine", "Free trial: one 5-minute interview")
+      : st && st.available && st.minutes_left != null ? r2InterviewsLeft(st.minutes_left) : "";
+    // The free trial's interview is 5 minutes: the stat row says so, not the plan's 20.
+    const facts = $("#r2Facts");
+    if (facts) { const stats = r2Stats(trial ? st : null); facts.innerHTML = r1StatsHtml({ stats }); facts.dataset.n = String(stats.length); }
     const primary = (id, key, text) => `<button class="r1-btn r1-btn-primary" id="${id}" type="button"><i class="r1-btn-spin" aria-hidden="true"></i><span>${esc(T(key, text))}</span></button>`;
     const notNow = (alone) => `<button class="${alone ? "r1-btn" : "r2-quiet"}" id="r2NotNow" type="button">${esc(T("r1.notNow", "Not now"))}</button>`;
     let line = "", acts = "";
     if (st && st.available) acts = primary("r2Begin", "r1.getStarted", "Get started");
     else if (!st || st.reason === "unreachable") { line = T("r2.offH", "The live interviewer isn't reachable right now"); acts = primary("r2Retry", "r2.checkAgain", "Check again") + notNow(); }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
+    else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
@@ -12283,7 +12316,18 @@
     } catch (e) { ready(); toast(T("r2.cantStart", "Couldn't start the live interview.")); return; }
     clearTimeout(slow);
     if (r.status === 403) { toast(T("r2.notPassed", "Pass Round 1 first to unlock Round 2.")); quitLive(); return; }
-    if (r.status === 402 || data.error === "round2_unavailable") { stopScrStream(); SCR_PHASE = "idle"; renderR2Intro(); renderR2Act(await round2Status()); return; }
+    if (r.status === 402 || data.error === "round2_unavailable") {
+      stopScrStream(); SCR_PHASE = "idle"; renderR2Intro();
+      // the trial's one live interview is done (2026-12-08): the plan prompt says so, whether the
+      // engine's own check saw it (trial_used) or the broker refused the start (trial_interview_used)
+      if (data.reason === "trial_interview_used" || data.reason === "trial_used") {
+        renderR2Act({ available: false, reason: "trial_used", trial: true });
+        if (window.__planPrompt) window.__planPrompt("trial_interview_used");
+        paintRound2Tile();
+        return;
+      }
+      renderR2Act(await round2Status()); return;
+    }
     if (!r.ok) { ready(); toast(data.message || data.error || T("r2.cantStart", "Couldn't start the live interview.")); return; }
     R2 = data;
     // The devices chosen on the check go to the call; the check's own stream is freed for it.
@@ -12299,7 +12343,7 @@
   // interviewer over the call's data channel (Tavus Interactions Protocol). Nobody is cut off
   // mid-sentence by a timer: at the answer budget the interviewer moves on at the next pause, and
   // only if no pause comes does it step in politely, the way a person would.
-  let CVI_CALL = null, CVI_TK = null, CVI_HEARD = false, CVI_T = null, CVI_WAIT = null;
+  let CVI_CALL = null, CVI_TK = null, CVI_HEARD = false, CVI_HEARD_AT = 0, CVI_T = null, CVI_WAIT = null;
   function cviSend(eventType, props) {
     if (!CVI_CALL || !R2) return;
     try {
@@ -12327,6 +12371,11 @@
                             think_grace: 10, answer_grace: 60, minutes: 20 };
     pick = pick || { hasCam: true };
     stopScrStream();   // the call takes the camera and mic itself; free the device check's stream
+    // The trial's 5-minute interview runs only in the in-app call (2026-12-08): there the clock,
+    // the timekeeper and the heartbeats start once the interviewer is on screen. The old fallbacks
+    // (no call object: the side pane or a new window) cannot tell when that is, so a trial call
+    // closes at once, nothing counted (the broker gives it back), and "Join again" is offered.
+    if (!window.Daily && s.source === "trial") { endCvi({ early: "no call object" }); return; }
     // Our own call screen, not Daily's ready-made page in a box: that page brought its own
     // "Are you ready to join?" lobby (a second green room, scrolling inside the frame), and the
     // minutes a person spent in it could outlive the room's short-lived entry token, so their
@@ -12402,8 +12451,11 @@
       if (mins) mins.textContent = left > 0 ? fmtClock(left) : T("r2.wrappingUp", "Wrapping up");
       if (!CVI_TK && now >= t.hard_end) { endCvi(); return; }
       // On the plan, report time used every 30 s so the broker meters it (capped at 20 minutes
-      // per interview there, so the wrap-up is never charged).
-      if (s.source === "plan" && ++CVI_UNBILLED >= 30) {
+      // per interview there, so the wrap-up is never charged). The trial's interview reports its
+      // seconds too (2026-12-08): the broker counts them (a call under a minute is given back) and
+      // answers stop only at 6:00; its remaining sits at 0 from 5:00, which never ends the call.
+      // Counting starts only once the interviewer is on screen (above).
+      if ((s.source === "plan" || s.source === "trial") && ++CVI_UNBILLED >= 30) {
         const secs = CVI_UNBILLED; CVI_UNBILLED = 0;
         fetch("/api/interviews/cvi/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ seconds: secs, interview_id: s.interview_id }) })
@@ -12442,7 +12494,7 @@
     if (remote) remote.srcObject = v ? new MediaStream([v]) : null;
     if (audio) audio.srcObject = a ? new MediaStream([a]) : null;
     if (v && !CVI_HEARD) {                                 // the interviewer is here: the interview starts now
-      CVI_HEARD = true; clearTimeout(CVI_WAIT);
+      CVI_HEARD = true; CVI_HEARD_AT = Date.now(); clearTimeout(CVI_WAIT);
       CVI_TK = startTimekeeper(CVI_T);
       const w = $("#cviWait"); if (w) w.hidden = true;
     }
@@ -12535,9 +12587,13 @@
   // "End interview": close the call, then "All done" on the same card while the conversation is
   // scored, then the report. Nobody is asked to type anything.
   async function endCvi(opt) {
+    // how long the interviewer was on screen, for a trial call that may be too short to count
+    const secs = CVI_HEARD && CVI_HEARD_AT ? (Date.now() - CVI_HEARD_AT) / 1000 : 0;
+    const trial = !!(R2 && R2.source === "trial");
+    CVI_HEARD_AT = 0;
     teardownCvi();
     const id = R2 && R2.interview_id;
-    if (id && R2.source === "plan" && CVI_UNBILLED > 0) {   // meter the last few seconds too
+    if (id && (R2.source === "plan" || R2.source === "trial") && CVI_UNBILLED > 0) {   // meter the last few seconds too
       const secs = CVI_UNBILLED; CVI_UNBILLED = 0;
       fetch("/api/interviews/cvi/heartbeat", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ seconds: secs, interview_id: id }) }).catch(() => {});
@@ -12551,7 +12607,7 @@
         <div class="r1-spinner" id="r2Spin" aria-hidden="true"></div>
         <div id="r2DoneBody"></div>
       </div>` });
-    r2Finish(id, opt);
+    r2Finish(id, { ...(opt || {}), trial, secs });
   }
   // Still on this interview's "All done" (Exit may have left it while it was being scored).
   const r2OnDone = () => !$("#prepLive")?.hidden && $("#liveStage #r1Stage")?.dataset.step === "done";
@@ -12563,7 +12619,16 @@
     try {
       const d = await api("/api/interviews/cvi/end", { interview_id: id });
       if (!r2OnDone()) return;
-      REPORT_ROLE = ((d && d.interview) || {}).role || ""; renderR2Report((d && d.report) || {}, id);
+      // (2026-12-08) A trial call under a minute (camera trouble, closed by accident) does not
+      // count: the broker gives the trial interview back (at most twice). Then say so and offer it
+      // again; never the "trial interview used" ending. A minute or more is scored as planned.
+      if (opt && opt.trial && opt.secs < 60) {
+        const st = await round2Status();
+        if (!r2OnDone()) return;
+        if (st && st.available && st.source === "trial") { renderR2TooShort(); return; }
+      }
+      REPORT_ROLE = ((d && d.interview) || {}).role || "";
+      renderR2Report((d && d.report) || {}, id, { trial: ((d && d.interview) || {}).source === "trial" });
     } catch (err) {
       if (!r2OnDone()) return;
       if ((err.data && err.data.error === "no_transcript") || (opt && opt.early)) { renderCviNoStart(); return; }
@@ -12583,7 +12648,16 @@
       <div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="cviRetry" type="button">${esc(T("r2.tryAgain", "Join again"))}</button></div>` });
     $("#cviRetry")?.addEventListener("click", r2GoDevices);
   }
-  function renderR2Report(rep, interviewId) {
+  // The trial call was too short to count and the trial interview is back: one line, start again.
+  function renderR2TooShort() {
+    paintRound2Tile();
+    $("#liveStage").innerHTML = r1Stage("nostart", { solo: true, body: `
+      ${r1Label(T("r2.eyebrow", "Round 2 · live interview"))}
+      <p class="r1-done-sub r2-nostart-sub">${esc(T("r2.tooShort", "That call was too short to count. You can start your trial interview again."))}</p>
+      <div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r2Again" type="button">${esc(T("r2.startAgain", "Start again"))}</button></div>` });
+    $("#r2Again")?.addEventListener("click", () => startRound2(R2_CTX && R2_CTX.prep_id, "", true, R2_PREP));
+  }
+  function renderR2Report(rep, interviewId, ro) {
     rep = rep || {};
     if (GUIDED) showGuidedProgress(3);                       // both rounds done
     const items = (rep.answers || []).map((a, k) => ({ i: k, q: a.q || "", said: a.transcript ? highlightDisfluencies(a.transcript) : "",
@@ -12591,8 +12665,9 @@
     $("#prepLive").classList.add("is-report");
     $("#liveStage").innerHTML = reportA2Html(rep, {
       kind: T("rep.kindLive", "Live interview"), role: (R2_CTX && R2_CTX.role) || REPORT_ROLE || "", company: (R2_PREP && R2_PREP.company) || "",
-      when: REPORT_WHEN || Date.now() / 1000, items, round: 2,
+      when: REPORT_WHEN || Date.now() / 1000, items, round: 2, trial: !!(ro && ro.trial),
       transcript: rep.transcript ? r2TranscriptHtml(rep.transcript) : "", actions: "" });
+    $("#a2Plans")?.addEventListener("click", () => openUpgrade());
     REPORT_WHEN = null; REPORT_ROLE = "";
     wireReportA2(rep, { prepId: R2_CTX && R2_CTX.prep_id, currentId: interviewId,
       leave: () => { teardownCvi(); R2 = null; stopScrStream(); $("#prepLive").hidden = true; $("#prepLive").classList.remove("is-report"); },
@@ -12683,6 +12758,7 @@
         ${stat(T("rep.fillers", "Fillers"), `<span class="num">${fpm}</span>`, `/${esc(T("rep.min", "min"))}`, `${fpm > 6 ? `<b class="a2-flag">${esc(T("rep.manyFillers", "Many."))}</b> ` : ""}${esc(T("rep.fillersTotal", "{n} in {m} minutes").replace("{n}", String(d.total_fillers || 0)).replace("{m}", String(mins)))}`)}
         ${stat(T("rep.stories", "Complete stories"), `<span class="num">${full}</span>`, ` ${esc(T("rep.of", "of"))} ${o.items.length}`, esc(T("rep.starFull", "Situation, Task, Action, Result")))}
       </div>
+      ${o.trial ? `<div class="a2-plan"><p>${esc(T("rep.trialPlan", "Full 20-minute practice interviews come with a plan."))}</p><button class="btn btn-ghost btn-sm" id="a2Plans" type="button">${esc(T("outage.upgrade.btn", "See plans"))}</button></div>` : ""}
       ${rep.why ? `<p class="a2-why">${esc(rep.why)}</p>` : ""}
       <div class="a2-two">
         ${fix ? `<div class="a2-card"><div class="a2-lab">${esc(T("rep.fixFirst", "Fix these first"))}</div><ol class="a2-fix">${fix}</ol></div>` : ""}
@@ -13290,6 +13366,7 @@
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring. Everything you made stays on this computer."],
+    trial_interview_used: ["plan.ivUsedH", "Your trial interview is used", "plan.ivUsedP", "Full 20-minute live interviews come with a plan."],
   };
   let PLAN_PROMPT_GO = "plans";
   window.__planPrompt = (kind) => {
@@ -15299,7 +15376,7 @@
     // /api/session/apply, with the Auto-apply board not loaded); ``opts.autonomous`` with it.
     const it = (opts && opts.item) || ((AA.item && AA.item.id === id) ? AA.item : aaFind(id));
     if (!it) return null;
-    if (!planGate((opts && opts.autonomous) ? "agent" : "autofill")) return null;   // paid only (2026-12-08)
+    if (!planGate((opts && opts.autonomous) ? "agent" : "autofill")) return null;   // the agent: a plan only (2026-12-08)
     const here = !!(opts && opts.here);
     if (!here && !/^https?:\/\//i.test(it.apply_url || "")) { aaNote(id, T("aa.noLink", "This application has no link. Open it in the Tracker and add the job link.")); return null; }
     if (!window.tailorShell) { window.open(it.apply_url, "_blank", "noopener"); return null; }
@@ -18680,7 +18757,7 @@
     // to it (its resume chat, the Browser showing the application), no list in between (o.chat
     // asks for the chat itself).
     if (!(o && o.chat) && await orbBackToApplication()) return;
-    if (!planGate("chat")) return;                 // paid only (the free trial, 2026-12-08)
+    if (!planGate("chat")) return;                 // a plan or a running trial (2026-12-08)
     // already open: the chat is where it was, nothing said twice
     if (AGENT.on && $("#view-builder").classList.contains("is-active")) { composerInput.focus(); return; }
     openAgent();
@@ -18818,7 +18895,7 @@
   // Only the person's own click (on the Orb or his bubble) or keys come here.
   function miniOpen(how, at) {
     if (!ORB.on) return;
-    // Maud's chat is paid only, the trial included (2026-12-08). A build or an answer the person
+    // Maud's chat needs a plan or a running trial (2026-12-08). A build or an answer the person
     // started goes on in the resume page's own chat panel; their click on Maud shows the prompt.
     if (paidLocked()) {
       if (how === "build" || how === "editor") return;
@@ -18855,7 +18932,7 @@
   // Answer, on Maud's bubble or on the job's button while a question waits (the person's click):
   // the small chat opens at the question
   function miniAnswer() {
-    // without Maud's chat (paid only) the question waits in the resume page's chat panel
+    // without Maud's chat (the preview) the question waits in the resume page's chat panel
     if (paidLocked() && window.SJWorkspace && SJWorkspace.chatPanel) { SJWorkspace.chatPanel(""); return; }
     miniOpen("bubble", true);
   }

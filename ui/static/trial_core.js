@@ -5,7 +5,9 @@
    access "preview" (no trial yet, or a trial that ended), "trial" or "paid", and the trial's state.
    No access at all (an older broker) means "as before": nothing is locked.
 
-   * Maud's chat, Autofill, assisted apply and the apply agent are paid only, the trial included.
+   * Maud's chat, Autofill and assisted apply open during an active trial (the owner, 2026-12-08:
+     the whole app, with caps the broker keeps). Locked only in the preview: no trial running and
+     no plan. The apply agent stays paid only (agentLocked).
    * The preview's Jobs page: the first 10 jobs in full, one count line, one "Get all N jobs".
    * One quiet trial line on Home and Jobs: "Free trial: 2 resumes left, ends Dec 15", and from
      24 hours before the end "Your free trial ends tomorrow". */
@@ -18,14 +20,21 @@
     const a = st && st.access;
     return a === "preview" || a === "trial" || a === "paid" ? a : null;
   }
-  // The paid-only parts are locked when the broker says the account is not on a plan.
-  function paidLocked(st) {
-    const a = access(st);
-    return a !== null && a !== "paid";
-  }
   function trialState(st) {
     const t = st && st.trial;
     return t && (t.state === "active" || t.state === "ended") ? t.state : "none";
+  }
+  // Maud's chat, Autofill and assisted apply: locked only when there is no plan and no trial
+  // running (the preview, or a trial the broker still calls "trial" after it ended).
+  function paidLocked(st) {
+    const a = access(st);
+    if (a === null || a === "paid") return false;
+    return !(a === "trial" && trialState(st) !== "ended");
+  }
+  // The apply agent: a plan only, the trial included (it is switched off at launch anyway).
+  function agentLocked(st) {
+    const a = access(st);
+    return a !== null && a !== "paid";
   }
   // What a locked click opens: the email sign-in (it starts the trial) before any trial, the
   // plans panel once a trial has started or ended.
@@ -77,7 +86,7 @@
     return total > 0 ? t("preview.getAll", "Get all {total} jobs").replace("{total}", num(total))
                      : t("preview.getAllNoTotal", "Get all jobs");
   }
-  const api = { access, paidLocked, trialState, wants, trialLine, countLine, sideLink, getAllLabel, DAY };
+  const api = { access, paidLocked, agentLocked, trialState, wants, trialLine, countLine, sideLink, getAllLabel, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);

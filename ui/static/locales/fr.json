@@ -2611,5 +2611,15 @@
   "trial.nLeft": "{n} CV restants",
   "trial.endsOn": "se termine le {date}",
   "trial.on": "Essai gratuit",
-  "trial.line": "Essai gratuit : {rest}"
+  "trial.line": "Essai gratuit : {rest}",
+  "trial.chatUsed": "Le chat est épuisé pour cet essai. Vos CV fonctionnent toujours, et une formule garde le chat actif.",
+  "r2.trialLine": "Essai gratuit : un entretien de 5 minutes",
+  "r2.trialUsed": "Vous avez utilisé votre entretien d'essai. Les entretiens complets font partie d'une formule.",
+  "r2.tileTrial": "Entretien d'essai de 5 minutes",
+  "r2.tileTrialUsed": "Entretien d'essai utilisé",
+  "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule.",
+  "plan.ivUsedH": "Votre entretien d'essai est utilisé",
+  "plan.ivUsedP": "Les entretiens en direct complets de 20 minutes font partie d'une formule.",
+  "r2.tooShort": "L'appel était trop court pour compter. Vous pouvez relancer votre entretien d'essai.",
+  "r2.startAgain": "Recommencer"
 }
