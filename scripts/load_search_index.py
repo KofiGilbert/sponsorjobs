@@ -93,6 +93,7 @@ MAX_VISA_CODES = 62                 # bits in jobs.vm
 DAILY_WRITES = 80_000               # of the free plan's 100,000 a day; the rest is the broker's
 EST_WRITES_PER_ROW = 3.0            # until D1 has reported real numbers in this run (measured 2.5)
 RESERVE = 40                        # rows kept back for the run's bookkeeping (meta, usage, merge)
+READY_LEFT_SHARE = 0.01             # search opens once at most 1% of the rows still wait (see run)
 
 
 # ---------------------------------------------------------------- one row -> one index record
@@ -728,6 +729,14 @@ def run(feed_path: Path, state_path: Path, *, dry_run: bool, client=None,
                 live_extras = {h: x for h, x in live_extras.items() if x not in dead}
         complete = not stopped
         wrote = bool(done_deletes or done_upserts)
+        # Nearly all in counts as in. The feed changes by 20,000 to 35,000 rows a run, two or three
+        # runs a day, against a free daily budget of 80,000 writes (about 2.3 per row), so a run
+        # that ends with NOTHING left is rare: the first load sat at 180 of 299,643 left for days
+        # with search switched off. Every closed job removed and at most READY_LEFT_SHARE of the
+        # rows still waiting (the newest go first, so what waits is older) is a searchable index.
+        left = plan.pending - done_deletes - done_upserts
+        nearly = (done_deletes == len(plan.deletes)
+                  and left <= READY_LEFT_SHARE * max(1, len(plan.target)))
         if token.startswith("dirty:") or not meta.get("index_version"):
             new_meta: dict[str, str] = {}
             if wrote or not meta.get("index_version"):
@@ -743,7 +752,7 @@ def run(feed_path: Path, state_path: Path, *, dry_run: bool, client=None,
                 **histograms({sid: v[1] for sid, v in live.items()}, plan.feed),
                 "loaded_at": _utc(now).strftime("%Y-%m-%dT%H:%M:%SZ"),
             })
-            if complete:
+            if complete or nearly:
                 new_meta["ready"] = "1"             # the first full load is in: the API may answer
             client.query(meta_statement(new_meta))
             if wrote:
@@ -765,7 +774,7 @@ def run(feed_path: Path, state_path: Path, *, dry_run: bool, client=None,
     report.update({"applied_deletes": done_deletes, "applied_upserts": done_upserts,
                    "left": plan.pending - done_deletes - done_upserts,
                    # For the usage snapshot (scripts/cf_usage_snapshot.py): first-load progress.
-                   "indexed": len(live), "ready": complete or not first_load,
+                   "indexed": len(live), "ready": complete or nearly or not first_load,
                    "per_row": round(cost["per_row"], 3),
                    "rows_written": written, "written_today": spent_today + written,
                    "requests": client.requests, "complete": complete})
