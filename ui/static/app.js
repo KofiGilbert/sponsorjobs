@@ -4086,6 +4086,10 @@
       wk.remove();
       if (gen !== START_GEN) return;          // a newer start took the builder: never two openings in one chat
       applyState(st);
+      // (2026-12-07, the owner) in the background, a saved profile builds at once: the click on
+      // Tailor & apply was the "build it from my profile" answer; only a real question stops it
+      if (BG_BUILD && st && st.can_autobuild) { document.getElementById("autobuildAction")?.remove(); BG_BUILD.returning = true; sendTurn("just build it from my saved profile", ""); return; }
+      if (BG_BUILD && st) BG_BUILD.returning = !!st.returning;
       $("#composerInput").focus();
     } catch (e) {
       wk.remove();
@@ -5016,8 +5020,9 @@
     // Built while the person stayed on the page they clicked Tailor on: the resume page opens if
     // they are still there; if they moved on, Maud's bubble says it is ready, with Open.
     let bgHold = false;
-    if (BG_BUILD && st && st.pdf && (st.phase === "review" || st.phase === "done")) {
-      if (wsTake && bgStillThere()) bgEnd();
+    if (BG_BUILD && !BG_BUILD.opening && st && st.pdf && (st.phase === "review" || st.phase === "done")) {
+      // still there: the page opens; the job's button keeps "Tailoring..." until it is on screen
+      if (wsTake && bgStillThere()) { BG_BUILD.opening = true; setTimeout(() => { if (BG_BUILD && BG_BUILD.opening) bgEnd(); }, 8000); }
       else { bgHold = true; wsTake = false; bgReady(st); }
     }
     if (st && st.pdf && window.Panel) {
@@ -5540,7 +5545,8 @@
     showBuild({ fresh: true });
     if (!(await restoreSession())) { openBuilder(); return; }
     // an unfinished one reopened by the person: its question is in the small chat, opened for them
-    if (window.SJWorkspace._state().mode === "build") miniForBuild();
+    // (a finished resume still loading reads as "build" for a moment: never open the chat over it)
+    if (window.SJWorkspace._state().mode === "build" && !(WS_LAST && WS_LAST.pdf)) miniForBuild();
   }
 
   // Template-first: New Resume opens the template gallery (choose a look, preview it),
@@ -18184,6 +18190,7 @@
   }
   function bgPaint() {
     if (!BG_BUILD) return;
+    if (BG_BUILD.opening && curViewName() === "resume") { bgEnd(); return; }
     const box = $("#orbMsg");
     if (!box) return;
     const info = (window.SJWsBridge && SJWsBridge.buildInfo) ? SJWsBridge.buildInfo() : {};
@@ -18194,28 +18201,30 @@
       if (box.dataset.bg && !box.hidden) { box.hidden = true; box.textContent = ""; BG_BUILD.key = ""; }
       return;
     }
-    let text = "", btn = null, spin = false;
+    let text = "", btn = null, spin = false, ask = false;
     if (BG_BUILD.ready) {
       const co = BG_BUILD.ready.company;
       text = co ? OT("orb.bg.readyAt", "Your resume for {co} is ready.").replace("{co}", co) : OT("orb.bg.ready", "Your resume is ready.");
       btn = { label: OT("orb.bg.open", "Open"), run: () => bgJobAct() };
     } else if (info.busy) {
-      text = info.line || OT("orb.bg.loading", "Reading the job..."); spin = true;
+      text = (info.line && /\w/.test(info.line)) ? info.line
+        : BG_BUILD.answered ? OT("orb.bg.reading", "Reading your answer...") : OT("orb.bg.loading", "Reading the job..."); spin = true;
     } else if (info.ask) {
-      // the question itself, not the greeting before it
+      // a real question: the updates stop and the bubble asks it, with a box to answer in
       const q = bgQuestion() || info.ask;
-      text = q.length > 160 ? q.slice(0, 159).replace(/\s+\S*$/, "") + "…" : q;
-      btn = { label: OT("orb.bg.answer", "Answer"), run: () => miniAnswer() };
+      text = bgSentences(q, 240);
+      ask = true;
     } else {
       text = OT("orb.bg.loading", "Reading the job...");
       spin = true;
     }
-    const key = [text, btn ? btn.label : "", spin ? 1 : 0, BG_BUILD.ready ? 1 : 0].join("|");
+    const decline = ask && document.querySelector("#declineRequiredAction button");
+    const key = [text, btn ? btn.label : "", spin ? 1 : 0, BG_BUILD.ready ? 1 : 0, ask ? 1 : 0, decline ? 1 : 0].join("|");
     if (key === BG_BUILD.key && !box.hidden) return;
     BG_BUILD.key = key;
     orbHideMsgOnly(box);
     box.dataset.bg = "1";
-    const t = el("span", "bb-fill-text is-one");
+    const t = el("span", "bb-fill-text " + (ask ? "is-whole" : "is-one"));   // a question shows whole
     if (spin) t.appendChild(el("span", "act-spin"));       // inline, before the step's words
     t.appendChild(document.createTextNode(text));
     box.appendChild(t);
@@ -18225,6 +18234,7 @@
       b.addEventListener("click", btn.run);
       box.appendChild(b);
     }
+    if (ask) bgAskBox(box, decline);
     if (BG_BUILD.ready) {
       const later = el("button", "btn btn-sm btn-ghost");
       later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
@@ -18240,26 +18250,58 @@
     }
     orbPush();
   }
+  // The answer box under the question: Enter or Send says it in the chat (the same turn as typing
+  // it there); "Leave it off" is the chat's own decline; a new user with nothing saved gets Upload,
+  // which opens Maud's chat where the upload button is.
+  function bgAskBox(box, decline) {
+    const inp = el("input", "bb-ask-in");
+    inp.type = "text"; inp.placeholder = OT("orb.bg.typeAnswer", "Type your answer"); inp.maxLength = 600;
+    inp.setAttribute("aria-label", OT("orb.bg.typeAnswer", "Type your answer"));
+    const send = () => {
+      const v = String(inp.value || "").trim();
+      if (!v || composerBusy) return;
+      inp.value = "";
+      if (BG_BUILD) BG_BUILD.answered = true;
+      sendTurn(v, esc(v));
+    };
+    inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); send(); } });
+    box.appendChild(inp);
+    const go = el("button", "btn btn-sm btn-primary");
+    go.type = "button"; go.textContent = OT("orb.bg.send", "Send");
+    go.addEventListener("click", send);
+    box.appendChild(go);
+    if (decline) {
+      const off = el("button", "btn btn-sm btn-ghost");
+      off.type = "button"; off.textContent = OT("orb.bg.leaveOff", "Leave it off");
+      off.addEventListener("click", () => document.querySelector("#declineRequiredAction button")?.click());
+      box.appendChild(off);
+    }
+    if (BG_BUILD && BG_BUILD.returning === false) {
+      const up = el("button", "btn btn-sm btn-ghost");
+      up.type = "button"; up.textContent = OT("orb.bg.upload", "Upload a resume");
+      up.addEventListener("click", () => miniAnswer());
+      box.appendChild(up);
+    }
+  }
   // The job's own Tailor & apply button says the same thing where the person clicked it.
   function bgJobBtns() {
     document.querySelectorAll("[data-fd-tailor]").forEach((b) => {
       if (!b.dataset.label) b.dataset.label = b.textContent;
       const mine = BG_BUILD && BG_BUILD.job === b.dataset.fdTailor;
       const st = mine ? (BG_BUILD.state || "busy") : "";
+      const working = st === "busy" || st === "ask";
       const label = st === "ready" ? OT("orb.bg.btnOpen", "Open your resume \u2192")
-        : st === "ask" ? OT("orb.bg.btnAsk", "Answer Maud's question")
-        : st === "busy" ? OT("orb.bg.btnBusy", "Writing your resume...") : b.dataset.label;
-      const html = (st === "busy" ? '<span class="act-spin" aria-hidden="true"></span>' : "") + esc(label);
+        : working ? OT("orb.bg.btnBusy", "Tailoring...") : b.dataset.label;
+      const html = (working ? '<span class="act-spin" aria-hidden="true"></span>' : "") + esc(label);
       if (b.dataset.k !== html) { b.dataset.k = html; b.innerHTML = html; }
-      b.classList.toggle("is-writing", st === "busy");
-      b.setAttribute("aria-busy", st === "busy" ? "true" : "false");
+      b.classList.toggle("is-writing", working);
+      b.setAttribute("aria-busy", working ? "true" : "false");
     });
   }
   function bgJobAct() {
     if (!BG_BUILD) return;
     if (BG_BUILD.ready) { const sid = BG_BUILD.ready.sid; bgEnd(); if (sid) openSessionWorkspace(sid); else resumeBuilder(); }
-    else if (BG_BUILD.state === "ask") miniAnswer();
-    // still writing: nothing to start again (the bubble over Maud says the step)
+    // still tailoring (or a question waits in the bubble): nothing to start again
   }
   // The waiting question's own sentence: in Maud's last messages, the last sentence that asks
   // something ("...or should I tailor what I have to the Data Analyst role at Acme Corp?").
@@ -18267,11 +18309,26 @@
     const C = window.OrbChatCore;
     const msgs = [...chat.querySelectorAll(":scope > .msg")].filter((m) => !m.hidden && !m.classList.contains("is-working"));
     if (!C || !msgs.length) return "";
+    let last = "";
     for (let i = msgs.length - 1; i >= 0 && !msgs[i].classList.contains("user"); i--) {
-      const qs = (C.textOf(msgs[i]) || "").replace(/\s+/g, " ").match(/[^.!?]*\?/g);
+      const t = (C.textOf(msgs[i]) || "").replace(/\s+/g, " ").trim();
+      const qs = t.match(/[^.!?]*\?/g);
       if (qs && qs.length) return qs[qs.length - 1].trim();
+      if (!last) last = t;
     }
-    return "";
+    // no question mark ("Upload your resume... or tell me about yourself."): Maud's last message
+    return last;
+  }
+  // Whole sentences up to max characters, never a word cut mid-way; one long sentence ends in "..."
+  function bgSentences(t, max) {
+    t = String(t || "").trim();
+    if (t.length <= max) return t;
+    let out = "";
+    for (const sn of t.match(/[^.!?]+[.!?]+(\s|$)|[^.!?]+$/g) || []) {
+      if ((out + sn).trim().length > max) break;
+      out += sn;
+    }
+    return out.trim() || t.slice(0, max - 1).replace(/\s+\S*$/, "") + "\u2026";
   }
   function orbHideMsgOnly(box) { box.textContent = ""; ORB.nudge = null; clearTimeout(ORB.nudgeTimer); }
   // (2026-11-27, QA) one concrete action per line: Draft email opens that job's Tracker panel and

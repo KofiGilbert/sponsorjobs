@@ -1025,3 +1025,13 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   on screen. Maud's chat has the old chat screen's upload (Scout's left icon in the input pill, same
   file types, same route, drop on the panel too). Without Maud the building page shows the build as before.
   e2e: shell-electron/e2e-maud-bg.mjs. Screens: docs/design/maud-bg/.
+- 2026-12-07 (night, supersedes "Answer Maud's question"): No questions while tailoring from a saved
+  profile (Kofi: the button should say Tailoring, and a real question is asked in the bubble with a place
+  to answer). The click on Tailor & apply IS the "build it from my profile" answer, so a saved profile
+  builds at once (the old "anything new, or should I tailor what I have?" opener is skipped). The job's
+  button only ever says "Tailoring..." (spinner) until "Open your resume", including the moment the page
+  is opening. A real question (someone new with nothing saved, or a template section the profile lacks)
+  stops the step updates: the bubble shows Maud's own sentences (whole sentences, never a cut word), a
+  "Type your answer" box with Send, "Leave it off" for a missing section, "Upload a resume" only for
+  someone new. After an answer the bubble says "Reading your answer...". Opening a finished resume never
+  opens the chat by itself.

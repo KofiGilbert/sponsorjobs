@@ -7,12 +7,12 @@
  * The engine runs on the test model (RESUME_AGENT_FAKE_LLM=1) in a throwaway data folder, on its
  * own engine and CDP ports (never the dev app's 57010 / 9233 or the installed app's 57000 / 9223),
  * with its own Electron profile. It opens a second app window for about a minute.
- * Walks: (1) Jobs, Saved, a job, Tailor & apply: the page stays on Jobs, the job's button and Maud's
- * bubble say the step, then the question with Answer; Answer opens the small chat at it; the answer
- * pressed there builds the resume while the person is still on Jobs; the resume page opens when it is
- * done. (2) A second job: Tailor, answer, then go to the Tracker: when it is done the person is NOT
- * pulled away; the bubble says it is ready with Open, which opens the page. (3) The small chat's upload
- * button reads a file through the same route as the old chat screen.
+ * Walks: (1) Jobs, Saved, a job, Tailor & apply with a saved profile: the page stays on Jobs, the job's
+ * button says Tailoring..., Maud's bubble says each step and NEVER asks anything; the resume page opens
+ * when it is done. (2) A second job, then the Tracker: when it is done the person is NOT pulled away; the
+ * bubble says it is ready with Open, which opens the page. (3) A profile with no Interests: the one real
+ * question shows IN the bubble with a box; the answer typed there builds it. (4) Maud's chat has the
+ * upload button.
  */
 import { spawn, spawnSync } from "child_process";
 import crypto from "crypto";
@@ -84,7 +84,8 @@ w = Watchlist(db)
 JD = ("Acme Corp is hiring a Data Analyst to build data pipelines and dashboards for the finance team. You will own ETL in "
       "Airflow, write SQL and Python, build Tableau dashboards, run A/B testing, and report KPIs to stakeholders. "
       "Requirements: SQL, Python, Tableau, dbt, Snowflake, ETL, Airflow, A/B testing, BigQuery, KPIs, data quality.")
-for sid, co, title in (("mock:acme-da", "Acme Corp", "Data Analyst"), ("mock:globex-bi", "Globex", "BI Analyst")):
+for sid, co, title in (("mock:acme-da", "Acme Corp", "Data Analyst"), ("mock:globex-bi", "Globex", "BI Analyst"),
+                       ("mock:initech-da", "Initech", "Reporting Analyst")):
     w.set_saved(sid, True, job={"source_id": sid, "source": "greenhouse", "company": co, "title": title,
                 "location": "Chicago, IL", "url": "", "jd_text": JD.replace("Acme Corp", co), "posted_at": "2026-12-05"})
 w.close()
@@ -182,8 +183,32 @@ try {
     fs.mkdirSync(SHOT_DIR, { recursive: true });
     const id = String(winId || "").split(":")[1];
     const out = path.join(SHOT_DIR, name + ".png");
-    const r = id ? spawnSync("screencapture", ["-x", "-o", "-l" + id, out]) : { status: 1 };
-    if (r.status !== 0 || !fs.existsSync(out)) await win.screenshot({ path: out }).catch(() => {});
+    // every view of the window (the app page, Maud's own view over it), stacked in order: works with
+    // the screen asleep, where screencapture gives a black frame
+    const parts = await app.evaluate(async ({ BrowserWindow }) => {
+      const w = BrowserWindow.getAllWindows()[0];
+      const views = [{ wc: w.webContents, b: { x: 0, y: 0, ...(() => { const [cw, ch] = w.getContentSize(); return { width: cw, height: ch }; })() } }]
+        .concat((w.contentView.children || []).filter((v) => v.webContents && (!v.getVisible || v.getVisible())).map((v) => ({ wc: v.webContents, b: v.getBounds() })));
+      const out = [];
+      for (const v of views) { try { const img = await v.wc.capturePage(); if (!img.isEmpty()) out.push({ png: img.toPNG().toString("base64"), b: v.b }); } catch {} }
+      return out;
+    });
+    const tmp = path.join(SHOT_DIR, "." + name + ".json");
+    fs.writeFileSync(tmp, JSON.stringify(parts));
+    const r = spawnSync(PY, ["-c", `
+import sys, json, base64, io
+from PIL import Image
+parts = json.load(open(sys.argv[1]))
+base = None
+for p in parts:
+    im = Image.open(io.BytesIO(base64.b64decode(p["png"]))).convert("RGBA")
+    if base is None:
+        sc = im.width / max(1, p["b"]["width"]); base = Image.new("RGBA", im.size, (0, 0, 0, 255))
+    im = im.resize((round(p["b"]["width"] * sc), round(p["b"]["height"] * sc)))
+    base.alpha_composite(im, (round(p["b"]["x"] * sc), round(p["b"]["y"] * sc)))
+base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
+    fs.rmSync(tmp, { force: true });
+    if (r.status !== 0 || !fs.existsSync(out)) { console.log("shot failed: " + (r.stderr || "").slice(-300)); await win.screenshot({ path: out }).catch(() => {}); }
   };
   await win.evaluate(() => {
     window.__seen = [];
@@ -194,7 +219,7 @@ try {
   for (let i = 0; i < 40 && !orbOn; i++) { orbOn = await win.evaluate(() => !!(window.SJWsBridge.buildInfo().mini)); if (!orbOn) await sleep(500); }
   check("Maud is on", orbOn);
 
-  // ---- 1. stay on the job board ----------------------------------------------------------------
+  // ---- 1. stay on the job board; a saved profile builds without a question ------------------------
   await win.click('.nav-item[data-nav="jobs"]');
   await win.waitForSelector("#jfSaved", { timeout: 20000 });
   await win.click("#jfSaved");
@@ -207,41 +232,32 @@ try {
   await sleep(250);
   const b0 = await win.evaluate(() => ({ view: document.querySelector(".view.is-active").id,
     btn: document.querySelector('#feedDetail [data-fd-tailor="mock:acme-da"]').textContent.trim() }));
-  check("Tailor & apply keeps the job board on screen", b0.view === "view-jobs", JSON.stringify(b0));
+  check("Tailor & apply keeps the job board on screen; the button says Tailoring...", b0.view === "view-jobs" && b0.btn === "Tailoring...", JSON.stringify(b0));
   const busy = await waitBubble((b) => b.vis && /reading|matching|writing|job/i.test(b.text), 8000);
   check("Maud's bubble says the step", busy.vis && !busy.btns.length, JSON.stringify(busy));
-  await shot("1-writing");
-  const asked = await waitBubble((b) => b.vis && b.btns.includes("Answer"), 60000);
-  const jobBtn = await win.evaluate(() => document.querySelector('#feedDetail [data-fd-tailor="mock:acme-da"]').textContent.trim());
-  check("a question: the bubble shows it with Answer, and the job's own button says it too",
-        asked.btns.includes("Answer") && /Answer Maud/.test(jobBtn) && !asked.chat, JSON.stringify({ asked, jobBtn }));
-  check("the bubble shows the question itself, not the greeting before it", /\?$/.test(asked.text) && !/^Welcome/.test(asked.text), asked.text);
-  check("still on the job board, the chat not opened by itself", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs");
-  await shot("2-question");
-  await orbEval(`[...document.querySelectorAll("#orbBubble button")].find((b) => b.textContent.trim() === "Answer").click()`);
-  let o = {};
-  for (let i = 0; i < 20; i++) { await sleep(250); o = JSON.parse((await orbEval(ORB_STATE)) || "{}"); if (o.open) break; }
-  check("Answer opens Maud's chat at the question", o.open && (o.btns || []).some((b) => /build it for me/i.test(b)), JSON.stringify(o).slice(0, 300));
-  const b1 = await bubble();
-  check("the bubble steps aside while the chat is open", !b1.vis, JSON.stringify(b1));
-  await shot("3-chat-open");
-  // the upload button in Maud's chat: a small text file through the same route
-  const att = await orbEval(`(() => { const a = document.querySelector("#ocAttach"), i = document.querySelector("#ocIn");
-    return !!a && a.getBoundingClientRect().right <= i.getBoundingClientRect().left + 1 && a.getAttribute("aria-label"); })()`);
-  check("Maud's chat has the upload button at the left of the box", /Upload a resume, transcript or certificate/.test(att || ""), String(att));
-  await orbEval(`[...document.querySelectorAll("#ocList .oc-btn")].find((b) => /build it for me/i.test(b.textContent)).click()`);
-  await sleep(400);
-  await orbEval(`document.querySelector("#ocClose").click()`);
-  const writing = await waitBubble((b) => b.vis && !b.btns.length, 15000);
-  check("closed again, the bubble carries the writing steps", writing.vis, JSON.stringify(writing));
-  await win.waitForFunction(() => document.querySelector("#view-resume.is-active")?.dataset.mode === "edit" && document.querySelector("#rwImg")?.naturalWidth > 0, null, { timeout: 150000 });
-  await sleep(600);
+  await shot("1-tailoring");
+  // watch every bubble until the page opens: never a question, never an answer box
+  const said = new Set(); let asked = false, btnLabels = new Set();
+  for (let t = 0; t < 150000; t += 300) {
+    const v = await win.evaluate(() => ({ on: !!document.querySelector("#view-resume.is-active[data-mode=edit]") && document.querySelector("#rwImg")?.naturalWidth > 0,
+      jobs: !!document.querySelector("#view-jobs.is-active"),
+      btn: (document.querySelector('#feedDetail [data-fd-tailor="mock:acme-da"]') || {}).textContent || "" }));
+    // while the person is still on the board (once the page opens, the button is behind it)
+    if (v.btn && v.jobs && !v.on) btnLabels.add(v.btn.trim());
+    if (v.on) break;
+    const b = JSON.parse((await orbEval(`(() => { const b = document.querySelector("#orbBubble"); return JSON.stringify({ t: b && !b.hidden ? b.textContent.trim().slice(0, 80) : "", inp: !!document.querySelector("#orbBubble input") }); })()`)) || "{}");
+    if (b.t) said.add(b.t);
+    if (b.inp) asked = true;
+    await sleep(300);
+  }
+  await sleep(500);
   const seen1 = await win.evaluate(() => window.__seen.slice());
-  check("the resume page opened when the resume was done, straight from the job board",
-        seen1.join(",") === "view-jobs,view-resume", seen1.join(" > "));
+  check("no question while tailoring from the saved profile", !asked && ![...said].some((x) => /\?/.test(x)), [...said].join(" | "));
+  check("the job's button only ever said Tailoring...", [...btnLabels].every((x) => x === "Tailoring..."), [...btnLabels].join(" | "));
+  check("the resume page opened when the resume was done, straight from the job board", seen1.join(",") === "view-jobs,view-resume", seen1.join(" > "));
   const b2 = await bubble();
   check("no bubble over the finished page", !b2.vis, JSON.stringify(b2));
-  await shot("4-landed");
+  await shot("2-landed");
 
   // ---- 2. moved on: the bubble says it is ready, nobody is pulled away ----------------------------
   await win.click("#rwBack");
@@ -251,14 +267,7 @@ try {
   await card2.click();
   await win.waitForSelector('#feedDetail [data-fd-tailor="mock:globex-bi"]:visible', { timeout: 20000 });
   await win.click('#feedDetail [data-fd-tailor="mock:globex-bi"]:visible');
-  await waitBubble((b) => b.vis && b.btns.includes("Answer"), 60000);
-  // the job's own button answers too
-  await win.click('#feedDetail [data-fd-tailor="mock:globex-bi"]:visible');
-  for (let i = 0; i < 20; i++) { await sleep(250); o = JSON.parse((await orbEval(ORB_STATE)) || "{}"); if (o.open) break; }
-  check("the job's button 'Answer Maud's question' opens the chat too", o.open, "");
-  await orbEval(`[...document.querySelectorAll("#ocList .oc-btn")].find((b) => /build it for me/i.test(b.textContent)).click()`);
-  await sleep(300);
-  await orbEval(`document.querySelector("#ocClose").click()`);
+  await sleep(400);
   await win.evaluate(() => { window.__seen = []; });
   await win.click('.nav-item[data-nav="tracker"]');
   const ready = await waitBubble((b) => b.vis && /is ready/.test(b.text), 150000);
@@ -266,14 +275,65 @@ try {
   const seen2 = await win.evaluate(() => window.__seen.slice());
   check("moved on to the Tracker: not pulled away when it is done", !seen2.includes("view-resume"), seen2.join(" > "));
   check("the bubble says it is ready, with Open and Not now", /Globex/.test(ready.text) && ready.btns.includes("Open") && ready.btns.includes("Not now"), JSON.stringify(ready));
-  await shot("5-ready-elsewhere");
+  await shot("3-ready-elsewhere");
   await orbEval(`[...document.querySelectorAll("#orbBubble button")].find((b) => b.textContent.trim() === "Open").click()`);
   await win.waitForFunction(() => document.querySelector("#view-resume.is-active")?.dataset.mode === "edit" && document.querySelector("#rwImg")?.naturalWidth > 0, null, { timeout: 60000 });
   const role = await win.evaluate(() => document.querySelector("#rwCo").textContent.trim());
   check("Open opens that resume's page", /Globex/.test(role), role);
-  await shot("6-opened");
+  await sleep(1200);
+  check("opening a finished resume does not open Maud's chat", !(await bubble()).chat);
+
+  // ---- 3. a real question (someone new, nothing saved): asked IN the bubble, answered there --------
+  const strip = spawnSync(PY, ["-c", `
+import sys; sys.path.insert(0, ${JSON.stringify(REPO)})
+from intake.memory import ConversationMemory
+m = ConversationMemory(${JSON.stringify(path.join(DATA, "resume_agent.db"))})
+m.delete("default")
+print("ok" if m.load("default") is None else "still there")`], { encoding: "utf8" });
+  check("(test setup) nothing saved: a new person", /ok/.test(strip.stdout), (strip.stderr || "").slice(-300));
+  await win.click("#rwBack");
+  await win.click('.nav-item[data-nav="jobs"]');
+  const card3 = win.locator('#view-jobs .feed-row[data-sid="mock:initech-da"]').first();
+  await card3.waitFor({ timeout: 30000 });
+  await card3.click();
+  await win.waitForSelector('#feedDetail [data-fd-tailor="mock:initech-da"]:visible', { timeout: 20000 });
+  await win.evaluate(() => { window.__seen = []; });
+  await win.click('#feedDetail [data-fd-tailor="mock:initech-da"]:visible');
+  const q = await waitBubble((b) => b.vis && /\?/.test(b.text), 60000);
+  const qx = JSON.parse((await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); return JSON.stringify({ inp: !!i, ph: i && i.placeholder }); })()`)) || "{}");
+  const jb = await win.evaluate(() => document.querySelector('#feedDetail [data-fd-tailor="mock:initech-da"]').textContent.trim());
+  check("a real question: the updates stop and the bubble asks it, with a box, Send and Upload",
+        qx.inp && qx.ph === "Type your answer" && q.btns.includes("Send") && q.btns.includes("Upload a resume"), JSON.stringify({ q, qx }));
+  check("the job's button still says Tailoring...", jb === "Tailoring...", jb);
+  check("still on the job board; Maud's chat not opened", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs" && !q.chat);
+  await shot("4-question");
+  // type the answer in the bubble's box, as the person would
+  await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); i.focus(); return true; })()`);
+  const orbPage = (await app.windows()).find((w) => /\/orb(\?|$)/.test(w.url()));
+  if (orbPage) { await orbPage.type("#orbBubble input", "Chess, running"); await orbPage.press("#orbBubble input", "Enter"); }
+  else {
+    await orbEval(`(() => { const i = document.querySelector("#orbBubble input"); i.value = "Chess, running"; i.dispatchEvent(new Event("input", { bubbles: true }));
+      i.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); return true; })()`);
+  }
+  await sleep(600);
+  const said3 = await win.evaluate(() => [...document.querySelectorAll("#chatScroll .msg.user")].map((m) => m.textContent.trim()).pop() || "");
+  check("the answer typed in the bubble went to Maud", /Chess, running/.test(said3), said3);
+  const seen3 = await win.evaluate(() => window.__seen.slice());
+  check("still on the job board after answering", (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-jobs", seen3.join(" > "));
+  const after = await waitBubble((b) => b.vis, 8000);
+  const orbVis = await app.evaluate(({ BrowserWindow }) => { const w = BrowserWindow.getAllWindows()[0]; const v = (w.contentView.children || []).find((c) => /\/orb/.test(c.webContents.getURL())); return v ? JSON.stringify({ vis: v.getVisible ? v.getVisible() : null, b: v.getBounds() }) : "none"; });
+  check("after the answer Maud is still there and the bubble says what is next", after.vis, JSON.stringify(after) + " " + orbVis);
+  await shot("5-answered");
+
+  // ---- 4. Maud's chat has the upload button ----------------------------------------------------
+  await orbEval(`document.querySelector("#orb").click()`);
+  await sleep(700);
+  const att = await orbEval(`(() => { const a = document.querySelector("#ocAttach"), i = document.querySelector("#ocIn");
+    return !!a && a.getClientRects().length > 0 && a.getBoundingClientRect().right <= i.getBoundingClientRect().left + 1 && a.getAttribute("aria-label"); })()`);
+  check("Maud's chat has the upload button at the left of the box", /Upload a resume, transcript or certificate/.test(att || ""), String(att));
+  await shot("6-chat-upload");
   const seenAll = await win.evaluate(() => window.__seen.slice());
-  check("the chat screen was never on show", !seen1.concat(seenAll).includes("view-builder"));
+  check("the chat screen was never on show", !seen1.concat(seen2, seen3, seenAll).includes("view-builder"));
 } catch (e) {
   check("the run finished", false, String(e && e.stack || e).slice(0, 600));
 }

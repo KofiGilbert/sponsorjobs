@@ -2563,11 +2563,14 @@
   "orb.bg.readyAt": "Tu currículum para {co} está listo.",
   "orb.bg.ready": "Tu currículum está listo.",
   "orb.bg.open": "Abrir",
-  "orb.bg.answer": "Responder",
   "orb.bg.btnOpen": "Abrir tu currículum →",
-  "orb.bg.btnAsk": "Responder a Maud",
-  "orb.bg.btnBusy": "Escribiendo tu currículum...",
+  "orb.bg.btnBusy": "Adaptando...",
   "orbChat.attach": "Subir un currículum, expediente o certificado",
   "orbChat.tooBig": "El archivo supera los 25 MB. Prueba con una copia más pequeña.",
-  "orbChat.readFail": "No se pudo leer el archivo."
+  "orbChat.readFail": "No se pudo leer el archivo.",
+  "orb.bg.typeAnswer": "Escribe tu respuesta",
+  "orb.bg.send": "Enviar",
+  "orb.bg.leaveOff": "Dejarlo fuera",
+  "orb.bg.upload": "Subir un currículum",
+  "orb.bg.reading": "Leyendo tu respuesta..."
 }
