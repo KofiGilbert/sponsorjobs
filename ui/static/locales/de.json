@@ -2572,5 +2572,6 @@
   "orb.bg.send": "Senden",
   "orb.bg.leaveOff": "Weglassen",
   "orb.bg.upload": "Lebenslauf hochladen",
-  "orb.bg.reading": "Lese deine Antwort..."
+  "orb.bg.reading": "Lese deine Antwort...",
+  "tracker.openResume": "Lebenslauf öffnen"
 }

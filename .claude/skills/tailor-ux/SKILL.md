@@ -1035,3 +1035,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   "Type your answer" box with Send, "Leave it off" for a missing section, "Upload a resume" only for
   someone new. After an answer the bubble says "Reading your answer...". Opening a finished resume never
   opens the chat by itself.
+- 2026-12-08: A job pasted in Home's box is written in the background the same way: Home stays on screen,
+  Maud's bubble says the step, the resume page opens when it is done (or the bubble offers Open if the
+  person moved on); a failed start is a toast, not a line in a hidden chat. The Tracker no longer calls a
+  built-but-unsaved resume "Tailoring": its card says "Resume ready" and its button "Open resume".

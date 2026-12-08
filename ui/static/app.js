@@ -4086,10 +4086,7 @@
       wk.remove();
       if (gen !== START_GEN) return;          // a newer start took the builder: never two openings in one chat
       applyState(st);
-      // (2026-12-07, the owner) in the background, a saved profile builds at once: the click on
-      // Tailor & apply was the "build it from my profile" answer; only a real question stops it
-      if (BG_BUILD && st && st.can_autobuild) { document.getElementById("autobuildAction")?.remove(); BG_BUILD.returning = true; sendTurn("just build it from my saved profile", ""); return; }
-      if (BG_BUILD && st) BG_BUILD.returning = !!st.returning;
+      if (bgAfterStart(st)) return;
       $("#composerInput").focus();
     } catch (e) {
       wk.remove();
@@ -5513,7 +5510,10 @@
     const p = HOME_PENDING; HOME_PENDING = {};
     START_ENTRY = entry || p.entry || "tailor";
     resetBuilder();
-    showBuild({ fresh: true, chat: true });
+    // (2026-12-08) a job pasted on Home is written in the background like Tailor & apply: the
+    // person stays on Home, Maud's bubble says the step, and the resume page opens when it is done
+    if (ORB.on && curViewName() !== "resume") bgStart("home");
+    else showBuild({ fresh: true, chat: true });
     JD_HELD = p.held || {};
     jdNote("");
     const n = $("#homeNote"); if (n) n.hidden = true;
@@ -5582,11 +5582,14 @@
                                                source_id: isLink ? undefined : held.source_id });
       } catch (e) {
         if (gen === START_GEN && e.data && e.data.need_text) { askForJdText(e.message, e.data); return; }
+        // in the background the chat is out of sight: the reason is said where the person is
+        if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(e.message, null, 8000); return; }
         throw e;
       }
       if (gen !== START_GEN) return;          // a newer start took the builder
       JD_HELD = {};
       applyState(st);
+      if (bgAfterStart(st)) return;
       $("#composerInput").focus();
     }, isLink ? sjT("jd.readingLink", "Reading the posting…") : "Reading the job description…");
   });
@@ -7908,7 +7911,9 @@
       if (c.ask_submitted && c.apply_id) return loz("ask", "warn", "tracker.loz.ask", "Did you submit?");
       if (c.still_interested) return loz("still", "warn", "tracker.loz.still", "Still interested?");
       if (c.apply_id || (c.stage === "approved" && c.record)) return loz("ready", "success", "tracker.loz.ready", "Resume ready");
-      if (c.stage === "in_progress") return loz("tailoring", "info", "tracker.loz.tailoring", "Tailoring");
+      // built but not saved yet: the resume exists, so the card says so (not "Tailoring")
+      if (c.stage === "in_progress") return trkBuilt(c) ? loz("built", "success", "tracker.loz.ready", "Resume ready")
+        : loz("tailoring", "info", "tracker.loz.tailoring", "Tailoring");
       return loz("none", "neutral", "tracker.loz.none", "No resume yet");
     }
     if (col === "offer" && c.accepted) return loz("accepted", "success", "tracker.loz.accepted", "Accepted");
@@ -7932,6 +7937,7 @@
   }
   // What the side panel's ONE primary button does for this job: "apply" (a resume is ready),
   // "continue" (one is being tailored), "tailor" (none yet), or "" outside To apply.
+  function trkBuilt(c) { return !!(c.has_session && c.session && c.session.pdf); }
   function trkAction(c) {
     if (trkColOf(c.stage) !== "todo") return "";
     if (c.apply_id) return "apply";
@@ -8229,7 +8235,7 @@
     const primary = trkIsExpired(j) ? ""
       : noLink ? `<button class="btn btn-primary btn-sm trk-p-main" type="button" data-trk-act="link">${esc(trkT("tracker.addLink", "Add job link"))}</button>`
       : act === "apply" ? `<button class="btn btn-primary btn-sm trk-p-main" type="button" data-trk-act="apply" title="${esc(trkApplyTip())}">${esc(trkT("tracker.apply", "Apply"))}</button>`
-      : act === "continue" ? `<button class="btn btn-primary btn-sm trk-p-main" type="button" data-trk-act="continue">${esc(trkT("tracker.continueTailoring", "Continue tailoring"))}</button>`
+      : act === "continue" ? `<button class="btn btn-primary btn-sm trk-p-main" type="button" data-trk-act="continue">${esc(trkBuilt(j) ? trkT("tracker.openResume", "Open resume") : trkT("tracker.continueTailoring", "Continue tailoring"))}</button>`
       : act === "tailor" ? `<button class="btn btn-primary btn-sm trk-p-main" type="button" data-trk-act="tailor">${esc(trkT("tracker.tailorResume", "Tailor resume"))}</button>` : "";
     const link = (href, icon, k, f) => `<a class="btn btn-ghost btn-sm trk-p-link" href="${href}" target="_blank" rel="noopener">${trkIcon(icon)}<span>${esc(trkT(k, f))}</span></a>`;
     const parts = [
@@ -18163,6 +18169,15 @@
   // The bubble steps aside while the small chat is open (the chat shows the same words) and while
   // the resume page itself is on screen (its own line says it).
   var BG_BUILD = null;
+  // (2026-12-07, the owner) in the background, a saved profile builds at once: the click that
+  // started it (Tailor & apply, or a job pasted on Home) was the "build it from my profile"
+  // answer; only a real question stops it. True when the build was sent on.
+  function bgAfterStart(st) {
+    if (!BG_BUILD || !st) return false;
+    if (st.can_autobuild) { document.getElementById("autobuildAction")?.remove(); BG_BUILD.returning = true; sendTurn("just build it from my saved profile", ""); return true; }
+    BG_BUILD.returning = !!st.returning;
+    return false;
+  }
   function bgStart(job) {
     orbHideMsg();
     BG_BUILD = { from: curViewName() || "jobs", job: String(job || ""), ready: null, askKey: "", key: "" };

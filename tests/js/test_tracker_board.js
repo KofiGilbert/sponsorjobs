@@ -57,7 +57,7 @@ const prelude = `
   const HOSTS = {};
 `;
 const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}")].concat(["trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
-  "trkCloseReason", "trkLozHtml", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkPanelActions",
+  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkPanelActions",
   "trkLinkForm", "trkIsExpired", "trkPanelAsk", "trkStatusSelect", "trkClosedRecently", "renderTrackerBoard", "renderTrackerTable"].map(fn)).join("\n");
 const api = new Function(`${prelude}\n${body}\n
   return { TRK_COLS, trkColOf, trkDropStage, trkDropOn, trkState, trkAction, trkVisible, trkCardDate, trkCardHtml, trkPanelActions, trkPanelAsk,
@@ -98,6 +98,8 @@ assert(!/optional/.test(JSON.stringify(api.TRK_COLS)), "no column comes and goes
 const loz = (c) => { const s = api.trkState(c); return s ? [s.text, s.tone] : null; };
 eq(loz(saved), ["No resume yet", "neutral"], "saved: No resume yet");
 eq(loz(tailoring), ["Tailoring", "info"], "in progress: Tailoring");
+const built = { ...tailoring, source_id: "gh:9b", session: { updated_at: 1, pdf: "/api/cv.pdf?job=x" } };
+eq(loz(built), ["Resume ready", "success"], "built, not saved yet: Resume ready (2026-12-08)");
 eq(loz(ready), ["Resume ready", "success"], "resume ready");
 eq(loz(asked), ["Did you submit?", "warn"], "after an Autofill the card says Did you submit?");
 eq(loz(applied), null, "applied, nothing due: the column says it all");
@@ -146,6 +148,7 @@ eq(api.trkAction({ ...saved, has_session: true }), "continue", "a saved job with
 const main = (c) => (api.trkPanelActions(c).match(/trk-p-main" type="button" data-trk-act="(\w+)"[^>]*>([^<]+)</) || []).slice(1);
 eq(main(saved), ["tailor", "Tailor resume"], "saved: Tailor resume");
 eq(main(tailoring), ["continue", "Continue tailoring"], "in progress: Continue tailoring");
+eq(main(built), ["continue", "Open resume"], "built: Open resume");
 eq(main(ready), ["apply", "Apply"], "resume ready: Apply");
 eq(main({ ...ready, has_link: false }), ["link", "Add job link"], "no link: Add job link, never an Apply that cannot work");
 assert(/id="trkLinkForm" hidden/.test(api.trkPanelActions({ ...ready, has_link: false })) && !/trkLinkForm/.test(api.trkPanelActions(ready)),

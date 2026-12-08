@@ -2572,5 +2572,6 @@
   "orb.bg.send": "Enviar",
   "orb.bg.leaveOff": "Dejarlo fuera",
   "orb.bg.upload": "Subir un currículum",
-  "orb.bg.reading": "Leyendo tu respuesta..."
+  "orb.bg.reading": "Leyendo tu respuesta...",
+  "tracker.openResume": "Abrir currículum"
 }

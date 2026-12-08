@@ -94,7 +94,7 @@ def test_upload_in_maud_chat_uses_the_same_route():
 
 def test_new_words_in_every_language():
     keys = ["orb.bg.loading", "orb.bg.readyAt", "orb.bg.ready", "orb.bg.open", "orb.bg.btnOpen", "orb.bg.btnBusy",
-            "orb.bg.typeAnswer", "orb.bg.reading", "orb.bg.send", "orb.bg.leaveOff", "orb.bg.upload",
+            "orb.bg.typeAnswer", "orb.bg.reading", "orb.bg.send", "orb.bg.leaveOff", "orb.bg.upload", "tracker.openResume",
             "orbChat.attach", "orbChat.tooBig", "orbChat.readFail"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
@@ -113,9 +113,28 @@ def test_the_bubble_shows_the_question_not_the_greeting():
 
 def test_a_saved_profile_builds_without_asking():
     # (2026-12-07, the owner) the click on Tailor & apply is the answer to "build it from my profile?"
-    body = _fn(APP, "tailorJob")
-    assert 'if (BG_BUILD && st && st.can_autobuild) {' in body
-    assert 'sendTurn("just build it from my saved profile", "")' in body
+    after = _fn(APP, "bgAfterStart")
+    assert "if (st.can_autobuild) {" in after and 'sendTurn("just build it from my saved profile", "")' in after
+    assert "if (bgAfterStart(st)) return;" in _fn(APP, "tailorJob")
+
+
+def test_a_job_pasted_on_home_builds_in_the_background_too():
+    body = _fn(APP, "openBuilder")
+    assert 'if (ORB.on && curViewName() !== "resume") bgStart("home");' in body
+    assert "else showBuild({ fresh: true, chat: true });" in body
+    start = APP[APP.index('$("#jdStart").addEventListener("click"'):]
+    start = start[:start.index("/* ----")]
+    assert "if (bgAfterStart(st)) return;" in start
+    # a failed start ends the bubble and says why where the person is (the chat is out of sight)
+    assert "if (gen === START_GEN && BG_BUILD) { bgEnd();" in start and "toast(e.message" in start
+
+
+def test_tracker_says_a_built_resume_is_ready():
+    # (2026-12-08) a resume built but not yet saved is not "Tailoring": the card and its button say so
+    st = _fn(APP, "trkState")
+    assert 'trkBuilt(c) ? loz("built", "success", "tracker.loz.ready", "Resume ready")' in st
+    assert "c.session.pdf" in _fn(APP, "trkBuilt")
+    assert 'trkBuilt(j) ? trkT("tracker.openResume", "Open resume")' in _fn(APP, "trkPanelActions")
 
 
 def test_a_real_question_is_answered_in_the_bubble():
