@@ -283,6 +283,32 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await sleep(1200);
   check("opening a finished resume does not open Maud's chat", !(await bubble()).chat);
 
+  // ---- 2b. the Tracker: a resume that is built (not saved yet) says Resume ready, not Tailoring ----
+  await win.click('.nav-item[data-nav="tracker"]');
+  await win.waitForSelector('.trk-card[data-sid="mock:acme-da"]', { timeout: 20000 });
+  await sleep(600);
+  const loz = await win.evaluate(() => (document.querySelector('.trk-card[data-sid="mock:acme-da"] .trk-loz') || {}).textContent || "");
+  check("Tracker: the built resume's card says Resume ready", loz.trim() === "Resume ready", loz);
+  await win.click('.trk-card[data-sid="mock:acme-da"]');
+  const main = await win.waitForSelector(".trk-p-main:visible", { timeout: 10000 }).then((b) => b.textContent()).catch(() => "");
+  check("Tracker: its button says Open resume", (main || "").trim() === "Open resume", main);
+  await win.keyboard.press("Escape");
+
+  // ---- 2c. a job pasted on Home: the same background build, Home stays on screen -----------------
+  await win.click('.nav-item[data-nav="dashboard"]').catch(async () => { await win.click('.nav-item[data-nav="home"]'); });
+  await win.waitForSelector("#homePrompt:visible", { timeout: 10000 });
+  await win.evaluate(() => { window.__seen = []; });
+  await win.fill("#homePrompt", "Hooli is hiring a Data Analyst.\nResponsibilities: build SQL and Python data pipelines, Tableau dashboards, A/B testing.\nRequirements: SQL, Python, Tableau, Airflow, ETL, data quality.\nLocation: Chicago, IL.");
+  await win.click("#homeGo");
+  const hb = await waitBubble((b) => b.vis && b.text.length > 0, 10000);
+  check("Home paste: Home stays on screen and Maud's bubble says the step",
+        (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-dashboard" && hb.vis && !hb.chat, JSON.stringify(hb));
+  await shot("2c-home-tailoring");
+  await win.waitForFunction(() => document.querySelector("#view-resume.is-active")?.dataset.mode === "edit" && document.querySelector("#rwImg")?.naturalWidth > 0, null, { timeout: 150000 });
+  const seenH = await win.evaluate(() => window.__seen.slice());
+  check("Home paste: the resume page opened when it was done", seenH.join(",") === "view-dashboard,view-resume", seenH.join(" > "));
+  check("Home paste: no chat opened", !(await bubble()).chat);
+
   // ---- 3. a real question (someone new, nothing saved): asked IN the bubble, answered there --------
   const strip = spawnSync(PY, ["-c", `
 import sys; sys.path.insert(0, ${JSON.stringify(REPO)})

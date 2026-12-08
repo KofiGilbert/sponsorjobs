@@ -25,7 +25,10 @@ def test_tracker_keeps_in_progress_jobs_in_to_apply_between_saved_and_resume_rea
     line = next(l for l in cols.splitlines() if 'key: "todo"' in l)
     assert 'stages: ["saved", "in_progress", "approved"]' in line and "optional" not in cols
     assert '"in_progress"' in JS.split("const TRK_STAGES", 1)[1].split(";", 1)[0]
-    assert 'if (c.stage === "in_progress") return loz("tailoring", "info", "tracker.loz.tailoring", "Tailoring");' in _fn("trkState")
+    st = _fn("trkState")
+    # in progress: "Tailoring", or "Resume ready" once its resume is built but not saved (2026-12-08)
+    assert 'if (c.stage === "in_progress") return trkBuilt(c) ? loz("built", "success", "tracker.loz.ready", "Resume ready")' in st
+    assert ': loz("tailoring", "info", "tracker.loz.tailoring", "Tailoring");' in st
 
 
 def test_a_tracker_job_in_progress_continues_its_resume_chat_from_the_panel():

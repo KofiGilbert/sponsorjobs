@@ -2572,5 +2572,6 @@
   "orb.bg.send": "Send",
   "orb.bg.leaveOff": "Leave it off",
   "orb.bg.upload": "Upload a resume",
-  "orb.bg.reading": "Reading your answer..."
+  "orb.bg.reading": "Reading your answer...",
+  "tracker.openResume": "Open resume"
 }

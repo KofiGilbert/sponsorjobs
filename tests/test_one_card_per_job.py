@@ -69,6 +69,9 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     mod.WORKDIR.mkdir(parents=True, exist_ok=True)
+    # no real posting check in the background: it fetched the made-up job links, found them gone
+    # and closed the card before the assertion (flaky in CI on 2026-12-08)
+    monkeypatch.setattr(mod, "_todo_liveness_kick", lambda jobs=None: False)
     yield mod
 
 
