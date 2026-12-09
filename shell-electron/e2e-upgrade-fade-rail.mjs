@@ -9,7 +9,9 @@
  *   2. Home's roles fade at the bottom mid-scroll and stop fading at the end
  *   3. Jobs: the page and the list fade while there is more; at the very end nothing fades the
  *      last card; the list's fade sits above its sticky pager
- *   4. the profile menu: "Choose a plan" first
+ *   4. the profile menu: "Choose a plan" first; the head's status line per state, no grey box
+ *      ("Free trial / 3 resumes left", "Trial ended", "Plan ended", the plan's name; there is no
+ *      free plan, so never "No plan" or "Free plan")
  *   5. a running trial: Upgrade shows, the menu head says "Free trial / 3 resumes left"
  *   6. the right rail has the left sidebar's background in light and dark
  *   7. at 76% zoom (2490x1556 CSS px) the header buttons still sit side by side
@@ -66,13 +68,13 @@ const row = (i) => ({
 });
 const previewRows = Array.from({ length: 10 }, (_, i) => row(i));
 const allRows = Array.from({ length: 30 }, (_, i) => row(i));
-// mode: "paid_before", "active" (a running trial) or "paid"; feedDown stays false here
+// mode: "paid_before", "ended" (time), "active" (a running trial) or "paid"; feedDown stays false here
 const B = { mode: "ended", feedDown: false };
 const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
 const usage = () => {
   const now = Math.floor(Date.now() / 1000);
   if (B.mode === "paid") {
-    return { plan: "standard_monthly", tier: "standard_monthly", access: "paid", packages_left: 40, interviews_left: 4, pass_until: new Date((now + 20 * 86400) * 1000).toISOString(),
+    return { plan: "standard_monthly", tier: "standard_monthly", access: "paid", packages_left: 40, interviews_left: 4, pass_until: now + 20 * 86400,
              trial: { state: "ended", ended_reason: "time" } };
   }
   if (B.mode === "active") {
@@ -238,7 +240,9 @@ const menu = (win) => win.evaluate(() => {
   const left = document.querySelector("#acctMenuPlanLeft");
   return { open: !document.querySelector("#acctMenu").hidden, first: items[0], items,
            name: document.querySelector("#acctMenuPlanName")?.textContent.trim(), line: left && !left.hidden ? left.textContent.trim() : "",
-           lineColor: left ? getComputedStyle(left).color : "", muted: getComputedStyle(document.documentElement).getPropertyValue("--muted").trim() };
+           lineColor: left ? getComputedStyle(left).color : "", muted: getComputedStyle(document.documentElement).getPropertyValue("--muted").trim(),
+           box: getComputedStyle(document.querySelector("#acctMenuPlan")).backgroundColor,
+           noPlan: /\b(No plan|Free plan)\b/i.test(document.body.innerText + document.querySelector("#acctMenu").textContent) };
 });
 const both = async (theme, shot, name, w, h) => {
   for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`${name}-${t}`, w, h); }
@@ -273,7 +277,10 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   await win.click("#acctBtn"); await sleep(500);
   let m = await menu(win);
   check("free: Choose a plan is the menu's first item", m.open && m.first === "Choose a plan", JSON.stringify(m));
+  check("had a plan: the menu head says Plan ended, one plain line, no grey box",
+    m.name === "Plan ended" && m.line === "" && m.box === "rgba(0, 0, 0, 0)" && !m.noPlan, JSON.stringify(m));
   await both(theme, shot, "4-avatar-menu");
+  await theme("light"); await sleep(300); await shot("4c-menu-plan-ended-light");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
   // 7. 76% zoom
   await view(W76, H76); await sleep(900);
@@ -325,6 +332,18 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   check("trial Jobs at the end: no fade", !lte.more && lte.atEnd, JSON.stringify(lte));
   await both(theme, shot, "3b-jobs-trial-end");
 
+  // a trial that ran out: "Trial ended", Choose a plan first
+  B.mode = "ended";
+  await reload();
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click());
+  await goHome(win);
+  await win.click("#acctBtn"); await sleep(500);
+  m = await menu(win);
+  check("trial over: Choose a plan first, the menu head says Trial ended, no grey box",
+    m.first === "Choose a plan" && m.name === "Trial ended" && m.line === "" && m.box === "rgba(0, 0, 0, 0)" && !m.noPlan, JSON.stringify(m));
+  await theme("light"); await sleep(300); await shot("4b-menu-trial-ended-light");
+  await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
+
   // a plan: no Upgrade, "Your plan" back after My profile
   B.mode = "paid";
   await reload();
@@ -332,7 +351,8 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   h = await header(win);
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  check("plan: no Upgrade, the menu starts with Settings and keeps Your plan", !h.up && m.first === "Settings" && m.items.includes("Your plan"), JSON.stringify({ up: h.up, m }));
+  check("plan: no Upgrade, the menu starts with Settings and keeps Your plan, the head names the plan",
+    !h.up && m.first === "Settings" && m.items.includes("Your plan") && m.name.startsWith("Standard plan") && !/Invalid/.test(m.name) && m.box === "rgba(0, 0, 0, 0)", JSON.stringify({ up: h.up, m }));
 });
 
 try { fake.close(); } catch {}

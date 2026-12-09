@@ -189,3 +189,43 @@ def test_the_rail_uses_the_sidebar_surface_and_tokens_only():
     assert "background: var(--sidebar)" in _rule(".sp-head")
     for sel in (".sp-tab:hover", ".sp-tab.is-active"):
         assert not re.search(r"#[0-9a-fA-F]{3,8}\b", _rule(sel)), sel
+
+
+# --------------------------------------------------------------------------- no free plan
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_the_menu_status_per_state():
+    cases = {
+        "{access:'trial',trial:{state:'active',resumes_left:2}}": "trial",
+        "{access:'preview',trial:{state:'ended',ended_reason:'time'}}": "trial_ended",
+        "{access:'preview',trial:{state:'ended',ended_reason:'resumes'}}": "trial_ended",
+        "{access:'preview',trial:{state:'ended',ended_reason:'email'}}": "trial_ended",
+        "{access:'preview',trial:{state:'ended',ended_reason:'device'}}": "trial_ended",
+        "{access:'preview',trial:{state:'ended'}}": "trial_ended",
+        "{access:'trial',trial:{state:'ended',ended_reason:'time'}}": "trial_ended",
+        "{access:'preview',trial:{state:'ended',ended_reason:'paid_before'}}": "plan_ended",
+    }
+    for st, want in cases.items():
+        assert _node(f"S.menuStatus({st})") == want, st
+    for st in ("{access:'paid'}", "{access:'preview',trial:{state:'none'}}", "{tier:'free'}", "null"):
+        assert _node(f"S.menuStatus({st})") is None, st
+
+
+def test_the_menu_head_has_no_grey_box_and_never_says_no_plan_or_free_plan():
+    plan = _fn("paintPlan", 5200)
+    assert '"side.planEnded", "Plan ended"' in plan and '"side.trialEnded", "Trial ended"' in plan
+    assert '"trial.name", "Free trial"' in plan
+    assert "box.hidden = !name;" in plan
+    assert "const known = onPass || inTrial;" in plan          # nothing like "0 left" when over
+    rule = _rule(".acct-menu-plan")
+    assert "background" not in rule and "padding" not in rule and "border" not in rule
+    assert ".acct-menu-plan.is-pass {" not in CSS
+    for text in (APP_JS, INDEX, (ROOT / "ui" / "static" / "trial_core.js").read_text(encoding="utf-8")):
+        assert '"No plan"' not in text and "Free plan" not in text
+    assert "trial.noPlan" not in APP_JS and "upg.freeName" not in APP_JS
+    for f in sorted(LOCALES.glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        assert d.get("side.planEnded") and d.get("side.trialEnded"), f.name
+        assert "trial.noPlan" not in d and "upg.freeName" not in d, f.name
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert en["side.planEnded"] == "Plan ended"
+    assert not any(v in ("No plan", "Free plan") for v in en.values() if isinstance(v, str))

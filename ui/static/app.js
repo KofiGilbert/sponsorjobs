@@ -13977,10 +13977,14 @@
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
     const sub = onPass && s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
+    // There is no free plan (2026-12-09): a running trial, "Trial ended", "Plan ended" (it had a
+    // plan), the plan's name, or nothing. Never a no-plan or free-plan label.
+    const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
     const name = onPass ? PASS_NAMES[s.plan]()
-      : s.access === "trial" ? T("trial.name", "Free trial")
-      : s.access === "preview" ? T("trial.noPlan", "No plan")
-      : T("upg.freeName", "Free");
+      : ms === "trial" ? T("trial.name", "Free trial")
+      : ms === "plan_ended" ? T("side.planEnded", "Plan ended")
+      : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
+      : "";
     const until = onPass ? fmtDate(s.pass_until) : "";
     const el = $("#acctPlan"); if (el) el.textContent = name;
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
@@ -13991,7 +13995,7 @@
     const btn = $("#acctBtn"); if (btn) btn.title = ACCT_EMAIL || T("acct.profileName", "Your profile");
     const box = $("#acctMenuPlan");
     if (box) {
-      box.hidden = false;
+      box.hidden = !name;
       box.classList.toggle("is-pass", onPass);
       // A plan that renews names itself; a retired pass says when it ends.
       $("#acctMenuPlanName").textContent = !onPass ? name
@@ -14003,7 +14007,8 @@
       const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
       const trialNow = !onPass && window.SJTrial ? SJTrial.sideStatus(s, Date.now(), T, lang) : null;
       const inTrial = !!trialNow && s.access === "trial";
-      const known = onPass || inTrial || s.packages_left != null;
+      // a trial or plan that is over says only that (no "0 left")
+      const known = onPass || inTrial;
       left.hidden = !known;
       left.textContent = !known ? ""
         : inTrial ? trialNow.link
@@ -18328,7 +18333,7 @@
     catch (err) { toast(err.message); return; }
     const box = $("#stratLinks");
     if (box) {
-      box.hidden = false;
+      box.hidden = !name;
       box.innerHTML = `<span>${esc(ST("strat.openHint", "Each search opens in your own browser. If only one tab opened, your browser blocked the rest: click them here."))}</span>` +
         urls.map(u => `<a href="${safeHref(u.url)}" target="_blank" rel="noopener noreferrer">${esc(u.label)}</a>` +
           (u.note === "login" ? ` <span class="strat-link-note">(${esc(ST("strat.handshakeNote", "needs your Handshake login"))})</span>` : "")).join("");

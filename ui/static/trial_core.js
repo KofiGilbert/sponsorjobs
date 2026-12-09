@@ -108,6 +108,18 @@
     const a = access(st);
     return a === "preview" || a === "trial";
   }
+  // The profile menu's status line without a plan (2026-12-09, the owner: there is NO free plan,
+  // only the trial and the paid plans; never a no-plan or free-plan label): "trial" while one runs,
+  // "plan_ended" for an account that had a plan ("paid_before"), "trial_ended" for any other trial
+  // that is over, or null for nothing to say (a plan, no trial yet, a broker that does not say).
+  function menuStatus(st) {
+    const a = access(st);
+    if (a === null || a === "paid") return null;
+    const ts = trialState(st);
+    if (ts === "active" && a === "trial") return "trial";
+    if (ts !== "ended") return null;
+    return st.trial.ended_reason === "paid_before" ? "plan_ended" : "trial_ended";
+  }
   // Where the plan stands, {top, link, go}, or null for nothing to say (a plan, no trial yet, or a
   // broker that does not report access): "Free trial / 2 resumes left", "Trial ended / See plans",
   // or just "Choose a plan" for an account that never had a trial here. The profile menu shows a
@@ -159,7 +171,7 @@
                      : t("preview.getAllNoTotal", "Get all jobs");
   }
   const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink,
-                getAllLabel, neverEligible, endedNotice, sideStatus, upgradeShown, DAY };
+                getAllLabel, neverEligible, endedNotice, sideStatus, upgradeShown, menuStatus, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);

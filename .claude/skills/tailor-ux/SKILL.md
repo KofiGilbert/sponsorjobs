@@ -1110,3 +1110,10 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   builder, package, resume or split views. The right icon rail and the side panel's head use the
   left sidebar's `--sidebar` surface, a `--border` hairline on the inner edge, muted icons and
   token hover/active states (no hex). e2e: shell-electron/e2e-upgrade-fade-rail.mjs.
+- **2026-12-09, the profile menu's status line (owner, on PR #460): there is NO free plan**, only the
+  free trial and the paid plans ("preview" is internal). The menu head has no grey box in any state,
+  just a plain line under the email: "Free trial" with what is left under it (muted), "Trial ended"
+  (a trial that is over: time, resumes, email, device or no reason), "Plan ended" (`paid_before`),
+  or the plan's name (with its usage and renew lines). Nothing before any trial. "Choose a plan" is
+  the first item whenever there is no active paid plan. Never "No plan" or "Free plan" anywhere in
+  the UI (`SJTrial.menuStatus`; the old `trial.noPlan` / `upg.freeName` keys are gone).
