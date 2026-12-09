@@ -126,7 +126,7 @@ def test_new_words_are_in_every_locale_without_dashes():
             "preview.jdLimitedRenew", "preview.alertsRenew", "plan.cancelledH", "plan.cancelledP",
             "plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH",
             "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuAgain", "upg.getStudent",
-            "upg.getStandard", "upg.cancelAnytime", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
+            "upg.getStandard", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
     for name, d in _locales():
         for k in keys:
             assert d.get(k) and not re.search("[–—]", d[k]), (name, k)

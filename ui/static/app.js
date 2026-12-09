@@ -13280,7 +13280,7 @@
   // cancelled. The every-3-months plans are not sold: the Monthly / Every 3 months switch stays
   // hidden unless the broker offers one (its SELL_QUARTERLY switch) or this person is still on one.
   // A full-window view like ChatGPT's and Claude's plan pickers (2026-12-09): "Upgrade your plan",
-  // two equal cards, each icon, name, price, one "Get ..." button with "Cancel anytime" under it,
+  // two equal cards, each icon, name, price, one "Get ..." button,
   // the features. Stripe's checkout page shows the full renewal terms and takes the consent next to
   // its pay button, so the cards don't repeat them. The page sends only the interval: the broker picks
   // the student or standard price from the school email check, never from this page. A student
@@ -13322,12 +13322,11 @@
   // The one button of a plan card, with one tiny line under it. "Get Student" opens the school
   // email check in place of the button (nothing shows before the click), then the code, then
   // checkout on its own. A verified student's "Get Student" and everyone's "Get Standard" go
-  // straight to checkout ("Cancel anytime" under them). The plan this person has: an outlined
+  // straight to checkout. The plan this person has: an outlined
   // "Manage plan" (Stripe's portal) and "Renews Dec 29" under it, ChatGPT style.
   function buyHtml(tier, id, ctx) {
     const { sub, stu, pays } = ctx;
     const btn = (attr, label, cls) => `<button class="upg-cta ${cls || "is-get"}" type="button" ${attr}>${esc(label)}</button>`;
-    const anytime = `<p class="upg-note upg-sub-line">${esc(T("upg.cancelAnytime", "Cancel anytime"))}</p>`;
     if (sub) return sub.plan === id ? btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub) : "";
     if (tier === "standard" && pays === "student") {
       return `<p class="upg-note upg-sub-line">${esc(T("upg.youGetStudent", "You get the student price."))}</p>`;
@@ -13336,9 +13335,9 @@
     if (tier === "student" && pays !== "student") {
       // The student price holds 12 months after the school email check; then the person
       // confirms a school email again before checkout.
-      return btn("data-stu-open", stu && stu.verified ? T("upg.stuAgain", "Confirm student email") : get) + anytime;
+      return btn("data-stu-open", stu && stu.verified ? T("upg.stuAgain", "Confirm student email") : get);
     }
-    return btn(`data-get="${tier}"`, get) + anytime;
+    return btn(`data-get="${tier}"`, get);
   }
   // Under "Manage plan": one tiny muted line, "Renews Dec 29" or "Ends Dec 29" (a failed payment says so).
   function subLine(sub) {
@@ -13398,10 +13397,14 @@
       card.querySelector("[data-price]").textContent = planPrice(id);
       card.querySelector("[data-unit]").textContent = unitText(UPG_INTERVAL);
       card.querySelector("[data-feats]").innerHTML = [
-        q ? T("upg.feat9", "9 live interviews every 3 months") : T("upg.feat3", "3 live interviews of 20 minutes a month"),
+        T("upg.featJobs", "Every sponsor job, with daily alerts"),
         (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))
           .replace("{n}", planPackages(id)),
+        T("upg.featAutofill", "Autofill on job applications"),
+        q ? T("upg.feat9", "9 live interviews every 3 months") : T("upg.feat3", "3 live interviews of 20 minutes a month"),
         T("upg.featRecorded", "Unlimited recorded practice interviews"),
+        T("upg.featTracker", "Tracker for every application"),
+        T("upg.featProjects", "Projects to add to your resume"),
         T("upg.betterModel", "Resumes tailored by our best AI model"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);

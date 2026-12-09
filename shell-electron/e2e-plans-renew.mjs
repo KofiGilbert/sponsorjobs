@@ -11,7 +11,7 @@
  *   part's prompt and the dialog on open. The words of every cell are printed as a table.
  *   Plans (trial ended), a full-window view like ChatGPT's and Claude's since 2026-12-09: title
  *   "Upgrade your plan", two equal 350px cards, each icon, name, "$29 / month", one "Get ..."
- *   button with "Cancel anytime" under it, features; no subtitle, terms, checkbox or field.
+ *   button, features; no subtitle, terms, checkbox or field.
  *   "Get Standard" starts checkout at once (interval + consent: true) and a checkout that cannot
  *   start says so in one line under the button. "Get Student" swaps the cards for its own step
  *   ("< Plans", "Confirm you're a student", school email, Continue; then the code), then checkout
@@ -329,7 +329,7 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
         return { text: c.innerText.trim().replace(/\n+/g, "\n"), email: !!document.querySelector("#upgModal [data-stu-email]") };
       });
       check("cancelled: a lapsed student price shows one button, Confirm student email, and no form yet",
-        stu.text === "Confirm student email\nCancel anytime" && !stu.email, JSON.stringify(stu));
+        stu.text === "Confirm student email" && !stu.email, JSON.stringify(stu));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`5-cancelled-plans-student-again-${t}`); }
       await win.evaluate(() => document.querySelector('#upgModal [data-stu-open]').click()); await sleep(400);
       check("cancelled: Confirm student email opens the student step",
@@ -382,10 +382,10 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
                  words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
       }, `(${card.toString()})`);
       console.log(`plans panel words (trial ended): ${pl.words}`);
-      check("plans: each card is icon, name, price, one Get button, Cancel anytime, 4 ticked features; no subtitle, checkbox or field",
-        pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard\nCancel anytime" && pl.std.buttons === 1
-          && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student\nCancel anytime" && pl.stu.buttons === 1
-          && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 4 && pl.stu.feats === 4
+      check("plans: each card is icon, name, price, one Get button, 8 ticked features; no subtitle, checkbox or field",
+        pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard" && pl.std.buttons === 1
+          && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student" && pl.stu.buttons === 1
+          && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 8 && pl.stu.feats === 8
           && JSON.stringify(pl.std.order) === "[0,1,2,3]" && JSON.stringify(pl.stu.order) === "[0,1,2,3]"
           && !pl.subtitles && !pl.schoolEmail && !pl.onSale, JSON.stringify(pl));
       check("plans: a full-window view, X top right, one centred 30px title Upgrade your plan, no footer line",
