@@ -71,10 +71,12 @@ function monthFromNow(delta: number): string {
   return `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
 }
 
-/** Store a student check directly (the code flow itself is tested in student.test.ts). */
-async function makeStudent(user: string, gradMonth: string) {
+/** Store a student check directly (the code flow itself is tested in student.test.ts). A new check
+ * has no graduation month (""); `monthsAgo` backdates the check. */
+async function makeStudent(user: string, gradMonth = "", monthsAgo = 0) {
   await env.DB.prepare("INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) " +
-                       "VALUES(?, 'example.edu', ?, ?, ?)").bind(user, `h_${user}`, gradMonth, now()).run();
+                       "VALUES(?, 'example.edu', ?, ?, ?)")
+    .bind(user, `h_${user}`, gradMonth, now() - monthsAgo * 31 * 86400).run();
 }
 
 let seq = 0;
@@ -124,7 +126,7 @@ describe("offers", () => {
     expect(o.plans.map((p: any) => p.packages)).toEqual([40, 60]);
     expect(o.price_tier).toBe("standard");
     expect(o.passes).toEqual([]);                          // the retired passes are not on sale
-    await makeStudent(a.id, monthFromNow(10));
+    await makeStudent(a.id);
     expect((await offers(a.token)).price_tier).toBe("student");
   });
 });
@@ -212,10 +214,10 @@ describe("checkout picks the price on the server", () => {
     expect(f["custom_text[submit][message]"]).toContain("$49 every month. Renews automatically until you cancel.");
   });
 
-  it("the student price for a verified student, and for a graduate up to 24 months after", async () => {
-    for (const grad of [monthFromNow(18), monthFromNow(-24)]) {
+  it("the student price for 12 months after the check, and an older check's graduation month + 24", async () => {
+    for (const [grad, ago] of [["", 0], ["", 11], [monthFromNow(-24), 30]] as const) {
       const a = await signedInAccount();
-      await makeStudent(a.id, grad);
+      await makeStudent(a.id, grad, ago);
       const sent = stubStripe();
       const r = await subscribe(a.token, { interval: "monthly", consent: true });
       expect(r.data.plan, grad).toBe("student_monthly");
@@ -224,12 +226,15 @@ describe("checkout picks the price on the server", () => {
     }
   });
 
-  it("standard again once the 24-month window has passed", async () => {
-    const a = await signedInAccount();
-    await makeStudent(a.id, monthFromNow(-25));
-    stubStripe();
-    expect((await offers(a.token)).price_tier).toBe("standard");
-    expect((await subscribe(a.token, { interval: "monthly", consent: true })).data.plan).toBe("standard_monthly");
+  it("standard again once the check's 12 months (or an older check's 24 after graduation) have passed", async () => {
+    for (const [grad, ago] of [["", 14], [monthFromNow(-25), 30]] as const) {
+      const a = await signedInAccount();
+      await makeStudent(a.id, grad, ago);
+      stubStripe();
+      expect((await offers(a.token)).price_tier, `${grad}/${ago}`).toBe("standard");
+      expect((await subscribe(a.token, { interval: "monthly", consent: true })).data.plan).toBe("standard_monthly");
+      vi.restoreAllMocks();
+    }
   });
 
   it("one running plan per account; a Stripe failure is a clean 502", async () => {

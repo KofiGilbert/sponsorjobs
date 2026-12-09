@@ -1,11 +1,13 @@
-// The student price check: a 6-digit code to a school e-mail, confirmed once while still a student;
-// the student price then holds until graduation month + 24 months. Resend is stubbed (no network)
+// The student price check: a 6-digit code to a school e-mail, no graduation month (2026-12-09); the
+// student price then holds for 12 months after the check, and the person confirms again after that.
+// An older check that stored a graduation month keeps graduation month + 24 if that is later. Resend is stubbed (no network)
 // and the code is read back out of the stubbed e-mail, as the person would.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
   ACADEMIC_SUFFIXES, eligibleThrough, MAX_CODE_ATTEMPTS, monthIndex, schoolDomain, SENDS_PER_HOUR, studentEligible,
+  studentStatus,
 } from "../src/student";
 import { call, env, freshIp, newAccount, signedInAccount } from "./helpers";
 
@@ -38,8 +40,10 @@ function monthFromNow(delta: number, nowMs = Date.now()): string {
 let seq = 0;
 const school = (domain = "example.edu") => `student${++seq}.${Date.now()}@${domain}`;
 
-const start = (token: string, email: string, grad_month = monthFromNow(12), ip = freshIp()) =>
-  call("/account/student/start", { token, body: { email, grad_month }, headers: { "CF-Connecting-IP": ip }, env: MAIL });
+/** What the app sends: the email, plus this month as grad_month (for an older broker), which is ignored. */
+const start = (token: string, email: string, grad_month: string | undefined = monthFromNow(0), ip = freshIp()) =>
+  call("/account/student/start", { token, body: grad_month === undefined ? { email } : { email, grad_month },
+                                   headers: { "CF-Connecting-IP": ip }, env: MAIL });
 const verify = (token: string, code: string) => call("/account/student/verify", { token, body: { code }, env: MAIL });
 const status = async (token: string) => (await call("/account/student", { token })).data;
 
@@ -56,17 +60,31 @@ describe("school e-mail domains", () => {
   });
 });
 
-describe("the 24-month window", () => {
+describe("how long the student price holds", () => {
   const at = (iso: string) => Math.floor(Date.parse(iso) / 1000);
-  it("holds through graduation month + 24 months and ends the month after", () => {
-    const v = { grad_month: "2026-06" };
-    expect(studentEligible(v, at("2025-01-15T00:00:00Z"))).toBe(true);     // still studying
-    expect(studentEligible(v, at("2026-06-30T00:00:00Z"))).toBe(true);     // graduation month
-    expect(studentEligible(v, at("2028-06-30T23:59:59Z"))).toBe(true);     // the 24th month after
-    expect(studentEligible(v, at("2028-07-01T00:00:00Z"))).toBe(false);    // the 25th: Standard
+  it("a new check (no graduation month): through the month of the check + 12, then confirm again", () => {
+    const v = { grad_month: "", verified_at: at("2026-12-09T10:00:00Z") };
+    expect(studentEligible(v, at("2026-12-09T10:00:00Z"))).toBe(true);
+    expect(studentEligible(v, at("2027-12-31T23:59:59Z"))).toBe(true);     // the 12th month after
+    expect(studentEligible(v, at("2028-01-01T00:00:00Z"))).toBe(false);    // the 13th: confirm again
+    expect(eligibleThrough(v)).toBe("2027-12");
+    expect(studentStatus({ school_domain: "x.edu", ...v }, at("2027-01-01T00:00:00Z")))
+      .toMatchObject({ verified: true, eligible: true, grad_month: null, eligible_through: "2027-12" });
+    expect(studentStatus({ school_domain: "x.edu", ...v }, at("2028-01-01T00:00:00Z")))
+      .toMatchObject({ verified: true, eligible: false, eligible_through: "2027-12" });
     expect(studentEligible(null, at("2026-01-01T00:00:00Z"))).toBe(false);
-    expect(eligibleThrough("2026-06")).toBe("2028-06");
-    expect(eligibleThrough("2026-11")).toBe("2028-11");
+  });
+
+  it("an older check with a graduation month keeps whichever date is later", () => {
+    // Graduation + 24 is later: 2026-06 + 24 = 2028-06 beats 2025-03 + 12.
+    const late = { grad_month: "2026-06", verified_at: at("2025-03-01T00:00:00Z") };
+    expect(eligibleThrough(late)).toBe("2028-06");
+    expect(studentEligible(late, at("2028-06-30T23:59:59Z"))).toBe(true);
+    expect(studentEligible(late, at("2028-07-01T00:00:00Z"))).toBe(false);
+    // The check + 12 is later: a graduate who checked in 2026-11 with 2024-06 keeps 2027-11.
+    const early = { grad_month: "2024-06", verified_at: at("2026-11-20T00:00:00Z") };
+    expect(eligibleThrough(early)).toBe("2027-11");
+    expect(studentEligible(early, at("2027-11-30T00:00:00Z"))).toBe(true);
     expect(monthIndex("2026-13")).toBeNull();
     expect(monthIndex("June 2026")).toBeNull();
   });
@@ -88,34 +106,36 @@ describe("verifying a school e-mail", () => {
     expect(r.status).toBe(503);
   });
 
-  it("refuses a non-school address, a bad month and a graduation month in the past", async () => {
+  it("refuses a non-school address; needs no graduation month and ignores one", async () => {
     const mails = stubResend();
     const a = await signedInAccount();
     expect((await start(a.token, "me@gmail.com")).data.reason).toBe("not_school");
-    expect((await start(a.token, school(), "2026-13")).data.reason).toBe("bad_month");
-    expect((await start(a.token, school(), monthFromNow(-1))).data.reason).toBe("graduated");
-    expect((await start(a.token, school(), monthFromNow(200))).data.reason).toBe("bad_month");
     expect(mails).toHaveLength(0);
+    for (const grad of [undefined, "", "2026-13", monthFromNow(-30), monthFromNow(200)]) {
+      expect((await start(a.token, school(), grad)).status, String(grad)).toBe(200);
+    }
+    expect(mails).toHaveLength(5);
   });
 
-  it("a good code verifies once and stores the domain and graduation month, never the address", async () => {
+  it("a good code verifies and stores the domain and date, never the address nor a graduation month", async () => {
     const mails = stubResend();
     const a = await signedInAccount();
     const email = school("mail.example.ac.uk");
-    const grad = monthFromNow(3);
-    const r = await start(a.token, email, grad);
+    const r = await start(a.token, email, monthFromNow(3));
     expect(r.status).toBe(200);
     expect(r.data).toEqual({ sent: true, school_domain: "mail.example.ac.uk" });
     expect(mails[0]!.to).toEqual([email]);
     expect((await status(a.token)).verified).toBe(false);
     const ok = await verify(a.token, codeIn(mails[0]!));
     expect(ok.status).toBe(200);
-    expect(ok.data).toMatchObject({ verified: true, eligible: true, school_domain: "mail.example.ac.uk", grad_month: grad });
+    expect(ok.data).toMatchObject({ verified: true, eligible: true, school_domain: "mail.example.ac.uk", grad_month: null,
+                                    eligible_through: monthFromNow(12) });
     expect(await status(a.token)).toMatchObject({ verified: true, eligible: true });
     const row = await env.DB.prepare("SELECT * FROM student_verifications WHERE user = ?").bind(a.id).first<Record<string, unknown>>();
     expect(JSON.stringify(row)).not.toContain(email);
-    // Once only: a second check is refused (no moving the graduation month later).
-    expect((await start(a.token, school(), monthFromNow(40))).data.reason).toBe("already_verified");
+    expect(row!.grad_month).toBe("");
+    // While the student price holds, a second check is refused.
+    expect((await start(a.token, school())).data.reason).toBe("already_verified");
     // And the code is spent.
     expect((await verify(a.token, codeIn(mails[0]!))).data.reason).toBe("expired");
   });
@@ -165,5 +185,29 @@ describe("verifying a school e-mail", () => {
     const r = await start(b.token, email);
     expect(r.status).toBe(409);
     expect(r.data.reason).toBe("email_used");
+  });
+
+  it("after the 12 months the person confirms a school email again and gets a fresh 12 months", async () => {
+    const mails = stubResend();
+    const a = await signedInAccount();
+    const old = Math.floor(Date.now() / 1000) - 14 * 31 * 86400;       // a check 14 months ago
+    await env.DB.prepare("INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) " +
+                         "VALUES(?, 'old.edu', ?, '', ?)").bind(a.id, `h_old_${a.id}`, old).run();
+    expect(await status(a.token)).toMatchObject({ verified: true, eligible: false, school_domain: "old.edu" });
+    const r = await start(a.token, school("new.ac.uk"), undefined);
+    expect(r.status).toBe(200);
+    const ok = await verify(a.token, codeIn(mails[0]!));
+    expect(ok.status).toBe(200);
+    expect(ok.data).toMatchObject({ verified: true, eligible: true, school_domain: "new.ac.uk",
+                                    eligible_through: monthFromNow(12) });
+  });
+
+  it("an older check with a graduation month that still holds is not replaced", async () => {
+    stubResend();
+    const a = await signedInAccount();
+    await env.DB.prepare("INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) " +
+                         "VALUES(?, 'old.edu', ?, ?, ?)").bind(a.id, `h_g_${a.id}`, monthFromNow(-6), 1).run();
+    expect(await status(a.token)).toMatchObject({ eligible: true, eligible_through: monthFromNow(18) });
+    expect((await start(a.token, school())).data.reason).toBe("already_verified");
   });
 });
