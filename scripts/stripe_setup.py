@@ -64,6 +64,9 @@ WEBHOOK_EVENTS = [
     "customer.subscription.created",
     "customer.subscription.updated",         # cancel at period end, resume, status changes
     "customer.subscription.deleted",         # the plan ended
+    "charge.refunded",                       # credit refunded (fully or partly): take it back
+    "charge.dispute.created",                # credit disputed: hold what is left of it
+    "charge.dispute.closed",                 # dispute won: give the hold back; lost: it stays removed
 ]
 PORTAL_TAG = "sponsorjobs_portal"
 

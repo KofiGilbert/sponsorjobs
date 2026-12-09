@@ -134,7 +134,8 @@ def test_the_webhook_listens_for_every_event_the_worker_acts_on(monkeypatch):
     events = set(fake.hooks[0]["enabled_events"])
     assert {"checkout.session.completed", "invoice.paid", "invoice.payment_failed", "invoice.upcoming",
             "customer.subscription.created", "customer.subscription.updated",
-            "customer.subscription.deleted"} <= events
+            "customer.subscription.deleted", "charge.refunded", "charge.dispute.created",
+            "charge.dispute.closed"} <= events
 
 
 def test_a_second_run_reuses_every_price_and_the_portal(monkeypatch):

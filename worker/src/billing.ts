@@ -307,7 +307,8 @@ export async function signPayload(payload: string, secret: string, t: number): P
 export type Grant =
   | { kind: "pass"; key: string; user: string; pass: string }
   | { kind: "credit"; key: string; user: string; seconds: number }   // an extra-interview pack (seconds)
-  | { kind: "wallet"; key: string; user: string; cents: number };    // credit for the wallet (cents)
+  | { kind: "wallet"; key: string; user: string; cents: number;     // credit for the wallet (cents)
+      paymentIntent: string | null };                                // pi_...: how a refund finds the lot
 
 const GRANTING_EVENTS = new Set(["checkout.session.completed", "checkout.session.async_payment_succeeded"]);
 
@@ -340,7 +341,43 @@ export function grantFor(event: unknown): Grant | null {
     const id = String(meta.credit ?? "");
     const fromMeta = Number.parseInt(String(meta.cents ?? ""), 10);
     const cents = Object.hasOwn(CREDIT_PACKS, id) ? CREDIT_PACKS[id]! : Number.isFinite(fromMeta) ? fromMeta : 0;
-    return cents > 0 ? { kind: "wallet", key, user, cents } : null;
+    const pi = idOf(s.payment_intent);
+    return cents > 0 ? { kind: "wallet", key, user, cents, paymentIntent: pi || null } : null;
+  }
+  return null;
+}
+
+/** A Stripe id that may be expanded into its object. */
+const idOf = (v: unknown): string =>
+  typeof v === "string" ? v : v && typeof v === "object" && typeof (v as any).id === "string" ? (v as any).id : "";
+
+// ---- what a refund or dispute takes back ---------------------------------------------------- //
+
+export type Reversal =
+  | { kind: "refund"; paymentIntent: string; amount: number; refunded: number }   // cumulative refunded cents
+  | { kind: "dispute"; paymentIntent: string; step: "created" | "won" | "lost" };
+
+/** Stripe's refund and dispute events, as the credit wallet needs them (src/index.ts finds the lot
+ * the payment granted; a payment that granted no credit lot is left alone). charge.refunded carries
+ * the CHARGE, whose amount_refunded is the running total over all its refunds. A dispute's money is
+ * held from charge.dispute.created; charge.dispute.closed ends it won (or, for an inquiry that never
+ * became a chargeback, warning_closed: no money moved) or lost. Anything else is null. */
+export function reversalFor(event: unknown): Reversal | null {
+  const e = (event && typeof event === "object" ? event : {}) as Record<string, any>;
+  const type = String(e.type ?? "");
+  const o = (e.data && typeof e.data === "object" && e.data.object) || {};
+  const paymentIntent = idOf(o.payment_intent);
+  if (!paymentIntent) return null;
+  if (type === "charge.refunded") {
+    const amount = Number(o.amount), refunded = Number(o.amount_refunded);
+    if (!Number.isFinite(amount) || !Number.isFinite(refunded) || amount <= 0 || refunded <= 0) return null;
+    return { kind: "refund", paymentIntent, amount: Math.trunc(amount), refunded: Math.trunc(refunded) };
+  }
+  if (type === "charge.dispute.created") return { kind: "dispute", paymentIntent, step: "created" };
+  if (type === "charge.dispute.closed") {
+    const status = String(o.status ?? "");
+    if (status === "won" || status === "warning_closed") return { kind: "dispute", paymentIntent, step: "won" };
+    if (status === "lost") return { kind: "dispute", paymentIntent, step: "lost" };
   }
   return null;
 }
