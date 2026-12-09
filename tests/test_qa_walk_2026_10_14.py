@@ -121,8 +121,11 @@ def test_up_next_counts_roles_not_matches_and_never_says_lower_the_lowest_match(
 
 
 def test_unknown_package_count_is_not_shown_as_zero():
-    assert "known = onPass || s.packages_left != null" in APP_JS
-    assert 'String(s.packages_left ?? 0));\n    }' not in APP_JS
+    # Since 2026-12-09 (PR #460) the account menu shows no "left" counts at all, so the free
+    # account's "{p} tailored packages left" line (the one that read "0 left" when unknown) is
+    # gone. Where a free count is still used (Autopilot), an unknown count is skipped, never 0.
+    assert "acct.freeLeft" not in APP_JS
+    assert "if (s && s.packages_left != null) { AA_PKG_LEFT = Number(s.packages_left);" in APP_JS
 
 
 def test_bare_united_states_location_is_named_not_blank():

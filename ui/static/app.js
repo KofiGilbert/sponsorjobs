@@ -3189,6 +3189,40 @@
     const ro = new ResizeObserver(() => { if ($("#feed")?.style.height) fitFeedFail(); });
     [...$("#view-jobs").children].forEach(c => { if (c.id !== "feed") ro.observe(c); });
   }
+  // Bottom fade (2026-12-09): the scrolling areas of Home and Jobs (.edge-fade) fade their last
+  // 40px into the window's bottom edge while there is more to scroll, and stop at the end, so the
+  // last row is never faded (the empty strip the views used to scroll under is gone). CSS draws
+  // it (.edge-fade.fade-more); this only says when, and how far to lift it over anything pinned
+  // at the bottom: the job list's sticky pager, or the update note while it shows.
+  function edgeFade(el) {
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const more = el.scrollHeight - el.clientHeight - el.scrollTop > 2;
+      el.classList.toggle("fade-more", more);
+      if (!more) return;
+      let foot = 0;
+      const pager = el.querySelector(":scope > .feed-pager");
+      if (pager && getComputedStyle(pager).position === "sticky") foot = pager.offsetHeight;
+      // the update note covers the bottom of whatever ends at the window's edge under it (a list
+      // whose own bottom is further down, past the page's edge, is faded by the page instead)
+      const note = document.querySelector(".privacy-line");
+      if (note && note.getClientRects().length) {
+        const b = el.getBoundingClientRect().bottom, n = note.getBoundingClientRect();
+        if (b <= n.bottom + 1) foot += Math.max(0, Math.round(b - n.top));
+      }
+      el.style.setProperty("--fade-foot", foot + "px");
+    };
+    const soon = () => { if (!raf) raf = requestAnimationFrame(paint); };
+    el.addEventListener("scroll", soon, { passive: true });
+    const ro = window.ResizeObserver ? new ResizeObserver(soon) : null;
+    const watch = () => { if (ro) { ro.disconnect(); ro.observe(el); [...el.children].forEach(c => ro.observe(c)); } };
+    watch();
+    new MutationObserver(() => { watch(); soon(); }).observe(el, { childList: true, subtree: true });
+    window.addEventListener("resize", soon);
+    soon();
+  }
+  document.querySelectorAll(".edge-fade").forEach(edgeFade);
   function paintFeed() {
     const jobs = LAST_JOBS;
     const list = $("#feedList");
@@ -6624,10 +6658,14 @@
     try { d = await api("/api/memory/page"); }
     catch (e) { toast(e.message || MT("mem.loadFail", "Couldn't read your memory.")); return null; }
     MEM.data = d;
-    const name = ((d.about || []).find(r => r.field === "name") || {}).value || "";
-    paintAccount({ identity: { name } });
+    paintNameFrom(d);
     memPaint();
     return d;
+  }
+  // The name under the sidebar avatar follows My profile's "name" row the moment it is saved.
+  function paintNameFrom(d) {
+    const name = ((d.about || []).find(r => r.field === "name") || {}).value || "";
+    paintAccount({ identity: { name } });
   }
   function loadProfile() { return memLoad(); }      // every older door to "My profile" lands here
 
@@ -7400,7 +7438,7 @@
     try {
       const d = await api(url, body);
       MEM.editing = null; MEM.forgetting = null; MEM.adding = false;
-      if (d && d.about) { MEM.data = d; memPaint(); } else await memLoad();
+      if (d && d.about) { MEM.data = d; paintNameFrom(d); memPaint(); } else await memLoad();
       return d;
     } catch (err) {
       if (note) note.textContent = err.message || MT("profile.answers.failed", "Couldn't save.");
@@ -7643,22 +7681,76 @@
     const generic = t("acct.profileName", "Your profile");
     const nameEl = $("#acctName");
     if (nameEl) { nameEl.textContent = ACCT_EMAIL || ACCT_PROFILE_NAME || generic; nameEl.title = ACCT_EMAIL || ""; }
-    const mn = $("#acctMenuName"); if (mn) mn.textContent = ACCT_PROFILE_NAME || (ACCT_EMAIL ? t("acct.signedInAs", "Signed in") : generic);
-    const sub = $("#acctMenuSub"); if (sub) { sub.textContent = ACCT_EMAIL || ""; sub.hidden = !ACCT_EMAIL; }
+    // Under the sidebar avatar: the first name, else "Account" (2026-12-09). The tooltip carries
+    // the full name, else the email.
+    const first = ACCT_PROFILE_NAME.split(/\s+/)[0] || "";
+    const rn = $("#acctRailNameIn"); if (rn) rn.textContent = first || t("acct.account", "Account");
+    const btn = $("#acctBtn"); if (btn) btn.title = ACCT_PROFILE_NAME || ACCT_EMAIL || t("acct.account", "Account");
+    fitRailName();
+    // The menu's account card: the picture (or an initial), the email, then the plan (painted by
+    // paintPlan). Signed out there is no card.
+    const card = $("#acctMenuCard"); if (card) card.hidden = !ACCT_EMAIL;
+    const em = $("#acctMenuEmail"); if (em) em.textContent = ACCT_EMAIL || "";
+    paintAvatars();
     const si = $("#menuSignin"), so = $("#menuSignout");
     if (si) si.hidden = !!ACCT_EMAIL;
     if (so) so.hidden = !ACCT_EMAIL;
   }
+  // The sidebar avatar and the menu card's avatar always match (2026-12-09): the photo if there
+  // is one, else the grey person icon. Never a letter.
+  var ACCT_HAS_PHOTO = false;
+  function paintAvatars() {
+    for (const ph of ["#acctPhoto", "#acctMenuPhoto"]) {
+      const img = $(ph); if (!img) continue;
+      const svg = img.parentElement.querySelector(".acct-ph");
+      img.hidden = !ACCT_HAS_PHOTO;
+      if (svg) svg.style.display = ACCT_HAS_PHOTO ? "none" : "";
+    }
+  }
+  // A first name wider than the rail fades at its right edge (a mask, no ellipsis).
+  function fitRailName() {
+    const box = $("#acctRailName"), inn = $("#acctRailNameIn"); if (!box || !inn) return;
+    if (RAIL_NAME_ANIM) return;                 // measured again when the scroll ends
+    box.classList.remove("is-long");
+    box.classList.toggle("is-long", box.clientWidth > 0 && inn.offsetWidth > box.clientWidth + 1);
+  }
+  // On hover or keyboard focus a long name scrolls once to its end (about 30px a second), holds
+  // for a second, then comes back. Reduced motion: it stays put; the tooltip has the full name.
+  var RAIL_NAME_ANIM = null;     // `var`: paintIdentity can run before this line
+  function scrollRailName() {
+    const box = $("#acctRailName"), inn = $("#acctRailNameIn");
+    if (!box || !inn || RAIL_NAME_ANIM || !box.classList.contains("is-long")) return;
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const d = inn.offsetWidth - box.clientWidth; if (d <= 0 || !inn.animate) return;
+    const go = (d / 30) * 1000, hold = 1000, back = 450, total = go + hold + back;
+    box.classList.add("is-moving");
+    RAIL_NAME_ANIM = inn.animate([
+      { transform: "translateX(0)", offset: 0, easing: "linear" },
+      { transform: `translateX(${-d}px)`, offset: go / total },
+      { transform: `translateX(${-d}px)`, offset: (go + hold) / total, easing: "ease-in-out" },
+      { transform: "translateX(0)", offset: 1 },
+    ], { duration: total });
+    RAIL_NAME_ANIM.onfinish = RAIL_NAME_ANIM.oncancel = () => { RAIL_NAME_ANIM = null; box.classList.remove("is-moving"); fitRailName(); };
+  }
+  $("#acctBtn")?.addEventListener("mouseenter", scrollRailName);
+  $("#acctBtn")?.addEventListener("focus", scrollRailName);
+  if (window.ResizeObserver && $("#acctRailName")) new ResizeObserver(() => fitRailName()).observe($("#acctRailName"));
+  document.fonts?.ready?.then(() => fitRailName());
   // The profile picture lives in the data folder and never leaves the machine. A missing photo
   // shows the silhouette placeholder; a cache-busting query makes a new upload show at once.
   function loadPhoto() {
     const img = $("#acctPhoto"); if (!img) return;
     const probe = new Image();
-    probe.onload = () => { img.src = probe.src; img.hidden = false; };
-    probe.onerror = () => { img.hidden = true; img.removeAttribute("src"); };
+    // the same picture beside "Change photo" on My profile, and in the menu's account card
+    const more = [$("#memPhotoImg"), $("#acctMenuPhoto")].filter(Boolean);
+    probe.onload = () => { for (const el of [img, ...more]) { el.src = probe.src; } ACCT_HAS_PHOTO = true; paintAvatars();
+      const mem = $("#memPhotoImg"); if (mem) mem.hidden = false; };
+    probe.onerror = () => { for (const el of [img, ...more]) el.removeAttribute("src"); ACCT_HAS_PHOTO = false; paintAvatars();
+      const mem = $("#memPhotoImg"); if (mem) mem.hidden = true; };
     probe.src = "/api/profile/photo?v=" + Date.now();
   }
-  $("#menuPhoto")?.addEventListener("click", () => { closeAcctMenu(); $("#acctPhotoFile")?.click(); });
+  // The photo is changed on My profile (it left the account menu, 2026-12-09).
+  $("#memPhoto")?.addEventListener("click", () => $("#acctPhotoFile")?.click());
   $("#acctPhotoFile")?.addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
@@ -13104,6 +13196,7 @@
   }
   function openAcctMenu() {
     if (!acctMenu || !acctBtn) return;
+    window.__paintLockItem?.();
     const r = acctBtn.getBoundingClientRect();
     acctMenu.hidden = false;
     // Sit above the row, left-aligned to it, clamped so a collapsed rail can't push it off.
@@ -13404,7 +13497,6 @@
   }
   $("#upgCancel")?.addEventListener("click", (e) => cancelRenewal(e.currentTarget));
   $("#upgResume")?.addEventListener("click", (e) => resumeRenewal(e.currentTarget));
-  $("#acctMenuCancel")?.addEventListener("click", (e) => { e.stopPropagation(); closeAcctMenu(); cancelRenewal(); });
   $("#upgCard")?.addEventListener("click", async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try {
@@ -13942,51 +14034,25 @@
   function paintPlan() {
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
-    const sub = onPass && s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
+    // The plan line in the menu's account card. There is no free plan (2026-12-09): a running
+    // trial, "Trial ended", "Plan ended" (it had a plan), the plan's name, or nothing before any trial.
+    const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
     const name = onPass ? PASS_NAMES[s.plan]()
-      : s.access === "trial" ? T("trial.name", "Free trial")
-      : s.access === "preview" ? T("trial.noPlan", "No plan")
-      : T("upg.freeName", "Free");
-    const until = onPass ? fmtDate(s.pass_until) : "";
-    const el = $("#acctPlan"); if (el) el.textContent = name;
+      : ms === "trial" ? T("trial.name", "Free trial")
+      : ms === "plan_ended" ? T("acct.planEnded", "Plan ended")
+      : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
+      : "";
+    const el = $("#acctPlan"); if (el) { el.textContent = name; el.hidden = !name; }
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
-    const btn = $("#acctBtn"); if (btn) btn.title = onPass ? (sub ? name : `${name} until ${until}`) : name;
-    const box = $("#acctMenuPlan");
-    if (box) {
-      box.hidden = false;
-      box.classList.toggle("is-pass", onPass);
-      // A plan that renews names itself; a retired pass says when it ends.
-      $("#acctMenuPlanName").textContent = !onPass ? name
-        : sub ? name : T("acct.planUntil", "{plan} until {date}").replace("{plan}", name).replace("{date}", until);
-      // Unknown (no account yet, or the account service can't be reached) says nothing rather
-      // than "0 left", which read as used up on a brand-new install (QA 2026-10-14).
-      const left = $("#acctMenuPlanLeft");
-      const known = onPass || s.packages_left != null;
-      left.hidden = !known;
-      left.textContent = !known ? ""
-        : onPass
-        ? T("acct.planLeft", "{i} live interviews and {p} tailored packages left").replace("{i}", String(s.interviews_left ?? 0)).replace("{p}", String(s.packages_left ?? 0))
-        : T("acct.freeLeft", "{p} tailored packages left this month").replace("{p}", String(s.packages_left));
-      // (2026-11-26) the apply agent's finishes after Autofill, this month
-      if (known && s.finishes_limit != null && s.finishes_left != null) {
-        left.textContent += ". " + T("acct.finishLeft", "Agent finishes: {f} of {m} left").replace("{f}", String(s.finishes_left)).replace("{m}", String(s.finishes_limit));
-      }
-      // "Renews on <date>, cancel anytime" with a one-click Cancel, or "Ends on <date>".
-      const renew = $("#acctMenuPlanRenew");
-      if (renew) {
-        renew.hidden = !sub;
-        if (sub) {
-          $("#acctMenuPlanRenewText").textContent = sub.renews
-            ? T("acct.renewsOn", "Renews on {date}, cancel anytime").replace("{date}", fmtDate(sub.renews_at))
-            : T("acct.endsOn", "Ends on {date}, won't renew").replace("{date}", fmtDate(sub.ends_at));
-          const c = $("#acctMenuCancel"); if (c) c.hidden = !sub.renews;
-        }
-      }
-    }
-    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = onPass ? T("acct.yourPass", "Your plan") : T("acct.passes", "See plans");
+    // The menu's first item, alone in its group: "Upgrade plan" with an up arrow without an active
+    // paid plan, "Manage plan" with a card icon on one. Both open the plans and billing, where
+    // the renewal date and Cancel live.
+    const paid = onPass || s.access === "paid";
+    const up = $("#menuUpgrade"); if (up) up.classList.toggle("is-manage", paid);
+    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
   }
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
@@ -14013,27 +14079,25 @@
   }
   // The one quiet trial line on Jobs (trial_core.js words). Home has no trial line (2026-12-09,
   // the owner: the grey "Your free trial has ended. See plans" under the title "destroys the
-  // page"); the sidebar's status above the profile picture says where the plan stands instead.
+  // page"). The plan's way in is the header's quiet "Upgrade" and the profile menu's first item;
+  // nothing in the narrow rail (an upsell squeezed into an icon column reads as clutter).
   function paintTrialLines() {
     const st = SJ_ACCT || {};
     const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
     const line = window.SJTrial ? SJTrial.trialLine(st, Date.now(), T, lang) : "";
     const el = $("#jobsTrialLine");
     if (el) { el.textContent = line; el.hidden = !line; }
-    paintSidePlan(st, lang);
+    paintUpgrade(st);
   }
-  function paintSidePlan(st, lang) {
-    const box = $("#sidePlan"); if (!box) return;
-    const s = window.SJTrial ? SJTrial.sideStatus(st, Date.now(), T, lang) : null;
-    box.hidden = !s;
-    if (!s) return;
-    $("#sidePlanTop").textContent = s.top;
-    $("#sidePlanTop").hidden = !s.top;
-    $("#sidePlanGo").textContent = s.link;
-    box.title = [s.top, s.link].filter(Boolean).join(": ");
-    box.dataset.go = s.go;
+  // One header button, never two (2026-12-09): "Upgrade" in New Resume's place without a paid
+  // plan, "+ New Resume" on one (and while the account is unknown, as before).
+  function paintUpgrade(st) {
+    const b = $("#homeUpgrade"); if (!b) return;
+    const up = !!(window.SJTrial && SJTrial.upgradeShown(st));
+    b.hidden = !up;
+    const n = $("#newCvBtn"); if (n) n.hidden = up;
   }
-  $("#sidePlan")?.addEventListener("click", (e) => trialGo(e.currentTarget.dataset.go || "plans"));
+  $("#homeUpgrade")?.addEventListener("click", () => openUpgrade());
   // A trial that really ran out (time or resumes) gets ONE small dialog the first time the app
   // sees it (2026-12-09): "Your free trial has ended", one line, See plans / Not now. Remembered
   // per account on this computer once it closes by any way (a button, the x, Esc, outside), so it
@@ -14768,7 +14832,16 @@
     } finally { if (btn) btn.disabled = false; }
   });
 
-  // "Lock" in the account menu. If no passcode is set, take them to Settings to set one.
+  // "Lock app" in the account menu: shown only once a passcode is set (2026-12-09). Read when the
+  // menu opens and whenever the lock settings change.
+  function paintLockItem(enabled) {
+    const it = $("#menuLock"); if (!it) return;
+    if (typeof enabled === "boolean") { it.hidden = !enabled; return; }
+    it.hidden = !LOCK_ENABLED;
+    fetch("/api/lock/status").then(r => r.json()).then(st => { LOCK_ENABLED = !!st.enabled; it.hidden = !LOCK_ENABLED; }).catch(() => {});
+  }
+  window.__paintLockItem = paintLockItem;
+  // If the passcode was removed meanwhile, take them to Settings to set one.
   $("#menuLock")?.addEventListener("click", async () => {
     closeAcctMenu();
     let st = { enabled: false };
@@ -14782,6 +14855,7 @@
   async function renderLockSettings() {
     let st; try { st = await fetch("/api/lock/status").then(r => r.json()); } catch { return; }
     LOCK_ENABLED = st.enabled;
+    paintLockItem(!!st.enabled);
     const state = $("#setLockState"), btn = $("#setLockBtn");
     if (state) state.textContent = st.enabled
       ? "On. SponsorJobs asks for your passcode when it starts, and your API key is encrypted at rest."
@@ -18059,6 +18133,7 @@
   (async () => {
     try {
       const st = await fetch("/api/lock/status").then(r => r.json());
+      LOCK_ENABLED = !!st.enabled; paintLockItem(LOCK_ENABLED);
       if (st.enabled && !st.unlocked) { showLock(); return; }
     } catch { /* no lock endpoint / offline: boot normally */ }
     LOCK_BOOTED = true;
@@ -18284,7 +18359,7 @@
     catch (err) { toast(err.message); return; }
     const box = $("#stratLinks");
     if (box) {
-      box.hidden = false;
+      box.hidden = !name;
       box.innerHTML = `<span>${esc(ST("strat.openHint", "Each search opens in your own browser. If only one tab opened, your browser blocked the rest: click them here."))}</span>` +
         urls.map(u => `<a href="${safeHref(u.url)}" target="_blank" rel="noopener noreferrer">${esc(u.label)}</a>` +
           (u.note === "login" ? ` <span class="strat-link-note">(${esc(ST("strat.handshakeNote", "needs your Handshake login"))})</span>` : "")).join("");

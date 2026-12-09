@@ -1094,3 +1094,54 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   hiding them would make the page jump when the list returns). On Home it sits in the middle of the
   roles area under its heading. Measured with getBoundingClientRect at 1893x1183 and 2490x1556 (76%),
   dark and light: dialog and blocks centred to 0 to 1 px. e2e: shell-electron/e2e-trial-notice.mjs.
+- **2026-12-09, second pass: Upgrade in the header, a bottom fade, a rail that matches the theme.**
+  Supersedes the sidebar plan status above. No app puts an upsell in a narrow icon rail (ChatGPT
+  free: a quiet "Upgrade" top right of the header, the plan in the profile area; Figma: a "Free"
+  tag), so the rail has NO plan pill and the avatar's tooltip names the person, never the plan.
+  ONE quiet ghost button "Upgrade" sits 10px left of "+ New Resume" on Home, the same height
+  (`.home-head-acts` stretch), never the accent, for any account without a plan, the running trial
+  included (`SJTrial.upgradeShown`); it opens the plans; a head under 340px drops it (container
+  query). The profile menu's FIRST item is "Choose a plan" without a plan ("Your plan" goes back
+  after My profile on one); a running trial's status is the muted line under "Free trial" in the
+  menu head ("2 resumes left", "Ends tomorrow"). The trial-ended dialog is unchanged. The empty
+  bottom strip is replaced by a 40px mask-image fade (`.edge-fade.fade-more`) on Home's roles and
+  on Jobs' page and list, only while there is more to scroll (`edgeFade` in app.js), lifted over the
+  list's sticky pager and the update note; at the end nothing fades the last row. Not on the
+  builder, package, resume or split views. The right icon rail and the side panel's head use the
+  left sidebar's `--sidebar` surface, a `--border` hairline on the inner edge, muted icons and
+  token hover/active states (no hex). e2e: shell-electron/e2e-upgrade-fade-rail.mjs.
+- **2026-12-09, the profile menu's status line (owner, on PR #460): there is NO free plan**, only the
+  free trial and the paid plans ("preview" is internal). The menu head has no grey box in any state,
+  just a plain line under the email: "Free trial" with what is left under it (muted), "Trial ended"
+  (a trial that is over: time, resumes, email, device or no reason), "Plan ended" (`paid_before`),
+  or the plan's name (with its usage and renew lines). Nothing before any trial. "Choose a plan" is
+  the first item whenever there is no active paid plan. Never "No plan" or "Free plan" anywhere in
+  the UI (`SJTrial.menuStatus`; the old `trial.noPlan` / `upg.freeName` keys are gone).
+- **2026-12-09, the account menu redesign (owner-approved, after ChatGPT, Claude, Slack, Apple HIG and
+  Baymard).** Head (superseded by the fourth pass below): the profile name in bold (else the email in bold), the email muted under a
+  name (never twice), no "Signed in" label, then the plan status line. Then three groups, six
+  items: [Upgrade plan, or Manage plan on an active paid plan, same first place, both open the
+  plans] / [My profile, Settings, Language >, Help] / [Sign out]. "Lock app" joins the last group
+  only once a passcode is set (`paintLockItem`). "Change photo" left the menu: it is a small
+  ghost action with the picture on My profile (`#memPhoto`). "Help and support" is "Help" in the
+  menu (the panel keeps its heading).
+- **2026-12-09 (PR #460, fourth pass: matched to Claude, ChatGPT and Gemini; superseded by the fifth pass below).** Kofi found the
+  menu head boring and wordy. The plan now sits as one short word UNDER the sidebar avatar, in
+  the nav labels' exact type (11.5px, 500, `--muted`, one line): "Free trial", "Trial ended",
+  "Plan ended", the plan's short name ("Standard"), nothing before any trial (`rail.*` keys, all
+  fit the rail in every language at 76%). The menu's top line is the email ALONE, small and
+  muted; no name, no status, no "left" counts, no renewal line (renewal and Cancel live on the
+  plans screen, reached by "Manage plan"). "Upgrade plan" and the header "Upgrade" carry a
+  four-point sparkle in `--spark` (the editor's AI violet); "Manage plan" a plain card icon.
+- **2026-12-09 (PR #460, fifth pass, Kofi's calls).** Under the sidebar avatar: the person's
+  FIRST NAME in the nav labels' type ("Account" without one), one line, never wrapping. A long
+  name fades at its right edge (a mask, never an ellipsis) and, on hover or keyboard focus,
+  scrolls once to its end at about 30px a second, holds a second and comes back; under reduced
+  motion it stays put and the tooltip (full name, else email) carries it. The menu opens with a
+  Google-style account card: the avatar (36px), the email (13px, ink) over the plan (12px,
+  muted: "Free trial", "Trial ended", "Plan ended", "Standard plan"; none before any trial). The
+  two avatars always match: the photo, else the grey person icon. NEVER letter initials. NO
+  sparkle or star icons anywhere for Upgrade (they read as "AI"); "Upgrade plan" uses the
+  neutral up-arrow circle. The Home header shows ONE button: "Upgrade" (filled, plain word, in
+  New Resume's place) without a paid plan, "+ New Resume" on one. A new resume still starts
+  from Home's paste box and the Resumes page's templates.

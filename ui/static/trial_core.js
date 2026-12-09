@@ -10,8 +10,9 @@
      no plan. The apply agent stays paid only (agentLocked).
    * The preview's Jobs page: the first 10 jobs in full, one count line, one "Get all N jobs".
    * One quiet trial line on Jobs: "Free trial: 2 resumes left, ends Dec 15", and from 24 hours
-     before the end "Your free trial ends tomorrow". Home has no trial line (2026-12-09): the
-     sidebar's small status under the menu says it instead (sideStatus).
+     before the end "Your free trial ends tomorrow". Home has no trial line (2026-12-09). Without a
+     plan, one quiet "Upgrade" sits left of New Resume (upgradeShown) and "Choose a plan" is the
+     profile menu's first item; a running trial's status is a muted line in that menu (sideStatus).
    * A trial that really ran and ended (time or resumes) gets ONE small dialog, once per account
      (endedNotice). An account that never could have a trial here (a plan before, or this email or
      computer already had one: neverEligible) is never told its trial ended: "Choose a plan". */
@@ -100,10 +101,29 @@
       ? { text: t("preview.ended", "Your free trial has ended."), link: t("preview.seePlans", "See plans"), go: "plans" }
       : { text: "", link: t("gate.signup", "Sign up for your free trial"), go: "signin" };
   }
-  // The sidebar's quiet status above the profile picture: {top, link, go}, or null for nothing to
-  // say (a plan, no trial yet, or a broker that does not report access). Two short lines so it
-  // fits the 104px rail: "Free trial / 2 resumes left", "Trial ended / See plans", or just
-  // "Choose a plan" for an account that never had a trial here.
+  // The header's quiet "Upgrade" (2026-12-09): any account the broker says has no plan, the
+  // preview and a running trial alike. Never on a plan, nor from a broker that does not report
+  // access (nothing is locked there).
+  function upgradeShown(st) {
+    const a = access(st);
+    return a === "preview" || a === "trial";
+  }
+  // The profile menu's status line without a plan (2026-12-09, the owner: there is NO free plan,
+  // only the trial and the paid plans; never a no-plan or free-plan label): "trial" while one runs,
+  // "plan_ended" for an account that had a plan ("paid_before"), "trial_ended" for any other trial
+  // that is over, or null for nothing to say (a plan, no trial yet, a broker that does not say).
+  function menuStatus(st) {
+    const a = access(st);
+    if (a === null || a === "paid") return null;
+    const ts = trialState(st);
+    if (ts === "active" && a === "trial") return "trial";
+    if (ts !== "ended") return null;
+    return st.trial.ended_reason === "paid_before" ? "plan_ended" : "trial_ended";
+  }
+  // Where the plan stands, {top, link, go}, or null for nothing to say (a plan, no trial yet, or a
+  // broker that does not report access): "Free trial / 2 resumes left", "Trial ended / See plans",
+  // or just "Choose a plan" for an account that never had a trial here. The profile menu shows a
+  // running trial's line from it (it sat in the sidebar until 2026-12-09).
   function sideStatus(st, now, t, lang) {
     t = t || plain;
     const a = access(st);
@@ -151,7 +171,7 @@
                      : t("preview.getAllNoTotal", "Get all jobs");
   }
   const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink,
-                getAllLabel, neverEligible, endedNotice, sideStatus, DAY };
+                getAllLabel, neverEligible, endedNotice, sideStatus, upgradeShown, menuStatus, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);

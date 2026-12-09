@@ -42,11 +42,15 @@ def test_footer_and_legal_pages_name_support():
 def test_app_menu_has_help_item_in_every_locale():
     html = (ROOT / "ui" / "templates" / "index.html").read_text("utf-8")
     menu = html[html.index('id="acctMenu"'):]
-    assert 'id="menuHelp"' in menu[:menu.index('id="menuLanguage"')], "Help sits next to Settings"
+    # the account menu's middle group (2026-12-09): My profile, Settings, Language, Help
+    group = menu[menu.index('id="menuSettings"'):menu.index('id="menuSignin"')]
+    assert 'id="menuHelp"' in group and "acct-menu-sep" not in group.split('id="menuHelp"')[0], "Help sits with Settings"
     js = (ROOT / "ui" / "static" / "app.js").read_text("utf-8")
     assert "mailto:" in js and "openSupportMail" in js
     for loc in sorted((ROOT / "ui" / "static" / "locales").glob("*.json")):
-        val = json.loads(loc.read_text("utf-8")).get("acct.help")
+        d = json.loads(loc.read_text("utf-8"))
+        assert d.get("acct.helpItem"), loc.name          # the menu item ("Help"); acct.help heads the panel
+        val = d.get("acct.help")
         assert val and not re.search(r"[—–-]", val) and not re.search(r"\bCV\b", val), loc.name
 
 

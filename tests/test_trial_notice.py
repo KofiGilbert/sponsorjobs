@@ -8,7 +8,8 @@
   * An account that never could have a trial here ("paid_before", "email", "device") is never
     told its trial ended: no dialog, and plan copy says "Choose a plan". The engine keeps
     "paid_before" from the broker's /me/usage (it used to drop it).
-  * A quiet status at the bottom of the sidebar, above the profile picture.
+  * No plan status in the sidebar (removed the same day: tests/test_upgrade_fade_rail.py has the
+    header's "Upgrade" and the profile menu's "Choose a plan" that replaced it).
   * A job list that could not load is ONE centred block (icon, heading, one line, Try again).
 """
 from __future__ import annotations
@@ -141,15 +142,10 @@ def test_a_trial_ended_refusal_for_a_never_eligible_account_says_choose_a_plan()
     assert 'if (kind === "trial_ended" && window.SJTrial && SJTrial.neverEligible(SJ_ACCT)) kind = "never_trial";' in pp
 
 
-def test_sidebar_status_sits_above_the_profile_picture_and_opens_the_plans():
+def test_the_sidebar_has_no_plan_status_any_more():
     foot = INDEX.split('<div class="sidebar-foot">', 1)[1].split("</aside>", 1)[0]
-    assert foot.index('id="sidePlan"') < foot.index('id="acctBtn"')
-    side = _fn("paintSidePlan", 700)
-    assert "SJTrial.sideStatus(" in side and "box.hidden = !s;" in side
-    assert '$("#sidePlan")?.addEventListener("click", (e) => trialGo(' in APP_JS
-    # muted, never the accent
-    rules = re.findall(r"\.side-plan[^{]*\{[^}]*\}", CSS)
-    assert rules and not any("--accent" in r for r in rules)
+    assert 'id="sidePlan"' not in foot and "side-plan" not in foot
+    assert "sidePlan" not in APP_JS and ".side-plan" not in CSS
 
 
 # --------------------------------------------------------------------------- the load error

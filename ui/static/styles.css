@@ -208,8 +208,21 @@ button { font-family: inherit; cursor: pointer; }
 .app.is-rail .nav-label { display: block; font-size: 11.5px; font-weight: 500; line-height: 1.15; text-align: center; white-space: normal; overflow: visible; }
 .app.is-rail .nav-item.is-active { background: var(--surface); box-shadow: var(--shadow-sm); }
 .app.is-rail .sidebar-foot { margin: auto -8px 0; padding: 8px 8px 2px; }
-.app.is-rail .acct { justify-content: center; padding: 6px 0; }
+.app.is-rail .acct { flex-direction: column; justify-content: center; gap: 6px; padding: 6px 2px; }
 .app.is-rail .acct-ava { width: 40px; height: 40px; }
+/* The first name under the avatar (2026-12-09): the same type as the nav labels above it, one
+   line. A long one fades at its right edge (no ellipsis) and scrolls once on hover (app.js). */
+.acct-rail-name { display: none; }
+.app.is-rail .acct-rail-name { display: block; width: 100%; overflow: hidden; white-space: nowrap; text-align: center;
+  font-size: 11.5px; font-weight: 500; line-height: 1.15; color: var(--muted); }
+.acct-rail-name-in { display: inline-block; white-space: nowrap; }
+.app.is-rail .acct-rail-name.is-long { text-align: left;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+          mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
+.acct-rail-name.is-long .acct-rail-name-in { padding-right: 14px; }
+.app.is-rail .acct-rail-name.is-moving {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+          mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent); }
 
 /* ---------------------------------------------------------------- sidebar */
 .sidebar {
@@ -1488,10 +1501,6 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   font-size: 12.5px; font-weight: 600; color: var(--ink); flex: 0 1 auto;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.acct-plan {
-  font-size: 12.5px; color: var(--faint); flex: none; white-space: nowrap;
-}
-.acct-plan::before { content: "·"; margin-right: 5px; color: var(--faint); }
 .acct-chev { width: 12px; height: 12px; flex: none; color: var(--faint); }
 
 /* --- the small menu the identity opens --- */
@@ -1500,9 +1509,22 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r); box-shadow: var(--shadow-md);
 }
+/* The Language submenu's title. */
 .acct-menu-head { padding: 8px 10px 9px; border-bottom: 1px solid var(--border); margin-bottom: 5px; }
 .acct-menu-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.acct-menu-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
+/* The account card (2026-12-09, like Google's): the picture, then the email (13px, ink) over
+   the plan (12px, muted). Nothing else: no name, no counts, no box. */
+.acct-menu-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border); margin-bottom: 5px; }
+.acct-menu-card[hidden] { display: none; }
+/* the same circle as the sidebar avatar: the photo, else the grey person icon */
+.acct-menu-ava { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  position: relative; overflow: hidden; background: var(--surface-2); color: var(--muted); }
+.acct-menu-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acct-menu-email { font-size: 13px; font-weight: 400; color: var(--ink); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.acct-menu-plan { font-size: 12px; color: var(--muted); line-height: 1.3; white-space: nowrap; }
+.acct-menu-plan[hidden] { display: none; }
 .acct-menu-item {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 8px 10px; border: 0; border-radius: var(--r-sm);
@@ -1510,6 +1532,9 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   text-decoration: none; cursor: pointer;
 }
 .acct-menu-item svg { width: 14px; height: 14px; flex: none; color: var(--faint); }
+/* "Upgrade plan" carries an up arrow; "Manage plan" a plain card icon. Neutral, never a sparkle. */
+#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-up { display: none; }
+#menuUpgrade.is-manage .ic-manage { display: block; }
 .acct-menu-item:hover, .acct-menu-item.is-open { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .acct-menu-sep { height: 1px; background: var(--border); margin: 5px 0; }
 
@@ -2054,7 +2079,7 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 }
 .browser-bar {
   display: flex; align-items: center; gap: 6px;
-  padding: 8px 10px; border-bottom: 1px solid #2a2a2a; background: #181818;
+  padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar);
 }
 .bb-btn {
   border: 1px solid #2e2e2e; background: #1f1f1f; color: #cfcfcf;
@@ -2293,22 +2318,25 @@ body.panel-open .panel-toggle { right: calc(var(--panel-w) + 12px); }
   position: fixed; top: 0; right: 0; bottom: 0; width: var(--panel-w);
   transform: translateX(100%); transition: transform var(--dur) var(--ease);
   display: flex; flex-direction: column; z-index: 60;
-  background: #141414; border-left: 1px solid #2a2a2a;
+  background: var(--bg); border-left: 1px solid var(--border);
 }
 body.panel-open .side-panel { transform: translateX(0); }
 
 .sp-head {
   display: flex; align-items: center; gap: 8px;
-  padding: 8px 10px; border-bottom: 1px solid #2a2a2a; background: #181818;
+  padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar);
 }
 .sp-tabs { display: flex; gap: 4px; flex: 1; }
 .sp-tab {
-  border: 1px solid transparent; background: transparent; color: #9a9a9a;
+  border: 1px solid transparent; background: transparent; color: var(--muted);
   padding: 5px 12px; border-radius: 7px; cursor: pointer; font-size: 13px;
 }
-.sp-tab:hover { color: #d6d6d6; }
-.sp-tab.is-active { background: #232323; color: #eee; border-color: #2e2e2e; }
+/* The panel's head matches the rail beside it (2026-12-09): theme tokens, not fixed dark greys. */
+.sp-tab:hover { color: var(--ink-2); }
+.sp-tab.is-active { background: var(--surface); color: var(--ink); border-color: var(--border); }
 .sp-close { flex: 0 0 auto; }
+.sp-head .sp-close { background: transparent; border-color: transparent; color: var(--muted); }
+.sp-head .sp-close:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .sp-body { flex: 1; display: flex; flex-direction: column; min-height: 0; }
 .sp-pdf { flex: 1; width: 100%; border: 0; background: #0d0d0d; }
 .sp-body .pdf-placeholder { margin: auto; max-width: 320px; text-align: center; }
@@ -2319,22 +2347,27 @@ body.panel-open .side-panel { transform: translateX(0); }
 .app { margin-right: 42px; }                     /* content never sits under the rail */
 body.panel-open .app { margin-right: calc(var(--panel-w) + 42px); }
 
+/* The right rail wears the SAME surface as the left sidebar in both themes (2026-12-09; it was
+   solid near-black even in light mode): one --sidebar token for both, a 1px low-contrast hairline
+   on its inner edge, muted icons, and hover/active states from the theme's own tokens, exactly
+   like the left rail's nav items. */
 .panel-rail {
   position: fixed; top: 0; right: 0; bottom: 0; width: 42px; z-index: 70;
   display: flex; flex-direction: column; align-items: center; gap: 8px;
-  padding-top: 10px; background: #161616; border-left: 1px solid #262626;
+  padding-top: 10px; background: var(--sidebar); border-left: 1px solid var(--border);
 }
 .rail-ic {
   position: relative; width: 30px; height: 30px; border-radius: 7px; cursor: pointer;
-  border: 1px solid transparent; background: transparent; color: #9a9a9a;
+  border: 1px solid transparent; background: transparent; color: var(--muted);
   display: flex; align-items: center; justify-content: center;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
 }
 .rail-ic svg { width: 16px; height: 16px; }
-.rail-ic:hover { color: #ddd; background: #222; }
-.rail-ic.is-active { color: #eee; background: #262626; border-color: #333; }
+.rail-ic:hover { color: var(--ink-2); background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.rail-ic.is-active { color: var(--ink); background: var(--surface); border-color: var(--border); }
 .rail-ic.has-doc::after {
   content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px;
-  border-radius: 50%; background: #12b76a;
+  border-radius: 50%; background: var(--good); box-shadow: 0 0 0 1.5px var(--sidebar);
 }
 
 .side-panel { right: 42px; }
@@ -2403,6 +2436,8 @@ body.panel-open .app {
 @media (max-width: 980px) {
   body.panel-open .app { margin-right: 42px; }
   .side-panel { max-width: calc(100vw - 42px); box-shadow: -16px 0 40px rgba(0,0,0,.5); }
+  /* closed, it waits off screen under the rail: no shadow, or it falls on the content beside the rail */
+  body:not(.panel-open) .side-panel { box-shadow: none; }
 }
 
 /* ---------------- scalable-shell pass (the VS Code rules) ----------------
@@ -2447,6 +2482,13 @@ body.panel-open .app {
 
 /* ---------------- prompt-first Home (Devin-style) ---------------- */
 .home-head { border: 0; padding-bottom: 0; }
+/* Upgrade + New Resume, top right (2026-12-09). Upgrade is a quiet ghost button (New Resume keeps
+   the page's one primary); stretch keeps both the same height. A head too narrow for both drops
+   Upgrade (the profile menu's first item still offers the plans). */
+.home-head-acts { display: flex; align-items: stretch; gap: 10px; flex: none; }
+#newCvBtn[hidden], .head-upgrade[hidden] { display: none; }
+/* the plain word on New Resume's 15px icon line, so the two are the same height */
+.head-upgrade { line-height: 15px; }
 .home-center {
   max-width: 780px; margin: 9vh auto 0; padding: 0 24px;
   display: flex; flex-direction: column; gap: 26px;
@@ -2531,8 +2573,23 @@ body.panel-open .app {
 .home-roles-scroll {
   flex: 1 1 auto; min-height: 0; overflow-y: auto;
   margin: 0 -24px; padding: 6px 24px 40px;
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%);
-          mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - 28px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+          mask-image: linear-gradient(to bottom, transparent 0, #000 14px);
+}
+/* The bottom fade (2026-12-09): instead of an empty strip the page scrolled under, the rows of
+   Home and Jobs fade out over their last 40px at the window's bottom edge, only while there is
+   more to scroll. app.js (edgeFade) adds .fade-more and lifts it by --fade-foot over anything
+   pinned at the bottom (the job list's sticky pager, the update note); at the end the class goes
+   and the bottom padding keeps the last row clear. Not on the builder, package, resume or split
+   views: they own their bottom edge. A still mask, nothing moves (reduced motion is moot). */
+.edge-fade { --fade-h: 40px; --fade-foot: 0px; }
+.edge-fade.fade-more {
+  -webkit-mask-image: linear-gradient(to top, #000 0, #000 var(--fade-foot), transparent var(--fade-foot), #000 calc(var(--fade-foot) + var(--fade-h)));
+          mask-image: linear-gradient(to top, #000 0, #000 var(--fade-foot), transparent var(--fade-foot), #000 calc(var(--fade-foot) + var(--fade-h)));
+}
+.home-roles-scroll.edge-fade.fade-more {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - var(--fade-foot) - var(--fade-h)), transparent calc(100% - var(--fade-foot)), #000 calc(100% - var(--fade-foot)));
+          mask-image: linear-gradient(to bottom, transparent 0, #000 14px, #000 calc(100% - var(--fade-foot) - var(--fade-h)), transparent calc(100% - var(--fade-foot)), #000 calc(100% - var(--fade-foot)));
 }
 .home-roles-foot { display: flex; justify-content: center; padding: 18px 0 4px; }
 .home-roles-foot[hidden] { display: none; }
@@ -3115,10 +3172,6 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-mine { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .upg-mine-p { font-size: 12.5px; line-height: 1.45; color: var(--ink); }
 .upg-mine-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.acct-menu-plan-renew { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px;
-  font-size: 11.5px; color: var(--muted); }
-.acct-menu-plan-act { border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px; font-weight: 600;
-  color: var(--ink-2); text-decoration: underline; cursor: pointer; }
 
 /* ============ AI provider picker (Claude / OpenAI) ============ */
 .ai-provider { display: flex; gap: 6px; margin: 0 0 14px; }
@@ -3857,10 +3910,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .acct-ava { position: relative; }
 .acct-pass-dot { position: absolute; right: -2px; bottom: -2px; z-index: 2; width: 14px; height: 14px; border-radius: 50%;
   background: #12b76a; border: 2px solid var(--sidebar, var(--bg)); }
-.acct-menu-plan { margin-top: 10px; padding: 9px 10px; border-radius: 10px; background: var(--surface-2); }
-.acct-menu-plan.is-pass { background: color-mix(in srgb, #12b76a 14%, var(--surface-2)); }
-.acct-menu-plan-name { font-size: 12.5px; font-weight: 650; color: var(--ink); }
-.acct-menu-plan-left { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .upg-plan.is-current-plan { box-shadow: 0 0 0 2px #12b76a inset; }
 .upg-plan.is-current-plan .upg-plan-hd::after { content: "Current plan"; display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 700;
   color: #067647; background: #ecfdf3; border: 1px solid #abefc6; border-radius: 999px; padding: 1px 8px; }
@@ -6188,20 +6237,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* Maud's chat after the trial's share of chat is spent (2026-12-08): "See plans" under her line. */
 .msg-bubble .chat-plans { display: table; margin-top: 10px; }
 
-/* The plan status at the bottom of the rail (2026-12-09), above the profile picture: two quiet
-   lines, centred to the 104px rail like the nav labels ("Free trial / 2 resumes left", "Trial
-   ended / See plans", or one "Choose a plan"). Muted, never the accent; the whole thing opens
-   the plans. Replaces the grey trial line that sat under Home's title. */
-.side-plan { display: flex; flex-direction: column; align-items: center; gap: 2px; width: auto;
-  margin: 0 -6px -6px; padding: 7px 2px; border: 0; border-radius: var(--r-sm); background: none;
-  font: inherit; line-height: 1.25; text-align: center; cursor: pointer;
-  transition: background var(--dur) var(--ease); }
-.side-plan[hidden], .side-plan-top[hidden] { display: none; }
-.side-plan-top { font-size: 11px; color: var(--faint); }
-.side-plan-go { font-size: 11.5px; font-weight: 500; color: var(--muted); }
-.side-plan:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.side-plan:hover .side-plan-go { color: var(--ink); }
-
 /* The job list could not be loaded (2026-12-09): ONE centred block in the empty list, on Jobs
    in the middle of the list area, on Home in the roles area under its heading. A grey icon
    (never the warning colour), a heading, one line, one outline Try again with a small neutral
@@ -6223,3 +6258,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .today-list:has(> .feed-fail) { flex: 1 0 auto; justify-content: center; }
 /* The plan prompt's one line wraps evenly when it needs two (no lone last word). */
 .plan-prompt .down-p { text-wrap: balance; }
+
+/* My profile: the picture and "Change photo" (it left the account menu, 2026-12-09). */
+.mem-photo { gap: 8px; padding-left: 6px; }
+.mem-photo-ava { width: 20px; height: 20px; margin: -4px 0; border-radius: 50%; overflow: hidden; flex: none;
+  display: inline-grid; place-items: center; background: var(--surface-2); color: var(--faint); }
+.mem-photo-ava svg { width: 15px; height: 15px; margin-top: 4px; }
+.mem-photo-ava img { width: 100%; height: 100%; object-fit: cover; }
+.mem-photo-ava img:not([hidden]) + svg { display: none; }
