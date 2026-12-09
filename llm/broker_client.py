@@ -105,8 +105,45 @@ PAID_ONLY_TEXT = "This comes with a plan."
 # The trial keeps the AI its 3 resumes need: once its share for Maud's chat is spent the broker
 # refuses her chat with 402 "trial_chat_used". Maud says so in one line; the resumes still work.
 TRIAL_CHAT_USED_TEXT = "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting."
+# Pay as you go (2026-12-09): no allowance left and not enough credit for this. The broker answers
+# 402 {reason: "out_of_credit", what: "resume" | "interview", balance_cents, price_cents}; the page
+# shows the small top-up pop-up (the three amounts and Buy), never the outage screen.
+OUT_OF_CREDIT_TEXT = "Add credit to keep going."
+# A credit-only account used the AI that came with its last tailored resume (402
+# "credit_tokens_used" on /llm/complete). It still has credit: only starting a new tailored resume
+# spends it, so this is one line, and the top-up shows only when the balance is below a resume.
+CREDIT_TOKENS_USED_TEXT = "The AI for this resume is used up. Starting a new tailored resume uses $1.50."
 # Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
-PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used")
+PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used",
+                "out_of_credit", "credit_tokens_used")
+# The reason an out_of_credit refusal had before credit existed (the broker's "cause"): it words
+# the pop-up (a plan's month used up, or no plan at all).
+CREDIT_CAUSES = ("package_limit", "trial_ended", "trial_not_started", "no_interviews",
+                 "pass_required", "trial_interview_used")
+
+
+def credit_fields(body) -> dict:
+    """What the top-up pop-up needs from an out_of_credit refusal: {what, balance_cents,
+    price_cents}, each only when the broker sent it in a usable shape."""
+    d = body if isinstance(body, dict) else {}
+    out: dict = {}
+    if d.get("what") in ("resume", "interview"):
+        out["what"] = d["what"]
+    if d.get("cause") in CREDIT_CAUSES:
+        out["cause"] = d["cause"]
+
+    def cents(v):
+        return isinstance(v, int) and not isinstance(v, bool) and v >= 0
+
+    for k in ("balance_cents", "price_cents"):
+        if cents(d.get(k)):
+            out[k] = d[k]
+    c = d.get("credit")
+    if isinstance(c, dict):
+        # The balance as the broker holds it now (the pop-up shows it).
+        if "balance_cents" not in out and cents(c.get("balance_cents")):
+            out["balance_cents"] = c["balance_cents"]
+    return out
 
 
 def broker_device_headers() -> dict:
@@ -132,11 +169,12 @@ class BrokerUnavailable(RuntimeError):
     ``service_down`` (the broker itself is unreachable)."""
 
     def __init__(self, message: str, reason: str = "", retry_after: float | None = None,
-                 limit: str = ""):
+                 limit: str = "", credit: dict | None = None):
         super().__init__(message)
         self.reason = reason
         self.retry_after = retry_after
         self.limit = limit             # "ai": the month's AI allowance, not the resume count
+        self.credit = credit or {}     # out_of_credit: {what, balance_cents, price_cents}
 
 
 class BrokerLLM(AnthropicLLM):
@@ -275,8 +313,11 @@ class BrokerLLM(AnthropicLLM):
                     wait = retry_after if retry_after is not None else 2 * transient
                     time.sleep(min(max(wait, 0), TRANSIENT_MAX_WAIT))
                     continue
+                credit = (credit_fields(getattr(exc, "sj_body", None))
+                          if reason in ("out_of_credit", "credit_tokens_used") else None)
                 raise BrokerUnavailable(message, reason, retry_after,
-                                        limit="ai" if message == AI_LIMIT_TEXT else "") from exc
+                                        limit="ai" if message == AI_LIMIT_TEXT else "",
+                                        credit=credit) from exc
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
                 last_exc = exc
                 attempt += 1
@@ -301,6 +342,10 @@ class BrokerLLM(AnthropicLLM):
                 body = {}
         except Exception:   # noqa: BLE001 - best-effort read of an error body
             body = {}
+        try:
+            exc.sj_body = body      # the credit fields ride on BrokerUnavailable (complete())
+        except Exception:   # noqa: BLE001
+            pass
         detail = str(body.get("error") or "")
         if detail == "ai_unavailable":
             # The broker's structured outage answer (worker/src/outage.ts). The person never sees
@@ -321,6 +366,10 @@ class BrokerLLM(AnthropicLLM):
             return PAID_ONLY_TEXT, "paid_only", None
         if exc.code == 402 and why == "trial_chat_used":
             return TRIAL_CHAT_USED_TEXT, "trial_chat_used", None
+        if exc.code == 402 and why == "out_of_credit":
+            return OUT_OF_CREDIT_TEXT, "out_of_credit", None
+        if exc.code == 402 and why == "credit_tokens_used":
+            return CREDIT_TOKENS_USED_TEXT, "credit_tokens_used", None
         if exc.code == 402 and why == "token_cap":
             return AI_LIMIT_TEXT, "upgrade_required", None
         if exc.code == 402:   # out of plan allowance -> a paywall moment, not a hard error
