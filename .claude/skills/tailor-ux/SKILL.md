@@ -1072,3 +1072,24 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   Keep the instruction, drop the reassurance ("Check it and click Submit.", not "...I never submit
   for you"). The interview intros carry no privacy points; the bottom "Local." line is gone and the
   bar shows only while the update note does. Suppliers are never named in the UI.
+- **2026-12-09, trial notice and the job load error (owner disliked both).** Home has NO trial line
+  any more (supersedes "one quiet trial line on Home" of 12-08; Jobs keeps its line and count line).
+  A trial that really ran out (`ended_reason` time or resumes) gets ONE small dialog the first time
+  the app sees it, the existing plan prompt (`trial_notice`): "Your free trial has ended", "You can
+  still open your resumes and tracker. A plan keeps you tailoring.", See plans (the one primary) and
+  Not now; remembered per account in localStorage (`sj.trialNoticeSeen.<email>`) once it closes by
+  any way (buttons, x, Esc, outside); never over another dialog, the sign-in screen or the interview
+  stage. An account that never could have a trial here (`paid_before`, `email`, `device`; the engine
+  now keeps `paid_before`) never hears "trial ended": no dialog, "Choose a plan" in the sidebar, on
+  the Jobs count line and in the plan prompt. The plan's status lives at the bottom of the 104px
+  rail above the profile picture, two centred muted lines, never the accent: "Free trial / 2 resumes
+  left" (or "Ends tomorrow"), "Trial ended / See plans", or one "Choose a plan"; nothing on a plan;
+  a click opens the plans (`SJTrial.sideStatus`). A job list that cannot load is ONE centred block
+  (Primer / Polaris / ContentUnavailableView empty state): a grey wifi-off icon, "Couldn't load
+  jobs", "Check your connection and try again.", one outline "Try again" that spins and disables
+  while it retries. On Jobs the board is cut to the window while it shows (`fitFeedFail`) so the
+  block sits in the middle of the visible list area with no page scroll; the count line is quiet
+  and no detail pane shows; the filters stay as they are (a filter change is also a retry, and
+  hiding them would make the page jump when the list returns). On Home it sits in the middle of the
+  roles area under its heading. Measured with getBoundingClientRect at 1893x1183 and 2490x1556 (76%),
+  dark and light: dialog and blocks centred to 0 to 1 px. e2e: shell-electron/e2e-trial-notice.mjs.

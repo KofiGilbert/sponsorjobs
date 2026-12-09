@@ -2615,5 +2615,13 @@
   "plan.alertsH": "Os alertas diários de vagas vêm com um plano",
   "plan.alertsP": "Novas vagas com patrocínio para suas buscas salvas, todos os dias.",
   "signin.firstTitle": "Comece seu teste grátis",
-  "signin.firstSub": "7 dias grátis. Sem cartão."
+  "signin.firstSub": "7 dias grátis. Sem cartão.",
+  "plan.noticeP": "Você ainda pode abrir seus currículos e seu acompanhamento. Um plano permite continuar adaptando.",
+  "plan.choose": "Escolha um plano",
+  "side.trialEnded": "Teste encerrado",
+  "side.endsTomorrow": "Termina amanhã",
+  "side.endsOn": "Termina em {date}",
+  "jobs.failH": "Não foi possível carregar as vagas",
+  "jobs.failP": "Verifique sua conexão e tente de novo.",
+  "jobs.tryAgain": "Tentar de novo"
 }

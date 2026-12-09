@@ -63,7 +63,9 @@ def test_a_failed_load_is_retried_and_then_explained_never_blanked():
     assert 'el.innerHTML = ""' not in body, \
         "blanking the strip is exactly what made it look like there were no roles"
     assert "HOME_TODAY_BACKOFF" in body and "setTimeout" in body, "a failure must be retried"
-    assert "home.todayFailed" in body, "a failure that stays failed must say so"
+    # (2026-12-09) it says so with the same centred block and Try again as a failed download
+    assert "el.innerHTML = feedFailHtml();" in body.split("} catch {", 1)[1], \
+        "a failure that stays failed must say so"
 
 
 def test_the_failure_line_is_translated_everywhere():

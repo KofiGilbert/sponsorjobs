@@ -77,7 +77,8 @@ def test_ended_or_not_eligible_keeps_the_plan_prompt(st):
     for kind in ("chat", "autofill", "interview", "alerts", "paid_only"):
         assert _node(f"S.signupGate({st}, {json.dumps(kind)})") is None, kind
     assert _node(f"S.wants({st})") == "plans"
-    assert _node(f"S.sideLink({st})")["link"] == "See plans"
+    # (2026-12-09) an account that never had a trial here is never told its trial ended
+    assert _node(f"S.sideLink({st})")["link"] == ("See plans" if st == ENDED else "Choose a plan")
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

@@ -81,7 +81,7 @@ async function run(browser, reply, { hold = 150, settle = 2600 } = {}) {
     assert(r.calls > 1, `a failure must be retried, saw ${r.calls} call(s)`);
     assert(r.cards === 0, "no cards from a failed load");
     assert(r.text.length > 0, "a failed load must not leave the strip blank, that is the bug");
-    assert(/Could not load roles/i.test(r.text), `expected the failure line, got: ${r.text.slice(0, 120)}`);
+    assert(/Couldn.t load jobs/i.test(r.text) && /Try again/i.test(r.text), `expected the failure block, got: ${r.text.slice(0, 120)}`);
   }
 
   await browser.close();

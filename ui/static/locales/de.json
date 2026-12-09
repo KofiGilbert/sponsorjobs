@@ -2615,5 +2615,13 @@
   "plan.alertsH": "Tägliche Job-Alerts gehören zu einem Plan",
   "plan.alertsP": "Neue Jobs mit Visa-Sponsoring für deine gespeicherten Suchen, jeden Tag.",
   "signin.firstTitle": "Starte deine kostenlose Testphase",
-  "signin.firstSub": "7 Tage kostenlos. Ohne Kreditkarte."
+  "signin.firstSub": "7 Tage kostenlos. Ohne Kreditkarte.",
+  "plan.noticeP": "Deine Lebensläufe und dein Tracker sind weiter da. Mit einem Plan kannst du weiter anpassen.",
+  "plan.choose": "Plan wählen",
+  "side.trialEnded": "Testphase vorbei",
+  "side.endsTomorrow": "Endet morgen",
+  "side.endsOn": "Endet am {date}",
+  "jobs.failH": "Jobs konnten nicht geladen werden",
+  "jobs.failP": "Prüfe deine Verbindung und versuche es erneut.",
+  "jobs.tryAgain": "Erneut versuchen"
 }

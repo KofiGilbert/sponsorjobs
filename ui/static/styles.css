@@ -6187,3 +6187,39 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 
 /* Maud's chat after the trial's share of chat is spent (2026-12-08): "See plans" under her line. */
 .msg-bubble .chat-plans { display: table; margin-top: 10px; }
+
+/* The plan status at the bottom of the rail (2026-12-09), above the profile picture: two quiet
+   lines, centred to the 104px rail like the nav labels ("Free trial / 2 resumes left", "Trial
+   ended / See plans", or one "Choose a plan"). Muted, never the accent; the whole thing opens
+   the plans. Replaces the grey trial line that sat under Home's title. */
+.side-plan { display: flex; flex-direction: column; align-items: center; gap: 2px; width: auto;
+  margin: 0 -6px -6px; padding: 7px 2px; border: 0; border-radius: var(--r-sm); background: none;
+  font: inherit; line-height: 1.25; text-align: center; cursor: pointer;
+  transition: background var(--dur) var(--ease); }
+.side-plan[hidden], .side-plan-top[hidden] { display: none; }
+.side-plan-top { font-size: 11px; color: var(--faint); }
+.side-plan-go { font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.side-plan:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.side-plan:hover .side-plan-go { color: var(--ink); }
+
+/* The job list could not be loaded (2026-12-09): ONE centred block in the empty list, on Jobs
+   in the middle of the list area, on Home in the roles area under its heading. A grey icon
+   (never the warning colour), a heading, one line, one outline Try again with a small neutral
+   spinner while it retries. */
+.feed-fail { display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; margin: auto; padding: 48px 24px; max-width: 380px; }
+.feed-fail-ic { width: 32px; height: 32px; color: var(--faint); margin-bottom: 14px; flex: none; }
+.feed-fail-h { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; color: var(--ink); }
+.feed-fail-p { margin: 6px 0 0; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.feed-fail-btn { margin-top: 18px; display: inline-flex; align-items: center; }
+.feed-fail-btn .spin { width: 11px; height: 11px; margin-right: 7px; vertical-align: 0;
+  border: 1.6px solid color-mix(in srgb, var(--ink) 18%, transparent); border-top-color: var(--ink-2); }
+.feed-fail-btn .spin[hidden] { display: none; }
+.feed-fail-btn:disabled { opacity: 1; cursor: default; }
+/* Jobs: the list column is the whole board while it is empty, so the block centres in it. */
+.feed-list:has(> .feed-fail) { justify-content: center; padding-right: 0; }
+/* Home: the roles area under its heading holds the block in its middle. */
+.home-roles-scroll:has(.feed-fail) { display: flex; flex-direction: column; padding-bottom: 6px; }
+.today-list:has(> .feed-fail) { flex: 1 0 auto; justify-content: center; }
+/* The plan prompt's one line wraps evenly when it needs two (no lone last word). */
+.plan-prompt .down-p { text-wrap: balance; }

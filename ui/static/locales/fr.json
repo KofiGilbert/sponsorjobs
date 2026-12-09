@@ -2615,5 +2615,13 @@
   "plan.alertsH": "Les alertes emploi quotidiennes sont incluses dans un plan",
   "plan.alertsP": "Les nouvelles offres avec parrainage pour vos recherches enregistrées, chaque jour.",
   "signin.firstTitle": "Commencez votre essai gratuit",
-  "signin.firstSub": "7 jours gratuits. Sans carte bancaire."
+  "signin.firstSub": "7 jours gratuits. Sans carte bancaire.",
+  "plan.noticeP": "Vous pouvez toujours ouvrir vos CV et votre suivi. Un plan vous permet de continuer.",
+  "plan.choose": "Choisir une offre",
+  "side.trialEnded": "Essai terminé",
+  "side.endsTomorrow": "Se termine demain",
+  "side.endsOn": "Se termine le {date}",
+  "jobs.failH": "Impossible de charger les offres",
+  "jobs.failP": "Vérifiez votre connexion et réessayez.",
+  "jobs.tryAgain": "Réessayer"
 }

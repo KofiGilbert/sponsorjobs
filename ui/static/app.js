@@ -955,14 +955,26 @@
   function feedLoadingHtml() {
     return `<div role="status" aria-label="${esc(I18N.t("jobs.loading", "Loading jobs"))}">${jobSkeleton()}</div>`;
   }
+  // The list could not be loaded: ONE block in the middle of the empty list (2026-12-09, the
+  // empty-state pattern of Primer, Polaris and Apple's ContentUnavailableView): a grey icon, a
+  // heading, one line and one outline "Try again" that spins while it retries. Jobs and Home.
+  const FEED_FAIL_ICON = `<svg class="feed-fail-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.82 15.82a4.5 4.5 0 0 1 6.36 0M5.64 12.64a9 9 0 0 1 12.72 0M2.45 9.45a13.5 13.5 0 0 1 19.1 0M4 4l16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="19" r="1.15" fill="currentColor"/></svg>`;
   function feedFailHtml() {
-    return `<div class="feed-dl is-failed" role="alert"><span>Couldn't download the job list. Check your connection and try again.</span>` +
-      `<button class="btn btn-ghost btn-sm" data-feed-retry type="button">Retry</button></div>`;
+    const t = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+    return `<div class="feed-fail" role="alert">${FEED_FAIL_ICON}`
+      + `<h3 class="feed-fail-h">${esc(t("jobs.failH", "Couldn't load jobs"))}</h3>`
+      + `<p class="feed-fail-p">${esc(t("jobs.failP", "Check your connection and try again."))}</p>`
+      + `<button class="btn btn-ghost btn-sm feed-fail-btn" data-feed-retry type="button"><span class="spin" aria-hidden="true" hidden></span>`
+      + `<span>${esc(t("jobs.tryAgain", "Try again"))}</span></button></div>`;
   }
-  // Wire any Retry button inside `root`; `then` reloads the screen that owns it.
+  // Wire any Try again button inside `root`; `then` reloads the screen that owns it. The button
+  // shows a small spinner and stays disabled until the screen repaints.
   function wireFeedRetry(root, then) {
     root.querySelectorAll("[data-feed-retry]").forEach(b => b.addEventListener("click", async () => {
+      if (b.disabled) return;
       b.disabled = true;
+      b.setAttribute("aria-busy", "true");
+      const sp = b.querySelector(".spin"); if (sp) sp.hidden = false;
       try { await api("/api/jobs/feed-retry", {}); } catch { /* the status poll reports it */ }
       then();
     }));
@@ -1064,8 +1076,11 @@
         setTimeout(() => loadHomeToday(tries + 1), HOME_TODAY_BACKOFF[tries]);
         return;
       }
-      el.innerHTML = `<div class="empty small">${esc(sjT("home.todayFailed",
-        "Could not load roles just now. Open Jobs to try again."))}</div>`;
+      // (2026-12-09) the same centred block as a failed download, not a second wording
+      // (home.todayFailed stays in the locales for an older page)
+      const foot = $(".home-roles-foot"); if (foot) foot.hidden = true;
+      el.innerHTML = feedFailHtml();
+      wireFeedRetry(el, () => loadHomeToday(0));
     }
   }
 
@@ -3156,10 +3171,29 @@
   }
   // Render the current SERVER page (LAST_JOBS already IS the page; filtering + slicing happen
   // server-side now, so the board can browse tens of thousands with a small payload each time).
+  // The load error sits in the middle of what is LEFT of the window under the filters
+  // (2026-12-09). The board's own height (100vh - 210px) runs past the window bottom once the
+  // filters, saved searches and a banner sit above it, which put the block low and made the page
+  // scroll. While the error shows, the board ends at the window's bottom padding instead; every
+  // other state keeps the stylesheet's height. Re-fitted when the window or anything above changes.
+  function fitFeedFail() {
+    const feed = $("#feed"), view = $("#view-jobs");
+    if (!feed || !view) return;
+    if (!feed.querySelector(".feed-fail")) { feed.style.height = ""; return; }
+    const pad = parseFloat(getComputedStyle(view).paddingBottom) || 0;
+    const room = view.getBoundingClientRect().bottom - pad - feed.getBoundingClientRect().top;
+    feed.style.height = Math.max(300, Math.floor(room)) + "px";
+  }
+  window.addEventListener("resize", fitFeedFail);
+  if (window.ResizeObserver && $("#view-jobs")) {
+    const ro = new ResizeObserver(() => { if ($("#feed")?.style.height) fitFeedFail(); });
+    [...$("#view-jobs").children].forEach(c => { if (c.id !== "feed") ro.observe(c); });
+  }
   function paintFeed() {
     const jobs = LAST_JOBS;
     const list = $("#feedList");
     if (!list) return;
+    if ($("#feed")?.style.height) $("#feed").style.height = "";   // only the load error refits it
     if (JOB_FOCUS && !jobs.some(j => j.source_id === JOB_FOCUS.source_id)) jobs.unshift(JOB_FOCUS);
     renderActiveFilters();
     renderNote();
@@ -3176,6 +3210,7 @@
         ? `<div class="empty small">No roles match your filters. <button class="link-btn" data-clear="all" type="button">Clear filters</button></div>`
         : jobSkeleton();
       wireFeedRetry(list, () => { FEED_FAIL = false; FEED_DL = {}; paintFeed(); loadPage(JOBS_PAGE); });
+      fitFeedFail();
       $("#feedDetail").innerHTML = "";
       list.querySelector("[data-clear]")?.addEventListener("click", () => clearFilter("all"));
       return;
@@ -13428,18 +13463,23 @@
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring."],
+    // the one-time notice when a trial ran out (maybeTrialNotice), and the same refusal for an
+    // account that never had a trial here: it is never told its trial ended
+    trial_notice: ["plan.endedH", "Your free trial has ended", "plan.noticeP", "You can still open your resumes and tracker. A plan keeps you tailoring."],
+    never_trial: ["plan.choose", "Choose a plan", "plan.endedP", "A plan keeps you tailoring."],
     alerts: ["plan.alertsH", "Daily job alerts come with a plan", "plan.alertsP", "New sponsor jobs for your saved searches, every day."],
   };
   let PLAN_PROMPT_GO = "plans";
   // Before any trial (never signed in) the prompt is one line and "Sign up for your free trial":
   // confirming the email at sign-in starts the trial (the owner, 2026-12-08). No plans there.
   function signupGateFor(kind) {
-    if (!window.SJTrial || kind === "trial_ended") return null;
+    if (!window.SJTrial || kind === "trial_notice" || kind === "trial_ended") return null;
     const st = kind === "trial_not_started" ? { access: "preview", trial: { state: "none" } } : SJ_ACCT;
     return st ? SJTrial.signupGate(st, kind, T) : null;
   }
   window.__planPrompt = (kind) => {
     const box = $("#planPrompt");
+    if (kind === "trial_ended" && window.SJTrial && SJTrial.neverEligible(SJ_ACCT)) kind = "never_trial";
     const p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
@@ -13454,7 +13494,11 @@
     box.hidden = false;
     setTimeout(() => $("#planPromptGo")?.focus(), 30);
   };
-  function closePlanPrompt() { const b = $("#planPrompt"); if (b) b.hidden = true; }
+  function closePlanPrompt() {
+    const b = $("#planPrompt"); if (!b) return;
+    if (!b.hidden && b.dataset.kind === "trial_notice") markTrialNoticeSeen();
+    b.hidden = true;
+  }
   $("#planPromptClose")?.addEventListener("click", closePlanPrompt);
   $("#planPromptLater")?.addEventListener("click", closePlanPrompt);
   $("#planPrompt")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closePlanPrompt(); });
@@ -13957,6 +14001,7 @@
     paintPlan();
     paintTrialLines();
     syncSignupFirst();
+    maybeTrialNotice();
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
     // A job opened in the preview said "Sign up ... to read more": fetch it again too.
@@ -13966,25 +14011,43 @@
       if ($("#view-dashboard")?.classList.contains("is-active")) loadHomeToday();
     }
   }
-  // The one quiet trial line on Home and Jobs (trial_core.js words). After the trial, Home says it
-  // ended with See plans; Jobs says it in its count line instead.
+  // The one quiet trial line on Jobs (trial_core.js words). Home has no trial line (2026-12-09,
+  // the owner: the grey "Your free trial has ended. See plans" under the title "destroys the
+  // page"); the sidebar's status above the profile picture says where the plan stands instead.
   function paintTrialLines() {
     const st = SJ_ACCT || {};
-    const line = window.SJTrial ? SJTrial.trialLine(st, Date.now(), T, (window.I18N && I18N.getLang && I18N.getLang()) || undefined) : "";
-    const ended = window.SJTrial && SJTrial.trialState(st) === "ended" && SJTrial.access(st) === "preview";
-    for (const id of ["#homeTrialLine", "#jobsTrialLine"]) {
-      const el = $(id); if (!el) continue;
-      el.textContent = "";
-      if (line) { el.textContent = line; el.hidden = false; continue; }
-      if (ended && id === "#homeTrialLine") {
-        el.append(document.createTextNode(T("preview.ended", "Your free trial has ended.") + " "));
-        const b = document.createElement("button");
-        b.type = "button"; b.className = "link-btn trial-link"; b.textContent = T("preview.seePlans", "See plans");
-        b.addEventListener("click", openUpgrade);
-        el.append(b); el.hidden = false; continue;
-      }
-      el.hidden = true;
-    }
+    const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
+    const line = window.SJTrial ? SJTrial.trialLine(st, Date.now(), T, lang) : "";
+    const el = $("#jobsTrialLine");
+    if (el) { el.textContent = line; el.hidden = !line; }
+    paintSidePlan(st, lang);
+  }
+  function paintSidePlan(st, lang) {
+    const box = $("#sidePlan"); if (!box) return;
+    const s = window.SJTrial ? SJTrial.sideStatus(st, Date.now(), T, lang) : null;
+    box.hidden = !s;
+    if (!s) return;
+    $("#sidePlanTop").textContent = s.top;
+    $("#sidePlanTop").hidden = !s.top;
+    $("#sidePlanGo").textContent = s.link;
+    box.title = [s.top, s.link].filter(Boolean).join(": ");
+    box.dataset.go = s.go;
+  }
+  $("#sidePlan")?.addEventListener("click", (e) => trialGo(e.currentTarget.dataset.go || "plans"));
+  // A trial that really ran out (time or resumes) gets ONE small dialog the first time the app
+  // sees it (2026-12-09): "Your free trial has ended", one line, See plans / Not now. Remembered
+  // per account on this computer once it closes by any way (a button, the x, Esc, outside), so it
+  // never comes back. Never over another dialog or the sign-in screen (it waits for the next
+  // account read), and never for an account that could not have had a trial (neverEligible).
+  const trialNoticeKey = () => "sj.trialNoticeSeen." + String(ACCT_EMAIL || "anon").toLowerCase();
+  function trialNoticeSeen() { try { return localStorage.getItem(trialNoticeKey()) === "1"; } catch { return false; } }
+  function markTrialNoticeSeen() { try { localStorage.setItem(trialNoticeKey(), "1"); } catch { /* shows again next time */ } }
+  function maybeTrialNotice() {
+    if (!window.SJTrial || !SJ_ACCT || !SJTrial.endedNotice(SJ_ACCT) || trialNoticeSeen()) return;
+    const busy = [...document.querySelectorAll(".down, #signinScreen, #upgModal")].some(n => !n.hidden)
+      || [...document.querySelectorAll(".r1-stage")].some(n => n.getClientRects().length > 0);
+    if (busy) return;
+    window.__planPrompt?.("trial_notice");
   }
   function showWelcomePass() {
     const s = ACCT_STATUS || {};

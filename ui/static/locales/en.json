@@ -2615,5 +2615,13 @@
   "plan.alertsH": "Daily job alerts come with a plan",
   "plan.alertsP": "New sponsor jobs for your saved searches, every day.",
   "signin.firstTitle": "Start your free trial",
-  "signin.firstSub": "7 days free. No card."
+  "signin.firstSub": "7 days free. No card.",
+  "plan.noticeP": "You can still open your resumes and tracker. A plan keeps you tailoring.",
+  "plan.choose": "Choose a plan",
+  "side.trialEnded": "Trial ended",
+  "side.endsTomorrow": "Ends tomorrow",
+  "side.endsOn": "Ends {date}",
+  "jobs.failH": "Couldn't load jobs",
+  "jobs.failP": "Check your connection and try again.",
+  "jobs.tryAgain": "Try again"
 }
