@@ -2576,7 +2576,7 @@
   "plan.startH": "Starte deine kostenlose Testphase",
   "plan.startP": "Bestätige deine E-Mail für 3 angepasste Lebensläufe oder 7 Tage, je nachdem, was zuerst eintritt.",
   "plan.endedH": "Deine kostenlose Testphase ist vorbei",
-  "plan.endedP": "Mit einem Plan kannst du weiter anpassen.",
+  "plan.endedP": "Wähle einen Plan, um SponsorJobs weiter zu nutzen.",
   "preview.count": "{n} von {total} Jobs mit Visa Sponsoring",
   "preview.countNoTotal": "{n} Jobs mit Visa Sponsoring",
   "preview.ended": "Deine kostenlose Testphase ist vorbei.",
@@ -2615,5 +2615,14 @@
   "plan.alertsH": "Tägliche Job-Alerts gehören zu einem Plan",
   "plan.alertsP": "Neue Jobs mit Visa-Sponsoring für deine gespeicherten Suchen, jeden Tag.",
   "signin.firstTitle": "Starte deine kostenlose Testphase",
-  "signin.firstSub": "7 Tage kostenlos. Ohne Kreditkarte."
+  "signin.firstSub": "7 Tage kostenlos. Ohne Kreditkarte.",
+  "plan.noticeP": "Wähle einen Plan, um SponsorJobs weiter zu nutzen.",
+  "plan.choose": "Plan wählen",
+  "plan.chooseP": "Erhalte vollen Zugriff auf SponsorJobs.",
+  "side.trialEnded": "Testphase vorbei",
+  "side.endsTomorrow": "Endet morgen",
+  "side.endsOn": "Endet am {date}",
+  "jobs.failH": "Jobs konnten nicht geladen werden",
+  "jobs.failP": "Prüfe deine Verbindung und versuche es erneut.",
+  "jobs.tryAgain": "Erneut versuchen"
 }

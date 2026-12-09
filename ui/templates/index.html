@@ -61,6 +61,13 @@
       </nav>
 
       <div class="sidebar-foot">
+        <!-- The plan in two quiet lines above the profile picture (2026-12-09): "Free trial / 2
+             resumes left", "Trial ended / See plans", or "Choose a plan". Nothing on a plan. app.js
+             fills it (SJTrial.sideStatus); a click opens the plans. -->
+        <button class="side-plan" id="sidePlan" type="button" hidden>
+          <span class="side-plan-top" id="sidePlanTop"></span>
+          <span class="side-plan-go" id="sidePlanGo"></span>
+        </button>
         <button class="acct" id="acctBtn" type="button" aria-haspopup="menu" aria-expanded="false">
           <span class="acct-ava" id="acctAva"><span class="acct-pass-dot" id="acctPassDot" hidden></span><img class="acct-photo" id="acctPhoto" alt="" hidden><svg class="acct-ph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" fill="currentColor"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z" fill="currentColor"/></svg></span>
           <span class="acct-meta">
@@ -91,8 +98,6 @@
           <div class="home-fade">
             <h1 class="home-hi" data-i18n="home.hi">What are you applying for?</h1>
             <p class="home-hip" data-i18n="home.sub">Paste a job description or a link, or just tell me about the role. I'll tailor your resume from your saved profile.</p>
-            <!-- The free trial (2026-12-08): one quiet line while it runs, or once it ended. app.js fills it. -->
-            <p class="trial-line" id="homeTrialLine" role="status" hidden></p>
           </div>
 
           <!-- The box, and under it the requests it understands. The list opens only on focus while

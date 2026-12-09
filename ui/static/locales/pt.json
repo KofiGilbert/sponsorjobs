@@ -2576,7 +2576,7 @@
   "plan.startH": "Comece seu teste grátis",
   "plan.startP": "Confirme seu e-mail para ter 3 currículos adaptados ou 7 dias, o que vier primeiro.",
   "plan.endedH": "Seu teste grátis terminou",
-  "plan.endedP": "Um plano permite continuar adaptando.",
+  "plan.endedP": "Escolha um plano para continuar usando o SponsorJobs.",
   "preview.count": "Mostrando {n} de {total} vagas que patrocinam vistos",
   "preview.countNoTotal": "Mostrando {n} vagas que patrocinam vistos",
   "preview.ended": "Seu teste grátis terminou.",
@@ -2615,5 +2615,14 @@
   "plan.alertsH": "Os alertas diários de vagas vêm com um plano",
   "plan.alertsP": "Novas vagas com patrocínio para suas buscas salvas, todos os dias.",
   "signin.firstTitle": "Comece seu teste grátis",
-  "signin.firstSub": "7 dias grátis. Sem cartão."
+  "signin.firstSub": "7 dias grátis. Sem cartão.",
+  "plan.noticeP": "Escolha um plano para continuar usando o SponsorJobs.",
+  "plan.choose": "Escolha um plano",
+  "plan.chooseP": "Tenha acesso completo ao SponsorJobs.",
+  "side.trialEnded": "Teste encerrado",
+  "side.endsTomorrow": "Termina amanhã",
+  "side.endsOn": "Termina em {date}",
+  "jobs.failH": "Não foi possível carregar as vagas",
+  "jobs.failP": "Verifique sua conexão e tente de novo.",
+  "jobs.tryAgain": "Tentar de novo"
 }

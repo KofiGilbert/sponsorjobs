@@ -2576,7 +2576,7 @@
   "plan.startH": "Commencez votre essai gratuit",
   "plan.startP": "Confirmez votre e-mail pour obtenir 3 CV adaptés ou 7 jours, au premier des deux termes.",
   "plan.endedH": "Votre essai gratuit est terminé",
-  "plan.endedP": "Un plan vous permet de continuer.",
+  "plan.endedP": "Choisissez une offre pour continuer à utiliser SponsorJobs.",
   "preview.count": "{n} offres sur {total} qui parrainent des visas",
   "preview.countNoTotal": "{n} offres qui parrainent des visas",
   "preview.ended": "Votre essai gratuit est terminé.",
@@ -2615,5 +2615,14 @@
   "plan.alertsH": "Les alertes emploi quotidiennes sont incluses dans un plan",
   "plan.alertsP": "Les nouvelles offres avec parrainage pour vos recherches enregistrées, chaque jour.",
   "signin.firstTitle": "Commencez votre essai gratuit",
-  "signin.firstSub": "7 jours gratuits. Sans carte bancaire."
+  "signin.firstSub": "7 jours gratuits. Sans carte bancaire.",
+  "plan.noticeP": "Choisissez une offre pour continuer à utiliser SponsorJobs.",
+  "plan.choose": "Choisir une offre",
+  "plan.chooseP": "Profitez d'un accès complet à SponsorJobs.",
+  "side.trialEnded": "Essai terminé",
+  "side.endsTomorrow": "Se termine demain",
+  "side.endsOn": "Se termine le {date}",
+  "jobs.failH": "Impossible de charger les offres",
+  "jobs.failP": "Vérifiez votre connexion et réessayez.",
+  "jobs.tryAgain": "Réessayer"
 }

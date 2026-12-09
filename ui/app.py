@@ -613,7 +613,9 @@ def _access_from_usage(usage) -> dict | None:
     why = t.get("ended_reason")
     trial = {"state": state, "ends_at": _ends_at_iso(t.get("ends_at")),
              "resumes_left": _n(t.get("resumes_left")), "resumes_total": _n(t.get("resumes_total")),
-             "ended_reason": why if why in ("time", "resumes", "email", "device") else None}
+             # "paid_before": a plan at some time, so no trial (the page says "Choose a plan", never
+             # "your trial has ended"); "email" / "device": this email or computer had one already.
+             "ended_reason": why if why in ("time", "resumes", "email", "device", "paid_before") else None}
     size = usage.get("preview_size")
     size = size if isinstance(size, int) and not isinstance(size, bool) and 1 <= size <= 50 else PREVIEW_SIZE
     return {"access": acc, "trial": trial, "preview_size": size}

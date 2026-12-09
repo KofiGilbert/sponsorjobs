@@ -9,8 +9,12 @@
      the whole app, with caps the broker keeps). Locked only in the preview: no trial running and
      no plan. The apply agent stays paid only (agentLocked).
    * The preview's Jobs page: the first 10 jobs in full, one count line, one "Get all N jobs".
-   * One quiet trial line on Home and Jobs: "Free trial: 2 resumes left, ends Dec 15", and from
-     24 hours before the end "Your free trial ends tomorrow". */
+   * One quiet trial line on Jobs: "Free trial: 2 resumes left, ends Dec 15", and from 24 hours
+     before the end "Your free trial ends tomorrow". Home has no trial line (2026-12-09): the
+     sidebar's small status under the menu says it instead (sideStatus).
+   * A trial that really ran and ended (time or resumes) gets ONE small dialog, once per account
+     (endedNotice). An account that never could have a trial here (a plan before, or this email or
+     computer already had one: neverEligible) is never told its trial ended: "Choose a plan". */
 (function (root) {
   "use strict";
   const DAY = 24 * 3600 * 1000;
@@ -74,12 +78,53 @@
     }
     return t("preview.countNoTotal", "Showing {n} jobs that sponsor visas").replace("{n}", String(shown));
   }
+  // Why a trial is "ended" without ever running: a plan before ("paid_before"), or this email or
+  // computer already had one ("email", "device"). Such an account never hears "trial ended".
+  const NEVER = ["paid_before", "email", "device"];
+  function neverEligible(st) {
+    const tr = st && st.trial;
+    return trialState(st) === "ended" && !!tr && NEVER.includes(tr.ended_reason);
+  }
+  // The one-time "Your free trial has ended" dialog: a trial that really ran out (its 7 days or its
+  // 3 resumes) and no plan since.
+  function endedNotice(st) {
+    const tr = st && st.trial;
+    return access(st) === "preview" && trialState(st) === "ended" && !!tr
+      && (tr.ended_reason === "time" || tr.ended_reason === "resumes");
+  }
   // The right end of the count line, and the button under the 10th card.
   function sideLink(st, t) {
     t = t || plain;
+    if (neverEligible(st)) return { text: "", link: t("plan.choose", "Choose a plan"), go: "plans" };
     return trialState(st) === "ended" || wants(st) === "plans"
       ? { text: t("preview.ended", "Your free trial has ended."), link: t("preview.seePlans", "See plans"), go: "plans" }
       : { text: "", link: t("gate.signup", "Sign up for your free trial"), go: "signin" };
+  }
+  // The sidebar's quiet status above the profile picture: {top, link, go}, or null for nothing to
+  // say (a plan, no trial yet, or a broker that does not report access). Two short lines so it
+  // fits the 104px rail: "Free trial / 2 resumes left", "Trial ended / See plans", or just
+  // "Choose a plan" for an account that never had a trial here.
+  function sideStatus(st, now, t, lang) {
+    t = t || plain;
+    const a = access(st);
+    if (a === null || a === "paid") return null;
+    const tr = (st && st.trial) || {};
+    if (trialState(st) === "active" && a === "trial") {
+      const end = Date.parse(tr.ends_at || "");
+      const at = typeof now === "number" ? now : Date.now();
+      const left = tr.resumes_left;
+      const link = !isNaN(end) && end - at <= DAY ? t("side.endsTomorrow", "Ends tomorrow")
+        : Number.isInteger(left) ? (left === 1 ? t("trial.oneLeft", "1 resume left")
+                                               : t("trial.nLeft", "{n} resumes left").replace("{n}", String(left)))
+        : !isNaN(end) ? t("side.endsOn", "Ends {date}").replace("{date}", fmtDay(end, lang))
+        : t("preview.seePlans", "See plans");
+      return { top: t("trial.name", "Free trial"), link, go: "plans" };
+    }
+    if (neverEligible(st)) return { top: "", link: t("plan.choose", "Choose a plan"), go: "plans" };
+    if (trialState(st) === "ended") {
+      return { top: t("side.trialEnded", "Trial ended"), link: t("preview.seePlans", "See plans"), go: "plans" };
+    }
+    return null;
   }
   // The trial starts by itself when a person confirms their email at sign-in (the owner,
   // 2026-12-08, no card). So before any trial, every locked part says it is in the free trial and
@@ -105,7 +150,8 @@
     return total > 0 ? t("preview.getAll", "Get all {total} jobs").replace("{total}", num(total))
                      : t("preview.getAllNoTotal", "Get all jobs");
   }
-  const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink, getAllLabel, DAY };
+  const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink,
+                getAllLabel, neverEligible, endedNotice, sideStatus, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);
