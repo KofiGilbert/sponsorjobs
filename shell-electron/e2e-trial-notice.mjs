@@ -8,12 +8,12 @@
  *   A. the job list reads fine
  *      1. a trial that ran out: ONE dialog on open ("Your free trial has ended", one line, See plans
  *         / Not now), centred; Home has no trial line
- *      2. Not now: gone, remembered for this account; the sidebar says "Trial ended / See plans";
- *         Home's 10 preview roles are there; a reload shows no dialog; Esc also counts as Not now;
- *         the sidebar status opens the plans
- *      3. an account that had a plan before (paid_before): no dialog, "Choose a plan" in the
- *         sidebar and on the Jobs count line, never "trial ended"
- *      4. a running trial: "Free trial / 3 resumes left"
+ *      2. Not now: gone, remembered for this account; the header shows "Upgrade" (the sidebar has
+ *         no plan status since the same day's second pass); Home's 10 preview roles are there; a
+ *         reload shows no dialog; Esc also counts as Not now; Upgrade opens the plans
+ *      3. an account that had a plan before (paid_before): no dialog, "Choose a plan" first in the
+ *         profile menu and on the Jobs count line, never "trial ended"
+ *      4. a running trial: "Free trial / 3 resumes left" in the profile menu
  *   B. the job list cannot be read (the fake broker answers 503)
  *      5. Home and Jobs show ONE centred block (icon, "Couldn't load jobs", one line, Try again),
  *         measured with getBoundingClientRect at 1893x1183 and at 76% zoom (2490x1556 CSS px),
@@ -215,18 +215,14 @@ const dialog = (win) => win.evaluate(() => {
            dx: r ? Math.round((r.left + r.width / 2) - innerWidth / 2) : null,
            dy: r ? Math.round((r.top + r.height / 2) - innerHeight / 2) : null };
 });
+// The plan's way in (2026-12-09, second pass): "Upgrade" left of New Resume, and the profile menu
+// (first item, and a running trial's line in its head). Nothing in the sidebar.
 const side = (win) => win.evaluate(() => {
-  const b = document.querySelector("#sidePlan");
-  const bar = document.querySelector(".sidebar").getBoundingClientRect();
-  const r = b ? b.getBoundingClientRect() : null;
-  const top = document.querySelector("#sidePlanTop"), go = document.querySelector("#sidePlanGo");
-  const ava = document.querySelector("#acctBtn").getBoundingClientRect();
-  return { up: !!b && !b.hidden, top: top && !top.hidden ? top.textContent.trim() : "", go: go ? go.textContent.trim() : "",
-           inside: r ? r.left >= bar.left && r.right <= bar.right : false,
-           noOverflow: b ? b.scrollWidth <= b.clientWidth + 1 : false,
-           lines: go ? Math.round(go.getBoundingClientRect().height / parseFloat(getComputedStyle(go).lineHeight || "14")) : 0,
-           aboveAvatar: r ? r.bottom <= ava.top + 1 : false,
-           accent: b ? getComputedStyle(go).color : "" };
+  const up = document.querySelector("#homeUpgrade");
+  const items = [...document.querySelectorAll("#acctMenu .acct-menu-item")].map((x) => x.innerText.trim());
+  const left = document.querySelector("#acctMenuPlanLeft");
+  return { up: !!up && !up.hidden, first: items[0] || "", top: document.querySelector("#acctMenuPlanName")?.textContent.trim(),
+           go: left && !left.hidden ? left.textContent.trim() : "", rail: !!document.querySelector(".sidebar #sidePlan, .sidebar .side-plan") };
 });
 // A fresh data folder opens on Jobs; the owner's case is Home. A script click reaches the nav even
 // under the dialog's scrim (the dialog itself is not touched).
@@ -263,8 +259,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   const seen = await win.evaluate((e) => localStorage.getItem("sj.trialNoticeSeen." + e), EMAIL);
   check("Not now closes it and remembers it for this account", !d.up && seen === "1", JSON.stringify({ up: d.up, seen }));
   let s = await side(win);
-  check("ended: the sidebar says Trial ended / See plans, inside the rail, above the avatar",
-    s.up && s.top === "Trial ended" && s.go === "See plans" && s.inside && s.noOverflow && s.aboveAvatar, JSON.stringify(s));
+  check("ended: Upgrade in the header, Choose a plan first in the menu, nothing in the sidebar",
+    s.up && s.first === "Choose a plan" && !s.rail, JSON.stringify(s));
   const cards = await win.evaluate(() => document.querySelectorAll("#homeToday .today-card").length);
   check("ended: Home's 10 preview roles are intact", cards === 10, String(cards));
   await theme("dark"); await sleep(300); await shot("2-ended-after-not-now-dark");
@@ -284,11 +280,12 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   const seen2 = await win.evaluate((e) => localStorage.getItem("sj.trialNoticeSeen." + e), EMAIL);
   check("Esc closes it as Not now and remembers it", d.up && !d2.up && seen2 === "1", JSON.stringify({ before: d.up, after: d2.up, seen2 }));
 
-  // the sidebar status opens the plans
-  await win.click("#sidePlan");
+  // Upgrade opens the plans
+  await goHome(win);
+  await win.click("#homeUpgrade");
   await sleep(600);
   const upg = await win.evaluate(() => !document.querySelector("#upgModal")?.hidden);
-  check("the sidebar status opens the plans", upg);
+  check("Upgrade opens the plans", upg);
   await win.evaluate(() => document.querySelector("#upgClose")?.click());
   await sleep(300);
 
@@ -301,7 +298,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   d = await dialog(win);
   s = await side(win);
   check("paid_before: no dialog", !d.up, JSON.stringify(d));
-  check("paid_before: the sidebar says Choose a plan only", s.up && s.top === "" && s.go === "Choose a plan" && s.inside && s.noOverflow, JSON.stringify(s));
+  check("paid_before: Upgrade, and Choose a plan first in the menu", s.up && s.first === "Choose a plan" && !s.rail, JSON.stringify(s));
   const st = await win.evaluate(() => fetch("/api/account/status").then((r) => r.json()));
   check("paid_before: the engine passes the reason through", st.trial && st.trial.ended_reason === "paid_before", JSON.stringify(st.trial));
   const words = await win.evaluate(() => document.body.innerText);
@@ -323,7 +320,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await goHome(win);
   s = await side(win);
   d = await dialog(win);
-  check("active trial: Free trial / 3 resumes left, no dialog", s.up && s.top === "Free trial" && s.go === "3 resumes left" && !d.up, JSON.stringify(s));
+  check("active trial: Upgrade, and Free trial / 3 resumes left in the menu, no dialog",
+    s.up && s.first === "Choose a plan" && s.top === "Free trial" && s.go === "3 resumes left" && !d.up, JSON.stringify(s));
   await theme("dark"); await sleep(300); await shot("6-active-trial-home-dark");
   await theme("light");
 });

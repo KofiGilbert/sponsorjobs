@@ -1094,3 +1094,19 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   hiding them would make the page jump when the list returns). On Home it sits in the middle of the
   roles area under its heading. Measured with getBoundingClientRect at 1893x1183 and 2490x1556 (76%),
   dark and light: dialog and blocks centred to 0 to 1 px. e2e: shell-electron/e2e-trial-notice.mjs.
+- **2026-12-09, second pass: Upgrade in the header, a bottom fade, a rail that matches the theme.**
+  Supersedes the sidebar plan status above. No app puts an upsell in a narrow icon rail (ChatGPT
+  free: a quiet "Upgrade" top right of the header, the plan in the profile area; Figma: a "Free"
+  tag), so the rail has NO plan pill and the avatar's tooltip names the person, never the plan.
+  ONE quiet ghost button "Upgrade" sits 10px left of "+ New Resume" on Home, the same height
+  (`.home-head-acts` stretch), never the accent, for any account without a plan, the running trial
+  included (`SJTrial.upgradeShown`); it opens the plans; a head under 340px drops it (container
+  query). The profile menu's FIRST item is "Choose a plan" without a plan ("Your plan" goes back
+  after My profile on one); a running trial's status is the muted line under "Free trial" in the
+  menu head ("2 resumes left", "Ends tomorrow"). The trial-ended dialog is unchanged. The empty
+  bottom strip is replaced by a 40px mask-image fade (`.edge-fade.fade-more`) on Home's roles and
+  on Jobs' page and list, only while there is more to scroll (`edgeFade` in app.js), lifted over the
+  list's sticky pager and the update note; at the end nothing fades the last row. Not on the
+  builder, package, resume or split views. The right icon rail and the side panel's head use the
+  left sidebar's `--sidebar` surface, a `--border` hairline on the inner edge, muted icons and
+  token hover/active states (no hex). e2e: shell-electron/e2e-upgrade-fade-rail.mjs.

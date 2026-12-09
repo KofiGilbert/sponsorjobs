@@ -61,13 +61,9 @@
       </nav>
 
       <div class="sidebar-foot">
-        <!-- The plan in two quiet lines above the profile picture (2026-12-09): "Free trial / 2
-             resumes left", "Trial ended / See plans", or "Choose a plan". Nothing on a plan. app.js
-             fills it (SJTrial.sideStatus); a click opens the plans. -->
-        <button class="side-plan" id="sidePlan" type="button" hidden>
-          <span class="side-plan-top" id="sidePlanTop"></span>
-          <span class="side-plan-go" id="sidePlanGo"></span>
-        </button>
+        <!-- No plan status in the rail (2026-12-09, second pass): an upsell squeezed into a narrow
+             icon column reads as clutter. The plan lives in the header's quiet "Upgrade" and as the
+             first item of the profile menu. -->
         <button class="acct" id="acctBtn" type="button" aria-haspopup="menu" aria-expanded="false">
           <span class="acct-ava" id="acctAva"><span class="acct-pass-dot" id="acctPassDot" hidden></span><img class="acct-photo" id="acctPhoto" alt="" hidden><svg class="acct-ph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" fill="currentColor"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z" fill="currentColor"/></svg></span>
           <span class="acct-meta">
@@ -88,10 +84,16 @@
       <section class="view view-dashboard is-active" id="view-dashboard">
         <header class="page-head home-head">
           <div></div>
-          <button class="btn btn-primary" id="newCvBtn">
-            <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <span data-i18n="home.newcv">New Resume</span>
-          </button>
+          <div class="home-head-acts">
+            <!-- One quiet "Upgrade" beside the primary, only without a plan (the trial included).
+                 Never the accent: New Resume keeps the page's one primary. app.js shows it
+                 (SJTrial.upgradeShown); it opens the plans. -->
+            <button class="btn btn-ghost head-upgrade" id="homeUpgrade" type="button" hidden data-i18n="home.upgrade">Upgrade</button>
+            <button class="btn btn-primary" id="newCvBtn">
+              <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <span data-i18n="home.newcv">New Resume</span>
+            </button>
+          </div>
         </header>
 
         <div class="home-center">
@@ -139,7 +141,7 @@
               <h2 class="section-label" style="margin:0" id="homeTodayLbl" data-i18n="home.today">Today · fresh best-fit roles</h2>
               <button class="link-btn" data-nav-to="jobs" type="button" data-i18n="home.seeall">See all jobs →</button>
             </div>
-            <div class="home-roles-scroll">
+            <div class="home-roles-scroll edge-fade">
               <div class="today-list" id="homeToday"><!-- top fresh roles injected --></div>
               <div class="home-roles-foot">
                 <button class="link-btn" data-nav-to="jobs" type="button" data-i18n="home.seeall">See all jobs →</button>
@@ -183,7 +185,7 @@
       </section>
 
       <!-- ============ JOBS (no-refresh master-detail feed) ============ -->
-      <section class="view view-jobs" id="view-jobs">
+      <section class="view view-jobs edge-fade" id="view-jobs">
         <header class="page-head">
           <div>
             <h1 class="page-title">Jobs</h1>
@@ -305,7 +307,7 @@
         <p class="feed-note" id="jobsNote"></p>
 
         <div class="feed" id="feed">
-          <div class="feed-list" id="feedList"><!-- job rows injected --></div>
+          <div class="feed-list edge-fade" id="feedList"><!-- job rows injected --></div>
           <div class="feed-detail" id="feedDetail"><!-- selected role JD + match injected --></div>
         </div>
       </section>
@@ -1500,6 +1502,11 @@
         </div>
       </div>
     </div>
+    <!-- Without a plan (the trial included) "Choose a plan" is the menu's first item (2026-12-09). -->
+    <button class="acct-menu-item" id="menuUpgrade" role="menuitem" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 11V5.4M5.6 7.4L8 5l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span id="menuUpgradeLbl">Choose a plan</span>
+    </button>
     <button class="acct-menu-item" id="menuSettings" role="menuitem" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.25"/><path d="M13.2 9.6a1 1 0 0 0 .2 1.1l.1.1a1.2 1.2 0 1 1-1.7 1.7l-.1-.1a1 1 0 0 0-1.1-.2 1 1 0 0 0-.6.9v.1a1.2 1.2 0 0 1-2.4 0v-.1a1 1 0 0 0-.7-.9 1 1 0 0 0-1.1.2l-.1.1a1.2 1.2 0 1 1-1.7-1.7l.1-.1a1 1 0 0 0 .2-1.1 1 1 0 0 0-.9-.6h-.1a1.2 1.2 0 0 1 0-2.4h.1a1 1 0 0 0 .9-.7 1 1 0 0 0-.2-1.1l-.1-.1a1.2 1.2 0 1 1 1.7-1.7l.1.1a1 1 0 0 0 1.1.2h.1a1 1 0 0 0 .6-.9v-.1a1.2 1.2 0 0 1 2.4 0v.1a1 1 0 0 0 .6.9 1 1 0 0 0 1.1-.2l.1-.1a1.2 1.2 0 1 1 1.7 1.7l-.1.1a1 1 0 0 0-.2 1.1v.1a1 1 0 0 0 .9.6h.1a1.2 1.2 0 0 1 0 2.4h-.1a1 1 0 0 0-.9.6z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/></svg>
       <span data-i18n="acct.settings">Settings</span>
@@ -1523,11 +1530,9 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
       <span data-i18n="acct.myProfile">My profile</span>
     </button>
-    <div class="acct-menu-sep"></div>
-    <button class="acct-menu-item" id="menuUpgrade" role="menuitem" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 11V5.4M5.6 7.4L8 5l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span id="menuUpgradeLbl" data-i18n="acct.passes">See plans</span>
-    </button>
+    <!-- On a plan, "Your plan" goes back here (paintPlan moves it); without one it is first. -->
+    <div class="acct-menu-sep" id="menuUpgradeSep"></div>
+    <span id="menuUpgradeHome" hidden></span>
     <!-- Opens the connect-AI picker (Claude or OpenAI), not a hardcoded Anthropic link, so
          the choice of provider is respected and the "get your key" step links to the right console. -->
     <button class="acct-menu-item byok-only" id="menuGetKey" role="menuitem" type="button">

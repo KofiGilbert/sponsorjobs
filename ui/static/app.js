@@ -3189,6 +3189,40 @@
     const ro = new ResizeObserver(() => { if ($("#feed")?.style.height) fitFeedFail(); });
     [...$("#view-jobs").children].forEach(c => { if (c.id !== "feed") ro.observe(c); });
   }
+  // Bottom fade (2026-12-09): the scrolling areas of Home and Jobs (.edge-fade) fade their last
+  // 40px into the window's bottom edge while there is more to scroll, and stop at the end, so the
+  // last row is never faded (the empty strip the views used to scroll under is gone). CSS draws
+  // it (.edge-fade.fade-more); this only says when, and how far to lift it over anything pinned
+  // at the bottom: the job list's sticky pager, or the update note while it shows.
+  function edgeFade(el) {
+    let raf = 0;
+    const paint = () => {
+      raf = 0;
+      const more = el.scrollHeight - el.clientHeight - el.scrollTop > 2;
+      el.classList.toggle("fade-more", more);
+      if (!more) return;
+      let foot = 0;
+      const pager = el.querySelector(":scope > .feed-pager");
+      if (pager && getComputedStyle(pager).position === "sticky") foot = pager.offsetHeight;
+      // the update note covers the bottom of whatever ends at the window's edge under it (a list
+      // whose own bottom is further down, past the page's edge, is faded by the page instead)
+      const note = document.querySelector(".privacy-line");
+      if (note && note.getClientRects().length) {
+        const b = el.getBoundingClientRect().bottom, n = note.getBoundingClientRect();
+        if (b <= n.bottom + 1) foot += Math.max(0, Math.round(b - n.top));
+      }
+      el.style.setProperty("--fade-foot", foot + "px");
+    };
+    const soon = () => { if (!raf) raf = requestAnimationFrame(paint); };
+    el.addEventListener("scroll", soon, { passive: true });
+    const ro = window.ResizeObserver ? new ResizeObserver(soon) : null;
+    const watch = () => { if (ro) { ro.disconnect(); ro.observe(el); [...el.children].forEach(c => ro.observe(c)); } };
+    watch();
+    new MutationObserver(() => { watch(); soon(); }).observe(el, { childList: true, subtree: true });
+    window.addEventListener("resize", soon);
+    soon();
+  }
+  document.querySelectorAll(".edge-fade").forEach(edgeFade);
   function paintFeed() {
     const jobs = LAST_JOBS;
     const list = $("#feedList");
@@ -13953,7 +13987,8 @@
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
-    const btn = $("#acctBtn"); if (btn) btn.title = onPass ? (sub ? name : `${name} until ${until}`) : name;
+    // The avatar's tooltip names the person, never the plan (2026-12-09): the plan is in the menu.
+    const btn = $("#acctBtn"); if (btn) btn.title = ACCT_EMAIL || T("acct.profileName", "Your profile");
     const box = $("#acctMenuPlan");
     if (box) {
       box.hidden = false;
@@ -13964,14 +13999,19 @@
       // Unknown (no account yet, or the account service can't be reached) says nothing rather
       // than "0 left", which read as used up on a brand-new install (QA 2026-10-14).
       const left = $("#acctMenuPlanLeft");
-      const known = onPass || s.packages_left != null;
+      // A running trial says where it stands in one muted line: "2 resumes left", "Ends tomorrow".
+      const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
+      const trialNow = !onPass && window.SJTrial ? SJTrial.sideStatus(s, Date.now(), T, lang) : null;
+      const inTrial = !!trialNow && s.access === "trial";
+      const known = onPass || inTrial || s.packages_left != null;
       left.hidden = !known;
       left.textContent = !known ? ""
+        : inTrial ? trialNow.link
         : onPass
         ? T("acct.planLeft", "{i} live interviews and {p} tailored packages left").replace("{i}", String(s.interviews_left ?? 0)).replace("{p}", String(s.packages_left ?? 0))
         : T("acct.freeLeft", "{p} tailored packages left this month").replace("{p}", String(s.packages_left));
       // (2026-11-26) the apply agent's finishes after Autofill, this month
-      if (known && s.finishes_limit != null && s.finishes_left != null) {
+      if (known && !inTrial && s.finishes_limit != null && s.finishes_left != null) {
         left.textContent += ". " + T("acct.finishLeft", "Agent finishes: {f} of {m} left").replace("{f}", String(s.finishes_left)).replace("{m}", String(s.finishes_limit));
       }
       // "Renews on <date>, cancel anytime" with a one-click Cancel, or "Ends on <date>".
@@ -13986,7 +14026,16 @@
         }
       }
     }
-    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = onPass ? T("acct.yourPass", "Your plan") : T("acct.passes", "See plans");
+    // Without a plan (the trial included) "Choose a plan" is the menu's FIRST item (2026-12-09);
+    // on a plan "Your plan" sits back in its old place, after My profile.
+    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = onPass ? T("acct.yourPass", "Your plan") : T("plan.choose", "Choose a plan");
+    const up = $("#menuUpgrade"), home = $("#menuUpgradeHome"), first = $("#menuSettings");
+    const atTop = !onPass && s.access !== "paid";
+    if (up && home && first) {
+      if (atTop) first.parentNode.insertBefore(up, first);
+      else home.parentNode.insertBefore(up, home);
+      const sep = $("#menuUpgradeSep"); if (sep) sep.hidden = atTop;
+    }
   }
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
@@ -14013,27 +14062,22 @@
   }
   // The one quiet trial line on Jobs (trial_core.js words). Home has no trial line (2026-12-09,
   // the owner: the grey "Your free trial has ended. See plans" under the title "destroys the
-  // page"); the sidebar's status above the profile picture says where the plan stands instead.
+  // page"). The plan's way in is the header's quiet "Upgrade" and the profile menu's first item;
+  // nothing in the narrow rail (an upsell squeezed into an icon column reads as clutter).
   function paintTrialLines() {
     const st = SJ_ACCT || {};
     const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
     const line = window.SJTrial ? SJTrial.trialLine(st, Date.now(), T, lang) : "";
     const el = $("#jobsTrialLine");
     if (el) { el.textContent = line; el.hidden = !line; }
-    paintSidePlan(st, lang);
+    paintUpgrade(st);
   }
-  function paintSidePlan(st, lang) {
-    const box = $("#sidePlan"); if (!box) return;
-    const s = window.SJTrial ? SJTrial.sideStatus(st, Date.now(), T, lang) : null;
-    box.hidden = !s;
-    if (!s) return;
-    $("#sidePlanTop").textContent = s.top;
-    $("#sidePlanTop").hidden = !s.top;
-    $("#sidePlanGo").textContent = s.link;
-    box.title = [s.top, s.link].filter(Boolean).join(": ");
-    box.dataset.go = s.go;
+  // "Upgrade" left of New Resume: a ghost button, never the accent, shown without a plan.
+  function paintUpgrade(st) {
+    const b = $("#homeUpgrade"); if (!b) return;
+    b.hidden = !(window.SJTrial && SJTrial.upgradeShown(st));
   }
-  $("#sidePlan")?.addEventListener("click", (e) => trialGo(e.currentTarget.dataset.go || "plans"));
+  $("#homeUpgrade")?.addEventListener("click", () => openUpgrade());
   // A trial that really ran out (time or resumes) gets ONE small dialog the first time the app
   // sees it (2026-12-09): "Your free trial has ended", one line, See plans / Not now. Remembered
   // per account on this computer once it closes by any way (a button, the x, Esc, outside), so it
