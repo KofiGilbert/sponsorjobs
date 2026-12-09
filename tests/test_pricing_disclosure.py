@@ -1,7 +1,7 @@
 """Plans renew automatically (2026-11-20), so every place that sells one must say so.
 
 Since 2026-12-09 the plans panel is lean, like ChatGPT's and Claude's plan pickers: each card has
-one "Get ..." button with "Cancel anytime" under it, as in ChatGPT's and Claude's. Stripe's
+one "Get ..." button and nothing under it (Kofi 2026-12-08: no cancel line). Stripe's
 own checkout page shows the price, the interval, the renewal terms and the consent next to its pay
 button, so the app does not repeat them; the click on "Get ..." is what the broker records as
 consent. This pins that, a checkout that starts with no checkbox, the website copy, and that
@@ -27,23 +27,33 @@ NO_RENEW = re.compile(r"nothing (auto-)?renews|no auto-renew|never renews|paid o
 def _buy_html() -> str:
     """The body of buyHtml(), the function that draws the buy area of a plan card."""
     start = APP_JS.index("function buyHtml(")
-    return APP_JS[start:APP_JS.index("function subLine(", start)]
+    return APP_JS[start:APP_JS.index("function switchHtml(", start)]
 
 
-def test_cancel_anytime_sits_under_each_get_button_and_the_card_repeats_no_terms():
-    # Like Claude's "No commitment · Cancel anytime": one tiny line under the button. The full
-    # renewal terms and the consent are on Stripe's checkout page, next to its pay button.
-    assert EN["upg.cancelAnytime"] == "Cancel anytime"
+def test_the_card_has_no_cancel_line_and_repeats_no_terms():
+    # Kofi 2026-12-08: no renew or cancel line on the plans screen. The full renewal terms and
+    # the consent are on Stripe's checkout page, next to its pay button.
     body = _buy_html()
-    assert 'T("upg.cancelAnytime", "Cancel anytime")' in body
-    assert 'btn(`data-get="${tier}"`, get) + anytime' in body
+    assert "anytime" not in body
+    assert 'btn(`data-get="${tier}"`, get);' in body
     assert EN["upg.title"] == "Upgrade your plan"
     for code, d in LOCALES.items():
-        assert d.get("upg.cancelAnytime"), code
-        for gone in ("upg.terms", "upg.agree", "upg.subscribe", "upg.renewNote", "upg.renewNote3"):
+        for gone in ("upg.cancelAnytime", "upg.terms", "upg.agree", "upg.subscribe", "upg.renewNote", "upg.renewNote3"):
             assert gone not in d, (code, gone)
     for gone in ("upg.terms", "upg.agree", "renewalTerms(", "data-consent", "upg-consent", "upg-terms", "upgRenew"):
         assert gone not in APP_JS and gone not in INDEX, gone
+
+
+def test_each_card_lists_the_paid_features_in_order():
+    keys = ("upg.featJobs", "upg.featApps", "upg.featAutofill", "upg.feat3", "upg.featRecorded",
+            "upg.featTracker", "upg.featProjects", "upg.betterModel")
+    start = APP_JS.index('querySelector("[data-feats]").innerHTML')
+    block = APP_JS[start:APP_JS.index("].map(", start)]
+    pos = [block.index(f'T("{k}"') for k in keys]
+    assert pos == sorted(pos)
+    for code, d in LOCALES.items():
+        for k in keys:
+            assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (code, k)
 
 
 def test_a_card_has_one_get_button_and_no_checkbox():

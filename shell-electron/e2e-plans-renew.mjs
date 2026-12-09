@@ -11,7 +11,7 @@
  *   part's prompt and the dialog on open. The words of every cell are printed as a table.
  *   Plans (trial ended), a full-window view like ChatGPT's and Claude's since 2026-12-09: title
  *   "Upgrade your plan", two equal 350px cards, each icon, name, "$29 / month", one "Get ..."
- *   button with "Cancel anytime" under it, features; no subtitle, terms, checkbox or field.
+ *   button, features; no subtitle, terms, checkbox or field.
  *   "Get Standard" starts checkout at once (interval + consent: true) and a checkout that cannot
  *   start says so in one line under the button. "Get Student" swaps the cards for its own step
  *   ("< Plans", "Confirm you're a student", school email, Continue; then the code), then checkout
@@ -69,13 +69,13 @@ const row = (i) => ({
 const previewRows = Array.from({ length: 10 }, (_, i) => row(i));
 const allRows = Array.from({ length: 30 }, (_, i) => row(i));
 // mode: "ended" (time), "no_trial" (this email had one), "paid_before", "active", "paid"
-const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0, subBodies: [] };
+const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0, subBodies: [], plan: "standard_monthly", switches: [] };
 const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
 const full = () => B.mode === "active" || B.mode === "paid";
 const usage = () => {
   const now = Math.floor(Date.now() / 1000);
   if (B.mode === "paid") {
-    return { plan: "standard_monthly", tier: "standard_monthly", access: "paid", preview_size: 10, packages_left: 60,
+    return { plan: B.plan, tier: B.plan, access: "paid", preview_size: 10, packages_left: 60,
              pass_until: now + 20 * 86400, interviews_left: 3,
              trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "time" } };
   }
@@ -98,10 +98,20 @@ const fake = http.createServer(async (req, res) => {
   // the live broker today: billing on a test key, no prices, so no plans listed
   if (p === "/billing/offers") {
     const now = Math.floor(Date.now() / 1000);
-    const subscription = B.mode === "paid" ? { plan: "standard_monthly", interval: "monthly", renews: true,
-      renews_at: now + 20 * 86400, price_label: "$49", payment_failed: false } : null;
+    const subscription = B.mode === "paid" ? { plan: B.plan, interval: "monthly", renews: true,
+      renews_at: now + 20 * 86400, price_label: B.plan === "student_monthly" ? "$29" : "$49", payment_failed: false } : null;
     return json(res, 200, { plans: [], price_tier: B.stu && B.stu.eligible ? "student" : "standard", student: B.stu,
                             subscription, passes: [], packs: [], current: B.mode === "paid" ? { interviews_left: 3, packages_left: 60 } : null });
+  }
+  if (p === "/billing/subscription/switch") {
+    const b = await readBody(req);
+    B.switches.push(b);
+    const now = Math.floor(Date.now() / 1000);
+    if (b.preview === true) return json(res, 200, { preview: { amount_due: 1333, currency: "usd", proration_date: now } });
+    if (b.tier === "student" && !(B.stu && B.stu.eligible)) return json(res, 403, { error: "confirm a school email first", reason: "student_required" });
+    B.plan = `${b.tier}_monthly`;
+    return json(res, 200, { subscription: { plan: B.plan, tier: b.tier, interval: "monthly", renews: true, renews_at: now + 20 * 86400,
+                                            price_label: b.tier === "student" ? "$29" : "$49", payment_failed: false } });
   }
   if (p === "/billing/subscribe") { B.subscribes++; B.subBodies.push(await readBody(req)); return json(res, 503, { error: "billing is not configured" }); }
   if (p === "/account/student/verify") {
@@ -329,7 +339,7 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
         return { text: c.innerText.trim().replace(/\n+/g, "\n"), email: !!document.querySelector("#upgModal [data-stu-email]") };
       });
       check("cancelled: a lapsed student price shows one button, Confirm student email, and no form yet",
-        stu.text === "Confirm student email\nCancel anytime" && !stu.email, JSON.stringify(stu));
+        stu.text === "Confirm student email" && !stu.email, JSON.stringify(stu));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`5-cancelled-plans-student-again-${t}`); }
       await win.evaluate(() => document.querySelector('#upgModal [data-stu-open]').click()); await sleep(400);
       check("cancelled: Confirm student email opens the student step",
@@ -382,10 +392,10 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
                  words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
       }, `(${card.toString()})`);
       console.log(`plans panel words (trial ended): ${pl.words}`);
-      check("plans: each card is icon, name, price, one Get button, Cancel anytime, 4 ticked features; no subtitle, checkbox or field",
-        pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard\nCancel anytime" && pl.std.buttons === 1
-          && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student\nCancel anytime" && pl.stu.buttons === 1
-          && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 4 && pl.stu.feats === 4
+      check("plans: each card is icon, name, price, one Get button, 8 ticked features; no subtitle, checkbox or field",
+        pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard" && pl.std.buttons === 1
+          && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student" && pl.stu.buttons === 1
+          && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 8 && pl.stu.feats === 8
           && JSON.stringify(pl.std.order) === "[0,1,2,3]" && JSON.stringify(pl.stu.order) === "[0,1,2,3]"
           && !pl.subtitles && !pl.schoolEmail && !pl.onSale, JSON.stringify(pl));
       check("plans: a full-window view, X top right, one centred 30px title Upgrade your plan, no footer line",
@@ -506,15 +516,52 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
         const btn = std.querySelector("[data-manage]"), bs = getComputedStyle(btn);
         return { badge, sameBorder: getComputedStyle(std).borderTopColor === getComputedStyle(stu).borderTopColor && getComputedStyle(std).boxShadow === "none",
                  outlined: bs.backgroundColor === "rgba(0, 0, 0, 0)" && parseFloat(bs.borderTopWidth) > 0,   // 1px, scaled by the zoom
-                 stdBuy: std.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), bg: bs.backgroundColor, bw: bs.borderTopWidth, stuBuy: stu.querySelector("[data-buy]").innerText.trim(),
+                 stdBuy: std.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), bg: bs.backgroundColor, bw: bs.borderTopWidth, stuBuy: stu.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"),
                  boxAbove: !!m.querySelector("#upgMine, #upgCancel, #upgCard"),
+                 featTops: [stu, std].map(c => Math.round(c.querySelector("[data-feats]").getBoundingClientRect().top)),
                  words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
       });
       check("paid: an outlined Manage plan and Renews <date> under it; no badge, green border, info box or counts",
         (pd.badge === "none" || pd.badge === "normal") && pd.sameBorder && pd.outlined && /^Manage plan\nRenews [A-Z][a-z]{2} \d{1,2}$/.test(pd.stdBuy)
-          && pd.stuBuy === "" && !pd.boxAbove && !/packages left|interviews left/.test(pd.stdBuy),
+          && !pd.boxAbove && !/packages left|interviews left/.test(pd.stdBuy),
         JSON.stringify(pd));
+      check("paid: both feature lists start on the same line (Claude's page keeps them level)",
+        pd.featTops[0] === pd.featTops[1], JSON.stringify(pd.featTops));
+      check("paid: the other card offers an outlined Switch to Student and the price from the renewal date",
+        /^Switch to Student\n\$29 a month from [A-Z][a-z]{2} \d{1,2}$/.test(pd.stuBuy), JSON.stringify(pd.stuBuy));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`7-plans-paid-${t}`); }
+
+      // Switch to Student: no school email yet, so the student step first, then the switch on its own.
+      const buyOf = (tier) => win.evaluate((tier) => document.querySelector(`#upgModal [data-tier="${tier}"] [data-buy]`).innerText.trim().replace(/\n+/g, "\n"), tier);
+      await win.evaluate(() => document.querySelector('#upgModal [data-switch="student"]').click());
+      await win.waitForFunction(() => !document.querySelector("#upgStu").hidden && !!document.querySelector("#upgStu [data-stu-email]"), null, { timeout: 8000 }).catch(() => {});
+      const swStep = await win.evaluate(() => !document.querySelector("#upgStu").hidden);
+      check("switch: Switch to Student without a school email opens the student step", swStep && B.switches.length === 0, JSON.stringify({ swStep, sw: B.switches }));
+      await win.fill('#upgModal [data-stu-email]', "ada@uni.example.edu");
+      await win.evaluate(() => document.querySelector('#upgModal [data-stu-send]').click());
+      await win.waitForFunction(() => !!document.querySelector("#upgModal [data-stu-code]"), null, { timeout: 10000 }).catch(() => {});
+      await win.fill('#upgModal [data-stu-code]', "123456");
+      await win.evaluate(() => document.querySelector('#upgModal [data-stu-confirm]').click());
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="student"] [data-manage]'), null, { timeout: 10000 }).catch(() => {});
+      const toStu = { sw: B.switches.slice(), stu: await buyOf("student"), std: await buyOf("standard") };
+      check("switch: after the code it switches to Student on its own; Student shows Manage plan, Standard offers Switch to Standard",
+        toStu.sw.length === 1 && toStu.sw[0].tier === "student" && !toStu.sw[0].preview
+          && /^Manage plan\nRenews /.test(toStu.stu) && toStu.std === "Switch to Standard", JSON.stringify(toStu));
+      // Switch to Standard: Stripe's exact charge first, then Confirm and pay.
+      await win.evaluate(() => document.querySelector('#upgModal [data-switch="standard"]').click());
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-switch-confirm]'), null, { timeout: 10000 }).catch(() => {});
+      const conf = { std: await buyOf("standard"), sw: B.switches.slice(),
+                     tops: await win.evaluate(() => [...document.querySelectorAll("#upgModal [data-feats]")].map((f) => Math.round(f.getBoundingClientRect().top))) };
+      check("switch: Switch to Standard shows the charge before paying: Confirm and pay, $13.33 now for this month then $49 a month, Cancel; lists stay level",
+        conf.std === "Confirm and pay\n$13.33 now for this month, then $49 a month\nCancel" && conf.sw.length === 2 && conf.sw[1].preview === true
+          && conf.tops[0] === conf.tops[1], JSON.stringify(conf));
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`8-switch-confirm-${t}`); }
+      await win.evaluate(() => document.querySelector('#upgModal [data-switch-confirm]').click());
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-manage]'), null, { timeout: 10000 }).catch(() => {});
+      const toStd = { sw: B.switches.slice(), std: await buyOf("standard"), stu: await buyOf("student") };
+      check("switch: Confirm and pay switches to Standard with the previewed proration date",
+        toStd.sw.length === 3 && toStd.sw[2].tier === "standard" && Number.isInteger(toStd.sw[2].proration_date) && !toStd.sw[2].preview
+          && /^Manage plan\nRenews /.test(toStd.std) && /^Switch to Student\n/.test(toStd.stu), JSON.stringify(toStd));
     }
   });
 }

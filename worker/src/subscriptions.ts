@@ -26,7 +26,7 @@ import { emailHtml } from "./email_layout";
 import { type Billing, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
-import { PLANS, SUBSCRIPTION_PLANS } from "./metering";
+import { PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
 import { endSubscriptionAccess, grantSubscriptionPeriodOnce } from "./store";
 
 /** Statuses in which a subscription is still running (it may renew, or end at its period end). */
@@ -289,6 +289,68 @@ export async function setCanceling(env: Env, b: Billing, row: SubRow, cancel: bo
     sub = await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, { cancel_at: "" });
   }
   return upsertFromSub(env.DB, sub, row.user, subPlan(sub, b) ?? row.plan, Math.max(now, row.event_at), now);
+}
+
+/** Move a running plan to another plan of the same interval (Student <-> Standard), the way
+ * Claude's and ChatGPT's plan pages switch plans. A move to a dearer plan takes effect now: Stripe
+ * charges the prorated difference at once (or refuses, and nothing changes, if the card is
+ * declined), and the extra allowance of the dearer plan is added to this period. A move to a
+ * cheaper plan changes the price from the next renewal without a refund: this period keeps what
+ * was paid for, and the next invoice.paid grants the cheaper plan's allowance. */
+/** Whether moving from one plan to another costs more (charged now) or less (from the renewal). */
+export const switchIsUp = (from: string, to: string): boolean =>
+  priceCents(PLANS[to]!) > priceCents(PLANS[from]!);
+
+/** The subscription's one item id, which a price change has to name. */
+async function itemOf(b: Billing, row: SubRow): Promise<string> {
+  const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}`);
+  const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
+  const item = idOf(items[0]);
+  if (!item) throw new Error(`subscription ${row.id} has no item`);
+  return item;
+}
+
+/** What a move to a dearer plan charges today, from Stripe's own invoice preview, so the app can
+ * show the exact amount before the person confirms. `proration_date` is passed back on the switch
+ * so Stripe charges exactly the previewed amount. */
+export async function previewSwitch(b: Billing, row: SubRow, target: string, now: number) {
+  const price = b.planPrices[target];
+  if (!price) throw new Error(`no price for ${target}`);
+  const item = await itemOf(b, row);
+  const inv = await stripeCall(b, "POST", "/invoices/create_preview", {
+    customer: row.customer || undefined,
+    subscription: row.id,
+    subscription_details: { items: [{ id: item, price }], proration_behavior: "always_invoice", proration_date: now },
+  });
+  const lines = Array.isArray(obj(inv.lines).data) ? obj(inv.lines).data.map(obj) : [];
+  const prorated = lines.filter((l: Record<string, any>) =>
+    l.proration === true || obj(obj(l.parent).subscription_item_details).proration === true);
+  const amount = prorated.length ? prorated.reduce((t: number, l: Record<string, any>) => t + num(l.amount), 0) : num(inv.amount_due);
+  return { amount_due: Math.max(0, amount), currency: String(inv.currency || "usd"), proration_date: now };
+}
+
+export async function switchPlan(env: Env, b: Billing, row: SubRow, target: string, now: number,
+                                 prorationDate?: number): Promise<SubRow | null> {
+  const price = b.planPrices[target];
+  const from = PLANS[row.plan], to = PLANS[target];
+  if (!price || !from || !to) throw new Error(`no price for ${target}`);
+  const item = await itemOf(b, row);
+  const up = switchIsUp(row.plan, target);
+  const sub = await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
+    items: [{ id: item, price }],
+    metadata: { plan: target },
+    proration_behavior: up ? "always_invoice" : "none",
+    proration_date: up && prorationDate ? prorationDate : undefined,
+    payment_behavior: up ? "error_if_incomplete" : undefined,
+  });
+  if (up) {
+    await env.DB.prepare(
+      "UPDATE users SET plan = ?1, pass_packages = MAX(0, pass_packages) + ?2, pass_seconds = MAX(0, pass_seconds) + ?3 " +
+      "WHERE user = ?4 AND plan = ?5",
+    ).bind(target, Math.max(0, to.packages - from.packages),
+           Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded), row.user, row.plan).run();
+  }
+  return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
 }
 
 /** A Stripe billing portal session (update the card, see invoices) for this customer. */

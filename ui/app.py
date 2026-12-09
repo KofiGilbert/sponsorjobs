@@ -14638,6 +14638,39 @@ def billing_resume():
     return _subscription_change("/billing/subscription/resume")
 
 
+@app.post("/api/billing/switch")
+@_guard
+def billing_switch():
+    """Switch a running plan between Student and Standard: {tier, preview?, proration_date?}.
+    With preview: what a move to Standard charges today ({preview: {amount_due, currency,
+    proration_date}}), nothing changes. Otherwise {subscription} as it now stands."""
+    body = request.get_json(silent=True) or {}
+    tier = body.get("tier")
+    if tier not in ("student", "standard"):
+        return jsonify({"error": "Pick a plan first.", "reason": "bad_tier"}), 400
+    out = {"tier": tier}
+    if body.get("preview") is True:
+        out["preview"] = True
+    if isinstance(body.get("proration_date"), int):
+        out["proration_date"] = body["proration_date"]
+    st, data = _broker_post("/billing/subscription/switch", out)
+    reason = data.get("reason") if isinstance(data, dict) else None
+    if st == 0:
+        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+    if st == 402 and reason == "payment_failed":
+        return jsonify({"error": "Your card was declined. Update it under Manage plan, then try again.",
+                        "reason": "payment_failed"}), 402
+    if st == 403 and reason == "student_required":
+        return jsonify({"error": "Confirm your school email first.", "reason": "student_required"}), 403
+    if st == 409 and reason == "canceling":
+        return jsonify({"error": "Renew your plan first, then switch.", "reason": "canceling"}), 409
+    if st == 404:
+        return jsonify({"error": "There is no plan to change.", "reason": "no_subscription"}), 404
+    if st != 200 or not isinstance(data, dict):
+        return jsonify({"error": "Couldn't switch your plan. Try again in a moment."}), 502
+    return jsonify(data)
+
+
 @app.post("/api/billing/portal")
 @_guard
 def billing_portal():

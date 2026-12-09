@@ -6275,7 +6275,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-card::before, #upgModal .upg-card::after { content: ""; flex: 1 1 0; }
 #upgModal .upg-x { position: fixed; top: 18px; right: 20px; width: 36px; height: 36px; border-radius: 10px; z-index: 1; }
 #upgModal .upg-x svg { width: 18px; height: 18px; }
-#upgModal .upg-head { margin: 0 0 36px; padding: 0; text-align: center; }
+#upgModal .upg-head { margin: 0 0 32px; padding: 0; text-align: center; }
 #upgModal .upg-h { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
 #upgModal .upg-sub { margin: 10px auto 0; }
 #upgModal .upg-seg { margin: 0 auto 28px; }
@@ -6284,7 +6284,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-plan, #upgModal .upg-plan.is-pro { border: 1px solid var(--border); border-radius: 16px; padding: 28px;
   background: var(--surface); box-shadow: none; }
 #upgModal .upg-plan-hd { padding: 0; border: 0; }
-#upgModal .upg-plan-ic { color: var(--ink-2); margin-bottom: 18px; }
+#upgModal .upg-plan-ic { color: var(--ink-2); margin-bottom: 12px; }
 #upgModal .upg-plan-ic svg { width: 40px; height: 40px; }
 #upgModal .upg-plan-ic svg * { stroke-width: 1; }
 #upgModal .upg-plan-name { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
@@ -6292,11 +6292,12 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-price-amt { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 #upgModal .upg-price-unit { font-size: 14px; font-weight: 400; color: var(--muted); }
 #upgModal .upg-buy { margin-top: 22px; gap: 10px; }
+#upgModal .upg-buy:empty { display: flex; }
 #upgModal .upg-cta { height: 40px; border-radius: 10px; font-size: 14px; }
 #upgModal .upg-sub-line { font-size: 12px; text-align: center; color: var(--faint); }
 #upgModal .upg-stu input { height: 40px; border-radius: 10px; font-size: 14px; padding: 0 12px; }
 #upgModal .upg-stu .upg-note { font-size: 12.5px; }
-#upgModal .upg-feats { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--border); gap: 12px; }
+#upgModal .upg-feats { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--border); gap: 10px; }
 #upgModal .upg-feats li { font-size: 13.5px; padding-left: 24px; line-height: 1.4; }
 #upgModal .upg-feats li::before { top: 4px; width: 10px; height: 6px; }
 #upgModal .upg-usage { width: min(718px, 100%); margin-top: 28px; text-align: center; border-top: 0; padding-top: 0; }
@@ -6313,3 +6314,4 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   align-self: center; width: max-content; max-width: min(680px, calc(100vw - 48px)); }   /* one line when it fits */
 #upgModal .upg-stu { gap: 12px; }
 #upgModal .upg-stu .upg-link { align-self: center; font-size: 12.5px; }
+#upgModal .upg-switch-cancel { align-self: center; font-size: 12.5px; }

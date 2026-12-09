@@ -126,7 +126,7 @@ def test_new_words_are_in_every_locale_without_dashes():
             "preview.jdLimitedRenew", "preview.alertsRenew", "plan.cancelledH", "plan.cancelledP",
             "plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH",
             "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuAgain", "upg.getStudent",
-            "upg.getStandard", "upg.cancelAnytime", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
+            "upg.getStandard", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
     for name, d in _locales():
         for k in keys:
             assert d.get(k) and not re.search("[–—]", d[k]), (name, k)
@@ -171,7 +171,7 @@ def test_the_student_check_is_the_school_email_only():
     assert 'T("upg.stuCodeTitle", "Enter the code we sent to {email}")' in step and 'T("upg.backPlans", "Plans")' in step
     assert 'T("upg.stuBack", "Use another email")' in step
     paint = _fn("paintPlans", 4000)
-    assert "const stepOn = !!(STU.open && ACCT_EMAIL && !sub && ctx.pays !== \"student\");" in paint
+    assert "const stepOn = !!(STU.open && ACCT_EMAIL && (!sub || STU.after === \"switch\") && ctx.pays !== \"student\");" in paint
     assert 'upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));' in paint
     assert '<div class="upg-stu-step" id="upgStu" hidden></div>' in INDEX
     for gone in ("upg.stuEnded", "upg.stuVerified", "upg.stuHow", "upg.stuOpen"):
@@ -187,7 +187,8 @@ def test_after_the_code_checkout_starts_without_another_click():
 
 def test_the_current_plan_card_says_manage_and_closing_resets_the_student_form():
     buy = _fn("buyHtml", 2600)
-    assert 'sub.plan === id ? btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost")' in buy
+    assert 'if (sub.plan === id) return btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost")' in buy
+    assert "return switchHtml(tier, id, sub, btn);" in buy      # the other card offers the switch
     assert 'manage?.addEventListener("click", () => openPortal(manage));' in APP_JS
     assert "/api/billing/portal" in _fn("openPortal", 700)
     assert 'STU.open = false; STU.step = "form"; STU.err = "";' in _fn("closeUpgrade", 400)
