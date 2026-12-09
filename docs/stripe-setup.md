@@ -141,13 +141,16 @@ from `~/sponsorjobs/worker`. That is part of the deploy step I will ask you to a
 | `invoice.upcoming` | The renewal reminder email (date, price, how to cancel), once per period. |
 | `customer.subscription.updated` | Cancel at period end, resume, status changes, shown in the app. |
 | `customer.subscription.deleted` | The plan ends now. |
+| `charge.refunded` | A refunded credit purchase: the same share of that purchase's credit is taken back, from that purchase only. Credit already spent cannot be taken back; it is recorded as `shortfall_cents` on the purchase (table `credit_lots`). |
+| `charge.dispute.created` | A disputed credit purchase: what is left of its credit is held (not spendable). |
+| `charge.dispute.closed` | Won: the held credit is given back. Lost: it stays removed. |
 
 ## Doing it by hand instead of the script
 
 If you ever need to: create each product in **Product catalog** → **+ Add product**. For a plan
 choose **Recurring**, **Monthly**; for a pack choose **One-off**. Copy each price id (`price_...`) and store it
 with `npx wrangler secret put <name from the table>` in `~/sponsorjobs/worker`. Create the webhook
-in **Developers** → **Webhooks** for `https://api.sponsorjobs.ai/billing/webhook` with the six
+in **Developers** → **Webhooks** for `https://api.sponsorjobs.ai/billing/webhook` with the nine
 event types in the table above plus `checkout.session.async_payment_succeeded`, and store its
 signing secret as `STRIPE_WEBHOOK_SECRET`. The prices the app shows come from the broker, which
 must match what is set in Stripe: if you change a price in Stripe, tell me and I will change the

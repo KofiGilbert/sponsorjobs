@@ -396,7 +396,7 @@ def test_the_preview_page_pieces_are_wired():
 
 def test_orb_chat_and_autofill_open_the_plan_prompt_when_not_paid():
     # Maud's chat: the click on the Orb, the assistant; Autofill: every entry, and the last net
-    assert re.search(r"function miniOpen\(how, at\) \{\s+if \(!ORB\.on\) return;[\s\S]{0,400}if \(paidLocked\(\)\) \{[\s\S]{0,120}planGate\(\"chat\"\)", APP_JS)
+    assert re.search(r"function miniOpen\(how, at\) \{\s+if \(!ORB\.on\) return;[\s\S]{0,400}if \(chatLocked\(\)\) \{[\s\S]{0,120}planGate\(\"chat\"\)", APP_JS)
     assert 'if (!planGate("chat")) return;' in APP_JS                    # orbOpenChat
     for fn in ("bbFillHere", "pkgFill"):
         body = APP_JS.split(f"async function {fn}(", 1)[1][:400]

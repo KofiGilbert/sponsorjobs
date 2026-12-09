@@ -416,16 +416,93 @@ export async function endSubscriptionAccess(db: D1Database, user: string, subId:
 
 /** Grant a credit purchase once per `source` (the Stripe checkout session): a lot of `cents` that
  * expires CREDIT_DAYS after now. credit_lots.source is UNIQUE, so a webhook delivered twice, or two
- * deliveries at once, add one lot. Returns false when the source was already granted. */
+ * deliveries at once, add one lot. `paymentIntent` (the session's pi_...) is what a later refund or
+ * dispute finds the lot by. Returns false when the source was already granted. */
 export async function addCreditLotOnce(db: D1Database, source: string, user: string, cents: number,
-                                       now: number): Promise<boolean> {
+                                       now: number, paymentIntent: string | null = null): Promise<boolean> {
   const c = Math.max(0, Math.trunc(cents));
   if (c <= 0) return false;
   const r = await db.prepare(
-    "INSERT INTO credit_lots(user, cents_granted, cents_left, granted_at, expires_at, source) " +
-    "VALUES(?1, ?2, ?2, ?3, ?4, ?5) ON CONFLICT(source) DO NOTHING")
-    .bind(user, c, now, now + CREDIT_DAYS * DAY_SECONDS, source).run();
+    "INSERT INTO credit_lots(user, cents_granted, cents_left, granted_at, expires_at, source, payment_intent) " +
+    "VALUES(?1, ?2, ?2, ?3, ?4, ?5, ?6) ON CONFLICT(source) DO NOTHING")
+    .bind(user, c, now, now + CREDIT_DAYS * DAY_SECONDS, source, paymentIntent || null).run();
   return (r.meta.changes ?? 0) > 0;
+}
+
+// ---- refunds and disputes take credit back (2026-12-09) ---------------------------------------- //
+//
+// Each is ONE conditional UPDATE on the one lot the refunded or disputed payment granted, never on
+// the person's other lots. SQLite evaluates every SET expression against the row's OLD values, so
+// the amounts taken, held and short all come from the same snapshot, and cents_left can never go
+// below zero (MAX(0, ...); the CHECK stays). A spend racing with one of these either lands first
+// (and the refund then finds less left, a shortfall) or loses its own CHECK and retries
+// (spendCredit), so the same cents are never both spent and taken back.
+
+/** The lot a Stripe payment granted, by its PaymentIntent, or null (not a credit purchase). */
+export async function creditLotByPayment(db: D1Database, paymentIntent: string): Promise<CreditLotRow | null> {
+  if (!paymentIntent) return null;
+  return db.prepare("SELECT id, user, cents_granted, cents_left, refunded_cents, shortfall_cents, disputed_cents, " +
+                    "dispute_status FROM credit_lots WHERE payment_intent = ?").bind(paymentIntent).first<CreditLotRow>();
+}
+
+export interface CreditLotRow {
+  id: number; user: string; cents_granted: number; cents_left: number; refunded_cents: number;
+  shortfall_cents: number; disputed_cents: number; dispute_status: string | null;
+}
+
+/** True while any lot bought by checkout predates payment_intent (migration 0024): only then can a
+ * refund's payment intent belong to a lot that does not record it yet. */
+export async function hasLotsWithoutPayment(db: D1Database): Promise<boolean> {
+  return Boolean(await db.prepare("SELECT 1 FROM credit_lots WHERE payment_intent IS NULL AND source LIKE 'checkout:%' LIMIT 1").first());
+}
+
+/** Record the payment intent on an older lot found through its checkout session; never overwrites. */
+export async function setLotPayment(db: D1Database, source: string, paymentIntent: string): Promise<void> {
+  await db.prepare("UPDATE credit_lots SET payment_intent = ?2 WHERE source = ?1 AND payment_intent IS NULL")
+    .bind(source, paymentIntent).run();
+}
+
+/** A refund of the payment that granted `lot`: `chargeCents` is what the charge was for and
+ * `refundedCents` Stripe's CUMULATIVE amount refunded on it. The credit to take back in total is
+ * the same share of the lot (a full refund is the whole lot), and only the difference from what
+ * earlier refunds already took is taken now, so a replayed event, or one that arrives after a later
+ * refund, takes nothing more. It comes out of what is left in the lot first, then out of credit
+ * held by a dispute; any rest was already spent and is recorded as shortfall_cents. Returns the
+ * lot after the change, or null when nothing changed. */
+export async function refundCreditLot(db: D1Database, lotId: number, centsGranted: number, chargeCents: number,
+                                      refundedCents: number): Promise<CreditLotRow | null> {
+  if (!(chargeCents > 0) || !(refundedCents > 0)) return null;
+  const total = Math.min(centsGranted, Math.round(centsGranted * Math.min(refundedCents, chargeCents) / chargeCents));
+  if (total <= 0) return null;
+  // d = ?2 - refunded_cents, the credit this refund adds to the total (> 0 by the WHERE).
+  return db.prepare(
+    `UPDATE credit_lots SET
+       cents_left = MAX(0, cents_left - (?2 - refunded_cents)),
+       disputed_cents = MAX(0, disputed_cents - MAX(0, (?2 - refunded_cents) - cents_left)),
+       shortfall_cents = shortfall_cents + MAX(0, (?2 - refunded_cents) - cents_left - disputed_cents),
+       refunded_cents = ?2
+     WHERE id = ?1 AND refunded_cents < ?2
+     RETURNING id, user, cents_granted, cents_left, refunded_cents, shortfall_cents, disputed_cents, dispute_status`,
+  ).bind(lotId, total).first<CreditLotRow>();
+}
+
+/** A dispute (chargeback) on the payment that granted `lot`. `created`: the money is held, so what
+ * is left in the lot is held too (moved to disputed_cents), once per lot. `won`: the hold is given
+ * back. `lost`: the hold stays removed (and anything still left is removed, for a close that
+ * arrives before its open). A close only acts on a lot that is open or never saw the open, so a
+ * replay, or an open that arrives after its close, changes nothing. Returns the lot after the
+ * change, or null when nothing changed. */
+export async function disputeCreditLot(db: D1Database, lotId: number,
+                                       step: "created" | "won" | "lost"): Promise<CreditLotRow | null> {
+  const sql = step === "created"
+    ? "disputed_cents = disputed_cents + cents_left, cents_left = 0, dispute_status = 'open' WHERE id = ?1 AND dispute_status IS NULL"
+    : step === "won"
+      ? "cents_left = cents_left + disputed_cents, disputed_cents = 0, dispute_status = 'won' " +
+        "WHERE id = ?1 AND (dispute_status IS NULL OR dispute_status = 'open')"
+      : "disputed_cents = disputed_cents + cents_left, cents_left = 0, dispute_status = 'lost' " +
+        "WHERE id = ?1 AND (dispute_status IS NULL OR dispute_status = 'open')";
+  return db.prepare(`UPDATE credit_lots SET ${sql} RETURNING id, user, cents_granted, cents_left, refunded_cents, ` +
+                    "shortfall_cents, disputed_cents, dispute_status").bind(lotId).first<CreditLotRow>();
 }
 
 /** The wallet now: cents left over the lots that have not expired, and when the soonest of them

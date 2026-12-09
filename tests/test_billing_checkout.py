@@ -59,11 +59,12 @@ def test_offers_proxy_and_unreachable_fallback(client, monkeypatch):
               "student": {"verified": True, "eligible": True}, "subscription": None,
               "passes": [{"id": "pass30"}], "packs": [], "current": {"tier": "free"}}
     monkeypatch.setattr(A, "_broker_get", lambda path: (200, offers) if path == "/billing/offers" else (404, None))
-    assert c.get("/api/billing/offers").get_json() == {**offers, "reachable": True}
+    # credit_packs (pay as you go, 2026-12-09) is always there, empty from an older broker
+    assert c.get("/api/billing/offers").get_json() == {**offers, "credit_packs": [], "reachable": True}
     monkeypatch.setattr(A, "_broker_get", lambda path: (0, None))
     assert c.get("/api/billing/offers").get_json() == {
         "plans": [], "price_tier": "standard", "student": None, "subscription": None,
-        "passes": [], "packs": [], "current": None, "reachable": False}
+        "passes": [], "packs": [], "credit_packs": [], "current": None, "reachable": False}
 
 
 def test_broker_unreachable_maps_to_503(client, monkeypatch):

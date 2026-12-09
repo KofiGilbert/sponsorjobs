@@ -76,6 +76,10 @@
     trial_not_started: { plan: true },
     trial_ended: { plan: true },
     paid_only: { plan: true },
+    // pay as you go (2026-12-09): the small top-up pop-up (window.__topup), never this modal
+    out_of_credit: { plan: true },
+    // a credit-only account used the AI that came with its last resume: one line (creditTokensUsed)
+    credit_tokens_used: { plan: true },
     service_down: {
       hk: "outage.serviceDown.h", h: "SponsorJobs' AI is briefly unavailable",
       pk: "outage.serviceDown.p",
@@ -106,6 +110,8 @@
       if (window.__planPrompt) window.__planPrompt(reason);
       return;
     }
+    if (reason === "out_of_credit") { if (window.__topup) window.__topup({ what: "resume" }); return; }
+    if (reason === "credit_tokens_used") { creditTokensUsed({}); return; }
     const o = OUTAGE[reason];
     const box = $("#downModal");
     if (!o || !box) return;
@@ -138,16 +144,46 @@
      (no AI) stays for everyone. Rules and words: trial_core.js. */
   var SJ_ACCT = null;          // the last /api/account/status, set by loadAccount
   function paidLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.paidLocked(SJ_ACCT)); }
+  // Pay as you go (2026-12-09): no plan and no trial running, but credit to spend. Tailoring and
+  // live interviews run on it (the broker charges each); the board, alerts, Autofill and recorded
+  // practice stay a plan's.
+  function creditOnly() {
+    const c = SJ_ACCT && SJ_ACCT.credit;
+    return !!(c && Number(c.balance_cents) > 0 && SJ_ACCT.email && paidLocked());
+  }
+  // A credit-only account used the AI that came with its last tailored resume (402
+  // credit_tokens_used, 2026-12-09). It still has credit; only a new tailored resume spends it. One
+  // line; the top-up only when what is left would not pay for a resume.
+  // In a chat (Maud's or the resume page's) it is her reply there, where the person is looking
+  // (2026-12-09): withWorking shows it; elsewhere a toast.
+  let CHAT_BUSY = 0;
+  function creditTokensInfo(d) {
+    const c = (SJ_ACCT && SJ_ACCT.credit) || {};
+    const bal = Number.isInteger(d && d.balance_cents) ? d.balance_cents : Number(c.balance_cents) || 0;
+    const price = Number(c.resume_cents) || 150;
+    return { bal, price, low: bal < price,
+             line: T("upg.creditTokensUsed", "The AI for this resume is used up. Starting a new tailored resume uses {price}.")
+               .replace("{price}", fmtMoney(price, "usd")) };
+  }
+  function creditTokensUsed(d) {
+    if (CHAT_BUSY > 0) return;                    // the chat says it as Maud's reply
+    const i = creditTokensInfo(d);
+    if (i.low && window.__topup) { window.__topup({ what: "resume", balance_cents: i.bal, price_cents: i.price }); return; }
+    toast(i.line);
+  }
   function agentLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.agentLocked(SJ_ACCT)); }
+  // Maud's chat runs on credit too (2026-12-09): locked only with no plan, no trial and no credit.
+  function chatLocked() { return paidLocked() && !creditOnly(); }
   // true: go ahead. false: locked, and the plan prompt is up for `kind` (chat, autofill, agent).
   function planGate(kind) {
-    if (!(kind === "agent" ? agentLocked() : paidLocked())) return true;
+    const locked = kind === "agent" ? agentLocked() : kind === "chat" ? chatLocked() : paidLocked();
+    if (!locked) return true;
     if (window.__planPrompt) window.__planPrompt(kind);
     return false;
   }
   // Is the conversation in Maud's small chat? Only with Maud on AND a plan or a trial; otherwise the resume
   // page shows the same chat in its own panel (as with Maud switched off).
-  function orbChatOn() { try { return !!ORB.on && !paidLocked(); } catch { return false; } }
+  function orbChatOn() { try { return !!ORB.on && !chatLocked(); } catch { return false; } }
 
   // A link opened in the person's own browser by the engine (no desktop shell): POST only.
   function openOutside(url) {
@@ -184,6 +220,8 @@
       // No key yet: this is the moment it is needed, so ask for it right here (just in time),
       // rather than at first launch or behind a "you have no key" screen.
       else if (data.reason === "no_key" && window.__openAiKeyBox) window.__openAiKeyBox();
+      else if (data.reason === "out_of_credit" && window.__topup) window.__topup(data);   // pay as you go (2026-12-09)
+      else if (data.reason === "credit_tokens_used") creditTokensUsed(data);
       else if (data.reason) showOutage(data.reason, data.limit);
       const err = new Error(data.error || ("HTTP " + r.status));
       err.reason = data.reason || "";
@@ -751,7 +789,7 @@
       if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }
       // Maud's assistant chat needs a plan or a running trial (2026-12-08): in the preview what
       // is typed is the job to tailor for.
-      if (paidLocked()) { tailor(text); return; }
+      if (chatLocked()) { tailor(text); return; }
       openAgent();
       const r = await agentAsk(text);
       if (r && r.kind !== "agent") { tailor(text); return; }   // the server read it as a posting
@@ -3307,12 +3345,17 @@
   }
 
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
+  function fdTailorBtn(j, cls) {
+    return `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">${esc(sjT("jobs.tailorResume", "Tailor resume \u2192"))}</button>`;
+  }
   function fdMainBtn(j, small) {
     const cls = "btn btn-primary" + (small ? " btn-sm" : "");
     // the preview (the free trial, 2026-12-08): the job opens in full, applying needs an account
     // and a plan. "Sign up to apply" only without an account, "Renew to apply" after a cancelled
     // plan, else "Upgrade to apply" (2026-12-09, trial_core.js applyLabel).
-    if (FEED_PREVIEW) return `<button class="${cls}" data-fd-signup type="button">${esc(SJTrial.applyLabel(previewAcct(), T))}</button>`;
+    // Pay as you go (2026-12-09): an account with credit and no plan tailors from the preview too
+    // (its tailoring is paid from the credit); applying with Autofill stays a plan's.
+    if (FEED_PREVIEW) return creditOnly() ? fdTailorBtn(j, cls) : `<button class="${cls}" data-fd-signup type="button">${esc(SJTrial.applyLabel(previewAcct(), T))}</button>`;
     return j.my_session
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
@@ -4751,11 +4794,25 @@
     if (typeof orbWriting === "function") orbWriting(+1);
     // A failure the outage screen already explains (no key, limit reached, offline) is not
     // repeated as a chat bubble: the person read the same sentence twice (2026-10-07).
+    CHAT_BUSY++;
     try { await fn(); } catch (e) {
       if (e.reason === "trial_chat_used") chatUsedBubble();
+      else if (e.reason === "credit_tokens_used") creditTokensBubble(e.data);
       else if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(e.message)}</span>`);
     }
-    finally { w.remove(); if (typeof orbWriting === "function") orbWriting(-1); }
+    finally { CHAT_BUSY--; w.remove(); if (typeof orbWriting === "function") orbWriting(-1); }
+  }
+  // A credit-only account used the AI that came with its last tailored resume: Maud's one line in
+  // the chat, and "Add credit" in the message only when the balance would not pay for a resume.
+  function creditTokensBubble(d) {
+    const i = creditTokensInfo(d);
+    const m = bubble("agent", esc(i.line));
+    const box = m && m.querySelector(".msg-bubble");
+    if (!box || !i.low || box.querySelector(".chat-plans")) return;
+    const b = el("button", "btn btn-ghost btn-sm chat-plans");
+    b.type = "button"; b.textContent = T("r2.addCredit", "Add credit");
+    b.addEventListener("click", () => { if (window.__topup) window.__topup({ what: "resume", balance_cents: i.bal, price_cents: i.price }); });
+    box.appendChild(b);
   }
   // (2026-12-08) The trial's share of Maud's chat is spent (the broker's 402 trial_chat_used; it
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
@@ -11527,7 +11584,9 @@
     }
     el.hidden = !st || st.available || st.reason === "unreachable";
     el.textContent = st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
-      : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileNoPass", "Included with a paid plan");
+      : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up")
+      : st && st.reason === "out_of_credit" ? (st.on_plan ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileCredit", "Plan or credit"))
+      : T("r2.tileNoPass", "Included with a paid plan");
   }
   // "Start interview": validate, build a prep for the role, then start the chosen interview. The
   // full mock runs Round 1 first; a pass carries the same prep into Round 2.
@@ -12447,7 +12506,11 @@
     const box = $("#r2Act"); if (!box) return;
     const left = $("#r2Left");
     const trial = !!(st && st.available && st.source === "trial");
+    // Paid from credit (pay as you go, 2026-12-09): what it takes and what is there, in one line.
+    const onCredit = !!(st && st.available && st.source === "credit" && st.credit);
     if (left) left.textContent = trial ? T("r2.trialLine", "Free trial: one 5-minute interview")
+      : onCredit ? T("r2.creditLine", "Uses {price} of your {balance} credit")
+          .replace("{price}", fmtMoney(st.credit.price_cents, "usd")).replace("{balance}", fmtMoney(st.credit.balance_cents, "usd"))
       : st && st.available && st.minutes_left != null ? r2InterviewsLeft(st.minutes_left) : "";
     // The free trial's interview is 5 minutes: the stat row says so, not the plan's 20.
     const facts = $("#r2Facts");
@@ -12457,6 +12520,13 @@
     let line = "", acts = "";
     if (st && st.available) acts = primary("r2Begin", "r1.getStarted", "Get started");
     else if (!st || st.reason === "unreachable") { line = T("r2.offH", "The live interviewer isn't reachable right now"); acts = primary("r2Retry", "r2.checkAgain", "Check again") + notNow(); }
+    else if (st.reason === "out_of_credit") {
+      // no interview left and not enough credit (2026-12-09): one line, "Add credit" opens the
+      // small top-up pop-up (the amounts and Buy), the plans stay one click further
+      line = st.on_plan ? r2UsedUpLine(st)
+        : T("r2.creditCost", "A live interview costs {price}.").replace("{price}", fmtMoney(st.price_cents, "usd"));
+      acts = primary("r2Credit", "r2.addCredit", "Add credit") + notNow();
+    }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
@@ -12465,6 +12535,7 @@
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
     $("#r2Plans")?.addEventListener("click", () => openUpgrade());
+    $("#r2Credit")?.addEventListener("click", () => openTopup({ what: "interview", cause: st.cause, balance_cents: st.balance_cents, price_cents: st.price_cents, on_plan: !!st.on_plan }));
     $("#r2Signup")?.addEventListener("click", () => trialGoFrom("signin"));
     $("#r2NotNow")?.addEventListener("click", quitLive);
     $("#r2Retry")?.addEventListener("click", async (e) => {
@@ -12531,10 +12602,18 @@
         paintRound2Tile();
         return;
       }
+      // not enough credit for it (2026-12-09): the top-up pop-up at once, the intro says so under it
+      if (data.reason === "out_of_credit") {
+        renderR2Act({ available: false, reason: "out_of_credit", what: "interview", on_plan: !!data.on_plan,
+                      cause: data.cause, balance_cents: data.balance_cents, price_cents: data.price_cents });
+        openTopup({ what: "interview", cause: data.cause, balance_cents: data.balance_cents, price_cents: data.price_cents, on_plan: !!data.on_plan });
+        return;
+      }
       renderR2Act(await round2Status()); return;
     }
     if (!r.ok) { ready(); toast(data.message || data.error || T("r2.cantStart", "Couldn't start the live interview.")); return; }
     R2 = data;
+    loadAccount();   // a start paid from the credit (2026-12-09) lowers the balance shown
     // The devices chosen on the check go to the call; the check's own stream is freed for it.
     const pick = { cam: SCR_DEV_SEL.cam ? SCR_DEV_SEL.cam.id : "", mic: SCR_DEV_SEL.mic ? SCR_DEV_SEL.mic.id : "", hasCam: !!r1TrackOf("cam") };
     stopScrStream(); SCR_PHASE = "idle";
@@ -13291,9 +13370,10 @@
     pass30: () => T("upg.pass30Name", "Job Hunt Pass"), pass90: () => T("upg.pass90Name", "Season Pass"),
     student_monthly: () => T("upg.studentPlan", "Student plan"), student_quarterly: () => T("upg.studentPlan", "Student plan"),
     standard_monthly: () => T("upg.standardPlan", "Standard plan"), standard_quarterly: () => T("upg.standardPlan", "Standard plan"),
+    pro_monthly: () => T("upg.proPlan", "Pro plan"),
   };
   // Shown until the broker answers; the broker's labels replace them (they must match Stripe).
-  const PLAN_PRICE_FALLBACK = { student_monthly: "$29", student_quarterly: "$69", standard_monthly: "$49", standard_quarterly: "$119" };
+  const PLAN_PRICE_FALLBACK = { student_monthly: "$29", student_quarterly: "$69", standard_monthly: "$49", standard_quarterly: "$119", pro_monthly: "$119" };
   let OFFERS = null, UPG_INTERVAL = "monthly";
   const STU = { open: false, step: "form", email: "", err: "", busy: false, after: "" };
   // Switching a running plan between Student and Standard (2026-12-09, as Claude's plan page does
@@ -13328,14 +13408,26 @@
   // checkout on its own. A verified student's "Get Student" and everyone's "Get Standard" go
   // straight to checkout. The plan this person has: an outlined
   // "Manage plan" (Stripe's portal) and "Renews Dec 29" under it, ChatGPT style.
+  // The three-card layout (2026-12-09: Pay as you go, Standard, Pro) spends the filled button once,
+  // like Google One: "Get Standard" without a plan, "Switch to Pro" on Standard; the rest outlined.
   function buyHtml(tier, id, ctx) {
-    const { sub, stu, pays } = ctx;
+    const { sub, stu, pays, three } = ctx;
     const btn = (attr, label, cls) => `<button class="upg-cta ${cls || "is-get"}" type="button" ${attr}>${esc(label)}</button>`;
+    if (three) {
+      if (tier === "credit") return creditBuyHtml(ctx);
+      if (sub) {
+        if (planTier(sub.plan) === tier) return btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub);
+        if (!sub.renews) return "";
+        return switchHtml(tier, id, sub, btn, ctx);
+      }
+      if (tier === "pro") return btn(`data-get="pro"`, T("upg.getPro", "Get Pro"), "is-ghost");
+      return btn(`data-get="${tier}"`, T("upg.getStandard", "Get Standard"));
+    }
     if (sub) {
       if (sub.plan === id) return btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub);
       // The other plan: switch to it. Not while the plan is set to end (renew it first).
       if (!sub.renews) return "";
-      return switchHtml(tier, id, sub, btn);
+      return switchHtml(tier, id, sub, btn, ctx);
     }
     if (tier === "standard" && pays === "student") {
       return `<p class="upg-note upg-sub-line">${esc(T("upg.youGetStudent", "You get the student price."))}</p>`;
@@ -13348,27 +13440,69 @@
     }
     return btn(`data-get="${tier}"`, get);
   }
-  // The other card of a running plan. Student: an outlined "Switch to Student" and the price it
-  // moves to at the next renewal (no charge now; a school email check first if there is none).
-  // Standard: "Switch to Standard", then a confirm step with Stripe's exact charge for the rest of
-  // this month, "Confirm and pay" and Cancel.
-  function switchHtml(tier, id, sub, btn) {
+  // The other card of a running plan. A move DOWN (to Student, or from Pro to Standard): an
+  // outlined "Switch to ..." and the price it moves to at the next renewal (no charge now; a school
+  // email check first for Student if there is none). A move UP (to Standard from Student, to Pro):
+  // "Switch to ...", then a confirm step with Stripe's exact charge for the rest of this month,
+  // "Confirm and pay" and Cancel.
+  function switchHtml(tier, id, sub, btn, ctx) {
     const q = String(id).endsWith("_quarterly");
     const busy = PSW.busy ? " disabled" : "";
-    if (tier === "student") {
+    const down = tier === "student" || (tier === "standard" && planTier(sub.plan) === "pro");
+    if (down) {
+      const to = tier === "standard" && ctx && ctx.pays === "student" ? "student_monthly" : id;
       const line = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
-        .replace("{price}", planPrice(id)).replace("{date}", fmtDate(sub.renews_at));
-      return btn(`data-switch="student"${busy}`, T("upg.switchStudent", "Switch to Student"), "is-ghost") +
+        .replace("{price}", planPrice(to)).replace("{date}", fmtDate(sub.renews_at));
+      const label = tier === "student" ? T("upg.switchStudent", "Switch to Student") : T("upg.switchStandard", "Switch to Standard");
+      return btn(`data-switch="${tier}"${busy}`, label, "is-ghost") +
         `<p class="upg-note upg-sub-line">${esc(line)}</p>`;
     }
-    if (PSW.tier === "standard" && PSW.preview) {
+    if (PSW.tier === tier && PSW.preview) {
       const line = (q ? T("upg.switchChargeQ", "{amount} now for this period, then {price} every 3 months") : T("upg.switchCharge", "{amount} now for this month, then {price} a month"))
         .replace("{amount}", fmtMoney(PSW.preview.amount_due, PSW.preview.currency)).replace("{price}", planPrice(id));
-      return btn(`data-switch-confirm${busy}`, T("upg.switchPay", "Confirm and pay")) +
+      return btn(`data-switch-confirm="${tier}"${busy}`, T("upg.switchPay", "Confirm and pay")) +
         `<p class="upg-note upg-sub-line">${esc(line)}</p>` +
         `<button class="upg-link upg-switch-cancel" type="button" data-switch-cancel>${esc(T("upg.switchCancel", "Cancel"))}</button>`;
     }
-    return btn(`data-switch="standard"${busy}`, T("upg.switchStandard", "Switch to Standard"));
+    return btn(`data-switch="${tier}"${busy}`, tier === "pro" ? T("upg.switchPro", "Switch to Pro") : T("upg.switchStandard", "Switch to Standard"));
+  }
+  // Which card a plan id belongs to in the three-card layout: Student is Standard at a student
+  // price, so a student_monthly plan is the Standard card's own (2026-12-09).
+  function planTier(plan) {
+    const p = String(plan || "");
+    return p.startsWith("pro_") ? "pro" : p.startsWith("standard_") || p.startsWith("student_") ? "standard" : "";
+  }
+  // Pay as you go (2026-12-09): the account's credit and what each thing costs, from the broker.
+  function creditInfo() {
+    const o = OFFERS || {}, c = (o.current && o.current.credit) || (SJ_ACCT && SJ_ACCT.credit) || null;
+    return { has: !!c, balance: c ? Number(c.balance_cents) || 0 : 0, expiry: c ? c.next_expiry : null,
+             resume: c && c.resume_cents > 0 ? c.resume_cents : 150, interview: c && c.interview_cents > 0 ? c.interview_cents : 1200 };
+  }
+  const CR = { pack: "" };              // the amount picked on the card and in the top-up pop-up
+  function creditPacks() { return ((OFFERS && OFFERS.credit_packs) || []).filter(p => p && p.id && p.cents > 0); }
+  function creditPick() {
+    const packs = creditPacks();
+    if (!packs.some(p => p.id === CR.pack)) CR.pack = packs.length ? packs[0].id : "";
+    return packs.find(p => p.id === CR.pack) || null;
+  }
+  // The amounts as one segmented row, the same control in the card and in the pop-up.
+  function creditAmtButtons() {
+    const pick = creditPick();
+    return creditPacks().map(p => `<button class="upg-amt${pick && p.id === pick.id ? " is-on" : ""}" type="button" role="radio" aria-checked="${!!(pick && p.id === pick.id)}" data-credit-pack="${esc(p.id)}">${esc(p.label || fmtMoney(p.cents, "usd"))}</button>`).join("");
+  }
+  function creditAmtsHtml() {
+    return `<div class="upg-amts" role="radiogroup" aria-label="${esc(T("upg.creditAmount", "Amount"))}">${creditAmtButtons()}</div>`;
+  }
+  function creditBuyLabel() {
+    const pick = creditPick();
+    return T("upg.buyCredit", "Buy {amount} credit").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : "");
+  }
+  // The Pay as you go card's buy area: the amounts, "Buy $15 credit" (outlined: the screen's one
+  // filled button is a plan's), and the balance under it when there is one.
+  function creditBuyHtml() {
+    const ci = creditInfo();
+    const bal = ci.balance > 0 ? `<p class="upg-note upg-sub-line">${esc(T("upg.balance", "Balance {amount}").replace("{amount}", fmtMoney(ci.balance, "usd")))}</p>` : "";
+    return creditAmtsHtml() + `<button class="upg-cta is-ghost" type="button" data-credit-buy>${esc(creditBuyLabel())}</button>` + bal;
   }
   function fmtMoney(cents, cur) {
     const n = Math.max(0, Number(cents) || 0) / 100;
@@ -13408,33 +13542,96 @@
   // How many tailored applications a plan includes: the broker's number (the offers), so the
   // panel never states its own. The fallback is only for a plan the broker is not offering now
   // (before the offers load, or an every-3-months plan someone is still on).
-  const PLAN_PACKAGES = { student_monthly: 40, student_quarterly: 100, standard_monthly: 60, standard_quarterly: 150 };
+  const PLAN_PACKAGES = { student_monthly: 40, student_quarterly: 100, standard_monthly: 60, standard_quarterly: 150, pro_monthly: 100 };
+  const PLAN_INTERVIEWS = { pro_monthly: 5 };
   function planPackages(id) {
     const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
     return String(p && p.packages > 0 ? p.packages : PLAN_PACKAGES[id]);
+  }
+  function planInterviews(id) {
+    const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
+    return String(p && p.interviews > 0 ? p.interviews : PLAN_INTERVIEWS[id] || 3);
+  }
+  // Which cards show (2026-12-09). The broker's offers decide: Pay as you go when it sells credit,
+  // Pro when it offers pro_monthly (or this person is on it). With either, three-card layout:
+  // Student leaves the cards for one line under them (Google One's student line). With neither (a
+  // broker from before the change) the two cards, Student and Standard, exactly as before.
+  function planLayout(o) {
+    const sub = o.subscription || null;
+    const pro = (o.plans || []).some(p => p.id === "pro_monthly") || !!(sub && planTier(sub.plan) === "pro");
+    const credit = creditPacks().length > 0;
+    const three = pro || credit;
+    return { three, tiers: three ? [credit && "credit", "standard", pro && "pro"].filter(Boolean) : ["student", "standard"] };
+  }
+  // Pay as you go's list: what credit pays for, how long it lasts, and (crossed, like Sonix's "Not
+  // available") what only a plan brings. Never "never expires".
+  function creditFeats() {
+    const ci = creditInfo();
+    return [
+      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtMoney(ci.resume, "usd")))}</li>`,
+      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtMoney(ci.interview, "usd")))}</li>`,
+      `<li>${esc(T("upg.cFeatYear", "Use your credit within 12 months"))}</li>`,
+      `<li class="is-no">${esc(T("upg.cFeatNot", "The full job board, alerts and Autofill come with a plan"))}</li>`,
+    ].join("");
+  }
+  // Pro's list: "Everything in Standard, plus" (ElevenLabs' pattern) where the ticks start, then
+  // its extras, numbers from the broker's plan. The same AI model as Standard: never "better".
+  function proFeats() {
+    return `<li class="upg-feats-lead">${esc(T("upg.proLead", "Everything in Standard, plus:"))}</li>` + [
+      T("upg.featApps", "{n} tailored applications a month").replace("{n}", planPackages("pro_monthly")),
+      T("upg.featLiveN", "{n} live interviews of 20 minutes a month").replace("{n}", planInterviews("pro_monthly")),
+    ].map(x => `<li>${esc(x)}</li>`).join("");
+  }
+  // The student line under the three cards: one line, and an action only when it can do something.
+  function stripHtml(ctx) {
+    const { sub, pays } = ctx;
+    const price = planPrice("student_monthly");
+    const act = (attr, label) => ` <button class="upg-link upg-strip-act" type="button" ${attr}>${esc(label)}</button>`;
+    if (sub && String(sub.plan).startsWith("student_")) return esc(T("upg.stripOn", "You pay the student price for Standard."));
+    if (pays === "student") {
+      const onStd = sub && sub.renews && planTier(sub.plan) === "standard";
+      return esc(T("upg.stripVerified", "Student price confirmed: Standard for {price} a month.").replace("{price}", price)) +
+        (onStd ? act(`data-switch="student"`, T("upg.stripSwitch", "Switch to the student price")) : "");
+    }
+    const line = esc(T("upg.stripOffer", "Students get Standard for {price} a month.").replace("{price}", price));
+    const canAct = !sub || (sub.renews && planTier(sub.plan) === "standard");
+    return line + (canAct ? act("data-stu-open", T("upg.stuAgain", "Confirm student email")) : "");
   }
   function paintPlans() {
     if (!upgModal) return;
     const o = OFFERS || {};
     const sub = o.subscription || null;
-    const ctx = { sub, stu: o.student || null, pays: o.price_tier === "student" ? "student" : "standard" };
+    const lay = planLayout(o);
+    const ctx = { sub, stu: o.student || null, pays: o.price_tier === "student" ? "student" : "standard", three: lay.three };
     // A plan that renews opens on its own interval.
     if (sub && sub.interval) UPG_INTERVAL = sub.interval;
     // Only what is on sale: without an every-3-months plan in the offers there is nothing to switch.
     const quarterlySold = (o.plans || []).some(p => p.interval === "quarterly");
     if (!quarterlySold && !(sub && sub.interval === "quarterly")) UPG_INTERVAL = "monthly";
-    const seg = $("#upgSeg"); if (seg) seg.hidden = !quarterlySold;
+    const seg = $("#upgSeg"); if (seg) seg.hidden = !quarterlySold || lay.three;
+    if (lay.three) UPG_INTERVAL = "monthly";
     upgModal.querySelectorAll(".upg-seg-b").forEach(b => {
       const on = b.dataset.interval === UPG_INTERVAL;
       b.classList.toggle("is-on", on); b.setAttribute("aria-checked", on ? "true" : "false");
     });
     const q = UPG_INTERVAL === "quarterly";
-    ["student", "standard"].forEach(tier => {
+    const grid = upgModal.querySelector(".upg-plans");
+    if (grid) grid.dataset.n = String(lay.tiers.length);
+    upgModal.classList.toggle("is-three", lay.three);
+    ["credit", "student", "standard", "pro"].forEach(tier => {
       const card = upgModal.querySelector(`.upg-plan[data-tier="${tier}"]`); if (!card) return;
-      const id = `${tier}_${UPG_INTERVAL}`;
-      card.querySelector("[data-price]").textContent = planPrice(id);
-      card.querySelector("[data-unit]").textContent = unitText(UPG_INTERVAL);
-      card.querySelector("[data-feats]").innerHTML = [
+      card.hidden = !lay.tiers.includes(tier);
+      if (card.hidden) { card.querySelector("[data-buy]").innerHTML = ""; return; }
+      const id = tier === "credit" ? "" : `${tier}_${UPG_INTERVAL}`;
+      // Standard at the student price (2026-12-09): a confirmed school email, or a student plan.
+      const stuPrice = lay.three && tier === "standard" && (ctx.pays === "student" || !!(sub && String(sub.plan).startsWith("student_")));
+      const ci = creditInfo();
+      card.querySelector("[data-price]").textContent = tier === "credit" ? fmtMoney(ci.resume, "usd") : planPrice(stuPrice ? "student_monthly" : id);
+      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.slashResume", "/ resume") : unitText(UPG_INTERVAL);
+      const priceRow = card.querySelector(".upg-plan-price");
+      priceRow.querySelector(".upg-price-tag")?.remove();
+      if (stuPrice) priceRow.insertAdjacentHTML("beforeend", `<span class="upg-price-tag">${esc(T("upg.studentPrice", "Student price"))}</span>`);
+      card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
         T("upg.featJobs", "Every sponsor job, with daily alerts"),
         (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))
           .replace("{n}", planPackages(id)),
@@ -13447,26 +13644,36 @@
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
     });
-    // The student step takes the place of the cards (and their title) while it is open.
+    // The student check takes the place of the cards (and their title) while it is open.
     const stepOn = !!(STU.open && ACCT_EMAIL && (!sub || STU.after === "switch") && ctx.pays !== "student");
     const step = $("#upgStu");
     if (step) { step.hidden = !stepOn; step.innerHTML = stepOn ? studentStep() : ""; }
     upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));
+    const strip = $("#upgStuStrip");
+    if (strip) { strip.hidden = !lay.three || stepOn; strip.innerHTML = lay.three && !stepOn ? stripHtml(ctx) : ""; }
     if (stepOn && seg) seg.hidden = true;
     upgModal.querySelector(".upg-card")?.setAttribute("aria-labelledby", stepOn ? "upgStuH" : "upgH");
+    // On Pro there is nothing above to upgrade to: the heading names the page instead.
+    const head = $("#upgH");
+    if (head) head.textContent = sub && (sub.tier === "pro" || String(sub.plan).startsWith("pro_")) ? T("upg.titlePro", "Your plan") : T("upg.title", "Upgrade your plan");
     wireBuy();
     paintMine();
     alignBuy();
   }
-  // Like Claude's plan page: every card's button area is as tall as the tallest one, so the
-  // feature lists start on the same line even when only one card has "Renews Dec 29" under its
-  // button or a card has no button at all.
+  // Like Claude's plan page: every card's price row and button area are as tall as the tallest
+  // one, so the buttons sit on one line and the feature lists start on the same line even when
+  // only one card has "Renews Dec 29" under its button, the amounts above it, or no button at all.
+  // The three-card layout also keeps the buy area at least as tall as its tallest state (the
+  // amounts, a button and a line), so a button that changes (Switch to Pro, then Confirm and pay
+  // with its charge and Cancel) never moves a card.
   function alignBuy() {
-    const boxes = [...upgModal.querySelectorAll("[data-buy]")];
-    boxes.forEach(b => { b.style.minHeight = ""; });
-    if (upgModal.hidden) return;
-    const h = Math.max(0, ...boxes.map(b => b.getBoundingClientRect().height));
-    boxes.forEach(b => { b.style.minHeight = h ? `${h}px` : ""; });
+    for (const sel of [".upg-plan-price", "[data-buy]"]) {
+      const boxes = [...upgModal.querySelectorAll(`.upg-plan:not([hidden]) ${sel}`)];
+      boxes.forEach(b => { b.style.minHeight = ""; });
+      if (upgModal.hidden) continue;
+      const h = Math.max(0, ...boxes.map(b => b.getBoundingClientRect().height));
+      boxes.forEach(b => { b.style.minHeight = h ? `${h}px` : ""; });
+    }
   }
   // A retired one-time pass shows its own line (#upgCurrent) until it ends. A plan shows nothing
   // here: its card carries "Manage plan" and "Renews <date>".
@@ -13481,22 +13688,33 @@
         .replace("{i}", String(cur.interviews_left ?? 0)).replace("{p}", String(cur.packages_left ?? 0));
     }
   }
+  function openStudentStep(after) {
+    if (!ACCT_EMAIL) { closeUpgrade(); openSignin({ kind: "student" }); return; }
+    STU.open = true; STU.step = "form"; STU.err = ""; STU.after = after || "";
+    paintPlans(); upgModal.querySelector("[data-stu-email]")?.focus();
+  }
   function wireBuy() {
     const step = $("#upgStu");
     upgModal.querySelectorAll("[data-buy]").forEach(box => {
       const go = box.querySelector("[data-get]");
       go?.addEventListener("click", () => subscribe(go));
       box.querySelector("[data-switch]")?.addEventListener("click", (e) => switchClick(e.currentTarget.dataset.switch, e.currentTarget));
-      box.querySelector("[data-switch-confirm]")?.addEventListener("click", (e) => doSwitch("standard", e.currentTarget));
+      box.querySelector("[data-switch-confirm]")?.addEventListener("click", (e) => doSwitch(e.currentTarget.dataset.switchConfirm || "standard", e.currentTarget));
       box.querySelector("[data-switch-cancel]")?.addEventListener("click", () => { PSW.tier = ""; PSW.preview = null; paintPlans(); });
       const manage = box.querySelector("[data-manage]");
       manage?.addEventListener("click", () => openPortal(manage));
-      box.querySelector("[data-stu-open]")?.addEventListener("click", () => {
-        if (!ACCT_EMAIL) { closeUpgrade(); openSignin({ kind: "student" }); return; }
-        STU.open = true; STU.step = "form"; STU.err = "";
-        paintPlans(); upgModal.querySelector("[data-stu-email]")?.focus();
-      });
+      box.querySelector("[data-stu-open]")?.addEventListener("click", () => openStudentStep(""));
+      box.querySelectorAll("[data-credit-pack]").forEach(b => b.addEventListener("click", () => { CR.pack = b.dataset.creditPack; paintPlans(); }));
+      box.querySelector("[data-credit-buy]")?.addEventListener("click", (e) => buyCredit(e.currentTarget));
     });
+    // The student line under the cards: the school email check (then checkout, or the switch on a
+    // Standard plan), or the switch to the student price once it is confirmed.
+    const strip = $("#upgStuStrip");
+    strip?.querySelector("[data-stu-open]")?.addEventListener("click", () => {
+      const sub = (OFFERS || {}).subscription;
+      openStudentStep(sub && planTier(sub.plan) === "standard" ? "switch" : "");
+    });
+    strip?.querySelector("[data-switch]")?.addEventListener("click", (e) => switchClick("student", e.currentTarget));
     if (!step || step.hidden) return;
     step.querySelector("[data-stu-close]")?.addEventListener("click", () => {
       STU.open = false; STU.step = "form"; STU.err = ""; STU.after = ""; paintPlans();
@@ -13538,9 +13756,10 @@
         await doSwitch("student", upgModal.querySelector('[data-buy="student"] [data-switch]'));
         return;
       }
-      // Verified: straight on to checkout at the student price, no second click.
+      // Verified: straight on to checkout at the student price, no second click. In the
+      // three-card layout that is Standard's "Get Standard" (the broker picks the student price).
       await loadOffers();
-      const go = upgModal.querySelector('[data-buy="student"] [data-get]');
+      const go = upgModal.querySelector('[data-buy="student"] [data-get]') || upgModal.querySelector('[data-buy="standard"] [data-get]');
       if (go) subscribe(go);
       return;
     } catch (e) { STU.err = e.message || T("upg.stuFailed", "Couldn't check that. Try again."); }
@@ -13551,10 +13770,12 @@
     paintPlans();
   }));
   // "Switch to Student" without a current school email check opens the student step first (then
-  // the switch runs on its own); with one it switches at once. "Switch to Standard" asks Stripe
-  // what it charges today and shows the confirm step.
+  // the switch runs on its own); with one it switches at once. A move down from Pro to Standard
+  // starts at the next renewal, like Student. A move up (to Standard from Student, or to Pro) asks
+  // Stripe what it charges today and shows the confirm step.
   async function switchClick(tier, btn) {
     if (PSW.busy) return;
+    const sub = (OFFERS || {}).subscription || null;
     if (tier === "student") {
       if ((OFFERS || {}).price_tier !== "student") {
         STU.open = true; STU.step = "form"; STU.err = ""; STU.after = "switch";
@@ -13564,28 +13785,37 @@
       await doSwitch("student", btn);
       return;
     }
+    if (tier === "standard" && sub && planTier(sub.plan) === "pro") {
+      // down from Pro: the Standard price (the student one once a school email is confirmed)
+      await doSwitch((OFFERS || {}).price_tier === "student" ? "student" : "standard", btn);
+      return;
+    }
     PSW.busy = true; paintPlans();
     try {
-      const d = await api("/api/billing/switch", { tier: "standard", preview: true });
-      PSW.tier = "standard"; PSW.preview = d && d.preview ? d.preview : { amount_due: 0, currency: "usd" };
+      const d = await api("/api/billing/switch", { tier, preview: true });
+      PSW.tier = tier; PSW.preview = d && d.preview ? d.preview : { amount_due: 0, currency: "usd" };
       PSW.busy = false; paintPlans();
     } catch (e) {
       PSW.busy = false; paintPlans();
-      buyError(upgModal.querySelector('[data-buy="standard"] [data-switch]'), e);
+      buyError(upgModal.querySelector(`[data-buy="${tier}"] [data-switch]`), e);
     }
   }
   async function doSwitch(tier, btn) {
     if (PSW.busy) return;
     PSW.busy = true;
     if (btn) btn.disabled = true;
+    const before = (OFFERS || {}).subscription || null;
+    const fromPro = !!(before && planTier(before.plan) === "pro");
     const body = { tier };
-    if (tier === "standard" && PSW.preview && Number.isInteger(PSW.preview.proration_date)) body.proration_date = PSW.preview.proration_date;
+    if (PSW.tier === tier && PSW.preview && Number.isInteger(PSW.preview.proration_date)) body.proration_date = PSW.preview.proration_date;
     try {
       const d = await api("/api/billing/switch", body);
       const sub = d && d.subscription;
       PSW.tier = ""; PSW.preview = null; PSW.busy = false;
-      toast(tier === "student"
-        ? T("upg.switchedStudent", "Switched to Student. Your new price starts {date}.").replace("{date}", fmtDate(sub && sub.renews_at))
+      const at = fmtDate((sub && sub.renews_at) || (before && before.renews_at));
+      toast(tier === "pro" ? T("upg.switchedPro", "Switched to Pro.")
+        : fromPro ? T("upg.switchedDown", "Switched to Standard. Your new price starts {date}.").replace("{date}", at)
+        : tier === "student" ? T("upg.switchedStudent", "Switched to Student. Your new price starts {date}.").replace("{date}", at)
         : T("upg.switchedStandard", "Switched to Standard."));
       await loadOffers();
       loadAccount();
@@ -13596,10 +13826,83 @@
         return;
       }
       paintPlans();
-      const again = upgModal.querySelector(tier === "student" ? '[data-buy="student"] [data-switch]' : '[data-buy="standard"] [data-switch-confirm]');
+      const again = tier === "student" ? (upgModal.querySelector('[data-buy="student"] [data-switch]') || upgModal.querySelector('#upgStuStrip [data-switch]'))
+        : upgModal.querySelector(`[data-buy="${tier}"] [data-switch-confirm]`) || upgModal.querySelector(`[data-buy="${fromPro ? "standard" : tier}"] [data-switch]`);
       buyError(again, e);
     }
   }
+  // Buy pay-as-you-go credit (2026-12-09): the amount picked, then Stripe's checkout in the
+  // person's browser. A signed-in email account is needed (a plan is not); the balance shows up
+  // here on its own once the payment lands (watchCheckout).
+  async function buyCredit(btn, packId) {
+    const pick = packId ? creditPacks().find(p => p.id === packId) : creditPick();
+    if (!pick) return;
+    if (!ACCT_EMAIL) { closeUpgrade(); closeTopup(); openSignin({ kind: "credit", id: pick.id }); return; }
+    const label = btn ? btn.textContent : "";
+    btn?.closest("[data-buy], .topup-card")?.querySelector(".upg-buy-err")?.remove();
+    if (btn) { btn.disabled = true; btn.textContent = T("upg.starting", "Starting..."); }
+    try {
+      const r = await api("/api/billing/credits/checkout", { pack: pick.id });
+      if (r && r.url) { closeTopup(); openCheckoutUrl(r.url, "credit"); watchCheckout(); }
+      else toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
+    } catch (e) {
+      if (e.reason === "sign_in_required") { closeUpgrade(); closeTopup(); openSignin({ kind: "credit", id: pick.id }); }
+      else buyError(btn, e);
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  }
+  // ---- The top-up pop-up (2026-12-09). A tailoring or a live interview the server refused with
+  // out_of_credit (no allowance left and not enough credit): what it costs in one line, the three
+  // amounts, Buy, and a quiet "See plans". Subscribers whose month is used up get it in their own
+  // words. Lovable and LobeHub offer credit at the point it runs out, in place, without a plan.
+  const TOPUP = { info: null };
+  function topupPaint() {
+    const box = $("#topupModal"); if (!box || !TOPUP.info) return;
+    const i = TOPUP.info, ci = creditInfo();
+    const live = i.what === "interview";
+    const price = Number.isInteger(i.price_cents) ? i.price_cents : live ? ci.interview : ci.resume;
+    const bal = Number.isInteger(i.balance_cents) ? i.balance_cents : ci.balance;
+    const sub = (OFFERS || {}).subscription;
+    // The broker's `cause` (the reason before credit existed) words it: a plan's month used up,
+    // the trial over (or a cancelled plan), the trial's interview used, or no plan at all.
+    const cause = i.cause || "";
+    const onPlan = cause ? (cause === "package_limit" || cause === "no_interviews")
+      : i.on_plan === true || !!(sub && sub.plan) || (SJ_ACCT && SJ_ACCT.access === "paid");
+    const renew = !!(window.SJTrial && SJ_ACCT && SJTrial.cancelled(SJ_ACCT));
+    const head = onPlan
+      ? (live ? T("topup.usedLiveH", "This month's live interviews are used") : T("topup.usedResumeH", "This month's tailored resumes are used"))
+      : cause === "trial_ended" ? (renew ? T("plan.cancelledH", "Your subscription was cancelled") : T("plan.endedH", "Your free trial has ended"))
+      : cause === "trial_interview_used" ? T("topup.trialLiveH", "Your trial interview is used")
+      : "";
+    $("#topupH").textContent = head || T("topup.h", "Add credit to keep going");
+    let p = (live ? T("topup.liveP", "A live interview costs {price}.") : T("topup.resumeP", "A tailored resume costs {price}."))
+      .replace("{price}", fmtMoney(price, "usd"));
+    if (head) p = (live ? T("topup.planLiveP", "Add credit to keep going. A live interview costs {price}.") : T("topup.planResumeP", "Add credit to keep going. A tailored resume costs {price}."))
+      .replace("{price}", fmtMoney(price, "usd"));
+    if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtMoney(bal, "usd"));
+    $("#topupP").textContent = p;
+    $("#topupAmts").innerHTML = creditAmtButtons();
+    $("#topupAmts").querySelectorAll("[data-credit-pack]").forEach(b => b.addEventListener("click", () => { CR.pack = b.dataset.creditPack; topupPaint(); }));
+    $("#topupBuy").textContent = creditBuyLabel();
+  }
+  async function openTopup(info) {
+    TOPUP.info = Object.assign({ what: "resume" }, info || {});
+    if (!creditPacks().length) await loadOffers();
+    // A server that refused with out_of_credit but sells no credit here: the plans panel instead.
+    if (!creditPacks().length) { openUpgrade(); return; }
+    $("#topupModal")?.querySelector(".upg-buy-err")?.remove();
+    topupPaint();
+    const box = $("#topupModal"); if (box) box.hidden = false;
+    setTimeout(() => $("#topupBuy")?.focus(), 30);
+  }
+  function closeTopup() { const b = $("#topupModal"); if (b) b.hidden = true; }
+  window.__topup = openTopup;
+  $("#topupClose")?.addEventListener("click", closeTopup);
+  $("#topupModal")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTopup(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#topupModal")?.hidden) closeTopup(); });
+  $("#topupPlans")?.addEventListener("click", () => { closeTopup(); openUpgrade(); });
+  $("#topupBuy")?.addEventListener("click", (e) => buyCredit(e.currentTarget));
   // "Manage" on the current plan's card: Stripe's customer portal, where cancel, resume, the card
   // and invoices live (as in ChatGPT and Claude). Back in the app, the plan is read again once.
   async function openPortal(b) {
@@ -13759,6 +14062,8 @@
   };
   // The free plan's 3rd tailored resume of the month was just used (the engine says so once).
   window.__upgradeMoment = (kind) => {
+    // a tailored resume was paid from the credit (2026-12-09): the shown balance is read again
+    if (kind === "credit_spent") { loadAccount(); loadOffers(); return; }
     // (2026-12-08) the free trial's last resume was just used: no "this month" about it
     if (kind === "trial_resumes_used") {
       toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
@@ -13834,7 +14139,8 @@
     try {
       const o = await api("/api/billing/offers");
       const c = (o && o.current) || {};
-      return { until: Number(c.pass_until || 0), left: Number(c.interviews_left || 0) };
+      return { until: Number(c.pass_until || 0), left: Number(c.interviews_left || 0),
+               credit: Number((c.credit && c.credit.balance_cents) || 0), plan: (o.subscription && o.subscription.plan) || "" };
     } catch { return null; }
   }
   async function watchCheckout() {
@@ -13845,21 +14151,29 @@
     CHECKOUT_WATCH = setInterval(async () => {
       if (Date.now() - t0 > 15 * 60 * 1000) { clearInterval(CHECKOUT_WATCH); CHECKOUT_WATCH = null; return; }
       const now = await accountSnapshot();
-      if (!now || (now.until <= before.until && now.left <= before.left)) return;
+      if (!now || (now.until <= before.until && now.left <= before.left && now.credit <= before.credit
+                   && now.plan === before.plan)) return;
       clearInterval(CHECKOUT_WATCH); CHECKOUT_WATCH = null;
       if (window.tailorShell && window.tailorShell.closeBrowser) window.tailorShell.closeBrowser();
+      // Credit bought (2026-12-09): the new balance, in one line, and the plans read again.
+      if (now.credit > before.credit && now.plan === before.plan) {
+        toast(T("upg.creditAdded", "Credit added. Your balance is {amount}.").replace("{amount}", fmtMoney(now.credit, "usd")));
+        await loadOffers(); loadAccount(); r2Recheck();
+        return;
+      }
       handleCheckoutResult("success");
     }, 3000);
   }
 
-  function openCheckoutUrl(url) {
+  function openCheckoutUrl(url, what) {
     // Desktop: Stripe opens in the person's own browser (the shell routes checkout.stripe.com
     // out), so close the Plans window and say where to finish; watchCheckout() notices the plan
     // and confirms it here. Web build: the same tab; Stripe returns to ?checkout=.
     if (window.tailorShell) {
       window.tailorShell.openBrowser(url);
       closeUpgrade();
-      toast(T("upg.finishInBrowser", "Finish paying in your browser. Your plan shows up here on its own."));
+      toast(what === "credit" ? T("upg.finishCredit", "Finish paying in your browser. Your credit shows up here on its own.")
+        : T("upg.finishInBrowser", "Finish paying in your browser. Your plan shows up here on its own."));
     } else window.location.href = url;
   }
   async function doCheckout(passId) {
@@ -13876,7 +14190,7 @@
   // One short line under the button after a click that could not start checkout (2026-12-09). No
   // price set up (the engine's reason not_configured or not_on_sale) always reads the same.
   function buyError(btn, e) {
-    const box = btn && btn.closest("[data-buy]");
+    const box = btn && btn.closest("[data-buy], .topup-card");
     const msg = e && (e.reason === "not_configured" || e.reason === "not_on_sale")
       ? T("upg.unavailable", "Checkout isn't available right now. Try again in a little while.")
       : (e && e.message) || T("upg.cantStart", "Couldn't start checkout. Please try again.");
@@ -13891,6 +14205,10 @@
       openSignin({ kind: "plan", id: UPG_INTERVAL });
       return;
     }
+    // Pro (2026-12-09) is the one plan this page names; Student or Standard stays the broker's
+    // call from the school email check.
+    const body = { interval: UPG_INTERVAL, consent: true };
+    if (btn && btn.dataset.get === "pro") body.tier = "pro";
     subscribing = true;
     const label = btn ? btn.textContent : "";
     btn?.closest("[data-buy]")?.querySelector(".upg-buy-err")?.remove();
@@ -13898,7 +14216,7 @@
     try {
       // The click on "Get ..." is the choice the broker records as consent: true. Stripe's checkout
       // page then shows the full renewal terms and its own consent next to the pay button.
-      const r = await api("/api/billing/subscribe", { interval: UPG_INTERVAL, consent: true });
+      const r = await api("/api/billing/subscribe", body);
       if (r && r.url) { openCheckoutUrl(r.url); watchCheckout(); }
       else toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
     } catch (e) {
@@ -13924,6 +14242,7 @@
     if (b.kind === "pack") return T("signin.whyPack", "Sign in to buy extra live interviews");
     if (b.kind === "student") return T("signin.whyStudent", "Sign in to check your student status");
     if (b.kind === "plan") return T("signin.whyPlan", "Sign in to get your plan");
+    if (b.kind === "credit") return T("signin.whyCredit", "Sign in to add credit");
     if (b.kind === "trial") return T("signin.whyTrial", "Confirm your email to start your free trial");
     const name = PASS_NAMES[b.id] ? PASS_NAMES[b.id]() : T("upg.pass30Name", "Job Hunt Pass");
     return T("signin.whyPass", "Sign in to get your {pass}").replace("{pass}", name);
@@ -14108,6 +14427,7 @@
     }
     else if (buy && buy.kind === "pass") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await doCheckout(buy.id); }
     else if (buy && buy.kind === "pack") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await buyPack(buy.id); }
+    else if (buy && buy.kind === "credit") { toast(T("signin.toStripe", "Signed in. Opening checkout...")); await loadOffers(); await buyCredit(null, buy.id); }
     else { toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || "")); suMaybeFirstRun(); }
   }
   // Continue with Google. Desktop: the person's OWN browser (Google refuses sign-in inside
@@ -14279,7 +14599,7 @@
     $("#welcomePassBadge").textContent = PASS_NAMES[s.plan]();
     $("#welcomePassH").textContent = T("upg.welcomeH", "You're on the {plan}").replace("{plan}", PASS_NAMES[s.plan]());
     $("#welcomePassSub").textContent = sub && sub.renews
-      ? T("upg.welcomeSubRenew", "Renews on {date}. Cancel anytime from your account menu.").replace("{date}", fmtLongDate(sub.renews_at))
+      ? T("upg.welcomeSubRenew", "Renews on {date}. Manage or cancel it from your account menu.").replace("{date}", fmtLongDate(sub.renews_at))
       : T("upg.welcomeSub", "Active until {date}.").replace("{date}", fmtDate(s.pass_until));
     $("#welcomePassList").innerHTML = [
       T("upg.welcome1", "{i} live interviews with a real-time interviewer").replace("{i}", String(s.interviews_left ?? 0)),
@@ -19318,7 +19638,7 @@
     if (!ORB.on) return;
     // Maud's chat needs a plan or a running trial (2026-12-08). A build or an answer the person
     // started goes on in the resume page's own chat panel; their click on Maud shows the prompt.
-    if (paidLocked()) {
+    if (chatLocked()) {
       if (how === "build" || how === "editor") return;
       planGate("chat");
       return;
@@ -19354,7 +19674,7 @@
   // the small chat opens at the question
   function miniAnswer() {
     // without Maud's chat (the preview) the question waits in the resume page's chat panel
-    if (paidLocked() && window.SJWorkspace && SJWorkspace.chatPanel) { SJWorkspace.chatPanel(""); return; }
+    if (chatLocked() && window.SJWorkspace && SJWorkspace.chatPanel) { SJWorkspace.chatPanel(""); return; }
     miniOpen("bubble", true);
   }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
