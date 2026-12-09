@@ -2616,5 +2616,8 @@
   "r2.trialLine": "Free trial: one 5-minute interview",
   "r2.trialUsed": "You've used your trial interview. Full interviews come with a plan.",
   "r2.tileTrialUsed": "Trial interview used",
-  "rep.trialPlan": "Full 20-minute practice interviews come with a plan."
+  "rep.trialPlan": "Full 20-minute practice interviews come with a plan.",
+  "home.noNewRoles": "No new roles today.",
+  "tracker.boardLoadFail": "Couldn't load your tracker.",
+  "tracker.retry": "Retry"
 }
