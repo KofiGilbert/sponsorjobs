@@ -901,7 +901,7 @@ if (want(2)) await withApp("v2-credit-only", async (ctx) => {
   await sleep(500);
   const tp = await win.evaluate(topupOf);
   check("v2: out of credit for a tailoring: Your free trial has ended / Add credit... $1.50. You have $1. / $15 $30 $60 / Buy / See plans",
-    tp.up && tp.h === "Your free trial has ended" && tp.p === "Add credit to keep going. A tailored resume costs $1.50. You have $1."
+    tp.up && tp.h === "Your free trial has ended" && tp.p === "$1.50 per resume. You have $1."
       && JSON.stringify(tp.amts) === '["$15","$30","$60"]' && tp.buy === "Buy $15 credit" && tp.plans === "See plans", JSON.stringify(tp));
   for (const [tag, w, h] of SIZES) {
     await view(w, h); await sleep(400);
@@ -937,11 +937,11 @@ if (want(3)) await withApp("v2-credit-interview", async (ctx) => {
   await goPrepLive(win);
   const g = await win.evaluate(() => ({ line: document.querySelector("#r2Act")?.innerText.replace(/\s+/g, " ").trim(),
                                          btn: [...document.querySelectorAll("#r2Act button")].map((b) => b.innerText.trim()) }));
-  check("v2 interview: $3 of credit: A live interview costs $12. and Add credit", /A live interview costs \$12\./.test(g.line) && g.btn[0] === "Add credit", JSON.stringify(g));
+  check("v2 interview: $3 of credit: $12 per live interview. and Add credit", /^\$12 per live interview\./.test(g.line) && g.btn[0] === "Add credit", JSON.stringify(g));
   await win.click("#r2Credit"); await sleep(600);
   const tp = await win.evaluate(topupOf);
-  check("v2 interview: Add credit opens the pop-up: Add credit to keep going / A live interview costs $12. You have $3.",
-    tp.up && tp.h === "Add credit to keep going" && tp.p === "A live interview costs $12. You have $3.", JSON.stringify(tp));
+  check("v2 interview: Add credit opens the pop-up: Add credit / $12 per interview. You have $3.",
+    tp.up && tp.h === "Add credit" && tp.p === "$12 per interview. You have $3.", JSON.stringify(tp));
   for (const [tag, w, h] of SIZES) {
     await view(w, h); await sleep(400);
     for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-7-topup-interview-no-plan-${tag}-${t}`, w, h); }
@@ -1018,8 +1018,8 @@ if (want(4)) await withApp("v2-standard", async (ctx) => {
   await win.waitForFunction(() => !document.querySelector("#topupModal").hidden, null, { timeout: 20000 }).catch(() => {});
   await sleep(500);
   const tp = await win.evaluate(topupOf);
-  check("v2 plan: the month's live interviews used: This month's live interviews are used / Add credit to keep going. A live interview costs $12.",
-    B.avatarStarts === 1 && tp.up && tp.h === "This month's live interviews are used" && tp.p === "Add credit to keep going. A live interview costs $12.", JSON.stringify(tp));
+  check("v2 plan: the month's live interviews used: Interviews used this month / $12 per interview.",
+    B.avatarStarts === 1 && tp.up && tp.h === "Interviews used this month" && tp.p === "$12 per interview.", JSON.stringify(tp));
   for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-12-topup-interview-month-used-1893x1183-${t}`); }
   await ctx.view(1440, 806); await sleep(400);
   for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-12-topup-interview-month-used-1440x806-${t}`, 1440, 806); }

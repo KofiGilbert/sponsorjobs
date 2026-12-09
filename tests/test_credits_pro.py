@@ -323,7 +323,7 @@ NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "u
             "upg.slashResume", "upg.studentPrice", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
             "upg.finishCredit", "upg.creditName", "upg.proName", "upg.creditTokensUsed",
             "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveP", "topup.resumeP",
-            "topup.planLiveP", "topup.planResumeP", "topup.balance", "topup.trialLiveH",
+            "topup.balance", "topup.trialLiveH",
             "r2.tileCredit", "r2.creditLine", "r2.creditCost", "r2.addCredit", "signin.whyCredit",
             "jobs.tailorResume")
 

@@ -12495,8 +12495,8 @@
   // "Not now" goes back to the Interview page.
   function r2UsedUpLine(st) {
     const renews = st.pass_until && st.tier && st.tier !== "pass30" && st.tier !== "pass90";
-    return renews ? T("r2.usedUpOn", "You've used this period's live interviews. They refill on {date}.").replace("{date}", fmtLongDate(st.pass_until))
-      : T("r2.usedUp", "You've used this period's live interviews. They refill when your plan renews.");
+    return renews ? T("r2.usedUpOn", "Live interviews refill on {date}.").replace("{date}", fmtLongDate(st.pass_until))
+      : T("r2.usedUp", "Live interviews refill when your plan renews.");
   }
   // Never signed in: the live interview is in the free trial (one line and the sign-up).
   function r2SignupGate() {
@@ -12524,7 +12524,7 @@
       // no interview left and not enough credit (2026-12-09): one line, "Add credit" opens the
       // small top-up pop-up (the amounts and Buy), the plans stay one click further
       line = st.on_plan ? r2UsedUpLine(st)
-        : T("r2.creditCost", "A live interview costs {price}.").replace("{price}", fmtMoney(st.price_cents, "usd"));
+        : T("r2.creditCost", "{price} per live interview.").replace("{price}", fmtMoney(st.price_cents, "usd"));
       acts = primary("r2Credit", "r2.addCredit", "Add credit") + notNow();
     }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
@@ -13871,14 +13871,13 @@
       : i.on_plan === true || !!(sub && sub.plan) || (SJ_ACCT && SJ_ACCT.access === "paid");
     const renew = !!(window.SJTrial && SJ_ACCT && SJTrial.cancelled(SJ_ACCT));
     const head = onPlan
-      ? (live ? T("topup.usedLiveH", "This month's live interviews are used") : T("topup.usedResumeH", "This month's tailored resumes are used"))
+      ? (live ? T("topup.usedLiveH", "Interviews used this month") : T("topup.usedResumeH", "Resumes used this month"))
       : cause === "trial_ended" ? (renew ? T("plan.cancelledH", "Your subscription was cancelled") : T("plan.endedH", "Your free trial has ended"))
       : cause === "trial_interview_used" ? T("topup.trialLiveH", "Your trial interview is used")
       : "";
-    $("#topupH").textContent = head || T("topup.h", "Add credit to keep going");
-    let p = (live ? T("topup.liveP", "A live interview costs {price}.") : T("topup.resumeP", "A tailored resume costs {price}."))
-      .replace("{price}", fmtMoney(price, "usd"));
-    if (head) p = (live ? T("topup.planLiveP", "Add credit to keep going. A live interview costs {price}.") : T("topup.planResumeP", "Add credit to keep going. A tailored resume costs {price}."))
+    $("#topupH").textContent = head || T("topup.h", "Add credit");
+    // Few words (the owner, 2026-12-09): the price and the balance, nothing that repeats the heading.
+    let p = (live ? T("topup.liveP", "{price} per interview.") : T("topup.resumeP", "{price} per resume."))
       .replace("{price}", fmtMoney(price, "usd"));
     if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtMoney(bal, "usd"));
     $("#topupP").textContent = p;
