@@ -2599,7 +2599,7 @@
   "preview.startTrial": "Empieza tu prueba gratis",
   "preview.getAll": "Ver los {total} empleos",
   "preview.getAllNoTotal": "Ver todos los empleos",
-  "preview.jdLimited": "Empieza tu prueba gratis para leer más descripciones de empleo.",
+  "preview.jdLimited": "Regístrate para tu prueba gratis y lee más descripciones de empleo.",
   "preview.jdLimitedPlans": "Elige un plan para leer más descripciones de empleo.",
   "preview.signUpApply": "Regístrate para postular",
   "preview.alertsLocked": "Las alertas diarias de nuevos empleos con patrocinio vienen con un plan",
@@ -2619,5 +2619,14 @@
   "rep.trialPlan": "Las entrevistas de práctica completas de 20 minutos vienen con un plan.",
   "home.noNewRoles": "Hoy no hay puestos nuevos.",
   "tracker.boardLoadFail": "No se pudo cargar tu seguimiento.",
-  "tracker.retry": "Reintentar"
+  "tracker.retry": "Reintentar",
+  "gate.signup": "Regístrate para tu prueba gratis",
+  "gate.chat": "El chat con Maud está en tu prueba gratis",
+  "gate.autofill": "Autocompletar está en tu prueba gratis",
+  "gate.interview": "Las entrevistas en vivo están en tu prueba gratis",
+  "gate.alerts": "Las alertas diarias de empleo están en tu prueba gratis",
+  "gate.tailor": "Los currículums adaptados están en tu prueba gratis",
+  "gate.any": "Esto está en tu prueba gratis",
+  "plan.alertsH": "Las alertas diarias de empleo vienen con un plan",
+  "plan.alertsP": "Nuevos empleos con patrocinio para tus búsquedas guardadas, cada día."
 }

@@ -3139,12 +3139,18 @@
     const pv = !!FEED_PREVIEW;
     const save = $("#stratSaveBtn"), lock = $("#stratLocked"), form = $("#stratForm");
     if (lock) lock.hidden = !pv;
+    const lockText = lock && lock.querySelector(".strat-lock-text");
+    if (lockText && pv && window.SJTrial) {
+      const sg = SJTrial.signupGate(previewAcct(), "alerts", T);
+      lockText.textContent = sg ? sg.line : T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan");
+    }
     if (save) save.classList.toggle("is-pv-hidden", pv);
     if (form && pv) form.hidden = true;
     $("#feed")?.classList.toggle("is-preview", pv);
     $("#stratRail")?.classList.toggle("is-preview", pv);   // no "save them" invitation beside the lock
   }
-  $("#stratLocked")?.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct())));
+  $("#stratLocked")?.addEventListener("click", () => { if (window.__planPrompt) window.__planPrompt("alerts"); });
+  document.addEventListener("i18n:changed", () => paintPreviewChrome());
   function jfNarrowed() {
     return !!(JF_SEARCH || JF_LOC || JF_REMOTE || JF_LEVEL || JF_DATE || JF_PAY || JF_SPONSORED || VISA_SET.size);
   }
@@ -3384,7 +3390,7 @@
       const ended = SJTrial.trialState(previewAcct()) === "ended";
       if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(ended
         ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
-        : T("preview.jdLimited", "Start your free trial to read more job descriptions."))}</div>`);
+        : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."))}</div>`);
     }
     renderCompany(data.job);
     // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
@@ -3957,7 +3963,10 @@
       FEED_FAIL = !!(r.degraded && feedFailed(r.feed) && !(r.jobs || []).length)
         || !!(r.preview && r.unavailable && !(r.jobs || []).length);
       if (FEED_FAIL) {
-        FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : FEED_PREVIEW;
+        // A trial that just started reads the whole list: even while that download fails, the page
+        // is no longer the preview (no lock, no sign-up link).
+        FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : null;
+        paintPreviewChrome();
         clearReconnect();
         LAST_JOBS = []; FEED_TOTAL = 0; FEED_ALLTOTAL = 0; FEED_LOADED = true;
         paintFeed();
@@ -4045,7 +4054,7 @@
     if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_PREVIEW && window.SJTrial) {
       // "Showing 10 of 254,813 jobs that sponsor visas", and at the right "Your free trial has
-      // ended. See plans" or "Start your free trial".
+      // ended. See plans" or "Sign up for your free trial".
       const st = previewAcct();
       const side = SJTrial.sideLink(st, T);
       el.classList.add("feed-note-preview");
@@ -12119,7 +12128,8 @@
     }
     // Without a live interview left, the Round 2 intro says what it needs (one place for that).
     const st = await round2Status();
-    const why = st && st.available ? T("r1.unlockedD", "A live interview with the Tavus interviewer, 20 minutes.") : T("r2.planLine", "Live interviews are part of every plan.");
+    const why = st && st.available ? T("r1.unlockedD", "A live interview with the Tavus interviewer, 20 minutes.")
+      : r2SignupGate() ? r2SignupGate().line + "." : T("r2.planLine", "Live interviews are part of every plan.");
     box.innerHTML = `<div class="scr-unlock"><b>${esc(T("r1.unlocked", "Round 2 unlocked."))}</b> ${esc(why)}
       <button class="btn btn-primary btn-sm" id="scrToLive" type="button">${esc(T("r2.start", "Start Round 2"))}</button></div>`;
     $("#scrToLive")?.addEventListener("click", () => startRound2(SCR_PREP.id, SCREEN.id, false, SCR_PREP));
@@ -12309,6 +12319,10 @@
     return renews ? T("r2.usedUpOn", "You've used this period's live interviews. They refill on {date}.").replace("{date}", fmtLongDate(st.pass_until))
       : T("r2.usedUp", "You've used this period's live interviews. They refill when your plan renews.");
   }
+  // Never signed in: the live interview is in the free trial (one line and the sign-up).
+  function r2SignupGate() {
+    return window.SJTrial && SJ_ACCT ? SJTrial.signupGate(SJ_ACCT, "interview", T) : null;
+  }
   function renderR2Act(st) {
     const box = $("#r2Act"); if (!box) return;
     const left = $("#r2Left");
@@ -12325,10 +12339,12 @@
     else if (!st || st.reason === "unreachable") { line = T("r2.offH", "The live interviewer isn't reachable right now"); acts = primary("r2Retry", "r2.checkAgain", "Check again") + notNow(); }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
+    else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
     $("#r2Plans")?.addEventListener("click", () => openUpgrade());
+    $("#r2Signup")?.addEventListener("click", () => trialGoFrom("signin"));
     $("#r2NotNow")?.addEventListener("click", quitLive);
     $("#r2Retry")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; if (b.classList.contains("is-busy")) return;
@@ -13430,18 +13446,29 @@
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring. Everything you made stays on this computer."],
+    alerts: ["plan.alertsH", "Daily job alerts come with a plan", "plan.alertsP", "New sponsor jobs for your saved searches, every day."],
   };
   let PLAN_PROMPT_GO = "plans";
+  // Before any trial (never signed in) the prompt is one line and "Sign up for your free trial":
+  // confirming the email at sign-in starts the trial (the owner, 2026-12-08). No plans there.
+  function signupGateFor(kind) {
+    if (!window.SJTrial || kind === "trial_ended") return null;
+    const st = kind === "trial_not_started" ? { access: "preview", trial: { state: "none" } } : SJ_ACCT;
+    return st ? SJTrial.signupGate(st, kind, T) : null;
+  }
   window.__planPrompt = (kind) => {
     const box = $("#planPrompt");
     const p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (!box) { openUpgrade(); return; }
-    PLAN_PROMPT_GO = kind === "trial_not_started" ? "signin" : "plans";
-    $("#planPromptH").textContent = T(p[0], p[1]);
-    $("#planPromptP").textContent = T(p[2], p[3]);
-    $("#planPromptGo").textContent = PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
-                                                                 : T("outage.upgrade.btn", "See plans");
+    const sg = signupGateFor(kind);
+    PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
+    $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
+    $("#planPromptP").textContent = sg ? "" : T(p[2], p[3]);
+    $("#planPromptP").hidden = !!sg;
+    $("#planPromptGo").textContent = sg ? sg.button
+      : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial") : T("outage.upgrade.btn", "See plans");
     box.dataset.kind = kind || "";
+    box.dataset.go = PLAN_PROMPT_GO;
     box.hidden = false;
     setTimeout(() => $("#planPromptGo")?.focus(), 30);
   };
@@ -13451,10 +13478,16 @@
   $("#planPrompt")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closePlanPrompt(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#planPrompt")?.hidden) closePlanPrompt(); });
   $("#planPromptGo")?.addEventListener("click", () => { closePlanPrompt(); trialGo(PLAN_PROMPT_GO); });
-  // "Start your free trial" (the email sign-in starts it) or the plans panel.
-  function trialGo(go) {
-    if (go === "signin" && !ACCT_EMAIL) openSignin({ kind: "trial" });
-    else openUpgrade();
+  // "Sign up for your free trial" (confirming the email starts it) or the plans panel. Signed in
+  // already but still no trial: read the account again (that starts it when it may), and only
+  // then the plans.
+  async function trialGo(go) {
+    if (go === "signin" && !ACCT_EMAIL) { openSignin({ kind: "trial" }); return; }
+    if (go === "signin") {
+      await loadAccount();
+      if (window.SJTrial && SJTrial.access(SJ_ACCT) !== "preview") { r2Recheck(); return; }
+    }
+    openUpgrade();
   }
   window.__trialGo = trialGo;
   $("#menuUpgrade")?.addEventListener("click", openUpgrade);
@@ -13767,6 +13800,7 @@
     stopGooglePoll(); clearInterval(siTimer);
     rememberBuy(null);
     await loadAccount();
+    r2Recheck();                     // the trial just started: a waiting interview intro opens
     if (buy && (buy.kind === "plan" || buy.kind === "student")) {
       // Back to the plans panel: the renewal terms are agreed to there, never carried over.
       if (buy.kind === "plan" && (buy.id === "monthly" || buy.id === "quarterly")) UPG_INTERVAL = buy.id;
@@ -13908,7 +13942,11 @@
     paintTrialLines();
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
-    if (before && now && before !== now && $("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+    // A job opened in the preview said "Sign up ... to read more": fetch it again too.
+    if (before && now && before !== now) {
+      invalidateJobDetail();
+      if ($("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+    }
   }
   // The one quiet trial line on Home and Jobs (trial_core.js words). After the trial, Home says it
   // ended with See plans; Jobs says it in its count line instead.

@@ -2599,7 +2599,7 @@
   "preview.startTrial": "Kostenlos testen",
   "preview.getAll": "Alle {total} Jobs ansehen",
   "preview.getAllNoTotal": "Alle Jobs ansehen",
-  "preview.jdLimited": "Starte deine kostenlose Testphase, um mehr Stellenbeschreibungen zu lesen.",
+  "preview.jdLimited": "Registriere dich für die Testphase, um mehr Stellenbeschreibungen zu lesen.",
   "preview.jdLimitedPlans": "Wähle einen Plan, um mehr Stellenbeschreibungen zu lesen.",
   "preview.signUpApply": "Registrieren und bewerben",
   "preview.alertsLocked": "Tägliche Hinweise auf neue Jobs mit Sponsoring gehören zu einem Plan",
@@ -2619,5 +2619,14 @@
   "rep.trialPlan": "Volle 20-Minuten-Übungsinterviews gibt es mit einem Plan.",
   "home.noNewRoles": "Heute keine neuen Stellen.",
   "tracker.boardLoadFail": "Dein Tracker konnte nicht geladen werden.",
-  "tracker.retry": "Erneut versuchen"
+  "tracker.retry": "Erneut versuchen",
+  "gate.signup": "Für deine kostenlose Testphase registrieren",
+  "gate.chat": "Der Chat mit Maud ist in der Testphase enthalten",
+  "gate.autofill": "Autofill ist in der Testphase enthalten",
+  "gate.interview": "Live-Interviews sind in der Testphase enthalten",
+  "gate.alerts": "Tägliche Job-Alerts sind in der Testphase enthalten",
+  "gate.tailor": "Angepasste Lebensläufe sind in der Testphase enthalten",
+  "gate.any": "Das ist in der Testphase enthalten",
+  "plan.alertsH": "Tägliche Job-Alerts gehören zu einem Plan",
+  "plan.alertsP": "Neue Jobs mit Visa-Sponsoring für deine gespeicherten Suchen, jeden Tag."
 }

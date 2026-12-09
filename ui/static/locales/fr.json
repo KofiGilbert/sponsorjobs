@@ -2599,7 +2599,7 @@
   "preview.startTrial": "Commencer l'essai gratuit",
   "preview.getAll": "Voir les {total} offres",
   "preview.getAllNoTotal": "Voir toutes les offres",
-  "preview.jdLimited": "Commencez votre essai gratuit pour lire plus de descriptions de poste.",
+  "preview.jdLimited": "Inscrivez-vous pour l'essai gratuit et lisez plus de descriptions de poste.",
   "preview.jdLimitedPlans": "Choisissez une offre pour lire plus de descriptions de poste.",
   "preview.signUpApply": "Inscrivez-vous pour postuler",
   "preview.alertsLocked": "Les alertes quotidiennes de nouvelles offres avec parrainage sont incluses dans un plan",
@@ -2619,5 +2619,14 @@
   "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule.",
   "home.noNewRoles": "Aucun nouveau poste aujourd'hui.",
   "tracker.boardLoadFail": "Impossible de charger votre suivi.",
-  "tracker.retry": "Réessayer"
+  "tracker.retry": "Réessayer",
+  "gate.signup": "Inscrivez-vous pour l'essai gratuit",
+  "gate.chat": "Le chat avec Maud est inclus dans l'essai gratuit",
+  "gate.autofill": "Le remplissage auto est inclus dans l'essai gratuit",
+  "gate.interview": "Les entretiens en direct sont inclus dans l'essai gratuit",
+  "gate.alerts": "Les alertes emploi quotidiennes sont incluses dans l'essai gratuit",
+  "gate.tailor": "Les CV adaptés sont inclus dans l'essai gratuit",
+  "gate.any": "Ceci est inclus dans l'essai gratuit",
+  "plan.alertsH": "Les alertes emploi quotidiennes sont incluses dans un plan",
+  "plan.alertsP": "Les nouvelles offres avec parrainage pour vos recherches enregistrées, chaque jour."
 }
