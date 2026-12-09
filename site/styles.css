@@ -633,6 +633,8 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plan .per { color: var(--text-2); font-size: 15px; }
 .plan .math { color: var(--text-2); font-size: 15px; margin-bottom: 24px; }
 .plan .btn { margin-top: auto; }
+.plan .buy-now { margin-top: 12px; text-align: center; color: var(--text-2); font-size: 14px; }
+.plan span.buy-now { visibility: hidden; }
 .packs { margin-top: 16px; text-align: center; color: var(--text-2); font-size: 15px; }
 
 table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-size: 16px; }
