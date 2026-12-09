@@ -250,7 +250,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   let d = await dialog(win);
   check("ended: the dialog shows once on open, with its words and one primary",
     d.up && d.kind === "trial_notice" && d.h === "Your free trial has ended"
-      && d.p === "You can still open your resumes and tracker. A plan keeps you tailoring."
+      && d.p === "Choose a plan to keep using SponsorJobs."
       && d.go === "See plans" && d.later === "Not now" && d.primaries === 1, JSON.stringify(d));
   check("ended: the dialog is centred in the window", Math.abs(d.dx) <= 1 && Math.abs(d.dy) <= 1, JSON.stringify({ dx: d.dx, dy: d.dy }));
   check("ended: Home has no trial line", !(await homeTrialText(win)));

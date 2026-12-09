@@ -13462,11 +13462,11 @@
     agent: ["plan.agentH", "The apply agent comes with a plan", "plan.agentP", "It finishes applications for you while you watch."],
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
-    trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring."],
+    trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "Choose a plan to keep using SponsorJobs."],
     // the one-time notice when a trial ran out (maybeTrialNotice), and the same refusal for an
     // account that never had a trial here: it is never told its trial ended
-    trial_notice: ["plan.endedH", "Your free trial has ended", "plan.noticeP", "You can still open your resumes and tracker. A plan keeps you tailoring."],
-    never_trial: ["plan.choose", "Choose a plan", "plan.endedP", "A plan keeps you tailoring."],
+    trial_notice: ["plan.endedH", "Your free trial has ended", "plan.noticeP", "Choose a plan to keep using SponsorJobs."],
+    never_trial: ["plan.choose", "Choose a plan", "plan.chooseP", "Get full access to SponsorJobs."],
     alerts: ["plan.alertsH", "Daily job alerts come with a plan", "plan.alertsP", "New sponsor jobs for your saved searches, every day."],
   };
   let PLAN_PROMPT_GO = "plans";

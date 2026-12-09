@@ -1075,13 +1075,14 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
 - **2026-12-09, trial notice and the job load error (owner disliked both).** Home has NO trial line
   any more (supersedes "one quiet trial line on Home" of 12-08; Jobs keeps its line and count line).
   A trial that really ran out (`ended_reason` time or resumes) gets ONE small dialog the first time
-  the app sees it, the existing plan prompt (`trial_notice`): "Your free trial has ended", "You can
-  still open your resumes and tracker. A plan keeps you tailoring.", See plans (the one primary) and
+  the app sees it, the existing plan prompt (`trial_notice`): "Your free trial has ended", "Choose a
+  plan to keep using SponsorJobs." (owner 12-09: standard wording; never "A plan keeps you
+  tailoring", it sounds like tailoring is all we do), See plans (the one primary) and
   Not now; remembered per account in localStorage (`sj.trialNoticeSeen.<email>`) once it closes by
   any way (buttons, x, Esc, outside); never over another dialog, the sign-in screen or the interview
   stage. An account that never could have a trial here (`paid_before`, `email`, `device`; the engine
   now keeps `paid_before`) never hears "trial ended": no dialog, "Choose a plan" in the sidebar, on
-  the Jobs count line and in the plan prompt. The plan's status lives at the bottom of the 104px
+  the Jobs count line and in the plan prompt ("Choose a plan", "Get full access to SponsorJobs."). The plan's status lives at the bottom of the 104px
   rail above the profile picture, two centred muted lines, never the accent: "Free trial / 2 resumes
   left" (or "Ends tomorrow"), "Trial ended / See plans", or one "Choose a plan"; nothing on a plan;
   a click opens the plans (`SJTrial.sideStatus`). A job list that cannot load is ONE centred block

@@ -126,7 +126,9 @@ def test_the_notice_is_the_plan_prompt_once_per_account():
 
 def test_the_notice_words_and_one_primary():
     assert ('trial_notice: ["plan.endedH", "Your free trial has ended", "plan.noticeP", '
-            '"You can still open your resumes and tracker. A plan keeps you tailoring."]') in APP_JS
+            '"Choose a plan to keep using SponsorJobs."]') in APP_JS
+    # the owner (2026-12-09): standard wording, never "A plan keeps you tailoring."
+    assert "keeps you tailoring" not in APP_JS
     box = INDEX.split('id="planPrompt"', 1)[1].split("</div>\n  </div>", 1)[0]
     assert box.count("btn-primary") == 1 and 'id="planPromptLater"' in box
     # the trial notice never turns into the sign-up gate
@@ -179,7 +181,7 @@ def test_jobs_hides_the_count_while_the_error_shows():
 
 
 def test_new_words_are_in_every_locale_without_dashes_and_say_resume():
-    keys = ["plan.noticeP", "plan.choose", "side.trialEnded", "side.endsTomorrow", "side.endsOn",
+    keys = ["plan.noticeP", "plan.choose", "plan.chooseP", "side.trialEnded", "side.endsTomorrow", "side.endsOn",
             "jobs.failH", "jobs.failP", "jobs.tryAgain"]
     for f in sorted(LOCALES.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
