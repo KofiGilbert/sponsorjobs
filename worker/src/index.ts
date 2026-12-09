@@ -30,7 +30,7 @@ import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
   accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
-  packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, previewRefusal, QuotaExceeded, recordedLeft,
+  packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded, recordedLeft,
   requireLlm, requireTrialChat, soldIntervals, status, subscriptionPlan, tierFor, trialActive, TRIAL_CALL_SAFETY_SECONDS,
   trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
@@ -44,7 +44,7 @@ import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
-import { applySubscriptionEvent, customerOf, liveSub, portalUrl, setCanceling, subView } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import * as tg from "./telegram";
 import { createConversation, endConversation, transcript } from "./tavus";
@@ -601,6 +601,46 @@ const billingResume = withBilling(async ({ req, env, now }, b) => {
   }
 });
 
+/** Switch a running plan to the other tier of the same interval: {tier: "student" | "standard"}.
+ * Student needs a current school email check, as at checkout. Not while the plan is set to end
+ * (renew it first). A card declined for the prorated difference leaves the plan as it was. */
+const billingSwitch = withBilling(async ({ req, env, now }, b) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const row = await liveSub(env.DB, user);
+  if (!row) return noPlan();
+  const bd = await body(req);
+  const tier = String(bd.tier ?? "");
+  if (tier !== "student" && tier !== "standard") return json({ error: "pick a plan first", reason: "bad_tier" }, 400);
+  const interval = PLANS[row.plan]?.interval;
+  if (!interval) return noPlan();
+  const target = subscriptionPlan(tier, interval);
+  if (target === row.plan) return json({ error: "you are on that plan", reason: "same_plan" }, 400);
+  if (row.cancel_at_period_end) return json({ error: "renew your plan first", reason: "canceling" }, 409);
+  if (!b.planPrices[target]) return json({ error: "that plan is not on sale", reason: "not_on_sale" }, 400);
+  if (tier === "student" && !studentEligible(await studentRow(env.DB, user), now)) {
+    return json({ error: "confirm a school email first", reason: "student_required" }, 403);
+  }
+  // {preview: true} on a move to a dearer plan: what it charges today, nothing changes yet.
+  // The switch itself may pass back the preview's proration_date (if it is recent) so the charge
+  // equals the amount shown.
+  const pd = Number(bd.proration_date);
+  const prorationDate = Number.isInteger(pd) && pd <= now && pd > now - 3600 ? pd : undefined;
+  try {
+    if (bd.preview === true) {
+      if (!switchIsUp(row.plan, target)) return json({ preview: { amount_due: 0, currency: "usd", proration_date: now } });
+      return json({ preview: await previewSwitch(b, row, target, now) });
+    }
+    return json({ subscription: subView(await switchPlan(env, b, row, target, now, prorationDate)) });
+  } catch (err) {
+    if (err instanceof Error && /^stripe \S+ 402\b/.test(err.message)) {
+      console.error("switch declined:", err.message);
+      return json({ error: "your card was declined", reason: "payment_failed" }, 402);
+    }
+    return stripeFailed("switch", err);
+  }
+});
+
 /** Stripe's billing portal (update the card, download invoices), for an account that has paid
  * for a plan. Its settings live in the Stripe dashboard (docs/stripe-setup.md). */
 const billingPortal = withBilling(async ({ req, env }, b) => {
@@ -700,6 +740,7 @@ const ROUTES: Route[] = [
   ["POST", /^\/billing\/subscribe$/, billingSubscribe],
   ["POST", /^\/billing\/subscription\/cancel$/, billingCancel],
   ["POST", /^\/billing\/subscription\/resume$/, billingResume],
+  ["POST", /^\/billing\/subscription\/switch$/, billingSwitch],
   ["POST", /^\/billing\/portal$/, billingPortal],
   // The student price check (src/student.ts): a code to a school e-mail, confirmed once.
   ["GET", /^\/account\/student$/, ({ req, env, now }) => studentGet(req, env, now)],

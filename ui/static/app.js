@@ -13295,7 +13295,11 @@
   // Shown until the broker answers; the broker's labels replace them (they must match Stripe).
   const PLAN_PRICE_FALLBACK = { student_monthly: "$29", student_quarterly: "$69", standard_monthly: "$49", standard_quarterly: "$119" };
   let OFFERS = null, UPG_INTERVAL = "monthly";
-  const STU = { open: false, step: "form", email: "", err: "", busy: false };
+  const STU = { open: false, step: "form", email: "", err: "", busy: false, after: "" };
+  // Switching a running plan between Student and Standard (2026-12-09, as Claude's plan page does
+  // it): `tier` and `preview` hold the confirm step of a move to Standard, which shows Stripe's
+  // exact charge for the rest of this month before anything is paid.
+  const PSW = { tier: "", preview: null, busy: false };
   function fmtDate(sec) {
     try { return new Date(Number(sec) * 1000).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
     catch { return ""; }
@@ -13327,7 +13331,12 @@
   function buyHtml(tier, id, ctx) {
     const { sub, stu, pays } = ctx;
     const btn = (attr, label, cls) => `<button class="upg-cta ${cls || "is-get"}" type="button" ${attr}>${esc(label)}</button>`;
-    if (sub) return sub.plan === id ? btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub) : "";
+    if (sub) {
+      if (sub.plan === id) return btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub);
+      // The other plan: switch to it. Not while the plan is set to end (renew it first).
+      if (!sub.renews) return "";
+      return switchHtml(tier, id, sub, btn);
+    }
     if (tier === "standard" && pays === "student") {
       return `<p class="upg-note upg-sub-line">${esc(T("upg.youGetStudent", "You get the student price."))}</p>`;
     }
@@ -13338,6 +13347,35 @@
       return btn("data-stu-open", stu && stu.verified ? T("upg.stuAgain", "Confirm student email") : get);
     }
     return btn(`data-get="${tier}"`, get);
+  }
+  // The other card of a running plan. Student: an outlined "Switch to Student" and the price it
+  // moves to at the next renewal (no charge now; a school email check first if there is none).
+  // Standard: "Switch to Standard", then a confirm step with Stripe's exact charge for the rest of
+  // this month, "Confirm and pay" and Cancel.
+  function switchHtml(tier, id, sub, btn) {
+    const q = String(id).endsWith("_quarterly");
+    const busy = PSW.busy ? " disabled" : "";
+    if (tier === "student") {
+      const line = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
+        .replace("{price}", planPrice(id)).replace("{date}", fmtDate(sub.renews_at));
+      return btn(`data-switch="student"${busy}`, T("upg.switchStudent", "Switch to Student"), "is-ghost") +
+        `<p class="upg-note upg-sub-line">${esc(line)}</p>`;
+    }
+    if (PSW.tier === "standard" && PSW.preview) {
+      const line = (q ? T("upg.switchChargeQ", "{amount} now for this period, then {price} every 3 months") : T("upg.switchCharge", "{amount} now for this month, then {price} a month"))
+        .replace("{amount}", fmtMoney(PSW.preview.amount_due, PSW.preview.currency)).replace("{price}", planPrice(id));
+      return btn(`data-switch-confirm${busy}`, T("upg.switchPay", "Confirm and pay")) +
+        `<p class="upg-note upg-sub-line">${esc(line)}</p>` +
+        `<button class="upg-link upg-switch-cancel" type="button" data-switch-cancel>${esc(T("upg.switchCancel", "Cancel"))}</button>`;
+    }
+    return btn(`data-switch="standard"${busy}`, T("upg.switchStandard", "Switch to Standard"));
+  }
+  function fmtMoney(cents, cur) {
+    const n = Math.max(0, Number(cents) || 0) / 100;
+    try {
+      return new Intl.NumberFormat(I18N.getLang ? I18N.getLang() : undefined,
+        { style: "currency", currency: String(cur || "usd").toUpperCase(), minimumFractionDigits: n % 1 ? 2 : 0 }).format(n);
+    } catch { return `$${n.toFixed(2)}`; }
   }
   // Under "Manage plan": one tiny muted line, "Renews Dec 29" or "Ends Dec 29" (a failed payment says so).
   function subLine(sub) {
@@ -13410,7 +13448,7 @@
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
     });
     // The student step takes the place of the cards (and their title) while it is open.
-    const stepOn = !!(STU.open && ACCT_EMAIL && !sub && ctx.pays !== "student");
+    const stepOn = !!(STU.open && ACCT_EMAIL && (!sub || STU.after === "switch") && ctx.pays !== "student");
     const step = $("#upgStu");
     if (step) { step.hidden = !stepOn; step.innerHTML = stepOn ? studentStep() : ""; }
     upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));
@@ -13448,6 +13486,9 @@
     upgModal.querySelectorAll("[data-buy]").forEach(box => {
       const go = box.querySelector("[data-get]");
       go?.addEventListener("click", () => subscribe(go));
+      box.querySelector("[data-switch]")?.addEventListener("click", (e) => switchClick(e.currentTarget.dataset.switch, e.currentTarget));
+      box.querySelector("[data-switch-confirm]")?.addEventListener("click", (e) => doSwitch("standard", e.currentTarget));
+      box.querySelector("[data-switch-cancel]")?.addEventListener("click", () => { PSW.tier = ""; PSW.preview = null; paintPlans(); });
       const manage = box.querySelector("[data-manage]");
       manage?.addEventListener("click", () => openPortal(manage));
       box.querySelector("[data-stu-open]")?.addEventListener("click", () => {
@@ -13458,7 +13499,7 @@
     });
     if (!step || step.hidden) return;
     step.querySelector("[data-stu-close]")?.addEventListener("click", () => {
-      STU.open = false; STU.step = "form"; STU.err = ""; paintPlans();
+      STU.open = false; STU.step = "form"; STU.err = ""; STU.after = ""; paintPlans();
     });
     const em = step.querySelector("[data-stu-email]");
     em?.addEventListener("input", () => { STU.email = em.value.trim(); });
@@ -13490,6 +13531,13 @@
     try {
       await api("/api/account/student/verify", { code });
       STU.open = false; STU.step = "form"; STU.busy = false;
+      // Verified while switching a running plan: switch to Student now, no second click.
+      if (STU.after === "switch") {
+        STU.after = "";
+        await loadOffers();
+        await doSwitch("student", upgModal.querySelector('[data-buy="student"] [data-switch]'));
+        return;
+      }
       // Verified: straight on to checkout at the student price, no second click.
       await loadOffers();
       const go = upgModal.querySelector('[data-buy="student"] [data-get]');
@@ -13502,6 +13550,56 @@
     UPG_INTERVAL = b.dataset.interval === "quarterly" ? "quarterly" : "monthly";
     paintPlans();
   }));
+  // "Switch to Student" without a current school email check opens the student step first (then
+  // the switch runs on its own); with one it switches at once. "Switch to Standard" asks Stripe
+  // what it charges today and shows the confirm step.
+  async function switchClick(tier, btn) {
+    if (PSW.busy) return;
+    if (tier === "student") {
+      if ((OFFERS || {}).price_tier !== "student") {
+        STU.open = true; STU.step = "form"; STU.err = ""; STU.after = "switch";
+        paintPlans(); upgModal.querySelector("[data-stu-email]")?.focus();
+        return;
+      }
+      await doSwitch("student", btn);
+      return;
+    }
+    PSW.busy = true; paintPlans();
+    try {
+      const d = await api("/api/billing/switch", { tier: "standard", preview: true });
+      PSW.tier = "standard"; PSW.preview = d && d.preview ? d.preview : { amount_due: 0, currency: "usd" };
+      PSW.busy = false; paintPlans();
+    } catch (e) {
+      PSW.busy = false; paintPlans();
+      buyError(upgModal.querySelector('[data-buy="standard"] [data-switch]'), e);
+    }
+  }
+  async function doSwitch(tier, btn) {
+    if (PSW.busy) return;
+    PSW.busy = true;
+    if (btn) btn.disabled = true;
+    const body = { tier };
+    if (tier === "standard" && PSW.preview && Number.isInteger(PSW.preview.proration_date)) body.proration_date = PSW.preview.proration_date;
+    try {
+      const d = await api("/api/billing/switch", body);
+      const sub = d && d.subscription;
+      PSW.tier = ""; PSW.preview = null; PSW.busy = false;
+      toast(tier === "student"
+        ? T("upg.switchedStudent", "Switched to Student. Your new price starts {date}.").replace("{date}", fmtDate(sub && sub.renews_at))
+        : T("upg.switchedStandard", "Switched to Standard."));
+      await loadOffers();
+      loadAccount();
+    } catch (e) {
+      PSW.busy = false;
+      if (e.reason === "student_required") {
+        STU.open = true; STU.step = "form"; STU.err = ""; STU.after = "switch"; paintPlans();
+        return;
+      }
+      paintPlans();
+      const again = upgModal.querySelector(tier === "student" ? '[data-buy="student"] [data-switch]' : '[data-buy="standard"] [data-switch-confirm]');
+      buyError(again, e);
+    }
+  }
   // "Manage" on the current plan's card: Stripe's customer portal, where cancel, resume, the card
   // and invoices live (as in ChatGPT and Claude). Back in the app, the plan is read again once.
   async function openPortal(b) {
@@ -13554,7 +13652,8 @@
   }
   function closeUpgrade() {
     if (upgModal) upgModal.hidden = true;
-    STU.open = false; STU.step = "form"; STU.err = "";      // next time: the button again, not the form
+    STU.open = false; STU.step = "form"; STU.err = ""; STU.after = "";      // next time: the button again, not the form
+    PSW.tier = ""; PSW.preview = null;
     r2Recheck();
   }
 

@@ -27,7 +27,7 @@ NO_RENEW = re.compile(r"nothing (auto-)?renews|no auto-renew|never renews|paid o
 def _buy_html() -> str:
     """The body of buyHtml(), the function that draws the buy area of a plan card."""
     start = APP_JS.index("function buyHtml(")
-    return APP_JS[start:APP_JS.index("function subLine(", start)]
+    return APP_JS[start:APP_JS.index("function switchHtml(", start)]
 
 
 def test_the_card_has_no_cancel_line_and_repeats_no_terms():

@@ -6314,3 +6314,4 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   align-self: center; width: max-content; max-width: min(680px, calc(100vw - 48px)); }   /* one line when it fits */
 #upgModal .upg-stu { gap: 12px; }
 #upgModal .upg-stu .upg-link { align-self: center; font-size: 12.5px; }
+#upgModal .upg-switch-cancel { align-self: center; font-size: 12.5px; }

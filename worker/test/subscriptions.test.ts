@@ -31,7 +31,7 @@ const now = () => Math.floor(Date.now() / 1000);
 interface Sent { url: string; method: string; form: Record<string, string>; json?: any }
 
 /** Stub fetch as Stripe (and Resend). `subscription` is what POST /subscriptions/<id> answers. */
-function stubStripe(o: { subscription?: (form: Record<string, string>) => unknown; status?: number } = {}) {
+function stubStripe(o: { subscription?: (form: Record<string, string>) => unknown; status?: number; preview?: unknown } = {}) {
   const sent: Sent[] = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init as RequestInit);
@@ -46,6 +46,7 @@ function stubStripe(o: { subscription?: (form: Record<string, string>) => unknow
       return new Response(JSON.stringify({ id: "cs_sub_1", url: "https://checkout.stripe.com/c/pay/cs_sub_1" }));
     }
     if (req.url.startsWith(`${STRIPE_API}/subscriptions/`)) return new Response(JSON.stringify(o.subscription!(form)));
+    if (req.url === `${STRIPE_API}/invoices/create_preview`) return new Response(JSON.stringify(o.preview));
     if (req.url === `${STRIPE_API}/billing_portal/sessions`) {
       return new Response(JSON.stringify({ url: "https://billing.stripe.com/p/session/test_1" }));
     }
@@ -423,5 +424,98 @@ describe("the renewal reminder", () => {
     const sent = stubStripe();
     await deliver(upcoming(a.id, sub, renewAt));
     expect(sent.filter((s) => s.url === RESEND_API)).toHaveLength(0);
+  });
+});
+
+describe("switching between Student and Standard", () => {
+  /** A running monthly plan, and a Stripe stub that answers GET and POST /subscriptions/<id>. */
+  async function onPlan(plan: "student_monthly" | "standard_monthly", o: { status?: number; preview?: unknown } = {}) {
+    const a = await signedInAccount();
+    const sub = `sub_sw_${a.id}`;
+    const end = now() + 20 * DAY_SECONDS;
+    await deliver(sessionCompleted(a.id, sub, plan));
+    await deliver(invoicePaid(a.id, sub, plan, now() - 10 * DAY_SECONDS, end));
+    const stripeSub = (form: Record<string, string>) => {
+      const price = form["items[0][price]"] || (plan === "student_monthly" ? "price_student_m" : "price_standard_m");
+      return { id: sub, object: "subscription", customer: `cus_${a.id}`, status: "active",
+               metadata: { user: a.id, plan: form["metadata[plan]"] || plan }, cancel_at_period_end: false,
+               items: { data: [{ id: `si_${a.id}`, current_period_end: end, price: { id: price } }] } };
+    };
+    const sent = stubStripe({ subscription: stripeSub, status: o.status, preview: o.preview });
+    return { a, sub, end, sent };
+  }
+  const sw = (token: string, tier: string) =>
+    call("/billing/subscription/switch", { token, method: "POST", body: { tier }, env: STRIPE });
+
+  it("Student to Standard charges the difference now and adds the extra applications to this month", async () => {
+    const { a, sub, end, sent } = await onPlan("student_monthly");
+    await env.DB.prepare("UPDATE users SET pass_packages = 30 WHERE user = ?").bind(a.id).run();   // 10 used
+    const r = await sw(a.token, "standard");
+    expect(r.status).toBe(200);
+    expect(sent[0]).toMatchObject({ url: `${STRIPE_API}/subscriptions/${sub}`, method: "GET" });
+    expect(sent[1]).toMatchObject({ url: `${STRIPE_API}/subscriptions/${sub}`, method: "POST" });
+    expect(sent[1]!.form).toMatchObject({ "items[0][id]": `si_${a.id}`, "items[0][price]": "price_standard_m",
+                                          "metadata[plan]": "standard_monthly", proration_behavior: "always_invoice",
+                                          payment_behavior: "error_if_incomplete" });
+    expect(r.data.subscription).toMatchObject({ plan: "standard_monthly", tier: "standard", renews_at: end });
+    expect(await usage(a.token)).toMatchObject({ tier: "standard_monthly", packages_left: 50, interviews_left: 3 });
+  });
+
+  it("Standard to Student needs a school email check, then changes the price from the next renewal", async () => {
+    const { a, sent } = await onPlan("standard_monthly");
+    const no = await sw(a.token, "student");
+    expect(no.status).toBe(403);
+    expect(no.data.reason).toBe("student_required");
+    expect(sent).toHaveLength(0);
+    await makeStudent(a.id);
+    const r = await sw(a.token, "student");
+    expect(r.status).toBe(200);
+    expect(sent[1]!.form).toMatchObject({ "items[0][price]": "price_student_m", "metadata[plan]": "student_monthly",
+                                          proration_behavior: "none" });
+    expect(sent[1]!.form.payment_behavior).toBeUndefined();
+    expect(r.data.subscription).toMatchObject({ plan: "student_monthly", tier: "student" });
+    // This month keeps what was paid for: still Standard's 60 applications.
+    expect(await usage(a.token)).toMatchObject({ packages_left: 60 });
+  });
+
+  it("refuses the same plan, a plan set to end, and a bad tier; a declined card changes nothing", async () => {
+    const { a, sub, sent } = await onPlan("student_monthly", { status: 402 });
+    expect((await sw(a.token, "student")).data.reason).toBe("same_plan");
+    expect((await sw(a.token, "gold")).data.reason).toBe("bad_tier");
+    const d = await sw(a.token, "standard");
+    expect(d.status).toBe(402);
+    expect(d.data).toEqual({ error: "your card was declined", reason: "payment_failed" });
+    expect(await usage(a.token)).toMatchObject({ tier: "student_monthly", packages_left: 40 });
+    await env.DB.prepare("UPDATE subscriptions SET cancel_at_period_end = 1 WHERE id = ?").bind(sub).run();
+    const c = await sw(a.token, "standard");
+    expect(c.status).toBe(409);
+    expect(c.data.reason).toBe("canceling");
+    expect(sent.length).toBe(1);                 // only the declined attempt reached Stripe
+  });
+
+  it("a preview of Student to Standard gives Stripe's prorated amount and changes nothing", async () => {
+    const preview = { amount_due: 4233, currency: "usd", lines: { data: [
+      { amount: -1933, parent: { subscription_item_details: { proration: true } } },
+      { amount: 3266, parent: { subscription_item_details: { proration: true } } },
+      { amount: 4900, parent: { subscription_item_details: { proration: false } } }] } };
+    const { a, sub, sent } = await onPlan("student_monthly", { preview });
+    const r = await call("/billing/subscription/switch", { token: a.token, method: "POST", body: { tier: "standard", preview: true }, env: STRIPE });
+    expect(r.status).toBe(200);
+    expect(r.data.preview).toMatchObject({ amount_due: 1333, currency: "usd" });
+    const pd = r.data.preview.proration_date;
+    expect(sent[1]).toMatchObject({ url: `${STRIPE_API}/invoices/create_preview`, method: "POST" });
+    expect(sent[1]!.form).toMatchObject({ subscription: sub, "subscription_details[items][0][price]": "price_standard_m",
+                                          "subscription_details[proration_behavior]": "always_invoice",
+                                          "subscription_details[proration_date]": String(pd) });
+    expect(await usage(a.token)).toMatchObject({ tier: "student_monthly", packages_left: 40 });
+    // The switch passes the previewed proration date back, so Stripe charges the amount shown.
+    await call("/billing/subscription/switch", { token: a.token, method: "POST", body: { tier: "standard", proration_date: pd }, env: STRIPE });
+    expect(sent[3]!.form).toMatchObject({ proration_date: String(pd), proration_behavior: "always_invoice" });
+  });
+
+  it("without a plan there is nothing to switch", async () => {
+    const a = await signedInAccount();
+    stubStripe();
+    expect((await sw(a.token, "standard")).status).toBe(404);
   });
 });
