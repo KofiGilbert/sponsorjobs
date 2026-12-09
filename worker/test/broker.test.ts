@@ -99,7 +99,8 @@ describe("/me/usage", () => {
       finishes_left: 0, finishes_limit: 0, finishes_reset: monthResets(Date.now()),
       avatar_seconds_left: 0, trial_interview_seconds: 300, llm_model: "claude-haiku-4-5", subscription: null,
       access: "trial", preview_size: 10,
-      trial: { state: "active", ends_at: expect.any(Number), resumes_left: 3, resumes_total: 3, ended_reason: null } });
+      trial: { state: "active", ends_at: expect.any(Number), resumes_left: 3, resumes_total: 3, ended_reason: null },
+      credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200 } });
     await givePass(id, "pass90");
     const b = (await call("/me/usage", { token })).data;
     expect(b.plan).toBe("pass90");
@@ -498,7 +499,8 @@ describe("routing", () => {
       plans: [], passes: [], packs: [], subscription: null,
       current: { tier: "free", pass_until: null, interviews_left: 0, packages_left: 3 } });
     expect((await call("/billing/offers")).data).toEqual({
-      plans: [], price_tier: "standard", student: null, subscription: null, passes: [], packs: [], current: null });
+      plans: [], price_tier: "standard", student: null, subscription: null, passes: [], packs: [], credit_packs: [],
+      current: null });
     expect((await call("/billing/packs")).data).toEqual({ packs: [] });
     expect((await call("/billing/plan", { token, body: { plan: "pass90" } })).status).toBe(403);
     expect((await call("/billing/credits", { token, body: { seconds: 900 } })).status).toBe(403);

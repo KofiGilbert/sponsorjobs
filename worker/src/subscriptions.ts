@@ -253,7 +253,7 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
   const price = amountDue > 0 ? `$${(amountDue / 100).toFixed(amountDue % 100 ? 2 : 0)}` : p.priceLabel;
   const date = new Date(renewAt * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
   const every = p.months === 1 ? "every month" : `every ${p.months} months`;
-  const name = `${p.tier === "student" ? "Student" : "Standard"} plan`;
+  const name = `${p.tier === "student" ? "Student" : p.tier === "pro" ? "Pro" : "Standard"} plan`;
   try {
     await mailer.send({
       to: email,
@@ -291,13 +291,16 @@ export async function setCanceling(env: Env, b: Billing, row: SubRow, cancel: bo
   return upsertFromSub(env.DB, sub, row.user, subPlan(sub, b) ?? row.plan, Math.max(now, row.event_at), now);
 }
 
-/** Move a running plan to another plan of the same interval (Student <-> Standard), the way
+/** Move a running plan to another plan of the same interval (any two of Student, Standard and Pro;
+ * Pro since 2026-12-09, monthly only), the way
  * Claude's and ChatGPT's plan pages switch plans. A move to a dearer plan takes effect now: Stripe
  * charges the prorated difference at once (or refuses, and nothing changes, if the card is
  * declined), and the extra allowance of the dearer plan is added to this period. A move to a
  * cheaper plan changes the price from the next renewal without a refund: this period keeps what
  * was paid for, and the next invoice.paid grants the cheaper plan's allowance. */
-/** Whether moving from one plan to another costs more (charged now) or less (from the renewal). */
+/** Whether moving from one plan to another costs more (charged now) or less (from the renewal), by
+ * price: Student < Standard < Pro, so Standard or Student -> Pro is an upgrade and Pro -> Standard a
+ * downgrade that keeps Pro's allowance until the renewal. */
 export const switchIsUp = (from: string, to: string): boolean =>
   priceCents(PLANS[to]!) > priceCents(PLANS[from]!);
 

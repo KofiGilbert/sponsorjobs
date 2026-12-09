@@ -14,7 +14,12 @@
 // checkout.session.completed once paid, exactly once per session id (processed_events). The old
 // one-time passes are granted the same way, so anyone who bought one keeps it until it ends; they
 // are no longer sold (SELL_PASSES=1 with their STRIPE_PRICE_PASS* secrets would sell them again).
-// Packs on sale: 1 interview for $12, 3 for $33. The 5-pack is retired the same way.
+// Packs on sale: none since 2026-12-09 (before: 1 interview for $12, 3 for $33). Credit replaced them.
+//
+// Pay as you go (owner decision 2026-12-09): a Pro plan ($119 a month) joins the two monthly plans,
+// and credit ($15, $30, $60; one-time Checkout Sessions, kind "credit") buys a dollar balance that
+// pays for tailored resumes and live interviews when no allowance is left. Credit needs a signed-in
+// account but no plan; the webhook adds one lot per checkout session (store.addCreditLotOnce).
 //
 // Stripe is called with plain fetch and form-encoded bodies (no SDK). The secret key lives only in
 // the Worker's secrets. Nothing about a resume or history is ever sent to Stripe: only the account
@@ -22,7 +27,7 @@
 
 import type { Env } from "./env";
 import {
-  type Interval, interviewsIn, ONE_TIME_PASSES, PACK_PRICE_LABEL, PACKS, packSeconds, PLANS, sellsPasses, SOLD_PACKS,
+  centsLabel, CREDIT_PACKS, type Interval, interviewsIn, ONE_TIME_PASSES, PACK_PRICE_LABEL, PACKS, packSeconds, PLANS, sellsPasses, SOLD_PACKS,
   soldPlans, SUBSCRIPTION_PLANS,
 } from "./metering";
 
@@ -32,7 +37,10 @@ const PACK_PRICE_ENV: Record<string, keyof Env> = {
   pack_1: "STRIPE_PRICE_PACK_1", pack_3: "STRIPE_PRICE_PACK_3", pack_5: "STRIPE_PRICE_PACK_5" };
 export const PLAN_PRICE_ENV: Record<string, keyof Env> = {
   student_monthly: "STRIPE_PRICE_STUDENT_MONTHLY", student_quarterly: "STRIPE_PRICE_STUDENT_QUARTERLY",
-  standard_monthly: "STRIPE_PRICE_STANDARD_MONTHLY", standard_quarterly: "STRIPE_PRICE_STANDARD_QUARTERLY" };
+  standard_monthly: "STRIPE_PRICE_STANDARD_MONTHLY", standard_quarterly: "STRIPE_PRICE_STANDARD_QUARTERLY",
+  pro_monthly: "STRIPE_PRICE_PRO_MONTHLY" };
+const CREDIT_PRICE_ENV: Record<string, keyof Env> = {
+  credit_15: "STRIPE_PRICE_CREDIT_15", credit_30: "STRIPE_PRICE_CREDIT_30", credit_60: "STRIPE_PRICE_CREDIT_60" };
 
 /** Stripe's default webhook timestamp tolerance (stripe.Webhook.DEFAULT_TOLERANCE). */
 export const SIGNATURE_TOLERANCE_SECONDS = 300;
@@ -45,6 +53,7 @@ export interface Billing {
   passPrices: Record<string, string>;   // the retired one-time passes, while still configured
   planPrices: Record<string, string>;   // every renewing plan with a price id, sold or not (renewals need them)
   packPrices: Record<string, string>;
+  creditPrices: Record<string, string>; // the credit products with a configured price (all on sale)
   soldPlans: readonly string[];         // the plans a NEW checkout may be started for
   sellPasses: boolean;                  // SELL_PASSES=1: the retired passes are on sale again
   successUrl: string;
@@ -61,6 +70,7 @@ export function billingFrom(env: Env): Billing | null {
   const planPrices = pick(PLAN_PRICE_ENV);
   if (!key || Object.keys(passPrices).length + Object.keys(planPrices).length === 0) return null;
   return { key, webhookSecret: env.STRIPE_WEBHOOK_SECRET || "", passPrices, planPrices, packPrices: pick(PACK_PRICE_ENV),
+           creditPrices: pick(CREDIT_PRICE_ENV),
            soldPlans: soldPlans(env), sellPasses: sellsPasses(env),
            successUrl: `${appUrl(env)}/?checkout=success`, cancelUrl: `${appUrl(env)}/?checkout=cancel` };
 }
@@ -125,6 +135,13 @@ export const offeredPasses = (b: Billing) =>
 /** The packs on sale (SOLD_PACKS with a configured price), smallest first. */
 export const offeredPacks = (b: Billing) => [...SOLD_PACKS]
   .sort((a, c) => PACKS[a]! - PACKS[c]!).filter((id) => b.packPrices[id]).map(packOffer);
+
+/** A credit product as the app shows it. */
+export const creditOffer = (id: string) => ({ id, cents: CREDIT_PACKS[id]!, label: centsLabel(CREDIT_PACKS[id]!) });
+
+/** The credit products with a configured price, smallest first. Shown to every caller. */
+export const offeredCreditPacks = (b: Billing) => Object.keys(CREDIT_PACKS)
+  .sort((a, c) => CREDIT_PACKS[a]! - CREDIT_PACKS[c]!).filter((id) => b.creditPrices[id]).map(creditOffer);
 
 // ---- checkout ------------------------------------------------------------------------------- //
 
@@ -227,6 +244,18 @@ export async function packCheckoutUrl(b: Billing, user: string, pack: string, em
   return session(b, user, packPrice(b, pack), { kind: "credit_pack", pack, seconds: packSeconds(pack) }, email);
 }
 
+/** The credit product's price, or UnknownProduct (a 400). */
+export function creditPrice(b: Billing, id: string): string {
+  const price = Object.hasOwn(CREDIT_PACKS, id) ? b.creditPrices[id] : undefined;
+  if (!price) throw new UnknownProduct(`unknown credit: ${id}`);
+  return price;
+}
+
+/** A one-time Checkout Session for credit; the webhook grants CREDIT_PACKS[id] cents once paid. */
+export async function creditCheckoutUrl(b: Billing, user: string, id: string, email: string): Promise<string> {
+  return session(b, user, creditPrice(b, id), { kind: "credit", credit: id, cents: CREDIT_PACKS[id] }, email);
+}
+
 // ---- webhook signature (Stripe-Signature: t=<unix>,v1=<hex hmac>[,v1=...]) ------------------- //
 
 function hexToBytes(hex: string): Uint8Array | null {
@@ -277,7 +306,8 @@ export async function signPayload(payload: string, secret: string, t: number): P
 
 export type Grant =
   | { kind: "pass"; key: string; user: string; pass: string }
-  | { kind: "credit"; key: string; user: string; seconds: number };
+  | { kind: "credit"; key: string; user: string; seconds: number }   // an extra-interview pack (seconds)
+  | { kind: "wallet"; key: string; user: string; cents: number };    // credit for the wallet (cents)
 
 const GRANTING_EVENTS = new Set(["checkout.session.completed", "checkout.session.async_payment_succeeded"]);
 
@@ -304,6 +334,13 @@ export function grantFor(event: unknown): Grant | null {
     const fromMeta = Number.parseInt(String(meta.seconds ?? ""), 10);
     const seconds = pack in PACKS ? packSeconds(pack) : Number.isFinite(fromMeta) ? fromMeta : 0;
     return seconds > 0 ? { kind: "credit", key, user, seconds } : null;
+  }
+  if (meta.kind === "credit") {
+    // The amount is ours (CREDIT_PACKS), never the metadata's, for a product we know.
+    const id = String(meta.credit ?? "");
+    const fromMeta = Number.parseInt(String(meta.cents ?? ""), 10);
+    const cents = Object.hasOwn(CREDIT_PACKS, id) ? CREDIT_PACKS[id]! : Number.isFinite(fromMeta) ? fromMeta : 0;
+    return cents > 0 ? { kind: "wallet", key, user, cents } : null;
   }
   return null;
 }

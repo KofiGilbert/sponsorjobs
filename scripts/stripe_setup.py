@@ -6,8 +6,8 @@
 It asks for your Stripe SECRET key (typing is hidden; the key is never printed or saved to a file),
 then, for the account that key belongs to:
 
-1. creates the products and prices for what is SOLD: the two monthly plans that renew
-   automatically (recurring USD prices) and the two extra-interview packs (one-time USD prices).
+1. creates the products and prices for what is SOLD: the three monthly plans that renew
+   automatically (recurring USD prices) and the three credit amounts (one-time USD prices).
    Re-running reuses them: prices are
    matched by lookup_key, never duplicated; a changed amount or interval makes a new price and
    moves the key to it;
@@ -22,12 +22,15 @@ A TEST key (sk_test_...) is stored as STRIPE_TEST_SECRET_KEY, and billing then s
 account ids you give with --testers: Stripe's public test card would otherwise hand anyone a real
 plan. A LIVE key (sk_live_...) is stored as STRIPE_SECRET_KEY and sells to everyone.
 
-Pricing (decided 2026-11-25): Student $29 every month (40 tailored applications) and Standard
-$49 every month (60 tailored applications), each with 3 live interviews of 20 minutes a period;
-both renew until cancelled.
-Extra live interviews (20 minutes each): 1 for $12, 3 for $33, one-time. Nothing else is created:
-no every-3-months plan, no 5-pack, no one-time pass. Prices made by an earlier run are left alone
-in Stripe (a subscription already on one keeps renewing), and their Worker secrets are not touched.
+Pricing (decided 2026-11-25, Pro and credit added 2026-12-09): Student $29 every month (40 tailored
+applications) and Standard $49 every month (60 tailored applications), each with 3 live interviews
+of 20 minutes a period, and Pro $119 every month (100 tailored applications, 5 live interviews);
+all renew until cancelled.
+Credit (pay as you go), one-time: $15, $30 or $60 of credit that pays for tailored resumes ($1.50
+each) and live interviews ($12 each), usable for 12 months. Credit replaced the extra-interview packs,
+which are no longer created. Nothing else is created: no every-3-months plan, no pack, no one-time
+pass. Prices made by an earlier run are left alone in Stripe (a subscription already on one keeps
+renewing), and their Worker secrets are not touched.
 
     python3 scripts/stripe_setup.py --sell-quarterly           # ALSO the every-3-months plans
 
@@ -53,7 +56,7 @@ MINUTES = 20
 
 # Everything the broker's webhook acts on (worker/src/billing.ts and worker/src/subscriptions.ts).
 WEBHOOK_EVENTS = [
-    "checkout.session.completed",            # a pack paid, or a plan's checkout finished
+    "checkout.session.completed",            # credit paid, or a plan's checkout finished
     "checkout.session.async_payment_succeeded",
     "invoice.paid",                          # a plan's period is paid: grant it
     "invoice.payment_failed",                # a renewal failed: tell the person
@@ -67,10 +70,20 @@ PORTAL_TAG = "sponsorjobs_portal"
 
 def _plan(lookup: str, name: str, cents: int, months: int, env: str, who: str) -> dict:
     every = "every month" if months == 1 else f"every {months} months"
-    # Student includes 40 tailored packages a month, Standard 60 (worker/src/metering.ts PLANS).
-    student = lookup.startswith("student")
-    packages = (40 if student else 60) if months == 1 else (100 if student else 150)
-    allowance = f"{3 if months == 1 else 9} live interviews and {packages} tailored packages"
+    # Student includes 40 tailored packages a month, Standard 60, Pro 100 with 5 live interviews
+    # (worker/src/metering.ts PLANS).
+    # (The lookup keys start with "sponsorjobs_"; matching "student" at the start never fired, so the
+    # Student description said 60 until 2026-12-09.)
+    student = "_student_" in lookup
+    pro = "_pro_" in lookup
+    if pro:
+        packages = 100
+    elif months == 1:
+        packages = 40 if student else 60
+    else:
+        packages = 100 if student else 150
+    interviews = 5 if pro else 3 if months == 1 else 9
+    allowance = f"{interviews} live interviews and {packages} tailored packages"
     return {"lookup": lookup, "name": name, "amount": cents, "env": env,
             "recurring": {"interval": "month", "interval_count": months},
             "desc": f"{who}. {allowance} {every}. Renews automatically until you cancel."}
@@ -87,6 +100,19 @@ def quarterly_products() -> list[dict]:
     ]
 
 
+# Credit (pay as you go, owner decision 2026-12-09): cents -> env name (worker/src/metering.ts
+# CREDIT_PACKS, worker/src/billing.ts). Each purchase is usable for 12 months, so no description
+# may say it never expires.
+CREDITS = {1500: "STRIPE_PRICE_CREDIT_15", 3000: "STRIPE_PRICE_CREDIT_30", 6000: "STRIPE_PRICE_CREDIT_60"}
+
+
+def credit_products() -> list[dict]:
+    return [{"lookup": f"sponsorjobs_credit_{cents // 100}", "name": f"SponsorJobs credit, ${cents // 100}",
+             "amount": cents, "env": env,
+             "desc": "Credit for tailored resumes and live interviews. Use within 12 months."}
+            for cents, env in CREDITS.items()]
+
+
 def products(sell_quarterly: bool = False) -> list[dict]:
     """What is on sale, and nothing else. The amounts are the prices people pay; the app's labels
     must match (worker/src/metering.ts)."""
@@ -95,11 +121,10 @@ def products(sell_quarterly: bool = False) -> list[dict]:
               "For verified students and recent graduates"),
         _plan("sponsorjobs_standard_monthly", "Standard plan, monthly", 4900, 1, "STRIPE_PRICE_STANDARD_MONTHLY",
               "SponsorJobs Standard"),
+        _plan("sponsorjobs_pro_monthly", "Pro plan, monthly", 11900, 1, "STRIPE_PRICE_PRO_MONTHLY",
+              "SponsorJobs Pro"),
         *(quarterly_products() if sell_quarterly else []),
-        {"lookup": "sponsorjobs_pack_1", "name": "1 extra live interview", "amount": 1200,
-         "env": "STRIPE_PRICE_PACK_1", "desc": f"One {MINUTES}-minute live interview. Never expires."},
-        {"lookup": "sponsorjobs_pack_3", "name": "3 extra live interviews", "amount": 3300,
-         "env": "STRIPE_PRICE_PACK_3", "desc": f"Three {MINUTES}-minute live interviews. Never expire."},
+        *credit_products(),
     ]
 
 
@@ -189,7 +214,7 @@ def ensure_webhook(key: str) -> str:
         if ep.get("url") == WEBHOOK_URL:
             stripe(key, "DELETE", f"/webhook_endpoints/{ep['id']}")
     ep = stripe(key, "POST", "/webhook_endpoints", {
-        "url": WEBHOOK_URL, "description": "SponsorJobs: plans, renewals and packs",
+        "url": WEBHOOK_URL, "description": "SponsorJobs: plans, renewals and credit",
         "enabled_events": WEBHOOK_EVENTS})
     return ep["secret"]
 

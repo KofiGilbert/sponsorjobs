@@ -19,6 +19,9 @@ const STRIPE: Partial<Env> = {
   STRIPE_PRICE_PACK_1: "price_pack1",
   STRIPE_PRICE_PACK_3: "price_pack3",
   STRIPE_PRICE_PACK_5: "price_pack5",
+  STRIPE_PRICE_CREDIT_15: "price_credit15",
+  STRIPE_PRICE_CREDIT_30: "price_credit30",
+  STRIPE_PRICE_CREDIT_60: "price_credit60",
   // The one-time passes are retired (2026-11-25). Most of this file checks the one-time payment
   // plumbing with them, so the switch that sells them again is on here; "what is on sale" below
   // checks the default, with it off.
@@ -88,7 +91,7 @@ describe("unconfigured billing answers exactly as before", () => {
 });
 
 describe("offers", () => {
-  it("lists the priced passes; packs only for a caller with an active pass", async () => {
+  it("lists the priced passes; no packs since credit replaced them (2026-12-09), with or without a pass", async () => {
     const { id, token } = await signedInAccount();
     const pass30 = { id: "pass30", price_label: "$29", days: 30, interviews: 3, packages: 60, auto_renew: false };
     const pass90 = { id: "pass90", price_label: "$69", days: 90, interviews: 9, packages: 150, auto_renew: false };
@@ -97,16 +100,15 @@ describe("offers", () => {
     expect(free.data.packs).toEqual([]);
     await givePass(id);
     const paid = await call("/billing/offers", { token, env: STRIPE });
-    expect(paid.data.packs).toEqual([
-      { id: "pack_1", price_label: "$12", interviews: 1, seconds: INTERVIEW_SECONDS },
-      { id: "pack_3", price_label: "$33", interviews: 3, seconds: 3 * INTERVIEW_SECONDS }]);
+    expect(paid.data.packs).toEqual([]);
     expect(paid.data.current.tier).toBe("pass30");
     expect((await call("/billing/offers", { env: STRIPE })).data.current).toBeNull();
   });
 
   it("an unset price is simply not offered", async () => {
-    const r = await call("/billing/packs", { env: { ...STRIPE, STRIPE_PRICE_PACK_3: "" } });
-    expect(r.data.packs.map((p: any) => p.id)).toEqual(["pack_1"]);
+    const r = await call("/billing/offers", { env: { ...STRIPE, STRIPE_PRICE_CREDIT_30: "" } });
+    expect(r.data.credit_packs.map((p: any) => p.id)).toEqual(["credit_15", "credit_60"]);
+    expect((await call("/billing/packs", { env: STRIPE })).data.packs).toEqual([]);
   });
 
   it("pass and pack allowances are N interviews x INTERVIEW_SECONDS", () => {
@@ -131,13 +133,15 @@ describe("what is on sale (2026-11-25)", () => {
     expect((await call("/me/usage", { token, env: LAUNCH })).data).toMatchObject({ tier: "pass30", interviews_left: 3 });
   });
 
-  it("the 5-pack is not offered and cannot be bought, but one already paid for is still granted", async () => {
+  it("no pack is offered or sold (credit replaced them, 2026-12-09), but one already paid for is still granted", async () => {
     const { id, token } = await signedInAccount();
     await givePass(id);
     const sent = stubStripe();
-    expect((await call("/billing/packs", { token, env: STRIPE })).data.packs.map((p: any) => p.id)).toEqual(["pack_1", "pack_3"]);
-    const r = await call("/billing/packs/pack_5/checkout", { method: "POST", token, env: STRIPE });
-    expect(r.status).toBe(400);
+    expect((await call("/billing/packs", { token, env: STRIPE })).data.packs).toEqual([]);
+    for (const pack of ["pack_1", "pack_3", "pack_5"]) {
+      const r = await call(`/billing/packs/${pack}/checkout`, { method: "POST", token, env: STRIPE });
+      expect(r.status, pack).toBe(400);
+    }
     expect(sent).toHaveLength(0);
     const before = (await usage(token)).interviews_left;
     await deliver(completed(id, { kind: "credit_pack", pack: "pack_5", seconds: 5 * INTERVIEW_SECONDS }));
@@ -184,40 +188,23 @@ describe("checkout", () => {
     expect(failed.data).toEqual({ error: "could not start checkout" });
   });
 
-  it("packs are refused without an active pass (402 pass_required) and Stripe is never called", async () => {
+  it("a pack checkout is refused (400) with or without a pass, and Stripe is never called", async () => {
     const { id, token } = await signedInAccount();
     const sent = stubStripe();
-    const r = await call("/billing/packs/pack_3/checkout", { method: "POST", token, env: STRIPE });
-    expect(r.status).toBe(402);
-    expect(r.data).toEqual({ error: "extra interviews are sold only while a pass is active", reason: "pass_required" });
-    // an expired pass is no pass
-    await setPass(env.DB, id, "pass30", now() - 10, 900, 5);
-    expect((await call("/billing/packs/pack_3/checkout", { method: "POST", token, env: STRIPE })).status).toBe(402);
-    expect(sent).toHaveLength(0);
+    expect((await call("/billing/packs/pack_3/checkout", { method: "POST", token, env: STRIPE })).status).toBe(400);
+    await setPass(env.DB, id, "pass30", now() + 10 * DAY_SECONDS, 900, 5);
+    expect((await call("/billing/packs/pack_3/checkout", { method: "POST", token, env: STRIPE })).status).toBe(400);
     expect((await call("/billing/packs/pack_9/checkout", { method: "POST", token, env: STRIPE })).status).toBe(400);
-  });
-
-  it("with an active pass a pack checkout sends the pack's price and seconds", async () => {
-    const { id, token } = await signedInAccount();
-    await givePass(id);
-    const sent = stubStripe();
-    const r = await call("/billing/packs/pack_3/checkout", { method: "POST", token,
-      env: { ...STRIPE, TAILOR_APP_URL: "https://sponsorjobs.ai/" } });
-    expect(r.status).toBe(200);
-    expect(sent[0]!.form).toMatchObject({
-      mode: "payment", "line_items[0][price]": "price_pack3", client_reference_id: id,
-      "metadata[kind]": "credit_pack", "metadata[pack]": "pack_3", "metadata[seconds]": String(3 * INTERVIEW_SECONDS),
-      success_url: "https://sponsorjobs.ai/?checkout=success", cancel_url: "https://sponsorjobs.ai/?checkout=cancel",
-    });
+    expect(sent).toHaveLength(0);
   });
 });
 
 describe("checkout needs a signed-in account", () => {
-  it("an anonymous account gets 401 sign_in_required for a pass AND a pack, and Stripe is never called", async () => {
+  it("an anonymous account gets 401 sign_in_required for a pass, a pack AND credit, and Stripe is never called", async () => {
     const { id, token } = await newAccount();
     await givePass(id);                                    // even with an active pass (packs)
     const sent = stubStripe();
-    for (const path of ["/billing/passes/pass30/checkout", "/billing/packs/pack_1/checkout"]) {
+    for (const path of ["/billing/passes/pass30/checkout", "/billing/packs/pack_1/checkout", "/billing/credits/credit_15/checkout"]) {
       const r = await call(path, { method: "POST", token, env: STRIPE });
       expect(r.status, path).toBe(401);
       expect(r.data, path).toEqual({ error: "sign in first", reason: "sign_in_required" });
@@ -225,11 +212,10 @@ describe("checkout needs a signed-in account", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("a pack checkout prefills the buyer's e-mail too", async () => {
+  it("a credit checkout prefills the buyer's e-mail too", async () => {
     const { id, token, email } = await signedInAccount();
-    await givePass(id);
     const sent = stubStripe();
-    expect((await call("/billing/packs/pack_1/checkout", { method: "POST", token, env: STRIPE })).status).toBe(200);
+    expect((await call("/billing/credits/credit_15/checkout", { method: "POST", token, env: STRIPE })).status).toBe(200);
     expect(sent[0]!.form).toMatchObject({ customer_email: email, "metadata[email]": email, client_reference_id: id });
   });
 });

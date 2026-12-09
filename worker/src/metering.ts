@@ -22,6 +22,10 @@ export const DAY_SECONDS = 86_400;
 export const FREE_MODEL = "claude-haiku-4-5";
 export const PASS_MODEL = "claude-sonnet-5-5";
 
+/** The price tiers of the renewing plans. Pro (owner decision 2026-12-09) is never student-priced. */
+export type Tier = "student" | "standard" | "pro";
+export const TIERS: readonly Tier[] = ["student", "standard", "pro"];
+
 export interface Plan {
   name: string;
   avatarSecondsIncluded: number;
@@ -41,7 +45,7 @@ export interface Plan {
   priceLabel: string; // display only; the real price lives in Stripe
   // Plans that renew (2026-11-20): which price tier and how often. Absent on free and on the
   // retired one-time passes.
-  tier?: "student" | "standard";
+  tier?: Tier;
   interval?: "monthly" | "quarterly";
   months?: number; // the renewal interval in calendar months (Stripe interval=month, interval_count)
 }
@@ -84,6 +88,12 @@ export const PLANS: Record<string, Plan> = {
   standard_quarterly: { name: "standard_quarterly", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                         llmTokenCap: 8_000_000, packages: 150, days: 90, priceLabel: "$119", agentFinishes: 60,
                         tier: "standard", interval: "quarterly", months: 3 },
+  // Pro (owner decision 2026-12-09): $119 a month, 5 live interviews of 20 minutes and 100 tailored
+  // resumes a month, the same model as Standard, the apply agent finishes 100, everything else as
+  // Standard. Monthly only. The token safety net scales with the resumes (Standard: 8M for 60).
+  pro_monthly: { name: "pro_monthly", avatarSecondsIncluded: 5 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
+                 llmTokenCap: 13_500_000, packages: 100, days: 30, priceLabel: "$119", agentFinishes: 100,
+                 tier: "pro", interval: "monthly", months: 1 },
 };
 export const DEFAULT_PLAN = "free";
 
@@ -95,7 +105,7 @@ export const PASSES: readonly string[] = Object.values(PLANS).filter((p) => p.da
 /** The retired one-time passes. No longer sold to new app versions; holders keep them until they end. */
 export const ONE_TIME_PASSES: readonly string[] = Object.values(PLANS).filter((p) => p.days > 0 && !p.tier).map((p) => p.name);
 
-/** The renewing plans, in offer order. */
+/** The renewing plans, in offer order (Student, Standard, Pro). */
 export const SUBSCRIPTION_PLANS: readonly string[] = Object.values(PLANS).filter((p) => p.tier).map((p) => p.name);
 
 export type Interval = "monthly" | "quarterly";
@@ -123,8 +133,9 @@ export const soldIntervals = (env: SaleEnv): readonly Interval[] =>
 export const soldPlans = (env: SaleEnv): readonly string[] =>
   SUBSCRIPTION_PLANS.filter((id) => soldIntervals(env).includes(PLANS[id]!.interval!));
 
-/** The renewing plan for a tier and an interval ("student", "monthly" -> "student_monthly"). */
-export const subscriptionPlan = (tier: "student" | "standard", interval: Interval): string => `${tier}_${interval}`;
+/** The renewing plan for a tier and an interval ("student", "monthly" -> "student_monthly"). Pro is
+ * monthly only: "pro_quarterly" names no plan, so it is never on sale and never priced. */
+export const subscriptionPlan = (tier: Tier, interval: Interval): string => `${tier}_${interval}`;
 
 /** A plan's price in whole cents, from its display label ("$119" -> 11900). */
 export const priceCents = (p: Plan): number => Math.round(Number(p.priceLabel.replace(/[^0-9.]/g, "") || 0) * 100);
@@ -138,14 +149,36 @@ export const interviewsIn = (p: Plan): number => Math.floor(p.avatarSecondsInclu
  * price is the Stripe price id configured for each pack. */
 export const PACKS: Record<string, number> = { pack_1: 1, pack_3: 3, pack_5: 5 };
 export const PACK_PRICE_LABEL: Record<string, string> = { pack_1: "$12", pack_3: "$33", pack_5: "$39" };
-/** The packs on sale (2026-11-25): 1 for $12 and 3 for $33. The 5-pack is no longer sold; it stays
- * in PACKS so a 5-pack that was already paid for is still granted by the webhook. */
-export const SOLD_PACKS: readonly string[] = ["pack_1", "pack_3"];
+/** The packs on sale: none since 2026-12-09 (owner decision): credit (CREDIT_PACKS) replaces them.
+ * Every pack stays in PACKS so one already paid for is still granted by the webhook, and seconds
+ * already granted keep working. Before that, 1 for $12 and 3 for $33 (2026-11-25). */
+export const SOLD_PACKS: readonly string[] = [];
 /** What the packs cost before 2026-11-25, so the admin dashboard still names an old charge. */
 export const OLD_PACK_PRICE_LABEL: Record<string, string> = { "$9": "pack_1", "$24": "pack_3" };
 export const packSeconds = (pack: string): number => (PACKS[pack] ?? 0) * INTERVIEW_SECONDS;
 
 export const isPass = (p: Plan): boolean => p.days > 0;
+
+// ---- pay as you go: a dollar credit balance (owner decision 2026-12-09) ----------------------- //
+//
+// Credit pays for AI actions only: a tailored resume (CREDIT_RESUME_CENTS, about $0.45 of AI at
+// 78k to 103k tokens on the Standard model) and a live interview of 20 minutes
+// (CREDIT_INTERVIEW_CENTS, about $7.40 of Tavus). It is spent only when the plan's or the trial's
+// allowance has none left, so a subscriber can buy it as a top-up. A purchase expires CREDIT_DAYS
+// after it was granted (migrations/0023_credit_wallet.sql). Credit never unlocks the full job board,
+// daily alerts, Autofill, the apply agent or scored recorded practice: those stay with a plan or the
+// trial.
+
+export const CREDIT_RESUME_CENTS = 150;
+export const CREDIT_INTERVIEW_CENTS = 1200;
+/** AI tokens one tailored resume paid from credit buys: the run (about 75k), rebuilds after edits,
+ * and chat with Maud about it. Drawn down by any model call no plan or trial covers. */
+export const CREDIT_RESUME_TOKENS = 200_000;
+export const CREDIT_DAYS = 365;
+/** Credit products on sale: id -> cents. Each is sold when its STRIPE_PRICE_CREDIT_* is set. */
+export const CREDIT_PACKS: Record<string, number> = { credit_15: 1500, credit_30: 3000, credit_60: 6000 };
+/** "$15" for 1500. */
+export const centsLabel = (cents: number): string => `$${(cents / 100).toFixed(cents % 100 ? 2 : 0)}`;
 
 export class QuotaExceeded extends Error {
   constructor(message: string, readonly reason: string) {
@@ -202,6 +235,10 @@ export interface AccountState {
   trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
   trialInterviewAt?: number | null; // unix seconds the trial's one live interview started; null = unused
   trialInterviewRetries?: number; // times the trial's interview was given back (short calls)
+  // Pay as you go (migrations/0023_credit_wallet.sql). Absent in an older caller's object = none.
+  creditCents?: number; // the wallet: cents left over the lots that have not expired
+  creditNextExpiry?: number | null; // unix seconds the soonest lot with cents left expires
+  creditTokens?: number; // AI tokens bought with credit (users.credit_tokens)
 }
 
 /** The account's latest trial interview room (avatar_sessions with trial = 1). */
@@ -212,6 +249,7 @@ export const EMPTY_STATE: AccountState = {
   llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0,
   hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
   trialEndedReason: null, trialInterviewAt: null, trialInterviewRetries: 0,
+  creditCents: 0, creditNextExpiry: null, creditTokens: 0,
 };
 
 /** A pass counts only while its end time is in the future; an unknown or retired plan name is
@@ -354,24 +392,61 @@ export function monthResets(nowMs: number): string {
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1)).toISOString().slice(0, 10);
 }
 
-/** The pre-check before a model call. A paid plan: its monthly token safety net. The trial: the
- * trial's token safety net over the whole trial. Both include the estimated size of THIS request,
- * so one oversized prompt cannot overshoot a capped plan on the company key. The preview: no AI
- * (previewRefusal). */
-export function requireLlm(s: AccountState, now: number, estTokens: number): void {
+/** What pays for one model call: the paid plan's monthly allowance, the trial's pool, or the AI
+ * tokens bought with credit (users.credit_tokens). */
+export type LlmFunding = "plan" | "trial" | "credit";
+
+/** The refusal for an account whose credit tokens are used up while its wallet still has cents:
+ * more AI comes with the next tailored resume it starts (which spends credit), not with a chat. */
+export const CREDIT_TOKENS_USED_MESSAGE =
+  "The AI that came with your last tailored resume is used. Start a new tailored resume to use your credit.";
+
+/** The pre-check before a model call, and what will pay for it. A paid plan: its monthly token
+ * safety net. The trial: the trial's token safety net over the whole trial (and, for Maud, the
+ * resumes' reserve: requireTrialChat). Both include the estimated size of THIS request, so one
+ * oversized prompt cannot overshoot a capped plan on the company key. When the plan or the trial
+ * cannot cover the call, the credit tokens do, if there are enough (owner decision 2026-12-09:
+ * a plan whose monthly cap is reached falls back to them before refusing, and an account with
+ * neither a plan nor a running trial may call the model on them alone). `noTrial`: the trial's pool
+ * may not pay (a trial-only purpose such as Maud outside a running trial). Otherwise the refusal:
+ * token_cap, trial_chat_used, credit_tokens_used, or the preview's (previewRefusal). */
+export function requireLlm(s: AccountState, now: number, estTokens: number,
+                           o: { chat?: boolean; noTrial?: boolean } = {}): LlmFunding {
   const est = Math.max(0, estTokens);
+  const credit = (s.creditTokens ?? 0) >= Math.max(1, est);
   if (passActive(s, now)) {
     const cap = planFor(s, now).llmTokenCap;
     if (cap !== null && s.llmTokens + est > cap) {
+      if (credit) return "credit";
       throw new QuotaExceeded("This month's AI limit is reached. It starts again next month.", "token_cap");
     }
-    return;
+    return "plan";
   }
-  if (!trialAiOpen(s, now)) throw previewRefusal(s, now);
-  const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
-  if (cap !== null && (s.trialTokens ?? 0) + est > cap) {
-    throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
+  // A RUNNING trial pays first. Its grace window (the last trial resume finishing) pays only when
+  // there are no credit tokens: a resume paid from credit right after the trial's last one runs on
+  // the credit it bought, on the Standard model, not on the trial's pool.
+  const trialPays = trialActive(s, now) || (!credit && trialAiOpen(s, now));
+  if (!o.noTrial && trialPays) {
+    const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
+    if (cap !== null && (s.trialTokens ?? 0) + est > cap) {
+      if (credit) return "credit";
+      throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
+    }
+    if (o.chat) {
+      try {
+        requireTrialChat(s, now);
+      } catch (e) {
+        if (credit) return "credit";
+        throw e;
+      }
+    }
+    return "trial";
   }
+  if (credit) return "credit";
+  if ((s.creditTokens ?? 0) > 0 || (s.creditCents ?? 0) > 0) {
+    throw new QuotaExceeded(CREDIT_TOKENS_USED_MESSAGE, "credit_tokens_used");
+  }
+  throw previewRefusal(s, now);
 }
 
 // What one tailored resume can use, kept back from Maud during a trial. Measured from the app's
@@ -423,7 +498,15 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     access: accessOf(s, now),
     trial: trialView(s, now),
     preview_size: PREVIEW_SIZE,
+    // Pay as you go (2026-12-09): the wallet and what one action costs.
+    credit: creditView(s),
   };
+}
+
+/** The wallet as the app shows it (/me/usage and /billing/offers `current.credit`). */
+export function creditView(s: AccountState) {
+  return { balance_cents: Math.max(0, s.creditCents ?? 0), next_expiry: s.creditNextExpiry ?? null,
+           resume_cents: CREDIT_RESUME_CENTS, interview_cents: CREDIT_INTERVIEW_CENTS };
 }
 
 /** Calendar-month key for the free monthly counters, in UTC like the Python broker. */

@@ -231,7 +231,7 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
 
   return head +
     kpi("Plan", ({ free: "Free", pass30: "Job Hunt", pass90: "Season", student_monthly: "Student", student_quarterly: "Student",
-                   standard_monthly: "Standard", standard_quarterly: "Standard" } as Record<string, string>)[u.plan] ?? u.plan, { tone: "a" }) +
+                   standard_monthly: "Standard", standard_quarterly: "Standard", pro_monthly: "Pro" } as Record<string, string>)[u.plan] ?? u.plan, { tone: "a" }) +
     kpi(onPass ? "Days Left" : "Trial Resumes", onPass ? num(daysLeftN) : `${num(trialUsed)} / ${num(TRIAL_RESUMES)}`, { tone: "b" }) +
     kpi("Packages Left", onPass ? num(u.pass_packages) : num(trialLeft), { tone: "a" }) +
     kpi("Interviews Left", num(interviewsLeft), { tone: "b" }) +
@@ -267,7 +267,8 @@ export function revenuePage(o: { revenue: Revenue; granted30: number; now: numbe
   const p90 = r.payments.filter((p) => p.created >= now - 90 * 86_400);
   const refunds90 = p90.reduce((a, p) => a + p.refunded, 0) / 100;
   const paid30 = p90.filter((p) => p.created >= now - 30 * 86_400).length;
-  const byProduct = [...SUBSCRIPTION_PLANS, "plan_other", "pass30", "pass90", "pack_1", "pack_3", "pack_5", "other"].map((k) => ({
+  const byProduct = [...SUBSCRIPTION_PLANS, "plan_other", "credit_15", "credit_30", "credit_60", "pass30", "pass90", "pack_1", "pack_3",
+                     "pack_5", "other"].map((k) => ({
     label: productLabel(k), value: p90.filter((p) => p.product === k).length,
   })).filter((x) => x.value > 0);
   const buyers = new Map<string, number>();

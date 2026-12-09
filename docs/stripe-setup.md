@@ -1,20 +1,26 @@
 # Turning on payments (Stripe)
 
-The broker at `https://api.sponsorjobs.ai` sells the plans that renew automatically and the extra
-interview packs. It stays switched off ("billing is not configured") until it has a few Stripe
+The broker at `https://api.sponsorjobs.ai` sells the plans that renew automatically and credit
+(pay as you go). It stays switched off ("billing is not configured") until it has a few Stripe
 keys. This page walks you through it, one click at a time.
 
-What is on sale (decided 2026-11-25). The script creates exactly these four prices:
+What is on sale (decided 2026-11-25; Pro and credit 2026-12-09). The script creates exactly these
+six prices:
 
 | What | Price | Renews | Price id goes into |
 | --- | --- | --- | --- |
 | Student plan, monthly | $29 | every month | `STRIPE_PRICE_STUDENT_MONTHLY` |
 | Standard plan, monthly | $49 | every month | `STRIPE_PRICE_STANDARD_MONTHLY` |
-| 1 extra live interview | $12 | one-time | `STRIPE_PRICE_PACK_1` |
-| 3 extra live interviews | $33 | one-time | `STRIPE_PRICE_PACK_3` |
+| Pro plan, monthly | $119 | every month | `STRIPE_PRICE_PRO_MONTHLY` |
+| SponsorJobs credit, $15 | $15 | one-time | `STRIPE_PRICE_CREDIT_15` |
+| SponsorJobs credit, $30 | $30 | one-time | `STRIPE_PRICE_CREDIT_30` |
+| SponsorJobs credit, $60 | $60 | one-time | `STRIPE_PRICE_CREDIT_60` |
 
-Each plan includes 3 live interviews of 20 minutes a period. Student includes 40 tailored
-applications a month, Standard 60.
+Student and Standard include 3 live interviews of 20 minutes a period; Student 40 tailored
+applications a month, Standard 60. Pro includes 5 live interviews and 100 tailored applications.
+Credit pays for a tailored resume ($1.50) or a live interview ($12) when the plan's allowance is
+used (or without a plan), and is usable for 12 months after purchase. It replaced the extra
+interview packs, which are no longer sold (packs already bought keep working).
 
 Not sold any more: the every-3-months plans ($69 and $119), the 5-pack and the old one-time
 passes. The script no longer creates them. Prices an earlier run made stay in Stripe, and their
@@ -22,9 +28,9 @@ Worker secrets stay where they are, so a subscription already on one keeps renew
 every-3-months plans again: run `python3 scripts/stripe_setup.py --sell-quarterly`, set
 `SELL_QUARTERLY` to `"1"` in `worker/wrangler.jsonc`, and deploy the Worker.
 
-The pack prices changed (they were $9 and $24). Re-running the script makes the new $12 and $33
-prices and points the Worker at them. Until it is re-run, the app would show $12 and $33 while
-Stripe still charges the old amounts, so run it before the Worker with this change is deployed.
+Pro and credit are new (2026-12-09). Re-running the script makes their prices and stores their
+Worker secrets; until it is re-run, Pro and credit are simply not offered. The old pack prices stay
+in Stripe and their secrets on the Worker, unused.
 
 Plans renew until the person cancels. The student price is for students and graduates up to 24
 months after graduating, checked once with a code sent to a school email (free, built into the

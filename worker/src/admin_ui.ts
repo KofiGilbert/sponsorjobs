@@ -68,7 +68,8 @@ export function when(s: number | null | undefined, now: number): string {
 export const PASS_LABEL: Record<string, string> = {
   free: "Free", pass30: "Job Hunt Pass", pass90: "Season Pass",
   student_monthly: "Student, monthly", student_quarterly: "Student, 3 months",
-  standard_monthly: "Standard, monthly", standard_quarterly: "Standard, 3 months", plan_other: "Plan, other amount",
+  standard_monthly: "Standard, monthly", standard_quarterly: "Standard, 3 months", pro_monthly: "Pro, monthly",
+  plan_other: "Plan, other amount", credit_15: "Credit, $15", credit_30: "Credit, $30", credit_60: "Credit, $60",
 };
 
 // ---- icons -------------------------------------------------------------------------------------- //
