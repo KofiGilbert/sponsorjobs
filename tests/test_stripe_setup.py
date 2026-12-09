@@ -11,15 +11,24 @@ spec.loader.exec_module(S)
 
 
 def test_prices_match_the_decided_plans_and_say_twenty_minutes():
-    # Only what is sold (2026-11-25): two monthly plans, a 1-pack and a 3-pack.
+    # Only what is sold (2026-11-25; Pro and credit 2026-12-09): three monthly plans and three
+    # credit amounts. Credit replaced the extra-interview packs.
     p = {x["env"]: x for x in S.products()}
     assert {k: v["amount"] for k, v in p.items()} == {
-        "STRIPE_PRICE_STUDENT_MONTHLY": 2900, "STRIPE_PRICE_STANDARD_MONTHLY": 4900,
-        "STRIPE_PRICE_PACK_1": 1200, "STRIPE_PRICE_PACK_3": 3300}
+        "STRIPE_PRICE_STUDENT_MONTHLY": 2900, "STRIPE_PRICE_STANDARD_MONTHLY": 4900, "STRIPE_PRICE_PRO_MONTHLY": 11900,
+        "STRIPE_PRICE_CREDIT_15": 1500, "STRIPE_PRICE_CREDIT_30": 3000, "STRIPE_PRICE_CREDIT_60": 6000}
     assert {k: (v.get("recurring") or {}).get("interval_count") for k, v in p.items()} == {
-        "STRIPE_PRICE_STUDENT_MONTHLY": 1, "STRIPE_PRICE_STANDARD_MONTHLY": 1,
-        "STRIPE_PRICE_PACK_1": None, "STRIPE_PRICE_PACK_3": None}
-    assert not any("QUARTERLY" in k or "PACK_5" in k for k in p)
+        "STRIPE_PRICE_STUDENT_MONTHLY": 1, "STRIPE_PRICE_STANDARD_MONTHLY": 1, "STRIPE_PRICE_PRO_MONTHLY": 1,
+        "STRIPE_PRICE_CREDIT_15": None, "STRIPE_PRICE_CREDIT_30": None, "STRIPE_PRICE_CREDIT_60": None}
+    assert not any("QUARTERLY" in k or "PACK" in k for k in p)
+    assert p["STRIPE_PRICE_PRO_MONTHLY"]["name"] == "Pro plan, monthly"
+    assert "5 live interviews and 100 tailored packages" in p["STRIPE_PRICE_PRO_MONTHLY"]["desc"]
+    assert "40 tailored packages" in p["STRIPE_PRICE_STUDENT_MONTHLY"]["desc"]
+    # Credit is usable for 12 months: nothing may say it never expires.
+    for k in ("STRIPE_PRICE_CREDIT_15", "STRIPE_PRICE_CREDIT_30", "STRIPE_PRICE_CREDIT_60"):
+        assert p[k]["desc"] == "Credit for tailored resumes and live interviews. Use within 12 months."
+    assert p["STRIPE_PRICE_CREDIT_15"]["name"] == "SponsorJobs credit, $15"
+    assert all("never expire" not in v["desc"].lower() for v in p.values())
     # The every-3-months plans are behind one flag, unchanged.
     q = {x["env"]: x for x in S.products(sell_quarterly=True)}
     assert q["STRIPE_PRICE_STUDENT_QUARTERLY"]["amount"] == 6900
@@ -112,9 +121,10 @@ def test_test_key_is_stored_as_the_test_key_and_limited_to_testers(monkeypatch):
     assert secrets["STRIPE_TEST_SECRET_KEY"] == "sk_test_abc" and "STRIPE_SECRET_KEY" not in secrets
     assert secrets["STRIPE_TEST_ACCOUNTS"] == "acct_1" and secrets["STRIPE_WEBHOOK_SECRET"].startswith("whsec_")
     assert all(k in secrets for k in ("STRIPE_PRICE_STUDENT_MONTHLY", "STRIPE_PRICE_STANDARD_MONTHLY",
-                                      "STRIPE_PRICE_PACK_1", "STRIPE_PRICE_PACK_3", "STRIPE_PORTAL_CONFIG"))
+                                      "STRIPE_PRICE_PRO_MONTHLY", "STRIPE_PRICE_CREDIT_15", "STRIPE_PRICE_CREDIT_30",
+                                      "STRIPE_PRICE_CREDIT_60", "STRIPE_PORTAL_CONFIG"))
     # Nothing that is not sold is created or stored.
-    assert not any("QUARTERLY" in k or "PACK_5" in k for k in secrets)
+    assert not any("QUARTERLY" in k or "PACK" in k for k in secrets)
     assert not any(k.startswith("STRIPE_PRICE_PASS") for k in secrets)
     assert ("DELETE", "/webhook_endpoints/we_old") in fake.calls      # its secret can't be read again
 
@@ -130,7 +140,7 @@ def test_the_webhook_listens_for_every_event_the_worker_acts_on(monkeypatch):
 def test_a_second_run_reuses_every_price_and_the_portal(monkeypatch):
     fake, first = _run(monkeypatch, "sk_test_abc", ["--testers", "acct_1"])
     prices, products, portals = len(fake.prices), len(fake.products), len(fake.portals)
-    assert prices == 4 and products == 4 and portals == 1          # 2 monthly plans + 2 packs
+    assert prices == 6 and products == 6 and portals == 1          # 3 monthly plans + 3 credit amounts
     fake, second = _run(monkeypatch, "sk_test_abc", ["--testers", "acct_1"], fake)
     assert (len(fake.prices), len(fake.products), len(fake.portals)) == (prices, products, portals)
 
