@@ -13418,6 +13418,17 @@
     upgModal.querySelector(".upg-card")?.setAttribute("aria-labelledby", stepOn ? "upgStuH" : "upgH");
     wireBuy();
     paintMine();
+    alignBuy();
+  }
+  // Like Claude's plan page: every card's button area is as tall as the tallest one, so the
+  // feature lists start on the same line even when only one card has "Renews Dec 29" under its
+  // button or a card has no button at all.
+  function alignBuy() {
+    const boxes = [...upgModal.querySelectorAll("[data-buy]")];
+    boxes.forEach(b => { b.style.minHeight = ""; });
+    if (upgModal.hidden) return;
+    const h = Math.max(0, ...boxes.map(b => b.getBoundingClientRect().height));
+    boxes.forEach(b => { b.style.minHeight = h ? `${h}px` : ""; });
   }
   // A retired one-time pass shows its own line (#upgCurrent) until it ends. A plan shows nothing
   // here: its card carries "Manage plan" and "Renews <date>".

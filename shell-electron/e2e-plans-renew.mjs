@@ -508,12 +508,15 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
                  outlined: bs.backgroundColor === "rgba(0, 0, 0, 0)" && parseFloat(bs.borderTopWidth) > 0,   // 1px, scaled by the zoom
                  stdBuy: std.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), bg: bs.backgroundColor, bw: bs.borderTopWidth, stuBuy: stu.querySelector("[data-buy]").innerText.trim(),
                  boxAbove: !!m.querySelector("#upgMine, #upgCancel, #upgCard"),
+                 featTops: [stu, std].map(c => Math.round(c.querySelector("[data-feats]").getBoundingClientRect().top)),
                  words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
       });
       check("paid: an outlined Manage plan and Renews <date> under it; no badge, green border, info box or counts",
         (pd.badge === "none" || pd.badge === "normal") && pd.sameBorder && pd.outlined && /^Manage plan\nRenews [A-Z][a-z]{2} \d{1,2}$/.test(pd.stdBuy)
           && pd.stuBuy === "" && !pd.boxAbove && !/packages left|interviews left/.test(pd.stdBuy),
         JSON.stringify(pd));
+      check("paid: both feature lists start on the same line (Claude's page keeps them level)",
+        pd.featTops[0] === pd.featTops[1], JSON.stringify(pd.featTops));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`7-plans-paid-${t}`); }
     }
   });

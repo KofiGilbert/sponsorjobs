@@ -6292,6 +6292,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-price-amt { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
 #upgModal .upg-price-unit { font-size: 14px; font-weight: 400; color: var(--muted); }
 #upgModal .upg-buy { margin-top: 22px; gap: 10px; }
+#upgModal .upg-buy:empty { display: flex; }
 #upgModal .upg-cta { height: 40px; border-radius: 10px; font-size: 14px; }
 #upgModal .upg-sub-line { font-size: 12px; text-align: center; color: var(--faint); }
 #upgModal .upg-stu input { height: 40px; border-radius: 10px; font-size: 14px; padding: 0 12px; }
