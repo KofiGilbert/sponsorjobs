@@ -107,7 +107,47 @@ def _engine_env(data: Path, env=None) -> None:
     env.setdefault("RESUME_AGENT_CRED_FILE", str(data / "credentials.env"))
 
 
+def _pin_ca_bundle(env=None) -> None:
+    """Point Python's own HTTPS (urllib, ssl) at the bundled certifi CA list. A frozen engine has
+    no CA store of its own on macOS: every urllib HTTPS call failed with CERTIFICATE_VERIFY_FAILED
+    (2026-12-09: the job list, preview and search never downloaded in rc19, while `requests`,
+    which carries certifi, worked). Respects a person's own SSL_CERT_FILE."""
+    env = os.environ if env is None else env
+    if env.get("SSL_CERT_FILE"):
+        return
+    try:
+        import certifi
+        path = certifi.where()
+    except Exception:                              # noqa: BLE001 - leave the default
+        return
+    if path and os.path.exists(path):
+        env["SSL_CERT_FILE"] = path
+
+
+def _https_selftest() -> int:
+    """`SponsorJobs --selftest-https`: the release build runs the FROZEN engine with this and fails
+    when Python's own HTTPS cannot verify a certificate (the rc19 job list bug). 0 = verified."""
+    import ssl
+    import urllib.error
+    import urllib.request
+    try:
+        urllib.request.urlopen("https://api.sponsorjobs.ai/health", timeout=20).close()
+    except urllib.error.HTTPError:
+        return 0                                   # an HTTP answer means TLS verified
+    except ssl.SSLError as exc:
+        print(f"selftest-https: certificate check failed: {exc}", flush=True)
+        return 1
+    except urllib.error.URLError as exc:
+        print(f"selftest-https: {exc.reason}", flush=True)
+        return 1 if isinstance(exc.reason, ssl.SSLError) else 2
+    print("selftest-https: ok", flush=True)
+    return 0
+
+
 def main() -> None:
+    _pin_ca_bundle()
+    if "--selftest-https" in sys.argv[1:]:
+        sys.exit(_https_selftest())
     bundle = _bundle_dir()
     data = _user_data_dir()
     # Run from the bundle so every relative `config/...` read resolves, and point the app's

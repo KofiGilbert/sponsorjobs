@@ -85,6 +85,14 @@ jobs:
           test -d dist/SponsorJobs
           test -f packaging/seed/sponsors.db
 
+      # The frozen engine must verify HTTPS with its own Python (urllib): rc19 shipped without a
+      # CA store on macOS and the job list never downloaded. Exit 1 = a certificate failure.
+      - name: Check the engine can open a secure address
+        shell: bash
+        run: |
+          exe=dist/SponsorJobs/SponsorJobs; [ -f "$exe.exe" ] && exe="$exe.exe"
+          "$exe" --selftest-https
+
       # The installer carries its own LaTeX, so nobody installs MacTeX or MiKTeX: a pinned
       # TinyTeX (TeX Live's own pdflatex, only the packages the templates use; see
       # packaging/README.md). It goes in dist/SponsorJobs/tinytex, next to the engine

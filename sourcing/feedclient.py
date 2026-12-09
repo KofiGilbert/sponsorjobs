@@ -359,6 +359,11 @@ class StaticFeed:
         with no base URL: an unconfigured feed has nothing to download."""
         if not self.base_url:
             return False
+        if self._preview_only:
+            # The broker refuses the whole list to a preview account (403 preview_only), so a
+            # download would only fail and mark the feed as failing. The 10-job preview has its
+            # own small file (preview_rows). set_preview(False) clears this when a trial starts.
+            return False
         now = self._clock() if now is None else now
         if now < float(self._state.get("last_fail") or 0) + self.retry_after():
             return False
@@ -918,8 +923,17 @@ class StaticFeed:
                 except Exception as exc:                  # noqa: BLE001 - this part is retried
                     last = exc
                     report(i)
-                    if isinstance(exc, FeedUnavailable):
-                        raise                             # no account: another try won't fix it
+                    if isinstance(exc, (FeedUnavailable, FeedPreviewOnly)):
+                        raise                             # no account / preview: retrying won't fix it
+                    if isinstance(exc, urllib.error.HTTPError) and exc.code == 403:
+                        try:
+                            body = exc.read()
+                        except Exception:                 # noqa: BLE001 - no body to read
+                            body = b""
+                        if is_preview_refusal(body):
+                            self._mark_preview()
+                            raise FeedPreviewOnly("this account sees the job preview (HTTP 403 "
+                                                  "preview_only)") from exc
                     if isinstance(exc, urllib.error.HTTPError) and exc.code < 500:
                         # A 404 means the manifest moved on (a new build replaced these parts):
                         # stop this attempt, so the next one re-reads the manifest.
