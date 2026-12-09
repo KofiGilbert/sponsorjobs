@@ -13587,13 +13587,13 @@
     const { sub, pays } = ctx;
     const price = planPrice("student_monthly");
     const act = (attr, label) => ` <button class="upg-link upg-strip-act" type="button" ${attr}>${esc(label)}</button>`;
-    // Few words (the owner, 2026-12-09): once the student price is confirmed or paid, the Standard
-    // card already says it ($29 with a Student price tag), so the line goes. Only a Standard plan
-    // still at the full price keeps one thing here: the switch.
-    if (sub && String(sub.plan).startsWith("student_")) return "";
+    // Few words (the owner, 2026-12-09): the Standard card shows $29 with no tag, and this one short
+    // line says why. A Standard plan still at the full price also gets the switch.
+    if (sub && String(sub.plan).startsWith("student_")) return esc(T("upg.stripOn", "You pay the student price."));
     if (pays === "student") {
       const onStd = sub && sub.renews && planTier(sub.plan) === "standard";
-      return onStd ? act(`data-switch="student"`, T("upg.stripSwitch", "Switch to the student price")).trim() : "";
+      return esc(T("upg.stripVerified", "Student price confirmed.")) +
+        (onStd ? act(`data-switch="student"`, T("upg.stripSwitch", "Switch to the student price")) : "");
     }
     const line = esc(T("upg.stripOffer", "Students get Standard for {price} a month.").replace("{price}", price));
     const canAct = !sub || (sub.renews && planTier(sub.plan) === "standard");
@@ -13631,8 +13631,7 @@
       card.querySelector("[data-price]").textContent = tier === "credit" ? fmtMoney(ci.resume, "usd") : planPrice(stuPrice ? "student_monthly" : id);
       card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.slashResume", "/ resume") : unitText(UPG_INTERVAL);
       const priceRow = card.querySelector(".upg-plan-price");
-      priceRow.querySelector(".upg-price-tag")?.remove();
-      if (stuPrice) priceRow.insertAdjacentHTML("beforeend", `<span class="upg-price-tag">${esc(T("upg.studentPrice", "Student price"))}</span>`);
+      priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
         T("upg.featJobs", "Every sponsor job, with daily alerts"),
         (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))

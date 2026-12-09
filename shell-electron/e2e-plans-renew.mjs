@@ -805,12 +805,12 @@ if (want(1)) await withApp("v2-ended", async (ctx) => {
   await win.waitForFunction(() => !!document.querySelector("#upgModal [data-stu-code]"), null, { timeout: 10000 }).catch(() => {});
   await win.fill('#upgModal [data-stu-code]', "123456");
   await win.evaluate(() => document.querySelector('#upgModal [data-stu-confirm]').click());
-  await win.waitForFunction(() => /Student price/.test(document.querySelector('#upgModal .upg-plan[data-tier="standard"] .upg-price-tag')?.innerText || ""), null, { timeout: 10000 }).catch(() => {});
+  await win.waitForFunction(() => /Student price confirmed/.test(document.querySelector("#upgStuStrip")?.innerText || ""), null, { timeout: 10000 }).catch(() => {});
   await sleep(600);
   await win.evaluate(() => document.querySelector("#upgModal .upg-buy-err")?.remove());
   const sv = { std: await win.evaluate(cardText, "standard"), strip: await win.evaluate(stripText), stripHidden: await win.evaluate(() => document.querySelector("#upgStuStrip").hidden), subs: B.subBodies.length };
-  check("v2: verified: Standard shows $29 with Student price, no line under the cards (the card says it), checkout starts on its own",
-    /^\$29 \/ month Student price$/.test(sv.std.price) && sv.stripHidden === true && sv.subs === 2 && !B.subBodies[1].tier,
+  check("v2: verified: Standard shows $29 with no tag, the line says Student price confirmed., checkout starts on its own",
+    /^\$29 \/ month$/.test(sv.std.price) && sv.strip === "Student price confirmed." && sv.subs === 2 && !B.subBodies[1].tier,
     JSON.stringify(sv));
   const r3 = await shotsAt(ctx, "v2-3-plans-student-price");
   check("v2: the student price keeps the cards level and fitting", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));

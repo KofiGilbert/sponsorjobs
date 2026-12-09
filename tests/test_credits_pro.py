@@ -319,8 +319,8 @@ def test_the_credit_card_says_what_it_costs_and_what_needs_a_plan():
 
 NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "upg.buyCredit", "upg.balance",
             "upg.cFeatResume", "upg.cFeatLive", "upg.cFeatYear", "upg.cFeatNot", "upg.proLead",
-            "upg.featLiveN", "upg.stripSwitch", "upg.stripOffer",
-            "upg.slashResume", "upg.studentPrice", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
+            "upg.featLiveN", "upg.stripOn", "upg.stripVerified", "upg.stripSwitch", "upg.stripOffer",
+            "upg.slashResume", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
             "upg.finishCredit", "upg.creditName", "upg.proName", "upg.creditTokensUsed",
             "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveP", "topup.resumeP",
             "topup.balance", "topup.trialLiveH",
