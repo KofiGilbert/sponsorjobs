@@ -1145,3 +1145,18 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   neutral up-arrow circle. The Home header shows ONE button: "Upgrade" (filled, plain word, in
   New Resume's place) without a paid plan, "+ New Resume" on one. A new resume still starts
   from Home's paste box and the Resumes page's templates.
+- **2026-12-09, third pass: plans, renew wording, school email only.** Words follow the account
+  state like real subscription apps; only someone with NO account hears "Sign up". A trial that
+  ended (or none allowed here) says "Upgrade" ("Upgrade to apply" on a job). A cancelled plan
+  (`paid_before`) says "Renew" everywhere: header "Renew", menu line "Subscription cancelled",
+  menu item "Renew plan" (a neutral circular arrow), "Renew to apply", "Renew plan" on the Jobs
+  count line, "Renew to ..." lock headings, and its own once-only dialog "Your subscription was
+  cancelled / Renew to keep using SponsorJobs. / Renew". "Plan ended" is gone. The plans panel
+  never says a plan is not on sale: each card shows its terms, consent and Subscribe, and a
+  checkout that cannot start says so in ONE line under the button after the click ("Checkout
+  isn't available right now. Try again in a little while."). The student check is the school
+  email only (no graduation month); the price holds 12 months, then "Confirm your school email
+  again to keep the student price." with the email form shown. NO stars or sparkles anywhere:
+  the Standard card wears a briefcase like the Student cap, Save / Saved a bookmark, a default
+  saved search a pin. The state-by-place words live in trial_core.js (who, applyLabel,
+  headerLabel, menuItem, sideLink, cancelledNotice).

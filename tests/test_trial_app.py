@@ -380,12 +380,13 @@ def test_board_total_and_preview_rows_come_from_the_broker(tmp_path):
 # --------------------------------------------------------------------------- the page itself
 def test_the_preview_page_pieces_are_wired():
     # count line + side link, one "Get all N jobs" instead of the pager, the locked saved searches,
-    # "Sign up to apply" as the main button (detail AND sticky header), no View posting
+    # the main button by state, "Sign up to apply" only without an account (detail AND sticky
+    # header), no View posting
     assert "SJTrial.countLine(LAST_JOBS.length, FEED_ALLTOTAL, T)" in APP_JS
     assert "SJTrial.sideLink(st, T)" in APP_JS
     assert re.search(r"function pagerHtml\(\) \{\s+if \(FEED_PREVIEW", APP_JS)
     assert "pv-getall" in APP_JS and "fp-nav" in APP_JS
-    assert re.search(r"function fdMainBtn\(j, small\) \{[^}]*if \(FEED_PREVIEW\) return [^\n]*preview\.signUpApply", APP_JS)
+    assert re.search(r"function fdMainBtn\(j, small\) \{[^}]*if \(FEED_PREVIEW\) return [^\n]*SJTrial\.applyLabel\(previewAcct\(\), T\)", APP_JS)
     assert '${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting' in APP_JS
     assert 'id="stratLocked"' in INDEX and "Daily alerts for new sponsor jobs come with a plan" in INDEX
     assert 'T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan")' in APP_JS

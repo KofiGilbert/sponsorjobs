@@ -14545,6 +14545,9 @@ def billing_offers():
                     "current": data.get("current"), "reachable": True})
 
 
+_CHECKOUT_UNAVAILABLE = "Checkout isn't available right now. Try again in a little while."
+
+
 @app.post("/api/billing/subscribe")
 @_guard
 def billing_subscribe():
@@ -14565,15 +14568,17 @@ def billing_subscribe():
     reason = (data or {}).get("reason")
     if st == 0:
         return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+    # No price set up on the broker (billing off, or this plan has no price): one short line the
+    # plans panel shows under the button after the click, never up front (2026-12-09).
     if st == 503:
-        return jsonify({"error": "Billing isn't switched on yet."}), 503
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": "not_configured"}), 503
     if st == 401 and reason == "sign_in_required":
         return jsonify({"error": "Sign in to get a plan.", "reason": "sign_in_required"}), 401
     if st == 409:
         return jsonify({"error": "You already have a plan. Cancel it or let it end first.",
                         "reason": "already_subscribed"}), 409
     if st == 400:
-        return jsonify({"error": "That plan isn't on sale.", "reason": reason}), 400
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": reason or "not_on_sale"}), 400
     if st != 200 or not data or not data.get("url"):
         return jsonify({"error": (data or {}).get("error") or "Couldn't start checkout."}), 502
     _PACKS_CACHE.update(at=0.0, packs=None)
@@ -14654,15 +14659,16 @@ def account_student():
 @app.post("/api/account/student/start")
 @_guard
 def account_student_start():
-    """Send a 6-digit code to a school email: {email, grad_month: "YYYY-MM"}."""
+    """Send a 6-digit code to a school email: {email}. The school email only (2026-12-09); the
+    student price then holds 12 months after the check. This month (UTC) still goes to the broker as
+    grad_month: a broker from before 2026-12-09 required one (and accepts this month); the current
+    broker ignores it. Any grad_month the page sends is ignored."""
     b = request.json or {}
     email = str(b.get("email") or "").strip()[:254]
-    grad = str(b.get("grad_month") or "").strip()
     if not email:
         return jsonify({"error": _STUDENT_ERRORS["not_school"], "error_code": "not_school"}), 400
-    if not re.fullmatch(r"\d{4}-\d{2}", grad):
-        return jsonify({"error": _STUDENT_ERRORS["bad_month"], "error_code": "bad_month"}), 400
-    return _student_reply(*_broker_post("/account/student/start", {"email": email, "grad_month": grad}))
+    this_month = time.strftime("%Y-%m", time.gmtime())
+    return _student_reply(*_broker_post("/account/student/start", {"email": email, "grad_month": this_month}))
 
 
 @app.post("/api/account/student/verify")

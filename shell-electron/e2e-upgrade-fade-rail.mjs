@@ -4,8 +4,8 @@
  *
  *   UF_PORT=57131 UF_BROKER=57132 UF_CDP=9251 SHOTS=1 SHOT_DIR=/tmp/shots node e2e-upgrade-fade-rail.mjs
  *
- *   1. an account that never could have a trial here (paid_before): "Upgrade" (just the word) left
- *      of New Resume, the same height and top, a ghost (not the accent)
+ *   1. an account that had a plan (paid_before, "Subscription cancelled" since 2026-12-09): "Renew"
+ *      (just the word) in New Resume's place, the same height and top
  *   2. Home's roles fade at the bottom mid-scroll and stop fading at the end
  *   3. Jobs: the page and the list fade while there is more; at the very end nothing fades the
  *      last card; the list's fade sits above its sticky pager
@@ -13,8 +13,8 @@
  *      name), updated the moment My profile saves it. A long name fades at its right edge and
  *      scrolls once on hover or focus (not under reduced motion). The tooltip is the full name.
  *   5. the menu's account card: the picture (the photo, else the person icon, as in the sidebar), the email (13px, ink), the plan (12px, muted) per
- *      state ("Free trial", "Trial ended", "Plan ended", "Standard plan", none before any trial);
- *      items: Upgrade plan (up arrow) or Manage plan (card), My profile, Settings, Language, Help,
+ *      state ("Free trial", "Trial ended", "Subscription cancelled", "Standard plan", none before any trial);
+ *      items: Upgrade plan (up arrow), Renew plan (circular arrow) or Manage plan (card), My profile, Settings, Language, Help,
  *      Sign out (Lock app only with a passcode)
  *   6. the right rail has the left sidebar's background in light and dark
  *   7. at 76% zoom (2490x1556 CSS px) the header buttons still sit side by side
@@ -352,12 +352,15 @@ const both = async (theme, shot, name, w, h) => {
 
 B.mode = "paid_before";
 await withApp("ufr", async ({ app, win, shot, crop, theme, view, reload }) => {
+  // a cancelled plan's once-only dialog comes up first (2026-12-09): Not now
+  await win.waitForFunction(() => !document.querySelector("#planPrompt")?.hidden, null, { timeout: 20000 }).catch(() => {});
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click());
   await goHome(win);
   await win.waitForFunction(() => document.querySelectorAll("#homeToday .today-card").length > 0, null, { timeout: 30000 }).catch(() => {});
   await sleep(800);
   // 1. the header
   let h = await header(win);
-  check("plan ended: ONE button, Upgrade, filled, the plain word, in New Resume's place", h.count === 1 && h.up && h.text === "Upgrade"
+  check("cancelled: ONE button, Renew, filled, the plain word, in New Resume's place", h.count === 1 && h.up && h.text === "Renew"
     && h.icons === 0 && h.filled && h.sameSpot && h.oneLine, JSON.stringify(h));
   let av = await avas(win);
   check("no name, no photo: the person icon in both avatars", JSON.stringify(av) === JSON.stringify(["icon", "icon"]), JSON.stringify(av));
@@ -379,14 +382,14 @@ await withApp("ufr", async ({ app, win, shot, crop, theme, view, reload }) => {
   f = await fadeOf(win, ".home-roles-scroll");
   check("Home at the end: no bottom fade", !f.more && f.atEnd, JSON.stringify(f));
   await scrollTo(win, ".home-roles-scroll", 0);
-  // 5. the menu's card: the email, then "Plan ended"
+  // 5. the menu's card: the email, then "Subscription cancelled"
   await win.click("#acctBtn"); await sleep(500);
   let m = await menu(win);
-  check("had a plan: the card is the picture, the email (13px ink) and Plan ended (12px muted)", cardOk(m, "Plan ended"), JSON.stringify(m));
-  check("free: six items in three groups, Upgrade plan first and alone, no photo, no Lock app without a passcode",
-    m.open && JSON.stringify(m.items) === JSON.stringify(["Upgrade plan", "My profile", "Settings", "Language", "Help", "Sign out"]) && m.seps === 2 && !m.lock && !m.photoItem, JSON.stringify(m));
-  check("Upgrade plan has the neutral up arrow; never No plan or Free plan", JSON.stringify(m.icon) === JSON.stringify(["ic-up"]) && !m.noPlan, JSON.stringify(m.icon));
-  await theme("light"); await sleep(300); await shot("4c-menu-plan-ended-light");
+  check("had a plan: the card is the picture, the email (13px ink) and Subscription cancelled (12px muted)", cardOk(m, "Subscription cancelled"), JSON.stringify(m));
+  check("cancelled: six items in three groups, Renew plan first and alone, no photo, no Lock app without a passcode",
+    m.open && JSON.stringify(m.items) === JSON.stringify(["Renew plan", "My profile", "Settings", "Language", "Help", "Sign out"]) && m.seps === 2 && !m.lock && !m.photoItem, JSON.stringify(m));
+  check("Renew plan has the neutral circular arrow; never No plan or Free plan", JSON.stringify(m.icon) === JSON.stringify(["ic-renew"]) && !m.noPlan, JSON.stringify(m.icon));
+  await theme("light"); await sleep(300); await shot("4c-menu-cancelled-light");
   await closeMenu(win);
 
   // 4. the first name: saved on My profile, it shows at once (no reload)

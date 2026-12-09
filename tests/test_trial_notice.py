@@ -81,10 +81,15 @@ def test_only_a_trial_that_ran_out_gets_the_notice():
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_never_eligible_accounts_hear_choose_a_plan():
-    for st in (PAID_BEFORE, EMAIL_HAD, DEVICE_HAD):
+    for st in (EMAIL_HAD, DEVICE_HAD):
         assert _node(f"S.neverEligible({st})") is True, st
         assert _node(f"S.sideLink({st})") == {"text": "", "link": "Choose a plan", "go": "plans"}
         assert _node(f"S.sideStatus({st}, {NOW})") == {"top": "", "link": "Choose a plan", "go": "plans"}
+    # a cancelled plan is never told its trial ended either, and says renew (2026-12-09)
+    assert _node(f"S.neverEligible({PAID_BEFORE})") is True
+    assert _node(f"S.sideLink({PAID_BEFORE})") == {"text": "", "link": "Renew plan", "go": "plans"}
+    assert _node(f"S.sideStatus({PAID_BEFORE}, {NOW})") == {"top": "Subscription cancelled", "link": "Renew plan",
+                                                            "go": "plans"}
     for st in (ENDED_TIME, ENDED_RESUMES, NONE, PAID):
         assert _node(f"S.neverEligible({st})") is False, st
 
@@ -105,15 +110,17 @@ def test_sidebar_status_words():
 # --------------------------------------------------------------------------- the page
 def test_the_notice_is_the_plan_prompt_once_per_account():
     body = _fn("maybeTrialNotice", 700)
-    assert "SJTrial.endedNotice(SJ_ACCT)" in body and "trialNoticeSeen()" in body
-    assert 'window.__planPrompt?.("trial_notice")' in body
+    assert "SJTrial.endedNotice(SJ_ACCT)" in body and "trialNoticeSeen(which)" in body
+    assert 'window.__planPrompt?.(which === "cancelled" ? "cancelled_notice" : "trial_notice")' in body
     # never over another dialog, the sign-in screen or the interview stage
     assert '".down, #signinScreen, #upgModal"' in body and ".r1-stage" in body
     # remembered per account, set when it closes by ANY way (Not now, See plans, x, Esc, outside:
     # each of them runs closePlanPrompt)
-    assert '"sj.trialNoticeSeen." + String(ACCT_EMAIL || "anon").toLowerCase()' in APP_JS
+    assert ('(which === "cancelled" ? "sj.cancelNoticeSeen." : "sj.trialNoticeSeen.")\n'
+            '    + String(ACCT_EMAIL || "anon").toLowerCase()') in APP_JS
     close = _fn("closePlanPrompt", 300)
     assert 'b.dataset.kind === "trial_notice"' in close and "markTrialNoticeSeen()" in close
+    assert 'b.dataset.kind === "cancelled_notice"' in close and 'markTrialNoticeSeen("cancelled")' in close
     assert '$("#planPromptGo")?.addEventListener("click", () => { closePlanPrompt();' in APP_JS
     for wire in ('$("#planPromptLater")?.addEventListener("click", closePlanPrompt)',
                  '$("#planPromptClose")?.addEventListener("click", closePlanPrompt)',

@@ -226,5 +226,6 @@ def test_a_quarterly_checkout_the_broker_refuses_reads_as_not_on_sale(client, mo
     monkeypatch.setattr(A, "_broker_post", post)
     r = c.post("/api/billing/subscribe", json={"interval": "quarterly", "consent": True})
     assert r.status_code == 400
-    assert r.get_json() == {"error": "That plan isn't on sale.", "reason": "not_on_sale"}
+    assert r.get_json() == {"error": "Checkout isn't available right now. Try again in a little while.",
+                            "reason": "not_on_sale"}
     assert seen == [("/billing/subscribe", {"interval": "quarterly", "consent": True})]

@@ -11,8 +11,10 @@
  *      2. Not now: gone, remembered for this account; the header shows "Upgrade" (the sidebar has
  *         no plan status since the same day's second pass); Home's 10 preview roles are there; a
  *         reload shows no dialog; Esc also counts as Not now; Upgrade opens the plans
- *      3. an account that had a plan before (paid_before): no dialog, "Upgrade plan" first in the
- *         profile menu and on the Jobs count line, never "trial ended"
+ *      3. an account that had a plan before (paid_before): its own once-only dialog ("Your
+ *         subscription was cancelled", Renew), then "Renew" in the header, "Renew plan" first in
+ *         the profile menu and on the Jobs count line, "Subscription cancelled" in the menu card,
+ *         never "trial ended" (2026-12-09)
  *      4. a running trial: "Free trial / 3 resumes left" in the profile menu
  *   B. the job list cannot be read (the fake broker answers 503)
  *      5. Home and Jobs show ONE centred block (icon, "Couldn't load jobs", one line, Try again),
@@ -289,17 +291,23 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await win.evaluate(() => document.querySelector("#upgClose")?.click());
   await sleep(300);
 
-  // ---- an account that had a plan before: never "trial ended" ----
+  // ---- an account that had a plan before: never "trial ended"; its own dialog, then Renew ----
   B.mode = "paid_before";
   await win.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("sj.trialNoticeSeen.")) localStorage.removeItem(k); });
   await reload();
   await sleep(1500);
   await goHome(win);
   d = await dialog(win);
+  check("paid_before: its own dialog, Your subscription was cancelled / Renew",
+    d.up && d.kind === "cancelled_notice" && d.h === "Your subscription was cancelled"
+      && d.p === "Renew to keep using SponsorJobs." && d.go === "Renew" && d.later === "Not now", JSON.stringify(d));
+  await win.click("#planPromptLater");
+  await sleep(400);
   s = await side(win);
-  check("paid_before: no dialog", !d.up, JSON.stringify(d));
-  check("paid_before: Upgrade, Upgrade plan first in the menu, Plan ended in the menu card",
-    s.up && s.first === "Upgrade plan" && s.word === "Plan ended" && !s.rail, JSON.stringify(s));
+  check("paid_before: Renew, Renew plan first in the menu, Subscription cancelled in the menu card",
+    s.up && s.first === "Renew plan" && s.word === "Subscription cancelled" && !s.rail, JSON.stringify(s));
+  const hb = await win.evaluate(() => document.querySelector("#homeUpgrade")?.innerText.trim());
+  check("paid_before: the header button says Renew", hb === "Renew", hb);
   const st = await win.evaluate(() => fetch("/api/account/status").then((r) => r.json()));
   check("paid_before: the engine passes the reason through", st.trial && st.trial.ended_reason === "paid_before", JSON.stringify(st.trial));
   const words = await win.evaluate(() => document.body.innerText);
@@ -307,10 +315,10 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await theme("dark"); await sleep(300); await shot("5-paid-before-home-dark");
   await theme("light"); await sleep(300); await shot("5-paid-before-home-light");
   await nav("jobs");
-  await win.waitForFunction(() => /Choose a plan|Showing/.test(document.querySelector("#jobsNote")?.innerText || ""), null, { timeout: 20000 }).catch(() => {});
+  await win.waitForFunction(() => /Renew plan|Showing/.test(document.querySelector("#jobsNote")?.innerText || ""), null, { timeout: 20000 }).catch(() => {});
   await sleep(600);
   const note = await win.evaluate(() => document.querySelector("#jobsNote")?.innerText || "");
-  check("paid_before: the Jobs count line says Choose a plan, not trial ended", /Choose a plan/.test(note) && !/ended/i.test(note), note);
+  check("paid_before: the Jobs count line says Renew plan, not trial ended", /Renew plan/.test(note) && !/ended/i.test(note), note);
   await theme("dark"); await sleep(300); await shot("5b-paid-before-jobs-dark");
   await nav("dashboard");
 

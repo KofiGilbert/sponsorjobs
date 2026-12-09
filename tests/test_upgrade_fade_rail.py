@@ -8,7 +8,7 @@
     without one), one line; a long one fades at its right edge and scrolls once on hover or focus
     (never under reduced motion). The tooltip is the full name, else the email.
   * The profile menu opens with an account card (like Google's): the picture, the email, and the
-    plan ("Free trial", "Trial ended", "Plan ended", "Standard plan"; none before any trial).
+    plan ("Free trial", "Trial ended", "Subscription cancelled", "Standard plan"; none before any trial).
     "Upgrade plan" (a neutral up arrow, never a sparkle) is its FIRST item without a plan, "Manage plan" (a card) on one.
   * A bottom fade instead of an empty strip: Home's roles and Jobs' page and list fade their last
     40px into the bottom edge while there is more to scroll (a mask-image gradient), and stop at
@@ -176,12 +176,12 @@ def test_the_name_follows_my_profile_when_it_is_saved():
 def test_account_and_plan_words_are_in_every_locale_and_the_rail_words_are_gone():
     for f in sorted(LOCALES.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
-        for k in ("acct.account", "acct.planEnded", "trial.name", "side.trialEnded", "upg.standardPlan", "upg.studentPlan"):
+        for k in ("acct.account", "acct.subCancelled", "trial.name", "side.trialEnded", "upg.standardPlan", "upg.studentPlan"):
             assert d.get(k) and not re.search("[–—]", d[k]), (f.name, k)
         assert len(d["acct.account"]) <= 8, f.name                       # fits the rail on one line
         assert not [k for k in d if k.startswith("rail.")], f.name
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-    assert (en["acct.account"], en["acct.planEnded"]) == ("Account", "Plan ended")
+    assert (en["acct.account"], en["acct.subCancelled"]) == ("Account", "Subscription cancelled")
 
 
 def test_the_menu_opens_with_the_account_card():
@@ -206,7 +206,7 @@ def test_the_menu_opens_with_the_account_card():
     assert "background" not in card_rule and "border-radius" not in card_rule      # no box
     plan = _fn("paintPlan", 2600)
     assert "const name = onPass ? PASS_NAMES[s.plan]()" in plan
-    for k, v in (("trial.name", "Free trial"), ("acct.planEnded", "Plan ended"), ("side.trialEnded", "Trial ended")):
+    for k, v in (("trial.name", "Free trial"), ("acct.subCancelled", "Subscription cancelled"), ("side.trialEnded", "Trial ended")):
         assert f'T("{k}", "{v}")' in plan
     assert "el.textContent = name; el.hidden = !name;" in plan
 
@@ -229,10 +229,11 @@ def test_both_avatars_match_photo_else_the_person_icon():
 def test_upgrade_plan_has_an_up_arrow_and_manage_plan_a_card():
     item = _menu().split('id="menuUpgrade"', 1)[1].split("</button>", 1)[0]
     assert '<svg class="ic-up"' in item and '<svg class="ic-manage"' in item and "spark" not in item
-    assert item.index("ic-up") < item.index("ic-manage") < item.index('id="menuUpgradeLbl"')
-    assert '#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-up { display: none; }' in CSS
-    assert '#menuUpgrade.is-manage .ic-manage { display: block; }' in CSS
-    assert 'up.classList.toggle("is-manage", paid);' in _fn("paintPlan", 2600)
+    assert item.index("ic-up") < item.index("ic-manage") < item.index("ic-renew") < item.index('id="menuUpgradeLbl"')
+    assert ('#menuUpgrade .ic-manage, #menuUpgrade .ic-renew, #menuUpgrade.is-manage .ic-up, '
+            '#menuUpgrade.is-renew .ic-up { display: none; }') in CSS
+    assert '#menuUpgrade.is-manage .ic-manage, #menuUpgrade.is-renew .ic-renew { display: block; }' in CSS
+    assert 'up.classList.toggle("is-manage", paid);' in _fn("paintPlan", 2800)
     # the resume editor keeps its own AI colour
     assert "--rw-ai: #6a55d8" in CSS and "--rw-ai: #a596ff" in CSS
 
@@ -256,10 +257,10 @@ def test_the_photo_is_changed_on_my_profile():
 def test_menu_words_are_in_every_locale_and_old_keys_are_gone():
     for f in sorted(LOCALES.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
-        for k in ("acct.upgradePlan", "acct.managePlan", "acct.helpItem", "acct.lockApp", "mem.changePhoto"):
+        for k in ("acct.upgradePlan", "acct.managePlan", "acct.renewPlan", "acct.helpItem", "acct.lockApp", "mem.changePhoto"):
             assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (f.name, k)
         for k in ("acct.signedInAs", "acct.passes", "acct.yourPass", "acct.planUntil", "acct.freeLeft",
-                  "acct.finishLeft", "acct.renewsOn", "acct.endsOn", "acct.cancel", "side.planEnded"):
+                  "acct.finishLeft", "acct.renewsOn", "acct.endsOn", "acct.cancel", "side.planEnded", "acct.planEnded"):
             assert k not in d, (f.name, k)
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     assert (en["acct.upgradePlan"], en["acct.managePlan"], en["acct.helpItem"], en["acct.lockApp"]) == \
@@ -341,7 +342,7 @@ def test_the_menu_status_per_state():
         "{access:'preview',trial:{state:'ended',ended_reason:'device'}}": "trial_ended",
         "{access:'preview',trial:{state:'ended'}}": "trial_ended",
         "{access:'trial',trial:{state:'ended',ended_reason:'time'}}": "trial_ended",
-        "{access:'preview',trial:{state:'ended',ended_reason:'paid_before'}}": "plan_ended",
+        "{access:'preview',trial:{state:'ended',ended_reason:'paid_before'}}": "cancelled",
     }
     for st, want in cases.items():
         assert _node(f"S.menuStatus({st})") == want, st

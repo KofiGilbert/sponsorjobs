@@ -1176,6 +1176,9 @@ button { font-family: inherit; cursor: pointer; }
    relative already via its layout; anchor to it so the star floats without shifting content. */
 .feed-row { position: relative; }
 .fr-saved { position: absolute; top: 10px; right: 12px; font-size: 12px; color: var(--accent); line-height: 1; }
+.fr-saved .ic-bm { width: 12px; height: 12px; display: block; }
+/* The bookmark in Save / Saved (never a star, 2026-12-09) */
+.ic-bm { width: 13px; height: 13px; flex: 0 0 auto; vertical-align: -2px; margin-right: 6px; }
 /* The star sits in the corner the freshness label ends in, so a saved card keeps that corner
    clear for it (they overlapped: "New 17h ago" ran under the star). */
 .feed-row.is-saved .fr-top { padding-right: 14px; }
@@ -1532,9 +1535,10 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   text-decoration: none; cursor: pointer;
 }
 .acct-menu-item svg { width: 14px; height: 14px; flex: none; color: var(--faint); }
-/* "Upgrade plan" carries an up arrow; "Manage plan" a plain card icon. Neutral, never a sparkle. */
-#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-up { display: none; }
-#menuUpgrade.is-manage .ic-manage { display: block; }
+/* "Upgrade plan" carries an up arrow, "Renew plan" a circular arrow, "Manage plan" a plain card
+   icon. Neutral, never a sparkle. */
+#menuUpgrade .ic-manage, #menuUpgrade .ic-renew, #menuUpgrade.is-manage .ic-up, #menuUpgrade.is-renew .ic-up { display: none; }
+#menuUpgrade.is-manage .ic-manage, #menuUpgrade.is-renew .ic-renew { display: block; }
 .acct-menu-item:hover, .acct-menu-item.is-open { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .acct-menu-sep { height: 1px; background: var(--border); margin: 5px 0; }
 
@@ -3949,7 +3953,8 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .strat-pill:hover { color: var(--ink); border-color: var(--border-strong); }
 .strat-pill.is-active { background: var(--ink); color: var(--bg, #fff); border-color: var(--ink); }
 .strat-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strat-pill-star { font-size: 11px; opacity: 0.8; }
+.strat-pill-star { display: inline-flex; opacity: 0.8; }
+.strat-pill-star svg { width: 12px; height: 12px; }
 .strat-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
   border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--accent, #2f6fed); color: #fff; }
 .strat-badge[hidden] { display: none; }
