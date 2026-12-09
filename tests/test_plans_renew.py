@@ -125,7 +125,8 @@ def test_new_words_are_in_every_locale_without_dashes():
     keys = ("acct.subCancelled", "acct.renewPlan", "home.renew", "preview.renewApply", "preview.upgradeApply",
             "preview.jdLimitedRenew", "preview.alertsRenew", "plan.cancelledH", "plan.cancelledP",
             "plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH",
-            "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuEnded", "upg.stuHow")
+            "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuAgain", "upg.getStudent",
+            "upg.getStandard", "upg.cancelAnytime", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
     for name, d in _locales():
         for k in keys:
             assert d.get(k) and not re.search("[–—]", d[k]), (name, k)
@@ -142,7 +143,7 @@ def test_never_says_plans_arent_on_sale():
     for name, d in _locales():
         assert "upg.notOnSale" not in d, name
     buy = _fn("buyHtml", 2600)
-    assert "data-subscribe" in buy and "data-consent" in buy and "renewalTerms(" in buy
+    assert "data-get=" in buy and "if (!loaded)" not in buy          # the button shows before offers load
 
 
 def test_a_checkout_that_cannot_start_says_so_under_the_button():
@@ -161,9 +162,35 @@ def test_the_student_check_is_the_school_email_only():
     assert 'api("/api/account/student/start", { email: STU.email })' in send
     assert 'T("upg.stuFill", "Enter your school email.")' in send
     buy = _fn("buyHtml", 2600)
-    assert 'T("upg.stuEnded", "Confirm your school email again to keep the student price.")' in buy
-    assert "studentHtml(true)" in buy                                # the email form, shown again
-    assert 'T("upg.stuVerified", "Verified with {domain}. Student price through {month}.")' in buy
+    # A lapsed student price: the button says so and opens the same email form.
+    assert 'btn("data-stu-open", stu && stu.verified ? T("upg.stuAgain", "Confirm student email") : get)' in buy
+    assert "studentHtml" not in APP_JS and "data-stu-email" not in buy   # nothing on the card itself
+    # The check is its own step in place of the cards (Spotify / Apple Music style).
+    step = _fn("studentStep", 2600)
+    assert 'T("upg.stuTitle", "Confirm you\'re a student")' in step and 'T("upg.stuContinue", "Continue")' in step
+    assert 'T("upg.stuCodeTitle", "Enter the code we sent to {email}")' in step and 'T("upg.backPlans", "Plans")' in step
+    assert 'T("upg.stuBack", "Use another email")' in step
+    paint = _fn("paintPlans", 4000)
+    assert "const stepOn = !!(STU.open && ACCT_EMAIL && !sub && ctx.pays !== \"student\");" in paint
+    assert 'upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));' in paint
+    assert '<div class="upg-stu-step" id="upgStu" hidden></div>' in INDEX
+    for gone in ("upg.stuEnded", "upg.stuVerified", "upg.stuHow", "upg.stuOpen"):
+        assert gone not in APP_JS, gone
+
+
+def test_after_the_code_checkout_starts_without_another_click():
+    conf = _fn("studentConfirm", 1200)
+    assert "await loadOffers();" in conf
+    assert """upgModal.querySelector('[data-buy="student"] [data-get]')""" in conf and "subscribe(go)" in conf
+    assert "upg.stuDone" not in APP_JS
+
+
+def test_the_current_plan_card_says_manage_and_closing_resets_the_student_form():
+    buy = _fn("buyHtml", 2600)
+    assert 'sub.plan === id ? btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost")' in buy
+    assert 'manage?.addEventListener("click", () => openPortal(manage));' in APP_JS
+    assert "/api/billing/portal" in _fn("openPortal", 700)
+    assert 'STU.open = false; STU.step = "form"; STU.err = "";' in _fn("closeUpgrade", 400)
 
 
 # --------------------------------------------------------------------------- no stars or sparkles

@@ -1,9 +1,11 @@
 """Plans renew automatically (2026-11-20), so every place that sells one must say so.
 
-Auto-renewal laws (California's, among others) want the price, how often it renews, that it renews
-until cancelled and how to cancel shown next to the buy button, with an affirmative consent. This
-pins that the app's plans panel, its strings and the website say it, that the button stays off
-until the box is ticked, and that the old "nothing renews" promise is gone everywhere."""
+Since 2026-12-09 the plans panel is lean, like ChatGPT's and Claude's plan pickers: each card has
+one "Get ..." button with "Cancel anytime" under it, as in ChatGPT's and Claude's. Stripe's
+own checkout page shows the price, the interval, the renewal terms and the consent next to its pay
+button, so the app does not repeat them; the click on "Get ..." is what the broker records as
+consent. This pins that, a checkout that starts with no checkbox, the website copy, and that
+the old "nothing renews" promise is gone everywhere."""
 from __future__ import annotations
 
 import json
@@ -25,46 +27,65 @@ NO_RENEW = re.compile(r"nothing (auto-)?renews|no auto-renew|never renews|paid o
 def _buy_html() -> str:
     """The body of buyHtml(), the function that draws the buy area of a plan card."""
     start = APP_JS.index("function buyHtml(")
-    return APP_JS[start:APP_JS.index("function studentHtml(", start)]
+    return APP_JS[start:APP_JS.index("function subLine(", start)]
 
 
-def test_the_terms_say_price_interval_renewal_and_how_to_cancel():
-    terms = EN["upg.terms"]
-    assert "{price}" in terms and "{every}" in terms
-    assert "Renews automatically until you cancel" in terms
-    assert "Cancel anytime" in terms and "Manage plan" in terms        # how: account menu, Manage plan
-    assert EN["upg.everyMonth"] == "every month"
-    for code, d in LOCALES.items():                                     # every language carries both
-        assert "{price}" in d["upg.terms"] and "{every}" in d["upg.terms"], code
-
-
-def test_the_terms_and_a_consent_box_sit_next_to_the_button_which_starts_off():
+def test_cancel_anytime_sits_under_each_get_button_and_the_card_repeats_no_terms():
+    # Like Claude's "No commitment · Cancel anytime": one tiny line under the button. The full
+    # renewal terms and the consent are on Stripe's checkout page, next to its pay button.
+    assert EN["upg.cancelAnytime"] == "Cancel anytime"
     body = _buy_html()
-    terms_at = body.index("renewalTerms(")
-    box_at = body.index("data-consent")
-    button_at = body.index("data-subscribe disabled")
-    assert terms_at < box_at < button_at                                # terms, box, then the button
-    assert 'type="checkbox"' in body
-    assert "upg.agree" in body and EN["upg.agree"].startswith("I agree to automatic renewal")
+    assert 'T("upg.cancelAnytime", "Cancel anytime")' in body
+    assert 'btn(`data-get="${tier}"`, get) + anytime' in body
+    assert EN["upg.title"] == "Upgrade your plan"
+    for code, d in LOCALES.items():
+        assert d.get("upg.cancelAnytime"), code
+        for gone in ("upg.terms", "upg.agree", "upg.subscribe", "upg.renewNote", "upg.renewNote3"):
+            assert gone not in d, (code, gone)
+    for gone in ("upg.terms", "upg.agree", "renewalTerms(", "data-consent", "upg-consent", "upg-terms", "upgRenew"):
+        assert gone not in APP_JS and gone not in INDEX, gone
 
 
-def test_the_button_follows_the_box_and_only_a_ticked_box_buys():
-    assert "go.disabled = !consent.checked" in APP_JS
-    sub = APP_JS[APP_JS.index("async function subscribe(btn, consent)"):]
+def test_a_card_has_one_get_button_and_no_checkbox():
+    body = _buy_html()
+    assert 'type="checkbox"' not in body and "disabled" not in body
+    assert 'T("upg.getStudent", "Get Student")' in body and 'T("upg.getStandard", "Get Standard")' in body
+    assert 'btn(`data-get="${tier}"`, get)' in body
+    assert (EN["upg.getStudent"], EN["upg.getStandard"]) == ("Get Student", "Get Standard")
+
+
+def test_the_get_button_starts_checkout_at_once_and_sends_the_consent_the_broker_needs():
+    assert 'go?.addEventListener("click", () => subscribe(go));' in APP_JS
+    sub = APP_JS[APP_JS.index("async function subscribe(btn)"):]
     sub = sub[:sub.index("\n  }\n")]
-    assert "if (!consent || !consent.checked) return;" in sub
+    assert "checked" not in sub                                          # nothing to tick first
     assert '{ interval: UPG_INTERVAL, consent: true }' in sub
     # Only the interval goes to the server: never a tier, a plan or a price.
     assert "tier:" not in sub and "price" not in sub.split("api(")[1].split(")")[0]
 
 
-def test_the_account_area_shows_the_renewal_date_and_a_cancel():
-    # Since 2026-12-09 the renewal date and Cancel live on the plans screen ("Manage plan" in the
-    # account menu opens it); the menu itself is the email and the items, nothing more.
-    assert 'id="upgMineText"' in INDEX and 'id="upgCancel"' in INDEX and 'id="upgResume"' in INDEX
-    assert "Renews on {date}, cancel anytime" in EN["upg.renewsLine"]
+def test_manage_opens_stripes_portal_where_cancel_lives_and_the_card_says_when_it_renews():
+    # Since 2026-12-09 (ChatGPT style) the current plan's button is an outlined "Manage plan", which
+    # opens Stripe's customer portal: cancel, resume, the card and invoices live there. Under it one
+    # tiny muted line, "Renews Dec 29" or "Ends Dec 29". No badge, no green border, no "Your plan" box.
+    body = _buy_html()
+    assert 'btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub)' in body
+    assert "is-current-plan" not in APP_JS and '"Current plan"' not in (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    assert 'manage?.addEventListener("click", () => openPortal(manage));' in APP_JS
+    portal = APP_JS[APP_JS.index("async function openPortal("):]
+    portal = portal[:portal.index("\n  }\n")]
+    assert 'api("/api/billing/portal", {})' in portal
+    line = APP_JS[APP_JS.index("function subLine("):APP_JS.index("function studentStep(")]
+    assert 'T("upg.renewsOn", "Renews {date}")' in line and 'T("upg.endsOn", "Ends {date}")' in line
+    assert (EN["upg.renewsOn"], EN["upg.endsOn"], EN["acct.managePlan"]) == ("Renews {date}", "Ends {date}", "Manage plan")
+    for gone in ('id="upgMine"', 'id="upgMineText"', 'id="upgCancel"', 'id="upgResume"', 'id="upgCard"'):
+        assert gone not in INDEX, gone
+    for gone in ("upg.renewsLine", "upg.endsLine", "upg.cancel", "upg.resume", "upg.updateCard"):
+        assert gone not in EN, gone
+    # The portal's own settings allow cancelling (at the end of the paid period).
+    setup = (ROOT / "scripts/stripe_setup.py").read_text(encoding="utf-8")
+    assert '"subscription_cancel": {"enabled": True, "mode": "at_period_end"}' in setup
     assert 'T("acct.managePlan", "Manage plan")' in APP_JS
-    assert "/api/billing/cancel" in APP_JS and "/api/billing/resume" in APP_JS
 
 
 def test_the_website_shows_both_tiers_and_says_it_renews():
@@ -124,15 +145,15 @@ def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_b
 
 
 def test_the_plans_panel_uses_the_industry_copy():
-    """2026-12-08: renewal is stated at the payment step (upg.terms, upg.agree), not as a panel subtitle,
-    and the panel carries no "plan starts when..." footer; the AI bullet names resumes; the student card
-    says only who it is for."""
+    """Renewal is one line under the cards, not a panel subtitle; the panel carries no "plan starts
+    when..." footer; the AI bullet names resumes; the cards carry no "For students" subtitle."""
     for key in ("upg.sub", "upg.msg"):
         assert all(key not in d for d in LOCALES.values()), key
         assert f'"{key}"' not in APP_JS and f'data-i18n="{key}"' not in INDEX
     assert 'id="upgMsg"' not in INDEX
-    assert EN["upg.studentFor"] == "For students"
-    assert 'data-i18n="upg.studentFor">For students<' in INDEX
+    for gone in ("upg.studentFor", "upg.standardFor"):
+        assert gone not in EN and gone not in INDEX, gone
+    assert "upg-plan-for" not in INDEX
     assert EN["upg.betterModel"] == "Resumes tailored by our best AI model"
     assert 'T("upg.betterModel", "Resumes tailored by our best AI model")' in APP_JS
     # The own-key row is the only thing left in the footer, so the whole row hides in the official app.

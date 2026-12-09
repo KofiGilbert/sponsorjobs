@@ -9,11 +9,14 @@
  *   running trial, a paid plan. In each: the header button, the profile menu's line and first item,
  *   the Jobs count line's link, the job's main button, the saved-searches lock line, a locked
  *   part's prompt and the dialog on open. The words of every cell are printed as a table.
- *   Plans (trial ended): no "aren't on sale"; Standard shows its terms, consent and Subscribe; a
- *   Subscribe that cannot start says so in one line under the button; the student check is the
- *   school email only (no month field) and sends only the email (the engine adds this month for
- *   an older broker). Cancelled: a lapsed student check asks to confirm the school email again,
- *   with the email form shown.
+ *   Plans (trial ended), a full-window view like ChatGPT's and Claude's since 2026-12-09: title
+ *   "Upgrade your plan", two equal 350px cards, each icon, name, "$29 / month", one "Get ..."
+ *   button with "Cancel anytime" under it, features; no subtitle, terms, checkbox or field.
+ *   "Get Standard" starts checkout at once (interval + consent: true) and a checkout that cannot
+ *   start says so in one line under the button. "Get Student" swaps the cards for its own step
+ *   ("< Plans", "Confirm you're a student", school email, Continue; then the code), then checkout
+ *   on its own. Cancelled: a lapsed student price says "Confirm student email". Paid: an outlined
+ *   "Manage plan" and "Renews <date>" under it, no badge or box. Shots at 100% and 76% zoom.
  */
 import { spawn } from "child_process";
 import crypto from "crypto";
@@ -66,7 +69,7 @@ const row = (i) => ({
 const previewRows = Array.from({ length: 10 }, (_, i) => row(i));
 const allRows = Array.from({ length: 30 }, (_, i) => row(i));
 // mode: "ended" (time), "no_trial" (this email had one), "paid_before", "active", "paid"
-const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0 };
+const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0, subBodies: [] };
 const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
 const full = () => B.mode === "active" || B.mode === "paid";
 const usage = () => {
@@ -94,10 +97,18 @@ const fake = http.createServer(async (req, res) => {
   if (p === "/me/usage") return json(res, 200, usage());
   // the live broker today: billing on a test key, no prices, so no plans listed
   if (p === "/billing/offers") {
+    const now = Math.floor(Date.now() / 1000);
+    const subscription = B.mode === "paid" ? { plan: "standard_monthly", interval: "monthly", renews: true,
+      renews_at: now + 20 * 86400, price_label: "$49", payment_failed: false } : null;
     return json(res, 200, { plans: [], price_tier: B.stu && B.stu.eligible ? "student" : "standard", student: B.stu,
-                            subscription: null, passes: [], packs: [], current: null });
+                            subscription, passes: [], packs: [], current: B.mode === "paid" ? { interviews_left: 3, packages_left: 60 } : null });
   }
-  if (p === "/billing/subscribe") { B.subscribes++; return json(res, 503, { error: "billing is not configured" }); }
+  if (p === "/billing/subscribe") { B.subscribes++; B.subBodies.push(await readBody(req)); return json(res, 503, { error: "billing is not configured" }); }
+  if (p === "/account/student/verify") {
+    await readBody(req);
+    B.stu = { verified: true, eligible: true, school_domain: "uni.example.edu", grad_month: null, eligible_through: "2027-12" };
+    return json(res, 200, B.stu);
+  }
   if (p === "/account/student" && req.method === "GET") return json(res, 200, B.stu || { verified: false, eligible: false });
   if (p === "/account/student/start") {
     const b = await readBody(req);
@@ -289,7 +300,7 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
   B.stu = mode === "paid_before" ? { verified: true, eligible: false, school_domain: "old.edu", grad_month: null, eligible_through: "2026-11" }
     : mode === "no_trial" ? { verified: true, eligible: true, school_domain: "mail.example.edu", grad_month: null, eligible_through: "2027-12" }
     : null;
-  await withApp(tag, async ({ win, shot, theme, reload }) => {
+  await withApp(tag, async ({ win, shot, theme, reload, view }) => {
     await win.waitForFunction(() => !document.querySelector("#planPrompt")?.hidden, null, { timeout: mode === "ended" || mode === "paid_before" ? 20000 : 4000 }).catch(() => {});
     await sleep(800);
     const w = await words(win, shot, theme, tag);
@@ -304,69 +315,142 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
       check("cancelled: Jobs says Renew to apply and Renew plan; the locks say renew",
         w.jobsMain === "Renew to apply" && w.jobsLink === "Renew plan" && /^Renew/.test(w.alertsLock) && /^Renew to chat with Maud \/ Renew$/.test(w.lockPrompt), JSON.stringify(pub(w)));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`3-cancelled-jobs-${t}`); }
-      // plans: the lapsed student check asks for the school email again, with the form shown
+      // plans: a lapsed student price: the button says "Confirm student email" and opens the form
       await goto(win, "dashboard");
       await win.evaluate(() => document.querySelector("#homeUpgrade").click());
-      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-subscribe]'), null, { timeout: 15000 }).catch(() => {});
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-get]'), null, { timeout: 15000 }).catch(() => {});
       await sleep(600);
       const stu = await win.evaluate(() => {
         const c = document.querySelector('#upgModal [data-tier="student"] [data-buy]');
-        return { text: c.innerText, email: !!c.querySelector("[data-stu-email]"), month: !!c.querySelector('input[type="month"]') };
+        return { text: c.innerText.trim().replace(/\n+/g, "\n"), email: !!document.querySelector("#upgModal [data-stu-email]") };
       });
-      check("cancelled: a lapsed student price asks to confirm the school email again, the email form shown, no month",
-        /Confirm your school email again to keep the student price\./.test(stu.text) && stu.email && !stu.month, JSON.stringify(stu));
+      check("cancelled: a lapsed student price shows one button, Confirm student email, and no form yet",
+        stu.text === "Confirm student email\nCancel anytime" && !stu.email, JSON.stringify(stu));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`5-cancelled-plans-student-again-${t}`); }
+      await win.evaluate(() => document.querySelector('#upgModal [data-stu-open]').click()); await sleep(400);
+      check("cancelled: Confirm student email opens the student step",
+        await win.evaluate(() => !document.querySelector("#upgStu").hidden && !!document.querySelector("#upgStu [data-stu-email]")));
     }
     if (tag === "trial_ended") {
       check("trial ended: Upgrade to apply on the job, Upgrade in the header, Upgrade plan in the menu",
         w.jobsMain === "Upgrade to apply" && w.header === "Upgrade" && w.menuItem === "Upgrade plan" && w.menuLine === "Trial ended", JSON.stringify(pub(w)));
       check("trial ended: no Sign up anywhere", !/Sign up/i.test(Object.values(w).join(" ")), JSON.stringify(pub(w)));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`6-trial-ended-jobs-${t}`); }
-      // ---- the plans panel ----
+      // ---- the plans panel: lean cards ----
       await goto(win, "dashboard");
       await win.evaluate(() => document.querySelector("#homeUpgrade").click());
-      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-subscribe]'), null, { timeout: 15000 }).catch(() => {});
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-get]'), null, { timeout: 15000 }).catch(() => {});
       await sleep(600);
-      const pl = await win.evaluate(() => {
+      const card = (tier) => {
+        const c = document.querySelector(`#upgModal [data-tier="${tier}"]`);
+        const hd = c.querySelector(".upg-plan-hd");
+        return { name: c.querySelector(".upg-plan-name").innerText.trim(), price: c.querySelector(".upg-plan-price").innerText.replace(/\s+/g, " ").trim(),
+                 buy: c.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), buttons: c.querySelectorAll("[data-buy] button").length,
+                 boxes: c.querySelectorAll('input[type="checkbox"]').length, inputs: c.querySelectorAll("input").length,
+                 feats: c.querySelectorAll("[data-feats] li").length, hdText: hd.innerText.replace(/\s+/g, " ").trim(),
+                 order: ["upg-plan-ic", "upg-plan-name", "upg-plan-price", "upg-buy"].map((k) => [...hd.children].findIndex((x) => x.classList.contains(k))) };
+      };
+      const pl = await win.evaluate((cardSrc) => {
+        const card = eval(cardSrc);
         const m = document.querySelector("#upgModal");
-        const std = m.querySelector('[data-tier="standard"]'), stu = m.querySelector('[data-tier="student"]');
-        return { onSale: /on sale/i.test(m.innerText), terms: !!std.querySelector(".upg-terms"), consent: !!std.querySelector("[data-consent]"),
-                 sub: !!std.querySelector("[data-subscribe]"), stuOpen: !!stu.querySelector("[data-stu-open]"),
+        const std = m.querySelector('[data-tier="standard"]'), stuC = m.querySelector('[data-tier="student"]');
+        const r = (n) => n.getBoundingClientRect(), cs = (n) => getComputedStyle(n);
+        const mr = r(m), sr = r(stuC), tr = r(std), h = m.querySelector("#upgH"), x = m.querySelector("#upgClose");
+        return { std: card("standard"), stu: card("student"), onSale: /on sale/i.test(m.innerText),
+                 full: Math.round(mr.width) === innerWidth && Math.round(mr.height) === innerHeight && cs(m).backgroundColor === cs(document.body).backgroundColor,
+                 title: h.innerText.trim(), titlePx: parseFloat(cs(h).fontSize), titleCentred: Math.abs((r(h).left + r(h).right) / 2 - innerWidth / 2) < 2,
+                 xTopRight: r(x).top < 40 && innerWidth - r(x).right < 40,
+                 cardW: [Math.round(sr.width), Math.round(tr.width)], gap: Math.round(tr.left - sr.right), equalH: Math.round(sr.height) === Math.round(tr.height),
+                 radius: cs(std).borderTopLeftRadius, pad: cs(std).paddingTop, iconPx: Math.round(r(std.querySelector(".upg-plan-ic svg")).width),
+                 namePx: parseFloat(cs(std.querySelector(".upg-plan-name")).fontSize), pricePx: parseFloat(cs(std.querySelector(".upg-price-amt")).fontSize),
+                 btnH: Math.round(r(std.querySelector("[data-get]")).height), btnRadius: cs(std.querySelector("[data-get]")).borderTopLeftRadius,
+                 renewLine: !!m.querySelector("#upgRenew"),
+                 subtitles: /For students|For everyone/.test(m.innerText), schoolEmail: /School email/.test(m.innerText),
                  stdIcon: std.querySelector(".upg-plan-ic svg").innerHTML.includes("<rect"),
-                 stars: /[★☆✦✧✨⭐]/.test(document.body.innerText) };
-      });
-      check("plans: no aren't on sale; Standard shows the terms, the consent and Subscribe", !pl.onSale && pl.terms && pl.consent && pl.sub, JSON.stringify(pl));
+                 stars: /[★☆✦✧✨⭐]/.test(document.body.innerText),
+                 words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
+      }, `(${card.toString()})`);
+      console.log(`plans panel words (trial ended): ${pl.words}`);
+      check("plans: each card is icon, name, price, one Get button, Cancel anytime, 4 ticked features; no subtitle, checkbox or field",
+        pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard\nCancel anytime" && pl.std.buttons === 1
+          && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student\nCancel anytime" && pl.stu.buttons === 1
+          && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 4 && pl.stu.feats === 4
+          && JSON.stringify(pl.std.order) === "[0,1,2,3]" && JSON.stringify(pl.stu.order) === "[0,1,2,3]"
+          && !pl.subtitles && !pl.schoolEmail && !pl.onSale, JSON.stringify(pl));
+      check("plans: a full-window view, X top right, one centred 30px title Upgrade your plan, no footer line",
+        pl.full && pl.xTopRight && pl.title === "Upgrade your plan" && pl.titlePx === 30 && pl.titleCentred && !pl.renewLine, JSON.stringify(pl));
+      check("plans: two equal 350px cards 18px apart, 16px radius, 28px padding, 40px icon, 20px name, 32px price, 40px button",
+        JSON.stringify(pl.cardW) === "[350,350]" && pl.gap === 18 && pl.equalH && pl.radius === "16px" && pl.pad === "28px" && pl.iconPx === 40
+          && pl.namePx === 20 && pl.pricePx === 32 && pl.btnH === 40 && pl.btnRadius === "10px", JSON.stringify(pl));
       check("plans: the Standard card wears a briefcase; no stars anywhere", pl.stdIcon && !pl.stars, JSON.stringify(pl));
-      await win.evaluate(() => document.querySelector('#upgModal [data-stu-open]').click()); await sleep(500);
-      const form = await win.evaluate(() => {
-        const c = document.querySelector('#upgModal [data-tier="student"] [data-buy]');
-        return { labels: [...c.querySelectorAll("label")].map((l) => l.innerText.trim()), month: !!c.querySelector('input[type="month"]'),
-                 email: !!c.querySelector("[data-stu-email]"), send: c.querySelector("[data-stu-send]")?.innerText.trim() };
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1-plans-trial-ended-${t}`); }
+      await view(W76, H76); await sleep(600);
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1z-plans-trial-ended-76pct-${t}`, W76, H76); }
+      await view(W, H); await sleep(600);
+      check("plans: Esc closes the view", await win.evaluate(async () => {
+        document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        await new Promise((r) => setTimeout(r, 200));
+        const gone = document.querySelector("#upgModal").hidden;
+        document.querySelector("#homeUpgrade").click();
+        await new Promise((r) => setTimeout(r, 600));
+        return gone && !document.querySelector("#upgModal").hidden;
+      }));
+      // Get Standard: checkout at once, no box to tick; without a price, one line under the button
+      const before = await win.evaluate(() => !!document.querySelector("#upgModal .upg-buy-err"));
+      await win.evaluate(() => document.querySelector('#upgModal [data-tier="standard"] [data-get]').click());
+      await win.waitForFunction(() => !!document.querySelector("#upgModal .upg-buy-err"), null, { timeout: 10000 }).catch(() => {});
+      const err = await win.evaluate(() => {
+        const e = document.querySelector("#upgModal .upg-buy-err"), b = document.querySelector('#upgModal [data-tier="standard"] [data-get]');
+        return e ? { text: e.textContent.trim(), under: e.previousElementSibling === b, in: !!e.closest('[data-tier="standard"]'), label: b.innerText.trim() } : null;
       });
-      check("plans: the student check is the school email only, no graduation month", form.email && !form.month
-        && JSON.stringify(form.labels) === JSON.stringify(["School email"]) && form.send === "Send code", JSON.stringify(form));
+      const body1 = B.subBodies[0] || null;
+      check("plans: Get Standard starts checkout at once with the interval and consent: true",
+        B.subscribes === 1 && !!body1 && body1.interval === "monthly" && body1.consent === true, JSON.stringify(B.subBodies));
+      check("plans: no error up front; after the click one short line under Get Standard",
+        !before && !!err && err.text === "Checkout isn't available right now. Try again in a little while." && err.under && err.in && err.label === "Get Standard",
+        JSON.stringify({ before, err }));
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1b-plans-checkout-unavailable-${t}`); }
+      // Get Student: the cards give way to the student step (Spotify / Apple Music style)
+      await win.evaluate(() => document.querySelector('#upgModal [data-tier="student"] [data-stu-open]').click()); await sleep(500);
+      const stepOf = () => {
+        const m = document.querySelector("#upgModal"), st = m.querySelector("#upgStu");
+        const em = st.querySelector("[data-stu-email]"), code = st.querySelector("[data-stu-code]"), f = em || code;
+        const vis = (n) => !!n && n.getClientRects().length > 0;
+        return { on: !st.hidden, cards: vis(m.querySelector(".upg-plans")), head: vis(m.querySelector(".upg-head")),
+                 back: st.querySelector("[data-stu-close]")?.innerText.trim(), title: st.querySelector(".upg-stu-h")?.innerText.trim(),
+                 ph: f && f.placeholder, fieldW: f && Math.round(f.getBoundingClientRect().width), focused: document.activeElement === f,
+                 centred: f && Math.abs((f.getBoundingClientRect().left + f.getBoundingClientRect().right) / 2 - innerWidth / 2) < 2,
+                 month: !!st.querySelector('input[type="month"]'),
+                 titleLines: (() => { const t = st.querySelector(".upg-stu-h"); return t ? Math.round(t.getBoundingClientRect().height / parseFloat(getComputedStyle(t).lineHeight)) : 0; })(),
+                 buttons: [...st.querySelectorAll("button")].map((b) => b.innerText.trim()), text: st.innerText.replace(/\s+/g, " ").trim() };
+      };
+      const s1 = await win.evaluate(stepOf);
+      check("plans: Get Student opens its own step in place of the cards: < Plans, Confirm you're a student, school email, Continue",
+        s1.on && !s1.cards && !s1.head && s1.back === "Plans" && s1.title === "Confirm you're a student" && s1.ph === "School email"
+          && s1.fieldW === 360 && s1.centred && !s1.month && JSON.stringify(s1.buttons) === '["Plans","Continue"]'
+          && s1.text === "Plans Confirm you're a student Continue", JSON.stringify(s1));
       await win.fill('#upgModal [data-stu-email]', "ada@uni.example.edu");
-      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1-plans-trial-ended-student-email-${t}`); }
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1a-student-step1-${t}`); }
       await win.evaluate(() => document.querySelector('#upgModal [data-stu-send]').click());
       await win.waitForFunction(() => !!document.querySelector("#upgModal [data-stu-code]"), null, { timeout: 10000 }).catch(() => {});
       const sent = B.studentStarts[B.studentStarts.length - 1] || null;
-      check("plans: Send code goes out with the email (and this month for an older broker), then asks for the code",
-        !!sent && sent.email === "ada@uni.example.edu" && sent.grad_month === thisMonthLabel
-          && (await win.evaluate(() => !!document.querySelector("#upgModal [data-stu-code]"))), JSON.stringify(sent));
-      // Subscribe without a price: one short line under the button, after the click
-      const before = await win.evaluate(() => !!document.querySelector("#upgModal .upg-buy-err"));
-      await win.evaluate(() => { const c = document.querySelector('#upgModal [data-tier="standard"] [data-consent]'); c.click(); });
-      await sleep(200);
-      await win.evaluate(() => document.querySelector('#upgModal [data-tier="standard"] [data-subscribe]').click());
-      await win.waitForFunction(() => !!document.querySelector("#upgModal .upg-buy-err"), null, { timeout: 10000 }).catch(() => {});
-      const err = await win.evaluate(() => {
-        const e = document.querySelector("#upgModal .upg-buy-err"), b = document.querySelector('#upgModal [data-tier="standard"] [data-subscribe]');
-        return e ? { text: e.textContent.trim(), under: e.previousElementSibling === b, in: !!e.closest('[data-tier="standard"]') } : null;
+      check("plans: Continue sends the email (and this month for an older broker)",
+        !!sent && sent.email === "ada@uni.example.edu" && sent.grad_month === thisMonthLabel, JSON.stringify(sent));
+      const s2 = await win.evaluate(stepOf);
+      check("plans: step 2 is Enter the code we sent to {email}, the code, Confirm, Use another email",
+        s2.on && !s2.cards && s2.title === "Enter the code we sent to ada@uni.example.edu" && s2.ph === "Code" && s2.fieldW === 360
+          && JSON.stringify(s2.buttons) === '["Plans","Confirm","Use another email"]' && s2.titleLines === 1, JSON.stringify(s2));
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1c-student-step2-${t}`); }
+      await win.fill('#upgModal [data-stu-code]', "123456");
+      await win.evaluate(() => document.querySelector('#upgModal [data-stu-confirm]').click());
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="student"] .upg-buy-err'), null, { timeout: 10000 }).catch(() => {});
+      const after = await win.evaluate(() => {
+        const c = document.querySelector('#upgModal [data-tier="student"] [data-buy]');
+        return { get: c.querySelector("[data-get]")?.innerText.trim(), err: !!c.querySelector(".upg-buy-err"), stepOff: document.querySelector("#upgStu").hidden,
+                 std: document.querySelector('#upgModal [data-tier="standard"] [data-buy]').innerText.trim() };
       });
-      check("plans: no error up front; after the click one short line under Subscribe",
-        !before && !!err && err.text === "Checkout isn't available right now. Try again in a little while." && err.under && err.in && B.subscribes === 1,
-        JSON.stringify({ before, err, subs: B.subscribes }));
-      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1b-plans-checkout-unavailable-${t}`); }
+      check("plans: after the code, checkout starts on its own at the student price (no second click)",
+        B.subscribes === 2 && after.get === "Get Student" && after.err && after.stepOff && after.std === "You get the student price.", JSON.stringify({ after, subs: B.subscribes }));
     }
     if (tag === "no_trial") {
       check("no trial here: Upgrade to apply, Choose a plan, Upgrade", w.jobsMain === "Upgrade to apply" && /Choose a plan/.test(w.jobsLink) && w.header === "Upgrade", JSON.stringify(pub(w)));
@@ -376,6 +460,25 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
     }
     if (tag === "paid") {
       check("paid: New Resume in the header, Manage plan in the menu, nothing locked", /New Resume/.test(w.header) && w.menuItem === "Manage plan" && w.lockPrompt === "(open)", JSON.stringify(pub(w)));
+      await goto(win, "dashboard");
+      await win.evaluate(() => document.querySelector("#homeUpgrade").click());
+      await win.waitForFunction(() => !!document.querySelector('#upgModal [data-manage]'), null, { timeout: 15000 }).catch(() => {});
+      await sleep(600);
+      const pd = await win.evaluate(() => {
+        const m = document.querySelector("#upgModal"), std = m.querySelector('[data-tier="standard"]'), stu = m.querySelector('[data-tier="student"]');
+        const badge = getComputedStyle(std.querySelector(".upg-plan-hd"), "::after").content;
+        const btn = std.querySelector("[data-manage]"), bs = getComputedStyle(btn);
+        return { badge, sameBorder: getComputedStyle(std).borderTopColor === getComputedStyle(stu).borderTopColor && getComputedStyle(std).boxShadow === "none",
+                 outlined: bs.backgroundColor === "rgba(0, 0, 0, 0)" && parseFloat(bs.borderTopWidth) > 0,   // 1px, scaled by the zoom
+                 stdBuy: std.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), bg: bs.backgroundColor, bw: bs.borderTopWidth, stuBuy: stu.querySelector("[data-buy]").innerText.trim(),
+                 boxAbove: !!m.querySelector("#upgMine, #upgCancel, #upgCard"),
+                 words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
+      });
+      check("paid: an outlined Manage plan and Renews <date> under it; no badge, green border, info box or counts",
+        (pd.badge === "none" || pd.badge === "normal") && pd.sameBorder && pd.outlined && /^Manage plan\nRenews [A-Z][a-z]{2} \d{1,2}$/.test(pd.stdBuy)
+          && pd.stuBuy === "" && !pd.boxAbove && !/packages left|interviews left/.test(pd.stdBuy),
+        JSON.stringify(pd));
+      for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`7-plans-paid-${t}`); }
     }
   });
 }

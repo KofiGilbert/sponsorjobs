@@ -3076,11 +3076,9 @@ body.cv-dragging * { cursor: grabbing !important; }
 .set-more summary:hover { color: var(--ink-2); }
 .set-more p { margin-top: 8px; max-width: 55ch; font-size: 12px; line-height: 1.55; color: var(--faint); }
 
-/* ============ Upgrade panel — two height-locked plan cards (Claude-style, monochrome) ======
-   Research-backed: two EQUAL cards; differentiate the paid tier by one surface step + a
-   brighter hairline, never colour/scale/badge. Card order: icon, name, descriptor, status,
-   action, rule, features. Free's action is a flat "Current plan" label; Autopilot's is a
-   ghost "Coming at launch" (no price, no fake buy). The working AI-usage row is a band below. */
+/* ============ Upgrade panel: two equal plan cards (Claude-style, monochrome) ======
+   Two EQUAL cards, never colour/scale/badge. The full-window layout for #upgModal is at the
+   end of this file (2026-12-09). */
 .upg { position: fixed; inset: 0; z-index: 92; display: grid; place-items: center;
   background: color-mix(in srgb, #000 62%, transparent); padding: 24px; }
 .upg-card {
@@ -3111,8 +3109,7 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-plan-ic { color: var(--faint); margin-bottom: 12px; }
 .upg-plan-ic svg { width: 24px; height: 24px; }
 .upg-plan-name { font-size: 15px; font-weight: 650; color: var(--ink); }
-.upg-plan-for { margin-top: 3px; font-size: 12px; color: var(--muted); line-height: 1.35; min-height: 2.4em; }
-.upg-plan-price { margin-top: 12px; display: flex; align-items: baseline; gap: 5px; }
+.upg-plan-price { margin-top: 6px; display: flex; align-items: baseline; gap: 5px; }
 .upg-price-amt { font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
 .upg-price-unit { font-size: 12px; font-weight: 500; color: var(--faint); }
 .upg-price-note { margin-top: 4px; font-size: 11px; color: var(--faint); }
@@ -3140,27 +3137,24 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-usage-acts { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
 .upg-usage > .upg-usage-acts:first-child { margin-top: 0; }
 .upg-usage-hint { margin-top: 9px; font-size: 11px; color: var(--faint); line-height: 1.5; }
-/* Plans (2026-11-20): the interval switch, the renewal terms and consent next to the button, the
-   school email check, and "your plan" with one-click cancel. */
+/* Plans (2026-11-20, lean cards 2026-12-09): the interval switch, one button per card, the school
+   email check that opens in place of the Student button, one renewal line under the cards, and
+   "your plan" with one-click cancel. */
 .upg-seg { display: inline-flex; gap: 2px; padding: 2px; margin: 0 0 14px; background: var(--surface-2);
   border: 1px solid var(--border); border-radius: 999px; }
 .upg-seg-b { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600;
   padding: 5px 12px; border-radius: 999px; cursor: pointer; }
 .upg-seg-b:hover { color: var(--ink-2); }
 .upg-seg-b.is-on { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
-.upg-buy { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
+.upg-buy { margin-top: 16px; display: flex; flex-direction: column; gap: 9px; }
 .upg-buy:empty { display: none; }
 .upg-buy .upg-cta { margin-top: 0; }
-.upg-terms { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
-.upg-consent { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.4; color: var(--ink-2); cursor: pointer; }
-.upg-consent input { margin: 2px 0 0; flex: none; accent-color: var(--ink); }
 .upg-cta:disabled { opacity: 0.45; cursor: not-allowed; }
 .upg-cta.is-ghost { background: transparent; border: 1px solid var(--border-strong); color: var(--ink); cursor: pointer; }
 .upg-cta.is-ghost:hover { background: color-mix(in srgb, var(--ink) 6%, transparent); }
 .upg-note { font-size: 11.5px; line-height: 1.45; color: var(--muted); }
 .upg-stu { display: flex; flex-direction: column; gap: 8px; }
-.upg-stu label { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--muted); }
-.upg-stu input { height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
+.upg-stu input { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px;
   background: var(--bg); color: var(--ink); font: inherit; font-size: 12.5px; }
 .upg-stu input:focus { outline: none; border-color: var(--border-strong); }
 .upg-stu-row { display: flex; gap: 8px; }
@@ -3173,9 +3167,8 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-moment .upg-moment-link { align-self: auto; font-size: 12.5px; color: var(--ink); }
 .r1-solo-msg.is-plain { color: var(--r1-muted); flex: 1 1 22ch; }
 .upg-err { font-size: 11.5px; line-height: 1.4; color: var(--danger, #d9534f); }
-.upg-mine { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
-.upg-mine-p { font-size: 12.5px; line-height: 1.45; color: var(--ink); }
-.upg-mine-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.upg-sub-line { text-align: center; color: var(--faint); }
+.upg-sub-line.is-bad { color: var(--danger, #d9534f); }
 
 /* ============ AI provider picker (Claude / OpenAI) ============ */
 .ai-provider { display: flex; gap: 6px; margin: 0 0 14px; }
@@ -3914,9 +3907,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .acct-ava { position: relative; }
 .acct-pass-dot { position: absolute; right: -2px; bottom: -2px; z-index: 2; width: 14px; height: 14px; border-radius: 50%;
   background: #12b76a; border: 2px solid var(--sidebar, var(--bg)); }
-.upg-plan.is-current-plan { box-shadow: 0 0 0 2px #12b76a inset; }
-.upg-plan.is-current-plan .upg-plan-hd::after { content: "Current plan"; display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 700;
-  color: #067647; background: #ecfdf3; border: 1px solid #abefc6; border-radius: 999px; padding: 1px 8px; }
 /* Welcome after purchase */
 .welcome-pass { width: min(440px, calc(100vw - 32px)); background: var(--surface); color: var(--ink); border: 1px solid var(--border);
   border-radius: 16px; padding: 28px 28px 22px; text-align: center; box-shadow: var(--shadow-lg, 0 20px 50px rgba(0,0,0,.35)); }
@@ -3933,7 +3923,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .acct-photo { border-radius: 50%; }
 .acct-pass-dot { width: 16px; height: 16px; right: -3px; bottom: -3px; }
 .upg-plan { position: relative; }
-.upg-plan.is-current-plan .upg-plan-hd::after { position: absolute; top: 16px; right: 16px; margin-top: 0; }
 /* With a photo, nothing sits over it: hide the grey silhouette placeholder and lift the photo
    above the avatar's grey background (Kofi, 2026-10-11: the photo looked washed out). */
 .acct-photo:not([hidden]) + .acct-ph { display: none; }
@@ -6271,3 +6260,52 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .mem-photo-ava svg { width: 15px; height: 15px; margin-top: 4px; }
 .mem-photo-ava img { width: 100%; height: 100%; object-fit: cover; }
 .mem-photo-ava img:not([hidden]) + svg { display: none; }
+
+/* Plans as a full-window view (2026-12-09), measured against ChatGPT's "Upgrade your plan" and
+   Claude's plan picker: the page background, X top right (Esc too), one centred 30px title, two
+   equal 350px cards 18px apart (16px radius, 28px padding, hairline), a 40px outline icon, a 20px
+   name, a 32px price with a muted "/ month", a 40px full-width button with one tiny muted line
+   under it, then the ticks. Scoped to #upgModal: the welcome and help dialogs share .upg. */
+#upgModal { display: block; padding: 0; background: var(--bg); overflow: auto; }
+#upgModal .upg-card { max-width: none; max-height: none; min-height: 100%; overflow: visible; border: 0; border-radius: 0;
+  box-shadow: none; background: transparent; padding: 72px 24px 56px; display: flex; flex-direction: column; align-items: center; }
+#upgModal .upg-x { position: fixed; top: 18px; right: 20px; width: 36px; height: 36px; border-radius: 10px; z-index: 1; }
+#upgModal .upg-x svg { width: 18px; height: 18px; }
+#upgModal .upg-head { margin: 0 0 36px; padding: 0; text-align: center; }
+#upgModal .upg-h { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
+#upgModal .upg-sub { margin: 10px auto 0; }
+#upgModal .upg-seg { margin: 0 auto 28px; }
+#upgModal .upg-plans { grid-template-columns: repeat(2, 350px); gap: 18px; justify-content: center; }
+@media (max-width: 760px) { #upgModal .upg-plans { grid-template-columns: minmax(0, 350px); } }
+#upgModal .upg-plan, #upgModal .upg-plan.is-pro { border: 1px solid var(--border); border-radius: 16px; padding: 28px;
+  background: var(--surface); box-shadow: none; }
+#upgModal .upg-plan-hd { padding: 0; border: 0; }
+#upgModal .upg-plan-ic { color: var(--ink-2); margin-bottom: 18px; }
+#upgModal .upg-plan-ic svg { width: 40px; height: 40px; }
+#upgModal .upg-plan-ic svg * { stroke-width: 1; }
+#upgModal .upg-plan-name { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
+#upgModal .upg-plan-price { margin-top: 10px; gap: 6px; }
+#upgModal .upg-price-amt { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
+#upgModal .upg-price-unit { font-size: 14px; font-weight: 400; color: var(--muted); }
+#upgModal .upg-buy { margin-top: 22px; gap: 10px; }
+#upgModal .upg-cta { height: 40px; border-radius: 10px; font-size: 14px; }
+#upgModal .upg-sub-line { font-size: 12px; text-align: center; color: var(--faint); }
+#upgModal .upg-stu input { height: 40px; border-radius: 10px; font-size: 14px; padding: 0 12px; }
+#upgModal .upg-stu .upg-note { font-size: 12.5px; }
+#upgModal .upg-feats { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--border); gap: 12px; }
+#upgModal .upg-feats li { font-size: 13.5px; padding-left: 24px; line-height: 1.4; }
+#upgModal .upg-feats li::before { top: 4px; width: 10px; height: 6px; }
+#upgModal .upg-usage { width: min(718px, 100%); margin-top: 28px; text-align: center; border-top: 0; padding-top: 0; }
+#upgModal .upg-usage-acts { justify-content: center; }
+/* The student step: one centred column, fields about 360px, "< Plans" back at its top left. */
+#upgModal .is-away { display: none !important; }
+#upgModal .upg-stu-step { width: min(360px, 100%); margin-top: 8px; display: flex; flex-direction: column; }
+#upgModal .upg-stu-step[hidden] { display: none; }
+#upgModal .upg-back { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; margin: 0 0 28px -4px;
+  padding: 4px 6px 4px 2px; border: 0; border-radius: 8px; background: none; font: inherit; font-size: 13.5px; color: var(--muted); cursor: pointer; }
+#upgModal .upg-back:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+#upgModal .upg-back svg { width: 16px; height: 16px; }
+#upgModal .upg-stu-h { font-size: 26px; text-align: center; margin: 0 0 28px; overflow-wrap: anywhere;
+  align-self: center; width: max-content; max-width: min(680px, calc(100vw - 48px)); }   /* one line when it fits */
+#upgModal .upg-stu { gap: 12px; }
+#upgModal .upg-stu .upg-link { align-self: center; font-size: 12.5px; }

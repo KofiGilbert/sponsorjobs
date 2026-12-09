@@ -1152,11 +1152,30 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   menu item "Renew plan" (a neutral circular arrow), "Renew to apply", "Renew plan" on the Jobs
   count line, "Renew to ..." lock headings, and its own once-only dialog "Your subscription was
   cancelled / Renew to keep using SponsorJobs. / Renew". "Plan ended" is gone. The plans panel
-  never says a plan is not on sale: each card shows its terms, consent and Subscribe, and a
-  checkout that cannot start says so in ONE line under the button after the click ("Checkout
-  isn't available right now. Try again in a little while."). The student check is the school
-  email only (no graduation month); the price holds 12 months, then "Confirm your school email
-  again to keep the student price." with the email form shown. NO stars or sparkles anywhere:
+  never says a plan is not on sale, and a checkout that cannot start says so in ONE line under
+  the button after the click ("Checkout isn't available right now. Try again in a little
+  while."). The student check is the school email only (no graduation month); the price holds
+  12 months, then the Student button reads "Confirm student email". NO stars or sparkles anywhere:
   the Standard card wears a briefcase like the Student cap, Save / Saved a bookmark, a default
   saved search a pin. The state-by-place words live in trial_core.js (who, applyLabel,
   headerLabel, menuItem, sideLink, cancelledNotice).
+- **2026-12-09, plans screen, fourth pass (Kofi: "text text text everywhere... is this how
+  ChatGPT, Google, Claude present theirs").** Built against his captures of ChatGPT's "Upgrade
+  your plan" and Claude's plan picker. The plans view is FULL WINDOW on the page background, X
+  top right, Esc closes. ONE centred title, "Upgrade your plan" (30px, 600), nothing under it.
+  Two equal cards, 350px each, 18px apart, 16px radius, 28px padding, hairline border, no colour
+  or badge difference. Each card: a 40px outline icon, the name (20px), the price ("$29" at
+  32px, then a muted "/ month"), ONE full-width 40px button ("Get Student" / "Get Standard",
+  10px radius), one tiny muted line under it ("Cancel anytime", like Claude's "No commitment ·
+  Cancel anytime"), a hairline, then the four ticks. NO subtitles ("For students"), NO renewal
+  terms paragraph, NO consent checkbox, NO disabled button, NO footer line: Stripe's checkout
+  shows the full renewal terms and its consent next to its pay button, and the "Get ..." click
+  is what the broker records as consent (the app sends `{interval, consent: true}`). The plan
+  someone has: its button becomes an outlined "Manage plan" (Stripe's customer portal: cancel,
+  resume, card, invoices) with "Renews Dec 29" or "Ends Dec 29" under it; no "Current plan"
+  badge, no green border, no grey "Your plan" box, no counts. The STUDENT CHECK IS ITS OWN STEP
+  (Spotify, Apple Music, Google): "Get Student" swaps the cards for one centred 360px column:
+  "< Plans" back link, "Confirm you're a student", the school email, Continue; then "Enter the
+  code we sent to {email}" (one line), the code, Confirm, "Use another email"; on success
+  Stripe's checkout for Student starts by itself. A verified student skips the step. Fewer
+  words wins: about 67 words on the whole view, below ChatGPT's and Claude's.
