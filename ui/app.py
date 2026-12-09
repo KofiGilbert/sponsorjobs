@@ -642,7 +642,7 @@ def _note_access(val: dict | None) -> None:
         sf.set_preview(preview)
         if was and not preview:
             sf.start_refresh(force=True)          # the whole list again, at once
-        if before and before != val["access"]:
+        if (before and before != val["access"]) or (was and not preview):
             with _STATIC_FEEDS_LOCK:
                 _REMOTE_SEARCH.clear()            # a cached 10-row search page is not the board
     except Exception:                             # noqa: BLE001 - the board asks again later
@@ -2493,7 +2493,11 @@ def lock_now():
 def index():
     # The one apply-agent switch, on the page from its first paint (<html data-apply-agent>):
     # app.js reads it synchronously, and CSS hides every agent-only control while it is "0".
-    return render_template("index.html", apply_agent=_apply_agent_enabled(), official=_official())
+    # First launch (2026-12-08): the official app opens on "Start your free trial" from its first
+    # paint, before Home, unless this computer is known to be signed in to an email account. The
+    # page then asks /api/account/status (signup_first) and closes it when the account says so.
+    return render_template("index.html", apply_agent=_apply_agent_enabled(), official=_official(),
+                           signup_first=_official() and not _cred(_ACCT_LINKED))
 
 
 @app.get("/api/health")
@@ -14227,9 +14231,50 @@ def account_status():
         _note_access(acc)
     if acc is not None:
         extra.update(acc)
+    email = data.get("email") if st == 200 and isinstance(data, dict) else None
+    if st == 200 and isinstance(data, dict):
+        _note_email_linked(bool(email))
+    extra["signup_first"] = _signup_first(st == 200 and isinstance(data, dict), email, acc)
     if st != 200 or not data:
         return jsonify({"email": None, "reachable": st != 0, **extra})
-    return jsonify({"email": data.get("email"), "reachable": True, **extra})
+    return jsonify({"email": email, "reachable": True, **extra})
+
+
+# Sign up first (2026-12-08, the owner): the official app opens on the email sign-in, titled
+# "Start your free trial", whenever the account has no email, since confirming one starts the trial
+# (worker/src/signin.ts). No in-between preview after install. This computer remembers that its
+# token is an email account, so a signed-in person who opens the app offline is not asked again.
+_ACCT_LINKED = "TAILOR_ACCOUNT_EMAIL_LINKED"
+
+
+def _note_email_linked(linked: bool) -> None:
+    """Remember (or forget) that this install's account token belongs to an email account. Writes
+    only when it changes."""
+    try:
+        if linked and not _cred(_ACCT_LINKED):
+            _save_cred(_ACCT_LINKED, "1")
+        elif not linked and _cred(_ACCT_LINKED):
+            _revoke_cred(_ACCT_LINKED)
+    except Exception:                             # noqa: BLE001 - only a hint for the next launch
+        traceback.print_exc()
+
+
+def _signup_first(known: bool, email, acc: dict | None) -> bool:
+    """Does the page open on "Start your free trial" (and keep it up, no close button)? The
+    official app only, for an account with no email whose trial has not started: never on a plan,
+    a running trial or one that ended (that is See plans). When the broker cannot say who this is
+    (unreachable or failing) the screen still shows, unless this computer is known to be signed
+    in to an email account."""
+    if not _official() or email:
+        return False
+    if not known and _cred(_ACCT_LINKED):
+        return False
+    if acc is not None:
+        if acc.get("access") in ("trial", "paid"):
+            return False
+        if (acc.get("trial") or {}).get("state") not in (None, "none"):
+            return False
+    return True
 
 
 # One-time keys for a Google sign-in this app started. The callback address carries one
@@ -14379,6 +14424,7 @@ def account_adopt():
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
     _save_cred("TAILOR_ACCOUNT_TOKEN", token)   # this device is now that account
+    _note_email_linked(True)
     _tou_accept("signin")                       # "By continuing, you agree to the Terms of Use"
     return jsonify({"ok": True})
 
@@ -14427,6 +14473,7 @@ def account_email_verify():
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
         _save_cred("TAILOR_ACCOUNT_TOKEN", data["token"])   # this device is now that account
+        _note_email_linked(True)
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
@@ -14454,6 +14501,7 @@ def account_signout():
     without use)."""
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
+    _note_email_linked(False)
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
     return jsonify({"ok": True, "email": None})
 

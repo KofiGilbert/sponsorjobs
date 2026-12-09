@@ -77,7 +77,8 @@ def test_verify_adopts_the_returned_token(A, monkeypatch):
     r = A.app.test_client().post("/api/account/email/verify",
                                  json={"email": "kofi@example.com", "code": "123 456"})
     assert r.status_code == 200 and r.get_json()["email"] == "kofi@example.com"
-    assert saved == {"TAILOR_ACCOUNT_TOKEN": "tok_email"}            # the device is now that account
+    # the device is now that account, and remembers it is an email account (sign up first)
+    assert saved == {"TAILOR_ACCOUNT_TOKEN": "tok_email", "TAILOR_ACCOUNT_EMAIL_LINKED": "1"}
     assert b.calls == [("/account/email/verify", {"email": "kofi@example.com", "code": "123456"})]
 
 

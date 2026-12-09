@@ -2613,5 +2613,7 @@
   "gate.tailor": "Los currículums adaptados están en tu prueba gratis",
   "gate.any": "Esto está en tu prueba gratis",
   "plan.alertsH": "Las alertas diarias de empleo vienen con un plan",
-  "plan.alertsP": "Nuevos empleos con patrocinio para tus búsquedas guardadas, cada día."
+  "plan.alertsP": "Nuevos empleos con patrocinio para tus búsquedas guardadas, cada día.",
+  "signin.firstTitle": "Empieza tu prueba gratis",
+  "signin.firstSub": "7 días gratis. Sin tarjeta."
 }
