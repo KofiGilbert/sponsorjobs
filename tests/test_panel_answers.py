@@ -175,7 +175,7 @@ def test_the_panel_paints_answers_under_what_will_be_sent_and_send_all_opens_it(
     assert d.index('"aa.willSend"') < d.index("aaDrAnsHTML(it)") < d.index('"aa.progress"')
     # the bar's own row, origin words and reasons
     panel = js[js.index("function aaDrAnsModel("):js.index("function aaAgentBar(info)")]
-    for name in ("aaAnsFrom", "aaAnsFlag(r.flag, r.fact, r.value, r.evidence)", "aaAnsRowHTML(", "aa.ans.toCheck", "aa.ans.local"):
+    for name in ("aaAnsFrom", "aaAnsFlag(r.flag, r.fact, r.value, r.evidence)", "aaAnsRowHTML(", "aa.ans.toCheck"):
         assert name in panel, name
     bar = js[js.index("function aaAnsHTML(list, rid)"):js.index("function aaAnsWordsFor(rid)")]
     assert "aaAnsRowHTML" in bar, "the bar and the panel share one row"

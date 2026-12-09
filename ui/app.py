@@ -1177,7 +1177,7 @@ def _make_llm():
             "no_key",
             # The managed AI is not live yet, so a new user simply has no key: say that plainly
             # (the UI opens the key box on this reason), not that a service is down.
-            "Connect your AI key to write. It stays on this computer.")
+            "Connect your AI key to write.")
     return _make_byo_llm("anthropic")
 
 
@@ -1193,7 +1193,7 @@ def _make_byo_llm(provider: str):
     if not key:
         raise Unavailable(
             "no_key",
-            f"Connect your {_PROVIDER_LABEL[provider]} key to write. It stays on this computer.")
+            f"Connect your {_PROVIDER_LABEL[provider]} key to write.")
     _require_connectivity()
     if provider == "openai":
         from llm.openai_client import OpenAILLM

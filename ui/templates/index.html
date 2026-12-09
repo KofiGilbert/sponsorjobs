@@ -251,7 +251,7 @@
           </details>
           <button class="jf-toggle-btn" id="jfEntry" type="button" aria-pressed="false" title="Junior, new-grad, and internship roles. Most international students are new grads.">Entry-level</button>
           <button class="jf-toggle-btn" id="jfSponsored" type="button" aria-pressed="false" title="Only jobs whose ad itself says visa sponsorship is available. Usually H-1B for a US new hire; the ad does not name the visa.">Ad offers sponsorship</button>
-          <button class="jf-toggle-btn" id="jfSaved" type="button" aria-pressed="false" title="Only the roles you've bookmarked. Saved roles stay on this machine.">★ Saved</button>
+          <button class="jf-toggle-btn" id="jfSaved" type="button" aria-pressed="false" title="Only the roles you've bookmarked.">★ Saved</button>
         </div>
         <div class="active-filters" id="activeFilters" hidden></div>
 
@@ -573,7 +573,7 @@
               <span id="memBackLbl" data-i18n="nav.autoapply">Applications</span>
             </button>
             <h1 class="page-title" data-i18n="mem.title">What SponsorJobs knows about you</h1>
-            <p class="page-sub" data-i18n="mem.sub">It all stays on this computer. Edit or forget any of it.</p>
+            <p class="page-sub" data-i18n="mem.sub">Edit or forget any of it.</p>
           </div>
           <div class="page-head-actions">
             <button class="btn btn-ghost" id="memSetup" type="button" data-i18n="setup.title">Apply setup</button>
@@ -740,7 +740,7 @@
             <p class="ans-eeo-note" data-i18n="consent.termsS">Off, I ask you on each site. Each one I accept is named before you send.</p>
             <label class="ans-check mem-may-row"><input type="checkbox" id="memAccounts" />
               <span data-i18n="consent.accounts">Create an account on a job site that needs one</span></label>
-            <p class="ans-eeo-note" id="memAccountsS">With your SponsorJobs email. The password stays on this computer.</p>
+            <p class="ans-eeo-note" id="memAccountsS">With your SponsorJobs email.</p>
             <div class="mem-may-info">
               <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8.4l2.8 2.8 6.2-6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
               <span data-i18n="consent.answers">Fill forms with your saved answers</span>
@@ -847,7 +847,7 @@
                 <input type="file" id="memAddFile" accept=".pdf,.docx,.pptx,.txt,.png,.jpg,.jpeg" hidden>
               </div>
               <div class="mem-assess" id="memAssessOut" hidden></div>
-              <p class="mem-add-note" data-i18n="mem.addDocNote">A performance review, an offer letter or a project doc. Read on this computer; the file itself is not kept.</p>
+              <p class="mem-add-note" data-i18n="mem.addDocNote">A performance review, an offer letter or a project doc.</p>
             </div>
           </section>
 
@@ -1037,8 +1037,7 @@
                 <p data-i18n="aa.how2" data-agent-only>Everywhere else we open the form here and fill it. You check it and click Submit.</p>
                 <p data-i18n="aa.howA1" data-assisted-only>Open an application and sign in if the site asks.</p>
                 <p data-i18n="aa.howA2" data-assisted-only>Press Autofill this page. I fill what I can and flag what I guessed.</p>
-                <p data-i18n="aa.howA3" data-assisted-only>You check it and click Next or Submit yourself. I never submit for you.</p>
-                <p data-i18n="aa.how3">Never on LinkedIn or on boards that forbid it.</p>
+                <p data-i18n="aa.howA3" data-assisted-only>Check it and click Submit.</p>
               </div>
             </details>
             <button class="btn btn-ghost" id="aaSetup" type="button" data-i18n="setup.title">Apply setup</button>
@@ -1403,7 +1402,7 @@
         </div><!-- /#prepList entry wrapper -->
 
         <!-- Round 1: a HireVue-style one-way recorded interview. Landing, notice, device check,
-             practice, the questions, "All done", the report. Recordings never leave this machine. -->
+             practice, the questions, "All done", the report. -->
         <div class="prep-screen" id="prepScreen" hidden>
           <div class="mock-top">
             <button class="btn btn-ghost btn-sm" id="scrQuit" type="button">Quit</button>
@@ -1422,8 +1421,7 @@
         </div>
       </section>
 
-      <div class="privacy-line" title="Everything runs on this machine">
-        <span class="dot"></span> Local. Your data stays on this machine.
+      <div class="privacy-line">
         <a class="update-note" id="updateNote" hidden target="_blank" rel="noopener"></a>
       </div>
     </main>
@@ -1486,7 +1484,7 @@
   <div class="acct-menu" id="acctMenu" role="menu" hidden>
     <div class="acct-menu-head">
       <div class="acct-menu-name" id="acctMenuName" data-i18n="acct.profileName">Your profile</div>
-      <div class="acct-menu-sub" id="acctMenuSub">Stored on this computer</div>
+      <div class="acct-menu-sub" id="acctMenuSub" hidden></div>
       <div class="acct-menu-plan" id="acctMenuPlan" hidden>
         <div class="acct-menu-plan-name" id="acctMenuPlanName"></div>
         <div class="acct-menu-plan-left" id="acctMenuPlanLeft"></div>
@@ -1645,7 +1643,6 @@
       </button>
       <header class="upg-head">
         <h2 class="upg-h" id="upgH" data-i18n="upg.title">Plans</h2>
-        <p class="upg-sub" data-i18n="upg.sub">Plans renew automatically. Cancel anytime.</p>
         <p class="upg-sub upg-current" id="upgCurrent" hidden></p>
       </header>
       <!-- Your plan: when it renews (or ends), one-click cancel, and Stripe's page for the card. -->
@@ -1666,7 +1663,7 @@
           <div class="upg-plan-hd">
             <span class="upg-plan-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 11v4.5c1.4 1.3 3.1 2 5 2s3.6-.7 5-2V11M21 9v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
             <div class="upg-plan-name" data-i18n="upg.studentName">Student</div>
-            <div class="upg-plan-for" data-i18n="upg.studentFor">For students, and for 2 years after you graduate</div>
+            <div class="upg-plan-for" data-i18n="upg.studentFor">For students</div>
             <div class="upg-plan-price"><span class="upg-price-amt" data-price="student">$29</span><span class="upg-price-unit" data-unit>a month</span></div>
             <div class="upg-buy" data-buy="student"></div>
           </div>
@@ -1685,15 +1682,13 @@
       </div>
       <!-- Extra live interviews: shown only while a plan is active (they are not sold otherwise). -->
       <div class="upg-usage" id="upgPacks" hidden>
-        <p class="upg-usage-p" data-i18n="upg.packsH">Need more live interviews? They never expire.</p>
+        <p class="upg-usage-p" data-i18n="upg.packsH">Need more live interviews?</p>
         <div class="upg-usage-acts" id="upgPackBtns"></div>
       </div>
-      <p class="upg-free" data-i18n="upg.free">Free keeps every job with sponsorship marks, the tracker, autofill, 3 tailored resumes a month and 1 recorded practice interview a month.</p>
-      <div class="upg-usage">
-        <p class="upg-usage-p" id="upgMsg" data-i18n="upg.msg">Your plan starts when the payment goes through and renews until you cancel.</p>
+      <!-- Community edition only: its own API key (the whole row is hidden by .is-managed in the official app). -->
+      <div class="upg-usage byok-only">
         <div class="upg-usage-acts">
-          <!-- Community edition only: its own API key (hidden by .is-managed in the official app). -->
-          <button class="btn btn-ghost btn-sm byok-only" id="upgOwnKey" type="button" data-i18n="upg.ownKey">Use your own AI key</button>
+          <button class="btn btn-ghost btn-sm" id="upgOwnKey" type="button" data-i18n="upg.ownKey">Use your own AI key</button>
         </div>
       </div>
     </div>
@@ -1813,8 +1808,7 @@
             </div>
             <button class="btn btn-ghost" id="setKeyBtn" type="button">Manage key</button>
           </div>
-          <p class="set-note">Your key is stored on this computer only. You pay
-            Anthropic directly for what you use, SponsorJobs never proxies it.</p>
+          <p class="set-note">You pay Anthropic directly for what you use.</p>
         </section>
 
         <section class="set-pane" data-pane="lock">
@@ -1850,13 +1844,13 @@
 
         <section class="set-pane" data-pane="connections">
           <h2 class="set-h">Connections</h2>
-          <p class="set-note conn-intro">Connect the services SponsorJobs uses on your behalf. Each stays on this machine, using your own accounts.</p>
+          <p class="set-note conn-intro">Connect the services SponsorJobs uses on your behalf.</p>
 
           <!-- Browser extension: status + how to load. -->
           <div class="conn-row">
             <div class="conn-hd">
               <div class="conn-name">Browser extension <span class="conn-status" id="extStatus"></span></div>
-              <div class="conn-desc">Assisted apply on sites like LinkedIn: SponsorJobs fills the form, you click submit.</div>
+              <div class="conn-desc">Assisted apply on sites like LinkedIn: SponsorJobs fills the form.</div>
             </div>
             <button class="btn btn-ghost" id="extHelp" type="button">How to load</button>
           </div>
@@ -1893,7 +1887,7 @@
             <ol class="nt-steps">
               <li>Turn on 2-Step Verification in your Google account.</li>
               <li>Open <a href="https://myaccount.google.com/apppasswords" target="_blank" rel="noopener">App passwords</a>, name it SponsorJobs, and copy the 16-character password.</li>
-              <li>Paste it here. It is kept on this computer only.</li>
+              <li>Paste it here.</li>
             </ol>
             <input class="fld" id="gmEmail" type="email" placeholder="you@gmail.com" spellcheck="false" required>
             <input class="fld" id="gmPass" type="password" placeholder="App password" autocomplete="off" required>
@@ -1944,7 +1938,7 @@
               <button class="btn btn-ghost btn-sm" id="ghCancel" type="button">Cancel</button>
             </div>
             <p class="conn-msg" id="ghMsg" hidden></p>
-            <p class="conn-hint">Create a token at github.com, Settings, Developer settings, Personal access tokens, with the 'repo' scope. It stays in your local config.</p>
+            <p class="conn-hint">Create a token at github.com, Settings, Developer settings, Personal access tokens, with the 'repo' scope.</p>
           </form>
         </section>
 
@@ -2066,7 +2060,7 @@
           <div class="set-row set-row-block" id="setSigninsRow" hidden>
             <div class="set-row-t">
               <div class="set-row-n" data-i18n="set.signinsTitle">Saved sign-ins</div>
-              <div class="set-row-d" id="setSigninsDesc" data-i18n="set.signinsDesc">Job sites I sign in to for you. Kept encrypted on this computer.</div>
+              <div class="set-row-d" id="setSigninsDesc" data-i18n="set.signinsDesc">Job sites I sign in to for you.</div>
             </div>
             <div class="si-list" id="setSigninsList"></div>
           </div>
@@ -2107,12 +2101,6 @@
           <h2 class="set-h">Data &amp; privacy</h2>
           <div class="set-row">
             <div class="set-row-t">
-              <div class="set-row-n" data-i18n="set.privacyTitle">Your data stays on this machine</div>
-              <div class="set-row-d" data-i18n="set.privacyBody">Your profile, resumes and applications live in a local folder. Signing in with an email code starts your free trial and links your plan. Plans and the included AI run through our server, which keeps only usage counts for billing. Live interviews stream between you and Tavus. Mail sent to your SponsorJobs address is held on our server only until this app downloads it, 30 days at most. After that it lives on this machine.</div>
-            </div>
-          </div>
-          <div class="set-row">
-            <div class="set-row-t">
               <div class="set-row-n">Where your data lives</div>
               <div class="set-row-d"><code id="setDataDir">…</code></div>
             </div>
@@ -2145,7 +2133,7 @@
     <div class="wiz-card">
       <div class="wiz-panel" data-panel="resume">
         <h2 class="wiz-h" id="wizH">Add your resume</h2>
-        <p class="wiz-p">PDF, Word, or an image. It stays on this computer.</p>
+        <p class="wiz-p">PDF, Word, or an image.</p>
         <label class="wiz-drop" id="wizDrop">
           <input type="file" id="wizCvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" hidden />
           <span class="btn btn-primary">Upload resume</span>
@@ -2206,7 +2194,6 @@
           <button class="btn btn-ghost" id="aiLater" type="button">Not now</button>
           <button class="btn btn-primary" id="aiSave" type="button">Connect</button>
         </div>
-        <p class="ai-foot">Your key and your data stay on this computer.</p>
       </div>
 
       <div id="aiConnected" hidden>

@@ -105,15 +105,11 @@ def test_every_string_the_screen_shows_is_in_all_five_languages():
     assert en["mbox.empty.noaddr"] in INBOX_JS and en["mbox.stale"] in INBOX_JS and en["mbox.deleteAsk"] in INBOX_JS
 
 
-def test_the_privacy_text_says_how_long_mail_is_held_on_the_server():
-    en = _locale("en")["set.privacyBody"]
-    said = ("Mail sent to your SponsorJobs address is held on our server only until this app downloads it, "
-            "30 days at most. After that it lives on this machine.")
-    assert en.endswith(said) and "keeps only usage counts for billing" in en
-    assert said in HTML
+def test_data_handling_is_described_only_in_the_privacy_policy():
+    # (2026-12-08, the owner) the app carries no privacy reassurance text; the policy does.
     for code in LANGS:
-        body = _locale(code)["set.privacyBody"]
-        assert "30" in body and "SponsorJobs" in body, code
+        assert "set.privacyBody" not in _locale(code) and "set.privacyTitle" not in _locale(code), code
+    assert "set.privacyBody" not in HTML and "stays on this machine" not in HTML
 
 
 def test_settings_offers_the_three_choices_for_copies_to_the_persons_own_email():

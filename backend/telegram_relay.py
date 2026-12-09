@@ -65,7 +65,7 @@ MSG_DISCONNECTED = "Disconnected from SponsorJobs."
 # kind the app reads, or a photo) is queued for the app as a "file" event holding only Telegram's
 # file_id, name, type, size and the caption; the app fetches the bytes through /notify/telegram/file
 # (passed through, never stored). Everything else gets a short honest reply at once.
-MSG_FILE_QUEUED = "Got it. SponsorJobs will read it on your computer and tell you here what it found."
+MSG_FILE_QUEUED = "Got it. I'll tell you here what I found."
 MSG_NO_MEDIA = ("I can't use voice notes, videos or stickers. Send your resume as a PDF, Word file "
                 "or photo, or type your message.")
 MSG_FILE_TYPE = ("I can't read that kind of file. Send your resume as a PDF, Word, PowerPoint or "

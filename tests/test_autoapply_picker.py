@@ -321,8 +321,10 @@ def test_taken_gate_agrees_with_the_full_key_check():
 
 
 def test_upnext_endpoint_ranks_by_fit_labels_honestly_and_reports_the_pool(tmp_path, monkeypatch):
-    board = [_job(f"r{i}", "Backend Engineer", f"Co{i}", visa=[{"code": "H-1B"}]) for i in range(120)]
-    board.append(_job("nospon", "Backend Engineer", "Plain", sponsorship_stated=True))
+    board = [_job(f"r{i}", "Backend Engineer", f"Co{i}", visa=[{"code": "H-1B"}],
+                  jd_text="Build backend services.") for i in range(120)]
+    board.append(_job("nospon", "Backend Engineer", "Plain", sponsorship_stated=True,
+                      jd_text="Build backend services."))
     client, _ = _setup(tmp_path, monkeypatch, board)
     app._memory().save("default", PROFILE, {}, [])
     app._AA_FIT_CACHE.clear()

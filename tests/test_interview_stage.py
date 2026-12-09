@@ -130,7 +130,7 @@ def test_every_text_earns_its_place():
     assert "r1.notNow" not in stage and '"r1.back"' not in stage, "Exit is the way out of the intro; no second button says the same"
     assert en["r1.micSilent"] == "No sound from this microphone. Pick another one or check it is not muted."
     for key in ("r1.tip1", "r1.tip2", "r1.qHelp", "r1.practiceDone", "r1.doneSub",
-                "r1.notice1", "r1.notice2", "r1.notice3", "r1.extraTimeD", "r1.extraTime", "r1.retakeNote1"):
+                "r1.extraTimeD", "r1.extraTime", "r1.retakeNote1"):
         assert len(en[key].split()) <= 9, f"{key} is one short line: {en[key]!r}"
 
 
@@ -188,9 +188,7 @@ def test_one_intro_screen_before_the_camera():
     assert 'r1Stage("intro", { solo: true' in body
     assert "scr-intro" not in body and "scr-welcome" not in body
     assert body.count('<button class="r1-btn') == 1 and 'id="scrBegin"' in body, "one button: Get started"
-    assert body.count("${point(") == 3, "three privacy points, each with an icon"
-    for ic in ("lock", "trash", "eyeOff"):
-        assert f'point("{ic}"' in body and f"    {ic}: `<svg" in src, f"{ic} is an inline SVG"
+    assert "${point(" not in body and "r1-points" not in body, "no data-handling points: the privacy policy says it"
     assert 'id="scrExtra"' in body and "extra_time: SCR_EXTRA" in body, "the extra-time choice rides on the start call"
     assert "drill: SCR_DRILL" in body, "a re-drill still hands its questions over"
     # Back here after the camera was refused: the interview that exists is reused, not made twice.

@@ -77,13 +77,12 @@ a feature name, icon or heading; the only mention is the one-line disclaimer on 
 ("Practice for a HireVue-style one-way video interview. Not affiliated with HireVue, Inc.").
 Our Round 1 tracks the real candidate flow screen by screen:
 1. **Intro** (ONE screen, the old welcome and "Before you begin" merged; the real product also
-   opens on a single page that walks through the interview's requirements). Five parts, parted by
+   opens on a single page that walks through the interview's requirements). Four parts, parted by
    whitespace and hairlines: WHO (the label "ROUND 1 · RECORDED INTERVIEW", the company mark, the
    role as a ONE-LINE title, the company as a quiet line under it); THE FACTS as a stat row, never a
    sentence ("5 / questions", "~20 min / in total", "30 sec / to prepare", "2 min / to answer": a
    large tabular number over a small label, from `GET /api/screens/config`, never typed into the
-   copy; two by two when narrow), with "1 retake per question" as one quiet line; PRIVACY (three
-   points with small icons); THE SETTING ("Need extra time?" in its own row with a checkbox at the
+   copy; two by two when narrow), with "1 retake per question" as one quiet line; THE SETTING ("Need extra time?" in its own row with a checkbox at the
    right end; a checkbox, not a switch, because it applies on Get started); THE ACTION ("Get
    started", left aligned, the last thing in the card). The disclaimer sits under the card. Exit (in
    the bar) is the way out: no Back, no "Not now".
@@ -146,9 +145,8 @@ drawn into `#liveStage`. No second design system. The steps:
 1. **Intro** (Round 1's intro card): "ROUND 2 · LIVE INTERVIEW", the company mark, the role on ONE
    line, the company on a quiet line; a stat row from `GET /api/interview/round2/config` ("20 min /
    live, on video", "4 to 6 / questions, with follow-ups", "1 / scored report"); "N live interviews
-   left" as one quiet line; three TRUE points: the call runs live through our video partner, Tavus;
-   we don't keep your video, the report stays on this computer; no facial analysis. Never say the
-   call "stays on this computer": it does not. One primary, "Get started".
+   left" as one quiet line; no data-handling points (2026-12-08: the privacy policy is the only place
+   that describes data handling). One primary, "Get started".
 2. **No live interview left**: the same card; the action area is one line and ONE primary. No plan
    cards and no prices on this screen, ever (owner, 2026-11-25): prices live in ONE place, the
    plans panel. No plan: "Live interviews are part of every plan." + "See plans" (opens the plans
@@ -1059,3 +1057,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the resume page's own panel, as with Maud off. One quiet trial line on Home and Jobs ("Free trial: 2
   resumes left, ends Dec 15"; from 24 h before the end "Your free trial ends tomorrow"). No own AI key
   anywhere in the official app. Words and rules: ui/static/trial_core.js.
+- 2026-12-08 (legal rewrite, no promises): the privacy policy (site/privacy.html) is the ONLY place
+  that describes data handling. No reassurance copy anywhere in the app, emails, bot or extension:
+  no "stays on this computer", "never", "only", "not kept", "no facial analysis", "nothing is sent".
+  Keep the instruction, drop the reassurance ("Check it and click Submit.", not "...I never submit
+  for you"). The interview intros carry no privacy points; the bottom "Local." line is gone and the
+  bar shows only while the update note does. Suppliers are never named in the UI.

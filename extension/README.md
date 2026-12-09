@@ -50,13 +50,13 @@ installed; the assisted-apply features use the local **SponsorJobs** app. It doe
      LinkedIn/GitHub, from your saved SponsorJobs profile.
    - **Screening answers**, "authorized to work in the US?" and "need visa sponsorship?", from answers you save **once** in the extension popup (great for F-1/OPT students).
    - **EEO / demographic questions**, only if you tick the box, and only ever the neutral
-     **"Decline to self-identify"** option. It never guesses a gender/race/veteran value.
+     **"Decline to self-identify"** option.
    - It also **flags the resume upload** (browsers block extensions from setting file
      inputs, so you attach your tailored PDF yourself).
    - **Long-answer questions**, for free-text boxes ("Why do you want this role?",
      "Describe a challenge…") and a cover-letter box, a **Draft long answers** button
      drafts each one from your saved profile (grounded in your real material, using the
-     app's model). They're a **starting point to edit**, never a finished submission.
+     app's model). They're a **starting point to edit**.
 
    **You review every field and click submit yourself**, the extension never submits for
    you and never touches a field you already filled.
