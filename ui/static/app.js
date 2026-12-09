@@ -13653,6 +13653,9 @@
     if (strip) { strip.hidden = !lay.three || stepOn; strip.innerHTML = lay.three && !stepOn ? stripHtml(ctx) : ""; }
     if (stepOn && seg) seg.hidden = true;
     upgModal.querySelector(".upg-card")?.setAttribute("aria-labelledby", stepOn ? "upgStuH" : "upgH");
+    // On Pro there is nothing above to upgrade to: the heading names the page instead.
+    const head = $("#upgH");
+    if (head) head.textContent = sub && (sub.tier === "pro" || String(sub.plan).startsWith("pro_")) ? T("upg.titlePro", "Your plan") : T("upg.title", "Upgrade your plan");
     wireBuy();
     paintMine();
     alignBuy();

@@ -998,6 +998,8 @@ if (want(4)) await withApp("v2-standard", async (ctx) => {
   check("v2 pro: Confirm and pay switches with the previewed date; Pro is Manage plan; Standard offers Switch to Standard from the renewal at $49",
     onPro.sw.length === 2 && onPro.sw[1].tier === "pro" && Number.isInteger(onPro.sw[1].proration_date) && /^Manage plan\nRenews /.test(onPro.pro)
       && /^Switch to Standard\n\$49 a month from [A-Z][a-z]{2} \d{1,2}$/.test(onPro.std), JSON.stringify(onPro));
+  const proHead = await win.evaluate(() => document.querySelector("#upgH")?.textContent || "");
+  check("v2 pro: the heading on Pro is Your plan, not Upgrade your plan", proHead === "Your plan", proHead);
   const r3 = await shotsAt(ctx, "v2-11-plans-on-pro");
   check("v2 pro: level and fitting at every size", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));
   await win.evaluate(() => document.querySelector('#upgModal [data-switch="standard"]').click());

@@ -275,6 +275,7 @@
   "notify.ownBot": "Connected, your own bot",
   "notify.notConnected": "Not connected",
   "upg.title": "Upgrade your plan",
+  "upg.titlePro": "Your plan",
   "upg.pass30Name": "Job Hunt Pass",
   "upg.pass90Name": "Season Pass",
   "upg.betterModel": "Resumes tailored by our best AI model",
