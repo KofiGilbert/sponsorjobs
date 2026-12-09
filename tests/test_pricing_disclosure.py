@@ -32,7 +32,7 @@ def test_the_terms_say_price_interval_renewal_and_how_to_cancel():
     terms = EN["upg.terms"]
     assert "{price}" in terms and "{every}" in terms
     assert "Renews automatically until you cancel" in terms
-    assert "Cancel anytime" in terms and "Your plan" in terms          # how: account menu, Your plan
+    assert "Cancel anytime" in terms and "Manage plan" in terms        # how: account menu, Manage plan
     assert EN["upg.everyMonth"] == "every month"
     for code, d in LOCALES.items():                                     # every language carries both
         assert "{price}" in d["upg.terms"] and "{every}" in d["upg.terms"], code

@@ -13316,7 +13316,7 @@
   }
   // The renewal terms, in the same words Stripe's checkout page repeats above its button.
   function renewalTerms(price, iv) {
-    return T("upg.terms", "{price} {every}. Renews automatically until you cancel. Cancel anytime from your account menu, under Your plan.")
+    return T("upg.terms", "{price} {every}. Renews automatically until you cancel. Cancel anytime from your account menu, under Manage plan.")
       .replace("{price}", price).replace("{every}", everyText(iv));
   }
   async function loadOffers() {
