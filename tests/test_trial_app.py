@@ -388,6 +388,7 @@ def test_the_preview_page_pieces_are_wired():
     assert re.search(r"function fdMainBtn\(j, small\) \{[^}]*if \(FEED_PREVIEW\) return [^\n]*preview\.signUpApply", APP_JS)
     assert '${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting' in APP_JS
     assert 'id="stratLocked"' in INDEX and "Daily alerts for new sponsor jobs come with a plan" in INDEX
+    assert 'T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan")' in APP_JS
     assert "save.classList.toggle(\"is-pv-hidden\", pv)" in APP_JS
     assert '<script src="{{ url_for(\'static\', filename=\'trial_core.js\') }}"></script>' in INDEX
 
@@ -438,7 +439,7 @@ def test_preview_words_and_locks():
     assert _node("S.getAllLabel(254813)") == "Get all 254,813 jobs"
     assert _node("S.sideLink({access:'preview',trial:{state:'ended'}})") == {
         "text": "Your free trial has ended.", "link": "See plans", "go": "plans"}
-    assert _node("S.sideLink({access:'preview',trial:{state:'none'}})")["link"] == "Start your free trial"
+    assert _node("S.sideLink({access:'preview',trial:{state:'none'}})")["link"] == "Sign up for your free trial"
     assert _node("S.wants({access:'preview',trial:{state:'none'}})") == "signin"
     assert _node("S.wants({access:'preview',trial:{state:'ended'}})") == "plans"
     # (2026-12-08) Maud's chat and Autofill open during an active trial, locked in the preview (no

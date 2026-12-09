@@ -122,6 +122,7 @@ class FeedPreviewOnly(FeedUnavailable):
 
 PREVIEW_FILE = "preview.json.gz"   # the broker's small open list for preview accounts
 PREVIEW_TTL = 600                  # seconds a fetched preview list is reused
+PREVIEW_RETRY = 20                 # seconds after a failed preview read before the next try
 TOTAL_TTL = CHECK_EVERY            # seconds the manifest's board size is reused
 
 
@@ -252,6 +253,8 @@ class StaticFeed:
         self._preview: tuple[float, list, dict] | None = None   # (fetched_at, rows, header)
         self._preview_href: str | None = None    # the manifest's "preview": {"url"} when it lists one
         self._preview_jd: dict = {}              # source_id -> jd_text carried by the preview rows
+        self.preview_failed = False               # the last preview read failed (not: read, and empty)
+        self._preview_down_until = 0.0            # after a failed read, the next try waits until then
         self._total: tuple[float, int | None] | None = None      # (fetched_at, manifest count)
         # The locked route (module docstring): `token() -> str | None` makes every request carry
         # the account's bearer token; `on_unauthorized() -> bool` repairs a token the broker
@@ -627,6 +630,14 @@ class StaticFeed:
                 except Exception:                         # noqa: BLE001 - only the schedule
                     traceback.print_exc()
 
+    def retry_preview(self) -> None:
+        """The person pressed Retry on the preview: the next read goes to the broker at once,
+        past the short back-off after a failure (and the one after a missing token)."""
+        with self._auth_lock:
+            self._no_token_until = 0.0
+        self._preview_down_until = 0.0
+        self._total = None
+
     def board_total(self) -> int | None:
         """How many jobs the whole board holds, from the manifest's "count" (the number the
         preview's "Showing 10 of N" line reads). Reused for an hour; None when it cannot be read.
@@ -654,18 +665,38 @@ class StaticFeed:
                 or _int_or_none((self._header or {}).get("count"))
         if n is not None:
             self._total = (now, n)
+            if self._state.get("board_count") != n:
+                # kept, so the preview's "Showing 10 of N" still has its N when the manifest
+                # cannot be read for a while (the broker busy, the app offline)
+                self._state["board_count"] = n
+                try:
+                    self._save_state()
+                except Exception:                         # noqa: BLE001 - only a remembered number
+                    traceback.print_exc()
+        else:
+            n = _int_or_none(self._state.get("board_count"))
         return n
+
+    @property
+    def preview_path(self) -> Path:
+        return self.cache_dir / PREVIEW_FILE
 
     def preview_rows(self) -> tuple[list[dict], dict]:
         """The broker's open preview list (/v1/feed/preview.json.gz): the fallback rows for a
         preview account when search is unavailable. (rows, header), reused for PREVIEW_TTL
-        seconds; ([], {}) when it cannot be read. Never raises."""
+        seconds. When it cannot be read, the last copy that was read (in memory, else the one
+        kept on disk) is served instead, its header marked "stale": the preview never empties
+        because the broker was busy for a moment. ([], {}) only when no copy was ever read; then
+        `preview_failed` says whether that was a failure. Never raises."""
         now = self._clock()
         if self._preview is not None and now - self._preview[0] < PREVIEW_TTL:
             return self._preview[1], self._preview[2]
+        if now < self._preview_down_until:              # failed a moment ago: no wait per request
+            return self._last_preview()
         rows: list[dict] = []
         header: dict = {}
         jds: dict = {}
+        read_ok = False
         if self.base_url:
             if self._preview_href is None:
                 self.board_total()                        # reads the manifest's "preview" block
@@ -678,6 +709,7 @@ class StaticFeed:
                     if isinstance(data, list):
                         data = {"jobs": data}
                     if isinstance(data, dict) and isinstance(data.get("jobs"), list):
+                        read_ok = True
                         # {feed_version, generated_at, count, attribution, jobs}: each row carries
                         # its jd_text, kept apart so the list stays light and jd() needs no shard
                         for r in data["jobs"]:
@@ -689,13 +721,54 @@ class StaticFeed:
                                 jds[r["source_id"]] = jd
                             rows.append(r)
                         header = {k: v for k, v in data.items() if k != "jobs"}
-            except Exception:                             # noqa: BLE001 - nothing to show then
-                rows, header, jds = [], {}, {}
+            except Exception:                             # noqa: BLE001 - the last copy serves
+                rows, header, jds, read_ok = [], {}, {}, False
         if rows:
             self._preview = (now, rows, header)
             self._preview_jd = jds
+            self.preview_failed = False
             self.remember(rows)
-        return rows, header
+            try:
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                _atomic_write(self.preview_path, gzip.compress(json.dumps(
+                    {**header, "jobs": [{**r, "jd_text": jds.get(r["source_id"], "")} for r in rows]}
+                ).encode("utf-8"), mtime=0))
+            except Exception:                             # noqa: BLE001 - only the offline copy
+                traceback.print_exc()
+            return rows, header
+        if read_ok:                                     # read fine, and the broker's list is empty
+            self.preview_failed = False
+            return [], header
+        self.preview_failed = bool(self.base_url)
+        if self.preview_failed:
+            self._preview_down_until = now + PREVIEW_RETRY
+        return self._last_preview()
+
+    def _last_preview(self) -> tuple[list[dict], dict]:
+        """The last preview list read: the one in memory, else the copy kept on disk. Its header
+        says "stale". ([], {}) when there is none."""
+        if self._preview is not None:
+            return self._preview[1], {**self._preview[2], "stale": True}
+        try:
+            data = loads_maybe_gz(self.preview_path.read_bytes())
+        except Exception:                                 # noqa: BLE001 - none kept, or corrupt
+            return [], {}
+        if not (isinstance(data, dict) and isinstance(data.get("jobs"), list)):
+            return [], {}
+        rows, jds = [], {}
+        for r in data["jobs"]:
+            if isinstance(r, dict) and r.get("source_id"):
+                r = dict(r)
+                jd = r.pop("jd_text", None)
+                if isinstance(jd, str) and jd.strip():
+                    jds[r["source_id"]] = jd
+                rows.append(r)
+        if not rows:
+            return [], {}
+        header = {k: v for k, v in data.items() if k != "jobs"}
+        self._preview_jd = {**jds, **self._preview_jd}
+        self.remember(rows)
+        return rows, {**header, "stale": True}
 
     def _preview_url(self) -> str:
         """Where the open preview list is: the manifest's "preview" url (absolute, or relative to

@@ -737,17 +737,27 @@ def _jobs_preview_view():
     hidden = _dismissed_ids() | _closed_job_ids()
     rows: list[dict] | None = None
     search_total = None
+    search_ok = False
     try:
         res = _remote_search().search(facets, limit=size)
+        search_ok = True
         rows = [r for r in res.get("jobs") or [] if r.get("source_id") not in hidden]
         search_total = res.get("board_count") or res.get("total")
     except (SearchUnavailable, Exception):        # noqa: BLE001 - the preview file serves
         rows = None
     header: dict = {}
-    if rows is None:
+    rows = _jobs_personal(rows, home=home) if rows else rows
+    if not rows:
+        # The search could not answer, or answered with nothing (an index still loading has
+        # answered an empty page): the broker's preview file, filtered here, else the last copy
+        # of it this computer read. An empty answer is never taken as "no jobs" on its own.
         prow, header = sf.preview_rows()
-        rows = [r for r in apply_facets(prow, **facets) if r.get("source_id") not in hidden]
-    rows = _jobs_personal(rows, home=home)[:size]
+        rows = _jobs_personal([r for r in apply_facets(prow, **facets)
+                               if r.get("source_id") not in hidden], home=home)
+    # Nothing could be read at all (no search, no preview file, no copy kept): the page says so
+    # in one line with Retry, never "No roles match your filters" (the owner, 2026-12-08).
+    unavailable = not rows and not search_ok and bool(getattr(sf, "preview_failed", False)) and not header
+    rows = rows[:size]
     sf.remember(rows)
     page_jobs = _jobs_with_sessions(_jobs_mark([dict(j) for j in rows]))
     saved = _saved_ids()
@@ -756,11 +766,13 @@ def _jobs_preview_view():
             j["saved"] = j.get("source_id") in saved
     total = sf.board_total()
     if not total:
-        for v in (header.get("board_count"), header.get("count"), search_total):
+        # never the preview file's own "count" (its 10 rows): the board's size or nothing
+        for v in (header.get("board_count"), search_total):
             if isinstance(v, int) and v > 0:
                 total = v
                 break
     return jsonify({"jobs": page_jobs, "count": len(page_jobs), "total": int(total or 0),
+                    "unavailable": unavailable,
                     "scope": facets["scope"], "fit_ranked": False, "page": 1, "per_page": size,
                     "refreshed_at": header.get("generated_at"), "newest_at": _newest_arrival(page_jobs),
                     "stale": False, "source": "central", "preview": True, "preview_size": size,
@@ -5554,7 +5566,16 @@ def jobs_feed_retry():
     the back-off. Returns the new status at once."""
     if not _feed_base_url():
         return jsonify({"configured": False})
-    _static_feed().start_refresh(force=True)
+    sf = _static_feed()
+    if sf.preview_only or _in_preview():
+        # the 10-job preview: read the preview again now (the whole list would only answer 403)
+        sf.retry_preview()
+        try:
+            _remote_search().retry()
+        except Exception:                            # noqa: BLE001 - the preview file still serves
+            traceback.print_exc()
+        return jsonify(_feed_status())
+    sf.start_refresh(force=True)
     return jsonify(_feed_status())
 
 
@@ -23923,6 +23944,26 @@ def _record_board_stage(data: dict) -> str:
     return rstage
 
 
+# The Tracker page asks for the board and its numbers at the same moment, and both pulled every
+# record onto the board at once: two writers on the same rows, where one could wait out SQLite's
+# busy timeout and fail, leaving the page with the numbers and no cards (2026-12-08). One pull at a
+# time; the numbers reuse a pull finished a moment ago.
+_RECONCILE_LOCK = threading.Lock()
+_RECONCILE_AT = {"t": 0.0}
+RECONCILE_REUSE = 5.0          # seconds the numbers reuse the board's pull
+
+
+def _board_reconcile_shared(w, reuse: bool = False) -> dict[str, list[dict]] | None:
+    """_board_reconcile, one at a time. ``reuse``: skip it (None) when one finished in the last
+    RECONCILE_REUSE seconds (the numbers read only the board's stages, which that pull wrote)."""
+    with _RECONCILE_LOCK:
+        if reuse and time.time() - _RECONCILE_AT["t"] < RECONCILE_REUSE:
+            return None
+        out = _board_reconcile(w)
+        _RECONCILE_AT["t"] = time.time()
+        return out
+
+
 def _board_reconcile(w) -> dict[str, list[dict]]:
     """Pull every tailored record onto the board and return {source_id: [records]}.
 
@@ -24308,7 +24349,7 @@ def tracker_board():
     today = date.today()
     w = _watchlist()
     try:
-        by_job = _board_reconcile(w)
+        by_job = _board_reconcile_shared(w)
         jobs = _sponsors().tag_jobs(w.board_jobs(only or None))
         due = len(w.due_followups(today))
         mail_at = w.last_mail_at()
@@ -24664,7 +24705,7 @@ def tracker_metrics():
     today = date.today()
     w = _watchlist()
     try:
-        _board_reconcile(w)
+        _board_reconcile_shared(w, reuse=True)
         m = funnel_metrics(w.funnel_rows(), today, _board_goal())
         due = w.due_followups(today)
     finally:

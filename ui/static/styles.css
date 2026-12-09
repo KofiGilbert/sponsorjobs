@@ -6178,7 +6178,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   cursor: pointer; }
 .strat-lock:hover { color: var(--ink); border-color: var(--border-strong); }
 .strat-lock[hidden] { display: none; }
-.plan-prompt .plan-prompt-mark { color: var(--ink-2); }
 .strat-rail.is-preview .strat-empty { display: none; }
 
 /* Maud's chat after the trial's share of chat is spent (2026-12-08): "See plans" under her line. */

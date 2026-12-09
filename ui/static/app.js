@@ -1020,8 +1020,11 @@
       // The list scrolls under the fixed prompt, so it can hold more than a peek.
       const jobs = (r.fit_ranked ? (r.jobs || []) : rankForReachability(r.jobs || [])).slice(0, 12);
       if (foot) foot.hidden = jobs.length < 3;
-      if (!jobs.length && feedFailed(r.feed)) { el.innerHTML = feedFailHtml(); wireFeedRetry(el, loadHomeToday); return; }
-      if (!jobs.length) { el.innerHTML = `<div class="empty small">No roles yet, open <b>Jobs</b> to add sources.</div>`; return; }
+      // The list could not be read (a failed download, or the preview unreadable): one plain line
+      // with Retry. Read fine and nothing new for this person: say that, nothing about sources
+      // (nobody adds sources any more, 2026-12-08).
+      if (!jobs.length && (feedFailed(r.feed) || r.unavailable)) { el.innerHTML = feedFailHtml(); wireFeedRetry(el, loadHomeToday); return; }
+      if (!jobs.length) { el.innerHTML = `<div class="empty small">${esc(sjT("home.noNewRoles", "No new roles today."))}</div>`; return; }
       // The same card language as the Jobs tab (logo, framed card, company then role, badges), so
       // a job reads the same everywhere in the app. The old strip drew a bare first letter and
       // ran "Axon·Scottsdale" together with no spacing (Kofi, 2026-10-08).
@@ -3136,12 +3139,18 @@
     const pv = !!FEED_PREVIEW;
     const save = $("#stratSaveBtn"), lock = $("#stratLocked"), form = $("#stratForm");
     if (lock) lock.hidden = !pv;
+    const lockText = lock && lock.querySelector(".strat-lock-text");
+    if (lockText && pv && window.SJTrial) {
+      const sg = SJTrial.signupGate(previewAcct(), "alerts", T);
+      lockText.textContent = sg ? sg.line : T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan");
+    }
     if (save) save.classList.toggle("is-pv-hidden", pv);
     if (form && pv) form.hidden = true;
     $("#feed")?.classList.toggle("is-preview", pv);
     $("#stratRail")?.classList.toggle("is-preview", pv);   // no "save them" invitation beside the lock
   }
-  $("#stratLocked")?.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct())));
+  $("#stratLocked")?.addEventListener("click", () => { if (window.__planPrompt) window.__planPrompt("alerts"); });
+  document.addEventListener("i18n:changed", () => paintPreviewChrome());
   function jfNarrowed() {
     return !!(JF_SEARCH || JF_LOC || JF_REMOTE || JF_LEVEL || JF_DATE || JF_PAY || JF_SPONSORED || VISA_SET.size);
   }
@@ -3381,7 +3390,7 @@
       const ended = SJTrial.trialState(previewAcct()) === "ended";
       if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(ended
         ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
-        : T("preview.jdLimited", "Start your free trial to read more job descriptions."))}</div>`);
+        : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."))}</div>`);
     }
     renderCompany(data.job);
     // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
@@ -3949,8 +3958,15 @@
       checkFeedUpdate();
       // The download failed (after the engine's retries) and nothing is cached: say so with a
       // Retry, rather than "connecting" forever over an empty board.
-      FEED_FAIL = !!(r.degraded && feedFailed(r.feed) && !(r.jobs || []).length);
+      // The same line when the preview list could not be read at all (r.unavailable): never
+      // "No roles match your filters" over a list that never arrived (2026-12-08).
+      FEED_FAIL = !!(r.degraded && feedFailed(r.feed) && !(r.jobs || []).length)
+        || !!(r.preview && r.unavailable && !(r.jobs || []).length);
       if (FEED_FAIL) {
+        // A trial that just started reads the whole list: even while that download fails, the page
+        // is no longer the preview (no lock, no sign-up link).
+        FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : null;
+        paintPreviewChrome();
         clearReconnect();
         LAST_JOBS = []; FEED_TOTAL = 0; FEED_ALLTOTAL = 0; FEED_LOADED = true;
         paintFeed();
@@ -4034,9 +4050,11 @@
     const el = $("#jobsNote");
     if (!el) return;
     el.classList.remove("feed-note-quiet", "feed-note-stale", "feed-note-preview");   // only the lines below set them
+    // The list pane says it once (downloading, or the failure with Retry): keep the note quiet.
+    if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_PREVIEW && window.SJTrial) {
       // "Showing 10 of 254,813 jobs that sponsor visas", and at the right "Your free trial has
-      // ended. See plans" or "Start your free trial".
+      // ended. See plans" or "Sign up for your free trial".
       const st = previewAcct();
       const side = SJTrial.sideLink(st, T);
       el.classList.add("feed-note-preview");
@@ -4053,8 +4071,6 @@
       : JSCOPE.countText(shown, total, n => n.toLocaleString());
     // While reconnecting, say so instead of flashing a stale count or a frozen timestamp. On a cold
     // start (no good board yet) there's no count to keep, so just show "connecting to the live feed".
-    // The list pane says it once (downloading, or the failure with Retry): keep the note quiet.
-    if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_RECONNECTING) {
       el.textContent = FEED_OK ? `${count} · reconnecting` : "connecting to the live feed";
       return;
@@ -7826,24 +7842,75 @@
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
 
+  // The person's own cards never disappear (2026-12-08): the board paints at once from the last
+  // copy this computer kept, the cards come in as soon as /api/tracker/board answers (the numbers
+  // do not hold them back), and a board that fails to load keeps what is on screen with one line
+  // and Retry, never an empty board. Nothing here reads the plan or the job list.
+  const TRK_CACHE_KEY = "sj-tracker-board";
+  let TRK_LOAD_FAIL = false, TRK_RETRY_TIMER = null, TRK_RETRY_N = 0;
+  function trkCached() {
+    try { const b = JSON.parse(localStorage.getItem(TRK_CACHE_KEY) || "null"); return b && b.columns ? b : null; } catch { return null; }
+  }
+  function trkKeepBoard(board) {
+    try { localStorage.setItem(TRK_CACHE_KEY, JSON.stringify({ columns: board.columns })); } catch { /* full or private */ }
+  }
+  async function trkFetchBoard() {
+    try {
+      const board = await api("/api/tracker/board");
+      TRK_LOAD_FAIL = false; TRK_RETRY_N = 0;
+      trkTakeBoard(board);
+      trkKeepBoard(board);
+      return board;
+    } catch {
+      TRK_LOAD_FAIL = true;
+      clearTimeout(TRK_RETRY_TIMER);
+      if (TRK_RETRY_N < 3) {                  // a busy engine at launch: look again on its own
+        TRK_RETRY_N++;
+        TRK_RETRY_TIMER = setTimeout(() => {
+          if ($("#view-tracker")?.classList.contains("is-active")) trkFetchBoard().then(() => renderTracker());
+        }, 2500 * TRK_RETRY_N);
+      }
+      return null;
+    }
+  }
   async function loadTracker() {
     TRK_SHOW_OLDER = false;          // each visit starts on the last 14 days of Closed
-    const [board, metrics] = await Promise.all([
-      api("/api/tracker/board").catch(() => null),
-      api("/api/tracker/metrics").catch(() => null),
-    ]);
-    if (board) trkTakeBoard(board);
-    TRK_METRICS = metrics;
-    renderTrackerMetrics();
-    renderTracker();
+    if (!TRK_CARDS.length) {
+      const kept = trkCached();
+      if (kept) { TRK_CARDS = TRK_STAGES.flatMap(s => kept.columns[s] || []); renderTracker(); }
+    }
+    const boardP = trkFetchBoard().then((b) => { renderTracker(); return b; });
+    const metricsP = api("/api/tracker/metrics").catch(() => null)
+      .then((m) => { if (m) TRK_METRICS = m; renderTrackerMetrics(); return m; });
+    const [board, metrics] = await Promise.all([boardP, metricsP]);
     trkSetDot(metrics ? metrics.due_count : (board ? board.due_count : 0));
     loadInboxSuggestions();
+  }
+  // One line over the board while it could not be loaded: what is on screen stays.
+  function trkRenderLoadErr() {
+    let el = $("#trkLoadErr");
+    const host = $("#trkBoard");
+    if (!el && host) {
+      el = document.createElement("div");
+      el.id = "trkLoadErr"; el.className = "feed-dl is-failed trk-load-err"; el.setAttribute("role", "alert");
+      host.parentNode.insertBefore(el, host);
+    }
+    if (!el) return;
+    el.hidden = !TRK_LOAD_FAIL;
+    if (!TRK_LOAD_FAIL) return;
+    el.innerHTML = `<span>${esc(trkT("tracker.boardLoadFail", "Couldn't load your tracker."))}</span>`
+      + `<button class="btn btn-ghost btn-sm" type="button" data-trk-retry>${esc(trkT("tracker.retry", "Retry"))}</button>`;
+    el.querySelector("[data-trk-retry]").addEventListener("click", (e) => {
+      e.currentTarget.disabled = true; TRK_RETRY_N = 0;
+      trkFetchBoard().then(() => renderTracker());
+    });
   }
 
   async function trkReloadCards() {
     try {
       const board = await api("/api/tracker/board");
       trkTakeBoard(board);
+      trkKeepBoard(board);
       trkSetDot(board.due_count);
       renderTracker();
     } catch { /* keep what is on screen */ }
@@ -7916,6 +7983,7 @@
   function renderTracker() {
     const board = $("#trkBoard"), table = $("#trkTable"), empty = $("#trkEmpty");
     if (!board || !table) return;
+    trkRenderLoadErr();
     trkRenderDueChip();
     const none = !TRK_CARDS.length;
     if (empty) empty.hidden = true;                // an empty tracker shows the board, with hints
@@ -12049,7 +12117,8 @@
     }
     // Without a live interview left, the Round 2 intro says what it needs (one place for that).
     const st = await round2Status();
-    const why = st && st.available ? T("r1.unlockedD", "A live interview with the Tavus interviewer, 20 minutes.") : T("r2.planLine", "Live interviews are part of every plan.");
+    const why = st && st.available ? T("r1.unlockedD", "A live interview with the Tavus interviewer, 20 minutes.")
+      : r2SignupGate() ? r2SignupGate().line + "." : T("r2.planLine", "Live interviews are part of every plan.");
     box.innerHTML = `<div class="scr-unlock"><b>${esc(T("r1.unlocked", "Round 2 unlocked."))}</b> ${esc(why)}
       <button class="btn btn-primary btn-sm" id="scrToLive" type="button">${esc(T("r2.start", "Start Round 2"))}</button></div>`;
     $("#scrToLive")?.addEventListener("click", () => startRound2(SCR_PREP.id, SCREEN.id, false, SCR_PREP));
@@ -12232,6 +12301,10 @@
     return renews ? T("r2.usedUpOn", "You've used this period's live interviews. They refill on {date}.").replace("{date}", fmtLongDate(st.pass_until))
       : T("r2.usedUp", "You've used this period's live interviews. They refill when your plan renews.");
   }
+  // Never signed in: the live interview is in the free trial (one line and the sign-up).
+  function r2SignupGate() {
+    return window.SJTrial && SJ_ACCT ? SJTrial.signupGate(SJ_ACCT, "interview", T) : null;
+  }
   function renderR2Act(st) {
     const box = $("#r2Act"); if (!box) return;
     const left = $("#r2Left");
@@ -12248,10 +12321,12 @@
     else if (!st || st.reason === "unreachable") { line = T("r2.offH", "The live interviewer isn't reachable right now"); acts = primary("r2Retry", "r2.checkAgain", "Check again") + notNow(); }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
+    else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
     $("#r2Plans")?.addEventListener("click", () => openUpgrade());
+    $("#r2Signup")?.addEventListener("click", () => trialGoFrom("signin"));
     $("#r2NotNow")?.addEventListener("click", quitLive);
     $("#r2Retry")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; if (b.classList.contains("is-busy")) return;
@@ -13353,18 +13428,29 @@
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
     trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring."],
+    alerts: ["plan.alertsH", "Daily job alerts come with a plan", "plan.alertsP", "New sponsor jobs for your saved searches, every day."],
   };
   let PLAN_PROMPT_GO = "plans";
+  // Before any trial (never signed in) the prompt is one line and "Sign up for your free trial":
+  // confirming the email at sign-in starts the trial (the owner, 2026-12-08). No plans there.
+  function signupGateFor(kind) {
+    if (!window.SJTrial || kind === "trial_ended") return null;
+    const st = kind === "trial_not_started" ? { access: "preview", trial: { state: "none" } } : SJ_ACCT;
+    return st ? SJTrial.signupGate(st, kind, T) : null;
+  }
   window.__planPrompt = (kind) => {
     const box = $("#planPrompt");
     const p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (!box) { openUpgrade(); return; }
-    PLAN_PROMPT_GO = kind === "trial_not_started" ? "signin" : "plans";
-    $("#planPromptH").textContent = T(p[0], p[1]);
-    $("#planPromptP").textContent = T(p[2], p[3]);
-    $("#planPromptGo").textContent = PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
-                                                                 : T("outage.upgrade.btn", "See plans");
+    const sg = signupGateFor(kind);
+    PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
+    $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
+    $("#planPromptP").textContent = sg ? "" : T(p[2], p[3]);
+    $("#planPromptP").hidden = !!sg;
+    $("#planPromptGo").textContent = sg ? sg.button
+      : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial") : T("outage.upgrade.btn", "See plans");
     box.dataset.kind = kind || "";
+    box.dataset.go = PLAN_PROMPT_GO;
     box.hidden = false;
     setTimeout(() => $("#planPromptGo")?.focus(), 30);
   };
@@ -13374,10 +13460,16 @@
   $("#planPrompt")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closePlanPrompt(); });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#planPrompt")?.hidden) closePlanPrompt(); });
   $("#planPromptGo")?.addEventListener("click", () => { closePlanPrompt(); trialGo(PLAN_PROMPT_GO); });
-  // "Start your free trial" (the email sign-in starts it) or the plans panel.
-  function trialGo(go) {
-    if (go === "signin" && !ACCT_EMAIL) openSignin({ kind: "trial" });
-    else openUpgrade();
+  // "Sign up for your free trial" (confirming the email starts it) or the plans panel. Signed in
+  // already but still no trial: read the account again (that starts it when it may), and only
+  // then the plans.
+  async function trialGo(go) {
+    if (go === "signin" && !ACCT_EMAIL) { openSignin({ kind: "trial" }); return; }
+    if (go === "signin") {
+      await loadAccount();
+      if (window.SJTrial && SJTrial.access(SJ_ACCT) !== "preview") { r2Recheck(); return; }
+    }
+    openUpgrade();
   }
   window.__trialGo = trialGo;
   $("#menuUpgrade")?.addEventListener("click", openUpgrade);
@@ -13690,6 +13782,7 @@
     stopGooglePoll(); clearInterval(siTimer);
     rememberBuy(null);
     await loadAccount();
+    r2Recheck();                     // the trial just started: a waiting interview intro opens
     if (buy && (buy.kind === "plan" || buy.kind === "student")) {
       // Back to the plans panel: the renewal terms are agreed to there, never carried over.
       if (buy.kind === "plan" && (buy.id === "monthly" || buy.id === "quarterly")) UPG_INTERVAL = buy.id;
@@ -13831,7 +13924,11 @@
     paintTrialLines();
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
-    if (before && now && before !== now && $("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+    // A job opened in the preview said "Sign up ... to read more": fetch it again too.
+    if (before && now && before !== now) {
+      invalidateJobDetail();
+      if ($("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+    }
   }
   // The one quiet trial line on Home and Jobs (trial_core.js words). After the trial, Home says it
   // ended with See plans; Jobs says it in its count line instead.

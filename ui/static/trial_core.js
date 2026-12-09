@@ -36,8 +36,8 @@
     const a = access(st);
     return a !== null && a !== "paid";
   }
-  // What a locked click opens: the email sign-in (it starts the trial) before any trial, the
-  // plans panel once a trial has started or ended.
+  // What a locked click opens: the email sign-in (confirming the email starts the trial) before
+  // any trial, the plans panel once a trial has started or ended.
   function wants(st) {
     return trialState(st) === "none" && access(st) === "preview" ? "signin" : "plans";
   }
@@ -79,14 +79,33 @@
     t = t || plain;
     return trialState(st) === "ended" || wants(st) === "plans"
       ? { text: t("preview.ended", "Your free trial has ended."), link: t("preview.seePlans", "See plans"), go: "plans" }
-      : { text: "", link: t("preview.startTrial", "Start your free trial"), go: "signin" };
+      : { text: "", link: t("gate.signup", "Sign up for your free trial"), go: "signin" };
+  }
+  // The trial starts by itself when a person confirms their email at sign-in (the owner,
+  // 2026-12-08, no card). So before any trial, every locked part says it is in the free trial and
+  // offers the sign-in, never the plans. After a trial (or when this email or computer already had
+  // one) the plan prompt stays as it was. The apply agent is never in the trial.
+  const TRIAL_GATES = {
+    chat: ["gate.chat", "Chat with Maud is in your free trial"],
+    autofill: ["gate.autofill", "Autofill is in your free trial"],
+    interview: ["gate.interview", "Live interviews are in your free trial"],
+    alerts: ["gate.alerts", "Daily job alerts are in your free trial"],
+    trial_not_started: ["gate.tailor", "Tailored resumes are in your free trial"],
+    paid_only: ["gate.any", "This is in your free trial"],
+  };
+  // {line, button, go: "signin"} for a locked part before any trial, else null (the plan prompt).
+  function signupGate(st, kind, t) {
+    t = t || plain;
+    if (kind === "agent" || wants(st) !== "signin") return null;
+    const w = TRIAL_GATES[kind] || TRIAL_GATES.paid_only;
+    return { line: t(w[0], w[1]), button: t("gate.signup", "Sign up for your free trial"), go: "signin" };
   }
   function getAllLabel(total, t) {
     t = t || plain;
     return total > 0 ? t("preview.getAll", "Get all {total} jobs").replace("{total}", num(total))
                      : t("preview.getAllNoTotal", "Get all jobs");
   }
-  const api = { access, paidLocked, agentLocked, trialState, wants, trialLine, countLine, sideLink, getAllLabel, DAY };
+  const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink, getAllLabel, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);

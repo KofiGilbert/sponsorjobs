@@ -293,6 +293,63 @@ describe("the trial starts with a confirmed e-mail", () => {
   });
 });
 
+describe("the trial starts at sign-up (owner, 2026-12-08: no card)", () => {
+  const startedAt = async (id: string) => (await env.DB.prepare("SELECT trial_started_at AS t FROM accounts WHERE account_id = ?")
+    .bind(id).first<{ t: number | null }>())!.t;
+
+  it("the e-mail code alone starts it: no card, no other call, and the app's /me/usage finds it running", async () => {
+    const before = nowS();
+    // emailSignIn fails on any outside call but the mailer, so no payment provider is touched
+    const r = await emailSignIn(freshEmail(), { device: dev() });
+    const t = await startedAt(r.account_id);
+    expect(t).not.toBeNull();
+    expect(t!).toBeGreaterThanOrEqual(before - 1);
+    const u = await usage(r.token);
+    expect([u.access, u.trial.state, u.trial.resumes_left]).toEqual(["trial", "active", 3]);
+  });
+
+  it("the 7 days and both reminders count from the sign-in that started it", async () => {
+    const r = await emailSignIn(freshEmail(), { device: dev() });
+    const t = (await startedAt(r.account_id))!;
+    expect((await usage(r.token)).trial.ends_at).toBe(t + TRIAL_SECONDS);
+    expect(TRIAL_SECONDS).toBe(7 * DAY_SECONDS);
+    // three days before the end, then the day before: both from that start
+    expect((await trialsToRemind(env.DB, t + 4 * DAY_SECONDS + 600, "early")).map((x) => x.account_id)).toContain(r.account_id);
+    expect((await trialsToRemind(env.DB, t + 4 * DAY_SECONDS - 600, "early")).map((x) => x.account_id)).not.toContain(r.account_id);
+    expect((await trialsToRemind(env.DB, t + 6 * DAY_SECONDS + 3600, "last")).map((x) => x.account_id)).toContain(r.account_id);
+    expect((await trialsToRemind(env.DB, t + 7 * DAY_SECONDS + 60, "last")).map((x) => x.account_id)).not.toContain(r.account_id);
+  });
+
+  it("is idempotent: /me/usage on every app open, a second sign-in and a direct call never move the start", async () => {
+    const email = freshEmail();
+    const d = dev();
+    const r = await emailSignIn(email, { device: d });
+    const t = (await startedAt(r.account_id))!;
+    for (let i = 0; i < 3; i++) await usage(r.token, d);
+    await emailSignIn(email, { device: d });
+    expect(await startTrialIfEligible(env.DB, r.account_id, t + 5 * DAY_SECONDS, d)).toBe("skipped");
+    expect(await startedAt(r.account_id)).toBe(t);
+    const claims = await env.DB.prepare("SELECT COUNT(*) AS n FROM trial_claims WHERE account_id = ?").bind(r.account_id)
+      .first<{ n: number }>();
+    expect(claims!.n).toBe(2);                                   // one e-mail key, one device key
+  });
+
+  it("an ineligible sign-in starts nothing and says why; the app's gate then shows the plans", async () => {
+    const d = dev();
+    await emailSignIn(freshEmail(), { device: d });
+    const second = await emailSignIn(freshEmail(), { device: d });
+    expect(await startedAt(second.account_id)).toBeNull();
+    const u = await usage(second.token, d);
+    expect([u.access, u.trial.state, u.trial.ended_reason]).toEqual(["preview", "ended", "device"]);
+  });
+
+  it("an account never signed in stays 'none' (the app's sign-up gate) however often the app opens", async () => {
+    const a = await previewAccount();
+    for (let i = 0; i < 2; i++) expect((await usage(a.token, dev())).trial.state).toBe("none");
+    expect(await startedAt(a.id)).toBeNull();
+  });
+});
+
 describe("accounts that confirmed an e-mail before the trial existed", () => {
   it("start their trial on their next /me/usage, same rules", async () => {
     const a = await previewAccount();

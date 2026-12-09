@@ -2584,7 +2584,7 @@
   "preview.startTrial": "Comece seu teste grátis",
   "preview.getAll": "Ver as {total} vagas",
   "preview.getAllNoTotal": "Ver todas as vagas",
-  "preview.jdLimited": "Comece seu teste grátis para ler mais descrições de vagas.",
+  "preview.jdLimited": "Cadastre-se para o teste grátis e leia mais descrições de vagas.",
   "preview.jdLimitedPlans": "Escolha um plano para ler mais descrições de vagas.",
   "preview.signUpApply": "Cadastre-se para se candidatar",
   "preview.alertsLocked": "Alertas diários de novas vagas com patrocínio vêm com um plano",
@@ -2601,5 +2601,17 @@
   "r2.trialLine": "Teste grátis: uma entrevista de 5 minutos",
   "r2.trialUsed": "Você já usou sua entrevista de teste. As entrevistas completas vêm com um plano.",
   "r2.tileTrialUsed": "Entrevista de teste usada",
-  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano."
+  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano.",
+  "home.noNewRoles": "Nenhuma vaga nova hoje.",
+  "tracker.boardLoadFail": "Não foi possível carregar seu acompanhamento.",
+  "tracker.retry": "Tentar de novo",
+  "gate.signup": "Cadastre-se para o teste grátis",
+  "gate.chat": "O chat com a Maud está no seu teste grátis",
+  "gate.autofill": "O preenchimento automático está no seu teste grátis",
+  "gate.interview": "As entrevistas ao vivo estão no seu teste grátis",
+  "gate.alerts": "Os alertas diários de vagas estão no seu teste grátis",
+  "gate.tailor": "Os currículos adaptados estão no seu teste grátis",
+  "gate.any": "Isto está no seu teste grátis",
+  "plan.alertsH": "Os alertas diários de vagas vêm com um plano",
+  "plan.alertsP": "Novas vagas com patrocínio para suas buscas salvas, todos os dias."
 }
