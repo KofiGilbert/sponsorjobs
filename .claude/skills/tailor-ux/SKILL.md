@@ -1181,3 +1181,20 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   code we sent to {email}" (one line), the code, Confirm, "Use another email"; on success
   Stripe's checkout for Student starts by itself. A verified student skips the step. Fewer
   words wins: about 67 words on the whole view, below ChatGPT's and Claude's.
+- **2026-12-09: Pay as you go, Standard, Pro, and the top-up pop-up.** When the broker offers
+  Pro or credit packs the plans view has THREE cards: Pay as you go first (Sonix puts its
+  per-use card beside the plans), Standard, Pro. Student leaves the cards for one line under
+  them (Google One's student line): "Students get Standard for $29 a month." + "Confirm student
+  email"; once verified the Standard card shows $29 with a small "Student price" tag. Pro reads
+  "Everything in Standard, plus:" (ElevenLabs) then its numbers from the plan data; it never
+  claims a better model. ONE filled button per screen (Google One): "Get Standard" without a
+  plan, "Switch to Pro" on Standard; everything else outlined. The credit card: $1.50 / resume,
+  the three amounts as a segmented row, an outlined "Buy $15 credit", "Balance $30" under it,
+  then what it costs, "Use your credit within 12 months" (never "never expires") and one crossed
+  row for what needs a plan. Running out (402 out_of_credit) opens a small pop-up at the point of
+  need (Lovable, LobeHub): heading by the broker's `cause` (the month used, the trial ended, or
+  "Add credit to keep going"), one line with the price and the balance, the amounts, Buy, and a
+  quiet "See plans". A credit-only account whose resume AI is used gets one line, in Maud's chat
+  when the chat is where it happened. Cards stay level (price, button, features, height) in every
+  state, and the view fits without scrolling at 1440x806 and 1893x1183, 100% and 76%. With
+  neither Pro nor credit on offer (an older broker) the two cards are unchanged.

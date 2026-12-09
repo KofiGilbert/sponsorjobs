@@ -243,7 +243,12 @@ def parse_request(llm, text: str) -> dict:
         raw = complete(INTENT_SYSTEM, (text or "").strip()[:600], max_tokens=200, effort="low")
     except TypeError:                     # a backend without the effort knob
         raw = complete(INTENT_SYSTEM, (text or "").strip()[:600], max_tokens=200)
-    except Exception:                     # noqa: BLE001 - the rules still answer
+    except Exception as exc:              # noqa: BLE001 - the rules still answer
+        # ...unless the broker said "a plan" or "credit" (trial chat used, the AI for the last
+        # resume used): the caller shows that in the chat instead of a rule-made answer
+        from llm.broker_client import PLAN_REASONS
+        if getattr(exc, "reason", "") in PLAN_REASONS:
+            raise
         return rules
     return normalize_intent(_json_object(raw), rules)
 

@@ -618,7 +618,11 @@ def _access_from_usage(usage) -> dict | None:
              "ended_reason": why if why in ("time", "resumes", "email", "device", "paid_before") else None}
     size = usage.get("preview_size")
     size = size if isinstance(size, int) and not isinstance(size, bool) and 1 <= size <= 50 else PREVIEW_SIZE
-    return {"access": acc, "trial": trial, "preview_size": size}
+    out = {"access": acc, "trial": trial, "preview_size": size}
+    credit = _credit_of(usage)
+    if credit is not None:                    # pay as you go (2026-12-09): the balance in cents
+        out["credit_cents"] = credit["balance_cents"]
+    return out
 
 
 def _access_checkable() -> bool:
@@ -695,10 +699,19 @@ def _paid_access() -> bool:
     return acc["access"] == "trial" and (acc.get("trial") or {}).get("state") != "ended"
 
 
-def _paid_only_refusal():
+def _credit_access() -> bool:
+    """Has this account credit to spend (pay as you go, 2026-12-09)? Maud's chat runs on it for
+    an account with no plan (the broker charges its tokens to the credit); Autofill and the apply
+    agent stay plan only."""
+    acc = _access_state()
+    return bool(acc) and int(acc.get("credit_cents") or 0) > 0
+
+
+def _paid_only_refusal(credit_ok: bool = False):
     """The answer a paid-only route gives an account in the preview (402 paid_only, which the page
-    turns into the small plan prompt), or None when it may go on."""
-    if _paid_access():
+    turns into the small plan prompt), or None when it may go on. ``credit_ok``: a part that also
+    runs on credit (Maud's chat) lets a credit-only account through."""
+    if _paid_access() or (credit_ok and _credit_access()):
         return None
     from llm.broker_client import PAID_ONLY_TEXT
     return jsonify({"ok": False, "error": PAID_ONLY_TEXT, "reason": "paid_only"}), 402
@@ -720,7 +733,7 @@ def _is_plan_refusal(exc: Exception) -> bool:
     """A broker refusal the plan prompt answers (not an outage): no trial yet, trial over, a
     paid-only part, or the trial's chat used up (Maud says so in her chat)."""
     return getattr(exc, "reason", "") in ("trial_not_started", "trial_ended", "paid_only",
-                                          "trial_chat_used")
+                                          "trial_chat_used", "out_of_credit", "credit_tokens_used")
 
 
 def _jobs_preview_view():
@@ -1273,6 +1286,9 @@ def _count_package(llm):
         return llm
     st, data = _broker_post("/llm/package", {})
     if st != 402:
+        if st == 200 and isinstance(data, dict) and data.get("paid_with") == "credit":
+            # Paid from the credit (2026-12-09): the page refreshes the balance it shows.
+            _flag_upgrade_moment("credit_spent")
         # The free plan's last tailored resume of the month was just used: the upgrade moment.
         if st == 200 and isinstance(data, dict) and data.get("tier") == "free" \
                 and data.get("packages_left") == 0:
@@ -1287,6 +1303,12 @@ def _count_package(llm):
         raise BrokerUnavailable(TRIAL_START_TEXT, "trial_not_started")
     if why == "trial_ended":
         raise BrokerUnavailable(_ended_text(data), "trial_ended")
+    if why == "out_of_credit":
+        # Pay as you go (2026-12-09): no allowance and not enough credit for a tailored resume. The
+        # page shows the small top-up pop-up with what it costs and the three amounts.
+        from llm.broker_client import OUT_OF_CREDIT_TEXT, credit_fields
+        raise BrokerUnavailable(OUT_OF_CREDIT_TEXT, "out_of_credit",
+                                credit={"what": "resume", **credit_fields(data)})
     if not _official() and _cred("ANTHROPIC_API_KEY"):
         return _make_byo_llm("anthropic")
     tier = str((data or {}).get("tier") or "free")
@@ -2002,6 +2024,9 @@ _FAILURE_TEXT = {
     # a plan that was cancelled (paid_before): the dialog's words, never the trial's
     "subscription_cancelled": "your subscription was cancelled. Open SponsorJobs to renew.",
     "paid_only": "this comes with a plan. Open SponsorJobs to see the plans.",
+    "out_of_credit": "you're out of credit. Open SponsorJobs to add credit or see the plans.",
+    "credit_tokens_used": ("the AI for this resume is used up. Starting a new tailored resume "
+                           "uses $1.50."),
     "trial_chat_used": "chat with Maud is used up for this trial. Choose a plan to keep chatting.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
@@ -2034,9 +2059,17 @@ def _guard(fn):
                 body["reason"] = reason
             if getattr(exc, "limit", ""):
                 body["limit"] = exc.limit             # "ai": the month's AI, not the resumes
+            if reason in ("out_of_credit", "credit_tokens_used"):
+                # what the top-up pop-up needs: {what, cause, balance_cents, price_cents}
+                cx = getattr(exc, "credit", None) or {}
+                body.update({k: v for k, v in cx.items()
+                             if k in ("what", "cause", "balance_cents", "price_cents")})
+                if cx.get("cause"):
+                    body["on_plan"] = cx["cause"] in ("package_limit", "no_interviews")
             # 402: a plan is needed (the free trial); 503: SponsorJobs is temporarily unable to
             # work, which is not the caller's fault.
-            if reason in ("trial_not_started", "trial_ended", "paid_only", "trial_chat_used"):
+            if reason in ("trial_not_started", "trial_ended", "paid_only", "trial_chat_used",
+                          "out_of_credit", "credit_tokens_used"):
                 return jsonify(body), 402
             return jsonify(body), (503 if reason else 400)
     wrapper.__name__ = fn.__name__
@@ -12210,7 +12243,8 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
         reason = _classify_outage(exc)
         msg = (str(exc) if reason in ("trial_ended", "trial_not_started") and str(exc) else
                "Your AI allowance ran out partway through. Top it up, then build again."
-               if reason in ("upgrade_required", "no_credit", "trial_ended", "trial_not_started") else
+               if reason in ("upgrade_required", "no_credit", "trial_ended", "trial_not_started",
+                             "out_of_credit", "credit_tokens_used") else
                # Ours, not theirs: no top-up, no key, no connection talk (llm/broker_client.py).
                _FAILURE_TEXT["ai_company"] if reason == "ai_company" else
                "The AI is busy right now. Build again in a moment." if reason == "ai_transient" else
@@ -14031,7 +14065,7 @@ def _round2_packs() -> list:
 # Every paid tier the broker reports: the plans that renew (2026-11-20) and the retired one-time
 # passes their holders keep until they end.
 _PASS_TIERS = ("student_monthly", "student_quarterly", "standard_monthly", "standard_quarterly",
-               "pass30", "pass90")
+               "pro_monthly", "pass30", "pass90")
 
 
 def _round2_status() -> dict:
@@ -14050,7 +14084,9 @@ def _round2_status() -> dict:
     reachable = _broker_reachable()
     st, usage = _broker_get("/me/usage") if reachable else (0, None)
     tier, secs, pass_until, trial_secs, trial_known, acc = None, 0, None, 0, False, None
+    credit = None
     if st == 200 and isinstance(usage, dict):
+        credit = _credit_of(usage)
         tier = str(usage.get("tier") or usage.get("plan") or "")
         pass_until = usage.get("pass_until")
         acc = usage.get("access")
@@ -14073,6 +14109,19 @@ def _round2_status() -> dict:
     if trial_secs > 0 and not on_pass:
         return {"available": True, "reason": "ok", "source": "trial", "minutes_left": None,
                 "trial": True, "minutes": TRIAL_INTERVIEW_SECONDS // 60, **extra}
+    # Pay as you go (2026-12-09): no interview left on a plan (or no plan) but credit enough for
+    # one: it runs on the credit. Not enough: "out_of_credit", which the page answers with the
+    # small top-up pop-up (subscribers worded for their used-up month). A broker that does not sell
+    # credit (no `credit` in /me/usage) keeps the answers below exactly as before.
+    if credit is not None:
+        price = credit["interview_cents"]
+        cx = {"balance_cents": credit["balance_cents"], "price_cents": price}
+        if credit["balance_cents"] >= price:
+            return {"available": True, "reason": "ok", "source": "credit", "minutes_left": None,
+                    "credit": cx, **extra}
+        if not (not on_pass and trial_known and acc == "trial"):
+            return {"available": False, "reason": "out_of_credit", "what": "interview", "source": None,
+                    "minutes_left": secs // 60 if on_pass else None, "on_plan": on_pass, **cx, **extra}
     if not on_pass and trial_known and acc == "trial":
         # an active trial whose one live interview is done: a plan brings the full ones
         return {"available": False, "reason": "trial_used", "source": None, "minutes_left": None,
@@ -14251,6 +14300,8 @@ def account_status():
              "finishes_reset": u.get("finishes_reset"),
              # A renewing plan: whether and when it renews (or when it ends), for "Renews on ...".
              "subscription": u.get("subscription") if isinstance(u.get("subscription"), dict) else None,
+             # pay as you go (2026-12-09): {balance_cents, next_expiry, resume_cents, interview_cents}
+             "credit": _credit_of(u),
              "edition": "official" if _official() else "community"}
     # The free trial (2026-12-08): what this account may do. Absent (an older broker): as before.
     acc = _access_from_usage(u) if st2 == 200 else None
@@ -14563,11 +14614,71 @@ def billing_offers():
     st, data = _broker_get("/billing/offers")
     if st != 200 or not isinstance(data, dict):
         return jsonify({"plans": [], "price_tier": "standard", "student": None, "subscription": None,
-                        "passes": [], "packs": [], "current": None, "reachable": st != 0})
+                        "passes": [], "packs": [], "credit_packs": [], "current": None,
+                        "reachable": st != 0})
+    cur = data.get("current") if isinstance(data.get("current"), dict) else None
+    if cur is not None and _credit_of(cur) is not None:
+        cur = {**cur, "credit": _credit_of(cur)}       # an older broker's current stays as it was
     return jsonify({"plans": data.get("plans") or [], "price_tier": data.get("price_tier") or "standard",
                     "student": data.get("student"), "subscription": data.get("subscription"),
                     "passes": data.get("passes") or [], "packs": data.get("packs") or [],
-                    "current": data.get("current"), "reachable": True})
+                    "credit_packs": _credit_packs(data.get("credit_packs")),
+                    "current": cur if cur is not None else data.get("current"), "reachable": True})
+
+
+def _credit_of(d) -> dict | None:
+    """The account's pay-as-you-go credit from a broker answer (/me/usage or offers.current):
+    {balance_cents, next_expiry, resume_cents, interview_cents}, or None from a broker that does
+    not sell credit (the page then shows no credit at all)."""
+    c = d.get("credit") if isinstance(d, dict) else None
+    if not isinstance(c, dict):
+        return None
+
+    def _n(v, dflt=None):
+        return v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else dflt
+    exp = c.get("next_expiry")
+    return {"balance_cents": _n(c.get("balance_cents"), 0),
+            "next_expiry": exp if isinstance(exp, int) and not isinstance(exp, bool) and exp > 0 else None,
+            "resume_cents": _n(c.get("resume_cents"), 150), "interview_cents": _n(c.get("interview_cents"), 1200)}
+
+
+def _credit_packs(raw) -> list:
+    """The credit amounts on sale, [{id, cents, label}], only well-formed ones (credit_15 ...)."""
+    out = []
+    for p in raw if isinstance(raw, list) else []:
+        if not isinstance(p, dict):
+            continue
+        pid, cents = str(p.get("id") or ""), p.get("cents")
+        if not re.fullmatch(r"credit_[a-z0-9_]{1,24}", pid) or not isinstance(cents, int) \
+                or isinstance(cents, bool) or cents <= 0:
+            continue
+        out.append({"id": pid, "cents": cents, "label": str(p.get("label") or f"${cents / 100:g}")[:12]})
+    return out
+
+
+@app.post("/api/billing/credits/checkout")
+@_guard
+def billing_credits_checkout():
+    """Buy pay-as-you-go credit: {pack: "credit_15" | "credit_30" | "credit_60"} -> the broker mints
+    a one-time Stripe Checkout Session for that amount and its URL comes back for the app to open.
+    Needs a signed-in email account (a plan is not needed). The credit lands when Stripe confirms."""
+    pack = str((request.get_json(silent=True) or {}).get("pack") or "").strip()
+    if not re.fullmatch(r"credit_[a-z0-9_]{1,24}", pack):
+        return jsonify({"error": "Pick an amount first.", "reason": "bad_pack"}), 400
+    st, data = _broker_post(f"/billing/credits/{pack}/checkout", {})
+    reason = (data or {}).get("reason") if isinstance(data, dict) else None
+    if st == 0:
+        return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+    if st == 503 or st == 404:
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": "not_configured"}), 503
+    if st == 401:          # no account on the broker, or no email on it yet
+        return jsonify({"error": "Sign in to add credit.", "reason": "sign_in_required"}), 401
+    if st == 400:
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": reason or "not_on_sale"}), 400
+    if st != 200 or not isinstance(data, dict) or not data.get("url"):
+        # the broker's own words stay in its log: the person gets one plain line
+        return jsonify({"error": "Couldn't start checkout. Try again in a moment."}), 502
+    return jsonify({"url": data["url"]})
 
 
 _CHECKOUT_UNAVAILABLE = "Checkout isn't available right now. Try again in a little while."
@@ -14589,7 +14700,12 @@ def billing_subscribe():
     if b.get("consent") is not True:
         return jsonify({"error": "Tick the box to agree to automatic renewal first.",
                         "reason": "consent_required"}), 400
-    st, data = _broker_post("/billing/subscribe", {"interval": interval, "consent": True})
+    # Pro (2026-12-09) is the one plan the page names: Student or Standard is still the broker's
+    # call from the school email check, never this page's.
+    out = {"interval": interval, "consent": True}
+    if b.get("tier") == "pro":
+        out["tier"] = "pro"
+    st, data = _broker_post("/billing/subscribe", out)
     reason = (data or {}).get("reason")
     if st == 0:
         return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
@@ -14641,12 +14757,12 @@ def billing_resume():
 @app.post("/api/billing/switch")
 @_guard
 def billing_switch():
-    """Switch a running plan between Student and Standard: {tier, preview?, proration_date?}.
-    With preview: what a move to Standard charges today ({preview: {amount_due, currency,
+    """Switch a running plan between Student, Standard and Pro: {tier, preview?, proration_date?}.
+    With preview: what a move up (to Standard, or to Pro) charges today ({preview: {amount_due, currency,
     proration_date}}), nothing changes. Otherwise {subscription} as it now stands."""
     body = request.get_json(silent=True) or {}
     tier = body.get("tier")
-    if tier not in ("student", "standard"):
+    if tier not in ("student", "standard", "pro"):
         return jsonify({"error": "Pick a plan first.", "reason": "bad_tier"}), 400
     out = {"tier": tier}
     if body.get("preview") is True:
@@ -14923,6 +15039,15 @@ def interviews_cvi_start():
                         "source": None, "trial": True, "can_buy": False, "packs": [],
                         "offer": "passes",
                         "message": (data or {}).get("error") or "Your trial interview is used."}), 402
+    if st == 402 and (data or {}).get("reason") == "out_of_credit":
+        # no interview left and not enough credit (2026-12-09): the page shows the top-up pop-up
+        from llm.broker_client import credit_fields
+        return jsonify({"error": "round2_unavailable", "reason": "out_of_credit",
+                        "source": None,
+                        "on_plan": ((data or {}).get("cause") in ("package_limit", "no_interviews")
+                                    if (data or {}).get("cause") else status.get("tier") in _PASS_TIERS),
+                        **credit_fields(data), "what": "interview",
+                        "message": (data or {}).get("error") or "Add credit to keep going."}), 402
     if st == 402:
         on_pass = (data or {}).get("reason") == "no_interviews" or status.get("tier") in _PASS_TIERS
         return jsonify({"error": "round2_unavailable", "reason": "no_minutes" if on_pass else "no_pass",
@@ -21215,7 +21340,7 @@ def _tailor_job_unattended(job: dict, llm, tex: str, tname: str, scratch: str) -
     try:
         llm = _count_package(llm)
     except BrokerUnavailable as exc:
-        if exc.reason not in ("upgrade_required", "trial_not_started", "trial_ended"):
+        if exc.reason not in ("upgrade_required", "trial_not_started", "trial_ended", "out_of_credit"):
             raise
         return {"ok": False, "role": job.get("title") or "a role", "reason": str(exc),
                 "upgrade": True, "plan_reason": exc.reason}
@@ -22364,7 +22489,8 @@ def agent_ask():
         _orb_turn("assistant", out.get("text") or "")
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "orb_" + question}, "mode": "local", **out})
     if mode == "ai":
-        refused = _paid_only_refusal()    # Maud's chat is paid only (the free trial, 2026-12-08)
+        # Maud's chat: a plan, the trial, or credit (pay as you go, 2026-12-09)
+        refused = _paid_only_refusal(credit_ok=True)
         if refused:
             return refused
         intent = _agent_parse(text)

@@ -69,10 +69,26 @@ const row = (i) => ({
 const previewRows = Array.from({ length: 10 }, (_, i) => row(i));
 const allRows = Array.from({ length: 30 }, (_, i) => row(i));
 // mode: "ended" (time), "no_trial" (this email had one), "paid_before", "active", "paid"
-const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0, subBodies: [], plan: "standard_monthly", switches: [] };
+const B = { mode: "ended", stu: null, studentStarts: [], subscribes: 0, subBodies: [], plan: "standard_monthly", switches: [],
+            // v2: the broker after the pricing change (2026-12-09): Pro, credit packs, the wallet, out_of_credit
+            v2: false, credit: 0, pkg: "ok", cause: "", tokens: "", creditBuys: [], packageCalls: [], avatar: "ok",
+            avatarCause: "", avatarStarts: 0, secs: 0, llmCalls: 0 };
+const creditObj = () => ({ balance_cents: B.credit, next_expiry: Math.floor(Date.now() / 1000) + 330 * 86400,
+                           resume_cents: 150, interview_cents: 1200 });
+const V2_PLANS = [
+  { id: "student_monthly", tier: "student", interval: "monthly", months: 1, price_label: "$29", interviews: 3, packages: 40, auto_renew: true },
+  { id: "standard_monthly", tier: "standard", interval: "monthly", months: 1, price_label: "$49", interviews: 3, packages: 60, auto_renew: true },
+  { id: "pro_monthly", tier: "pro", interval: "monthly", months: 1, price_label: "$119", interviews: 5, packages: 100, auto_renew: true }];
+const V2_PACKS = [{ id: "credit_15", cents: 1500, label: "$15" }, { id: "credit_30", cents: 3000, label: "$30" }, { id: "credit_60", cents: 6000, label: "$60" }];
+const priceOf = (plan) => plan === "student_monthly" ? "$29" : plan === "pro_monthly" ? "$119" : "$49";
 const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
 const full = () => B.mode === "active" || B.mode === "paid";
 const usage = () => {
+  const u = usage0();
+  if (B.v2) { u.credit = creditObj(); u.avatar_seconds_left = B.secs; u.trial_interview_seconds = 0; }
+  return u;
+};
+const usage0 = () => {
   const now = Math.floor(Date.now() / 1000);
   if (B.mode === "paid") {
     return { plan: B.plan, tier: B.plan, access: "paid", preview_size: 10, packages_left: 60,
@@ -99,7 +115,12 @@ const fake = http.createServer(async (req, res) => {
   if (p === "/billing/offers") {
     const now = Math.floor(Date.now() / 1000);
     const subscription = B.mode === "paid" ? { plan: B.plan, interval: "monthly", renews: true,
-      renews_at: now + 20 * 86400, price_label: B.plan === "student_monthly" ? "$29" : "$49", payment_failed: false } : null;
+      renews_at: now + 20 * 86400, price_label: priceOf(B.plan), payment_failed: false } : null;
+    if (B.v2) {
+      return json(res, 200, { plans: V2_PLANS, price_tier: B.stu && B.stu.eligible ? "student" : "standard", student: B.stu,
+                              subscription, passes: [], packs: [], credit_packs: V2_PACKS,
+                              current: { tier: B.mode === "paid" ? B.plan : "free", interviews_left: 3, packages_left: 60, credit: creditObj() } });
+    }
     return json(res, 200, { plans: [], price_tier: B.stu && B.stu.eligible ? "student" : "standard", student: B.stu,
                             subscription, passes: [], packs: [], current: B.mode === "paid" ? { interviews_left: 3, packages_left: 60 } : null });
   }
@@ -109,9 +130,10 @@ const fake = http.createServer(async (req, res) => {
     const now = Math.floor(Date.now() / 1000);
     if (b.preview === true) return json(res, 200, { preview: { amount_due: 1333, currency: "usd", proration_date: now } });
     if (b.tier === "student" && !(B.stu && B.stu.eligible)) return json(res, 403, { error: "confirm a school email first", reason: "student_required" });
-    B.plan = `${b.tier}_monthly`;
-    return json(res, 200, { subscription: { plan: B.plan, tier: b.tier, interval: "monthly", renews: true, renews_at: now + 20 * 86400,
-                                            price_label: b.tier === "student" ? "$29" : "$49", payment_failed: false } });
+    // Pro to Standard starts at the renewal: the plan stays Pro until then
+    if (!(B.plan === "pro_monthly" && b.tier !== "pro")) B.plan = `${b.tier}_monthly`;
+    return json(res, 200, { subscription: { plan: B.plan, tier: B.plan.split("_")[0], interval: "monthly", renews: true, renews_at: now + 20 * 86400,
+                                            price_label: priceOf(B.plan), payment_failed: false } });
   }
   if (p === "/billing/subscribe") { B.subscribes++; B.subBodies.push(await readBody(req)); return json(res, 503, { error: "billing is not configured" }); }
   if (p === "/account/student/verify") {
@@ -125,6 +147,35 @@ const fake = http.createServer(async (req, res) => {
     B.studentStarts.push(b);
     return json(res, 200, { sent: true, school_domain: String(b.email || "").split("@")[1] || "" });
   }
+  if (p.startsWith("/billing/credits/") && p.endsWith("/checkout")) {
+    B.creditBuys.push(p.split("/")[3]);
+    return json(res, 200, { url: `${BROKER}/pay/credit` });
+  }
+  if (p === "/pay/credit") { res.writeHead(200, { "content-type": "text/html" }); res.end("<title>Pay</title><h1>Test checkout</h1>"); return; }
+  if (p === "/llm/package") {
+    await readBody(req);
+    B.packageCalls.push(B.pkg);
+    if (B.pkg === "out") return json(res, 402, { error: "Add credit to keep going.", reason: "out_of_credit", cause: B.cause, what: "resume",
+                                                 balance_cents: B.credit, price_cents: 150, credit: creditObj() });
+    if (B.pkg === "credit") { B.credit -= 150; return json(res, 200, { ok: true, paid_with: "credit", credit: creditObj() }); }
+    return json(res, 200, { ok: true, tier: "standard_monthly", packages_left: 50 });
+  }
+  if (p === "/llm/complete") {
+    await readBody(req);
+    B.llmCalls++;
+    if (B.tokens === "used") return json(res, 402, { error: "used", reason: "credit_tokens_used", credit: creditObj() });
+    return json(res, 200, { text: "", stop_reason: "end_turn" });
+  }
+  if (p === "/avatar/session/start") {
+    await readBody(req);
+    B.avatarStarts++;
+    if (B.avatar === "out") return json(res, 402, { error: "Add credit to keep going.", reason: "out_of_credit", cause: B.avatarCause, what: "interview",
+                                                    balance_cents: B.credit, price_cents: 1200, credit: creditObj() });
+    if (B.avatar === "credit") B.credit -= 1200;
+    return json(res, 200, { session_url: `${BROKER}/call?t=x`, provider_session_id: "c-credit", remaining: 1200,
+                            paid_with: B.avatar === "credit" ? "credit" : undefined });
+  }
+  if (p === "/avatar/session/end") { await readBody(req); return json(res, 200, { ok: true, transcript: [] }); }
   if (p.startsWith("/billing") || p === "/plans" || p === "/offers") return json(res, 200, { plans: [], offers: [], packs: [] });
   if (p === "/v1/feed/manifest.json") {
     return json(res, 200, { feed_version: 2, count: 254813, sponsor_count: 120000, generated_at: today + "T09:00:00Z",
@@ -148,24 +199,38 @@ const fake = http.createServer(async (req, res) => {
     return json(res, 200, { jobs, count: 254813, count_capped: true, next_cursor: null, index_version: "v1", preview: !full() });
   }
   if (p === "/v1/jobs/candidates") return full() ? json(res, 200, { jobs: [] }) : json(res, 403, { reason: "preview_only" });
-  if (p.startsWith("/posting/")) { res.writeHead(200, { "content-type": "text/html" }); res.end("<title>Posting</title><h1>Open</h1>"); return; }
+  if (p.startsWith("/posting/")) {
+    // a readable posting (the tailoring reads the description from its link in the preview)
+    const i = Number(p.split("/")[2]) || 0;
+    const para = (t) => `<p>${t}</p>`;
+    const body = [`<h1>${TI[(i * 3) % 10]}</h1>`, `<h2>${CO[i % 10]}</h2>`,
+      para(`${CO[i % 10]} is hiring a ${TI[(i * 3) % 10]} to join our analytics team in New York. We sponsor H-1B visas.`),
+      "<h3>Responsibilities</h3><ul>" + ["Build SQL models and Tableau dashboards for operations reporting",
+        "Design and analyse A/B tests with product managers", "Automate weekly reporting pipelines in Python",
+        "Present findings to stakeholders and leadership", "Own data quality checks for core business metrics"].map((x) => `<li>${x}</li>`).join("") + "</ul>",
+      "<h3>Requirements</h3><ul>" + ["3+ years of experience in analytics or data science", "Strong SQL and Python skills",
+        "Experience with Tableau or Looker", "Clear written and spoken communication", "A degree in a quantitative field"].map((x) => `<li>${x}</li>`).join("") + "</ul>",
+      para("We offer a competitive salary, health benefits, a learning budget and a hybrid schedule. Apply with your resume.")].join("");
+    res.writeHead(200, { "content-type": "text/html" }); res.end(`<!doctype html><title>${TI[(i * 3) % 10]}</title><main>${body}</main>`); return;
+  }
   return json(res, 404, { error: "not found" });
 }).listen(BPORT, "127.0.0.1");
 
 // ---- one run of the app ---------------------------------------------------------------------------
 let engineErr = "";
-async function withApp(label, body) {
+async function withApp(label, body, opts = {}) {
   const DATA = fs.mkdtempSync(path.join(TMP, `sj-plans-renew-${label}-`));
   const CREDS = path.join(DATA, "credentials.env");
   fs.writeFileSync(CREDS, "TAILOR_ACCOUNT_TOKEN=fake-email-token\nTAILOR_ACCOUNT_EMAIL_LINKED=1\n");
   const SESSION = crypto.randomBytes(32).toString("hex");
-  const env = { ...process.env, RESUME_AGENT_DATA_DIR: DATA, RESUME_AGENT_DEV: "1", RESUME_AGENT_FAKE_LLM: "1",
+  const env = { ...process.env, RESUME_AGENT_DATA_DIR: DATA, RESUME_AGENT_DEV: "1", RESUME_AGENT_FAKE_LLM: opts.realAi ? "0" : "1",
                 RESUME_AGENT_CRED_FILE: CREDS, RESUME_AGENT_DISABLE_STT: "1",
                 TAILOR_EDITION: "official", TAILOR_BROKER_URL: BROKER, JOBS_FEED_URL: BROKER + "/v1/feed",
                 NOTIFY_OFFICIAL: "0", JOBS_FIRST_CRAWL: "0", TAILOR_PORT: String(PORT), TAILOR_SESSION_TOKEN: SESSION };
   delete env.JOBS_SEARCH; delete env.TAILOR_ACCOUNT_TOKEN; delete env.TAILOR_ACCOUNT_EMAIL_LINKED;
   const engine = spawn(PY, ["-m", "ui.app"], { cwd: REPO, env: { ...env, TAILOR_SERVER_ONLY: "1" }, stdio: ["ignore", "ignore", "pipe"] });
-  engine.stderr.on("data", (d) => { engineErr = (engineErr + d.toString()).slice(-6000); });
+  engine.stderr.on("data", (d) => { engineErr = (engineErr + d.toString()).slice(-6000);
+    if (process.env.PR_ENGINE_LOG) fs.appendFileSync(process.env.PR_ENGINE_LOG, d.toString()); });
   let app = null;
   try {
     const hdr = { "X-Tailor-Session": SESSION };
@@ -181,7 +246,7 @@ async function withApp(label, body) {
                                                    body: JSON.stringify({ seen: true }) }).catch(() => null);
     app = await electron.launch({
       executablePath: MAIN_NM + "/electron/dist/Electron.app/Contents/MacOS/Electron",
-      args: [HERE, "--user-data-dir=" + path.join(DATA, "electron")],
+      args: [HERE, "--user-data-dir=" + path.join(DATA, "electron"), "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
       cwd: HERE,
       env: { ...env, ELECTRON_RUN_AS_NODE: undefined, PATH: "/opt/homebrew/bin:" + process.env.PATH,
              TAILOR_PYTHON: PY, TAILOR_CDP_PORT: String(CDP), TAILOR_KEEP_BROKER: "1" },
@@ -190,14 +255,20 @@ async function withApp(label, body) {
     await win.waitForLoadState("domcontentloaded");
     await win.waitForFunction(() => !!document.querySelector(".sidebar"), null, { timeout: 90000 });
     // the window in CSS px: the owner's 1893x1183, or the same window at 76% zoom
-    const view = (w, h) => app.evaluate(({ BrowserWindow, screen }, s) => {
+    const view = (w, h) => app.evaluate(async ({ BrowserWindow, screen }, s) => {
       const bw = BrowserWindow.getAllWindows()[0];
+      // the shell may open full screen: leave it, or a smaller window cannot be set
+      if (bw.isFullScreen()) {
+        await new Promise((ok) => { bw.once("leave-full-screen", ok); bw.setFullScreen(false); setTimeout(ok, 3000); });
+        await new Promise((ok) => setTimeout(ok, 700));
+      }
       const area = screen.getPrimaryDisplay().workAreaSize;
-      const k = Math.min(1, area.width / s.w, (area.height - 28) / s.h);
+      const k = Math.min(1, area.width / s.w, (area.height - 40) / s.h);
       bw.setContentSize(Math.round(s.w * k), Math.round(s.h * k)); bw.center();
-      const [cw] = bw.getContentSize();
-      bw.webContents.setZoomFactor(cw / s.w);
-      return { k };
+      await new Promise((ok) => setTimeout(ok, 300));
+      const [cw, ch] = bw.getContentSize();
+      bw.webContents.setZoomFactor(Math.min(cw / s.w, ch / s.h));
+      return { k, got: [cw, ch], fs: bw.isFullScreen(), area };
     }, { w, h });
     await view(W, H);
     await sleep(800);
@@ -305,7 +376,9 @@ async function words(win, shot, theme, tag) {
 const TABLE = {};
 const pub = (w) => { const { _jobsText, ...rest } = w; return rest; };
 const thisMonthLabel = thisMonth;
-for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], ["paid_before", "cancelled"], ["active", "trial"], ["paid", "paid"]]) {
+// PR_ONLY_V2=1 runs only the v2 section below (the broker after the pricing change)
+const OLD_RUNS = [["ended", "trial_ended"], ["no_trial", "no_trial"], ["paid_before", "cancelled"], ["active", "trial"], ["paid", "paid"]];
+for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
   B.mode = mode;
   B.stu = mode === "paid_before" ? { verified: true, eligible: false, school_domain: "old.edu", grad_month: null, eligible_through: "2026-11" }
     : mode === "no_trial" ? { verified: true, eligible: true, school_domain: "mail.example.edu", grad_month: null, eligible_through: "2027-12" }
@@ -398,6 +471,14 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
           && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 8 && pl.stu.feats === 8
           && JSON.stringify(pl.std.order) === "[0,1,2,3]" && JSON.stringify(pl.stu.order) === "[0,1,2,3]"
           && !pl.subtitles && !pl.schoolEmail && !pl.onSale, JSON.stringify(pl));
+      const old = await win.evaluate(() => {
+        const vis = (n) => !!n && !n.hidden && n.getClientRects().length > 0;
+        const m = document.querySelector("#upgModal");
+        return { credit: vis(m.querySelector('[data-tier="credit"]')), pro: vis(m.querySelector('[data-tier="pro"]')),
+                 strip: vis(m.querySelector("#upgStuStrip")), n: m.querySelector(".upg-plans").dataset.n || "" };
+      });
+      check("old server (no Pro, no credit packs): the two cards exactly as before, no credit card, no Pro, no student line",
+        !old.credit && !old.pro && !old.strip && old.n !== "3", JSON.stringify(old));
       check("plans: a full-window view, X top right, one centred 30px title Upgrade your plan, no footer line",
         pl.full && pl.xTopRight && pl.title === "Upgrade your plan" && pl.titlePx === 30 && pl.titleCentred && !pl.renewLine, JSON.stringify(pl));
       check("plans: two equal 350px cards 18px apart, 16px radius, 28px padding, 40px icon, 20px name, 32px price, 40px button",
@@ -551,10 +632,10 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
       await win.evaluate(() => document.querySelector('#upgModal [data-switch="standard"]').click());
       await win.waitForFunction(() => !!document.querySelector('#upgModal [data-switch-confirm]'), null, { timeout: 10000 }).catch(() => {});
       const conf = { std: await buyOf("standard"), sw: B.switches.slice(),
-                     tops: await win.evaluate(() => [...document.querySelectorAll("#upgModal [data-feats]")].map((f) => Math.round(f.getBoundingClientRect().top))) };
+                     tops: await win.evaluate(() => [...document.querySelectorAll("#upgModal [data-feats]")].filter((f) => f.getClientRects().length).map((f) => Math.round(f.getBoundingClientRect().top))) };
       check("switch: Switch to Standard shows the charge before paying: Confirm and pay, $13.33 now for this month then $49 a month, Cancel; lists stay level",
         conf.std === "Confirm and pay\n$13.33 now for this month, then $49 a month\nCancel" && conf.sw.length === 2 && conf.sw[1].preview === true
-          && conf.tops[0] === conf.tops[1], JSON.stringify(conf));
+          && conf.tops.length === 2 && conf.tops[0] === conf.tops[1], JSON.stringify(conf));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`8-switch-confirm-${t}`); }
       await win.evaluate(() => document.querySelector('#upgModal [data-switch-confirm]').click());
       await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-manage]'), null, { timeout: 10000 }).catch(() => {});
@@ -565,6 +646,384 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
     }
   });
 }
+
+
+// ==== v2: the broker after the pricing change (2026-12-09) ==========================================
+// Pay as you go, Standard, Pro; the student line; the wallet; buying credit; switching to and from
+// Pro; the top-up pop-up for a tailoring and for a live interview; a credit-only account tailoring,
+// chatting and starting a live interview. Shots at 1893x1183 and 1440x806, at 100% and 76%, light
+// and dark, into SHOT_DIR (docs/design/plans-credits).
+const SIZES = [["1893x1183", 1893, 1183], ["1440x806", 1440, 806], ["1893x1183-76pct", 2490, 1556], ["1440x806-76pct", 1895, 1061]];
+const levelOf = () => {
+  const cards = [...document.querySelectorAll("#upgModal .upg-plan")].filter((c) => !c.hidden && c.getClientRects().length);
+  const top = (sel) => cards.map((c) => Math.round(c.querySelector(sel).getBoundingClientRect().top));
+  const same = (a) => a.length > 0 && Math.max(...a) - Math.min(...a) <= 1;
+  const r = { tiers: cards.map((c) => c.dataset.tier), price: top(".upg-plan-price"), buy: top("[data-buy]"), feats: top("[data-feats]"),
+              h: cards.map((c) => Math.round(c.getBoundingClientRect().height)), w: cards.map((c) => Math.round(c.getBoundingClientRect().width)) };
+  r.level = same(r.price) && same(r.buy) && same(r.feats) && same(r.h) && same(r.w);
+  return r;
+};
+const fitOf = () => {
+  const m = document.querySelector("#upgModal");
+  const parts = [...m.querySelectorAll(".upg-head, .upg-plans, #upgStuStrip, #upgStu")].filter((n) => !n.hidden && n.getClientRects().length);
+  const top = Math.min(...parts.map((n) => n.getBoundingClientRect().top)), bottom = Math.max(...parts.map((n) => n.getBoundingClientRect().bottom));
+  return { fits: m.scrollHeight <= m.clientHeight + 1 && top >= 0 && bottom <= innerHeight, top: Math.round(top), bottom: Math.round(bottom),
+           h: innerHeight, w: innerWidth, sh: m.scrollHeight, ch: m.clientHeight };
+};
+const cardText = (tier) => {
+  const c = document.querySelector(`#upgModal [data-tier="${tier}"]`);
+  return { on: !c.hidden && c.getClientRects().length > 0, name: c.querySelector(".upg-plan-name").innerText.trim(),
+           price: c.querySelector(".upg-plan-price").innerText.replace(/\s+/g, " ").trim(),
+           buy: c.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"),
+           feats: [...c.querySelectorAll("[data-feats] li")].map((l) => l.innerText.trim()),
+           filled: [...c.querySelectorAll("[data-buy] .upg-cta")].filter((b) => !b.classList.contains("is-ghost")).length };
+};
+const stripText = () => { const s = document.querySelector("#upgStuStrip"); return s && !s.hidden ? s.innerText.replace(/\s+/g, " ").trim() : "(none)"; };
+const topupOf = () => {
+  const b = document.querySelector("#topupModal");
+  return { up: !!b && !b.hidden, h: document.querySelector("#topupH")?.innerText.trim(), p: document.querySelector("#topupP")?.innerText.trim(),
+           amts: [...document.querySelectorAll("#topupAmts [data-credit-pack]")].map((x) => x.innerText.trim()),
+           buy: document.querySelector("#topupBuy")?.innerText.trim(), plans: document.querySelector("#topupPlans")?.innerText.trim() };
+};
+const toastText = (win) => win.evaluate(() => { const t = document.querySelector("#toast"); return t && t.classList.contains("show") ? t.innerText.trim() : ""; });
+const openPlans = async (win, waitSel) => {
+  await win.evaluate(() => { if (!document.querySelector("#upgModal").hidden) return; (document.querySelector("#homeUpgrade") || document.querySelector("#menuUpgrade")).click(); });
+  await win.waitForFunction((sel) => !!document.querySelector(sel), waitSel, { timeout: 15000 }).catch(() => {});
+  await sleep(700);
+};
+// every size, light and dark: the shot, and the fit and the level at each
+async function shotsAt(ctx, name, { fit = true, level = true } = {}) {
+  const { win, view, theme, shot } = ctx;
+  const out = [];
+  for (const [tag, w, h] of SIZES) {
+    await view(w, h); await sleep(500);
+    const f = fit ? await win.evaluate(fitOf) : { fits: true };
+    const l = level ? await win.evaluate(levelOf) : { level: true };
+    out.push({ tag, fits: f.fits, level: l.level, f, l });
+    for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`${name}-${tag}-${t}`, w, h); }
+  }
+  await view(W, H); await theme("light"); await sleep(400);
+  return out;
+}
+const allOk = (rows, k) => rows.every((r) => r[k]);
+const brief = (rows) => JSON.stringify(rows.map((r) => ({ t: r.tag, fits: r.fits, level: r.level, f: r.f, l: r.l && { price: r.l.price, buy: r.l.buy, feats: r.l.feats, h: r.l.h } })));
+const goPrepLive = async (win) => {
+  await win.evaluate(() => document.querySelector('.nav-item[data-nav="prep"]').click());
+  await win.waitForSelector("#tileRound2", { timeout: 20000 });
+  await sleep(1200);
+  await win.click("#tileRound2");
+  await win.waitForSelector("#prepOpenRole", { timeout: 20000 });
+  await win.fill("#prepOpenRole", "Data Analyst");
+  await win.fill("#prepOpenJd", "Acme Corp is hiring a Data Analyst. SQL, Python, Tableau dashboards, A/B testing, stakeholder reporting.");
+  await win.dispatchEvent("#prepOpenJd", "input");
+  await win.click("#prepStart");
+  await win.waitForSelector("#r2Act button", { timeout: 30000 }).catch(async (e) => {
+    const why = await win.evaluate(() => ({ msg: document.querySelector("#prepSetupMsg")?.innerText, live: !document.querySelector("#prepLive")?.hidden,
+      act: document.querySelector("#r2Act")?.innerHTML?.slice(0, 300), prompt: !document.querySelector("#planPrompt")?.hidden && document.querySelector("#planPromptH")?.innerText }));
+    throw new Error("no Round 2 action: " + JSON.stringify(why));
+  });
+  await sleep(800);
+};
+const stubDaily = (win) => win.evaluate(() => {
+  window.Daily = { createCallObject() {
+    const h = {}, call = { on: (ev, f) => { (h[ev] = h[ev] || []).push(f); return call; }, sendAppMessage() {}, localAudio: () => true,
+      localVideo: () => true, setLocalAudio() {}, setLocalVideo() {}, getInputDevices: async () => ({}), setInputDevicesAsync: async () => ({}),
+      join: async () => {}, leave: async () => {}, destroy() {} };
+    return call;
+  } };
+});
+
+B.v2 = true;
+const want = (n) => !process.env.PR_V2_RUNS || process.env.PR_V2_RUNS.split(",").includes(String(n));
+// ---- (1) trial over, no credit: the three cards, the student line, buying credit, Get Pro ----------
+B.mode = "ended"; B.stu = null; B.credit = 0; B.subscribes = 0; B.subBodies = [];
+if (want(1)) await withApp("v2-ended", async (ctx) => {
+  const { win } = ctx;
+  await sleep(2500);
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click()); await sleep(300);
+  await goto(win, "dashboard");
+  await openPlans(win, '#upgModal [data-tier="pro"] [data-get]');
+  const c = { credit: await win.evaluate(cardText, "credit"), std: await win.evaluate(cardText, "standard"), pro: await win.evaluate(cardText, "pro"),
+              stu: await win.evaluate(cardText, "student"), strip: await win.evaluate(stripText),
+              seg: await win.evaluate(() => { const s = document.querySelector("#upgSeg"); return !!s && !s.hidden && s.getClientRects().length > 0; }) };
+  check("v2: three cards in order Pay as you go, Standard, Pro; Student is not a card",
+    c.credit.on && c.std.on && c.pro.on && !c.stu.on && JSON.stringify((await win.evaluate(levelOf)).tiers) === '["credit","standard","pro"]', JSON.stringify(c));
+  check("v2: Pay as you go: $1.50 / resume, the three amounts, Buy $15 credit, what it costs, 12 months, and what needs a plan",
+    c.credit.price === "$1.50 / resume" && c.credit.buy === "$15\n$30\n$60\nBuy $15 credit"
+      && JSON.stringify(c.credit.feats) === JSON.stringify(["Tailored resumes, $1.50 each", "Live interviews of 20 minutes, $12 each",
+        "Use your credit within 12 months", "The full job board, alerts and Autofill come with a plan"]), JSON.stringify(c.credit));
+  check("v2: Standard $49 / month, Get Standard, its 8 features; Pro $119 / month, Get Pro, Everything in Standard plus 100 and 5 from the plan data",
+    c.std.price === "$49 / month" && c.std.buy === "Get Standard" && c.std.feats.length === 8
+      && c.pro.price === "$119 / month" && c.pro.buy === "Get Pro"
+      && JSON.stringify(c.pro.feats) === JSON.stringify(["Everything in Standard, plus:", "100 tailored applications a month", "5 live interviews of 20 minutes a month"]),
+    JSON.stringify({ std: c.std, pro: c.pro }));
+  check("v2: one filled button on the screen (Get Standard); the others outlined",
+    c.std.filled === 1 && c.pro.filled === 0 && c.credit.filled === 0, JSON.stringify([c.credit.filled, c.std.filled, c.pro.filled]));
+  check("v2: the student line under the cards: Students get Standard for $29 a month. Confirm student email; no interval switch",
+    c.strip === "Students get Standard for $29 a month. Confirm student email" && !c.seg, JSON.stringify(c));
+  check("v2: no never expire, no Cancel anytime, no sparkle on the plans view",
+    await win.evaluate(() => { const t = document.querySelector("#upgModal").innerText; return !/never expire|cancel any ?time|[★☆✦✧✨⭐]/i.test(t); }));
+  const r1 = await shotsAt(ctx, "v2-1-plans-no-plan");
+  check("v2: fits without scrolling at 1893x1183 and 1440x806, 100% and 76%", allOk(r1, "fits"), brief(r1));
+  check("v2: cards level at every size (price, button, features, height, width)", allOk(r1, "level"), brief(r1));
+  // pick $30: the button follows, the cards do not move
+  const lv0 = await win.evaluate(levelOf);
+  await win.evaluate(() => document.querySelector('#upgModal [data-credit-pack="credit_30"]').click()); await sleep(300);
+  const pick = { buy: (await win.evaluate(cardText, "credit")).buy, lv: await win.evaluate(levelOf) };
+  check("v2: picking $30 says Buy $30 credit and nothing moves",
+    /Buy \$30 credit$/.test(pick.buy) && JSON.stringify(pick.lv.feats) === JSON.stringify(lv0.feats) && pick.lv.level, JSON.stringify({ pick, lv0 }));
+  // Buy: the broker's credit checkout for $30, then Stripe's payment lands and the balance shows
+  await win.evaluate(() => document.querySelector("#upgModal [data-credit-buy]").click());
+  await win.waitForFunction(() => document.querySelector("#upgModal").hidden, null, { timeout: 10000 }).catch(() => {});
+  const t1 = await toastText(win);
+  check("v2: Buy starts the credit checkout for the picked amount, closes the plans and says where to finish",
+    JSON.stringify(B.creditBuys) === '["credit_30"]' && /Finish paying in your browser\. Your credit shows up here on its own\./.test(t1), JSON.stringify({ buys: B.creditBuys, t1 }));
+  await sleep(2000);          // the app reads the balance it starts from first, then Stripe's payment lands
+  B.credit = 3000;
+  await win.waitForFunction(() => /Credit added/.test(document.querySelector("#toast")?.innerText || ""), null, { timeout: 15000 }).catch(() => {});
+  const t2 = await toastText(win);
+  check("v2: after the payment the app says Credit added. Your balance is $30.", t2 === "Credit added. Your balance is $30.", t2);
+  await win.evaluate(() => window.tailorShell && window.tailorShell.closeBrowser && window.tailorShell.closeBrowser()); await sleep(600);
+  await openPlans(win, '#upgModal [data-tier="credit"] .upg-sub-line');
+  const bal = await win.evaluate(cardText, "credit");
+  check("v2: the credit card shows Balance $30 under Buy", /\nBalance \$30$/.test(bal.buy), bal.buy);
+  const r2 = await shotsAt(ctx, "v2-2-plans-with-balance");
+  check("v2: with a balance the cards stay level and fit", allOk(r2, "level") && allOk(r2, "fits"), brief(r2));
+  // Get Pro: checkout names the tier "pro"; a checkout that cannot start says so under the button
+  await win.evaluate(() => document.querySelector('#upgModal [data-get="pro"]').click());
+  await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="pro"] .upg-buy-err'), null, { timeout: 10000 }).catch(() => {});
+  const lvErr = await win.evaluate(levelOf);
+  check("v2: Get Pro asks for checkout with tier pro (interval and consent as before); the lists stay level",
+    B.subBodies.length === 1 && B.subBodies[0].tier === "pro" && B.subBodies[0].consent === true && lvErr.level, JSON.stringify({ b: B.subBodies, lvErr }));
+  // the student line: confirm a school email, then the Standard card wears the student price
+  await win.evaluate(() => document.querySelector("#upgModal .upg-buy-err")?.remove());
+  await win.evaluate(() => document.querySelector("#upgStuStrip [data-stu-open]").click()); await sleep(500);
+  const step = await win.evaluate(() => !document.querySelector("#upgStu").hidden && !!document.querySelector("#upgStu [data-stu-email]"));
+  check("v2: Confirm student email opens the school email step", step);
+  await win.fill('#upgModal [data-stu-email]', "ada@uni.example.edu");
+  await win.evaluate(() => document.querySelector('#upgModal [data-stu-send]').click());
+  await win.waitForFunction(() => !!document.querySelector("#upgModal [data-stu-code]"), null, { timeout: 10000 }).catch(() => {});
+  await win.fill('#upgModal [data-stu-code]', "123456");
+  await win.evaluate(() => document.querySelector('#upgModal [data-stu-confirm]').click());
+  await win.waitForFunction(() => /Student price confirmed/.test(document.querySelector("#upgStuStrip")?.innerText || ""), null, { timeout: 10000 }).catch(() => {});
+  await sleep(600);
+  await win.evaluate(() => document.querySelector("#upgModal .upg-buy-err")?.remove());
+  const sv = { std: await win.evaluate(cardText, "standard"), strip: await win.evaluate(stripText), subs: B.subBodies.length };
+  check("v2: verified: Standard shows $29 with Student price, the line says Student price confirmed, checkout starts on its own",
+    /^\$29 \/ month Student price$/.test(sv.std.price) && sv.strip === "Student price confirmed: Standard for $29 a month." && sv.subs === 2 && !B.subBodies[1].tier,
+    JSON.stringify(sv));
+  const r3 = await shotsAt(ctx, "v2-3-plans-student-price");
+  check("v2: the student price keeps the cards level and fitting", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));
+});
+
+// ---- (2) a credit-only account: tailoring on credit, Maud's chat, then out of credit ---------------
+B.mode = "ended"; B.stu = null; B.credit = 450; B.pkg = "credit"; B.tokens = "used"; B.packageCalls = []; B.llmCalls = 0;
+if (want(2)) await withApp("v2-credit-only", async (ctx) => {
+  const { win, shot, theme, view } = ctx;
+  await sleep(2500);
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click()); await sleep(300);
+  await goto(win, "jobs");
+  await win.waitForFunction(() => document.querySelectorAll("#feedList .feed-row").length > 0, null, { timeout: 30000 }).catch(() => {});
+  await sleep(800);
+  if (!(await win.evaluate(() => !!document.querySelector("#feedDetail [data-fd-tailor]")))) { await win.evaluate(() => document.querySelector("#feedList .feed-row")?.click()); await sleep(900); }
+  const main = await win.evaluate(() => document.querySelector("#feedDetail .fd-actions .btn-primary")?.innerText.trim() || "");
+  check("v2 credit only: the preview job's button is Tailor resume", main === "Tailor resume →", main);
+  for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-4-credit-only-jobs-1893x1183-${t}`); }
+  await theme("light");
+  await win.evaluate(() => document.querySelector("#feedDetail [data-fd-tailor]").click());
+  for (let k = 0; k < 40 && !B.packageCalls.length; k++) await sleep(500);
+  await sleep(1500);
+  const tp1 = await win.evaluate(topupOf);
+  check("v2 credit only: Tailor resume starts the tailoring, paid from the credit ($4.50 to $3), with no pop-up",
+    JSON.stringify(B.packageCalls) === '["credit"]' && B.credit === 300 && !tp1.up, JSON.stringify({ calls: B.packageCalls, credit: B.credit, tp1 }));
+  for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-5-credit-only-tailoring-started-1893x1183-${t}`); }
+  await theme("light");
+  // the balance shown follows (the engine's credit_spent moment)
+  await goto(win, "dashboard");
+  await openPlans(win, '#upgModal [data-tier="credit"] .upg-sub-line');
+  const bal = await win.evaluate(cardText, "credit");
+  check("v2 credit only: the plans show the new balance, $3", /Balance \$3$/.test(bal.buy), bal.buy);
+  await win.evaluate(() => document.querySelector("#upgClose").click()); await sleep(400);
+  // Maud's chat runs on credit (no plan prompt); the AI for the last resume is used, so her reply in
+  // the chat says so in one line, and no toast
+  await win.evaluate(() => { const t = document.querySelector("#toast"); if (t) t.classList.remove("show"); });
+  await win.fill("#homePrompt", "find me data analyst jobs in Boston that sponsor visas");
+  await win.press("#homePrompt", "Enter");
+  const said = "The AI for this resume is used up. Starting a new tailored resume uses $1.50.";
+  await win.waitForFunction((said) => [...document.querySelectorAll(".msg.agent")].some((m) => m.textContent.trim() === said), said, { timeout: 30000 }).catch(() => {});
+  await sleep(600);
+  // (the chat lives in Maud's small chat window; the page keeps the same messages)
+  const chat = await win.evaluate((said) => ({ reply: [...document.querySelectorAll(".msg.agent")].some((m) => m.textContent.trim() === said),
+    prompt: !document.querySelector("#planPrompt")?.hidden, toast: document.querySelector("#toast")?.classList.contains("show") || false }), said);
+  check("v2 credit only: Maud's chat runs on credit (no plan prompt) and says the AI is used as her reply, not a toast",
+    chat.reply && !chat.prompt && !chat.toast, JSON.stringify(chat));
+  // Maud's small chat is its own window: capture the screen as the person sees it (the app's
+  // window with Maud's chat over it)
+  for (const t of ["light", "dark"]) {
+    await theme(t); await sleep(500);
+    if (SHOTS) {
+      // Maud and her small chat are a transparent view over the window: both captured and laid
+      // together the way the screen shows them
+      const within = (p, ms, what) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error(what + " timed out")), ms))]);
+      try {
+      const png = await within(ctx.app.evaluate(async ({ BrowserWindow }) => {
+        const main = BrowserWindow.getAllWindows()[0];
+        const out = { main: (await main.webContents.capturePage()).toDataURL(), views: [], cw: main.getContentBounds().width };
+        for (const v of main.contentView.children || []) {
+          const wc = v.webContents; if (!wc || !/\/orb(\?|$)/.test(wc.getURL())) continue;
+          const b = v.getBounds(); if (!b.width || !b.height) continue;
+          out.views.push({ url: (await wc.capturePage()).toDataURL(), b });
+        }
+        return out;
+      }), 20000, "capture");
+      const merged = await within(win.evaluate(async (png) => {
+        const load = (u) => new Promise((ok) => { const im = new Image(); im.onload = () => ok(im); im.src = u; });
+        const m = await load(png.main), k = m.width / png.cw;
+        const c = document.createElement("canvas"); c.width = m.width; c.height = m.height;
+        const g = c.getContext("2d"); g.drawImage(m, 0, 0);
+        for (const v of png.views) { const im = await load(v.url); g.drawImage(im, v.b.x * k, v.b.y * k, v.b.width * k, v.b.height * k); }
+        return { url: c.toDataURL("image/png"), n: png.views.length, k };
+      }, png), 20000, "compose");
+      fs.mkdirSync(SHOT_DIR, { recursive: true });
+      fs.writeFileSync(path.join(SHOT_DIR, `v2-5b-credit-tokens-used-in-maud-chat-1893x1183-${t}.png`), Buffer.from(merged.url.split(",")[1], "base64"));
+      console.log("shot maud chat, views: " + merged.n);
+      } catch (e) { console.log("maud chat composite failed: " + e.message); await shot(`v2-5b-credit-tokens-used-in-maud-chat-1893x1183-${t}`); }
+    }
+  }
+  await theme("light");
+  await win.keyboard.press("Escape"); await sleep(300);
+  // out of credit for a tailoring: the top-up pop-up, worded for no plan (the trial ended)
+  B.pkg = "out"; B.cause = "trial_ended"; B.credit = 100;
+  await goto(win, "jobs");
+  await win.evaluate(() => { const rows = document.querySelectorAll("#feedList .feed-row"); rows[1]?.click(); }); await sleep(900);
+  await win.evaluate(() => document.querySelector("#feedDetail [data-fd-tailor]")?.click());
+  await win.waitForFunction(() => !document.querySelector("#topupModal").hidden, null, { timeout: 20000 }).catch(() => {});
+  await sleep(500);
+  const tp = await win.evaluate(topupOf);
+  check("v2: out of credit for a tailoring: Your free trial has ended / Add credit... $1.50. You have $1. / $15 $30 $60 / Buy / See plans",
+    tp.up && tp.h === "Your free trial has ended" && tp.p === "Add credit to keep going. A tailored resume costs $1.50. You have $1."
+      && JSON.stringify(tp.amts) === '["$15","$30","$60"]' && tp.buy === "Buy $15 credit" && tp.plans === "See plans", JSON.stringify(tp));
+  for (const [tag, w, h] of SIZES) {
+    await view(w, h); await sleep(400);
+    const fit = await win.evaluate(() => { const r = document.querySelector(".topup-card").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; });
+    if (!fit) check(`v2: the top-up pop-up fits at ${tag}`, false);
+    for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-6-topup-tailoring-no-plan-${tag}-${t}`, w, h); }
+  }
+  await view(W, H); await theme("light");
+  // Buy from the pop-up, then See plans
+  await win.evaluate(() => document.querySelector('#topupAmts [data-credit-pack="credit_60"]').click()); await sleep(200);
+  const buy60 = await win.evaluate(() => document.querySelector("#topupBuy").innerText.trim());
+  await win.evaluate(() => document.querySelector("#topupBuy").click()); await sleep(1200);
+  check("v2: the pop-up's Buy starts the checkout for the picked amount and closes",
+    buy60 === "Buy $60 credit" && B.creditBuys[B.creditBuys.length - 1] === "credit_60" && !(await win.evaluate(topupOf)).up, JSON.stringify({ buy60, buys: B.creditBuys }));
+  await win.evaluate(() => window.tailorShell && window.tailorShell.closeBrowser && window.tailorShell.closeBrowser()); await sleep(500);
+  await win.evaluate(() => window.__topup({ what: "resume", cause: "trial_ended", balance_cents: 100, price_cents: 150 })); await sleep(400);
+  await win.evaluate(() => document.querySelector("#topupPlans").click()); await sleep(800);
+  check("v2: See plans in the pop-up opens the plans", await win.evaluate(() => !document.querySelector("#upgModal").hidden && document.querySelector("#topupModal").hidden));
+}, { realAi: true });
+
+// ---- (3) credit-only live interview: short of credit, then enough ---------------------------------
+B.mode = "ended"; B.credit = 300; B.pkg = "ok"; B.tokens = ""; B.avatar = "credit"; B.avatarStarts = 0;
+if (want(3)) await withApp("v2-credit-interview", async (ctx) => {
+  const { win, shot, theme, view } = ctx;
+  if (process.env.PR_DEBUG_VIEW) {
+    for (const [w, h] of [[1893, 1183], [1440, 806], [1895, 1061]]) {
+      const r = await view(w, h); await sleep(600);
+      console.log("VIEW", w, h, JSON.stringify(r), JSON.stringify(await win.evaluate(() => [innerWidth, innerHeight])));
+    }
+  }
+  await sleep(2500);
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click()); await sleep(300);
+  await goPrepLive(win);
+  const g = await win.evaluate(() => ({ line: document.querySelector("#r2Act")?.innerText.replace(/\s+/g, " ").trim(),
+                                         btn: [...document.querySelectorAll("#r2Act button")].map((b) => b.innerText.trim()) }));
+  check("v2 interview: $3 of credit: A live interview costs $12. and Add credit", /A live interview costs \$12\./.test(g.line) && g.btn[0] === "Add credit", JSON.stringify(g));
+  await win.click("#r2Credit"); await sleep(600);
+  const tp = await win.evaluate(topupOf);
+  check("v2 interview: Add credit opens the pop-up: Add credit to keep going / A live interview costs $12. You have $3.",
+    tp.up && tp.h === "Add credit to keep going" && tp.p === "A live interview costs $12. You have $3.", JSON.stringify(tp));
+  for (const [tag, w, h] of SIZES) {
+    await view(w, h); await sleep(400);
+    for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-7-topup-interview-no-plan-${tag}-${t}`, w, h); }
+  }
+  await view(W, H); await theme("light");
+  await win.evaluate(() => document.querySelector("#topupClose").click()); await sleep(300);
+  // credit enough: the intro says what it takes, and the start goes through the broker on credit
+  B.credit = 1500;
+  await win.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await win.waitForSelector("#r2Begin", { timeout: 15000 }).catch(() => {});
+  await sleep(500);
+  const left = await win.evaluate(() => document.querySelector("#r2Left")?.textContent.trim());
+  check("v2 interview: with $15 the intro says Uses $12 of your $15 credit and Get started", left === "Uses $12 of your $15 credit"
+    && await win.evaluate(() => !!document.querySelector("#r2Begin")), left);
+  for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-8-interview-on-credit-1893x1183-${t}`); }
+  await theme("light");
+  await stubDaily(win);
+  await win.click("#r2Begin");
+  await win.waitForSelector("#liveBegin", { timeout: 20000 }); await sleep(1000);
+  await win.click("#liveBegin");
+  await win.waitForFunction(() => !document.querySelector("#liveBegin"), null, { timeout: 20000 }).catch(() => {});
+  await sleep(1500);
+  check("v2 interview: a credit-only account starts a live interview (the broker charged $12)", B.avatarStarts === 1 && B.credit === 300,
+    JSON.stringify({ starts: B.avatarStarts, credit: B.credit }));
+});
+
+// ---- (4) Standard: switch to Pro (preview, then pay), Pro to Standard at renewal; a used-up month ---
+B.mode = "paid"; B.plan = "standard_monthly"; B.stu = null; B.credit = 0; B.switches = []; B.avatar = "out"; B.avatarCause = "no_interviews";
+B.secs = 3600; B.avatarStarts = 0;
+if (want(4)) await withApp("v2-standard", async (ctx) => {
+  const { win, shot, theme } = ctx;
+  await sleep(2000);
+  await goto(win, "dashboard");
+  await openPlans(win, '#upgModal [data-tier="standard"] [data-manage]');
+  const s0 = { std: await win.evaluate(cardText, "standard"), pro: await win.evaluate(cardText, "pro"), credit: await win.evaluate(cardText, "credit"),
+               strip: await win.evaluate(stripText) };
+  check("v2 standard: Standard is Manage plan + Renews; Pro offers Switch to Pro (the one filled button); credit stays to buy",
+    /^Manage plan\nRenews [A-Z][a-z]{2} \d{1,2}$/.test(s0.std.buy) && s0.pro.buy === "Switch to Pro" && s0.pro.filled === 1 && s0.std.filled === 0
+      && /Buy \$15 credit/.test(s0.credit.buy) && s0.strip === "Students get Standard for $29 a month. Confirm student email", JSON.stringify(s0));
+  const r1 = await shotsAt(ctx, "v2-9-plans-on-standard");
+  check("v2 standard: level and fitting at every size", allOk(r1, "level") && allOk(r1, "fits"), brief(r1));
+  await win.evaluate(() => document.querySelector('#upgModal [data-switch="pro"]').click());
+  await win.waitForFunction(() => !!document.querySelector('#upgModal [data-switch-confirm="pro"]'), null, { timeout: 10000 }).catch(() => {});
+  const conf = { pro: (await win.evaluate(cardText, "pro")).buy, sw: B.switches.slice(), lv: await win.evaluate(levelOf) };
+  check("v2 standard: Switch to Pro shows the charge first: Confirm and pay, $13.33 now for this month, then $119 a month, Cancel",
+    conf.pro === "Confirm and pay\n$13.33 now for this month, then $119 a month\nCancel" && conf.sw.length === 1 && conf.sw[0].tier === "pro" && conf.sw[0].preview === true
+      && conf.lv.level, JSON.stringify(conf));
+  const r2 = await shotsAt(ctx, "v2-10-switch-to-pro-confirm");
+  check("v2 standard: the confirm step keeps the cards level and fitting", allOk(r2, "level") && allOk(r2, "fits"), brief(r2));
+  await win.evaluate(() => document.querySelector('#upgModal [data-switch-confirm="pro"]').click());
+  await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="pro"] [data-manage]'), null, { timeout: 10000 }).catch(() => {});
+  await sleep(500);
+  const onPro = { sw: B.switches.slice(), pro: (await win.evaluate(cardText, "pro")).buy, std: (await win.evaluate(cardText, "standard")).buy, toast: await toastText(win) };
+  check("v2 pro: Confirm and pay switches with the previewed date; Pro is Manage plan; Standard offers Switch to Standard from the renewal at $49",
+    onPro.sw.length === 2 && onPro.sw[1].tier === "pro" && Number.isInteger(onPro.sw[1].proration_date) && /^Manage plan\nRenews /.test(onPro.pro)
+      && /^Switch to Standard\n\$49 a month from [A-Z][a-z]{2} \d{1,2}$/.test(onPro.std), JSON.stringify(onPro));
+  const proHead = await win.evaluate(() => document.querySelector("#upgH")?.textContent || "");
+  check("v2 pro: the heading on Pro is Your plan, not Upgrade your plan", proHead === "Your plan", proHead);
+  const r3 = await shotsAt(ctx, "v2-11-plans-on-pro");
+  check("v2 pro: level and fitting at every size", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));
+  await win.evaluate(() => document.querySelector('#upgModal [data-switch="standard"]').click());
+  await sleep(1500);
+  const down = { sw: B.switches.slice(), toast: await toastText(win) };
+  check("v2 pro: Switch to Standard is a downgrade at the renewal: no preview, no charge, Switched to Standard. Your new price starts <date>.",
+    down.sw.length === 3 && down.sw[2].tier === "standard" && !down.sw[2].preview && /^Switched to Standard\. Your new price starts [A-Z][a-z]{2} \d{1,2}\.$/.test(down.toast),
+    JSON.stringify(down));
+  await win.evaluate(() => document.querySelector("#upgClose").click()); await sleep(400);
+  // a month whose live interviews are used: the broker refuses the start, the pop-up in its words
+  await goPrepLive(win);
+  await stubDaily(win);
+  await win.click("#r2Begin");
+  await win.waitForSelector("#liveBegin", { timeout: 20000 }); await sleep(1000);
+  await win.click("#liveBegin");
+  await win.waitForFunction(() => !document.querySelector("#topupModal").hidden, null, { timeout: 20000 }).catch(() => {});
+  await sleep(500);
+  const tp = await win.evaluate(topupOf);
+  check("v2 plan: the month's live interviews used: This month's live interviews are used / Add credit to keep going. A live interview costs $12.",
+    B.avatarStarts === 1 && tp.up && tp.h === "This month's live interviews are used" && tp.p === "Add credit to keep going. A live interview costs $12.", JSON.stringify(tp));
+  for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-12-topup-interview-month-used-1893x1183-${t}`); }
+  await ctx.view(1440, 806); await sleep(400);
+  for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`v2-12-topup-interview-month-used-1440x806-${t}`, 1440, 806); }
+});
 
 console.log("\nstate | header | menu line | menu item | Jobs main button | Jobs count line | alerts lock | locked part prompt | dialog on open");
 for (const [tag, w] of Object.entries(TABLE)) {

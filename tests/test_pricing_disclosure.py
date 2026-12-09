@@ -70,8 +70,11 @@ def test_the_get_button_starts_checkout_at_once_and_sends_the_consent_the_broker
     sub = sub[:sub.index("\n  }\n")]
     assert "checked" not in sub                                          # nothing to tick first
     assert '{ interval: UPG_INTERVAL, consent: true }' in sub
-    # Only the interval goes to the server: never a tier, a plan or a price.
+    # The interval goes to the server, never a plan or a price. The one tier ever named is "pro"
+    # (2026-12-09): Student or Standard is the broker's own student check, as before.
     assert "tier:" not in sub and "price" not in sub.split("api(")[1].split(")")[0]
+    assert re.findall(r'body\.tier = "([a-z]+)"', sub) == ["pro"]
+    assert 'btn.dataset.get === "pro"' in sub
 
 
 def test_manage_opens_stripes_portal_where_cancel_lives_and_the_card_says_when_it_renews():

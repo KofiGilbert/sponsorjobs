@@ -200,7 +200,7 @@ def test_the_live_interview_entry_says_it_is_a_5_minute_trial_interview():
     assert EN["r2.trialLine"] == "Free trial: one 5-minute interview"
     assert EN["prep.tile2DTrial"] == "Five minutes with a live interviewer, free in your trial."
     assert "r2.tileTrial" not in EN
-    act = APP_JS.split("function renderR2Act(st) {", 1)[1][:1800]
+    act = APP_JS.split("function renderR2Act(st) {", 1)[1][:3200]
     assert 'T("r2.trialLine", "Free trial: one 5-minute interview")' in act
     assert 'st.reason === "trial_used"' in act
     tile = APP_JS.split("async function paintRound2Tile() {", 1)[1][:1400]
