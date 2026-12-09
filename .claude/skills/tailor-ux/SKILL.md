@@ -1162,7 +1162,9 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
 - **2026-12-09, plans screen, fourth pass (Kofi: "text text text everywhere... is this how
   ChatGPT, Google, Claude present theirs").** Built against his captures of ChatGPT's "Upgrade
   your plan" and Claude's plan picker. The plans view is FULL WINDOW on the page background, X
-  top right, Esc closes. ONE centred title, "Upgrade your plan" (30px, 600), nothing under it.
+  top right, Esc closes. The block (title + cards, or the student step with its "< Plans") sits
+  in the MIDDLE of the window, both ways; a window too short for it scrolls from 48px down
+  rather than clipping or sliding under the X. ONE centred title, "Upgrade your plan" (30px, 600), nothing under it.
   Two equal cards, 350px each, 18px apart, 16px radius, 28px padding, hairline border, no colour
   or badge difference. Each card: a 40px outline icon, the name (20px), the price ("$29" at
   32px, then a muted "/ month"), ONE full-width 40px button ("Get Student" / "Get Standard",

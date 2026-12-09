@@ -300,7 +300,11 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
   B.stu = mode === "paid_before" ? { verified: true, eligible: false, school_domain: "old.edu", grad_month: null, eligible_through: "2026-11" }
     : mode === "no_trial" ? { verified: true, eligible: true, school_domain: "mail.example.edu", grad_month: null, eligible_through: "2027-12" }
     : null;
-  await withApp(tag, async ({ win, shot, theme, reload, view }) => {
+  await withApp(tag, async ({ win, shot, theme, reload, view, app }) => {
+    const shortView = (cssH) => app.evaluate(({ BrowserWindow }, cssH) => {
+      const bw = BrowserWindow.getAllWindows()[0]; const [, ch] = bw.getContentSize();
+      bw.webContents.setZoomFactor(ch / cssH);
+    }, cssH);
     await win.waitForFunction(() => !document.querySelector("#planPrompt")?.hidden, null, { timeout: mode === "ended" || mode === "paid_before" ? 20000 : 4000 }).catch(() => {});
     await sleep(800);
     const w = await words(win, shot, theme, tag);
@@ -341,6 +345,13 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
       await win.evaluate(() => document.querySelector("#homeUpgrade").click());
       await win.waitForFunction(() => !!document.querySelector('#upgModal [data-tier="standard"] [data-get]'), null, { timeout: 15000 }).catch(() => {});
       await sleep(600);
+      const blockOf = () => {
+        const m = document.querySelector("#upgModal");
+        const parts = [...m.querySelectorAll(".upg-head, .upg-plans, #upgStu")].filter((n) => n.getClientRects().length);
+        const top = Math.min(...parts.map((n) => n.getBoundingClientRect().top)), bottom = Math.max(...parts.map((n) => n.getBoundingClientRect().bottom));
+        return { top: Math.round(top), bottom: Math.round(bottom), off: Math.round((top + bottom) / 2 - innerHeight / 2),
+                 scrolls: m.scrollHeight > m.clientHeight, h: innerHeight, w: innerWidth };
+      };
       const card = (tier) => {
         const c = document.querySelector(`#upgModal [data-tier="${tier}"]`);
         const hd = c.querySelector(".upg-plan-hd");
@@ -383,9 +394,27 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
         JSON.stringify(pl.cardW) === "[350,350]" && pl.gap === 18 && pl.equalH && pl.radius === "16px" && pl.pad === "28px" && pl.iconPx === 40
           && pl.namePx === 20 && pl.pricePx === 32 && pl.btnH === 40 && pl.btnRadius === "10px", JSON.stringify(pl));
       check("plans: the Standard card wears a briefcase; no stars anywhere", pl.stdIcon && !pl.stars, JSON.stringify(pl));
+      const c100 = await win.evaluate(blockOf);
+      check("plans: the title and cards sit in the middle of the window (1893x1183)", Math.abs(c100.off) <= 40 && c100.top >= 48, JSON.stringify(c100));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1-plans-trial-ended-${t}`); }
       await view(W76, H76); await sleep(600);
+      const c76 = await win.evaluate(blockOf);
+      check("plans: centred at 76% zoom too", Math.abs(c76.off) <= 40 && c76.top >= 48, JSON.stringify(c76));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1z-plans-trial-ended-76pct-${t}`, W76, H76); }
+      // A short window, about 700px tall in CSS px: zoom the real window in until it is (the
+      // window itself keeps its size), so the view has to scroll.
+      await shortView(700); await sleep(600);
+      const cShort = await win.evaluate(blockOf);
+      check("plans: a 700px-tall window still fits it, centred, clear of the X", Math.abs(cShort.off) <= 40 && cShort.top >= 48 && cShort.bottom <= cShort.h - 48,
+        JSON.stringify(cShort));
+      await theme("light"); await sleep(350); await shot("1y-plans-700px-window-light", cShort.w, cShort.h);
+      // Shorter than the block: it starts 48px down and scrolls to the end of the cards, nothing clipped.
+      await shortView(520); await sleep(600);
+      const cTiny = await win.evaluate(blockOf);
+      const tinyEnd = await win.evaluate(() => { const m = document.querySelector("#upgModal"); m.scrollTop = m.scrollHeight;
+        const r = m.querySelector(".upg-plans").getBoundingClientRect(); const out = Math.round(r.bottom) <= innerHeight; m.scrollTop = 0; return out; });
+      check("plans: a 520px-tall window starts 48px from the top and scrolls to the end of the cards",
+        cTiny.top >= 47 && cTiny.top <= 52 && cTiny.scrolls && tinyEnd, JSON.stringify({ cTiny, tinyEnd }));
       await view(W, H); await sleep(600);
       check("plans: Esc closes the view", await win.evaluate(async () => {
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -425,6 +454,13 @@ for (const [mode, tag] of [["ended", "trial_ended"], ["no_trial", "no_trial"], [
                  buttons: [...st.querySelectorAll("button")].map((b) => b.innerText.trim()), text: st.innerText.replace(/\s+/g, " ").trim() };
       };
       const s1 = await win.evaluate(stepOf);
+      const cStep = await win.evaluate(blockOf);
+      const backWithForm = await win.evaluate(() => {
+        const st = document.querySelector("#upgStu"), b = st.querySelector("[data-stu-close]"), f = st.querySelector("[data-stu-email]");
+        return b.parentElement === st && Math.abs(b.getBoundingClientRect().left + 4 - f.getBoundingClientRect().left) <= 6;
+      });
+      check("plans: the student step sits in the middle of the window, < Plans moving with its column",
+        Math.abs(cStep.off) <= 40 && cStep.top >= 48 && backWithForm, JSON.stringify({ cStep, backWithForm }));
       check("plans: Get Student opens its own step in place of the cards: < Plans, Confirm you're a student, school email, Continue",
         s1.on && !s1.cards && !s1.head && s1.back === "Plans" && s1.title === "Confirm you're a student" && s1.ph === "School email"
           && s1.fieldW === 360 && s1.centred && !s1.month && JSON.stringify(s1.buttons) === '["Plans","Continue"]'
