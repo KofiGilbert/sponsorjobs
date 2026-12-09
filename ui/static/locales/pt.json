@@ -2616,5 +2616,8 @@
   "r2.trialLine": "Teste grátis: uma entrevista de 5 minutos",
   "r2.trialUsed": "Você já usou sua entrevista de teste. As entrevistas completas vêm com um plano.",
   "r2.tileTrialUsed": "Entrevista de teste usada",
-  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano."
+  "rep.trialPlan": "As entrevistas de prática completas de 20 minutos vêm com um plano.",
+  "home.noNewRoles": "Nenhuma vaga nova hoje.",
+  "tracker.boardLoadFail": "Não foi possível carregar seu acompanhamento.",
+  "tracker.retry": "Tentar de novo"
 }

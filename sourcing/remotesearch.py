@@ -213,6 +213,11 @@ class RemoteSearch:
 
     # -- requests ---------------------------------------------------------------------------- #
 
+    def retry(self) -> None:
+        """The person pressed Retry: the next request goes out at once, past the back-off."""
+        with self._lock:
+            self._down_until = 0.0
+
     def down(self) -> bool:
         """Did the last request fail recently (offline / server down)? The board then shows the
         slice with its note, without waiting on another timeout."""
@@ -275,6 +280,10 @@ class RemoteSearch:
         data["jobs"] = [r for r in data["jobs"] if isinstance(r, dict) and r.get("source_id")]
         with self._lock:
             self._down_until = 0.0
+            if data.get("preview") and not data["jobs"]:
+                # (2026-12-08) an empty PREVIEW page is never kept: an index still loading answered
+                # one, and kept it emptied the preview until the app was restarted
+                return data
             self._lru[url] = data
             self._lru.move_to_end(url)
             while len(self._lru) > self._cache_size:

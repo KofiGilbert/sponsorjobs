@@ -2616,5 +2616,8 @@
   "r2.trialLine": "Essai gratuit : un entretien de 5 minutes",
   "r2.trialUsed": "Vous avez utilisé votre entretien d'essai. Les entretiens complets font partie d'une formule.",
   "r2.tileTrialUsed": "Entretien d'essai utilisé",
-  "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule."
+  "rep.trialPlan": "Les entretiens d'entraînement complets de 20 minutes font partie d'une formule.",
+  "home.noNewRoles": "Aucun nouveau poste aujourd'hui.",
+  "tracker.boardLoadFail": "Impossible de charger votre suivi.",
+  "tracker.retry": "Réessayer"
 }

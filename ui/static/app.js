@@ -1020,8 +1020,11 @@
       // The list scrolls under the fixed prompt, so it can hold more than a peek.
       const jobs = (r.fit_ranked ? (r.jobs || []) : rankForReachability(r.jobs || [])).slice(0, 12);
       if (foot) foot.hidden = jobs.length < 3;
-      if (!jobs.length && feedFailed(r.feed)) { el.innerHTML = feedFailHtml(); wireFeedRetry(el, loadHomeToday); return; }
-      if (!jobs.length) { el.innerHTML = `<div class="empty small">No roles yet, open <b>Jobs</b> to add sources.</div>`; return; }
+      // The list could not be read (a failed download, or the preview unreadable): one plain line
+      // with Retry. Read fine and nothing new for this person: say that, nothing about sources
+      // (nobody adds sources any more, 2026-12-08).
+      if (!jobs.length && (feedFailed(r.feed) || r.unavailable)) { el.innerHTML = feedFailHtml(); wireFeedRetry(el, loadHomeToday); return; }
+      if (!jobs.length) { el.innerHTML = `<div class="empty small">${esc(sjT("home.noNewRoles", "No new roles today."))}</div>`; return; }
       // The same card language as the Jobs tab (logo, framed card, company then role, badges), so
       // a job reads the same everywhere in the app. The old strip drew a bare first letter and
       // ran "Axon·Scottsdale" together with no spacing (Kofi, 2026-10-08).
@@ -3949,8 +3952,12 @@
       checkFeedUpdate();
       // The download failed (after the engine's retries) and nothing is cached: say so with a
       // Retry, rather than "connecting" forever over an empty board.
-      FEED_FAIL = !!(r.degraded && feedFailed(r.feed) && !(r.jobs || []).length);
+      // The same line when the preview list could not be read at all (r.unavailable): never
+      // "No roles match your filters" over a list that never arrived (2026-12-08).
+      FEED_FAIL = !!(r.degraded && feedFailed(r.feed) && !(r.jobs || []).length)
+        || !!(r.preview && r.unavailable && !(r.jobs || []).length);
       if (FEED_FAIL) {
+        FEED_PREVIEW = r.preview ? { access: r.access || "preview", trial: r.trial || { state: "none" } } : FEED_PREVIEW;
         clearReconnect();
         LAST_JOBS = []; FEED_TOTAL = 0; FEED_ALLTOTAL = 0; FEED_LOADED = true;
         paintFeed();
@@ -4034,6 +4041,8 @@
     const el = $("#jobsNote");
     if (!el) return;
     el.classList.remove("feed-note-quiet", "feed-note-stale", "feed-note-preview");   // only the lines below set them
+    // The list pane says it once (downloading, or the failure with Retry): keep the note quiet.
+    if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_PREVIEW && window.SJTrial) {
       // "Showing 10 of 254,813 jobs that sponsor visas", and at the right "Your free trial has
       // ended. See plans" or "Start your free trial".
@@ -4053,8 +4062,6 @@
       : JSCOPE.countText(shown, total, n => n.toLocaleString());
     // While reconnecting, say so instead of flashing a stale count or a frozen timestamp. On a cold
     // start (no good board yet) there's no count to keep, so just show "connecting to the live feed".
-    // The list pane says it once (downloading, or the failure with Retry): keep the note quiet.
-    if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_RECONNECTING) {
       el.textContent = FEED_OK ? `${count} · reconnecting` : "connecting to the live feed";
       return;
@@ -7826,24 +7833,75 @@
     return new Date(y, m - 1, d).toLocaleDateString(undefined, { month: "short", day: "numeric" });
   }
 
+  // The person's own cards never disappear (2026-12-08): the board paints at once from the last
+  // copy this computer kept, the cards come in as soon as /api/tracker/board answers (the numbers
+  // do not hold them back), and a board that fails to load keeps what is on screen with one line
+  // and Retry, never an empty board. Nothing here reads the plan or the job list.
+  const TRK_CACHE_KEY = "sj-tracker-board";
+  let TRK_LOAD_FAIL = false, TRK_RETRY_TIMER = null, TRK_RETRY_N = 0;
+  function trkCached() {
+    try { const b = JSON.parse(localStorage.getItem(TRK_CACHE_KEY) || "null"); return b && b.columns ? b : null; } catch { return null; }
+  }
+  function trkKeepBoard(board) {
+    try { localStorage.setItem(TRK_CACHE_KEY, JSON.stringify({ columns: board.columns })); } catch { /* full or private */ }
+  }
+  async function trkFetchBoard() {
+    try {
+      const board = await api("/api/tracker/board");
+      TRK_LOAD_FAIL = false; TRK_RETRY_N = 0;
+      trkTakeBoard(board);
+      trkKeepBoard(board);
+      return board;
+    } catch {
+      TRK_LOAD_FAIL = true;
+      clearTimeout(TRK_RETRY_TIMER);
+      if (TRK_RETRY_N < 3) {                  // a busy engine at launch: look again on its own
+        TRK_RETRY_N++;
+        TRK_RETRY_TIMER = setTimeout(() => {
+          if ($("#view-tracker")?.classList.contains("is-active")) trkFetchBoard().then(() => renderTracker());
+        }, 2500 * TRK_RETRY_N);
+      }
+      return null;
+    }
+  }
   async function loadTracker() {
     TRK_SHOW_OLDER = false;          // each visit starts on the last 14 days of Closed
-    const [board, metrics] = await Promise.all([
-      api("/api/tracker/board").catch(() => null),
-      api("/api/tracker/metrics").catch(() => null),
-    ]);
-    if (board) trkTakeBoard(board);
-    TRK_METRICS = metrics;
-    renderTrackerMetrics();
-    renderTracker();
+    if (!TRK_CARDS.length) {
+      const kept = trkCached();
+      if (kept) { TRK_CARDS = TRK_STAGES.flatMap(s => kept.columns[s] || []); renderTracker(); }
+    }
+    const boardP = trkFetchBoard().then((b) => { renderTracker(); return b; });
+    const metricsP = api("/api/tracker/metrics").catch(() => null)
+      .then((m) => { if (m) TRK_METRICS = m; renderTrackerMetrics(); return m; });
+    const [board, metrics] = await Promise.all([boardP, metricsP]);
     trkSetDot(metrics ? metrics.due_count : (board ? board.due_count : 0));
     loadInboxSuggestions();
+  }
+  // One line over the board while it could not be loaded: what is on screen stays.
+  function trkRenderLoadErr() {
+    let el = $("#trkLoadErr");
+    const host = $("#trkBoard");
+    if (!el && host) {
+      el = document.createElement("div");
+      el.id = "trkLoadErr"; el.className = "feed-dl is-failed trk-load-err"; el.setAttribute("role", "alert");
+      host.parentNode.insertBefore(el, host);
+    }
+    if (!el) return;
+    el.hidden = !TRK_LOAD_FAIL;
+    if (!TRK_LOAD_FAIL) return;
+    el.innerHTML = `<span>${esc(trkT("tracker.boardLoadFail", "Couldn't load your tracker."))}</span>`
+      + `<button class="btn btn-ghost btn-sm" type="button" data-trk-retry>${esc(trkT("tracker.retry", "Retry"))}</button>`;
+    el.querySelector("[data-trk-retry]").addEventListener("click", (e) => {
+      e.currentTarget.disabled = true; TRK_RETRY_N = 0;
+      trkFetchBoard().then(() => renderTracker());
+    });
   }
 
   async function trkReloadCards() {
     try {
       const board = await api("/api/tracker/board");
       trkTakeBoard(board);
+      trkKeepBoard(board);
       trkSetDot(board.due_count);
       renderTracker();
     } catch { /* keep what is on screen */ }
@@ -7916,6 +7974,7 @@
   function renderTracker() {
     const board = $("#trkBoard"), table = $("#trkTable"), empty = $("#trkEmpty");
     if (!board || !table) return;
+    trkRenderLoadErr();
     trkRenderDueChip();
     const none = !TRK_CARDS.length;
     if (empty) empty.hidden = true;                // an empty tracker shows the board, with hints

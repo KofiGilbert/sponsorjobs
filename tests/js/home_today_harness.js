@@ -71,7 +71,7 @@ async function run(browser, reply, { hold = 150, settle = 2600 } = {}) {
                       body: JSON.stringify({ jobs: [], fit_ranked: true }) }));
     assert(r.skeletonWhileLoading, "no skeleton before the empty answer");
     assert(r.cards === 0 && r.skeleton === 0, "empty must clear both");
-    assert(/No roles yet/i.test(r.text), `expected the empty line, got: ${r.text.slice(0, 120)}`);
+    assert(/No new roles today/i.test(r.text), `expected the empty line, got: ${r.text.slice(0, 120)}`);
   }
 
   // 3. loading -> failed: it retries, then says so instead of going blank
