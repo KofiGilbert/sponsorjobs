@@ -627,8 +627,6 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1180px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
-.plan .ic { color: var(--text-2); margin-bottom: 16px; }
-.plan .ic svg { width: 40px; height: 40px; display: block; }
 .plan .name { font-size: 20px; }
 .plan .price { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 20px; }
 .plan .amt { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
