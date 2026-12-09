@@ -101,13 +101,15 @@ def test_manage_opens_stripes_portal_where_cancel_lives_and_the_card_says_when_i
     assert 'T("acct.managePlan", "Manage plan")' in APP_JS
 
 
-def test_the_website_shows_both_tiers_and_says_it_renews():
+def test_the_website_shows_the_plans_and_says_they_renew():
+    """Owner decision 2026-12-09: Pay as you go, Standard $49, Pro $119, and Student $29 as one line
+    under the cards. No Cancel anytime line, no extra-interview packs."""
     text = re.sub(r"<[^>]+>", " ", PRICING)
-    for price in ("$29", "$49", "$12", "$33"):
+    for price in ("$29", "$49", "$119", "$1.50", "$12", "$15"):
         assert price in text, price
-    assert "Student" in text and "Standard" in text
-    assert "renew automatically until you cancel" in text
-    assert "Cancel anytime" in text
+    assert "Pay as you go" in text and "Standard" in text and "Pro" in text and "Students" in text
+    assert _row("Renews") == ["No, ends after 7 days", "No, use credit within 12 months", "Until you cancel", "Until you cancel"]
+    assert "Cancel anytime" not in PRICING and "$33" not in text
     assert "Free trial" in text and "3 tailored resumes or 7 days" in text
 
 
@@ -119,29 +121,27 @@ def _row(label: str) -> list[str]:
 
 
 def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
-    """Owner decision 2026-11-25: Student $29 a month / Standard $49 a month; since 2026-12-08 a
-    one-time free trial (3 resumes or 7 days) instead of a Free plan. No every-3-months
-    price, no 5-pack, no old pack prices, on the pricing page, the home page or the terms."""
+    """Monthly plans only (2026-11-25), a one-time free trial (2026-12-08), and since 2026-12-09
+    pay as you go credit and Pro $119. No every-3-months price, no 5-pack, no old pack prices, on
+    the pricing page, the home page or the terms."""
     home = (ROOT / "site/index.html").read_text(encoding="utf-8")
     for name, page in (("pricing.html", PRICING), ("index.html", home), ("terms.html", TERMS)):
         text = re.sub(r"<[^>]+>", " ", page)
         assert not re.search(r"every 3 months|quarter", text, re.I), name
-        for gone in ("$69", "$119", "$39", "$24", "$35"):
+        for gone in ("$69", "$39", "$24", "$35", "$33"):
             assert gone not in page, (name, gone)
         assert not re.search(r"\$9(?!\d)", page), name
-    assert _row("Price") == ["$0, once", "$29 a month", "$49 a month"]
-    assert _row("Tailored one-page resumes") == ["3 in total", "40 a month", "60 a month"]
-    assert _row("Recorded practice interviews, scored") == ["1", "Unlimited", "Unlimited"]
-    assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "3 a month", "3 a month"]
+    assert _row("Price") == ["$0, once", "$1.50 a resume, $12 an interview", "$49 a month, $29 for students", "$119 a month"]
+    assert _row("Tailored one-page resumes") == ["3 in total", "$1.50 each", "60 a month", "100 a month"]
+    assert _row("Recorded practice interviews, scored") == ["1", "No", "Unlimited", "Unlimited"]
+    assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "$12 each", "3 a month", "5 a month"]
     assert "a month" not in _row("Tailored one-page resumes")[0]            # no monthly free plan
-    assert _row("Application tracker") == ["Yes", "Yes", "Yes"]
-    text = re.sub(r"<[^>]+>", " ", PRICING)
-    assert "1 for $12, 3 for $33" in text
-    # The structured data lists exactly the three offers.
+    assert _row("Application tracker") == ["Yes", "Yes", "Yes", "Yes"]
+    # The structured data lists exactly the offers on sale.
     for page in (PRICING, home):
         assert re.findall(r'"@type": "Offer", "name": "([^"]+)", "price": "(\d+)"', page) == [
-            ("Free trial", "0"), ("Student, monthly", "29"), ("Standard, monthly", "49")]
-
+            ("Free trial", "0"), ("Pay as you go credit", "15"), ("Standard, monthly", "49"),
+            ("Standard for students, monthly", "29"), ("Pro, monthly", "119")]
 
 def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_broker_does():
     assert 'id="upgSeg" hidden' in INDEX                               # hidden until an offer needs it
