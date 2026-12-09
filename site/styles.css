@@ -627,17 +627,20 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
 @media (max-width: 1180px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
-.plan.pick { border: 2px solid var(--accent); padding: 31px; }
+.plan .ic { color: var(--text-2); margin-bottom: 16px; }
+.plan .ic svg { width: 40px; height: 40px; display: block; }
 .plan .name { font-size: 20px; }
-.plan .price { display: flex; align-items: baseline; gap: 8px; margin: 16px 0 4px; }
-.plan .amt { font-size: 48px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
+.plan .price { display: flex; align-items: baseline; gap: 8px; margin: 12px 0 20px; }
+.plan .amt { font-size: 40px; font-weight: 600; letter-spacing: -0.03em; line-height: 1; }
 .plan .per { color: var(--text-2); font-size: 15px; }
-.plan .math { color: var(--text-2); font-size: 15px; margin-bottom: 24px; }
-.plan .btn { margin-top: auto; }
-.plan .buy-now { margin-top: 12px; text-align: center; color: var(--text-2); font-size: 14px; }
-.plan span.buy-now { visibility: hidden; }
-.packs { margin-top: 16px; text-align: center; color: var(--text-2); font-size: 15px; }
-.student-line { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; padding: 16px 24px; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); font-size: 15px; text-align: center; }
+.plan .feats { list-style: none; margin: 24px 0 0; padding: 24px 0 0; border-top: 1px solid var(--card-line); display: flex; flex-direction: column; gap: 12px; }
+.plan .feats li { position: relative; padding-left: 26px; font-size: 15px; line-height: 1.4; color: var(--text); }
+.plan .feats li::before { content: ""; position: absolute; left: 2px; top: 5px; width: 10px; height: 6px; border-left: 1.6px solid var(--text-2); border-bottom: 1.6px solid var(--text-2); transform: rotate(-45deg); }
+.plan .feats li.no { color: var(--text-2); }
+.plan .feats li.no::before { content: "\00d7"; border: 0; transform: none; width: auto; height: auto; top: -2px; left: 1px; font-size: 18px; line-height: 1.2; color: var(--text-2); }
+.plan .feats li.lead { padding-left: 0; color: var(--text-2); }
+.plan .feats li.lead::before { content: none; }
+.student-line { margin-top: 20px; text-align: center; color: var(--text-2); font-size: 15px; }
 
 table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-size: 16px; }
 .compare caption { text-align: left; font-size: 24px; font-weight: 600; letter-spacing: -0.015em; padding-bottom: 16px; }
