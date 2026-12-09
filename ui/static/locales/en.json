@@ -2599,7 +2599,7 @@
   "preview.startTrial": "Start your free trial",
   "preview.getAll": "Get all {total} jobs",
   "preview.getAllNoTotal": "Get all jobs",
-  "preview.jdLimited": "Start your free trial to read more job descriptions.",
+  "preview.jdLimited": "Sign up for your free trial to read more job descriptions.",
   "preview.jdLimitedPlans": "Choose a plan to read more job descriptions.",
   "preview.signUpApply": "Sign up to apply",
   "preview.alertsLocked": "Daily alerts for new sponsor jobs come with a plan",
@@ -2619,5 +2619,14 @@
   "rep.trialPlan": "Full 20-minute practice interviews come with a plan.",
   "home.noNewRoles": "No new roles today.",
   "tracker.boardLoadFail": "Couldn't load your tracker.",
-  "tracker.retry": "Retry"
+  "tracker.retry": "Retry",
+  "gate.signup": "Sign up for your free trial",
+  "gate.chat": "Chat with Maud is in your free trial",
+  "gate.autofill": "Autofill is in your free trial",
+  "gate.interview": "Live interviews are in your free trial",
+  "gate.alerts": "Daily job alerts are in your free trial",
+  "gate.tailor": "Tailored resumes are in your free trial",
+  "gate.any": "This is in your free trial",
+  "plan.alertsH": "Daily job alerts come with a plan",
+  "plan.alertsP": "New sponsor jobs for your saved searches, every day."
 }
