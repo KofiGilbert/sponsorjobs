@@ -25,16 +25,18 @@ implementation; it does not replace or change anything in `backend/`.
 | `POST /account/email/verify` | `{email, code}` (+ the device token, if any): `{token, account_id, email}`; `400 bad_code` / `400 expired` |
 | `GET /account/google/start?redirect=<app callback>` | 302 to Google (PKCE + one-time state); the redirect must be `http://127.0.0.1:*` or `http://localhost:*` |
 | `GET /account/google/callback` | 302 to the app callback with `#token=...` (or `#error=cancelled` / `#error=signin_failed`) |
-| `POST /llm/complete` | one metered completion (`402 token_cap`, `503 free_busy`, `502` on upstream failure) |
-| `POST /llm/package` | counts one tailoring run (`402 package_limit`) |
+| `POST /llm/complete` | one metered completion (`402 token_cap`, `402 credit_tokens_used`, `503 free_busy`, `502` on upstream failure); a plan over its monthly cap, or an account with only credit, runs on the credit tokens a resume bought (`tokens.funded_by: "credit"`) |
+| `POST /llm/package` | counts one tailoring run: the plan's or trial's allowance first, then $1.50 of credit (`paid_with: "credit"`, 200k AI tokens), else `402 out_of_credit` `{what: "resume", balance_cents, price_cents, cause}` |
 | `POST /interview/recorded` | counts one scored recorded practice interview: Free has 1 a calendar month (`402 recorded_limit`), paid plans are unlimited and not counted |
-| `GET /me/usage` | plan, pass end date, interviews, packages, `recorded_left` (null = unlimited), model |
-| `GET /billing/offers`, `GET /billing/packs` | the plans ON SALE (both tiers, monthly only unless `SELL_QUARTERLY` is `"1"`), the tier this caller pays, the student check, the running plan, and packs (only while a plan is active) |
-| `POST /billing/subscribe` | `{interval, consent: true}`: a renewing Stripe Checkout Session at the price the server picks (student or standard), `{url, plan}` |
+| `GET /me/usage` | plan, pass end date, interviews, packages, `recorded_left` (null = unlimited), model, `credit: {balance_cents, next_expiry, resume_cents, interview_cents}` |
+| `GET /billing/offers`, `GET /billing/packs` | the plans ON SALE (Student, Standard, Pro; monthly only unless `SELL_QUARTERLY` is `"1"`), the tier this caller pays, the student check, the running plan, `credit_packs` (to everyone) and `current.credit`; packs are no longer sold (empty) |
+| `POST /billing/subscribe` | `{interval, consent: true, tier?: "pro"}`: a renewing Stripe Checkout Session, Pro when asked, else at the price the server picks (student or standard), `{url, plan}` |
+| `POST /billing/subscription/switch` | `{tier: "student" \| "standard" \| "pro", preview?}`: up (by price) is charged prorated now, down changes the price from the renewal |
+| `POST /billing/credits/<credit_15\|credit_30\|credit_60>/checkout` | a one-time Checkout Session for credit, `{url}`; needs a signed-in account, not a plan (`400 not_on_sale` for an unknown or unpriced product) |
 | `POST /billing/subscription/cancel`, `.../resume`, `POST /billing/portal` | cancel at period end in one call, undo it, or Stripe's billing portal `{url}` |
 | `GET /account/student`, `POST /account/student/start`, `.../verify` | the student price check: a 6-digit code to a school email, stored once (`src/student.ts`) |
-| `POST /billing/packs/<id>/checkout`, `POST /billing/passes/<id>/checkout` | a one-time Stripe Checkout Session, `{url}` (`402 pass_required` for a pack without a plan; packs on sale are `pack_1` and `pack_3`; passes only with `SELL_PASSES` set to `"1"`) |
-| `POST /billing/webhook` | Stripe events (signature-checked): packs on `checkout.session.completed`; plans on `invoice.paid`, `invoice.payment_failed`, `invoice.upcoming` (renewal reminder email) and `customer.subscription.*` (`src/subscriptions.ts`) |
+| `POST /billing/packs/<id>/checkout`, `POST /billing/passes/<id>/checkout` | a one-time Stripe Checkout Session, `{url}` (no pack is on sale since 2026-12-09: `400`; passes only with `SELL_PASSES` set to `"1"`) |
+| `POST /billing/webhook` | Stripe events (signature-checked): credit (one lot per session, 12 months) and packs already bought on `checkout.session.completed`; plans on `invoice.paid`, `invoice.payment_failed`, `invoice.upcoming` (renewal reminder email) and `customer.subscription.*` (`src/subscriptions.ts`) |
 | `POST /mail/alias` `{name?}` | the caller's `first.last@sponsorjobs.ai` alias for the apply agent, `{alias, forward_to}` (idempotent; `409 sign_in_first` without a verified e-mail) |
 | `GET /mail/alias`, `DELETE /mail/alias` | read or release the alias (`{alias, forward_to}`, both null when there is none) |
 | `GET /mail/inbox?after=<cursor>` | codes and links mailed to the alias in the last 30 minutes, `{events: [{cursor, kind, code, link, subject, sender, at}], cursor}`; `after` acknowledges |

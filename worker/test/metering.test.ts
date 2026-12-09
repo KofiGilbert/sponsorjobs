@@ -23,7 +23,7 @@ const onPass = (name: "pass30" | "pass90", at = T0): AccountState => ({
 describe("plans", () => {
   it("the tiers as decided (renewing plans 2026-11-20; the one-time passes kept for their holders)", () => {
     expect(INTERVIEW_SECONDS).toBe(1200);
-    expect(Object.keys(PLANS).sort()).toEqual(["free", "pass30", "pass90", "standard_monthly", "standard_quarterly",
+    expect(Object.keys(PLANS).sort()).toEqual(["free", "pass30", "pass90", "pro_monthly", "standard_monthly", "standard_quarterly",
                                                "student_monthly", "student_quarterly"]);
     const shape = Object.fromEntries(Object.entries(PLANS).map(([k, p]) =>
       [k, [p.days, Math.floor(p.avatarSecondsIncluded / INTERVIEW_SECONDS), p.packages, p.llmModel, p.priceLabel, p.llmTokenCap,
@@ -36,7 +36,11 @@ describe("plans", () => {
       student_quarterly: [90, 9, 100, "claude-sonnet-5-5", "$69", 8_000_000, 3],
       standard_monthly: [30, 3, 60, "claude-sonnet-5-5", "$49", 8_000_000, 1],
       standard_quarterly: [90, 9, 150, "claude-sonnet-5-5", "$119", 8_000_000, 3],
+      // Pro (owner decision 2026-12-09): 5 interviews, 100 resumes, the same model as Standard.
+      pro_monthly: [30, 5, 100, "claude-sonnet-5-5", "$119", 13_500_000, 1],
     });
+    expect(PLANS.pro_monthly).toMatchObject({ name: "pro_monthly", tier: "pro", interval: "monthly", agentFinishes: 100,
+                                              avatarSecondsIncluded: 5 * INTERVIEW_SECONDS });
   });
 
   it("a new user is free on the cheap model, with no resumes until the trial starts; the trial has 3", () => {
@@ -52,7 +56,8 @@ describe("plans", () => {
                          packages_left: 60, recorded_left: null, avatar_seconds_left: 3600, trial_interview_seconds: 0,
                          finishes_left: 60, finishes_limit: 60, finishes_reset: "2026-06-01",
                          llm_model: "claude-sonnet-5-5", access: "paid", preview_size: 10,
-                         trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" } });
+                         trial: { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" },
+                         credit: { balance_cents: 0, next_expiry: null, resume_cents: 150, interview_cents: 1200 } });
     expect(status(onPass("pass90"), T0, NO_ENV).interviews_left).toBe(9);
   });
 

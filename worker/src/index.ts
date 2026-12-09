@@ -21,23 +21,25 @@ import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
-  appUrl, type Billing, billingFor, billingFrom, grantFor, offeredPacks, offeredPasses, offeredPlans, packCheckoutUrl, packPrice,
-  passCheckoutUrl, subscriptionCheckoutUrl, UnknownProduct, verifySignature,
+  appUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
+  offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, subscriptionCheckoutUrl, UnknownProduct,
+  verifySignature,
 } from "./billing";
 import { agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
-  accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, isPass, modelFor,
-  packagesLeft, monthResets, PAID_ONLY_MESSAGE, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded, recordedLeft,
-  requireLlm, requireTrialChat, soldIntervals, status, subscriptionPlan, tierFor, trialActive, TRIAL_CALL_SAFETY_SECONDS,
-  trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
+  type AccountState, accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, CREDIT_INTERVIEW_CENTS,
+  CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
+  packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
+  recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
+  TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
-  addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionIsTrial, sessionUsed, loadState,
-  latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview, takeFinish,
-  takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage,
+  addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionIsTrial, sessionUsed,
+  loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview,
+  spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -124,12 +126,12 @@ const accountRevoke: Handler = async ({ req, env }) => {
 const meUsage: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
-  let [{ state }, sub] = await Promise.all([loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)), liveSub(env.DB, user)]);
+  let [{ state }, sub] = await Promise.all([loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now), liveSub(env.DB, user)]);
   // An account that confirmed its e-mail before the free trial existed (2026-12-08) starts its trial
   // here, so nobody is locked out at once (src/trial.ts; same rules as at sign-in).
   if (state.hasEmail && (state.trialStartedAt ?? null) === null && !state.trialEndedReason && !passActive(state, now)) {
     if ((await startTrialIfEligible(env.DB, user, now, deviceFrom(req))) !== "skipped") {
-      ({ state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)));
+      ({ state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now));
     }
   }
   // The trial interview's latest room, only while a claimed interview might be given back.
@@ -171,21 +173,28 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
       }
     }
   }
-  const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day);
+  const { state, freePoolTokens, freePoolCap } = await loadState(env.DB, user, period, day, now);
   // The app names what a call is for in `purpose`; anything else is tailoring. The apply agent is
   // paid only. Maud (the Orb chat), Autofill and assisted apply come with a paid plan or a RUNNING
   // trial (owner decision 2026-12-08: the trial is the whole app, with caps); a trial resume that is
-  // only finishing in its grace window does not reopen them.
+  // only finishing in its grace window does not reopen them. Credit (2026-12-09) pays for tailored
+  // resumes and their edits, and Maud's chat about them on the tokens each one bought; it never
+  // unlocks Autofill, assisted apply or the apply agent.
   const purpose = String(b.purpose ?? "").trim().toLowerCase();
   const paid = passActive(state, now);
+  const trialOn = trialActive(state, now);
+  const chat = CHAT_PURPOSES.has(purpose);
+  const creditChat = chat && (state.creditTokens ?? 0) > 0;
   if ((PAID_ONLY_PURPOSES.has(purpose) && !paid) ||
-      (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialActive(state, now))) {
+      (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn && !creditChat)) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
+  let funding;
   try {
-    requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)));
-    // In the trial, Maud may not spend the AI kept for the resumes left (trial_chat_used).
-    if (CHAT_PURPOSES.has(purpose)) requireTrialChat(state, now);
+    // In the trial, Maud may not spend the AI kept for the resumes left (trial_chat_used). Outside a
+    // running trial her chat is never paid by the trial's grace window, only by credit tokens.
+    funding = requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)),
+                         { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn });
   } catch (e) {
     if (e instanceof QuotaExceeded) {
       return json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
@@ -193,15 +202,17 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     throw e;
   }
   const plan = planFor(state, now);
-  const free = !isPass(plan);
+  const trialPays = funding === "trial";
   // The whole free tier shares a daily token budget; past it free requests get a polite "busy"
   // and paid users are untouched. Keeps a script of anonymous accounts from running up the bill.
-  // The admin dashboard can lower, raise or pause (0) it without a deploy (admin_settings).
-  if (free && freePoolTokens >= (freePoolCap ?? intVar(env.FREE_POOL_DAILY_TOKENS, 5_000_000))) {
+  // The admin dashboard can lower, raise or pause (0) it without a deploy (admin_settings). Calls
+  // paid from credit are paid for, so the pool neither stops nor counts them.
+  if (trialPays && freePoolTokens >= (freePoolCap ?? intVar(env.FREE_POOL_DAILY_TOKENS, 5_000_000))) {
     return json({ error: "the free AI is very busy today; try again tomorrow, or get a plan",
                   reason: "free_busy", tier: tierFor(state, now) }, 503);
   }
-  const model = modelFor(plan, env);
+  // Credit buys the Standard model, whatever the plan or trial underneath (2026-12-09).
+  const model = funding === "credit" ? (env.TAILOR_PASS_MODEL || PASS_MODEL) : modelFor(plan, env);
   if (!env.ANTHROPIC_API_KEY) {
     // The Python broker would fall back to its FakeProvider here; a hosted broker must never
     // serve placeholder text, so say plainly that the model is not configured.
@@ -235,10 +246,12 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   await recordOk(env, now);
   const spent = out.input_tokens + out.output_tokens;
-  // Not paid means the trial (or its last resume finishing): its tokens count over the whole trial.
-  const used = await recordLlm(env.DB, user, period, spent, free ? day : null, free);
+  // The trial's tokens count over the whole trial; credit's come off the credit tokens.
+  const used = await recordLlm(env.DB, user, period, spent, trialPays ? day : null, trialPays, funding === "credit");
   const cap = plan.llmTokenCap;
-  const tokens = { used, cap, over_cap: cap !== null && used > cap };
+  const tokens = funding === "credit"
+    ? { used: spent, cap: null, over_cap: false, credit_tokens_left: used, funded_by: funding }
+    : { used, cap, over_cap: cap !== null && used > cap };
   // Tool-use callers get the content blocks and the stop reason too (llm/broker_client.py
   // BrokerLLM.agent_turn reads tool calls from them); everyone else, the same answer as before.
   if (ta.tools) return json({ text: out.text, content: out.content, stop_reason: out.stop_reason, model, tokens });
@@ -252,33 +265,77 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
 const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
   // Called ONCE at the start of a tailoring run on the bundled AI; one run is one package. A paid
   // plan takes it from the period's balance; the free trial from its 3 (a resume counts when it
-  // starts, finished or not); the preview has none.
+  // starts, finished or not). When neither has one left, credit pays (owner decision 2026-12-09):
+  // CREDIT_RESUME_CENTS from the wallet, which buys CREDIT_RESUME_TOKENS of AI on the Standard model
+  // for this resume, its edits and chat about it. Otherwise 402 out_of_credit.
   const user = await identify(req, env);
   if (!user) return noUser();
   const period = periodOf(nowMs);
-  const { state } = await loadState(env.DB, user, period, dayOf(nowMs));
+  const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
   const access = accessOf(state, now);
   const tier = tierFor(state, now);
+  let cause: string;
   if (access === "paid") {
     const taken = await takePassPackage(env.DB, user, now, period);
-    if (taken === null) {
-      return json({ error: "this pass's tailored packages are used up", reason: "package_limit",
-                    tier, packages_left: 0 }, 402);
+    if (taken !== null) {
+      return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft({ ...state, passPackages: taken }, now),
+                    tier, access, trial: trialView(state, now), credit: creditView(state) });
     }
-    return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft({ ...state, passPackages: taken }, now),
-                  tier, access, trial: trialView(state, now) });
-  }
-  const used = access === "trial" ? await takeTrialPackage(env.DB, user, now) : null;
-  if (used === null) {
+    cause = "package_limit";
+  } else {
+    const used = access === "trial" ? await takeTrialPackage(env.DB, user, now) : null;
+    if (used !== null) {
+      const after = { ...state, trialResumesUsed: used, trialLastPackage: now };
+      return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft(after, now), tier,
+                    access: accessOf(after, now), trial: trialView(after, now), credit: creditView(state) });
+    }
     const after = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, 3) } : state;
-    const e = previewRefusal(after, now);
-    return json({ error: e.message, reason: e.reason, tier, access: accessOf(after, now), packages_left: 0,
-                  trial: trialView(after, now) }, 402);
+    cause = previewRefusal(after, now).reason;
   }
-  const after = { ...state, trialResumesUsed: used, trialLastPackage: now };
-  return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft(after, now), tier,
-                access: accessOf(after, now), trial: trialView(after, now) });
+  // None left from a plan or the trial: credit pays, if the wallet holds enough.
+  const left = await spendCredit(env.DB, user, CREDIT_RESUME_CENTS, now, { tokens: CREDIT_RESUME_TOKENS });
+  const after: AccountState = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, 3) } : state;
+  if (left !== null) {
+    const paidState = { ...after, creditCents: left, creditTokens: (state.creditTokens ?? 0) + CREDIT_RESUME_TOKENS };
+    return json({ model: env.TAILOR_PASS_MODEL || PASS_MODEL, packages_left: 0, tier, access: accessOf(after, now),
+                  trial: trialView(after, now), paid_with: "credit", credit: creditView(paidState) });
+  }
+  return outOfCredit(env, user, after, now, "resume", cause, { tier, packages_left: 0, trial: trialView(after, now) });
 };
+
+/** The 402 when nothing pays (2026-12-09): reason "out_of_credit" with what it was for, the wallet
+ * and the price, so the app can offer credit and the plans. `cause` keeps the reason this would have
+ * had before credit existed (package_limit, trial_ended, no_interviews, trial_interview_used, ...),
+ * so the app can still say which allowance ran out. An account without a confirmed e-mail cannot buy
+ * credit (or a plan) before signing in, so it gets that older answer unchanged. */
+async function outOfCredit(env: Env, user: string, s: AccountState, now: number, what: "resume" | "interview",
+                           cause: string, extra: Record<string, unknown>): Promise<Response> {
+  const access = accessOf(s, now);
+  if (!s.hasEmail) {
+    const message = ({
+      package_limit: "this pass's tailored packages are used up",
+      no_interviews: "this plan's live interviews are used up",
+      pass_required: "live interviews come with a paid plan",
+      trial_interview_used: "Your free trial's live interview is used. Choose a plan to keep going.",
+    } as Record<string, string>)[cause] ?? previewRefusal(s, now).message;
+    return json({ error: message, reason: cause, access, ...extra }, 402);
+  }
+  const wallet = await walletOf(env.DB, user, now);
+  const price = what === "resume" ? CREDIT_RESUME_CENTS : CREDIT_INTERVIEW_CENTS;
+  const paid = passActive(s, now);
+  const ended = trialView(s, now).ended_reason;
+  const error = what === "resume"
+    ? (paid ? "This month's tailored resumes are used. Add credit to tailor more."
+       : ended === "paid_before" ? "Your subscription was cancelled. Renew or add credit to keep going."
+       : trialActive(s, now) ? "Add credit or choose a plan to tailor more resumes."
+       : "Your free trial has ended. Add credit or choose a plan to keep going.")
+    : (paid ? "This plan's live interviews are used. Add credit for another one."
+       : cause === "trial_interview_used" ? "Your free trial's live interview is used. Add credit or choose a plan to keep going."
+       : ended === "paid_before" ? "Your subscription was cancelled. Renew or add credit for a live interview."
+       : "Add credit or choose a plan for a live interview.");
+  return json({ error, reason: "out_of_credit", what, balance_cents: wallet.cents, price_cents: price, cause, access,
+                ...extra, credit: creditView({ ...s, creditCents: wallet.cents, creditNextExpiry: wallet.next }) }, 402);
+}
 
 /** What /llm/complete's optional `purpose` names that only a paid plan includes: the apply agent. */
 const PAID_ONLY_PURPOSES = new Set(["agent"]);
@@ -293,7 +350,7 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
   const period = periodOf(nowMs);
-  const { state } = await loadState(env.DB, user, period, dayOf(nowMs));
+  const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
   const tier = tierFor(state, now);
   if (recordedLeft(state, now) === null) return json({ recorded_left: null, tier });
   if (accessOf(state, now) === "preview") {
@@ -318,7 +375,7 @@ const applyFinish: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
   const period = periodOf(nowMs);
-  const { state } = await loadState(env.DB, user, period, dayOf(nowMs));
+  const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
   const tier = tierFor(state, now);
   const limit = planFor(state, now).agentFinishes;
   const resets = monthResets(nowMs);
@@ -360,13 +417,15 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
   if (!env.TAVUS_API_KEY) return avatarOff();
   const user = await identify(req, env);
   if (!user) return noUser();
-  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs));
-  const left = avatarSecondsLeft(state, now);
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  let left = avatarSecondsLeft(state, now);
   const who = { tier: tierFor(state, now), access: accessOf(state, now) };
   let trial = false;
+  let paidWithCredit = false;
   let prevClaim: { at: number; retries: number } | null = null;   // set when this start is a give-back
   if (left < INTERVIEW_SECONDS) {
     const active = passActive(state, now);
+    let cause = active ? "no_interviews" : "pass_required";
     if (!active && trialActive(state, now)) {
       // The trial's one interview. The claim is the check: a second start, even at the same moment,
       // finds it taken. A used one comes back when its call counted under a minute and is over (at
@@ -380,17 +439,17 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
         claimed = await retakeTrialInterview(env.DB, user, now, at, retries);
         if (claimed) prevClaim = { at, retries };
       }
-      if (!claimed) {
-        return json({ error: "Your free trial's live interview is used. Choose a plan to keep going.",
-                      reason: "trial_interview_used", ...who, remaining: 0 }, 402);
-      }
-      trial = true;
-    } else {
-      return json({
-        error: active ? "this plan's live interviews are used up; buy an extra interview pack"
-                      : "live interviews come with a paid plan",
-        reason: active ? "no_interviews" : "pass_required", ...who, remaining: left,
-      }, 402);
+      if (claimed) trial = true;
+      else cause = "trial_interview_used";
+    }
+    if (!trial) {
+      // Neither the plan (with any pack seconds) nor the trial gives a whole interview: credit pays
+      // for one (2026-12-09), added to the account's credit seconds. If the room then cannot be
+      // made, those seconds simply stay for the next start: nothing paid for is lost.
+      const bal = await spendCredit(env.DB, user, CREDIT_INTERVIEW_CENTS, now, { seconds: INTERVIEW_SECONDS });
+      if (bal === null) return outOfCredit(env, user, state, now, "interview", cause, { tier: who.tier, remaining: left });
+      left += INTERVIEW_SECONDS;
+      paidWithCredit = true;
     }
   }
   const ctx = (await body(req)).context;
@@ -406,7 +465,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
     await recordAvatarSession(env.DB, conv.conversationId, user, now, trial);
     const room = { session_url: conv.url, token: conv.token, provider_session_id: conv.conversationId };
     if (trial) return json({ remaining: TRIAL_INTERVIEW_SECONDS, ...room, trial: true, max_seconds: TRIAL_INTERVIEW_SECONDS });
-    return json({ remaining: left, ...room });
+    return json(paidWithCredit ? { remaining: left, ...room, paid_with: "credit" } : { remaining: left, ...room });
   } catch (err) {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
     // No room was made: the trial's interview is given back, so the person can try again.
@@ -483,9 +542,11 @@ const withBilling = (h: (c: Ctx, b: Billing) => Promise<Response>): Handler => (
 };
 
 /** What is on sale and where the caller stands: {plans, price_tier, student, subscription,
- * passes, packs, current}. `plans` lists both tiers of the renewing plans; `price_tier` is the one
- * this caller would be charged ("student" only with a valid student check). Packs are listed only
- * while the caller has an active plan or pass (they are not sold otherwise). `passes` lists the
+ * passes, packs, credit_packs, current}. `plans` lists every tier of the renewing plans on sale
+ * (Student, Standard, Pro); `price_tier` is the one this caller would be charged for Student or
+ * Standard ("student" only with a valid student check). `credit_packs` (2026-12-09) is shown to every
+ * caller, signed in or not, a plan or not; `current.credit` is the caller's wallet. Packs are listed
+ * only while the caller has an active plan or pass, and none is sold since 2026-12-09. `passes` lists the
  * retired one-time passes for older app versions while their prices are still set. Without a user,
  * current/student/subscription are null and packs are empty. With billing off nothing is on sale,
  * but current is still filled, so the app's plans panel shows the current tier. */
@@ -496,16 +557,17 @@ const billingOffers: Handler = async ({ req, env, now, nowMs }) => {
   let packs: ReturnType<typeof offeredPacks> = [];
   if (user) {
     const [{ state }, srow, sub] = await Promise.all([
-      loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs)), studentRow(env.DB, user), liveSub(env.DB, user)]);
+      loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now), studentRow(env.DB, user), liveSub(env.DB, user)]);
     const st = status(state, now, env);
     current = { tier: st.tier, pass_until: st.pass_until, interviews_left: st.interviews_left,
-                packages_left: st.packages_left };
+                packages_left: st.packages_left, credit: st.credit };
     student = studentStatus(srow, now);
     subscription = subView(sub);
     if (b && passActive(state, now)) packs = offeredPacks(b);
   }
   return json({ plans: b ? offeredPlans(b) : [], price_tier: student?.eligible ? "student" : "standard",
-                student, subscription, passes: b ? offeredPasses(b) : [], packs, current });
+                student, subscription, passes: b ? offeredPasses(b) : [], packs,
+                credit_packs: b ? offeredCreditPacks(b) : [], current });
 };
 
 /** The extra-interview packs on sale (never expire). Buying one still needs an active pass. */
@@ -536,8 +598,9 @@ function productId(req: Request): string {
 const alreadySubscribed = () => json({ error: "you already have a plan; cancel it or let it end first",
                                       reason: "already_subscribed" }, 409);
 
-/** Buy a renewing plan: {interval: "monthly" | "quarterly", consent: true}. The client names only
- * the interval; the price tier (student or standard) is picked HERE from the stored student check.
+/** Buy a renewing plan: {interval: "monthly" | "quarterly", consent: true, tier?: "pro"}. The client
+ * names the interval, and "pro" when it wants Pro (2026-12-09, monthly only, never student-priced);
+ * otherwise the price tier (student or standard) is picked HERE from the stored student check.
  * `consent` must be true: the app shows the price, the interval, that it renews until cancelled and
  * how to cancel next to an explicit checkbox, and only a ticked box sends true. One running plan
  * per account. */
@@ -558,7 +621,7 @@ const billingSubscribe = withBilling(async ({ req, env, now }, b) => {
     return json({ error: "agree to the renewal terms first", reason: "consent_required" }, 400);
   }
   if (await liveSub(env.DB, user)) return alreadySubscribed();
-  const tier = studentEligible(await studentRow(env.DB, user), now) ? "student" : "standard";
+  const tier: Tier = bd.tier === "pro" ? "pro" : studentEligible(await studentRow(env.DB, user), now) ? "student" : "standard";
   const plan = subscriptionPlan(tier, interval);
   try {
     return json({ url: await subscriptionCheckoutUrl(b, user, plan, email, now, await customerOf(env.DB, user)), plan });
@@ -601,8 +664,9 @@ const billingResume = withBilling(async ({ req, env, now }, b) => {
   }
 });
 
-/** Switch a running plan to the other tier of the same interval: {tier: "student" | "standard"}.
- * Student needs a current school email check, as at checkout. Not while the plan is set to end
+/** Switch a running plan to another tier of the same interval: {tier: "student" | "standard" | "pro"}
+ * (Pro since 2026-12-09; monthly only, so a quarterly plan cannot move to it). Up or down is by price
+ * (subscriptions.switchIsUp). Student needs a current school email check, as at checkout. Not while the plan is set to end
  * (renew it first). A card declined for the prorated difference leaves the plan as it was. */
 const billingSwitch = withBilling(async ({ req, env, now }, b) => {
   const user = await identify(req, env);
@@ -611,13 +675,13 @@ const billingSwitch = withBilling(async ({ req, env, now }, b) => {
   if (!row) return noPlan();
   const bd = await body(req);
   const tier = String(bd.tier ?? "");
-  if (tier !== "student" && tier !== "standard") return json({ error: "pick a plan first", reason: "bad_tier" }, 400);
+  if (!TIERS.includes(tier as Tier)) return json({ error: "pick a plan first", reason: "bad_tier" }, 400);
   const interval = PLANS[row.plan]?.interval;
   if (!interval) return noPlan();
-  const target = subscriptionPlan(tier, interval);
+  const target = subscriptionPlan(tier as Tier, interval);
   if (target === row.plan) return json({ error: "you are on that plan", reason: "same_plan" }, 400);
   if (row.cancel_at_period_end) return json({ error: "renew your plan first", reason: "canceling" }, 409);
-  if (!b.planPrices[target]) return json({ error: "that plan is not on sale", reason: "not_on_sale" }, 400);
+  if (!PLANS[target] || !b.planPrices[target]) return json({ error: "that plan is not on sale", reason: "not_on_sale" }, 400);
   if (tier === "student" && !studentEligible(await studentRow(env.DB, user), now)) {
     return json({ error: "confirm a school email first", reason: "student_required" }, 403);
   }
@@ -684,7 +748,7 @@ const billingPackCheckout = withBilling(async ({ req, env, now, nowMs }, b) => {
   } catch (err) {
     return json({ error: (err as Error).message }, 400);
   }
-  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs));
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
   if (!passActive(state, now)) {
     return json({ error: "extra interviews are sold only while a pass is active", reason: "pass_required" }, 402);
   }
@@ -692,6 +756,28 @@ const billingPackCheckout = withBilling(async ({ req, env, now, nowMs }, b) => {
     return json({ url: await packCheckoutUrl(b, user, pack, email) });
   } catch (err) {
     return checkoutFailed("pack", err);
+  }
+});
+
+/** Buy credit (pay as you go, 2026-12-09): POST /billing/credits/<credit_15|credit_30|credit_60>/checkout
+ * -> {url}. Needs a signed-in account (an e-mail), but NOT a plan: anyone may buy it, and a
+ * subscriber tops up with it when the month's allowance is used. */
+const billingCreditCheckout = withBilling(async ({ req, env }, b) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  if (!billingFor(env, user)) return billingOff();       // test mode, not a named tester
+  const email = await buyerEmail(env, user);
+  if (email instanceof Response) return email;
+  const id = productId(req);
+  try {
+    creditPrice(b, id);
+  } catch (err) {
+    return json({ error: (err as Error).message, reason: "not_on_sale" }, 400);
+  }
+  try {
+    return json({ url: await creditCheckoutUrl(b, user, id, email) });
+  } catch (err) {
+    return checkoutFailed("credit", err);
   }
 });
 
@@ -713,6 +799,8 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
   if (g?.kind === "pass") await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
   else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+  // Credit for the wallet: one lot per checkout session, expiring in 12 months.
+  else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now);
   else await applySubscriptionEvent(env, b, event, now);
   return json({ received: true });
 });
@@ -737,6 +825,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/billing\/packs$/, billingPacks],
   ["POST", /^\/billing\/passes\/[^/]+\/checkout$/, billingPassCheckout],
   ["POST", /^\/billing\/packs\/[^/]+\/checkout$/, billingPackCheckout],
+  ["POST", /^\/billing\/credits\/[^/]+\/checkout$/, billingCreditCheckout],
   ["POST", /^\/billing\/subscribe$/, billingSubscribe],
   ["POST", /^\/billing\/subscription\/cancel$/, billingCancel],
   ["POST", /^\/billing\/subscription\/resume$/, billingResume],

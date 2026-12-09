@@ -5,14 +5,17 @@
 // isolates at the same moment, and a read-modify-write would lose one of the updates.
 
 import {
-  AccountState, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS,
+  AccountState, CREDIT_DAYS, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS,
   TRIAL_CALL_SAFETY_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_RESUMES, TRIAL_SECONDS,
   type TrialSession,
 } from "./metering";
 
 export const FREE_POOL_USER = "__free_pool__"; // the free tier's shared daily budget lives here
 
-interface UserRow { plan: string; pass_until: number; pass_seconds: number; pass_packages: number; credit_seconds: number }
+interface UserRow {
+  plan: string; pass_until: number; pass_seconds: number; pass_packages: number; credit_seconds: number; credit_tokens: number;
+}
+interface WalletRow { cents: number | null; next: number | null }
 interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?: number; agent_finishes?: number }
 interface TrialRow {
   email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
@@ -44,37 +47,46 @@ export const TRIAL_COLUMNS =
   "trial_interview_retries";
 
 /** Everything one request needs about an account, plus today's free-pool spend and the pool's
- * override, in one batch (one round trip to D1 instead of five). */
-export async function loadState(db: D1Database, user: string, period: string, day: string):
+ * override, in one batch (one round trip to D1 instead of six). `now` decides which credit lots
+ * have expired. */
+export async function loadState(db: D1Database, user: string, period: string, day: string,
+                                now: number = Math.floor(Date.now() / 1000)):
     Promise<{ state: AccountState; freePoolTokens: number; freePoolCap: number | null }> {
-  const [u, use, pool, cap, acct] = await db.batch([
-    db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?")
+  const [u, use, pool, cap, acct, wallet] = await db.batch([
+    db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds, credit_tokens FROM users WHERE user = ?")
       .bind(user),
     db.prepare("SELECT llm_tokens, packages, recorded_interviews, agent_finishes FROM usage WHERE user = ? AND period = ?").bind(user, period),
     db.prepare("SELECT llm_tokens, packages FROM usage WHERE user = ? AND period = ?").bind(FREE_POOL_USER, day),
     db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
     db.prepare(`SELECT ${TRIAL_COLUMNS} FROM accounts WHERE account_id = ?`).bind(user),
+    db.prepare("SELECT SUM(cents_left) AS cents, MIN(expires_at) AS next FROM credit_lots " +
+               "WHERE user = ? AND expires_at > ? AND cents_left > 0").bind(user, now),
   ]);
   const ur = (u!.results[0] as UserRow | undefined);
   const us = (use!.results[0] as UsageRow | undefined);
   const pr = (pool!.results[0] as UsageRow | undefined);
   const trial = trialFields(acct!.results[0] as TrialRow | undefined);
+  const w = (wallet!.results[0] as WalletRow | undefined);
+  const credit = { creditCents: w?.cents ?? 0, creditNextExpiry: w?.next ?? null, creditTokens: ur?.credit_tokens ?? 0 };
   const state: AccountState = ur
     ? { plan: ur.plan, passUntil: ur.pass_until, passSeconds: ur.pass_seconds,
         passPackages: ur.pass_packages, creditSeconds: ur.credit_seconds,
         llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial }
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial, ...credit }
     : { ...EMPTY_STATE, llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial };
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial, ...credit };
   const capRow = (cap!.results[0] as { value: string } | undefined);
   return { state, freePoolTokens: pr?.llm_tokens ?? 0, freePoolCap: poolCapOverride(capRow?.value) };
 }
 
 /** Add the tokens a completion spent; returns the account's new monthly total, or, with `trial`,
- * the new total over the whole trial (accounts.trial_tokens, the trial's safety net). The free
- * pool is charged in the same batch when the caller is not on a paid plan. */
+ * the new total over the whole trial (accounts.trial_tokens, the trial's safety net), or, with
+ * `credit`, the credit tokens LEFT (users.credit_tokens, never below zero: two calls that passed the
+ * pre-check at once can together spend a little more than was left, like a plan's monthly cap).
+ * The free pool is charged in the same batch when the trial pays. The monthly counter always counts,
+ * for reporting, and so a plan over its cap stays over it and keeps drawing on credit. */
 export async function recordLlm(db: D1Database, user: string, period: string, tokens: number,
-                                poolDay: string | null, trial = false): Promise<number> {
+                                poolDay: string | null, trial = false, credit = false): Promise<number> {
   const add = (who: string, per: string) => db.prepare(
     "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
     "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens " +
@@ -85,7 +97,12 @@ export async function recordLlm(db: D1Database, user: string, period: string, to
     stmts.push(db.prepare("UPDATE accounts SET trial_tokens = trial_tokens + ? WHERE account_id = ? RETURNING trial_tokens")
       .bind(tokens, user));
   }
-  const res = await db.batch<{ llm_tokens?: number; trial_tokens?: number }>(stmts);
+  if (credit) {
+    stmts.push(db.prepare("UPDATE users SET credit_tokens = MAX(0, credit_tokens - ?) WHERE user = ? RETURNING credit_tokens")
+      .bind(tokens, user));
+  }
+  const res = await db.batch<{ llm_tokens?: number; trial_tokens?: number; credit_tokens?: number }>(stmts);
+  if (credit) return res[res.length - 1]!.results[0]?.credit_tokens ?? 0;
   if (trial) {
     const t = res[res.length - 1]!.results[0]?.trial_tokens;
     if (t !== undefined) return t;
@@ -393,4 +410,78 @@ export async function endSubscriptionAccess(db: D1Database, user: string, subId:
      AND NOT EXISTS (SELECT 1 FROM subscriptions WHERE user = ?2 AND id != ?3
                      AND status IN ('active', 'trialing', 'past_due'))`,
   ).bind(now, user, subId).run();
+}
+
+// ---- pay as you go: the credit wallet (owner decision 2026-12-09) ------------------------------ //
+
+/** Grant a credit purchase once per `source` (the Stripe checkout session): a lot of `cents` that
+ * expires CREDIT_DAYS after now. credit_lots.source is UNIQUE, so a webhook delivered twice, or two
+ * deliveries at once, add one lot. Returns false when the source was already granted. */
+export async function addCreditLotOnce(db: D1Database, source: string, user: string, cents: number,
+                                       now: number): Promise<boolean> {
+  const c = Math.max(0, Math.trunc(cents));
+  if (c <= 0) return false;
+  const r = await db.prepare(
+    "INSERT INTO credit_lots(user, cents_granted, cents_left, granted_at, expires_at, source) " +
+    "VALUES(?1, ?2, ?2, ?3, ?4, ?5) ON CONFLICT(source) DO NOTHING")
+    .bind(user, c, now, now + CREDIT_DAYS * DAY_SECONDS, source).run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+/** The wallet now: cents left over the lots that have not expired, and when the soonest of them
+ * expires (null when empty). */
+export async function walletOf(db: D1Database, user: string, now: number): Promise<{ cents: number; next: number | null }> {
+  const r = await db.prepare("SELECT SUM(cents_left) AS cents, MIN(expires_at) AS next FROM credit_lots " +
+                             "WHERE user = ? AND expires_at > ? AND cents_left > 0").bind(user, now).first<WalletRow>();
+  return { cents: r?.cents ?? 0, next: r?.next ?? null };
+}
+
+/** What a credit spend buys, granted in the same batch as the spend: AI tokens (a tailored resume)
+ * and/or live-interview seconds (an interview, users.credit_seconds, which the heartbeat draws down
+ * after the plan's own seconds). */
+export interface CreditBuys { tokens?: number; seconds?: number }
+
+/** Spend `cents` from the wallet, the soonest-expiring lot first, and grant what it buys, all or
+ * nothing. D1 has no transaction that spans an await, so: read the lots, then ONE batch (a D1 batch
+ * is one transaction) of per-lot UPDATEs plus the grant. Each UPDATE subtracts what this spend
+ * planned to take; if another spend took those cents in between, or the lot expired meanwhile (the
+ * CASE sets -1), the lot goes below zero, credit_lots' CHECK (cents_left >= 0) fails and D1 rolls
+ * the whole batch back, so the same cents can never be spent twice and nothing is granted without
+ * being paid for. Then read again and retry. Returns the balance left, or null when the wallet
+ * holds less than `cents`. */
+export async function spendCredit(db: D1Database, user: string, cents: number, now: number,
+                                  buys: CreditBuys, attempts = 4): Promise<number | null> {
+  const need = Math.max(0, Math.trunc(cents));
+  for (let i = 0; i < attempts; i++) {
+    const lots = (await db.prepare(
+      "SELECT id, cents_left FROM credit_lots WHERE user = ? AND expires_at > ? AND cents_left > 0 " +
+      "ORDER BY expires_at, id").bind(user, now).all<{ id: number; cents_left: number }>()).results;
+    const balance = lots.reduce((t, l) => t + l.cents_left, 0);
+    if (balance < need) return null;
+    const stmts: D1PreparedStatement[] = [];
+    let rest = need;
+    for (const l of lots) {
+      if (rest <= 0) break;
+      const take = Math.min(rest, l.cents_left);
+      rest -= take;
+      stmts.push(db.prepare(
+        "UPDATE credit_lots SET cents_left = CASE WHEN expires_at > ?3 THEN cents_left - ?2 ELSE -1 END " +
+        "WHERE id = ?1 AND user = ?4").bind(l.id, take, now, user));
+    }
+    stmts.push(db.prepare(
+      "INSERT INTO users(user, credit_tokens, credit_seconds) VALUES(?1, ?2, ?3) ON CONFLICT(user) DO UPDATE SET " +
+      "credit_tokens = users.credit_tokens + excluded.credit_tokens, " +
+      "credit_seconds = MAX(0, users.credit_seconds) + excluded.credit_seconds")
+      .bind(user, Math.max(0, Math.trunc(buys.tokens ?? 0)), Math.max(0, Math.trunc(buys.seconds ?? 0))));
+    try {
+      await db.batch(stmts);
+      return balance - need;
+    } catch (err) {
+      // Only a lost race (the CHECK) is retried; anything else is a real failure.
+      if (!/CHECK constraint failed/i.test(err instanceof Error ? err.message : String(err))) throw err;
+    }
+  }
+  // Lost every race while the balance still looked enough: an error (the app may retry), never an
+  // "out of credit" the wallet does not show.
+  throw new Error(`credit spend for ${user} lost ${attempts} races`);
 }

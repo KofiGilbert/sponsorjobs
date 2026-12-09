@@ -9,7 +9,7 @@
 
 import type { Env } from "./env";
 import { intVar } from "./env";
-import { DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL, PASSES, PLANS, SUBSCRIPTION_PLANS } from "./metering";
+import { centsLabel, CREDIT_PACKS, DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL, PASSES, PLANS, SUBSCRIPTION_PLANS } from "./metering";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
 
 // Anthropic list prices, $ per 1M tokens (checked 2026-10-10), blended at 80% input.
@@ -422,9 +422,13 @@ export interface Revenue {
 export function productFor(amountCents: number, invoice = false): string {
   const label = `$${(amountCents / 100).toFixed(amountCents % 100 ? 2 : 0)}`;
   if (invoice) {
-    for (const p of SUBSCRIPTION_PLANS) if (PLANS[p]!.priceLabel === label) return p;
+    // Monthly plans first: Pro ($119 a month, 2026-12-09) shares its amount with the unsold
+    // every-3-months Standard plan, and only the monthly ones are on sale.
+    const monthlyFirst = [...SUBSCRIPTION_PLANS].sort((a, b) => (PLANS[a]!.months ?? 0) - (PLANS[b]!.months ?? 0));
+    for (const p of monthlyFirst) if (PLANS[p]!.priceLabel === label) return p;
     return "plan_other";
   }
+  for (const [id, cents] of Object.entries(CREDIT_PACKS)) if (centsLabel(cents) === label) return id;
   for (const p of ONE_TIME_PASSES) if (PLANS[p]!.priceLabel === label) return p;
   for (const [id, l] of Object.entries(PACK_PRICE_LABEL)) if (l === label) return id;
   return OLD_PACK_PRICE_LABEL[label] ?? "other";   // a pack bought at its price before 2026-11-25

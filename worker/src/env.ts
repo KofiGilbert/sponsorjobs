@@ -31,6 +31,11 @@ export interface Env {
   STRIPE_PRICE_STUDENT_QUARTERLY?: string;   // $69 every 3 months (not sold unless SELL_QUARTERLY=1)
   STRIPE_PRICE_STANDARD_MONTHLY?: string;    // $49 every month
   STRIPE_PRICE_STANDARD_QUARTERLY?: string;  // $119 every 3 months (not sold unless SELL_QUARTERLY=1)
+  STRIPE_PRICE_PRO_MONTHLY?: string;         // $119 every month (Pro, 2026-12-09; never student-priced)
+  // Credit (pay as you go, 2026-12-09): one-time price ids. An unset one is simply not offered.
+  STRIPE_PRICE_CREDIT_15?: string;           // $15 of credit
+  STRIPE_PRICE_CREDIT_30?: string;           // $30 of credit
+  STRIPE_PRICE_CREDIT_60?: string;           // $60 of credit
   // What is on sale (src/metering.ts). Plain vars, both off unless "1". Off stops new sales only.
   SELL_QUARTERLY?: string;          // "1" sells the every-3-months plans again
   SELL_PASSES?: string;             // "1" sells the retired one-time passes again
@@ -38,8 +43,8 @@ export interface Env {
   // until it ends.
   STRIPE_PRICE_PASS30?: string;     // price_... ids; an unset one is simply not offered
   STRIPE_PRICE_PASS90?: string;
-  STRIPE_PRICE_PACK_1?: string;     // 1 extra live interview, $12
-  STRIPE_PRICE_PACK_3?: string;     // 3 extra live interviews, $33
+  STRIPE_PRICE_PACK_1?: string;     // retired 2026-12-09 (credit replaced the packs): read but never offered
+  STRIPE_PRICE_PACK_3?: string;     // retired 2026-12-09: read but never offered
   STRIPE_PRICE_PACK_5?: string;     // retired 2026-11-25: read but never offered
   // Where Stripe sends the person back after paying (+ "/?checkout=success|cancel"). Defaults to
   // the desktop app's local address, as in backend/server.py.

@@ -311,8 +311,13 @@ describe("revenue (Stripe)", () => {
     expect(productFor(2900, true)).toBe("student_monthly");
     expect(productFor(6900, true)).toBe("student_quarterly");
     expect(productFor(4900, true)).toBe("standard_monthly");
-    expect(productFor(11900, true)).toBe("standard_quarterly");
+    // $119 an invoice is Pro (monthly, on sale since 2026-12-09), not the unsold every-3-months Standard.
+    expect(productFor(11900, true)).toBe("pro_monthly");
     expect(productFor(1234, true)).toBe("plan_other");
+    // Credit (2026-12-09) is a one-time charge of its own amount.
+    expect(productFor(1500)).toBe("credit_15");
+    expect(productFor(3000)).toBe("credit_30");
+    expect(productFor(6000)).toBe("credit_60");
   });
 
   it("counts renewing plans and their monthly recurring revenue", async () => {

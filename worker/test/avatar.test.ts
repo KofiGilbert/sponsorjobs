@@ -45,7 +45,7 @@ describe("live interviews", () => {
     expect(sent).toHaveLength(0);
   });
 
-  it("a pass whose interviews are used up gets 402 no_interviews pointing at the packs", async () => {
+  it("a pass whose interviews are used up, without an e-mail to buy credit with, gets 402 no_interviews", async () => {
     const sent = stubTavus(room);
     const { id, token } = await newAccount();
     await givePass(id);
@@ -53,7 +53,7 @@ describe("live interviews", () => {
     const r = await call("/avatar/session/start", { token, body: {}, env: TAVUS });
     expect(r.status).toBe(402);
     expect(r.data).toMatchObject({ reason: "no_interviews", tier: "pass30", access: "paid" });
-    expect(r.data.error).toBe("this plan's live interviews are used up; buy an extra interview pack");
+    expect(r.data.error).toBe("this plan's live interviews are used up");
     expect(r.text).not.toMatch(/own Tavus key|your own/i);
     expect(sent).toHaveLength(0);
   });
