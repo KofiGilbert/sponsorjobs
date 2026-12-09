@@ -14596,7 +14596,7 @@
     $("#welcomePassBadge").textContent = PASS_NAMES[s.plan]();
     $("#welcomePassH").textContent = T("upg.welcomeH", "You're on the {plan}").replace("{plan}", PASS_NAMES[s.plan]());
     $("#welcomePassSub").textContent = sub && sub.renews
-      ? T("upg.welcomeSubRenew", "Renews on {date}. Cancel anytime from your account menu.").replace("{date}", fmtLongDate(sub.renews_at))
+      ? T("upg.welcomeSubRenew", "Renews on {date}. Manage or cancel it from your account menu.").replace("{date}", fmtLongDate(sub.renews_at))
       : T("upg.welcomeSub", "Active until {date}.").replace("{date}", fmtDate(s.pass_until));
     $("#welcomePassList").innerHTML = [
       T("upg.welcome1", "{i} live interviews with a real-time interviewer").replace("{i}", String(s.interviews_left ?? 0)),
