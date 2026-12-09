@@ -13358,7 +13358,7 @@
   // Plans (owner decision 2026-11-25): Student and Standard, monthly only, renewing until
   // cancelled. The every-3-months plans are not sold: the Monthly / Every 3 months switch stays
   // hidden unless the broker offers one (its SELL_QUARTERLY switch) or this person is still on one.
-  // A full-window view like ChatGPT's and Claude's plan pickers (2026-12-09): "Upgrade your plan",
+  // A full-window view like ChatGPT's and Claude's plan pickers (2026-12-09): "Choose the plan that fits your needs" (the website's words),
   // two equal cards, each icon, name, price, one "Get ..." button,
   // the features. Stripe's checkout page shows the full renewal terms and takes the consent next to
   // its pay button, so the cards don't repeat them. The page sends only the interval: the broker picks
@@ -13587,11 +13587,13 @@
     const { sub, pays } = ctx;
     const price = planPrice("student_monthly");
     const act = (attr, label) => ` <button class="upg-link upg-strip-act" type="button" ${attr}>${esc(label)}</button>`;
-    if (sub && String(sub.plan).startsWith("student_")) return esc(T("upg.stripOn", "You pay the student price for Standard."));
+    // Few words (the owner, 2026-12-09): once the student price is confirmed or paid, the Standard
+    // card already says it ($29 with a Student price tag), so the line goes. Only a Standard plan
+    // still at the full price keeps one thing here: the switch.
+    if (sub && String(sub.plan).startsWith("student_")) return "";
     if (pays === "student") {
       const onStd = sub && sub.renews && planTier(sub.plan) === "standard";
-      return esc(T("upg.stripVerified", "Student price confirmed: Standard for {price} a month.").replace("{price}", price)) +
-        (onStd ? act(`data-switch="student"`, T("upg.stripSwitch", "Switch to the student price")) : "");
+      return onStd ? act(`data-switch="student"`, T("upg.stripSwitch", "Switch to the student price")).trim() : "";
     }
     const line = esc(T("upg.stripOffer", "Students get Standard for {price} a month.").replace("{price}", price));
     const canAct = !sub || (sub.renews && planTier(sub.plan) === "standard");
@@ -13650,12 +13652,12 @@
     if (step) { step.hidden = !stepOn; step.innerHTML = stepOn ? studentStep() : ""; }
     upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));
     const strip = $("#upgStuStrip");
-    if (strip) { strip.hidden = !lay.three || stepOn; strip.innerHTML = lay.three && !stepOn ? stripHtml(ctx) : ""; }
+    if (strip) { const sh = lay.three && !stepOn ? stripHtml(ctx) : ""; strip.hidden = !sh; strip.innerHTML = sh; }
     if (stepOn && seg) seg.hidden = true;
     upgModal.querySelector(".upg-card")?.setAttribute("aria-labelledby", stepOn ? "upgStuH" : "upgH");
     // On Pro there is nothing above to upgrade to: the heading names the page instead.
     const head = $("#upgH");
-    if (head) head.textContent = sub && (sub.tier === "pro" || String(sub.plan).startsWith("pro_")) ? T("upg.titlePro", "Your plan") : T("upg.title", "Upgrade your plan");
+    if (head) head.textContent = sub && (sub.tier === "pro" || String(sub.plan).startsWith("pro_")) ? T("upg.titlePro", "Your plan") : T("upg.title", "Choose the plan that fits your needs");
     wireBuy();
     paintMine();
     alignBuy();
