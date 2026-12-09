@@ -2620,11 +2620,6 @@
   "jobs.failH": "Não foi possível carregar as vagas",
   "jobs.failP": "Verifique sua conexão e tente de novo.",
   "jobs.tryAgain": "Tentar de novo",
-  "rail.trial": "Teste grátis",
-  "rail.trialEnded": "Teste acabou",
-  "rail.planEnded": "Plano acabou",
-  "rail.standard": "Padrão",
-  "rail.student": "Estudante",
-  "rail.jobHunt": "Busca",
-  "rail.season": "Temporada"
+  "acct.account": "Conta",
+  "acct.planEnded": "Plano encerrado"
 }

@@ -232,7 +232,9 @@ async function run(tag, w, h, full) {
   await page.click("#rwBack");
   await page.waitForFunction(() => document.querySelector("#view-dashboard").classList.contains("is-active"), null, { timeout: 10000 }).catch(() => {});
   check(`[${tag}] Back returns Home`, (await state(page)).view === "view-dashboard");
-  await page.click("#newCvBtn");
+  // Without a paid plan the header's one button is "Upgrade" (2026-12-09) and New Resume is
+  // swapped out; its own handler is what this step tests, so call it directly.
+  await page.evaluate(() => document.querySelector("#newCvBtn").click());
   await page.waitForSelector("#view-templates.is-active [data-use]", { timeout: 20000 }).catch(async () => {
     console.log("DEBUG templates", JSON.stringify(await page.evaluate(() => ({ v: (document.querySelector(".view.is-active") || {}).id,
       n: document.querySelectorAll("#view-templates [data-use]").length, html: document.querySelector("#view-templates").innerText.slice(0, 300) })))); });

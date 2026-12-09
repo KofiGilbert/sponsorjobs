@@ -51,7 +51,6 @@
   /* semantic state — muted on purpose, so it signals without shouting */
   --good: #55a888;
   --good-soft: #14231d;
-  --spark: #a596ff;           /* the Upgrade sparkle only: the editor's AI violet, never a fill */
   --flag: #c09a5b;
   --flag-soft: #241f14;
 
@@ -125,7 +124,6 @@
 
   --good: #2f7d5d;
   --good-soft: #e6f2ec;
-  --spark: #6a55d8;
   --flag: #8a6320;
   --flag-soft: #f6efe1;
 
@@ -212,9 +210,19 @@ button { font-family: inherit; cursor: pointer; }
 .app.is-rail .sidebar-foot { margin: auto -8px 0; padding: 8px 8px 2px; }
 .app.is-rail .acct { flex-direction: column; justify-content: center; gap: 6px; padding: 6px 2px; }
 .app.is-rail .acct-ava { width: 40px; height: 40px; }
-/* The plan in a word under the avatar (2026-12-09): the same type as the nav labels above it. */
-.app.is-rail .acct-plan { display: block; max-width: 100%; font-size: 11.5px; font-weight: 500; line-height: 1.15;
-  color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The first name under the avatar (2026-12-09): the same type as the nav labels above it, one
+   line. A long one fades at its right edge (no ellipsis) and scrolls once on hover (app.js). */
+.acct-rail-name { display: none; }
+.app.is-rail .acct-rail-name { display: block; width: 100%; overflow: hidden; white-space: nowrap; text-align: center;
+  font-size: 11.5px; font-weight: 500; line-height: 1.15; color: var(--muted); }
+.acct-rail-name-in { display: inline-block; white-space: nowrap; }
+.app.is-rail .acct-rail-name.is-long { text-align: left;
+  -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent);
+          mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent); }
+.acct-rail-name.is-long .acct-rail-name-in { padding-right: 14px; }
+.app.is-rail .acct-rail-name.is-moving {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent);
+          mask-image: linear-gradient(to right, transparent, #000 10px, #000 calc(100% - 14px), transparent); }
 
 /* ---------------------------------------------------------------- sidebar */
 .sidebar {
@@ -1493,8 +1501,6 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   font-size: 12.5px; font-weight: 600; color: var(--ink); flex: 0 1 auto;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.acct-plan { font-size: 12px; color: var(--muted); flex: none; white-space: nowrap; }
-.acct-plan[hidden] { display: none !important; }
 .acct-chev { width: 12px; height: 12px; flex: none; color: var(--faint); }
 
 /* --- the small menu the identity opens --- */
@@ -1506,9 +1512,19 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 /* The Language submenu's title. */
 .acct-menu-head { padding: 8px 10px 9px; border-bottom: 1px solid var(--border); margin-bottom: 5px; }
 .acct-menu-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-/* The account menu's top line is the email alone, small and muted (2026-12-09, like Claude's). */
-.acct-menu-email { padding: 6px 10px 5px; font-size: 12px; color: var(--muted);
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+/* The account card (2026-12-09, like Google's): the picture, then the email (13px, ink) over
+   the plan (12px, muted). Nothing else: no name, no counts, no box. */
+.acct-menu-card { display: flex; align-items: center; gap: 10px; padding: 8px 10px 10px;
+  border-bottom: 1px solid var(--border); margin-bottom: 5px; }
+.acct-menu-card[hidden] { display: none; }
+/* the same circle as the sidebar avatar: the photo, else the grey person icon */
+.acct-menu-ava { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center;
+  position: relative; overflow: hidden; background: var(--surface-2); color: var(--muted); }
+.acct-menu-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.acct-menu-email { font-size: 13px; font-weight: 400; color: var(--ink); line-height: 1.3;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 230px; }
+.acct-menu-plan { font-size: 12px; color: var(--muted); line-height: 1.3; white-space: nowrap; }
+.acct-menu-plan[hidden] { display: none; }
 .acct-menu-item {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 8px 10px; border: 0; border-radius: var(--r-sm);
@@ -1516,10 +1532,9 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   text-decoration: none; cursor: pointer;
 }
 .acct-menu-item svg { width: 14px; height: 14px; flex: none; color: var(--faint); }
-/* "Upgrade plan" carries a sparkle; "Manage plan" a plain card icon. */
-#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-spark { display: none; }
+/* "Upgrade plan" carries an up arrow; "Manage plan" a plain card icon. Neutral, never a sparkle. */
+#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-up { display: none; }
 #menuUpgrade.is-manage .ic-manage { display: block; }
-#menuUpgrade .ic-spark { color: var(--spark); }
 .acct-menu-item:hover, .acct-menu-item.is-open { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .acct-menu-sep { height: 1px; background: var(--border); margin: 5px 0; }
 
@@ -2466,15 +2481,14 @@ body.panel-open .app {
 .view { scrollbar-gutter: stable; }
 
 /* ---------------- prompt-first Home (Devin-style) ---------------- */
-.home-head { border: 0; padding-bottom: 0; container: homehead / inline-size; }
+.home-head { border: 0; padding-bottom: 0; }
 /* Upgrade + New Resume, top right (2026-12-09). Upgrade is a quiet ghost button (New Resume keeps
    the page's one primary); stretch keeps both the same height. A head too narrow for both drops
    Upgrade (the profile menu's first item still offers the plans). */
 .home-head-acts { display: flex; align-items: stretch; gap: 10px; flex: none; }
-.head-upgrade { color: var(--ink-2); }
-/* The sparkle (2026-12-09): a soft tint so the ghost button isn't plain grey; nothing loud. */
-.head-upgrade .ic-spark { width: 14px; height: 14px; flex: none; color: var(--spark); }
-@container homehead (max-width: 340px) { .head-upgrade { display: none; } }
+#newCvBtn[hidden], .head-upgrade[hidden] { display: none; }
+/* the plain word on New Resume's 15px icon line, so the two are the same height */
+.head-upgrade { line-height: 15px; }
 .home-center {
   max-width: 780px; margin: 9vh auto 0; padding: 0 24px;
   display: flex; flex-direction: column; gap: 26px;

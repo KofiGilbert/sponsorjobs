@@ -2620,11 +2620,6 @@
   "jobs.failH": "Jobs konnten nicht geladen werden",
   "jobs.failP": "Prüfe deine Verbindung und versuche es erneut.",
   "jobs.tryAgain": "Erneut versuchen",
-  "rail.trial": "Testphase",
-  "rail.trialEnded": "Test beendet",
-  "rail.planEnded": "Plan beendet",
-  "rail.standard": "Standard",
-  "rail.student": "Studierende",
-  "rail.jobHunt": "Jobsuche",
-  "rail.season": "Saison"
+  "acct.account": "Konto",
+  "acct.planEnded": "Plan beendet"
 }

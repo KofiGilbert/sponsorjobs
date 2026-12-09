@@ -4,10 +4,12 @@
     Resume" at the top right of Home, shown for any account without a plan (the preview, a trial
     that ended, an account that never could have one, and a running trial), never on a plan. It
     opens the plans. The narrow rail carries no plan status and the avatar no plan tooltip.
-  * The plan in one word under the sidebar avatar, styled like the rail's nav labels: "Free
-    trial", "Trial ended", "Plan ended", the plan's short name, or nothing before any trial.
-  * The profile menu: its top line is the email alone, small and muted. "Upgrade plan" (with a
-    sparkle) is its FIRST item without a plan, "Manage plan" (a card icon) on one.
+  * Under the sidebar avatar: the person's first name in the rail's nav-label type ("Account"
+    without one), one line; a long one fades at its right edge and scrolls once on hover or focus
+    (never under reduced motion). The tooltip is the full name, else the email.
+  * The profile menu opens with an account card (like Google's): the picture, the email, and the
+    plan ("Free trial", "Trial ended", "Plan ended", "Standard plan"; none before any trial).
+    "Upgrade plan" (a neutral up arrow, never a sparkle) is its FIRST item without a plan, "Manage plan" (a card) on one.
   * A bottom fade instead of an empty strip: Home's roles and Jobs' page and list fade their last
     40px into the bottom edge while there is more to scroll (a mask-image gradient), and stop at
     the end.
@@ -51,24 +53,23 @@ def _rule(selector: str) -> str:
 
 
 # --------------------------------------------------------------------------- Upgrade
-def test_upgrade_sits_left_of_new_resume_as_a_quiet_ghost_button():
+def test_the_header_shows_one_button_upgrade_in_new_resumes_place():
     head = INDEX.split('<header class="page-head home-head">', 1)[1].split("</header>", 1)[0]
     acts = head.split('<div class="home-head-acts">', 1)[1]
     assert acts.index('id="homeUpgrade"') < acts.index('id="newCvBtn"')
-    up = re.search(r'<button[^>]*id="homeUpgrade"[^>]*>(.*?)</button>', acts)
-    assert up and up.group(1).endswith('<span data-i18n="home.upgrade">Upgrade</span>')
-    assert up.group(1).startswith('<svg class="ic-spark"')    # the sparkle before the word
-    tag = up.group(0).split(">", 1)[0]
-    assert "btn-ghost" in tag and "btn-primary" not in tag and "data-i18n" not in tag
-    assert " hidden" in tag                                # app.js shows it
-    # New Resume stays the page's one primary
-    assert head.count("btn-primary") == 1
-    # same height as New Resume, and a head too narrow for both drops Upgrade
-    assert "align-items: stretch" in _rule(".home-head-acts")
-    assert "--accent" not in _rule(".head-upgrade")
-    assert "color: var(--spark)" in _rule(".head-upgrade .ic-spark")
-    assert "@container homehead (max-width: 340px) { .head-upgrade { display: none; } }" in CSS
-    assert "container: homehead / inline-size" in _rule(".home-head")
+    up = re.search(r'<button[^>]*id="homeUpgrade"[^>]*>([^<]*)</button>', acts)
+    assert up and up.group(1) == "Upgrade"                 # just the word: no icon (no "AI" sparkle)
+    assert "btn-primary" in up.group(0) and "btn-ghost" not in up.group(0)   # filled, like New Resume
+    assert " hidden" in up.group(0)                       # app.js shows it
+    # New Resume is untouched (as on main); app.js swaps the two so only one ever shows
+    assert '<button class="btn btn-primary" id="newCvBtn">' in acts
+    paint = _fn("paintUpgrade", 400)
+    assert "const up = !!(window.SJTrial && SJTrial.upgradeShown(st));" in paint
+    assert "b.hidden = !up;" in paint and "n.hidden = up;" in paint
+    assert "#newCvBtn[hidden], .head-upgrade[hidden] { display: none; }" in CSS
+    assert ".head-upgrade { line-height: 15px; }" in CSS          # the same height as New Resume
+    assert "homehead" not in CSS and ".head-upgrade { color" not in CSS
+    assert "--spark" not in CSS and "ic-spark" not in CSS and "ic-spark" not in INDEX   # no sparkle, no violet token
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -102,9 +103,10 @@ def test_no_plan_pill_in_the_sidebar_and_no_plan_tooltip_on_the_avatar():
     side = INDEX.split('<aside class="sidebar"', 1)[1].split("</aside>", 1)[0]
     assert "sidePlan" not in side and "side-plan" not in side and "Choose a plan" not in side
     assert "sidePlan" not in APP_JS and ".side-plan" not in CSS
-    plan = _fn("paintPlan", 2600)
-    title = re.search(r'const btn = \$\("#acctBtn"\); if \(btn\) btn\.title = ([^;]*);', plan).group(1)
-    assert title == 'ACCT_EMAIL || T("acct.profileName", "Your profile")'
+    ident = _fn("paintIdentity", 2000)
+    title = re.search(r'const btn = \$\("#acctBtn"\); if \(btn\) btn\.title = ([^;]*);', ident).group(1)
+    assert title == 'ACCT_PROFILE_NAME || ACCT_EMAIL || t("acct.account", "Account")'
+    assert "btn.title" not in _fn("paintPlan", 2600)
 
 
 # --------------------------------------------------------------------------- the profile menu
@@ -133,64 +135,106 @@ def test_the_account_menu_is_three_groups_with_the_plan_first():
     assert '$("#menuUpgrade")?.addEventListener("click", openUpgrade);' in APP_JS
 
 
-def test_the_plan_is_one_word_under_the_avatar_like_the_nav_labels():
+def test_the_first_name_sits_under_the_avatar_like_the_nav_labels():
     btn = INDEX.split('id="acctBtn"', 1)[1].split("</button>", 1)[0]
-    meta = btn.split('<span class="acct-meta">', 1)[1].split("</span>\n          </span>", 1)[0]
-    assert 'id="acctName"' in meta and 'id="acctPlan"' not in meta
-    assert btn.index('id="acctAva"') < btn.index('id="acctPlan"')      # under the avatar
-    assert re.search(r'<span class="acct-plan" id="acctPlan" hidden></span>', btn)
-    rail = _rule(".app.is-rail .acct-plan")
+    assert btn.index('id="acctAva"') < btn.index('id="acctRailName"')      # under the avatar
+    assert '<span class="acct-rail-name" id="acctRailName"><span class="acct-rail-name-in" id="acctRailNameIn">Account</span></span>' in btn
+    assert 'id="acctPlan"' not in btn
+    rail = _rule(".app.is-rail .acct-rail-name")
     nav = _rule(".app.is-rail .nav-label")
     for prop in ("font-size: 11.5px", "font-weight: 500", "line-height: 1.15"):
         assert prop in rail and prop in nav, prop
-    assert "color: var(--muted)" in rail and "white-space: nowrap" in rail and "text-overflow: ellipsis" in rail
-    assert "flex-direction: column" in _rule(".app.is-rail .acct")
-    plan = _fn("paintPlan", 2600)
-    assert 'el.textContent = name; el.hidden = !name;' in plan
-    for k, v in (("rail.trial", "Free trial"), ("rail.planEnded", "Plan ended"), ("rail.trialEnded", "Trial ended")):
-        assert f'T("{k}", "{v}")' in plan
-    assert "(PLAN_SHORT[s.plan] || PASS_NAMES[s.plan])()" in plan
-    short = APP_JS.split("const PLAN_SHORT = {", 1)[1].split("};", 1)[0]
-    for plan_id in ("pass30", "pass90", "student_monthly", "student_quarterly", "standard_monthly", "standard_quarterly"):
-        assert plan_id + ":" in short, plan_id
+    assert "color: var(--muted)" in rail and "white-space: nowrap" in rail and "overflow: hidden" in rail
+    assert "ellipsis" not in rail and "flex-direction: column" in _rule(".app.is-rail .acct")
+    ident = _fn("paintIdentity", 2000)
+    assert 'const first = ACCT_PROFILE_NAME.split(/\\s+/)[0] || "";' in ident
+    assert 'rn.textContent = first || t("acct.account", "Account");' in ident
+    assert "fitRailName();" in ident
 
 
-def test_the_rail_words_are_short_in_every_locale():
-    keys = ("rail.trial", "rail.trialEnded", "rail.planEnded", "rail.standard", "rail.student", "rail.jobHunt", "rail.season")
+def test_a_long_first_name_fades_then_scrolls_once_on_hover():
+    long = _rule(".app.is-rail .acct-rail-name.is-long")
+    assert "mask-image: linear-gradient(to right, #000 calc(100% - 14px), transparent)" in long and "ellipsis" not in long
+    assert "padding-right: 14px" in _rule(".acct-rail-name.is-long .acct-rail-name-in")   # the end clears the fade
+    assert "transparent, #000 10px" in _rule(".app.is-rail .acct-rail-name.is-moving")
+    fit = _fn("fitRailName", 500)
+    assert 'box.classList.toggle("is-long", box.clientWidth > 0 && inn.offsetWidth > box.clientWidth + 1);' in fit
+    run = _fn("scrollRailName", 1400)
+    assert 'matchMedia("(prefers-reduced-motion: reduce)").matches) return;' in run
+    assert "const go = (d / 30) * 1000, hold = 1000" in run            # about 30px a second, a 1s hold
+    assert "RAIL_NAME_ANIM ||" in run                                    # once per hover
+    assert '$("#acctBtn")?.addEventListener("mouseenter", scrollRailName);' in APP_JS
+    assert '$("#acctBtn")?.addEventListener("focus", scrollRailName);' in APP_JS
+
+
+def test_the_name_follows_my_profile_when_it_is_saved():
+    assert "paintNameFrom(d);" in _fn("memLoad", 500)
+    assert "if (d && d.about) { MEM.data = d; paintNameFrom(d); memPaint(); }" in _fn("memPost", 600)
+    assert "paintAccount({ identity: { name } });" in _fn("paintNameFrom", 300)
+
+
+def test_account_and_plan_words_are_in_every_locale_and_the_rail_words_are_gone():
     for f in sorted(LOCALES.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
-        for k in keys:
-            assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (f.name, k)
-            assert len(d[k]) <= 14, (f.name, k, d[k])              # one line in the ~90px rail
+        for k in ("acct.account", "acct.planEnded", "trial.name", "side.trialEnded", "upg.standardPlan", "upg.studentPlan"):
+            assert d.get(k) and not re.search("[–—]", d[k]), (f.name, k)
+        assert len(d["acct.account"]) <= 8, f.name                       # fits the rail on one line
+        assert not [k for k in d if k.startswith("rail.")], f.name
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-    assert [en[k] for k in keys] == ["Free trial", "Trial ended", "Plan ended", "Standard", "Student", "Job Hunt", "Season"]
+    assert (en["acct.account"], en["acct.planEnded"]) == ("Account", "Plan ended")
 
 
-def test_the_menu_top_line_is_the_email_alone():
+def test_the_menu_opens_with_the_account_card():
     menu = _menu()
-    assert menu.lstrip().split("\n", 1)[1].lstrip().startswith('<div class="acct-menu-email" id="acctMenuEmail" hidden></div>')
+    card = menu.split('<div class="acct-menu-card" id="acctMenuCard" hidden>', 1)[1].split("\n    </div>", 1)[0]
+    assert menu.index("acctMenuCard") < menu.index('id="menuUpgrade"')
+    assert card.index('class="acct-menu-ava"') < card.index('id="acctMenuEmail"') < card.index('id="acctPlan"')
+    assert 'id="acctMenuPhoto"' in card
     for gone in ("acctMenuName", "acctMenuSub", "acctMenuPlan", "acctMenuCancel", "acct-menu-head"):
         assert gone not in menu and gone not in APP_JS, gone
-    ident = _fn("paintIdentity", 1400)
-    assert 'em.textContent = ACCT_EMAIL || ""; em.hidden = !ACCT_EMAIL;' in ident
-    rule = _rule(".acct-menu-email")
-    assert "font-size: 12px" in rule and "color: var(--muted)" in rule and "text-overflow: ellipsis" in rule
-    assert "border" not in rule and "background" not in rule and "font-weight" not in rule
-    assert ".acct-menu-plan" not in CSS
+    ident = _fn("paintIdentity", 2000)
+    assert "card.hidden = !ACCT_EMAIL;" in ident and 'em.textContent = ACCT_EMAIL || "";' in ident
+    assert "paintAvatars();" in ident
 
 
-def test_upgrade_plan_has_a_sparkle_and_manage_plan_a_card():
+    assert "width: 36px; height: 36px" in _rule(".acct-menu-ava")
+    em = _rule(".acct-menu-email")
+    assert "font-size: 13px" in em and "font-weight: 400" in em and "color: var(--ink)" in em
+    pl = _rule(".acct-menu-plan")
+    assert "font-size: 12px" in pl and "color: var(--muted)" in pl
+    card_rule = _rule(".acct-menu-card")
+    assert "background" not in card_rule and "border-radius" not in card_rule      # no box
+    plan = _fn("paintPlan", 2600)
+    assert "const name = onPass ? PASS_NAMES[s.plan]()" in plan
+    for k, v in (("trial.name", "Free trial"), ("acct.planEnded", "Plan ended"), ("side.trialEnded", "Trial ended")):
+        assert f'T("{k}", "{v}")' in plan
+    assert "el.textContent = name; el.hidden = !name;" in plan
+
+
+def test_both_avatars_match_photo_else_the_person_icon():
+    side = INDEX.split('id="acctAva"', 1)[1].split('<span class="acct-meta">', 1)[0]
+    card = _menu().split('<span class="acct-menu-ava">', 1)[1].split('<span class="acct-menu-who">', 1)[0]
+    for part in (side, card):
+        assert 'class="acct-photo"' in part and '<svg class="acct-ph"' in part
+        assert "initial" not in part.lower()                         # never a letter
+    assert "acct-initial" not in CSS and "Initial" not in APP_JS
+    paint = _fn("paintAvatars", 600)
+    assert '["#acctPhoto", "#acctMenuPhoto"]' in paint
+    assert "img.hidden = !ACCT_HAS_PHOTO;" in paint and 'svg.style.display = ACCT_HAS_PHOTO ? "none" : "";' in paint
+    photo = _fn("loadPhoto", 900)
+    assert "ACCT_HAS_PHOTO = true; paintAvatars();" in photo and "ACCT_HAS_PHOTO = false; paintAvatars();" in photo
+    assert "color: var(--muted)" in _rule(".acct-menu-ava") and "background: var(--surface-2)" in _rule(".acct-menu-ava")
+
+
+def test_upgrade_plan_has_an_up_arrow_and_manage_plan_a_card():
     item = _menu().split('id="menuUpgrade"', 1)[1].split("</button>", 1)[0]
-    assert '<svg class="ic-spark"' in item and '<svg class="ic-manage"' in item
-    assert item.index("ic-spark") < item.index("ic-manage") < item.index('id="menuUpgradeLbl"')
-    assert '#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-spark { display: none; }' in CSS
+    assert '<svg class="ic-up"' in item and '<svg class="ic-manage"' in item and "spark" not in item
+    assert item.index("ic-up") < item.index("ic-manage") < item.index('id="menuUpgradeLbl"')
+    assert '#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-up { display: none; }' in CSS
     assert '#menuUpgrade.is-manage .ic-manage { display: block; }' in CSS
     assert 'up.classList.toggle("is-manage", paid);' in _fn("paintPlan", 2600)
-    # the same sparkle on the header button; one soft violet per theme, never a fill
-    head = INDEX.split('id="homeUpgrade"', 1)[1].split("</button>", 1)[0]
-    spark = re.search(r'<svg class="ic-spark".*?</svg>', item).group(0)
-    assert spark in head and 'fill="none"' in spark
-    assert len(re.findall(r"--spark: #[0-9a-f]{6};", CSS)) == 2
+    # the resume editor keeps its own AI colour
+    assert "--rw-ai: #6a55d8" in CSS and "--rw-ai: #a596ff" in CSS
 
 
 def test_lock_app_shows_only_when_a_passcode_is_set():
@@ -206,7 +250,7 @@ def test_the_photo_is_changed_on_my_profile():
     assert 'id="acctPhotoFile"' in prof and INDEX.count('id="acctPhotoFile"') == 1
     assert '$("#memPhoto")?.addEventListener("click", () => $("#acctPhotoFile")?.click());' in APP_JS
     assert '$("#acctPhotoFile")?.addEventListener("change"' in APP_JS
-    assert 'const mem = $("#memPhotoImg");' in _fn("loadPhoto", 700)
+    assert '[$("#memPhotoImg"), $("#acctMenuPhoto")]' in _fn("loadPhoto", 700)
 
 
 def test_menu_words_are_in_every_locale_and_old_keys_are_gone():

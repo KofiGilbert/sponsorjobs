@@ -6658,10 +6658,14 @@
     try { d = await api("/api/memory/page"); }
     catch (e) { toast(e.message || MT("mem.loadFail", "Couldn't read your memory.")); return null; }
     MEM.data = d;
-    const name = ((d.about || []).find(r => r.field === "name") || {}).value || "";
-    paintAccount({ identity: { name } });
+    paintNameFrom(d);
     memPaint();
     return d;
+  }
+  // The name under the sidebar avatar follows My profile's "name" row the moment it is saved.
+  function paintNameFrom(d) {
+    const name = ((d.about || []).find(r => r.field === "name") || {}).value || "";
+    paintAccount({ identity: { name } });
   }
   function loadProfile() { return memLoad(); }      // every older door to "My profile" lands here
 
@@ -7434,7 +7438,7 @@
     try {
       const d = await api(url, body);
       MEM.editing = null; MEM.forgetting = null; MEM.adding = false;
-      if (d && d.about) { MEM.data = d; memPaint(); } else await memLoad();
+      if (d && d.about) { MEM.data = d; paintNameFrom(d); memPaint(); } else await memLoad();
       return d;
     } catch (err) {
       if (note) note.textContent = err.message || MT("profile.answers.failed", "Couldn't save.");
@@ -7677,22 +7681,72 @@
     const generic = t("acct.profileName", "Your profile");
     const nameEl = $("#acctName");
     if (nameEl) { nameEl.textContent = ACCT_EMAIL || ACCT_PROFILE_NAME || generic; nameEl.title = ACCT_EMAIL || ""; }
-    // The menu's top line is the email alone, small and muted (2026-12-09, like Claude's menu):
-    // no name, no plan, no box. Signed out there is no top line.
-    const em = $("#acctMenuEmail");
-    if (em) { em.textContent = ACCT_EMAIL || ""; em.hidden = !ACCT_EMAIL; }
+    // Under the sidebar avatar: the first name, else "Account" (2026-12-09). The tooltip carries
+    // the full name, else the email.
+    const first = ACCT_PROFILE_NAME.split(/\s+/)[0] || "";
+    const rn = $("#acctRailNameIn"); if (rn) rn.textContent = first || t("acct.account", "Account");
+    const btn = $("#acctBtn"); if (btn) btn.title = ACCT_PROFILE_NAME || ACCT_EMAIL || t("acct.account", "Account");
+    fitRailName();
+    // The menu's account card: the picture (or an initial), the email, then the plan (painted by
+    // paintPlan). Signed out there is no card.
+    const card = $("#acctMenuCard"); if (card) card.hidden = !ACCT_EMAIL;
+    const em = $("#acctMenuEmail"); if (em) em.textContent = ACCT_EMAIL || "";
+    paintAvatars();
     const si = $("#menuSignin"), so = $("#menuSignout");
     if (si) si.hidden = !!ACCT_EMAIL;
     if (so) so.hidden = !ACCT_EMAIL;
   }
+  // The sidebar avatar and the menu card's avatar always match (2026-12-09): the photo if there
+  // is one, else the grey person icon. Never a letter.
+  var ACCT_HAS_PHOTO = false;
+  function paintAvatars() {
+    for (const ph of ["#acctPhoto", "#acctMenuPhoto"]) {
+      const img = $(ph); if (!img) continue;
+      const svg = img.parentElement.querySelector(".acct-ph");
+      img.hidden = !ACCT_HAS_PHOTO;
+      if (svg) svg.style.display = ACCT_HAS_PHOTO ? "none" : "";
+    }
+  }
+  // A first name wider than the rail fades at its right edge (a mask, no ellipsis).
+  function fitRailName() {
+    const box = $("#acctRailName"), inn = $("#acctRailNameIn"); if (!box || !inn) return;
+    if (RAIL_NAME_ANIM) return;                 // measured again when the scroll ends
+    box.classList.remove("is-long");
+    box.classList.toggle("is-long", box.clientWidth > 0 && inn.offsetWidth > box.clientWidth + 1);
+  }
+  // On hover or keyboard focus a long name scrolls once to its end (about 30px a second), holds
+  // for a second, then comes back. Reduced motion: it stays put; the tooltip has the full name.
+  var RAIL_NAME_ANIM = null;     // `var`: paintIdentity can run before this line
+  function scrollRailName() {
+    const box = $("#acctRailName"), inn = $("#acctRailNameIn");
+    if (!box || !inn || RAIL_NAME_ANIM || !box.classList.contains("is-long")) return;
+    if (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const d = inn.offsetWidth - box.clientWidth; if (d <= 0 || !inn.animate) return;
+    const go = (d / 30) * 1000, hold = 1000, back = 450, total = go + hold + back;
+    box.classList.add("is-moving");
+    RAIL_NAME_ANIM = inn.animate([
+      { transform: "translateX(0)", offset: 0, easing: "linear" },
+      { transform: `translateX(${-d}px)`, offset: go / total },
+      { transform: `translateX(${-d}px)`, offset: (go + hold) / total, easing: "ease-in-out" },
+      { transform: "translateX(0)", offset: 1 },
+    ], { duration: total });
+    RAIL_NAME_ANIM.onfinish = RAIL_NAME_ANIM.oncancel = () => { RAIL_NAME_ANIM = null; box.classList.remove("is-moving"); fitRailName(); };
+  }
+  $("#acctBtn")?.addEventListener("mouseenter", scrollRailName);
+  $("#acctBtn")?.addEventListener("focus", scrollRailName);
+  if (window.ResizeObserver && $("#acctRailName")) new ResizeObserver(() => fitRailName()).observe($("#acctRailName"));
+  document.fonts?.ready?.then(() => fitRailName());
   // The profile picture lives in the data folder and never leaves the machine. A missing photo
   // shows the silhouette placeholder; a cache-busting query makes a new upload show at once.
   function loadPhoto() {
     const img = $("#acctPhoto"); if (!img) return;
     const probe = new Image();
-    const mem = $("#memPhotoImg");      // the same picture beside "Change photo" on My profile
-    probe.onload = () => { img.src = probe.src; img.hidden = false; if (mem) { mem.src = probe.src; mem.hidden = false; } };
-    probe.onerror = () => { img.hidden = true; img.removeAttribute("src"); if (mem) { mem.hidden = true; mem.removeAttribute("src"); } };
+    // the same picture beside "Change photo" on My profile, and in the menu's account card
+    const more = [$("#memPhotoImg"), $("#acctMenuPhoto")].filter(Boolean);
+    probe.onload = () => { for (const el of [img, ...more]) { el.src = probe.src; } ACCT_HAS_PHOTO = true; paintAvatars();
+      const mem = $("#memPhotoImg"); if (mem) mem.hidden = false; };
+    probe.onerror = () => { for (const el of [img, ...more]) el.removeAttribute("src"); ACCT_HAS_PHOTO = false; paintAvatars();
+      const mem = $("#memPhotoImg"); if (mem) mem.hidden = true; };
     probe.src = "/api/profile/photo?v=" + Date.now();
   }
   // The photo is changed on My profile (it left the account menu, 2026-12-09).
@@ -13977,32 +14031,23 @@
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
     document.querySelectorAll("[data-pass-tag]").forEach(t => { t.hidden = onPass || !!window.__trialIvOpen; });
   }
-  // The plan in one short word under the sidebar avatar (2026-12-09): the rail is narrow, so the
-  // plan's short name ("Standard"), never the full "Standard plan".
-  const PLAN_SHORT = {
-    pass30: () => T("rail.jobHunt", "Job Hunt"), pass90: () => T("rail.season", "Season"),
-    student_monthly: () => T("rail.student", "Student"), student_quarterly: () => T("rail.student", "Student"),
-    standard_monthly: () => T("rail.standard", "Standard"), standard_quarterly: () => T("rail.standard", "Standard"),
-  };
   function paintPlan() {
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
-    // There is no free plan (2026-12-09): a running trial, "Trial ended", "Plan ended" (it had a
-    // plan), the plan's short name, or nothing before any trial.
+    // The plan line in the menu's account card. There is no free plan (2026-12-09): a running
+    // trial, "Trial ended", "Plan ended" (it had a plan), the plan's name, or nothing before any trial.
     const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
-    const name = onPass ? (PLAN_SHORT[s.plan] || PASS_NAMES[s.plan])()
-      : ms === "trial" ? T("rail.trial", "Free trial")
-      : ms === "plan_ended" ? T("rail.planEnded", "Plan ended")
-      : ms === "trial_ended" ? T("rail.trialEnded", "Trial ended")
+    const name = onPass ? PASS_NAMES[s.plan]()
+      : ms === "trial" ? T("trial.name", "Free trial")
+      : ms === "plan_ended" ? T("acct.planEnded", "Plan ended")
+      : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
       : "";
     const el = $("#acctPlan"); if (el) { el.textContent = name; el.hidden = !name; }
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
-    // The avatar's tooltip is the email alone (2026-12-09).
-    const btn = $("#acctBtn"); if (btn) btn.title = ACCT_EMAIL || T("acct.profileName", "Your profile");
-    // The menu's first item, alone in its group: "Upgrade plan" with a sparkle without an active
+    // The menu's first item, alone in its group: "Upgrade plan" with an up arrow without an active
     // paid plan, "Manage plan" with a card icon on one. Both open the plans and billing, where
     // the renewal date and Cancel live.
     const paid = onPass || s.access === "paid";
@@ -14044,10 +14089,13 @@
     if (el) { el.textContent = line; el.hidden = !line; }
     paintUpgrade(st);
   }
-  // "Upgrade" left of New Resume: a ghost button, never the accent, shown without a plan.
+  // One header button, never two (2026-12-09): "Upgrade" in New Resume's place without a paid
+  // plan, "+ New Resume" on one (and while the account is unknown, as before).
   function paintUpgrade(st) {
     const b = $("#homeUpgrade"); if (!b) return;
-    b.hidden = !(window.SJTrial && SJTrial.upgradeShown(st));
+    const up = !!(window.SJTrial && SJTrial.upgradeShown(st));
+    b.hidden = !up;
+    const n = $("#newCvBtn"); if (n) n.hidden = up;
   }
   $("#homeUpgrade")?.addEventListener("click", () => openUpgrade());
   // A trial that really ran out (time or resumes) gets ONE small dialog the first time the app

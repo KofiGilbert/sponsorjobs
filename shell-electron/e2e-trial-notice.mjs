@@ -216,7 +216,7 @@ const dialog = (win) => win.evaluate(() => {
            dy: r ? Math.round((r.top + r.height / 2) - innerHeight / 2) : null };
 });
 // The plan's way in (2026-12-09): "Upgrade" left of New Resume, "Upgrade plan" first in the
-// profile menu, and the plan in one word under the sidebar avatar (no pill, no box).
+// profile menu, and the plan line in the menu's account card (no pill, no box).
 const side = (win) => win.evaluate(() => {
   const up = document.querySelector("#homeUpgrade");
   const items = [...document.querySelectorAll("#acctMenu .acct-menu-item")].map((x) => x.innerText.trim());
@@ -259,7 +259,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   const seen = await win.evaluate((e) => localStorage.getItem("sj.trialNoticeSeen." + e), EMAIL);
   check("Not now closes it and remembers it for this account", !d.up && seen === "1", JSON.stringify({ up: d.up, seen }));
   let s = await side(win);
-  check("ended: Upgrade in the header, Upgrade plan first in the menu, Trial ended under the avatar",
+  check("ended: Upgrade in the header, Upgrade plan first in the menu, Trial ended in the menu card",
     s.up && s.first === "Upgrade plan" && s.word === "Trial ended" && !s.rail, JSON.stringify(s));
   const cards = await win.evaluate(() => document.querySelectorAll("#homeToday .today-card").length);
   check("ended: Home's 10 preview roles are intact", cards === 10, String(cards));
@@ -298,7 +298,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   d = await dialog(win);
   s = await side(win);
   check("paid_before: no dialog", !d.up, JSON.stringify(d));
-  check("paid_before: Upgrade, Upgrade plan first in the menu, Plan ended under the avatar",
+  check("paid_before: Upgrade, Upgrade plan first in the menu, Plan ended in the menu card",
     s.up && s.first === "Upgrade plan" && s.word === "Plan ended" && !s.rail, JSON.stringify(s));
   const st = await win.evaluate(() => fetch("/api/account/status").then((r) => r.json()));
   check("paid_before: the engine passes the reason through", st.trial && st.trial.ended_reason === "paid_before", JSON.stringify(st.trial));
@@ -321,7 +321,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await goHome(win);
   s = await side(win);
   d = await dialog(win);
-  check("active trial: Upgrade, Upgrade plan first, Free trial under the avatar, no dialog",
+  check("active trial: Upgrade, Upgrade plan first, Free trial in the menu card, no dialog",
     s.up && s.first === "Upgrade plan" && s.word === "Free trial" && !d.up, JSON.stringify(s));
   await theme("dark"); await sleep(300); await shot("6-active-trial-home-dark");
   await theme("light");

@@ -2620,11 +2620,6 @@
   "jobs.failH": "Impossible de charger les offres",
   "jobs.failP": "Vérifiez votre connexion et réessayez.",
   "jobs.tryAgain": "Réessayer",
-  "rail.trial": "Essai gratuit",
-  "rail.trialEnded": "Essai terminé",
-  "rail.planEnded": "Plan terminé",
-  "rail.standard": "Standard",
-  "rail.student": "Étudiant",
-  "rail.jobHunt": "Recherche",
-  "rail.season": "Saison"
+  "acct.account": "Compte",
+  "acct.planEnded": "Plan terminé"
 }

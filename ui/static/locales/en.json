@@ -2620,11 +2620,6 @@
   "jobs.failH": "Couldn't load jobs",
   "jobs.failP": "Check your connection and try again.",
   "jobs.tryAgain": "Try again",
-  "rail.trial": "Free trial",
-  "rail.trialEnded": "Trial ended",
-  "rail.planEnded": "Plan ended",
-  "rail.standard": "Standard",
-  "rail.student": "Student",
-  "rail.jobHunt": "Job Hunt",
-  "rail.season": "Season"
+  "acct.account": "Account",
+  "acct.planEnded": "Plan ended"
 }

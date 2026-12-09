@@ -1125,7 +1125,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   only once a passcode is set (`paintLockItem`). "Change photo" left the menu: it is a small
   ghost action with the picture on My profile (`#memPhoto`). "Help and support" is "Help" in the
   menu (the panel keeps its heading).
-- **2026-12-09 (PR #460, fourth pass: matched to Claude, ChatGPT and Gemini).** Kofi found the
+- **2026-12-09 (PR #460, fourth pass: matched to Claude, ChatGPT and Gemini; superseded by the fifth pass below).** Kofi found the
   menu head boring and wordy. The plan now sits as one short word UNDER the sidebar avatar, in
   the nav labels' exact type (11.5px, 500, `--muted`, one line): "Free trial", "Trial ended",
   "Plan ended", the plan's short name ("Standard"), nothing before any trial (`rail.*` keys, all
@@ -1133,3 +1133,15 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   muted; no name, no status, no "left" counts, no renewal line (renewal and Cancel live on the
   plans screen, reached by "Manage plan"). "Upgrade plan" and the header "Upgrade" carry a
   four-point sparkle in `--spark` (the editor's AI violet); "Manage plan" a plain card icon.
+- **2026-12-09 (PR #460, fifth pass, Kofi's calls).** Under the sidebar avatar: the person's
+  FIRST NAME in the nav labels' type ("Account" without one), one line, never wrapping. A long
+  name fades at its right edge (a mask, never an ellipsis) and, on hover or keyboard focus,
+  scrolls once to its end at about 30px a second, holds a second and comes back; under reduced
+  motion it stays put and the tooltip (full name, else email) carries it. The menu opens with a
+  Google-style account card: the avatar (36px), the email (13px, ink) over the plan (12px,
+  muted: "Free trial", "Trial ended", "Plan ended", "Standard plan"; none before any trial). The
+  two avatars always match: the photo, else the grey person icon. NEVER letter initials. NO
+  sparkle or star icons anywhere for Upgrade (they read as "AI"); "Upgrade plan" uses the
+  neutral up-arrow circle. The Home header shows ONE button: "Upgrade" (filled, plain word, in
+  New Resume's place) without a paid plan, "+ New Resume" on one. A new resume still starts
+  from Home's paste box and the Resumes page's templates.

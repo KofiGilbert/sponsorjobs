@@ -4,18 +4,18 @@
  *
  *   UF_PORT=57131 UF_BROKER=57132 UF_CDP=9251 SHOTS=1 SHOT_DIR=/tmp/shots node e2e-upgrade-fade-rail.mjs
  *
- *   1. an account that never could have a trial here (paid_before): "Upgrade" with a sparkle left
- *      of New Resume, the same height and top, a ghost (not the accent); "Plan ended" in one line
- *      under the avatar, in the nav labels' type
+ *   1. an account that never could have a trial here (paid_before): "Upgrade" (just the word) left
+ *      of New Resume, the same height and top, a ghost (not the accent)
  *   2. Home's roles fade at the bottom mid-scroll and stop fading at the end
  *   3. Jobs: the page and the list fade while there is more; at the very end nothing fades the
  *      last card; the list's fade sits above its sticky pager
- *   4. the profile menu: its top line is the email alone, small and muted (no name, no plan, no
- *      box); "Upgrade plan" with a sparkle first and alone ("Manage plan" with a card on a plan),
- *      then My profile, Settings, Language, Help, then Sign out (Lock app only with a passcode).
- *      The plan word sits under the avatar per state: "Free trial", "Trial ended", "Plan ended",
- *      "Standard"; never "No plan" or "Free plan"
- *   5. a running trial: Upgrade shows, "Free trial" under the avatar
+ *   4. under the avatar: the first name in the nav labels' type, one line ("Account" without a
+ *      name), updated the moment My profile saves it. A long name fades at its right edge and
+ *      scrolls once on hover or focus (not under reduced motion). The tooltip is the full name.
+ *   5. the menu's account card: the picture (the photo, else the person icon, as in the sidebar), the email (13px, ink), the plan (12px, muted) per
+ *      state ("Free trial", "Trial ended", "Plan ended", "Standard plan", none before any trial);
+ *      items: Upgrade plan (up arrow) or Manage plan (card), My profile, Settings, Language, Help,
+ *      Sign out (Lock app only with a passcode)
  *   6. the right rail has the left sidebar's background in light and dark
  *   7. at 76% zoom (2490x1556 CSS px) the header buttons still sit side by side
  *
@@ -71,7 +71,7 @@ const row = (i) => ({
 });
 const previewRows = Array.from({ length: 10 }, (_, i) => row(i));
 const allRows = Array.from({ length: 30 }, (_, i) => row(i));
-// mode: "paid_before", "ended" (time), "active" (a running trial) or "paid"; feedDown stays false here
+// mode: "paid_before", "ended" (time), "active" (a running trial), "paid" or "never" (no trial yet)
 const B = { mode: "ended", feedDown: false };
 const json = (res, status, obj) => { const b = Buffer.from(JSON.stringify(obj)); res.writeHead(status, { "content-type": "application/json", "content-length": b.length }); res.end(b); };
 const usage = () => {
@@ -83,6 +83,9 @@ const usage = () => {
   if (B.mode === "active") {
     return { plan: "free", tier: "free", access: "trial", preview_size: 10, packages_left: 3,
              trial: { state: "active", ends_at: now + 5 * 86400, resumes_left: 3, resumes_total: 3, ended_reason: null } };
+  }
+  if (B.mode === "never") {
+    return { plan: "free", tier: "free", access: "preview", preview_size: 10, packages_left: 0, trial: { state: "none" } };
   }
   const trial = B.mode === "paid_before"
     ? { state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" }
@@ -178,6 +181,8 @@ async function withApp(label, body) {
       app, win, view,
       shot: async (name, w = W, h = H) => {
         if (!SHOTS) return;
+        // a hover-scrolled name has settled before a still (the menu is opened by a click)
+        await win.waitForFunction(() => !document.querySelector("#acctRailNameIn")?.getAnimations().length, null, { timeout: 8000 }).catch(() => {});
         fs.mkdirSync(SHOT_DIR, { recursive: true });
         const out = path.join(SHOT_DIR, `${name}.png`);
         const png = await app.evaluate(async ({ BrowserWindow }, s) => {
@@ -233,29 +238,69 @@ const goto = async (win, dest) => {
   await win.waitForFunction((d) => document.querySelector(`#view-${d}`)?.classList.contains("is-active"), dest, { timeout: 10000 }).catch(() => {});
   await sleep(700);
 };
+// Save the name the way a person does: My profile, Name, Edit, Save. The sidebar must follow at once.
+const saveName = async (win, name) => {
+  await win.evaluate(() => document.querySelector("#menuProfile").click());
+  await win.waitForSelector("#view-profile.is-active #memAboutRows", { timeout: 15000 }); await sleep(800);
+  const has = await win.evaluate(() => !!document.querySelector('[data-id="contact:name"] [data-mem="edit"]'));
+  const row = has ? '[data-id="contact:name"]' : '[data-id="add-contact"]';
+  if (has) await win.evaluate(() => document.querySelector('[data-id="contact:name"] [data-mem="edit"]').click());
+  else await win.evaluate(() => document.querySelector("#memAboutAdd").click());   // the first name: "Add" a detail
+  await win.waitForSelector(`${row} [data-mem-in]`, { timeout: 5000 });
+  if (!has) await win.selectOption(`${row} [data-mem-field]`, "name");
+  await win.fill(`${row} [data-mem-in]`, name);
+  await win.evaluate((r) => document.querySelector(`${r} [data-mem="save"], ${r} [data-mem="add-save"]`).click(), row);
+  await win.waitForFunction((n) => document.querySelector("#acctBtn").title === n, name, { timeout: 8000 }).catch(() => {});
+  await goHome(win);
+};
+// The top-right header: ONE button, never two. "Upgrade" (filled, the plain word) in New Resume's
+// exact place without a paid plan; "+ New Resume" on one.
 const header = (win) => win.evaluate(() => {
   const u = document.querySelector("#homeUpgrade"), n = document.querySelector("#newCvBtn");
-  const a = u.getBoundingClientRect(), b = n.getBoundingClientRect();
-  const cs = getComputedStyle(u), ns = getComputedStyle(n);
-  return { up: !u.hidden && a.width > 0, text: u.innerText.trim(), dTop: Math.round(a.top - b.top), dH: Math.round(a.height - b.height),
-           gap: Math.round(b.left - a.right), oneLine: u.scrollWidth <= u.clientWidth + 1 && a.height < 44,
-           ghost: cs.backgroundColor !== ns.backgroundColor && u.classList.contains("btn-ghost"),
-           spark: (() => { const sv = u.querySelector("svg.ic-spark"); if (!sv) return null; const r = sv.getBoundingClientRect();
-             return { w: Math.round(r.width), before: r.right <= u.querySelector("span").getBoundingClientRect().left, color: getComputedStyle(sv).color,
-                      ink: getComputedStyle(u).color }; })(),
+  const acts = document.querySelector(".home-head-acts");
+  const shownEls = [...acts.querySelectorAll("button")].filter((b) => !b.hidden && b.getBoundingClientRect().width > 0);
+  const vis = shownEls[0];
+  // where New Resume sits (measured even while it is swapped out)
+  const wasHidden = n.hidden; n.hidden = false; u.hidden = true;
+  const nr = n.getBoundingClientRect(), ns = getComputedStyle(n), nBg = ns.backgroundColor;
+  n.hidden = wasHidden; u.hidden = vis !== u;
+  const r = vis ? vis.getBoundingClientRect() : null, vs = vis ? getComputedStyle(vis) : null;
+  return { count: shownEls.length, which: vis ? vis.id : "", text: vis ? vis.innerText.trim() : "",
+           up: !!vis && vis === u, icons: vis ? vis.querySelectorAll("svg").length : -1,
+           filled: !!vis && vs.backgroundColor === nBg && vis.classList.contains("btn-primary"),
+           sameSpot: !!r && Math.round(r.right) === Math.round(nr.right) && Math.round(r.top) === Math.round(nr.top) && Math.abs(r.height - nr.height) <= 1,
+           oneLine: !!vis && vis.scrollWidth <= vis.clientWidth + 1 && r.height < 44,
            avatarTip: document.querySelector("#acctBtn").title };
 });
-// The plan word under the avatar, measured against a nav label of the same rail.
+// Without a paid plan a new resume still starts from Home's paste box and the Resumes templates.
+const newResumeDoors = async (win) => {
+  const home = await win.evaluate(() => { const t = document.querySelector("#view-dashboard textarea"), b = [...document.querySelectorAll("#view-dashboard button")].find((x) => /Start tailoring/.test(x.innerText));
+    return !!t && t.getBoundingClientRect().width > 0 && !!b && b.getBoundingClientRect().width > 0; });
+  await goto(win, "cvs");
+  await win.waitForFunction(() => document.querySelectorAll("#cvsTplStrip > *").length > 0, null, { timeout: 15000 }).catch(() => {});
+  const cvs = await win.evaluate(() => ({ tpls: document.querySelectorAll("#cvsTplStrip > *").length,
+    more: document.querySelector("#cvsMoreTpl")?.getBoundingClientRect().width > 0 }));
+  // "More templates" opens the template picker, the same place New Resume opens
+  await win.evaluate(() => document.querySelector("#cvsMoreTpl").click()); await sleep(900);
+  const picker = await win.evaluate(() => { const v = document.querySelector(".view.is-active"); return v ? v.id : ""; });
+  await goHome(win);
+  return { home, ...cvs, picker };
+};
+// The first name under the avatar, measured against a nav label of the same rail.
 const label = (win) => win.evaluate(() => {
-  const l = document.querySelector("#acctPlan"), ava = document.querySelector("#acctAva");
+  const l = document.querySelector("#acctRailName"), inn = document.querySelector("#acctRailNameIn"), ava = document.querySelector("#acctAva");
   const nav = document.querySelector('.nav-item:not(.is-active) .nav-label');
-  const ls = getComputedStyle(l), ns = getComputedStyle(nav);
+  const ls = getComputedStyle(l), ns = getComputedStyle(nav), is = getComputedStyle(inn);
   const r = l.getBoundingClientRect(), a = ava.getBoundingClientRect(), side = document.querySelector(".sidebar").getBoundingClientRect();
-  return { text: l.hidden ? "" : l.innerText.trim(), shown: !l.hidden && r.width > 0,
-           under: r.top >= a.bottom, centred: Math.abs((r.left + r.right) / 2 - (a.left + a.right) / 2) <= 2,
-           oneLine: l.scrollWidth <= l.clientWidth + 1 && r.height <= parseFloat(ls.lineHeight) + 1,
-           inside: r.left >= side.left && r.right <= side.right,
+  const ir = inn.getBoundingClientRect();
+  const tx = is.transform === "none" ? 0 : new DOMMatrix(is.transform).m41;
+  return { text: inn.textContent.trim(), shown: r.width > 0,
+           under: r.top >= a.bottom, centred: Math.abs((ir.left + ir.right) / 2 - (a.left + a.right) / 2) <= 2,
+           oneLine: r.height <= parseFloat(ls.lineHeight) + 1, inside: r.left >= side.left && r.right <= side.right,
            same: ls.fontSize === ns.fontSize && ls.fontWeight === ns.fontWeight && ls.color === ns.color && ls.fontFamily === ns.fontFamily,
+           long: l.classList.contains("is-long"), moving: l.classList.contains("is-moving"),
+           mask: ls.webkitMaskImage || ls.maskImage, ellipsis: ls.textOverflow === "ellipsis",
+           tx: Math.round(tx), room: l.clientWidth, width: inn.offsetWidth, anims: inn.getAnimations().length,
            font: [ls.fontSize, ls.fontWeight, ls.color].join(" "), nav: [ns.fontSize, ns.fontWeight, ns.color].join(" "),
            tip: document.querySelector("#acctBtn").title };
 });
@@ -273,36 +318,52 @@ const menu = (win) => win.evaluate(() => {
   const m = document.querySelector("#acctMenu");
   const items = [...m.querySelectorAll(".acct-menu-item")].filter((x) => x.getClientRects().length).map((x) => x.innerText.trim());
   const seps = [...m.querySelectorAll(".acct-menu-sep")].filter((x) => x.getClientRects().length).length;
-  const em = document.querySelector("#acctMenuEmail"), es = getComputedStyle(em);
-  // what sits above the first item: only the email line
+  const card = document.querySelector("#acctMenuCard"), em = document.querySelector("#acctMenuEmail"), pl = document.querySelector("#acctPlan");
+  const ava = card.querySelector(".acct-menu-ava"), es = getComputedStyle(em), ps = getComputedStyle(pl);
+  const probe = (v) => { const d = document.createElement("span"); d.style.color = `var(${v})`; m.appendChild(d); const c = getComputedStyle(d).color; d.remove(); return c; };
+  // what sits above the first item: only the card
   const top = [];
-  for (const c of m.children) { if (c.classList.contains("acct-menu-item")) break; if (c.getClientRects().length) top.push(c.innerText.trim()); }
+  for (const c of m.children) { if (c.classList.contains("acct-menu-item")) break; if (c.getClientRects().length) top.push(c.id || c.className); }
   const up = document.querySelector("#menuUpgrade");
   const ic = [...up.querySelectorAll("svg")].filter((x) => x.getClientRects().length).map((x) => x.getAttribute("class"));
   return { open: !m.hidden, first: items[0], items, seps, top,
-           email: em.hidden ? "" : em.textContent.trim(), emailSize: es.fontSize, emailWeight: es.fontWeight,
-           emailMuted: es.color === getComputedStyle(document.querySelector(".nav-item:not(.is-active) .nav-label")).color,
+           email: em.textContent.trim(), emailFont: [es.fontSize, es.fontWeight].join(" "), emailInk: es.color === probe("--ink"),
+           plan: pl.hidden ? "" : pl.textContent.trim(), planFont: ps.fontSize, planMuted: ps.color === probe("--muted"),
+           ava: Math.round(ava.getBoundingClientRect().width), 
+           cardText: card.innerText.split("\n").map((x) => x.trim()).filter(Boolean),
            icon: ic, lock: !document.querySelector("#menuLock").hidden, photoItem: /photo/i.test(m.innerText),
-           planWords: /trial|ended|resumes left|Standard|Student/i.test(top.join(" ")),
            noPlan: /\b(No plan|Free plan)\b/i.test(document.body.innerText + m.textContent) };
 });
+// What each avatar shows (sidebar, menu card): "photo" or "icon" (never a letter). They must match.
+const avas = (win) => win.evaluate(() => ["#acctAva", ".acct-menu-ava"].map((sel) => {
+  const a = document.querySelector(sel), img = a.querySelector("img.acct-photo"), svg = a.querySelector(".acct-ph");
+  const shown = (el) => !!el && !el.hidden && getComputedStyle(el).display !== "none";
+  const letters = [...a.querySelectorAll("*")].some((el) => el.children.length === 0 && /\S/.test(el.textContent) && shown(el));
+  return [shown(img) && "photo", shown(svg) && "icon", letters && "letter"].filter(Boolean).join("+");
+}));
+const closeMenu = async (win) => { await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300); };
+// the card is the picture, the email over the plan line, nothing else
+const cardOk = (m, plan) => JSON.stringify(m.top) === JSON.stringify(["acctMenuCard"]) && m.email === EMAIL && m.emailFont === "13px 400" && m.emailInk
+  && m.plan === plan && (!plan || (m.planFont === "12px" && m.planMuted)) && m.ava === 36
+  && JSON.stringify(m.cardText) === JSON.stringify([EMAIL, plan].filter(Boolean));
 const both = async (theme, shot, name, w, h) => {
   for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`${name}-${t}`, w, h); }
 };
 
 B.mode = "paid_before";
-await withApp("ufr", async ({ win, shot, crop, theme, view, reload }) => {
+await withApp("ufr", async ({ app, win, shot, crop, theme, view, reload }) => {
   await goHome(win);
   await win.waitForFunction(() => document.querySelectorAll("#homeToday .today-card").length > 0, null, { timeout: 30000 }).catch(() => {});
   await sleep(800);
   // 1. the header
   let h = await header(win);
-  check("free: Upgrade left of New Resume, same top and height, a ghost", h.up && h.text === "Upgrade" && h.dTop === 0 && Math.abs(h.dH) <= 1
-    && h.gap >= 8 && h.gap <= 12 && h.oneLine && h.ghost, JSON.stringify(h));
-  check("Upgrade: a sparkle before the word, softly tinted", h.spark && h.spark.w === 14 && h.spark.before && h.spark.color !== h.spark.ink, JSON.stringify(h.spark));
+  check("plan ended: ONE button, Upgrade, filled, the plain word, in New Resume's place", h.count === 1 && h.up && h.text === "Upgrade"
+    && h.icons === 0 && h.filled && h.sameSpot && h.oneLine, JSON.stringify(h));
+  let av = await avas(win);
+  check("no name, no photo: the person icon in both avatars", JSON.stringify(av) === JSON.stringify(["icon", "icon"]), JSON.stringify(av));
   let lb = await label(win);
-  check("had a plan: Plan ended under the avatar, one line, the nav labels' type; the tooltip is the email",
-    lb.shown && lb.text === "Plan ended" && lb.under && lb.centred && lb.oneLine && lb.inside && lb.same && lb.tip === EMAIL, JSON.stringify(lb));
+  check("no name yet: Account under the avatar, one line, the nav labels' type; the tooltip is the email",
+    lb.shown && lb.text === "Account" && !lb.long && lb.under && lb.centred && lb.oneLine && lb.inside && lb.same && lb.tip === EMAIL, JSON.stringify(lb));
   // 6. the rail
   for (const t of ["light", "dark"]) {
     await theme(t); await sleep(250);
@@ -318,47 +379,85 @@ await withApp("ufr", async ({ win, shot, crop, theme, view, reload }) => {
   f = await fadeOf(win, ".home-roles-scroll");
   check("Home at the end: no bottom fade", !f.more && f.atEnd, JSON.stringify(f));
   await scrollTo(win, ".home-roles-scroll", 0);
-  // 4. the menu: the email alone on top, small and muted
+  // 5. the menu's card: the email, then "Plan ended"
   await win.click("#acctBtn"); await sleep(500);
   let m = await menu(win);
-  check("menu top line: only the email, small, muted, not bold", JSON.stringify(m.top) === JSON.stringify([EMAIL]) && m.email === EMAIL
-    && parseFloat(m.emailSize) <= 12 && Number(m.emailWeight) < 600 && m.emailMuted, JSON.stringify(m));
-  await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
-  // with a name saved, the top line is still the email alone
-  const saved = await win.evaluate(() => fetch("/api/profile/identity", { method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ name: "Ama Mensah", email: "free.account@example.com" }) }).then((r) => r.status));
-  await reload(); await goHome(win);
-  await win.click("#acctBtn"); await sleep(500);
-  m = await menu(win);
-  check("with a name: the top line is still the email alone", saved === 200 && JSON.stringify(m.top) === JSON.stringify([EMAIL]), JSON.stringify({ saved, top: m.top }));
+  check("had a plan: the card is the picture, the email (13px ink) and Plan ended (12px muted)", cardOk(m, "Plan ended"), JSON.stringify(m));
   check("free: six items in three groups, Upgrade plan first and alone, no photo, no Lock app without a passcode",
     m.open && JSON.stringify(m.items) === JSON.stringify(["Upgrade plan", "My profile", "Settings", "Language", "Help", "Sign out"]) && m.seps === 2 && !m.lock && !m.photoItem, JSON.stringify(m));
-  check("had a plan: Upgrade plan with a sparkle, no plan words in the menu",
-    JSON.stringify(m.icon) === JSON.stringify(["ic-spark"]) && !m.planWords && !m.noPlan, JSON.stringify(m));
-  await both(theme, shot, "4-avatar-menu");
+  check("Upgrade plan has the neutral up arrow; never No plan or Free plan", JSON.stringify(m.icon) === JSON.stringify(["ic-up"]) && !m.noPlan, JSON.stringify(m.icon));
   await theme("light"); await sleep(300); await shot("4c-menu-plan-ended-light");
-  await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
+  await closeMenu(win);
+
+  // 4. the first name: saved on My profile, it shows at once (no reload)
+  const rest = await win.evaluate(() => { const r = document.querySelector(".sidebar-foot").getBoundingClientRect();
+    return { x: 0, y: Math.max(0, Math.round(r.top - 120)), w: 240, h: Math.round(window.innerHeight - Math.max(0, r.top - 120)) }; });
+  await saveName(win, "Kofi Mensah");
+  await win.mouse.move(900, 500); await sleep(400);
+  lb = await label(win);
+  check("short name: Kofi under the avatar, centred, no fade; the tooltip is the full name",
+    lb.text === "Kofi" && !lb.long && lb.centred && lb.oneLine && lb.same && /none/.test(lb.mask) && lb.tip === "Kofi Mensah", JSON.stringify(lb));
+  av = await avas(win);
+  check("a name, no photo: still the person icon in both avatars, no letter", JSON.stringify(av) === JSON.stringify(["icon", "icon"]), JSON.stringify(av));
+  await theme("light"); await sleep(300); await crop("9a-sidebar-short-name-light", rest);
+  await saveName(win, "Bartholomew-Alexander Mensah");
+  await win.mouse.move(900, 500); await sleep(400);
+  lb = await label(win);
+  check("long name: one line, its right edge fades (a mask, no ellipsis), nothing moves at rest",
+    lb.text === "Bartholomew-Alexander" && lb.long && lb.oneLine && lb.inside && /gradient/.test(lb.mask) && !lb.ellipsis && lb.tx === 0 && lb.anims === 0
+    && lb.tip === "Bartholomew-Alexander Mensah", JSON.stringify(lb));
+  await crop("9b-sidebar-long-name-rest-light", rest);
+  // hover: it scrolls slowly to the end, holds, then comes back
+  const d = lb.width - lb.room;
+  await win.hover("#acctBtn"); await sleep(1200);
+  lb = await label(win);
+  check("long name on hover: it scrolls (about 30px a second), both edges fade while it moves",
+    lb.moving && lb.tx < -20 && lb.tx > -d && /gradient/.test(lb.mask), JSON.stringify({ d, lb }));
+  await crop("9c-sidebar-long-name-midscroll-light", rest);
+  await sleep(Math.round((d / 30) * 1000) - 1200 + 500);
+  lb = await label(win);
+  check("long name: it reaches the end and holds", Math.abs(lb.tx + d) <= 1, JSON.stringify({ d, tx: lb.tx }));
+  await sleep(1000 + 450 + 600);
+  lb = await label(win);
+  check("long name: back at the start, scrolled once only", lb.tx === 0 && !lb.moving && lb.anims === 0 && lb.long, JSON.stringify(lb));
+  await win.mouse.move(900, 500); await sleep(300);
+  // keyboard focus scrolls it too
+  await win.evaluate(() => document.activeElement?.blur()); await sleep(200);
+  await win.focus("#acctBtn"); await sleep(800);
+  lb = await label(win);
+  check("long name on keyboard focus: it scrolls", lb.moving && lb.tx < 0, JSON.stringify(lb));
+  await win.evaluate(() => { document.querySelector("#acctRailNameIn").getAnimations().forEach((a) => a.cancel()); document.activeElement?.blur(); });
+  // reduced motion: it never moves; the tooltip has the full name
+  await win.emulateMedia({ reducedMotion: "reduce" });
+  await win.hover("#acctBtn"); await sleep(1500);
+  lb = await label(win);
+  check("reduced motion: no scroll on hover, the tooltip carries the full name",
+    lb.tx === 0 && lb.anims === 0 && !lb.moving && lb.tip === "Bartholomew-Alexander Mensah", JSON.stringify(lb));
+  await win.emulateMedia({ reducedMotion: "no-preference" });
+  await win.mouse.move(900, 500); await sleep(300);
+  await theme("dark"); await sleep(300); await crop("9b-sidebar-long-name-rest-dark", rest);
+  await theme("light"); await sleep(200);
+
   // 7. 76% zoom
   await view(W76, H76); await sleep(900);
   h = await header(win);
-  check("76%: Upgrade and New Resume side by side, one line, aligned", h.up && h.dTop === 0 && Math.abs(h.dH) <= 1 && h.gap >= 8 && h.oneLine, JSON.stringify(h));
+  check("76%: still one button, Upgrade in New Resume's place, one line", h.count === 1 && h.up && h.sameSpot && h.oneLine, JSON.stringify(h));
   lb = await label(win);
-  check("76%: the plan word still one line under the avatar", lb.shown && lb.oneLine && lb.under && lb.inside, JSON.stringify(lb));
-  // every language's plan words fit the rail on one line (measured in the label's own font)
+  check("76%: the long name still one line under the avatar, fading at the right", lb.shown && lb.oneLine && lb.under && lb.inside && lb.long
+    && /gradient/.test(lb.mask), JSON.stringify(lb));
+  // "Account" fits the rail on one line in every language (measured in the label's own font)
   const fits = await win.evaluate(async () => {
-    const l = document.querySelector("#acctPlan"), cs = getComputedStyle(l);
-    const room = document.querySelector("#acctBtn").clientWidth - 4;
+    const l = document.querySelector("#acctRailName"), cs = getComputedStyle(l), room = l.clientWidth;
     const ctx = document.createElement("canvas").getContext("2d");
     ctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
-    const keys = ["rail.trial", "rail.trialEnded", "rail.planEnded", "rail.standard", "rail.student", "rail.jobHunt", "rail.season"];
-    let widest = { w: 0 }; const over = [];
+    const out = {};
     for (const lang of ["en", "de", "es", "fr", "pt"]) {
       const d = await fetch(`/static/locales/${lang}.json`).then((r) => r.json());
-      for (const k of keys) { const w = Math.ceil(ctx.measureText(d[k]).width); if (w > widest.w) widest = { w, lang, word: d[k] }; if (w > room) over.push(`${lang}:${d[k]}`); }
+      out[lang] = Math.ceil(ctx.measureText(d["acct.account"]).width);
     }
-    return { room, widest, over };
+    return { room, out, over: Object.entries(out).filter(([, w]) => w > room) };
   });
-  check("76%: every language's plan word fits the rail", fits.over.length === 0, JSON.stringify(fits));
+  check("76%: Account fits the rail in every language", fits.over.length === 0, JSON.stringify(fits));
   await win.mouse.move(900, 500); await sleep(300);
   const foot = await win.evaluate(() => { const r = document.querySelector(".sidebar-foot").getBoundingClientRect();
     return { x: 0, y: Math.max(0, Math.round(r.top - 140)), w: 300, h: Math.round(window.innerHeight - Math.max(0, r.top - 140)) }; });
@@ -387,15 +486,18 @@ await withApp("ufr", async ({ win, shot, crop, theme, view, reload }) => {
   await win.waitForFunction(() => document.querySelectorAll("#homeToday .today-card").length > 0, null, { timeout: 30000 }).catch(() => {});
   await sleep(800);
   h = await header(win);
-  check("trial: Upgrade shows during a running trial", h.up && h.text === "Upgrade" && h.dTop === 0, JSON.stringify(h));
+  check("trial: ONE button, Upgrade, filled, in New Resume's place", h.count === 1 && h.up && h.filled && h.sameSpot && h.icons === 0, JSON.stringify(h));
+  await both(theme, shot, "11-home-trial-header");
+  const doors = await newResumeDoors(win);
+  check("trial: a new resume still starts from Home's paste box and the Resumes templates",
+    doors.home && doors.tpls > 0 && doors.more && /template|tpl/i.test(doors.picker), JSON.stringify(doors));
   lb = await label(win);
-  check("trial: Free trial under the avatar, one line", lb.text === "Free trial" && lb.oneLine && lb.same, JSON.stringify(lb));
+  check("trial: the first name stays under the avatar (no plan word)", lb.text === "Bartholomew-Alexander" && lb.oneLine && lb.same, JSON.stringify(lb));
   await scrollTo(win, ".home-roles-scroll", 260); await sleep(400);
   await both(theme, shot, "5-home-trial");
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  check("trial: Upgrade plan first, the menu top is the email alone", m.first === "Upgrade plan" && JSON.stringify(m.top) === JSON.stringify([EMAIL])
-    && !m.planWords, JSON.stringify(m));
+  check("trial: Upgrade plan first; the card says Free trial", m.first === "Upgrade plan" && cardOk(m, "Free trial"), JSON.stringify(m));
   await both(theme, shot, "5b-avatar-menu-trial");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
   await goto(win, "jobs");
@@ -418,23 +520,32 @@ await withApp("ufr", async ({ win, shot, crop, theme, view, reload }) => {
   await goHome(win);
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  lb = await label(win);
-  check("trial over: Trial ended under the avatar; Upgrade plan first, the email alone on top",
-    lb.text === "Trial ended" && lb.oneLine && m.first === "Upgrade plan" && JSON.stringify(m.top) === JSON.stringify([EMAIL]) && !m.noPlan, JSON.stringify({ lb, m }));
+  check("trial over: Upgrade plan first; the card says Trial ended", m.first === "Upgrade plan" && cardOk(m, "Trial ended") && !m.noPlan, JSON.stringify(m));
   await theme("light"); await sleep(300); await shot("4b-menu-trial-ended-light");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
+  h = await header(win);
+  check("trial over: ONE button, Upgrade, filled, in New Resume's place", h.count === 1 && h.up && h.filled && h.sameSpot, JSON.stringify(h));
+  await both(theme, shot, "11-home-trial-ended-header");
+  // the plan is bought: back from checkout, the button switches to New Resume without a reload
+  B.mode = "paid";
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.send("app:returned"));
+  await win.waitForFunction(() => document.querySelector("#homeUpgrade").hidden && !document.querySelector("#newCvBtn").hidden, null, { timeout: 15000 }).catch(() => {});
+  h = await header(win);
+  check("bought a plan: the one button switches to + New Resume (no reload)", h.count === 1 && h.which === "newCvBtn" && /New Resume/.test(h.text), JSON.stringify(h));
 
   // a plan: no Upgrade, "Your plan" back after My profile
   B.mode = "paid";
   await reload();
   await goHome(win);
   h = await header(win);
+  check("paid: ONE button, + New Resume, exactly as on main", h.count === 1 && h.which === "newCvBtn" && h.text === "New Resume" && h.icons === 1 && h.filled,
+    JSON.stringify(h));
+  await both(theme, shot, "11-home-paid-header");
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  lb = await label(win);
-  check("plan: no Upgrade; Standard under the avatar; Manage plan with a card first; the email alone on top",
-    !h.up && lb.text === "Standard" && lb.oneLine && m.first === "Manage plan" && JSON.stringify(m.icon) === JSON.stringify(["ic-manage"])
-    && m.items.length === 6 && m.seps === 2 && JSON.stringify(m.top) === JSON.stringify([EMAIL]), JSON.stringify({ up: h.up, lb, m }));
+  check("plan: no Upgrade; Manage plan with a card icon first; the card says Standard plan",
+    !h.up && m.first === "Manage plan" && JSON.stringify(m.icon) === JSON.stringify(["ic-manage"])
+    && m.items.length === 6 && m.seps === 2 && cardOk(m, "Standard plan"), JSON.stringify({ up: h.up, m }));
   await theme("light"); await sleep(300); await shot("4d-menu-paid-plan-light");
   await theme("dark"); await sleep(300); await shot("4d-menu-paid-plan-dark");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
@@ -447,6 +558,33 @@ await withApp("ufr", async ({ win, shot, crop, theme, view, reload }) => {
     return { up: !!b && r.width > 0, text: b?.innerText.trim(), input: !!document.querySelector("#view-profile #acctPhotoFile") }; });
   check("My profile: a Change photo action with the picture", ph.up && ph.text === "Change photo" && ph.input, JSON.stringify(ph));
   await shot("7-my-profile-photo-light");
+
+  // never had a trial: the card is the email alone, no plan line
+  B.mode = "never";
+  await reload();
+  await win.evaluate(() => document.querySelector("#planPromptLater")?.click());
+  await goHome(win);
+  await win.evaluate(() => document.querySelector("#acctBtn").click()); await sleep(500);
+  m = await menu(win);
+  check("never a trial: the card is the email alone, no plan line", cardOk(m, "") && m.first === "Upgrade plan", JSON.stringify(m));
+  await closeMenu(win);
+  h = await header(win);
+  check("never a trial: ONE button, Upgrade", h.count === 1 && h.up && h.filled && h.sameSpot, JSON.stringify(h));
+  // a photo: it shows in both avatars (uploaded the way My profile does)
+  await win.evaluate(async () => {
+    const c = document.createElement("canvas"); c.width = c.height = 96; const x = c.getContext("2d");
+    const g = x.createLinearGradient(0, 0, 96, 96); g.addColorStop(0, "#7aa6c2"); g.addColorStop(1, "#c29a7a"); x.fillStyle = g; x.fillRect(0, 0, 96, 96);
+    const b = await new Promise((r) => c.toBlob(r, "image/png"));
+    const dt = new DataTransfer(); dt.items.add(new File([b], "me.png", { type: "image/png" }));
+    const inp = document.querySelector("#acctPhotoFile"); inp.files = dt.files; inp.dispatchEvent(new Event("change"));
+  });
+  await win.waitForFunction(() => !document.querySelector("#acctPhoto").hidden, null, { timeout: 8000 }).catch(() => {});
+  await sleep(500);
+  av = await avas(win);
+  check("a photo: the photo in both avatars", JSON.stringify(av) === JSON.stringify(["photo", "photo"]), JSON.stringify(av));
+  await win.evaluate(() => document.querySelector("#acctBtn").click()); await sleep(500);
+  await theme("light"); await sleep(300); await shot("10-menu-photo-light");
+  await closeMenu(win);
 });
 
 try { fake.close(); } catch {}
