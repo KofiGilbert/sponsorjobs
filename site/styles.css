@@ -624,7 +624,8 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .page-head-wide .lede { max-width: 80ch; text-wrap: pretty; }
 .page-head.left h1 { font-size: clamp(36px, 4.6vw, 56px); }
 
-.plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1180px) { .plans { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
 .plan.pick { border: 2px solid var(--accent); padding: 31px; }
 .plan .name { font-size: 20px; }
@@ -636,6 +637,7 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .plan .buy-now { margin-top: 12px; text-align: center; color: var(--text-2); font-size: 14px; }
 .plan span.buy-now { visibility: hidden; }
 .packs { margin-top: 16px; text-align: center; color: var(--text-2); font-size: 15px; }
+.student-line { margin-top: 16px; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 16px; padding: 16px 24px; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); font-size: 15px; text-align: center; }
 
 table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-size: 16px; }
 .compare caption { text-align: left; font-size: 24px; font-weight: 600; letter-spacing: -0.015em; padding-bottom: 16px; }
