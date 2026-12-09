@@ -129,23 +129,25 @@ def test_csp_allows_the_live_hosts():
 
 
 def test_prices_agree_with_the_broker():
-    """The plan and pack prices on the site are the ones the broker labels for what is SOLD:
-    the two monthly plans and the packs in SOLD_PACKS (owner decision 2026-11-25). A price the
-    broker still knows but no longer sells is not on the site."""
+    """The prices on the site are the ones the broker labels for what is SOLD (owner decision
+    2026-12-09): Standard $49 (Student $29 as the line under the cards), Pro $119, and pay as you go
+    credit: a tailored resume, a live interview and the smallest credit amount. The retired
+    extra-interview packs and every-3-months plans are not on the site."""
     metering = (ROOT / "worker" / "src" / "metering.ts").read_text(encoding="utf-8")
     pricing = _visible(SITE / "pricing.html")
     plans = dict(re.findall(r'^  (\w+): \{ name: "\w+".*?priceLabel: "(\$\d+)"', metering, re.M | re.S))
     packs = dict(re.findall(r'(pack_\d): "(\$\d+)"', re.search(r"PACK_PRICE_LABEL[^;]+;", metering).group(0)))
     sold_packs = re.findall(r'"(pack_\d)"', re.search(r"SOLD_PACKS[^;]+;", metering).group(0))
-    assert plans["student_monthly"] == "$29" and plans["standard_monthly"] == "$49"
-    # Credit replaced the extra-interview packs on 2026-12-09: none is sold. The pricing page's packs
-    # line ($12, $33) and the new Pro plan ($119) and credit amounts wait for the site's own update,
-    # so neither the pack labels nor Pro's label are checked here until then.
+    cents = lambda name: int(re.search(name + r" = (\d+);", metering).group(1))
+    dollars = lambda c: f"${c // 100}" if c % 100 == 0 else f"${c / 100:.2f}"
+    credit = [int(c) for c in re.findall(r"credit_\d+: (\d+)", re.search(r"export const CREDIT_PACKS[^;]+;", metering).group(0))]
+    assert plans["student_monthly"] == "$29" and plans["standard_monthly"] == "$49" and plans["pro_monthly"] == "$119"
     assert sold_packs == []
-    sold = {plans["student_monthly"], plans["standard_monthly"]}
+    sold = {plans["student_monthly"], plans["standard_monthly"], plans["pro_monthly"],
+            dollars(cents("CREDIT_RESUME_CENTS")), dollars(cents("CREDIT_INTERVIEW_CENTS")), dollars(min(credit))}
     for label in sold:
-        assert label in pricing, f"price {label} missing from pricing.html"
-    not_sold = {plans["student_quarterly"], packs["pack_5"], "$9", "$24"} - sold
+        assert re.search(re.escape(label) + r"(?![\d.])", pricing), f"price {label} missing from pricing.html"
+    not_sold = {plans["student_quarterly"], packs["pack_3"], packs["pack_5"], "$9", "$24"} - sold
     for label in not_sold:
         assert not re.search(re.escape(label) + r"(?!\d)", pricing), f"{label} is not sold but is on pricing.html"
 
