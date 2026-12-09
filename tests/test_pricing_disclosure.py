@@ -59,9 +59,11 @@ def test_the_button_follows_the_box_and_only_a_ticked_box_buys():
 
 
 def test_the_account_area_shows_the_renewal_date_and_a_cancel():
-    assert 'id="acctMenuPlanRenew"' in INDEX and 'id="acctMenuCancel"' in INDEX
-    assert 'id="upgCancel"' in INDEX and 'id="upgResume"' in INDEX
-    assert EN["acct.renewsOn"] == "Renews on {date}, cancel anytime"
+    # Since 2026-12-09 the renewal date and Cancel live on the plans screen ("Manage plan" in the
+    # account menu opens it); the menu itself is the email and the items, nothing more.
+    assert 'id="upgMineText"' in INDEX and 'id="upgCancel"' in INDEX and 'id="upgResume"' in INDEX
+    assert "Renews on {date}, cancel anytime" in EN["upg.renewsLine"]
+    assert 'T("acct.managePlan", "Manage plan")' in APP_JS
     assert "/api/billing/cancel" in APP_JS and "/api/billing/resume" in APP_JS
 
 

@@ -7677,11 +7677,10 @@
     const generic = t("acct.profileName", "Your profile");
     const nameEl = $("#acctName");
     if (nameEl) { nameEl.textContent = ACCT_EMAIL || ACCT_PROFILE_NAME || generic; nameEl.title = ACCT_EMAIL || ""; }
-    // The menu head (2026-12-09): the name in bold if we know it, else the email in bold; the email
-    // muted under a name (never twice). No "Signed in" label.
-    const mn = $("#acctMenuName"); if (mn) mn.textContent = ACCT_PROFILE_NAME || ACCT_EMAIL || generic;
-    const sub = $("#acctMenuSub");
-    if (sub) { const under = ACCT_PROFILE_NAME && ACCT_EMAIL ? ACCT_EMAIL : ""; sub.textContent = under; sub.hidden = !under; }
+    // The menu's top line is the email alone, small and muted (2026-12-09, like Claude's menu):
+    // no name, no plan, no box. Signed out there is no top line.
+    const em = $("#acctMenuEmail");
+    if (em) { em.textContent = ACCT_EMAIL || ""; em.hidden = !ACCT_EMAIL; }
     const si = $("#menuSignin"), so = $("#menuSignout");
     if (si) si.hidden = !!ACCT_EMAIL;
     if (so) so.hidden = !ACCT_EMAIL;
@@ -13444,7 +13443,6 @@
   }
   $("#upgCancel")?.addEventListener("click", (e) => cancelRenewal(e.currentTarget));
   $("#upgResume")?.addEventListener("click", (e) => resumeRenewal(e.currentTarget));
-  $("#acctMenuCancel")?.addEventListener("click", (e) => { e.stopPropagation(); closeAcctMenu(); cancelRenewal(); });
   $("#upgCard")?.addEventListener("click", async (e) => {
     const b = e.currentTarget; b.disabled = true;
     try {
@@ -13979,67 +13977,36 @@
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
     document.querySelectorAll("[data-pass-tag]").forEach(t => { t.hidden = onPass || !!window.__trialIvOpen; });
   }
+  // The plan in one short word under the sidebar avatar (2026-12-09): the rail is narrow, so the
+  // plan's short name ("Standard"), never the full "Standard plan".
+  const PLAN_SHORT = {
+    pass30: () => T("rail.jobHunt", "Job Hunt"), pass90: () => T("rail.season", "Season"),
+    student_monthly: () => T("rail.student", "Student"), student_quarterly: () => T("rail.student", "Student"),
+    standard_monthly: () => T("rail.standard", "Standard"), standard_quarterly: () => T("rail.standard", "Standard"),
+  };
   function paintPlan() {
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
-    const sub = onPass && s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
     // There is no free plan (2026-12-09): a running trial, "Trial ended", "Plan ended" (it had a
-    // plan), the plan's name, or nothing. Never a no-plan or free-plan label.
+    // plan), the plan's short name, or nothing before any trial.
     const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
-    const name = onPass ? PASS_NAMES[s.plan]()
-      : ms === "trial" ? T("trial.name", "Free trial")
-      : ms === "plan_ended" ? T("side.planEnded", "Plan ended")
-      : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
+    const name = onPass ? (PLAN_SHORT[s.plan] || PASS_NAMES[s.plan])()
+      : ms === "trial" ? T("rail.trial", "Free trial")
+      : ms === "plan_ended" ? T("rail.planEnded", "Plan ended")
+      : ms === "trial_ended" ? T("rail.trialEnded", "Trial ended")
       : "";
-    const until = onPass ? fmtDate(s.pass_until) : "";
-    const el = $("#acctPlan"); if (el) el.textContent = name;
+    const el = $("#acctPlan"); if (el) { el.textContent = name; el.hidden = !name; }
     const dot = $("#acctPassDot"); if (dot) dot.hidden = !onPass;
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
-    // The avatar's tooltip names the person, never the plan (2026-12-09): the plan is in the menu.
+    // The avatar's tooltip is the email alone (2026-12-09).
     const btn = $("#acctBtn"); if (btn) btn.title = ACCT_EMAIL || T("acct.profileName", "Your profile");
-    const box = $("#acctMenuPlan");
-    if (box) {
-      box.hidden = !name;
-      box.classList.toggle("is-pass", onPass);
-      // A plan that renews names itself; a retired pass says when it ends.
-      $("#acctMenuPlanName").textContent = !onPass ? name
-        : sub ? name : T("acct.planUntil", "{plan} until {date}").replace("{plan}", name).replace("{date}", until);
-      // Unknown (no account yet, or the account service can't be reached) says nothing rather
-      // than "0 left", which read as used up on a brand-new install (QA 2026-10-14).
-      const left = $("#acctMenuPlanLeft");
-      // A running trial says where it stands in one muted line: "2 resumes left", "Ends tomorrow".
-      const lang = (window.I18N && I18N.getLang && I18N.getLang()) || undefined;
-      const trialNow = !onPass && window.SJTrial ? SJTrial.sideStatus(s, Date.now(), T, lang) : null;
-      const inTrial = !!trialNow && s.access === "trial";
-      // a trial or plan that is over says only that (no "0 left")
-      const known = onPass || inTrial;
-      left.hidden = !known;
-      left.textContent = !known ? ""
-        : inTrial ? trialNow.link
-        : onPass
-        ? T("acct.planLeft", "{i} live interviews and {p} tailored packages left").replace("{i}", String(s.interviews_left ?? 0)).replace("{p}", String(s.packages_left ?? 0))
-        : T("acct.freeLeft", "{p} tailored packages left this month").replace("{p}", String(s.packages_left));
-      // (2026-11-26) the apply agent's finishes after Autofill, this month
-      if (known && !inTrial && s.finishes_limit != null && s.finishes_left != null) {
-        left.textContent += ". " + T("acct.finishLeft", "Agent finishes: {f} of {m} left").replace("{f}", String(s.finishes_left)).replace("{m}", String(s.finishes_limit));
-      }
-      // "Renews on <date>, cancel anytime" with a one-click Cancel, or "Ends on <date>".
-      const renew = $("#acctMenuPlanRenew");
-      if (renew) {
-        renew.hidden = !sub;
-        if (sub) {
-          $("#acctMenuPlanRenewText").textContent = sub.renews
-            ? T("acct.renewsOn", "Renews on {date}, cancel anytime").replace("{date}", fmtDate(sub.renews_at))
-            : T("acct.endsOn", "Ends on {date}, won't renew").replace("{date}", fmtDate(sub.ends_at));
-          const c = $("#acctMenuCancel"); if (c) c.hidden = !sub.renews;
-        }
-      }
-    }
-    // The menu's first item, alone in its group (2026-12-09): "Upgrade plan" (the header's word)
-    // without an active paid plan, "Manage plan" on one. Both open the plans and billing.
+    // The menu's first item, alone in its group: "Upgrade plan" with a sparkle without an active
+    // paid plan, "Manage plan" with a card icon on one. Both open the plans and billing, where
+    // the renewal date and Cancel live.
     const paid = onPass || s.access === "paid";
+    const up = $("#menuUpgrade"); if (up) up.classList.toggle("is-manage", paid);
     const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
   }
   async function loadAccount() {

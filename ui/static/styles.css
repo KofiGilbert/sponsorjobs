@@ -51,6 +51,7 @@
   /* semantic state — muted on purpose, so it signals without shouting */
   --good: #55a888;
   --good-soft: #14231d;
+  --spark: #a596ff;           /* the Upgrade sparkle only: the editor's AI violet, never a fill */
   --flag: #c09a5b;
   --flag-soft: #241f14;
 
@@ -124,6 +125,7 @@
 
   --good: #2f7d5d;
   --good-soft: #e6f2ec;
+  --spark: #6a55d8;
   --flag: #8a6320;
   --flag-soft: #f6efe1;
 
@@ -208,8 +210,11 @@ button { font-family: inherit; cursor: pointer; }
 .app.is-rail .nav-label { display: block; font-size: 11.5px; font-weight: 500; line-height: 1.15; text-align: center; white-space: normal; overflow: visible; }
 .app.is-rail .nav-item.is-active { background: var(--surface); box-shadow: var(--shadow-sm); }
 .app.is-rail .sidebar-foot { margin: auto -8px 0; padding: 8px 8px 2px; }
-.app.is-rail .acct { justify-content: center; padding: 6px 0; }
+.app.is-rail .acct { flex-direction: column; justify-content: center; gap: 6px; padding: 6px 2px; }
 .app.is-rail .acct-ava { width: 40px; height: 40px; }
+/* The plan in a word under the avatar (2026-12-09): the same type as the nav labels above it. */
+.app.is-rail .acct-plan { display: block; max-width: 100%; font-size: 11.5px; font-weight: 500; line-height: 1.15;
+  color: var(--muted); text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 /* ---------------------------------------------------------------- sidebar */
 .sidebar {
@@ -1488,10 +1493,8 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   font-size: 12.5px; font-weight: 600; color: var(--ink); flex: 0 1 auto;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.acct-plan {
-  font-size: 12.5px; color: var(--faint); flex: none; white-space: nowrap;
-}
-.acct-plan::before { content: "·"; margin-right: 5px; color: var(--faint); }
+.acct-plan { font-size: 12px; color: var(--muted); flex: none; white-space: nowrap; }
+.acct-plan[hidden] { display: none !important; }
 .acct-chev { width: 12px; height: 12px; flex: none; color: var(--faint); }
 
 /* --- the small menu the identity opens --- */
@@ -1500,9 +1503,12 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--r); box-shadow: var(--shadow-md);
 }
+/* The Language submenu's title. */
 .acct-menu-head { padding: 8px 10px 9px; border-bottom: 1px solid var(--border); margin-bottom: 5px; }
 .acct-menu-name { font-size: 12.5px; font-weight: 600; color: var(--ink); }
-.acct-menu-sub { font-size: 11px; color: var(--faint); margin-top: 2px; }
+/* The account menu's top line is the email alone, small and muted (2026-12-09, like Claude's). */
+.acct-menu-email { padding: 6px 10px 5px; font-size: 12px; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
 .acct-menu-item {
   display: flex; align-items: center; gap: 9px; width: 100%;
   padding: 8px 10px; border: 0; border-radius: var(--r-sm);
@@ -1510,6 +1516,10 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   text-decoration: none; cursor: pointer;
 }
 .acct-menu-item svg { width: 14px; height: 14px; flex: none; color: var(--faint); }
+/* "Upgrade plan" carries a sparkle; "Manage plan" a plain card icon. */
+#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-spark { display: none; }
+#menuUpgrade.is-manage .ic-manage { display: block; }
+#menuUpgrade .ic-spark { color: var(--spark); }
 .acct-menu-item:hover, .acct-menu-item.is-open { background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--ink); }
 .acct-menu-sep { height: 1px; background: var(--border); margin: 5px 0; }
 
@@ -2462,6 +2472,8 @@ body.panel-open .app {
    Upgrade (the profile menu's first item still offers the plans). */
 .home-head-acts { display: flex; align-items: stretch; gap: 10px; flex: none; }
 .head-upgrade { color: var(--ink-2); }
+/* The sparkle (2026-12-09): a soft tint so the ghost button isn't plain grey; nothing loud. */
+.head-upgrade .ic-spark { width: 14px; height: 14px; flex: none; color: var(--spark); }
 @container homehead (max-width: 340px) { .head-upgrade { display: none; } }
 .home-center {
   max-width: 780px; margin: 9vh auto 0; padding: 0 24px;
@@ -3146,10 +3158,6 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-mine { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
 .upg-mine-p { font-size: 12.5px; line-height: 1.45; color: var(--ink); }
 .upg-mine-acts { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.acct-menu-plan-renew { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px;
-  font-size: 11.5px; color: var(--muted); }
-.acct-menu-plan-act { border: 0; background: transparent; padding: 0; font: inherit; font-size: 11.5px; font-weight: 600;
-  color: var(--ink-2); text-decoration: underline; cursor: pointer; }
 
 /* ============ AI provider picker (Claude / OpenAI) ============ */
 .ai-provider { display: flex; gap: 6px; margin: 0 0 14px; }
@@ -3888,10 +3896,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .acct-ava { position: relative; }
 .acct-pass-dot { position: absolute; right: -2px; bottom: -2px; z-index: 2; width: 14px; height: 14px; border-radius: 50%;
   background: #12b76a; border: 2px solid var(--sidebar, var(--bg)); }
-/* The plan's status line in the menu head (2026-12-09): plain lines, no grey box, in every state. */
-.acct-menu-plan { margin-top: 8px; }
-.acct-menu-plan-name { font-size: 12.5px; font-weight: 650; color: var(--ink); }
-.acct-menu-plan-left { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .upg-plan.is-current-plan { box-shadow: 0 0 0 2px #12b76a inset; }
 .upg-plan.is-current-plan .upg-plan-hd::after { content: "Current plan"; display: inline-block; margin-top: 8px; font-size: 11px; font-weight: 700;
   color: #067647; background: #ecfdf3; border: 1px solid #abefc6; border-radius: 999px; padding: 1px 8px; }

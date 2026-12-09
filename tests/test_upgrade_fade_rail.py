@@ -4,8 +4,10 @@
     Resume" at the top right of Home, shown for any account without a plan (the preview, a trial
     that ended, an account that never could have one, and a running trial), never on a plan. It
     opens the plans. The narrow rail carries no plan status and the avatar no plan tooltip.
-  * The profile menu: "Upgrade plan" is its FIRST item without a plan ("Manage plan" on one); a running trial's status
-    ("2 resumes left") is the muted line under "Free trial" in its head.
+  * The plan in one word under the sidebar avatar, styled like the rail's nav labels: "Free
+    trial", "Trial ended", "Plan ended", the plan's short name, or nothing before any trial.
+  * The profile menu: its top line is the email alone, small and muted. "Upgrade plan" (with a
+    sparkle) is its FIRST item without a plan, "Manage plan" (a card icon) on one.
   * A bottom fade instead of an empty strip: Home's roles and Jobs' page and list fade their last
     40px into the bottom edge while there is more to scroll (a mask-image gradient), and stop at
     the end.
@@ -53,15 +55,18 @@ def test_upgrade_sits_left_of_new_resume_as_a_quiet_ghost_button():
     head = INDEX.split('<header class="page-head home-head">', 1)[1].split("</header>", 1)[0]
     acts = head.split('<div class="home-head-acts">', 1)[1]
     assert acts.index('id="homeUpgrade"') < acts.index('id="newCvBtn"')
-    up = re.search(r'<button[^>]*id="homeUpgrade"[^>]*>([^<]*)</button>', acts)
-    assert up and up.group(1) == "Upgrade"
-    assert "btn-ghost" in up.group(0) and "btn-primary" not in up.group(0)
-    assert " hidden" in up.group(0)                       # app.js shows it
+    up = re.search(r'<button[^>]*id="homeUpgrade"[^>]*>(.*?)</button>', acts)
+    assert up and up.group(1).endswith('<span data-i18n="home.upgrade">Upgrade</span>')
+    assert up.group(1).startswith('<svg class="ic-spark"')    # the sparkle before the word
+    tag = up.group(0).split(">", 1)[0]
+    assert "btn-ghost" in tag and "btn-primary" not in tag and "data-i18n" not in tag
+    assert " hidden" in tag                                # app.js shows it
     # New Resume stays the page's one primary
     assert head.count("btn-primary") == 1
     # same height as New Resume, and a head too narrow for both drops Upgrade
     assert "align-items: stretch" in _rule(".home-head-acts")
     assert "--accent" not in _rule(".head-upgrade")
+    assert "color: var(--spark)" in _rule(".head-upgrade .ic-spark")
     assert "@container homehead (max-width: 340px) { .head-upgrade { display: none; } }" in CSS
     assert "container: homehead / inline-size" in _rule(".home-head")
 
@@ -92,12 +97,12 @@ def test_upgrade_label_is_in_every_locale_without_dashes():
         assert len(d["home.upgrade"]) <= 16, f.name     # a short label beside New Resume
 
 
-# --------------------------------------------------------------------------- no plan in the rail
+# --------------------------------------------------------------------------- the plan under the avatar
 def test_no_plan_pill_in_the_sidebar_and_no_plan_tooltip_on_the_avatar():
     side = INDEX.split('<aside class="sidebar"', 1)[1].split("</aside>", 1)[0]
     assert "sidePlan" not in side and "side-plan" not in side and "Choose a plan" not in side
     assert "sidePlan" not in APP_JS and ".side-plan" not in CSS
-    plan = _fn("paintPlan", 5200)
+    plan = _fn("paintPlan", 2600)
     title = re.search(r'const btn = \$\("#acctBtn"\); if \(btn\) btn\.title = ([^;]*);', plan).group(1)
     assert title == 'ACCT_EMAIL || T("acct.profileName", "Your profile")'
 
@@ -121,20 +126,71 @@ def test_the_account_menu_is_three_groups_with_the_plan_first():
     # Lock app: hidden until a passcode is set, in the last group with Sign out
     lock = re.search(r'<button class="acct-menu-item" id="menuLock"[^>]*>', menu).group(0)
     assert " hidden" in lock and 'data-i18n="acct.lockApp">Lock app<' in menu
-    plan = _fn("paintPlan", 5200)
+    plan = _fn("paintPlan", 2600)
     assert 'const paid = onPass || s.access === "paid";' in plan
     assert 'paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan")' in plan
     assert "insertBefore" not in plan
     assert '$("#menuUpgrade")?.addEventListener("click", openUpgrade);' in APP_JS
 
 
-def test_the_menu_head_names_the_person_then_the_plan():
+def test_the_plan_is_one_word_under_the_avatar_like_the_nav_labels():
+    btn = INDEX.split('id="acctBtn"', 1)[1].split("</button>", 1)[0]
+    meta = btn.split('<span class="acct-meta">', 1)[1].split("</span>\n          </span>", 1)[0]
+    assert 'id="acctName"' in meta and 'id="acctPlan"' not in meta
+    assert btn.index('id="acctAva"') < btn.index('id="acctPlan"')      # under the avatar
+    assert re.search(r'<span class="acct-plan" id="acctPlan" hidden></span>', btn)
+    rail = _rule(".app.is-rail .acct-plan")
+    nav = _rule(".app.is-rail .nav-label")
+    for prop in ("font-size: 11.5px", "font-weight: 500", "line-height: 1.15"):
+        assert prop in rail and prop in nav, prop
+    assert "color: var(--muted)" in rail and "white-space: nowrap" in rail and "text-overflow: ellipsis" in rail
+    assert "flex-direction: column" in _rule(".app.is-rail .acct")
+    plan = _fn("paintPlan", 2600)
+    assert 'el.textContent = name; el.hidden = !name;' in plan
+    for k, v in (("rail.trial", "Free trial"), ("rail.planEnded", "Plan ended"), ("rail.trialEnded", "Trial ended")):
+        assert f'T("{k}", "{v}")' in plan
+    assert "(PLAN_SHORT[s.plan] || PASS_NAMES[s.plan])()" in plan
+    short = APP_JS.split("const PLAN_SHORT = {", 1)[1].split("};", 1)[0]
+    for plan_id in ("pass30", "pass90", "student_monthly", "student_quarterly", "standard_monthly", "standard_quarterly"):
+        assert plan_id + ":" in short, plan_id
+
+
+def test_the_rail_words_are_short_in_every_locale():
+    keys = ("rail.trial", "rail.trialEnded", "rail.planEnded", "rail.standard", "rail.student", "rail.jobHunt", "rail.season")
+    for f in sorted(LOCALES.glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        for k in keys:
+            assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (f.name, k)
+            assert len(d[k]) <= 14, (f.name, k, d[k])              # one line in the ~90px rail
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert [en[k] for k in keys] == ["Free trial", "Trial ended", "Plan ended", "Standard", "Student", "Job Hunt", "Season"]
+
+
+def test_the_menu_top_line_is_the_email_alone():
+    menu = _menu()
+    assert menu.lstrip().split("\n", 1)[1].lstrip().startswith('<div class="acct-menu-email" id="acctMenuEmail" hidden></div>')
+    for gone in ("acctMenuName", "acctMenuSub", "acctMenuPlan", "acctMenuCancel", "acct-menu-head"):
+        assert gone not in menu and gone not in APP_JS, gone
     ident = _fn("paintIdentity", 1400)
-    assert 'mn.textContent = ACCT_PROFILE_NAME || ACCT_EMAIL || generic;' in ident
-    assert 'const under = ACCT_PROFILE_NAME && ACCT_EMAIL ? ACCT_EMAIL : "";' in ident
-    assert "signedInAs" not in APP_JS
-    assert '<div class="acct-menu-name" id="acctMenuName">' in _menu()     # no i18n overwrite
-    assert "color: var(--faint)" in _rule(".acct-menu-sub")
+    assert 'em.textContent = ACCT_EMAIL || ""; em.hidden = !ACCT_EMAIL;' in ident
+    rule = _rule(".acct-menu-email")
+    assert "font-size: 12px" in rule and "color: var(--muted)" in rule and "text-overflow: ellipsis" in rule
+    assert "border" not in rule and "background" not in rule and "font-weight" not in rule
+    assert ".acct-menu-plan" not in CSS
+
+
+def test_upgrade_plan_has_a_sparkle_and_manage_plan_a_card():
+    item = _menu().split('id="menuUpgrade"', 1)[1].split("</button>", 1)[0]
+    assert '<svg class="ic-spark"' in item and '<svg class="ic-manage"' in item
+    assert item.index("ic-spark") < item.index("ic-manage") < item.index('id="menuUpgradeLbl"')
+    assert '#menuUpgrade .ic-manage, #menuUpgrade.is-manage .ic-spark { display: none; }' in CSS
+    assert '#menuUpgrade.is-manage .ic-manage { display: block; }' in CSS
+    assert 'up.classList.toggle("is-manage", paid);' in _fn("paintPlan", 2600)
+    # the same sparkle on the header button; one soft violet per theme, never a fill
+    head = INDEX.split('id="homeUpgrade"', 1)[1].split("</button>", 1)[0]
+    spark = re.search(r'<svg class="ic-spark".*?</svg>', item).group(0)
+    assert spark in head and 'fill="none"' in spark
+    assert len(re.findall(r"--spark: #[0-9a-f]{6};", CSS)) == 2
 
 
 def test_lock_app_shows_only_when_a_passcode_is_set():
@@ -158,19 +214,12 @@ def test_menu_words_are_in_every_locale_and_old_keys_are_gone():
         d = json.loads(f.read_text(encoding="utf-8"))
         for k in ("acct.upgradePlan", "acct.managePlan", "acct.helpItem", "acct.lockApp", "mem.changePhoto"):
             assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (f.name, k)
-        for k in ("acct.signedInAs", "acct.passes", "acct.yourPass"):
+        for k in ("acct.signedInAs", "acct.passes", "acct.yourPass", "acct.planUntil", "acct.freeLeft",
+                  "acct.finishLeft", "acct.renewsOn", "acct.endsOn", "acct.cancel", "side.planEnded"):
             assert k not in d, (f.name, k)
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     assert (en["acct.upgradePlan"], en["acct.managePlan"], en["acct.helpItem"], en["acct.lockApp"]) == \
         ("Upgrade plan", "Manage plan", "Help", "Lock app")
-
-
-def test_a_running_trial_shows_its_status_as_a_muted_line_in_the_menu():
-    plan = _fn("paintPlan", 5200)
-    assert "SJTrial.sideStatus(s, Date.now(), T, lang)" in plan
-    assert 'const inTrial = !!trialNow && s.access === "trial";' in plan
-    assert ": inTrial ? trialNow.link" in plan
-    assert "color: var(--muted)" in _rule(".acct-menu-plan-left")
 
 
 # --------------------------------------------------------------------------- the bottom fade
@@ -256,22 +305,12 @@ def test_the_menu_status_per_state():
         assert _node(f"S.menuStatus({st})") is None, st
 
 
-def test_the_menu_head_has_no_grey_box_and_never_says_no_plan_or_free_plan():
-    plan = _fn("paintPlan", 5200)
-    assert '"side.planEnded", "Plan ended"' in plan and '"side.trialEnded", "Trial ended"' in plan
-    assert '"trial.name", "Free trial"' in plan
-    assert "box.hidden = !name;" in plan
-    assert "const known = onPass || inTrial;" in plan          # nothing like "0 left" when over
-    rule = _rule(".acct-menu-plan")
-    assert "background" not in rule and "padding" not in rule and "border" not in rule
-    assert ".acct-menu-plan.is-pass {" not in CSS
+def test_never_says_no_plan_or_free_plan():
     for text in (APP_JS, INDEX, (ROOT / "ui" / "static" / "trial_core.js").read_text(encoding="utf-8")):
         assert '"No plan"' not in text and "Free plan" not in text
     assert "trial.noPlan" not in APP_JS and "upg.freeName" not in APP_JS
     for f in sorted(LOCALES.glob("*.json")):
         d = json.loads(f.read_text(encoding="utf-8"))
-        assert d.get("side.planEnded") and d.get("side.trialEnded"), f.name
         assert "trial.noPlan" not in d and "upg.freeName" not in d, f.name
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
-    assert en["side.planEnded"] == "Plan ended"
     assert not any(v in ("No plan", "Free plan") for v in en.values() if isinstance(v, str))

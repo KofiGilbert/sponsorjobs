@@ -1118,10 +1118,18 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the first item whenever there is no active paid plan. Never "No plan" or "Free plan" anywhere in
   the UI (`SJTrial.menuStatus`; the old `trial.noPlan` / `upg.freeName` keys are gone).
 - **2026-12-09, the account menu redesign (owner-approved, after ChatGPT, Claude, Slack, Apple HIG and
-  Baymard).** Head: the profile name in bold (else the email in bold), the email muted under a
+  Baymard).** Head (superseded by the fourth pass below): the profile name in bold (else the email in bold), the email muted under a
   name (never twice), no "Signed in" label, then the plan status line. Then three groups, six
   items: [Upgrade plan, or Manage plan on an active paid plan, same first place, both open the
   plans] / [My profile, Settings, Language >, Help] / [Sign out]. "Lock app" joins the last group
   only once a passcode is set (`paintLockItem`). "Change photo" left the menu: it is a small
   ghost action with the picture on My profile (`#memPhoto`). "Help and support" is "Help" in the
   menu (the panel keeps its heading).
+- **2026-12-09 (PR #460, fourth pass: matched to Claude, ChatGPT and Gemini).** Kofi found the
+  menu head boring and wordy. The plan now sits as one short word UNDER the sidebar avatar, in
+  the nav labels' exact type (11.5px, 500, `--muted`, one line): "Free trial", "Trial ended",
+  "Plan ended", the plan's short name ("Standard"), nothing before any trial (`rail.*` keys, all
+  fit the rail in every language at 76%). The menu's top line is the email ALONE, small and
+  muted; no name, no status, no "left" counts, no renewal line (renewal and Cancel live on the
+  plans screen, reached by "Manage plan"). "Upgrade plan" and the header "Upgrade" carry a
+  four-point sparkle in `--spark` (the editor's AI violet); "Manage plan" a plain card icon.

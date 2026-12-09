@@ -215,14 +215,14 @@ const dialog = (win) => win.evaluate(() => {
            dx: r ? Math.round((r.left + r.width / 2) - innerWidth / 2) : null,
            dy: r ? Math.round((r.top + r.height / 2) - innerHeight / 2) : null };
 });
-// The plan's way in (2026-12-09, second pass): "Upgrade" left of New Resume, and the profile menu
-// (first item, and a running trial's line in its head). Nothing in the sidebar.
+// The plan's way in (2026-12-09): "Upgrade" left of New Resume, "Upgrade plan" first in the
+// profile menu, and the plan in one word under the sidebar avatar (no pill, no box).
 const side = (win) => win.evaluate(() => {
   const up = document.querySelector("#homeUpgrade");
   const items = [...document.querySelectorAll("#acctMenu .acct-menu-item")].map((x) => x.innerText.trim());
-  const left = document.querySelector("#acctMenuPlanLeft");
-  return { up: !!up && !up.hidden, first: items[0] || "", top: document.querySelector("#acctMenuPlanName")?.textContent.trim(),
-           go: left && !left.hidden ? left.textContent.trim() : "", rail: !!document.querySelector(".sidebar #sidePlan, .sidebar .side-plan") };
+  const lbl = document.querySelector("#acctPlan");
+  return { up: !!up && !up.hidden, first: items[0] || "", word: lbl && !lbl.hidden ? lbl.textContent.trim() : "",
+           rail: !!document.querySelector(".sidebar #sidePlan, .sidebar .side-plan") };
 });
 // A fresh data folder opens on Jobs; the owner's case is Home. A script click reaches the nav even
 // under the dialog's scrim (the dialog itself is not touched).
@@ -259,8 +259,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   const seen = await win.evaluate((e) => localStorage.getItem("sj.trialNoticeSeen." + e), EMAIL);
   check("Not now closes it and remembers it for this account", !d.up && seen === "1", JSON.stringify({ up: d.up, seen }));
   let s = await side(win);
-  check("ended: Upgrade in the header, Upgrade plan first in the menu, nothing in the sidebar",
-    s.up && s.first === "Upgrade plan" && !s.rail, JSON.stringify(s));
+  check("ended: Upgrade in the header, Upgrade plan first in the menu, Trial ended under the avatar",
+    s.up && s.first === "Upgrade plan" && s.word === "Trial ended" && !s.rail, JSON.stringify(s));
   const cards = await win.evaluate(() => document.querySelectorAll("#homeToday .today-card").length);
   check("ended: Home's 10 preview roles are intact", cards === 10, String(cards));
   await theme("dark"); await sleep(300); await shot("2-ended-after-not-now-dark");
@@ -298,7 +298,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   d = await dialog(win);
   s = await side(win);
   check("paid_before: no dialog", !d.up, JSON.stringify(d));
-  check("paid_before: Upgrade, and Upgrade plan first in the menu", s.up && s.first === "Upgrade plan" && !s.rail, JSON.stringify(s));
+  check("paid_before: Upgrade, Upgrade plan first in the menu, Plan ended under the avatar",
+    s.up && s.first === "Upgrade plan" && s.word === "Plan ended" && !s.rail, JSON.stringify(s));
   const st = await win.evaluate(() => fetch("/api/account/status").then((r) => r.json()));
   check("paid_before: the engine passes the reason through", st.trial && st.trial.ended_reason === "paid_before", JSON.stringify(st.trial));
   const words = await win.evaluate(() => document.body.innerText);
@@ -320,8 +321,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await goHome(win);
   s = await side(win);
   d = await dialog(win);
-  check("active trial: Upgrade, and Free trial / 3 resumes left in the menu, no dialog",
-    s.up && s.first === "Upgrade plan" && s.top === "Free trial" && s.go === "3 resumes left" && !d.up, JSON.stringify(s));
+  check("active trial: Upgrade, Upgrade plan first, Free trial under the avatar, no dialog",
+    s.up && s.first === "Upgrade plan" && s.word === "Free trial" && !d.up, JSON.stringify(s));
   await theme("dark"); await sleep(300); await shot("6-active-trial-home-dark");
   await theme("light");
 });
