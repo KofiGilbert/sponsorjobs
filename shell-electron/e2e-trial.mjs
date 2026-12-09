@@ -220,7 +220,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await win.evaluate(() => {
     const real = window.fetch;
     window.fetch = (u, o) => (String(u).startsWith("/api/agent/ask") && !window.__chatUsedOnce)
-      ? (window.__chatUsedOnce = true, Promise.resolve(new Response(JSON.stringify({ error: "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.", reason: "trial_chat_used" }),
+      ? (window.__chatUsedOnce = true, Promise.resolve(new Response(JSON.stringify({ error: "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.", reason: "trial_chat_used" }),
           { status: 402, headers: { "Content-Type": "application/json" } })))
       : real(u, o);
   });

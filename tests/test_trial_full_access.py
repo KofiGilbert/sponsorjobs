@@ -321,7 +321,7 @@ def test_maud_says_chat_is_used_up_in_one_line_with_see_plans():
     ww = APP_JS.split("async function withWorking(fn, label) {", 1)[1][:900]
     assert 'if (e.reason === "trial_chat_used") chatUsedBubble();' in ww
     fn = APP_JS.split("function chatUsedBubble() {", 1)[1][:900]
-    assert 'T("trial.chatUsed", "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.")' in fn
+    assert 'T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")' in fn
     assert 'T("outage.upgrade.btn", "See plans")' in fn and 'window.__trialGo("plans")' in fn
     # never the full-screen outage: there is no OUTAGE entry for it, and showOutage stops there
     assert "trial_chat_used:" not in APP_JS.split("const OUTAGE = {", 1)[1].split("};", 1)[0]

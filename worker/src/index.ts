@@ -381,7 +381,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
         if (claimed) prevClaim = { at, retries };
       }
       if (!claimed) {
-        return json({ error: "Your free trial's live interview is used. A plan keeps you going.",
+        return json({ error: "Your free trial's live interview is used. Choose a plan to keep going.",
                       reason: "trial_interview_used", ...who, remaining: 0 }, 402);
       }
       trial = true;

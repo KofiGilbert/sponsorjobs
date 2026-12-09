@@ -89,11 +89,22 @@ AI_LIMIT_TEXT = "You've used the AI included in your plan for now. It refills wh
 # The free trial (2026-12-08): no monthly free plan, one trial of 3 tailored resumes or 7 days,
 # started by confirming an email. The broker refuses AI with 402 and one of these reasons.
 TRIAL_START_TEXT = "Confirm your email to start your free trial: 3 tailored resumes or 7 days."
-TRIAL_ENDED_TEXT = "Your free trial has ended. A plan keeps you going."
+TRIAL_ENDED_TEXT = "Your free trial has ended. Choose a plan to keep going."
+# A plan that was cancelled ("paid_before", 2026-12-09): the same words as its dialog, never the
+# trial's. The broker's refusal still says reason "trial_ended"; its text (or the account's
+# ended_reason) tells the two apart.
+RENEW_TEXT = "Your subscription was cancelled. Renew to keep using SponsorJobs."
+_CANCELLED_LINES = ("Your subscription was cancelled", "Your plan has ended")
+
+
+def is_cancelled_refusal(text: str = "", ended_reason: str = "") -> bool:
+    """Does a "trial_ended" refusal belong to a plan that was cancelled? The broker's own words
+    (before and after 2026-12-09) or the account's ended_reason say so."""
+    return ended_reason == "paid_before" or str(text or "").strip().startswith(_CANCELLED_LINES)
 PAID_ONLY_TEXT = "This comes with a plan."
 # The trial keeps the AI its 3 resumes need: once its share for Maud's chat is spent the broker
 # refuses her chat with 402 "trial_chat_used". Maud says so in one line; the resumes still work.
-TRIAL_CHAT_USED_TEXT = "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going."
+TRIAL_CHAT_USED_TEXT = "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting."
 # Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
 PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used")
 
@@ -304,7 +315,8 @@ class BrokerLLM(AnthropicLLM):
         if exc.code in (402, 403) and why == "trial_not_started":
             return TRIAL_START_TEXT, "trial_not_started", None
         if exc.code in (402, 403) and why == "trial_ended":
-            return TRIAL_ENDED_TEXT, "trial_ended", None
+            cancelled = is_cancelled_refusal(detail, str(body.get("ended_reason") or ""))
+            return (RENEW_TEXT if cancelled else TRIAL_ENDED_TEXT), "trial_ended", None
         if exc.code in (402, 403) and why == "paid_only":
             return PAID_ONLY_TEXT, "paid_only", None
         if exc.code == 402 and why == "trial_chat_used":

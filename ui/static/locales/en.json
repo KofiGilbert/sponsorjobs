@@ -2590,7 +2590,7 @@
   "trial.endsOn": "ends {date}",
   "trial.on": "Free trial",
   "trial.line": "Free trial: {rest}",
-  "trial.chatUsed": "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.",
+  "trial.chatUsed": "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.",
   "r2.trialLine": "Free trial: one 5-minute interview",
   "r2.trialUsed": "You've used your trial interview. Full interviews come with a plan.",
   "r2.tileTrialUsed": "Trial interview used",

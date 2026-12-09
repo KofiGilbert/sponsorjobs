@@ -400,7 +400,7 @@ describe("/llm/package", () => {
     }
     const r = await call("/llm/package", { token, method: "POST" });
     expect(r.status).toBe(402);
-    expect(r.data).toMatchObject({ error: "Your free trial has ended. A plan keeps you going.",
+    expect(r.data).toMatchObject({ error: "Your free trial has ended. Choose a plan to keep going.",
                                    reason: "trial_ended", tier: "free", access: "preview", packages_left: 0 });
     expect(r.data.trial).toMatchObject({ state: "ended", ended_reason: "resumes", resumes_left: 0 });
     await givePass(id);

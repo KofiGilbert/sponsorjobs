@@ -206,7 +206,7 @@ describe("the free trial's one live interview (5 minutes)", () => {
     const again = await call("/avatar/session/start", { token, body: {}, env: TAVUS });
     expect(again.status).toBe(402);
     expect(again.data).toMatchObject({ reason: "trial_interview_used", tier: "free", access: "trial",
-                                       error: "Your free trial's live interview is used. A plan keeps you going." });
+                                       error: "Your free trial's live interview is used. Choose a plan to keep going." });
     expect(again.data.error).not.toMatch(/[\u2013\u2014]/);
     expect(sent).toHaveLength(1);                                    // Tavus was not called again
     const row = await env.DB.prepare("SELECT pass_seconds, credit_seconds FROM users WHERE user = ?").bind(id).first();

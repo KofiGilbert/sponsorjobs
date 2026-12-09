@@ -2590,7 +2590,7 @@
   "trial.endsOn": "se termine le {date}",
   "trial.on": "Essai gratuit",
   "trial.line": "Essai gratuit : {rest}",
-  "trial.chatUsed": "Le chat est épuisé pour cet essai. Vos CV fonctionnent toujours, et une formule garde le chat actif.",
+  "trial.chatUsed": "Le chat est épuisé pour cet essai, et vos CV fonctionnent toujours. Choisissez une formule pour continuer à discuter.",
   "r2.trialLine": "Essai gratuit : un entretien de 5 minutes",
   "r2.trialUsed": "Vous avez utilisé votre entretien d'essai. Les entretiens complets font partie d'une formule.",
   "r2.tileTrialUsed": "Entretien d'essai utilisé",

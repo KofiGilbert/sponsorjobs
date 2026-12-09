@@ -4761,7 +4761,7 @@
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
   // The button sits inside the message, so Maud's small chat shows it too.
   function chatUsedBubble() {
-    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.")));
+    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
     const b = el("button", "btn btn-ghost btn-sm chat-plans");

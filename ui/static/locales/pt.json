@@ -2590,7 +2590,7 @@
   "trial.endsOn": "termina em {date}",
   "trial.on": "Teste grátis",
   "trial.line": "Teste grátis: {rest}",
-  "trial.chatUsed": "O chat acabou neste teste. Seus currículos continuam funcionando, e um plano mantém o chat.",
+  "trial.chatUsed": "O chat acabou neste teste, e seus currículos continuam funcionando. Escolha um plano para continuar conversando.",
   "r2.trialLine": "Teste grátis: uma entrevista de 5 minutos",
   "r2.trialUsed": "Você já usou sua entrevista de teste. As entrevistas completas vêm com um plano.",
   "r2.tileTrialUsed": "Entrevista de teste usada",

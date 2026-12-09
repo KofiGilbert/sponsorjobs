@@ -174,3 +174,75 @@ def test_no_stars_or_sparkles_in_the_app():
     std = INDEX.split('<section class="upg-plan is-pro" data-tier="standard">', 1)[1].split("</svg>", 1)[0]
     assert "<rect" in std                                           # the briefcase
     assert "M12 3l1.9 4.8" not in INDEX                              # the old sparkle path
+
+
+# --------------------------------------------------------------------------- refusals say renew
+@pytest.fixture
+def engine(tmp_path, monkeypatch):
+    import importlib
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+    monkeypatch.setenv("RESUME_AGENT_DISABLE_STT", "1")
+    import ui.app as A
+    importlib.reload(A)
+    monkeypatch.setattr(A, "_broker_get", lambda path: (0, None))
+    monkeypatch.setattr(A, "_broker_post", lambda path, body: (0, None))
+    return A
+
+
+def _http(code, body):
+    import io
+    import urllib.error
+    return urllib.error.HTTPError("u", code, "x", {}, io.BytesIO(json.dumps(body).encode()))
+
+
+def test_the_broker_client_says_renew_for_a_cancelled_plan():
+    import llm.broker_client as bc
+    assert bc.RENEW_TEXT == "Your subscription was cancelled. Renew to keep using SponsorJobs."
+    assert bc.TRIAL_ENDED_TEXT == "Your free trial has ended. Choose a plan to keep going."
+    for body in ({"error": "Your plan has ended. A plan keeps you going.", "reason": "trial_ended"},       # old broker
+                 {"error": "Your subscription was cancelled. Renew to keep going.", "reason": "trial_ended"},
+                 {"error": "x", "reason": "trial_ended", "ended_reason": "paid_before"}):
+        assert bc.BrokerLLM._error(_http(402, body))[:2] == (bc.RENEW_TEXT, "trial_ended"), body
+    for body in ({"error": "Your free trial has ended. Choose a plan to keep going.", "reason": "trial_ended"},
+                 {"error": "This email already had a free trial. Choose a plan to keep going.", "reason": "trial_ended"}):
+        assert bc.BrokerLLM._error(_http(402, body))[:2] == (bc.TRIAL_ENDED_TEXT, "trial_ended"), body
+
+
+def test_the_engine_says_renew_for_a_cancelled_plan(engine, monkeypatch):
+    A = engine
+    from llm.broker_client import BrokerLLM, BrokerUnavailable, RENEW_TEXT, TRIAL_ENDED_TEXT
+    # the package count: the broker's refusal text decides, else the account's last known access
+    monkeypatch.setattr(A, "_broker_post", lambda p, b: (402, {"reason": "trial_ended",
+                                                               "error": "Your plan has ended. A plan keeps you going."}))
+    llm = BrokerLLM.__new__(BrokerLLM)
+    with pytest.raises(BrokerUnavailable) as e:
+        A._count_package(llm)
+    assert str(e.value) == RENEW_TEXT and e.value.reason == "trial_ended"
+    monkeypatch.setattr(A, "_broker_post", lambda p, b: (402, {"reason": "trial_ended", "error": "x"}))
+    with pytest.raises(BrokerUnavailable) as e:
+        A._count_package(llm)
+    assert str(e.value) == TRIAL_ENDED_TEXT
+    monkeypatch.setitem(A._ACCESS_CACHE, "val", {"access": "preview", "trial": {"state": "ended", "ended_reason": "paid_before"}})
+    with pytest.raises(BrokerUnavailable) as e:
+        A._count_package(llm)
+    assert str(e.value) == RENEW_TEXT
+    # Telegram / the agent's line
+    assert A._friendly_failure("this role", BrokerUnavailable(RENEW_TEXT, "trial_ended")) == \
+        "I couldn't tailor this role: your subscription was cancelled. Open SponsorJobs to renew."
+    monkeypatch.setitem(A._ACCESS_CACHE, "val", None)
+    assert "free trial has ended" in A._friendly_failure("this role", BrokerUnavailable(TRIAL_ENDED_TEXT, "trial_ended"))
+
+
+def test_no_rejected_or_ended_plan_wording_is_left():
+    texts = [APP_JS, (ROOT / "ui" / "app.py").read_text(encoding="utf-8"),
+             (ROOT / "llm" / "broker_client.py").read_text(encoding="utf-8"),
+             (ROOT / "worker" / "src" / "metering.ts").read_text(encoding="utf-8"),
+             (ROOT / "worker" / "src" / "index.ts").read_text(encoding="utf-8")]
+    texts += [f.read_text(encoding="utf-8") for f in LOCALES.glob("*.json")]
+    for t in texts:
+        assert not re.search(r"A plan keeps|a plan keeps chat|Your plan has ended\. A plan", t)
+    metering = texts[3]
+    assert '"Your subscription was cancelled. Renew to keep going."' in metering

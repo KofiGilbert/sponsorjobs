@@ -2590,7 +2590,7 @@
   "trial.endsOn": "endet am {date}",
   "trial.on": "Kostenlose Testphase",
   "trial.line": "Kostenlose Testphase: {rest}",
-  "trial.chatUsed": "Der Chat ist für diese Testphase aufgebraucht. Deine Lebensläufe funktionieren weiter, und mit einem Plan geht der Chat weiter.",
+  "trial.chatUsed": "Der Chat ist für diese Testphase aufgebraucht, deine Lebensläufe funktionieren weiter. Wähle einen Plan, um weiter zu chatten.",
   "r2.trialLine": "Kostenlose Testphase: ein 5-Minuten-Interview",
   "r2.trialUsed": "Du hast dein Test-Interview genutzt. Volle Interviews gibt es mit einem Plan.",
   "r2.tileTrialUsed": "Test-Interview genutzt",
