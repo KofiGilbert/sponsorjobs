@@ -2,7 +2,7 @@
   * The plans panel never says "Plans aren't on sale yet": each card shows its renewal terms, the
     consent box and Subscribe. A checkout that cannot start (no price set up) says so in one short
     line under the button after the click.
-  * No sparkles or stars anywhere: the Standard card wears a briefcase, Save / Saved a bookmark.
+  * No sparkles or stars anywhere: plan cards carry no icons, Save / Saved a bookmark.
   * The student check is the school email only: no graduation month field. The student price
     holds 12 months after the check, then "Confirm your school email again to keep the student
     price." with the email form shown again.
@@ -199,8 +199,9 @@ def test_no_stars_or_sparkles_in_the_app():
     for text in (APP_JS, INDEX):
         for ch in ("★", "☆", "✦", "✧", "✨", "⭐"):
             assert ch not in text, ch
-    std = INDEX.split('<section class="upg-plan is-pro" data-tier="standard">', 1)[1].split("</svg>", 1)[0]
-    assert "<rect" in std                                           # the briefcase
+    for hd in INDEX.split('<div class="upg-plan-hd">')[1:]:          # plan cards carry no icons (2026-12-09)
+        assert "<svg" not in hd.split('<div class="upg-buy"', 1)[0]
+    assert "upg-plan-ic" not in INDEX
     assert "M12 3l1.9 4.8" not in INDEX                              # the old sparkle path
 
 

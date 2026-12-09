@@ -3106,8 +3106,6 @@ body.cv-dragging * { cursor: grabbing !important; }
 .upg-plan-hd { display: flex; flex-direction: column; padding-bottom: 16px;
   border-bottom: 1px solid var(--border); }
 .is-pro .upg-plan-hd { border-color: var(--border-strong); }
-.upg-plan-ic { color: var(--faint); margin-bottom: 12px; }
-.upg-plan-ic svg { width: 24px; height: 24px; }
 .upg-plan-name { font-size: 15px; font-weight: 650; color: var(--ink); }
 .upg-plan-price { margin-top: 6px; display: flex; align-items: baseline; gap: 5px; }
 .upg-price-amt { font-size: 24px; font-weight: 700; color: var(--ink); letter-spacing: -0.02em; }
@@ -6284,9 +6282,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-plan, #upgModal .upg-plan.is-pro { border: 1px solid var(--border); border-radius: 16px; padding: 28px;
   background: var(--surface); box-shadow: none; }
 #upgModal .upg-plan-hd { padding: 0; border: 0; }
-#upgModal .upg-plan-ic { color: var(--ink-2); margin-bottom: 12px; }
-#upgModal .upg-plan-ic svg { width: 40px; height: 40px; }
-#upgModal .upg-plan-ic svg * { stroke-width: 1; }
 #upgModal .upg-plan-name { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; }
 #upgModal .upg-plan-price { margin-top: 10px; gap: 6px; }
 #upgModal .upg-price-amt { font-size: 32px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.1; }
@@ -6325,8 +6320,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 #upgModal .upg-plans[data-n="3"] { grid-template-columns: repeat(3, minmax(0, 340px)); }
 @media (max-width: 760px) { #upgModal .upg-plans[data-n="3"] { grid-template-columns: minmax(0, 350px); } }
 #upgModal .upg-plan-price { flex-wrap: nowrap; white-space: nowrap; }
-#upgModal .upg-price-tag { align-self: center; margin-left: 4px; padding: 2px 8px; border: 1px solid var(--border-strong);
-  border-radius: 999px; font-size: 11.5px; font-weight: 500; line-height: 16px; color: var(--ink-2); }
 /* The credit amounts: one segmented row, the same control on the card and in the top-up pop-up. */
 .upg-amts { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; padding: 2px;
   background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; }
@@ -6351,8 +6344,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   #upgModal.is-three .upg-card { padding-top: 40px; padding-bottom: 32px; }
   #upgModal.is-three .upg-head { margin-bottom: 24px; }
   #upgModal.is-three .upg-plan, #upgModal.is-three .upg-plan.is-pro { padding: 24px; }
-  #upgModal.is-three .upg-plan-ic { margin-bottom: 8px; }
-  #upgModal.is-three .upg-plan-ic svg { width: 34px; height: 34px; }
   #upgModal.is-three .upg-buy { margin-top: 18px; }
   #upgModal.is-three .upg-feats { margin-top: 20px; padding-top: 18px; gap: 8px; }
   #upgModal.is-three .upg-stu-strip { margin-top: 18px; }

@@ -10,7 +10,7 @@
  *   the Jobs count line's link, the job's main button, the saved-searches lock line, a locked
  *   part's prompt and the dialog on open. The words of every cell are printed as a table.
  *   Plans (trial ended), a full-window view like ChatGPT's and Claude's since 2026-12-09: title
- *   "Upgrade your plan", two equal 350px cards, each icon, name, "$29 / month", one "Get ..."
+ *   "Choose the plan that fits your needs", two equal 350px cards, each a name, "$29 / month", one "Get ..."
  *   button, features; no subtitle, terms, checkbox or field.
  *   "Get Standard" starts checkout at once (interval + consent: true) and a checkout that cannot
  *   start says so in one line under the button. "Get Student" swaps the cards for its own step
@@ -442,7 +442,7 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
                  buy: c.querySelector("[data-buy]").innerText.trim().replace(/\n+/g, "\n"), buttons: c.querySelectorAll("[data-buy] button").length,
                  boxes: c.querySelectorAll('input[type="checkbox"]').length, inputs: c.querySelectorAll("input").length,
                  feats: c.querySelectorAll("[data-feats] li").length, hdText: hd.innerText.replace(/\s+/g, " ").trim(),
-                 order: ["upg-plan-ic", "upg-plan-name", "upg-plan-price", "upg-buy"].map((k) => [...hd.children].findIndex((x) => x.classList.contains(k))) };
+                 order: ["upg-plan-name", "upg-plan-price", "upg-buy"].map((k) => [...hd.children].findIndex((x) => x.classList.contains(k))) };
       };
       const pl = await win.evaluate((cardSrc) => {
         const card = eval(cardSrc);
@@ -455,21 +455,21 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
                  title: h.innerText.trim(), titlePx: parseFloat(cs(h).fontSize), titleCentred: Math.abs((r(h).left + r(h).right) / 2 - innerWidth / 2) < 2,
                  xTopRight: r(x).top < 40 && innerWidth - r(x).right < 40,
                  cardW: [Math.round(sr.width), Math.round(tr.width)], gap: Math.round(tr.left - sr.right), equalH: Math.round(sr.height) === Math.round(tr.height),
-                 radius: cs(std).borderTopLeftRadius, pad: cs(std).paddingTop, iconPx: Math.round(r(std.querySelector(".upg-plan-ic svg")).width),
+                 radius: cs(std).borderTopLeftRadius, pad: cs(std).paddingTop,
                  namePx: parseFloat(cs(std.querySelector(".upg-plan-name")).fontSize), pricePx: parseFloat(cs(std.querySelector(".upg-price-amt")).fontSize),
                  btnH: Math.round(r(std.querySelector("[data-get]")).height), btnRadius: cs(std.querySelector("[data-get]")).borderTopLeftRadius,
                  renewLine: !!m.querySelector("#upgRenew"),
                  subtitles: /For students|For everyone/.test(m.innerText), schoolEmail: /School email/.test(m.innerText),
-                 stdIcon: std.querySelector(".upg-plan-ic svg").innerHTML.includes("<rect"),
+                 icons: m.querySelectorAll(".upg-plan-hd svg, .upg-plan-ic").length,
                  stars: /[★☆✦✧✨⭐]/.test(document.body.innerText),
                  words: m.querySelector(".upg-card").innerText.split(/\s+/).filter(Boolean).length };
       }, `(${card.toString()})`);
       console.log(`plans panel words (trial ended): ${pl.words}`);
-      check("plans: each card is icon, name, price, one Get button, 8 ticked features; no subtitle, checkbox or field",
+      check("plans: each card is name, price, one Get button, 8 ticked features; no subtitle, checkbox or field",
         pl.std.name === "Standard" && pl.std.price === "$49 / month" && pl.std.buy === "Get Standard" && pl.std.buttons === 1
           && pl.stu.name === "Student" && pl.stu.price === "$29 / month" && pl.stu.buy === "Get Student" && pl.stu.buttons === 1
           && pl.std.boxes + pl.stu.boxes + pl.std.inputs + pl.stu.inputs === 0 && pl.std.feats === 8 && pl.stu.feats === 8
-          && JSON.stringify(pl.std.order) === "[0,1,2,3]" && JSON.stringify(pl.stu.order) === "[0,1,2,3]"
+          && JSON.stringify(pl.std.order) === "[0,1,2]" && JSON.stringify(pl.stu.order) === "[0,1,2]"
           && !pl.subtitles && !pl.schoolEmail && !pl.onSale, JSON.stringify(pl));
       const old = await win.evaluate(() => {
         const vis = (n) => !!n && !n.hidden && n.getClientRects().length > 0;
@@ -479,12 +479,12 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
       });
       check("old server (no Pro, no credit packs): the two cards exactly as before, no credit card, no Pro, no student line",
         !old.credit && !old.pro && !old.strip && old.n !== "3", JSON.stringify(old));
-      check("plans: a full-window view, X top right, one centred 30px title Upgrade your plan, no footer line",
-        pl.full && pl.xTopRight && pl.title === "Upgrade your plan" && pl.titlePx === 30 && pl.titleCentred && !pl.renewLine, JSON.stringify(pl));
-      check("plans: two equal 350px cards 18px apart, 16px radius, 28px padding, 40px icon, 20px name, 32px price, 40px button",
-        JSON.stringify(pl.cardW) === "[350,350]" && pl.gap === 18 && pl.equalH && pl.radius === "16px" && pl.pad === "28px" && pl.iconPx === 40
+      check("plans: a full-window view, X top right, one centred 30px title Choose the plan that fits your needs, no footer line",
+        pl.full && pl.xTopRight && pl.title === "Choose the plan that fits your needs" && pl.titlePx === 30 && pl.titleCentred && !pl.renewLine, JSON.stringify(pl));
+      check("plans: two equal 350px cards 18px apart, 16px radius, 28px padding, 20px name, 32px price, 40px button",
+        JSON.stringify(pl.cardW) === "[350,350]" && pl.gap === 18 && pl.equalH && pl.radius === "16px" && pl.pad === "28px"
           && pl.namePx === 20 && pl.pricePx === 32 && pl.btnH === 40 && pl.btnRadius === "10px", JSON.stringify(pl));
-      check("plans: the Standard card wears a briefcase; no stars anywhere", pl.stdIcon && !pl.stars, JSON.stringify(pl));
+      check("plans: no icons on the cards; no stars anywhere", pl.icons === 0 && !pl.stars, JSON.stringify(pl));
       const c100 = await win.evaluate(blockOf);
       check("plans: the title and cards sit in the middle of the window (1893x1183)", Math.abs(c100.off) <= 40 && c100.top >= 48, JSON.stringify(c100));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(350); await shot(`1-plans-trial-ended-${t}`); }
@@ -808,9 +808,9 @@ if (want(1)) await withApp("v2-ended", async (ctx) => {
   await win.waitForFunction(() => /Student price confirmed/.test(document.querySelector("#upgStuStrip")?.innerText || ""), null, { timeout: 10000 }).catch(() => {});
   await sleep(600);
   await win.evaluate(() => document.querySelector("#upgModal .upg-buy-err")?.remove());
-  const sv = { std: await win.evaluate(cardText, "standard"), strip: await win.evaluate(stripText), subs: B.subBodies.length };
-  check("v2: verified: Standard shows $29 with Student price, the line says Student price confirmed, checkout starts on its own",
-    /^\$29 \/ month Student price$/.test(sv.std.price) && sv.strip === "Student price confirmed: Standard for $29 a month." && sv.subs === 2 && !B.subBodies[1].tier,
+  const sv = { std: await win.evaluate(cardText, "standard"), strip: await win.evaluate(stripText), stripHidden: await win.evaluate(() => document.querySelector("#upgStuStrip").hidden), subs: B.subBodies.length };
+  check("v2: verified: Standard shows $29 with no tag, the line says Student price confirmed., checkout starts on its own",
+    /^\$29 \/ month$/.test(sv.std.price) && sv.strip === "Student price confirmed." && sv.subs === 2 && !B.subBodies[1].tier,
     JSON.stringify(sv));
   const r3 = await shotsAt(ctx, "v2-3-plans-student-price");
   check("v2: the student price keeps the cards level and fitting", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));
@@ -999,7 +999,7 @@ if (want(4)) await withApp("v2-standard", async (ctx) => {
     onPro.sw.length === 2 && onPro.sw[1].tier === "pro" && Number.isInteger(onPro.sw[1].proration_date) && /^Manage plan\nRenews /.test(onPro.pro)
       && /^Switch to Standard\n\$49 a month from [A-Z][a-z]{2} \d{1,2}$/.test(onPro.std), JSON.stringify(onPro));
   const proHead = await win.evaluate(() => document.querySelector("#upgH")?.textContent || "");
-  check("v2 pro: the heading on Pro is Your plan, not Upgrade your plan", proHead === "Your plan", proHead);
+  check("v2 pro: the heading on Pro is Your plan", proHead === "Your plan", proHead);
   const r3 = await shotsAt(ctx, "v2-11-plans-on-pro");
   check("v2 pro: level and fitting at every size", allOk(r3, "level") && allOk(r3, "fits"), brief(r3));
   await win.evaluate(() => document.querySelector('#upgModal [data-switch="standard"]').click());

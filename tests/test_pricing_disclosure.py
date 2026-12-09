@@ -36,7 +36,7 @@ def test_the_card_has_no_cancel_line_and_repeats_no_terms():
     body = _buy_html()
     assert "anytime" not in body
     assert 'btn(`data-get="${tier}"`, get);' in body
-    assert EN["upg.title"] == "Upgrade your plan"
+    assert EN["upg.title"] == "Choose the plan that fits your needs"
     for code, d in LOCALES.items():
         for gone in ("upg.cancelAnytime", "upg.terms", "upg.agree", "upg.subscribe", "upg.renewNote", "upg.renewNote3"):
             assert gone not in d, (code, gone)
