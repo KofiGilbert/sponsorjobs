@@ -445,7 +445,7 @@ def test_the_page_offers_the_three_modes_in_both_places_with_honest_copy():
     assert 'id="aaSendAll"' in html and "agentSendAll(" in js
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert "one site, {sites}" in en["mode.autoS1"] and "waits for your Send all" in en["mode.autoS1"]
-    assert "Never on LinkedIn" in en["mode.autoS1"] and "no site lets me send by myself" in en["mode.autoS0"]
+    assert "Never on LinkedIn" not in en["mode.autoS1"] and "no site lets me send by myself" in en["mode.autoS0"]
     assert "Nothing is asked on Telegram" in en["mode.assistedS"] and "Telegram" in en["mode.hybridS"]
     assert "You press Send in the app" in en["mode.hybridS"]
     keys = [k for k in en if k.startswith("mode.")] + ["aa.confirmed"]

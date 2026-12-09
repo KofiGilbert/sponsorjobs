@@ -72,7 +72,7 @@ def test_the_website_shows_both_tiers_and_says_it_renews():
     assert "Student" in text and "Standard" in text
     assert "renew automatically until you cancel" in text
     assert "Cancel anytime" in text
-    assert "Free" in text and "3 tailored resumes" in text
+    assert "Free trial" in text and "3 tailored resumes or 7 days" in text
 
 
 def _row(label: str) -> list[str]:
@@ -83,7 +83,8 @@ def _row(label: str) -> list[str]:
 
 
 def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
-    """Owner decision 2026-11-25: Free / Student $29 a month / Standard $49 a month. No every-3-months
+    """Owner decision 2026-11-25: Student $29 a month / Standard $49 a month; since 2026-12-08 a
+    one-time free trial (3 resumes or 7 days) instead of a Free plan. No every-3-months
     price, no 5-pack, no old pack prices, on the pricing page, the home page or the terms."""
     home = (ROOT / "site/index.html").read_text(encoding="utf-8")
     for name, page in (("pricing.html", PRICING), ("index.html", home), ("terms.html", TERMS)):
@@ -92,17 +93,18 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
         for gone in ("$69", "$119", "$39", "$24", "$35"):
             assert gone not in page, (name, gone)
         assert not re.search(r"\$9(?!\d)", page), name
-    assert _row("Price") == ["$0", "$29 a month", "$49 a month"]
-    assert _row("Tailored one-page resumes") == ["3 a month", "40 a month", "60 a month"]
-    assert _row("Recorded practice interviews, scored") == ["1 a month", "Unlimited", "Unlimited"]
-    assert _row("Live AI interviews, 20 minutes each") == ["No", "3 a month", "3 a month"]
+    assert _row("Price") == ["$0, once", "$29 a month", "$49 a month"]
+    assert _row("Tailored one-page resumes") == ["3 in total", "40 a month", "60 a month"]
+    assert _row("Recorded practice interviews, scored") == ["1", "Unlimited", "Unlimited"]
+    assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "3 a month", "3 a month"]
+    assert "a month" not in _row("Tailored one-page resumes")[0]            # no monthly free plan
     assert _row("Application tracker") == ["Yes", "Yes", "Yes"]
     text = re.sub(r"<[^>]+>", " ", PRICING)
     assert "1 for $12, 3 for $33" in text
     # The structured data lists exactly the three offers.
     for page in (PRICING, home):
         assert re.findall(r'"@type": "Offer", "name": "([^"]+)", "price": "(\d+)"', page) == [
-            ("Free", "0"), ("Student, monthly", "29"), ("Standard, monthly", "49")]
+            ("Free trial", "0"), ("Student, monthly", "29"), ("Standard, monthly", "49")]
 
 
 def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_broker_does():
@@ -116,9 +118,23 @@ def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_b
     assert "student_monthly: 40" in APP_JS and "standard_monthly: 60" in APP_JS
     assert "upg.feat60" not in APP_JS and "upg.feat60" not in EN
     assert EN["upg.featRecorded"] == "Unlimited recorded practice interviews"
-    assert EN["upg.free"] == ("Free keeps every job with sponsorship marks, the tracker, autofill, "
-                              "3 tailored resumes a month and 1 recorded practice interview a month.")
-    assert EN["upg.free"] in INDEX
+    assert "upg.free" not in EN and 'data-i18n="upg.free"' not in INDEX     # no Free plan since 2026-12-08
+
+
+def test_the_plans_panel_uses_the_industry_copy():
+    """2026-12-08: renewal is stated at the payment step (upg.terms, upg.agree), not as a panel subtitle,
+    and the panel carries no "plan starts when..." footer; the AI bullet names resumes; the student card
+    says only who it is for."""
+    for key in ("upg.sub", "upg.msg"):
+        assert all(key not in d for d in LOCALES.values()), key
+        assert f'"{key}"' not in APP_JS and f'data-i18n="{key}"' not in INDEX
+    assert 'id="upgMsg"' not in INDEX
+    assert EN["upg.studentFor"] == "For students"
+    assert 'data-i18n="upg.studentFor">For students<' in INDEX
+    assert EN["upg.betterModel"] == "Resumes tailored by our best AI model"
+    assert 'T("upg.betterModel", "Resumes tailored by our best AI model")' in APP_JS
+    # The own-key row is the only thing left in the footer, so the whole row hides in the official app.
+    assert '<div class="upg-usage byok-only">' in INDEX
 
 
 def test_the_upgrade_lines_are_the_decided_words_and_carry_no_price():

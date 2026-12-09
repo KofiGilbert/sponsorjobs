@@ -228,8 +228,7 @@ export function reminderMail(to: string, used: number, endsAt: number, which: Re
                            : `${left} free resumes left until ${day.weekday}`;
   const lines = used > 0
     ? [`You tailored ${used} ${used === 1 ? "resume" : "resumes"} for jobs that sponsor visas.`,
-       `After that you see 10 jobs instead of ${all}, and you can no longer tailor resumes. ` +
-       "Your resumes stay on your computer.",
+       `After that you see 10 jobs instead of ${all}, and you can no longer tailor resumes.`,
        FROM_PRICE]
     : ["Pick a job in SponsorJobs and click Tailor to get a resume made for it.",
        `After ${day.weekday} you see 10 jobs instead of ${all}. ${FROM_PRICE}`];

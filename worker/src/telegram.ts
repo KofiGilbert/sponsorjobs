@@ -61,7 +61,7 @@ export const MSG_DISCONNECTED = "Disconnected from SponsorJobs.";
 // Files from a linked chat (docs/notify.md). A resume (a document of a kind the app reads, or a
 // photo) is queued for the app, which imports it and answers with what it found; everything else
 // gets a short honest reply at once. The app's own-bot channel says the same (notify/channel.py).
-export const MSG_FILE_QUEUED = "Got it. SponsorJobs will read it on your computer and tell you here what it found.";
+export const MSG_FILE_QUEUED = "Got it. I'll tell you here what I found.";
 export const MSG_NO_MEDIA = "I can't use voice notes, videos or stickers. Send your resume as a PDF, Word file or photo, or type your message.";
 export const MSG_FILE_TYPE = "I can't read that kind of file. Send your resume as a PDF, Word, PowerPoint or text file, or a photo.";
 export const MSG_TOO_BIG = "That file is too big for Telegram to pass on (over 20 MB). Add it in SponsorJobs under My profile, Upload resume.";

@@ -132,7 +132,7 @@
     let recipeNote = "";
     if (recipe) recipeNote += ` Recognised <b>${escq(recipe.name)}</b>.`;
     if (nextPage) recipeNote += " <b>Continue to the next page, then press Fill again.</b>";
-    if (submitHinted) recipeNote += " The submit button is outlined in orange, that click is yours.";
+    if (submitHinted) recipeNote += " The submit button is outlined in orange.";
     if (recipe && recipe.handoff) recipeNote += " This careers site hands the application to its own system: press Apply there, then fill again.";
     // Résumé/variant selector: which tailored CV to attach for THIS role. Contact fields are
     // shared across CVs, so this doesn't change the fill, it points the person at the right PDF.

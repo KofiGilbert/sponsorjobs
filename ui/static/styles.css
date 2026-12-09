@@ -1607,9 +1607,8 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 .sw input:checked + span { background: var(--accent); border-color: var(--accent); }
 .sw input:checked + span::after { transform: translateX(16px); background: var(--accent-ink); }
 
-/* The privacy line: local-first is a genuine selling point, so it gets the spot a
-   disclaimer line gets — centred under the content — instead of hiding in the sidebar.
-   The views scroll underneath it (they already reserve bottom padding). */
+/* The bottom line: it holds only the "update available" note, centred under the content, and
+   shows only while that note does. The views scroll underneath it (they reserve bottom padding). */
 .privacy-line {
   position: absolute; left: 0; right: 0; bottom: 0; z-index: 5;
   text-align: center; font-size: 11.5px; color: var(--faint);
@@ -1617,8 +1616,8 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   display: flex; align-items: center; justify-content: center; gap: 7px;
   background: var(--bg); pointer-events: none;
 }
-.privacy-line .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); flex: none; }
-.privacy-line .update-note { margin-left: 10px; color: var(--ink); font-weight: 600; text-decoration: underline; }
+.privacy-line:has(> .update-note[hidden]) { display: none; }
+.privacy-line .update-note { color: var(--ink); font-weight: 600; text-decoration: underline; }
 /* The builder/package screens own their bottom edge (composer, actions) — no line there. */
 .view-builder.is-active ~ .privacy-line,
 .view-package.is-active ~ .privacy-line,
@@ -1644,7 +1643,6 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 /* Key box (2026-10-06): one "Get a key" button and one note replace the numbered steps. */
 .ai-getkey { margin: 14px 0 14px; }
 .ai-note-line { margin: 10px 0 0; font-size: 12.5px; color: var(--muted); }
-.ai-foot { margin: 14px 0 0; font-size: 12px; color: var(--faint, var(--muted)); }
 /* First run: one quiet line on the Jobs page, not a tour. */
 .first-banner { max-width: 1320px; margin: 0 auto 10px; display: flex; align-items: center; gap: 12px;
   padding: 10px 12px 10px 16px; background: var(--surface); border: 1px solid var(--border);
@@ -3070,11 +3068,11 @@ body.cv-dragging * { cursor: grabbing !important; }
   border-left: 1.6px solid var(--muted); border-bottom: 1.6px solid var(--muted); transform: rotate(-45deg); }
 
 .upg-current { color: var(--ink-2, var(--ink)); }
-.upg-free { margin-top: 14px; font-size: 12px; color: var(--muted); line-height: 1.45; }
 .upg-usage { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .upg-usage-h { font-size: 12.5px; font-weight: 600; color: var(--ink); }
 .upg-usage-p { margin-top: 4px; font-size: 12px; color: var(--muted); }
 .upg-usage-acts { display: flex; gap: 8px; margin-top: 11px; flex-wrap: wrap; }
+.upg-usage > .upg-usage-acts:first-child { margin-top: 0; }
 .upg-usage-hint { margin-top: 9px; font-size: 11px; color: var(--faint); line-height: 1.5; }
 /* Plans (2026-11-20): the interval switch, the renewal terms and consent next to the button, the
    school email check, and "your plan" with one-click cancel. */
@@ -3598,10 +3596,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .r1-retake:empty { display: none; }
 /* The one-time speech model download, a quiet line under the stats (it only shows while it runs). */
 .r1-stt { margin: calc(var(--u) * 1.5) 0 0; font-size: clamp(12.5px, 1.7cqi, 20px); line-height: 1.4; color: var(--r1-muted); }
-.r1-points { list-style: none; margin: calc(var(--u) * 3.5) 0 0; padding: 0; display: grid; gap: calc(var(--u) * 1.5);
-  font-size: clamp(15.5px, 2.15cqi, 26px); line-height: 1.4; color: var(--r1-ink-2); }
-.r1-points li { display: flex; align-items: flex-start; gap: calc(var(--u) * 1.5); }
-.r1-points svg { flex: none; width: 1.15em; height: 1.15em; margin-top: .12em; color: var(--r1-muted); }
 /* Extra time is a setting, not a bullet: its own row between hairlines, the control at the end.
    A checkbox, not a switch: it takes effect on Get started, and a switch promises "right now". */
 .r1-opt { display: flex; align-items: center; justify-content: space-between; gap: calc(var(--u) * 3); margin-top: calc(var(--u) * 3.5); padding: calc(var(--u) * 2.25) 0;

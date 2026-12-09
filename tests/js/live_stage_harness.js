@@ -188,7 +188,7 @@ async function gates(browser, w, h, theme) {
   assert((await page.textContent(".r1-card .r1-h")) === "Product Manager" && (await page.textContent(".r1-co")) === "Acme Robotics Foundation", "role is the title, company its own line");
   const stats = await page.evaluate(() => [...document.querySelectorAll("#r2Facts .r1-stat")].map((e) => [e.querySelector("b").textContent, e.querySelector("span").textContent]));
   assert(JSON.stringify(stats) === JSON.stringify([["20 min", "live, on video"], ["4 to 6", "questions, with follow-ups"], ["1", "scored report"]]), `the stat row is the engine's numbers (${JSON.stringify(stats)})`);
-  assert(await page.evaluate(() => document.querySelectorAll(".r1-points li svg").length === 3), "three points with icons");
+  assert(await page.evaluate(() => !document.querySelector(".r1-points")), "no data-handling points: the privacy policy says it");
   const text = await cardText(page);
   assert(!/\$|€|£|Pass\b/.test(text), `no plan names or prices on the Round 2 screen (${JSON.stringify(text)})`);
   assert(!/(recordings|camera and mic|video) stays? on this computer/i.test(text), "nothing claims the call stays on this computer");

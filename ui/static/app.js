@@ -42,7 +42,7 @@
     no_key: {
       hk: "outage.noKey.h", h: "Connect your AI key",
       pk: "outage.noKey.p",
-      p: "SponsorJobs runs on your own Anthropic key. Add it once and it stays on this machine.",
+      p: "SponsorJobs runs on your own Anthropic key. Add it once.",
       btnk: "outage.noKey.btn", btn: "Add your key",
     },
     no_credit: {
@@ -7106,10 +7106,10 @@
     const list = sites || [];
     if (mode === "auto") {
       return (!list.length
-        ? MT("mode.autoS0", "I'm away. I work through your queue in the background and never ask. Today no site lets me send by myself, so every application is filled and waits for your Send all. Never on LinkedIn.")
+        ? MT("mode.autoS0", "I'm away. I work through your queue in the background and never ask. Today no site lets me send by myself, so every application is filled and waits for your Send all.")
         : list.length === 1
-        ? MT("mode.autoS1", "I'm away. I work through your queue in the background and never ask. Today I can send by myself on one site, {sites}. Everything else is filled and waits for your Send all. Never on LinkedIn.")
-        : MT("mode.autoSN", "I'm away. I work through your queue in the background and never ask. Today I can send by myself on {n} sites: {sites}. Everything else is filled and waits for your Send all. Never on LinkedIn."))
+        ? MT("mode.autoS1", "I'm away. I work through your queue in the background and never ask. Today I can send by myself on one site, {sites}. Everything else is filled and waits for your Send all.")
+        : MT("mode.autoSN", "I'm away. I work through your queue in the background and never ask. Today I can send by myself on {n} sites: {sites}. Everything else is filled and waits for your Send all."))
         .replace("{sites}", list.join(", ")).replace("{n}", String(list.length));
     }
     if (mode === "hybrid") return MT("mode.hybridS", "I'm around. You see me fill each form in the Browser tab, and my questions also reach you on Telegram. You press Send in the app.");
@@ -7578,8 +7578,8 @@
   $("#profCvFile0")?.addEventListener("change", memReadResume);
 
   /* The sidebar-foot identity. Signed in, the foot shows the account's email and the menu head
-     shows the profile name over that email; signed out, the profile name (or "Your profile") and
-     "Stored on this computer", with "Sign in" in the menu. `var` on purpose: paintAccount can run
+     shows the profile name over that email; signed out, the profile name (or "Your profile") alone,
+     with "Sign in" in the menu. `var` on purpose: paintAccount can run
      before the account block below has set these. */
   var ACCT_EMAIL = null, ACCT_PLAN = null, ACCT_PROFILE_NAME = "";
   function paintAccount(p) {
@@ -7593,7 +7593,7 @@
     const nameEl = $("#acctName");
     if (nameEl) { nameEl.textContent = ACCT_EMAIL || ACCT_PROFILE_NAME || generic; nameEl.title = ACCT_EMAIL || ""; }
     const mn = $("#acctMenuName"); if (mn) mn.textContent = ACCT_PROFILE_NAME || (ACCT_EMAIL ? t("acct.signedInAs", "Signed in") : generic);
-    const sub = $("#acctMenuSub"); if (sub) sub.textContent = ACCT_EMAIL || t("acct.profileSub", "Stored on this computer");
+    const sub = $("#acctMenuSub"); if (sub) { sub.textContent = ACCT_EMAIL || ""; sub.hidden = !ACCT_EMAIL; }
     const si = $("#menuSignin"), so = $("#menuSignout");
     if (si) si.hidden = !!ACCT_EMAIL;
     if (so) so.hidden = !ACCT_EMAIL;
@@ -7707,7 +7707,7 @@
       // the row stays hidden rather than showing a setting that cannot work.
       row.hidden = !(s.libs && (s.configured || s.creds));
       st.textContent = s.configured
-        ? T("aa.inbox.on", "Connected, read-only") + (s.auto_verify ? T("aa.inbox.auto", ", verifies for you") : "")
+        ? T("aa.inbox.on", "Connected") + (s.auto_verify ? T("aa.inbox.auto", ", verifies for you") : "")
         : T("aa.inbox.first", "Scan once to sign in to Google");
       btn.disabled = false;
     } catch { row.hidden = true; }
@@ -8674,7 +8674,7 @@
           <button class="btn btn-ghost btn-sm" type="button" data-sugg-copy>${esc(trkT("tracker.emailCopy", "Copy"))}</button>
           <a class="btn btn-ghost btn-sm" data-sugg-open href="${esc(mailHref)}" ${INBOX_CONNECTED ? 'target="_blank" rel="noopener"' : ""}>${esc(INBOX_CONNECTED ? trkT("tracker.emailGmail", "Open in Gmail") : trkT("tracker.emailApp", "Open in your email app"))}</a>
           <button class="btn btn-ghost btn-sm" type="button" data-sugg-done="${esc(sg.id)}">${esc(trkT("inbox.strip.done", "Done"))}</button>
-          <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it. Nothing is sent from here."))}</span>
+          <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it."))}</span>
         </div>
       </div>`;
   }
@@ -8860,7 +8860,7 @@
             ${INBOX_CONNECTED
               ? `<a class="btn btn-primary btn-sm" id="trkMailOpen" href="${esc(gmailComposeUrl(d.to, d.subject, d.body))}" target="_blank" rel="noopener">${esc(trkT("tracker.emailGmail", "Open in Gmail"))}</a>`
               : `<a class="btn btn-primary btn-sm" id="trkMailOpen" href="mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(d.subject || "")}&body=${encodeURIComponent(d.body || "")}">${esc(trkT("tracker.emailApp", "Open in your email app"))}</a>`}
-            <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it. Nothing is sent from here."))}</span>
+            <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it."))}</span>
           </div>`;
         const subj = $("#trkMailSubj"), body = $("#trkMailBody"), open = $("#trkMailOpen");
         const sync = () => {
@@ -9241,7 +9241,7 @@
         <button class="btn btn-ghost btn-sm" id="ibDelNo" type="button">${esc(ibT("mbox.cancel", "Cancel"))}</button>
       </div>
       <div class="ib-body" id="ibBody"></div>
-      ${names.length ? `<p class="ib-att">${esc(ibT("mbox.attachments", "Attachments are not kept: {names}.").replace("{names}", names.join(", ")))}</p>` : ""}`;
+      ${names.length ? `<p class="ib-att">${esc(ibT("mbox.attachments", "Attachments not included: {names}.").replace("{names}", names.join(", ")))}</p>` : ""}`;
     const body = $("#ibBody");
     if (m.html_safe) body.appendChild(ibFrame(m.html_safe));
     else {
@@ -11234,15 +11234,13 @@
            ["prep.stRep", "Your report", "prep.stRepd", "A score, what to fix first, and every answer reviewed."]],
   };
   const SETUP_FOOT = {
-    rec: ["prep.ftRec", "Recordings stay on this computer. You can delete them any time."],
     live: ["prep.ftLive", "Nothing is used from your pass until the interviewer is on screen."],
-    full: ["prep.ftRec", "Recordings stay on this computer. You can delete them any time."],
   };
   function paintSetupSide(mode) {
     const box = $("#prepSetupSide"); if (!box || !SETUP_STEPS[mode]) return;
     box.innerHTML = `<div class="prep-side-h">${esc(T("prep.whatHappens", "What happens"))}</div>
       ${SETUP_STEPS[mode].map(([k, t, kd, d], i) => `<div class="prep-side-step"><i>${i + 1}</i><div><b>${esc(T(k, t))}</b>${esc(T(kd, d))}</div></div>`).join("")}
-      <p class="prep-side-foot">${esc(T(SETUP_FOOT[mode][0], SETUP_FOOT[mode][1]))}</p>`;
+      ${SETUP_FOOT[mode] ? `<p class="prep-side-foot">${esc(T(SETUP_FOOT[mode][0], SETUP_FOOT[mode][1]))}</p>` : ""}`;
   }
   async function openPrepSetup(mode) {
     PREP_MODE = mode; paintPrepHead(mode); paintSetupSide(mode);
@@ -11367,8 +11365,8 @@
   // ---------------------------------------------------------------- Round 1: one-way recorded interview
   // Mirrors the candidate flow of a HireVue-style one-way video interview, screen by screen:
   // landing, notice, device check, unlimited practice, the real questions, "All done", the report.
-  // Screens 3 to 6 sit on a plain light surface like the real thing (.r1-light). Recordings stay on
-  // this computer; there is no facial analysis, ever.
+  // Screens 3 to 6 sit on a plain light surface like the real thing (.r1-light). Data handling is
+  // described in the privacy policy only (site/privacy.html), never on this screen.
   const R1_QUESTIONS = 5;
   let SCREEN = null, SCR_PREP = null, SCR_EXTRA = false;
   let SCR_DRILL = null, SCR_REC_T0 = 0, SCR_SECS = {};   // report card: re-drill questions + measured take lengths
@@ -11468,7 +11466,6 @@
   function renderR1Intro() {
     const p = SCR_PREP;
     scrHead("", ""); SCR_PHASE = "idle";
-    const point = (ic, key, text) => `<li>${R1_IC[ic]}<span>${esc(T(key, text))}</span></li>`;
     const f = r1Facts();
     $("#scrStage").innerHTML = r1Stage("intro", { solo: true, foot: T("r1.disclaimer", "Practice for a HireVue-style one-way video interview. Not affiliated with HireVue, Inc."), body: `
       <div class="r1-label"><span>${esc(T("r1.eyebrow", "Round 1 \u00b7 recorded interview"))}</span></div>
@@ -11483,11 +11480,6 @@
       <p class="r1-retake" id="r1Retake">${esc(f.retake)}</p>
       <p class="r1-stt" id="r1Stt" role="status" hidden></p>
       ${SCR_DRILL ? `<ol class="rc-goals-list rc-drill-list">${SCR_DRILL.map(q => `<li>${esc(q.q)}</li>`).join("")}</ol>` : ""}
-      <ul class="r1-points">
-        ${point("lock", "r1.notice1", "Recordings stay on this computer.")}
-        ${point("trash", "r1.notice2", "Delete them any time.")}
-        ${point("eyeOff", "r1.notice3", "No facial analysis. Only your words are scored.")}
-      </ul>
       <label class="r1-opt">
         <span class="r1-opt-t"><b>${esc(T("r1.extraTime", "Need extra time?"))}</b><span>${esc(T("r1.extraTimeD", "Doubles the prep and answer time."))}</span></span>
         <input type="checkbox" id="scrExtra" ${SCR_EXTRA ? "checked" : ""}>
@@ -11537,9 +11529,6 @@
     cam: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="1.8" y="4" width="8.6" height="8" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M10.4 7.2l3.8-2v5.6l-3.8-2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`,
     mic: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true"><rect x="5.8" y="1.8" width="4.4" height="7.6" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3.6 7.6a4.4 4.4 0 0 0 8.8 0M8 12v2.2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>`,
     chev: `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 6l4 4 4-4" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
-    lock: `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="10" height="7" rx="1.6"/><path d="M5.2 7V5a2.8 2.8 0 0 1 5.6 0v2"/></svg>`,
-    trash: `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 4.3h10.4M6.2 4.3V2.8h3.6v1.5M4.2 4.3l.6 9h6.4l.6-9M6.7 7v4M9.3 7v4"/></svg>`,
-    eyeOff: `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6.4 3.9A6.3 6.3 0 0 1 8 3.7c3.6 0 5.8 4.3 5.8 4.3a10 10 0 0 1-1.6 2.1M10.2 11.7A5.7 5.7 0 0 1 8 12.3C4.4 12.3 2.2 8 2.2 8a10.2 10.2 0 0 1 2.6-3M6.7 6.8a1.8 1.8 0 0 0 2.5 2.5M2.5 2.5l11 11"/></svg>`,
     micOff: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><path d="M10.2 7.3V4a2.2 2.2 0 0 0-4.3-.6M5.8 6.2v1.4a2.2 2.2 0 0 0 3.4 1.8M3.6 7.6a4.4 4.4 0 0 0 7.1 3.5M12.4 7.6c0 .5-.1 1-.2 1.4M8 12v2.2M2.5 2.5l11 11"/></svg>`,
     camOff: `<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4h2.6a1.8 1.8 0 0 1 1.8 1.8v2.8M10.4 10.4v.4a1.2 1.2 0 0 1-1.2 1.2H3.6a1.8 1.8 0 0 1-1.8-1.8V5.8A1.8 1.8 0 0 1 3.4 4M10.4 7.2l3.8-2v5.6l-3.8-2M1.8 1.8l12.4 12.4"/></svg>`,
     hangUp: `<svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" fill="currentColor"><path d="M12 9c-1.6 0-3.15.25-4.6.72v3.1c0 .39-.23.74-.56.9-.98.49-1.87 1.12-2.66 1.85-.18.18-.43.28-.7.28-.28 0-.53-.11-.71-.29L.29 13.08a.96.96 0 0 1 0-1.41C3.34 8.78 7.46 7 12 7s8.66 1.78 11.71 4.67a.96.96 0 0 1 0 1.41l-2.48 2.48c-.18.18-.43.29-.71.29-.27 0-.52-.11-.7-.28a11.3 11.3 0 0 0-2.67-1.85.99.99 0 0 1-.56-.9v-3.1C15.15 9.25 13.6 9 12 9z"/></svg>`,
@@ -11944,7 +11933,7 @@
     SCR_SECS[idx] = SCR_REC_T0 ? Math.round((Date.now() - SCR_REC_T0) / 100) / 10 : null; SCR_REC_T0 = 0;
     uploadTake(idx, blob, SCR_SECS[idx]);
     const left = retakesLeft(idx);
-    r1Line(T("r1.saved", "Saved on this computer."));
+    r1Line(T("r1.saved", "Saved."));
     $("#r1Acts").innerHTML = `
       ${left > 0 ? `<button class="r1-btn r1-btn-ghost" id="r1Retake" type="button">${esc(T("r1.retake", "Retake ({n} left)").replace("{n}", String(left)))}</button>` : ""}
       <button class="r1-btn r1-btn-primary" id="r1Next" type="button">${esc(last ? T("r1.finish", "Finish interview") : T("r1.next", "Next question"))}</button>`;
@@ -12219,12 +12208,9 @@
     const n = Math.floor(Number(mins) / ((R2_CFG && R2_CFG.minutes) || 20));
     return n === 1 ? T("r2.oneLeft", "1 live interview left") : T("r2.nLeft", "{n} live interviews left").replace("{n}", String(n));
   }
-  // The intro: the same card as Round 1's. Who it is for, the facts, what happens to the call
-  // (it runs live through Tavus, so nothing here says "stays on this computer" about the video),
-  // and the action area, which depends on the account (renderR2Act).
+  // The intro: the same card as Round 1's. Who it is for, the facts, and the action area, which depends on the account (renderR2Act).
   function renderR2Intro() {
     const p = R2_PREP || {}, stats = r2Stats();
-    const point = (ic, key, text) => `<li>${R1_IC[ic]}<span>${esc(T(key, text))}</span></li>`;
     $("#liveStage").innerHTML = r1Stage("intro", { solo: true, body: `
       <div class="r1-label"><span>${esc(T("r2.eyebrow", "Round 2 · live interview"))}</span></div>
       <div class="r1-id">
@@ -12236,10 +12222,6 @@
       </div>
       ${stats.length ? `<div class="r1-stats" id="r2Facts" data-n="${stats.length}">${r1StatsHtml({ stats })}</div>` : ""}
       <p class="r1-retake" id="r2Left"></p>
-      <ul class="r1-points">
-        ${point("lock", "r2.notice2", "We don't keep your video. Your report stays on this computer.")}
-        ${point("eyeOff", "r1.notice3", "No facial analysis. Only your words are scored.")}
-      </ul>
       <div class="r2-act" id="r2Act" aria-live="polite"></div>` });
   }
   // The action area. A live interview left: "Get started". None: one line and ONE way on to the
@@ -13170,7 +13152,7 @@
       `<label>${esc(T("upg.stuEmail", "School email"))}<input type="email" autocomplete="email" placeholder="you@school.edu" data-stu-email value="${esc(STU.email)}"></label>` +
       `<label>${esc(T("upg.stuGrad", "Graduation month, expected or actual"))}<input type="month" data-stu-grad value="${esc(STU.grad)}"></label>` +
       `<button class="upg-cta is-get" type="button" data-stu-send${STU.busy ? " disabled" : ""}>${esc(T("upg.stuSend", "Send code"))}</button>` +
-      err + `<p class="upg-note">${esc(T("upg.stuPrivacy", "We keep only your school's domain and graduation month."))}</p></div>`;
+      err + `</div>`;
   }
   // How many tailored applications a plan includes: the broker's number (the offers), so the
   // panel never states its own. The fallback is only for a plan the broker is not offering now
@@ -13207,7 +13189,7 @@
         (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))
           .replace("{n}", planPackages(id)),
         T("upg.featRecorded", "Unlimited recorded practice interviews"),
-        T("upg.betterModel", "Tailoring on our best AI model"),
+        T("upg.betterModel", "Resumes tailored by our best AI model"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.classList.toggle("is-current-plan", !!(sub && sub.plan === id));
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
@@ -13366,11 +13348,11 @@
   // everything else opens the plans panel.
   const PLAN_PROMPTS = {
     chat: ["plan.chatH", "Chat with Maud comes with a plan", "plan.chatP", "Ask Maud about your search and your applications, any time."],
-    autofill: ["plan.fillH", "Autofill comes with a plan", "plan.fillP", "Maud fills job applications for you, top to bottom, and you press Submit."],
+    autofill: ["plan.fillH", "Autofill comes with a plan", "plan.fillP", "Maud fills job applications for you, top to bottom."],
     agent: ["plan.agentH", "The apply agent comes with a plan", "plan.agentP", "It finishes applications for you while you watch."],
     paid_only: ["plan.paidH", "This comes with a plan", "plan.paidP", "See the plans to use it."],
     trial_not_started: ["plan.startH", "Start your free trial", "plan.startP", "Confirm your email to get 3 tailored resumes or 7 days, whichever comes first."],
-    trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring. Everything you made stays on this computer."],
+    trial_ended: ["plan.endedH", "Your free trial has ended", "plan.endedP", "A plan keeps you tailoring."],
   };
   let PLAN_PROMPT_GO = "plans";
   window.__planPrompt = (kind) => {
@@ -13800,13 +13782,13 @@
     // The live round is paid: a quiet "Plan" on the Live tile and the Full mock (which includes
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
-    const btn = $("#acctBtn"); if (btn) btn.title = onPass ? (sub ? name : `${name} until ${until}`) : T("upg.freePlan", "Free plan");
+    const btn = $("#acctBtn"); if (btn) btn.title = onPass ? (sub ? name : `${name} until ${until}`) : name;
     const box = $("#acctMenuPlan");
     if (box) {
       box.hidden = false;
       box.classList.toggle("is-pass", onPass);
       // A plan that renews names itself; a retired pass says when it ends.
-      $("#acctMenuPlanName").textContent = !onPass ? T("upg.freePlan", "Free plan")
+      $("#acctMenuPlanName").textContent = !onPass ? name
         : sub ? name : T("acct.planUntil", "{plan} until {date}").replace("{plan}", name).replace("{date}", until);
       // Unknown (no account yet, or the account service can't be reached) says nothing rather
       // than "0 left", which read as used up on a brand-new install (QA 2026-10-14).
@@ -13883,7 +13865,7 @@
       : T("upg.welcomeSub", "Active until {date}.").replace("{date}", fmtDate(s.pass_until));
     $("#welcomePassList").innerHTML = [
       T("upg.welcome1", "{i} live interviews with a real-time interviewer").replace("{i}", String(s.interviews_left ?? 0)),
-      T("upg.welcome2", "{p} tailored packages on our best AI model").replace("{p}", String(s.packages_left ?? 0)),
+      T("upg.welcome2", "{p} tailored packages").replace("{p}", String(s.packages_left ?? 0)),
       T("upg.welcome3", "Everything in Free, as before"),
     ].map(x => `<li>${esc(x)}</li>`).join("");
     m.hidden = false;
@@ -14258,8 +14240,8 @@
                                           : helpT("mail.useOwn", "Advanced: use your own inbox instead"); $("#gmHelp").dataset.on = imapOn ? "1" : ""; }
       if ($("#gmDetail")) { $("#gmDetail").textContent = alias
         ? "Applications use this address. Codes and links reach the agent; the full emails and recruiter replies land in your real inbox."
-        : (imapOn ? "SponsorJobs reads only your applications' verification codes, links and recruiter replies. It never sends mail." : "");
-        $("#gmDetail").hidden = !(alias || imapOn); }
+        : "";
+        $("#gmDetail").hidden = !alias; }
       mailNotifyLoad(alias);
     } catch { /* leave */ }
     try {
@@ -15499,8 +15481,8 @@
   function csAccountsLine(d, el) {
     if (!el) return;
     el.textContent = d && !d.alias && d.email
-      ? T("consent.accountsMail", "With {email}. The password stays on this computer.").replace("{email}", d.email)
-      : T("consent.accountsS", "With your SponsorJobs email. The password stays on this computer.");
+      ? T("consent.accountsMail", "With {email}.").replace("{email}", d.email)
+      : T("consent.accountsS", "With your SponsorJobs email.");
   }
   // The Terms of Use notice, for a person who agreed to an older version (or never signed in):
   // ONE quiet line on this page, never a modal and never in the way of a run. Showing it records
@@ -16042,8 +16024,7 @@
       for (const f of list.files) html += row(aaAnsFileKind(f), f.name, aaAnsFileFrom(f), aaAnsFileNote(f, me));
       html += "</ul>";
     }
-    const foot = `<div class="act-foot"><span>${esc(T("aa.ans.local", "Only on this computer"))}</span></div>`;
-    return `<div class="ans-box">${html}</div>${foot}`;
+    return `<div class="ans-box">${html}</div>`;
   }
   // The role and company a file was tailored for; reads the application once when the board
   // does not have it, then draws the list again.
@@ -16083,7 +16064,7 @@
       note: (r) => aaAnsFlag(r.flag, r.fact, r.value, r.evidence),
       fileNote: (f) => aaAnsFileNote(f, me), fileFrom: aaAnsFileFrom, fileKind: aaAnsFileKind,
       empty: T("aa.ans.empty", "(empty)"),
-      held: T("aa.ans.held", "Hidden for privacy"),
+      held: T("aa.ans.held", "Hidden"),
       page: (n) => T("aa.ans.page", "Page {n}").replace("{n}", n),
       filesHead: T("aa.ans.files", "Files"),
     });
@@ -16098,8 +16079,7 @@
       ? `<button class="link-btn aa-ans-more" type="button" data-dr="ans-all" aria-expanded="false">${esc(T("aa.ans.showAll", "Show all {n}").replace("{n}", fmtN(m.total)))}</button>`
       : expanded && m.total > (window.SJAnswersPanel ? window.SJAnswersPanel.LIMIT : 8)
         ? `<button class="link-btn aa-ans-more" type="button" data-dr="ans-all" aria-expanded="true">${esc(T("aa.ans.showFewer", "Show fewer"))}</button>` : "";
-    return `<div class="ans-box">${html}</div>${more}`
-      + `<div class="act-foot"><span>${esc(T("aa.ans.local", "Only on this computer"))}</span></div>`;
+    return `<div class="ans-box">${html}</div>${more}`;
   }
   function aaDrAnsHTML(it) {
     const m = aaDrAnsModel(it, !!AA.ansAll);
@@ -16610,7 +16590,7 @@
     if (it.tile === "review") {
       return it.lane === "auto"
         ? T("aa.hint.reviewAuto", "Approving sends it for you on {site}.").replace("{site}", site)
-        : T("aa.hint.review", "Approving moves it to Waiting on you. Nothing is sent.");
+        : T("aa.hint.review", "Approving moves it to Waiting on you.");
     }
     if (it.tile === "submitted") return it.stage_detail || "";
     if (it.tile === "needs") return it.stage_detail || "";   // why it came back, and what to do
@@ -16754,7 +16734,7 @@
         </aside>
       </div>
       <div class="aa-dr-foot">${AA_IC.info}<span>${esc(APPLY_AGENT ? T("aa.foot", "Sent for you only on verified sites. Everywhere else, you click Submit.")
-        : T("aa.footA", "I fill the form. You check it and click Submit on the site."))}</span></div>
+        : T("aa.footA", "I fill the form. Check it and click Submit on the site."))}</span></div>
     </article>`;
   }
   async function aaOpen(id, opts) {
@@ -18760,7 +18740,7 @@
     bubble("user", esc(label));
     const bar = $("#bbFill");
     const said = (bar && bar.querySelector(".bb-details-box")) ? bar.querySelector(".bb-details-box").textContent : "";
-    bubble("agent", esc(OT("orb.why", "I filled each field from your saved profile and your resume for this job. Where I was not sure, I left it for you and the pointer shows it. Nothing is sent until you press Submit on the site."))
+    bubble("agent", esc(OT("orb.why", "I filled each field from your saved profile and your resume for this job. Where I was not sure, I left it for you and the pointer shows it. Press Submit on the site to send it."))
       + (said ? "<br><br>" + esc(said).replace(/\n/g, "<br>") : ""));
   }
   async function orbOpenChat(o) {
@@ -18986,7 +18966,7 @@
     const box = bar && bar.querySelector(".bb-details-box");
     const said = box ? (box.textContent || "").trim() : "";
     bubble("user", esc(label || OT("orbChat.chip.why", "Why did you skip that?")));
-    bubble("agent", esc(OT("orbChat.whyA", "I leave a question for you when your saved answers don't cover it, or when the choice should be yours. Nothing is sent until you press Submit."))
+    bubble("agent", esc(OT("orbChat.whyA", "I leave a question for you when your saved answers don't cover it, or when the choice should be yours."))
       + [now, said].filter(Boolean).map((t) => "<br><br>" + esc(t).replace(/\n/g, "<br>")).join(""));
   }
   async function miniContinue() {

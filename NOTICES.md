@@ -38,7 +38,7 @@ still installed by Flask and the model SDKs, which this inventory does not cover
 
 - **Engine:** `faster-whisper` (MIT) on `ctranslate2` (MIT), `tokenizers` (Apache-2.0),
   `huggingface-hub` (Apache-2.0, used only for the one-time model download) and `onnxruntime`
-  (MIT, its voice-activity filter). Runs on the person's computer; audio never leaves it.
+  (MIT, its voice-activity filter). Runs on the person's computer.
 - **Audio decoding:** `av` (PyAV, BSD-3-Clause). Its wheels bundle **FFmpeg as shared libraries
   under LGPL-3.0-or-later** (built with `--enable-version3`, no GPL parts). This is weak copyleft:
   the libraries ship unmodified and dynamically linked, so they can be replaced, and the app's own

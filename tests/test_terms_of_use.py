@@ -209,16 +209,20 @@ def test_the_memory_page_card_holds_the_switches():
 
 
 def test_the_terms_page_says_it_in_plain_words():
-    # (2026-11-24) Launch with assisted apply only: the app fills, the person submits.
-    i = TERMS.index('<h2 id="applying">Filling in applications</h2>')
+    # (2026-12-08, the owner) the Terms cover what the app may do for the person, with no
+    # promise about who presses Submit: fill, help and, where turned on and permitted, submit;
+    # sign in, create a site account and accept the notices a site requires (the switches the
+    # app says the Terms cover); the person stays the applicant and follows each site's rules.
+    i = TERMS.index('<h2 id="applying">Applying with SponsorJobs</h2>')
     sec = TERMS[i:TERMS.index("<h2", i + 10)]
-    for words in ("press Fill", "with the answers you saved", "marks the ones it had to guess",
-                  "sign in to job sites yourself", "click Next and Submit yourself",
-                  "never submits an application for you", "never solves a captcha"):
+    for words in ("where you turn it on and a site permits it, submit applications for you",
+                  "creating an account on a site that needs one",
+                  "accepting the privacy notices and terms a site requires",
+                  "You are the applicant", "following the rules of each site you use"):
         assert words in sec, words
-    for gone in ("Auto-apply", "Autonomous submit", "Create an account on a job site"):
+    for gone in ("never submits", "yourself", "never solves"):
         assert gone not in sec, gone
-    assert '<a href="#applying">Filling in applications</a>' in TERMS
+    assert '<a href="#applying">Applying with SponsorJobs</a>' in TERMS
     assert not re.search(r"[—–]", sec)
 
 

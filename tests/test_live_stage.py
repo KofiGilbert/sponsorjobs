@@ -80,14 +80,10 @@ def test_the_intro_has_one_primary_action_and_true_points():
     intro, act = _fn("renderR2Intro"), _fn("renderR2Act")
     assert 'r1Stage("intro", { solo: true' in intro
     assert '<h2 class="r1-h">${esc(prepRole(p))}</h2>' in intro and 'class="r1-co"' in intro, "role is the title, company its own line"
-    # (2026-12-08, the owner) two points: the partner's name lives in the privacy policy, not here
-    assert intro.count("${point(") == 2 and "r2.notice1" not in intro
+    # (2026-12-08, the owner) no data-handling points on the intro: the privacy policy says it
+    assert "${point(" not in intro and "r1-points" not in intro
     en = _en()
-    assert "r2.notice1" not in en
-    assert "video" in en["r2.notice2"], "the points say what happens to the video"
-    for key in ("r2.notice2",):
-        assert "stay on this computer" not in en[key].lower().replace("stays", "stay").split(".")[0], f"{key} must not claim the call stays here"
-        assert len(en[key].split()) <= 12
+    assert not {"r2.notice1", "r2.notice2", "r1.notice3"} & set(en)
     # Each branch renders exactly one primary.
     for branch in act.split("else"):
         assert branch.count('primary("') <= 1
@@ -159,7 +155,7 @@ def test_new_strings_exist_in_every_language_without_dashes():
     keys = set(re.findall(r'T\("(r[12]\.[A-Za-z0-9]+)"', _r2_src()))
     keys |= set(re.findall(r'(?:primary|point)\("[A-Za-z0-9]*",?\s*"(r[12]\.[A-Za-z0-9]+)"', _r2_src()))
     keys |= set(re.findall(r'point\("\w+", "(r[12]\.[A-Za-z0-9]+)"', _r2_src()))
-    assert {"r2.notice2", "r2.seePasses", "r2.buyMore", "r2.checkAgain"} <= keys
+    assert {"r2.seePasses", "r2.buyMore", "r2.checkAgain"} <= keys
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
         missing = sorted(k for k in keys if k not in d)

@@ -3,7 +3,7 @@
 **A free, open-source job-hunt agent for international students in the US, and anyone else
 job hunting.** SponsorJobs finds jobs, flags which employers actually sponsor visas, rewrites your
 resume for each job without breaking its one-page layout, drafts the cover letter, and helps
-you practise the interview. It runs on your own computer with your own AI key.
+you practise the interview.
 
 <!-- Demo: add a 60-90 second screen recording here before launch. -->
 
@@ -23,21 +23,16 @@ legally earn money yet. SponsorJobs is free so that the students who need it mos
    flagged too.
 2. **Tailor your resume.** Rewords your real experience toward the job's language, keeps it
    on one page, and shows which of the job's keywords your resume covers and which it
-   misses. It never adds a skill to a role where you did not use it.
+   misses.
 3. **Write the rest.** Drafts a cover letter and answers to screening questions from your
    own history.
 4. **Practise.** A recorded, scored first-round screen, then a simulated interviewer that
    asks questions from the actual job description.
-5. **Apply.** Fills application forms for you to review and submit. It never automates
-   LinkedIn and never tries to get around a site's bot protection.
+5. **Apply.** Fills application forms for you.
 
 ## Your data
 
-- Your profile, resumes, and applications are stored only on your computer.
-- To write text, SponsorJobs sends the relevant text to the AI provider you choose (Anthropic
-  or OpenAI) using **your own API key**. SponsorJobs itself stores none of it.
-- The jobs list comes from a shared feed of public job postings. Your profile is never
-  sent to it.
+See the [privacy policy](https://sponsorjobs.ai/privacy.html).
 
 ## Install
 
@@ -100,8 +95,8 @@ npm start
 ### Get an AI key
 
 SponsorJobs needs an API key from [Anthropic](https://console.anthropic.com/) (recommended) or
-[OpenAI](https://platform.openai.com/). The first-run setup asks for it, and it is stored
-only on your computer. You pay the provider directly for what you use.
+[OpenAI](https://platform.openai.com/). The first-run setup asks for it. You pay the provider
+directly for what you use.
 
 ## Contributing
 

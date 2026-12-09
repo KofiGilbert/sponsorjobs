@@ -188,9 +188,9 @@ async function layoutRun(browser, w, h, theme) {
   assert(solo.y - 52 <= h - solo.b + 2, "the intro card sits in the upper middle");
   await oneLine(page, w, "intro");
   const type = await page.evaluate(() => { const px = (sel) => parseFloat(getComputedStyle(document.querySelector(sel)).fontSize);
-    return { h: px(".r1-card .r1-h"), co: px(".r1-co"), stat: px(".r1-stat b"), statL: px(".r1-stat span"), point: px(".r1-points li"), opt: px(".r1-opt-t b"), btn: px("#scrBegin") }; });
-  assert(type.h >= 25 && type.stat >= 24 && type.point >= 15.5 && type.opt >= 15.5 && type.co >= 15, `the intro is set at the stage's scale (${JSON.stringify(type)})`);
-  if (w > 2000) assert(type.h >= 40 && type.point >= 24, `and scales up in a large window (${JSON.stringify(type)})`);
+    return { h: px(".r1-card .r1-h"), co: px(".r1-co"), stat: px(".r1-stat b"), statL: px(".r1-stat span"), opt: px(".r1-opt-t b"), btn: px("#scrBegin") }; });
+  assert(type.h >= 25 && type.stat >= 24 && type.opt >= 15.5 && type.co >= 15, `the intro is set at the stage's scale (${JSON.stringify(type)})`);
+  if (w > 2000) assert(type.h >= 40, `and scales up in a large window (${JSON.stringify(type)})`);
   // Who it is for: the role is the title, the company a quiet line under it.
   assert((await page.textContent(".r1-card .r1-h")) === "Product Manager" && (await page.textContent(".r1-co")) === "Acme Robotics Foundation", "the role is the title, the company its own line");
   // The facts: four separate items on one row, a number over a small label, evenly spaced.
@@ -199,7 +199,7 @@ async function layoutRun(browser, w, h, theme) {
   assert(JSON.stringify(stats.map((x) => [x.v, x.l])) === JSON.stringify([["5", "questions"], ["~20 min", "in total"], ["30 sec", "to prepare"], ["2 min", "to answer"]]), `what to expect, in the real numbers (${JSON.stringify(stats.map((x) => [x.v, x.l]))})`);
   assert(stats.every((x) => near(x.y, stats[0].y) && near(x.w, stats[0].w, 2) && x.under && x.tab.includes("tabular-nums")), "one evenly spaced row, each number over its label, tabular numbers");
   assert((await page.textContent("#r1Retake")) === "1 retake per question", "the retake rule is one quiet line");
-  assert(await page.evaluate(() => document.querySelectorAll(".r1-points li svg").length === 3 && document.querySelectorAll(".r1-card .r1-btn").length === 1), "three points with icons, one button");
+  assert(await page.evaluate(() => !document.querySelector(".r1-points") && document.querySelectorAll(".r1-card .r1-btn").length === 1), "no data-handling points, one button");
   // Extra time is its own row: the words on the left, the box at the right end, keyboard operable.
   const opt = await rect(page, ".r1-opt"), box = await rect(page, "#scrExtra"), optT = await rect(page, ".r1-opt-t");
   assert(near(box.r, opt.r, 1.5) && optT.r < box.x && near(opt.w, (await rect(page, "#r1Facts")).w, 2), "the extra-time row spans the card with its box at the right end");

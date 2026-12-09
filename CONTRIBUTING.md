@@ -1,8 +1,8 @@
 # Contributing to SponsorJobs
 
 Thanks for helping. SponsorJobs exists so international students can job hunt without paying for
-tools they may not be allowed to earn money to afford. Good contributions keep it honest,
-private, and easy to install.
+tools they may not be allowed to earn money to afford. Good contributions keep it honest
+and easy to install.
 
 ## Set up
 
@@ -31,8 +31,8 @@ that breaks one of them will not be merged, however useful it is otherwise.
   solving, no anti-detection tricks, no rotating proxies. Automatic submission is allowed
   only on sites listed in `submit/allowlist.py`, which a maintainer updates after verifying
   the site permits it.
-- **Personal data stays local.** Profiles, résumés, and applications live on the person's
-  machine. Do not add telemetry or upload personal data.
+- **Describe data use first.** A change that collects new personal data, or sends it somewhere
+  new, updates the privacy policy (`site/privacy.html`) in the same pull request.
 - **One page, clean compile.** The tailoring engine must never ship a PDF that is broken,
   longer than one page, or has new overfull-line warnings.
 
