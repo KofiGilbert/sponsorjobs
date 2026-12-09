@@ -208,7 +208,7 @@ async function gates(browser, w, h, theme) {
   // Used up, extra interviews on sale: the refill date when the engine knows it, ONE "Buy more".
   ({ ctx, page, errors } = await open(browser, { w, h, theme, status: USED_UP }));
   const line = (await page.textContent(".r2-act-line")).trim();
-  assert(/^You've used this period's live interviews\. They refill on .+2027\.$/.test(line) || /refill on/.test(line), `used up says when it refills (${line})`);
+  assert(/^Live interviews refill on .+2027\.$/.test(line) || /refill on/.test(line), `used up says when it refills (${line})`);
   assert((await page.textContent("#r2Plans")).trim() === "Buy more interviews" && (await primaries(page)) === 1, "one Buy more");
   assert(!/\$/.test(await cardText(page)), "no pack prices on this screen");
   await shot(page, "1b-used-up");
