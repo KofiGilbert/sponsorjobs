@@ -22,8 +22,8 @@ import { BadRequest, type ToolArgs, toolArgs } from "./tools";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
   appUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
-  offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, subscriptionCheckoutUrl, UnknownProduct,
-  verifySignature,
+  offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, reversalFor, stripeCall,
+  subscriptionCheckoutUrl, UnknownProduct, verifySignature,
 } from "./billing";
 import { agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
@@ -37,7 +37,8 @@ import {
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
-  addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, grantPassOnce, sessionIsTrial, sessionUsed,
+  addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, creditLotByPayment, disputeCreditLot,
+  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, sessionUsed, setLotPayment,
   loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview,
   spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
@@ -800,10 +801,43 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
   else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
   // Credit for the wallet: one lot per checkout session, expiring in 12 months.
-  else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now);
+  else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now, g.paymentIntent);
+  else if (reversalFor(event)) await applyCreditReversal(env, b, event);
   else await applySubscriptionEvent(env, b, event, now);
   return json({ received: true });
 });
+
+/** A refund or dispute of a credit purchase takes that purchase's credit back (store.refundCreditLot,
+ * store.disputeCreditLot): only from the one lot it granted, never from the person's other lots. A
+ * payment that granted no lot (a plan, a pass, a pack) is not credit and is left alone here. A
+ * failure throws, so the webhook answers 500 and Stripe delivers the event again. */
+async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promise<void> {
+  const r = reversalFor(event)!;
+  let lot = await creditLotByPayment(env.DB, r.paymentIntent);
+  if (!lot && await hasLotsWithoutPayment(env.DB)) {
+    // A lot granted before payment_intent was recorded (migration 0024): ask Stripe which checkout
+    // session this payment came from, and remember the answer on that lot.
+    const found = await stripeCall(b, "GET",
+      `/checkout/sessions?payment_intent=${encodeURIComponent(r.paymentIntent)}&limit=1`);
+    const sid = Array.isArray(found.data) && typeof found.data[0]?.id === "string" ? found.data[0].id : "";
+    if (sid) {
+      await setLotPayment(env.DB, `checkout:${sid}`, r.paymentIntent);
+      lot = await creditLotByPayment(env.DB, r.paymentIntent);
+    }
+  }
+  if (!lot) return;
+  const after = r.kind === "refund"
+    ? await refundCreditLot(env.DB, lot.id, lot.cents_granted, r.amount, r.refunded)
+    : await disputeCreditLot(env.DB, lot.id, r.step);
+  if (!after) return;                                     // a replay, or a late event: nothing changed
+  const what = r.kind === "refund" ? `refund (${r.refunded} of ${r.amount} cents refunded)` : `dispute ${r.step}`;
+  console.log(`credit lot ${after.id} of ${after.user}: ${what}; left ${after.cents_left}, ` +
+              `refunded ${after.refunded_cents}, held ${after.disputed_cents}, shortfall ${after.shortfall_cents}`);
+  if (r.kind === "refund" && after.shortfall_cents > lot.shortfall_cents) {
+    console.warn(`credit lot ${after.id} of ${after.user}: ${after.shortfall_cents - lot.shortfall_cents} refunded ` +
+                 "cents had already been spent (credit_lots.shortfall_cents)");
+  }
+}
 
 // ---- routing ---------------------------------------------------------------------------------- //
 
