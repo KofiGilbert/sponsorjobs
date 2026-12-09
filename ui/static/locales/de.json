@@ -2613,5 +2613,7 @@
   "gate.tailor": "Angepasste Lebensläufe sind in der Testphase enthalten",
   "gate.any": "Das ist in der Testphase enthalten",
   "plan.alertsH": "Tägliche Job-Alerts gehören zu einem Plan",
-  "plan.alertsP": "Neue Jobs mit Visa-Sponsoring für deine gespeicherten Suchen, jeden Tag."
+  "plan.alertsP": "Neue Jobs mit Visa-Sponsoring für deine gespeicherten Suchen, jeden Tag.",
+  "signin.firstTitle": "Starte deine kostenlose Testphase",
+  "signin.firstSub": "7 Tage kostenlos. Ohne Kreditkarte."
 }

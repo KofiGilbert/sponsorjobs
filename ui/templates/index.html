@@ -1565,8 +1565,11 @@
 
   <!-- Sign in: its OWN full screen, never mixed into the plans panel (the claude.ai / Notion /
        Linear pattern). Email + a 6-digit code, or Google. No passwords anywhere. Opened from the
-       account menu, or from "Get the pass" when signed out (then it continues to Stripe). -->
-  <div class="signin" id="signinScreen" role="dialog" aria-modal="true" aria-labelledby="signinH" hidden>
+       account menu, or from "Get the pass" when signed out (then it continues to Stripe).
+       First launch (.is-first, 2026-12-08): the official app opens on it, before Home, while the
+       account has no email. Confirming the email starts the free trial, so it reads "Start your
+       free trial" with one line under it, and it has no close button (Esc does nothing). -->
+  <div class="signin{% if signup_first %} is-first{% endif %}" id="signinScreen" role="dialog" aria-modal="true" aria-labelledby="signinH"{% if not signup_first %} hidden{% endif %}>
     <button class="signin-x" id="signinClose" type="button" data-i18n-aria="signin.close" aria-label="Close">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
     </button>
@@ -1579,7 +1582,8 @@
       </svg>
       <!-- Step 1: choose how -->
       <div class="signin-step" id="signinStart">
-        <h1 class="signin-h" id="signinH" data-i18n="signin.title">Sign in to SponsorJobs</h1>
+        <h1 class="signin-h" id="signinH"><span class="signin-t" data-i18n="signin.title">Sign in to SponsorJobs</span><span class="signin-t-first" data-i18n="signin.firstTitle">Start your free trial</span></h1>
+        <p class="signin-sub signin-first-sub" data-i18n="signin.firstSub">7 days free. No card.</p>
         <p class="signin-why" id="signinWhy" hidden></p>
         <button class="signin-google" id="signinGoogle" type="button">
           <svg viewBox="0 0 18 18" aria-hidden="true"><path fill="#4285F4" d="M17.64 9.2c0-.64-.06-1.25-.16-1.84H9v3.48h4.84a4.14 4.14 0 0 1-1.8 2.72v2.26h2.92c1.7-1.57 2.68-3.88 2.68-6.62z"/><path fill="#34A853" d="M9 18c2.43 0 4.47-.8 5.96-2.18l-2.92-2.26c-.8.54-1.84.86-3.04.86-2.34 0-4.32-1.58-5.03-3.7H.96v2.33A9 9 0 0 0 9 18z"/><path fill="#FBBC05" d="M3.97 10.72A5.4 5.4 0 0 1 3.68 9c0-.6.1-1.18.29-1.72V4.95H.96A9 9 0 0 0 0 9c0 1.45.35 2.83.96 4.05l3.01-2.33z"/><path fill="#EA4335" d="M9 3.58c1.32 0 2.5.45 3.44 1.35l2.58-2.58A9 9 0 0 0 .96 4.95l3.01 2.33C4.68 5.16 6.66 3.58 9 3.58z"/></svg>

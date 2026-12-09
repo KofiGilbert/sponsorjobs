@@ -1057,6 +1057,15 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the resume page's own panel, as with Maud off. One quiet trial line on Home and Jobs ("Free trial: 2
   resumes left, ends Dec 15"; from 24 h before the end "Your free trial ends tomorrow"). No own AI key
   anywhere in the official app. Words and rules: ui/static/trial_core.js.
+- **2026-12-08, sign up first (owner).** No in-between preview after install: the official app opens
+  on the existing sign-in screen, before Home, whenever the account has no email (confirming one starts
+  the trial, no card). In that mode (`.signin.is-first`) the title is "Start your free trial" with one
+  `.signin-sub` line "7 days free. No card.", the close button is gone and Esc does nothing; the rest of
+  the screen is unchanged. The engine decides (`/api/account/status` `signup_first`) and paints it from
+  the first frame; an email account, a running or ended trial, a plan and the community edition never
+  see it; signing out shows it again; the broker unreachable still shows it. From the account menu or a
+  gate any other time the screen stays "Sign in to SponsorJobs" with its close button. After the code it
+  lands on Home with the trial running. e2e: shell-electron/e2e-signup-at-launch.mjs.
 - 2026-12-08 (legal rewrite, no promises): the privacy policy (site/privacy.html) is the ONLY place
   that describes data handling. No reassurance copy anywhere in the app, emails, bot or extension:
   no "stays on this computer", "never", "only", "not kept", "no facial analysis", "nothing is sent".

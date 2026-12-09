@@ -13646,9 +13646,21 @@
     const name = PASS_NAMES[b.id] ? PASS_NAMES[b.id]() : T("upg.pass30Name", "Job Hunt Pass");
     return T("signin.whyPass", "Sign in to get your {pass}").replace("{pass}", name);
   }
+  // First launch (2026-12-08, the owner): the official app opens on this screen, before Home, while
+  // the account has no email, since confirming one starts the free trial. It then reads "Start your
+  // free trial" with one line under it, and cannot be closed (no close button, Esc does nothing).
+  // The engine decides (/api/account/status signup_first) and paints it from the first frame
+  // (index.html .is-first) until the account has been read. Opened from the account menu or a
+  // gate any other time, it stays "Sign in to SponsorJobs" with its close button.
+  function signupFirstDue() {
+    if (SJ_ACCT) return !!SJ_ACCT.signup_first && !ACCT_EMAIL;
+    return !!(signinEl && signinEl.classList.contains("is-first") && !signinEl.hidden);
+  }
+  const signinFirst = () => !!(signinEl && !signinEl.hidden && signinEl.classList.contains("is-first"));
   function openSignin(buy) {
     closeAcctMenu();
     rememberBuy(buy || null);
+    signinEl?.classList.toggle("is-first", signupFirstDue());
     const why = $("#signinWhy");
     if (why) { why.textContent = buyLine(buy); why.hidden = !buy; }
     siErr("signinErr", ""); siErr("signinCodeErr", "");
@@ -13657,12 +13669,27 @@
     setTimeout(() => $("#signinEmail")?.focus(), 30);
   }
   function closeSignin() {
-    if (signinEl) signinEl.hidden = true;
+    if (signinEl) { signinEl.hidden = true; signinEl.classList.remove("is-first"); }
     stopGooglePoll(); clearInterval(siTimer);
     rememberBuy(null);
   }
-  $("#signinClose")?.addEventListener("click", closeSignin);
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && signinEl && !signinEl.hidden) closeSignin(); });
+  // After the account is read: open the first-launch screen when it is due, and take it down when
+  // the account turns out to have an email after all (a first paint from an older install).
+  function syncSignupFirst() {
+    if (!signinEl) return;
+    if (signupFirstDue()) {
+      if (signinEl.hidden) openSignin(null);
+      else signinEl.classList.add("is-first");
+    } else if (signinFirst()) {
+      closeSignin();
+    }
+  }
+  $("#signinClose")?.addEventListener("click", () => { if (!signinFirst()) closeSignin(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !signinEl || signinEl.hidden) return;
+    if (signinFirst()) { e.preventDefault(); e.stopImmediatePropagation(); return; }   // cannot be skipped
+    closeSignin();
+  }, true);
   $("#menuSignin")?.addEventListener("click", () => openSignin(null));
 
   // Step 1: email -> a 6-digit code.
@@ -13778,11 +13805,18 @@
   // Signed in (by code or Google): refresh who we are, then carry on with what they came for.
   async function signedIn() {
     const buy = pendingBuy;
-    if (signinEl) signinEl.hidden = true;
+    const first = !!signinEl?.classList.contains("is-first");
+    if (signinEl) { signinEl.hidden = true; signinEl.classList.remove("is-first"); }
     stopGooglePoll(); clearInterval(siTimer);
     rememberBuy(null);
     await loadAccount();
     r2Recheck();                     // the trial just started: a waiting interview intro opens
+    if (first && ACCT_EMAIL) {
+      // First launch: land on Home with the trial running (Home and Jobs read the board again).
+      document.querySelector('.nav-item[data-nav="dashboard"]')?.click();
+      toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
+      return;
+    }
     if (buy && (buy.kind === "plan" || buy.kind === "student")) {
       // Back to the plans panel: the renewal terms are agreed to there, never carried over.
       if (buy.kind === "plan" && (buy.id === "monthly" || buy.id === "quarterly")) UPG_INTERVAL = buy.id;
@@ -13922,12 +13956,14 @@
     paintIdentity();
     paintPlan();
     paintTrialLines();
+    syncSignupFirst();
     // A trial just started or a plan was bought (or the trial ended): the board follows at once.
     const now = SJ_ACCT && SJ_ACCT.access;
     // A job opened in the preview said "Sign up ... to read more": fetch it again too.
     if (before && now && before !== now) {
       invalidateJobDetail();
       if ($("#view-jobs")?.classList.contains("is-active")) loadPage(1);
+      if ($("#view-dashboard")?.classList.contains("is-active")) loadHomeToday();
     }
   }
   // The one quiet trial line on Home and Jobs (trial_core.js words). After the trial, Home says it
@@ -14654,6 +14690,7 @@
       });
       if (r.ok) {
         hideLock();
+        loadAccount();          // the account could not be read while locked (sign up first follows it)
         if (!LOCK_BOOTED) { LOCK_BOOTED = true; boot(); }
         else { loadDashboard(); api("/api/profile").then(paintAccount).catch(() => {}); }
       } else {

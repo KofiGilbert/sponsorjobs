@@ -2613,5 +2613,7 @@
   "gate.tailor": "Les CV adaptés sont inclus dans l'essai gratuit",
   "gate.any": "Ceci est inclus dans l'essai gratuit",
   "plan.alertsH": "Les alertes emploi quotidiennes sont incluses dans un plan",
-  "plan.alertsP": "Les nouvelles offres avec parrainage pour vos recherches enregistrées, chaque jour."
+  "plan.alertsP": "Les nouvelles offres avec parrainage pour vos recherches enregistrées, chaque jour.",
+  "signin.firstTitle": "Commencez votre essai gratuit",
+  "signin.firstSub": "7 jours gratuits. Sans carte bancaire."
 }

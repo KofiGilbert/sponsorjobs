@@ -2613,5 +2613,7 @@
   "gate.tailor": "Os currículos adaptados estão no seu teste grátis",
   "gate.any": "Isto está no seu teste grátis",
   "plan.alertsH": "Os alertas diários de vagas vêm com um plano",
-  "plan.alertsP": "Novas vagas com patrocínio para suas buscas salvas, todos os dias."
+  "plan.alertsP": "Novas vagas com patrocínio para suas buscas salvas, todos os dias.",
+  "signin.firstTitle": "Comece seu teste grátis",
+  "signin.firstSub": "7 dias grátis. Sem cartão."
 }

@@ -2959,6 +2959,11 @@ body.cv-dragging * { cursor: grabbing !important; }
 .signin-why, .signin-sub { margin-top: 8px; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
 .signin-sub b { color: var(--ink); font-weight: 600; word-break: break-all; }
 .signin-why { color: var(--ink-2); }
+/* First launch: "Start your free trial", one line under it, no way to close (2026-12-08). */
+.signin .signin-t-first, .signin .signin-first-sub { display: none; }
+.signin.is-first .signin-t, .signin.is-first .signin-x { display: none; }
+.signin.is-first .signin-t-first { display: inline; }
+.signin.is-first .signin-first-sub { display: block; }
 .signin-google { margin-top: 26px; width: 100%; height: 42px; display: flex; align-items: center;
   justify-content: center; gap: 10px; border: 1px solid var(--border-strong); border-radius: var(--r);
   background: var(--surface); color: var(--ink); font-size: 14px; font-weight: 500;

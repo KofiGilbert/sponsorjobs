@@ -2613,5 +2613,7 @@
   "gate.tailor": "Tailored resumes are in your free trial",
   "gate.any": "This is in your free trial",
   "plan.alertsH": "Daily job alerts come with a plan",
-  "plan.alertsP": "New sponsor jobs for your saved searches, every day."
+  "plan.alertsP": "New sponsor jobs for your saved searches, every day.",
+  "signin.firstTitle": "Start your free trial",
+  "signin.firstSub": "7 days free. No card."
 }
