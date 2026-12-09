@@ -4,7 +4,7 @@
     Resume" at the top right of Home, shown for any account without a plan (the preview, a trial
     that ended, an account that never could have one, and a running trial), never on a plan. It
     opens the plans. The narrow rail carries no plan status and the avatar no plan tooltip.
-  * The profile menu: "Choose a plan" is its FIRST item without a plan; a running trial's status
+  * The profile menu: "Upgrade plan" is its FIRST item without a plan ("Manage plan" on one); a running trial's status
     ("2 resumes left") is the muted line under "Free trial" in its head.
   * A bottom fade instead of an empty strip: Home's roles and Jobs' page and list fade their last
     40px into the bottom edge while there is more to scroll (a mask-image gradient), and stop at
@@ -103,20 +103,66 @@ def test_no_plan_pill_in_the_sidebar_and_no_plan_tooltip_on_the_avatar():
 
 
 # --------------------------------------------------------------------------- the profile menu
-def test_choose_a_plan_is_the_first_menu_item_without_a_plan():
-    menu = INDEX.split('<div class="acct-menu" id="acctMenu"', 1)[1].split("<!-- App Lock screen", 1)[0]
-    items = re.findall(r'class="acct-menu-item[^"]*" id="(\w+)"', menu)
-    assert items[0] == "menuUpgrade", items
-    assert re.search(r'id="menuUpgradeLbl">Choose a plan<', menu)
-    # on a plan it goes back after My profile (an anchor there), with its separator
-    assert menu.index('id="menuProfile"') < menu.index('id="menuUpgradeHome"')
+def _menu() -> str:
+    return INDEX.split('<div class="acct-menu" id="acctMenu"', 1)[1].split("<!-- App Lock screen", 1)[0]
+
+
+def test_the_account_menu_is_three_groups_with_the_plan_first():
+    menu = _menu()
+    order = re.findall(r'class="acct-menu-item[^"]*" id="(\w+)"|class="(acct-menu-sep)"', menu)
+    seq = [i or sep for i, sep in order]
+    assert seq == ["menuUpgrade", "acct-menu-sep", "menuProfile", "menuSettings", "menuLanguage", "menuHelp",
+                   "menuGetKey", "acct-menu-sep", "menuSignin", "menuLock", "menuSignout"], seq
+    assert re.search(r'id="menuUpgradeLbl">Upgrade plan<', menu)
+    assert re.search(r'data-i18n="acct.helpItem">Help<', menu) and "Help and support" not in menu
+    # no photo item, no "Signed in" label, no moving anchor
+    assert "menuPhoto" not in menu and "Change photo" not in menu and "Signed in" not in menu
+    assert "menuUpgradeHome" not in menu and "menuUpgradeSep" not in menu
+    # Lock app: hidden until a passcode is set, in the last group with Sign out
+    lock = re.search(r'<button class="acct-menu-item" id="menuLock"[^>]*>', menu).group(0)
+    assert " hidden" in lock and 'data-i18n="acct.lockApp">Lock app<' in menu
     plan = _fn("paintPlan", 5200)
-    assert 'T("plan.choose", "Choose a plan")' in plan and 'T("acct.yourPass", "Your plan")' in plan
-    assert 'const atTop = !onPass && s.access !== "paid";' in plan
-    assert "if (atTop) first.parentNode.insertBefore(up, first);" in plan
-    assert "else home.parentNode.insertBefore(up, home);" in plan
-    assert 'const up = $("#menuUpgrade"), home = $("#menuUpgradeHome"), first = $("#menuSettings");' in plan
-    assert "sep.hidden = atTop;" in plan
+    assert 'const paid = onPass || s.access === "paid";' in plan
+    assert 'paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan")' in plan
+    assert "insertBefore" not in plan
+    assert '$("#menuUpgrade")?.addEventListener("click", openUpgrade);' in APP_JS
+
+
+def test_the_menu_head_names_the_person_then_the_plan():
+    ident = _fn("paintIdentity", 1400)
+    assert 'mn.textContent = ACCT_PROFILE_NAME || ACCT_EMAIL || generic;' in ident
+    assert 'const under = ACCT_PROFILE_NAME && ACCT_EMAIL ? ACCT_EMAIL : "";' in ident
+    assert "signedInAs" not in APP_JS
+    assert '<div class="acct-menu-name" id="acctMenuName">' in _menu()     # no i18n overwrite
+    assert "color: var(--faint)" in _rule(".acct-menu-sub")
+
+
+def test_lock_app_shows_only_when_a_passcode_is_set():
+    lock = _fn("paintLockItem", 600)
+    assert "it.hidden = !enabled;" in lock and "it.hidden = !LOCK_ENABLED;" in lock and "/api/lock/status" in lock
+    assert "window.__paintLockItem?.();" in _fn("openAcctMenu", 200)
+    assert "paintLockItem(!!st.enabled);" in _fn("renderLockSettings", 400)
+
+
+def test_the_photo_is_changed_on_my_profile():
+    prof = INDEX.split('id="view-profile"', 1)[1].split('<div class="mem-wrap">', 1)[0]
+    assert 'id="memPhoto"' in prof and 'data-i18n="mem.changePhoto">Change photo<' in prof
+    assert 'id="acctPhotoFile"' in prof and INDEX.count('id="acctPhotoFile"') == 1
+    assert '$("#memPhoto")?.addEventListener("click", () => $("#acctPhotoFile")?.click());' in APP_JS
+    assert '$("#acctPhotoFile")?.addEventListener("change"' in APP_JS
+    assert 'const mem = $("#memPhotoImg");' in _fn("loadPhoto", 700)
+
+
+def test_menu_words_are_in_every_locale_and_old_keys_are_gone():
+    for f in sorted(LOCALES.glob("*.json")):
+        d = json.loads(f.read_text(encoding="utf-8"))
+        for k in ("acct.upgradePlan", "acct.managePlan", "acct.helpItem", "acct.lockApp", "mem.changePhoto"):
+            assert d.get(k) and not re.search("[\u2013\u2014]", d[k]), (f.name, k)
+        for k in ("acct.signedInAs", "acct.passes", "acct.yourPass"):
+            assert k not in d, (f.name, k)
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert (en["acct.upgradePlan"], en["acct.managePlan"], en["acct.helpItem"], en["acct.lockApp"]) == \
+        ("Upgrade plan", "Manage plan", "Help", "Lock app")
 
 
 def test_a_running_trial_shows_its_status_as_a_muted_line_in_the_menu():

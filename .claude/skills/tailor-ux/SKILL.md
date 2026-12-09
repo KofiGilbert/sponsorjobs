@@ -1117,3 +1117,11 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   or the plan's name (with its usage and renew lines). Nothing before any trial. "Choose a plan" is
   the first item whenever there is no active paid plan. Never "No plan" or "Free plan" anywhere in
   the UI (`SJTrial.menuStatus`; the old `trial.noPlan` / `upg.freeName` keys are gone).
+- **2026-12-09, the account menu redesign (owner-approved, after ChatGPT, Claude, Slack, Apple HIG and
+  Baymard).** Head: the profile name in bold (else the email in bold), the email muted under a
+  name (never twice), no "Signed in" label, then the plan status line. Then three groups, six
+  items: [Upgrade plan, or Manage plan on an active paid plan, same first place, both open the
+  plans] / [My profile, Settings, Language >, Help] / [Sign out]. "Lock app" joins the last group
+  only once a passcode is set (`paintLockItem`). "Change photo" left the menu: it is a small
+  ghost action with the picture on My profile (`#memPhoto`). "Help and support" is "Help" in the
+  menu (the panel keeps its heading).

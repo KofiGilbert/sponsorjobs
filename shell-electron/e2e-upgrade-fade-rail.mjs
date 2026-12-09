@@ -9,7 +9,9 @@
  *   2. Home's roles fade at the bottom mid-scroll and stop fading at the end
  *   3. Jobs: the page and the list fade while there is more; at the very end nothing fades the
  *      last card; the list's fade sits above its sticky pager
- *   4. the profile menu: "Choose a plan" first; the head's status line per state, no grey box
+ *   4. the profile menu: the name (else the email) in bold, the email muted under a name; "Upgrade
+ *      plan" first and alone ("Manage plan" on a plan), then My profile, Settings, Language, Help,
+ *      then Sign out (Lock app only with a passcode); the head's status line per state, no grey box
  *      ("Free trial / 3 resumes left", "Trial ended", "Plan ended", the plan's name; there is no
  *      free plan, so never "No plan" or "Free plan")
  *   5. a running trial: Upgrade shows, the menu head says "Free trial / 3 resumes left"
@@ -238,7 +240,12 @@ const scrollTo = (win, sel, y) => win.evaluate(([sel, y]) => { const el = docume
 const menu = (win) => win.evaluate(() => {
   const items = [...document.querySelectorAll("#acctMenu .acct-menu-item")].filter((x) => x.getClientRects().length).map((x) => x.innerText.trim());
   const left = document.querySelector("#acctMenuPlanLeft");
-  return { open: !document.querySelector("#acctMenu").hidden, first: items[0], items,
+  const seps = [...document.querySelectorAll("#acctMenu .acct-menu-sep")].filter((x) => x.getClientRects().length).length;
+  const sub = document.querySelector("#acctMenuSub");
+  return { open: !document.querySelector("#acctMenu").hidden, first: items[0], items, seps,
+           who: document.querySelector("#acctMenuName").textContent.trim(), whoWeight: getComputedStyle(document.querySelector("#acctMenuName")).fontWeight,
+           email: sub && !sub.hidden ? sub.textContent.trim() : "", signedIn: /Signed in/.test(document.querySelector("#acctMenu").innerText),
+           lock: !document.querySelector("#menuLock").hidden, photoItem: /photo/i.test(document.querySelector("#acctMenu").innerText),
            name: document.querySelector("#acctMenuPlanName")?.textContent.trim(), line: left && !left.hidden ? left.textContent.trim() : "",
            lineColor: left ? getComputedStyle(left).color : "", muted: getComputedStyle(document.documentElement).getPropertyValue("--muted").trim(),
            box: getComputedStyle(document.querySelector("#acctMenuPlan")).backgroundColor,
@@ -273,10 +280,20 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   f = await fadeOf(win, ".home-roles-scroll");
   check("Home at the end: no bottom fade", !f.more && f.atEnd, JSON.stringify(f));
   await scrollTo(win, ".home-roles-scroll", 0);
-  // 4. the menu
+  // 4. the menu: no name yet, so the email is the bold line and is not repeated
   await win.click("#acctBtn"); await sleep(500);
   let m = await menu(win);
-  check("free: Choose a plan is the menu's first item", m.open && m.first === "Choose a plan", JSON.stringify(m));
+  check("menu head without a name: the email in bold, once, no Signed in", m.who === EMAIL && Number(m.whoWeight) >= 600 && m.email === "" && !m.signedIn, JSON.stringify(m));
+  await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
+  // with a name: the name in bold, the email muted under it
+  const saved = await win.evaluate(() => fetch("/api/profile/identity", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Ama Mensah", email: "free.account@example.com" }) }).then((r) => r.status));
+  await reload(); await goHome(win);
+  await win.click("#acctBtn"); await sleep(500);
+  m = await menu(win);
+  check("menu head with a name: Ama Mensah in bold, the email muted under it", m.who === "Ama Mensah" && m.email === EMAIL && !m.signedIn, JSON.stringify({ saved, who: m.who, email: m.email }));
+  check("free: six items in three groups, Upgrade plan first and alone, no photo, no Lock app without a passcode",
+    m.open && JSON.stringify(m.items) === JSON.stringify(["Upgrade plan", "My profile", "Settings", "Language", "Help", "Sign out"]) && m.seps === 2 && !m.lock && !m.photoItem, JSON.stringify(m));
   check("had a plan: the menu head says Plan ended, one plain line, no grey box",
     m.name === "Plan ended" && m.line === "" && m.box === "rgba(0, 0, 0, 0)" && !m.noPlan, JSON.stringify(m));
   await both(theme, shot, "4-avatar-menu");
@@ -315,7 +332,7 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   await both(theme, shot, "5-home-trial");
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  check("trial: Choose a plan first, Free trial / 3 resumes left as a muted line", m.first === "Choose a plan" && m.name === "Free trial"
+  check("trial: Upgrade plan first, Free trial / 3 resumes left as a muted line", m.first === "Upgrade plan" && m.name === "Free trial"
     && m.line === "3 resumes left", JSON.stringify(m));
   await both(theme, shot, "5b-avatar-menu-trial");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
@@ -339,8 +356,8 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   await goHome(win);
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  check("trial over: Choose a plan first, the menu head says Trial ended, no grey box",
-    m.first === "Choose a plan" && m.name === "Trial ended" && m.line === "" && m.box === "rgba(0, 0, 0, 0)" && !m.noPlan, JSON.stringify(m));
+  check("trial over: Upgrade plan first, the menu head says Trial ended, no grey box",
+    m.first === "Upgrade plan" && m.name === "Trial ended" && m.line === "" && m.box === "rgba(0, 0, 0, 0)" && !m.noPlan, JSON.stringify(m));
   await theme("light"); await sleep(300); await shot("4b-menu-trial-ended-light");
   await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
 
@@ -351,8 +368,18 @@ await withApp("ufr", async ({ win, shot, theme, view, reload }) => {
   h = await header(win);
   await win.click("#acctBtn"); await sleep(500);
   m = await menu(win);
-  check("plan: no Upgrade, the menu starts with Settings and keeps Your plan, the head names the plan",
-    !h.up && m.first === "Settings" && m.items.includes("Your plan") && m.name.startsWith("Standard plan") && !/Invalid/.test(m.name) && m.box === "rgba(0, 0, 0, 0)", JSON.stringify({ up: h.up, m }));
+  check("plan: no Upgrade, Manage plan first in the same place, the head names the plan",
+    !h.up && m.first === "Manage plan" && m.items.length === 6 && m.seps === 2 && m.name.startsWith("Standard plan") && !/Invalid/.test(m.name)
+    && m.box === "rgba(0, 0, 0, 0)", JSON.stringify({ up: h.up, m }));
+  await theme("light"); await sleep(300); await shot("4d-menu-paid-plan-light");
+  await win.keyboard.press("Escape"); await win.evaluate(() => { document.body.click(); document.activeElement?.blur(); }); await sleep(300);
+  // My profile: the photo is changed there
+  await win.evaluate(() => document.querySelector("#acctBtn").click()); await sleep(300);
+  await win.click("#menuProfile"); await sleep(1200);
+  const ph = await win.evaluate(() => { const b = document.querySelector("#memPhoto"); const r = b?.getBoundingClientRect();
+    return { up: !!b && r.width > 0, text: b?.innerText.trim(), input: !!document.querySelector("#view-profile #acctPhotoFile") }; });
+  check("My profile: a Change photo action with the picture", ph.up && ph.text === "Change photo" && ph.input, JSON.stringify(ph));
+  await shot("7-my-profile-photo-light");
 });
 
 try { fake.close(); } catch {}

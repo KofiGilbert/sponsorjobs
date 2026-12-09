@@ -583,6 +583,12 @@
             <p class="page-sub" data-i18n="mem.sub">Edit or forget any of it.</p>
           </div>
           <div class="page-head-actions">
+            <!-- The profile picture is changed here (moved out of the account menu, 2026-12-09). -->
+            <button class="btn btn-ghost mem-photo" id="memPhoto" type="button">
+              <span class="mem-photo-ava" aria-hidden="true"><img id="memPhotoImg" alt="" hidden><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="4" fill="currentColor"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z" fill="currentColor"/></svg></span>
+              <span data-i18n="mem.changePhoto">Change photo</span>
+            </button>
+            <input type="file" id="acctPhotoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
             <button class="btn btn-ghost" id="memSetup" type="button" data-i18n="setup.title">Apply setup</button>
             <label class="btn btn-ghost" id="memAddResume" hidden>
               <input type="file" id="profCvFile" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.webp" hidden />
@@ -1488,9 +1494,15 @@
 
   <!-- Account menu: the small popover the sidebar-foot identity opens. Deliberately short.
        Signed out it offers "Sign in"; signed in its head shows the email and it offers "Sign out". -->
+  <!-- Account menu (2026-12-09, the owner's redesign after ChatGPT, Claude, Slack, Apple HIG and
+       Baymard): who you are and where your plan stands in the head (the name in bold, else the
+       email; the email muted under a name; one status line), then three groups. The plan item is
+       first and alone: "Upgrade plan" without an active paid plan, "Manage plan" on one (both open
+       the plans). Then My profile, Settings, Language, Help. Last, Lock app (only when a passcode is
+       set) and Sign out. The photo is changed on My profile. -->
   <div class="acct-menu" id="acctMenu" role="menu" hidden>
     <div class="acct-menu-head">
-      <div class="acct-menu-name" id="acctMenuName" data-i18n="acct.profileName">Your profile</div>
+      <div class="acct-menu-name" id="acctMenuName">Your profile</div>
       <div class="acct-menu-sub" id="acctMenuSub" hidden></div>
       <div class="acct-menu-plan" id="acctMenuPlan" hidden>
         <div class="acct-menu-plan-name" id="acctMenuPlanName"></div>
@@ -1502,39 +1514,29 @@
         </div>
       </div>
     </div>
-    <!-- Without a plan (the trial included) "Choose a plan" is the menu's first item (2026-12-09). -->
     <button class="acct-menu-item" id="menuUpgrade" role="menuitem" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 11V5.4M5.6 7.4L8 5l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
-      <span id="menuUpgradeLbl">Choose a plan</span>
+      <span id="menuUpgradeLbl">Upgrade plan</span>
+    </button>
+    <div class="acct-menu-sep"></div>
+    <button class="acct-menu-item" id="menuProfile" role="menuitem" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
+      <span data-i18n="acct.myProfile">My profile</span>
     </button>
     <button class="acct-menu-item" id="menuSettings" role="menuitem" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.2" fill="none" stroke="currentColor" stroke-width="1.25"/><path d="M13.2 9.6a1 1 0 0 0 .2 1.1l.1.1a1.2 1.2 0 1 1-1.7 1.7l-.1-.1a1 1 0 0 0-1.1-.2 1 1 0 0 0-.6.9v.1a1.2 1.2 0 0 1-2.4 0v-.1a1 1 0 0 0-.7-.9 1 1 0 0 0-1.1.2l-.1.1a1.2 1.2 0 1 1-1.7-1.7l.1-.1a1 1 0 0 0 .2-1.1 1 1 0 0 0-.9-.6h-.1a1.2 1.2 0 0 1 0-2.4h.1a1 1 0 0 0 .9-.7 1 1 0 0 0-.2-1.1l-.1-.1a1.2 1.2 0 1 1 1.7-1.7l.1.1a1 1 0 0 0 1.1.2h.1a1 1 0 0 0 .6-.9v-.1a1.2 1.2 0 0 1 2.4 0v.1a1 1 0 0 0 .6.9 1 1 0 0 0 1.1-.2l.1-.1a1.2 1.2 0 1 1 1.7 1.7l-.1.1a1 1 0 0 0-.2 1.1v.1a1 1 0 0 0 .9.6h.1a1.2 1.2 0 0 1 0 2.4h-.1a1 1 0 0 0-.9.6z" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round"/></svg>
       <span data-i18n="acct.settings">Settings</span>
-    </button>
-    <!-- Opens the Help and support panel (#helpModal): copy the address, Gmail, or the mail app. -->
-    <button class="acct-menu-item" id="menuHelp" role="menuitem" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.5c0 1.3-1.9 1.6-1.9 2.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></svg>
-      <span data-i18n="acct.help">Help and support</span>
     </button>
     <button class="acct-menu-item" id="menuLanguage" role="menuitem" type="button" aria-haspopup="menu">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M2 8h12M8 2c1.8 1.6 2.8 3.8 2.8 6S9.8 12.4 8 14C6.2 12.4 5.2 10.2 5.2 8S6.2 3.6 8 2z" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>
       <span data-i18n="acct.language">Language</span>
       <svg class="acct-item-chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 4.5L10 8l-3.5 3.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
-    <button class="acct-menu-item" id="menuPhoto" role="menuitem" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="4" width="12" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8.5" r="2.4" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 4l1-1.5h3l1 1.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>
-      <span>Change photo</span>
+    <button class="acct-menu-item" id="menuHelp" role="menuitem" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.2 6.3a1.9 1.9 0 0 1 3.7.5c0 1.3-1.9 1.6-1.9 2.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><circle cx="8" cy="11.4" r=".8" fill="currentColor"/></svg>
+      <span data-i18n="acct.helpItem">Help</span>
     </button>
-    <input type="file" id="acctPhotoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
-    <button class="acct-menu-item" id="menuProfile" role="menuitem" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="5" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M3 13.5c0-2.5 2.2-4 5-4s5 1.5 5 4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
-      <span data-i18n="acct.myProfile">My profile</span>
-    </button>
-    <!-- On a plan, "Your plan" goes back here (paintPlan moves it); without one it is first. -->
-    <div class="acct-menu-sep" id="menuUpgradeSep"></div>
-    <span id="menuUpgradeHome" hidden></span>
-    <!-- Opens the connect-AI picker (Claude or OpenAI), not a hardcoded Anthropic link, so
-         the choice of provider is respected and the "get your key" step links to the right console. -->
+    <!-- Opens the connect-AI picker (Claude or OpenAI); community edition only (.byok-only). -->
     <button class="acct-menu-item byok-only" id="menuGetKey" role="menuitem" type="button">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6" cy="10" r="2.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7.9 8.1L13 3m-2 0h2v2" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span data-i18n="acct.getKey">Get an API key</span>
@@ -1544,15 +1546,15 @@
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.5 3H12a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1H9.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M3 8h6.5M7 5.5L9.5 8 7 10.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span data-i18n="acct.signin">Sign in</span>
     </button>
+    <!-- Lock app: the local passcode gate for a shared machine, shown only once a passcode is set
+         (app.js paintLockItem). Locking drops the key from memory and re-gates the app. -->
+    <button class="acct-menu-item" id="menuLock" role="menuitem" type="button" hidden>
+      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.4a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+      <span id="menuLockLabel" data-i18n="acct.lockApp">Lock app</span>
+    </button>
     <button class="acct-menu-item" id="menuSignout" role="menuitem" type="button" hidden>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6.5 3H4a1 1 0 0 0-1 1v8a1 1 0 0 0 1 1h2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M6.5 8H13M10.5 5.5L13 8l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span data-i18n="acct.signout">Sign out</span>
-    </button>
-    <!-- "Lock" is separate from "Sign out": it is the local passcode gate for a shared machine. Locking drops the key
-         from memory and re-gates the app. If no passcode is set yet, it opens Settings to set one. -->
-    <button class="acct-menu-item" id="menuLock" role="menuitem" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.4a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-      <span id="menuLockLabel">Lock</span>
     </button>
   </div>
 

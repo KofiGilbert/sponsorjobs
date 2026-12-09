@@ -6240,3 +6240,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .today-list:has(> .feed-fail) { flex: 1 0 auto; justify-content: center; }
 /* The plan prompt's one line wraps evenly when it needs two (no lone last word). */
 .plan-prompt .down-p { text-wrap: balance; }
+
+/* My profile: the picture and "Change photo" (it left the account menu, 2026-12-09). */
+.mem-photo { gap: 8px; padding-left: 6px; }
+.mem-photo-ava { width: 20px; height: 20px; margin: -4px 0; border-radius: 50%; overflow: hidden; flex: none;
+  display: inline-grid; place-items: center; background: var(--surface-2); color: var(--faint); }
+.mem-photo-ava svg { width: 15px; height: 15px; margin-top: 4px; }
+.mem-photo-ava img { width: 100%; height: 100%; object-fit: cover; }
+.mem-photo-ava img:not([hidden]) + svg { display: none; }

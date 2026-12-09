@@ -11,7 +11,7 @@
  *      2. Not now: gone, remembered for this account; the header shows "Upgrade" (the sidebar has
  *         no plan status since the same day's second pass); Home's 10 preview roles are there; a
  *         reload shows no dialog; Esc also counts as Not now; Upgrade opens the plans
- *      3. an account that had a plan before (paid_before): no dialog, "Choose a plan" first in the
+ *      3. an account that had a plan before (paid_before): no dialog, "Upgrade plan" first in the
  *         profile menu and on the Jobs count line, never "trial ended"
  *      4. a running trial: "Free trial / 3 resumes left" in the profile menu
  *   B. the job list cannot be read (the fake broker answers 503)
@@ -259,8 +259,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   const seen = await win.evaluate((e) => localStorage.getItem("sj.trialNoticeSeen." + e), EMAIL);
   check("Not now closes it and remembers it for this account", !d.up && seen === "1", JSON.stringify({ up: d.up, seen }));
   let s = await side(win);
-  check("ended: Upgrade in the header, Choose a plan first in the menu, nothing in the sidebar",
-    s.up && s.first === "Choose a plan" && !s.rail, JSON.stringify(s));
+  check("ended: Upgrade in the header, Upgrade plan first in the menu, nothing in the sidebar",
+    s.up && s.first === "Upgrade plan" && !s.rail, JSON.stringify(s));
   const cards = await win.evaluate(() => document.querySelectorAll("#homeToday .today-card").length);
   check("ended: Home's 10 preview roles are intact", cards === 10, String(cards));
   await theme("dark"); await sleep(300); await shot("2-ended-after-not-now-dark");
@@ -298,7 +298,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   d = await dialog(win);
   s = await side(win);
   check("paid_before: no dialog", !d.up, JSON.stringify(d));
-  check("paid_before: Upgrade, and Choose a plan first in the menu", s.up && s.first === "Choose a plan" && !s.rail, JSON.stringify(s));
+  check("paid_before: Upgrade, and Upgrade plan first in the menu", s.up && s.first === "Upgrade plan" && !s.rail, JSON.stringify(s));
   const st = await win.evaluate(() => fetch("/api/account/status").then((r) => r.json()));
   check("paid_before: the engine passes the reason through", st.trial && st.trial.ended_reason === "paid_before", JSON.stringify(st.trial));
   const words = await win.evaluate(() => document.body.innerText);
@@ -321,7 +321,7 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   s = await side(win);
   d = await dialog(win);
   check("active trial: Upgrade, and Free trial / 3 resumes left in the menu, no dialog",
-    s.up && s.first === "Choose a plan" && s.top === "Free trial" && s.go === "3 resumes left" && !d.up, JSON.stringify(s));
+    s.up && s.first === "Upgrade plan" && s.top === "Free trial" && s.go === "3 resumes left" && !d.up, JSON.stringify(s));
   await theme("dark"); await sleep(300); await shot("6-active-trial-home-dark");
   await theme("light");
 });

@@ -7677,8 +7677,11 @@
     const generic = t("acct.profileName", "Your profile");
     const nameEl = $("#acctName");
     if (nameEl) { nameEl.textContent = ACCT_EMAIL || ACCT_PROFILE_NAME || generic; nameEl.title = ACCT_EMAIL || ""; }
-    const mn = $("#acctMenuName"); if (mn) mn.textContent = ACCT_PROFILE_NAME || (ACCT_EMAIL ? t("acct.signedInAs", "Signed in") : generic);
-    const sub = $("#acctMenuSub"); if (sub) { sub.textContent = ACCT_EMAIL || ""; sub.hidden = !ACCT_EMAIL; }
+    // The menu head (2026-12-09): the name in bold if we know it, else the email in bold; the email
+    // muted under a name (never twice). No "Signed in" label.
+    const mn = $("#acctMenuName"); if (mn) mn.textContent = ACCT_PROFILE_NAME || ACCT_EMAIL || generic;
+    const sub = $("#acctMenuSub");
+    if (sub) { const under = ACCT_PROFILE_NAME && ACCT_EMAIL ? ACCT_EMAIL : ""; sub.textContent = under; sub.hidden = !under; }
     const si = $("#menuSignin"), so = $("#menuSignout");
     if (si) si.hidden = !!ACCT_EMAIL;
     if (so) so.hidden = !ACCT_EMAIL;
@@ -7688,11 +7691,13 @@
   function loadPhoto() {
     const img = $("#acctPhoto"); if (!img) return;
     const probe = new Image();
-    probe.onload = () => { img.src = probe.src; img.hidden = false; };
-    probe.onerror = () => { img.hidden = true; img.removeAttribute("src"); };
+    const mem = $("#memPhotoImg");      // the same picture beside "Change photo" on My profile
+    probe.onload = () => { img.src = probe.src; img.hidden = false; if (mem) { mem.src = probe.src; mem.hidden = false; } };
+    probe.onerror = () => { img.hidden = true; img.removeAttribute("src"); if (mem) { mem.hidden = true; mem.removeAttribute("src"); } };
     probe.src = "/api/profile/photo?v=" + Date.now();
   }
-  $("#menuPhoto")?.addEventListener("click", () => { closeAcctMenu(); $("#acctPhotoFile")?.click(); });
+  // The photo is changed on My profile (it left the account menu, 2026-12-09).
+  $("#memPhoto")?.addEventListener("click", () => $("#acctPhotoFile")?.click());
   $("#acctPhotoFile")?.addEventListener("change", async (e) => {
     const file = e.target.files[0]; if (!file) return;
     try {
@@ -13138,6 +13143,7 @@
   }
   function openAcctMenu() {
     if (!acctMenu || !acctBtn) return;
+    window.__paintLockItem?.();
     const r = acctBtn.getBoundingClientRect();
     acctMenu.hidden = false;
     // Sit above the row, left-aligned to it, clamped so a collapsed rail can't push it off.
@@ -14031,16 +14037,10 @@
         }
       }
     }
-    // Without a plan (the trial included) "Choose a plan" is the menu's FIRST item (2026-12-09);
-    // on a plan "Your plan" sits back in its old place, after My profile.
-    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = onPass ? T("acct.yourPass", "Your plan") : T("plan.choose", "Choose a plan");
-    const up = $("#menuUpgrade"), home = $("#menuUpgradeHome"), first = $("#menuSettings");
-    const atTop = !onPass && s.access !== "paid";
-    if (up && home && first) {
-      if (atTop) first.parentNode.insertBefore(up, first);
-      else home.parentNode.insertBefore(up, home);
-      const sep = $("#menuUpgradeSep"); if (sep) sep.hidden = atTop;
-    }
+    // The menu's first item, alone in its group (2026-12-09): "Upgrade plan" (the header's word)
+    // without an active paid plan, "Manage plan" on one. Both open the plans and billing.
+    const paid = onPass || s.access === "paid";
+    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
   }
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
@@ -14817,7 +14817,16 @@
     } finally { if (btn) btn.disabled = false; }
   });
 
-  // "Lock" in the account menu. If no passcode is set, take them to Settings to set one.
+  // "Lock app" in the account menu: shown only once a passcode is set (2026-12-09). Read when the
+  // menu opens and whenever the lock settings change.
+  function paintLockItem(enabled) {
+    const it = $("#menuLock"); if (!it) return;
+    if (typeof enabled === "boolean") { it.hidden = !enabled; return; }
+    it.hidden = !LOCK_ENABLED;
+    fetch("/api/lock/status").then(r => r.json()).then(st => { LOCK_ENABLED = !!st.enabled; it.hidden = !LOCK_ENABLED; }).catch(() => {});
+  }
+  window.__paintLockItem = paintLockItem;
+  // If the passcode was removed meanwhile, take them to Settings to set one.
   $("#menuLock")?.addEventListener("click", async () => {
     closeAcctMenu();
     let st = { enabled: false };
@@ -14831,6 +14840,7 @@
   async function renderLockSettings() {
     let st; try { st = await fetch("/api/lock/status").then(r => r.json()); } catch { return; }
     LOCK_ENABLED = st.enabled;
+    paintLockItem(!!st.enabled);
     const state = $("#setLockState"), btn = $("#setLockBtn");
     if (state) state.textContent = st.enabled
       ? "On. SponsorJobs asks for your passcode when it starts, and your API key is encrypted at rest."
@@ -18108,6 +18118,7 @@
   (async () => {
     try {
       const st = await fetch("/api/lock/status").then(r => r.json());
+      LOCK_ENABLED = !!st.enabled; paintLockItem(LOCK_ENABLED);
       if (st.enabled && !st.unlocked) { showLock(); return; }
     } catch { /* no lock endpoint / offline: boot normally */ }
     LOCK_BOOTED = true;
