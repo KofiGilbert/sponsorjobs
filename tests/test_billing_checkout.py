@@ -9,6 +9,7 @@ broker outages to clean statuses, without a real broker or any Stripe key.
 from __future__ import annotations
 
 import importlib
+import time
 
 import pytest
 
@@ -112,7 +113,8 @@ def test_subscribe_maps_the_broker_answers(client, monkeypatch):
     for status, data, want, reason in [
         (401, {"reason": "sign_in_required"}, 401, "sign_in_required"),
         (409, {"reason": "already_subscribed"}, 409, "already_subscribed"),
-        (503, {"error": "billing is not configured"}, 503, None),
+        (503, {"error": "billing is not configured"}, 503, "not_configured"),
+        (400, {"reason": "not_on_sale"}, 400, "not_on_sale"),
         (0, None, 503, None),
         (500, None, 502, None),
     ]:
@@ -120,6 +122,9 @@ def test_subscribe_maps_the_broker_answers(client, monkeypatch):
         r = c.post("/api/billing/subscribe", json={"interval": "quarterly", "consent": True})
         assert r.status_code == want, status
         assert r.get_json().get("reason") == reason
+        # No price set up: the one short line the plans panel shows under the button (2026-12-09)
+        if reason in ("not_configured", "not_on_sale"):
+            assert r.get_json()["error"] == "Checkout isn't available right now. Try again in a little while."
 
 
 def test_cancel_resume_and_portal_proxy_the_broker(client, monkeypatch):
@@ -139,10 +144,15 @@ def test_student_check_proxies_and_explains_refusals(client, monkeypatch):
     A, c = client
     fake = _FakeBroker(200, {"sent": True, "school_domain": "example.edu"})
     monkeypatch.setattr(A, "_broker_post", fake)
-    r = c.post("/api/account/student/start", json={"email": "a@example.edu", "grad_month": "2027-06"})
+    # The school email only (2026-12-09). This month (UTC) still goes out as grad_month, for a broker
+    # from before that day; whatever grad_month the page sends is ignored.
+    this_month = time.strftime("%Y-%m", time.gmtime())
+    r = c.post("/api/account/student/start", json={"email": "a@example.edu"})
     assert r.status_code == 200 and fake.calls == [("/account/student/start",
-                                                     {"email": "a@example.edu", "grad_month": "2027-06"})]
-    assert c.post("/api/account/student/start", json={"email": "a@example.edu", "grad_month": "June"}).status_code == 400
+                                                     {"email": "a@example.edu", "grad_month": this_month})]
+    r = c.post("/api/account/student/start", json={"email": "a@example.edu", "grad_month": "June"})
+    assert r.status_code == 200 and fake.calls[-1][1]["grad_month"] == this_month
+    assert c.post("/api/account/student/start", json={}).status_code == 400
     assert c.post("/api/account/student/verify", json={"code": "12"}).status_code == 400
     monkeypatch.setattr(A, "_broker_post", _FakeBroker(400, {"reason": "not_school"}))
     r = c.post("/api/account/student/start", json={"email": "a@gmail.com", "grad_month": "2027-06"})

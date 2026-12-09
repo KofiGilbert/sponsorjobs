@@ -262,7 +262,7 @@
           </details>
           <button class="jf-toggle-btn" id="jfEntry" type="button" aria-pressed="false" title="Junior, new-grad, and internship roles. Most international students are new grads.">Entry-level</button>
           <button class="jf-toggle-btn" id="jfSponsored" type="button" aria-pressed="false" title="Only jobs whose ad itself says visa sponsorship is available. Usually H-1B for a US new hire; the ad does not name the visa.">Ad offers sponsorship</button>
-          <button class="jf-toggle-btn" id="jfSaved" type="button" aria-pressed="false" title="Only the roles you've bookmarked.">★ Saved</button>
+          <button class="jf-toggle-btn" id="jfSaved" type="button" aria-pressed="false" title="Only the roles you've bookmarked."><svg class="ic-bm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>Saved</button>
         </div>
         <div class="active-filters" id="activeFilters" hidden></div>
 
@@ -1516,6 +1516,7 @@
     <button class="acct-menu-item" id="menuUpgrade" role="menuitem" type="button">
       <svg class="ic-up" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M8 11V5.4M5.6 7.4L8 5l2.4 2.4" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <svg class="ic-manage" viewBox="0 0 16 16" aria-hidden="true"><rect x="1.8" y="3.6" width="12.4" height="8.8" rx="1.6" fill="none" stroke="currentColor" stroke-width="1.25"/><path d="M1.8 6.6h12.4M4.4 10h2.4" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/></svg>
+      <svg class="ic-renew" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.6" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/><path d="M11.9 2.2v2.6H9.3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>
       <span id="menuUpgradeLbl">Upgrade plan</span>
     </button>
     <div class="acct-menu-sep"></div>
@@ -1647,8 +1648,10 @@
 
   <!-- Plans (owner decision 2026-11-25): Student and Standard, monthly only, renewing until
        cancelled. The Monthly / Every 3 months switch below stays hidden unless the broker sells
-       an every-3-months plan again (its SELL_QUARTERLY switch). The price, the interval, that it renews and how to cancel sit next to the
-       buy button with a checkbox the person must tick (auto-renewal laws). Which tier is charged is
+       an every-3-months plan again (its SELL_QUARTERLY switch). A full-window view like ChatGPT's
+       and Claude's plan pickers (2026-12-09): one centred title, two equal cards, each with icon, name,
+       price, one "Get ..." button, "Cancel anytime" under it, then the features. Stripe's checkout page
+       shows the full renewal terms and the consent next to its pay button. Which tier is charged is
        the broker's decision from the school email check, never this page's. No free plan since
        2026-12-08: one free trial (3 tailored resumes or 7 days), then a plan; the Tracker and
        everything on this computer stay usable after it. Prices here are display copy filled from the broker and must match Stripe. -->
@@ -1658,18 +1661,9 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
       </button>
       <header class="upg-head">
-        <h2 class="upg-h" id="upgH" data-i18n="upg.title">Plans</h2>
+        <h2 class="upg-h" id="upgH" data-i18n="upg.title">Upgrade your plan</h2>
         <p class="upg-sub upg-current" id="upgCurrent" hidden></p>
       </header>
-      <!-- Your plan: when it renews (or ends), one-click cancel, and Stripe's page for the card. -->
-      <div class="upg-mine" id="upgMine" hidden>
-        <p class="upg-mine-p" id="upgMineText"></p>
-        <div class="upg-mine-acts">
-          <button class="btn btn-ghost btn-sm" id="upgCancel" type="button" data-i18n="upg.cancel">Cancel renewal</button>
-          <button class="btn btn-ghost btn-sm" id="upgResume" type="button" data-i18n="upg.resume" hidden>Keep my plan</button>
-          <button class="btn btn-ghost btn-sm" id="upgCard" type="button" data-i18n="upg.updateCard">Update card</button>
-        </div>
-      </div>
       <div class="upg-seg" role="radiogroup" aria-label="How often you pay" id="upgSeg" hidden>
         <button class="upg-seg-b is-on" type="button" role="radio" aria-checked="true" data-interval="monthly" data-i18n="upg.monthly">Monthly</button>
         <button class="upg-seg-b" type="button" role="radio" aria-checked="false" data-interval="quarterly" data-i18n="upg.quarterly">Every 3 months</button>
@@ -1679,23 +1673,23 @@
           <div class="upg-plan-hd">
             <span class="upg-plan-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M3 9l9-4 9 4-9 4z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 11v4.5c1.4 1.3 3.1 2 5 2s3.6-.7 5-2V11M21 9v5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span>
             <div class="upg-plan-name" data-i18n="upg.studentName">Student</div>
-            <div class="upg-plan-for" data-i18n="upg.studentFor">For students</div>
-            <div class="upg-plan-price"><span class="upg-price-amt" data-price="student">$29</span><span class="upg-price-unit" data-unit>a month</span></div>
+            <div class="upg-plan-price"><span class="upg-price-amt" data-price="student">$29</span><span class="upg-price-unit" data-unit>/ month</span></div>
             <div class="upg-buy" data-buy="student"></div>
           </div>
           <ul class="upg-feats" data-feats></ul>
         </section>
         <section class="upg-plan is-pro" data-tier="standard">
           <div class="upg-plan-hd">
-            <span class="upg-plan-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3l1.9 4.8L18.7 9l-4.8 1.9L12 15l-1.9-4.1L5.3 9l4.8-1.2z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M18 14.5l.7 1.9 1.8.7-1.8.7-.7 2-.7-2-1.8-.7 1.8-.7z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg></span>
+            <span class="upg-plan-ic" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="7.5" width="18" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 7.5V5.8c0-.7.5-1.3 1.3-1.3h3.4c.8 0 1.3.6 1.3 1.3v1.7M3 12.5h18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg></span>
             <div class="upg-plan-name" data-i18n="upg.standardName">Standard</div>
-            <div class="upg-plan-for" data-i18n="upg.standardFor">For everyone</div>
-            <div class="upg-plan-price"><span class="upg-price-amt" data-price="standard">$49</span><span class="upg-price-unit" data-unit>a month</span></div>
+            <div class="upg-plan-price"><span class="upg-price-amt" data-price="standard">$49</span><span class="upg-price-unit" data-unit>/ month</span></div>
             <div class="upg-buy" data-buy="standard"></div>
           </div>
           <ul class="upg-feats" data-feats></ul>
         </section>
       </div>
+      <!-- The student check, its own step in place of the cards (Spotify / Apple Music style). -->
+      <div class="upg-stu-step" id="upgStu" hidden></div>
       <!-- Extra live interviews: shown only while a plan is active (they are not sold otherwise). -->
       <div class="upg-usage" id="upgPacks" hidden>
         <p class="upg-usage-p" data-i18n="upg.packsH">Need more live interviews?</p>

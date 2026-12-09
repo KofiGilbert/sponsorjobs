@@ -3157,7 +3157,9 @@
     const lockText = lock && lock.querySelector(".strat-lock-text");
     if (lockText && pv && window.SJTrial) {
       const sg = SJTrial.signupGate(previewAcct(), "alerts", T);
-      lockText.textContent = sg ? sg.line : T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan");
+      lockText.textContent = sg ? sg.line
+        : SJTrial.cancelled(previewAcct()) ? T("preview.alertsRenew", "Renew to get daily alerts for new sponsor jobs")
+        : T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan");
     }
     if (save) save.classList.toggle("is-pv-hidden", pv);
     if (form && pv) form.hidden = true;
@@ -3256,7 +3258,7 @@
       const tags = roleTags(j);
       const visas = visaBadges(j);
       return `<button class="feed-row${j.source_id === SELECTED_SID ? " is-active" : ""}${j.saved ? " is-saved" : ""}${j.excluded ? " is-excluded" : ""}" data-sid="${esc(j.source_id)}" type="button">
-        ${j.saved ? `<span class="fr-saved" title="Saved" aria-label="Saved">★</span>` : ""}
+        ${j.saved ? `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>` : ""}
         ${companyAvatar(j)}
         <div class="fr-main">
           <div class="fr-top">
@@ -3307,8 +3309,10 @@
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
   function fdMainBtn(j, small) {
     const cls = "btn btn-primary" + (small ? " btn-sm" : "");
-    // the preview (the free trial, 2026-12-08): the job opens in full, applying needs a sign-up
-    if (FEED_PREVIEW) return `<button class="${cls}" data-fd-signup type="button">${esc(T("preview.signUpApply", "Sign up to apply"))}</button>`;
+    // the preview (the free trial, 2026-12-08): the job opens in full, applying needs an account
+    // and a plan. "Sign up to apply" only without an account, "Renew to apply" after a cancelled
+    // plan, else "Upgrade to apply" (2026-12-09, trial_core.js applyLabel).
+    if (FEED_PREVIEW) return `<button class="${cls}" data-fd-signup type="button">${esc(SJTrial.applyLabel(previewAcct(), T))}</button>`;
     return j.my_session
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
@@ -3373,7 +3377,7 @@
       <div class="fd-actions">
         ${fdMainBtn(j)}
         ${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting ↗</a>`}
-        <button class="btn btn-ghost fd-save ${j.saved ? "is-saved" : ""}" data-fd-save="${esc(j.source_id)}" type="button" aria-pressed="${j.saved ? "true" : "false"}">${j.saved ? "★ Saved" : "☆ Save"}</button>
+        <button class="btn btn-ghost fd-save ${j.saved ? "is-saved" : ""}" data-fd-save="${esc(j.source_id)}" type="button" aria-pressed="${j.saved ? "true" : "false"}">${saveLabel(!!j.saved)}</button>
         <button class="btn btn-ghost" data-fd-dismiss="${esc(j.source_id)}" type="button">Dismiss</button>
       </div>
       ${fdMineLine(j)}
@@ -3397,13 +3401,18 @@
     loadJobDetail(sid);
   }
 
+  // A bookmark, never a star (2026-12-09, the owner: no stars or sparkles anywhere in the app).
+  function bmIcon(on) {
+    return `<svg class="ic-bm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
+  }
+  function saveLabel(on) { return bmIcon(on) + (on ? "Saved" : "Save"); }
   // Bookmark / un-bookmark. Optimistic: flip the button now, persist in the background. We send the
   // job snapshot so a kitchen-sourced role can be saved even though it isn't in the local DB.
   async function toggleSave(btn, j) {
     const now = btn.getAttribute("aria-pressed") !== "true";
     btn.setAttribute("aria-pressed", now ? "true" : "false");
     btn.classList.toggle("is-saved", now);
-    btn.textContent = now ? "★ Saved" : "☆ Save";
+    btn.innerHTML = saveLabel(now);
     if (j) j.saved = now;
     // keep the matching card's bookmark in sync without a full reload (source_ids contain ':',
     // which breaks a CSS attribute selector, so match by iterating).
@@ -3419,7 +3428,7 @@
       const back = !now;
       btn.setAttribute("aria-pressed", back ? "true" : "false");
       btn.classList.toggle("is-saved", back);
-      btn.textContent = back ? "★ Saved" : "☆ Save";
+      btn.innerHTML = saveLabel(back);
       if (j) j.saved = back;
       card?.classList.toggle("is-saved", back);
       showMsg("Couldn't save that just now, try again.");
@@ -3456,9 +3465,11 @@
     // one quiet line, never an error
     if (data.jd_limited) {
       const el = $("#fdJd");
-      const ended = SJTrial.trialState(previewAcct()) === "ended";
-      if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(ended
-        ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
+      const pa = previewAcct();
+      const ended = SJTrial.trialState(pa) === "ended";
+      if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(SJTrial.cancelled(pa)
+        ? T("preview.jdLimitedRenew", "Renew your plan to read more job descriptions.")
+        : ended ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
         : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."))}</div>`);
     }
     renderCompany(data.job);
@@ -4750,7 +4761,7 @@
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
   // The button sits inside the message, so Maud's small chat shows it too.
   function chatUsedBubble() {
-    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial. Your resumes still work, and a plan keeps chat going.")));
+    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
     const b = el("button", "btn btn-ghost btn-sm chat-plans");
@@ -12449,6 +12460,7 @@
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
+    else if (window.SJTrial && SJTrial.cancelled(SJ_ACCT)) { line = T("r2.renewLine", "Renew to use live interviews."); acts = primary("r2Plans", "home.renew", "Renew") + notNow(); }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
@@ -13267,11 +13279,13 @@
   // Plans (owner decision 2026-11-25): Student and Standard, monthly only, renewing until
   // cancelled. The every-3-months plans are not sold: the Monthly / Every 3 months switch stays
   // hidden unless the broker offers one (its SELL_QUARTERLY switch) or this person is still on one.
-  // Next to the one buy button sit the price, the interval, that it renews until
-  // cancelled and how to cancel, and a checkbox that must be ticked first (auto-renewal laws). The
-  // page sends only the interval and the tick: the broker picks the student or standard price from
-  // the school email check, never from this page. A student checks once, with a 6-digit code sent
-  // to their school email. Whoever still holds a retired one-time pass sees it until it ends.
+  // A full-window view like ChatGPT's and Claude's plan pickers (2026-12-09): "Upgrade your plan",
+  // two equal cards, each icon, name, price, one "Get ..." button with "Cancel anytime" under it,
+  // the features. Stripe's checkout page shows the full renewal terms and takes the consent next to
+  // its pay button, so the cards don't repeat them. The page sends only the interval: the broker picks
+  // the student or standard price from the school email check, never from this page. A student
+  // checks once, with a 6-digit code sent to their school email. Whoever still holds a retired
+  // one-time pass sees it until it ends.
   const upgModal = $("#upgModal");
   const PASS_NAMES = {
     pass30: () => T("upg.pass30Name", "Job Hunt Pass"), pass90: () => T("upg.pass90Name", "Season Pass"),
@@ -13281,7 +13295,7 @@
   // Shown until the broker answers; the broker's labels replace them (they must match Stripe).
   const PLAN_PRICE_FALLBACK = { student_monthly: "$29", student_quarterly: "$69", standard_monthly: "$49", standard_quarterly: "$119" };
   let OFFERS = null, UPG_INTERVAL = "monthly";
-  const STU = { open: false, step: "form", email: "", grad: "", err: "", busy: false };
+  const STU = { open: false, step: "form", email: "", err: "", busy: false };
   function fmtDate(sec) {
     try { return new Date(Number(sec) * 1000).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
     catch { return ""; }
@@ -13296,65 +13310,62 @@
     try { return new Date(Date.UTC(+m[1], +m[2] - 1, 15)).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "long", year: "numeric", timeZone: "UTC" }); }
     catch { return ym; }
   }
-  const everyText = (iv) => iv === "quarterly" ? T("upg.every3", "every 3 months") : T("upg.everyMonth", "every month");
-  const unitText = (iv) => iv === "quarterly" ? T("upg.per3", "every 3 months") : T("upg.perMonth", "a month");
+  const unitText = (iv) => iv === "quarterly" ? T("upg.slash3", "/ 3 months") : T("upg.slashMonth", "/ month");
   function planPrice(id) {
     const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
     return (p && p.price_label) || PLAN_PRICE_FALLBACK[id] || "";
-  }
-  // The renewal terms, in the same words Stripe's checkout page repeats above its button.
-  function renewalTerms(price, iv) {
-    return T("upg.terms", "{price} {every}. Renews automatically until you cancel. Cancel anytime from your account menu, under Your plan.")
-      .replace("{price}", price).replace("{every}", everyText(iv));
   }
   async function loadOffers() {
     try { OFFERS = await api("/api/billing/offers"); } catch { return; }
     paintPlans();
   }
-  // What the buy area of one plan card shows: the terms, the consent and the button for the tier
-  // this person pays; the school email check on the Student card for everyone else.
+  // The one button of a plan card, with one tiny line under it. "Get Student" opens the school
+  // email check in place of the button (nothing shows before the click), then the code, then
+  // checkout on its own. A verified student's "Get Student" and everyone's "Get Standard" go
+  // straight to checkout ("Cancel anytime" under them). The plan this person has: an outlined
+  // "Manage plan" (Stripe's portal) and "Renews Dec 29" under it, ChatGPT style.
   function buyHtml(tier, id, ctx) {
-    const { sub, stu, pays, onSale, loaded } = ctx;
-    if (!loaded) return "";                       // until the broker answers: prices only
-    if (sub) {
-      if (sub.plan === id) return "";              // the card's "Current plan" badge says it
-      return tier === pays ? `<p class="upg-note">${esc(T("upg.switchNote", "To switch, cancel renewal first."))}</p>` : "";
-    }
+    const { sub, stu, pays } = ctx;
+    const btn = (attr, label, cls) => `<button class="upg-cta ${cls || "is-get"}" type="button" ${attr}>${esc(label)}</button>`;
+    const anytime = `<p class="upg-note upg-sub-line">${esc(T("upg.cancelAnytime", "Cancel anytime"))}</p>`;
+    if (sub) return sub.plan === id ? btn("data-manage", T("acct.managePlan", "Manage plan"), "is-ghost") + subLine(sub) : "";
     if (tier === "standard" && pays === "student") {
-      return `<p class="upg-note">${esc(T("upg.youGetStudent", "You get the student price."))}</p>`;
+      return `<p class="upg-note upg-sub-line">${esc(T("upg.youGetStudent", "You get the student price."))}</p>`;
     }
+    const get = tier === "student" ? T("upg.getStudent", "Get Student") : T("upg.getStandard", "Get Standard");
     if (tier === "student" && pays !== "student") {
-      if (stu && stu.verified) {
-        return `<p class="upg-note">${esc(T("upg.stuEnded", "Your student price ended after {month}.").replace("{month}", fmtMonth(stu.eligible_through)))}</p>`;
-      }
-      return studentHtml();
+      // The student price holds 12 months after the school email check; then the person
+      // confirms a school email again before checkout.
+      return btn("data-stu-open", stu && stu.verified ? T("upg.stuAgain", "Confirm student email") : get) + anytime;
     }
-    if (!onSale.has(id)) return `<p class="upg-note">${esc(T("upg.notOnSale", "Plans aren't on sale yet."))}</p>`;
-    const verified = tier === "student" && stu && stu.eligible
-      ? `<p class="upg-note">${esc(T("upg.stuVerified", "Verified with {domain}. Student price through {month}.")
-          .replace("{domain}", stu.school_domain || "").replace("{month}", fmtMonth(stu.eligible_through)))}</p>` : "";
-    return verified +
-      `<p class="upg-terms">${esc(renewalTerms(planPrice(id), UPG_INTERVAL))}</p>` +
-      `<label class="upg-consent"><input type="checkbox" data-consent> <span>${esc(T("upg.agree", "I agree to automatic renewal on these terms"))}</span></label>` +
-      `<button class="upg-cta is-get" type="button" data-subscribe disabled>${esc(T("upg.subscribe", "Subscribe"))}</button>`;
+    return btn(`data-get="${tier}"`, get) + anytime;
   }
-  function studentHtml() {
+  // Under "Manage plan": one tiny muted line, "Renews Dec 29" or "Ends Dec 29" (a failed payment says so).
+  function subLine(sub) {
+    const txt = sub.payment_failed ? T("upg.payFailedShort", "Last payment didn't go through")
+      : sub.renews ? T("upg.renewsOn", "Renews {date}").replace("{date}", fmtDate(sub.renews_at))
+      : T("upg.endsOn", "Ends {date}").replace("{date}", fmtDate(sub.ends_at));
+    return `<p class="upg-note upg-sub-line${sub.payment_failed ? " is-bad" : ""}">${esc(txt)}</p>`;
+  }
+  // The student check is its own step in the plans view, as Spotify, Apple Music and Google do it
+  // (2026-12-09): "Get Student" swaps the cards for one centred step, "< Plans" back, "Confirm
+  // you're a student", the school email, Continue; then the code, Confirm, "Use another email".
+  // On success Stripe's checkout for Student starts at once. A verified student never sees it.
+  function studentStep() {
     const err = STU.err ? `<p class="upg-err" role="alert">${esc(STU.err)}</p>` : "";
-    if (!STU.open) {
-      return `<button class="upg-cta is-ghost" type="button" data-stu-open>${esc(T("upg.stuOpen", "Check student status"))}</button>` +
-        `<p class="upg-note">${esc(T("upg.stuHow", "Confirm a school email once, takes a minute."))}</p>`;
-    }
+    const back = `<button class="upg-back" type="button" data-stu-close><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>${esc(T("upg.backPlans", "Plans"))}</button>`;
+    const busy = STU.busy ? " disabled" : "";
     if (STU.step === "code") {
-      return `<div class="upg-stu">` +
-        `<p class="upg-note">${esc(T("upg.stuSent", "We sent a 6-digit code to {email}.").replace("{email}", STU.email))}</p>` +
-        `<label>${esc(T("upg.stuCode", "Code"))}<input type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" data-stu-code></label>` +
-        `<button class="upg-cta is-get" type="button" data-stu-confirm${STU.busy ? " disabled" : ""}>${esc(T("upg.stuConfirm", "Confirm"))}</button>` +
+      return back + `<h2 class="upg-h upg-stu-h" id="upgStuH">${esc(T("upg.stuCodeTitle", "Enter the code we sent to {email}").replace("{email}", STU.email))}</h2>` +
+        `<div class="upg-stu">` +
+        `<input type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="${esc(T("upg.stuCode", "Code"))}" aria-label="${esc(T("upg.stuCode", "Code"))}" data-stu-code>` +
+        `<button class="upg-cta is-get" type="button" data-stu-confirm${busy}>${esc(T("upg.stuConfirm", "Confirm"))}</button>` +
         err + `<button class="upg-link" type="button" data-stu-back>${esc(T("upg.stuBack", "Use another email"))}</button></div>`;
     }
-    return `<div class="upg-stu">` +
-      `<label>${esc(T("upg.stuEmail", "School email"))}<input type="email" autocomplete="email" placeholder="you@school.edu" data-stu-email value="${esc(STU.email)}"></label>` +
-      `<label>${esc(T("upg.stuGrad", "Graduation month, expected or actual"))}<input type="month" data-stu-grad value="${esc(STU.grad)}"></label>` +
-      `<button class="upg-cta is-get" type="button" data-stu-send${STU.busy ? " disabled" : ""}>${esc(T("upg.stuSend", "Send code"))}</button>` +
+    return back + `<h2 class="upg-h upg-stu-h" id="upgStuH">${esc(T("upg.stuTitle", "Confirm you're a student"))}</h2>` +
+      `<div class="upg-stu">` +
+      `<input type="email" autocomplete="email" placeholder="${esc(T("upg.stuEmail", "School email"))}" aria-label="${esc(T("upg.stuEmail", "School email"))}" data-stu-email value="${esc(STU.email)}">` +
+      `<button class="upg-cta is-get" type="button" data-stu-send${busy}>${esc(T("upg.stuContinue", "Continue"))}</button>` +
       err + `</div>`;
   }
   // How many tailored applications a plan includes: the broker's number (the offers), so the
@@ -13369,8 +13380,7 @@
     if (!upgModal) return;
     const o = OFFERS || {};
     const sub = o.subscription || null;
-    const ctx = { sub, stu: o.student || null, pays: o.price_tier === "student" ? "student" : "standard",
-                  onSale: new Set((o.plans || []).map(p => p.id)), loaded: !!OFFERS };
+    const ctx = { sub, stu: o.student || null, pays: o.price_tier === "student" ? "student" : "standard" };
     // A plan that renews opens on its own interval.
     if (sub && sub.interval) UPG_INTERVAL = sub.interval;
     // Only what is on sale: without an every-3-months plan in the offers there is nothing to switch.
@@ -13394,17 +13404,23 @@
         T("upg.featRecorded", "Unlimited recorded practice interviews"),
         T("upg.betterModel", "Resumes tailored by our best AI model"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
-      card.classList.toggle("is-current-plan", !!(sub && sub.plan === id));
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
     });
+    // The student step takes the place of the cards (and their title) while it is open.
+    const stepOn = !!(STU.open && ACCT_EMAIL && !sub && ctx.pays !== "student");
+    const step = $("#upgStu");
+    if (step) { step.hidden = !stepOn; step.innerHTML = stepOn ? studentStep() : ""; }
+    upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));
+    if (stepOn && seg) seg.hidden = true;
+    upgModal.querySelector(".upg-card")?.setAttribute("aria-labelledby", stepOn ? "upgStuH" : "upgH");
     wireBuy();
     paintMine();
   }
-  // "Your plan": renews on <date> (or ends on <date>), Cancel renewal / Keep my plan, Update card.
-  // A retired pass shows its own line instead (#upgCurrent).
+  // A retired one-time pass shows its own line (#upgCurrent) until it ends. A plan shows nothing
+  // here: its card carries "Manage plan" and "Renews <date>".
   function paintMine() {
     const o = OFFERS || {}, sub = o.subscription || null, cur = o.current || {};
-    const mine = $("#upgMine"), curEl = $("#upgCurrent");
+    const curEl = $("#upgCurrent");
     const onPass = !sub && !!(cur.tier && PASS_NAMES[cur.tier] && cur.pass_until);
     if (curEl) {
       curEl.hidden = !onPass;
@@ -13412,46 +13428,41 @@
         .replace("{pass}", PASS_NAMES[cur.tier]()).replace("{date}", fmtDate(cur.pass_until))
         .replace("{i}", String(cur.interviews_left ?? 0)).replace("{p}", String(cur.packages_left ?? 0));
     }
-    if (!mine) return;
-    mine.hidden = !sub;
-    if (!sub) return;
-    const name = PASS_NAMES[sub.plan] ? PASS_NAMES[sub.plan]() : T("upg.standardPlan", "Standard plan");
-    const left = T("acct.planLeft", "{i} live interviews and {p} tailored packages left")
-      .replace("{i}", String(cur.interviews_left ?? 0)).replace("{p}", String(cur.packages_left ?? 0));
-    const when = sub.renews
-      ? T("upg.renewsLine", "{plan}, {price} {every}. Renews on {date}, cancel anytime.")
-          .replace("{price}", sub.price_label || planPrice(sub.plan)).replace("{every}", everyText(sub.interval)).replace("{date}", fmtLongDate(sub.renews_at))
-      : T("upg.endsLine", "{plan} ends on {date}. It won't renew.").replace("{date}", fmtLongDate(sub.ends_at));
-    const failed = sub.payment_failed ? " " + T("upg.payFailed", "Your last payment didn't go through. Update your card to keep the plan.") : "";
-    $("#upgMineText").textContent = when.replace("{plan}", name) + " " + left + "." + failed;
-    $("#upgCancel").hidden = !sub.renews;
-    $("#upgResume").hidden = !!sub.renews;
   }
   function wireBuy() {
+    const step = $("#upgStu");
     upgModal.querySelectorAll("[data-buy]").forEach(box => {
-      const consent = box.querySelector("[data-consent]"), go = box.querySelector("[data-subscribe]");
-      if (consent && go) consent.addEventListener("change", () => { go.disabled = !consent.checked; });
-      go?.addEventListener("click", () => subscribe(go, consent));
+      const go = box.querySelector("[data-get]");
+      go?.addEventListener("click", () => subscribe(go));
+      const manage = box.querySelector("[data-manage]");
+      manage?.addEventListener("click", () => openPortal(manage));
       box.querySelector("[data-stu-open]")?.addEventListener("click", () => {
         if (!ACCT_EMAIL) { closeUpgrade(); openSignin({ kind: "student" }); return; }
         STU.open = true; STU.step = "form"; STU.err = "";
         paintPlans(); upgModal.querySelector("[data-stu-email]")?.focus();
       });
-      const em = box.querySelector("[data-stu-email]"), gr = box.querySelector("[data-stu-grad]");
-      em?.addEventListener("input", () => { STU.email = em.value.trim(); });
-      gr?.addEventListener("input", () => { STU.grad = gr.value; });
-      box.querySelector("[data-stu-send]")?.addEventListener("click", studentSend);
-      box.querySelector("[data-stu-confirm]")?.addEventListener("click", studentConfirm);
-      box.querySelector("[data-stu-code]")?.addEventListener("keydown", (e) => { if (e.key === "Enter") studentConfirm(); });
-      box.querySelector("[data-stu-back]")?.addEventListener("click", () => { STU.step = "form"; STU.err = ""; paintPlans(); });
+    });
+    if (!step || step.hidden) return;
+    step.querySelector("[data-stu-close]")?.addEventListener("click", () => {
+      STU.open = false; STU.step = "form"; STU.err = ""; paintPlans();
+    });
+    const em = step.querySelector("[data-stu-email]");
+    em?.addEventListener("input", () => { STU.email = em.value.trim(); });
+    em?.addEventListener("keydown", (e) => { if (e.key === "Enter") studentSend(); });
+    step.querySelector("[data-stu-send]")?.addEventListener("click", studentSend);
+    step.querySelector("[data-stu-confirm]")?.addEventListener("click", studentConfirm);
+    step.querySelector("[data-stu-code]")?.addEventListener("keydown", (e) => { if (e.key === "Enter") studentConfirm(); });
+    step.querySelector("[data-stu-back]")?.addEventListener("click", () => {
+      STU.step = "form"; STU.err = ""; paintPlans(); upgModal.querySelector("[data-stu-email]")?.focus();
     });
   }
   async function studentSend() {
     if (STU.busy) return;
-    if (!STU.email || !STU.grad) { STU.err = T("upg.stuFill", "Enter your school email and graduation month."); paintPlans(); return; }
-    STU.busy = true; STU.err = ""; paintPlans();
+    if (!STU.email) { STU.open = true; STU.err = T("upg.stuFill", "Enter your school email."); paintPlans(); return; }
+    STU.open = true; STU.busy = true; STU.err = ""; paintPlans();
     try {
-      await api("/api/account/student/start", { email: STU.email, grad_month: STU.grad });
+      // the school email only (2026-12-09); the engine adds what an older broker still asks for
+      await api("/api/account/student/start", { email: STU.email });
       STU.step = "code";
     } catch (e) { STU.err = e.message || T("upg.stuFailed", "Couldn't send the code. Try again."); }
     STU.busy = false; paintPlans();
@@ -13464,9 +13475,12 @@
     STU.busy = true; STU.err = ""; paintPlans();
     try {
       await api("/api/account/student/verify", { code });
-      STU.open = false; STU.step = "form";
-      toast(T("upg.stuDone", "You're verified. The student price is yours."));
+      STU.open = false; STU.step = "form"; STU.busy = false;
+      // Verified: straight on to checkout at the student price, no second click.
       await loadOffers();
+      const go = upgModal.querySelector('[data-buy="student"] [data-get]');
+      if (go) subscribe(go);
+      return;
     } catch (e) { STU.err = e.message || T("upg.stuFailed", "Couldn't check that. Try again."); }
     STU.busy = false; paintPlans();
   }
@@ -13474,37 +13488,19 @@
     UPG_INTERVAL = b.dataset.interval === "quarterly" ? "quarterly" : "monthly";
     paintPlans();
   }));
-  // One click: the plan stays until the end of the paid period, then ends. Undo puts it back.
-  async function cancelRenewal(btn) {
-    if (btn) btn.disabled = true;
-    try {
-      const d = await api("/api/billing/cancel", {});
-      const end = d && d.subscription && d.subscription.ends_at;
-      toast(T("upg.canceledRenew", "Your plan won't renew. You keep it until {date}.").replace("{date}", fmtLongDate(end)),
-            { label: T("upg.undo", "Undo"), run: () => resumeRenewal() }, 8000);
-      await Promise.all([loadOffers(), loadAccount()]);
-    } catch (e) { toast(e.message || T("upg.cantChange", "Couldn't change your plan. Try again in a moment.")); }
-    if (btn) btn.disabled = false;
-  }
-  async function resumeRenewal(btn) {
-    if (btn) btn.disabled = true;
-    try {
-      await api("/api/billing/resume", {});
-      toast(T("upg.resumed", "Your plan will renew as before."));
-      await Promise.all([loadOffers(), loadAccount()]);
-    } catch (e) { toast(e.message || T("upg.cantChange", "Couldn't change your plan. Try again in a moment.")); }
-    if (btn) btn.disabled = false;
-  }
-  $("#upgCancel")?.addEventListener("click", (e) => cancelRenewal(e.currentTarget));
-  $("#upgResume")?.addEventListener("click", (e) => resumeRenewal(e.currentTarget));
-  $("#upgCard")?.addEventListener("click", async (e) => {
-    const b = e.currentTarget; b.disabled = true;
+  // "Manage" on the current plan's card: Stripe's customer portal, where cancel, resume, the card
+  // and invoices live (as in ChatGPT and Claude). Back in the app, the plan is read again once.
+  async function openPortal(b) {
+    if (b) b.disabled = true;
     try {
       const d = await api("/api/billing/portal", {});
-      if (d && d.url) { if (window.tailorShell) window.tailorShell.openBrowser(d.url); else window.open(d.url, "_blank", "noopener"); }
+      if (d && d.url) {
+        if (window.tailorShell) window.tailorShell.openBrowser(d.url); else window.open(d.url, "_blank", "noopener");
+        window.addEventListener("focus", () => { loadOffers(); loadAccount(); }, { once: true });
+      }
     } catch (err) { toast(err.message || T("upg.cantChange", "Couldn't change your plan. Try again in a moment.")); }
-    b.disabled = false;
-  });
+    if (b) b.disabled = false;
+  }
   // "Buy 3 interviews, $24": an extra-interview pack's button in the plans panel.
   function r2PackLabel(p) {
     const n = Number(p.interviews) || 1;
@@ -13542,7 +13538,11 @@
     loadOffers().then(loadPacks);
     paintPlan();
   }
-  function closeUpgrade() { if (upgModal) upgModal.hidden = true; r2Recheck(); }
+  function closeUpgrade() {
+    if (upgModal) upgModal.hidden = true;
+    STU.open = false; STU.step = "form"; STU.err = "";      // next time: the button again, not the form
+    r2Recheck();
+  }
 
   // The plan prompt (the free trial, 2026-12-08): one heading, one line, one button. `kind` is the
   // locked part (chat, autofill, agent) or the broker's refusal (trial_not_started, trial_ended,
@@ -13560,6 +13560,17 @@
     trial_notice: ["plan.endedH", "Your free trial has ended", "plan.noticeP", "Choose a plan to keep using SponsorJobs."],
     never_trial: ["plan.choose", "Choose a plan", "plan.chooseP", "Get full access to SponsorJobs."],
     alerts: ["plan.alertsH", "Daily job alerts come with a plan", "plan.alertsP", "New sponsor jobs for your saved searches, every day."],
+    // a plan that was cancelled ("paid_before", 2026-12-09): its once-only dialog, and the broker's
+    // refusal for it, in a subscription app's words
+    cancelled_notice: ["plan.cancelledH", "Your subscription was cancelled", "plan.cancelledP", "Renew to keep using SponsorJobs."],
+  };
+  // The same locked parts for a cancelled plan: the heading says renew, the line stays.
+  const RENEW_HEADS = {
+    chat: ["plan.renewChatH", "Renew to chat with Maud"],
+    autofill: ["plan.renewFillH", "Renew to use Autofill"],
+    agent: ["plan.renewAgentH", "Renew to use the apply agent"],
+    alerts: ["plan.renewAlertsH", "Renew to get daily job alerts"],
+    paid_only: ["plan.renewPaidH", "Renew to use this"],
   };
   let PLAN_PROMPT_GO = "plans";
   // Before any trial (never signed in) the prompt is one line and "Sign up for your free trial":
@@ -13571,8 +13582,14 @@
   }
   window.__planPrompt = (kind) => {
     const box = $("#planPrompt");
+    const renew = !!(window.SJTrial && SJTrial.cancelled(SJ_ACCT));
+    if (renew && (kind === "trial_ended" || kind === "trial_notice")) kind = "cancelled_notice";
     if (kind === "trial_ended" && window.SJTrial && SJTrial.neverEligible(SJ_ACCT)) kind = "never_trial";
-    const p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
+    let p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
+    if (renew && kind !== "cancelled_notice") {
+      const h = RENEW_HEADS[kind] || RENEW_HEADS.paid_only;
+      p = [h[0], h[1], p[2], p[3]];
+    }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
     PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
@@ -13580,7 +13597,8 @@
     $("#planPromptP").textContent = sg ? "" : T(p[2], p[3]);
     $("#planPromptP").hidden = !!sg;
     $("#planPromptGo").textContent = sg ? sg.button
-      : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial") : T("outage.upgrade.btn", "See plans");
+      : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
+      : renew ? T("home.renew", "Renew") : T("outage.upgrade.btn", "See plans");
     box.dataset.kind = kind || "";
     box.dataset.go = PLAN_PROMPT_GO;
     box.hidden = false;
@@ -13589,6 +13607,7 @@
   function closePlanPrompt() {
     const b = $("#planPrompt"); if (!b) return;
     if (!b.hidden && b.dataset.kind === "trial_notice") markTrialNoticeSeen();
+    if (!b.hidden && b.dataset.kind === "cancelled_notice") markTrialNoticeSeen("cancelled");
     b.hidden = true;
   }
   $("#planPromptClose")?.addEventListener("click", closePlanPrompt);
@@ -13741,26 +13760,40 @@
     }
   }
   // Subscribe: only the interval and the ticked box go to our server; it picks the price.
-  async function subscribe(btn, consent) {
+  // One short line under the button after a click that could not start checkout (2026-12-09). No
+  // price set up (the engine's reason not_configured or not_on_sale) always reads the same.
+  function buyError(btn, e) {
+    const box = btn && btn.closest("[data-buy]");
+    const msg = e && (e.reason === "not_configured" || e.reason === "not_on_sale")
+      ? T("upg.unavailable", "Checkout isn't available right now. Try again in a little while.")
+      : (e && e.message) || T("upg.cantStart", "Couldn't start checkout. Please try again.");
+    if (!box) { toast(msg); return; }
+    box.querySelector(".upg-buy-err")?.remove();
+    btn.insertAdjacentHTML("afterend", `<p class="upg-err upg-buy-err" role="alert">${esc(msg)}</p>`);
+  }
+  async function subscribe(btn) {
     if (subscribing) return;
-    if (!consent || !consent.checked) return;      // the button stays disabled until it is ticked
     if (!ACCT_EMAIL) {                            // signed out: sign in first, then back here
       closeUpgrade();
       openSignin({ kind: "plan", id: UPG_INTERVAL });
       return;
     }
     subscribing = true;
+    const label = btn ? btn.textContent : "";
+    btn?.closest("[data-buy]")?.querySelector(".upg-buy-err")?.remove();
     if (btn) { btn.disabled = true; btn.textContent = T("upg.starting", "Starting..."); }
     try {
+      // The click on "Get ..." is the choice the broker records as consent: true. Stripe's checkout
+      // page then shows the full renewal terms and its own consent next to the pay button.
       const r = await api("/api/billing/subscribe", { interval: UPG_INTERVAL, consent: true });
       if (r && r.url) { openCheckoutUrl(r.url); watchCheckout(); }
       else toast(T("upg.cantStart", "Couldn't start checkout. Please try again."));
     } catch (e) {
       if (e.reason === "sign_in_required") { closeUpgrade(); openSignin({ kind: "plan", id: UPG_INTERVAL }); }
-      else toast(e.message || T("upg.cantStart", "Couldn't start checkout. Please try again."));
+      else buyError(btn, e);
     } finally {
       subscribing = false;
-      if (btn) { btn.disabled = !(consent && consent.checked); btn.textContent = T("upg.subscribe", "Subscribe"); }
+      if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   }
 
@@ -13954,7 +13987,7 @@
       return;
     }
     if (buy && (buy.kind === "plan" || buy.kind === "student")) {
-      // Back to the plans panel: the renewal terms are agreed to there, never carried over.
+      // Back to the plans panel; a student lands on the school email step.
       if (buy.kind === "plan" && (buy.id === "monthly" || buy.id === "quarterly")) UPG_INTERVAL = buy.id;
       if (buy.kind === "student") STU.open = true;
       toast(T("signin.done", "Signed in as {email}").replace("{email}", ACCT_EMAIL || ""));
@@ -14035,11 +14068,12 @@
     const s = ACCT_STATUS || {};
     const onPass = !!(s.plan && PASS_NAMES[s.plan] && s.pass_until);
     // The plan line in the menu's account card. There is no free plan (2026-12-09): a running
-    // trial, "Trial ended", "Plan ended" (it had a plan), the plan's name, or nothing before any trial.
+    // trial, "Trial ended", "Subscription cancelled" (it had a plan), the plan's name, or nothing
+    // before any trial.
     const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
     const name = onPass ? PASS_NAMES[s.plan]()
       : ms === "trial" ? T("trial.name", "Free trial")
-      : ms === "plan_ended" ? T("acct.planEnded", "Plan ended")
+      : ms === "cancelled" ? T("acct.subCancelled", "Subscription cancelled")
       : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
       : "";
     const el = $("#acctPlan"); if (el) { el.textContent = name; el.hidden = !name; }
@@ -14048,11 +14082,14 @@
     // it) for anyone without one, gone once they have a plan.
     paintPassTags();
     // The menu's first item, alone in its group: "Upgrade plan" with an up arrow without an active
-    // paid plan, "Manage plan" with a card icon on one. Both open the plans and billing, where
-    // the renewal date and Cancel live.
+    // paid plan ("Renew plan" after a cancelled one), "Manage plan" with a card icon on one. All
+    // open the plans and billing, where the renewal date and Cancel live.
     const paid = onPass || s.access === "paid";
-    const up = $("#menuUpgrade"); if (up) up.classList.toggle("is-manage", paid);
-    const lbl = $("#menuUpgradeLbl"); if (lbl) lbl.textContent = paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
+    const up = $("#menuUpgrade");
+    if (up) { up.classList.toggle("is-manage", paid); up.classList.toggle("is-renew", !paid && !!(window.SJTrial && SJTrial.cancelled(s))); }
+    const lbl = $("#menuUpgradeLbl");
+    if (lbl) lbl.textContent = window.SJTrial ? SJTrial.menuItem(s, paid, T)
+      : paid ? T("acct.managePlan", "Manage plan") : T("acct.upgradePlan", "Upgrade plan");
   }
   async function loadAccount() {
     const before = SJ_ACCT && SJ_ACCT.access;
@@ -14095,6 +14132,8 @@
     const b = $("#homeUpgrade"); if (!b) return;
     const up = !!(window.SJTrial && SJTrial.upgradeShown(st));
     b.hidden = !up;
+    // "Renew" after a cancelled plan (2026-12-09), else "Upgrade"
+    if (up) { b.dataset.i18n = SJTrial.cancelled(st) ? "home.renew" : "home.upgrade"; b.textContent = SJTrial.headerLabel(st, T); }
     const n = $("#newCvBtn"); if (n) n.hidden = up;
   }
   $("#homeUpgrade")?.addEventListener("click", () => openUpgrade());
@@ -14103,15 +14142,21 @@
   // per account on this computer once it closes by any way (a button, the x, Esc, outside), so it
   // never comes back. Never over another dialog or the sign-in screen (it waits for the next
   // account read), and never for an account that could not have had a trial (neverEligible).
-  const trialNoticeKey = () => "sj.trialNoticeSeen." + String(ACCT_EMAIL || "anon").toLowerCase();
-  function trialNoticeSeen() { try { return localStorage.getItem(trialNoticeKey()) === "1"; } catch { return false; } }
-  function markTrialNoticeSeen() { try { localStorage.setItem(trialNoticeKey(), "1"); } catch { /* shows again next time */ } }
+  // A plan that was cancelled ("paid_before") gets its own once-only dialog the same way (2026-12-09):
+  // "Your subscription was cancelled", "Renew to keep using SponsorJobs.", Renew / Not now. It is
+  // remembered apart from the trial's, so a person who saw the trial's once still sees it.
+  const trialNoticeKey = (which) => (which === "cancelled" ? "sj.cancelNoticeSeen." : "sj.trialNoticeSeen.")
+    + String(ACCT_EMAIL || "anon").toLowerCase();
+  function trialNoticeSeen(which) { try { return localStorage.getItem(trialNoticeKey(which)) === "1"; } catch { return false; } }
+  function markTrialNoticeSeen(which) { try { localStorage.setItem(trialNoticeKey(which), "1"); } catch { /* shows again next time */ } }
   function maybeTrialNotice() {
-    if (!window.SJTrial || !SJ_ACCT || !SJTrial.endedNotice(SJ_ACCT) || trialNoticeSeen()) return;
+    if (!window.SJTrial || !SJ_ACCT) return;
+    const which = SJTrial.endedNotice(SJ_ACCT) ? "trial" : SJTrial.cancelledNotice(SJ_ACCT) ? "cancelled" : "";
+    if (!which || trialNoticeSeen(which)) return;
     const busy = [...document.querySelectorAll(".down, #signinScreen, #upgModal")].some(n => !n.hidden)
       || [...document.querySelectorAll(".r1-stage")].some(n => n.getClientRects().length > 0);
     if (busy) return;
-    window.__planPrompt?.("trial_notice");
+    window.__planPrompt?.(which === "cancelled" ? "cancelled_notice" : "trial_notice");
   }
   function showWelcomePass() {
     const s = ACCT_STATUS || {};
@@ -18185,7 +18230,7 @@
       list.innerHTML = STRATS.map(s => {
         const n = Number(s.new_count) || 0;
         return `<button class="strat-pill${s.id === STRAT_ACTIVE ? " is-active" : ""}" data-strat="${s.id}" type="button" title="${esc(s.name)}">
-          ${s.is_default ? `<span class="strat-pill-star" title="${esc(ST("strat.isDefault", "Default"))}" aria-label="${esc(ST("strat.isDefault", "Default"))}">★</span>` : ""}
+          ${s.is_default ? `<span class="strat-pill-star" title="${esc(ST("strat.isDefault", "Default"))}" aria-label="${esc(ST("strat.isDefault", "Default"))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5h5M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` : ""}
           <span class="strat-pill-name">${esc(s.name)}</span>
           <span class="strat-badge" ${n ? "" : "hidden"} title="${esc(ST("strat.newBadgeTitle", "new since you last looked"))}">${n}</span>
         </button>`;

@@ -1,13 +1,18 @@
 // The student price check (owner decision 2026-11-20): free and self-built, no paid service.
 //
-// A signed-in person gives a school e-mail and their expected (or actual) graduation month; a
-// 6-digit code goes to the school address through the existing mailer and they type it back. That
-// is done ONCE, while still a student (the graduation month may not be in the past). The student
-// price is then offered while the current month is no later than graduation month + 24 months, so
-// a graduate keeps it for two years. Everyone else sees the Standard price.
+// A signed-in person gives a school e-mail (owner decision 2026-12-09: the school e-mail only, no
+// graduation month, like Notion and GitHub Education); a 6-digit code goes to the school address
+// through the existing mailer and they type it back. The student price then holds for 12 months
+// after the check (the month of the check plus 12), and the person confirms a school e-mail again
+// to keep it (Spotify Student and GitHub style). Everyone else sees the Standard price.
+//
+// Checks made before 2026-12-09 stored a graduation month and earned graduation month + 24 months;
+// such a row keeps whichever rule gives the later date. A new check stores "" for the month (the
+// column is NOT NULL) and ignores any grad_month the app still sends (the app sends this month so
+// an older broker, which required one, accepts the check too).
 //
 // What is stored (migrations/0014): the school DOMAIN, a sha256 of the school address (one school
-// e-mail verifies one account), the graduation month and the date. Never the address itself.
+// e-mail verifies one account), the old graduation month if any, and the date. Never the address.
 // Codes follow the sign-in code rules (src/signin.ts): 10 minutes, 5 attempts spent before the
 // compare, at most 5 code e-mails an hour per school address, per account and per network.
 
@@ -44,8 +49,8 @@ export const ACADEMIC_SUFFIXES: readonly string[] = [
   "ac.at", "ac.cy",
 ];
 
-export const STUDENT_WINDOW_MONTHS = 24;     // a graduate keeps the student price this long
-export const MAX_FUTURE_MONTHS = 8 * 12;     // a graduation month further out than this is a typo
+export const VERIFIED_MONTHS = 12;          // the student price holds this long after a check
+export const STUDENT_WINDOW_MONTHS = 24;     // an older check with a graduation month: grad + 24
 export const CODE_TTL_SECONDS = 10 * 60;
 export const MAX_CODE_ATTEMPTS = 5;
 export const SENDS_PER_HOUR = 5;
@@ -79,21 +84,25 @@ const monthIndexAt = (nowSec: number) => {
 
 const monthLabel = (idx: number) => `${Math.floor(idx / 12)}-${String((idx % 12) + 1).padStart(2, "0")}`;
 
-/** The last month the student price is offered for a graduation month ("2026-06" -> "2028-06"). */
-export const eligibleThrough = (gradMonth: string): string | null => {
-  const g = monthIndex(gradMonth);
-  return g === null ? null : monthLabel(g + STUDENT_WINDOW_MONTHS);
-};
+export interface StudentRow { school_domain: string; grad_month: string | null; verified_at: number }
+type Checked = Pick<StudentRow, "grad_month" | "verified_at">;
 
-/** Whether a stored verification still earns the student price at `now`: the current month is no
- * later than graduation month + 24 months. */
-export function studentEligible(v: { grad_month: string } | null | undefined, now: number): boolean {
-  if (!v) return false;
-  const g = monthIndex(v.grad_month);
-  return g !== null && monthIndexAt(now) <= g + STUDENT_WINDOW_MONTHS;
+/** The last month index the student price is offered for a stored check: the month of the check +
+ * 12, or (an older check with a graduation month) graduation month + 24 if that is later. */
+function throughIndex(v: Checked): number {
+  const byCheck = monthIndexAt(v.verified_at) + VERIFIED_MONTHS;
+  const g = monthIndex(v.grad_month ?? "");
+  return g === null ? byCheck : Math.max(byCheck, g + STUDENT_WINDOW_MONTHS);
 }
 
-export interface StudentRow { school_domain: string; grad_month: string; verified_at: number }
+/** The last month ("YYYY-MM") the student price is offered for a stored check. */
+export const eligibleThrough = (v: Checked): string => monthLabel(throughIndex(v));
+
+/** Whether a stored check still earns the student price at `now`: the current month is no later
+ * than eligibleThrough. After that the person confirms a school e-mail again. */
+export function studentEligible(v: Checked | null | undefined, now: number): boolean {
+  return !!v && monthIndexAt(now) <= throughIndex(v);
+}
 
 export async function studentRow(db: D1Database, user: string): Promise<StudentRow | null> {
   return db.prepare("SELECT school_domain, grad_month, verified_at FROM student_verifications WHERE user = ?")
@@ -106,8 +115,8 @@ export function studentStatus(v: StudentRow | null, now: number) {
     verified: Boolean(v),
     eligible: studentEligible(v, now),
     school_domain: v?.school_domain ?? null,
-    grad_month: v?.grad_month ?? null,
-    eligible_through: v ? eligibleThrough(v.grad_month) : null,
+    grad_month: v?.grad_month || null,
+    eligible_through: v ? eligibleThrough(v) : null,
     verified_at: v?.verified_at ?? null,
   };
 }
@@ -155,7 +164,9 @@ export async function studentGet(req: Request, env: Env, now: number): Promise<R
   return json(studentStatus(await studentRow(env.DB, user), now));
 }
 
-/** POST /account/student/start {email, grad_month}: send a code to the school address. */
+/** POST /account/student/start {email}: send a code to the school address. A grad_month in the body
+ * (the app sends one so an older broker accepts the check) is ignored. Allowed again once an older
+ * check no longer earns the student price. */
 export async function studentStart(req: Request, env: Env, now: number): Promise<Response> {
   const mailer = mailerFrom(env);
   if (!mailer) return json({ error: "email is not configured" }, 503);
@@ -167,14 +178,9 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   if (!email || !domain) {
     return json({ error: "use your school email (for example one ending in .edu or .ac.uk)", reason: "not_school" }, 400);
   }
-  const grad = String(b.grad_month ?? "").trim();
-  const g = monthIndex(grad);
-  const nowIdx = monthIndexAt(now);
-  if (g === null) return json({ error: "pick your graduation month", reason: "bad_month" }, 400);
-  // Verified while still a student: a graduation month in the past cannot start the check.
-  if (g < nowIdx) return json({ error: "the student price is checked while you are still a student", reason: "graduated" }, 400);
-  if (g > nowIdx + MAX_FUTURE_MONTHS) return json({ error: "pick your graduation month", reason: "bad_month" }, 400);
-  if (await studentRow(env.DB, user)) return json({ error: "you are already verified", reason: "already_verified" }, 409);
+  if (studentEligible(await studentRow(env.DB, user), now)) {
+    return json({ error: "you are already verified", reason: "already_verified" }, 409);
+  }
   const emailHash = await sha256Hex(email);
   const owner = await env.DB.prepare("SELECT user FROM student_verifications WHERE email_hash = ?").bind(emailHash)
     .first<{ user: string }>();
@@ -192,7 +198,7 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
     "VALUES(?, ?, ?, ?, ?, ?, ?, 0) ON CONFLICT(user) DO UPDATE SET email_hash = excluded.email_hash, " +
     "school_domain = excluded.school_domain, grad_month = excluded.grad_month, code_hash = excluded.code_hash, " +
     "salt = excluded.salt, expires = excluded.expires, attempts = 0")
-    .bind(user, emailHash, domain, monthLabel(g), await codeHash(salt, user, code), salt, now + CODE_TTL_SECONDS).run();
+    .bind(user, emailHash, domain, "", await codeHash(salt, user, code), salt, now + CODE_TTL_SECONDS).run();
   try {
     await mailer.send({
       to: email,
@@ -208,7 +214,8 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   return json({ sent: true, school_domain: domain });
 }
 
-/** POST /account/student/verify {code}: confirm the code; the verification is stored once. */
+/** POST /account/student/verify {code}: confirm the code. A check is stored per account; confirming
+ * again (after the student price ran out) replaces the old one and starts a fresh 12 months. */
 export async function studentVerify(req: Request, env: Env, now: number): Promise<Response> {
   const user = await caller(req, env);
   if (user instanceof Response) return user;
@@ -218,9 +225,9 @@ export async function studentVerify(req: Request, env: Env, now: number): Promis
   // Spend one attempt FIRST (atomically, only while the code is live and has attempts left).
   const row = await db.prepare(
     "UPDATE student_codes SET attempts = attempts + 1 WHERE user = ? AND attempts < ? AND expires > ? " +
-    "RETURNING email_hash, school_domain, grad_month, code_hash, salt, attempts")
+    "RETURNING email_hash, school_domain, code_hash, salt, attempts")
     .bind(user, MAX_CODE_ATTEMPTS, now)
-    .first<{ email_hash: string; school_domain: string; grad_month: string; code_hash: string; salt: string; attempts: number }>();
+    .first<{ email_hash: string; school_domain: string; code_hash: string; salt: string; attempts: number }>();
   if (!row) {
     await db.prepare("DELETE FROM student_codes WHERE user = ? AND (expires <= ? OR attempts >= ?)")
       .bind(user, now, MAX_CODE_ATTEMPTS).run();
@@ -237,9 +244,10 @@ export async function studentVerify(req: Request, env: Env, now: number): Promis
   if (!used) return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
   try {
     await db.prepare(
-      "INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) VALUES(?, ?, ?, ?, ?) " +
-      "ON CONFLICT(user) DO NOTHING")
-      .bind(user, row.school_domain, row.email_hash, row.grad_month, now).run();
+      "INSERT INTO student_verifications(user, school_domain, email_hash, grad_month, verified_at) VALUES(?, ?, ?, '', ?) " +
+      "ON CONFLICT(user) DO UPDATE SET school_domain = excluded.school_domain, email_hash = excluded.email_hash, " +
+      "grad_month = '', verified_at = excluded.verified_at")
+      .bind(user, row.school_domain, row.email_hash, now).run();
   } catch {
     // The UNIQUE email_hash: another account verified this school address in the meantime.
     return json({ error: "this school email is already verified on another account", reason: "email_used" }, 409);

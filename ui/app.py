@@ -1286,7 +1286,7 @@ def _count_package(llm):
     if why == "trial_not_started":
         raise BrokerUnavailable(TRIAL_START_TEXT, "trial_not_started")
     if why == "trial_ended":
-        raise BrokerUnavailable(TRIAL_ENDED_TEXT, "trial_ended")
+        raise BrokerUnavailable(_ended_text(data), "trial_ended")
     if not _official() and _cred("ANTHROPIC_API_KEY"):
         return _make_byo_llm("anthropic")
     tier = str((data or {}).get("tier") or "free")
@@ -1294,6 +1294,24 @@ def _count_package(llm):
            if tier == "free" else
            "This period's tailored resumes are used up. They refill when your plan renews.")
     raise BrokerUnavailable(msg, "upgrade_required")
+
+
+def _subscription_cancelled(text: str = "", data=None) -> bool:
+    """Is a "trial_ended" refusal really a plan that was cancelled ("paid_before", 2026-12-09)?
+    The broker's words or its ended_reason say so, else this account's last known access does."""
+    from llm.broker_client import is_cancelled_refusal
+    d = data if isinstance(data, dict) else {}
+    if is_cancelled_refusal(text or str(d.get("error") or ""), str(d.get("ended_reason") or "")):
+        return True
+    val = _ACCESS_CACHE.get("val") or _ACCESS_CACHE.get("seen") or {}
+    return isinstance(val, dict) and val.get("access") != "paid" \
+        and ((val.get("trial") or {}).get("ended_reason") == "paid_before")
+
+
+def _ended_text(data=None) -> str:
+    """The words for a "trial_ended" refusal: renew for a cancelled plan, else the trial's."""
+    from llm.broker_client import RENEW_TEXT, TRIAL_ENDED_TEXT
+    return RENEW_TEXT if _subscription_cancelled(data=data) else TRIAL_ENDED_TEXT
 
 
 _BROKER_UP: dict = {}            # base url -> (checked_at, up): one probe a minute, not one per call
@@ -1981,8 +1999,10 @@ _FAILURE_TEXT = {
     "upgrade_required": "you've used the AI allowance on your plan. Open SponsorJobs to see the plans.",
     "trial_not_started": "your free trial has not started yet. Open SponsorJobs and confirm your email to start it.",
     "trial_ended": "your free trial has ended. Open SponsorJobs to see the plans.",
+    # a plan that was cancelled (paid_before): the dialog's words, never the trial's
+    "subscription_cancelled": "your subscription was cancelled. Open SponsorJobs to renew.",
     "paid_only": "this comes with a plan. Open SponsorJobs to see the plans.",
-    "trial_chat_used": "chat with Maud is used up for this trial. A plan keeps it going.",
+    "trial_chat_used": "chat with Maud is used up for this trial. Choose a plan to keep chatting.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
     "ai_company": ("SponsorJobs' AI is temporarily unavailable. Your plan and packages are not "
@@ -1995,6 +2015,8 @@ def _friendly_failure(who: str, exc: Exception) -> str:
     """A message a person can act on, never a raw provider error (those can carry request ids,
     JSON, or internal detail). The full error still goes to the log."""
     reason = _classify_outage(exc)
+    if reason == "trial_ended" and _subscription_cancelled(str(exc)):
+        reason = "subscription_cancelled"
     detail = _FAILURE_TEXT.get(reason, "something went wrong on this computer. Open SponsorJobs "
                                        "to try it from the Jobs page.")
     return f"I couldn't tailor {who}: {detail}"
@@ -2308,9 +2330,11 @@ def autofill_finish_start():
         st, data = _broker_post("/apply/finish", {})
         d = data if isinstance(data, dict) else {}
         if st == 402 and d.get("reason") in ("paid_only", "trial_not_started", "trial_ended"):
-            # the free trial: the agent's finish is paid only (finishes_left is 0 unless paid)
-            from llm.broker_client import PAID_ONLY_TEXT
-            return jsonify({"ok": False, "reason": "paid_only", "left": 0, "note": PAID_ONLY_TEXT})
+            # the free trial: the agent's finish is paid only (finishes_left is 0 unless paid); a
+            # cancelled plan hears renew (2026-12-09)
+            from llm.broker_client import PAID_ONLY_TEXT, RENEW_TEXT
+            note = RENEW_TEXT if _subscription_cancelled(data=d) else PAID_ONLY_TEXT
+            return jsonify({"ok": False, "reason": "paid_only", "left": 0, "note": note})
         if st == 402:
             return jsonify({"ok": False, "reason": "used_up", "left": 0, "limit": d.get("finishes_limit"),
                             "resets": d.get("finishes_reset") or "",
@@ -12184,7 +12208,8 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
     except Exception as exc:   # the model or the network: say so, keep the package for a retry
         traceback.print_exc()
         reason = _classify_outage(exc)
-        msg = ("Your AI allowance ran out partway through. Top it up, then build again."
+        msg = (str(exc) if reason in ("trial_ended", "trial_not_started") and str(exc) else
+               "Your AI allowance ran out partway through. Top it up, then build again."
                if reason in ("upgrade_required", "no_credit", "trial_ended", "trial_not_started") else
                # Ours, not theirs: no top-up, no key, no connection talk (llm/broker_client.py).
                _FAILURE_TEXT["ai_company"] if reason == "ai_company" else
@@ -14545,6 +14570,9 @@ def billing_offers():
                     "current": data.get("current"), "reachable": True})
 
 
+_CHECKOUT_UNAVAILABLE = "Checkout isn't available right now. Try again in a little while."
+
+
 @app.post("/api/billing/subscribe")
 @_guard
 def billing_subscribe():
@@ -14565,15 +14593,17 @@ def billing_subscribe():
     reason = (data or {}).get("reason")
     if st == 0:
         return jsonify({"error": "Billing isn't reachable right now. Try again in a moment."}), 503
+    # No price set up on the broker (billing off, or this plan has no price): one short line the
+    # plans panel shows under the button after the click, never up front (2026-12-09).
     if st == 503:
-        return jsonify({"error": "Billing isn't switched on yet."}), 503
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": "not_configured"}), 503
     if st == 401 and reason == "sign_in_required":
         return jsonify({"error": "Sign in to get a plan.", "reason": "sign_in_required"}), 401
     if st == 409:
         return jsonify({"error": "You already have a plan. Cancel it or let it end first.",
                         "reason": "already_subscribed"}), 409
     if st == 400:
-        return jsonify({"error": "That plan isn't on sale.", "reason": reason}), 400
+        return jsonify({"error": _CHECKOUT_UNAVAILABLE, "reason": reason or "not_on_sale"}), 400
     if st != 200 or not data or not data.get("url"):
         return jsonify({"error": (data or {}).get("error") or "Couldn't start checkout."}), 502
     _PACKS_CACHE.update(at=0.0, packs=None)
@@ -14654,15 +14684,16 @@ def account_student():
 @app.post("/api/account/student/start")
 @_guard
 def account_student_start():
-    """Send a 6-digit code to a school email: {email, grad_month: "YYYY-MM"}."""
+    """Send a 6-digit code to a school email: {email}. The school email only (2026-12-09); the
+    student price then holds 12 months after the check. This month (UTC) still goes to the broker as
+    grad_month: a broker from before 2026-12-09 required one (and accepts this month); the current
+    broker ignores it. Any grad_month the page sends is ignored."""
     b = request.json or {}
     email = str(b.get("email") or "").strip()[:254]
-    grad = str(b.get("grad_month") or "").strip()
     if not email:
         return jsonify({"error": _STUDENT_ERRORS["not_school"], "error_code": "not_school"}), 400
-    if not re.fullmatch(r"\d{4}-\d{2}", grad):
-        return jsonify({"error": _STUDENT_ERRORS["bad_month"], "error_code": "bad_month"}), 400
-    return _student_reply(*_broker_post("/account/student/start", {"email": email, "grad_month": grad}))
+    this_month = time.strftime("%Y-%m", time.gmtime())
+    return _student_reply(*_broker_post("/account/student/start", {"email": email, "grad_month": this_month}))
 
 
 @app.post("/api/account/student/verify")

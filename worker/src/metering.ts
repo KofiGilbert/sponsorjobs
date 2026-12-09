@@ -285,15 +285,15 @@ export function previewRefusal(s: AccountState, now: number): QuotaExceeded {
   const t = trialView(s, now);
   if (t.state === "none") return new QuotaExceeded("Start your free trial to tailor resumes.", "trial_not_started");
   if (t.ended_reason === "paid_before") {
-    return new QuotaExceeded("Your plan has ended. A plan keeps you going.", "trial_ended");
+    return new QuotaExceeded("Your subscription was cancelled. Renew to keep going.", "trial_ended");
   }
   if (t.ended_reason === "email") {
-    return new QuotaExceeded("This email already had a free trial. A plan keeps you going.", "trial_ended");
+    return new QuotaExceeded("This email already had a free trial. Choose a plan to keep going.", "trial_ended");
   }
   if (t.ended_reason === "device") {
-    return new QuotaExceeded("This computer already had a free trial. A plan keeps you going.", "trial_ended");
+    return new QuotaExceeded("This computer already had a free trial. Choose a plan to keep going.", "trial_ended");
   }
-  return new QuotaExceeded("Your free trial has ended. A plan keeps you going.", "trial_ended");
+  return new QuotaExceeded("Your free trial has ended. Choose a plan to keep going.", "trial_ended");
 }
 
 /** The refusal for something only a paid plan includes (the apply agent always; Maud, Autofill and
@@ -370,7 +370,7 @@ export function requireLlm(s: AccountState, now: number, estTokens: number): voi
   if (!trialAiOpen(s, now)) throw previewRefusal(s, now);
   const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
   if (cap !== null && (s.trialTokens ?? 0) + est > cap) {
-    throw new QuotaExceeded("Your free trial's AI limit is reached. A plan keeps you going.", "token_cap");
+    throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
   }
 }
 

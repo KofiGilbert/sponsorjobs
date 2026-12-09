@@ -53,7 +53,7 @@ describe("the trial's rules (pure)", () => {
     expect(accessOf(paid, T0)).toBe("paid");
     expect(accessOf(paid, T0 + 99)).toBe("preview");
     expect(trialView(paid, T0 + 99)).toMatchObject({ state: "ended", ended_reason: "paid_before" });
-    expect(previewRefusal(paid, T0 + 99).message).toBe("Your plan has ended. A plan keeps you going.");
+    expect(previewRefusal(paid, T0 + 99).message).toBe("Your subscription was cancelled. Renew to keep going.");
     // a trial that ran before the plan keeps its own story
     expect(trialView({ ...paid, trialStartedAt: T0 - 30 * DAY_SECONDS }, T0 + 99).ended_reason).toBe("time");
     expect(accessOf({ ...paid, trialStartedAt: T0 - 30 * DAY_SECONDS }, T0)).toBe("paid");
@@ -71,9 +71,9 @@ describe("the trial's rules (pure)", () => {
     ].map((e) => e.message);
     expect(messages).toEqual([
       "Start your free trial to tailor resumes.",
-      "Your free trial has ended. A plan keeps you going.",
-      "This email already had a free trial. A plan keeps you going.",
-      "This computer already had a free trial. A plan keeps you going.",
+      "Your free trial has ended. Choose a plan to keep going.",
+      "This email already had a free trial. Choose a plan to keep going.",
+      "This computer already had a free trial. Choose a plan to keep going.",
     ]);
     for (const m of messages) {
       expect(m).not.toMatch(/own|key|[-–—]/i);
@@ -171,7 +171,7 @@ describe("the trial starts with a confirmed e-mail", () => {
     expect(u.trial).toEqual({ state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "device" });
     const r = await call("/llm/complete", { token: second.token, body: { prompt: "hi" } });
     expect(r.status).toBe(402);
-    expect(r.data).toMatchObject({ reason: "trial_ended", error: "This computer already had a free trial. A plan keeps you going." });
+    expect(r.data).toMatchObject({ reason: "trial_ended", error: "This computer already had a free trial. Choose a plan to keep going." });
   });
 
   it("the same inbox under another spelling cannot start a second trial", async () => {
@@ -228,7 +228,7 @@ describe("the trial starts with a confirmed e-mail", () => {
     expect(u.trial).toEqual({ state: "ended", ends_at: null, resumes_left: 0, resumes_total: 3, ended_reason: "paid_before" });
     const c = await call("/llm/complete", { token: r.token, body: { prompt: "hi" } });
     expect(c.status).toBe(402);
-    expect(c.data).toMatchObject({ reason: "trial_ended", error: "Your plan has ended. A plan keeps you going." });
+    expect(c.data).toMatchObject({ reason: "trial_ended", error: "Your subscription was cancelled. Renew to keep going." });
     // the same inbox under another spelling, on another computer: no trial either
     const other = await emailSignIn(`${base}+new@gmail.com`, { device: dev() });
     expect((await usage(other.token)).trial.ended_reason).toBe("email");
