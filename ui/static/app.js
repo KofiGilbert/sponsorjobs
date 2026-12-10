@@ -344,36 +344,6 @@
     await refreshLiveNav();   // the sidebar entry is the way back into an open CV
     loadHomeContinue();
     loadHomeToday();
-    loadHomeGoal();
-  }
-
-  // The weekly goal on Home (2026-12-09, moved from the Tracker's numbers line): "5 of [10]
-  // applied this week", the goal typed in place, and a short bar for how far the week has got.
-  // The same numbers and storage as before (/api/tracker/metrics, /api/tracker/goal).
-  async function loadHomeGoal() {
-    if (!$("#homeGoal")) return;
-    try { renderHomeGoal(await api("/api/tracker/metrics")); } catch { /* offline: the line waits */ }
-  }
-  function renderHomeGoal(m) {
-    const host = $("#homeGoal");
-    if (!host || !m) return;
-    const gT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
-    const goal = m.goal || { target: 0, done: 0, pct: 0 };
-    const done = Number(m.applied_week) || 0;
-    const pct = Math.max(0, Math.min(100, Number(goal.pct) || 0));
-    const [before, after] = gT("home.goalLine", "{done} of {goal} applied this week").split("{goal}");
-    const fill = (t) => esc(t || "").replace("{done}", `<b>${done}</b>`);
-    host.innerHTML = `<label class="home-goal-l">
-        <span>${fill(before)}</span><input class="home-goal-in" id="homeGoalIn" type="number" min="0" max="500" value="${esc(String(goal.target))}" aria-label="${esc(gT("tracker.goal", "Weekly goal"))}"><span>${fill(after)}</span>
-        <span class="home-goal-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
-      </label>`;
-    $("#homeGoalIn").addEventListener("change", async (e) => {
-      const target = Math.max(0, parseInt(e.target.value, 10) || 0);
-      try {
-        await api("/api/tracker/goal", { target });
-        renderHomeGoal(await api("/api/tracker/metrics"));
-      } catch { toast(gT("tracker.saveFail", "Couldn't save that, try again.")); }
-    });
   }
 
   /* ---------------- Saved CVs manager: folders + rename + pointer drag --------
