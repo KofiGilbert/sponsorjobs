@@ -97,7 +97,7 @@ def test_local_links_resolve(page: Path):
     for raw in _links(page):
         for href in raw.split(","):
             href = href.strip().split(" ")[0]
-            if not href or href.startswith(("http://", "https://", "mailto:", "#", "data:")):
+            if not href or href.startswith(("http://", "https://", "mailto:", "#", "data:", "sponsorjobs:")):
                 continue
             target = href.split("#")[0].split("?")[0]
             if not target:
