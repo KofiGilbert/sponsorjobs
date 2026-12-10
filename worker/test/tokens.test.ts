@@ -85,4 +85,18 @@ describe("POST /account/revoke", () => {
     expect((await call("/account/revoke", { method: "POST", token: "not-a-token" })).data.revoked).toBe(false);
     expect(await revokeToken(env.DB, "")).toBe(false);
   });
+
+  it("with {all: true} ends every token of the caller's account and no other account's", async () => {
+    const a = await signedInAccount();
+    const second = await issueToken(env.DB, a.id);
+    const b = await signedInAccount();
+    const r = await call("/account/revoke", { body: { all: true }, token: a.token });
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ ok: true, revoked: 2 });
+    expect((await call("/account/me", { token: a.token })).status).toBe(401);
+    expect((await call("/account/me", { token: second })).status).toBe(401);
+    expect((await call("/account/me", { token: b.token })).status).toBe(200);
+    expect((await call("/account/revoke", { body: { all: true } })).data).toEqual({ ok: true, revoked: 0 });
+    expect((await call("/account/revoke", { body: { all: true }, token: "not-a-token" })).data).toEqual({ ok: true, revoked: 0 });
+  });
 });

@@ -302,7 +302,9 @@ describe("e-mail code: verify", () => {
     expect(r.data.email).toBe(email);
     expect(await me(r.data.token)).toEqual({ account_id: id, email });
     expect(await usage(r.data.token)).toEqual(before);
-    expect((await usage(token)).tier).toBe("pass30");          // the old device token still works
+    // The device's earlier token ends: a copy of it does not gain the e-mail account.
+    expect((await call("/me/usage", { token })).status).toBe(401);
+    expect((await usage(r.data.token)).tier).toBe("pass30");
   });
 
   it("an e-mail that already has an account logs in to it: the device switches account", async () => {

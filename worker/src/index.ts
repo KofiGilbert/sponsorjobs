@@ -15,7 +15,7 @@
 // portal mailed to a student's alias, plus the Telegram bot's chat bindings and queued button taps
 // (migrations/0008_telegram.sql).
 
-import { allowRegistration, emailOf, identify, register, revokeToken } from "./accounts";
+import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
@@ -120,10 +120,16 @@ const accountMe: Handler = async ({ req, env }) => {
 
 /** Sign-out: revoke the bearer token the call carries. The app calls it before it forgets the
  * token locally. Always 200 (an unknown or already revoked token is simply not there any more),
- * so a retry or a second device's sign-out never shows an error. */
+ * so a retry or a second device's sign-out never shows an error. With {all: true} every token of
+ * the caller's account ends (sign out everywhere); `revoked` is then the number that ended. */
 const accountRevoke: Handler = async ({ req, env }) => {
   const auth = req.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
+  const b = await body(req);
+  if (b.all === true) {
+    const user = token ? await identify(req, env) : null;
+    return json({ ok: true, revoked: user ? await revokeAccountTokens(env.DB, user) : 0 });
+  }
   return json({ ok: true, revoked: await revokeToken(env.DB, token) });
 };
 
