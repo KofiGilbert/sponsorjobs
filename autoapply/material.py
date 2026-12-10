@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from autoapply import grounded as G
 
@@ -47,6 +47,17 @@ class Material:
 
     def __bool__(self) -> bool:
         return bool(self.block)
+
+    def about_person(self) -> "Material":
+        """The same material without the job posting's lines and facts. A fact about the person
+        (an employer, a degree, a skill, a yes/no about them) is grounded only on this: the
+        posting is the employer's text, never evidence about the person."""
+        posted = [f for f in self.facts if getattr(f, "kind", "") == "posting"]
+        if not posted:
+            return self
+        drop = {_line(f) for f in posted}
+        block = "\n".join(ln for ln in self.block.split("\n") if ln not in drop)
+        return replace(self, block=block, facts=[f for f in self.facts if getattr(f, "kind", "") != "posting"])
 
 
 def _short(s, n: int = 90) -> str:
@@ -98,6 +109,7 @@ def posting_facts(title: str = "", location: str = "", jd_text: str = "") -> dic
     from autoapply import qclass
     from llm import textguard
     jd = textguard.clean(str(jd_text or "")).text
+    title = textguard.clean(str(title or "")[:2000]).text
     head = _short(title, 120) + "\n" + jd
     kind = next((name for name, rx in _TYPE if rx.search(head)), "")
     reqs = []

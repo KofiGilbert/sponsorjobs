@@ -8170,7 +8170,7 @@ def _legal_pick(question: str, options, lib=None):
     if not opts:
         return None
     wa_text, bg = _legal_facts(lib)
-    v, topic = legalai.pick(question, opts, wa_text, bg)
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth())
     if not v:
         return None
     return v, ("workauth" if topic == "work_authorization" else "library")
@@ -8621,6 +8621,40 @@ def _applied_employers() -> tuple:
         return ()
 
 
+def _request_site() -> str:
+    """The site of the page this request is about (its ``url``, or a parked ask's ``page_url``),
+    "" when the request names none. A model's label mapping is kept for that site only."""
+    from applicant.learned import site_of
+    try:
+        b = request.get_json(silent=True) or {}
+    except Exception:   # noqa: BLE001 - outside a request
+        return ""
+    if not isinstance(b, dict):
+        return ""
+    park = b.get("park") if isinstance(b.get("park"), dict) else {}
+    for u in (b.get("url"), b.get("page_url"), park.get("page_url")):
+        if isinstance(u, str) and u.strip():
+            return _employer_site(u.strip())
+    return ""
+
+
+def _employer_site(url: str) -> str:
+    """One employer's site: the host, and on a hiring system's shared host (boards.greenhouse.io,
+    jobs.lever.co) also the first path segment, the employer's board, so two employers on the
+    same hiring system are two sites."""
+    from urllib.parse import urlsplit
+    from applicant.learned import site_of
+    from submit.policy import is_ats_host
+    host = site_of(url)
+    if host and is_ats_host(host):
+        try:
+            seg = next((p for p in urlsplit(url).path.split("/") if p), "")
+        except ValueError:
+            seg = ""
+        return f"{host}/{seg.lower()[:80]}" if seg else host
+    return host
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8633,7 +8667,8 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers(),
+                           site=_request_site())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -21106,10 +21141,17 @@ def autoapply_agent_sign():
     tok = _account_token()
     if not tok:
         return jsonify({"ok": False, "reason": "no-account"})
-    out = urllib_fetch(BROKER_URL, tok, timeout=3.0)("POST", "/agent/sign", {
-        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site,
+    fetch = urllib_fetch(BROKER_URL, tok, timeout=3.0)
+    # The broker signs only for a run it recorded (POST /agent/run, once per run's site).
+    run = _agent_run_id(site, fetch)
+    if not run:
+        return jsonify({"ok": False, "reason": "no-run"})
+    out = fetch("POST", "/agent/sign", {
+        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site, "run": run,
         "path": str(b.get("path") or "/")[:2048]}) or {}
     if out.get("error") or not out.get("signature"):
+        if out.get("error") == "no-run":
+            _forget_agent_run_id(site)          # the broker no longer knows it: a new one next time
         return jsonify({"ok": False, "reason": str(out.get("error") or "unsigned")})
     return jsonify({"ok": True, "signature_input": out.get("signature_input"), "signature": out.get("signature"),
                     "signature_agent": out.get("signature_agent") or '"https://sponsorjobs.ai"'})
@@ -21369,6 +21411,42 @@ def _note_agent_run(url: str, hosts, now: float | None = None) -> None:
         _AGENT_RUNS[:] = [r for r in _AGENT_RUNS if r[2] > now and r[0] != host]
         _AGENT_RUNS.append((host, hs, now + _AGENT_RUN_TTL))
         del _AGENT_RUNS[:-_AGENT_RUNS_MAX]
+
+
+# The broker's record of each run (POST /agent/run {site} -> {run, expires_at}): asked once per
+# run's site, on its first signed request, and kept until it expires. Without one the broker
+# signs nothing, and the request goes out unsigned, never blocked.
+_AGENT_RUN_IDS: dict = {}         # apply_host -> (run id, expires_at)
+
+
+def _agent_run_id(site: str, fetch, now: float | None = None) -> str | None:
+    now = time.time() if now is None else now
+    with _AGENT_RUNS_LOCK:
+        have = _AGENT_RUN_IDS.get(site)
+    if have and have[1] > now + 60:
+        return have[0]
+    try:
+        out = fetch("POST", "/agent/run", {"site": site}) or {}
+    except Exception:   # noqa: BLE001 - offline: unsigned, never blocked
+        return None
+    run = str(out.get("run") or "")
+    if out.get("error") or not run or len(run) > 200:
+        return None
+    try:
+        exp = float(out.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        exp = 0.0
+    exp = min(exp, now + _AGENT_RUN_TTL) if exp > now else now + 3600
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS[site] = (run, exp)
+        for k in [k for k, v in _AGENT_RUN_IDS.items() if v[1] <= now][:50]:
+            _AGENT_RUN_IDS.pop(k, None)
+    return run
+
+
+def _forget_agent_run_id(site: str) -> None:
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS.pop(site, None)
 
 
 def _agent_run_site(authority: str, now: float | None = None) -> str | None:

@@ -185,27 +185,54 @@ def rule_known(label: str, company: str = "") -> bool:
 
 
 # ---------------------------------------------------------------------------- the cache
-def cached(st: Store, label: str, options=None):
+# A model's mapping is made from text one site's page wrote (its label and options), so it is kept
+# for that site only: its options_hash column carries "<site>|" in front. A mapping the person
+# confirmed (how='person', or confirmed) is theirs and serves every site.
+def _scoped(site: str, options) -> str:
+    return f"{str(site or '').lower()[:120]}|{options_hash(options)}"
+
+
+def _trusted(row) -> bool:
+    return row is not None and (row["how"] == "person" or bool(row["confirmed"]))
+
+
+def cached(st: Store, label: str, options=None, site: str | None = None):
     """The cached mapping of a wording: for these options when given, else the newest for the
-    label (a field read without its choices still finds the mapping its select had)."""
+    label (a field read without its choices still finds the mapping its select had). With
+    ``site``, a model's mapping counts only on the site it was made on; the person's own
+    confirmed mappings count everywhere. Without a site (an older caller): any row."""
     lab = cache_label(label)
     # (Phase 1 seeded "rule" rows: a wording the answer library already keys. Not the mapper's.)
+    if site is None:
+        if options is not None:
+            r = st.q("SELECT * FROM label_map WHERE label=? AND options_hash=? AND how<>'rule'",
+                     (lab, options_hash(options)))
+            if r:
+                return r[0]
+        r = st.q("SELECT * FROM label_map WHERE label=? AND how<>'rule' ORDER BY updated_at DESC LIMIT 1", (lab,))
+        return r[0] if r else None
+    prefix = str(site or "").lower()[:120] + "|"
     if options is not None:
         r = st.q("SELECT * FROM label_map WHERE label=? AND options_hash=? AND how<>'rule'",
-                 (lab, options_hash(options)))
-        if r:
+                 (lab, _scoped(site, options)))
+        if r and site:
             return r[0]
-    r = st.q("SELECT * FROM label_map WHERE label=? AND how<>'rule' ORDER BY updated_at DESC LIMIT 1", (lab,))
-    return r[0] if r else None
+    rows = st.q("SELECT * FROM label_map WHERE label=? AND how<>'rule' ORDER BY updated_at DESC LIMIT 50", (lab,))
+    for row in rows:
+        if _trusted(row) or (site and str(row["options_hash"] or "").startswith(prefix)):
+            return row
+    return None
 
 
-def remember(st: Store, label: str, options, key: str, *, how: str = "model", confirmed: int = 0) -> None:
+def remember(st: Store, label: str, options, key: str, *, how: str = "model", confirmed: int = 0,
+             site: str | None = None) -> None:
     now = time.time()
+    oh = _scoped(site, options) if site is not None else options_hash(options)
     with st.tx() as c:
         c.execute("INSERT INTO label_map (label, options_hash, key, how, confirmed, created_at, updated_at)"
                   " VALUES (?,?,?,?,?,?,?) ON CONFLICT(label, options_hash) DO UPDATE SET key=excluded.key,"
                   " how=excluded.how, confirmed=excluded.confirmed, updated_at=excluded.updated_at",
-                  (cache_label(label), options_hash(options), key, how, int(confirmed), now, now))
+                  (cache_label(label), oh, key, how, int(confirmed), now, now))
 
 
 def confirm(st: Store, label: str, key: str) -> None:
@@ -343,7 +370,7 @@ def _call(llm, system: str, user: str, timeout: float) -> str:
 
 
 def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = "",
-             timeout: float = TIMEOUT_S, employers=()) -> dict:
+             timeout: float = TIMEOUT_S, employers=(), site: str | None = None) -> dict:
     """{label: label_map row} for the page's labels the rules do not know, cached or mapped now
     with at most ONE model call. ``items`` = [{label, options}]. A label the library already
     holds under its own wording is skipped (its answer is found without a mapping). ``llm`` is a
@@ -369,7 +396,7 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
         from autoapply.planner import employer_neutral
         lab = clean(employer_neutral(lab, company))
         opts = list((it or {}).get("options") or [])
-        row = cached(st, lab, opts if opts else None)
+        row = cached(st, lab, opts if opts else None, site=site)
         if row is not None and own_key(row["key"]) and not _has_own(st, row["key"]):
             row = None                 # that earlier answer was forgotten: worked out again
         if row is not None and not (row["key"] == ASK and newest_own > float(row["updated_at"] or 0)):
@@ -400,8 +427,11 @@ def map_page(st: Store, llm, items: list[dict], *, library=None, company: str = 
         k = got.get(n)
         if not k:
             continue
-        remember(st, it["lab"], it["options"], k, how="model", confirmed=0)
-        out[it["label"]] = cached(st, it["lab"], it["options"])
+        remember(st, it["lab"], it["options"], k, how="model", confirmed=0, site=site)
+        oh = _scoped(site, it["options"]) if site is not None else options_hash(it["options"])
+        got_row = st.q("SELECT * FROM label_map WHERE label=? AND options_hash=?", (cache_label(it["lab"]), oh))
+        if got_row:
+            out[it["label"]] = got_row[0]
     st.log("labels_mapped", n=len(got), asked=len(todo))
     return out
 

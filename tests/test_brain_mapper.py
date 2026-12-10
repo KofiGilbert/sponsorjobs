@@ -158,9 +158,31 @@ def test_a_new_salary_wording_fills_the_saved_salary_after_one_call(app):
     assert [(o["ref"], o["text"]) for o in r["ops"]] == [("p", "95000")] and FakeLLM.map_calls == 1
     r = _plan(c, [{"ref": "p", "label": PAY, "type": "text", "required": True}])
     assert r["ops"][0]["text"] == "95000" and FakeLLM.map_calls == 1     # the second page makes no call
-    assert A._known_answers_for([PAY], None, {}, {}) == {PAY: "95000"} and FakeLLM.map_calls == 1
+    with A.app.test_request_context(json={"url": "https://boards.greenhouse.io/acme/jobs/2"}):
+        assert A._known_answers_for([PAY], None, {}, {}) == {PAY: "95000"} and FakeLLM.map_calls == 1
     s = c.get("/api/brain/status").get_json()
     assert s["mapper"] == {"calls": 1, "by_how": {"model": 1}}
+
+
+def test_a_models_mapping_serves_only_the_site_it_was_made_on(st):
+    """The label and options are one page's text: what the model made of them is not reused on
+    another employer's form. A mapping the person confirmed serves every site."""
+    llm = Spy()
+    MP.map_page(st, llm, [{"label": PAY}], site="boards.greenhouse.io/acme")
+    assert len(llm.sent) == 1
+    MP.map_page(st, llm, [{"label": PAY}], site="boards.greenhouse.io/acme")
+    assert len(llm.sent) == 1                                          # the same site: cached
+    MP.map_page(st, llm, [{"label": PAY}], site="boards.greenhouse.io/other")
+    assert len(llm.sent) == 2                                          # another employer: asked again
+    assert MP.cached(st, PAY, site="jobs.example.org") is None
+    MP.confirm(st, "Are you open to relocation?", "@relocate")
+    assert MP.cached(st, "Are you open to relocation?", site="jobs.example.org")["key"] == "@relocate"
+    assert A_EMPLOYER_SITE("https://boards.greenhouse.io/acme/jobs/1") != A_EMPLOYER_SITE("https://boards.greenhouse.io/other/jobs/1")
+
+
+def A_EMPLOYER_SITE(url):
+    import ui.app as A
+    return A._employer_site(url)
 
 
 # --------------------------------------------------------------------------- legal keys wait for a tap

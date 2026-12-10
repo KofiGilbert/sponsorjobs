@@ -23,23 +23,24 @@ from autoapply import legalai
 
 ALIEN = "Are you an alien who has been admitted to the United States under a nonimmigrant visa? (i.e. H-1B, TN, F1)"
 FELONY = "Have you ever been convicted in any court of a felony?"
+OPT = {"countries": {"US": {"status": "f1_opt", "authorized": "Yes", "sponsor_now": "No", "sponsor_future": "Yes"}}}
 
 
 class Model:
-    def __init__(self, topic, pick):
-        self.topic, self.pick, self.calls = topic, pick, []
+    def __init__(self, topic, pick, kind="nonimmigrant", basis=1):
+        self.topic, self.pick, self.kind, self.basis, self.calls = topic, pick, kind, basis, []
 
     def __call__(self, system, user):
         self.calls.append(user)
         t = self.topic(user) if callable(self.topic) else self.topic
         p = self.pick(user) if callable(self.pick) else self.pick
-        return json.dumps({"topic": t, "pick": p})
+        return json.dumps({"topic": t, "pick": p, "kind": self.kind, "basis": self.basis})
 
 
 @pytest.fixture
 def model(tmp_path):
-    def make(topic, pick):
-        m = Model(topic, pick)
+    def make(topic, pick, **kw):
+        m = Model(topic, pick, **kw)
         legalai.configure(tmp_path / "legal.json", model=m)
         return m
     yield make
@@ -100,6 +101,7 @@ def test_the_plan_answers_the_immigration_question_and_never_a_background_one_fr
               lambda u: 2 if "felony" in u else 1)
     legalai.configure(A._DATA / "legal.json", model=m)
     monkeypatch.setattr(A, "_legal_facts", lambda lib=None: ("In the US: F-1 student on OPT, authorized to work now.", []))
+    monkeypatch.setattr(A, "_work_auth", lambda: OPT)
     r = c.post("/api/autoapply/plan", json={"url": "https://job-boards.greenhouse.io/acme/jobs/1", "fields": _fields(ALIEN, FELONY)},
                headers={"X-Tailor-Extension": "1"}).get_json()
     ops = {o["ref"]: o for o in r.get("ops") or []}
@@ -145,3 +147,40 @@ def test_always_ask_me_keeps_the_saved_background_answers_out(client):
     page = c.post("/api/memory/background-ask", json={"on": True}).get_json()
     assert page["bg_always_ask"] is True
     assert A._legal_facts()[1] == []
+
+
+# ------------------------------------------------------------- the model's pick is checked in code
+def test_a_work_authorization_pick_that_contradicts_the_saved_profile_is_not_used(model):
+    """The model says "No" to the nonimmigrant question, but the saved status is F-1 OPT."""
+    model("work_authorization", 2)
+    v, topic = legalai.pick(ALIEN, ["Yes", "No"], "In the US: F-1 student on OPT.", [], wa=OPT)
+    assert v is None and topic == "work_authorization"
+
+
+def test_a_work_authorization_pick_with_no_named_fact_is_not_used(model):
+    model("work_authorization", 1, kind="")
+    assert legalai.pick(ALIEN, ["Yes", "No"], "In the US: F-1 student on OPT.", [], wa=OPT)[0] is None
+
+
+def test_a_work_authorization_pick_the_profile_cannot_settle_is_not_used(model):
+    model("work_authorization", 1, kind="citizen")
+    assert legalai.pick("Are you a citizen of Freedonia?", ["Yes", "No"], "", [], wa={})[0] is None
+
+
+def test_a_work_authorization_pick_that_agrees_with_the_profile_is_used(model):
+    model("work_authorization", 1)
+    assert legalai.pick(ALIEN, ["Yes", "No"], "In the US: F-1 student on OPT.", [], wa=OPT)[0] == "Yes"
+
+
+def test_a_background_pick_must_say_what_the_saved_answer_says(model):
+    model("background", 1)                                  # "Yes", though the saved answer is No
+    saved = [("Have you been convicted of a felony in any court?", "No")]
+    assert legalai.pick(FELONY, ["Yes", "No"], "", saved)[0] is None
+
+
+def test_a_background_pick_must_rest_on_a_saved_answer_about_the_same_subject(model):
+    model("background", 2, basis=1)
+    saved = [("Have you been terminated from a previous employer?", "No")]
+    assert legalai.pick(FELONY, ["Yes", "No"], "", saved)[0] is None
+    model("background", 2, basis=None)
+    assert legalai.pick(FELONY, ["Yes", "No"], "", [("Have you been convicted of a felony?", "No")])[0] is None
