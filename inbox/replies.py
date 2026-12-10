@@ -59,7 +59,7 @@ MAX_TEXT = 8000
 # ---------------------------------------------------------------------- the message's own text
 
 _QUOTE_HEAD_RE = re.compile(
-    r"^\s*(on .{4,120} wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+@.+|sent from my )", re.I | re.M)
+    r"^[ \t]*(on .{4,120} wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+@.+|sent from my )", re.I | re.M)
 
 
 def own_text(body: str) -> str:
