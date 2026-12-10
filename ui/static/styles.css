@@ -1216,6 +1216,19 @@ button { font-family: inherit; cursor: pointer; }
 .fr-loc { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 15px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fr-fresh { flex: none; white-space: nowrap; }
+/* (2026-12-09, after Simplify's list) Four quiet lines beside the logo: company, title,
+   "place · workplace" with the one sponsorship tag at its end, then "pay · posted". */
+#feedList .feed-row { min-height: 0; padding: 14px 16px 13px; }
+#feedList .fr-co-name { font-weight: 500; color: var(--muted); }
+#feedList .fr-role { margin-top: 2px; }
+#feedList .fr-place { margin-top: 2px; }
+.fr-mark { flex: none; font-size: 11.5px; font-weight: 500; color: var(--good); white-space: nowrap; }
+.fr-mark-never { color: var(--muted); }
+.fr-facts { display: flex; align-items: center; gap: 8px; margin-top: 2px; min-height: 20px; }
+.fr-facts-t { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-new { color: var(--good); font-weight: 500; }
+.fr-facts .vbadge { flex: none; font-size: 11.5px; line-height: 16px; font-weight: 500; letter-spacing: 0; padding: 1px 8px;
+  border-radius: var(--r-pill); border-color: transparent; text-transform: none; }
 /* Tags reserve one row (always rendered) and never wrap to a second, so tag count never shifts
    the card height either. */
 .fr-tags { display: flex; flex-wrap: nowrap; gap: 5px; margin-top: 7px; min-height: 19px; overflow: hidden; }
@@ -1450,6 +1463,9 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 .fd-company { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--r-sm);
   padding: 13px 15px; background: var(--surface-2); }
 .fd-company:empty { display: none; }
+/* No filings record and nothing from the history/wages yet (or ever): the strip holds only an
+   empty depth box, so it would draw as an empty grey bar. Hide it until something arrives. */
+.fd-company:not(:has(.fd-company-h)):not(:has(.fd-depth > *)) { display: none; }
 .fd-company-h { font-size: 13px; font-weight: 700; color: var(--ink); }
 .fd-company-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .fd-company-track { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); margin: 8px 0 0; }

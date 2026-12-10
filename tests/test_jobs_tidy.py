@@ -77,6 +77,13 @@ def test_the_job_header_has_logo_two_lines_title_meta_and_pills_in_order():
     assert "visaBadges(j" in head.split("fd-pills", 1)[1]                    # sponsorship sits in the pill row
 
 
+def test_list_cards_carry_one_sponsorship_tag_and_no_category_pills():
+    row = _fn("paintFeed").split("list.innerHTML = jobs.map(", 1)[1].split("pagerHtml()", 1)[0]
+    assert "roleTags(" not in row and "visaBadges(j, { one: true })" in row
+    one = _fn("visaBadges").split("opts.one", 1)[1].split("\n    }\n", 1)[0]
+    assert one.count("return") >= 3                      # stance, first visa, or nothing
+
+
 def test_prior_activity_sits_with_the_buttons():
     acts = _fn("selectJob").split('<div class="fd-actions">', 1)[1].split("</div>", 1)[0]
     assert "fdMineLine(j)" in acts

@@ -2785,6 +2785,14 @@
         : j.ad_stance === "restricted"
           ? `<span class="vbadge vb-no vb-restricted" title="This job ad requires US citizenship, permanent residency, or a security clearance, so it is closed to a visa holder.${quote}">Citizenship or clearance required</span>`
           : "";
+    // The list card's one tag: the ad's own stance first, else the employer's first visa; nothing
+    // when there is no record (the job card says so).
+    if (opts && opts.one) {
+      if (stated) return stated;
+      if (!v.length) return "";
+      const c = v[0].code;
+      return `<span class="vbadge vb-spon vb-${esc(c)}" title="${esc(visaTitle(v[0]))}">${esc(c === "STEM-OPT" ? I18N.t("jobs.stemOptEligible", "STEM OPT eligible") : badgeName(c))}</span>`;
+    }
     if (!v.length) {
       return stated || `<span class="vbadge vb-none" title="We have no public government record that this employer has sponsored a work visa, and the ad does not say. They still might, it's worth asking.">No sponsorship record</span>`;
     }
@@ -2866,10 +2874,6 @@
     return VIA_SOURCES[k] || FEED_VIA[k] || null;
   }
   function viaText(a) { return I18N.t("job.via", "via {source}").replace("{source}", a.name); }
-  function viaFact(j) {
-    const a = viaSource(j);
-    return a ? `<span class="fr-fact fr-via">${esc(viaText(a))}</span>` : "";
-  }
   function viaLink(j) {
     const a = viaSource(j);
     if (!a) return "";
@@ -2926,6 +2930,9 @@
   function salaryLabel(j) { return (j.salary || "").trim() || "Salary TBD"; }
 
   // Work-mode label: On-site / Remote / Hybrid, title-cased for the meta row.
+  function workplaceLabel(j) {
+    return { remote: sjT("jobs.wpRemote", "Remote"), hybrid: sjT("jobs.wpHybrid", "Hybrid"), onsite: sjT("jobs.wpOnsite", "In-person") }[(j.remote || "").toLowerCase()] || "";
+  }
   function workMode(j) {
     const r = (j.remote || "").toLowerCase();
     return r === "remote" ? "Remote" : r === "hybrid" ? "Hybrid" : r === "onsite" ? "On-site" : "";
@@ -3310,33 +3317,32 @@
       list.querySelector("[data-clear]")?.addEventListener("click", () => clearFilter("all"));
       return;
     }
+    // (2026-12-09, after Simplify's list) Each card: the logo, then the company (small grey), the
+    // title, one grey line "place · workplace", one grey line "pay · posted"; the one
+    // sponsorship tag ends the place line, so the posted time is never cut. "New" shows only on a job posted in the last day; a resume made
+    // for the job, Applied or Never apply sits quietly on the company line. Category, type, Entry-
+    // level and the source stay on the job card on the right.
     list.innerHTML = jobs.map(j => {
       const f = freshness(j);
-      const isNew = j.is_new ? `<span class="badge-new">new</span>` : "";
-      const wm = workMode(j);
-      const tags = roleTags(j);
-      const visas = visaBadges(j);
+      const posted = postedWords(j);
+      const place = [usLocation(j.location), workplaceLabel(j)].filter(Boolean).join(" · ");
+      const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
+      const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
+      const mark = j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
+        : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
+        : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
+        : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
       return `<button class="feed-row${j.source_id === SELECTED_SID ? " is-active" : ""}${j.saved ? " is-saved" : ""}${j.excluded ? " is-excluded" : ""}" data-sid="${esc(j.source_id)}" type="button">
         ${j.saved ? `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>` : ""}
         ${companyAvatar(j)}
         <div class="fr-main">
           <div class="fr-top">
             <div class="fr-co-name">${esc(coName(j))}</div>
-            ${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}
+            ${mark}
           </div>
-          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_applied ? ` <span class="fr-applied">${esc(sjT("jobs.appliedTag", "Applied"))}</span>` : j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
-          <div class="fr-loc">${esc(usLocation(j.location))}</div>
-          <div class="fr-tags">${tags}</div>
-          <div class="fr-meta">
-            <span class="fr-fact">${esc(salaryLabel(j))}</span>
-            <span class="fr-fact">${esc(wm || "On-site")}</span>
-            <span class="fr-fact">${esc(employmentType(j))}</span>
-            ${j.entry_level ? `<span class="fr-fact fr-fact-entry">Entry-level</span>` : ""}
-            ${viaFact(j)}
-            ${j.excluded ? `<span class="fr-fact fr-fact-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
-              : j.priority ? `<span class="fr-fact">${esc(I18N.t("aa.priority", "Priority"))}</span>` : ""}
-          </div>
-          <div class="fr-visas">${visas}</div>
+          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span></div>
+          <div class="fr-facts fr-place"><span class="fr-facts-t fr-loc-t">${esc(place)}</span>${visaBadges(j, { one: true })}</div>
+          <div class="fr-facts"><span class="fr-facts-t">${facts}</span></div>
         </div>
       </button>`;
     }).join("") + pagerHtml();
@@ -3443,7 +3449,7 @@
       posted ? sjT("jobs.postedAgo", "Posted {t}").replace("{t}", posted) : ""].filter(Boolean).map(esc).join(" · ");
     const city = String(usLocation(j.location) || "").split(",")[0].trim();
     const coSub = ((j.sponsor || {}).industry) || city;
-    const place = { remote: sjT("jobs.wpRemote", "Remote"), hybrid: sjT("jobs.wpHybrid", "Hybrid"), onsite: sjT("jobs.wpOnsite", "In-person") }[(j.remote || "").toLowerCase()] || "";
+    const place = workplaceLabel(j);
     const PIN = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 14.2s4.5-4.1 4.5-7.6a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.6 4.5 7.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="6.6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>`;
     const BLDG = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 14V2.8h8V14M2.5 14h11M6.3 5h1M8.7 5h1M6.3 7.6h1M8.7 7.6h1M6.3 10.2h1M8.7 10.2h1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
     const HOME = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6M4 6.3V13.5h8V6.3M6.6 13.5V9.6h2.8v3.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
@@ -3524,7 +3530,15 @@
     // keep the matching card's bookmark in sync without a full reload (source_ids contain ':',
     // which breaks a CSS attribute selector, so match by iterating).
     const card = [...document.querySelectorAll("#feedList .feed-row")].find(r => r.dataset.sid === j.source_id);
-    card?.classList.toggle("is-saved", now);
+    // the card's corner bookmark follows at once (it used to wait for the next reload)
+    const markCard = (on) => {
+      if (!card) return;
+      card.classList.toggle("is-saved", on);
+      const m = card.querySelector(".fr-saved");
+      if (on && !m) card.insertAdjacentHTML("afterbegin", `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>`);
+      if (!on && m) m.remove();
+    };
+    markCard(now);
     try {
       await api("/api/jobs/save", { source_id: j.source_id, saved: now,
         job: now ? { source_id: j.source_id, source: j.source, company: j.company, title: j.title,
@@ -3537,7 +3551,7 @@
       btn.classList.toggle("is-saved", back);
       btn.innerHTML = saveLabel(back);
       if (j) j.saved = back;
-      card?.classList.toggle("is-saved", back);
+      markCard(back);
       showMsg("Couldn't save that just now, try again.");
     }
   }

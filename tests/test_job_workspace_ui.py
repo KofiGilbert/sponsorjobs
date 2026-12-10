@@ -47,7 +47,7 @@ def test_jobs_detail_offers_open_your_resume_and_says_when_you_tailored():
     # keyword % and no "not sent yet" on the card
     mine = _fn("fdMineLine")
     assert "jobs.tailoredAgo" in mine and "data-fd-open" in mine and "keywords" not in mine
-    assert "jobs.mineChip" in JS and "fr-mine" in JS                      # the list card's chip
+    assert "jobs.mineChip" in JS                                           # the list card's marker
 
 
 def test_a_resume_row_opens_its_workspace_and_download_is_a_hover_action():

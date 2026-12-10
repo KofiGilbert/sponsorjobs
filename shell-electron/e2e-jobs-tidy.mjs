@@ -60,8 +60,8 @@ const today = new Date().toISOString().slice(0, 10);
 const row = (i) => ({
   source_id: `greenhouse:fake-tidy:${i}`, source: "greenhouse", company: CO[i % 10], title: TI[i % 10],
   location: ["New York, NY", "Austin, TX", "Seattle, WA", "Boston, MA", "Chicago, IL"][i % 5], remote: i % 3 ? "hybrid" : "remote",
-  // a minute apart, newest first, so the board lists them in order (row 0 is job 0)
-  url: `${BROKER}/posting/${i}`, posted_at: new Date(Date.now() - (i + 1) * 60000).toISOString().replace(/\.\d+Z$/, "Z"), first_seen: today + "T09:00:00Z",
+  // newest first, so the board lists them in order (row 0 is job 0); rows 0-2 are under a day old
+  url: `${BROKER}/posting/${i}`, posted_at: new Date(Date.now() - (i + 1) * 60000 - i * 9 * 3600000).toISOString().replace(/\.\d+Z$/, "Z"), first_seen: today + "T09:00:00Z",
   us: true, sponsor_relevant: true, salary: `$${110 + (i % 10) * 5},000 - $${140 + (i % 10) * 5},000`, tags: TAGS[i % 10],
   entry_level: i % 2 === 0,
   visa: i % 2 === 0 ? [{ code: "STEM-OPT", label: "STEM OPT" }, { code: "H-1B", label: "H-1B" }] : [{ code: "H-1B", label: "H-1B" }],
@@ -290,8 +290,26 @@ const readBoard = (win) => win.evaluate(() => {
     return { ok: lines.length === 2 && lines.every(oneLine) && within && order.every((v, i) => !i || v >= order[i - 1] - 1),
              lines: lines.map((e) => e.textContent.trim()), within, order: order.map(Math.round) };
   })();
+  // the list cards: company, title, place line, pay/posted line; one tag at most, no category pills
+  const rows = [...document.querySelectorAll("#feedList .feed-row")].filter(vis).slice(0, 8).map((row) => ({
+    sid: row.dataset.sid,
+    co: row.querySelector(".fr-co-name")?.textContent.trim() || "",
+    title: row.querySelector(".fr-role")?.textContent.trim() || "",
+    place: row.querySelector(".fr-loc-t")?.textContent.trim() || "",
+    facts: row.querySelector(".fr-facts:not(.fr-place) .fr-facts-t")?.textContent.trim() || "",
+    tags: [...row.querySelectorAll(".vbadge")].map((b) => b.textContent.trim()),
+    cats: row.querySelectorAll(".fr-tag").length,
+    upper: [...row.querySelectorAll("*")].some((el) => getComputedStyle(el).textTransform === "uppercase" && el.textContent.trim()),
+    isNew: !!row.querySelector(".fr-new"),
+    active: row.classList.contains("is-active"),
+    saved: !!row.querySelector(".fr-saved"),
+    oneLine: [...row.querySelectorAll(".fr-co-name, .fr-facts-t")].every((e) => e.getBoundingClientRect().height < 24),
+    cut: [...row.querySelectorAll(".fr-facts:not(.fr-place) .fr-facts-t")].some((e) => e.scrollWidth > e.clientWidth + 1),
+  }));
+  const fc = det.querySelector("#fdCompany");
   return {
-    hd,
+    hd, rows,
+    emptyBar: vis(fc) && !fc.innerText.trim(),
     rowOrder: kids.map((k) => k.id || k.className),
     oneRow: new Set(tops).size === 1,
     rail: vis(document.querySelector("#stratRail")),
@@ -434,6 +452,17 @@ await withApp("paid", async (ctx) => {
     /Supply Chain & Logistics/.test(b.meta) && /ago|today/.test(b.meta) && b.tagPills === 0, b.meta);
   check("paid: the header: logo with company and one fact beside it (single lines, inside the logo's height), then title, meta, pills",
     !!b.hd && b.hd.ok, JSON.stringify(b.hd));
+  check("paid: list cards: company, title, place line, pay and posted line, each one line",
+    b.rows.length >= 5 && b.rows.every((x) => x.co && x.title && x.place && x.facts && x.oneLine && !x.cut), JSON.stringify(b.rows.slice(0, 3)));
+  check("paid: list cards: no category pills, no caps, one sponsorship tag at most",
+    b.rows.every((x) => !x.cats && !x.upper && x.tags.length <= 1) && b.rows.some((x) => x.tags.length === 1), JSON.stringify(b.rows.map((x) => x.tags)));
+  check("paid: list cards: New only on jobs posted in the last day",
+    b.rows.filter((x) => /:(0|1|2)$/.test(x.sid)).every((x) => x.isNew) && b.rows.filter((x) => !/:(0|1|2)$/.test(x.sid)).every((x) => !x.isNew),
+    JSON.stringify(b.rows.map((x) => [x.sid.split(":").pop(), x.isNew, x.facts])));
+  check("paid: list cards: the selected row is marked", b.rows.filter((x) => x.active).length === 1 && /:0$/.test(b.rows.find((x) => x.active)?.sid || ""));
+  check("paid: list cards: the resume marker stays one quiet line on the company line",
+    await win.evaluate(() => { const m = document.querySelector('#feedList .feed-row[data-sid$=":0"] .fr-top .fr-mark'); return !!m && m.getBoundingClientRect().height < 20; }));
+  check("paid: no empty grey strip under the ad when there is no employer record", !b.emptyBar);
   check("paid: one compact skills block: 0 of 4 skills on your resume, chips, the gaps link",
     /\b0\b.*\b4\b/.test(b.skills) && b.chips.length === 4 && b.chips.every((c) => c[1] === "miss") && !!b.gapsLink && !b.labelWall,
     JSON.stringify({ s: b.skills, c: b.chips, l: b.gapsLink }));
@@ -452,6 +481,15 @@ await withApp("paid", async (ctx) => {
   check("paid: with a filings record, the grey fact beside the logo is the employer's industry",
     !!b.hd && b.hd.ok && /Professional, Scientific/.test(b.hd.lines[1] || ""), JSON.stringify(b.hd));
   check("paid: the legend names both colours when both kinds are marked", /On your resume/.test(b.legend) && /not on your resume/i.test(b.legend), b.legend);
+  check("paid: with a filings record the employer strip shows", !b.emptyBar && await win.evaluate(() => !!document.querySelector("#fdCompany .fd-company-h")));
+  // Save on the job card marks its list card with the bookmark, and unsave clears it
+  await win.evaluate(() => document.querySelector("#feedDetail [data-fd-save]")?.click()); await sleep(900);
+  b = await readBoard(win);
+  const savedOn = b.rows.find((x) => /:1$/.test(x.sid));
+  await win.evaluate(() => document.querySelector("#feedDetail [data-fd-save]")?.click()); await sleep(900);
+  const b2 = await readBoard(win);
+  check("paid: Save marks the list card with the bookmark, and unsave clears it", !!savedOn && savedOn.saved && !b2.rows.find((x) => /:1$/.test(x.sid))?.saved,
+    JSON.stringify({ on: savedOn && savedOn.saved }));
   // a job with no match (no profile reading): no legend of colours that are not there
   await openJob(win, 2);
   b = await readBoard(win);
@@ -530,6 +568,8 @@ await withApp("lapsed", async (ctx) => {
   await openJob(win, 0);
   const b = await readBoard(win);
   check("lapsed: the job's main button still says Renew to apply", b.main === "Renew to apply", b.main);
+  check("lapsed: no empty grey strip under the ad", !b.emptyBar);
+  check("lapsed: list cards keep one tag at most and no category pills", b.rows.length > 0 && b.rows.every((x) => !x.cats && x.tags.length <= 1));
   check("lapsed: no Renew plan link above the card and no alerts lock pill", !b.side && !b.lock && !b.rail, JSON.stringify({ side: b.side, lock: b.lock }));
   check("lapsed: no other plan prompt on the Jobs page", await win.evaluate(() => !/Renew plan|Renew to get daily alerts|come with a plan/.test(document.querySelector("#view-jobs").innerText)));
   check("lapsed: prior activity reads Tailored 2 days ago · Open, beside the buttons", b.mineBeside && /2 days ago/.test(b.mine) && (await win.evaluate(() => !!document.querySelector("#feedDetail .fd-mine [data-fd-open]"))), b.mine);

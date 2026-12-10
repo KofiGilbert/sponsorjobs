@@ -2700,5 +2700,6 @@
   "jobs.noSalary": "Kein Gehalt angegeben",
   "jobs.wpRemote": "Remote",
   "jobs.wpHybrid": "Hybrid",
-  "jobs.wpOnsite": "Vor Ort"
+  "jobs.wpOnsite": "Vor Ort",
+  "jobs.newShort": "Neu"
 }

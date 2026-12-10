@@ -2700,5 +2700,6 @@
   "jobs.noSalary": "No salary listed",
   "jobs.wpRemote": "Remote",
   "jobs.wpHybrid": "Hybrid",
-  "jobs.wpOnsite": "In-person"
+  "jobs.wpOnsite": "In-person",
+  "jobs.newShort": "New"
 }
