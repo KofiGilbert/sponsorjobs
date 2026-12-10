@@ -391,3 +391,54 @@ def test_cards_survive_session_state(template_source, fake_llm, workdir, gh, mon
         assert TOKEN not in json.dumps(hist) and TOKEN not in json.dumps(st)
     finally:
         app._SESSION.pop("s", None)
+
+
+# -- tools that change the resume run only when the person asked -------------------------- #
+
+def _script(calls):
+    """A model that asks for the given tool calls once, then answers."""
+    seen = {"n": 0}
+
+    def run(s, m, t):
+        seen["n"] += 1
+        if seen["n"] == 1:
+            return {"text": "", "stop": "tool_use", "tool_calls": calls}
+        return {"text": "Done.", "stop": "end_turn", "tool_calls": []}
+    return run
+
+
+def test_a_resume_changing_tool_does_not_run_when_the_person_did_not_ask(fake_llm):
+    ran = []
+    fake_llm.agent_script = _script([{"id": "a", "name": "add_github_projects", "input": {"count": 3}},
+                                     {"id": "b", "name": "fill_page", "input": {}}])
+    ctx = _ctx(llm=fake_llm, add_top=lambda n, login, names=None: ran.append(("add", n, login)) or {"added": ["x"]},
+               fill_page=lambda: ran.append(("fill",)) or {"ran": True})
+    out = rc.run_turn(None, ctx, "What does this job ask for?")
+    assert ran == [] and out["did"] == []
+
+
+def test_a_resume_changing_tool_runs_when_the_person_asked(fake_llm):
+    ran = []
+    fake_llm.agent_script = _script([{"id": "a", "name": "add_github_projects", "input": {"count": 2}}])
+    ctx = _ctx(llm=fake_llm, add_top=lambda n, login, names=None: ran.append((n, login)) or {"added": ["x"]})
+    out = rc.run_turn(None, ctx, "add 2 github projects")
+    assert ran == [(2, "janedoe")] and out["did"] == ["add_github_projects"]
+    ran.clear()
+    fake_llm.agent_script = _script([{"id": "b", "name": "fill_page", "input": {}}])
+    ctx = _ctx(llm=fake_llm, fill_page=lambda: ran.append("fill") or {"ran": True})
+    rc.run_turn(None, ctx, "there is white space at the bottom")
+    assert ran == ["fill"]
+
+
+def test_the_model_cannot_choose_another_persons_github_login(fake_llm):
+    ran = []
+    fake_llm.agent_script = _script([{"id": "a", "name": "add_github_projects",
+                                      "input": {"count": 2, "login": "someone-else"}}])
+    ctx = _ctx(llm=fake_llm, add_top=lambda n, login, names=None: ran.append(login) or {"added": []})
+    rc.run_turn(None, ctx, "add 2 github projects")
+    assert ran == ["janedoe"]                      # the resume's login, not the one the model chose
+    ran.clear()
+    fake_llm.agent_script = _script([{"id": "a", "name": "add_github_projects",
+                                      "input": {"count": 2, "login": "jdoe-work"}}])
+    rc.run_turn(None, ctx, "add 2 github projects from my other account jdoe-work")
+    assert ran == ["jdoe-work"]                    # a login the person typed counts

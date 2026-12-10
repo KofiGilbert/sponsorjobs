@@ -115,6 +115,10 @@ class InMemoryAccountStore:
     def resolve(self, token: str | None) -> str | None:
         return self._tokens.get(_hash(token or "")) if token else None
 
+    def revoke(self, token: str | None) -> bool:
+        """Forget one bearer token (sign-out). True when it existed."""
+        return bool(token) and self._tokens.pop(_hash(token), None) is not None
+
 
 class SqliteAccountStore:
     """Persistent store; shares the broker's SQLite DB file (its own tables)."""
@@ -193,6 +197,13 @@ class SqliteAccountStore:
             row = c.execute("SELECT account_id FROM tokens WHERE token_hash = ?",
                             (_hash(token),)).fetchone()
         return row[0] if row else None
+
+    def revoke(self, token: str | None) -> bool:
+        """Forget one bearer token (sign-out). True when it existed."""
+        if not token:
+            return False
+        with sqlite3.connect(self.path) as c:
+            return c.execute("DELETE FROM tokens WHERE token_hash = ?", (_hash(token),)).rowcount == 1
 
 
 def bearer_identify(accounts, fallback):

@@ -47,7 +47,7 @@ _US_STATES = (
 # A bare two-letter code is ambiguous across countries, so a state only counts after a
 # comma ("Austin, TX"), which is how postings actually write one.
 _US_WORDS = re.compile(
-    r"\b(u\.?s\.?a?|united states|remote\s*[-,:]?\s*(us|usa|united states)|"
+    r"\b(u\.?s\.?a?|united states|remote[\s,:-]{0,8}(us|usa|united states)|"
     r"anywhere in the us|us[- ]based|us remote|"
     r"new york|nyc|san francisco|los angeles|chicago|boston|seattle|austin|denver|"
     r"atlanta|dallas|houston|miami|philadelphia|phoenix|san jose|san diego|portland|"
@@ -145,7 +145,7 @@ def looks_us(location: str) -> bool:
     can't keep. The employer sponsor summary still rides along either way, so what's lost
     is the claim, not the information.
     """
-    text = (location or "").strip()
+    text = (location or "")[:4000].strip()
     if not text:
         return False
     # A multi-location posting is US when any one of its places is.
@@ -158,6 +158,8 @@ def names_foreign(location: str) -> bool:
     from being treated as US, and to read such rows last when a description budget is short."""
     return bool(_FOREIGN.search(location or ""))
 
+
+MAX_PREFIX_WORDS = 16
 
 # Separators between the places of a multi-location posting ("New York, US; Pune, India").
 _PLACE_SPLIT = re.compile(r"\s*(?:;|\||\n)\s*|\s+/\s+")
@@ -1112,7 +1114,9 @@ class SponsorDB:
         allow_prefix = (" " in norm) or (norm in _BRAND_PREFIXES)
         if allow_prefix:
             parts = norm.split(" ")
-            wanted = [norm] + [" ".join(parts[:i]) for i in range(1, len(parts))]
+            # A feed's company name can be any length: only its first words make prefixes, so the
+            # query's parameters stay far under SQLite's limit (an employer name is a few words).
+            wanted = [norm] + [" ".join(parts[:i]) for i in range(1, min(len(parts), MAX_PREFIX_WORDS))]
             marks = ",".join("?" * len(wanted))
             where = f"norm_name IN ({marks}) OR (norm_name >= ? AND norm_name < ?)"
             params = (*wanted, norm + " ", norm + " \uffff")
@@ -1393,7 +1397,9 @@ class SponsorDB:
         # single point lookup. Behaviour-identical to the old in-memory bucket + filter.
         if allow_prefix:
             parts = norm.split(" ")
-            wanted = [norm] + [" ".join(parts[:i]) for i in range(1, len(parts))]   # exact + parents
+            # A feed's company name can be any length: only its first words make prefixes, so the
+            # query's parameters stay far under SQLite's limit (an employer name is a few words).
+            wanted = [norm] + [" ".join(parts[:i]) for i in range(1, min(len(parts), MAX_PREFIX_WORDS))]   # exact + parents
             marks = ",".join("?" * len(wanted))
             # Each thread reads on its own connection (see __init__), so no lock is needed here.
             rows = self._conn.execute(

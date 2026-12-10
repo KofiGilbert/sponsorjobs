@@ -26,8 +26,8 @@ def test_prices_match_the_decided_plans_and_say_twenty_minutes():
     assert "40 tailored packages" in p["STRIPE_PRICE_STUDENT_MONTHLY"]["desc"]
     # Credit is usable for 12 months: nothing may say it never expires.
     for k in ("STRIPE_PRICE_CREDIT_15", "STRIPE_PRICE_CREDIT_30", "STRIPE_PRICE_CREDIT_60"):
-        assert p[k]["desc"] == "Credit for tailored resumes and live interviews. Use within 12 months."
-    assert p["STRIPE_PRICE_CREDIT_15"]["name"] == "SponsorJobs credit, $15"
+        assert p[k]["desc"] == "Credits for tailored resumes and live interviews. Use within 12 months."
+    assert p["STRIPE_PRICE_CREDIT_15"]["name"] == "SponsorJobs, 150 credits"
     assert all("never expire" not in v["desc"].lower() for v in p.values())
     # The every-3-months plans are behind one flag, unchanged.
     q = {x["env"]: x for x in S.products(sell_quarterly=True)}

@@ -6,7 +6,9 @@
 // E-mail codes: 6 random digits, valid 10 minutes, stored only as a salted sha256. Each verify call
 // spends one of the code's 5 attempts BEFORE the code is compared, in one guarded UPDATE, so even
 // parallel guesses get at most 5 tries per code. At most 5 code e-mails per address and per client
-// network per hour.
+// network per hour. A code belongs to the network that asked for it: a request from another network
+// adds its own code and never replaces (or spends the tries of) a code someone else is about to
+// type. Wrong codes are counted per address and network, and per address, a day.
 //
 // Google: the authorization-code flow with PKCE (S256) and a one-time random `state` kept in D1,
 // bound to the browser that started it by a short-lived cookie (so a sign-in link started by
@@ -39,6 +41,7 @@ export const MAX_CODE_ATTEMPTS = 5;
 export const SENDS_PER_HOUR = 5;          // per e-mail address from one network, and per network
 export const SENDS_PER_ADDRESS_PER_HOUR = 15;   // per e-mail address from all networks together
 export const CODE_FAILS_PER_DAY = 20;     // wrong codes per e-mail address a UTC day, across all its codes
+export const CODE_FAILS_PER_NETWORK_PER_DAY = 10;   // of those, from one client network
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 /** Trimmed and lowercased, or null when it is not a plausible address. */
@@ -100,6 +103,11 @@ async function allowSend(db: D1Database, email: string, ip: string, now: number)
 /** The day's wrong-code budget for an address: kept apart from the codes, so a new code does not
  * give more guesses. */
 const failKey = async (email: string) => `codefail:${await sha256Hex(email)}`;
+const netFailKey = async (email: string, net: string) => `codefailnet:${await sha256Hex(email)}:${await sha256Hex(net)}`;
+async function failsLocked(db: D1Database, email: string, net: string, now: number): Promise<boolean> {
+  return (await countToday(db, await failKey(email), now)) >= CODE_FAILS_PER_DAY ||
+    (await countToday(db, await netFailKey(email, net), now)) >= CODE_FAILS_PER_NETWORK_PER_DAY;
+}
 const tooManyFails = () =>
   json({ error: "too many wrong codes today; try again tomorrow or continue with Google", reason: "locked" }, 429);
 
@@ -113,18 +121,24 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
   const email = normaliseEmail((await body(req)).email);
   if (!email) return json({ error: "enter a valid email address", reason: "bad_email" }, 400);
   if (isAliasAddress(email)) return aliasRefused();
-  if ((await countToday(env.DB, await failKey(email), now)) >= CODE_FAILS_PER_DAY) return tooManyFails();
-  if (!(await allowSend(env.DB, email, clientIp(req), now))) {
+  const net = clientIp(req);
+  if (await failsLocked(env.DB, email, net, now)) return tooManyFails();
+  if (!(await allowSend(env.DB, email, net, now))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
   const code = newCode();
   const salt = tokenUrlsafe(16);
-  // A new code replaces any earlier one for this address (and its attempt count).
-  await env.DB.prepare(
-    "INSERT INTO email_codes(email, code_hash, salt, expires, attempts) VALUES(?, ?, ?, ?, 0) " +
-    "ON CONFLICT(email) DO UPDATE SET code_hash = excluded.code_hash, salt = excluded.salt, " +
-    "expires = excluded.expires, attempts = 0")
-    .bind(email, await codeHash(salt, email, code), salt, now + CODE_TTL_SECONDS).run();
+  // A new code replaces only this network's earlier code for the address; another network's live
+  // code stays as it is. Ended codes are swept here.
+  const netHash = await sha256Hex(net);
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM signin_codes WHERE expires <= ?").bind(now),
+    env.DB.prepare(
+      "INSERT INTO signin_codes(email, net, code_hash, salt, expires, attempts, created) VALUES(?, ?, ?, ?, ?, 0, ?) " +
+      "ON CONFLICT(email, net) DO UPDATE SET code_hash = excluded.code_hash, salt = excluded.salt, " +
+      "expires = excluded.expires, attempts = 0, created = excluded.created")
+      .bind(email, netHash, await codeHash(salt, email, code), salt, now + CODE_TTL_SECONDS, now),
+  ]);
   try {
     await mailer.send({
       to: email,
@@ -151,28 +165,36 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
   if (!email || !/^\d{6}$/.test(code)) return json({ error: "that code is not right", reason: "bad_code" }, 400);
   if (isAliasAddress(email)) return aliasRefused();
   const db = env.DB;
-  if ((await countToday(db, await failKey(email), now)) >= CODE_FAILS_PER_DAY) return tooManyFails();
+  const net = clientIp(req);
+  if (await failsLocked(db, email, net, now)) return tooManyFails();
+  // Only the code this network asked for: a guess never reaches a code someone else asked for.
+  // (A sign-in that moved networks between asking and typing asks again.)
+  const target = { net: await sha256Hex(net) };
   // Spend one attempt FIRST (atomically, only while the code is live and has attempts left).
   const row = await db.prepare(
-    "UPDATE email_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires > ? " +
+    "UPDATE signin_codes SET attempts = attempts + 1 WHERE email = ? AND net = ? AND attempts < ? AND expires > ? " +
     "RETURNING code_hash, salt, attempts")
-    .bind(email, MAX_CODE_ATTEMPTS, now).first<{ code_hash: string; salt: string; attempts: number }>();
+    .bind(email, target.net, MAX_CODE_ATTEMPTS, now).first<{ code_hash: string; salt: string; attempts: number }>();
   if (!row) {
-    await db.prepare("DELETE FROM email_codes WHERE email = ? AND (expires <= ? OR attempts >= ?)")
+    await db.prepare("DELETE FROM signin_codes WHERE email = ? AND (expires <= ? OR attempts >= ?)")
       .bind(email, now, MAX_CODE_ATTEMPTS).run();
     return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
   }
   if (!sameHex(row.code_hash, await codeHash(row.salt, email, code))) {
     await takeDaily(db, await failKey(email), now, CODE_FAILS_PER_DAY);
+    await takeDaily(db, await netFailKey(email, net), now, CODE_FAILS_PER_NETWORK_PER_DAY);
     if (row.attempts >= MAX_CODE_ATTEMPTS) {          // that was the last try: burn the code
-      await db.prepare("DELETE FROM email_codes WHERE email = ? AND code_hash = ?").bind(email, row.code_hash).run();
+      await db.prepare("DELETE FROM signin_codes WHERE email = ? AND net = ? AND code_hash = ?")
+        .bind(email, target.net, row.code_hash).run();
     }
     return json({ error: "that code is not right", reason: "bad_code" }, 400);
   }
-  // Consume it: only one request can, even if the same right code arrives twice at once.
-  const used = await db.prepare("DELETE FROM email_codes WHERE email = ? AND code_hash = ? RETURNING email")
-    .bind(email, row.code_hash).first();
+  // Consume it: only one request can, even if the same right code arrives twice at once. The
+  // address's other codes go with it.
+  const used = await db.prepare("DELETE FROM signin_codes WHERE email = ? AND net = ? AND code_hash = ? RETURNING email")
+    .bind(email, target.net, row.code_hash).first();
   if (!used) return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
+  await db.prepare("DELETE FROM signin_codes WHERE email = ?").bind(email).run();
   const { account_id, token } = await signInWithEmail(db, email, await identify(req, env));
   // The confirmed e-mail starts the free trial (src/trial.ts), once per e-mail and per computer.
   await startTrialAfterSignIn(db, account_id, now, deviceFrom(req));

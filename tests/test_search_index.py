@@ -358,3 +358,23 @@ def test_search_opens_once_nearly_every_row_is_in(tmp_path):
     rep = _load(near, own, rows, "b.gz", daily_writes=2050, now=day1)
     assert not rep["complete"] and 0 < rep["left"] <= 10          # stopped, a few rows still to go
     assert near.meta()["ready"] == "1" and rep["ready"]
+
+
+def test_one_oversized_row_is_left_out_and_the_rest_still_load(capsys):
+    """A row larger than a whole statement used to make every load fail; now it is skipped (and
+    named) and the other rows load. Long titles, companies and places are cut."""
+    rows = [_row(i) for i in range(20)]
+    rows[7] = dict(rows[7], url="https://x/" + "a" * 50_000)
+    rows[3] = dict(rows[3], title="T" * 5_000)
+    d = L.Dicts()
+    d.learn(rows)
+    plan = L.Plan(rows, {}, {})
+    out = list(L.upsert_statements(sorted(plan.new, key=lambda t: t[2]), d, max_bytes=20_000))
+    assert all(len(s.encode("utf-8")) <= 20_000 for s, _ in out)
+    loaded = [sid for _s, sids in out for sid in sids]
+    assert "gh:x:7" not in loaded and len(loaded) == 19
+    assert "gh:x:7" in capsys.readouterr().err
+    db = _db()
+    for s, _ in out:
+        db.execute(s)
+    assert db.execute("SELECT length(title) FROM jobs WHERE json_extract(r, '$[0]') = 'gh:x:3'").fetchone()[0] == L.TEXT_MAX

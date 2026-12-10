@@ -92,6 +92,12 @@ export async function revokeToken(db: D1Database, token: string): Promise<boolea
   return (r.meta.changes ?? 0) > 0;
 }
 
+/** End every bearer token of an account (sign-out everywhere). Returns how many ended. */
+export async function revokeAccountTokens(db: D1Database, accountId: string): Promise<number> {
+  const r = await db.prepare("DELETE FROM tokens WHERE account_id = ?").bind(accountId).run();
+  return r.meta.changes ?? 0;
+}
+
 export async function emailOf(db: D1Database, accountId: string): Promise<string | null> {
   const row = await db.prepare("SELECT email FROM accounts WHERE account_id = ?")
     .bind(accountId).first<{ email: string | null }>();
@@ -145,8 +151,8 @@ export async function accountByEmail(db: D1Database, email: string): Promise<str
  *  1. the e-mail already belongs to an account -> log in to it (a fresh token; the device switches
  *     to that account; the caller's anonymous account is left as it was);
  *  2. otherwise, the caller's own account has no e-mail yet -> attach the e-mail to it, so its
- *     pass, credits and usage stay (account id unchanged; a fresh token is returned, the old one
- *     keeps working);
+ *     pass, credits and usage stay (account id unchanged; a fresh token is returned and the
+ *     account's earlier tokens end, so a copy of an old one does not gain the e-mail account);
  *  3. otherwise (no caller, or the caller is already signed in as another e-mail) -> a new account
  *     with this e-mail. An existing e-mail is never silently replaced.
  * The UNIQUE e-mail column settles races: whoever loses a parallel claim falls back to rule 1. */
@@ -158,7 +164,10 @@ export async function signInWithEmail(db: D1Database, email: string, callerId: s
     try {
       const r = await db.prepare("UPDATE accounts SET email = ?, email_at = ? WHERE account_id = ? AND email IS NULL")
         .bind(email, nowSeconds(), callerId).run();
-      if ((r.meta.changes ?? 0) > 0) return { account_id: callerId, token: await issueToken(db, callerId) };
+      if ((r.meta.changes ?? 0) > 0) {
+        await revokeAccountTokens(db, callerId);
+        return { account_id: callerId, token: await issueToken(db, callerId) };
+      }
     } catch {
       return loginExisting(db, email);                 // someone else claimed the e-mail just now
     }

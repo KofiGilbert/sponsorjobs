@@ -115,6 +115,9 @@ def test_sign_proxy_returns_the_three_headers_or_fails_open(A, monkeypatch):
     seen = {}
 
     def broker(method, path, body=None):
+        if path == "/agent/run":
+            seen.setdefault("runs", []).append(body)
+            return {"run": "run-1", "expires_at": time.time() + 4 * 3600}
         seen["req"] = (method, path, body)
         return {"signature_input": 'sig2=("@authority" "signature-agent");created=1;expires=61;keyid="k";alg="ed25519";tag="web-bot-auth"',
                 "signature": "sig2=:AAAA:", "signature_agent": '"https://sponsorjobs.ai"'}
@@ -130,19 +133,23 @@ def test_sign_proxy_returns_the_three_headers_or_fails_open(A, monkeypatch):
                headers={"X-Tailor-Extension": "1"}).get_json()
     assert r["ok"] and r["signature"] == "sig2=:AAAA:" and "web-bot-auth" in r["signature_input"]
     assert seen["req"] == ("POST", "/agent/sign", {"method": "GET", "authority": "acme.myworkdayjobs.com",
-                                                   "site": "careers.acme.com", "path": "/en-US/x?y=1"})
+                                                   "site": "careers.acme.com", "run": "run-1", "path": "/en-US/x?y=1"})
+    assert seen["runs"] == [{"site": "careers.acme.com"}]
     monkeypatch.setattr(relay, "urllib_fetch", lambda url, tok, timeout=15.0: (lambda m, p, b=None: {"error": "not_configured", "status": 503}))
     r = c.post("/api/autoapply/agent/sign", json={"method": "GET", "authority": "acme.com", "path": "/"},
                headers={"X-Tailor-Extension": "1"}).get_json()
     assert r["ok"] is False and r["reason"] == "not_configured"     # unsigned, never blocked
     A._AGENT_RUNS.clear()
+    A._AGENT_RUN_IDS.clear()
 
 
 def test_sign_proxy_signs_only_inside_a_live_apply_run(A, monkeypatch):
     calls = []
     import inbox.relay as relay
     monkeypatch.setattr(relay, "urllib_fetch", lambda url, tok, timeout=15.0: (
-        lambda m, p, b=None: calls.append(b) or {"signature_input": "sig2=()", "signature": "sig2=:AA:"}))
+        lambda m, p, b=None: {"run": "r-" + b["site"], "expires_at": time.time() + 3600} if p == "/agent/run"
+        else calls.append(b) or {"signature_input": "sig2=()", "signature": "sig2=:AA:"}))
+    A._AGENT_RUN_IDS.clear()
     c = A.app.test_client()
     h = {"X-Tailor-Extension": "1"}
     A._AGENT_RUNS.clear()
@@ -161,3 +168,40 @@ def test_sign_proxy_signs_only_inside_a_live_apply_run(A, monkeypatch):
     # A run is forgotten after a few hours.
     assert A._agent_run_site("jobs.acme.co.uk", now=time.time() + A._AGENT_RUN_TTL + 1) is None
     A._AGENT_RUNS.clear()
+
+
+def test_sign_proxy_asks_the_broker_for_a_run_once_and_goes_unsigned_without_one(A, monkeypatch):
+    """The broker signs only for a run it recorded: the engine asks POST /agent/run once for the
+    run's site, sends that run with every signature request, and asks again only when the broker
+    has forgotten it. No run (offline, refused): unsigned, never blocked."""
+    import inbox.relay as relay
+    log, state = [], {"run": {"run": "r1", "expires_at": time.time() + 4 * 3600}, "sign": None}
+
+    def broker(m, p, b=None):
+        log.append((p, dict(b or {})))
+        if p == "/agent/run":
+            return dict(state["run"])
+        return state["sign"] or {"signature_input": "sig2=()", "signature": "sig2=:AA:"}
+    monkeypatch.setattr(relay, "urllib_fetch", lambda url, tok, timeout=15.0: broker)
+    c = A.app.test_client()
+    h = {"X-Tailor-Extension": "1"}
+    A._AGENT_RUNS.clear()
+    A._AGENT_RUN_IDS.clear()
+    sign = lambda auth: c.post("/api/autoapply/agent/sign", json={"authority": auth}, headers=h).get_json()   # noqa: E731
+    c.get("/api/autoapply/agent/allowed-hosts?url=https://jobs.acme.co.uk/apply/9", headers=h)
+    assert sign("jobs.acme.co.uk")["ok"] and sign("jobs.acme.co.uk")["ok"]
+    assert [p for p, _ in log] == ["/agent/run", "/agent/sign", "/agent/sign"]
+    assert log[0][1] == {"site": "jobs.acme.co.uk"} and all(b["run"] == "r1" for p, b in log[1:])
+    # The broker forgot the run: this request goes unsigned, the next one gets a new run.
+    state["sign"] = {"error": "no-run", "status": 403}
+    assert sign("jobs.acme.co.uk") == {"ok": False, "reason": "no-run"}
+    state["sign"], state["run"] = None, {"run": "r2", "expires_at": time.time() + 3600}
+    assert sign("jobs.acme.co.uk")["ok"] and log[-1][1]["run"] == "r2"
+    # The broker refuses a run: unsigned, and nothing is sent to /agent/sign.
+    A._AGENT_RUN_IDS.clear()
+    state["run"] = {"error": "site_limit", "status": 429}
+    n = len(log)
+    assert sign("jobs.acme.co.uk") == {"ok": False, "reason": "no-run"}
+    assert [p for p, _ in log[n:]] == ["/agent/run"]
+    A._AGENT_RUNS.clear()
+    A._AGENT_RUN_IDS.clear()

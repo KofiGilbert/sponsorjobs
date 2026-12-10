@@ -18,7 +18,7 @@ import importlib
 
 import pytest
 
-RECORDED_LINE = "You've used this month's practice interview. Plans include unlimited recorded practice."
+RECORDED_LINE = "You've used this month's practice interview. Plans include 20 or 40 a month."
 RESUMES_LINE = "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."
 
 
@@ -36,8 +36,9 @@ def client(tmp_path, monkeypatch):
 
 
 class Broker:
-    """A stand-in broker with the Worker's rules: Free has `allowance` scored recorded interviews
-    a month; a paid tier is unlimited (recorded_left null) and never counted."""
+    """A stand-in broker: Free has `allowance` scored recorded interviews a month; a paid tier here
+    plays the retired passes, unlimited (recorded_left null) and never refused. The renewing plans'
+    20 and 40 a month are in tests/test_plan_caps.py."""
 
     def __init__(self, tier="free", allowance=1, status=200):
         self.tier, self.left, self.status, self.posts = tier, allowance, status, []
@@ -142,7 +143,7 @@ def test_a_second_interview_started_before_the_first_was_scored_is_refused_at_sc
     assert next(s for s in A._load_screens() if s["id"] == second)["result"] is None   # recordings kept, not scored
 
 
-def test_paid_plans_are_unlimited(client, monkeypatch):
+def test_an_unlimited_tier_is_never_refused(client, monkeypatch):
     A, c = client
     b = _wire(A, monkeypatch, Broker(tier="standard_monthly"))
     prep = _prep(c)
@@ -172,11 +173,11 @@ def test_an_older_broker_that_does_not_report_the_count_never_blocks_a_start(cli
     A, c = client
     monkeypatch.setattr(A, "_on_bundled_ai", lambda: True)
     monkeypatch.setattr(A, "_broker_get", lambda path: (200, {"tier": "free", "packages_left": 3}))
-    assert A._free_recorded_used_up() is False
+    assert A._recorded_used_up() is None
     monkeypatch.setattr(A, "_broker_get", lambda path: (200, {"tier": "free", "recorded_left": 0}))
-    assert A._free_recorded_used_up() is True
-    monkeypatch.setattr(A, "_broker_get", lambda path: (200, {"tier": "student_monthly", "recorded_left": None}))
-    assert A._free_recorded_used_up() is False
+    assert A._recorded_used_up() == {"tier": "free", "recorded_left": 0}
+    monkeypatch.setattr(A, "_broker_get", lambda path: (200, {"tier": "pass30", "recorded_left": None}))
+    assert A._recorded_used_up() is None
 
 
 # ---- the 3rd free tailored resume ---------------------------------------------------------------

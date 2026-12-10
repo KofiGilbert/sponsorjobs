@@ -213,3 +213,49 @@ def test_host_allowlist_blocks_dns_rebinding(client):
     _, c = client
     assert c.get("/api/lock/status", headers={"Host": "evil.example.com"}).status_code == 403
     assert c.get("/api/lock/status", headers={"Host": "127.0.0.1:57000"}).status_code == 200
+
+
+def test_lock_seals_portal_passwords_saved_before_it_and_the_account_token(tmp_path, monkeypatch):
+    """A portal password saved before App Lock was turned on, and the account token, are sealed
+    when the lock is set, and no plaintext line is left. While locked, no new account is made."""
+    import importlib
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    import ui.app as A
+    importlib.reload(A)
+    A._save_cred("PORTAL_jobs.example.org", "dana@example.com|pw-123")
+    A._save_cred("TAILOR_ACCOUNT_TOKEN", "tok-abc")
+    c = A.app.test_client()
+    r = c.post("/api/lock/set", json={"passcode": "correct horse"})
+    assert r.status_code == 200
+    try:
+        text = (tmp_path / "credentials.env").read_text() if (tmp_path / "credentials.env").exists() else ""
+        assert "pw-123" not in text and "tok-abc" not in text
+        assert A._cred("PORTAL_jobs.example.org") == "dana@example.com|pw-123" \
+            and A._cred("TAILOR_ACCOUNT_TOKEN") == "tok-abc"
+        A._LOCK.lock()
+        assert A._cred("TAILOR_ACCOUNT_TOKEN") == ""
+        import requests
+        monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no register")))
+        assert A._account_token() is None
+    finally:
+        A._LOCK.remove("correct horse")          # later tests share the loaded module: leave it open
+
+
+def test_a_locked_engine_still_answers_the_shells_challenge(tmp_path, monkeypatch):
+    import importlib
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "s" * 64)
+    import ui.app as A
+    importlib.reload(A)
+    c = A.app.test_client()
+    c.set_cookie("sj_session_57000", "s" * 64, domain="127.0.0.1")
+    assert c.post("/api/lock/set", json={"passcode": "correct horse"}, base_url="http://127.0.0.1:57000").status_code == 200
+    try:
+        A._LOCK.lock()
+        r = A.app.test_client().get("/api/session/proof?n=" + "ef" * 24, base_url="http://127.0.0.1:57000")
+        assert r.status_code == 200 and len(r.get_json()["proof"]) == 64
+    finally:
+        A._LOCK.remove("correct horse")          # later tests share the loaded module: leave it open

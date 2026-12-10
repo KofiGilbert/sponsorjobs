@@ -171,7 +171,7 @@ def test_the_student_check_is_the_school_email_only():
     assert 'T("upg.stuTitle", "Confirm you\'re a student")' in step and 'T("upg.stuContinue", "Continue")' in step
     assert 'T("upg.stuCodeTitle", "Enter the code we sent to {email}")' in step and 'T("upg.backPlans", "Plans")' in step
     assert 'T("upg.stuBack", "Use another email")' in step
-    paint = _fn("paintPlans", 4000)
+    paint = _fn("paintPlans", 4400)
     assert "const stepOn = !!(STU.open && ACCT_EMAIL && (!sub || STU.after === \"switch\") && ctx.pays !== \"student\");" in paint
     assert 'upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));' in paint
     assert '<div class="upg-stu-step" id="upgStu" hidden></div>' in INDEX
@@ -276,3 +276,11 @@ def test_no_rejected_or_ended_plan_wording_is_left():
         assert not re.search(r"A plan keeps|a plan keeps chat|Your plan has ended\. A plan", t)
     metering = texts[3]
     assert '"Your subscription was cancelled. Renew to keep going."' in metering
+
+
+def test_a_renew_prompt_is_its_heading_and_buttons_only():
+    """A cancelled plan's "Renew to ..." prompt carries no second line (2026-12-10)."""
+    body = APP_JS.split("window.__planPrompt = (kind) => {", 1)[1][:1600]
+    renew = body.split("if (renew && kind !== \"cancelled_notice\") {", 1)[1].split("}", 1)[0]
+    assert 'p = [h[0], h[1], "", ""]' in renew
+    assert '$("#planPromptP").hidden = !!sg || !p[2];' in body

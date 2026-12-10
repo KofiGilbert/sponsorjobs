@@ -10,7 +10,8 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {
-  DIRECTORY_CONTENT_TYPE, DIRECTORY_PATH, DIRECTORY_TTL_SECONDS, REQUEST_TTL_SECONDS, SIGNATURE_AGENT, SIGNS_PER_MINUTE,
+  DIRECTORY_CONTENT_TYPE, DIRECTORY_PATH, DIRECTORY_TTL_SECONDS, REQUEST_TTL_SECONDS, RUN_TTL_SECONDS, RUNS_PER_ACCOUNT_PER_DAY,
+  SIGNATURE_AGENT, SIGNS_PER_MINUTE,
   normaliseAuthority, signatureBase, signatureParams,
 } from "../src/botauth";
 import { call, freshIp, givePass, newAccount, signedInAccount } from "./helpers";
@@ -86,9 +87,12 @@ async function verifies(key: CryptoKey, values: Record<string, string>, signatur
 
 /** Sign for `authority`; by default as part of a run on that very site (the app sends the run's
  * apply host as `site`). */
-const sign = (token: string | undefined, authority: unknown, env: Partial<Env> = KEYED,
-              o: { site?: unknown; ip?: string } = { site: authority }) =>
-  raw("/agent/sign", { body: { method: "GET", authority, path: "/jobs/1", site: o.site }, token, env, ip: o.ip });
+const sign = async (token: string | undefined, authority: unknown, env: Partial<Env> = KEYED,
+                    o: { site?: unknown; ip?: string; run?: unknown } = { site: authority }) => {
+  // The run the app opens for the site first (POST /agent/run), unless the test names one.
+  const run = "run" in o ? o.run : (await raw("/agent/run", { body: { site: o.site }, token, env, ip: o.ip })).data?.run;
+  return raw("/agent/sign", { body: { method: "GET", authority, path: "/jobs/1", site: o.site, run }, token, env, ip: o.ip });
+};
 
 describe("the key directory", () => {
   it("is a JWKS with one Ed25519 key whose kid is the RFC 8037 thumbprint of the key", async () => {
@@ -233,11 +237,12 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     expect((await sign(a.token, "jobs.example.com")).data.reason).toBe("paid_only");
   });
 
-  it("a hiring system's host is signed without a site; anything else needs the run's site", async () => {
+  it("a hiring system's host is signed in any run; anything else must be on the run's site", async () => {
     const { token } = await paidAccount();
-    expect((await sign(token, "acme.wd5.myworkdayjobs.com", KEYED, {})).status).toBe(200);
+    expect((await sign(token, "acme.wd5.myworkdayjobs.com")).status).toBe(200);
     expect((await sign(token, "boards.greenhouse.io", KEYED, { site: "careers.acme.com" })).status).toBe(200);
-    expect((await sign(token, "ecqa.fa.us2.oraclecloud.com", KEYED, {})).status).toBe(200);
+    expect((await sign(token, "ecqa.fa.us2.oraclecloud.com")).status).toBe(200);
+    expect((await sign(token, "acme.wd5.myworkdayjobs.com", KEYED, {})).data.reason).toBe("no_run");   // no run at all
     const none = await sign(token, "careers.acme.com", KEYED, {});
     expect(none.status).toBe(403);
     expect(none.data.reason).toBe("not_apply_site");
@@ -303,10 +308,11 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     expect((await sign(token, "careers.one.example", env)).status).toBe(200);
     expect((await sign(token, "jobs.two.example", env)).status).toBe(200);
     expect((await sign(token, "login.one.example", env, { site: "careers.one.example" })).status).toBe(200);  // same site
-    const r = await sign(token, "careers.three.example", env);
+    const r = await raw("/agent/run", { body: { site: "careers.three.example" }, token, env });
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("site_limit");
-    expect((await sign(token, "acme.greenhouse.io", env, {})).status).toBe(200);
+    expect((await sign(token, "careers.three.example", env)).data.reason).toBe("no_run");
+    expect((await sign(token, "acme.greenhouse.io", env)).status).toBe(200);
     expect((await sign(token, "jobs.two.example", env)).status).toBe(200);
   });
 
@@ -352,5 +358,58 @@ describe("the pieces", () => {
     const r = await call(DIRECTORY_PATH, { env: KEYED });
     expect(r.status).toBe(200);
     expect(r.data.keys[0].kty).toBe("OKP");
+  });
+});
+
+describe("POST /agent/run: signing needs a run the server opened", () => {
+  const openRun = (token: string | undefined, site: unknown, env: Partial<Env> = KEYED) =>
+    raw("/agent/run", { body: { site }, token, env });
+
+  it("gives a random run id that lives 4 hours, only to a paid account, only for an application site", async () => {
+    const { token } = await paidAccount();
+    const now = Math.floor(Date.now() / 1000);
+    const r = await openRun(token, "careers.acme.com");
+    expect(r.status).toBe(200);
+    expect(r.data.run).toMatch(/^[A-Za-z0-9_-]{32}$/);
+    expect(Math.abs(r.data.expires_at - (now + RUN_TTL_SECONDS))).toBeLessThanOrEqual(2);
+    expect((await openRun(token, "careers.acme.com")).data.run).not.toBe(r.data.run);
+    expect((await openRun((await newAccount()).token, "careers.acme.com")).status).toBe(402);
+    expect((await openRun(undefined, "careers.acme.com")).status).toBe(401);
+    expect((await openRun(token, "www.linkedin.com")).data.reason).toBe("prohibited_site");
+    expect((await openRun(token, "co.uk")).data.reason).toBe("not_apply_site");
+    expect((await openRun(token, "herokuapp.com")).data.reason).toBe("not_apply_site");
+    expect((await openRun(token, "https://x/y")).data.reason).toBe("bad_site");
+    expect((await openRun(token, "careers.acme.com", {})).status).toBe(503);     // no signing key
+  });
+
+  it("refuses to sign (no-run) without a run, with another account's run, another site's run, or an ended one", async () => {
+    const a = await paidAccount();
+    const b = await paidAccount();
+    const mine = (await openRun(a.token, "careers.acme.com")).data.run as string;
+    const other = (await openRun(a.token, "jobs.other.example")).data.run as string;
+    const theirs = (await openRun(b.token, "careers.acme.com")).data.run as string;
+    const site = { site: "careers.acme.com" };
+    expect((await sign(a.token, "careers.acme.com", KEYED, { ...site, run: mine })).status).toBe(200);
+    for (const run of [undefined, "", "x".repeat(32), theirs, other, 7]) {
+      const r = await sign(a.token, "careers.acme.com", KEYED, { ...site, run });
+      expect(r.status).toBe(403);
+      expect(r.data).toEqual({ error: "no-run", reason: "no_run" });
+    }
+    // A run's site is the one it was opened for, whatever the request claims.
+    expect((await sign(a.token, "jobs.other.example", KEYED, { site: "jobs.other.example", run: mine })).data.reason).toBe("no_run");
+    const { env } = await import("./helpers");
+    await env.DB.prepare("UPDATE agent_runs SET expires = ? WHERE user = ?").bind(Math.floor(Date.now() / 1000) - 1, a.id).run();
+    expect((await sign(a.token, "careers.acme.com", KEYED, { ...site, run: mine })).data.reason).toBe("no_run");
+  });
+
+  it("counts runs a day per account", async () => {
+    const { token } = await paidAccount();
+    const { env } = await import("./helpers");
+    const day = new Date().toISOString().slice(0, 10);
+    const me = (await raw("/account/me", { token })).data.account_id as string;
+    await env.DB.prepare("INSERT INTO sign_daily(key, day, n) VALUES(?, ?, ?)").bind(`r:${me}`, day, RUNS_PER_ACCOUNT_PER_DAY).run();
+    const r = await openRun(token, "careers.acme.com");
+    expect(r.status).toBe(429);
+    expect(r.data.reason).toBe("run_limit");
   });
 });

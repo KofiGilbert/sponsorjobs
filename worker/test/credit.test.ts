@@ -96,7 +96,7 @@ describe("Pro: offered, bought and switched to and from", () => {
     const o = (await call("/billing/offers", { token: a.token, env: STRIPE })).data;
     expect(o.plans.map((p: any) => p.id)).toEqual(["student_monthly", "standard_monthly", "pro_monthly"]);
     expect(o.plans[2]).toEqual({ id: "pro_monthly", tier: "pro", interval: "monthly", months: 1, price_label: "$119",
-                                 interviews: 5, packages: 100, auto_renew: true });
+                                 interviews: 5, packages: 100, recorded: 40, builds: 6, auto_renew: true });
     const without = (await call("/billing/offers", { token: a.token, env: { ...STRIPE, STRIPE_PRICE_PRO_MONTHLY: "" } })).data;
     expect(without.plans.map((p: any) => p.id)).toEqual(["student_monthly", "standard_monthly"]);
     expect(SUBSCRIPTION_PLANS).toContain("pro_monthly");

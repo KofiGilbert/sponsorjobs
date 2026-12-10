@@ -17,7 +17,7 @@ interface UserRow {
   plan: string; pass_until: number; pass_seconds: number; pass_packages: number; credit_seconds: number; credit_tokens: number;
 }
 interface WalletRow { cents: number | null; next: number | null }
-interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?: number; agent_finishes?: number }
+interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?: number; agent_finishes?: number; project_builds?: number }
 interface TrialRow {
   email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
   trial_last_package: number | null; trial_ended_reason: string | null; trial_interview_at?: number | null;
@@ -56,7 +56,8 @@ export async function loadState(db: D1Database, user: string, period: string, da
   const [u, use, pool, cap, acct, wallet] = await db.batch([
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds, credit_tokens FROM users WHERE user = ?")
       .bind(user),
-    db.prepare("SELECT llm_tokens, packages, recorded_interviews, agent_finishes FROM usage WHERE user = ? AND period = ?").bind(user, period),
+    db.prepare("SELECT llm_tokens, packages, recorded_interviews, agent_finishes, project_builds FROM usage WHERE user = ? AND period = ?")
+      .bind(user, period),
     db.prepare("SELECT llm_tokens, packages FROM usage WHERE user = ? AND period = ?").bind(FREE_POOL_USER, day),
     db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
     db.prepare(`SELECT ${TRIAL_COLUMNS} FROM accounts WHERE account_id = ?`).bind(user),
@@ -73,9 +74,11 @@ export async function loadState(db: D1Database, user: string, period: string, da
     ? { plan: ur.plan, passUntil: ur.pass_until, passSeconds: ur.pass_seconds,
         passPackages: ur.pass_packages, creditSeconds: ur.credit_seconds,
         llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial, ...credit }
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0,
+        buildsUsed: us?.project_builds ?? 0, ...trial, ...credit }
     : { ...EMPTY_STATE, llmTokens: us?.llm_tokens ?? 0, packagesUsed: us?.packages ?? 0,
-        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0, ...trial, ...credit };
+        recordedUsed: us?.recorded_interviews ?? 0, finishesUsed: us?.agent_finishes ?? 0,
+        buildsUsed: us?.project_builds ?? 0, ...trial, ...credit };
   const capRow = (cap!.results[0] as { value: string } | undefined);
   return { state, freePoolTokens: pr?.llm_tokens ?? 0, freePoolCap: poolCapOverride(capRow?.value) };
 }
@@ -168,7 +171,7 @@ export async function settleLlm(db: D1Database, user: string, bucket: LlmBucket,
       // A failed call: drop the row the hold created if nothing else is counted on it.
       await db.prepare(
         "DELETE FROM usage WHERE user = ? AND period = ? AND llm_tokens = 0 AND avatar_used = 0 AND packages = 0 " +
-        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0").bind(user, period).run();
+        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0 AND project_builds = 0").bind(user, period).run();
     }
     return row?.llm_tokens ?? 0;
   }
@@ -294,12 +297,12 @@ export async function takeFreePackage(db: D1Database, user: string, period: stri
   return row ? row.packages : null;
 }
 
-/** Count one scored recorded practice interview on the free plan this month, unless the free
- * allowance is already used up (the conflict UPDATE is skipped then and RETURNING yields no row).
- * One statement, so two scores landing at once cannot both take the last one. Returns how many
- * are used this month, or null when none was left. */
-export async function takeFreeRecorded(db: D1Database, user: string, period: string): Promise<number | null> {
-  const allowance = PLANS[DEFAULT_PLAN]!.recordedInterviews ?? 0;
+/** Count one scored recorded practice interview this month, unless the allowance (the trial's 1,
+ * or a plan's 20 or 40) is already used up (the conflict UPDATE is skipped then and RETURNING
+ * yields no row). One statement, so two scores landing at once cannot both take the last one.
+ * Returns how many are used this month, or null when none was left. */
+export async function takeRecorded(db: D1Database, user: string, period: string,
+                                   allowance: number = PLANS[DEFAULT_PLAN]!.recordedInterviews ?? 0): Promise<number | null> {
   if (allowance <= 0) return null;
   const row = await db.prepare(
     "INSERT INTO usage(user, period, recorded_interviews) VALUES(?, ?, 1) " +
@@ -307,6 +310,44 @@ export async function takeFreeRecorded(db: D1Database, user: string, period: str
     "WHERE recorded_interviews < ? RETURNING recorded_interviews")
     .bind(user, period, allowance).first<{ recorded_interviews: number }>();
   return row ? row.recorded_interviews : null;
+}
+
+/** How long after it started a counted project build may be given back (it failed before making
+ * any files). A build takes minutes; this leaves room for retries and a slow network. */
+export const BUILD_RETURN_SECONDS = 6 * 3600;
+
+/** Count one project build on a paid plan this month, unless the plan's allowance is used up
+ * (one guarded statement, like takeFinish), and record a claim for it so it can be given back
+ * once if it fails before making any files. Returns {used, claim}, or null when none was left. */
+export async function takeBuild(db: D1Database, user: string, period: string, allowance: number,
+                                now: number): Promise<{ used: number; claim: string } | null> {
+  if (allowance <= 0) return null;
+  const row = await db.prepare(
+    "INSERT INTO usage(user, period, project_builds) VALUES(?, ?, 1) " +
+    "ON CONFLICT(user, period) DO UPDATE SET project_builds = project_builds + 1 " +
+    "WHERE project_builds < ? RETURNING project_builds")
+    .bind(user, period, allowance).first<{ project_builds: number }>();
+  if (!row) return null;
+  const claim = crypto.randomUUID();
+  await db.batch([
+    db.prepare("DELETE FROM build_claims WHERE created < ?").bind(now - 7 * 86_400),
+    db.prepare("INSERT INTO build_claims(id, user, period, created) VALUES(?, ?, ?, ?)").bind(claim, user, period, now),
+  ]);
+  return { used: row.project_builds, claim };
+}
+
+/** Give back one counted project build: only the account that started it, only once, only within
+ * BUILD_RETURN_SECONDS, and into the month it was counted in (never below zero). Returns whether
+ * it was given back. */
+export async function returnBuild(db: D1Database, user: string, claim: string, now: number): Promise<boolean> {
+  if (!claim) return false;
+  const row = await db.prepare(
+    "UPDATE build_claims SET returned_at = ? WHERE id = ? AND user = ? AND returned_at IS NULL AND created >= ? " +
+    "RETURNING period").bind(now, claim, user, now - BUILD_RETURN_SECONDS).first<{ period: string }>();
+  if (!row) return false;
+  await db.prepare("UPDATE usage SET project_builds = MAX(0, project_builds - 1) WHERE user = ? AND period = ?")
+    .bind(user, row.period).run();
+  return true;
 }
 
 /** Count one application the apply agent finishes this month, unless the plan's allowance is

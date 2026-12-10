@@ -21,7 +21,24 @@ importScripts("sponsor_core.js");
 importScripts("boards_core.js");   // the board table, for the per-board grants
 
 const APP = "http://127.0.0.1:57000";
-const EXT_HEADER = { "X-Tailor-Extension": "1" };   // required by the app's guarded routes
+// The app's guarded routes want this install's pairing key in the X-Tailor-Extension header:
+// the person copies it from the app (Settings, Connections) into the popup, which keeps it in
+// chrome.storage.local. Without it the app answers {reason: "not_paired"}.
+const PAIR_KEY = "sj_pair_key";
+let pairKey = null;
+async function extHeader() {
+  if (pairKey === null) {
+    try { pairKey = String((await chrome.storage.local.get(PAIR_KEY))[PAIR_KEY] || ""); } catch { pairKey = ""; }
+  }
+  return { "X-Tailor-Extension": pairKey || "unpaired" };
+}
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && changes[PAIR_KEY]) { pairKey = String(changes[PAIR_KEY].newValue || ""); CACHE.clear(); }
+  });
+} catch {}
+// Whether the app refused us for want of the key (true), took us (false), or not asked yet.
+const PAIR_STATE = { needed: null };
 const CACHE = new Map();          // company|location -> {t, data}
 const TTL_MS = 10 * 60 * 1000;    // 10 min per company
 
@@ -36,16 +53,31 @@ async function call(path, opts = {}) {
   try {
     const r = await fetch(`${APP}${path}`, {
       cache: "no-store", ...opts,
-      headers: { ...EXT_HEADER, ...(opts.headers || {}) },
+      headers: { ...(await extHeader()), ...(opts.headers || {}) },
     });
     APP_STATE.up = true; APP_STATE.at = Date.now();
     const data = await r.json().catch(() => ({}));
+    if (r.status === 403 && data.reason === "not_paired") {
+      setPairNeeded(true);
+      return { ok: false, error: "not_paired", status: 403 };
+    }
     if (!r.ok) return { ok: false, error: data.error || `http_${r.status}`, status: r.status };
+    setPairNeeded(false);
     return { ok: true, ...data };
   } catch {
     APP_STATE.up = false; APP_STATE.at = Date.now();
     return { ok: false, error: "cant_reach_app" };   // app not running
   }
+}
+
+// The toolbar icon says it too, so an install from before pairing never fails silently.
+function setPairNeeded(on) {
+  if (PAIR_STATE.needed === on) return;
+  PAIR_STATE.needed = on;
+  try {
+    chrome.action.setBadgeText({ text: on ? "!" : "" });
+    chrome.action.setTitle({ title: on ? "SponsorJobs: pair with the app" : "SponsorJobs" });
+  } catch {}
 }
 
 const postJSON = (path, body) => call(path, {
@@ -262,6 +294,19 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   if (msg.type === "match")    { matchScore(msg.jd).then(sendResponse); return true; }
   if (msg.type === "tracking") { call("/api/tracking/summary").then(sendResponse); return true; }
   if (msg.type === "status")   { call("/api/sponsors/status").then(sendResponse); return true; }
+  if (msg.type === "pair_get") {
+    extHeader().then(() => sendResponse({ ok: true, paired: !!pairKey, needed: PAIR_STATE.needed }));
+    return true;
+  }
+  if (msg.type === "pair_set") {
+    const key = String(msg.key || "").trim().slice(0, 200);
+    chrome.storage.local.set({ [PAIR_KEY]: key }).then(async () => {
+      pairKey = key;
+      const r = await call("/api/sponsors/status");
+      sendResponse({ ok: !!r.ok, error: r.error || "" });
+    }).catch(() => sendResponse({ ok: false, error: "storage" }));
+    return true;
+  }
   if (msg.type === "index_status") { indexStatus().then(sendResponse); return true; }
   if (msg.type === "autofill") { call("/api/profile/autofill").then(sendResponse); return true; }
   if (msg.type === "prefs_get") { call("/api/profile/prefs").then(sendResponse); return true; }

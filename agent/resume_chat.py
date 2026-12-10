@@ -97,6 +97,9 @@ class AppContext:
     fill_page: Callable[[], dict] | None = None
     role: str = ""
     company: str = ""
+    # The person's message this turn (run_turn sets it): a tool that changes the resume checks
+    # its input against what the person said.
+    message: str = ""
 
 
 @dataclass
@@ -106,6 +109,9 @@ class Tool:
     run: Callable[[AppContext, dict], dict]
     schema: dict = field(default_factory=lambda: {"type": "object", "properties": {}})
     mutates: bool = False
+    # For a tool that changes the resume: did the person's message ask for this kind of change?
+    # When it did not, the tool does not run and the model is told to offer it instead.
+    asked: Callable[[str], bool] | None = None
 
     def spec(self) -> dict:
         return {"name": self.name, "description": self.description, "input_schema": self.schema}
@@ -172,11 +178,16 @@ def _t_list_repos(ctx: AppContext, inp: dict) -> dict:
 
 
 def _login(ctx: AppContext, inp: dict) -> str:
+    """The GitHub login to use: the connected one or the one on the resume. A different login
+    the model passes counts only when the person typed it in this message."""
     login = str((inp or {}).get("login") or "").strip()
-    if not login:
-        gh = dict(ctx.github_status() or {})
-        login = str(gh.get("resume_login") or gh.get("login") or "")
-    return login
+    gh = dict(ctx.github_status() or {})
+    own = str(gh.get("resume_login") or gh.get("login") or "")
+    if login and login.lower() not in {str(gh.get(k) or "").lower() for k in ("login", "resume_login")}:
+        said = {w.lower() for w in re.findall(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})", str(ctx.message or ""))}
+        if login.lower().lstrip("@") not in said:
+            login = ""
+    return login or own
 
 
 FIT_WORDS = {"strong": "strong fit", "some": "partial fit", "none": "does not fit", "unknown": "could not judge"}
@@ -398,7 +409,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          "others. If fewer fit than they asked for, it adds those and says so. When the person "
          "names which repositories to use (\"use my repos X and Y\"), pass them as names: those "
          "go on whatever their fit, in place of projects that were added automatically.",
-         _t_add_github, mutates=True,
+         _t_add_github, mutates=True, asked=lambda m: asks_add_github(m),
          schema={"type": "object", "properties": {
              "names": {"type": "array", "items": {"type": "string"},
                        "description": "The repositories the person named to use on this resume, "
@@ -415,7 +426,7 @@ TOOLS: dict[str, Tool] = {t.name: t for t in (
          "material only (never invented), and keeps it one page. Returns the page fill before and "
          "after, the bullets it wrote from their material, and when the page is still short, why "
          "and what real material would fill it.",
-         _t_fill_page, mutates=True),
+         _t_fill_page, mutates=True, asked=lambda m: asks_fill(m)),
     Tool("suggest_projects_for_jd",
          "When the person wants a project to build for this job (or has none that fits), suggest "
          "small GitHub projects aimed at this job's role and the skills its description asks for. "
@@ -808,6 +819,7 @@ def run_turn(session, ctx: AppContext, message: str, tools: dict[str, Tool] | No
     """One chat turn: {"text", "cards", "did", "tools"}. ``tools`` lists the tool names called,
     for logs and tests; it never carries their results."""
     tools = dict(tools_for(ctx) if tools is None else tools)
+    ctx.message = str(message or "")
     role = ctx.role or str(getattr(session, "role", "") or "")
     company = ctx.company or str(getattr(session, "company", "") or "")
     try:
@@ -841,7 +853,10 @@ def run_turn(session, ctx: AppContext, message: str, tools: dict[str, Tool] | No
             try:
                 if tool is None:
                     raise KeyError(name)
-                out = tool.run(ctx, dict(c.get("input") or {}))
+                if tool.mutates and tool.asked is not None and not tool.asked(message):
+                    out = {"ok": False, "changed": False, "not_done": NOT_ASKED}
+                else:
+                    out = tool.run(ctx, dict(c.get("input") or {}))
                 # A tool that acted counts as done, even when it kept the page as it was (the
                 # fill ran and found nothing fuller): "I re-ran the fill" is then true.
                 if tool.mutates and not (isinstance(out, dict) and out.get("changed") is False
@@ -904,6 +919,25 @@ _ADD_GITHUB = re.compile(
     r"a couple(?: of)?|an?)\s+(?:(?:more|of|my|the|best|top|strongest|good|relevant|github|"
     r"public)\s+)*(?P<what>github\s+(?:projects?|repos?|repositor(?:y|ies))|projects?|repos?|"
     r"repositor(?:y|ies))\b", re.I)
+
+
+NOT_ASKED = ("Not done: the person did not ask for this change in this message. Offer it in one "
+             "short line and let them say yes; never say it was done.")
+_ADD_WORDS = re.compile(r"\b(add|put|include|import|pull|use|pick|swap|replace)\b", re.I)
+_REPO_WORDS = re.compile(r"\b(github|repos?|repositor(?:y|ies)|projects?)\b", re.I)
+_FILL_WORDS = re.compile(r"white ?space|blank|empty|\bgaps?\b|\bshort\b|\bfill|incomplete|half[- ]empty|"
+                         r"\bbottom\b|\bspace\b|more content|\blonger\b|\bsparse\b|looks? (thin|bare)", re.I)
+
+
+def asks_add_github(message: str) -> bool:
+    """The person's message asks to put repositories or projects on this resume."""
+    m = str(message or "")
+    return github_add_count(m) > 0 or bool(_ADD_WORDS.search(m) and _REPO_WORDS.search(m))
+
+
+def asks_fill(message: str) -> bool:
+    """The person's message is about white space or a page that looks short or incomplete."""
+    return bool(_FILL_WORDS.search(str(message or "")))
 
 
 def github_add_count(message: str) -> int:

@@ -163,7 +163,7 @@
     const price = Number(c.resume_cents) || 150;
     return { bal, price, low: bal < price,
              line: T("upg.creditTokensUsed", "The AI for this resume is used up. Starting a new tailored resume uses {price}.")
-               .replace("{price}", fmtMoney(price, "usd")) };
+               .replace("{price}", fmtCredits(price)) };
   }
   function creditTokensUsed(d) {
     if (CHAT_BUSY > 0) return;                    // the chat says it as Maud's reply
@@ -2931,8 +2931,15 @@
   const US_WORD = "(?:united states(?: of america)?|u\\.s\\.a\\.?|u\\.s\\.?|usa|us)";
   const US_TAIL = new RegExp("(?:^|[\\s,;|/\u2013\u2014-]+)" + US_WORD + "\\s*$", "i");
   const US_HEAD = new RegExp("^" + US_WORD + "\\s*(?:[,;|/:\u2013\u2014-]\\s*)+", "i");
+  // Some employers type map coordinates into the location ("Reading, PA | 40.3309 | -75.9187").
+  // Never show latitude and longitude; the feed is cleaned too, this covers rows already cached.
+  function cleanLoc(loc) {
+    let s = String(loc || "").trim();
+    if (s.includes("|")) s = s.split("|").map(p => p.trim()).filter(p => p && !/^[+-]?\d{1,3}\.\d{3,}$/.test(p)).join(" | ");
+    return s.replace(/[\s,;|([]*[+-]?\d{1,2}\.\d{3,}\s*[,;/ ]\s*[+-]?\d{1,3}\.\d{3,}\s*[)\]]?\s*$/, "").replace(/^[\s|,;]+|[\s|,;]+$/g, "");
+  }
   function usLocation(loc) {
-    const s = (loc || "").trim();
+    const s = cleanLoc(loc);
     if (!s) return "Not listed";
     const parts = s.split(";").map(p => p.trim()).filter(Boolean);
     const us = parts.find(p => /\b(united states|usa|u\.s\.?)\b/i.test(p))
@@ -8900,7 +8907,7 @@
       <header class="trk-p-head">
         <span class="trk-p-logo">${companyAvatar(j)}</span>
         <div class="trk-p-head-main">
-          <div class="trk-p-co">${esc(coName(j))}${j.location ? ` · ${esc(j.location)}` : ""}</div>
+          <div class="trk-p-co">${esc(coName(j))}${cleanLoc(j.location) ? ` · ${esc(cleanLoc(j.location))}` : ""}</div>
           <h2 class="trk-p-title">${esc(j.title)}</h2>
         </div>
         <button class="trk-p-x" id="trkPanelClose" type="button" aria-label="${esc(trkT("tracker.close", "Close"))}" title="${esc(trkT("tracker.close", "Close"))}">${trkIcon("close", 16)}</button>
@@ -10156,7 +10163,7 @@
   }
   async function rebuildProject(p, btn) {
     if (btn) btn.disabled = true;
-    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
+    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
     loadProjects();
   }
   async function setAiCredit(p, on) {
@@ -11321,7 +11328,7 @@
       const box = $("#projIdeas"); if (box) box.hidden = true;
       MYPROJ = true; loadProjects();            // the new project, building, on Your projects
     } catch (err) {
-      toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
+      if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   }
@@ -11924,8 +11931,8 @@
         clearTimeout(slow); btn.classList.remove("is-busy", "is-slow"); btn.removeAttribute("aria-busy");
         const t = $("#scrBeginT"); if (t) t.textContent = T("r1.getStarted", "Get started");
         if (msg) { msg.textContent = err.message || T("r1.cantStart", "Couldn't start the interview."); msg.hidden = false; }
-        // Free, and this month's recorded practice interview is used: the one line, and the plans.
-        if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn);
+        // This month's recorded practice interviews are used: the one line (and the plans on the trial).
+        if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn, err.data);
         return;
       }
       SCR_PRACTICE = SCREEN.practice || null;
@@ -12403,7 +12410,7 @@
     } catch (err) {
       if (spin) spin.hidden = true;
       if (sub) sub.textContent = err.message || T("r1.cantScore", "Couldn't score this interview.");
-      if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body); return; }
+      if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body, null, err.data); return; }
       if (body) { body.innerHTML = `<div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r1Retry" type="button">${esc(T("r1.tryAgainScore", "Try again"))}</button></div>`;
         $("#r1Retry")?.addEventListener("click", () => finishR1(true)); }
     }
@@ -12662,8 +12669,8 @@
     // Paid from credit (pay as you go, 2026-12-09): what it takes and what is there, in one line.
     const onCredit = !!(st && st.available && st.source === "credit" && st.credit);
     if (left) left.textContent = trial ? T("r2.trialLine", "Free trial: one 5-minute interview")
-      : onCredit ? T("r2.creditLine", "Uses {price} of your {balance} credit")
-          .replace("{price}", fmtMoney(st.credit.price_cents, "usd")).replace("{balance}", fmtMoney(st.credit.balance_cents, "usd"))
+      : onCredit ? T("r2.creditLine", "Uses {price} of your {balance}")
+          .replace("{price}", fmtCredits(st.credit.price_cents)).replace("{balance}", fmtCredits(st.credit.balance_cents))
       : st && st.available && st.minutes_left != null ? r2InterviewsLeft(st.minutes_left) : "";
     // The free trial's interview is 5 minutes: the stat row says so, not the plan's 20.
     const facts = $("#r2Facts");
@@ -12677,7 +12684,7 @@
       // no interview left and not enough credit (2026-12-09): one line, "Add credit" opens the
       // small top-up pop-up (the amounts and Buy), the plans stay one click further
       line = st.on_plan ? r2UsedUpLine(st)
-        : T("r2.creditCost", "{price} per live interview.").replace("{price}", fmtMoney(st.price_cents, "usd"));
+        : T("r2.creditCost", "A live interview uses {price}.").replace("{price}", fmtCredits(st.price_cents));
       acts = primary("r2Credit", "r2.addCredit", "Add credit") + notNow();
     }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
@@ -13648,14 +13655,23 @@
   }
   function creditBuyLabel() {
     const pick = creditPick();
-    return T("upg.buyCredit", "Buy {amount} credit").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : "");
+    return T("upg.buyCredit", "Buy {credits}").replace("{credits}", pick ? fmtCredits(pick.cents) : "");
   }
   // The Pay as you go card's buy area: the amounts, "Buy $15 credit" (outlined: the screen's one
   // filled button is a plan's), and the balance under it when there is one.
   function creditBuyHtml() {
     const ci = creditInfo();
-    const bal = ci.balance > 0 ? `<p class="upg-note upg-sub-line">${esc(T("upg.balance", "Balance {amount}").replace("{amount}", fmtMoney(ci.balance, "usd")))}</p>` : "";
+    const bal = ci.balance > 0 ? `<p class="upg-note upg-sub-line">${esc(T("upg.balance", "Balance {amount}").replace("{amount}", fmtCredits(ci.balance)))}</p>` : "";
     return creditAmtsHtml() + `<button class="upg-cta is-ghost" type="button" data-credit-buy>${esc(creditBuyLabel())}</button>` + bal;
+  }
+  // Pay as you go is counted in credits (the owner, 2026-12-10, after Devin, Lovable, ElevenLabs and
+  // HeyGen: credits, never a price per resume or interview). One credit is 10 cents; the broker keeps
+  // counting in cents, so this is wording only.
+  const CENTS_PER_CREDIT = 10;
+  function creditsOf(cents) { return Math.floor((Number(cents) || 0) / CENTS_PER_CREDIT); }
+  function fmtCredits(cents) {
+    const n = creditsOf(cents);
+    return n === 1 ? T("credit.one", "1 credit") : T("credit.n", "{n} credits").replace("{n}", n.toLocaleString());
   }
   function fmtMoney(cents, cur) {
     const n = Math.max(0, Number(cents) || 0) / 100;
@@ -13697,6 +13713,14 @@
   // (before the offers load, or an every-3-months plan someone is still on).
   const PLAN_PACKAGES = { student_monthly: 40, student_quarterly: 100, standard_monthly: 60, standard_quarterly: 150, pro_monthly: 100 };
   const PLAN_INTERVIEWS = { pro_monthly: 5 };
+  // A month, on every renewing plan (owner decision 2026-12-10): scored recorded practice
+  // interviews and project builds. The broker's offers say it; these are for an older broker.
+  const PLAN_RECORDED = { student: 20, standard: 20, pro: 40 };
+  const PLAN_BUILDS = { student: 3, standard: 3, pro: 6 };
+  function planMonthly(id, key, table) {
+    const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
+    return String(p && p[key] > 0 ? p[key] : table[String(id).split("_")[0]] || table.standard);
+  }
   function planPackages(id) {
     const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
     return String(p && p.packages > 0 ? p.packages : PLAN_PACKAGES[id]);
@@ -13719,10 +13743,11 @@
   // Pay as you go's list: what credit pays for, how long it lasts, and (crossed, like Sonix's "Not
   // available") what only a plan brings. Never "never expires".
   function creditFeats() {
+    // The same four lines as before, counted in credits (the owner, 2026-12-10: never a dollar price per item).
     const ci = creditInfo();
     return [
-      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtMoney(ci.resume, "usd")))}</li>`,
-      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtMoney(ci.interview, "usd")))}</li>`,
+      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtCredits(ci.resume)))}</li>`,
+      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtCredits(ci.interview)))}</li>`,
       `<li>${esc(T("upg.cFeatYear", "Use your credit within 12 months"))}</li>`,
       `<li class="is-no">${esc(T("upg.cFeatNot", "The full job board, alerts and Autofill come with a plan"))}</li>`,
     ].join("");
@@ -13731,8 +13756,10 @@
   // its extras, numbers from the broker's plan. The same AI model as Standard: never "better".
   function proFeats() {
     return `<li class="upg-feats-lead">${esc(T("upg.proLead", "Everything in Standard, plus:"))}</li>` + [
-      T("upg.featApps", "{n} tailored applications a month").replace("{n}", planPackages("pro_monthly")),
+      T("upg.featApps", "{n} tailored resumes a month").replace("{n}", planPackages("pro_monthly")),
       T("upg.featLiveN", "{n} live interviews of 20 minutes a month").replace("{n}", planInterviews("pro_monthly")),
+      T("upg.featRecorded", "{n} recorded practice interviews a month").replace("{n}", planMonthly("pro_monthly", "recorded", PLAN_RECORDED)),
+      T("upg.featProjects", "{n} projects built for your resume a month").replace("{n}", planMonthly("pro_monthly", "builds", PLAN_BUILDS)),
     ].map(x => `<li>${esc(x)}</li>`).join("");
   }
   // The student line under the three cards: one line, and an action only when it can do something.
@@ -13781,19 +13808,20 @@
       // Standard at the student price (2026-12-09): a confirmed school email, or a student plan.
       const stuPrice = lay.three && tier === "standard" && (ctx.pays === "student" || !!(sub && String(sub.plan).startsWith("student_")));
       const ci = creditInfo();
-      card.querySelector("[data-price]").textContent = tier === "credit" ? fmtMoney(ci.resume, "usd") : planPrice(stuPrice ? "student_monthly" : id);
-      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.slashResume", "/ resume") : unitText(UPG_INTERVAL);
+      const pick = tier === "credit" ? creditPick() : null;
+      card.querySelector("[data-price]").textContent = tier === "credit" ? creditsOf(pick ? pick.cents : 1500).toLocaleString() : planPrice(stuPrice ? "student_monthly" : id);
+      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCreditsFor", "credits for {amount}").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : unitText(UPG_INTERVAL);
       const priceRow = card.querySelector(".upg-plan-price");
       priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
         T("upg.featJobs", "Every sponsor job, with daily alerts"),
-        (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))
+        (q ? T("upg.featAppsQ", "{n} tailored resumes every 3 months") : T("upg.featApps", "{n} tailored resumes a month"))
           .replace("{n}", planPackages(id)),
         T("upg.featAutofill", "Autofill on job applications"),
         q ? T("upg.feat9", "9 live interviews every 3 months") : T("upg.feat3", "3 live interviews of 20 minutes a month"),
-        T("upg.featRecorded", "Unlimited recorded practice interviews"),
+        T("upg.featRecorded", "{n} recorded practice interviews a month").replace("{n}", planMonthly(id, "recorded", PLAN_RECORDED)),
         T("upg.featTracker", "Tracker for every application"),
-        T("upg.featProjects", "Projects to add to your resume"),
+        T("upg.featProjects", "{n} projects built for your resume a month").replace("{n}", planMonthly(id, "builds", PLAN_BUILDS)),
         T("upg.betterModel", "Resumes tailored by our best AI model"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
@@ -14031,9 +14059,10 @@
       : "";
     $("#topupH").textContent = head || T("topup.h", "Add credit");
     // Few words (the owner, 2026-12-09): the price and the balance, nothing that repeats the heading.
-    let p = (live ? T("topup.liveP", "{price} per interview.") : T("topup.resumeP", "{price} per resume."))
-      .replace("{price}", fmtMoney(price, "usd"));
-    if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtMoney(bal, "usd"));
+    // What it uses, in credits (2026-12-10); the amounts and Buy say what each buys.
+    let p = (live ? T("topup.liveUses", "A live interview uses {n}.") : T("topup.resumeUses", "A tailored resume uses {n}."))
+      .replace("{n}", fmtCredits(price));
+    if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtCredits(bal));
     $("#topupP").textContent = p;
     $("#topupAmts").innerHTML = creditAmtButtons();
     $("#topupAmts").querySelectorAll("[data-credit-pack]").forEach(b => b.addEventListener("click", () => { CR.pack = b.dataset.creditPack; topupPaint(); }));
@@ -14133,7 +14162,7 @@
     // refusal for it, in a subscription app's words
     cancelled_notice: ["plan.cancelledH", "Your subscription was cancelled", "plan.cancelledP", "Renew to keep using SponsorJobs."],
   };
-  // The same locked parts for a cancelled plan: the heading says renew, the line stays.
+  // The same locked parts for a cancelled plan: the heading says renew, and it stands alone.
   const RENEW_HEADS = {
     chat: ["plan.renewChatH", "Renew to chat with Maud"],
     autofill: ["plan.renewFillH", "Renew to use Autofill"],
@@ -14157,14 +14186,14 @@
     let p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (renew && kind !== "cancelled_notice") {
       const h = RENEW_HEADS[kind] || RENEW_HEADS.paid_only;
-      p = [h[0], h[1], p[2], p[3]];
+      p = [h[0], h[1], "", ""];                    // the heading says it all: no second line
     }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
     PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
     $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
-    $("#planPromptP").textContent = sg ? "" : T(p[2], p[3]);
-    $("#planPromptP").hidden = !!sg;
+    $("#planPromptP").textContent = sg || !p[2] ? "" : T(p[2], p[3]);
+    $("#planPromptP").hidden = !!sg || !p[2];
     $("#planPromptGo").textContent = sg ? sg.button
       : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
       : renew ? T("home.renew", "Renew") : T("outage.upgrade.btn", "See plans");
@@ -14227,18 +14256,49 @@
     toast(T("upg.freeResumesUsed", "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."),
           { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
   };
-  // Free, and this month's recorded practice interview is used: the one line (plain, it is not an
-  // error) in `lineEl`, and "See plans" as the screen's one button. On the intro it takes the
-  // place of Get started (`swapBtn`), which could only fail again; on the scoring screen it goes
-  // into `actsEl`.
-  window.__recordedLimit = (lineEl, actsEl, swapBtn) => {
-    lineEl.textContent = T("upg.recordedUsed", "You've used this month's practice interview. Plans include unlimited recorded practice.");
+  // This month's recorded practice interviews are used: the one line (plain, it is not an error)
+  // in `lineEl`. The free trial also gets "See plans" as the screen's one button. On the intro it
+  // takes the place of Get started (`swapBtn`), which could only fail again; on the scoring screen
+  // it goes into `actsEl`. A paid plan (its 20 or 40, 2026-12-10, `data.total`): what ran out and
+  // when it resets, and no plans; Get started steps aside all the same.
+  window.__recordedLimit = (lineEl, actsEl, swapBtn, data) => {
+    const plan = !!(data && data.total && !data.upgrade);
+    lineEl.textContent = plan
+      ? T("upg.recordedUsedPlan", "You've used this month's {n} practice interviews. They reset on {date}.")
+          .replace("{n}", String(data.total)).replace("{date}", resetDay(data.resets))
+      : T("upg.recordedUsed", "You've used this month's practice interview. Plans include 20 or 40 a month.");
     lineEl.classList.add("is-plain"); lineEl.hidden = false;
     document.querySelector(".upg-moment-btn")?.remove();
+    if (plan) { if (swapBtn) swapBtn.hidden = true; return; }
     const b = seePlansBtn("r1-btn r1-btn-primary upg-moment-btn");
     if (swapBtn) { swapBtn.hidden = true; swapBtn.insertAdjacentElement("beforebegin", b); return; }
     const row = document.createElement("div"); row.className = "r1-solo-acts"; row.appendChild(b);
     (actsEl || lineEl.parentElement)?.appendChild(row);
+  };
+  // "2027-01-01" -> "Jan 1" in the person's language (a local date, so it never shows the day before).
+  function resetDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    if (!m) return T("upg.resetSoon", "the first of next month");
+    try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
+    catch { return `${m[2]}/${m[3]}`; }
+  }
+  // The project builds are used (402 build_limit): the one line. A paid plan: this month's 3 or 6
+  // and when they reset, no plans. The free trial (its 1 build, `upgrade`): the trial's line.
+  window.__buildLimitText = (err) => {
+    const d = err && err.data;
+    if (!d || d.error_code !== "build_limit") return "";
+    if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build. Plans include 3 or 6 a month.");
+    return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
+      .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
+  };
+  // Shows that line as the toast; the trial's carries "See plans", like its other run-out lines.
+  // False when the error is not a build limit.
+  window.__buildLimitToast = (err) => {
+    const text = window.__buildLimitText(err);
+    if (!text) return false;
+    if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+    else toast(text);
+    return true;
   };
   // The Round 1 report, Free only: one quiet line under the report's own actions.
   window.__r1FreeUpsell = (gate) => {
@@ -14310,7 +14370,7 @@
       if (window.tailorShell && window.tailorShell.closeBrowser) window.tailorShell.closeBrowser();
       // Credit bought (2026-12-09): the new balance, in one line, and the plans read again.
       if (now.credit > before.credit && now.plan === before.plan) {
-        toast(T("upg.creditAdded", "Credit added. Your balance is {amount}.").replace("{amount}", fmtMoney(now.credit, "usd")));
+        toast(T("upg.creditAdded", "Credits added. Your balance is {amount}.").replace("{amount}", fmtCredits(now.credit)));
         await loadOffers(); loadAccount(); r2Recheck();
         return;
       }
@@ -15121,6 +15181,11 @@
         : "The extension ships beside the app; load it as an unpacked extension in your browser.";
     } catch { /* leave */ }
     try {
+      const k = await fetch("/api/extension/key").then(r => r.json());
+      if ($("#extKey")) $("#extKey").textContent = k.key || "";
+      if ($("#extKeyRow")) $("#extKeyRow").hidden = !k.key;
+    } catch { /* leave */ }
+    try {
       const g = await fetch("/api/inbox/status").then(r => r.json());
       const alias = g.alias || "";
       const on = !!(g.configured || g.method);
@@ -15354,6 +15419,14 @@
   }
   $("#ghDisconnect")?.addEventListener("click", ghDisconnect);
   $("#extHelp")?.addEventListener("click", () => { const d = $("#extDetail"); if (d) d.hidden = !d.hidden; });
+  // The extension's pairing key: pasted once into the extension's popup, under "Pair with the app".
+  $("#extKeyCopy")?.addEventListener("click", async (e) => {
+    const key = $("#extKey")?.textContent || "";
+    if (!key) return;
+    try { await navigator.clipboard.writeText(key); e.target.textContent = "Copied"; }
+    catch { /* the key is on screen to select */ }
+    setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
+  });
   $("#gmHelp")?.addEventListener("click", () => { const d = $("#gmDetail"); if (d) d.hidden = !d.hidden; });
   $("#menuSettings")?.addEventListener("click", openSettings);
   // Help and support: a small panel, never the OS mail handler alone (a browser set as the mailto

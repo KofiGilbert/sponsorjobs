@@ -15,18 +15,18 @@
 // portal mailed to a student's alias, plus the Telegram bot's chat bindings and queued button taps
 // (migrations/0008_telegram.sql).
 
-import { allowRegistration, emailOf, identify, register, revokeToken } from "./accounts";
+import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
-  appUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
+  returnUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
   offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, reversalFor, stripeCall,
   subscriptionCheckoutUrl, UnknownProduct, verifySignature,
 } from "./billing";
-import { agentSign, directory, DIRECTORY_PATH } from "./botauth";
+import { agentRun, agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
@@ -35,7 +35,7 @@ import {
   CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
   CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
-  recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
+  buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
@@ -43,13 +43,14 @@ import {
   holdAvatar, releaseAvatarHold, sessionHold, settleAvatar, sweepAvatarRooms, creditLotByPayment, disputeCreditLot,
   grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
   loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
-  spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
+  returnBuild, spendCredit, takeBuild, takeFinish, takeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
+import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
 import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import * as tg from "./telegram";
@@ -120,10 +121,16 @@ const accountMe: Handler = async ({ req, env }) => {
 
 /** Sign-out: revoke the bearer token the call carries. The app calls it before it forgets the
  * token locally. Always 200 (an unknown or already revoked token is simply not there any more),
- * so a retry or a second device's sign-out never shows an error. */
+ * so a retry or a second device's sign-out never shows an error. With {all: true} every token of
+ * the caller's account ends (sign out everywhere); `revoked` is then the number that ended. */
 const accountRevoke: Handler = async ({ req, env }) => {
   const auth = req.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
+  const b = await body(req);
+  if (b.all === true) {
+    const user = token ? await identify(req, env) : null;
+    return json({ ok: true, revoked: user ? await revokeAccountTokens(env.DB, user) : 0 });
+  }
   return json({ ok: true, revoked: await revokeToken(env.DB, token) });
 };
 
@@ -203,7 +210,11 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
   const estIn = Math.max(1, Math.floor(estChars / 4));
-  const opts = { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
+  // A call with no known purpose is tailoring as far as the label goes; the trial's reserve rule
+  // then decides from the server's record of a resume being made (requireLlm), so a label cannot
+  // move a call off the chat's share of the trial.
+  const tailoring = !PAID_ONLY_PURPOSES.has(purpose) && !TRIAL_OK_PURPOSES.has(purpose);
+  const opts = { chat, tailoring, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
   const quota = (e: QuotaExceeded) =>
     json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   let funding: LlmFunding;
@@ -379,10 +390,12 @@ const PAID_ONLY_PURPOSES = new Set(["agent"]);
 /** Purposes a paid plan or a running free trial includes: Maud (the Orb chat), Autofill, assisted apply. */
 const TRIAL_OK_PURPOSES = new Set(["orb", "chat", "autofill", "apply"]);
 
-/** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free plan
- * includes 1 scored recorded interview per calendar month, counted here in one guarded statement;
- * 402 recorded_limit when it is used up, so the app can show the plans. Every paid plan is
- * unlimited: nothing is counted and recorded_left is null. */
+/** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free trial
+ * includes 1 scored recorded interview per calendar month; the renewing plans their own number
+ * (Student and Standard 20, Pro 40, owner decision 2026-12-10). Counted here in one guarded
+ * statement; 402 recorded_limit when used up, with the month's total and the day it resets, so
+ * the app can say so. Only the retired one-time passes are unlimited: nothing is counted and
+ * recorded_left is null. */
 const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
@@ -394,12 +407,62 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
     const e = previewRefusal(state, now);
     return json({ error: e.message, reason: e.reason, tier, recorded_left: 0 }, 402);
   }
-  const used = await takeFreeRecorded(env.DB, user, period);
+  const allowance = planFor(state, now).recordedInterviews ?? 0;
+  const used = await takeRecorded(env.DB, user, period, allowance);
   if (used === null) {
-    return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
-                  tier, recorded_left: 0 }, 402);
+    if (!passActive(state, now)) {
+      return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
+                    tier, recorded_left: 0 }, 402);
+    }
+    return json({ error: "this month's recorded practice interviews are used", reason: "recorded_limit",
+                  tier, recorded_left: 0, recorded_total: allowance, month_reset: monthResets(nowMs) }, 402);
   }
-  return json({ recorded_left: recordedLeft({ ...state, recordedUsed: used }, now), tier });
+  const left = recordedLeft({ ...state, recordedUsed: used }, now);
+  if (!passActive(state, now)) return json({ recorded_left: left, tier });
+  return json({ recorded_left: left, tier, recorded_total: allowance, month_reset: monthResets(nowMs) });
+};
+
+/** The app calls this ONCE when a project build STARTS (Projects tab). A paid plan includes that
+ * many a calendar month (Plan.projectBuilds: Student and Standard 3, Pro 6, owner decision
+ * 2026-12-10), and the free trial 1 of its own (not one of its 3 resumes), counted here in one
+ * guarded statement, with a `claim` the app keeps so a build that fails before making any files is
+ * given back (/projects/build/return). 402 build_limit when used up, with the total and the day it
+ * resets (and `access: "trial"` on the trial, so the app offers the plans). Everywhere else (pay as
+ * you go, the preview, the retired passes) nothing is counted here: {counted: false, builds_left:
+ * null}, and the app counts the build as one tailored resume (/llm/package), as before. */
+const projectBuild: Handler = async ({ req, env, now, nowMs }) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const period = periodOf(nowMs);
+  const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
+  const tier = tierFor(state, now);
+  const left = buildsLeft(state, now);
+  if (left === null) return json({ counted: false, builds_left: null, tier });
+  const total = planFor(state, now).projectBuilds ?? 0;
+  const resets = monthResets(nowMs);
+  const took = await takeBuild(env.DB, user, period, total, now);
+  if (took === null) {
+    if (!passActive(state, now)) {
+      return json({ error: "the free trial's project build is used", reason: "build_limit", tier, access: "trial",
+                    builds_left: 0, builds_total: total }, 402);
+    }
+    return json({ error: "this month's project builds are used", reason: "build_limit", tier,
+                  builds_left: 0, builds_total: total, month_reset: resets }, 402);
+  }
+  return json({ counted: true, claim: took.claim, builds_left: Math.max(0, total - took.used), builds_total: total,
+                month_reset: resets, tier });
+};
+
+/** Give back a counted project build that failed before making any files: once per claim, only
+ * the account that started it, within a few hours, into the month it was counted in. */
+const projectBuildReturn: Handler = async ({ req, env, now, nowMs }) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const b = await body(req);
+  const claim = typeof b.claim === "string" ? b.claim.slice(0, 64) : "";
+  const returned = await returnBuild(env.DB, user, claim, now);
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  return json({ returned, builds_left: buildsLeft(state, now) });
 };
 
 /** The app calls this ONCE per application when the apply agent steps in after the fast
@@ -769,7 +832,7 @@ const billingPortal = withBilling(async ({ req, env }, b) => {
   const customer = await customerOf(env.DB, user);
   if (!customer) return noPlan();
   try {
-    return json({ url: await portalUrl(b, customer, `${appUrl(env)}/`, env.STRIPE_PORTAL_CONFIG) });
+    return json({ url: await portalUrl(b, customer, `${returnUrl(env)}?checkout=portal`, env.STRIPE_PORTAL_CONFIG) });
   } catch (err) {
     return stripeFailed("portal", err);
   }
@@ -852,9 +915,15 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
     return json({ error: "invalid signature" }, 400);   // spoofed, tampered, stale or unparseable
   }
   const g = grantFor(event);
-  if (g?.kind === "pass") await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+  if (g?.kind === "pass") {
+    await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+    if (g.paymentIntent) await recordGrant(env.DB, passGrant(g.paymentIntent, g.user, g.pass), now);
+  }
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
-  else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+  else if (g?.kind === "credit") {
+    await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+    if (g.paymentIntent) await recordGrant(env.DB, packGrant(g.paymentIntent, g.user, g.seconds), now);
+  }
   // Credit for the wallet: one lot per checkout session, expiring in 12 months.
   else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now, g.paymentIntent);
   else if (reversalFor(event)) await applyCreditReversal(env, b, event);
@@ -864,8 +933,9 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
 
 /** A refund or dispute of a credit purchase takes that purchase's credit back (store.refundCreditLot,
  * store.disputeCreditLot): only from the one lot it granted, never from the person's other lots. A
- * payment that granted no lot (a plan, a pass, a pack) is not credit and is left alone here. A
- * failure throws, so the webhook answers 500 and Stripe delivers the event again. */
+ * payment that granted no lot (a plan period, a pass, a pack) takes back what it bought, as far as
+ * unspent (src/refunds.ts). A failure throws, so the webhook answers 500 and Stripe delivers the
+ * event again. */
 async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promise<void> {
   const r = reversalFor(event)!;
   let lot = await creditLotByPayment(env.DB, r.paymentIntent);
@@ -880,7 +950,14 @@ async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promis
       lot = await creditLotByPayment(env.DB, r.paymentIntent);
     }
   }
-  if (!lot) return;
+  if (!lot) {
+    const back = await reverseGrant(env.DB, b, r, event, Math.floor(Date.now() / 1000));
+    if (back) {
+      console.log(`${back.grant.kind} of ${back.grant.user}: ${r.kind === "refund" ? "refund" : `dispute ${r.step}`}; ` +
+                  `${back.ppm >= 0 ? "took back" : "gave back"} ${Math.abs(back.ppm) / 10_000}%`);
+    }
+    return;
+  }
   const after = r.kind === "refund"
     ? await refundCreditLot(env.DB, lot.id, lot.cents_granted, r.amount, r.refunded)
     : await disputeCreditLot(env.DB, lot.id, r.step);
@@ -907,6 +984,8 @@ const ROUTES: Route[] = [
   ["POST", /^\/llm\/package$/, llmPackage],
   ["POST", /^\/interview\/recorded$/, interviewRecorded],
   ["POST", /^\/apply\/finish$/, applyFinish],
+  ["POST", /^\/projects\/build$/, projectBuild],
+  ["POST", /^\/projects\/build\/return$/, projectBuildReturn],
   ["POST", /^\/v1\/autofill\/events$/, autofillEvents],
   ["GET", /^\/me\/usage$/, meUsage],
 
@@ -954,6 +1033,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],
   // Web Bot Auth for the apply agent (src/botauth.ts, docs/signed-agent.md): sign one page request,
   // and publish the key. The directory is also routed here from sponsorjobs.ai (wrangler.jsonc).
+  ["POST", /^\/agent\/run$/, ({ req, env, now }) => agentRun(req, env, now)],
   ["POST", /^\/agent\/sign$/, ({ req, env, now }) => agentSign(req, env, now)],
   ["GET", new RegExp(`^${DIRECTORY_PATH.replace(/[.]/g, "\\.")}$`), ({ req, env, now }) => directory(req, env, now)],
   // The official Telegram bot (src/telegram.ts, docs/notify.md). Every route answers 503

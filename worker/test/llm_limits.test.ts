@@ -54,7 +54,9 @@ describe("max_tokens", () => {
   it("near the end of the trial the output is lowered to what is left, not past it", async () => {
     const { id, token } = await newAccount();
     const cap = PLANS.free!.llmTokenCap!;
-    await env.DB.prepare("UPDATE accounts SET trial_tokens = ? WHERE account_id = ?").bind(cap - 2_000, id).run();
+    // A trial resume being made (the server counted it): its tailoring may use the pool's last tokens.
+    await env.DB.prepare("UPDATE accounts SET trial_tokens = ?, trial_last_package = ? WHERE account_id = ?")
+      .bind(cap - 2_000, Math.floor(Date.now() / 1000), id).run();
     const sent = slowAnthropic(0);
     const r = await call("/llm/complete", { token, body: { prompt: P, max_tokens: 20_000 } });
     expect(r.status).toBe(200);
@@ -67,7 +69,8 @@ describe("holds against the balance", () => {
   it("parallel trial calls cannot together spend past the trial's cap", async () => {
     const { id, token } = await newAccount();
     const cap = PLANS.free!.llmTokenCap!;
-    await env.DB.prepare("UPDATE accounts SET trial_tokens = ? WHERE account_id = ?").bind(cap - 10_000, id).run();
+    await env.DB.prepare("UPDATE accounts SET trial_tokens = ?, trial_last_package = ? WHERE account_id = ?")
+      .bind(cap - 10_000, Math.floor(Date.now() / 1000), id).run();
     const sent = slowAnthropic();
     const rs = await Promise.all(Array.from({ length: 8 }, () =>
       call("/llm/complete", { token, body: { prompt: P, max_tokens: 6_000 } })));

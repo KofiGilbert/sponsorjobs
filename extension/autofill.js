@@ -90,6 +90,10 @@
     const btn = panel.querySelector(".tailor-af-fill");
     btn.disabled = true;
     const r = await ask({ type: "autofill" });
+    if (r && r.error === "not_paired") {
+      setNote("Pair with the app: click the SponsorJobs icon in the toolbar and paste the key from the app's Settings, Connections.", "bad");
+      btn.disabled = false; return;
+    }
     if (!r || r.ok === false) {
       setNote("Couldn't reach the SponsorJobs app, open it on your computer and try again.", "bad");
       btn.disabled = false; return;

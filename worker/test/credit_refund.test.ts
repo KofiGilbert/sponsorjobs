@@ -43,6 +43,9 @@ function stubSessionLookup(sessionFor: Record<string, string>) {
       const sid = sessionFor[u.searchParams.get("payment_intent") ?? ""];
       return new Response(JSON.stringify({ object: "list", data: sid ? [{ id: sid, object: "checkout.session" }] : [] }));
     }
+    if (req.method === "GET" && `${u.origin}${u.pathname}` === `${STRIPE_API}/invoice_payments`) {
+      return new Response(JSON.stringify({ object: "list", data: [] }));      // no plan invoice either
+    }
     throw new Error(`unexpected fetch ${req.url}`);
   });
   return calls;
@@ -141,7 +144,7 @@ describe("a refunded credit purchase", () => {
     expect(await lotOf(pi)).toMatchObject({ cents_left: 0, refunded_cents: 1500, shortfall_cents: spent });
   });
 
-  it("a refund of a payment that bought no credit (a plan, a pass) is left alone", async () => {
+  it("a refund of a payment that bought no credit leaves the credit alone", async () => {
     const a = await signedInAccount();
     const { pi } = await buy(a.id, "credit_15");
     const calls = stubSessionLookup({ pi_plan_payment: "cs_some_pass" });
@@ -150,7 +153,9 @@ describe("a refunded credit purchase", () => {
     expect(await lotOf(pi)).toMatchObject({ cents_left: 1500, refunded_cents: 0, disputed_cents: 0, dispute_status: null });
     expect(await balance(a.id)).toBe(1500);
     // Only an older lot that predates payment_intent could match, so Stripe is asked at most that.
-    for (const c of calls) expect(c).toMatch(/^GET .*\/checkout\/sessions\?payment_intent=pi_plan_payment/);
+    for (const c of calls) {
+      expect(c).toMatch(/^GET .*\/(checkout\/sessions\?payment_intent=pi_plan_payment|invoice_payments\?.*pi_plan_payment)/);
+    }
     // A charge event without a payment intent, or an unrelated charge event, is not a reversal.
     expect(reversalFor({ type: "charge.refunded", data: { object: { amount: 100, amount_refunded: 100 } } })).toBeNull();
     expect(reversalFor({ type: "charge.succeeded", data: { object: { payment_intent: "pi_x", amount: 100 } } })).toBeNull();

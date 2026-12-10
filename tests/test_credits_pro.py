@@ -81,7 +81,7 @@ def test_credit_tokens_used_is_its_own_short_line():
     import llm.broker_client as bc
     msg, why, _ = bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "credit_tokens_used", "credit": CREDIT}))
     assert why == "credit_tokens_used"
-    assert msg == "The AI for this resume is used up. Starting a new tailored resume uses $1.50."
+    assert msg == "The AI for this resume is used up. Starting a new tailored resume uses 15 credits."
     # the old reasons are untouched for an account with no confirmed email (no credit to buy)
     assert bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "trial_not_started"}))[1] == "trial_not_started"
     assert bc.BrokerLLM._error(_http(402, {"error": "x", "reason": "token_cap"}))[1] == "upgrade_required"
@@ -189,7 +189,7 @@ def test_a_tailoring_out_of_credit_carries_what_the_pop_up_needs(engine, monkeyp
     assert code == 402 and resp.get_json()["reason"] == "credit_tokens_used"
     assert resp.get_json()["balance_cents"] == 300
     assert A._is_plan_refusal(BrokerUnavailable("x", "credit_tokens_used"))
-    assert "1.50" in A._friendly_failure("this role", BrokerUnavailable("x", "credit_tokens_used"))
+    assert "15 credits" in A._friendly_failure("this role", BrokerUnavailable("x", "credit_tokens_used"))
 
 
 def test_a_tailoring_paid_from_credit_refreshes_the_balance(engine, monkeypatch):
@@ -302,6 +302,9 @@ def test_three_cards_with_credit_or_pro_and_two_cards_without():
 def test_pro_numbers_come_from_the_plan_data_and_claim_no_better_model():
     pro = _fn("proFeats", 700)
     assert 'planPackages("pro_monthly")' in pro and 'planInterviews("pro_monthly")' in pro
+    # 40 recorded practice interviews and 6 project builds a month (2026-12-10), in the same style
+    assert 'planMonthly("pro_monthly", "recorded", PLAN_RECORDED)' in pro
+    assert 'planMonthly("pro_monthly", "builds", PLAN_BUILDS)' in pro
     assert "betterModel" not in pro and "model" not in LOCALES["en"]["upg.proLead"].lower()
     ints = _fn("planInterviews", 300)
     assert "p.interviews" in ints
@@ -309,8 +312,10 @@ def test_pro_numbers_come_from_the_plan_data_and_claim_no_better_model():
 
 
 def test_the_credit_card_says_what_it_costs_and_what_needs_a_plan():
-    feats = _fn("creditFeats", 900)
-    assert "ci.resume" in feats and "ci.interview" in feats
+    feats = _fn("creditFeats", 1400)
+    # each use in credits, never a dollar price per item (2026-12-10)
+    assert "fmtCredits(ci.resume)" in feats and "fmtCredits(ci.interview)" in feats
+    assert "fmtMoney(ci." not in feats
     assert 'class="is-no"' in feats and "upg.cFeatNot" in feats
     en = LOCALES["en"]
     assert en["upg.cFeatYear"] == "Use your credit within 12 months"
@@ -318,14 +323,14 @@ def test_the_credit_card_says_what_it_costs_and_what_needs_a_plan():
 
 
 NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "upg.buyCredit", "upg.balance",
-            "upg.cFeatResume", "upg.cFeatLive", "upg.cFeatYear", "upg.cFeatNot", "upg.proLead",
+            "upg.cFeatResume", "upg.cFeatLive", "credit.n", "credit.one", "upg.cFeatYear", "upg.cFeatNot", "upg.proLead",
             "upg.featLiveN", "upg.stripOn", "upg.stripVerified", "upg.stripSwitch", "upg.stripOffer",
-            "upg.slashResume", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
+            "upg.unitCreditsFor", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
             "upg.finishCredit", "upg.creditName", "upg.proName", "upg.creditTokensUsed",
-            "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveP", "topup.resumeP",
+            "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveUses", "topup.resumeUses",
             "topup.balance", "topup.trialLiveH",
             "r2.tileCredit", "r2.creditLine", "r2.creditCost", "r2.addCredit", "signin.whyCredit",
-            "jobs.tailorResume")
+            "jobs.tailorResume", "upg.recordedUsedPlan", "upg.buildsUsedPlan", "upg.buildsUsedTrial", "upg.resetSoon")
 
 
 def test_new_words_are_in_every_locale_without_dashes_or_banned_words():

@@ -63,6 +63,7 @@ from sourcing.feedfile import canon, load_feed_file, recency_key  # noqa: E402
 from sourcing.filters import _parse_posted, in_sponsor_scope, salary_value  # noqa: E402
 
 ENCODING = 1                        # bump to force every row to be rewritten (a new row layout)
+TEXT_MAX = 400                     # a title, company or location longer than this is cut
 TEXT_KEYS = ("title", "company", "location")            # real columns (searched, and returned)
 EXTRA_KEYS = ("sponsor", "visa", "nationality_visas")   # per-employer, stored once in `extras`
 COLUMNS = ("id", "title", "company", "location", "tl", "cl", "ll", "f", "vm", "pay", "ts", "x", "h",
@@ -230,7 +231,7 @@ def record(row: dict, dicts: Dicts) -> dict:
     """The index columns for one slim feed row, without `id` and `x` (the loader assigns those).
     Every derived value is computed with the app's own functions (filters.salary_value,
     _parse_posted, in_sponsor_scope; Python's lower()), so the Worker only compares numbers."""
-    title, company, location = (_text(row.get(k)) for k in TEXT_KEYS)
+    title, company, location = (_text(row.get(k))[:TEXT_MAX] for k in TEXT_KEYS)
     remote = str(row.get("remote") or "").lower()
     f = ((F_SPONSOR if in_sponsor_scope(row) else 0)
          | (F_ENTRY if row.get("entry_level") else 0)
@@ -442,6 +443,11 @@ def upsert_statements(upserts: list[tuple], dicts: Dicts, *,
         rec["id"], rec["x"] = jid, x
         v = "(" + ", ".join(lit(rec[c]) for c in COLUMNS) + ")"
         n = len(v.encode("utf-8")) + 2
+        if n > budget:
+            # One row larger than a whole statement would fail the load for every row: it is
+            # left out (and named) instead; the rest load as usual.
+            print(f"search index: row {sid!r} skipped, {n} bytes is over one statement", file=sys.stderr)
+            continue
         if values and (size + n > budget or (cap is not None and len(values) >= cap)):
             yield _UPSERT_HEAD + ", ".join(values) + _UPSERT_TAIL, sids
             values, sids, size = [], [], 0

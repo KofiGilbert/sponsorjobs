@@ -45,9 +45,16 @@ export interface Plan {
   llmTokenCap: number | null;
   packages: number;
   days: number; // 0 = not a pass (free); a plan's nominal period otherwise
-  // Scored recorded practice interviews per calendar month (2026-11-25). Absent = unlimited (every
-  // paid plan); the free plan states 1 a month.
+  // Scored recorded practice interviews per calendar month. The free trial 1 (2026-11-25); the
+  // renewing plans since 2026-12-10 (owner decision): Student and Standard 20, Pro 40. Absent =
+  // unlimited (only the retired one-time passes, which keep what was bought).
   recordedInterviews?: number;
+  // Projects the AI builds per calendar month (Projects tab, owner decision 2026-12-10): Student
+  // and Standard 3, Pro 6, counted by POST /projects/build when a build starts. The free trial 1
+  // of its own (2026-12-10), apart from its 3 tailored resumes, on the same counter. Absent = not
+  // counted here: on pay as you go and the retired passes a build is one tailored resume
+  // (/llm/package), as before.
+  projectBuilds?: number;
   // Applications the apply agent finishes per calendar month (2026-11-26, owner decision): when the
   // fast Autofill leaves required fields, more pages, or a job page, the agent steps in, and that
   // application counts once. The same number as the plan's tailored resumes a month. When it is
@@ -68,10 +75,11 @@ export const PLANS: Record<string, Plan> = {
   // whole trial, not a month: 3 tailored resumes, a 400k token safety net shared by everything the
   // trial does (TRIAL_RESUME_RESERVE_TOKENS keeps the resumes' share from Maud), the cheap model, 1
   // scored recorded interview, 1 live interview of 5 minutes (TRIAL_INTERVIEW_SECONDS, not counted
-  // in avatarSecondsIncluded), and no apply agent (paid only). Outside a trial (the preview) there is
-  // no AI at all (requireLlm).
+  // in avatarSecondsIncluded), 1 project build of its own (not one of the 3 resumes, 2026-12-10), and
+  // no apply agent (paid only). Outside a trial (the preview) there is no AI at all (requireLlm).
   free: { name: "free", avatarSecondsIncluded: 0, llmModel: FREE_MODEL,
-          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, agentFinishes: 0 },
+          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, projectBuilds: 1,
+          agentFinishes: 0 },
   pass30: { name: "pass30", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
             llmTokenCap: 8_000_000, packages: 60, days: 30, priceLabel: "$29", agentFinishes: 60 },
   pass90: { name: "pass90", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
@@ -90,22 +98,23 @@ export const PLANS: Record<string, Plan> = {
   // price is decided server-side (src/student.ts).
   student_monthly: { name: "student_monthly", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                      llmTokenCap: 8_000_000, packages: 40, days: 30, priceLabel: "$29", agentFinishes: 40,
-                     tier: "student", interval: "monthly", months: 1 },
+                     recordedInterviews: 20, projectBuilds: 3, tier: "student", interval: "monthly", months: 1 },
   student_quarterly: { name: "student_quarterly", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                        llmTokenCap: 8_000_000, packages: 100, days: 90, priceLabel: "$69", agentFinishes: 40,
-                       tier: "student", interval: "quarterly", months: 3 },
+                       recordedInterviews: 20, projectBuilds: 3, tier: "student", interval: "quarterly", months: 3 },
   standard_monthly: { name: "standard_monthly", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                       llmTokenCap: 8_000_000, packages: 60, days: 30, priceLabel: "$49", agentFinishes: 60,
-                      tier: "standard", interval: "monthly", months: 1 },
+                      recordedInterviews: 20, projectBuilds: 3, tier: "standard", interval: "monthly", months: 1 },
   standard_quarterly: { name: "standard_quarterly", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                         llmTokenCap: 8_000_000, packages: 150, days: 90, priceLabel: "$119", agentFinishes: 60,
-                        tier: "standard", interval: "quarterly", months: 3 },
+                        recordedInterviews: 20, projectBuilds: 3, tier: "standard", interval: "quarterly", months: 3 },
   // Pro (owner decision 2026-12-09): $119 a month, 5 live interviews of 20 minutes and 100 tailored
   // resumes a month, the same model as Standard, the apply agent finishes 100, everything else as
   // Standard. Monthly only. The token safety net scales with the resumes (Standard: 8M for 60).
+  // 40 recorded practice interviews and 6 project builds a month (2026-12-10).
   pro_monthly: { name: "pro_monthly", avatarSecondsIncluded: 5 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
                  llmTokenCap: 13_500_000, packages: 100, days: 30, priceLabel: "$119", agentFinishes: 100,
-                 tier: "pro", interval: "monthly", months: 1 },
+                 recordedInterviews: 40, projectBuilds: 6, tier: "pro", interval: "monthly", months: 1 },
 };
 export const DEFAULT_PLAN = "free";
 
@@ -236,7 +245,8 @@ export interface AccountState {
   creditSeconds: number;
   llmTokens: number; // this calendar month
   packagesUsed: number; // free packages this calendar month
-  recordedUsed: number; // free scored recorded practice interviews this calendar month
+  recordedUsed: number; // scored recorded practice interviews this calendar month (trial and plans)
+  buildsUsed?: number; // projects built on a paid plan this calendar month (absent = 0)
   finishesUsed: number; // applications the apply agent finished this calendar month (every plan)
   // The free trial (migrations/0020_trial.sql). Absent in an older caller's object = no trial.
   hasEmail?: boolean; // a confirmed e-mail is attached to the account
@@ -258,7 +268,7 @@ export interface TrialSession { started: number; ended: number; used: number; en
 
 export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
-  llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0,
+  llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0, buildsUsed: 0,
   hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
   trialEndedReason: null, trialInterviewAt: null, trialInterviewRetries: 0,
   creditCents: 0, creditNextExpiry: null, creditTokens: 0,
@@ -387,13 +397,26 @@ export function packagesLeft(s: AccountState, now: number): number {
   return 0;
 }
 
-/** Scored recorded practice interviews left, or null for unlimited (every paid plan). The trial
- * includes 1 (counted in the calendar month, like before); the preview none (scoring needs AI). */
+/** Scored recorded practice interviews left this calendar month, or null for unlimited (only the
+ * retired one-time passes). A renewing plan includes its own number (Student and Standard 20, Pro
+ * 40, 2026-12-10); the trial 1 (counted in the calendar month, like before); the preview none
+ * (scoring needs AI). */
 export function recordedLeft(s: AccountState, now: number): number | null {
   const allowance = planFor(s, now).recordedInterviews;
   if (allowance === undefined) return null;
-  if (!trialActive(s, now)) return 0;
+  if (!passActive(s, now) && !trialActive(s, now)) return 0;
   return Math.max(0, allowance - s.recordedUsed);
+}
+
+/** Project builds left this calendar month on a paid plan (Student and Standard 3, Pro 6,
+ * 2026-12-10) or during the free trial (1 of its own, not one of its resumes), or null where builds
+ * are not counted here: pay as you go, the preview and the retired passes, where a build is one
+ * tailored resume (/llm/package), as before. */
+export function buildsLeft(s: AccountState, now: number): number | null {
+  if (!passActive(s, now) && !trialActive(s, now)) return null;
+  const allowance = planFor(s, now).projectBuilds;
+  if (allowance === undefined) return null;
+  return Math.max(0, allowance - (s.buildsUsed ?? 0));
 }
 
 /** Applications the apply agent may still finish this calendar month: paid plans only. */
@@ -447,7 +470,7 @@ export const CREDIT_TOKENS_USED_MESSAGE =
  * may not pay (a trial-only purpose such as Maud outside a running trial). Otherwise the refusal:
  * token_cap, trial_chat_used, credit_tokens_used, or the preview's (previewRefusal). */
 export function requireLlm(s: AccountState, now: number, estTokens: number,
-                           o: { chat?: boolean; noTrial?: boolean } = {}): LlmFunding {
+                           o: { chat?: boolean; noTrial?: boolean; tailoring?: boolean } = {}): LlmFunding {
   const est = Math.max(0, estTokens);
   const credit = (s.creditTokens ?? 0) >= Math.max(1, est);
   if (passActive(s, now)) {
@@ -468,9 +491,13 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
       if (credit) return "credit";
       throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
     }
-    if (o.chat) {
+    // Maud, and a call with no named part outside a trial resume being made (the last resume the
+    // server counted started within TRIAL_FINISH_GRACE), may not eat into the reserve the resumes
+    // left need. Which resume is being made is the server's record, not the call's label. Which part a call is for is the server's own record (the package), not the label.
+    const inResume = (s.trialLastPackage ?? null) !== null && now - (s.trialLastPackage ?? 0) < TRIAL_FINISH_GRACE;
+    if (o.chat || (o.tailoring && !inResume)) {
       try {
-        requireTrialChat(s, now);
+        requireTrialChat(s, now, o.chat ? undefined : TRIAL_OTHER_USED_MESSAGE);
       } catch (e) {
         if (credit) return "credit";
         throw e;
@@ -496,14 +523,17 @@ export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
 /** During a trial, Maud may use the trial's token pool only above what the resumes left need:
  * refused (trial_chat_used) when the tokens left are under resumes left x the reserve. A paid plan
  * is never checked here (its monthly safety net is requireLlm's). */
-export function requireTrialChat(s: AccountState, now: number): void {
+export const TRIAL_OTHER_USED_MESSAGE =
+  "Your free trial's AI for this is used. Your resumes still have their AI. Choose a plan to keep going.";
+
+export function requireTrialChat(s: AccountState, now: number, message?: string): void {
   if (passActive(s, now) || !trialActive(s, now)) return;
   const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
   if (cap === null) return;
   const tokensLeft = cap - (s.trialTokens ?? 0);
   const resumesLeft = Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
   if (tokensLeft < resumesLeft * TRIAL_RESUME_RESERVE_TOKENS) {
-    throw new QuotaExceeded("Maud has used the chat your free trial includes. Your resumes still have their AI.",
+    throw new QuotaExceeded(message ?? "Maud has used the chat your free trial includes. Your resumes still have their AI.",
                             "trial_chat_used");
   }
 }
@@ -518,7 +548,13 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     pass_until: active ? s.passUntil : null,
     interviews_left: Math.floor(secs / INTERVIEW_SECONDS),
     packages_left: packagesLeft(s, now),
-    recorded_left: recordedLeft(s, now),   // null = unlimited (paid plans)
+    recorded_left: recordedLeft(s, now),   // null = unlimited (only the retired passes)
+    recorded_total: planFor(s, now).recordedInterviews ?? null,
+    // project builds this month on a paid plan or the trial (1); null = a build is one tailored resume (credit)
+    builds_left: buildsLeft(s, now),
+    builds_total: buildsLeft(s, now) === null ? null : planFor(s, now).projectBuilds ?? null,
+    // the day the monthly counters (recorded, builds, finishes) start again
+    month_reset: monthResets(now * 1000),
     // the apply agent's finishes this month: "N of M left", and the day they start again
     finishes_left: finishesLeft(s, now),
     finishes_limit: planFor(s, now).agentFinishes,

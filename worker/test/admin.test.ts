@@ -13,7 +13,7 @@ const TEAM = "sjteam";
 const ISS = "https://sjteam.cloudflareaccess.com";
 const AUD = "aud-tag-0123456789abcdef";
 const ADMIN = "kofi@example.com";
-const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ADMIN_EMAILS: ADMIN };
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array | string) => {
@@ -119,7 +119,24 @@ describe("Cloudflare Access check", () => {
     expect((await admin("/", t, { ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: AUD })).status).toBe(403);
   });
 
-  it("ADMIN_EMAILS, when set, admits only those e-mails", async () => {
+  it("is closed (403) while ADMIN_EMAILS is empty, even with a valid token", async () => {
+    expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: "" })).status).toBe(403);
+    expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: " , " })).status).toBe(403);
+  });
+
+  it("a two-address ADMIN_EMAILS list admits both (any case, spaces trimmed) and no one else", async () => {
+    // the real list is a secret (`wrangler secret put ADMIN_EMAILS`), never in wrangler.jsonc, so
+    // the test uses its own two addresses in the same comma-separated shape
+    const list = " first.admin@example.org , Second.Admin@example.net ";
+    const deployed = { ...CFG, ADMIN_EMAILS: list };
+    for (const e of ["first.admin@example.org", "second.admin@example.net"]) {
+      expect((await admin("/", await jwt({ email: ` ${e.toUpperCase()} ` }), deployed)).status).toBe(200);
+    }
+    expect((await admin("/", await jwt({ email: "someone@else.com" }), deployed)).status).toBe(403);
+    expect((await admin("/", await jwt({ email: ADMIN }), deployed)).status).toBe(403);
+  });
+
+  it("ADMIN_EMAILS admits only those e-mails", async () => {
     expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: "someone@else.com" })).status).toBe(403);
     expect((await admin("/", await jwt({ email: "KOFI@example.com" }), { ...CFG, ADMIN_EMAILS: ` ${ADMIN} ` })).status).toBe(200);
   });
@@ -158,7 +175,7 @@ describe("other hosts are unaffected", () => {
 describe("stats", () => {
   const DB = () => env.DB;
   async function wipe() {
-    await DB().batch(["accounts", "tokens", "users", "usage", "avatar_sessions", "processed_events", "email_codes", "email_sends"]
+    await DB().batch(["accounts", "tokens", "users", "usage", "avatar_sessions", "processed_events", "email_codes", "signin_codes", "email_sends"]
       .map((t) => DB().prepare(`DELETE FROM ${t}`)));
   }
 
