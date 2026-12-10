@@ -38,9 +38,10 @@ import {
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
-  addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, creditLotByPayment, disputeCreditLot,
-  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, sessionUsed, setLotPayment,
-  loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
+  addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
+  holdAvatar, releaseAvatarHold, sessionHold, settleAvatar, sweepAvatarRooms, creditLotByPayment, disputeCreditLot,
+  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
+  loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
@@ -369,6 +370,9 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
                 ...extra, credit: creditView({ ...s, creditCents: wallet.cents, creditNextExpiry: wallet.next }) }, 402);
 }
 
+/** The hourly cron (wrangler.jsonc) that also sends the trial reminders; the other runs only sweep. */
+const REMINDER_CRON = "17 * * * *";
+
 /** What /llm/complete's optional `purpose` names that only a paid plan includes: the apply agent. */
 const PAID_ONLY_PURPOSES = new Set(["agent"]);
 /** Purposes a paid plan or a running free trial includes: Maud (the Orb chat), Autofill, assisted apply. */
@@ -484,6 +488,16 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
       paidWithCredit = true;
     }
   }
+  // A paid interview's whole length is held from the balance now, before the room exists; what the
+  // call does not use goes back when it ends (store.settleAvatar). Two starts at once cannot both
+  // take the same seconds.
+  let hold: AvatarHold | null = null;
+  if (!trial) {
+    hold = await holdAvatar(env.DB, user, INTERVIEW_SECONDS, now);
+    if (!hold) {
+      return json({ error: "this plan's live interviews are used up", reason: "no_interviews", ...who, remaining: 0 }, 402);
+    }
+  }
   const ctx = (await body(req)).context;
   const c = ctx && typeof ctx === "object" ? (ctx as Record<string, unknown>) : {};
   try {
@@ -494,7 +508,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
       maxCallSeconds: trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS,
     });
     if (!conv.conversationId || !conv.url) throw new Error("tavus returned no room");
-    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial);
+    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial, hold);
     const room = { session_url: conv.url, token: conv.token, provider_session_id: conv.conversationId };
     if (trial) return json({ remaining: TRIAL_INTERVIEW_SECONDS, ...room, trial: true, max_seconds: TRIAL_INTERVIEW_SECONDS });
     return json(paidWithCredit ? { remaining: left, ...room, paid_with: "credit" } : { remaining: left, ...room });
@@ -502,6 +516,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
     // No room was made: the trial's interview is given back, so the person can try again.
     if (trial) await releaseTrialInterview(env.DB, user, now, prevClaim);
+    if (hold) await releaseAvatarHold(env.DB, user, hold);
     return json({ error: "the interview service is unavailable" }, 502);
   }
 };
@@ -527,10 +542,17 @@ const avatarHeartbeat: Handler = async ({ req, env, now }) => {
                   charged: 0, trial: true });
   }
   if (id) {
-    const before = await sessionUsed(env.DB, id, user);
-    if (before < 0) return json({ error: "not found" }, 404);
+    const h = await sessionHold(env.DB, id, user);
+    if (!h) return json({ error: "not found" }, 404);
     const after = await chargeableSeconds(env.DB, id, user, seconds, INTERVIEW_SECONDS);
-    seconds = Math.max(0, after - before);
+    seconds = Math.max(0, after - h.used);
+    if (h.held > 0) {
+      // Its time was held when the room was made: the heartbeat only counts it (the room is settled
+      // when it ends). What is left: the balance, plus what this room has not counted yet. A room
+      // the server already ended is told to stop.
+      const remaining = (await avatarBalance(env.DB, user, now)) + (h.settled ? 0 : Math.max(0, h.held - after));
+      return json({ remaining, stop: h.settled === 1, charged: h.settled ? 0 : seconds });
+    }
   }
   const remaining = await consumeAvatar(env.DB, user, seconds, now);
   return json({ remaining, stop: remaining <= 0 && !id, charged: seconds });
@@ -546,7 +568,8 @@ const avatarEnd: Handler = async ({ req, env, now }) => {
   const id = String((await body(req)).conversation_id ?? "").trim();
   if (!id || (await avatarSessionOwner(env.DB, id)) !== user) return json({ error: "not found" }, 404);
   try { await endConversation(env.TAVUS_API_KEY, id); } catch { /* already over: still read it */ }
-  await markAvatarEnded(env.DB, id, now);
+  // Settle the room from the server's clock: from when it was made to now (store.settleAvatar).
+  await settleAvatar(env.DB, id, now, "app");
   try {
     return json({ transcript: await transcript(env.TAVUS_API_KEY, id) });
   } catch (err) {
@@ -991,7 +1014,11 @@ export default {
 
   /** The cron trigger (wrangler.jsonc "triggers", hourly): e-mail each free trial that ends in the
    * next day its one reminder (src/trial.ts). */
-  async scheduled(_ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(sendTrialReminders(env, Math.floor(Date.now() / 1000)));
+  async scheduled(ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const now = Math.floor(Date.now() / 1000);
+    // Every run: end the live interview rooms whose heartbeats stopped, and settle what they held.
+    const key = env.TAVUS_API_KEY;
+    ctx.waitUntil(sweepAvatarRooms(env.DB, now, key ? (id) => endConversation(key, id) : null));
+    if (ctrl.cron === REMINDER_CRON) ctx.waitUntil(sendTrialReminders(env, now));
   },
 } satisfies ExportedHandler<Env>;

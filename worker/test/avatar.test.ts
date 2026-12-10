@@ -1,8 +1,11 @@
 // Live interviews on the company Tavus key: start, metering, end + transcript. Tavus is stubbed;
 // no key and no network are involved.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DAY_SECONDS, INTERVIEW_SECONDS, TRIAL_CALL_SAFETY_SECONDS, TRIAL_INTERVIEW_SECONDS } from "../src/metering";
+import {
+  AVATAR_FIRST_BEAT_SECONDS, AVATAR_JOIN_SECONDS, DAY_SECONDS, INTERVIEW_SECONDS, TRIAL_CALL_SAFETY_SECONDS, TRIAL_INTERVIEW_SECONDS,
+} from "../src/metering";
 import { parseTranscriptEvents } from "../src/tavus";
+import { sweepAvatarRooms } from "../src/store";
 import { call, env, givePass, newAccount, previewAccount, startTrial } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -337,11 +340,11 @@ describe("the free trial's one live interview (5 minutes)", () => {
     }
   });
 
-  it("a room still running blocks a second start; once past the 6 minute hard stop (the app crashed) it is given back", async () => {
+  it("a room still running blocks a second start; one that ran to the hard stop without an end is used", async () => {
     const { ids, sent } = rooms();
     const { id, token } = await newAccount();
     expect((await start(token)).status).toBe(200);
-    await beat(token, ids[0]!, 10);                                  // never ended: the app crashed
+    await beat(token, ids[0]!, 10);                                  // never ended by the app
     let r = await start(token);
     expect(r.status).toBe(402);
     expect(r.data.reason).toBe("trial_interview_used");
@@ -349,10 +352,35 @@ describe("the free trial's one live interview (5 minutes)", () => {
     expect((await start(token)).status).toBe(402);
     expect((await usage(token)).trial_interview_seconds).toBe(0);
     await age(id, ids[0]!, 61);                                      // 6:01: Tavus has ended it
-    expect((await usage(token)).trial_interview_seconds).toBe(300);
+    expect((await usage(token)).trial_interview_seconds).toBe(0);    // the server cannot tell it was short
     r = await start(token);
-    expect(r.status).toBe(200);
-    expect(sent).toHaveLength(2);
+    expect(r.status).toBe(402);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("no give-back when the client sends no heartbeats and the room ran on (server time decides)", async () => {
+    const { ids, sent } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await age(id, ids[0]!, 300);                                     // 5 minutes of call, 0 s reported
+    expect((await call("/avatar/session/end", { token, body: { conversation_id: ids[0] }, env: TAVUS })).status).toBe(200);
+    expect((await usage(token)).trial_interview_seconds).toBe(0);
+    expect((await start(token)).data.reason).toBe("trial_interview_used");
+    expect(sent.filter((x) => x.url.endsWith("/conversations"))).toHaveLength(1);
+  });
+
+  it("a room the server ended after its heartbeats stopped is not given back", async () => {
+    const { ids } = rooms();
+    const { id, token } = await newAccount();
+    expect((await start(token)).status).toBe(200);
+    await beat(token, ids[0]!, 10);
+    await env.DB.prepare("UPDATE avatar_sessions SET last_beat = last_beat - 120, started = started - 125 WHERE conversation_id = ?")
+      .bind(ids[0]).run();
+    await env.DB.prepare("UPDATE accounts SET trial_interview_at = trial_interview_at - 125 WHERE account_id = ?").bind(id).run();
+    expect(await sweepAvatarRooms(env.DB, Math.floor(Date.now() / 1000), null)).toBeGreaterThanOrEqual(1);
+    const row = await env.DB.prepare("SELECT end_by, settled FROM avatar_sessions WHERE conversation_id = ?").bind(ids[0]).first();
+    expect(row).toEqual({ end_by: "server", settled: 1 });
+    expect((await usage(token)).trial_interview_seconds).toBe(0);
   });
 
   it("two give-back starts at the same moment: exactly one room", async () => {
@@ -392,5 +420,118 @@ describe("the free trial's one live interview (5 minutes)", () => {
     expect((await usage(used.token)).trial_interview_seconds).toBe(0);
     expect((await call("/avatar/session/start", { token: used.token, body: {}, env: TAVUS })).data.reason).toBe("pass_required");
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("paid interview time is held at the start and settled from the server's clock", () => {
+  let seq = 0;
+  const paidRooms = () => {
+    const ids: string[] = [];
+    const sent = stubTavus((s) => {
+      if (s.url.endsWith("/end")) return { body: {} };
+      if (s.method === "GET") return { body: { events: [] } };
+      const cid = `c_hold_${++seq}_${Date.now()}`;
+      ids.push(cid);
+      return { body: { conversation_id: cid, conversation_url: `https://tavus.daily.co/${cid}` } };
+    });
+    return { ids, sent };
+  };
+  const balance = async (id: string) => await env.DB.prepare("SELECT pass_seconds, credit_seconds FROM users WHERE user = ?")
+    .bind(id).first<{ pass_seconds: number; credit_seconds: number }>();
+  const back = (cid: string, secs: number) =>
+    env.DB.prepare("UPDATE avatar_sessions SET started = started - ? WHERE conversation_id = ?").bind(secs, cid).run();
+  const now = () => Math.floor(Date.now() / 1000);
+
+  it("a start takes a whole interview from the balance before the room exists", async () => {
+    paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    const r = await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    expect(r.status).toBe(200);
+    expect(r.data.remaining).toBe(3 * INTERVIEW_SECONDS);             // the answer is unchanged
+    expect(await balance(id)).toEqual({ pass_seconds: 2 * INTERVIEW_SECONDS, credit_seconds: 0 });
+  });
+
+  it("a client that sends no heartbeats is charged the room's server-measured length at the end", async () => {
+    const { ids } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    await back(ids[0]!, 600);                                         // 10 minutes of call, 0 s reported
+    expect((await call("/avatar/session/end", { token, body: { conversation_id: ids[0] }, env: TAVUS })).status).toBe(200);
+    expect((await balance(id))!.pass_seconds).toBe(3 * INTERVIEW_SECONDS - (600 - AVATAR_JOIN_SECONDS));
+    // A second end changes nothing.
+    await call("/avatar/session/end", { token, body: { conversation_id: ids[0] }, env: TAVUS });
+    expect((await balance(id))!.pass_seconds).toBe(3 * INTERVIEW_SECONDS - (600 - AVATAR_JOIN_SECONDS));
+  });
+
+  it("a short call that heartbeats normally is charged what it counted, and the rest comes back", async () => {
+    const { ids } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    const b = await call("/avatar/heartbeat", { token, body: { seconds: 30, conversation_id: ids[0] }, env: TAVUS });
+    expect(b.data).toEqual({ remaining: 3 * INTERVIEW_SECONDS - 30, stop: false, charged: 30 });
+    await call("/avatar/session/end", { token, body: { conversation_id: ids[0] }, env: TAVUS });
+    expect((await balance(id))!.pass_seconds).toBe(3 * INTERVIEW_SECONDS - 30);
+  });
+
+  it("a room never ended and never heard from is ended by the sweep and charged in full", async () => {
+    const { ids, sent } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    expect(await sweepAvatarRooms(env.DB, now(), null)).toBe(0);       // just made: left alone
+    await back(ids[0]!, AVATAR_FIRST_BEAT_SECONDS + 5);
+    const ended: string[] = [];
+    expect(await sweepAvatarRooms(env.DB, now(), async (cid) => { ended.push(cid); })).toBe(1);
+    expect(ended).toEqual([ids[0]]);
+    expect((await balance(id))!.pass_seconds).toBe(3 * INTERVIEW_SECONDS - (AVATAR_FIRST_BEAT_SECONDS - AVATAR_JOIN_SECONDS));
+    const b = await call("/avatar/heartbeat", { token, body: { seconds: 30, conversation_id: ids[0] }, env: TAVUS });
+    expect(b.data.stop).toBe(true);                                   // the server ended it
+    expect(sent.length).toBeGreaterThan(0);
+  });
+
+  it("a room past its hard stop is charged at most one interview", async () => {
+    const { ids } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    await call("/avatar/heartbeat", { token, body: { seconds: 900, conversation_id: ids[0] }, env: TAVUS });
+    await back(ids[0]!, 5000);                                        // kept beating, then went quiet long ago
+    await env.DB.prepare("UPDATE avatar_sessions SET last_beat = started + 1250 WHERE conversation_id = ?").bind(ids[0]).run();
+    expect(await sweepAvatarRooms(env.DB, now(), null)).toBe(1);
+    expect((await balance(id))!.pass_seconds).toBe(2 * INTERVIEW_SECONDS);
+  });
+
+  it("two starts at once on one interview's balance: only one room", async () => {
+    const { sent } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await env.DB.prepare("UPDATE users SET pass_seconds = ? WHERE user = ?").bind(INTERVIEW_SECONDS, id).run();
+    const rs = await Promise.all([0, 1, 2].map(() => call("/avatar/session/start", { token, body: {}, env: TAVUS })));
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(1);
+    expect(sent.filter((x) => x.url.endsWith("/conversations"))).toHaveLength(1);
+    expect(await balance(id)).toEqual({ pass_seconds: 0, credit_seconds: 0 });
+  });
+
+  it("a Tavus failure gives the held time back", async () => {
+    stubTavus(() => ({ status: 500, body: { message: "down" } }));
+    const { id, token } = await newAccount();
+    await givePass(id);
+    expect((await call("/avatar/session/start", { token, body: {}, env: TAVUS })).status).toBe(502);
+    expect(await balance(id)).toEqual({ pass_seconds: 3 * INTERVIEW_SECONDS, credit_seconds: 0 });
+  });
+
+  it("plan seconds are held first, purchased seconds next, and each goes back where it came from", async () => {
+    const { ids } = paidRooms();
+    const { id, token } = await newAccount();
+    await givePass(id);
+    await env.DB.prepare("UPDATE users SET pass_seconds = 1000, credit_seconds = 900 WHERE user = ?").bind(id).run();
+    await call("/avatar/session/start", { token, body: {}, env: TAVUS });
+    expect(await balance(id)).toEqual({ pass_seconds: 0, credit_seconds: 700 });
+    await call("/avatar/heartbeat", { token, body: { seconds: 300, conversation_id: ids[0] }, env: TAVUS });
+    await call("/avatar/session/end", { token, body: { conversation_id: ids[0] }, env: TAVUS });
+    expect(await balance(id)).toEqual({ pass_seconds: 700, credit_seconds: 900 });
   });
 });

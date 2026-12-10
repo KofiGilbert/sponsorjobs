@@ -534,7 +534,8 @@ describe("a live interview from credit", () => {
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ remaining: 300 + INTERVIEW_SECONDS, paid_with: "credit" });
     expect(sent[0]!.body.properties.max_call_duration).toBe(1260);
-    expect(await creditSeconds(a.id)).toBe(INTERVIEW_SECONDS);
+    // The interview's 20 minutes are held from the balance at the start (plan seconds first).
+    expect(await creditSeconds(a.id)).toBe(300);
     expect((await usage(a.token)).credit.balance_cents).toBe(1500 - CREDIT_INTERVIEW_CENTS);
   });
 
