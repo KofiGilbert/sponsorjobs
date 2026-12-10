@@ -12,7 +12,10 @@
 //     a Create Account page is left only through its own "Sign In" link, a sign-in chooser
 //     ("Sign in with Apple / Google / ... / email") only through its email way;
 //   * the password is never put in a script, a log line or a result: it reaches the page only as
-//     key presses (Input.dispatchKeyEvent). Only its LENGTH is read back.
+//     key presses (Input.dispatchKeyEvent). Only its LENGTH is read back;
+//   * it is typed only while the pane is still on the site it was saved for (o.onHost, asked
+//     before the boxes are filled and before every key of the password): a page that moved
+//     elsewhere mid-way gets nothing more.
 //
 // Driver (the same shape as fill_keys.js, so the tests run it in headless Chromium):
 //   driver.evalJs(expr) -> Promise<value>      evaluate in the page's main frame
@@ -233,7 +236,8 @@ async function pressKey(driver, key, code, vk) {
 }
 
 // Into a marked box: a real click, select all and delete, then the text one key at a time.
-async function typeInto(driver, which, text) {
+// ``still()``: asked before each key; false stops the typing at once.
+async function typeInto(driver, which, text, still) {
   if (!(await realClick(driver, which))) return false;
   const focused = await capped(driver.evalJs(`(() => { const el = ${mark(which)}; if (!el) return false; el.focus();
     try { el.select(); } catch (e) {} return document.activeElement === el; })()`), CALL_MS);
@@ -248,6 +252,7 @@ async function typeInto(driver, which, text) {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "");
     try { el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" })); } catch (e) {} })()`), CALL_MS);
   for (const ch of String(text)) {
+    if (still && !(await still())) return false;
     const a = await capped(driver.send("Input.dispatchKeyEvent", { type: "keyDown", key: ch, text: ch, unmodifiedText: ch }), CALL_MS);
     if (a === TIMED_OUT) return false;
     await capped(driver.send("Input.dispatchKeyEvent", { type: "keyUp", key: ch }), CALL_MS);
@@ -255,8 +260,9 @@ async function typeInto(driver, which, text) {
   return true;
 }
 
-// cred: { username, password }. o: { waitMs?, linkMs?, linkRetryMs?, chooserMs?, pollMs?, settleMs?, retryMs?, log? }.
-// -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "stuck" | "typing"
+// cred: { username, password }. o: { waitMs?, linkMs?, linkRetryMs?, chooserMs?, pollMs?, settleMs?, retryMs?, log?,
+//   onHost?() -> bool: the pane is still on the site the sign-in belongs to }.
+// -> { ok, why, ms }  why: "" | "no-form" | "captcha" | "code" | "verify" | "locked" | "wrong" | "timeout" | "stuck" | "typing" | "moved"
 async function signIn(driver, cred, o) {
   o = o || {};
   const t0 = Date.now();
@@ -303,8 +309,11 @@ async function signIn(driver, cred, o) {
   }
   // no form to type into: nothing was done (no-form, the #389 stop) or a way was taken (stuck, said)
   if (f.kind !== "signin" || !f.pass || !f.user) return done(false, used.size ? "stuck" : "no-form");
+  const onSite = async () => { try { return !o.onHost || (await o.onHost()) === true; } catch (e) { return false; } };
+  if (!(await onSite())) return done(false, "moved");
   if (!(await typeInto(driver, "user", u))) return done(false, "typing");
-  if (!(await typeInto(driver, "pass", p))) return done(false, "typing");
+  if (!(await onSite())) return done(false, "moved");
+  if (!(await typeInto(driver, "pass", p, onSite))) return done(false, (await onSite()) ? "typing" : "moved");
   // read back: the username itself, the password only by its length
   const back = await capped(driver.evalJs(`(() => { const a = ${mark("user")}, b = ${mark("pass")};
     return { user: a ? String(a.value || "") : "", n: b ? String(b.value || "").length : -1 }; })()`), CALL_MS);
@@ -369,6 +378,7 @@ function failLine(site, why) {
     case "locked": return s + " says your account is locked. Sign in here once it's open again, and I'll update your saved sign-in.";
     case "timeout":
     case "stuck":
+    case "moved":
     case "typing": return "I couldn't finish signing in to " + s + ". Press Sign In here, then Autofill.";
     default: return "Your saved " + s + " password didn't work. Sign in here and I'll update it.";
   }

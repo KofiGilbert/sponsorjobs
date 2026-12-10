@@ -74,6 +74,15 @@ function runner(driver, capMs, L, log, name) {
 }
 
 const refSel = (ref) => JSON.stringify('[data-tailor-ref="' + ref + '"]');
+// Only what the engine types: a date's or a phone's digits (never words read off the page).
+const KEY_TEXT_RE = /^[0-9+()\-. ]{1,32}$/;
+// A real click lands only on the top page itself (or a same-origin frame): never on another
+// site's frame drawn there, and never outside the page.
+const HIT_JS = (x, y) => `(() => { const x = ${Number(x)}, y = ${Number(y)};
+  if (!(x >= 0 && y >= 0 && x <= window.innerWidth && y <= window.innerHeight)) return false;
+  const e = document.elementFromPoint(x, y); if (!e) return false;
+  if (/^(IFRAME|FRAME|OBJECT|EMBED)$/.test(e.tagName)) { try { return !!e.contentDocument; } catch (err) { return false; } }
+  return true; })()`;
 const typeText = async (run, what, text) => {
   for (const ch of String(text)) {
     if (run.st.dead || run.left() <= 0) return false;
@@ -93,7 +102,7 @@ async function typeKeys(driver, keys, opts) {
   const run = runner(driver, L.keys, L, log, "typeKeys");
   run.driver = driver;
   const seen = new Set();
-  const list = (keys || []).filter((k) => k && k.ref && !seen.has(k.ref) && seen.add(k.ref)).slice(0, 60);
+  const list = (keys || []).filter((k) => k && k.ref && KEY_TEXT_RE.test(String(k.text || "")) && !seen.has(k.ref) && seen.add(k.ref)).slice(0, 60);
   const out = { typed: 0, of: list.length, landed: 0, missed: 0, timed_out: false, dead: false, ms: 0 };
   for (let i = 0; i < list.length; i++) {
     if (run.st.dead || run.left() <= 0) { run.st.timed_out = true; break; }
@@ -193,6 +202,7 @@ async function searchPicks(driver, ops, opts) {
       {
         const at = await run.step(w + "target", () => driver.evalJs(`window.TailorAutofill.searchTarget(${ref})`));
         if (!at || !(at.w > 0)) break;
+        if ((await run.step(w + "hit", () => driver.evalJs(HIT_JS(at.x, at.y)))) !== true) { troubled(op); break; }
         await run.step(w + "press", () => driver.send("Input.dispatchMouseEvent", { type: "mousePressed", x: at.x, y: at.y, button: "left", clickCount: 1 }));
         await run.step(w + "release", () => driver.send("Input.dispatchMouseEvent", { type: "mouseReleased", x: at.x, y: at.y, button: "left", clickCount: 1 }));
         popup = popup || !!at.popup;
@@ -246,4 +256,4 @@ async function searchPicks(driver, ops, opts) {
   return out;
 }
 
-module.exports = { typeKeys, searchPicks, capped, TIMED_OUT, CALL_MS, KEYS_MS, SEARCH_MS, CLOSE_MS, MAX_QUERIES, MAX_FIELDS };
+module.exports = { typeKeys, searchPicks, capped, TIMED_OUT, CALL_MS, KEYS_MS, SEARCH_MS, CLOSE_MS, MAX_QUERIES, MAX_FIELDS, KEY_TEXT_RE, HIT_JS };

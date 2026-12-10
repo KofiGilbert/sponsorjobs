@@ -15,7 +15,9 @@
 // the view and the fill agree on what a field is called.
 (function () {
   "use strict";
-  if (window.TailorAgent) return;   // one agent per page, whoever injects first
+  // one agent per page and world: only its own object counts (an element named TailorAgent shows
+  // through as window.TailorAgent but is never an own property of window)
+  { const own = Object.getOwnPropertyDescriptor(window, "TailorAgent"); if (own && own.value) return; }
 
   const T = () => window.TailorAutofill || null;
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

@@ -7,7 +7,9 @@ const path = require("path"), fs = require("fs");
 const PW = process.env.SJ_PLAYWRIGHT_DIR || path.join(process.env.HOME, "sponsorjobs/shell-electron/node_modules/playwright");
 const { chromium } = require(PW);
 const ROOT = path.join(__dirname, "..", "..");
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const KEY = "0123456789abcdef0123456789abcdef";   // the shell's key for the engine's console lines (page_world.js)
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8")
+  + ";window.TailorAutofill.setChannel(" + JSON.stringify(KEY) + ");";
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
 const Q1 = "Do you meet all of the Basic Qualifications for this role as specified in the job posting?";
@@ -38,7 +40,7 @@ const PAGE = `<!doctype html><html><body>
   try {
     const page = await b.newPage({ viewport: { width: 1000, height: 800 } });
     const lines = [];
-    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_learn__")) lines.push(JSON.parse(t.slice(12))); });
+    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_learn__" + KEY)) lines.push(JSON.parse(t.slice(("__sj_learn__" + KEY).length))); });
     await page.setContent(PAGE);
     await page.addScriptTag({ content: CORE });
     await page.evaluate(() => window.TailorAutofill.armLearn());

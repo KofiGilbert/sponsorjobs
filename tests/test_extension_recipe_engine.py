@@ -206,3 +206,14 @@ def test_a_changed_value_is_offered_back_as_a_correction(tmp_path):
     ])
     assert r["c1"] == {"phone": "555-999-0000"}
     assert r["c2"] == {}                             # taken once, offered once
+
+
+def test_a_value_the_page_sets_is_not_a_correction(tmp_path):
+    """Only the person's own change on a filled field is offered back: the page's script setting
+    a value (and firing change) is not them."""
+    r = _run(tmp_path, "greenhouse.html", "https://job-boards.greenhouse.io/anthropic/jobs/5183044008", FILL + [
+        {"op": "scriptChange", "sel": "#phone", "value": "555-999-0000"},
+        {"op": "scriptChange", "sel": "#email", "value": "someone@example.org"},
+        {"op": "takeCorrections", "as": "c1"},
+    ])
+    assert r["c1"] == {}

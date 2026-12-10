@@ -154,6 +154,8 @@ jobs:
         run: node tests/js/test_replay_forms.js > replay.json || (cat replay.json; exit 1)
       - name: The guided ask and walk on a real page
         run: node tests/js/test_guide_replay.js
+      - name: The fill engine in its own world, on a page that tries to reach it
+        run: node tests/js/test_fill_world.js
 
   # The one check branch protection requires: green when the site tests, every shard and the
   # replay passed.

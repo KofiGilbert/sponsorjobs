@@ -15,7 +15,9 @@ const EventEmitter = require("events");
 const PW = process.env.SJ_PLAYWRIGHT_DIR || path.join(process.env.HOME, "sponsorjobs/shell-electron/node_modules/playwright");
 const { chromium } = require(PW);
 const ROOT = path.join(__dirname, "..", "..");
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const KEY = "0123456789abcdef0123456789abcdef";   // the shell's key for the engine's console lines (page_world.js)
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8")
+  + ";window.TailorAutofill.setChannel(" + JSON.stringify(KEY) + ");";
 const learnMod = require(path.join(ROOT, "shell-electron", "learn_answers.js"));
 const FIX = "file://" + path.join(ROOT, "tests", "fixtures", "forms", "learn_form.html");
 const assert = (c, m) => { if (!c) throw new Error(m); };
@@ -25,7 +27,7 @@ async function main() {
   try {
     const page = await b.newPage({ viewport: { width: 1000, height: 900 } });
     const lines = [];
-    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_learn__")) lines.push(JSON.parse(t.slice(12))); });
+    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_learn__" + KEY)) lines.push(JSON.parse(t.slice(("__sj_learn__" + KEY).length))); });
     await page.goto(FIX);
     await page.addScriptTag({ content: CORE });
 
@@ -102,19 +104,24 @@ async function main() {
     // ---- the shell side, with the lines the page said
     const posts = [];
     const L = learnMod.create({ post: async (p, body) => { posts.push({ p, body }); return { ok: true, learned: body.items.length }; },
-                                recordId: () => 42 });
+                                recordId: () => 42,
+                                said: (m) => (typeof m === "string" && m.startsWith("__sj_learn__" + KEY) ? m.slice(("__sj_learn__" + KEY).length) : null) });
     const wc = new EventEmitter(); wc.id = 7;
     L.watch(wc);
     assert(L.onConsole(wc, "__sj_needs__{}") === false, "other lines are not ours");
-    L.onConsole(wc, "__sj_learn__" + JSON.stringify(pending[pending.length - 1]));
+    // a line without the key (any page can log one) is never taken
+    assert(L.onConsole(wc, "__sj_learn__" + JSON.stringify(Object.assign({}, c, { commit: true }))) === false, "a line without the key is not ours");
+    await new Promise((r) => setTimeout(r, 20));
+    assert(posts.length === 0, "a line without the key saves nothing");
+    L.onConsole(wc, "__sj_learn__" + KEY + JSON.stringify(pending[pending.length - 1]));
     assert(posts.length === 0, "a pending line is kept, not saved");
-    L.onConsole(wc, "__sj_learn__" + JSON.stringify(c));
+    L.onConsole(wc, "__sj_learn__" + KEY + JSON.stringify(c));
     await new Promise((r) => setTimeout(r, 20));
     assert(posts.length === 1 && posts[0].p === "/api/answers/learn" && posts[0].body.record_id === 42, "posted: " + JSON.stringify(posts));
     assert(posts[0].body.items.length === 4 && posts[0].body.step === "Application Questions", "the commit's answers: " + JSON.stringify(posts[0].body));
     // a held line then a page change (no Next): saved on the navigation
-    L.onConsole(wc, "__sj_learn__" + JSON.stringify(heldLine));
-    L.onConsole(wc, "__sj_learn__" + JSON.stringify({ commit: false, url: c.url, step: c.step, items: [] }));
+    L.onConsole(wc, "__sj_learn__" + KEY + JSON.stringify(heldLine));
+    L.onConsole(wc, "__sj_learn__" + KEY + JSON.stringify({ commit: false, url: c.url, step: c.step, items: [] }));
     assert(posts.length === 1, "still held");
     wc.emit("did-navigate");
     await new Promise((r) => setTimeout(r, 20));

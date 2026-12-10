@@ -10,7 +10,9 @@
 // record, {pointer: true, guided: true}), which injects extension/autofill_core.js, walks the form
 // with guided.js and, where the branch has them, the Workday routines (wd_input.js) and the agent's
 // rules. The page is reached through the DevTools protocol the way Electron's webContents and its
-// debugger reach it (executeJavaScript, real mouse and key events, file uploads).
+// debugger reach it (executeJavaScript, real mouse and key events, file uploads). As in the app, the
+// shell's scripts run in their own isolated world of the page (shell-electron/page_world.js), never
+// in the page's: the stand-in's executeJavaScriptInIsolatedWorld is a DevTools isolated world.
 //
 // The engine side is answered offline:
 //   * /api/profile/autofill: tests/bench/profile/payload.json (the bench's test person, made by the
@@ -71,7 +73,7 @@ fs.writeFileSync(RESUME, "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n");
 
 // ------------------------------------------------------------------ the engine, answered offline
 // One site at a time: the page being filled (for the plan's section names) and its recorded plan.
-const ENGINE = { page: null, cdp: null, plan: {}, calls: 0, unplanned: new Set() };
+const ENGINE = { page: null, cdp: null, plan: {}, calls: 0, unplanned: new Set(), posts: [] };
 const respond = (data, status) => ({ ok: (status || 200) < 400, status: status || 200,
   json: async () => data, text: async () => JSON.stringify(data) });
 
@@ -163,6 +165,11 @@ async function liveFetch(url, init) {
 async function engineFetch(url, init) {
   const u = new URL(url);
   ENGINE.calls++;
+  if (init && init.method && init.method !== "GET") {
+    let body = null;
+    try { body = JSON.parse(init.body || "null"); } catch (e) { body = null; }
+    ENGINE.posts.push({ path: u.pathname, body });
+  }
   if (LIVE && (u.pathname === "/api/autoapply/plan" || u.pathname === "/api/profile/autofill")) return liveFetch(url, init);
   if (u.pathname === "/api/profile/autofill") return respond(PROFILE);
   if (u.pathname === "/api/autoapply/plan") {
@@ -203,7 +210,7 @@ function electronStub() {
 
 // The shell's main.js, fresh for each site (its per-application memory starts empty), with its fill
 // routine and its pane reachable from here.
-function loadShell() {
+function loadShell(extraExports) {
   const file = path.join(SRC, "shell-electron", "main.js");
   const E = electronStub();
   const orig = Module._load;
@@ -212,7 +219,8 @@ function loadShell() {
   try {
     const src = fs.readFileSync(file, "utf8")
       + "\n;module.exports.__bench = { run: runAutoApplyOnPane, setPane: (p) => { pane = p; },"
-      + " navigated: (u) => { if (typeof forgetWalk === 'function') forgetWalk(u); } };\n";
+      + " world: typeof pageWorld === 'undefined' ? null : pageWorld,"
+      + " navigated: (u) => { if (typeof forgetWalk === 'function') forgetWalk(u); }" + (extraExports ? ", " + extraExports : "") + " };\n";
     const m = new Module(file, module);
     m.filename = file;
     m.paths = Module._nodeModulePaths(path.dirname(file));
@@ -227,8 +235,35 @@ function makeWc(page, cdp) {
   const ee = new EventEmitter();
   ee.setMaxListeners(50);
   let attached = false, dead = false;
+  // the app's own world: one isolated world per document, made again after a navigation
+  let worldCtx = null;
+  const world = async () => {
+    if (worldCtx) return worldCtx;
+    const t = await cdp.send("Page.getFrameTree", {});
+    const r = await cdp.send("Page.createIsolatedWorld", { frameId: t.frameTree.frame.id, worldName: "sj-bench-app-world" });
+    worldCtx = r.executionContextId;
+    return worldCtx;
+  };
+  const relays = new Map();
   const wc = {
     id: 1,
+    executeJavaScriptInIsolatedWorld: async (_id, scripts, gesture) => {
+      if (dead) throw new Error("destroyed");
+      const code = String((scripts && scripts[0] && scripts[0].code) || "");
+      for (let attempt = 0; ; attempt++) {
+        const contextId = await world();
+        let r = null;
+        try {
+          r = await cdp.send("Runtime.evaluate", { expression: code, contextId, awaitPromise: true, returnByValue: true, userGesture: gesture !== false });
+        } catch (e) {
+          // the document changed under the call: its world went with it
+          if (attempt === 0 && /context/i.test(String(e && e.message))) { worldCtx = null; continue; }
+          throw e;
+        }
+        if (r.exceptionDetails) throw new Error((r.exceptionDetails.exception && r.exceptionDetails.exception.description) || r.exceptionDetails.text || "error");
+        return r.result ? r.result.value : undefined;
+      }
+    },
     executeJavaScript: async (expr) => {
       if (dead) throw new Error("destroyed");
       const r = await cdp.send("Runtime.evaluate", { expression: String(expr), awaitPromise: true, returnByValue: true, userGesture: true });
@@ -253,17 +288,24 @@ function makeWc(page, cdp) {
       detach: () => { attached = false; },
       isAttached: () => attached,
       sendCommand: (m, p) => cdp.send(m, p || {}),
-      on: () => {}, removeListener: () => {},
+      // the events the shell listens for on the root session (page_world.js finds its world by them)
+      on: (ev, fn) => {
+        if (ev !== "message" || relays.has(fn)) return;
+        const h = (params) => fn({}, "Runtime.executionContextCreated", params);
+        relays.set(fn, h);
+        cdp.on("Runtime.executionContextCreated", h);
+      },
+      removeListener: (ev, fn) => { const h = relays.get(fn); if (h) { cdp.off("Runtime.executionContextCreated", h); relays.delete(fn); } },
     },
     _kill: () => { dead = true; },
   };
-  page.on("framenavigated", (f) => { if (f === page.mainFrame()) ee.emit("did-navigate", {}, page.url()); });
+  page.on("framenavigated", (f) => { if (f === page.mainFrame()) { worldCtx = null; ee.emit("did-navigate", {}, page.url()); } });
   page.on("console", (m) => ee.emit("console-message", { message: m.text() }, 0, m.text()));
   return wc;
 }
 
 // ------------------------------------------------------------------ scoring
-const READ_JS = (key) => `(() => { const out = {}; let st = null;
+const READ_JS = (key, needsList) => `(() => { const out = {}; let st = null;
   try { st = window.fxState ? window.fxState() : window.fxValues ? window.fxValues() : null; } catch (e) { st = null; }
   const txt = (el) => {
     if (!el) return null;
@@ -274,7 +316,7 @@ const READ_JS = (key) => `(() => { const out = {}; let st = null;
     return String(el.value || "");
   };
   const radioLabel = (r) => { const l = r.id && document.querySelector('label[for="' + CSS.escape(r.id) + '"]'); return ((l || r.closest("label") || {}).textContent || r.value || "").trim(); };
-  const needs = new Set((window.TailorAutofill && window.TailorAutofill.needsList ? window.TailorAutofill.needsList() : []) || []);
+  const needs = new Set(${JSON.stringify(needsList || [])});
   for (const k of ${JSON.stringify(key)}) {
     const [kind, ...rest] = String(k.read).split(":"); const arg = rest.join(":");
     let v = null, el = null;
@@ -360,9 +402,15 @@ async function runSite(browser, site, shell) {
     await page.bringToFront().catch(() => null);
     ENGINE.cdp = cdp;
     const wc = makeWc(page, cdp);
+    if (shell.world) shell.world.bind(wc);
+    // the engine's needs list lives in the app's world (an older branch: the page's)
+    const needsNow = async () => {
+      try { return (await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.needsList ? window.TailorAutofill.needsList() : []", true)) || []; }
+      catch (e) { return []; }
+    };
     shell.setPane({ webContents: wc, setBounds: () => {}, getBounds: () => ({ x: 0, y: 0, width: 1280, height: 900 }) });
     const key = p.key || [];
-    const before = key.length ? await page.evaluate(READ_JS(key)) : {};
+    const before = key.length ? await page.evaluate(READ_JS(key, await needsNow())) : {};
     const budget = Number(p.budget_ms || site.budget_ms || 120000);
     let report = null, timedOut = false, error = "";
     try {
@@ -373,7 +421,7 @@ async function runSite(browser, site, shell) {
     } catch (e) { error = String((e && e.message) || e).slice(0, 200); }
     await page.waitForTimeout(400);
     let after = {}, fx = null;
-    try { after = key.length ? await page.evaluate(READ_JS(key)) : {}; } catch (e) { error = error || "page gone: " + e.message; }
+    try { after = key.length ? await page.evaluate(READ_JS(key, await needsNow())) : {}; } catch (e) { error = error || "page gone: " + e.message; }
     try { fx = await page.evaluate("window.fx ? JSON.parse(JSON.stringify(window.fx)) : null"); } catch (e) { fx = null; }
     wc._kill();
     shell.setPane(null);
@@ -426,7 +474,9 @@ table.d{font-size:12.5px}tr.wrong td{background:#fde8e8}tr.missed td,tr.wrongly-
 <h2>What was not right</h2>${detail}</body></html>`;
 }
 
-(async () => {
+// tests/js/test_fill_world.js drives the same stand-in on its own page
+module.exports = { loadShell, makeWc, ENGINE, findPlaywright, PROFILE, RESUME };
+if (require.main === module) (async () => {
   const { chromium } = findPlaywright();
   const siteFiles = fs.readdirSync(path.join(HERE, "sites")).filter((f) => f.endsWith(".json")).sort();
   const sites = siteFiles.map((f) => Object.assign({ id: f.replace(/\.json$/, "") }, JSON.parse(fs.readFileSync(path.join(HERE, "sites", f), "utf8"))))

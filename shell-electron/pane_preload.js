@@ -13,6 +13,10 @@
 // email or username box before it, a box marked for robots, or a click on Forgot / Create /
 // another company's sign-in. Main frame only (the preload does not run in frames).
 //
+// Only the person's own sign-in: every event it acts on is a real (trusted) one, and a form sent
+// without a real key or press just before it (a page script's requestSubmit) is not taken. A
+// page's script can neither make a trusted event nor reach this world.
+//
 // Self-contained (a sandboxed preload can only require "electron"); tests/js/test_remember_signins.js
 // runs this same file in a headless page, where there is no require and it hands to a page variable.
 "use strict";
@@ -56,6 +60,14 @@
     return { username: String(user.value).trim().slice(0, 320), password: String(pass.value).slice(0, 512), create: pws.length === 2 };
   }
 
+  // the person's last real key or press: a submit counts only right after one
+  const INPUT_MS = 3000;
+  let lastInput = 0;
+  const noteInput = (e) => { if (e && e.isTrusted) lastInput = Date.now(); };
+  document.addEventListener("keydown", noteInput, true);
+  document.addEventListener("pointerdown", noteInput, true);
+  document.addEventListener("mousedown", noteInput, true);
+
   let lastKey = "", lastAt = 0;
   function fire(createOnly) {
     let d = null;
@@ -69,8 +81,12 @@
   }
 
   const label = (el) => String((el.innerText || el.value || el.getAttribute("aria-label") || el.textContent || "")).replace(/\s+/g, " ").trim();
-  document.addEventListener("submit", () => fire(), true);
+  document.addEventListener("submit", (e) => {
+    if (!e || !e.isTrusted || Date.now() - lastInput > INPUT_MS) return;
+    fire();
+  }, true);
   document.addEventListener("click", (e) => {
+    if (!e || !e.isTrusted) return;
     const t = e.target && e.target.closest ? e.target.closest('button, input[type="submit"], input[type="button"], [role="button"], a, [aria-label]') : null;
     if (!t) return;
     const w = label(t) + " " + aid(t);
@@ -82,7 +98,7 @@
     fire();
   }, true);
   document.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter") return;
+    if (!e || !e.isTrusted || e.key !== "Enter") return;
     const t = e.target;
     if (!t || t.tagName !== "INPUT") return;
     fire();

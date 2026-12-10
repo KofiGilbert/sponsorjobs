@@ -20,6 +20,7 @@ const fs = require("fs");
 const http = require("http");
 const path = require("path");
 const frames = require("./frames");
+const pageWorld = require("./page_world");
 const fillBudget = require("./fill_budget");
 const fillRunMod = require("./fill_run");
 const paneGuard = require("./pane_guard");
@@ -248,6 +249,9 @@ function ensurePane() {
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
+  // Everything the app runs in the pane runs in the app's own world (page_world.js): the site's
+  // scripts share the DOM with it, never its globals.
+  pageWorld.bind(wc);
   orbChatKeys(wc);                          // Cmd/Ctrl+J on the site opens the Orb's mini chat
   // A window the site opens (popup_policy.js, 2026-11-26): only http(s) is followed. Over an
   // application the person is filling (Dropbox, Google Drive, "Apply with ..."), it opens as a
@@ -518,7 +522,9 @@ async function savedSignin(wc, url) {
   if (!release) return null;
   _autoSigninWc = wc;
   let r = null;
-  try { r = await signinAuto.signIn(inputDriver(wc), cred, { log: debugLine || undefined }); }
+  // typed only while the pane is still on the site the sign-in was saved for
+  const onHost = () => !wc.isDestroyed() && signinVault.hostKey(hostOfUrl(wc.getURL() || "")) === host;
+  try { r = await signinAuto.signIn(inputDriver(wc), cred, { log: debugLine || undefined, onHost }); }
   catch (e) { r = { ok: false, why: "typing" }; }
   finally { release(); _autoSigninWc = null; cred.password = ""; }
   const site = cred.site || "";
@@ -662,7 +668,8 @@ function autofillCore() {
   const p = app.isPackaged
     ? path.join(process.resourcesPath, "autofill_core.js")
     : path.join(__dirname, "..", "extension", "autofill_core.js");
-  _coreSource = fs.readFileSync(p, "utf8");
+  // the engine gets the key for its console lines to the shell (page_world.js said)
+  _coreSource = fs.readFileSync(p, "utf8") + pageWorld.engineSuffix();
   return _coreSource;
 }
 
@@ -1138,10 +1145,15 @@ ipcMain.handle("assist:learn", async () => {
       "window.TailorAutofill ? window.TailorAutofill.takeCorrections() : {}", true);
   } catch (e) { return { ok: false, reason: "inject-failed" }; }
   if (!corrections || !Object.keys(corrections).length) return { ok: true, learned: [] };
+  // (the engine keeps only what the person changed with their own keys or presses) a
+  // work-authorization answer is kept only as one of the answers the profile takes
   const fields = {}, screening = {};
   for (const [k, v] of Object.entries(corrections)) {
-    if (k === "work_auth_us" || k === "work_authorized" || k === "needs_sponsorship") screening[k] = v;
-    else fields[k] = v;
+    if (k === "work_auth_us" || k === "work_authorized" || k === "needs_sponsorship") {
+      const a = String(v || "").trim().toLowerCase();
+      const ok = a === "yes" || a === "no" || (a === "future" && k === "needs_sponsorship");
+      if (ok) screening[k] = a[0].toUpperCase() + a.slice(1);
+    } else fields[k] = v;
   }
   const res = await postApp("/api/profile/autofill", { fields, screening });
   return res || { ok: false, reason: "app-unreachable" };
@@ -1229,7 +1241,7 @@ async function attachResume(wc, filePath) {
     // was filled and gone, "the page's first file input" was the cover letter's) and never a box
     // already holding a file.
     await wc.debugger.sendCommand("DOM.enable");
-    const ev = await wc.debugger.sendCommand("Runtime.evaluate", { expression: RESUME_INPUT_JS });
+    const ev = await pageWorld.evaluate(wc, { expression: RESUME_INPUT_JS });     // the engine's world
     const objectId = ev && ev.result && ev.result.objectId;
     if (objectId) {
       await wc.debugger.sendCommand("DOM.setFileInputFiles", { objectId, files: [filePath] });
@@ -1383,7 +1395,7 @@ async function cdpUploadFiles(wc, refs, filePath, seen) {
     for (const ref of refs) {
       try {
         const sel = JSON.stringify('[data-tailor-ref="' + ref + '"]');
-        const ev = await dbg.sendCommand("Runtime.evaluate", { expression: "document.querySelector(" + sel + ")" });
+        const ev = await pageWorld.evaluate(wc, { expression: "document.querySelector(" + sel + ")" });
         const objectId = ev && ev.result && ev.result.objectId;
         if (!objectId) continue;
         const file = pathOf(ref);
@@ -1985,6 +1997,7 @@ const _snapshots = new Map();            // webContents id -> { at, url, items }
 let _learnRecord = null;
 const learner = require("./learn_answers").create({
   post: (path, body) => postApp(path, body),
+  said: (msg) => pageWorld.said("learn", msg),
   recordId: () => _learnRecord,
 });
 // while the app itself fills (a fill, the agent's finish) the page notes nothing
@@ -2002,14 +2015,18 @@ function watchSnapshots(wc) {
   wc.__sjSnapWatch = true;
   wc.on("console-message", (...args) => {
     const msg = typeof args[0] === "object" && args[0] && "message" in args[0] ? args[0].message : args[2];
+    // only the engine's own lines count: they carry the key only the app's world holds
+    // (page_world.js); a line the site logs, however it looks, is ignored
     if (learner.onConsole(wc, msg)) return;
-    if (typeof msg === "string" && msg.startsWith("__sj_needs__")) {
+    const needs = pageWorld.said("needs", msg);
+    if (needs !== null) {
       // the item that needs the person now (autofill_core tellNeeds): the bar names the same one
-      try { const d = JSON.parse(msg.slice("__sj_needs__".length)); sayNeeds(wc, d); } catch (e) { /* not ours */ }
+      try { const d = JSON.parse(needs); sayNeeds(wc, d); } catch (e) { /* not ours */ }
       return;
     }
-    if (typeof msg !== "string" || !msg.startsWith("__sj_snapshot__")) return;
-    try { const d = JSON.parse(msg.slice("__sj_snapshot__".length)); _snapshots.set(wc.id, Object.assign({ at: Date.now() }, d)); } catch (e) { /* not ours */ }
+    const snap = pageWorld.said("snapshot", msg);
+    if (snap === null) return;
+    try { const d = JSON.parse(snap); _snapshots.set(wc.id, Object.assign({ at: Date.now() }, d)); } catch (e) { /* not ours */ }
   });
 }
 appliedWatch.onSubmitted((ev) => {

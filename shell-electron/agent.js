@@ -88,6 +88,10 @@ const VALUE_JS = (i) => `(() => { /*sj-value*/ const el = window.TailorAgent.ele
 // react-select keeps it beside an empty search box), only for a list or a choice; null otherwise.
 const CHOICE_JS = (i) => `(() => { /*sj-choice*/ const el = window.TailorAgent.element(${Number(i)}); const T = window.TailorAutofill;
   if (!el || !T || !T.fieldValue) return null; const v = T.fieldValue(el); return v && v.kind === "choice" && v.value ? v : null; })()`;
+// Did the person themselves (a real press, key or change) work on the field since the ask began?
+// A value the page's own script put in the field is never taken as their answer.
+const PERSON_JS = (i, since) => `(() => { /*sj-person*/ const el = window.TailorAgent.element(${Number(i)}); const T = window.TailorAutofill;
+  return !!(el && T && T.personOn && T.personOn(el, ${Number(since) || 0})); })()`;
 // The pointer on the field with what to do there ("Pick one, it moves on by itself").
 const POINT_JS = (i) => `(() => { /*sj-point*/ const el = window.TailorAgent.element(${Number(i)}); const T = window.TailorAutofill;
   return el && T && T.pointNeeds ? T.pointNeeds(el) : ""; })()`;
@@ -1520,7 +1524,8 @@ function createAgent(deps) {
     try {
       const dbg = wc.debugger;
       await cmd(dbg, "DOM.enable");
-      const ev = await cmd(dbg, "Runtime.evaluate", { expression: finder });
+      // in the app's own world (shell-electron/page_world.js), where window.TailorAgent is
+      const ev = await guard(require("./page_world").evaluate(wc.__real || wc, { expression: finder }), 6000, "upload");
       const objectId = ev && ev.result && ev.result.objectId;
       if (!objectId) return { ok: false, note: "no file input of its own at " + index + "; upload on the field's own box" };
       const file = await pick((m, p) => cmd(dbg, m, p), objectId);
@@ -2249,6 +2254,7 @@ function createAgent(deps) {
       const once = (p, b) => withTimeout(deps.postApp(p, b), (ASK_CHUNK_S + 60) * 1000, "ask").catch(() => null);
       const js = (expr) => guard(wc.executeJavaScript(expr, true), PANE_MS, "guide").catch(() => null);
       const unlight = () => js(HL_OFF);
+      const askAt = Date.now() - 2000;       // the person's own input on a field counts from here
       let r = await once("/api/autoapply/agent/ask", Object.assign({}, body, { chunk_s: 0 }));
       const id = (r && r.id) || body.id;
       const n = open.length;
@@ -2336,7 +2342,11 @@ function createAgent(deps) {
               const val = String(box.value || "").trim().slice(0, 300);
               same = val && val === last ? same + 1 : 0;
               last = val;
-              if (val && (!box.typing || same >= 3)) {
+              // only the person's own answer: the field got a real press, key or change from them
+              const inFrame = v2.frameOf.get(idx);
+              const theirs = val && (!box.typing || same >= 3)
+                ? (inFrame ? (fr ? await fr.eval(inFrame, PERSON_JS(idx, askAt)) : false) : await js(PERSON_JS(idx, askAt))) === true : false;
+              if (theirs) {
                 await unlight();
                 const a = await once("/api/autoapply/agent/answer", { id, index: i, question: d.question, answer: val, exact: true, on_page: true });
                 onPage.add(d.question); settled.add(d.question); d.done = true;
@@ -5000,7 +5010,11 @@ function createAgent(deps) {
     // the site: nothing here presses its Submit, whatever asks.
     if (r && r.finish) return { ok: false, reason: "your-click" };
     const inSendAll = !!(o && o.inSendAll);
-    if (!r || !pane || r.epoch !== paneEpoch) {
+    // the pane is no longer on the page left at Ready to send (the site moved it on by itself):
+    // nothing is pressed there; the job is filled again and sent only if its review page comes
+    // out the same, as for a page that is gone
+    const moved = !!(r && pane && pagePath(pane.webContents.getURL() || "") !== pagePath(r.url));
+    if (!r || !pane || r.epoch !== paneEpoch || moved) {
       const job = (r && r.opts) || o || {};
       if (!/^https?:/i.test(job.url || "")) return { ok: false, reason: "not-ready" };
       if (current || (batchOn && !inSendAll)) return { ok: false, reason: "busy" };

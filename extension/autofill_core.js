@@ -11,7 +11,22 @@
   // (2026-12-08, Zillow on Workday: "How Did You Hear About Us?" has ~60 sources; the first 40,
   // A to M, held no "Job Board" or "Other", so the plan left it) a list is read whole, up to this
   const MAX_CHOICES = 200;
-  if (window.TailorAutofill) return;   // one engine per page, whoever injects first
+  // One engine per page and world. Only the engine's own object counts: a page element named
+  // "TailorAutofill" shows through as window.TailorAutofill (named access) but is never an own
+  // property of window.
+  { const own = Object.getOwnPropertyDescriptor(window, "TailorAutofill"); if (own && own.value) return; }
+
+  // The shell's console lines (learn, snapshot, needs) carry the key the shell gives the engine
+  // (setChannel, once). Without a key nothing is said: a line is only ever the shell's to read.
+  let _channel = "";
+  function setChannel(k) {
+    if (!_channel && typeof k === "string" && /^[0-9a-f]{16,64}$/.test(k)) _channel = k;
+    return !!_channel;
+  }
+  function tellShell(kind, d) {
+    if (!_channel) return;
+    try { console.debug("__sj_" + kind + "__" + _channel + JSON.stringify(d)); } catch (e) { /* fine */ }
+  }
 
   // ------------------------------------------------------------------ fill recipes
   // Each application system is DATA (autoapply/recipes.json, served by the app at
@@ -351,10 +366,19 @@ function qsaSafe(sel, root) {
     if (!el || !key) return;
     _filledBy.set(el, { key, value: String(value) });
   }
+  // A correction is the PERSON's: a real (trusted) change on a filled field, after a real key,
+  // press or paste of theirs on it. A value the page's own script puts there is never one.
+  const CORRECTION_INPUT = ["keydown", "input", "paste", "pointerdown"];
+  function onCorrectionInput(ev) {
+    if (!ev || !ev.isTrusted) return;
+    const rec = ev.target && _filledBy.get(ev.target);
+    if (rec) rec.typed = true;
+  }
   function onPossibleCorrection(ev) {
-    const el = ev && ev.target;
+    if (!ev || !ev.isTrusted) return;
+    const el = ev.target;
     const rec = el && _filledBy.get(el);
-    if (!rec) return;
+    if (!rec || !rec.typed) return;
     const now = String(el.value || "").trim();
     if (!now || now === rec.value) { _corrections.delete(rec.key); return; }
     _corrections.set(rec.key, now);
@@ -364,12 +388,14 @@ function qsaSafe(sel, root) {
     _correctionsCb = cb || null;
     if (document && typeof document.addEventListener === "function" && !watchCorrections._armed) {
       document.addEventListener("change", onPossibleCorrection, true);
+      for (const t of CORRECTION_INPUT) document.addEventListener(t, onCorrectionInput, true);
       watchCorrections._armed = true;
     }
     // "change" does not cross a shadow-root or frame boundary: listen in each of those too.
     for (const r of searchRoots()) {
       if (r === document || _armedRoots.has(r) || typeof r.addEventListener !== "function") continue;
       r.addEventListener("change", onPossibleCorrection, true);
+      for (const t of CORRECTION_INPUT) r.addEventListener(t, onCorrectionInput, true);
       _armedRoots.add(r);
     }
   }
@@ -7190,7 +7216,7 @@ function qsaSafe(sel, root) {
     if (d && !d.going) _needsTold = Number(d.n) || 0;
     // the last one is also kept for the shell to read (a frame's line may not reach its console)
     try { window.__sjNeedsLast = { seq: ++_needsSeq, d }; } catch (e) { /* fine */ }
-    try { console.debug("__sj_needs__" + JSON.stringify(d)); } catch (e) { /* fine */ }
+    tellShell("needs", d);
   }
   // (2026-11-26, the owner) The fields that need the person, one after another: the caret in the
   // first, with the strong ring and "Fill this, then press Enter". Enter in a one-line box (the form
@@ -7842,11 +7868,17 @@ function qsaSafe(sel, root) {
           const v = tagOf(el) === "SELECT" ? ((el.options[el.selectedIndex] || {}).text || "") : (comboValue(el) || chosenPills(el).join(", "));
           if (String(v || "").trim()) items.push({ question: cleanLabel(f.label).slice(0, 300), value: String(v).trim().slice(0, 200), options: f.options.slice(0, MAX_CHOICES) });
         }
-        console.debug("__sj_snapshot__" + JSON.stringify({ url: location.href, items: items.slice(0, 60) }));
+        tellShell("snapshot", { url: location.href, items: items.slice(0, 60) });
       } catch (e) { /* never in the page's way */ }
     };
-    document.addEventListener("submit", snap, true);
+    // only the person's own press (or the app's real one) on Submit: never a script's click, and a
+    // submit only right after a real key or press (a form a script submits is not the person's)
+    document.addEventListener("submit", (e) => {
+      const last = _personEvs.length ? _personEvs[_personEvs.length - 1].t : 0;
+      if (e && e.isTrusted && Date.now() - last <= 3000) snap();
+    }, true);
     document.addEventListener("click", (e) => {
+      if (!e || !e.isTrusted) return;
       try {
         const b = e.target && e.target.closest && e.target.closest("button, input[type='submit'], [role='button']");
         const t = b ? String(b.innerText || b.value || "").replace(/\s+/g, " ").trim() : "";
@@ -8059,6 +8091,9 @@ function qsaSafe(sel, root) {
       const v = learnValue(rec);
       const app = _learnAppVals.has(rec.key) ? _learnAppVals.get(rec.key) : "";
       if (!v || v === rec.base || (app && v === app)) continue;
+      // only what the field held right after the person's own input: a value the page's script
+      // put there later is not their answer
+      if (rec.said === undefined || v !== rec.said) continue;
       if ((rec.kind !== "combobox" && rec.kind !== "listbutton") || !rec.options.length) { const o = learnOptions(rec); if (o.length) rec.options = o; }
       out.push({ question: rec.question, kind: rec.kind, options: rec.options.slice(0, MAX_CHOICES), value: v.slice(0, 4000), was: app && app !== v ? app.slice(0, 4000) : "" });
     }
@@ -8074,10 +8109,21 @@ function qsaSafe(sel, root) {
     } catch (e) { /* the title then */ }
     return cleanText(document.title || "").slice(0, 80);
   }
+  // What a field holds just after the person's own (trusted) input on it is what they said. Read
+  // at that input (a change), when the short wait after it ends (a list's choice lands a moment
+  // later, a site may tidy the format on leaving the box), and before anything is said.
+  const LEARN_SAID_MS = 1500;
+  function learnNoteSaid() {
+    const now = Date.now();
+    for (const rec of _learnUnits.values()) {
+      if (rec.touchAt && now - rec.touchAt <= LEARN_SAID_MS && rec.el && rec.el.isConnected) rec.said = learnValue(rec);
+    }
+  }
   function learnSay(commit, held) {
+    learnNoteSaid();
     const items = learnItems();
     if (!items.length && !commit) return items;
-    try { console.debug("__sj_learn__" + JSON.stringify({ commit: !!commit, held: !!held, url: location.href, step: learnStep(), items })); } catch (e) { /* fine */ }
+    tellShell("learn", { commit: !!commit, held: !!held, url: location.href, step: learnStep(), items });
     if (commit) {
       // what was said is the baseline now: the same answer is not sent again from this page
       for (const rec of _learnUnits.values()) { if (rec.el && rec.el.isConnected) rec.base = learnValue(rec); }
@@ -8112,10 +8158,14 @@ function qsaSafe(sel, root) {
       if (t && t.closest && inPopupList(t)) {
         const a = t.getRootNode && t.getRootNode().activeElement;
         const rec = (a && learnUnit(a) && learnTouch(a)) || _learnLastCombo;
-        if (rec) learnSoon();
+        if (rec) { rec.touchAt = Date.now(); learnSoon(); }
         return;
       }
       const rec = learnTouch(t);
+      if (rec) {
+        rec.touchAt = Date.now();
+        if (e.type === "change") rec.said = learnValue(rec);
+      }
       if (rec && (e.type === "change" || e.type === "focusout" || e.type === "click")) learnSoon();
     } catch (err) { /* never in the page's way */ }
   }
@@ -8332,6 +8382,47 @@ function qsaSafe(sel, root) {
       try { box.__sjPerson = Date.now(); t.__sjPerson = Date.now(); } catch (err) { /* fine */ }
     }, true);
   } catch (e) { /* no document events: nothing marked */ }
+  // (the guided ask) The person's own (trusted) presses, keys and changes, with the element they
+  // landed on and the element that had the focus (a list's choice keeps the focus in its box).
+  // A page's script cannot make a trusted event, so a field it filled by itself has none.
+  const _touches = [];
+  try {
+    for (const ty of ["pointerdown", "keydown", "input", "change", "click"]) {
+      document.addEventListener(ty, (e) => {
+        if (!e || !e.isTrusted) return;
+        const t = Date.now();
+        let tgt = e.target;
+        try { const p = e.composedPath ? e.composedPath() : []; if (p[0] && p[0].nodeType === 1) tgt = p[0]; } catch (err) { /* fine */ }
+        if (tgt && tgt.nodeType === 1) _touches.push({ t, el: tgt });
+        try { const a = deepActive(); if (a && a !== tgt && a !== document.body) _touches.push({ t, el: a }); } catch (err) { /* fine */ }
+        while (_touches.length > 300) _touches.shift();
+      }, true);
+    }
+  } catch (e) { /* no document events: nothing noted */ }
+  // The boxes a person types into, other than this field's own.
+  const TYPED_SEL = "input:not([type='radio']):not([type='checkbox']):not([type='hidden']):not([type='button']):not([type='submit']), select, textarea";
+  function onlyField(box, el) {
+    if (!box || box === document.body || box === document.documentElement || tagOf(box) === "FORM") return false;
+    return qsaSafe(TYPED_SEL, box).every((x) => x === el || (el.contains && el.contains(x)));
+  }
+  /** Did the person themselves (a trusted press, key or change) work on this field since ``since``? */
+  function personOn(el, since) {
+    if (!el) return false;
+    const s = Number(since) || 0;
+    let box = null;
+    try { box = el.closest && el.closest("[data-automation-id^='formField'], fieldset, [role='radiogroup'], [role='group']"); } catch (e) { box = null; }
+    if (box && !onlyField(box, el)) box = null;
+    for (let i = _touches.length - 1; i >= 0; i--) {
+      const x = _touches[i];
+      if (x.t < s) break;
+      const n = x.el;
+      if (!n) continue;
+      if (n === el || (el.contains && el.contains(n))) return true;
+      if (box && box.contains(n)) return true;
+      if (n.contains && n.contains(el) && onlyField(n, el)) return true;
+    }
+    return false;
+  }
   // Did the person choose this control's answer themselves on this page?
   function personChose(el) {
     if (!el) return false;
@@ -8368,7 +8459,7 @@ function qsaSafe(sel, root) {
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
-    armLearn, learnPending, learnSay, learnHold,
+    armLearn, learnPending, learnSay, learnHold, setChannel, personOn,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
