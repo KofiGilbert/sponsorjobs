@@ -1451,6 +1451,18 @@ def _revoke_cred(name: str) -> None:
     _remove_cred(name)                # and any plaintext line
 
 
+def _custody_sweep() -> list[str]:
+    """Every credential App Lock seals: the fixed list, plus the per-host ones already in the
+    plaintext file (a portal account saved before the lock was turned on, PORTAL_<host>)."""
+    names = list(_LOCK.custody_names())
+    if _CRED_FILE.exists():
+        for line in _CRED_FILE.read_text(encoding="utf-8").splitlines():
+            k = line.split("=", 1)[0].strip() if "=" in line and not line.strip().startswith("#") else ""
+            if k and k not in names and _LOCK.custodies(k):
+                names.append(k)
+    return names
+
+
 def _migrate_plaintext_creds_into_lock() -> None:
     """Sweep any lock-custodied secret still sitting in the plaintext creds file into the
     encrypted lock, then scrub the plaintext copy. Runs after a successful unlock, so an
@@ -1458,7 +1470,7 @@ def _migrate_plaintext_creds_into_lock() -> None:
     those secrets protected with no passcode re-prompt and no plaintext left behind."""
     if not (_LOCK.enabled() and _LOCK.unlocked()):
         return
-    for name in _LOCK.custody_names():
+    for name in _custody_sweep():
         if _LOCK.cred(name):           # already sealed in the lock
             if _file_cred(name):       # ...but a stale plaintext copy lingers -> scrub it
                 _remove_cred(name)
@@ -2100,6 +2112,11 @@ def _extension_only(fn):
         if not request.headers.get(EXTENSION_HEADER):
             return jsonify({"error": "Local endpoint, only the SponsorJobs browser extension "
                                      "on this machine may call it."}), 403
+        # The desktop shell and the app window hold the session token; the browser extension
+        # proves itself with this install's pairing key instead (any other value is refused).
+        if not (_full_session() or _extension_key_ok()):
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         # The extension just spoke, so we know it is installed and reaching us. This is the
         # ONLY honest way to know: the app cannot inspect the person's browser, and asking
         # them "have you installed it?" is a question the software should answer itself.
@@ -2117,6 +2134,13 @@ _EXT_SEEN: dict = {}
 # LinkedIn and Indeed forbid bots (§7), so the extension is the ONLY way we help there.
 # Shipped but never loaded, it is worth nothing, so the app has to notice and say so.
 _EXT_FRESH_SECONDS = 15 * 60
+
+
+@app.get("/api/extension/key")
+def extension_key():
+    """The pairing key the person copies into the extension's popup (Settings, Connections).
+    Only the app window reaches it: it is not an extension call, so the session gate applies."""
+    return _nostore(jsonify({"key": _extension_key()}))
 
 
 @app.get("/api/extension/status")
@@ -2160,7 +2184,8 @@ _LAUNCH_PATH = "/session/start"
 # and are checked by their own one-time keys instead.
 _SESSION_FREE_PAGES = ("/account/google/done", "/github/app/done", _LAUNCH_PATH)
 _SESSION_FREE_API = ("/api/account/adopt",        # needs the one-time sign-in nonce
-                     "/api/github/app/finish")    # needs the verifier kept from the start
+                     "/api/github/app/finish",    # needs the verifier kept from the start
+                     "/api/session/proof")        # answers a challenge, gives nothing away
 # The calls the Chrome extension makes (extension/background.js), as (method, path). Its header
 # lets only these through without the session token. Every other extension-marked route is used
 # by the desktop shell, which also sends the token.
@@ -2196,9 +2221,48 @@ def _has_session(token: str) -> bool:
     return bool(got) and hmac.compare_digest(got.encode("utf-8", "replace"), token.encode("utf-8"))
 
 
+# The browser extension's pairing key: a random secret made once per install and kept in the
+# data folder (0600). The person copies it from Settings, Connections into the extension's popup,
+# which sends it as the X-Tailor-Extension header. Another local program that only knows the
+# header's name gets nothing.
+_EXT_KEY_FILE = "extension_key"
+_EXT_KEY_LOCK = threading.Lock()
+
+
+def _extension_key() -> str:
+    from ui.secure_files import write_private
+    path = _DATA / _EXT_KEY_FILE
+    with _EXT_KEY_LOCK:
+        try:
+            key = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            key = ""
+        if len(key) < 20:
+            key = "sjx_" + secrets.token_urlsafe(24)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_private(path, key + "\n")
+        return key
+
+
+def _extension_key_ok() -> bool:
+    import hmac
+    got = (request.headers.get(EXTENSION_HEADER) or "").strip()
+    return len(got) >= 20 and hmac.compare_digest(got.encode("utf-8", "replace"),
+                                                  _extension_key().encode("utf-8"))
+
+
 def _is_extension_request() -> bool:
-    """One of the Chrome extension's own calls, made with its header (a web page cannot add a
-    custom header to a request to this engine: the preflight it needs is never answered)."""
+    """One of the Chrome extension's own calls, made with this install's pairing key in its
+    header (a web page cannot add a custom header to a request to this engine: the preflight it
+    needs is never answered; another local program does not have the key)."""
+    if not _extension_call_shape():
+        return False
+    # An engine run without a session token (tests, a dev checkout) is open anyway.
+    return _extension_key_ok() or not _session_token()
+
+
+def _extension_call_shape() -> bool:
+    """The request carries the extension header and is one of the extension's own calls."""
     if not request.headers.get(EXTENSION_HEADER):
         return False
     method = (request.method or "GET").upper()
@@ -2224,6 +2288,21 @@ def _launch_session() -> str:
         os.environ[SESSION_ENV] = secrets.token_urlsafe(32)
     _LAUNCH["code"] = secrets.token_urlsafe(24)
     return f"{_LAUNCH_PATH}?code={_LAUNCH['code']}"
+
+
+@app.get("/api/session/proof")
+def session_proof():
+    """The desktop shell's check that the program on this port is the engine it started: it sends
+    a fresh random challenge and expects HMAC-SHA256(session token, "sj-engine:" + challenge),
+    which only an engine holding the token can give. Never the token itself."""
+    import hashlib
+    import hmac
+    n = request.args.get("n") or ""
+    token = _session_token()
+    if not token or not re.fullmatch(r"[0-9a-f]{32,128}", n):
+        return jsonify({"proof": ""}), 400
+    proof = hmac.new(token.encode("utf-8"), ("sj-engine:" + n).encode("utf-8"), hashlib.sha256).hexdigest()
+    return _nostore(jsonify({"proof": proof}))
 
 
 @app.get(_LAUNCH_PATH)
@@ -2283,6 +2362,9 @@ def _session_gate():
     # (browsers mark where a request came from; the app's own page is same-origin).
     site = (request.headers.get("Sec-Fetch-Site") or "").lower()
     if method not in _SAFE_METHODS and site and site not in ("same-origin", "none") and not ext:
+        if _extension_call_shape():
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         return jsonify({"error": "SponsorJobs only takes requests from its own window."}), 403
     token = _session_token()
     if not token:
@@ -2294,6 +2376,11 @@ def _session_gate():
         return None if _has_session(token) else _outside_app_page()
     if p in _SESSION_FREE_API or ext or _has_session(token):
         return None
+    if _extension_call_shape():
+        # The extension's own call without this install's key: an install made before pairing,
+        # or a key from another install. The popup and the fill panel say "Pair with the app".
+        return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                 "Connections.", "reason": "not_paired"}), 403
     return jsonify({"error": "SponsorJobs only takes requests from its own window.",
                     "reason": "no_session"}), 403
 
@@ -2321,7 +2408,7 @@ def _guard_local_and_lock():
         return refused
     if _LOCK.enabled() and not _LOCK.unlocked():
         p = request.path or "/"
-        if p in ("/", _LAUNCH_PATH) or p.startswith("/static/") or p.startswith("/api/lock/"):
+        if p in ("/", _LAUNCH_PATH, "/api/session/proof") or p.startswith("/static/") or p.startswith("/api/lock/"):
             return None
         return jsonify({"error": "SponsorJobs is locked.", "reason": "locked"}), 423
     return None
@@ -2538,7 +2625,7 @@ def lock_set():
     pc = (request.get_json(silent=True) or {}).get("passcode", "")
     # Seal EVERY custodied secret the person has set (provider keys, Telegram, GitHub,
     # Tavus, Adzuna), not just the API key — so none is left in plaintext once locked.
-    creds = {name: _cred(name) for name in _LOCK.custody_names() if _cred(name)}
+    creds = {name: _cred(name) for name in _custody_sweep() if _cred(name)}
     try:
         _LOCK.set_passcode(pc, creds)
     except ValueError as exc:
@@ -8170,7 +8257,7 @@ def _legal_pick(question: str, options, lib=None):
     if not opts:
         return None
     wa_text, bg = _legal_facts(lib)
-    v, topic = legalai.pick(question, opts, wa_text, bg)
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth())
     if not v:
         return None
     return v, ("workauth" if topic == "work_authorization" else "library")
@@ -8621,6 +8708,40 @@ def _applied_employers() -> tuple:
         return ()
 
 
+def _request_site() -> str:
+    """The site of the page this request is about (its ``url``, or a parked ask's ``page_url``),
+    "" when the request names none. A model's label mapping is kept for that site only."""
+    from applicant.learned import site_of
+    try:
+        b = request.get_json(silent=True) or {}
+    except Exception:   # noqa: BLE001 - outside a request
+        return ""
+    if not isinstance(b, dict):
+        return ""
+    park = b.get("park") if isinstance(b.get("park"), dict) else {}
+    for u in (b.get("url"), b.get("page_url"), park.get("page_url")):
+        if isinstance(u, str) and u.strip():
+            return _employer_site(u.strip())
+    return ""
+
+
+def _employer_site(url: str) -> str:
+    """One employer's site: the host, and on a hiring system's shared host (boards.greenhouse.io,
+    jobs.lever.co) also the first path segment, the employer's board, so two employers on the
+    same hiring system are two sites."""
+    from urllib.parse import urlsplit
+    from applicant.learned import site_of
+    from submit.policy import is_ats_host
+    host = site_of(url)
+    if host and is_ats_host(host):
+        try:
+            seg = next((p for p in urlsplit(url).path.split("/") if p), "")
+        except ValueError:
+            seg = ""
+        return f"{host}/{seg.lower()[:80]}" if seg else host
+    return host
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8633,7 +8754,8 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers(),
+                           site=_request_site())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -14257,7 +14379,12 @@ def _account_token() -> str | None:
     new device. Returns None if the broker can't be reached, so calls fall back to the dev identity."""
     tok = _cred("TAILOR_ACCOUNT_TOKEN")
     if tok:
+        _TOKEN_USED.v = tok
         return tok
+    if _LOCK.enabled() and not _LOCK.unlocked():
+        return None                    # sealed while locked: never a new account behind the lock
+    if _ACCOUNT_LOST.is_set():
+        return None                    # dropped mid-session: a new account only at the next launch
     import requests
     from llm.broker_client import broker_headers
     # Two tries: this is the first call a fresh install ever makes, and one slow response
@@ -14304,14 +14431,28 @@ def _token_is_stale() -> bool:
     return r.status_code == 401
 
 
+# The account token this thread last sent, and whether this session dropped a token the broker
+# no longer knows. A session never registers a new anonymous account in the middle of its work:
+# a sign-in that just replaced the token (and revoked the old one) must not be undone by a call
+# that was still carrying the old one.
+_TOKEN_USED = threading.local()
+_ACCOUNT_LOST = threading.Event()
+
+
 def _recover_from_401() -> bool:
-    """Drop a token the broker no longer knows, so the next call registers a fresh one. True when
-    a retry is worth making."""
+    """After a 401: True when a retry is worth making, because the saved token changed since this
+    thread sent its call (a sign-in just replaced it). A saved token the broker no longer knows
+    is forgotten, and no new account is made until the next launch or a sign-in."""
+    used = getattr(_TOKEN_USED, "v", None)
+    now = _cred("TAILOR_ACCOUNT_TOKEN")
+    if now and used and now != used:
+        return True
     if not _token_is_stale():
         return False
-    print("[broker] the saved account token is unknown to the broker; registering a new one")
+    print("[broker] the saved account token is unknown to the broker; it is forgotten until the next launch")
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
-    return _account_token() is not None
+    _ACCOUNT_LOST.set()
+    return False
 
 
 def _broker_post(path: str, body: dict):
@@ -14565,10 +14706,20 @@ def account_adopt():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
-    _save_cred("TAILOR_ACCOUNT_TOKEN", token)   # this device is now that account
-    _note_email_linked(True)
+    _adopt_account_token(token)                 # this device is now that account
     _tou_accept("signin")                       # "By continuing, you agree to the Terms of Use"
     return jsonify({"ok": True})
+
+
+def _adopt_account_token(token: str) -> None:
+    """Make ``token`` this device's account token, and ask the broker to revoke the one it
+    replaces, so a copy of the old one left on disk (a backup, a synced folder) stops working."""
+    old = _cred("TAILOR_ACCOUNT_TOKEN")
+    _save_cred("TAILOR_ACCOUNT_TOKEN", token)
+    _ACCOUNT_LOST.clear()
+    _note_email_linked(True)
+    if old and old != token:
+        _broker_revoke_token(old)
 
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -14614,8 +14765,7 @@ def account_email_verify():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
-        _save_cred("TAILOR_ACCOUNT_TOKEN", data["token"])   # this device is now that account
-        _note_email_linked(True)
+        _adopt_account_token(str(data["token"]))           # this device is now that account
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
@@ -14644,6 +14794,7 @@ def account_signout():
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    _ACCOUNT_LOST.clear()     # the person signed out on purpose: a fresh account is what they asked for
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
     return jsonify({"ok": True, "email": None})
 
@@ -14651,7 +14802,7 @@ def account_signout():
 def _broker_revoke_token(tok: str | None) -> bool:
     """POST /account/revoke with this token, so a copy of it left on disk (a backup, a synced
     folder) cannot be used after sign-out. Never raises; True when the broker answered 200. Not
-    through _broker_post: its 401 recovery would register a new account in the middle of this."""
+    through _broker_post: it carries this token, never the saved one."""
     if not tok:
         return False
     import requests
@@ -21106,10 +21257,17 @@ def autoapply_agent_sign():
     tok = _account_token()
     if not tok:
         return jsonify({"ok": False, "reason": "no-account"})
-    out = urllib_fetch(BROKER_URL, tok, timeout=3.0)("POST", "/agent/sign", {
-        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site,
+    fetch = urllib_fetch(BROKER_URL, tok, timeout=3.0)
+    # The broker signs only for a run it recorded (POST /agent/run, once per run's site).
+    run = _agent_run_id(site, fetch)
+    if not run:
+        return jsonify({"ok": False, "reason": "no-run"})
+    out = fetch("POST", "/agent/sign", {
+        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site, "run": run,
         "path": str(b.get("path") or "/")[:2048]}) or {}
     if out.get("error") or not out.get("signature"):
+        if out.get("error") == "no-run":
+            _forget_agent_run_id(site)          # the broker no longer knows it: a new one next time
         return jsonify({"ok": False, "reason": str(out.get("error") or "unsigned")})
     return jsonify({"ok": True, "signature_input": out.get("signature_input"), "signature": out.get("signature"),
                     "signature_agent": out.get("signature_agent") or '"https://sponsorjobs.ai"'})
@@ -21369,6 +21527,42 @@ def _note_agent_run(url: str, hosts, now: float | None = None) -> None:
         _AGENT_RUNS[:] = [r for r in _AGENT_RUNS if r[2] > now and r[0] != host]
         _AGENT_RUNS.append((host, hs, now + _AGENT_RUN_TTL))
         del _AGENT_RUNS[:-_AGENT_RUNS_MAX]
+
+
+# The broker's record of each run (POST /agent/run {site} -> {run, expires_at}): asked once per
+# run's site, on its first signed request, and kept until it expires. Without one the broker
+# signs nothing, and the request goes out unsigned, never blocked.
+_AGENT_RUN_IDS: dict = {}         # apply_host -> (run id, expires_at)
+
+
+def _agent_run_id(site: str, fetch, now: float | None = None) -> str | None:
+    now = time.time() if now is None else now
+    with _AGENT_RUNS_LOCK:
+        have = _AGENT_RUN_IDS.get(site)
+    if have and have[1] > now + 60:
+        return have[0]
+    try:
+        out = fetch("POST", "/agent/run", {"site": site}) or {}
+    except Exception:   # noqa: BLE001 - offline: unsigned, never blocked
+        return None
+    run = str(out.get("run") or "")
+    if out.get("error") or not run or len(run) > 200:
+        return None
+    try:
+        exp = float(out.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        exp = 0.0
+    exp = min(exp, now + _AGENT_RUN_TTL) if exp > now else now + 3600
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS[site] = (run, exp)
+        for k in [k for k, v in _AGENT_RUN_IDS.items() if v[1] <= now][:50]:
+            _AGENT_RUN_IDS.pop(k, None)
+    return run
+
+
+def _forget_agent_run_id(site: str) -> None:
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS.pop(site, None)
 
 
 def _agent_run_site(authority: str, now: float | None = None) -> str | None:

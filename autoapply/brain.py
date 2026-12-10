@@ -338,8 +338,8 @@ def build_user_message(req: dict, placeholders: list, nudges: list, values: dict
     prefix the model's cache can reuse. The view and history are redacted when values are given."""
     req = req or {}
     job = req.get("job") if isinstance(req.get("job"), dict) else {}
-    role = str(job.get("role") or req.get("role") or "").strip()
-    company = str(job.get("company") or req.get("company") or "").strip()
+    role = clean_text(str(job.get("role") or req.get("role") or "")).strip()[:200]
+    company = clean_text(str(job.get("company") or req.get("company") or "")).strip()[:200]
     lane = str(req.get("lane") or "assisted").strip()
     view = str(req.get("view") or "").strip()
     hist = _history_lines(req.get("history") or [])
@@ -353,7 +353,8 @@ def build_user_message(req: dict, placeholders: list, nudges: list, values: dict
     if values:
         view = redact(view, values)
         hist = [redact(h, values) for h in hist]
-    left = [str(x) for x in (req.get("left") or []) if str(x).strip()]
+    # The labels still to fill are read from the page too: the same guard.
+    left = [clean_text(str(x)[:300]) for x in (req.get("left") or []) if str(x).strip()]
     ph = ["{{" + str(p).strip("{} ") + "}}" for p in (placeholders or []) if str(p).strip("{} ")]
     step = int(req.get("step") or 1)
     max_steps = int(req.get("max_steps") or 40)
@@ -392,8 +393,8 @@ def reflection_block(r) -> str:
     """(Section 13) The deeper look the shell asks for after a nudge did not help: what went
     wrong and what was tried, with the strategy menu; a screenshot rides along when taken."""
     r = r if isinstance(r, dict) else {}
-    problem = " ".join(str(r.get("problem") or "the last steps made no progress").split())[:400]
-    tried = [str(t)[:80] for t in (r.get("tried") or []) if str(t).strip()]
+    problem = " ".join(clean_text(str(r.get("problem") or "the last steps made no progress")[:2000]).split())[:400]
+    tried = [clean_text(str(t)[:400])[:80] for t in (r.get("tried") or []) if str(t).strip()]
     return ("<reflection>\nYou are stuck: " + problem + "\nWhat was tried: " + (", ".join(tried) if tried else "nothing yet")
             + "\nStep back. List 3 to 5 likely causes, rank them, pick the likeliest, and choose ONE strategy from this menu: "
             + ", ".join(STRATEGIES) + ".\nAdd to your JSON reply: \"causes\": [\"...\"], \"likeliest\": \"...\", \"strategy\": \"<one of the menu>\". "
@@ -1292,12 +1293,14 @@ def critic(req: dict, llm, values: dict | None = None, withheld=()) -> dict:
     req = req or {}
     filled = [str(x)[:200] for x in (req.get("filled") or []) if str(x).strip()][:120]
     files = {str(x) for x in (req.get("files") or [])} & {"resume", "cover_letter"}
-    view = mask_values(mask_self_id(mark_filled(str(req.get("view") or ""), filled)), withheld)
+    filled = [clean_text(f) for f in filled]
+    # The review page is third-party text: the hidden-text guard runs on it as on the step view.
+    view = mask_values(mask_self_id(mark_filled(clean_text(str(req.get("view") or "")), filled)), withheld)
     if values:
         view = redact(view, values)
         filled = [redact(f, values) for f in filled]
     plan = clean_plan(req.get("plan"))
-    left = [str(x) for x in (req.get("left") or []) if str(x).strip()]
+    left = [clean_text(str(x)[:300]) for x in (req.get("left") or []) if str(x).strip()]
     attached = {"resume": "the resume", "cover_letter": "the cover letter"}
     user = ("<plan>\n" + ("\n".join(plan) if plan else "(none)") + "\n</plan>\n\n<left>\n"
             + ("\n".join(left) if left else "(nothing)") + "\n</left>\n\n<filled>\n"

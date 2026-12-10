@@ -410,6 +410,9 @@ def _check(action: dict, question: str, options=(), material=None, *, saved: boo
         return yes(source=src or "common_sense", evidence=ev or "common sense for this kind of question", klass=qclass.COMMON)
     # Factual and preference answers stand on the block. Evidence the brain gave is checked; with
     # none (or with one that is not found) the engine looks for the answer's own words itself.
+    # Only the person's own lines count here: the job posting is the employer's text, so it can
+    # never be the evidence for a fact about the person.
+    material = material.about_person() if hasattr(material, "about_person") else material
     found, negative = evidence_found(ev, material) if ev else (False, False)
     fact = None
     if not found:

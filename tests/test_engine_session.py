@@ -121,18 +121,43 @@ def test_the_app_page_outside_the_app_window_says_where_to_go(S):
 
 
 def test_the_extension_routes_keep_their_own_header(S):
-    # profile autofill is an extension route: its header gets it past the session check ...
-    assert _get(_c(S), "/api/profile/autofill", headers={"X-Tailor-Extension": "1"}).status_code == 200
-    assert _get(_c(S), "/api/sponsors/status", headers={"X-Tailor-Extension": "1"}).status_code == 200
+    key = S._extension_key()
+    # profile autofill is an extension route: the paired key gets it past the session check ...
+    assert _get(_c(S), "/api/profile/autofill", headers={"X-Tailor-Extension": key}).status_code == 200
+    assert _get(_c(S), "/api/sponsors/status", headers={"X-Tailor-Extension": key}).status_code == 200
     # ... but the header opens nothing else
-    assert _get(_c(S), "/api/memory", headers={"X-Tailor-Extension": "1"}).status_code == 403
-    assert _post(_c(S), "/api/memory/erase", headers={"X-Tailor-Extension": "1"}).status_code == 403
+    assert _get(_c(S), "/api/memory", headers={"X-Tailor-Extension": key}).status_code == 403
+    assert _post(_c(S), "/api/memory/erase", headers={"X-Tailor-Extension": key}).status_code == 403
+
+
+@pytest.mark.parametrize("value", ["1", "x" * 40, "sjx_" + "a" * 32])
+def test_an_extension_header_without_this_installs_key_is_refused(S, value):
+    """Any local program can send the header's name; only the paired extension has the key."""
+    for path in ("/api/profile/autofill", "/api/sponsors/status", "/api/tracking/summary"):
+        r = _get(_c(S), path, headers={"X-Tailor-Extension": value})
+        assert r.status_code == 403 and r.get_json()["reason"] == "not_paired"
+    r = _post(_c(S), "/api/profile/draft", json={}, headers={"X-Tailor-Extension": value, "Sec-Fetch-Site": "cross-site"})
+    assert r.status_code == 403 and r.get_json()["reason"] == "not_paired"
+
+
+def test_the_pairing_key_is_per_install_and_only_the_app_window_reads_it(S, tmp_path):
+    key = S._extension_key()
+    assert key.startswith("sjx_") and len(key) >= 30 and S._extension_key() == key
+    f = tmp_path / "data" / "extension_key"
+    assert f.read_text().strip() == key
+    import os
+    import stat
+    if os.name == "posix":
+        assert stat.S_IMODE(f.stat().st_mode) == 0o600
+    assert _get(_c(S, cookie=TOKEN), "/api/extension/key").get_json() == {"key": key}
+    assert _get(_c(S), "/api/extension/key").status_code == 403
+    assert _get(_c(S), "/api/extension/key", headers={"X-Tailor-Extension": key}).status_code == 403
 
 
 def test_header_only_autofill_gets_just_what_the_extension_fills(S):
     """Without the session, the extension header reads only what extension/autofill.js uses:
     no work history, schools, other addresses or a tailored record."""
-    r = _get(_c(S), "/api/profile/autofill?record_id=1", headers={"X-Tailor-Extension": "1"})
+    r = _get(_c(S), "/api/profile/autofill?record_id=1", headers={"X-Tailor-Extension": S._extension_key()})
     assert r.status_code == 200
     assert set(r.get_json()) == set(S._EXTENSION_AUTOFILL_KEYS)
     full = _get(_c(S, cookie=TOKEN), "/api/profile/autofill", headers={"X-Tailor-Extension": "1"})
@@ -333,3 +358,31 @@ def test_every_extension_only_route_is_known_to_the_session_check(A):
             "/api/profile/referral", "/api/match/score", "/api/tracking/summary",
             "/api/sponsors/lookup", "/api/autofill/applied", "/api/autoapply/fill-report"} <= marked
     assert "/api/memory/erase" not in marked and "/api/open" not in marked
+
+
+# ---------------------------------------------------------------- the shell's engine check
+def test_the_engine_proves_it_holds_the_launch_token_without_giving_it(S):
+    import hashlib
+    import hmac
+    n = "ab" * 24
+    r = _get(_c(S), "/api/session/proof?n=" + n)
+    assert r.status_code == 200
+    want = hmac.new(TOKEN.encode(), ("sj-engine:" + n).encode(), hashlib.sha256).hexdigest()
+    assert r.get_json() == {"proof": want} and TOKEN not in r.get_data(as_text=True)
+    assert _get(_c(S), "/api/session/proof?n=short").status_code == 400
+    assert _get(_c(S), "/api/session/proof").status_code == 400
+
+
+def test_an_engine_without_a_token_proves_nothing(A):
+    r = _get(_c(A), "/api/session/proof?n=" + "cd" * 24)
+    assert r.status_code == 400 and r.get_json() == {"proof": ""}
+
+
+def test_the_shell_attaches_only_to_an_engine_that_answers_the_challenge():
+    from pathlib import Path
+    main = (Path(__file__).resolve().parent.parent / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    assert 'createHmac("sha256", SESSION_TOKEN).update("sj-engine:" + n)' in main
+    assert "timingSafeEqual" in main
+    # the challenge goes out without the session header, and both attach paths use it
+    assert 'http.get(SERVER + "/api/session/proof?n=" + n,' in main
+    assert "app.isPackaged ? await proveEngine()" in main and "if (await proveEngine()) return;" in main

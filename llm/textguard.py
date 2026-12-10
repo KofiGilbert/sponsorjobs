@@ -68,10 +68,12 @@ BIDI = {
 }
 VARIATION = "︀-️\U000E0100-\U000E01EF"
 
-# A black flag plus tag letters plus the cancel tag: England, Scotland and Wales.
-# Matched whole and put back, so the only legitimate use of tag characters we know
-# of is not mistaken for an attack.
-_FLAG = re.compile("\U0001F3F4[" + TAG_RANGE + "]+\U000E007F")
+# A black flag plus tag letters plus the cancel tag: England, Scotland and Wales, and only
+# those three exact sequences. Matched whole and put back, so the only legitimate use of
+# tag characters we know of is not mistaken for an attack.
+_FLAG = re.compile("\U0001F3F4\U000E0067\U000E0062"
+                   "(?:\U000E0065\U000E006E\U000E0067|\U000E0073\U000E0063\U000E0074|\U000E0077\U000E006C\U000E0073)"
+                   "\U000E007F")
 _TAGS = re.compile("[" + TAG_RANGE + "]+")
 _VARIATION_RUN = re.compile("[" + VARIATION + "]{2,}")
 _ZERO_WIDTH = re.compile("[" + "".join(ZERO_WIDTH) + "]")
