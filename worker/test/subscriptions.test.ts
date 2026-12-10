@@ -458,7 +458,22 @@ describe("switching between Student and Standard", () => {
                                           "metadata[plan]": "standard_monthly", proration_behavior: "always_invoice",
                                           payment_behavior: "error_if_incomplete" });
     expect(r.data.subscription).toMatchObject({ plan: "standard_monthly", tier: "standard", renews_at: end });
-    expect(await usage(a.token)).toMatchObject({ tier: "standard_monthly", packages_left: 50, interviews_left: 3 });
+    // A third of the period has gone: two thirds of the extra 20 applications (the prorated share).
+    expect(await usage(a.token)).toMatchObject({ tier: "standard_monthly", packages_left: 30 + 13, interviews_left: 3 });
+  });
+
+  it("an upgrade adds the extra allowance in proportion to the period left, from Stripe's own period", async () => {
+    const { a } = await onPlan("student_monthly");
+    await env.DB.prepare("UPDATE users SET pass_packages = 40 WHERE user = ?").bind(a.id).run();
+    // Stripe says the period started 27 of 30 days ago: a tenth is left, so a tenth of 20 is added.
+    const end = now() + 3 * DAY_SECONDS;
+    stubStripe({ subscription: (form: Record<string, string>) => ({
+      id: `sub_sw_${a.id}`, object: "subscription", customer: `cus_${a.id}`, status: "active", cancel_at_period_end: false,
+      metadata: { user: a.id, plan: form["metadata[plan]"] || "student_monthly" },
+      items: { data: [{ id: `si_${a.id}`, current_period_start: end - 30 * DAY_SECONDS, current_period_end: end,
+                        price: { id: form["items[0][price]"] || "price_student_m" } }] } }) });
+    expect((await sw(a.token, "standard")).status).toBe(200);
+    expect(await usage(a.token)).toMatchObject({ tier: "standard_monthly", packages_left: 42 });
   });
 
   it("Standard to Student needs a school email check, then changes the price from the next renewal", async () => {

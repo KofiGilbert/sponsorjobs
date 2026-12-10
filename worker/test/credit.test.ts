@@ -171,7 +171,11 @@ describe("Pro: offered, bought and switched to and from", () => {
     expect(sent[1]!.form).toMatchObject({ "items[0][price]": "price_pro_m", "metadata[plan]": "pro_monthly",
                                           proration_behavior: "always_invoice", payment_behavior: "error_if_incomplete" });
     expect(r.data.subscription).toMatchObject({ plan: "pro_monthly", tier: "pro", price_label: "$119" });
-    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 90, interviews_left: 5, finishes_limit: 100 });
+    // A third of the period has gone, so two thirds of Pro's extra 40 resumes and 2 interviews are
+    // added (the prorated charge pays for two thirds).
+    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 77, finishes_limit: 100 });
+    expect((await env.DB.prepare("SELECT pass_seconds FROM users WHERE user = ?").bind(a.id).first<{ pass_seconds: number }>())!
+      .pass_seconds).toBe(3 * 1200 + Math.round(2 * 1200 * 2 / 3));
   });
 
   it("Student to Pro is an upgrade too, with no school check", async () => {
@@ -179,7 +183,7 @@ describe("Pro: offered, bought and switched to and from", () => {
     const r = await sw(a.token, "pro");
     expect(r.status).toBe(200);
     expect(sent[1]!.form).toMatchObject({ "items[0][price]": "price_pro_m", proration_behavior: "always_invoice" });
-    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 100, interviews_left: 5 });
+    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 40 + 40 });
   });
 
   it("Pro to Standard changes the price from the renewal: this period keeps Pro's allowance, the next is Standard's", async () => {
