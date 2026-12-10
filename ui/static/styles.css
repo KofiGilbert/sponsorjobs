@@ -1216,6 +1216,19 @@ button { font-family: inherit; cursor: pointer; }
 .fr-loc { font-size: 12px; color: var(--muted); margin-top: 2px; min-height: 15px;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .fr-fresh { flex: none; white-space: nowrap; }
+/* (2026-12-09, after Simplify's list) Four quiet lines beside the logo: company, title,
+   "place · workplace" with the one sponsorship tag at its end, then "pay · posted". */
+#feedList .feed-row { min-height: 0; padding: 14px 16px 13px; }
+#feedList .fr-co-name { font-weight: 500; color: var(--muted); }
+#feedList .fr-role { margin-top: 2px; }
+#feedList .fr-place { margin-top: 2px; }
+.fr-mark { flex: none; font-size: 11.5px; font-weight: 500; color: var(--good); white-space: nowrap; }
+.fr-mark-never { color: var(--muted); }
+.fr-facts { display: flex; align-items: center; gap: 8px; margin-top: 2px; min-height: 20px; }
+.fr-facts-t { flex: 1 1 auto; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fr-new { color: var(--good); font-weight: 500; }
+.fr-facts .vbadge { flex: none; font-size: 11.5px; line-height: 16px; font-weight: 500; letter-spacing: 0; padding: 1px 8px;
+  border-radius: var(--r-pill); border-color: transparent; text-transform: none; }
 /* Tags reserve one row (always rendered) and never wrap to a second, so tag count never shifts
    the card height either. */
 .fr-tags { display: flex; flex-wrap: nowrap; gap: 5px; margin-top: 7px; min-height: 19px; overflow: hidden; }
@@ -1244,7 +1257,8 @@ button { font-family: inherit; cursor: pointer; }
 .jf-dd { position: relative; flex: 0 0 auto; }
 .jf-dd > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .jf-dd > summary::-webkit-details-marker { display: none; }
-.jf-dd > summary::after { content: "▾"; font-size: 10px; color: var(--muted); }
+.jf-dd > summary::after { content: ""; width: 6px; height: 6px; margin: -3px 2px 0 4px; border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); flex: none; }
 .jf-dd[open] > summary { border-color: var(--ink-2); }
 .jf-dd-panel { position: absolute; z-index: 30; top: calc(100% + 6px); left: 0; min-width: 220px;
   background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--r);
@@ -1270,6 +1284,85 @@ button { font-family: inherit; cursor: pointer; }
 .af-chip .af-x { font-size: 14px; line-height: 1; opacity: .8; }
 .af-clear { font-size: 12px; color: var(--muted); background: none; border: 0; cursor: pointer; padding: 3px 6px; text-decoration: underline; }
 .af-clear:hover { color: var(--ink); }
+/* (2026-12-09, after Simplify and LinkedIn) The bar is one row; the rest of the filters sit in the
+   "Filters" menu, whose button carries how many of them are on. */
+.jobs-filters { align-items: center; }
+.jobs-filters > .jf-dd > summary { height: 40px; }
+.jf-more-ic { flex: none; color: var(--muted); }
+.jf-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: 999px; font-size: 11px; font-weight: 650; line-height: 1; background: var(--ink-2); color: var(--surface); }
+.jf-count[hidden] { display: none; }
+.jf-saves > summary { max-width: 240px; }
+.jf-saves > summary #jfSavesLabel { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.jf-more-panel { min-width: 248px; gap: 4px; }
+/* the bar's last two menus open under their button's right edge, inside the page column */
+.jf-more-panel, .jf-saves-panel { left: auto; right: 0; }
+.jf-dd-panel label.jf-field { flex-direction: column; align-items: stretch; gap: 5px; cursor: default; }
+.jf-dd-panel label.jf-field:hover { background: transparent; }
+.jf-field-l { font-size: 12px; color: var(--muted); }
+.jf-field .jf-sel { width: 100%; height: 36px; font-size: 13px; }
+/* The results header: All | Saved, the count, and the sort beside it. */
+.feed-head { max-width: 1320px; margin: 0 auto 10px; display: flex; align-items: center; gap: 14px; min-width: 0; }
+.feed-head .feed-note { margin: 0; max-width: none; min-width: 0; }
+.feed-head .feed-note-preview { flex-wrap: nowrap; justify-content: flex-start; }
+.fh-tabs { flex: none; display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--ink) 5%, transparent); }
+.fh-tab { height: 26px; padding: 0 12px; border: 0; border-radius: var(--r-sm); background: transparent; color: var(--muted);
+  font: inherit; font-size: 12.5px; font-weight: 500; cursor: pointer; }
+.fh-tab:hover { color: var(--ink); }
+.fh-tab[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); }
+.fh-sort { flex: none; height: 28px; font: inherit; font-size: 12.5px; color: var(--ink-2); background: transparent;
+  border: 1px solid transparent; border-radius: var(--r-sm); padding: 0 4px; cursor: pointer; }
+.fh-sort:hover { border-color: var(--border); color: var(--ink); }
+.fh-sort:focus-visible { outline: none; border-color: var(--border-strong); }
+/* The two native selects on the board (Any time, the sort) carry the same small chevron as the
+   menus beside them, not the system's large one (the Filters menu's selects too). */
+#jfDate, .fh-sort, .jf-more-panel select { appearance: none; -webkit-appearance: none; padding-right: 26px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%238b8b94' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 10px; }
+.fh-sort { padding-left: 6px; background-position: right 6px center; padding-right: 22px; }
+/* The job card (2026-12-09): a grey meta line (category · posted), at most four plain grey pills
+   in sentence case, the sponsorship badges the only colour. */
+/* The header's rhythm is Simplify's, measured at 1x: a 48px logo with the company (16/600) and one
+   grey fact (14) inside its height, 17px down to the title (24/700), 6px to the grey meta line (14),
+   12px to the pills (30px, fully round, soft grey, no border, 14px text, small icons), 20px to the
+   hairline. */
+.fd-head .fd-headrow { align-items: center; gap: 12px; }
+.fd-head .fd-headrow .fr-logo { width: 48px; height: 48px; border-radius: 11px; }
+.fd-head .fd-headmain { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; height: 48px; }
+.fd-coname, .fd-cosub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fd-coname { font-size: 16px; font-weight: 600; line-height: 21px; color: var(--ink); }
+.fd-cosub { font-size: 14px; line-height: 19px; color: var(--muted); }
+.fd-head .fd-title { margin: 17px 0 0; font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink); }
+.fd-metaline { margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.fd-metaline .fd-via { display: inline; margin: 0; font-size: inherit; }
+.fd-metaline .fd-via a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.fd-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.fd-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-size: 14px; color: var(--ink);
+  background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: var(--r-pill); white-space: nowrap; max-width: 100%; }
+.fd-pill svg { flex: none; color: var(--ink-2); }
+.fd-pill-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* the sponsorship badges sit in the same row, the same size, and keep their colour */
+.fd-pills .vbadge { display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; font-size: 14px; letter-spacing: 0;
+  padding: 0 12px; border-radius: var(--r-pill); text-transform: none; border-color: transparent; }
+.feed-detail .fd-head { padding-bottom: 20px; margin-bottom: 18px; }
+.feed-detail .fd-actions { margin-bottom: 18px; }
+.feed-detail .fd-payins { margin: -6px 0 14px; }
+.feed-detail > .fd-adnote, .feed-detail > .fd-natvisa { margin: 0 0 14px; }
+.fd-actions { align-items: center; }
+/* One compact skills block: the count, the fit word, the skills, then the gaps link. */
+.fd-skills-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.fd-skills-n { font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.fd-skills-verdict { font-size: 12.5px; color: var(--muted); }
+.fd-skills-verdict.is-good { color: var(--good); }
+.fd-skills-verdict.is-mid { color: var(--flag); }
+.fd-skill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.fd-skill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; padding: 1px 9px;
+  border-radius: var(--r-pill); border: 1px dashed var(--border-strong); color: var(--muted); white-space: nowrap; cursor: default; }
+.fd-skill.is-must { border-style: solid; color: var(--ink-2); }
+.fd-skill.is-have { border: 1px solid color-mix(in srgb, var(--good) 35%, transparent); color: var(--good);
+  background: color-mix(in srgb, var(--good) 8%, transparent); }
+.fd-skills .fd-upskill-btn { display: block; }
 /* Loading skeleton (shimmer) for the job list. */
 .feed-skeleton { display: flex; flex-direction: column; gap: 8px; }
 .sk-row { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
@@ -1317,11 +1410,10 @@ mark.jd-have, mark.jd-gap, mark.jd-key { background: none; color: inherit; font-
   text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
 mark.jd-key { text-decoration-color: var(--ink-2); font-weight: 600; }
 .jd-legend .jd-swatch.key { border-color: var(--ink-2); }
-.jd-legend-hint { flex-basis: 100%; color: var(--faint); }
 mark.jd-have { text-decoration-color: var(--good); }
 mark.jd-gap { text-decoration-color: var(--flag); }
-.jd-legend { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; margin: 0 0 12px;
-  font-size: 12px; color: var(--muted); }
+.jd-legend { display: flex; flex-wrap: nowrap; gap: 14px; align-items: center; margin: 0 0 10px; overflow: hidden;
+  font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .jd-legend .jd-key { display: inline-flex; align-items: center; gap: 6px; }
 .jd-legend .jd-swatch { width: 18px; height: 0; border-bottom: 2px solid; display: inline-block; }
 .jd-legend .jd-swatch.have { border-color: var(--good); }
@@ -1371,6 +1463,9 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 .fd-company { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--r-sm);
   padding: 13px 15px; background: var(--surface-2); }
 .fd-company:empty { display: none; }
+/* No filings record and nothing from the history/wages yet (or ever): the strip holds only an
+   empty depth box, so it would draw as an empty grey bar. Hide it until something arrives. */
+.fd-company:not(:has(.fd-company-h)):not(:has(.fd-depth > *)) { display: none; }
 .fd-company-h { font-size: 13px; font-weight: 700; color: var(--ink); }
 .fd-company-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
 .fd-company-track { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); margin: 8px 0 0; }
@@ -3938,32 +4033,37 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .acct-ava:has(.acct-photo:not([hidden])) { background: none; }
 
 /* ================================================================ Saved searches (strategies)
-   A second, quieter row under the filter bar: pills for each saved search (with a "new since
-   you last looked" count), the actions for the active one, and the "New today" list. */
-.strat-rail { max-width: 1320px; margin: 0 auto 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.strat-rail-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin-right: 2px; }
-.strat-list { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; min-width: 0; }
-.strat-empty { font-size: 12.5px; color: var(--muted); }
-.strat-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--surface); color: var(--ink-2); font-size: 12.5px; font-weight: 500;
-  cursor: pointer; max-width: 260px; transition: background var(--dur) var(--ease), color var(--dur) var(--ease); }
-.strat-pill:hover { color: var(--ink); border-color: var(--border-strong); }
-.strat-pill.is-active { background: var(--ink); color: var(--bg, #fff); border-color: var(--ink); }
-.strat-pill-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.strat-pill-star { display: inline-flex; opacity: 0.8; }
-.strat-pill-star svg { width: 12px; height: 12px; }
+   (2026-12-09) The bar's last control, "Save search": a small menu with "Save this search", one row
+   per saved search (a click applies it, a bin on hover deletes it, the count is what is new since
+   you last looked), and the applied search's own actions. The "New today" list stays on the page. */
+.jf-saves-panel { min-width: 280px; max-width: 340px; }
+.jf-menu-item { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 8px; border: 0; border-radius: var(--r-sm);
+  background: transparent; color: var(--ink-2); font: inherit; font-size: 13px; text-align: left; cursor: pointer; white-space: nowrap; }
+.jf-menu-item:hover, .jf-menu-item:focus-visible { background: var(--surface-2); color: var(--ink); outline: none; }
+.jf-menu-item svg { flex: none; color: var(--muted); }
+.jf-menu-item[hidden] { display: none; }
+.strat-list { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.strat-list[hidden] { display: none; }
+.strat-item { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 4px 0 6px; border-radius: var(--r-sm);
+  color: var(--ink-2); font-size: 13px; cursor: pointer; }
+.strat-item:hover, .strat-item:focus-visible { background: var(--surface-2); color: var(--ink); outline: none; }
+.strat-item.is-active { color: var(--ink); font-weight: 600; }
+.strat-item-mark { flex: none; width: 12px; display: inline-flex; color: var(--ink); }
+.strat-item-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.strat-item-pin { flex: none; display: inline-flex; color: var(--muted); }
+.strat-item-del { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 26px; height: 26px; padding: 0;
+  border: 0; border-radius: var(--r-xs); background: transparent; color: var(--muted); cursor: pointer; opacity: 0; }
+.strat-item:hover .strat-item-del, .strat-item:focus-within .strat-item-del, .strat-item-del:focus-visible { opacity: 1; }
+.strat-item-del:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 8%, transparent); }
 .strat-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
-  border-radius: 999px; font-size: 11px; font-weight: 700; line-height: 1; background: var(--accent, #2f6fed); color: #fff; }
+  border-radius: 999px; font-size: 11px; font-weight: 650; line-height: 1; background: var(--ink-2); color: var(--surface); }
 .strat-badge[hidden] { display: none; }
-.strat-pill.is-active .strat-badge { background: var(--bg, #fff); color: var(--ink); }
-.strat-save-btn { height: 30px; }
-.strat-form { display: inline-flex; gap: 6px; align-items: center; }
+.strat-form { display: flex; gap: 6px; align-items: center; padding: 2px 0; }
 .strat-form[hidden] { display: none; }
-.strat-name { height: 30px; width: 220px; font-size: 13px; }
-.strat-actions { max-width: 1320px; margin: 0 auto 10px; display: flex; gap: 4px 10px; flex-wrap: wrap; align-items: center; font-size: 13px; }
+.strat-name { height: 30px; flex: 1; min-width: 0; width: auto; font-size: 13px; }
+.strat-actions { display: flex; flex-direction: column; gap: 1px; margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
 .strat-actions[hidden] { display: none; }
-.strat-active-name { font-weight: 600; color: var(--ink); margin-right: 4px; }
-.strat-links { flex-basis: 100%; display: flex; gap: 6px 14px; flex-wrap: wrap; align-items: center; font-size: 12.5px; color: var(--muted); padding-top: 2px; }
+.strat-links { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px 4px; font-size: 12px; color: var(--muted); white-space: normal; }
 .strat-links[hidden] { display: none; }
 .strat-links a { color: var(--ink-2); text-decoration: underline; text-underline-offset: 2px; }
 .strat-links a:hover { color: var(--ink); }
@@ -5286,8 +5386,10 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 /* A role already sent stays on Jobs with one quiet tag (Home leaves it out, 2026-12-03). */
 .fr-applied { display: inline-block; font-size: 11px; font-weight: 600; line-height: 16px; padding: 0 7px; margin-left: 4px; vertical-align: 1px;
   border: 1px solid var(--border-strong); border-radius: 999px; color: var(--muted); white-space: nowrap; }
-.fd-mine { display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin: -6px 0 16px; }
-.fd-mine-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--good); }
+/* "Tailored 2 days ago · Open" beside the job's buttons (2026-12-09). */
+.fd-mine { align-self: center; font-size: 12.5px; color: var(--muted); margin-left: 4px; white-space: nowrap; }
+.fd-mine .fd-mine-open { color: var(--ink-2); font-size: inherit; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
+.fd-mine .fd-mine-open:hover { color: var(--ink); }
 /* Resumes: a resume made in a session has a small chat glyph after its name. */
 .cv-chat-ic { display: inline-flex; vertical-align: -2px; margin-left: 7px; color: var(--faint); }
 .cv-chat-ic svg { width: 13px; height: 13px; }
@@ -6237,13 +6339,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .feed-note-preview .pv-side { color: var(--muted); }
 .feed-pager.pv-more { position: static; justify-content: center; border-top: 0; padding: 18px 4px 22px; background: none; }
 .feed-pager.pv-more .btn { min-width: 220px; }
-.strat-save-btn.is-pv-hidden { display: none !important; }
-.strat-lock { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 999px;
-  border: 1px solid var(--border); background: var(--surface); color: var(--muted); font-size: 12.5px; font-weight: 500;
-  cursor: pointer; }
-.strat-lock:hover { color: var(--ink); border-color: var(--border-strong); }
-.strat-lock[hidden] { display: none; }
-.strat-rail.is-preview .strat-empty { display: none; }
 
 /* Maud's chat after the trial's share of chat is spent (2026-12-08): "See plans" under her line. */
 .msg-bubble .chat-plans { display: table; margin-top: 10px; }

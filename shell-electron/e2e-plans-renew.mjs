@@ -8,7 +8,9 @@
  *   trial ended, no trial here (this email had one), subscription cancelled (paid_before), a
  *   running trial, a paid plan. In each: the header button, the profile menu's line and first item,
  *   the Jobs count line's link, the job's main button, the saved-searches lock line, a locked
- *   part's prompt and the dialog on open. The words of every cell are printed as a table.
+ *   part's prompt and the dialog on open. Since the Jobs tidy-up (2026-12-09, one upgrade prompt)
+ *   the count line has no plan link and there is no lock line once a trial or a plan is over: the
+ *   job's own button is the one prompt, and Save search opens the plan prompt when pressed. The words of every cell are printed as a table.
  *   Plans (trial ended), a full-window view like ChatGPT's and Claude's since 2026-12-09: title
  *   "Choose the plan that fits your needs", two equal 350px cards, each a name, "$29 / month", one "Get ..."
  *   button, features; no subtitle, terms, checkbox or field.
@@ -365,7 +367,7 @@ async function words(win, shot, theme, tag) {
     const lock = document.querySelector("#stratLocked");
     return { main: document.querySelector("#feedDetail .fd-actions .btn-primary")?.innerText.trim() || "",
              link: side ? side.innerText.trim() : "(none)", go: go ? go.innerText.trim() : "",
-             lock: lock && !lock.hidden ? (lock.querySelector(".strat-lock-text")?.textContent.trim() || "") : "(open)",
+             lock: lock && !lock.hidden ? (lock.querySelector(".strat-lock-text")?.textContent.trim() || "") : "(none)",
              text: document.querySelector("#view-jobs").innerText };
   });
   w.jobsMain = j.main; w.jobsLink = j.link; w.alertsLock = j.lock;
@@ -399,8 +401,15 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
         w.dialog === "Your subscription was cancelled / Renew to keep using SponsorJobs. / Renew", w.dialog);
       check("cancelled: header Renew, menu Subscription cancelled + Renew plan (circular arrow)",
         w.header === "Renew" && w.menuLine === "Subscription cancelled" && w.menuItem === "Renew plan" && w.menuIcon === "ic-renew", JSON.stringify(pub(w)));
-      check("cancelled: Jobs says Renew to apply and Renew plan; the locks say renew",
-        w.jobsMain === "Renew to apply" && w.jobsLink === "Renew plan" && /^Renew/.test(w.alertsLock) && /^Renew to chat with Maud \/ Renew$/.test(w.lockPrompt), JSON.stringify(pub(w)));
+      check("cancelled: Jobs says Renew to apply and nothing else asks (no Renew plan link, no alerts lock); the locks say renew",
+        w.jobsMain === "Renew to apply" && w.jobsLink === "(none)" && w.alertsLock === "(none)" && /^Renew to chat with Maud \/ Renew$/.test(w.lockPrompt), JSON.stringify(pub(w)));
+      // Save search, pressed, still leads to the plans: the alerts prompt, worded for renewing
+      await goto(win, "jobs");
+      await win.evaluate(() => document.querySelector("#jfSavesSummary").click()); await sleep(400);
+      const ap = await dialog(win);
+      check("cancelled: Save search opens the plan prompt: Renew to get daily job alerts / Renew",
+        ap.up && ap.h === "Renew to get daily job alerts" && ap.go === "Renew" && !(await win.evaluate(() => document.querySelector("#jfSavesDD").open)), JSON.stringify(ap));
+      await win.evaluate(() => document.querySelector("#planPromptLater")?.click()); await sleep(300);
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`3-cancelled-jobs-${t}`); }
       // plans: a lapsed student price: the button says "Confirm student email" and opens the form
       await goto(win, "dashboard");
@@ -422,6 +431,8 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
       check("trial ended: Upgrade to apply on the job, Upgrade in the header, Upgrade plan in the menu",
         w.jobsMain === "Upgrade to apply" && w.header === "Upgrade" && w.menuItem === "Upgrade plan" && w.menuLine === "Trial ended", JSON.stringify(pub(w)));
       check("trial ended: no Sign up anywhere", !/Sign up/i.test(Object.values(w).join(" ")), JSON.stringify(pub(w)));
+      check("trial ended: Upgrade to apply is the one prompt on Jobs (no See plans link, no alerts lock)",
+        w.jobsLink === "(none)" && w.alertsLock === "(none)", JSON.stringify(pub(w)));
       for (const t of ["light", "dark"]) { await theme(t); await sleep(300); await shot(`6-trial-ended-jobs-${t}`); }
       // ---- the plans panel: lean cards ----
       await goto(win, "dashboard");
@@ -580,7 +591,8 @@ for (const [mode, tag] of process.env.PR_ONLY_V2 === "1" ? [] : OLD_RUNS) {
         B.subscribes === 2 && after.get === "Get Student" && after.err && after.stepOff && after.std === "You get the student price.", JSON.stringify({ after, subs: B.subscribes }));
     }
     if (tag === "no_trial") {
-      check("no trial here: Upgrade to apply, Choose a plan, Upgrade", w.jobsMain === "Upgrade to apply" && /Choose a plan/.test(w.jobsLink) && w.header === "Upgrade", JSON.stringify(pub(w)));
+      check("no trial here: Upgrade to apply is the one prompt on Jobs (no Choose a plan link), Upgrade in the header",
+        w.jobsMain === "Upgrade to apply" && w.jobsLink === "(none)" && w.alertsLock === "(none)" && w.header === "Upgrade", JSON.stringify(pub(w)));
     }
     if (tag === "trial") {
       check("trial: the full board (Tailor), Upgrade in the header, Free trial in the menu", /Tailor/.test(w.jobsMain) && w.header === "Upgrade" && w.menuLine === "Free trial", JSON.stringify(pub(w)));

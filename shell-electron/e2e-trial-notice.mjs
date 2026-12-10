@@ -318,7 +318,8 @@ await withApp("ok", async ({ win, shot, theme, nav, reload }) => {
   await win.waitForFunction(() => /Renew plan|Showing/.test(document.querySelector("#jobsNote")?.innerText || ""), null, { timeout: 20000 }).catch(() => {});
   await sleep(600);
   const note = await win.evaluate(() => document.querySelector("#jobsNote")?.innerText || "");
-  check("paid_before: the Jobs count line says Renew plan, not trial ended", /Renew plan/.test(note) && !/ended/i.test(note), note);
+  // (2026-12-09, one upgrade prompt) the count line is just the count: the job's Renew to apply asks
+  check("paid_before: the Jobs count line is the count, no Renew plan link, nothing says the trial ended", /Showing/.test(note) && !/Renew plan/.test(note) && !/ended/i.test(note), note);
   await theme("dark"); await sleep(300); await shot("5b-paid-before-jobs-dark");
   await nav("dashboard");
 

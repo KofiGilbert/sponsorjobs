@@ -2791,11 +2791,22 @@
         : j.ad_stance === "restricted"
           ? `<span class="vbadge vb-no vb-restricted" title="This job ad requires US citizenship, permanent residency, or a security clearance, so it is closed to a visa holder.${quote}">Citizenship or clearance required</span>`
           : "";
+    // The list card's one tag: the ad's own stance first, else the employer's first visa; nothing
+    // when there is no record (the job card says so).
+    if (opts && opts.one) {
+      if (stated) return stated;
+      if (!v.length) return "";
+      const c = v[0].code;
+      return `<span class="vbadge vb-spon vb-${esc(c)}" title="${esc(visaTitle(v[0]))}">${esc(c === "STEM-OPT" ? I18N.t("jobs.stemOptEligible", "STEM OPT eligible") : badgeName(c))}</span>`;
+    }
     if (!v.length) {
       return stated || `<span class="vbadge vb-none" title="We have no public government record that this employer has sponsored a work visa, and the ad does not say. They still might, it's worth asking.">No sponsorship record</span>`;
     }
+    // The job card says what STEM OPT means for the reader ("STEM OPT eligible"); a list card keeps
+    // the short name.
+    const name = (code) => opts && opts.detail && code === "STEM-OPT" ? I18N.t("jobs.stemOptEligible", "STEM OPT eligible") : badgeName(code);
     const chips = v.map(x =>
-      `<span class="vbadge vb-spon vb-${esc(x.code)}" title="${esc(visaTitle(x))}">${esc(badgeName(x.code))}</span>`);
+      `<span class="vbadge vb-spon vb-${esc(x.code)}" title="${esc(visaTitle(x))}">${esc(name(x.code))}</span>`);
     if (compact && chips.length > 1) {
       const rest = v.slice(1).map(x => badgeName(x.code)).join(", ");
       return stated + chips[0] + `<span class="vbadge vb-more" title="${esc(rest)}">+${chips.length - 1}</span>`;
@@ -2869,15 +2880,11 @@
     return VIA_SOURCES[k] || FEED_VIA[k] || null;
   }
   function viaText(a) { return I18N.t("job.via", "via {source}").replace("{source}", a.name); }
-  function viaFact(j) {
-    const a = viaSource(j);
-    return a ? `<span class="fr-fact fr-via">${esc(viaText(a))}</span>` : "";
-  }
   function viaLink(j) {
     const a = viaSource(j);
     if (!a) return "";
-    if (FEED_PREVIEW) return `<div class="fd-via">${esc(viaText(a))}</div>`;   // no way to the posting in the preview
-    return `<div class="fd-via"><a href="${safeHref(j.url || a.url)}" target="_blank" rel="noopener">${esc(viaText(a))}</a></div>`;
+    if (FEED_PREVIEW) return `<span class="fd-via">${esc(viaText(a))}</span>`;   // no way to the posting in the preview
+    return `<span class="fd-via"><a href="${safeHref(j.url || a.url)}" target="_blank" rel="noopener">${esc(viaText(a))}</a></span>`;
   }
 
   // Category chips like the competitor's ("Data Engineering", "Healthcare"), derived from the
@@ -2929,6 +2936,9 @@
   function salaryLabel(j) { return (j.salary || "").trim() || "Salary TBD"; }
 
   // Work-mode label: On-site / Remote / Hybrid, title-cased for the meta row.
+  function workplaceLabel(j) {
+    return { remote: sjT("jobs.wpRemote", "Remote"), hybrid: sjT("jobs.wpHybrid", "Hybrid"), onsite: sjT("jobs.wpOnsite", "In-person") }[(j.remote || "").toLowerCase()] || "";
+  }
   function workMode(j) {
     const r = (j.remote || "").toLowerCase();
     return r === "remote" ? "Remote" : r === "hybrid" ? "Hybrid" : r === "onsite" ? "On-site" : "";
@@ -3028,9 +3038,8 @@
     if (JF_LEVEL === "entry") chips.push({ k: "level", label: "Entry-level" });
     if (JF_SPONSORED) chips.push({ k: "sponsored", label: "Ad offers sponsorship" });
     const narrowing = chips.length + VISA_SET.size + (JF_PAY ? 1 : 0) + (JF_LOC ? 1 : 0);
-    // The scope is a chip too, so the person always sees why the count is "N of M"; removing it
-    // shows all jobs. Clear all leaves it alone: it is a standing choice, not a passing filter.
-    if (JF_SCOPE === "sponsors") chips.unshift({ k: "scope", label: I18N.t("jobs.scopeSponsors", "Sponsors only") });
+    // (2026-12-09) The scope is no chip: the Sponsorship button names it ("Sponsors only"), so the
+    // chips row shows only while a passing filter narrows the board, and the bar stays one row.
     [...VISA_SET].forEach(v => chips.push({ k: "visa:" + v, label: VISA_LABELS[v] || v }));
     if (JF_PAY) chips.push({ k: "pay", label: "$" + Math.round(JF_PAY / 1000) + "k+ pay" });
     if (JF_LOC) chips.push({ k: "loc", label: `"${JF_LOC}"` });
@@ -3066,12 +3075,34 @@
     const pay = $("#jfPay"); if (pay) pay.value = String(JF_PAY);
     const sort = $("#jfSort"); if (sort) sort.value = JF_SORT;
     const loc = $("#jfLocation"); if (loc) loc.value = JF_LOC;
-    const entry = $("#jfEntry"); if (entry) entry.setAttribute("aria-pressed", JF_LEVEL === "entry" ? "true" : "false");
-    const spon = $("#jfSponsored"); if (spon) spon.setAttribute("aria-pressed", JF_SPONSORED ? "true" : "false");
-    const saved = $("#jfSaved"); if (saved) saved.setAttribute("aria-pressed", JF_SAVED ? "true" : "false");
+    const entry = $("#jfEntry"); if (entry) entry.checked = JF_LEVEL === "entry";
+    const spon = $("#jfSponsored"); if (spon) spon.checked = JF_SPONSORED;
+    paintSavedTabs();
     document.querySelectorAll("#jfVisaDD input[data-visa]").forEach(cb => { cb.checked = VISA_SET.has(cb.dataset.visa); });
     document.querySelectorAll("#jfVisaDD input[data-scope]").forEach(rb => { rb.checked = rb.dataset.scope === JF_SCOPE; });
     updateVisaSummary();
+    updateMoreSummary();
+  }
+
+  // The results header's All | Saved switch (2026-12-09): Saved is the bookmarked roles.
+  function paintSavedTabs() {
+    const all = $("#jfAll"), saved = $("#jfSaved");
+    if (all) all.setAttribute("aria-selected", JF_SAVED ? "false" : "true");
+    if (saved) saved.setAttribute("aria-selected", JF_SAVED ? "true" : "false");
+  }
+
+  // "Filters 2": how many of the filters inside the Filters menu are on (work type, pay,
+  // Entry-level, Ad offers sponsorship). No number while none is.
+  function moreFiltersOn() {
+    return (JF_REMOTE ? 1 : 0) + (JF_PAY ? 1 : 0) + (JF_LEVEL === "entry" ? 1 : 0) + (JF_SPONSORED ? 1 : 0);
+  }
+  function updateMoreSummary() {
+    const c = $("#jfMoreCount");
+    if (!c) return;
+    const n = moreFiltersOn();
+    c.hidden = !n;
+    c.textContent = n ? String(n) : "";
+    $("#jfMoreSummary")?.classList.toggle("is-on", !!n);
   }
 
   // The sponsorship dropdown label reflects how many options are selected.
@@ -3193,25 +3224,22 @@
   // The account as the preview sees it: the board's own answer, else the account status.
   function previewAcct() { return FEED_PREVIEW || SJ_ACCT || { access: "preview", trial: { state: "none" } }; }
   function trialGoFrom(go) { if (window.__trialGo) window.__trialGo(go); }
-  // In the preview the saved-searches row shows one locked pill instead of "Save this search".
+  // The preview (2026-12-09, one upgrade prompt): the job's main button is the only thing that
+  // asks for a plan. Save search keeps its place and, pressed, opens the plan prompt for alerts
+  // (the sign-up before any trial) instead of its menu: a locked part leads to the plans when used
+  // and does not advertise itself.
   function paintPreviewChrome() {
     const pv = !!FEED_PREVIEW;
-    const save = $("#stratSaveBtn"), lock = $("#stratLocked"), form = $("#stratForm");
-    if (lock) lock.hidden = !pv;
-    const lockText = lock && lock.querySelector(".strat-lock-text");
-    if (lockText && pv && window.SJTrial) {
-      const sg = SJTrial.signupGate(previewAcct(), "alerts", T);
-      lockText.textContent = sg ? sg.line
-        : SJTrial.cancelled(previewAcct()) ? T("preview.alertsRenew", "Renew to get daily alerts for new sponsor jobs")
-        : T("preview.alertsLocked", "Daily alerts for new sponsor jobs come with a plan");
-    }
-    if (save) save.classList.toggle("is-pv-hidden", pv);
-    if (form && pv) form.hidden = true;
+    const dd = $("#jfSavesDD");
+    if (dd && pv) dd.open = false;
     $("#feed")?.classList.toggle("is-preview", pv);
-    $("#stratRail")?.classList.toggle("is-preview", pv);   // no "save them" invitation beside the lock
   }
-  $("#stratLocked")?.addEventListener("click", () => { if (window.__planPrompt) window.__planPrompt("alerts"); });
-  document.addEventListener("i18n:changed", () => paintPreviewChrome());
+  $("#jfSavesSummary")?.addEventListener("click", (e) => {
+    if (!FEED_PREVIEW) return;
+    e.preventDefault();
+    if (window.__planPrompt) window.__planPrompt("alerts");
+  });
+  document.addEventListener("i18n:changed", () => { paintPreviewChrome(); updateMoreSummary(); paintStratRail(); });
   function jfNarrowed() {
     return !!(JF_SEARCH || JF_LOC || JF_REMOTE || JF_LEVEL || JF_DATE || JF_PAY || JF_SPONSORED || VISA_SET.size);
   }
@@ -3295,33 +3323,32 @@
       list.querySelector("[data-clear]")?.addEventListener("click", () => clearFilter("all"));
       return;
     }
+    // (2026-12-09, after Simplify's list) Each card: the logo, then the company (small grey), the
+    // title, one grey line "place · workplace", one grey line "pay · posted"; the one
+    // sponsorship tag ends the place line, so the posted time is never cut. "New" shows only on a job posted in the last day; a resume made
+    // for the job, Applied or Never apply sits quietly on the company line. Category, type, Entry-
+    // level and the source stay on the job card on the right.
     list.innerHTML = jobs.map(j => {
       const f = freshness(j);
-      const isNew = j.is_new ? `<span class="badge-new">new</span>` : "";
-      const wm = workMode(j);
-      const tags = roleTags(j);
-      const visas = visaBadges(j);
+      const posted = postedWords(j);
+      const place = [usLocation(j.location), workplaceLabel(j)].filter(Boolean).join(" · ");
+      const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
+      const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
+      const mark = j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
+        : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
+        : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
+        : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
       return `<button class="feed-row${j.source_id === SELECTED_SID ? " is-active" : ""}${j.saved ? " is-saved" : ""}${j.excluded ? " is-excluded" : ""}" data-sid="${esc(j.source_id)}" type="button">
         ${j.saved ? `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>` : ""}
         ${companyAvatar(j)}
         <div class="fr-main">
           <div class="fr-top">
             <div class="fr-co-name">${esc(coName(j))}</div>
-            ${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}
+            ${mark}
           </div>
-          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span> ${isNew}${j.my_applied ? ` <span class="fr-applied">${esc(sjT("jobs.appliedTag", "Applied"))}</span>` : j.my_session && j.my_session.keywords != null ? ` <span class="fr-mine">${esc(sjT("jobs.mineChip", "Your resume \u00b7 {n}%").replace("{n}", j.my_session.keywords))}</span>` : ""}</div>
-          <div class="fr-loc">${esc(usLocation(j.location))}</div>
-          <div class="fr-tags">${tags}</div>
-          <div class="fr-meta">
-            <span class="fr-fact">${esc(salaryLabel(j))}</span>
-            <span class="fr-fact">${esc(wm || "On-site")}</span>
-            <span class="fr-fact">${esc(employmentType(j))}</span>
-            ${j.entry_level ? `<span class="fr-fact fr-fact-entry">Entry-level</span>` : ""}
-            ${viaFact(j)}
-            ${j.excluded ? `<span class="fr-fact fr-fact-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
-              : j.priority ? `<span class="fr-fact">${esc(I18N.t("aa.priority", "Priority"))}</span>` : ""}
-          </div>
-          <div class="fr-visas">${visas}</div>
+          <div class="fr-role"><span class="slide-t">${esc(j.title)}</span></div>
+          <div class="fr-facts fr-place"><span class="fr-facts-t fr-loc-t">${esc(place)}</span>${visaBadges(j, { one: true })}</div>
+          <div class="fr-facts"><span class="fr-facts-t">${facts}</span></div>
         </div>
       </button>`;
     }).join("") + pagerHtml();
@@ -3366,16 +3393,45 @@
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
   }
-  // One line under the buttons: when you tailored for it, its keyword match, and whether it went.
+  // When something happened, in the person's language: "2 hours ago", "yesterday", "2 days ago",
+  // then the date ("Dec 1"). `ms` is epoch ms; a date-only posting passes its local midnight and
+  // `dateOnly` so it reads "today" rather than a count of hours.
+  function agoWords(ms, dateOnly) {
+    const lang = (window.I18N && I18N.getLang && I18N.getLang()) || "en";
+    let rtf = null;
+    try { rtf = new Intl.RelativeTimeFormat(lang, { numeric: "auto" }); } catch { rtf = null; }
+    const then = new Date(ms), now = new Date();
+    const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate())
+      - new Date(then.getFullYear(), then.getMonth(), then.getDate())) / 86400000);
+    const s = Math.max(0, (now - then) / 1000);
+    if (rtf && days <= 0 && !dateOnly && s < 86400) {
+      return s < 3600 ? rtf.format(-Math.max(1, Math.round(s / 60)), "minute") : rtf.format(-Math.round(s / 3600), "hour");
+    }
+    if (rtf && days < 7) return rtf.format(-Math.max(0, days), "day");
+    try { return then.toLocaleDateString(lang, { month: "short", day: "numeric" }); }
+    catch { return then.toDateString().slice(4, 10); }
+  }
+  // "Posted today" for the card's grey meta line, from the posting's own time when it has one.
+  function postedWords(j) {
+    const pt = tsUTC(j.posted_at || "");
+    if (pt != null) return agoWords(pt);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(j.posted_at || "")) {
+      const [y, m, d] = j.posted_at.split("-").map(Number);
+      return agoWords(new Date(y, m - 1, d).getTime(), true);
+    }
+    const seen = tsUTC(j.first_seen);
+    return seen != null ? agoWords(seen) : "";
+  }
+  // Beside the buttons (2026-12-09): "Tailored 2 days ago", and "Open" when the main button does
+  // not already open that resume (the preview's "Renew to apply"). No keyword % here.
   function fdMineLine(j) {
     const x = j.my_session;
-    if (!x) return "";
-    const parts = [sjT("jobs.mineLine", "You tailored a resume for this role {t}").replace("{t}", sessAgo(x.updated_at))];
-    if (x.keywords != null) parts.push(sjT("jobs.mineMatch", "{n}% keyword match").replace("{n}", x.keywords));
-    parts.push(x.applied_at ? sjT("jobs.sentOn", "sent {d}").replace("{d}", sessDay(x.applied_at))
-      : x.closed_at ? sjT("jobs.closedOn", "posting closed {d}").replace("{d}", sessDay(x.closed_at))
-      : sjT("jobs.notSent", "not sent yet"));
-    return `<div class="fd-mine"><span class="fd-mine-dot" aria-hidden="true"></span>${esc(parts.join(" \u00b7 "))}</div>`;
+    if (!x || !x.updated_at) return "";
+    const parts = [esc(sjT("jobs.tailoredAgo", "Tailored {t}").replace("{t}", agoWords(Number(x.updated_at) * 1000)))];
+    if (x.applied_at) parts.push(esc(sjT("jobs.sentOn", "sent {d}").replace("{d}", sessDay(x.applied_at))));
+    else if (x.closed_at) parts.push(esc(sjT("jobs.closedOn", "posting closed {d}").replace("{d}", sessDay(x.closed_at))));
+    if (FEED_PREVIEW) parts.push(`<button class="link-btn fd-mine-open" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openShort", "Open"))}</button>`);
+    return `<span class="fd-mine">${parts.join(" \u00b7 ")}</span>`;
   }
 
   function selectJob(sid) {
@@ -3387,9 +3443,29 @@
     if (!det || !j) return;
     wireDetailStick(det);
     det.scrollTop = 0;
-    const f = freshness(j);
     const wm = workMode(j);
-    const tags = roleTags(j, 4);   // the detail shows four like the list card does, the rest as +N (Kofi 2026-11-09)
+    // (2026-12-09, after Simplify's job header) Top to bottom: the logo with two lines beside it
+    // (the company, then one grey fact about it: its industry from the public filings, else the
+    // city), the title, one grey meta line (category · Entry-level · posted), then one row of grey
+    // pills (type, place, pay, workplace) with the sponsorship badges as the only colour.
+    const cats = (Array.isArray(j.tags) && j.tags.filter(Boolean).length ? j.tags.filter(Boolean)
+      : ROLE_CATS.filter(([re]) => re.test(j.title || "")).map(([, l]) => l)).slice(0, 1);
+    const posted = postedWords(j);
+    const metaLine = [cats[0] || "", j.entry_level ? sjT("jobs.entry", "Entry-level") : "",
+      posted ? sjT("jobs.postedAgo", "Posted {t}").replace("{t}", posted) : ""].filter(Boolean).map(esc).join(" · ");
+    const city = String(usLocation(j.location) || "").split(",")[0].trim();
+    const coSub = ((j.sponsor || {}).industry) || city;
+    const place = workplaceLabel(j);
+    const PIN = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 14.2s4.5-4.1 4.5-7.6a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.6 4.5 7.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="6.6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>`;
+    const BLDG = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 14V2.8h8V14M2.5 14h11M6.3 5h1M8.7 5h1M6.3 7.6h1M8.7 7.6h1M6.3 10.2h1M8.7 10.2h1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const HOME = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6M4 6.3V13.5h8V6.3M6.6 13.5V9.6h2.8v3.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const pay = (j.salary || "").trim();
+    const pills = [
+      `<span class="fd-pill">${esc(employmentType(j))}</span>`,
+      usLocation(j.location) ? `<span class="fd-pill">${PIN}<span class="fd-pill-t">${esc(usLocation(j.location))}</span></span>` : "",
+      `<span class="fd-pill fd-pill-pay">${esc(pay || sjT("jobs.noSalary", "No salary listed"))}</span>`,
+      place ? `<span class="fd-pill">${(j.remote || "").toLowerCase() === "remote" ? HOME : BLDG}${esc(place)}</span>` : "",
+    ].filter(Boolean);
     det.innerHTML = `
       <div class="fd-stick" id="fdStick"><div class="fd-stick-in">
         ${companyAvatar(j)}
@@ -3403,33 +3479,27 @@
         <div class="fd-headrow">
           ${companyAvatar(j)}
           <div class="fd-headmain">
-            <div class="fd-title">${esc(j.title)}</div>
-            <div class="fd-co">${esc(coName(j))} <span>·</span> ${esc(usLocation(j.location))}</div>
-            ${viaLink(j)}
+            <div class="fd-coname" title="${esc(coName(j))}">${esc(coName(j))}</div>
+            ${coSub ? `<div class="fd-cosub" id="fdCoSub" title="${esc(coSub)}">${esc(coSub)}</div>` : `<div class="fd-cosub" id="fdCoSub" hidden></div>`}
           </div>
         </div>
-        ${tags ? `<div class="fr-tags fd-tags">${tags}</div>` : ""}
-        <div class="fd-facts">
-          <span class="fr-fact">${esc(salaryLabel(j))}</span>
-          ${wm ? `<span class="fr-fact">${esc(wm)}</span>` : ""}
-          <span class="fr-fact">${esc(employmentType(j))}</span>
-          ${j.entry_level ? `<span class="fr-fact fr-fact-entry">Entry-level</span>` : ""}
-        </div>
-        <div class="fd-payins" id="fdPayInsight" hidden></div>
-        ${j.ad_stance === "offered" ? `<div class="fd-adnote">The ad says: \u201c${esc(j.ad_sentence || "visa sponsorship is available")}\u201d For a US new hire that usually means H-1B; the ad does not name the visa. The badges below are the employer's government record.</div>` : ""}
-        ${j.ad_stance === "not_offered" ? `<div class="fd-adnote fd-adnote-no">The ad says: \u201c${esc(j.ad_sentence || "no visa sponsorship")}\u201d This role is not open to someone who needs a visa.</div>` : ""}
-        ${j.ad_stance === "restricted" ? `<div class="fd-adnote fd-adnote-no">The ad says: \u201c${esc(j.ad_sentence || "US citizenship or a security clearance is required")}\u201d This role requires US citizenship, permanent residency, or a security clearance, so it is closed to a visa holder whatever the employer's record says.</div>` : ""}
-        <div class="fd-meta">${f.label ? `<span class="fr-fresh ${f.cls}">${f.cls ? "● " : ""}${esc(f.label)}</span>` : ""}${visaBadges(j)}</div>
-        ${(j.nationality_visas || []).length ? `<div class="fd-natvisa">${natVisaBadges(j)}</div>` : ""}
+        <h2 class="fd-title">${esc(j.title)}</h2>
+        ${metaLine || viaSource(j) ? `<div class="fd-metaline">${metaLine}${viaSource(j) ? `${metaLine ? " · " : ""}${viaLink(j)}` : ""}</div>` : ""}
+        <div class="fd-pills">${pills.join("")}${visaBadges(j, { detail: true })}</div>
       </div>
-      <div class="fd-match" id="fdMatch"></div>
       <div class="fd-actions">
         ${fdMainBtn(j)}
         ${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting ↗</a>`}
         <button class="btn btn-ghost fd-save ${j.saved ? "is-saved" : ""}" data-fd-save="${esc(j.source_id)}" type="button" aria-pressed="${j.saved ? "true" : "false"}">${saveLabel(!!j.saved)}</button>
         <button class="btn btn-ghost" data-fd-dismiss="${esc(j.source_id)}" type="button">Dismiss</button>
+        ${fdMineLine(j)}
       </div>
-      ${fdMineLine(j)}
+      <div class="fd-payins" id="fdPayInsight" hidden></div>
+      ${j.ad_stance === "offered" ? `<div class="fd-adnote">The ad says: “${esc(j.ad_sentence || "visa sponsorship is available")}” For a US new hire that usually means H-1B; the ad does not name the visa. The badges above are the employer's government record.</div>` : ""}
+      ${j.ad_stance === "not_offered" ? `<div class="fd-adnote fd-adnote-no">The ad says: “${esc(j.ad_sentence || "no visa sponsorship")}” This role is not open to someone who needs a visa.</div>` : ""}
+      ${j.ad_stance === "restricted" ? `<div class="fd-adnote fd-adnote-no">The ad says: “${esc(j.ad_sentence || "US citizenship or a security clearance is required")}” This role requires US citizenship, permanent residency, or a security clearance, so it is closed to a visa holder whatever the employer's record says.</div>` : ""}
+      ${(j.nationality_visas || []).length ? `<div class="fd-natvisa">${natVisaBadges(j)}</div>` : ""}
+      <div class="fd-match" id="fdMatch"></div>
       <div class="fd-jd" id="fdJd"><span class="muted">Loading the full description…</span></div>
       <div class="fd-company" id="fdCompany"></div>`;
     det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
@@ -3466,7 +3536,15 @@
     // keep the matching card's bookmark in sync without a full reload (source_ids contain ':',
     // which breaks a CSS attribute selector, so match by iterating).
     const card = [...document.querySelectorAll("#feedList .feed-row")].find(r => r.dataset.sid === j.source_id);
-    card?.classList.toggle("is-saved", now);
+    // the card's corner bookmark follows at once (it used to wait for the next reload)
+    const markCard = (on) => {
+      if (!card) return;
+      card.classList.toggle("is-saved", on);
+      const m = card.querySelector(".fr-saved");
+      if (on && !m) card.insertAdjacentHTML("afterbegin", `<span class="fr-saved" title="Saved" aria-label="Saved">${bmIcon(true)}</span>`);
+      if (!on && m) m.remove();
+    };
+    markCard(now);
     try {
       await api("/api/jobs/save", { source_id: j.source_id, saved: now,
         job: now ? { source_id: j.source_id, source: j.source, company: j.company, title: j.title,
@@ -3479,7 +3557,7 @@
       btn.classList.toggle("is-saved", back);
       btn.innerHTML = saveLabel(back);
       if (j) j.saved = back;
-      card?.classList.toggle("is-saved", back);
+      markCard(back);
       showMsg("Couldn't save that just now, try again.");
     }
   }
@@ -3522,10 +3600,13 @@
         : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."))}</div>`);
     }
     renderCompany(data.job);
+    const ind = (((data.job || {}).sponsor) || {}).industry;
+    const sub = $("#fdCoSub");
+    if (ind && sub) { sub.textContent = ind; sub.title = ind; sub.hidden = false; }
     // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
     // figure from the posting body, so reflect it in the header instead of leaving "Salary TBD".
     const sal = ((data.job || {}).salary || "").trim();
-    if (sal) { const f = $("#feedDetail .fd-facts .fr-fact"); if (f) f.textContent = sal; }
+    if (sal) { const f = $("#feedDetail .fd-pills .fd-pill-pay"); if (f) f.textContent = sal; }
     renderPayInsight(data.pay_insight);
   }
 
@@ -3741,28 +3822,40 @@
     if (!m.total) { el.innerHTML = `<div class="fd-match-none">No specific skills called out in this posting, tailoring will still align your resume to it.</div>`; return; }
     const pct = Math.round((m.ratio || 0) * 100);
     // (2026-11-24) An ad naming fewer than 5 skills is not scored anywhere: no fit word either.
-    const v = m.verdict === "thin" ? [I18N.t("aa.matchThin", "Ad too short to score"), "mid"] : VERDICT[m.verdict];
+    // (2026-12-09) The fit is a word in plain text beside the count, never a pill; "Ad too short to
+    // score" is quiet grey.
+    const thin = m.verdict === "thin";
+    const v = thin ? [I18N.t("aa.matchThin", "Ad too short to score"), "quiet"] : VERDICT[m.verdict];
     const label = v ? v[0] : `${pct}% match`;
     const cls = v ? v[1] : (pct >= 60 ? "good" : pct >= 35 ? "mid" : "low");
     const reqMiss = (m.required_missing || []).slice(0, 8);
     const optMiss = (m.optional_missing || []).slice(0, 8);
     const gaps = reqMiss.concat(optMiss).slice(0, 8);   // upskill plans the must-haves first
+    // One compact block: "3 of 6 skills on your resume", then the skills themselves, the ones on
+    // the resume ticked, the missing ones plain (a must-have in ink), then the gaps link.
+    const have = (m.present || []).slice(0, 6);
+    const reqSet = new Set(reqMiss.map(x => String(x).toLowerCase()));
+    const tick = `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 6.3l2.2 2.2 4.8-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+    const haveTip = I18N.t("jobs.skillHave", "On your resume"), missTip = I18N.t("jobs.skillMissing", "Not on your resume"), mustTip = I18N.t("jobs.skillMust", "Must-have, not on your resume");
+    const chips = have.map(g => `<span class="fd-skill is-have" title="${esc(haveTip)}">${tick}${esc(g)}</span>`)
+      .concat(gaps.map(g => `<span class="fd-skill is-miss${reqSet.has(String(g).toLowerCase()) ? " is-must" : ""}" title="${esc(reqSet.has(String(g).toLowerCase()) ? mustTip : missTip)}">${esc(g)}</span>`));
     // Eligibility: for an int'l student, "this employer has no sponsorship record" is a real fit
     // signal worth flagging honestly (don't burn an application on a likely dead-end). When there
     // IS a record the green badges above already say so, so we only add the downside note.
     const j = job || LAST_JOBS.find(x => x.source_id === SELECTED_SID) || {};
     const hasSponsor = ((j.visa || j.visa_badges || []).length > 0) || !!j.sponsor;
     el.innerHTML = `
-      <div class="fd-match-top">
-        <span class="fd-match-score ${cls}">${esc(label)}</span>
-        <span class="fd-match-sub">covers ${m.covered} of ${m.total} skills${m.required_total ? ` &middot; ${m.required_covered}/${m.required_total} must-haves` : ""}</span>
+      <div class="fd-skills">
+        <div class="fd-skills-top">
+          <span class="fd-skills-n">${esc(I18N.t("jobs.skillsOn", "{n} of {total} skills on your resume").replace("{n}", m.covered).replace("{total}", m.total))}</span>
+          <span class="fd-skills-verdict is-${cls}">${esc(label)}</span>
+        </div>
+        ${chips.length ? `<div class="fd-skill-list">${chips.join("")}</div>` : ""}
+        ${gaps.length ? `<button class="fd-upskill-btn" data-upskill type="button">${esc(empT("emp.planCta", "How do I close these gaps? →"))}</button>
+          <div class="fd-upskill" id="fdUpskill"></div>` : ""}
       </div>
       ${m.seniority ? `<div class="fd-fit-note fit-${esc(m.seniority.level)}">${esc(m.seniority.note)}</div>` : ""}
-      ${!hasSponsor ? `<div class="fd-fit-note fit-warn">No public sponsorship record for this employer, worth confirming before you apply.</div>` : ""}
-      ${reqMiss.length ? `<div class="fd-gaps"><span class="fd-gaps-lbl">Missing must-haves:</span> ${reqMiss.map(g => `<span class="fd-gap fd-gap-req">${esc(g)}</span>`).join("")}</div>` : ""}
-      ${optMiss.length ? `<div class="fd-gaps"><span class="fd-gaps-lbl">Nice-to-haves to weave in:</span> ${optMiss.map(g => `<span class="fd-gap">${esc(g)}</span>`).join("")}</div>` : ""}
-      ${gaps.length ? `<button class="fd-upskill-btn" data-upskill type="button">${esc(empT("emp.planCta", "How do I close these gaps? →"))}</button>
-        <div class="fd-upskill" id="fdUpskill"></div>` : ""}`;
+      ${!hasSponsor ? `<div class="fd-fit-note fit-warn">No public sponsorship record for this employer, worth confirming before you apply.</div>` : ""}`;
     el.querySelector("[data-upskill]")?.addEventListener("click", e => loadUpskill(gaps, e.currentTarget, reqMiss));
   }
 
@@ -3918,20 +4011,20 @@
     // reads as a skills list from the first launch; with a profile the underlines turn
     // green / red. Nobody is forced to upload a resume to get a readable description.
     const neutral = (present.length || missing.length) ? [] : (terms || []);
-    const legend = (present.length || missing.length)
-      ? `<div class="jd-legend"><span class="jd-key"><span class="jd-swatch have"></span>On your resume</span>`
-        + `<span class="jd-key"><span class="jd-swatch gap"></span>Asked for, not on your resume</span></div>`
-      : neutral.length
-        ? `<div class="jd-legend"><span class="jd-key"><span class="jd-swatch key"></span>Skills this ad asks for</span>`
-          + `<span class="jd-legend-hint">Add your resume or complete your profile and these turn green (you have it) or red (you don't).</span></div>`
-        : "";
-    el.innerHTML = legend + jdSections(jd).map(s => {
+    const html = jdSections(jd).map(s => {
       const body = jdBody(s.body, present, missing, neutral);
       return `<section class="jd-sec">
         ${s.head ? `<h4 class="jd-sec-h">${markTerms(esc(s.head), present, missing, neutral)}</h4>` : ""}
         ${body ? `<div class="jd-sec-b">${body}</div>` : ""}
       </section>`;
     }).join("");
+    // (2026-12-09) The legend names only the marks the description actually carries, on one quiet
+    // line; no marks, no legend.
+    const keys = [];
+    if (html.includes(`class="jd-have"`)) keys.push(`<span class="jd-key"><span class="jd-swatch have"></span>${esc(I18N.t("jobs.skillHave", "On your resume"))}</span>`);
+    if (html.includes(`class="jd-gap"`)) keys.push(`<span class="jd-key"><span class="jd-swatch gap"></span>${esc(I18N.t("jobs.legendGap", "Asked for, not on your resume"))}</span>`);
+    if (html.includes(`class="jd-key"`)) keys.push(`<span class="jd-key" title="${esc(I18N.t("jobs.legendKeyTip", "Add your resume and these turn green (you have it) or red (you don't)."))}"><span class="jd-swatch key"></span>${esc(I18N.t("jobs.legendKey", "Skills this ad asks for"))}</span>`);
+    el.innerHTML = (keys.length ? `<div class="jd-legend">${keys.join("")}</div>` : "") + html;
   }
 
   // Whole calendar days since a YYYY-MM-DD date, in the viewer's local zone (0 = today, 1 = yesterday).
@@ -4182,14 +4275,16 @@
     // The list pane says it once (downloading, or the failure with Retry): keep the note quiet.
     if (FEED_DL || FEED_FAIL) { el.textContent = ""; return; }
     if (FEED_PREVIEW && window.SJTrial) {
-      // "Showing 10 of 254,813 jobs that sponsor visas", and at the right "Your free trial has
-      // ended. See plans" or "Sign up for your free trial".
+      // "Showing 10 of 254,813 jobs that sponsor visas", and before any trial "Sign up for your
+      // free trial" beside it. After a trial or a plan (2026-12-09, one upgrade prompt) nothing
+      // more: the job's own "Renew to apply" or "Upgrade to apply" is the one prompt.
       const st = previewAcct();
       const side = SJTrial.sideLink(st, T);
       el.classList.add("feed-note-preview");
       el.title = "";
       el.innerHTML = `<span class="pv-count">${esc(SJTrial.countLine(LAST_JOBS.length, FEED_ALLTOTAL, T))}</span>`
-        + `<span class="pv-side">${side.text ? esc(side.text) + " " : ""}<button class="link-btn pv-go" type="button" data-pv-go="${esc(side.go)}">${esc(side.link)}</button></span>`;
+        + (side.go === "plans" ? ""
+          : `<span class="pv-side">${side.text ? esc(side.text) + " " : ""}<button class="link-btn pv-go" type="button" data-pv-go="${esc(side.go)}">${esc(side.link)}</button></span>`);
       el.querySelector("[data-pv-go]")?.addEventListener("click", (e) => trialGoFrom(e.currentTarget.dataset.pvGo));
       return;
     }
@@ -4395,9 +4490,9 @@
   };
   $("#jfSearch")?.addEventListener("input", (e) => { JF_SEARCH = e.target.value.trim(); applyFiltersDebounced(); });
   $("#jfLocation")?.addEventListener("input", (e) => { JF_LOC = e.target.value.trim(); applyFiltersDebounced(); });
-  $("#jfRemote")?.addEventListener("change", (e) => { JF_REMOTE = e.target.value; applyFilters(); });
+  $("#jfRemote")?.addEventListener("change", (e) => { JF_REMOTE = e.target.value; updateMoreSummary(); applyFilters(); });
   $("#jfDate")?.addEventListener("change", (e) => { JF_DATE = Number(e.target.value) || 0; applyFilters(); });
-  $("#jfPay")?.addEventListener("change", (e) => { JF_PAY = Number(e.target.value) || 0; applyFilters(); });
+  $("#jfPay")?.addEventListener("change", (e) => { JF_PAY = Number(e.target.value) || 0; updateMoreSummary(); applyFilters(); });
   $("#jfSort")?.addEventListener("change", (e) => { JF_SORT = e.target.value; applyFilters(); });
   // Sponsorship is MULTI-select: each checkbox toggles a code in VISA_SET (OR within the facet).
   document.querySelectorAll("#jfVisaDD input[data-visa]").forEach(cb =>
@@ -4405,37 +4500,45 @@
       if (cb.checked) VISA_SET.add(cb.dataset.visa); else VISA_SET.delete(cb.dataset.visa);
       updateVisaSummary(); applyFilters();
     }));
-  // Close the sponsorship dropdown when clicking outside it.
+  // The bar's menus (Sponsorship, Filters, Save search): one open at a time, closed by a click
+  // outside or Escape.
+  const JF_MENUS = ["#jfVisaDD", "#jfMoreDD", "#jfSavesDD"];
   document.addEventListener("click", (e) => {
-    const dd = $("#jfVisaDD");
-    if (dd && dd.open && !dd.contains(e.target)) dd.open = false;
+    JF_MENUS.forEach(sel => { const dd = $(sel); if (dd && dd.open && !dd.contains(e.target)) dd.open = false; });
   });
-  // Keep its panel on screen: it opens under the button's left edge, and when that would run past
-  // the right edge of the content area (the button is last in the bar at 1440 wide) it lines up
-  // with the button's right edge instead.
-  $("#jfVisaDD")?.addEventListener("toggle", (e) => {
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    JF_MENUS.forEach(sel => { const dd = $(sel); if (dd && dd.open) { dd.open = false; dd.querySelector("summary")?.focus(); } });
+  });
+  // Keep a menu's panel on screen: it opens under the button's left edge, and when that would run
+  // past the right edge of the content area it lines up with the button's right edge instead.
+  JF_MENUS.forEach(sel => $(sel)?.addEventListener("toggle", (e) => {
     const dd = e.currentTarget, panel = dd.querySelector(".jf-dd-panel");
     if (!dd.open || !panel) return;
+    JF_MENUS.forEach(o => { const x = $(o); if (x && x !== dd && x.open) x.open = false; });
     panel.classList.remove("is-right");
     const area = dd.closest(".main") || document.documentElement;
     const edge = Math.min(window.innerWidth, area.getBoundingClientRect().right) - 8;
     if (panel.getBoundingClientRect().right > edge) panel.classList.add("is-right");
-  });
-  $("#jfEntry")?.addEventListener("click", (e) => {
-    JF_LEVEL = JF_LEVEL === "entry" ? "" : "entry";
-    e.currentTarget.setAttribute("aria-pressed", JF_LEVEL === "entry" ? "true" : "false");
+  }));
+  $("#jfEntry")?.addEventListener("change", (e) => {
+    JF_LEVEL = e.currentTarget.checked ? "entry" : "";
+    updateMoreSummary();
     applyFilters();
   });
-  $("#jfSponsored")?.addEventListener("click", (e) => {
-    JF_SPONSORED = !JF_SPONSORED;
-    e.currentTarget.setAttribute("aria-pressed", JF_SPONSORED ? "true" : "false");
+  $("#jfSponsored")?.addEventListener("change", (e) => {
+    JF_SPONSORED = !!e.currentTarget.checked;
+    updateMoreSummary();
     applyFilters();
   });
-  $("#jfSaved")?.addEventListener("click", (e) => {
-    JF_SAVED = !JF_SAVED;
-    e.currentTarget.setAttribute("aria-pressed", JF_SAVED ? "true" : "false");
+  const setSavedTab = (on) => {
+    if (JF_SAVED === on) return;
+    JF_SAVED = on;
+    paintSavedTabs();
     applyFilters();
-  });
+  };
+  $("#jfAll")?.addEventListener("click", () => setSavedTab(false));
+  $("#jfSaved")?.addEventListener("click", () => setSavedTab(true));
 
   /* ---------------------------------------------------------------- CV preview render */
   // An editable text slot on the page: click, type, and it saves on blur (see the focusout
@@ -18734,34 +18837,62 @@
   }
   function stratById(id) { return STRATS.find(s => s.id === id) || null; }
 
+  // (2026-12-09) The saved searches live in the bar's "Save search" menu: "Save this search", then
+  // one row per saved search (a click applies it, the bin on hover deletes it, the count is what
+  // is new since you last looked), then, for the one on the board, its own few actions. The button
+  // carries the applied search's name, so the board says which search it is.
+  const STRAT_BIN = `<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M3.5 4.5h9M6.5 4.5V3h3v1.5M5 4.5l.6 8.5h4.8l.6-8.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const STRAT_PIN = `<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M5.5 2.5h5M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
   function paintStratRail() {
     const list = $("#stratList");
     if (!list) return;
-    if (!STRATS.length) {
-      list.innerHTML = `<span class="strat-empty">${esc(ST("strat.none", "No saved searches yet. Set your filters, then save them to get a daily count of new sponsor jobs."))}</span>`;
-    } else {
-      list.innerHTML = STRATS.map(s => {
-        const n = Number(s.new_count) || 0;
-        return `<button class="strat-pill${s.id === STRAT_ACTIVE ? " is-active" : ""}" data-strat="${s.id}" type="button" title="${esc(s.name)}">
-          ${s.is_default ? `<span class="strat-pill-star" title="${esc(ST("strat.isDefault", "Default"))}" aria-label="${esc(ST("strat.isDefault", "Default"))}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2.5h5M6.5 2.5v4L4.5 9h7l-2-2.5v-4M8 9v4.5" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></span>` : ""}
-          <span class="strat-pill-name">${esc(s.name)}</span>
+    list.innerHTML = STRATS.map(s => {
+      const n = Number(s.new_count) || 0;
+      const on = s.id === STRAT_ACTIVE;
+      return `<div class="strat-item${on ? " is-active" : ""}" data-strat="${s.id}" role="button" tabindex="0" title="${esc(s.name)}" aria-current="${on ? "true" : "false"}">
+          <span class="strat-item-mark" aria-hidden="true">${on ? `<svg viewBox="0 0 12 12" width="11" height="11"><path d="M2.5 6.3l2.2 2.2 4.8-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>` : ""}</span>
+          <span class="strat-item-name">${esc(s.name)}</span>
+          ${s.is_default ? `<span class="strat-item-pin" title="${esc(ST("strat.isDefault", "Default"))}" aria-label="${esc(ST("strat.isDefault", "Default"))}">${STRAT_PIN}</span>` : ""}
           <span class="strat-badge" ${n ? "" : "hidden"} title="${esc(ST("strat.newBadgeTitle", "new since you last looked"))}">${n}</span>
-        </button>`;
-      }).join("");
-      list.querySelectorAll("[data-strat]").forEach(b =>
-        b.addEventListener("click", () => stratActivate(Number(b.dataset.strat))));
-    }
+          <button class="strat-item-del" data-strat-del="${s.id}" type="button" title="${esc(ST("strat.delete", "Delete"))}" aria-label="${esc(ST("strat.delete", "Delete"))}">${STRAT_BIN}</button>
+        </div>`;
+    }).join("");
+    list.hidden = !STRATS.length;
+    list.querySelectorAll("[data-strat]").forEach(b => {
+      const go = (e) => {
+        if (e.target.closest("[data-strat-del]")) return;
+        const dd = $("#jfSavesDD"); if (dd) dd.open = false;
+        stratActivate(Number(b.dataset.strat));
+      };
+      b.addEventListener("click", go);
+      b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+    });
+    list.querySelectorAll("[data-strat-del]").forEach(b => b.addEventListener("click", (e) => {
+      e.stopPropagation();
+      stratDeleteById(Number(b.dataset.stratDel));
+    }));
     const act = $("#stratActions");
     const cur = stratById(STRAT_ACTIVE);
     if (act) {
       act.hidden = !cur;
-      if (cur) {
-        $("#stratActiveName").textContent = cur.name;
-        const d = $("#stratDefault"); if (d) d.hidden = !!cur.is_default;
-      }
+      if (cur) { const d = $("#stratDefault"); if (d) d.hidden = !!cur.is_default; }
       const links = $("#stratLinks"); if (links && !cur) { links.hidden = true; links.innerHTML = ""; }
     }
+    // the button: the applied search's name, else "Save search"; the new count rides on it
+    const label = $("#jfSavesLabel");
+    if (label) label.textContent = cur ? cur.name : ST("jobs.saveSearch", "Save search");
+    $("#jfSavesSummary")?.classList.toggle("is-on", !!cur);
+    const fresh = STRATS.reduce((a, s) => a + (Number(s.new_count) || 0), 0);
+    const nb = $("#jfSavesNew");
+    if (nb) { nb.hidden = !fresh; nb.textContent = fresh > 99 ? "99+" : String(fresh); nb.title = ST("strat.newBadgeTitle", "new since you last looked"); }
     paintNavJobsBadge();
+  }
+  async function stratDeleteById(id) {
+    if (!window.confirm(ST("strat.deleteConfirm", "Delete this saved search?"))) return;
+    try { await apiMethod(`/api/strategies/${id}`, "DELETE"); }
+    catch (err) { toast(err.message); return; }
+    if (STRAT_ACTIVE === id) stratDeactivate();
+    await stratLoad();
   }
 
   function paintNavJobsBadge() {
@@ -18846,6 +18977,7 @@
     if (!f || !n) return;
     const cur = stratById(STRAT_ACTIVE);
     n.value = mode === "rename" && cur ? cur.name : (JF_SEARCH ? JF_SEARCH + (JF_LOC ? " in " + JF_LOC : "") : "");
+    const dd = $("#jfSavesDD"); if (dd && !dd.open) dd.open = true;
     f.hidden = false;
     $("#stratSaveBtn").hidden = true;
     n.focus(); n.select();
@@ -18854,6 +18986,8 @@
     const f = $("#stratForm"); if (f) f.hidden = true;
     const b = $("#stratSaveBtn"); if (b) b.hidden = false;
   }
+  // the menu closes: any half-typed name goes with it
+  $("#jfSavesDD")?.addEventListener("toggle", (e) => { if (!e.currentTarget.open) stratCloseForm(); });
   $("#stratSaveBtn")?.addEventListener("click", () => { stratOpenForm("new"); stratAskNotifyPermission(); });
   $("#stratFormCancel")?.addEventListener("click", stratCloseForm);
   $("#stratForm")?.addEventListener("submit", async (e) => {
@@ -18887,15 +19021,8 @@
     try { await apiMethod(`/api/strategies/${STRAT_ACTIVE}/default`, "POST", {}); await stratLoad(); }
     catch (err) { toast(err.message); }
   });
-  $("#stratDelete")?.addEventListener("click", async () => {
-    if (!STRAT_ACTIVE) return;
-    if (!window.confirm(ST("strat.deleteConfirm", "Delete this saved search?"))) return;
-    try { await apiMethod(`/api/strategies/${STRAT_ACTIVE}`, "DELETE"); }
-    catch (err) { toast(err.message); return; }
-    stratDeactivate();
-    await stratLoad();
-  });
   $("#stratClear")?.addEventListener("click", () => {
+    const dd = $("#jfSavesDD"); if (dd) dd.open = false;
     stratDeactivate();
     JF_SEARCH = ""; const sb = $("#jfSearch"); if (sb) sb.value = "";
     clearFilter("all");            // resets every other facet and reloads page 1
@@ -18917,7 +19044,7 @@
     catch (err) { toast(err.message); return; }
     const box = $("#stratLinks");
     if (box) {
-      box.hidden = !name;
+      box.hidden = !urls.length;
       box.innerHTML = `<span>${esc(ST("strat.openHint", "Each search opens in your own browser. If only one tab opened, your browser blocked the rest: click them here."))}</span>` +
         urls.map(u => `<a href="${safeHref(u.url)}" target="_blank" rel="noopener noreferrer">${esc(u.label)}</a>` +
           (u.note === "login" ? ` <span class="strat-link-note">(${esc(ST("strat.handshakeNote", "needs your Handshake login"))})</span>` : "")).join("");

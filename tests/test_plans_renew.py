@@ -108,7 +108,8 @@ def test_a_cancelled_plan_gets_its_own_once_only_dialog():
 def test_lock_lines_say_renew_for_a_cancelled_plan():
     assert 't("preview.renewApply", "Renew to apply")' in TRIAL_JS.read_text(encoding="utf-8")
     assert 'T("preview.jdLimitedRenew", "Renew your plan to read more job descriptions.")' in APP_JS
-    assert 'T("preview.alertsRenew", "Renew to get daily alerts for new sponsor jobs")' in APP_JS
+    # (2026-12-09) no alerts lock line on Jobs any more: the job's "Renew to apply" is the one prompt
+    assert "preview.alertsRenew" not in APP_JS
     assert 'T("r2.renewLine", "Renew to use live interviews.")' in APP_JS
     for k in ("plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH"):
         assert f'"{k}"' in APP_JS, k
@@ -123,7 +124,7 @@ def test_plan_ended_is_gone_from_the_code_and_every_locale():
 
 def test_new_words_are_in_every_locale_without_dashes():
     keys = ("acct.subCancelled", "acct.renewPlan", "home.renew", "preview.renewApply", "preview.upgradeApply",
-            "preview.jdLimitedRenew", "preview.alertsRenew", "plan.cancelledH", "plan.cancelledP",
+            "preview.jdLimitedRenew", "plan.cancelledH", "plan.cancelledP",
             "plan.renewChatH", "plan.renewFillH", "plan.renewAgentH", "plan.renewAlertsH", "plan.renewPaidH",
             "r2.renewLine", "upg.unavailable", "upg.stuFill", "upg.stuAgain", "upg.getStudent",
             "upg.getStandard", "upg.stuTitle", "upg.stuCodeTitle", "upg.stuContinue", "upg.backPlans")
