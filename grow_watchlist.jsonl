@@ -54951,3 +54951,6 @@
 {"name": "Prodigal Technologies Inc", "norm": "prodigal technologies", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:prodigal lists 0 US jobs", "status": "miss", "ts": 1796583503}
 {"name": "Step Computing Inc.", "norm": "step computing", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:step lists 0 US jobs", "status": "miss", "ts": 1796583503}
 {"name": "Cuyana Inc", "norm": "cuyana", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:cuyana lists 0 US jobs", "status": "miss", "ts": 1796583503}
+{"name": "Weave Communications Inc", "norm": "weave communications", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:weave lists 0 US jobs", "status": "miss", "ts": 1796865161}
+{"name": "Crossno & Kaye Inc", "norm": "crossno and kaye", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:crossnokaye lists 0 US jobs", "status": "miss", "ts": 1796865161}
+{"name": "Willow Innovations Inc", "norm": "willow innovations", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:willowinnovations lists 0 US jobs", "status": "miss", "ts": 1796865161}
