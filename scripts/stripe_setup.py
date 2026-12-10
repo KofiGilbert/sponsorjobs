@@ -26,8 +26,8 @@ Pricing (decided 2026-11-25, Pro and credit added 2026-12-09): Student $29 every
 applications) and Standard $49 every month (60 tailored applications), each with 3 live interviews
 of 20 minutes a period, and Pro $119 every month (100 tailored applications, 5 live interviews);
 all renew until cancelled.
-Credit (pay as you go), one-time: $15, $30 or $60 of credit that pays for tailored resumes ($1.50
-each) and live interviews ($12 each), usable for 12 months. Credit replaced the extra-interview packs,
+Credit (pay as you go), one-time: 150, 300 or 600 credits for $15, $30 or $60 (one credit is 10 cents;
+a tailored resume uses 15, a live interview 120; shown in credits since 2026-12-10), usable for 12 months. Credit replaced the extra-interview packs,
 which are no longer created. Nothing else is created: no every-3-months plan, no pack, no one-time
 pass. Prices made by an earlier run are left alone in Stripe (a subscription already on one keeps
 renewing), and their Worker secrets are not touched.
@@ -110,9 +110,9 @@ CREDITS = {1500: "STRIPE_PRICE_CREDIT_15", 3000: "STRIPE_PRICE_CREDIT_30", 6000:
 
 
 def credit_products() -> list[dict]:
-    return [{"lookup": f"sponsorjobs_credit_{cents // 100}", "name": f"SponsorJobs credit, ${cents // 100}",
+    return [{"lookup": f"sponsorjobs_credit_{cents // 100}", "name": f"SponsorJobs, {cents // 10} credits",
              "amount": cents, "env": env,
-             "desc": "Credit for tailored resumes and live interviews. Use within 12 months."}
+             "desc": "Credits for tailored resumes and live interviews. Use within 12 months."}
             for cents, env in CREDITS.items()]
 
 

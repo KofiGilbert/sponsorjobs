@@ -131,7 +131,7 @@ def test_csp_allows_the_live_hosts():
 def test_prices_agree_with_the_broker():
     """The prices on the site are the ones the broker labels for what is SOLD (owner decision
     2026-12-09): Standard $49 (Student $29 as the line under the cards), Pro $119, and pay as you go
-    credit: a tailored resume, a live interview and the smallest credit amount. The retired
+    credit: the smallest credit amount, and each use in credits. The retired
     extra-interview packs and every-3-months plans are not on the site."""
     metering = (ROOT / "worker" / "src" / "metering.ts").read_text(encoding="utf-8")
     pricing = _visible(SITE / "pricing.html")
@@ -143,10 +143,17 @@ def test_prices_agree_with_the_broker():
     credit = [int(c) for c in re.findall(r"credit_\d+: (\d+)", re.search(r"export const CREDIT_PACKS[^;]+;", metering).group(0))]
     assert plans["student_monthly"] == "$29" and plans["standard_monthly"] == "$49" and plans["pro_monthly"] == "$119"
     assert sold_packs == []
-    sold = {plans["student_monthly"], plans["standard_monthly"], plans["pro_monthly"],
-            dollars(cents("CREDIT_RESUME_CENTS")), dollars(cents("CREDIT_INTERVIEW_CENTS")), dollars(min(credit))}
+    sold = {plans["student_monthly"], plans["standard_monthly"], plans["pro_monthly"], dollars(min(credit))}
     for label in sold:
         assert re.search(re.escape(label) + r"(?![\d.])", pricing), f"price {label} missing from pricing.html"
+    # Pay as you go is told in credits, never as a dollar price per item (the owner, 2026-12-10,
+    # after Devin, Lovable and ElevenLabs). One credit is 10 cents; the numbers are the broker's.
+    per_credit = 10
+    assert f"/ {min(credit) // per_credit} credits" in pricing
+    assert f"{cents('CREDIT_RESUME_CENTS') // per_credit} credits each" in pricing
+    assert f"{cents('CREDIT_INTERVIEW_CENTS') // per_credit} credits each" in pricing
+    for per_item in (dollars(cents("CREDIT_RESUME_CENTS")), dollars(cents("CREDIT_INTERVIEW_CENTS"))):
+        assert not re.search(re.escape(per_item) + r"(?![\d.])", pricing), f"{per_item} per item is on pricing.html"
     not_sold = {plans["student_quarterly"], packs["pack_3"], packs["pack_5"], "$9", "$24"} - sold
     for label in not_sold:
         assert not re.search(re.escape(label) + r"(?!\d)", pricing), f"{label} is not sold but is on pricing.html"
