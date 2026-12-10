@@ -229,15 +229,18 @@ def test_lock_seals_portal_passwords_saved_before_it_and_the_account_token(tmp_p
     c = A.app.test_client()
     r = c.post("/api/lock/set", json={"passcode": "correct horse"})
     assert r.status_code == 200
-    text = (tmp_path / "credentials.env").read_text() if (tmp_path / "credentials.env").exists() else ""
-    assert "pw-123" not in text and "tok-abc" not in text
-    assert A._cred("PORTAL_jobs.example.org") == "dana@example.com|pw-123" and A._cred("TAILOR_ACCOUNT_TOKEN") == "tok-abc"
-    A._LOCK.lock()
-    assert A._cred("TAILOR_ACCOUNT_TOKEN") == ""
-    import requests
-    monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no register")))
-    assert A._account_token() is None
-    A._LOCK.lock()
+    try:
+        text = (tmp_path / "credentials.env").read_text() if (tmp_path / "credentials.env").exists() else ""
+        assert "pw-123" not in text and "tok-abc" not in text
+        assert A._cred("PORTAL_jobs.example.org") == "dana@example.com|pw-123" \
+            and A._cred("TAILOR_ACCOUNT_TOKEN") == "tok-abc"
+        A._LOCK.lock()
+        assert A._cred("TAILOR_ACCOUNT_TOKEN") == ""
+        import requests
+        monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no register")))
+        assert A._account_token() is None
+    finally:
+        A._LOCK.remove("correct horse")          # later tests share the loaded module: leave it open
 
 
 def test_a_locked_engine_still_answers_the_shells_challenge(tmp_path, monkeypatch):
@@ -250,6 +253,9 @@ def test_a_locked_engine_still_answers_the_shells_challenge(tmp_path, monkeypatc
     c = A.app.test_client()
     c.set_cookie("sj_session_57000", "s" * 64, domain="127.0.0.1")
     assert c.post("/api/lock/set", json={"passcode": "correct horse"}, base_url="http://127.0.0.1:57000").status_code == 200
-    A._LOCK.lock()
-    r = A.app.test_client().get("/api/session/proof?n=" + "ef" * 24, base_url="http://127.0.0.1:57000")
-    assert r.status_code == 200 and len(r.get_json()["proof"]) == 64
+    try:
+        A._LOCK.lock()
+        r = A.app.test_client().get("/api/session/proof?n=" + "ef" * 24, base_url="http://127.0.0.1:57000")
+        assert r.status_code == 200 and len(r.get_json()["proof"]) == 64
+    finally:
+        A._LOCK.remove("correct horse")          # later tests share the loaded module: leave it open
