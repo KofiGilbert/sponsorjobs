@@ -47,7 +47,7 @@ _US_STATES = (
 # A bare two-letter code is ambiguous across countries, so a state only counts after a
 # comma ("Austin, TX"), which is how postings actually write one.
 _US_WORDS = re.compile(
-    r"\b(u\.?s\.?a?|united states|remote\s*[-,:]?\s*(us|usa|united states)|"
+    r"\b(u\.?s\.?a?|united states|remote[\s,:-]{0,8}(us|usa|united states)|"
     r"anywhere in the us|us[- ]based|us remote|"
     r"new york|nyc|san francisco|los angeles|chicago|boston|seattle|austin|denver|"
     r"atlanta|dallas|houston|miami|philadelphia|phoenix|san jose|san diego|portland|"
@@ -145,7 +145,7 @@ def looks_us(location: str) -> bool:
     can't keep. The employer sponsor summary still rides along either way, so what's lost
     is the claim, not the information.
     """
-    text = (location or "").strip()
+    text = (location or "")[:4000].strip()
     if not text:
         return False
     # A multi-location posting is US when any one of its places is.
