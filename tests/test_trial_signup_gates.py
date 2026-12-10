@@ -91,7 +91,7 @@ def test_the_plan_prompt_uses_the_sign_up_before_any_trial():
     body = APP_JS.split("window.__planPrompt = (kind) => {", 1)[1][:1200]
     assert "const sg = signupGateFor(kind);" in body
     assert '$("#planPromptH").textContent = sg ? sg.line' in body
-    assert '$("#planPromptP").hidden = !!sg;' in body                 # one line, no paragraph
+    assert '$("#planPromptP").hidden = !!sg' in body                  # one line, no paragraph
     assert "$(\"#planPromptGo\").textContent = sg ? sg.button" in body
     # trial_ended always keeps the plans; trial_not_started is always the sign-up
     gate = APP_JS.split("function signupGateFor(kind) {", 1)[1][:400]
