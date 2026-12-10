@@ -13,7 +13,7 @@ const TEAM = "sjteam";
 const ISS = "https://sjteam.cloudflareaccess.com";
 const AUD = "aud-tag-0123456789abcdef";
 const ADMIN = "kofi@example.com";
-const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ADMIN_EMAILS: ADMIN };
 
 const enc = new TextEncoder();
 const b64url = (b: Uint8Array | string) => {
@@ -119,7 +119,24 @@ describe("Cloudflare Access check", () => {
     expect((await admin("/", t, { ACCESS_TEAM_DOMAIN: "", ACCESS_AUD: AUD })).status).toBe(403);
   });
 
-  it("ADMIN_EMAILS, when set, admits only those e-mails", async () => {
+  it("is closed (403) while ADMIN_EMAILS is empty, even with a valid token", async () => {
+    expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: "" })).status).toBe(403);
+    expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: " , " })).status).toBe(403);
+  });
+
+  it("the deployed ADMIN_EMAILS list admits its e-mails (any case, spaces trimmed) and no one else", async () => {
+    const list = String((env as unknown as Env).ADMIN_EMAILS ?? "");
+    const names = list.split(",").map((e) => e.trim()).filter(Boolean);
+    expect(names.length).toBe(2);
+    const deployed = { ...CFG, ADMIN_EMAILS: list };
+    for (const e of names) {
+      expect((await admin("/", await jwt({ email: ` ${e.toUpperCase()} ` }), deployed)).status).toBe(200);
+    }
+    expect((await admin("/", await jwt({ email: "someone@else.com" }), deployed)).status).toBe(403);
+    expect((await admin("/", await jwt({ email: ADMIN }), deployed)).status).toBe(403);
+  });
+
+  it("ADMIN_EMAILS admits only those e-mails", async () => {
     expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: "someone@else.com" })).status).toBe(403);
     expect((await admin("/", await jwt({ email: "KOFI@example.com" }), { ...CFG, ADMIN_EMAILS: ` ${ADMIN} ` })).status).toBe(200);
   });
