@@ -344,6 +344,36 @@
     await refreshLiveNav();   // the sidebar entry is the way back into an open CV
     loadHomeContinue();
     loadHomeToday();
+    loadHomeGoal();
+  }
+
+  // The weekly goal on Home (2026-12-09, moved from the Tracker's numbers line): "5 of [10]
+  // applied this week", the goal typed in place, and a short bar for how far the week has got.
+  // The same numbers and storage as before (/api/tracker/metrics, /api/tracker/goal).
+  async function loadHomeGoal() {
+    if (!$("#homeGoal")) return;
+    try { renderHomeGoal(await api("/api/tracker/metrics")); } catch { /* offline: the line waits */ }
+  }
+  function renderHomeGoal(m) {
+    const host = $("#homeGoal");
+    if (!host || !m) return;
+    const gT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
+    const goal = m.goal || { target: 0, done: 0, pct: 0 };
+    const done = Number(m.applied_week) || 0;
+    const pct = Math.max(0, Math.min(100, Number(goal.pct) || 0));
+    const [before, after] = gT("home.goalLine", "{done} of {goal} applied this week").split("{goal}");
+    const fill = (t) => esc(t || "").replace("{done}", `<b>${done}</b>`);
+    host.innerHTML = `<label class="home-goal-l">
+        <span>${fill(before)}</span><input class="home-goal-in" id="homeGoalIn" type="number" min="0" max="500" value="${esc(String(goal.target))}" aria-label="${esc(gT("tracker.goal", "Weekly goal"))}"><span>${fill(after)}</span>
+        <span class="home-goal-bar" aria-hidden="true"><i style="width:${pct}%"></i></span>
+      </label>`;
+    $("#homeGoalIn").addEventListener("change", async (e) => {
+      const target = Math.max(0, parseInt(e.target.value, 10) || 0);
+      try {
+        await api("/api/tracker/goal", { target });
+        renderHomeGoal(await api("/api/tracker/metrics"));
+      } catch { toast(gT("tracker.saveFail", "Couldn't save that, try again.")); }
+    });
   }
 
   /* ---------------- Saved CVs manager: folders + rename + pointer drag --------
@@ -399,16 +429,11 @@
     return groups;
   }
 
-  // The application funnel the person tracks each application through.
-  const CV_STAGES = [["saved", "Saved"], ["applied", "Applied"], ["interviewing", "Interviewing"],
-    ["offer", "Offer"], ["rejected", "Rejected"]];
-
   function cvCardHTML(c) {
     // Word "Recent" style row: doc icon, name + company/match, date on the right.
-    // Drag, inline rename, and the actions menu all still work on the row.
-    const stage = c.stage || (c.status === "applied" ? "applied" : "saved");
-    const opts = CV_STAGES.map(([v, lbl]) =>
-      `<option value="${v}"${v === stage ? " selected" : ""}>${lbl}</option>`).join("");
+    // Drag, inline rename, and the actions menu all still work on the row. No application stage
+    // here (2026-12-09): a resume list is documents, as in Rezi, Kickresume and Enhancv; where
+    // an application stands lives on the Tracker.
     const nudge = c.follow_up_is_due ? `<span class="cv-followup" title="${esc(I18N.t("cvs.followUpTip", "It has been a few days, a short follow-up helps"))}">${esc(I18N.t("cvs.followUpDue", "Follow up due"))}</span>` : "";
     const sub = [esc(c.company || ""), esc(c.template_label || ""), c.match != null ? `${c.match}% match` : "",
       c.applied_at ? esc(sjT("cvs.appliedOn", "Applied {d}").replace("{d}", sessDay(c.applied_at))) : ""].filter(Boolean).join("  \u00b7  ");
@@ -420,7 +445,6 @@
         <div class="cv-row-name cv-name-line">${esc(c.role)}${glyph}</div>
         <div class="cv-row-sub">${sub}${nudge}</div>
       </div>
-      <select class="cv-stage cv-stage-${stage}" data-id="${c.id}" title="${esc(I18N.t("cvs.stage", "Application status"))}" aria-label="${esc(I18N.t("cvs.stage", "Application status"))}">${opts}</select>
       <span class="cv-row-date">${esc(c.when || "")}</span>
       <div class="cv-actions">
         <a class="cv-act" data-act="download" href="/api/cv.pdf?job=cv-${c.id}" download title="${esc(sjT("cvs.download", "Download"))}" aria-label="${esc(sjT("cvs.download", "Download"))}"><svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true"><path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
@@ -428,20 +452,6 @@
         <button class="cv-act" data-act="menu" type="button" title="More">&#8943;</button>
       </div>
     </article>`;
-  }
-
-  // Move an application along the funnel. Optimistic: the local row updates immediately, then the
-  // server confirms (and hands back the follow-up date, which changes the "due" badge on reload).
-  async function setCvStage(id, stage) {
-    const rec = CV_RECS.find(r => r.id === Number(id));
-    try {
-      const out = await api(`/api/record/${id}/stage`, { stage });
-      if (rec) {
-        rec.stage = out.stage; rec.status = out.status;
-        rec.follow_up_due = out.follow_up_due; rec.follow_up_is_due = false;
-      }
-    } catch { /* re-render below repaints server truth on next load */ }
-    renderCvManager();
   }
 
   let CV_EXPANDED = false, CV_QUERY = "";
@@ -570,7 +580,7 @@
   function wireCvManager(root) {
     root.querySelectorAll(".cv-card").forEach(card => {
       card.addEventListener("click", (e) => {
-        if (e.target.closest(".cv-act, input, .cv-stage")) return;
+        if (e.target.closest(".cv-act, input")) return;
         if (card.classList.contains("was-dragged")) { card.classList.remove("was-dragged"); return; }
         openCvRow(card.dataset.id);
       });
@@ -584,10 +594,6 @@
       b.addEventListener("click", () => startRename(b.closest(".cv-card"))));
     root.querySelectorAll('[data-act="menu"]').forEach(b =>
       b.addEventListener("click", () => openCvMenu(b.closest(".cv-card"), b)));
-    root.querySelectorAll(".cv-stage").forEach(sel => {
-      sel.addEventListener("click", (e) => e.stopPropagation());   // don't open the package
-      sel.addEventListener("change", (e) => setCvStage(sel.dataset.id, e.target.value));
-    });
     wireCvDrag(root);
   }
 
@@ -7956,7 +7962,7 @@
         </div>`);
       });
     }
-    if (Array.isArray(r.suggestions)) { INBOX_SUGG = r.suggestions; renderInboxStrip(); }
+    if (Array.isArray(r.suggestions)) { INBOX_SUGG = r.suggestions; renderInboxBits(); }
     if (INBOX_SUGG.length) {
       parts.push(`<div class="inbox-row"><div class="inbox-meta">${esc(T("aa.inbox.sugg", "{n} updates for jobs on your board.").replace("{n}", INBOX_SUGG.length))}</div>
         <button class="btn btn-ghost btn-sm" type="button" data-nav-go="tracker">${esc(T("aa.inbox.openTracker", "Open Tracker"))}</button></div>`);
@@ -8023,9 +8029,12 @@
   const TRK_CLOSED_RECENT_DAYS = 14;
   let TRK_SHOW_OLDER = false, TRK_RECHECK_TRIES = 0, TRK_RECHECK_TIMER = null;
   // The toolbar's filters (Jira's search box and quick filters): words matched against the company
-  // and the job title, "Follow-ups due", and "Resume ready" (the jobs that can be applied to right
-  // now). Client side, on the cards already loaded.
-  const TRK_FILTER = { q: "", due: false, ready: false };
+  // and the job title, "Follow-ups due", "Resume ready" (the jobs that can be applied to right
+  // now) and "N email updates" (the jobs an email says something about). Client side, on the
+  // cards already loaded.
+  const TRK_FILTER = { q: "", due: false, ready: false, mail: false };
+  // The email updates (the "Email updates" section below fills them).
+  let INBOX_SUGG = [], INBOX_CONNECTED = false;
   try { TRK_VIEW = localStorage.getItem(TRK_VIEW_KEY) === "table" ? "table" : "board"; } catch { TRK_VIEW = "board"; }
 
   // "2026-10-05" -> "Oct 5". Built as a LOCAL date on purpose: new Date("2026-10-05") is UTC
@@ -8157,18 +8166,28 @@
   function trkSetView(v) {
     TRK_VIEW = v;
     try { localStorage.setItem(TRK_VIEW_KEY, v); } catch { /* private window */ }
-    $("#trkViewBoard")?.classList.toggle("is-on", v === "board");
-    $("#trkViewTable")?.classList.toggle("is-on", v === "table");
+    trkMarkView();
     renderTracker();
   }
 
+  // The two view icons say which one is on (pressed), in looks and to a screen reader.
+  function trkMarkView() {
+    [["#trkViewBoard", "board"], ["#trkViewTable", "table"]].forEach(([id, v]) => {
+      const b = $(id);
+      if (!b) return;
+      b.classList.toggle("is-on", TRK_VIEW === v);
+      b.setAttribute("aria-pressed", TRK_VIEW === v ? "true" : "false");
+    });
+  }
+
   // The cards the toolbar lets through: every word of the search in the company or the title,
-  // and only due follow-ups while that chip is on.
+  // and only due follow-ups (or ready resumes, or jobs with an email update) while that chip is on.
   function trkVisible() {
     const words = TRK_FILTER.q.toLowerCase().split(/\s+/).filter(Boolean);
     return TRK_CARDS.filter(c => {
       if (TRK_FILTER.due && !c.follow_up_due) return false;
       if (TRK_FILTER.ready && trkAction(c) !== "apply") return false;
+      if (TRK_FILTER.mail && !inboxFor(c.source_id).length) return false;
       if (!words.length) return true;
       const hay = `${c.company || ""} ${c.display_name || ""} ${c.title || ""}`.toLowerCase();
       return words.every(w => hay.includes(w));
@@ -8220,20 +8239,28 @@
     else navTo("tracker");
   }
 
-  // "Follow-ups due 3" and "Resume ready 5": quick filters, each shown only while it has some.
+  // "Follow-ups due 3", "Resume ready 5" and "2 email updates": quick filters, each shown only
+  // while it has some.
   function trkRenderDueChip() {
     const chip = (id, nId, key, n) => {
       const el = $(id);
-      if (!el) return;
+      if (!el) return null;
       if (!n) TRK_FILTER[key] = false;
       el.hidden = !n;
       el.setAttribute("aria-pressed", TRK_FILTER[key] ? "true" : "false");
-      const count = $(nId);
+      const count = nId ? $(nId) : null;
       if (count) count.textContent = n ? String(n) : "";
+      return el;
     };
     chip("#trkDueChip", "#trkDueN", "due", TRK_CARDS.filter(c => c.follow_up_due).length);
     chip("#trkReadyChip", "#trkReadyN", "ready", TRK_CARDS.filter(c => trkAction(c) === "apply").length);
+    // The email updates the board can show (a suggestion for a job no longer on it has no card).
+    const mailN = INBOX_SUGG.filter(sg => TRK_CARDS.some(c => c.source_id === sg.source_id)).length;
+    const mail = chip("#trkMailChip", "", "mail", mailN);
+    if (mail) mail.innerHTML = mailN ? `${trkIcon("inbox")}<span>${esc(trkMailCount(mailN))}</span>` : "";
   }
+  const trkMailCount = (n) => (n === 1 ? trkT("tracker.mailChip1", "1 email update")
+    : trkT("tracker.mailChipN", "{n} email updates").replace("{n}", n));
 
   // Sponsorship chips for the side panel, quiet when there is nothing to say.
   function trkChips(c) {
@@ -8369,10 +8396,11 @@
   // logo and company on the left and one date on the right. A card carries information, never a
   // button or a link: the whole card opens the side panel, where the actions are.
   function trkCardHtml(c) {
-    const co = coName(c), st = trkState(c), tag = trkChip(c), date = trkCardDate(c);
-    const label = [c.title || co, co, st ? st.text : "", date ? date.title : ""].filter(Boolean).join(", ");
+    const co = coName(c), st = trkState(c), tag = trkChip(c), date = trkCardDate(c), sg = inboxFor(c.source_id)[0];
+    const label = [c.title || co, co, sg ? trkMailLabel(sg) : "", st ? st.text : "", date ? date.title : ""].filter(Boolean).join(", ");
     return `<div class="trk-card" draggable="true" data-sid="${esc(c.source_id)}" role="button" tabindex="0" aria-label="${esc(label)}">
       <div class="trk-card-t">${esc(c.title || co)}</div>
+      ${sg ? `<div class="trk-card-mail">${trkMailMark(c)}</div>` : ""}
       ${st || tag ? `<div class="trk-card-loz">${trkLozHtml(st)}${tag}</div>` : ""}
       <div class="trk-card-foot">
         <span class="trk-card-co">${trkAvatar(c)}<span class="trk-card-co-n" title="${esc(co)}">${esc(co)}</span></span>
@@ -8391,7 +8419,7 @@
   function renderTrackerBoard() {
     const host = $("#trkBoard");
     const shown = trkVisible();
-    const filtering = !!(TRK_FILTER.q || TRK_FILTER.due || TRK_FILTER.ready);
+    const filtering = !!(TRK_FILTER.q || TRK_FILTER.due || TRK_FILTER.ready || TRK_FILTER.mail);
     host.innerHTML = TRK_COLS.map(col => {
       let cards = shown.filter(c => col.stages.includes(c.stage));
       // To apply reads top down by what can be done next: resumes that are ready, then the ones
@@ -8525,7 +8553,7 @@
         <td class="trk-td-t">${esc(c.title)}</td>
         <td><span class="trk-td-co">${trkAvatar(c)}<span>${esc(coName(c))}</span></span></td>
         <td class="trk-td-col">${esc(trkColName(trkColOf(c.stage)))}</td>
-        <td><span class="trk-td-loz">${trkLozHtml(trkState(c))}${trkChip(c)}</span></td>
+        <td><span class="trk-td-loz">${trkMailMark(c)}${trkLozHtml(trkState(c))}${trkChip(c)}</span></td>
         <td class="trk-td-date">${trkDateHtml(date)}</td>
         <td class="trk-td-go">${trkIcon("chevron")}</td>
       </tr>`; }).join("") || `<tr><td colspan="6" class="trk-td-none">${esc(trkT("tracker.noMatch", "No matches"))}</td></tr>`}</tbody></table>`;
@@ -8536,30 +8564,18 @@
   }
 
   // The numbers as ONE quiet line under the title (2026-11-24, after Jira: no tiles above the
-  // board): "22 applied · 3 interviews · 2 offers · 1 of 10 this week", the goal editable in place.
+  // board): "22 applied · 3 interviews · 2 offers". The weekly goal lives on Home (2026-12-09).
   function renderTrackerMetrics() {
     const host = $("#trkMetrics");
     if (!host) return;
     const m = TRK_METRICS;
     if (!m) { host.innerHTML = ""; return; }
-    const goal = m.goal || { target: 0, done: 0, pct: 0 };
     const part = (n, one, many) => `<span class="trk-stat"><b>${esc(String(n))}</b> ${esc(n === 1 ? one : many)}</span>`;
     host.innerHTML = [
       part(m.applied_total || 0, trkT("tracker.appliedLow", "applied"), trkT("tracker.appliedLow", "applied")),
       part(m.interviews || 0, trkT("tracker.interviewLow", "interview"), trkT("tracker.interviewsLow", "interviews")),
       part(m.offers || 0, trkT("tracker.offerLow", "offer"), trkT("tracker.offersLow", "offers")),
-      `<label class="trk-stat trk-goal-lbl"><b>${esc(String(m.applied_week || 0))}</b> ${esc(trkT("tracker.ofGoal", "of"))}
-        <input class="trk-goal-in" id="trkGoal" type="number" min="0" max="500" value="${goal.target}" aria-label="${esc(trkT("tracker.goal", "Weekly goal"))}">
-        ${esc(trkT("tracker.thisWeekShort", "this week"))}</label>`,
     ].join(`<span class="trk-stat-sep" aria-hidden="true">&middot;</span>`);
-    $("#trkGoal")?.addEventListener("change", async (e) => {
-      const target = Math.max(0, parseInt(e.target.value, 10) || 0);
-      try {
-        await api("/api/tracker/goal", { target });
-        TRK_METRICS = await api("/api/tracker/metrics");
-        renderTrackerMetrics();
-      } catch { toast(trkT("tracker.saveFail", "Couldn't save that, try again.")); }
-    });
   }
 
   async function trkMove(sid, stage, note, reason) {
@@ -8598,7 +8614,7 @@
   async function trkUndo(sid, ref) {
     try {
       const out = await api("/api/tracker/undo", ref ? { source_id: sid, ref } : { source_id: sid });
-      if (Array.isArray(out.suggestions)) { INBOX_SUGG = out.suggestions; renderInboxStrip(); }
+      if (Array.isArray(out.suggestions)) { INBOX_SUGG = out.suggestions; renderInboxBits(); }
       trkSetDot(out.due_count);
       await trkReloadCards();
       TRK_METRICS = await api("/api/tracker/metrics").catch(() => TRK_METRICS);
@@ -8817,6 +8833,7 @@
         <button class="trk-p-x" id="trkPanelClose" type="button" aria-label="${esc(trkT("tracker.close", "Close"))}" title="${esc(trkT("tracker.close", "Close"))}">${trkIcon("close", 16)}</button>
       </header>
       <div class="trk-p-loz"><span class="trk-p-col">${esc(col)}</span>${loz}</div>
+      <div class="trk-p-inbox" id="trkPanelInbox" hidden><!-- this job's email suggestions --></div>
       ${trkPanelAsk(j)}
       ${trkPanelActions(j)}
       <div class="trk-p-fields">
@@ -8846,6 +8863,7 @@
     panel.hidden = false;
     panel.scrollTop = 0;
     if (scrim) scrim.hidden = false;
+    trkRenderPanelInbox(sid);
     $("#trkPanelClose").addEventListener("click", closeTrackerPanel);
     panel.querySelectorAll("[data-trk-act]").forEach(b => b.addEventListener("click", (e) => {
       const act = b.dataset.trkAct;
@@ -8898,13 +8916,16 @@
     }));
   }
 
-  /* ---------------------------------------------------------------- From your inbox
+  /* ---------------------------------------------------------------- Email updates
      Stage suggestions built from the person's OWN mail (inbox/suggestions.py): a message that
      names an employer on the board and reads like an interview invite, a rejection, an offer,
-     an assessment or an application confirmation. One strip, shown on the Tracker and inside
-     the Review page's inbox card. Move <stage> is the person's click; Not this settles it so
-     the same mail never asks again. Nothing moves on its own. */
-  let INBOX_SUGG = [], INBOX_CONNECTED = false, INBOX_OPEN = false;
+     an assessment or an application confirmation. Each one shows on its OWN application
+     (2026-12-09, Simplify's pattern: never a banner): a mail marker on the board card and the
+     table row, and in the side panel the message with its buttons. The toolbar's "N email
+     updates" chip filters the board to them. Move <stage> is the person's click; Not this
+     settles it so the same mail never asks again. A move the app made on its own (a plain
+     acknowledgement matched for sure) says so, with Undo. INBOX_SUGG and INBOX_CONNECTED are
+     declared with the Tracker's state above (the board's filter reads them). */
   // One label per message (inbox/replies.py). "kind" is the finer rules reading, kept so an
   // assessment still says Assessment.
   const INBOX_LABEL_EN = { interview_request: "Interview request", rejection: "Rejection", offer: "Offer",
@@ -8916,11 +8937,25 @@
       application_received: "acknowledgement" }[sg.kind] || sg.kind);
     return trkT("inbox.label." + key, INBOX_LABEL_EN[key] || key);
   }
+  // This job's email suggestions, and the words its marker says ("Rejection email").
+  function inboxFor(sid) {
+    return INBOX_SUGG.filter(sg => sg.source_id === sid);
+  }
+  function trkMailLabel(sg) {
+    return trkT("tracker.mailMark", "{kind} email").replace("{kind}", inboxLabel(sg));
+  }
+  // The small marker on a card or a table row: an envelope and what the mail is.
+  function trkMailMark(c) {
+    const sg = inboxFor(c.source_id)[0];
+    if (!sg) return "";
+    return `<span class="trk-mail-mark" data-mail-mark title="${esc(sg.subject || "")}">${trkIcon("inbox", 12)}<span>${esc(trkMailLabel(sg))}</span></span>`;
+  }
 
   async function loadInboxSuggestions() {
-    try { const d = await api("/api/inbox/suggestions"); INBOX_SUGG = d.suggestions || []; }
-    catch { INBOX_SUGG = []; }
-    renderInboxStrip();
+    const [d, st] = await Promise.all([api("/api/inbox/suggestions").catch(() => null), api("/api/inbox/status").catch(() => null)]);
+    INBOX_SUGG = (d && d.suggestions) || [];
+    if (st) INBOX_CONNECTED = !!st.configured;
+    renderInboxBits();
   }
 
   function inboxDraftHtml(sg) {
@@ -8942,81 +8977,102 @@
       </div>`;
   }
 
+  // The day a mail came, from its Date header ("Dec 8"); nothing when it cannot be read.
+  function inboxDay(sg) {
+    const t = Date.parse(sg.date || "") || Date.parse(sg.created_at || "");
+    return t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
+  }
+
+  // One email update inside its application's side panel: what the mail is and when, its subject,
+  // the interview time and the questions it asks, then the buttons (Move to <stage>, Draft reply,
+  // Not this; or "Moved to <stage>" with Undo and OK after a move the app made on its own), and a
+  // drafted reply under them. Why it matched stays on hover.
   function inboxSuggRow(sg) {
     const lane = sg.matched_by ? trkT("inbox.lane." + sg.matched_by, INBOX_LANE_EN[sg.matched_by] || "") : "";
-    const why = [sg.reason, lane].filter(Boolean).join(" \u00b7 ");
+    const why = [sg.reason, lane].filter(Boolean).join(" · ");
     const qs = (sg.questions || []);
     let acts;
     if (sg.status === "auto") {
       acts = `<span class="trk-inbox-done">${esc(trkT("inbox.strip.autoMoved", "Moved to {stage}").replace("{stage}", trkStageName(sg.stage)))}</span>
-        <button class="btn btn-ghost btn-xs" type="button" data-sugg-undo="${esc(sg.id)}">${esc(trkT("tracker.undo", "Undo"))}</button>
-        <button class="btn btn-ghost btn-xs" type="button" data-sugg-done="${esc(sg.id)}">${esc(trkT("inbox.strip.ok", "OK"))}</button>`;
+        <button class="btn btn-ghost btn-sm" type="button" data-sugg-undo="${esc(sg.id)}">${esc(trkT("tracker.undo", "Undo"))}</button>
+        <button class="btn btn-ghost btn-sm" type="button" data-sugg-done="${esc(sg.id)}">${esc(trkT("inbox.strip.ok", "OK"))}</button>`;
     } else {
-      acts = (sg.stage ? `<button class="btn btn-ghost btn-xs" type="button" data-sugg-accept="${esc(sg.id)}">${esc(trkT("tracker.suggest", "Move to {stage}").replace("{stage}", trkStageName(sg.stage)))}</button>` : "")
-        + (qs.length && !sg.draft ? `<button class="btn btn-ghost btn-xs" type="button" data-sugg-reply="${esc(sg.id)}">${esc(trkT("inbox.strip.draftReply", "Draft reply"))}</button>` : "")
-        + `<button class="btn btn-ghost btn-xs" type="button" data-sugg-dismiss="${esc(sg.id)}">${esc(trkT("inbox.strip.notThis", "Not this"))}</button>`;
+      acts = (sg.stage ? `<button class="btn btn-ghost btn-sm" type="button" data-sugg-accept="${esc(sg.id)}">${esc(trkT("tracker.suggest", "Move to {stage}").replace("{stage}", trkStageName(sg.stage)))}</button>` : "")
+        + (qs.length && !sg.draft ? `<button class="btn btn-ghost btn-sm" type="button" data-sugg-reply="${esc(sg.id)}">${esc(trkT("inbox.strip.draftReply", "Draft reply"))}</button>` : "")
+        + `<button class="btn btn-ghost btn-sm" type="button" data-sugg-dismiss="${esc(sg.id)}">${esc(trkT("inbox.strip.notThis", "Not this"))}</button>`;
     }
-    // One compact row per message (2026-11-24): what it is, who, the subject, then the buttons.
-    // Why it matched and the questions it asks are on hover, so the board stays the page.
-    const tip = [why, ...qs].filter(Boolean).join("\n");
     const when = sg.interview_time ? trkT("inbox.strip.when", "Interview {when}").replace("{when}", sg.interview_time) : "";
+    const day = inboxDay(sg);
     return `<div class="trk-inbox-row" data-sugg-row="${esc(sg.id)}">
-      <div class="trk-inbox-who" title="${esc(tip)}">
-        <span class="trk-inbox-kind">${esc(inboxLabel(sg))}</span>
-        <span class="trk-inbox-co">${esc(sg.company)}</span>
-        <span class="trk-inbox-subj">${esc(sg.subject || sg.title || "")}${when ? ` &middot; ${esc(when)}` : ""}</span>
+      <div class="trk-inbox-who" title="${esc(why)}">
+        <span class="trk-inbox-kind">${trkIcon("inbox", 12)}<span>${esc(trkMailLabel(sg))}</span></span>
+        ${day ? `<span class="trk-inbox-day">${esc(day)}</span>` : ""}
       </div>
+      <div class="trk-inbox-subj">${esc(sg.subject || sg.title || "")}</div>
+      ${when ? `<div class="trk-inbox-when">${esc(when)}</div>` : ""}
+      ${qs.length ? `<ul class="trk-inbox-qs">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
       <div class="trk-inbox-acts">${acts}</div>
       ${inboxDraftHtml(sg)}
     </div>`;
   }
 
-  function renderInboxStrip() {
-    const hosts = [$("#trkInbox")].filter(Boolean);
-    hosts.forEach(host => {
-      // Shown only when the inbox has something for the board (2026-11-24: no empty panel above
-      // the board). With Gmail connected the strip keeps its Scan button.
-      if (!INBOX_SUGG.length) { host.hidden = true; host.innerHTML = ""; return; }
-      host.hidden = false;
-      // ONE line above the board (2026-11-25): the label, the first message and its buttons. More
-      // messages wait behind "2 more"; a drafted reply opens the list so it is never hidden.
-      const more = INBOX_SUGG.length - 1;
-      if (INBOX_SUGG.some(x => x.draft)) INBOX_OPEN = true;
-      host.classList.toggle("is-open", INBOX_OPEN && more > 0);
-      host.innerHTML = `<div class="trk-inbox-head">
-          <span class="trk-inbox-h">${trkIcon("inbox")}<span>${esc(trkT("inbox.strip.title", "From your inbox"))}</span></span>
-          ${more > 0 ? `<button class="link-btn trk-inbox-more" type="button" data-sugg-more aria-expanded="${INBOX_OPEN ? "true" : "false"}">${esc(INBOX_OPEN ? trkT("inbox.strip.less", "Show less") : trkT("inbox.strip.more", "{n} more").replace("{n}", more))}</button>` : ""}
-          ${INBOX_CONNECTED ? `<button class="link-btn" type="button" data-sugg-scan>${esc(trkT("inbox.strip.scan", "Scan inbox"))}</button>` : ""}
-        </div>
-        <div class="trk-inbox-rows">${INBOX_SUGG.map(inboxSuggRow).join("")}</div>`;
-      host.querySelector("[data-sugg-more]")?.addEventListener("click", () => { INBOX_OPEN = !INBOX_OPEN; renderInboxStrip(); });
-      host.querySelectorAll("[data-sugg-accept]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggAccept, "accept")));
-      host.querySelectorAll("[data-sugg-dismiss]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDismiss, "dismiss")));
-      host.querySelectorAll("[data-sugg-done]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDone, "done")));
-      host.querySelectorAll("[data-sugg-undo]").forEach(b => b.addEventListener("click", () => {
-        const sg = INBOX_SUGG.find(x => x.id === b.dataset.suggUndo);
-        if (sg) { b.disabled = true; trkUndo(sg.source_id, sg.id); }
-      }));
-      host.querySelectorAll("[data-sugg-reply]").forEach(b => b.addEventListener("click", () => inboxDraftReply(b)));
-      host.querySelectorAll("[data-sugg-draft]").forEach(box => {
-        const sg = INBOX_SUGG.find(x => x.id === box.dataset.suggDraft);
-        const body = box.querySelector("textarea"), open = box.querySelector("[data-sugg-open]");
-        body.addEventListener("input", () => {
-          sg.draft.body = body.value;
-          open.setAttribute("href", INBOX_CONNECTED ? gmailComposeUrl(sg.draft.to, sg.draft.subject, body.value)
-            : `mailto:${encodeURIComponent(sg.draft.to || "")}?subject=${encodeURIComponent(sg.draft.subject || "")}&body=${encodeURIComponent(body.value)}`);
-        });
-        box.querySelector("[data-sugg-copy]").addEventListener("click", (e) => {
-          navigator.clipboard.writeText(body.value);
-          e.currentTarget.textContent = trkT("tracker.emailCopied", "Copied");
-        });
+  // Everything that shows the email updates, redrawn together: the chip and the markers (via the
+  // board or table), and the open panel's own section.
+  function renderInboxBits() {
+    if (TRK_OPEN) trkRenderPanelInbox(TRK_OPEN);
+    if ($("#trkBoard")) renderTracker();
+  }
+  function trkRenderPanelInbox(sid) {
+    const host = $("#trkPanelInbox");
+    if (!host) return;
+    const mine = inboxFor(sid);
+    host.hidden = !mine.length;
+    host.innerHTML = mine.map(inboxSuggRow).join("");
+    inboxBind(host);
+  }
+
+  // The buttons of the email update rows inside ``host``.
+  function inboxBind(host) {
+    host.querySelectorAll("[data-sugg-accept]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggAccept, "accept")));
+    host.querySelectorAll("[data-sugg-dismiss]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDismiss, "dismiss")));
+    host.querySelectorAll("[data-sugg-done]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDone, "done")));
+    host.querySelectorAll("[data-sugg-undo]").forEach(b => b.addEventListener("click", () => {
+      const sg = INBOX_SUGG.find(x => x.id === b.dataset.suggUndo);
+      if (sg) { b.disabled = true; trkUndo(sg.source_id, sg.id); }
+    }));
+    host.querySelectorAll("[data-sugg-reply]").forEach(b => b.addEventListener("click", () => inboxDraftReply(b)));
+    host.querySelectorAll("[data-sugg-draft]").forEach(box => {
+      const sg = INBOX_SUGG.find(x => x.id === box.dataset.suggDraft);
+      const body = box.querySelector("textarea"), open = box.querySelector("[data-sugg-open]");
+      body.addEventListener("input", () => {
+        sg.draft.body = body.value;
+        open.setAttribute("href", INBOX_CONNECTED ? gmailComposeUrl(sg.draft.to, sg.draft.subject, body.value)
+          : `mailto:${encodeURIComponent(sg.draft.to || "")}?subject=${encodeURIComponent(sg.draft.subject || "")}&body=${encodeURIComponent(body.value)}`);
       });
-      host.querySelector("[data-sugg-scan]")?.addEventListener("click", async (e) => {
-        const b = e.currentTarget; b.disabled = true; b.textContent = trkT("inbox.strip.scanning", "Scanning...");
-        try { const r = await api("/api/inbox/scan", { draft: false }); INBOX_SUGG = r.suggestions || []; renderInboxStrip(); trkReloadCards(); }
-        catch (err) { toast(err.message || trkT("inbox.strip.fail", "Couldn't do that, try again.")); b.disabled = false; b.textContent = trkT("inbox.strip.scan", "Scan inbox"); }
+      box.querySelector("[data-sugg-copy]").addEventListener("click", (e) => {
+        navigator.clipboard.writeText(body.value);
+        e.currentTarget.textContent = trkT("tracker.emailCopied", "Copied");
       });
     });
+  }
+
+  // Scan inbox (the toolbar's "..." menu, while the mailbox is connected): the result shows as
+  // the chip and the markers, and one toast names it.
+  async function inboxScan(b) {
+    const label = b && b.querySelector("span");
+    if (b) { b.disabled = true; if (label) label.textContent = trkT("inbox.strip.scanning", "Scanning..."); }
+    try {
+      const r = await api("/api/inbox/scan", { draft: false });
+      INBOX_SUGG = r.suggestions || [];
+      trkMenuOpen(false);
+      await trkReloadCards();
+      renderInboxBits();
+      toast(INBOX_SUGG.length ? trkMailCount(INBOX_SUGG.length) : trkT("tracker.scanNone", "No new email updates."));
+    } catch (err) {
+      toast(err.message || trkT("inbox.strip.fail", "Couldn't do that, try again."));
+    } finally {
+      if (b) { b.disabled = false; if (label) label.textContent = trkT("inbox.strip.scan", "Scan inbox"); }
+    }
   }
 
   async function inboxDraftReply(b) {
@@ -9025,7 +9081,7 @@
     try {
       const out = await api(`/api/inbox/suggestions/${encodeURIComponent(id)}/draft`, {});
       INBOX_SUGG = INBOX_SUGG.map(x => x.id === id ? out.suggestion : x);
-      renderInboxStrip();
+      renderInboxBits();
     } catch (err) {
       toast(err.message || trkT("tracker.emailFail", "Couldn't draft that, try again."));
       b.disabled = false; b.textContent = trkT("inbox.strip.draftReply", "Draft reply");
@@ -9039,7 +9095,7 @@
     try {
       const out = await api(`/api/inbox/suggestions/${encodeURIComponent(id)}/${action}`, {});
       INBOX_SUGG = out.suggestions || INBOX_SUGG.filter(x => x.id !== id);
-      renderInboxStrip();
+      renderInboxBits();
       if (action === "accept") {
         toast(trkT("inbox.strip.moved", "Moved {company} to {stage}").replace("{company}", sg.company).replace("{stage}", trkStageName(sg.stage)),
           { label: trkT("tracker.undo", "Undo"), run: () => trkUndo(sg.source_id, sg.id) });
@@ -9050,7 +9106,7 @@
         if (TRK_OPEN === sg.source_id) openTrackerPanel(sg.source_id);
       }
     } catch (err) {
-      renderInboxStrip();
+      renderInboxBits();
       toast(err.message || trkT("inbox.strip.fail", "Couldn't do that, try again."));
     }
   }
@@ -9153,10 +9209,34 @@
   });
   $("#trkDueChip")?.addEventListener("click", () => { TRK_FILTER.due = !TRK_FILTER.due; renderTracker(); });
   $("#trkReadyChip")?.addEventListener("click", () => { TRK_FILTER.ready = !TRK_FILTER.ready; renderTracker(); });
+  $("#trkMailChip")?.addEventListener("click", () => { TRK_FILTER.mail = !TRK_FILTER.mail; renderTracker(); });
   $("#trkViewBoard")?.addEventListener("click", () => trkSetView("board"));
   $("#trkViewTable")?.addEventListener("click", () => trkSetView("table"));
-  $("#trkViewBoard")?.classList.toggle("is-on", TRK_VIEW === "board");
-  $("#trkViewTable")?.classList.toggle("is-on", TRK_VIEW === "table");
+  trkMarkView();
+  // The "..." menu: Download applications (CSV), and Scan inbox while the mailbox is connected.
+  // Arrow keys move inside it; Escape, Tab or a click outside closes it.
+  function trkMenuOpen(open) {
+    const btn = $("#trkMoreBtn"), menu = $("#trkMoreMenu");
+    if (!btn || !menu) return;
+    menu.hidden = !open;
+    btn.setAttribute("aria-expanded", open ? "true" : "false");
+    if (!open) return;
+    const scan = $("#trkScan");
+    if (scan) scan.hidden = !INBOX_CONNECTED;
+    menu.querySelector(".trk-menu-item:not([hidden])")?.focus();
+  }
+  $("#trkMoreBtn")?.addEventListener("click", (e) => { e.stopPropagation(); trkMenuOpen($("#trkMoreMenu").hidden); });
+  document.addEventListener("click", (e) => { if (!$("#trkMoreMenu")?.hidden && !e.target.closest(".trk-more")) trkMenuOpen(false); });
+  $("#trkMoreMenu")?.addEventListener("keydown", (e) => {
+    const items = [...$("#trkMoreMenu").querySelectorAll(".trk-menu-item:not([hidden])")];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === "ArrowDown") { e.preventDefault(); items[(i + 1) % items.length]?.focus(); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); items[(i - 1 + items.length) % items.length]?.focus(); }
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); trkMenuOpen(false); $("#trkMoreBtn").focus(); }
+    else if (e.key === "Tab") trkMenuOpen(false);
+  });
+  $("#trkExport")?.addEventListener("click", () => trkMenuOpen(false));
+  $("#trkScan")?.addEventListener("click", (e) => inboxScan(e.currentTarget));
   $("#trkScrim")?.addEventListener("click", closeTrackerPanel);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && TRK_OPEN) closeTrackerPanel(); });
   refreshTrackerDot();

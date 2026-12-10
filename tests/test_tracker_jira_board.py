@@ -172,17 +172,19 @@ def test_one_toolbar_and_one_quiet_numbers_line():
     view = HTML[HTML.index('id="view-tracker"'):HTML.index('id="trkScrim"')]
     assert view.index('id="trkMetrics"') < view.index('class="trk-toolbar"') < view.index('id="trkBoard"')
     bar = view[view.index('class="trk-toolbar"'):view.index('id="trkBoard"')]
-    for bit in ('id="trkSearch"', 'id="trkDueChip"', 'id="trkReadyChip"', 'id="trkViewBoard"', 'id="trkViewTable"', 'id="trkExport"'):
+    for bit in ('id="trkSearch"', 'id="trkDueChip"', 'id="trkReadyChip"', 'id="trkMailChip"', 'id="trkViewBoard"', 'id="trkViewTable"',
+                'id="trkMoreBtn"', 'id="trkExport"'):
         assert bit in bar, bit
     assert 'id="trkDueChip" type="button" aria-pressed="false" hidden' in bar
     assert 'id="trkReadyChip" type="button" aria-pressed="false" hidden' in bar
+    assert 'id="trkMailChip" type="button" aria-pressed="false" hidden' in bar
     assert 'id="trkClosed"' in view
+    # (2026-12-09) the header is the title, the counts line, then ONE toolbar: no inbox strip
+    head = view[:view.index('class="trk-toolbar"')]
+    assert 'id="trkInbox"' not in view and "trk-inbox" not in head
     metrics = _fn("renderTrackerMetrics")
-    assert "trk-spark" not in metrics and "trk-st " not in metrics and 'id="trkGoal"' in metrics
-    strip = _fn("renderInboxStrip")
-    assert "if (!INBOX_SUGG.length) { host.hidden = true;" in strip
-    # the inbox notice is ONE line: later messages wait behind "N more"
-    assert "data-sugg-more" in strip and "#view-tracker .trk-inbox:not(.is-open) .trk-inbox-row:not(:first-child) { display: none; }" in CSS
+    assert "trk-spark" not in metrics and "trk-st " not in metrics
+    assert "goal" not in metrics.lower()                 # the weekly goal is on Home now
 
 
 def test_five_columns_fit_and_the_last_card_clears_the_fixed_footer():
@@ -232,7 +234,8 @@ def test_every_new_string_has_every_locale():
             "tracker.col.todo", "tracker.hintTodo", "tracker.loz.ready", "tracker.loz.tailoring", "tracker.loz.none",
             "tracker.loz.due", "tracker.loz.ask", "tracker.loz.jobClosed", "tracker.tailorResume",
             "tracker.continueTailoring", "tracker.statusCol", "tracker.readyChip", "tracker.readyChipTip",
-            "inbox.strip.more", "inbox.strip.less")
+            "tracker.mailMark", "tracker.mailChip1", "tracker.mailChipN", "tracker.scanNone", "tracker.export",
+            "tracker.more", "tracker.view", "home.goalLine")
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))
         for k in keys:

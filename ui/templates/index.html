@@ -85,7 +85,9 @@
            collapsed into the landing). Recent resumes live in Saved CVs, not here. -->
       <section class="view view-dashboard is-active" id="view-dashboard">
         <header class="page-head home-head">
-          <div></div>
+          <!-- The weekly goal (2026-12-09, moved from the Tracker): one quiet line, the goal typed in
+               place. Same numbers and storage as before (/api/tracker/metrics, /api/tracker/goal). -->
+          <div class="home-goal" id="homeGoal"><!-- injected; the empty div keeps the buttons on the right --></div>
           <div class="home-head-acts">
             <!-- ONE button here, never two (Kofi, 2026-12-09): without a paid plan (a trial, an
                  ended trial or plan, no trial yet) it is "Upgrade", filled, in New Resume's place,
@@ -946,8 +948,9 @@
       <!-- ============ TRACKER (the job board) ============
            One stage per job you saved, tailored or applied to. Same rows as the Jobs page
            (sourcing/board.py), local only. A Jira-style board (2026-11-25): the title and one
-           quiet numbers line, one toolbar (search, the Follow-ups due and Resume ready filters,
-           Board / Table, Export), then five columns of STATES (To apply, Applied, Interviewing,
+           quiet numbers line, one toolbar (search, the Follow-ups due, Resume ready and email
+           update filters, the Board / Table icon switch, a "..." menu with the CSV download), then
+           five columns of STATES (To apply, Applied, Interviewing,
            Offer, Closed) that fill the window and scroll on their own. A card carries
            information only (title, lozenges, company and one date); a click opens the side
            panel, which holds every action (Apply, Tailor resume, Continue tailoring). -->
@@ -959,9 +962,9 @@
           </div>
         </header>
 
-        <!-- From your inbox: shown only when there is something, as ONE line (more on demand).
-             Move / Not this; nothing moves without a click. Then the quiet closed-jobs line. -->
-        <div class="trk-inbox" id="trkInbox" hidden><!-- injected --></div>
+        <!-- (2026-12-09) No inbox strip here: an email suggestion shows on its own application
+             (a mail marker on the card, the suggestion and its buttons in the side panel), and the
+             toolbar's "N email updates" chip filters to them. The quiet closed-jobs line stays. -->
         <p class="feed-notice trk-notice" id="trkClosed" role="status" hidden></p>
 
         <div class="trk-toolbar">
@@ -971,12 +974,21 @@
           </label>
           <button class="trk-chip" id="trkDueChip" type="button" aria-pressed="false" hidden><span data-i18n="tracker.dueChip">Follow-ups due</span> <span class="trk-chip-n" id="trkDueN"></span></button>
           <button class="trk-chip trk-chip-ready" id="trkReadyChip" type="button" aria-pressed="false" hidden title="Jobs you can apply to right now" data-i18n-title="tracker.readyChipTip"><span data-i18n="tracker.readyChip">Resume ready</span> <span class="trk-chip-n" id="trkReadyN"></span></button>
+          <button class="trk-chip trk-chip-mail" id="trkMailChip" type="button" aria-pressed="false" hidden><!-- "2 email updates", injected --></button>
           <div class="trk-toolbar-end">
-            <div class="trk-seg" role="group" aria-label="View">
-              <button class="trk-seg-btn is-on" id="trkViewBoard" type="button" data-i18n="tracker.board">Board</button>
-              <button class="trk-seg-btn" id="trkViewTable" type="button" data-i18n="tracker.table">Table</button>
+            <!-- Board / Table as two icons (Simplify's Columns / List switch); words on hover. -->
+            <div class="trk-seg trk-seg-ic" role="group" aria-label="View" data-i18n-aria="tracker.view">
+              <button class="trk-seg-btn is-on" id="trkViewBoard" type="button" aria-pressed="true" aria-label="Board" title="Board" data-i18n-aria="tracker.board" data-i18n-title="tracker.board"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="3.25" height="11" rx="1"/><rect x="6.4" y="2.5" width="3.25" height="7.5" rx="1"/><rect x="10.75" y="2.5" width="3.25" height="9.25" rx="1"/></svg></button>
+              <button class="trk-seg-btn" id="trkViewTable" type="button" aria-pressed="false" aria-label="Table" title="Table" data-i18n-aria="tracker.table" data-i18n-title="tracker.table"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5"/><path d="M2 6.25h12M2 9.75h12M6 2.5v11"/></svg></button>
             </div>
-            <a class="btn btn-ghost btn-sm" id="trkExport" href="/api/tracker/export.csv" download title="A CSV of every job you applied to, with dates, for a work-search log" data-i18n="tracker.export">Export for unemployment claims</a>
+            <!-- More: the things done now and then (Simplify, Teal and Careerflow keep export here). -->
+            <div class="trk-more">
+              <button class="trk-more-btn" id="trkMoreBtn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="trkMoreMenu" aria-label="More" title="More" data-i18n-aria="tracker.more" data-i18n-title="tracker.more"><svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.3"/><circle cx="8" cy="8" r="1.3"/><circle cx="12.5" cy="8" r="1.3"/></svg></button>
+              <div class="trk-menu" id="trkMoreMenu" role="menu" aria-labelledby="trkMoreBtn" hidden>
+                <button class="trk-menu-item" id="trkScan" type="button" role="menuitem" hidden><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 9.5 4.25 3.5h7.5L13.5 9.5v3a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1z"/><path d="M2.5 9.5h3.25l.75 1.5h3l.75-1.5h3.25"/></svg><span data-i18n="inbox.strip.scan">Scan inbox</span></button>
+                <a class="trk-menu-item" id="trkExport" href="/api/tracker/export.csv" download role="menuitem"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.8 7.6 8 10.8l3.2-3.2M3 13.5h10"/></svg><span data-i18n="tracker.export">Download applications (CSV)</span></a>
+              </div>
+            </div>
           </div>
         </div>
 
