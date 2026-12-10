@@ -63,6 +63,7 @@ originGuard.guardIpc(ipcMain, SERVER, (channel) => console.warn("[shell] refused
 
 let win = null;
 let pane = null;           // WebContentsView for the in-app browser
+const paneMedia = originGuard.paneMediaGrant();   // the one call-room origin the app opened in the pane
 let paneOpen = false;
 let paneBounds = null;     // last bounds reported by the renderer's slot element
 let pyChild = null;        // the Python engine, when this shell spawned it
@@ -288,7 +289,7 @@ function ensurePane() {
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
-  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => { paneMedia.navigated(url); forgetWalk(url); paneNavigated(wc, url); });
   wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) paneNavigated(wc, url); });
   for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-finish-load"]) {
     wc.on(ev, pushPaneState);
@@ -393,6 +394,7 @@ function destroyPane() {
   disarmPageWatch();
   const p = pane;
   pane = null;
+  paneMedia.clear();
   paneSync.reset();
   try { if (win && !win.isDestroyed()) win.contentView.removeChildView(p); } catch (e) { /* window gone */ }
   try { if (!p.webContents.isDestroyed()) p.webContents.close(); } catch (e) { /* already closed */ }
@@ -575,18 +577,20 @@ async function createWindow() {
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
 
   // Camera + mic: Round 1 (the recorded screen) and Round 2 (the live call engine) both run in
-  // the app window on its own origin, and a Tavus frame there uses its exact host. Nothing the
-  // pane browses gets them (assisted apply visits arbitrary job sites, which never need the
-  // camera), and no other Daily room does (originGuard.mediaAllowed).
+  // the app window on its own origin, and a Tavus frame there uses its exact host. In the pane,
+  // only the call room the app window itself opened there (paneMedia), while the pane is still
+  // on that exact origin; job sites and any other Daily room get nothing (originGuard.mediaAllowed).
   const fromAppWindow = (wc) => !!(wc && win && !win.isDestroyed() && wc === win.webContents);
+  const fromPaneView = (wc) => !!(wc && pane && !pane.webContents.isDestroyed() && wc === pane.webContents);
   const wcUrl = (wc) => (wc && wc.getURL && wc.getURL()) || "";
+  const mediaAsk = (wc, permission, url) => originGuard.mediaAllowed({
+    permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER,
+    fromPane: fromPaneView(wc), paneTop: fromPaneView(wc) ? wcUrl(wc) : "", paneOrigin: paneMedia.origin() });
   session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
-    const url = (details && details.requestingUrl) || wcUrl(wc);
-    callback(originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER }));
+    callback(mediaAsk(wc, permission, (details && details.requestingUrl) || wcUrl(wc)));
   });
   session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
-    const url = origin || (details && details.requestingUrl) || wcUrl(wc);
-    return originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER });
+    return mediaAsk(wc, permission, origin || (details && details.requestingUrl) || wcUrl(wc));
   });
 
   // Any /api/open?u=... request from the app window (the resume preview's rerouted links) opens
@@ -3268,7 +3272,9 @@ function takePaneBack() {
   dropQuietDebugger();                                   // the pane is the person's again: its own size
   paneQuiet = false;
 }
-ipcMain.on("pane:open", (_e, url) => openInPane(url));
+// The app window opening a URL: a call room becomes the pane's one media origin, anything else
+// clears it (originGuard.paneMediaGrant).
+ipcMain.on("pane:open", (e, url) => { if (fromApp(e)) paneMedia.openedByApp(url); openInPane(url); });
 ipcMain.on("pane:close", () => { disarmSuccessWatch("closed"); disarmPageWatch(); closePane(); });
 ipcMain.on("pane:back", () => pane && pane.webContents.navigationHistory.goBack());
 ipcMain.on("pane:forward", () => pane && pane.webContents.navigationHistory.goForward());

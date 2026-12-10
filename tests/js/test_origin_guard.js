@@ -78,5 +78,41 @@ assert(!G.isFromApp(gone, SERVER), "a frame that throws");
   assert(M("media", true, "http://127.0.0.1:57010/") === false, "another engine port");
   assert(M("geolocation", true, SERVER + "/") === false, "only media permissions");
   assert(M("media", undefined, SERVER + "/") === false, "no window: refused");
+
+  // The pane: only the call room the app window opened there, while the pane stays on it.
+  const room = "https://tavus.daily.co/c123";
+  assert(G.callRoomOrigin(room) === "https://tavus.daily.co", "a Daily room is a call room");
+  assert(G.callRoomOrigin("https://x.tavus.io/r") === "https://x.tavus.io", "a Tavus host is a call room");
+  assert(G.callRoomOrigin("https://daily.co.evil.example/r") === "", "a look-alike host is not");
+  assert(G.callRoomOrigin("http://tavus.daily.co/r") === "", "plain http is not");
+  assert(G.callRoomOrigin("https://jobs.example.com/apply") === "", "a job site is not");
+  const P = (permission, url, top, paneOrigin) =>
+    G.mediaAllowed({ permission, fromAppWindow: false, url, server: SERVER, fromPane: true, paneTop: top, paneOrigin });
+  const grant = G.paneMediaGrant();
+  assert(P("media", room, room, grant.origin()) === false, "nothing opened yet: refused");
+  grant.openedByApp(room);
+  assert(grant.origin() === "https://tavus.daily.co", "the app opened the room");
+  assert(P("media", room, room, grant.origin()) === true, "the room the app opened: allowed");
+  assert(P("media", room + "?t=1", room, grant.origin()) === true, "same exact origin, another path");
+  assert(P("geolocation", room, room, grant.origin()) === false, "only media permissions");
+  const other = "https://someone.daily.co/room9";
+  assert(P("media", other, other, grant.origin()) === false, "another Daily room: refused");
+  assert(P("media", other, room, grant.origin()) === false, "another Daily frame inside the room: refused");
+  assert(P("media", room, other, grant.origin()) === false, "the pane's top page elsewhere: refused");
+  assert(G.mediaAllowed({ permission: "media", fromAppWindow: false, url: room, server: SERVER,
+                          fromPane: false, paneTop: room, paneOrigin: grant.origin() }) === false,
+         "not the pane and not the app window: refused");
+  grant.navigated(room + "#x");
+  assert(grant.origin() === "https://tavus.daily.co", "moving within the room keeps it");
+  grant.navigated(other);
+  assert(grant.origin() === "", "navigating away clears it");
+  grant.navigated(room);
+  assert(P("media", room, room, grant.origin()) === false, "coming back without the app: still refused");
+  grant.openedByApp(room);
+  grant.openedByApp("https://jobs.example.com/apply");
+  assert(grant.origin() === "", "the app opening anything else clears it");
+  grant.openedByApp(room);
+  grant.clear();
+  assert(grant.origin() === "", "a torn-down pane clears it");
   console.log("origin_guard ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

@@ -260,8 +260,8 @@ def test_starting_never_greys_the_primary_button():
 def test_media_permission_is_still_limited_to_the_apps_own_origin():
     """Device menus need no new permission: the hardening stays exactly as it was."""
     main = MAIN_JS.read_text(encoding="utf-8")
-    assert "callback(originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc)" in main
-    assert "return originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc)" in main
+    assert "originGuard.mediaAllowed({\n    permission, fromAppWindow: fromAppWindow(wc)" in main
+    assert "callback(mediaAsk(wc, permission" in main and "return mediaAsk(wc, permission" in main
     assert "setDevicePermissionHandler" not in main and "selectDevice" not in STAGE_JS.read_text(encoding="utf-8")
 
 
