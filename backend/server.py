@@ -124,7 +124,8 @@ def build_broker(db_path: str | None = None, provider=None):
     google = build_google()
     app = create_app(meter=meter, provider=provider, period_fn=_default_period,
                      identify=_default_identify, billing=billing, accounts=accounts,
-                     google=google, app_url=app_url, telegram=build_telegram(str(db)))
+                     google=google, app_url=app_url,
+                     telegram=build_telegram(str(db), email_of=accounts.email_of))
     app.config["BROKER_REAL_PROVIDERS"] = is_real
     app.config["BROKER_BILLING"] = billing is not None
     app.config["BROKER_GOOGLE"] = google is not None
@@ -158,7 +159,8 @@ def build_google():
     return GoogleOAuth(cid, secret, redirect_uri, state_secret=secret)
 
 
-def build_telegram(db_path: str, transport=None, media_transport=None, download_transport=None):
+def build_telegram(db_path: str, transport=None, media_transport=None, download_transport=None,
+                   email_of=None):
     """The official SponsorJobs Telegram bot relay when TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME
     and TELEGRAM_WEBHOOK_SECRET are all set; otherwise None (the /notify/telegram/* routes answer
     503 telegram_not_configured). The token stays server-side. See docs/notify.md."""
@@ -177,7 +179,8 @@ def build_telegram(db_path: str, transport=None, media_transport=None, download_
     return TelegramRelay(SqliteTelegramStore(db_path), transport or urllib_transport(token),
                          bot_username=username, webhook_secret=secret,
                          media_transport=media_transport or urllib_media_transport(token),
-                         download_transport=download_transport or urllib_download_transport(token))
+                         download_transport=download_transport or urllib_download_transport(token),
+                         email_of=email_of)
 
 
 def create_broker_app():
