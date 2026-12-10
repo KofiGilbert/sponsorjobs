@@ -15,6 +15,7 @@ from pathlib import Path
 from .board import PASTED_SOURCE, TAILORED_SOURCE, BoardMixin, migrate_board
 from .sqlite_migrate import add_column
 from .quality import is_list_only
+from .location import clean_location
 
 DEFAULT_CRITERIA = {"titles": [], "locations": [], "remote": "any"}
 
@@ -227,6 +228,7 @@ class Watchlist(BoardMixin):
         (new_count, total_seen)."""
         new = 0
         for j in jobs:
+            j = {**j, "location": clean_location(j.get("location"))}
             spon = _spon_int(j.get("sponsorship_stated"))
             exists = self._conn.execute(
                 "SELECT location FROM sourced_job WHERE source_id=?", (j["source_id"],)

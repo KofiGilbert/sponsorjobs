@@ -2931,8 +2931,15 @@
   const US_WORD = "(?:united states(?: of america)?|u\\.s\\.a\\.?|u\\.s\\.?|usa|us)";
   const US_TAIL = new RegExp("(?:^|[\\s,;|/\u2013\u2014-]+)" + US_WORD + "\\s*$", "i");
   const US_HEAD = new RegExp("^" + US_WORD + "\\s*(?:[,;|/:\u2013\u2014-]\\s*)+", "i");
+  // Some employers type map coordinates into the location ("Reading, PA | 40.3309 | -75.9187").
+  // Never show latitude and longitude; the feed is cleaned too, this covers rows already cached.
+  function cleanLoc(loc) {
+    let s = String(loc || "").trim();
+    if (s.includes("|")) s = s.split("|").map(p => p.trim()).filter(p => p && !/^[+-]?\d{1,3}\.\d{3,}$/.test(p)).join(" | ");
+    return s.replace(/[\s,;|([]*[+-]?\d{1,2}\.\d{3,}\s*[,;/ ]\s*[+-]?\d{1,3}\.\d{3,}\s*[)\]]?\s*$/, "").replace(/^[\s|,;]+|[\s|,;]+$/g, "");
+  }
   function usLocation(loc) {
-    const s = (loc || "").trim();
+    const s = cleanLoc(loc);
     if (!s) return "Not listed";
     const parts = s.split(";").map(p => p.trim()).filter(Boolean);
     const us = parts.find(p => /\b(united states|usa|u\.s\.?)\b/i.test(p))
@@ -8900,7 +8907,7 @@
       <header class="trk-p-head">
         <span class="trk-p-logo">${companyAvatar(j)}</span>
         <div class="trk-p-head-main">
-          <div class="trk-p-co">${esc(coName(j))}${j.location ? ` · ${esc(j.location)}` : ""}</div>
+          <div class="trk-p-co">${esc(coName(j))}${cleanLoc(j.location) ? ` · ${esc(cleanLoc(j.location))}` : ""}</div>
           <h2 class="trk-p-title">${esc(j.title)}</h2>
         </div>
         <button class="trk-p-x" id="trkPanelClose" type="button" aria-label="${esc(trkT("tracker.close", "Close"))}" title="${esc(trkT("tracker.close", "Close"))}">${trkIcon("close", 16)}</button>

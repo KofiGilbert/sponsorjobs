@@ -25,6 +25,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from .location import clean_location
+
 _UA = "resume-agent/1.0 (personal job search; +local)"
 
 
@@ -195,13 +197,14 @@ def _epoch_iso(ms) -> str:
         return ""
 
 
+
 def _job(source, board_id, job_id, company, title, location, remote, url, jd, posted):
     return {
         "source": source,
         "source_id": f"{source}:{board_id}:{job_id}",
         "company": company,
         "title": (title or "").strip(),
-        "location": (location or "").strip(),
+        "location": clean_location(location),
         "remote": remote or "",
         "url": url or "",
         "jd_text": jd or "",

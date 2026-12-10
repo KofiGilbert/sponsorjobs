@@ -103,7 +103,11 @@ def all_shards() -> list[str]:
 def slim_row(job: dict) -> dict:
     """A board row minus its JD body and its per-install flags (is_new / dismissed / saved /
     last_seen are personal or crawl-internal and never belong in a public file)."""
-    return {k: job[k] for k in SLIM_KEYS if k in job}
+    row = {k: job[k] for k in SLIM_KEYS if k in job}
+    if row.get("location"):
+        from .location import clean_location
+        row["location"] = clean_location(row["location"])
+    return row
 
 
 def dedupe_rows(rows: list[dict]) -> list[dict]:
