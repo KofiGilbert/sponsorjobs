@@ -53,6 +53,14 @@ export const LIMITS = { connect: 30, claim: 120, refresh: 120, revoke: 120 } as 
 export const revokeUrl = (clientId: string) =>
   `https://api.github.com/applications/${encodeURIComponent(clientId)}/token`;
 
+/**
+ * "Delete an app authorization": GitHub revokes the grant, so every token issued under it ends,
+ * the refresh token included. DELETE /applications/{client_id}/grant, the same auth and body as
+ * revokeUrl. https://docs.github.com/en/rest/apps/oauth-applications#delete-an-app-authorization
+ */
+export const grantUrl = (clientId: string) =>
+  `https://api.github.com/applications/${encodeURIComponent(clientId)}/grant`;
+
 const STATE_RE = /^[A-Za-z0-9_-]{43}$/;          // base64url of a 32-byte sha256, no padding
 
 const json = (data: unknown, status = 200): Response =>
@@ -381,40 +389,60 @@ export async function githubRefresh(req: Request, env: Env, now: number): Promis
 }
 
 /**
- * POST /github/revoke {access_token} -> {ok: true, already?: boolean}
+ * POST /github/revoke {access_token, refresh_token?} -> {ok: true, already?: boolean}
  *
  * "Disconnect GitHub" in the app used to forget the token locally, which left the person's
  * authorization live on github.com: the App could still act until they removed it by hand.
  * This is the half only the Worker can do, because revoking needs the client secret and a
  * secret shipped in a desktop app is not a secret.
  *
- * The app sends the token it holds; nothing here stores it, logs it, or puts it in a response.
- * A revoke is idempotent on purpose: GitHub answering "no such token" means the thing the
- * caller wanted is already true, so that counts as success rather than an error to show.
+ * The whole grant is revoked, not only the access token, so a copy of the refresh token (a backup
+ * of the credential file) cannot mint new tokens afterwards. An 8-hour access token may already
+ * have expired; then the refresh token, when the app sends it, gets one fresh token to revoke the
+ * grant with (and using it ends that refresh token too).
+ *
+ * The app sends the tokens it holds; nothing here stores them, logs them, or puts them in a
+ * response. A revoke is idempotent on purpose: GitHub answering "no such token" means the thing
+ * the caller wanted is already true, so that counts as success rather than an error to show.
  */
 export async function githubRevoke(req: Request, env: Env, now: number): Promise<Response> {
   if (!githubOn(env)) return off();
   if (!(await allow(env.DB, "revoke", clientIp(req), now))) return limited();
-  const token = String((await body(req)).access_token ?? "");
-  if (!token || token.length > 512) return json({ error: "bad token", reason: "bad_token" }, 400);
+  const b = await body(req);
+  const token = String(b.access_token ?? "");
+  const refresh = String(b.refresh_token ?? "");
+  if (!token || token.length > 512 || refresh.length > 512) return json({ error: "bad token", reason: "bad_token" }, 400);
 
   const clientId = env.GITHUB_APP_CLIENT_ID!;
   const basic = btoa(`${clientId}:${env.GITHUB_APP_CLIENT_SECRET!}`);
-  let res: Response;
-  try {
-    res = await fetch(revokeUrl(clientId), {
-      method: "DELETE",
-      headers: {
-        Authorization: `Basic ${basic}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-        "User-Agent": "SponsorJobs",
-        "X-GitHub-Api-Version": "2022-11-28",
-      },
-      body: JSON.stringify({ access_token: token }),
-    });
-  } catch {
-    return json({ error: "github is unreachable", reason: "unreachable" }, 502);
+  const revokeGrant = async (access: string): Promise<Response | null> => {
+    try {
+      return await fetch(grantUrl(clientId), {
+        method: "DELETE",
+        headers: {
+          Authorization: `Basic ${basic}`,
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "User-Agent": "SponsorJobs",
+          "X-GitHub-Api-Version": "2022-11-28",
+        },
+        body: JSON.stringify({ access_token: access }),
+      });
+    } catch {
+      return null;
+    }
+  };
+  let res = await revokeGrant(token);
+  if (!res) return json({ error: "github is unreachable", reason: "unreachable" }, 502);
+  if (res.status === 404 && refresh) {
+    // The access token is gone (expired): a fresh one from the refresh token, only to revoke with.
+    const t = await tokenCall(env, { grant_type: "refresh_token", refresh_token: refresh });
+    if ("error" in t) {
+      if (t.error === "unreachable") return json({ error: "github is unreachable", reason: "unreachable" }, 502);
+      return json({ ok: true, already: true });          // the refresh token is dead too: nothing left
+    }
+    res = await revokeGrant(t.access_token);
+    if (!res) return json({ error: "github is unreachable", reason: "unreachable" }, 502);
   }
   if (res.status === 204) return json({ ok: true });
   // GitHub has no such token: already revoked, or it expired. The authorization is gone either
