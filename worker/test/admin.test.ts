@@ -175,7 +175,7 @@ describe("other hosts are unaffected", () => {
 describe("stats", () => {
   const DB = () => env.DB;
   async function wipe() {
-    await DB().batch(["accounts", "tokens", "users", "usage", "avatar_sessions", "processed_events", "email_codes", "email_sends"]
+    await DB().batch(["accounts", "tokens", "users", "usage", "avatar_sessions", "processed_events", "email_codes", "signin_codes", "email_sends"]
       .map((t) => DB().prepare(`DELETE FROM ${t}`)));
   }
 

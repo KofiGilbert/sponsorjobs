@@ -8,3 +8,18 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     expires INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS agent_runs_expires ON agent_runs(expires);
+
+-- E-mail sign-in codes, one per address AND client network (src/signin.ts): a request from one
+-- network never replaces another network's live code. `net` is a sha256 of the network. Replaces
+-- email_codes, which the Worker no longer reads (codes live 10 minutes).
+CREATE TABLE IF NOT EXISTS signin_codes (
+    email TEXT NOT NULL,
+    net TEXT NOT NULL,
+    code_hash TEXT NOT NULL,
+    salt TEXT NOT NULL,
+    expires INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    created INTEGER NOT NULL,
+    PRIMARY KEY (email, net)
+);
+CREATE INDEX IF NOT EXISTS signin_codes_expires ON signin_codes(expires);
