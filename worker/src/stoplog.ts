@@ -4,8 +4,8 @@
 //
 // Where and why, never who. The app keeps only public words; this side keeps only the listed
 // fields, cuts every text, and takes out anything that looks like an email address, a link or a
-// long digit run, whatever arrives. Capped: 50 events a request, 300 rows an account a UTC day (one
-// count read, so the free plan's 100,000 rows written a day stay safe), kept 90 days.
+// long digit run, whatever arrives. Capped: 50 events a request, 300 rows an account a UTC day (each
+// row's INSERT checks the count, so the free plan's 100,000 rows written a day stay safe), kept 90 days.
 
 export const EVENT_TYPES = ["asked_person", "stuck_loop", "cost_cap", "captcha", "sign_in_wall", "required_left_empty",
   "site_error", "closed_posting", "other"] as const;
@@ -61,13 +61,22 @@ export async function storeEvents(db: D1Database, account: string, raw: unknown[
   const row = await db.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ? AND day = ?").bind(account, day).first<{ n: number }>();
   const room = Math.max(0, DAILY_CAP - (row?.n ?? 0));
   const take = events.slice(0, room);
+  // Each row's INSERT checks the day's count itself, so parallel batches cannot pass DAILY_CAP
+  // together (a batch runs as one transaction, and D1 runs one at a time).
   const stmts = take.map((e) => db.prepare(
     "INSERT INTO autofill_events(account, at, day, type, ats, host, page_kind, question, qnorm, options, reason, steps, cost, version) " +
-    "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
-    .bind(account, nowS, day, e.type, e.ats, e.host, e.page_kind, e.question, e.qnorm, JSON.stringify(e.options), e.reason, e.steps, e.cost, e.version));
+    "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14 " +
+    "WHERE (SELECT COUNT(*) FROM autofill_events WHERE account = ?1 AND day = ?3) < ?15")
+    .bind(account, nowS, day, e.type, e.ats, e.host, e.page_kind, e.question, e.qnorm, JSON.stringify(e.options), e.reason,
+          e.steps, e.cost, e.version, DAILY_CAP));
+  const inserts = stmts.length;
   if (rand() < 1 / PRUNE_EVERY) stmts.push(db.prepare("DELETE FROM autofill_events WHERE at < ?").bind(nowS - KEEP_DAYS * 86_400));
-  if (stmts.length) await db.batch(stmts);
-  return { kept: take.length, capped: events.length - take.length, dropped };
+  let kept = 0;
+  if (stmts.length) {
+    const res = await db.batch(stmts);
+    for (let i = 0; i < inserts; i++) kept += res[i]!.meta.changes ?? 0;
+  }
+  return { kept, capped: events.length - kept, dropped };
 }
 
 // ---- the admin page's numbers ----------------------------------------------------------------- //

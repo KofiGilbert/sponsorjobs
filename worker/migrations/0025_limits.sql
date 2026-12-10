@@ -17,3 +17,19 @@ ALTER TABLE avatar_sessions ADD COLUMN last_beat INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE avatar_sessions ADD COLUMN end_by TEXT;
 ALTER TABLE avatar_sessions ADD COLUMN settled INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS avatar_sessions_open ON avatar_sessions(settled, started);
+
+-- Daily counters for the limits that are not tied to one table (src/limits.ts): inbound mail per
+-- alias and in all, forwarded mail per alias and in all, Google sign-in starts per network, and
+-- failed sign-in codes per address. One guarded upsert takes a slot, so parallel requests cannot
+-- pass a limit together. Rows older than a few days are dropped as new ones are written.
+CREATE TABLE IF NOT EXISTS limit_counts (
+    key TEXT NOT NULL,
+    day TEXT NOT NULL,
+    n   INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (key, day)
+);
+CREATE INDEX IF NOT EXISTS limit_counts_day ON limit_counts(day);
+
+-- The stored-mail quotas (src/mail.ts storeMessage) sum `size` per account and in all: this index
+-- answers both without reading the message bodies.
+CREATE INDEX IF NOT EXISTS mail_messages_user_size ON mail_messages(user, size);

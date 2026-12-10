@@ -24,6 +24,8 @@ import PostalMime from "postal-mime";
 import type { Email } from "postal-mime";
 import { emailOf, identify } from "./accounts";
 import type { Env } from "./env";
+import { intVar } from "./env";
+import { dayKey, takeDaily } from "./limits";
 import { countSend, mailerFrom, senderAddress } from "./mailer";
 
 const json = (data: unknown, status = 200): Response =>
@@ -55,6 +57,26 @@ export type NotifyMode = (typeof NOTIFY_MODES)[number];
 const notifyMode = (v: unknown): NotifyMode =>
   (NOTIFY_MODES as readonly string[]).includes(String(v)) ? (v as NotifyMode) : "forward";
 const FIELD_CAP = 200;                       // subject and sender in an event
+export const LINK_CAP = 2048;                // a code's or link's event keeps at most this much link
+export const EVENTS_PER_ALIAS = 30;          // codes and links waiting for one account at a time
+
+/** How much inbound mail is taken in, kept and forwarded (each can be changed with a plain Worker
+ * var of the same name in env.ts). Forwards stop at the provider's daily limit less the reserve,
+ * so sign-in codes, trial and billing mail always have that much left. */
+export function mailLimits(env: Env) {
+  const sendLimit = intVar(env.MAIL_DAILY_SEND_LIMIT, 100);
+  const reserve = intVar(env.MAIL_SIGNIN_RESERVE, 40);
+  return {
+    sendLimit,
+    forwardsPerDay: Math.max(0, sendLimit - reserve),
+    forwardsPerAlias: intVar(env.MAIL_FORWARDS_PER_ALIAS_PER_DAY, 20),
+    inboundPerAlias: intVar(env.MAIL_INBOUND_PER_ALIAS_PER_DAY, 100),
+    inboundPerDay: intVar(env.MAIL_INBOUND_PER_DAY, 3000),
+    storedPerAlias: intVar(env.MAIL_STORED_PER_ALIAS, 50),
+    storedBytesPerAlias: intVar(env.MAIL_STORED_BYTES_PER_ALIAS, 25_000_000),
+    storedBytesTotal: intVar(env.MAIL_STORED_BYTES_TOTAL, 300_000_000),
+  };
+}
 
 // Locals an alias never takes: role addresses, the company's own addresses (support@ and
 // no-reply@ are in use; api and admin are our hosts), and names that would read as us.
@@ -297,22 +319,32 @@ export function fitBodies(text: string, html: string | undefined): { text: strin
 }
 
 /** Keep one received message for the app to download. Returns false (and logs no content) when
- * the write fails: the caller then falls back to forwarding the whole message, so mail is never
- * lost to a storage problem. */
+ * the write fails or a quota is full (the account's stored messages or bytes, or the bytes stored
+ * for everyone): the caller then falls back to forwarding the whole message. The quotas are checked
+ * inside the INSERT itself, so parallel deliveries cannot pass them together. */
 async function storeMessage(env: Env, user: string, local: string, m: {
   sender: string; senderName: string; subject: string; text: string; html: string | undefined; names: string[];
 }, now: number): Promise<boolean> {
   try {
     const b = fitBodies(m.text, m.html);
     const names = m.names.slice(0, NAMES_MAX).map((n) => n.slice(0, NAME_CAP));
-    await env.DB.batch([
+    const q = mailLimits(env);
+    const [, ins] = await env.DB.batch([
       env.DB.prepare("DELETE FROM mail_messages WHERE received_at < ?").bind(now - MESSAGE_TTL_SECONDS),
       env.DB.prepare(
         "INSERT INTO mail_messages(user, local, sender, sender_name, subject, text, html, received_at, size, " +
-        "has_attachments, attachment_names) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+        "has_attachments, attachment_names) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 " +
+        "WHERE (SELECT COUNT(*) FROM mail_messages WHERE user = ?1) < ?12 " +
+        "AND (SELECT COALESCE(SUM(size), 0) FROM mail_messages WHERE user = ?1) + ?9 <= ?13 " +
+        "AND (SELECT COALESCE(SUM(size), 0) FROM mail_messages) + ?9 <= ?14")
         .bind(user, local, m.sender.slice(0, 320), m.senderName.slice(0, FIELD_CAP), m.subject.slice(0, 998),
-              b.text, b.html, now, b.size, m.names.length ? 1 : 0, JSON.stringify(names)),
+              b.text, b.html, now, b.size, m.names.length ? 1 : 0, JSON.stringify(names),
+              q.storedPerAlias, q.storedBytesPerAlias, q.storedBytesTotal),
     ]);
+    if ((ins!.meta.changes ?? 0) === 0) {
+      console.warn(`mail for ${user} not stored: mailbox quota full`);
+      return false;
+    }
     return true;
   } catch (err) {
     console.error(`mail for ${user} not stored:`, err instanceof Error ? err.message : err);
@@ -613,6 +645,15 @@ export function forwardBody(m: { sender: string; alias: string; text: string; st
   return lines.join("\n");
 }
 
+/** May one more forward (or notice) go out for this account today? Takes the slot when it may. */
+async function mayForward(env: Env, user: string, now: number): Promise<boolean> {
+  const q = mailLimits(env);
+  const sent = await env.DB.prepare("SELECT n FROM email_sends WHERE day = ?").bind(dayKey(now)).first<{ n: number }>();
+  if ((sent?.n ?? 0) >= q.forwardsPerDay) return false;
+  return (await takeDaily(env.DB, `mail_fwd:${user}`, now, q.forwardsPerAlias)) &&
+         (await takeDaily(env.DB, "mail_fwd:*", now, q.forwardsPerDay));
+}
+
 /** Cloudflare Email Routing hands every message for the domain here. Unknown alias: a permanent
  * reject, so the sender learns the address does not exist. Known alias: record the code or link
  * (if any) for the apply agent, keep the message for the app's Inbox to download, then tell the
@@ -630,6 +671,14 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
     message.setReject("No such address");
     return;
   }
+  // How much mail one alias, and the whole domain, takes in a day. Past it the sender gets a bounce
+  // and nothing is stored or sent on.
+  const q = mailLimits(env);
+  if (!(await takeDaily(env.DB, `mail_in:${row.user}`, now, q.inboundPerAlias)) ||
+      !(await takeDaily(env.DB, "mail_in:*", now, q.inboundPerDay))) {
+    message.setReject("This mailbox is receiving too much mail; try again later");
+    return;
+  }
   let parsed: Email;
   try {
     parsed = await PostalMime.parse(message.raw);
@@ -644,8 +693,16 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
   const sender = fromName ? `${fromName} <${fromAddress}>` : fromAddress;
   const d = detect(subject, textForRules(parsed.text, parsed.html));
   if (d.kind) {
-    await env.DB.prepare("INSERT INTO mail_events(user, kind, code, link, subject, sender, at) VALUES(?, ?, ?, ?, ?, ?, ?)")
-      .bind(row.user, d.kind, d.code, d.link, subject.slice(0, FIELD_CAP), sender.slice(0, FIELD_CAP), now).run();
+    // At most EVENTS_PER_ALIAS waiting at once (expired ones are dropped first), a link of at most
+    // LINK_CAP characters: the count is checked inside the INSERT.
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM mail_events WHERE at < ?").bind(now - EVENT_TTL_SECONDS),
+      env.DB.prepare(
+        "INSERT INTO mail_events(user, kind, code, link, subject, sender, at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 " +
+        "WHERE (SELECT COUNT(*) FROM mail_events WHERE user = ?1) < ?8")
+        .bind(row.user, d.kind, d.code ? d.code.slice(0, 16) : d.code, d.link ? d.link.slice(0, LINK_CAP) : d.link,
+              subject.slice(0, FIELD_CAP), sender.slice(0, FIELD_CAP), now, EVENTS_PER_ALIAS),
+    ]);
   }
   const readable = parsed.text ?? (parsed.html ? htmlToText(parsed.html) : "");
   // File names only; inline images that belong to the HTML are not attachments to the reader.
@@ -660,6 +717,14 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
   const mailer = mailerFrom(env);
   if (!mailer) {
     console.error(`mail for ${row.user} not forwarded: no mailer configured`);
+    return;
+  }
+  // Forwards and notices share the provider's daily sends with sign-in codes: each alias gets a
+  // few a day, and all of them together stop below the provider's limit less the sign-in reserve.
+  // Past that, a stored message waits in the app's Inbox; one that could not be stored bounces.
+  if (!(await mayForward(env, row.user, now))) {
+    console.warn(`mail for ${row.user} not forwarded: daily forward limit reached`);
+    if (!stored) message.setReject("This mailbox is full; try again later");
     return;
   }
   try {

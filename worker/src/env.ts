@@ -55,6 +55,15 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL?: import("./mailer").SendEmailBinding;
   EMAIL_FROM?: string;              // default "SponsorJobs <no-reply@sponsorjobs.ai>"
+  // Inbound mail limits (src/mail.ts). Optional plain vars; the defaults are in mail.ts mailLimits.
+  MAIL_DAILY_SEND_LIMIT?: string;   // e-mails the provider sends a day (Resend free: 100)
+  MAIL_SIGNIN_RESERVE?: string;     // of those, kept for sign-in, trial and billing mail
+  MAIL_FORWARDS_PER_ALIAS_PER_DAY?: string;
+  MAIL_INBOUND_PER_ALIAS_PER_DAY?: string;
+  MAIL_INBOUND_PER_DAY?: string;
+  MAIL_STORED_PER_ALIAS?: string;
+  MAIL_STORED_BYTES_PER_ALIAS?: string;
+  MAIL_STORED_BYTES_TOTAL?: string;
   // "Continue with Google": both secrets, or /account/google/* answers "not configured".
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

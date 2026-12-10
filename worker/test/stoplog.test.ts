@@ -89,3 +89,15 @@ describe("the event rules", () => {
     expect(html).not.toMatch(/—|–/);
   });
 });
+
+describe("the daily cap holds under parallel requests", () => {
+  it("parallel batches from one account never store more than DAILY_CAP rows a day", async () => {
+    const { id, token } = await newAccount();
+    const batch = { events: Array.from({ length: MAX_BATCH }, () => ev()) };
+    const rs = await Promise.all(Array.from({ length: 10 }, () => call("/v1/autofill/events", { token, body: batch })));
+    const kept = rs.reduce((n, r) => n + (r.data.kept as number), 0);
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ?").bind(id).first<{ n: number }>();
+    expect(row!.n).toBe(DAILY_CAP);
+    expect(kept).toBe(DAILY_CAP);
+  });
+});
