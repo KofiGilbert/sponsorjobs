@@ -33,6 +33,9 @@ _ALLOWED = {
     "thead", "tr", "u", "ul",
 }
 _VOID = {"br", "hr", "col"}
+# Elements nest at most this deep; deeper start tags are dropped (their text is kept), so an end
+# tag never searches a long list of open elements.
+MAX_DEPTH = 256
 # Dropped together with everything inside them.
 _DROP_WITH_CONTENT = {
     "script", "style", "iframe", "frame", "frameset", "object", "embed", "applet", "form", "noscript",
@@ -100,6 +103,8 @@ class _Sanitizer(HTMLParser):
             return
         if tag not in _ALLOWED:
             return                                        # img, body, html, unknown: tag dropped
+        if tag not in _VOID and len(self._open) >= MAX_DEPTH:
+            return                                        # nested too deep: tag dropped
         kept = []
         allowed = _GLOBAL_ATTRS | _TAG_ATTRS.get(tag, set())
         for name, value in attrs:

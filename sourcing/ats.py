@@ -89,6 +89,47 @@ def fetch_with_backoff(fetch, url: str, sleep=time.sleep, *, retries: int = 2,
     raise RuntimeError("unreachable")                 # pragma: no cover
 
 
+# html_to_text reads at most this many characters (a job page is fetched up to 1.5 MB).
+MAX_HTML = 2_000_000
+_TAG_ATTRS = 2000                   # the longest tag body the tag patterns below look across
+
+
+def drop_blocks(s: str, tags: tuple[str, ...]) -> str:
+    """Remove each <tag ...>...</tag> block of the named tags (script, style, ...), in one pass.
+    An opener with no closing tag is left in place, as a regex would leave it, and the search
+    for that tag's closer is not repeated, so the work stays linear in the text."""
+    if not s:
+        return s or ""
+    opener = re.compile(r"(?i)<(" + "|".join(map(re.escape, tags)) + r")[^>]{0," + str(_TAG_ATTRS) + r"}>")
+    low = s.lower()
+    out, i, unclosed = [], 0, set()
+    for m in opener.finditer(s):
+        if m.start() < i:
+            continue
+        tag = m.group(1).lower()
+        if tag in unclosed:
+            continue
+        close = "</" + tag + ">"
+        end = low.find(close, m.end())
+        if end < 0:
+            unclosed.add(tag)
+            continue
+        out.append(s[i:m.start()])
+        out.append(" ")
+        i = end + len(close)
+    out.append(s[i:])
+    return "".join(out)
+
+
+def _strip_tags(s: str) -> str:
+    """Each <...> tag to a space. Only text up to the last '>' can hold a tag, so a '<' with no
+    '>' after it is never scanned to the end of the text again and again."""
+    last = s.rfind(">")
+    if last < 0:
+        return s
+    return re.sub(r"<[^>]+>", " ", s[:last + 1]) + s[last + 1:]
+
+
 def html_to_text(s: str) -> str:
     """Strip an HTML job description down to readable plain text.
 
@@ -101,6 +142,7 @@ def html_to_text(s: str) -> str:
     """
     if not s:
         return ""
+    s = s[:MAX_HTML]
     # Some feeds double-encode newlines as the LITERAL two characters "\n" (backslash + n) rather
     # than a real newline, so a JD reads 'Job Description \n \n \n Address:'. Decode the common
     # literal escapes to real whitespace so the text renders as structured lines, not gibberish.
@@ -112,17 +154,17 @@ def html_to_text(s: str) -> str:
         if s == prev:
             break
         prev, s = s, html.unescape(s)
-    s = re.sub(r"(?is)<(script|style)[^>]*>.*?</\1>", " ", s)
+    s = drop_blocks(s, ("script", "style"))
     s = re.sub(r"(?i)<br\s*/?>", "\n", s)
     # Feeds wrap each bullet's text in its own paragraph: <li><p>text</p></li>. Left alone, the
     # inner </p> AND the </li> each become a newline, so every bullet ends with a blank line and
     # the list renders double-spaced. Unwrap the paragraph that sits directly inside a list item
     # first, so one <li> yields exactly one line.
-    s = re.sub(r"(?i)<li[^>]*>\s*<p[^>]*>", "<li>", s)
+    s = re.sub(r"(?i)<li[^>]{0,2000}>\s*<p[^>]{0,2000}>", "<li>", s)
     s = re.sub(r"(?i)</p>\s*</li>", "</li>", s)
     s = re.sub(r"(?i)</(p|div|li|h[1-6]|ul|ol|tr)>", "\n", s)
-    s = re.sub(r"(?i)<li[^>]*>", "\n• ", s)
-    s = re.sub(r"<[^>]+>", " ", s)
+    s = re.sub(r"(?i)<li[^>]{0,2000}>", "\n• ", s)
+    s = _strip_tags(s)
     s = html.unescape(s)
     # Markdown cleanup: aggregator descriptions (freehire etc.) arrive as MARKDOWN, so strip the
     # emphasis markers and horizontal-rule lines that would otherwise render as literal asterisks

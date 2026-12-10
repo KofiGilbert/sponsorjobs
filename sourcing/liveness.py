@@ -49,7 +49,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
-from .ats import _UA, html_to_text
+from .ats import _UA, drop_blocks, html_to_text
 
 OPEN, CLOSED, UNKNOWN = "open", "closed", "unknown"
 TIMEOUT = 10
@@ -80,10 +80,18 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def http_get(url: str, accept: str = "application/json", follow: bool = True,
-             timeout: float = TIMEOUT) -> Resp:
-    """GET one URL with the sourcing User-Agent. Never raises: a failure is Resp(0)."""
+             timeout: float = TIMEOUT, public_only: bool = False) -> Resp:
+    """GET one URL with the sourcing User-Agent. Never raises: a failure is Resp(0).
+    ``public_only``: for a link taken from a job record or a page, connect only to public
+    addresses, redirects included (sourcing/netguard.py)."""
     req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": accept})
-    opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_NoRedirect)
+    if public_only:
+        from .netguard import public_opener, url_ok
+        if not url_ok(url):
+            return Resp(0, "", url)
+        opener = public_opener() if follow else public_opener(_NoRedirect)
+    else:
+        opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_NoRedirect)
     try:
         with opener.open(req, timeout=timeout) as r:
             body = r.read(MAX_BYTES).decode("utf-8", "replace")
@@ -97,6 +105,19 @@ def http_get(url: str, accept: str = "application/json", follow: bool = True,
         return Resp(e.code, body, url, hdrs.get("Location") or hdrs.get("location") or "", hdrs)
     except Exception:                        # noqa: BLE001 - no answer: unknown, never closed
         return Resp(0, "", url)
+
+
+_HTTP_GET = http_get
+
+
+def public_fetch(get):
+    """``get`` (this module's http_get, looked up by the caller at call time) limited to public
+    addresses. A stand-in fetcher (tests) is used as it is."""
+    def run(url, *a, **k):
+        if get is _HTTP_GET:
+            return get(url, *a, public_only=True, **k)
+        return get(url, *a, **k)
+    return run
 
 
 # --------------------------------------------------------------------------- the words
@@ -133,7 +154,7 @@ def closed_phrase(text: str) -> str:
 
 def page_text(body: str) -> str:
     """The visible words of an HTML page (scripts and styles dropped)."""
-    body = re.sub(r"(?is)<(noscript|template|head)[^>]*>.*?</\1>", " ", body or "")
+    body = drop_blocks((body or "")[:MAX_BYTES], ("noscript", "template", "head"))
     return html_to_text(body)
 
 
@@ -455,7 +476,7 @@ def check(url: str, source_id: str = "", *, fetch=None, use_cache: bool = True,
             hit = _CACHE.get(key)
         if hit and now - hit[2] < TTL.get(hit[0], 3600):
             return {"status": hit[0], "why": hit[1], "at": hit[2], "cached": True}
-    get = fetch or http_get
+    get = fetch or public_fetch(http_get)       # a job record's link: public hosts only
     try:
         with _host_lock(p.hostname.lower()):
             out = None
@@ -497,7 +518,7 @@ _TITLE_TAG_RE = re.compile(r"<title[^>]*>([^<]+)</title>", re.I)
 def posting_title(url: str, *, fetch=None) -> str:
     """The posting's own job title (never the applicant's): Lever's and Greenhouse's public JSON
     first, else the page's og:title / <title>. "" when it cannot be read. Plain HTTP, no AI."""
-    fetch = fetch or http_get
+    fetch = fetch or public_fetch(http_get)
     try:
         p = urllib.parse.urlparse(str(url or "").strip())
     except ValueError:

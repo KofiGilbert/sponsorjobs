@@ -385,3 +385,33 @@ def test_the_apply_agent_precheck_and_first_step_say_closed_before_any_brain_cal
         "record_id": ids["open"], "step": 2, "url": OPEN_URL, "view": "[1]<button>Apply</button>",
         "history": [{"step": 1}]}).get_json()
     assert not r.get("closed")
+
+
+def test_a_job_link_to_this_machine_or_the_lan_is_never_fetched(monkeypatch):
+    """The default fetcher for a job record's link only reaches public hosts."""
+    monkeypatch.setattr(L, "http_get", _REAL_HTTP_GET)
+    opened = []
+    monkeypatch.setattr(L.urllib.request.OpenerDirector, "open",
+                        lambda self, req, timeout=None: opened.append(req.full_url))
+    for url in ("http://127.0.0.1:57000/api/profile/autofill", "http://192.168.1.1/job",
+                "http://localhost/job", "http://2130706433/job", "http://169.254.169.254/x"):
+        assert L.check(url, use_cache=False)["status"] == L.UNKNOWN
+        assert L.posting_title(url) == ""
+    from sourcing import posting_read as P
+    monkeypatch.setattr(P, "http_get", _REAL_HTTP_GET)
+    assert P.read_posting("http://10.0.0.3/jobs/1")["ok"] is False
+    assert opened == []
+
+
+def test_the_public_fetch_connects_through_the_checked_connection():
+    from sourcing import netguard
+    seen = {}
+
+    def fake_get(url, accept="application/json", follow=True, timeout=10, public_only=False):
+        seen["public_only"] = public_only
+        return L.Resp(0, "", url)
+    assert L.public_fetch(fake_get)("https://acme.example/") .status == 0
+    assert seen == {"public_only": False}                    # a stand-in is used as it is
+    run = L.public_fetch(_REAL_HTTP_GET)
+    assert run("http://127.0.0.1/x").status == 0             # refused before any connection
+    assert netguard.url_ok("https://boards.greenhouse.io/acme/jobs/1")

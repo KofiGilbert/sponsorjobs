@@ -89,6 +89,14 @@ def same_title(a: str, b: str) -> bool:
     return len(tx & ty) / max(1, len(tx | ty)) >= 0.5
 
 
+def _web_link(url: str) -> bool:
+    """An http(s) web address (or a bare domain one), never another scheme."""
+    u = str(url or "").strip()
+    if re.match(r"^[a-z][a-z0-9+.-]*:(?!\d)", u, re.I) and not re.match(r"^https?://", u, re.I):
+        return False
+    return " " not in u and bool(_URLISH.match(u)) and not u.lower().startswith("ftp://")
+
+
 def resume_links(links: list[dict] | None) -> dict:
     """Sort a PDF's links (``pdf_links``) into {"identity": {linkedin, github, blog},
     "projects": [{"title", "link", "tools"}]}. A header link (the top band of page one) is a
@@ -100,6 +108,8 @@ def resume_links(links: list[dict] | None) -> dict:
         url = str(ln.get("url") or "").strip()
         if not url or url.lower().startswith(("mailto:", "tel:")):
             continue
+        if not _web_link(url):
+            continue                                     # javascript:, file:, data: and the like
         host, path = _host_path(url)
         header = bool(ln.get("header"))
         if host.endswith("linkedin.com"):

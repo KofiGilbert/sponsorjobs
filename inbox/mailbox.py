@@ -28,6 +28,7 @@ import html
 import imaplib
 import re
 import socket
+import ssl
 import time
 from typing import Protocol
 
@@ -79,8 +80,10 @@ class ImapMailbox:
         self.timeout = timeout
 
     def _connect(self):
-        # imaplib.IMAP4_SSL is looked up at call time so tests can stub it.
-        conn = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
+        # imaplib.IMAP4_SSL is looked up at call time so tests can stub it. Its own default
+        # context checks neither the certificate nor the host name, so pass a verifying one.
+        conn = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout,
+                                 ssl_context=ssl.create_default_context())
         conn.login(self.email, self._password)
         return conn
 
@@ -153,17 +156,18 @@ def _internaldate_epoch(head: bytes) -> float | None:
     return time.mktime(tt) if tt else None
 
 
-_TAG_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.I | re.S)
-_ANY_TAG_RE = re.compile(r"<[^>]+>")
 _WS_RE = re.compile(r"[ \t]+\n|\n{3,}")
+# A mail body is read up to this many characters: verification and recruiter mail is far shorter.
+MAX_HTML = 200_000
 
 
 def html_to_text(src: str) -> str:
     """Drop tags, keep the words. Hrefs are kept inline so link detection still works."""
-    src = _TAG_RE.sub(" ", src or "")
-    src = re.sub(r'<a\s[^>]*href=["\']([^"\']+)["\'][^>]*>', r" \1 ", src, flags=re.I)
+    from sourcing.ats import _strip_tags, drop_blocks
+    src = drop_blocks((src or "")[:MAX_HTML], ("script", "style"))
+    src = re.sub(r'<a\s[^>]{0,2000}?href=["\']([^"\']{1,2000})["\'][^>]{0,2000}>', r" \1 ", src, flags=re.I)
     src = re.sub(r"<\s*(br|/p|/div|/tr|/li|/h\d)\s*/?>", "\n", src, flags=re.I)
-    text = html.unescape(_ANY_TAG_RE.sub(" ", src))
+    text = html.unescape(_strip_tags(src))
     return re.sub(r"\n\s*\n+", "\n\n", re.sub(r"[ \t]+", " ", text)).strip()
 
 

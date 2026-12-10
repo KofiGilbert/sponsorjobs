@@ -63,6 +63,7 @@ originGuard.guardIpc(ipcMain, SERVER, (channel) => console.warn("[shell] refused
 
 let win = null;
 let pane = null;           // WebContentsView for the in-app browser
+const paneMedia = originGuard.paneMediaGrant();   // the one call-room origin the app opened in the pane
 let paneOpen = false;
 let paneBounds = null;     // last bounds reported by the renderer's slot element
 let pyChild = null;        // the Python engine, when this shell spawned it
@@ -253,11 +254,21 @@ function ensurePane() {
   // application the person is filling (Dropbox, Google Drive, "Apply with ..."), it opens as a
   // small window of its own so the half-filled form stays in the pane; a window the app's own
   // click opened is never followed; anything else loads in the pane, as before.
+  // The person's own last click or key in the pane: an account or payment page the site opens
+  // goes to their browser only right after one (popupPolicy.decide), a few times a minute at most.
+  let personInputAt = 0;
+  const externalAt = [];
+  wc.on("input-event", (_e, ie) => {
+    if (ie && /^(mouseDown|rawKeyDown|keyDown|gestureTap|touchStart)$/.test(ie.type)) personInputAt = Date.now();
+  });
   wc.setWindowOpenHandler(({ url }) => {
+    const now = Date.now();
+    while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
     const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
-                                     appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet });
+                                     appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
+                                     gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
-    if (act === "external") { shell.openExternal(url); return { action: "deny" }; }
+    if (act === "external" && /^https?:$/.test(new URL(url).protocol)) { externalAt.push(now); shell.openExternal(url); return { action: "deny" }; }
     if (act === "deny") return { action: "deny" };
     if (act === "child") {
       siteSaid({ kind: "popup", recordId: _appCtx ? _appCtx.recordId : null });
@@ -279,6 +290,7 @@ function ensurePane() {
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
   wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));   // the call room's media ends when the pane leaves it
   wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) paneNavigated(wc, url); });
   for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-finish-load"]) {
     wc.on(ev, pushPaneState);
@@ -332,7 +344,7 @@ const ssoGuard = popupPolicy.ssoGuard({
 // ``fromAgent``: the apply agent opening a page for its own run. Anything else is the person
 // (a link, the address bar, a Fill button), and takes the browser back from a quiet Auto run.
 function openInPane(url, fromAgent) {
-  if (!/^https?:/i.test(url)) return;
+  if (typeof url !== "string" || !/^https?:/i.test(url)) return;
   if (!fromAgent) takePaneBack();
   if (opensInOwnBrowser(url)) { shell.openExternal(url); return; }
   clearTimeout(paneReap);
@@ -383,6 +395,7 @@ function destroyPane() {
   disarmPageWatch();
   const p = pane;
   pane = null;
+  paneMedia.clear();
   paneSync.reset();
   try { if (win && !win.isDestroyed()) win.contentView.removeChildView(p); } catch (e) { /* window gone */ }
   try { if (!p.webContents.isDestroyed()) p.webContents.close(); } catch (e) { /* already closed */ }
@@ -564,30 +577,33 @@ async function createWindow() {
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
 
-  // Camera + mic are needed in two places: Round 1 (the recorded screen) captures on the app's
-  // OWN local origin (127.0.0.1), and Round 2 (the live avatar) runs on Tavus over Daily. Grant
-  // media on BOTH and nowhere else the pane may browse (assisted apply visits arbitrary job sites,
-  // which never need the camera).
-  const MEDIA = ["media", "mediaKeySystem", "camera", "microphone", "audioCapture", "videoCapture"];
-  const allowMedia = (host) => host === "127.0.0.1" || host === "localhost"
-    || /(^|\.)(daily\.co|tavus\.io|tavusapi\.com)$/i.test(host || "");
-  const hostOf = (s) => { try { return new URL(s).hostname; } catch (e) { return ""; } };
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    callback(MEDIA.includes(permission) && allowMedia(hostOf(wc && wc.getURL && wc.getURL())));
+  // Camera + mic: Round 1 (the recorded screen) and Round 2 (the live call engine) both run in
+  // the app window on its own origin, and a Tavus frame there uses its exact host. In the pane,
+  // only the call room the app window itself opened there (paneMedia), while the pane is still
+  // on that exact origin; job sites and any other Daily room get nothing (originGuard.mediaAllowed).
+  const fromAppWindow = (wc) => !!(wc && win && !win.isDestroyed() && wc === win.webContents);
+  const fromPaneView = (wc) => !!(wc && pane && !pane.webContents.isDestroyed() && wc === pane.webContents);
+  const wcUrl = (wc) => (wc && wc.getURL && wc.getURL()) || "";
+  const mediaAsk = (wc, permission, url) => originGuard.mediaAllowed({
+    permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER,
+    fromPane: fromPaneView(wc), paneTop: fromPaneView(wc) ? wcUrl(wc) : "", paneOrigin: paneMedia.origin() });
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    callback(mediaAsk(wc, permission, (details && details.requestingUrl) || wcUrl(wc)));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => {
-    const host = hostOf(origin) || hostOf(wc && wc.getURL && wc.getURL());
-    return MEDIA.includes(permission) && allowMedia(host);
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    return mediaAsk(wc, permission, origin || (details && details.requestingUrl) || wcUrl(wc));
   });
 
-  // Any /api/open?u=... request (the resume preview's rerouted links) opens the pane
-  // instead of the system browser: cancel the request, keep the app where it is.
+  // Any /api/open?u=... request from the app window (the resume preview's rerouted links) opens
+  // the pane instead of the system browser: cancel the request, keep the app where it is. The
+  // same request from anything else (a page in the pane) is cancelled and does nothing.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: [SERVER + "/api/open*"] },
     (details, callback) => {
       try {
+        const fromApp = !!(win && !win.isDestroyed() && details.webContentsId === win.webContents.id);
         const u = new URL(details.url).searchParams.get("u");
-        if (u) setImmediate(() => openInPane(u));
+        if (u && fromApp) setImmediate(() => openInPane(u));
       } catch (e) { /* fall through: cancel regardless */ }
       callback({ cancel: true });
     });
@@ -3257,7 +3273,9 @@ function takePaneBack() {
   dropQuietDebugger();                                   // the pane is the person's again: its own size
   paneQuiet = false;
 }
-ipcMain.on("pane:open", (_e, url) => openInPane(url));
+// The app window opening a URL: a call room becomes the pane's one media origin, anything else
+// clears it (originGuard.paneMediaGrant).
+ipcMain.on("pane:open", (e, url) => { if (fromApp(e)) paneMedia.openedByApp(url); openInPane(url); });
 ipcMain.on("pane:close", () => { disarmSuccessWatch("closed"); disarmPageWatch(); closePane(); });
 ipcMain.on("pane:back", () => pane && pane.webContents.navigationHistory.goBack());
 ipcMain.on("pane:forward", () => pane && pane.webContents.navigationHistory.goForward());

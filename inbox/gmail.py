@@ -264,27 +264,12 @@ def create_draft(service, to: str, subject: str, body: str, thread_id: str = "")
 
 def _is_safe_public_url(url: str) -> bool:
     """A verification link must be a PUBLIC http(s) URL. Reject non-http schemes (file://,
-    ftp://, gopher://…) and internal/loopback/link-local/private hosts — so auto-opening a
-    link taken from an email can never be turned into an SSRF or a local-file read when this
-    seam is eventually wired to an autonomous route (defense-in-depth for §5 'that and only
-    that'). DNS-rebinding of a hostname is out of scope for this static check."""
-    import ipaddress
-    from urllib.parse import urlparse
-    try:
-        p = urlparse(url)
-    except ValueError:
-        return False
-    if p.scheme not in ("http", "https") or not p.hostname:
-        return False
-    host = p.hostname.lower()
-    if host == "localhost" or host.endswith(".local") or host.endswith(".internal"):
-        return False
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        return True                     # a hostname, not a literal IP — allow
-    return not (ip.is_private or ip.is_loopback or ip.is_link_local
-                or ip.is_reserved or ip.is_multicast or ip.is_unspecified)
+    ftp://, gopher://...), local and odd-form hosts (127.1, 2130706433, 0x7f.0.0.1) and
+    internal/loopback/link-local/private IP literals, so a link taken from an email can never
+    be turned into a request to this machine or its network. The host's DNS answer is checked
+    when the connection is made (sourcing/netguard.public_opener)."""
+    from sourcing.netguard import url_ok
+    return url_ok(url)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -318,9 +303,10 @@ def complete_verification(link: str, opener=None) -> dict:
         if opener is not None:
             status = int(opener(link))
         else:  # pragma: no cover - real network path
-            # Follow redirects only to public hosts (re-validated per hop), never a private
-            # or loopback target smuggled in via a 302.
-            safe_opener = urllib.request.build_opener(_SafeRedirectHandler)
+            # Follow redirects only to public hosts (re-validated per hop), and connect only to
+            # an address checked as public after DNS.
+            from sourcing.netguard import public_opener
+            safe_opener = public_opener(_SafeRedirectHandler)
             with safe_opener.open(link, timeout=15) as resp:
                 status = int(getattr(resp, "status", 0) or resp.getcode())
         return {"ok": 200 <= status < 400, "status": status, "link": link}

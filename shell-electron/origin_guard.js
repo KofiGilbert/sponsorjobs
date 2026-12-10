@@ -79,4 +79,45 @@ function sessionCookie(server, port, token) {
   return { url: server, name: sessionCookieName(port), value: token, httpOnly: true, sameSite: "strict", secure: false };
 }
 
-module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie };
+// Camera and microphone: only for the app window itself, on the app's own origin (the recorded
+// round and the live call engine run there) or in its Tavus frame on that exact host. Never for
+// the Browser pane, its child windows, or any other Daily room.
+const MEDIA_PERMISSIONS = ["media", "mediaKeySystem", "camera", "microphone", "audioCapture", "videoCapture"];
+const TAVUS_ORIGIN = "https://tavus.daily.co";
+
+// A call room the app window itself opens in the pane (the live interview's fallback when the
+// in-app call object is missing). Only these hosts count, over https.
+const CALL_ROOM_DOMAINS = ["daily.co", "tavus.io", "tavusapi.com"];
+
+function callRoomOrigin(url) {
+  const o = originOf(url);
+  if (!o || !o.startsWith("https://")) return "";
+  const host = new URL(url).hostname.toLowerCase();
+  return CALL_ROOM_DOMAINS.some((d) => host === d || host.endsWith("." + d)) ? o : "";
+}
+
+// The pane's one media origin: set only when the app window opens a call room there, cleared
+// as soon as the pane's top page is on any other origin.
+function paneMediaGrant() {
+  let granted = "";
+  return {
+    openedByApp(url) { granted = callRoomOrigin(url); },
+    navigated(url) { if (granted && originOf(url) !== granted) granted = ""; },
+    clear() { granted = ""; },
+    origin() { return granted; },
+  };
+}
+
+// fromAppWindow: the app's own origin or the Tavus frame. fromPane: only the exact origin the
+// app opened as a call room, and only while the pane's top page is still on it.
+function mediaAllowed({ permission, fromAppWindow, url, server, fromPane, paneTop, paneOrigin }) {
+  if (!MEDIA_PERMISSIONS.includes(permission)) return false;
+  const o = originOf(url);
+  if (!o) return false;
+  if (fromAppWindow === true) return o === originOf(server) || o === TAVUS_ORIGIN;
+  if (fromPane === true) return !!paneOrigin && o === paneOrigin && originOf(paneTop) === paneOrigin;
+  return false;
+}
+
+module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie,
+                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN, callRoomOrigin, paneMediaGrant };

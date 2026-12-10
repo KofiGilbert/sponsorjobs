@@ -52,18 +52,21 @@ _KIND_FOR_LABEL = {
 }
 
 MAX_QUESTIONS = 6
+# The rules read at most this much of a message: a reply's own new part is short, and every
+# pattern below then runs on a bounded text.
+MAX_TEXT = 8000
 
 # ---------------------------------------------------------------------- the message's own text
 
 _QUOTE_HEAD_RE = re.compile(
-    r"^\s*(on .{4,120} wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+@.+|sent from my )", re.I | re.M)
+    r"^[ \t]*(on .{4,120} wrote:|-{2,}\s*original message\s*-{2,}|from:\s.+@.+|sent from my )", re.I | re.M)
 
 
 def own_text(body: str) -> str:
     """The new part of a reply: quoted lines ("> ...") and everything after "On ... wrote:"
     or an "Original message" banner are dropped, so a question the person asked earlier is
     never read back as the employer's."""
-    body = str(body or "")
+    body = str(body or "")[:MAX_TEXT]
     m = _QUOTE_HEAD_RE.search(body)
     if m:
         body = body[:m.start()]
@@ -71,7 +74,7 @@ def own_text(body: str) -> str:
 
 
 # A sentence ending in "?", which may wrap onto the next line but never across a blank line.
-_SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\n(?![ \t]*\n))*\?")
+_SENTENCE_RE = re.compile(r"(?:[^.!?\n]|\n(?![ \t]*\n)){0,400}\?")
 _NOT_A_QUESTION_RE = re.compile(r"unsubscribe|privacy policy|view (this|in) (email|browser)|https?://", re.I)
 
 
@@ -95,7 +98,7 @@ _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|
           r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _CLOCK = r"\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}:\d{2}"
 _CONFIRMED_RE = re.compile(
-    r"(?:is|has been|are|now)?\s*(?:confirmed|scheduled|booked|set|locked in)\s+(?:for|on|at)\s+"
+    r"\b(?:confirmed|scheduled|booked|set|locked in)\s+(?:for|on|at)\s+"
     r"(?P<when>[^.\n]{4,90})", re.I)
 _WHEN_RE = re.compile(rf"\b(?:{_WEEKDAY}|{_MONTH})\b|{_CLOCK}|\b\d{{1,2}}/\d{{1,2}}\b", re.I)
 
@@ -103,7 +106,7 @@ _WHEN_RE = re.compile(rf"\b(?:{_WEEKDAY}|{_MONTH})\b|{_CLOCK}|\b\d{{1,2}}/\d{{1,
 def confirmed_time(msg: dict) -> str:
     """The interview time a message CONFIRMS ("confirmed for Tuesday, Nov 4 at 2:00 PM ET"),
     or "". A time merely offered ("are you free Tuesday?") is not a confirmation."""
-    text = f"{msg.get('subject') or ''}\n{own_text(msg.get('body') or '')}"
+    text = f"{str(msg.get('subject') or '')[:500]}\n{own_text(msg.get('body') or '')}"
     for m in _CONFIRMED_RE.finditer(text):
         when = m.group("when").strip(" ,;:")
         if _WHEN_RE.search(when) and "?" not in when:

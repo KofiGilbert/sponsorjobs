@@ -116,3 +116,8 @@ def test_country_or_region_of_residence_is_the_country_field():
     assert contact_key("Country/Region of Residence:*") == "country"
     assert contact_key("Country or region") == "country" and contact_key("Country of residence") == "country"
     assert contact_key("Country of citizenship") == ""                  # never the residence
+
+
+@pytest.mark.skipif(not shutil.which("node") or _playwright_dir() is None, reason="needs node + playwright")
+def test_the_final_submit_guard_reads_any_wording_and_the_forms_own_submit():
+    _node("test_final_submit_guard.js")

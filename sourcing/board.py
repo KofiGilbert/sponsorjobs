@@ -772,12 +772,19 @@ def export_rows(jobs: list[dict]) -> list[dict]:
     return out
 
 
+def csv_cell(value) -> str:
+    """A cell a spreadsheet shows as text: one that starts like a formula (= + - @, a tab or a
+    carriage return) gets a leading apostrophe."""
+    s = "" if value is None else str(value)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s
+
+
 def export_csv(jobs: list[dict]) -> str:
     buf = io.StringIO()
     w = csv.DictWriter(buf, fieldnames=EXPORT_COLUMNS, lineterminator="\r\n")
     w.writeheader()
     for r in export_rows(jobs):
-        w.writerow(r)
+        w.writerow({k: csv_cell(v) for k, v in r.items()})
     return buf.getvalue()
 
 

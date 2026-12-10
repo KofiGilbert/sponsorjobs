@@ -18,12 +18,17 @@
 // that says we cannot open this job application in this app ... this is also a browser") it opens
 // in the app as the site's own small window, so the sign-in can hand back to the page that opened
 // it. The person signs in there themselves; a window the app's own click opened is never followed.
+// An account or payment page goes to the person's own browser only after their own click or key
+// in the pane (``gesture``), never while the app drives the page, and at most EXTERNAL_PER_MINUTE
+// times a minute (``externalRecent``: how many it sent in the last minute).
+const EXTERNAL_PER_MINUTE = 3;
+const GESTURE_MS = 5000;
 function decide(o) {
   o = o || {};
   if (!o.valid) return "deny";
   if (o.idp) return o.appDriving ? "deny" : "child";
-  if (o.ownBrowser) return "external";
   if (o.appDriving) return "deny";
+  if (o.ownBrowser) return o.gesture === true && (Number(o.externalRecent) || 0) < EXTERNAL_PER_MINUTE ? "external" : "deny";
   if (o.formHeld) return "child";
   return "pane";
 }
@@ -163,4 +168,4 @@ function ssoGuard(deps) {
   };
 }
 
-module.exports = { decide, childOptions, opensInOwnBrowser, idpOf, ssoGuard, returnUrl, OWN_BROWSER_HOSTS, IDP_HOSTS };
+module.exports = { decide, EXTERNAL_PER_MINUTE, GESTURE_MS, childOptions, opensInOwnBrowser, idpOf, ssoGuard, returnUrl, OWN_BROWSER_HOSTS, IDP_HOSTS };
