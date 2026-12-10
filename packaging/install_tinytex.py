@@ -234,17 +234,35 @@ def tlmgr(bindir: Path, repo: str, *args: str, env=None) -> None:
     subprocess.run(cmd, check=True, timeout=TLMGR_TIMEOUT, stdin=subprocess.DEVNULL, env=env)
 
 
-def tlmgr_env(root: Path, base=None, **find_kw) -> dict:
+def tlmgr_env(root: Path, base=None, windows: bool | None = None, **find_kw) -> dict:
     """The environment for tlmgr: TL_GNUPG names the checked GnuPG binary (when it is not the
-    release's own copy)."""
+    release's own copy). On Windows tlmgr looks TL_GNUPG up on PATH by name only (TLUtils::which),
+    so it gets the file name and the binary's folder goes on the end of PATH."""
     env = dict(os.environ if base is None else base)
+    windows = sys.platform == "win32" if windows is None else windows
     gpg = find_gpg(root, env=env, **find_kw)
-    if gpg:
+    if gpg and windows:
+        folder, name = os.path.split(gpg)
+        path = env.get("PATH", "")
+        if folder.lower() not in [d.rstrip("\\/").lower() for d in path.split(";") if d]:
+            env["PATH"] = f"{path};{folder}" if path else folder
+        env["TL_GNUPG"] = os.path.splitext(name)[0]
+        print(f"checking TeX Live signatures with {gpg}", flush=True)
+    elif gpg:
         env["TL_GNUPG"] = gpg
         print(f"checking TeX Live signatures with {gpg}", flush=True)
     else:
         print("checking TeX Live signatures with the release's own GnuPG", flush=True)
     return env
+
+
+def installed_packages(root: Path) -> set[str]:
+    """The packages the bundle's database (tlpkg/texlive.tlpdb) lists as installed."""
+    db = root / "tlpkg" / "texlive.tlpdb"
+    if not db.exists():
+        return set()
+    return {line[5:].strip() for line in db.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.startswith("name ")}
 
 
 def install_packages(root: Path, packages: list[str]) -> str:
@@ -258,6 +276,11 @@ def install_packages(root: Path, packages: list[str]) -> str:
             # install anything until tlmgr updates itself. Only tlmgr changes, no package.
             tlmgr(bindir, repo, "update", "--self", env=env)
             tlmgr(bindir, repo, "install", *packages, env=env)
+            # tlmgr.bat can exit 0 after tlmgr stopped (a failed signature check included), so
+            # what counts is what the package database holds afterwards.
+            missing = sorted(set(packages) - installed_packages(root))
+            if missing:
+                raise subprocess.CalledProcessError(1, "tlmgr", f"not installed: {missing}")
             return repo
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             print(f"tlmgr failed with {repo}: {exc}; trying the next repository", flush=True)

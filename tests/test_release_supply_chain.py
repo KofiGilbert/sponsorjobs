@@ -169,7 +169,7 @@ def test_gpg_on_path_is_used_and_named_to_tlmgr(tmp_path):
     gpg = tmp_path / "gpg"
     gpg.write_text("")
     which = lambda n: str(gpg) if n == "gpg" else None   # noqa: E731
-    env = tt.tlmgr_env(root, base={"PATH": "x"}, which=which, works=lambda p: True)
+    env = tt.tlmgr_env(root, base={"PATH": "x"}, windows=False, which=which, works=lambda p: True)
     assert env["TL_GNUPG"] == str(gpg) and env["PATH"] == "x"
 
 
@@ -187,8 +187,39 @@ def test_windows_runner_gpg_comes_from_git(tmp_path):
 def test_the_releases_own_gpg_is_left_to_tlmgr(tmp_path):
     root = _root(tmp_path, shipped=True)
     assert tt.find_gpg(root, env={}, which=lambda n: None, works=lambda p: True) is None
-    env = tt.tlmgr_env(root, base={}, which=lambda n: None, works=lambda p: True)
+    env = tt.tlmgr_env(root, base={}, windows=True, which=lambda n: None, works=lambda p: True)
     assert "TL_GNUPG" not in env
+
+
+def _write_tlpdb(root, names):
+    (root / "tlpkg").mkdir(exist_ok=True)
+    (root / "tlpkg" / "texlive.tlpdb").write_text(
+        "".join(f"name {n}\nrevision 1\n\n" for n in names), encoding="utf-8")
+
+
+def test_a_tlmgr_that_stops_but_exits_zero_does_not_count(tmp_path, monkeypatch):
+    """tlmgr.bat can exit 0 after tlmgr quit (seen on the Windows runner when it found no GnuPG):
+    the packages that are not in the database afterwards make it a failure."""
+    root = _root(tmp_path)
+    _write_tlpdb(root, ["latex-bin"])                       # what the release already had
+    monkeypatch.setattr(tt, "tlmgr_env", lambda r: {})
+    monkeypatch.setattr(tt, "REPOSITORIES", ["https://quiet.example/tlnet"])
+    monkeypatch.setattr(tt, "tlmgr", lambda *a, **k: None)  # "succeeds", installs nothing
+    with pytest.raises(SystemExit):
+        tt.install_packages(root, ["latex-bin", "geometry"])
+    assert tt.installed_packages(root) == {"latex-bin"}
+
+
+def test_on_windows_tlmgr_gets_the_gpg_name_and_its_folder_on_path(tmp_path):
+    root = _root(tmp_path)
+    folder = tmp_path / "Git" / "usr" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "gpg.exe").write_text("")
+    which = lambda n: str(folder / "gpg.exe") if n == "gpg" else None   # noqa: E731
+    env = tt.tlmgr_env(root, base={"PATH": r"C:\Windows"}, windows=True, which=which,
+                       works=lambda p: True)
+    assert env["TL_GNUPG"] == "gpg"
+    assert env["PATH"].split(";") == [r"C:\Windows", str(folder)]
 
 
 def test_a_repository_that_fails_its_check_is_skipped_and_none_left_stops(tmp_path, monkeypatch):
@@ -201,6 +232,8 @@ def test_a_repository_that_fails_its_check_is_skipped_and_none_left_stops(tmp_pa
         calls.append((repo, args[0]))
         if "bad" in repo:
             raise subprocess.CalledProcessError(1, "tlmgr")    # e.g. a signature that does not verify
+        if args[0] == "install":
+            _write_tlpdb(root, args[1:])
     monkeypatch.setattr(tt, "tlmgr", fake)
     assert tt.install_packages(root, ["geometry"]) == "https://good.example/tlnet"
     assert ("https://good.example/tlnet", "install") in calls
