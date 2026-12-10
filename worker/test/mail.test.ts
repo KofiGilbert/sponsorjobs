@@ -6,8 +6,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import type { Env } from "../src/env";
 import {
-  aliasLocalFor, detect, EVENT_TTL_SECONDS, foldLocal, forwardBody, htmlToText, INBOX_LIMIT, kindOf, localOf, otpCode,
-  passwordResetLink, RESERVED_LOCALS, verificationLink,
+  aliasLocalFor, detect, EVENT_TTL_SECONDS, EVENTS_PER_ALIAS, foldLocal, forwardBody, htmlToText, INBOX_LIMIT, kindOf,
+  LINK_CAP, localOf, otpCode, passwordResetLink, RESERVED_LOCALS, verificationLink,
 } from "../src/mail";
 import { RESEND_API } from "../src/mailer";
 import { call, env, newAccount, signedInAccount } from "./helpers";
@@ -192,9 +192,25 @@ describe("POST/GET/DELETE /mail/alias", () => {
     const m = await deliver(CODE_MAIL, s.alias);
     expect(m.rejected).toEqual(["No such address"]);
     expect(sent).toHaveLength(1);
-    // the local is free again
+    // the same account can take its local again
     const again = await createAlias(s.token, "Rae Quinn");
     expect(again.data.alias).toBe(s.alias);
+  });
+
+  it("never gives a released local to another account", async () => {
+    const first = await student("Ida Vance");
+    expect((await dropAlias(first.token)).status).toBe(200);
+    const other = await signedInAccount();
+    const r = await createAlias(other.token, "Ida Vance");
+    expect(r.status).toBe(200);
+    expect(r.data.alias).not.toBe(first.alias);
+    expect((r.data.alias as string).startsWith("ida.vance")).toBe(true);
+    // mail to the released local still bounces, and nothing reaches the other account
+    const sent = stubResend();
+    const m = await deliver(CODE_MAIL, first.alias);
+    expect(m.rejected).toEqual(["No such address"]);
+    expect(sent).toHaveLength(0);
+    expect((await events(other.id)).results).toHaveLength(0);
   });
 });
 
@@ -516,5 +532,85 @@ describe("GET /mail/inbox", () => {
     expect(r.data.events).toHaveLength(INBOX_LIMIT);
     const r2 = await inbox(s.token, r.data.cursor);
     expect(r2.data.events).toHaveLength(10);
+  });
+});
+
+// ---- limits on inbound mail ------------------------------------------------------------------ //
+
+describe("inbound mail limits", () => {
+  const stored = async (user: string) => (await env.DB.prepare(
+    "SELECT COUNT(*) AS n, COALESCE(SUM(size), 0) AS bytes FROM mail_messages WHERE user = ?").bind(user)
+    .first<{ n: number; bytes: number }>())!;
+  const note = (i: number) => plain("Someone <a@example.com>", `Hello ${i}`, `Message number ${i}.`);
+
+  it("stops storing at the alias's message quota; past it the message is forwarded instead", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const lim = { ...MAIL, MAIL_STORED_PER_ALIAS: "3" };
+    for (let i = 0; i < 5; i++) await deliver(note(i), s.alias, lim);
+    expect((await stored(s.id)).n).toBe(3);
+    expect(sent).toHaveLength(5);                                     // nothing is lost
+  });
+
+  it("stops storing at the alias's byte quota and the whole service's", async () => {
+    const s = await student();
+    stubResend();
+    const big = plain("a@example.com", "Big", "x".repeat(5000));
+    const lim = { ...MAIL, MAIL_STORED_BYTES_PER_ALIAS: "12000" };
+    for (let i = 0; i < 3; i++) await deliver(big, s.alias, lim);
+    expect((await stored(s.id)).n).toBe(2);
+    const t = await student("Tom Total");
+    await deliver(big, t.alias, { ...MAIL, MAIL_STORED_BYTES_TOTAL: "1" });
+    expect((await stored(t.id)).n).toBe(0);
+  });
+
+  it("bounces past the alias's daily inbound limit, storing and sending nothing", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const lim = { ...MAIL, MAIL_INBOUND_PER_ALIAS_PER_DAY: "2" };
+    await deliver(note(1), s.alias, lim);
+    await deliver(note(2), s.alias, lim);
+    const m = await deliver(CODE_MAIL, s.alias, lim);
+    expect(m.rejected).toHaveLength(1);
+    expect((await stored(s.id)).n).toBe(2);
+    expect(sent).toHaveLength(2);
+    expect((await events(s.id)).results).toHaveLength(0);
+  });
+
+  it("forwards stop at the alias's daily limit; the message still waits in the app", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const lim = { ...MAIL, MAIL_FORWARDS_PER_ALIAS_PER_DAY: "2" };
+    for (let i = 0; i < 4; i++) await deliver(note(i), s.alias, lim);
+    expect(sent).toHaveLength(2);
+    expect((await stored(s.id)).n).toBe(4);
+  });
+
+  it("forwards stop below the provider's daily limit, so sign-in codes keep their reserve", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO email_sends(day, n) VALUES(?, 60) ON CONFLICT(day) DO UPDATE SET n = 60").bind(day).run();
+    await deliver(note(1), s.alias, { ...MAIL, MAIL_DAILY_SEND_LIMIT: "100", MAIL_SIGNIN_RESERVE: "40" });
+    expect(sent).toHaveLength(0);
+    expect((await stored(s.id)).n).toBe(1);
+    // A sign-in code still goes out.
+    const r = await call("/account/email/start", { body: { email: `reserve-${s.id}@example.com` }, env: MAIL,
+                                                 headers: { "CF-Connecting-IP": "198.51.100.77" } });
+    expect(r.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    await env.DB.prepare("DELETE FROM email_sends WHERE day = ?").bind(day).run();
+  });
+
+  it("a stored link is cut to LINK_CAP characters, and codes waiting per alias are capped", async () => {
+    const s = await student();
+    stubResend();
+    const long = `https://portal.example/verify?token=${"a".repeat(20_000)}`;
+    await deliver(plain("p@portal.example", "Verify your email", `Please verify your email: ${long}`), s.alias);
+    const ev = (await events(s.id)).results as any[];
+    expect(ev).toHaveLength(1);
+    expect(ev[0].link.length).toBe(LINK_CAP);
+    for (let i = 0; i < EVENTS_PER_ALIAS + 5; i++) await deliver(CODE_MAIL, s.alias, { ...MAIL, MAIL_FORWARDS_PER_ALIAS_PER_DAY: "0" });
+    expect((await events(s.id)).results).toHaveLength(EVENTS_PER_ALIAS);
   });
 });

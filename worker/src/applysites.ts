@@ -61,12 +61,23 @@ export const isAtsHost = (host: string): boolean => {
 
 export const isProhibitedHost = (host: string): boolean => within(bareHost(host), PROHIBITED_HOSTS);
 
+/** A name that is a public suffix or a shared-hosting root rather than one owner's site: "com",
+ * "co.uk", "herokuapp.com" itself. Everything below it belongs to many different owners. */
+function isSuffix(h: string): boolean {
+  const labels = h.split(".").filter(Boolean);
+  if (labels.length < 2) return true;
+  if (labels.length === 2 && (TWO_PART_SUFFIXES.has(h) || (labels[1]!.length === 2 && REGISTRY_LABELS.has(labels[0]!)))) return true;
+  return SHARED_HOSTING.includes(h);
+}
+
 /** The key a site is counted under per day: its registrable domain, or the host itself on shared
- * hosting (two tenants of one cloud domain are two sites). */
+ * hosting (two tenants of one cloud domain are two sites). "" when the name is not one owner's
+ * site (a public suffix or a shared-hosting root): such a site is refused. */
 export function siteKey(site: string): string {
   const h = bareHost(site);
   const reg = registrableDomain(h);
-  return SHARED_HOSTING.includes(reg) ? h : reg;
+  const key = SHARED_HOSTING.includes(reg) ? h : reg;
+  return isSuffix(key) ? "" : key;
 }
 
 /** Is `authority` part of the application site `site` (the run's apply host)? The same host, or
@@ -76,5 +87,6 @@ export function onSite(authority: string, site: string): boolean {
   const s = bareHost(site);
   if (!a || !s) return false;
   const key = siteKey(s);
+  if (!key) return false;
   return a === key || a.endsWith(`.${key}`);
 }

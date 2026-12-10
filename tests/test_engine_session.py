@@ -129,6 +129,111 @@ def test_the_extension_routes_keep_their_own_header(S):
     assert _post(_c(S), "/api/memory/erase", headers={"X-Tailor-Extension": "1"}).status_code == 403
 
 
+def test_header_only_autofill_gets_just_what_the_extension_fills(S):
+    """Without the session, the extension header reads only what extension/autofill.js uses:
+    no work history, schools, other addresses or a tailored record."""
+    r = _get(_c(S), "/api/profile/autofill?record_id=1", headers={"X-Tailor-Extension": "1"})
+    assert r.status_code == 200
+    assert set(r.get_json()) == set(S._EXTENSION_AUTOFILL_KEYS)
+    full = _get(_c(S, cookie=TOKEN), "/api/profile/autofill", headers={"X-Tailor-Extension": "1"})
+    assert {"history", "education", "other_emails", "answers"} <= set(full.get_json())
+
+
+@pytest.mark.parametrize("path", ["/api/profile/autofill", "/api/autofill/applied",
+                                  "/api/autofill/confirm-check", "/api/autoapply/fill-report"])
+def test_shell_only_extension_writes_need_the_session(S, path):
+    """The Chrome extension never makes these calls; the shell sends its token with them."""
+    hdr = {"X-Tailor-Extension": "1"}
+    assert _post(_c(S), path, json={}, headers=hdr).status_code == 403
+    r = _post(_c(S), path, json={}, headers=dict(hdr, **{"X-Tailor-Session": TOKEN}))
+    assert r.status_code != 403 or r.get_json().get("reason") != "no_session"
+
+
+# ---------------------------------------------------------------- launchers that open a window
+def test_a_launcher_without_a_token_makes_one_and_hands_it_over_once(A, monkeypatch):
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
+    monkeypatch.delenv("TAILOR_DEV_NO_SESSION", raising=False)
+    boot = A._launch_session()
+    token = A._session_token()
+    assert boot.startswith("/session/start?code=") and len(token) >= 32
+    c = _c(A)
+    assert _get(c, "/api/health").status_code == 403           # the engine is closed now
+    r = _get(c, boot)
+    assert r.status_code == 303 and r.headers["Location"] == "/"
+    sc = r.headers["Set-Cookie"]
+    assert sc.startswith(f"{COOKIE}={token}") and "HttpOnly" in sc and "SameSite=Strict" in sc
+    assert _get(c, "/api/health").status_code == 200           # the window's cookie works
+    assert _get(_c(A), boot).status_code == 403                # the code works once
+    assert _get(_c(A), "/session/start?code=guess").status_code == 403
+    assert _get(_c(A), "/session/start").status_code == 403
+
+
+def test_the_dev_switch_keeps_a_source_engine_open(A, monkeypatch):
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
+    monkeypatch.setenv("TAILOR_DEV_NO_SESSION", "1")
+    assert A._launch_session() == "" and A._session_token() == ""
+    assert _get(_c(A), "/api/health").status_code == 200
+
+
+def test_run_ui_opens_the_browser_at_the_one_time_address(A, monkeypatch):
+    import threading
+    import webbrowser
+    import run_ui
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
+    monkeypatch.delenv("TAILOR_DEV_NO_SESSION", raising=False)
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda u: opened.append(u))
+    monkeypatch.setattr(threading, "Timer", lambda _t, fn: type("T", (), {"start": lambda self: fn()})())
+    monkeypatch.setattr(run_ui, "start_auto_updater", lambda: None)
+    monkeypatch.setattr(run_ui, "_launch_session", A._launch_session)
+    monkeypatch.setattr(run_ui.app, "run", lambda **k: None)
+    run_ui.main()
+    assert opened and opened[0].startswith(run_ui.URL + "/session/start?code=")
+    assert A._session_token()
+
+
+def test_main_window_mode_opens_the_window_at_the_one_time_address(A, monkeypatch):
+    import ui.shell
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
+    monkeypatch.delenv("TAILOR_DEV_NO_SESSION", raising=False)
+    monkeypatch.delenv("TAILOR_SERVER_ONLY", raising=False)
+    monkeypatch.setenv("TAILOR_PORT", "57999")
+    monkeypatch.setattr(A.sys, "argv", ["ui.app"])
+    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+        monkeypatch.setattr(A, name, lambda: None)
+    monkeypatch.setattr(A.app, "run", lambda **k: None)
+    opened = []
+
+    class _Proc:
+        def wait(self):
+            return 0
+    monkeypatch.setattr(ui.shell, "open_app_window", lambda url, prof: opened.append(url) or _Proc())
+    import socket
+    monkeypatch.setattr(socket.socket, "connect_ex", lambda self, addr: 0)
+    A.main()
+    assert opened and opened[0].startswith("http://127.0.0.1:57999/session/start?code=")
+
+
+def test_main_server_only_without_a_token_closes_the_engine(A, monkeypatch, capsys):
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
+    monkeypatch.delenv("TAILOR_DEV_NO_SESSION", raising=False)
+    monkeypatch.setenv("TAILOR_SERVER_ONLY", "1")
+    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+        monkeypatch.setattr(A, name, lambda: None)
+    monkeypatch.setattr(A.app, "run", lambda **k: None)
+    A.main()
+    assert A._session_token() and "/session/start?code=" in capsys.readouterr().out
+
+
+def test_main_server_only_keeps_the_shells_token(S, monkeypatch, capsys):
+    monkeypatch.setenv("TAILOR_SERVER_ONLY", "1")
+    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+        monkeypatch.setattr(S, name, lambda: None)
+    monkeypatch.setattr(S.app, "run", lambda **k: None)
+    S.main()
+    assert S._session_token() == TOKEN and "/session/start" not in capsys.readouterr().out
+
+
 # ---------------------------------------------------------------- where a request came from
 @pytest.mark.parametrize("site", ["cross-site", "same-site"])
 def test_a_write_from_another_site_is_refused_even_with_the_token(S, site):

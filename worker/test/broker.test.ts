@@ -9,6 +9,7 @@ const addTrialTokens = (id: string, n: number) =>
   env.DB.prepare("UPDATE accounts SET trial_tokens = trial_tokens + ? WHERE account_id = ?").bind(n, id).run();
 import { dayOf, monthResets, periodOf } from "../src/metering";
 import { call, env, freshIp, givePass, newAccount, okReply, stubAnthropic } from "./helpers";
+import { networkKey } from "../src/limits";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -55,6 +56,19 @@ describe("accounts", () => {
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("register_limit");
     expect((await reg(freshIp())).status).toBe(200);
+  });
+
+  it("counts one IPv6 /64 as one network", async () => {
+    const reg = (from: string) => call("/account/register",
+      { method: "POST", headers: { "CF-Connecting-IP": from }, env: { REGISTER_PER_IP_PER_DAY: "2" } });
+    const net = `2001:db8:77:${(Date.now() % 0xffff).toString(16)}`;
+    expect((await reg(`${net}::1`)).status).toBe(200);
+    expect((await reg(`${net}:0:0:0:2`)).status).toBe(200);
+    expect((await reg(`${net}:ffff:1:2:3`)).status).toBe(429);
+    expect(networkKey("2001:db8::1")).toBe("2001:db8:0:0::/64");
+    expect(networkKey("2001:0db8:0000:0001:aaaa:bbbb:cccc:dddd")).toBe("2001:db8:0:1::/64");
+    expect(networkKey("::ffff:198.51.100.7")).toBe("198.51.100.7");
+    expect(networkKey("198.51.100.7")).toBe("198.51.100.7");
   });
 
   it("the default limit is 50 a day (a campus shares one address)", async () => {

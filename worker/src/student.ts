@@ -167,6 +167,14 @@ export async function studentGet(req: Request, env: Env, now: number): Promise<R
 /** POST /account/student/start {email}: send a code to the school address. A grad_month in the body
  * (the app sends one so an older broker accepts the check) is ignored. Allowed again once an older
  * check no longer earns the student price. */
+/** The school address as one mailbox: the local part's +tag removed. */
+export function canonicalSchoolEmail(email: string): string {
+  const at = email.lastIndexOf("@");
+  if (at < 0) return email;
+  const local = email.slice(0, at), plus = local.indexOf("+");
+  return `${plus > 0 ? local.slice(0, plus) : local}${email.slice(at)}`;
+}
+
 export async function studentStart(req: Request, env: Env, now: number): Promise<Response> {
   const mailer = mailerFrom(env);
   if (!mailer) return json({ error: "email is not configured" }, 503);
@@ -181,7 +189,9 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
   if (studentEligible(await studentRow(env.DB, user), now)) {
     return json({ error: "you are already verified", reason: "already_verified" }, 409);
   }
-  const emailHash = await sha256Hex(email);
+  // One mailbox, one account: the hash is of the address without a +tag ("a+2@x.edu" is "a@x.edu"),
+  // so tagged forms of one school address cannot each verify another account.
+  const emailHash = await sha256Hex(canonicalSchoolEmail(email));
   const owner = await env.DB.prepare("SELECT user FROM student_verifications WHERE email_hash = ?").bind(emailHash)
     .first<{ user: string }>();
   if (owner && owner.user !== user) {

@@ -284,3 +284,17 @@ def test_material_with_a_link_is_not_hijacked(template_source, fake_llm, workdir
     assert not s._asks_about_upload("add my repo https://github.com/janedoe/new-thing please")
     assert not s._asks_about_upload("I don't have a github")
     assert s._asks_about_upload("can't you check my github for more projects?")
+
+
+def test_pdf_links_with_another_scheme_never_reach_the_profile():
+    from intake.links import resume_links
+    out = resume_links([
+        {"url": "javascript:alert(1)", "header": True},
+        {"url": "file:///etc/passwd", "header": True},
+        {"url": "data:text/html,<b>x</b>", "before": "Tool A", "after": "Python"},
+        {"url": "https://kofi.example/blog", "header": True},
+        {"url": "kofi.example:8080/demo", "before": "Demo app", "after": "Go"},
+        {"url": "JavaScript:void(0)", "before": "Tool B", "after": ""},
+    ])
+    assert out["identity"] == {"blog": "https://kofi.example/blog"}
+    assert [p["link"] for p in out["projects"]] == ["kofi.example:8080/demo"]

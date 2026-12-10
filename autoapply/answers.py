@@ -64,12 +64,16 @@ _REQ_LEAD = re.compile(r"^(?:required|mandatory)\s*[:*\u2731\-]+\s*", re.I)
 _ONLY_FURNITURE = re.compile(r"^(?:is\s+)?(?:a\s+)?(?:required|mandatory)(?:\s+(?:field|question))?\W*$", re.I)
 
 
+# A form label is read up to this many characters before any pattern runs on it.
+_MAX_LABEL = 300
+
+
 def clean_label(text: str) -> str:
     """The question a form label asks, without the furniture around it: "Error: The field What
     is your annual salary requirement? is required and must have a value." and "What is your
     annual salary requirement? (required)" both give "What is your annual salary requirement?".
     The words of the question itself are kept as written. "" when nothing but furniture is left."""
-    s = " ".join(str(text or "").split())
+    s = " ".join(str(text or "")[:_MAX_LABEL].split())
     if not s:
         return ""
     erred = False
@@ -342,7 +346,7 @@ def normalize(question: str) -> str:
     questions ("salary", "start_date", "heard_about", ...), else the question lowercased with
     punctuation, filler words and word order removed. "" for an empty question, and for a label
     that is only form furniture ("Errors Found", "This field is required")."""
-    c = _clean(clean_label(question))
+    c = _clean(clean_label(str(question or "")[:_MAX_LABEL]))
     if not c:
         return ""
     for key, rx in _CANON:

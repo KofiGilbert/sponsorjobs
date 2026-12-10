@@ -76,3 +76,26 @@ def test_main_js_sends_the_session_header_on_its_own_engine_calls():
 def test_main_js_never_passes_a_sign_in_token_from_the_pane():
     assert '"signin:return", { token' not in MAIN
     assert "decodeURIComponent(acc[1])" not in MAIN
+
+
+def test_the_open_reroute_acts_only_for_the_app_window():
+    """A /api/open request from a page in the pane is cancelled and opens nothing."""
+    hook = MAIN[MAIN.index('{ urls: [SERVER + "/api/open*"] }'):]
+    hook = hook[:hook.index("callback({ cancel: true });")]
+    assert "details.webContentsId === win.webContents.id" in hook and "if (u && fromApp)" in hook
+
+
+def test_pane_windows_to_the_persons_browser_need_their_click():
+    pane = MAIN[MAIN.index("function ensurePane()"):]
+    pane = pane[:pane.index("\n}\n")]
+    assert 'wc.on("input-event"' in pane
+    assert "gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length" in pane
+
+
+def test_pane_media_grant_is_set_by_the_app_window_and_cleared_on_navigation():
+    main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    assert 'ipcMain.on("pane:open", (e, url) => { if (fromApp(e)) paneMedia.openedByApp(url); openInPane(url); });' in main
+    assert 'wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));' in main
+    reap = main.split("function destroyPane()", 1)[1].split("\n}\n", 1)[0]
+    assert "paneMedia.clear();" in reap
+    assert "paneOrigin: paneMedia.origin()" in main and "paneTop: fromPaneView(wc) ? wcUrl(wc)" in main

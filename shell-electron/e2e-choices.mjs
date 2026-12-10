@@ -67,7 +67,8 @@ check("seeded a profile with two overlapping day jobs", /ok/.test(seed.stdout));
 
 // ---- 2. the engine on the test model, then the real app --------------------------------------
 const engineEnv = { ...process.env, RESUME_AGENT_DATA_DIR: DATA, RESUME_AGENT_DEV: "1", RESUME_AGENT_FAKE_LLM: "1",
-                    RESUME_AGENT_CRED_FILE: path.join(DATA, "credentials.env"), TAILOR_SERVER_ONLY: "1" };
+                    RESUME_AGENT_CRED_FILE: path.join(DATA, "credentials.env"), TAILOR_SERVER_ONLY: "1",
+                    TAILOR_DEV_NO_SESSION: "1" };
 const engine = spawn(PY, ["-m", "ui.app"], { cwd: REPO, env: engineEnv, stdio: ["ignore", "ignore", "pipe"] });
 let engineErr = "";
 engine.stderr.on("data", (d) => { engineErr += d.toString(); });

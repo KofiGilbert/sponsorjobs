@@ -25,7 +25,7 @@
 // at once, so the counters are rows in D1, checked and taken in ONE guarded INSERT so parallel
 // sends cannot slip past (the same idea as sign_limits in botauth.ts).
 
-import { identify, sha256Hex, tokenUrlsafe } from "./accounts";
+import { emailOf, identify, sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
 
 export const LINK_TTL = 900;                       // seconds a /start code stays valid
@@ -58,6 +58,13 @@ export const MSG_HELP = "I'm the SponsorJobs bot. I message you about new jobs a
   "/stop pauses messages, /resume turns them back on.\n" +
   "To disconnect, open SponsorJobs, Settings, Notifications.";
 export const MSG_DISCONNECTED = "Disconnected from SponsorJobs.";
+export const MSG_MOVE_KEPT = "Nothing changed. This chat stays connected to the account it was on.";
+/** Asked before a chat that is already connected moves to another account. */
+export const msgMove = (who: string) =>
+  `This chat is connected to another SponsorJobs account. Move it to ${who}? Only say yes if that is your account.`;
+// Inbound events from one account: at most this many waiting, and this many a minute.
+export const EVENTS_PER_ACCOUNT = 300;
+export const EVENTS_PER_MINUTE = 30;
 // Files from a linked chat (docs/notify.md). A resume (a document of a kind the app reads, or a
 // photo) is queued for the app, which imports it and answers with what it found; everything else
 // gets a short honest reply at once. The app's own-bot channel says the same (notify/channel.py).
@@ -222,9 +229,44 @@ const unbind = (db: D1Database, account: string) => db.batch([
   db.prepare("DELETE FROM telegram_files WHERE account = ?").bind(account),
 ]);
 
+/** One inbound event, unless the account already has EVENTS_PER_ACCOUNT waiting or sent
+ * EVENTS_PER_MINUTE in the last minute: the counts are checked inside the INSERT. */
+const eventInsert = (db: D1Database, account: string, type: string, data: string, text: string, at: number) =>
+  db.prepare(
+    "INSERT INTO telegram_events(account, type, data, text, at) SELECT ?1, ?2, ?3, ?4, ?5 " +
+    "WHERE (SELECT COUNT(*) FROM telegram_events WHERE account = ?1) < ?6 " +
+    "AND (SELECT COUNT(*) FROM telegram_events WHERE account = ?1 AND at > ?5 - 60) < ?7")
+    .bind(account, type, data, text, at, EVENTS_PER_ACCOUNT, EVENTS_PER_MINUTE);
+
 const addEvent = (db: D1Database, account: string, type: string, data: string, text: string, at: number) =>
-  db.prepare("INSERT INTO telegram_events(account, type, data, text, at) VALUES(?, ?, ?, ?, ?)")
-    .bind(account, type, data, text, at).run();
+  eventInsert(db, account, type, data, text, at).run();
+
+/** "k***@example.com" for an account's e-mail, so a chat can tell which account it would join
+ * without the whole address being shown. */
+export function maskEmail(email: string | null): string {
+  if (!email) return "an account that is not signed in";
+  const at = email.lastIndexOf("@");
+  if (at < 1) return "an account";
+  return `${email[0]}***${email.slice(at)}`;
+}
+
+/** Bind a chat to an account (one chat, one account: a chat on another account moves). */
+const bindChat = (db: D1Database, target: string, chatId: number, username: string | null, now: number) => db.batch([
+  db.prepare("DELETE FROM telegram_chats WHERE chat_id = ? AND account != ?").bind(chatId, target),
+  db.prepare(
+    "INSERT INTO telegram_chats(account, chat_id, username, paused, linked_at) VALUES(?, ?, ?, 0, ?) " +
+    "ON CONFLICT(account) DO UPDATE SET chat_id = excluded.chat_id, username = excluded.username, " +
+    "paused = 0, linked_at = excluded.linked_at").bind(target, chatId, username, iso(now)),
+]);
+
+/** Use up a link code; the account it was made for, or null when it is unknown or expired. */
+async function takeLink(db: D1Database, code: string, now: number): Promise<string | null> {
+  const r = await db.batch<{ account: string }>([
+    db.prepare("DELETE FROM telegram_links WHERE expires_at <= ?").bind(now),
+    db.prepare("DELETE FROM telegram_links WHERE code_hash = ? RETURNING account").bind(await sha256Hex(code)),
+  ]);
+  return r[1]!.results[0]?.account ?? null;
+}
 
 /** Reserve one send ("send") or edit ("edit") slot for this account. Returns the seconds to wait
  * when over a limit, else null (and the slot is taken). The check and the take are one guarded
@@ -484,20 +526,27 @@ export async function handleUpdate(env: Env, bot: Bot, update: Obj, now: number)
     const arg = sp < 0 ? "" : text.slice(sp + 1).trim();
     const cmd = head.slice(1).split("@", 1)[0]!.toLowerCase();
     if (cmd === "start" && arg) {
-      const bound = await db.batch<{ account: string }>([
-        db.prepare("DELETE FROM telegram_links WHERE expires_at <= ?").bind(now),
-        db.prepare("DELETE FROM telegram_links WHERE code_hash = ? RETURNING account").bind(await sha256Hex(arg)),
-      ]);
-      const target = bound[1]!.results[0]?.account;
+      if (account !== null) {
+        // Already connected: moving the chat to the account the code belongs to waits for a yes in
+        // the chat, which names that account. The code is used only by the yes.
+        const pending = arg.length <= 60 ? await db.prepare(
+          "SELECT account FROM telegram_links WHERE code_hash = ? AND expires_at > ?").bind(await sha256Hex(arg), now)
+          .first<{ account: string }>() : null;
+        if (!pending) return say(bot, chatId, MSG_EXPIRED);
+        if (pending.account !== account) {
+          try {
+            await tg(bot, "sendMessage", {
+              chat_id: chatId, text: msgMove(maskEmail(await emailOf(db, pending.account))),
+              reply_markup: { inline_keyboard: [[{ text: "Move it", callback_data: `lk:${arg}` },
+                                                 { text: "Cancel", callback_data: `lx:${arg}` }]] },
+            });
+          } catch { /* ignored: nothing changed */ }
+          return;
+        }
+      }
+      const target = await takeLink(db, arg, now);
       if (!target) return say(bot, chatId, MSG_EXPIRED);
-      await db.batch([
-        // One chat belongs to one account: a chat re-linked to another account moves.
-        db.prepare("DELETE FROM telegram_chats WHERE chat_id = ? AND account != ?").bind(chatId, target),
-        db.prepare(
-          "INSERT INTO telegram_chats(account, chat_id, username, paused, linked_at) VALUES(?, ?, ?, 0, ?) " +
-          "ON CONFLICT(account) DO UPDATE SET chat_id = excluded.chat_id, username = excluded.username, " +
-          "paused = 0, linked_at = excluded.linked_at").bind(target, chatId, username, iso(now)),
-      ]);
+      await bindChat(db, target, chatId, username, now);
       return say(bot, chatId, MSG_CONNECTED);
     }
     if (account === null) return say(bot, chatId, MSG_UNBOUND);
@@ -505,8 +554,7 @@ export async function handleUpdate(env: Env, bot: Bot, update: Obj, now: number)
     if (cmd === "stop" || cmd === "resume") {
       await db.batch([
         db.prepare("UPDATE telegram_chats SET paused = ? WHERE account = ?").bind(cmd === "stop" ? 1 : 0, account),
-        db.prepare("INSERT INTO telegram_events(account, type, data, text, at) VALUES(?, 'command', ?, '', ?)")
-          .bind(account, cmd, now),
+        eventInsert(db, account, "command", cmd, "", now),
       ]);
       return say(bot, chatId, cmd === "stop" ? MSG_PAUSED : MSG_RESUMED);
     }
@@ -555,8 +603,7 @@ async function handleFile(db: D1Database, bot: Bot, chatId: number, account: str
       db.prepare("DELETE FROM telegram_files WHERE at < ?").bind(now - EVENT_TTL),
       db.prepare("INSERT INTO telegram_files(account, file_id, size, at) VALUES(?, ?, ?, ?) " +
                  "ON CONFLICT(account, file_id) DO UPDATE SET at = excluded.at").bind(account, f.file_id, f.size, now),
-      db.prepare("INSERT INTO telegram_events(account, type, data, text, at) VALUES(?, 'file', ?, ?, ?)")
-        .bind(account, f.file_id, JSON.stringify({ name: f.name, mime: f.mime, size: f.size, caption }), now),
+      eventInsert(db, account, "file", f.file_id, JSON.stringify({ name: f.name, mime: f.mime, size: f.size, caption }), now),
     ]);
   } else if (caption) {
     await addEvent(db, account, "text", "", cpSlice(caption, MAX_EVENT_TEXT), now);   // the words still count
@@ -605,6 +652,16 @@ export const file = authed(async ({ req, env, now }, bot, user) => {
 
 async function handleCallback(env: Env, bot: Bot, cq: Obj, now: number): Promise<void> {
   const chatId = chatIdOf(obj(obj(cq.message)?.chat)?.id) ?? chatIdOf(obj(cq.from)?.id);
+  const data = String(cq.data ?? "");
+  if (chatId !== null && (data.startsWith("lk:") || data.startsWith("lx:"))) {
+    // The answer to "move this chat to another account?" (handleUpdate, /start).
+    try { await tg(bot, "answerCallbackQuery", { callback_query_id: cq.id }); } catch { /* a courtesy */ }
+    const target = await takeLink(env.DB, data.slice(3), now);
+    if (data.startsWith("lx:") || !target) return say(bot, chatId, target ? MSG_MOVE_KEPT : MSG_EXPIRED);
+    const from = obj(cq.from) ?? {};
+    await bindChat(env.DB, target, chatId, typeof from.username === "string" && from.username ? from.username : null, now);
+    return say(bot, chatId, MSG_CONNECTED);
+  }
   const account = chatId === null ? null : await accountForChat(env.DB, chatId);
   try {
     await tg(bot, "answerCallbackQuery", { callback_query_id: cq.id, text: account ? "Got it" : MSG_UNBOUND });

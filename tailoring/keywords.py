@@ -86,6 +86,10 @@ _AND_PHRASES = frozenset({"profit and loss", "research and development", "merger
                           "command and control", "extract transform and load"})
 
 
+
+# The JD text the term scans read: a real ad is far shorter, and every scan stays bounded.
+MAX_JD_CHARS = 60_000
+
 def is_slash_compound(text: str) -> bool:
     """True for a slash term that names ONE practice: CI/CD, UI/UX, A/B, TCP/IP, PL/SQL.
     Both sides at most two characters, or a known compound. "HTML/CSS" and "Tableau/Looker"
@@ -148,6 +152,7 @@ def extract_jd_terms(jd_text: str) -> list[str]:
 
     Order is first-appearance in the JD so downstream output is stable.
     """
+    jd_text = str(jd_text or "")[:MAX_JD_CHARS]
     found: list[str] = []
     seen: set[str] = set()
 
@@ -390,7 +395,7 @@ def skill_terms(jd_text: str) -> list[str]:
     The result is cached per JD text (the same JD is walked for every bullet of a
     tailoring run, twice in the assembler and up to three times in the line-fitting
     stage); callers get a fresh list each time, so mutating it cannot poison the cache."""
-    return list(_skill_terms_cached(jd_text))
+    return list(_skill_terms_cached(str(jd_text or "")[:MAX_JD_CHARS]))
 
 
 @lru_cache(maxsize=32)
@@ -633,7 +638,7 @@ _SAME_TERM = {
     "customer relationship management": "crm", "enterprise resource planning": "erp",
 }
 _ACRONYM_PAIR = re.compile(
-    r"((?:[A-Za-z][A-Za-z,-]*\s+){0,5}[A-Za-z][A-Za-z-]*)\s*\(\s*([A-Z][A-Za-z]{1,7}?)s?\s*\)")
+    r"((?:[A-Za-z][A-Za-z,-]{0,40}\s+){0,5}[A-Za-z][A-Za-z-]{0,40})\s*\(\s*([A-Z][A-Za-z]{1,7}?)s?\s*\)")
 _SMALL_WORDS = frozenset({"of", "and", "the", "for", "in", "on", "to", "a", "an", "&"})
 
 
@@ -641,7 +646,7 @@ def acronym_pairs(jd_text: str) -> dict[str, str]:
     """{long form (lower): acronym (lower)} for every "Long Form (ACR)" the ad writes, where the
     acronym is the initials of the long form's words (small words skipped)."""
     out: dict[str, str] = {}
-    for m in _ACRONYM_PAIR.finditer(str(jd_text or "")):
+    for m in _ACRONYM_PAIR.finditer(str(jd_text or "")[:MAX_JD_CHARS]):
         words = [w.strip(",-") for w in m.group(1).split()]
         acr = m.group(2).lower()
         # The capture may start early ("Experience with Large Language Models"): trim words off

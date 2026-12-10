@@ -187,6 +187,19 @@ describe("verifying a school e-mail", () => {
     expect(r.data.reason).toBe("email_used");
   });
 
+  it("a +tag form of a verified school address counts as the same address", async () => {
+    const mails = stubResend();
+    const a = await signedInAccount();
+    const b = await signedInAccount();
+    const email = school();
+    await start(a.token, email);
+    expect((await verify(a.token, codeIn(mails[0]!))).status).toBe(200);
+    const tagged = email.replace("@", "+2@");
+    const r = await start(b.token, tagged);
+    expect(r.status).toBe(409);
+    expect(r.data.reason).toBe("email_used");
+  });
+
   it("after the 12 months the person confirms a school email again and gets a fresh 12 months", async () => {
     const mails = stubResend();
     const a = await signedInAccount();

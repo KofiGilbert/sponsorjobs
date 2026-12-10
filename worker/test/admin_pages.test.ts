@@ -428,6 +428,9 @@ describe("the kit's controls", () => {
   it("never sends you to another site, and Recently remembers masked names only", async () => {
     const evil = await getWith("/prefs?theme=dark&back=%2F%2Fevil.example", "");
     expect(evil.headers.get("location")).toBe("/");
+    for (const bad of ["%2F%5Cevil.example", "%2F%5C%5Cevil.example", "%2Fa%01b"]) {
+      expect((await getWith(`/prefs?theme=dark&back=${bad}`, "")).headers.get("location"), bad).toBe("/");
+    }
     const a = await signedInAccount("recent.person@example.com");
     const visit = await getWith(`/users/${a.id}`, "");
     const tabbed = await getWith("/prefs?tab=recently&back=%2F", cookieOf(visit.headers));

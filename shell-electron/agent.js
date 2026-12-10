@@ -141,6 +141,12 @@ const DEFER_LINE = "Filling everything I can; I'll ask what only you know at the
 const FILLER_RE = /^\s*(?:n\s*\/\s*a|n\.a\.?|na|none|nil|null|not provided|not applicable|not available|no answer|unknown|tbd|tba|to be (?:determined|provided)|in|x+|\?+|-+|\.+|_+|test|placeholder|see resume|see cv)\s*[.!]?\s*$/i;
 const isFiller = (t) => { const s = String(t == null ? "" : t).replace(/\s+/g, " ").trim(); return !s || FILLER_RE.test(s); };
 const SUBMIT_RE = /^(submit( application)?|send( application)?|review and submit|complete application)$/i;
+// The click guard reads further (the same rule as extension/agent_view.js finalSubmit): submit,
+// finish or send anywhere in the words, unless they ask for a code or a link.
+const SUBMIT_WORDS_RE = /\b(submit|finish|send)\b|\bcomplete (my |your |the )?application\b/i;
+const CODE_REQUEST_RE = /\b(code|link|passcode|otp|pin|verification)\b/i;
+const submitWords = (t) => { const s = String(t == null ? "" : t).replace(/\s+/g, " ").trim();
+  return SUBMIT_RE.test(s) || (SUBMIT_WORDS_RE.test(s) && !CODE_REQUEST_RE.test(s)); };
 // Enough to keep running when the engine's allowed-hosts route is unreachable.
 // Web Bot Auth (docs/apply-agent.md section 7, Cloudflare signed agents): while a run is on, the
 // page requests the agent makes to the job site carry a signature that says "this is the
@@ -1082,6 +1088,8 @@ function createAgent(deps) {
     return { toggle, on, radio: type === "radio" || role === "radio", disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true" }; })()`;
   const TEXT_JS = (i) => `(() => { const el = window.TailorAgent.element(${i});
     return el ? String(el.innerText || el.value || el.getAttribute("aria-label") || "").trim().slice(0, 80) : ""; })()`;
+  // The page's own reading of the element: its form's Submit, by type or by words (agent_view.js).
+  const FINAL_JS = (i) => `(() => { const T = window.TailorAgent; return T && T.finalSubmit && T.finalSubmit(${i}) ? "final-submit" : ""; })()`;
   // The upload goes into the chosen field's OWN box: the element itself, a file input inside it,
   // the label's control, or the one file input of its field group (up to three levels up, and
   // only while that group holds exactly one). Never "the page's first file input": once
@@ -1310,7 +1318,8 @@ function createAgent(deps) {
     const authBtn = !ctx && a.op === "click" && (authForm(v.text) || {}).button === a.index;
     if (!ctx && a.op === "click") {
       const label = await wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => "");
-      if (!authBtn && SUBMIT_RE.test(String(label || "").trim())) return { ok: false, note: "submit-guard" };
+      const final = await wc.executeJavaScript(FINAL_JS(a.index), true).catch(() => "");
+      if (!authBtn && (submitWords(label) || final === "final-submit")) return { ok: false, note: "submit-guard" };
       // (2026-12-03, Tyson Foods' "Take Assessment") an assessment or test is the person's own to
       // take: never started, answered or sent for them
       if (ASSESS_RE.test(String(label || lineName(line) || "").trim())) {
@@ -1415,7 +1424,9 @@ function createAgent(deps) {
     if (a.op === "click") {
       const label = await (ctx ? fr.eval(ctx, TEXT_JS(a.index))
                                : wc.executeJavaScript(TEXT_JS(a.index), true).catch(() => ""));
-      if (!authBtn && SUBMIT_RE.test(String(label || "").trim())) return { ok: false, note: "submit-guard" };
+      const final = await Promise.resolve(ctx ? fr.eval(ctx, FINAL_JS(a.index))
+                                              : wc.executeJavaScript(FINAL_JS(a.index), true)).catch(() => "");
+      if (!authBtn && (submitWords(label) || final === "final-submit")) return { ok: false, note: "submit-guard" };
       const social = socialRefused(label || lineName(line), v.text);
       if (social) return { ok: false, note: "refused: " + social };
     }
@@ -6208,7 +6219,7 @@ function blockedMessage(reason, left) {
 }
 
 module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
-                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
+                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,

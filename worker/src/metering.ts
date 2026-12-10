@@ -17,6 +17,18 @@ export const TRIAL_CALL_SAFETY_SECONDS = 360;
 // interviewer never appeared) is given back, at most twice per account (owner decision 2026-12-08).
 export const TRIAL_INTERVIEW_GIVE_BACK_SECONDS = 60;
 export const TRIAL_INTERVIEW_GIVE_BACKS = 2;
+// The server's own clock for a live interview. A room is made with INTERVIEW_SECONDS held from the
+// balance; when it ends, what it did not use goes back. Its length is measured from when the room was
+// made to when it ended (the end route, or the server ending it), less AVATAR_JOIN_SECONDS for
+// joining (the app counts only from when the interviewer is on screen); heartbeats can only add.
+// A room whose heartbeats stopped for AVATAR_QUIET_SECONDS (or that never sent one within
+// AVATAR_FIRST_BEAT_SECONDS) is ended by the server (store.sweepAvatarRooms).
+export const AVATAR_JOIN_SECONDS = 60;
+export const AVATAR_QUIET_SECONDS = 90;
+export const AVATAR_FIRST_BEAT_SECONDS = 420;
+// A trial call is given back only when the app ended it (not the server) within this long of the
+// room being made: a minute of talking plus two to join.
+export const TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS = 180;
 export const DAY_SECONDS = 86_400;
 
 export const FREE_MODEL = "claude-haiku-4-5";
@@ -242,7 +254,7 @@ export interface AccountState {
 }
 
 /** The account's latest trial interview room (avatar_sessions with trial = 1). */
-export interface TrialSession { started: number; ended: number; used: number }
+export interface TrialSession { started: number; ended: number; used: number; end_by?: string | null }
 
 export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
@@ -348,16 +360,19 @@ export function trialInterviewSeconds(s: AccountState, now: number, last: TrialS
 }
 
 /** May the trial's used interview be given back? Its latest room belongs to the current claim
- * (started at or after it), is OVER (ended, or past Tavus's hard stop), counted under a minute,
- * and the account has had fewer than TRIAL_INTERVIEW_GIVE_BACKS give-backs. A room still running
- * never qualifies, so it can never open a second one. store.retakeTrialInterview makes the same
- * check in its guarded UPDATE; this is the read-only view (/me/usage and the start's pre-check). */
+ * (started at or after it), was ENDED by the app (the end route) within
+ * TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS of being made by the server's clock, counted under a
+ * minute, and the account has had fewer than TRIAL_INTERVIEW_GIVE_BACKS give-backs. A room still
+ * running, one the server ended, or one that ran to Tavus's hard stop never qualifies.
+ * store.retakeTrialInterview makes the same check in its guarded UPDATE; this is the read-only view
+ * (/me/usage and the start's pre-check). */
 export function trialInterviewGiveBack(s: AccountState, last: TrialSession | null, now: number): boolean {
   const at = s.trialInterviewAt ?? null;
   if (at === null || !last || !trialActive(s, now)) return false;
   if ((s.trialInterviewRetries ?? 0) >= TRIAL_INTERVIEW_GIVE_BACKS) return false;
-  const over = last.ended > 0 || now - last.started > TRIAL_CALL_SAFETY_SECONDS;
-  return last.started >= at && over && last.used < TRIAL_INTERVIEW_GIVE_BACK_SECONDS;
+  const short = last.ended > 0 && last.end_by !== "server" &&
+    last.ended - last.started < TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS;
+  return last.started >= at && short && last.used < TRIAL_INTERVIEW_GIVE_BACK_SECONDS;
 }
 
 export function avatarSecondsLeft(s: AccountState, now: number): number {
@@ -395,6 +410,27 @@ export function monthResets(nowMs: number): string {
 /** What pays for one model call: the paid plan's monthly allowance, the trial's pool, or the AI
  * tokens bought with credit (users.credit_tokens). */
 export type LlmFunding = "plan" | "trial" | "credit";
+
+/** The most output tokens one /llm/complete call may ask for, by `purpose`. The app's largest call
+ * (a tailoring run's retry) asks 24,000; Maud's calls ask a few hundred. A larger max_tokens is
+ * lowered to this; an unknown purpose gets the default. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
+export const MAX_OUTPUT_TOKENS_DEFAULT = 32_000;
+const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000 };
+export const maxOutputTokens = (purpose: string): number => MAX_OUTPUT_TOKENS[purpose] ?? MAX_OUTPUT_TOKENS_DEFAULT;
+
+/** The tokens left in what pays for a call (the plan's month, the trial, or the credit tokens), as
+ * the request's state saw them; Infinity when that allowance has no cap. And the cap itself, for
+ * the guarded hold (store.reserveLlm; credit is guarded by its own balance). */
+export function llmRoom(s: AccountState, now: number, funding: LlmFunding): { left: number; cap: number | null } {
+  if (funding === "credit") return { left: Math.max(0, s.creditTokens ?? 0), cap: null };
+  if (funding === "trial") {
+    const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
+    return { left: cap === null ? Infinity : Math.max(0, cap - (s.trialTokens ?? 0)), cap };
+  }
+  const cap = planFor(s, now).llmTokenCap;
+  return { left: cap === null ? Infinity : Math.max(0, cap - s.llmTokens), cap };
+}
 
 /** The refusal for an account whose credit tokens are used up while its wallet still has cents:
  * more AI comes with the next tailored resume it starts (which spends credit), not with a chat. */

@@ -178,9 +178,9 @@ def test_fetch_messages_uses_injected_service():
 
 
 def test_complete_verification_reports_status():
-    ok = gmail.complete_verification("https://x/confirm?t=1", opener=lambda link: 200)
+    ok = gmail.complete_verification("https://x.example/confirm?t=1", opener=lambda link: 200)
     assert ok["ok"] is True and ok["status"] == 200
-    bad = gmail.complete_verification("https://x/confirm?t=1", opener=lambda link: 500)
+    bad = gmail.complete_verification("https://x.example/confirm?t=1", opener=lambda link: 500)
     assert bad["ok"] is False and bad["status"] == 500
     empty = gmail.complete_verification("", opener=lambda link: 200)
     assert empty["ok"] is False and empty["status"] == 0

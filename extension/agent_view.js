@@ -33,6 +33,12 @@
   // The shell owns Submit (section 6). Match the element's own text only, never a label near it,
   // so "Submit" on a nested span inside a Next button does not trip the guard by accident.
   const SUBMIT_RE = /^(submit( application)?|send( application)?|review and submit|complete application)$/i;
+  // The click guard reads further than SUBMIT_RE: submit, finish or send anywhere in the control's
+  // own words (a request for a code or a link aside), and a form's own submit control unless its
+  // words are a step through the form (finalSubmit).
+  const SUBMIT_WORDS_RE = /\b(submit|finish|send)\b|\bcomplete (my |your |the )?application\b/i;
+  const CODE_REQUEST_RE = /\b(code|link|passcode|otp|pin|verification)\b/i;
+  const FORM_STEP_RE = /^(next|continue|save (and|&) (continue|next)|proceed|back|previous|go back|search)\b/i;
   const CAPTCHA_RE = /recaptcha|hcaptcha|\bcaptcha\b|turnstile|arkoselabs|funcaptcha|challenges\.cloudflare/i;
   const CLICK_ROLES = /^(button|link|option|menuitem|menuitemradio|menuitemcheckbox|tab|switch)$/;
   const APPLY_CONTROL_RE = /^(apply( now| manually| online| for this (job|position|role))?|i'?m interested|start (your |my )?application|easy apply|apply with e-?mail)$/i;
@@ -733,6 +739,33 @@
   function submitLike(el) {
     return SUBMIT_RE.test(ownText(el));
   }
+  function submitWords(text) {
+    const t = cleanText(text || "");
+    return SUBMIT_RE.test(t) || (SUBMIT_WORDS_RE.test(t) && !CODE_REQUEST_RE.test(t));
+  }
+  // A button or input of type submit (a <button> with no type is one) that is the last such
+  // control of a form holding visible fields: the form's own Submit, whatever it says.
+  function formSubmitControl(el) {
+    const tag = tagOf(el), type = String((el && el.type) || "").toLowerCase();
+    const isSubmitType = (tag === "BUTTON" && (type || "submit") === "submit") || (tag === "INPUT" && (type === "submit" || type === "image"));
+    if (!isSubmitType) return false;
+    const form = el.form || (el.closest && el.closest("form"));
+    if (!form) return false;
+    if (/search/i.test([form.getAttribute("action"), form.getAttribute("role"), form.id, String(form.className || "")].filter(Boolean).join(" "))) return false;
+    const fields = Array.from(form.querySelectorAll("input, select, textarea")).filter((f) => !/^(hidden|submit|button|image|reset)$/.test(String(f.type || "").toLowerCase()));
+    if (!fields.length) return false;
+    const subs = Array.from(form.querySelectorAll("button, input[type='submit'], input[type='image']")).filter((b) => {
+      const t = String(b.type || "").toLowerCase();
+      return tagOf(b) === "BUTTON" ? (t || "submit") === "submit" : true;
+    });
+    return subs[subs.length - 1] === el;
+  }
+  function finalSubmit(el) {
+    if (!el || authSubmit(el)) return false;
+    const words = ownText(el) || cleanText(attrOf(el, "aria-label") || "");
+    if (submitWords(words)) return true;
+    return formSubmitControl(el) && !FORM_STEP_RE.test(cleanText(words));
+  }
   // The button of a sign-in or create-account form that happens to be called "Submit" (a
   // Workday tenant, 2026-11-18): its form holds a password box and no application field (no
   // file box, text area or dropdown, at most five other boxes). Only that; the application's
@@ -845,7 +878,7 @@
     if (tagOf(el) === "LABEL") { const c = controlOfLabel(el); if (c) el = c; }
     if (tagOf(el) === "SELECT") return { ok: false, note: "use select", changed: false };
     if (isFileInput(el)) return { ok: false, note: "use upload", changed: false };
-    if (submitLike(el) && !authSubmit(el)) return { ok: false, note: "submit-guard", changed: false };
+    if (finalSubmit(el)) return { ok: false, note: "submit-guard", changed: false };
     if (policyLink(el)) return { ok: false, note: "policy-link: tick the box instead, never open the notice", changed: false };
     if (isDisabled(el)) return { ok: false, note: "disabled", changed: false };
     const before = fingerprint();
@@ -868,7 +901,7 @@
     const inner = innerControl(target);
     if (inner) {
       const words = cleanText(ownText(inner) || attrOf(inner, "aria-label") || "");
-      if (SUBMIT_RE.test(words) && !authSubmit(inner)) return { ok: false, note: "submit-guard", changed: false };
+      if (finalSubmit(inner) || (submitWords(words) && !authSubmit(inner))) return { ok: false, note: "submit-guard", changed: false };
       if (policyLink(inner)) return { ok: false, note: "policy-link: tick the box instead, never open the notice", changed: false };
       target = inner;
     }
@@ -1946,6 +1979,8 @@
     closeOthers, optionIndex, chosenIs, termsItems, noticeDialog, openerForm, setCountry, noticeAccepted, residenceLists,
     readPage, find, inspect, readErrors, pageCheck, has, pageShape, honeypotField, announcement,
     refs: () => window.__tailorAgentRefs || [],
+    finalSubmit: (index) => { const el = element(index); return !!el && finalSubmit(el); },
+    submitWords,
     SUBMIT_RE,
   };
 })();

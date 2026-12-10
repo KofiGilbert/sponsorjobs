@@ -63,6 +63,50 @@ def test_scan_auto_verifies_only_with_double_opt_in(monkeypatch):
 
     # Both switches on -> the application's own link is completed, and reported.
     monkeypatch.setattr(app, "_prefs", lambda: {"inbox_auto_verify": True})
+    monkeypatch.setattr(app, "_started_application_hosts", lambda: ["boards.greenhouse.io"])
     out = scan()
     assert visited == ["https://boards.greenhouse.io/verify?t=abc"]
     assert out["verifications"][0]["auto"]["ok"] is True
+
+
+def _auto_scan(monkeypatch, msgs, hosts):
+    visited = []
+    monkeypatch.setattr("inbox.gmail.complete_verification",
+                        lambda url, opener=None: (visited.append(url) or {"ok": True, "status": 200}))
+    monkeypatch.setattr(app, "_saved_full_profile", lambda: {})
+    monkeypatch.setattr(app, "_autonomous_on", lambda: True)
+    monkeypatch.setattr(app, "_prefs", lambda: {"inbox_auto_verify": True})
+    monkeypatch.setattr(app, "_started_application_hosts", lambda: hosts)
+    out = app.app.test_client().post("/api/inbox/scan", json={"messages": msgs, "draft": False}).get_json()
+    return visited, out
+
+
+def test_auto_verify_skips_mail_from_a_site_with_no_started_application(monkeypatch):
+    other = {"id": "m2", "from": "accounts@some-service.example", "subject": "Please confirm your account",
+             "date": "Thu, 17 Jul 2026", "body": "Confirm: https://some-service.example/confirm?t=1"}
+    visited, out = _auto_scan(monkeypatch, [other, VERIFY_MSG], ["jobs.lever.co"])
+    assert visited == []
+    assert len(out["verifications"]) == 2 and all("auto" not in v for v in out["verifications"])
+
+
+def test_auto_verify_needs_the_sender_and_the_link_on_the_applications_site(monkeypatch):
+    elsewhere = dict(VERIFY_MSG, id="m3", body="Confirm: https://other-site.example/verify?t=1")
+    spoofed = dict(VERIFY_MSG, id="m4", **{"from": "help@other-site.example"})
+    visited, _ = _auto_scan(monkeypatch, [elsewhere, spoofed], ["boards.greenhouse.io"])
+    assert visited == []
+    visited, _ = _auto_scan(monkeypatch, [VERIFY_MSG], [])
+    assert visited == []
+
+
+def test_started_application_hosts_reads_only_started_stages(monkeypatch):
+    class _W:
+        def board_jobs(self):
+            return [{"stage": "applied", "url": "https://boards.greenhouse.io/acme/jobs/1"},
+                    {"stage": "in_progress", "url": "https://www.acme.example/careers/2"},
+                    {"stage": "saved", "url": "https://jobs.lever.co/x/3"},
+                    {"stage": "rejected", "url": "https://jobs.ashbyhq.com/y/4"}]
+
+        def close(self):
+            pass
+    monkeypatch.setattr(app, "_watchlist", lambda: _W())
+    assert app._started_application_hosts() == ["acme.example", "boards.greenhouse.io"]

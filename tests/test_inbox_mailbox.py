@@ -140,8 +140,9 @@ class _FakeImap:
     """Just enough of imaplib.IMAP4_SSL: records every call, refuses any write."""
     instances: list = []
 
-    def __init__(self, host, port=993, timeout=None):
+    def __init__(self, host, port=993, timeout=None, ssl_context=None):
         self.host, self.port, self.calls = host, port, []
+        self.ssl_context = ssl_context
         _FakeImap.instances.append(self)
 
     def login(self, user, password):
@@ -180,6 +181,14 @@ def fake_imap(monkeypatch):
     _FakeImap.instances.clear()
     monkeypatch.setattr(imaplib, "IMAP4_SSL", _FakeImap)
     return _FakeImap
+
+
+def test_imap_connects_with_a_verifying_tls_context(fake_imap):
+    import ssl
+    mb.ImapMailbox("kofi@gmail.com", "goodpassword").test_login()
+    ctx = fake_imap.instances[-1].ssl_context
+    assert isinstance(ctx, ssl.SSLContext)
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname
 
 
 def test_imap_search_is_read_only_and_filters_by_since(fake_imap):

@@ -904,3 +904,65 @@ def test_the_shell_feeds_refusals_back_and_records_the_agents_answers():
         pytest.skip("needs node")
     out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_agent_first.js")], capture_output=True, text=True, timeout=180)
     assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr
+
+
+# --------------------------------------------------------------------------- guard hardening
+def test_negative_evidence_backs_only_no_or_a_none_word():
+    m = _material()
+    neg = dict(source="resume", evidence="no employer named Brightwater Freight in work history", **{"class": "factual"})
+    for ok_value in ("No", "None", "N/A"):
+        assert protocol.check(_act(value=ok_value, **neg), WORKED_Q, ["Yes", "No", "None", "N/A"], m).ok, ok_value
+    for bad in ("Master's Degree", "Chicago, IL", "Maybe"):
+        v = protocol.check(_act(value=bad, **neg), EDU_Q, [], m)
+        assert not v.ok, bad
+    v = protocol.check(_act("type", "Northwind Analytics", **neg), "Current employer", [], m)
+    assert not v.ok
+
+
+def test_a_saved_value_typed_into_another_box_does_not_carry_an_option_click():
+    view = PAGE.replace('[7]<combobox label="How did you hear about us?" value="" expanded=false required>',
+                        '[7]<combobox label="Gender" value="" expanded=true required>\n*[71]<option>Male</option>')
+    # typed into box 3, not the open list at 7: the option click is checked, and refused
+    hist = [{"step": 2, "evaluation": "typed", "actions": ["type 3 (secret)"], "results": ["ok"]}]
+    out = _step(Scripted(_reply([{"op": "click", "index": 71}])), _material(), view=view, history=hist)
+    assert out["actions"] == [] and out["rejected"][0]["hard"] == "5"
+    # typed into the open list, but the person's email, not a saved answer: still checked
+    hist = [{"step": 2, "actions": [{"op": "type", "index": 7, "placeholder": "email", "sensitive": True,
+                                     "text": "(secret)"}]}]
+    out = _step(Scripted(_reply([{"op": "click", "index": 71}])), _material(), view=view, history=hist)
+    assert out["actions"] == []
+    # a saved answer typed into that list: the click goes through
+    hist = [{"step": 2, "actions": [{"op": "type", "index": 7, "placeholder": "answer_1", "sensitive": True,
+                                     "text": "(secret)"}]}]
+    out = _step(Scripted(_reply([{"op": "click", "index": 71}])), _material(), view=view, history=hist)
+    assert [a["index"] for a in out["actions"]] == [71]
+
+
+@pytest.mark.parametrize("name", ["Submit my application", "Submit Application →", "Finish application",
+                                  "Send", "Finish", "Complete your application"])
+def test_any_submit_wording_is_refused(name):
+    review = PAGE.replace("[9]<button>Next</button>", f"[9]<button>{name}</button>")
+    out = _step(Scripted(_reply([{"op": "click", "index": 9}])), _material(), view=review)
+    assert out["actions"] == [] and out["done"]["outcome"] == "ready_to_submit"
+
+
+def test_a_submit_type_input_is_refused_unless_it_steps_through_the_form():
+    lines = brain.view_lines('[2]<input type=submit label="Apply" value="">\n[3]<input type=submit label="Next" value="">\n'
+                       '[4]<button>Send verification code</button>\n[5]<button>Next</button>')
+    assert brain.submit_guard([{"op": "click", "index": 2}], lines) is True
+    assert brain.submit_guard([{"op": "click", "index": 3}], lines) is False
+    assert brain.submit_guard([{"op": "click", "index": 4}], lines) is False
+    assert brain.submit_guard([{"op": "click", "index": 5}], lines) is False
+
+
+def test_the_shell_guard_reads_submit_words_anywhere():
+    if not shutil.which("node"):
+        pytest.skip("needs node")
+    js = ("const A = require(%r);\n"
+          "const yes = ['Submit my application', 'Submit Application \\u2192', 'Finish application', 'Send', 'Finish'];\n"
+          "const no = ['Next', 'Continue', 'Send verification code', 'Resend link', 'Apply with LinkedIn'];\n"
+          "for (const t of yes) if (!A.submitWords(t)) throw new Error('missed ' + t);\n"
+          "for (const t of no) if (A.submitWords(t)) throw new Error('refused ' + t);\n"
+          "console.log('ok');") % str(Path(__file__).resolve().parents[1] / "shell-electron" / "agent.js")
+    out = subprocess.run(["node", "-e", js], capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr

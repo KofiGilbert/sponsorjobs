@@ -6,7 +6,10 @@ const path = require("path");
 const P = require(path.join(__dirname, "..", "..", "shell-electron", "popup_policy.js"));
 const assert = (c, m) => { if (!c) throw new Error(m); };
 assert(P.decide({ valid: false }) === "deny", "not a web address: never opened");
-assert(P.decide({ valid: true, ownBrowser: true, formHeld: true }) === "external", "account pages: the person's own browser");
+assert(P.decide({ valid: true, ownBrowser: true, formHeld: true, gesture: true }) === "external", "account pages: the person's own browser");
+assert(P.decide({ valid: true, ownBrowser: true, formHeld: true }) === "deny", "an account page with no click of the person's: not opened");
+assert(P.decide({ valid: true, ownBrowser: true, gesture: true, appDriving: true }) === "deny", "never while the app drives the page");
+assert(P.decide({ valid: true, ownBrowser: true, gesture: true, externalRecent: P.EXTERNAL_PER_MINUTE }) === "deny", "a few a minute at most");
 assert(P.decide({ valid: true, appDriving: true, formHeld: true }) === "deny", "the app's own click never opens another service");
 assert(P.decide({ valid: true, formHeld: true }) === "child", "Dropbox over a filled form: its own window, the form stays");
 assert(P.decide({ valid: true }) === "pane", "no application in the pane: the pane, as before");
@@ -36,7 +39,7 @@ for (const u of ["https://console.anthropic.com/settings/keys", "https://checkou
                  "https://accounts.google.com/o/oauth2/v2/auth?client_id=made-up"]) {
   assert(P.opensInOwnBrowser(u), "the app's own flow opens outside: " + u);
 }
-assert(P.decide({ valid: true, idp: P.idpOf("https://checkout.stripe.com/c/pay/x"), ownBrowser: P.opensInOwnBrowser("https://checkout.stripe.com/c/pay/x") }) === "external",
+assert(P.decide({ valid: true, idp: P.idpOf("https://checkout.stripe.com/c/pay/x"), ownBrowser: P.opensInOwnBrowser("https://checkout.stripe.com/c/pay/x"), gesture: true }) === "external",
        "Stripe from the pane: the person's own browser, as before");
 assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/made-up/repo"), "a job page and a repo stay in the pane");
 

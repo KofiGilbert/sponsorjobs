@@ -13,10 +13,11 @@
 //  1. The app makes a random verifier, keeps it in memory, and opens
 //     /github/connect?state=<base64url(sha256(verifier))>&redirect=<its own loopback page>.
 //  2. We remember the state (one row), set a short cookie (GitHub's install-time hop can drop
-//     `state`), and send the browser to GitHub's authorize URL with our own PKCE challenge.
+//     `state`), and send the browser to GitHub's authorize URL with our own PKCE challenge. The
+//     loopback page must be the app's own (its port and /github/app/done).
 //  3. /github/callback exchanges the code with the secret. If the person has not installed the
-//     App yet, we send them to its install page (pick repositories, Install) and GitHub comes back
-//     here with a fresh code. Then the tokens are sealed with a one-time key, kept at most
+//     App yet, we note their GitHub account and send them to its install page (pick repositories,
+//     Install); GitHub comes back here with a fresh code, accepted only for that same account. Then the tokens are sealed with a one-time key, kept at most
 //     5 minutes, and the browser goes to the app's loopback page with that key in the URL
 //     FRAGMENT (never sent to any server, so never in a log).
 //  4. The app's page hands the key to the app, which calls /github/claim with {verifier, nonce}.
@@ -29,11 +30,14 @@
 
 import { sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
-import { allowedRedirect } from "./signin";
+import { networkKey } from "./limits";
+import { allowedRedirect, appPorts } from "./signin";
 
 export const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
 export const GITHUB_TOKEN = "https://github.com/login/oauth/access_token";
 export const GITHUB_INSTALLATIONS = "https://api.github.com/user/installations";
+export const GITHUB_USER = "https://api.github.com/user";
+export const GITHUB_DONE_PATH = "/github/app/done";
 export const MANAGE_URL = "https://github.com/settings/installations";
 export const STATE_COOKIE = "sj_ghstate";
 export const CONNECT_TTL_SECONDS = 15 * 60;     // time to authorize and pick repositories
@@ -60,7 +64,7 @@ const off = () => json({ error: "github connect is not configured", reason: "not
 export const githubOn = (env: Env) =>
   Boolean(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET && env.GITHUB_APP_SLUG);
 
-const clientIp = (req: Request) => req.headers.get("CF-Connecting-IP") || "unknown";
+const clientIp = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
 
 export function b64url(bytes: Uint8Array): string {
   let bin = "";
@@ -164,6 +168,20 @@ async function tokenCall(env: Env, form: Record<string, string>): Promise<Tokens
   return { error: typeof data.error === "string" ? data.error : `http_${res.status}` };
 }
 
+/** The GitHub account id behind a token; null when GitHub did not say. */
+async function githubUser(token: string): Promise<number | null> {
+  try {
+    const res = await fetch(GITHUB_USER, { headers: {
+      Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json",
+      "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "SponsorJobs" } });
+    if (!res.ok) return null;
+    const id = ((await res.json()) as { id?: unknown }).id;
+    return typeof id === "number" ? id : null;
+  } catch {
+    return null;
+  }
+}
+
 /** How many installations of this App the token's user can reach; null when GitHub did not say. */
 async function installations(token: string): Promise<number | null> {
   try {
@@ -232,8 +250,8 @@ export async function githubConnect(req: Request, env: Env, now: number): Promis
   const p = new URL(req.url).searchParams;
   const state = p.get("state") ?? "";
   if (!STATE_RE.test(state)) return json({ error: "bad state" }, 400);
-  const target = allowedRedirect(p.get("redirect") ?? "");
-  if (!target) return json({ error: "redirect must be the app's own http://127.0.0.1 or http://localhost address" }, 400);
+  const target = allowedRedirect(p.get("redirect") ?? "", GITHUB_DONE_PATH, appPorts(env));
+  if (!target) return json({ error: "redirect must be the app's own GitHub page on this machine" }, 400);
   if (!(await allow(env.DB, "connect", clientIp(req), now))) return limited();
   const pkce = tokenUrlsafe(48);
   // A second click on the same connect reuses its row (and its PKCE) rather than failing.
@@ -259,13 +277,18 @@ export async function githubConnect(req: Request, env: Env, now: number): Promis
 export async function githubCallback(req: Request, env: Env, now: number): Promise<Response> {
   if (!githubOn(env)) return off();
   const p = new URL(req.url).searchParams;
+  const fromQuery = p.get("state") ?? "";
   // GitHub's install-time hop may come back without `state`; the cookie set at connect has it.
-  const state = p.get("state") || readCookie(req, STATE_COOKIE);
+  const state = fromQuery || readCookie(req, STATE_COOKIE);
   if (!STATE_RE.test(state)) return stale();
   const row = await env.DB.prepare(
-    "SELECT redirect, pkce, status FROM github_connects WHERE state = ? AND expires > ? AND status IN ('pending', 'installing')")
-    .bind(state, now).first<{ redirect: string; pkce: string; status: string }>();
+    "SELECT redirect, pkce, status, gh_user FROM github_connects WHERE state = ? AND expires > ? AND status IN ('pending', 'installing')")
+    .bind(state, now).first<{ redirect: string; pkce: string; status: string; gh_user: number | null }>();
   if (!row) return stale();
+  // The install hop is only the one this Worker sent the person on (status 'installing', after a
+  // PKCE-bound exchange named their GitHub account). Anything else must carry state in the query.
+  const installHop = row.status === "installing";
+  if (!fromQuery && !installHop) return stale();
   const clear = { "Set-Cookie": cookie("", 0) };
   const back = (fragment: string) => redirect(`${row.redirect}#${fragment}`, clear);
   const deny = async (why: string) => {
@@ -277,26 +300,32 @@ export async function githubCallback(req: Request, env: Env, now: number): Promi
   if (p.get("setup_action") === "request") return deny("approval");   // an org owner must approve
   const code = p.get("code");
   if (!code) return deny("failed");
-  // The install-time hop starts its own authorization without our PKCE challenge, so its code is
-  // exchanged without the verifier; our own authorize link always carries one.
-  const installHop = p.has("installation_id") || p.has("setup_action");
-  // (That hop also names no redirect_uri, so none is sent back for it.)
-  const ours = { code, redirect_uri: callbackUri(req, env), code_verifier: row.pkce };
-  let tokens = await tokenCall(env, installHop ? { code } : ours);
-  if ("error" in tokens && !installHop && tokens.error !== "unreachable") {
-    tokens = await tokenCall(env, { code });    // a code GitHub issued without our challenge
-  }
+  // Our own authorize link always carries a PKCE challenge, so its code is exchanged with the
+  // verifier, and only with it. The install page starts its own authorization without our
+  // challenge (and names no redirect_uri); its code is accepted only when it belongs to the same
+  // GitHub account the first, verified exchange named.
+  const tokens = await tokenCall(env, installHop ? { code }
+    : { code, redirect_uri: callbackUri(req, env), code_verifier: row.pkce });
   if ("error" in tokens) {
     console.error(`github code exchange failed: ${tokens.error}`);
     return deny("failed");
   }
+  if (installHop && (row.gh_user === null || (await githubUser(tokens.access_token)) !== row.gh_user)) {
+    console.error("github install hop: a different or unknown account");
+    return deny("failed");
+  }
   // First time: the App is not installed on their account yet, so the token reaches no repo.
   // Send them to the install page (they pick repositories there); GitHub then authorizes again
-  // and comes back here. Once only: a second pass stores what we have rather than loop.
+  // and comes back here. Once only: a second pass stores what we have rather than loop. When
+  // GitHub does not name the account, the hop could not be checked, so what we have is stored.
   if (row.status === "pending" && (await installations(tokens.access_token)) === 0) {
-    await env.DB.prepare("UPDATE github_connects SET status = 'installing' WHERE state = ?").bind(state).run();
-    const q = new URLSearchParams({ state });
-    return redirect(`https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new?${q}`);
+    const who = await githubUser(tokens.access_token);
+    if (who !== null) {
+      await env.DB.prepare("UPDATE github_connects SET status = 'installing', gh_user = ? WHERE state = ?")
+        .bind(who, state).run();
+      const q = new URLSearchParams({ state });
+      return redirect(`https://github.com/apps/${env.GITHUB_APP_SLUG}/installations/new?${q}`);
+    }
   }
   const nonce = tokenUrlsafe(32);
   await env.DB.prepare(

@@ -321,7 +321,7 @@ const withFlash = (path: string, kind: "ok" | "err", msg: string) => `${path}?${
 // ---- the dashboard's own preferences (one cookie, nothing in the database) ----------------------- //
 
 const PREFS_COOKIE = "sj_admin";
-const LOCAL = /^\/(?!\/)[^\s]{0,300}$/;          // a path on this host, never "//other.host"
+const LOCAL = /^\/(?![\/\\])[^\s\\\x00-\x1f\x7f]{0,300}$/;   // a path on this host: never "//other.host", "/\other.host" or a control character
 function readPrefs(req: Request): Prefs {
   const base: Prefs = { theme: "", sideHidden: false, railHidden: false, tab: "favorites", favs: DEFAULT_FAVS, recent: [] };
   const raw = (req.headers.get("cookie") ?? "").split(/;\s*/).find((c) => c.startsWith(`${PREFS_COOKIE}=`))?.slice(PREFS_COOKIE.length + 1);

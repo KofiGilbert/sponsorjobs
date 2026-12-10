@@ -54,6 +54,25 @@ export function subPeriodEnd(sub: Record<string, any>): number {
   return items.reduce((m: number, it: unknown) => Math.max(m, num(obj(it).current_period_end)), 0);
 }
 
+/** A subscription's current period start, in the same two shapes; 0 when Stripe did not say. */
+export function subPeriodStart(sub: Record<string, any>): number {
+  const top = num(sub.current_period_start);
+  if (top) return top;
+  const items = Array.isArray(obj(sub.items).data) ? obj(sub.items).data : [];
+  const starts = items.map((it: unknown) => num(obj(it).current_period_start)).filter((x: number) => x > 0);
+  return starts.length ? Math.min(...starts) : 0;
+}
+
+/** The share of the period still to run at `at`, 0..1: what a mid-period upgrade's prorated charge
+ * pays for, so the extra allowance is scaled by the same share. The period comes from Stripe's
+ * subscription, else from the stored end and the plan's own length. */
+export function periodShareLeft(sub: Record<string, any>, row: SubRow, days: number, at: number): number {
+  const end = subPeriodEnd(sub) || row.current_period_end;
+  const start = subPeriodStart(sub) || (end - Math.max(1, days) * 86_400);
+  if (!(end > start)) return 0;
+  return Math.min(1, Math.max(0, (end - at) / (end - start)));
+}
+
 /** Whether a subscription is set to end instead of renewing: cancel_at_period_end, or a cancel_at
  * at (or before) the period end, which is how newer API versions record a portal cancellation. */
 export function subCanceling(sub: Record<string, any>): boolean {
@@ -347,11 +366,14 @@ export async function switchPlan(env: Env, b: Billing, row: SubRow, target: stri
     payment_behavior: up ? "error_if_incomplete" : undefined,
   });
   if (up) {
+    // Stripe charges the price difference for the time left in the period, so the extra allowance
+    // is the same share of the difference.
+    const share = periodShareLeft(sub, row, from.days, prorationDate ?? now);
     await env.DB.prepare(
       "UPDATE users SET plan = ?1, pass_packages = MAX(0, pass_packages) + ?2, pass_seconds = MAX(0, pass_seconds) + ?3 " +
       "WHERE user = ?4 AND plan = ?5",
-    ).bind(target, Math.max(0, to.packages - from.packages),
-           Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded), row.user, row.plan).run();
+    ).bind(target, Math.round(Math.max(0, to.packages - from.packages) * share),
+           Math.round(Math.max(0, to.avatarSecondsIncluded - from.avatarSecondsIncluded) * share), row.user, row.plan).run();
   }
   return upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
 }
