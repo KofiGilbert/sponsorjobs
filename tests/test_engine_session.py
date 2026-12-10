@@ -358,3 +358,31 @@ def test_every_extension_only_route_is_known_to_the_session_check(A):
             "/api/profile/referral", "/api/match/score", "/api/tracking/summary",
             "/api/sponsors/lookup", "/api/autofill/applied", "/api/autoapply/fill-report"} <= marked
     assert "/api/memory/erase" not in marked and "/api/open" not in marked
+
+
+# ---------------------------------------------------------------- the shell's engine check
+def test_the_engine_proves_it_holds_the_launch_token_without_giving_it(S):
+    import hashlib
+    import hmac
+    n = "ab" * 24
+    r = _get(_c(S), "/api/session/proof?n=" + n)
+    assert r.status_code == 200
+    want = hmac.new(TOKEN.encode(), ("sj-engine:" + n).encode(), hashlib.sha256).hexdigest()
+    assert r.get_json() == {"proof": want} and TOKEN not in r.get_data(as_text=True)
+    assert _get(_c(S), "/api/session/proof?n=short").status_code == 400
+    assert _get(_c(S), "/api/session/proof").status_code == 400
+
+
+def test_an_engine_without_a_token_proves_nothing(A):
+    r = _get(_c(A), "/api/session/proof?n=" + "cd" * 24)
+    assert r.status_code == 400 and r.get_json() == {"proof": ""}
+
+
+def test_the_shell_attaches_only_to_an_engine_that_answers_the_challenge():
+    from pathlib import Path
+    main = (Path(__file__).resolve().parent.parent / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    assert 'createHmac("sha256", SESSION_TOKEN).update("sj-engine:" + n)' in main
+    assert "timingSafeEqual" in main
+    # the challenge goes out without the session header, and both attach paths use it
+    assert 'http.get(SERVER + "/api/session/proof?n=" + n,' in main
+    assert "app.isPackaged ? await proveEngine()" in main and "if (await proveEngine()) return;" in main

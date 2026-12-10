@@ -114,5 +114,13 @@ assert(!G.isFromApp(gone, SERVER), "a frame that throws");
   grant.openedByApp(room);
   grant.clear();
   assert(grant.origin() === "", "a torn-down pane clears it");
+  // The pane opens job sites and the app's own documents, never the engine's API or app page.
+  const SRV = "http://127.0.0.1:57000";
+  for (const ok of ["https://jobs.example.com/apply", SRV + "/api/cv.pdf?job=cv-3", SRV + "/api/record/12/cover_letter.pdf",
+                    SRV + "/api/templates/classic/preview.pdf", SRV + "/api/cv.docx?rid=4"])
+    assert(G.paneMayOpen(ok, SRV) === true, "pane may open " + ok);
+  for (const no of [SRV + "/", SRV + "/api/profile", SRV + "/api/open?u=x", SRV + "/api/memory/export.zip",
+                    SRV + "/api/cv.pdf/../profile", "http://localhost:57000/api/profile", "file:///etc/passwd", "javascript:alert(1)"])
+    assert(G.paneMayOpen(no, SRV) === false, "pane refuses " + no);
   console.log("origin_guard ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

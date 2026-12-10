@@ -78,10 +78,10 @@ function writePrefs(p) {
   try { fs.writeFileSync(PREFS_PATH(), JSON.stringify(p)); } catch (e) { /* best effort */ }
 }
 
-function ping(url) {
+function ping(url, bare) {
   return new Promise((resolve) => {
     // The session token goes to this app's engine only, never to the broker or anything else.
-    const headers = originGuard.sameOrigin(url, SERVER) ? SESSION_HEADER : {};
+    const headers = !bare && originGuard.sameOrigin(url, SERVER) ? SESSION_HEADER : {};
     const req = http.get(url, { headers }, (res) => { res.resume(); resolve(res.statusCode === 200); });
     req.on("error", () => resolve(false));
     req.setTimeout(2000, () => { req.destroy(); resolve(false); });
@@ -115,16 +115,41 @@ function resolvePython() {
   return "python3";
 }
 
+// Is the program on the engine port THIS launch's engine? It must answer a fresh random
+// challenge with HMAC-SHA256(session token, "sj-engine:" + challenge), which only an engine
+// started with this launch's token can. Asked without the session header, so a program that took
+// the port first never sees the token, and the window is never handed to it.
+function proveEngine() {
+  return new Promise((resolve) => {
+    const n = crypto.randomBytes(24).toString("hex");
+    const want = crypto.createHmac("sha256", SESSION_TOKEN).update("sj-engine:" + n).digest("hex");
+    const req = http.get(SERVER + "/api/session/proof?n=" + n, (res) => {
+      let body = "";
+      res.setEncoding("utf8");
+      res.on("data", (c) => { if (body.length < 4096) body += c; });
+      res.on("end", () => {
+        let got = "";
+        try { got = String((JSON.parse(body) || {}).proof || ""); } catch (e) { got = ""; }
+        resolve(res.statusCode === 200 && got.length === want.length
+                && crypto.timingSafeEqual(Buffer.from(got), Buffer.from(want)));
+      });
+    });
+    req.on("error", () => resolve(false));
+    req.setTimeout(2000, () => { req.destroy(); resolve(false); });
+  });
+}
+
 async function ensureServer() {
-  if (await ping(SERVER + "/")) {
+  if (await ping(SERVER + "/", true)) {
     // Something already answers on the engine port. A dev checkout reuses it. An installed app
     // first checks it can actually serve the UI: on 2026-10-06 an engine left running from a
     // deleted checkout answered "/" but 404'd every stylesheet, and the installed app attached to
     // it and showed a bare, unstyled page.
-    if (!app.isPackaged || await ping(SERVER + "/static/styles.css")) {
+    if (!app.isPackaged || await ping(SERVER + "/static/styles.css", true)) {
       // An engine started by another launch holds a different session token, and would refuse
-      // every request from this window.
-      if (await ping(SERVER + "/api/lock/status")) return;
+      // every request from this window. An installed app attaches only to an engine that proves
+      // it holds this launch's token; a dev checkout may reuse one it started itself.
+      if (app.isPackaged ? await proveEngine() : await ping(SERVER + "/api/lock/status")) return;
       throw new Error(`Another copy of SponsorJobs is already using 127.0.0.1:${PORT}. Quit it, ` +
                       "or restart your computer, then open SponsorJobs again.");
     }
@@ -174,7 +199,7 @@ async function ensureServer() {
     });
   }
   for (let i = 0; i < 60; i++) {
-    if (await ping(SERVER + "/")) return;
+    if (await proveEngine()) return;                 // the engine this launch started, nothing else
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error("SponsorJobs engine did not come up on " + SERVER);
@@ -345,6 +370,7 @@ const ssoGuard = popupPolicy.ssoGuard({
 // (a link, the address bar, a Fill button), and takes the browser back from a quiet Auto run.
 function openInPane(url, fromAgent) {
   if (typeof url !== "string" || !/^https?:/i.test(url)) return;
+  if (!originGuard.paneMayOpen(url, SERVER)) return;    // the engine's API and app page never load here
   if (!fromAgent) takePaneBack();
   if (opensInOwnBrowser(url)) { shell.openExternal(url); return; }
   clearTimeout(paneReap);

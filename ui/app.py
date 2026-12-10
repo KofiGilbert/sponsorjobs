@@ -2184,7 +2184,8 @@ _LAUNCH_PATH = "/session/start"
 # and are checked by their own one-time keys instead.
 _SESSION_FREE_PAGES = ("/account/google/done", "/github/app/done", _LAUNCH_PATH)
 _SESSION_FREE_API = ("/api/account/adopt",        # needs the one-time sign-in nonce
-                     "/api/github/app/finish")    # needs the verifier kept from the start
+                     "/api/github/app/finish",    # needs the verifier kept from the start
+                     "/api/session/proof")        # answers a challenge, gives nothing away
 # The calls the Chrome extension makes (extension/background.js), as (method, path). Its header
 # lets only these through without the session token. Every other extension-marked route is used
 # by the desktop shell, which also sends the token.
@@ -2287,6 +2288,21 @@ def _launch_session() -> str:
         os.environ[SESSION_ENV] = secrets.token_urlsafe(32)
     _LAUNCH["code"] = secrets.token_urlsafe(24)
     return f"{_LAUNCH_PATH}?code={_LAUNCH['code']}"
+
+
+@app.get("/api/session/proof")
+def session_proof():
+    """The desktop shell's check that the program on this port is the engine it started: it sends
+    a fresh random challenge and expects HMAC-SHA256(session token, "sj-engine:" + challenge),
+    which only an engine holding the token can give. Never the token itself."""
+    import hashlib
+    import hmac
+    n = request.args.get("n") or ""
+    token = _session_token()
+    if not token or not re.fullmatch(r"[0-9a-f]{32,128}", n):
+        return jsonify({"proof": ""}), 400
+    proof = hmac.new(token.encode("utf-8"), ("sj-engine:" + n).encode("utf-8"), hashlib.sha256).hexdigest()
+    return _nostore(jsonify({"proof": proof}))
 
 
 @app.get(_LAUNCH_PATH)
@@ -2392,7 +2408,7 @@ def _guard_local_and_lock():
         return refused
     if _LOCK.enabled() and not _LOCK.unlocked():
         p = request.path or "/"
-        if p in ("/", _LAUNCH_PATH) or p.startswith("/static/") or p.startswith("/api/lock/"):
+        if p in ("/", _LAUNCH_PATH, "/api/session/proof") or p.startswith("/static/") or p.startswith("/api/lock/"):
             return None
         return jsonify({"error": "SponsorJobs is locked.", "reason": "locked"}), 423
     return None

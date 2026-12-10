@@ -238,3 +238,18 @@ def test_lock_seals_portal_passwords_saved_before_it_and_the_account_token(tmp_p
     monkeypatch.setattr(requests, "post", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no register")))
     assert A._account_token() is None
     A._LOCK.lock()
+
+
+def test_a_locked_engine_still_answers_the_shells_challenge(tmp_path, monkeypatch):
+    import importlib
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("TAILOR_SESSION_TOKEN", "s" * 64)
+    import ui.app as A
+    importlib.reload(A)
+    c = A.app.test_client()
+    c.set_cookie("sj_session_57000", "s" * 64, domain="127.0.0.1")
+    assert c.post("/api/lock/set", json={"passcode": "correct horse"}, base_url="http://127.0.0.1:57000").status_code == 200
+    A._LOCK.lock()
+    r = A.app.test_client().get("/api/session/proof?n=" + "ef" * 24, base_url="http://127.0.0.1:57000")
+    assert r.status_code == 200 and len(r.get_json()["proof"]) == 64
