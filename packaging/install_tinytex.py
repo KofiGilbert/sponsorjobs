@@ -234,16 +234,42 @@ def find_gpg(root: Path, env=None, which=shutil.which, works=_gpg_works) -> str:
                      "`brew install gnupg`) or set TL_GNUPG to its path.")
 
 
-def prepare_keyring(gpg: str, home: Path, run=subprocess.run) -> None:
+def _msys_path(p: str) -> str:
+    """D:\\a\\b -> /d/a/b, the form an MSYS build of GnuPG (Git for Windows') reads as a home
+    folder. Without it, that build takes the Windows path as relative and finds no keys."""
+    p = p.replace("\\", "/")
+    if len(p) > 1 and p[1] == ":":
+        p = "/" + p[0].lower() + p[2:]
+    return p
+
+
+def _is_msys_gpg(gpg: str, run=subprocess.run) -> bool:
+    """True for a GnuPG built for MSYS: its own home folder is shown as a POSIX path."""
+    try:
+        out = run([gpg, "--version"], capture_output=True, text=True, timeout=30,
+                  stdin=subprocess.DEVNULL).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.startswith("Home: /") for line in out.splitlines())
+
+
+def prepare_keyring(gpg: str, home: Path, run=subprocess.run, homearg: str | None = None) -> None:
     """A fresh GnuPG home holding only TeX Live's key, imported with the same binary tlmgr will
-    run, so tlmgr reads it exactly as it was written. SystemExit unless the key is there and is
-    the only one."""
+    run, so tlmgr reads it exactly as it was written. ``homearg`` is the home as that binary
+    takes it (an MSYS path for Git's GnuPG). SystemExit unless the key is there and is the
+    only one."""
     home.mkdir(parents=True, exist_ok=True)
-    base = [gpg, "--homedir", str(home), "--batch", "--no-permission-warning"]
-    run(base + ["--quiet", "--import", str(TEXLIVE_KEY)], check=True, capture_output=True,
-        timeout=60, stdin=subprocess.DEVNULL)
-    out = run(base + ["--with-colons", "--fingerprint"], check=True, capture_output=True,
-              text=True, timeout=60, stdin=subprocess.DEVNULL).stdout
+    base = [gpg, "--homedir", homearg or str(home), "--batch", "--no-permission-warning"]
+
+    def gpg_run(args, **kw):
+        try:
+            return run(base + args, check=True, capture_output=True, timeout=60,
+                       stdin=subprocess.DEVNULL, **kw)
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit(f"GnuPG could not set up the TeX Live keyring: {exc.stderr!r}") from exc
+    key = _msys_path(str(TEXLIVE_KEY)) if homearg else str(TEXLIVE_KEY)
+    gpg_run(["--quiet", "--import", key])
+    out = gpg_run(["--with-colons", "--fingerprint"], text=True).stdout
     primaries = []
     lines = out.splitlines()
     for i, line in enumerate(lines):
@@ -285,8 +311,15 @@ def tlmgr_env(root: Path, base=None, windows: bool | None = None, run=subprocess
     windows = sys.platform == "win32" if windows is None else windows
     gpg = find_gpg(root, env=env, **find_kw)
     home = Path(tempfile.mkdtemp(prefix="tlgpg-", dir=root.parent))
-    prepare_keyring(gpg, home, run=run)
+    msys = windows and _is_msys_gpg(gpg, run=run)
+    homearg = _msys_path(str(home)) if msys else None
+    prepare_keyring(gpg, home, run=run, homearg=homearg)
     env["TL_GNUPGHOME"] = str(home)
+    if msys:
+        # tlmgr always passes TL_GNUPGHOME as a Windows path. Its own extra arguments come
+        # after it, and GnuPG takes the last --homedir it is given.
+        env["TL_GNUPGARGS"] = ("--no-secmem-warning --no-permission-warning --lock-never "
+                               f'--homedir "{homearg}" ')
     if windows:
         folder, name = os.path.split(gpg)
         path = env.get("PATH", "")

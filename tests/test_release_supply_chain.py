@@ -138,12 +138,18 @@ def _colons(*fprs):
 class FakeGpg:
     """Stands in for subprocess.run of gpg: records the calls, lists the keys it is told to."""
 
-    def __init__(self, listed=None):
+    def __init__(self, listed=None, home_line="Home: C:\\Users\\me\\gnupg", fail=False):
         self.listed = _colons(tt.TEXLIVE_KEY_FPR) if listed is None else listed
+        self.home_line = home_line
+        self.fail = fail
         self.calls = []
 
     def __call__(self, cmd, **kw):
         self.calls.append(cmd)
+        if "--version" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout=f"gpg (GnuPG) 2.4.8\n{self.home_line}\n")
+        if self.fail:
+            raise subprocess.CalledProcessError(2, cmd, stderr=b"gpg: no such thing")
         return subprocess.CompletedProcess(cmd, 0, stdout=self.listed if "--with-colons" in cmd else "")
 
 
@@ -227,6 +233,33 @@ def test_on_windows_tlmgr_gets_the_gpg_name_and_its_folder_on_path(tmp_path):
                        works=lambda p: True, run=FakeGpg())
     assert env["TL_GNUPG"] == "gpg"
     assert env["PATH"].split(";") == [r"C:\Windows", str(folder)]
+
+
+def test_git_for_windows_gpg_gets_its_home_as_an_msys_path(tmp_path):
+    root = _root(tmp_path)
+    folder = tmp_path / "Git" / "usr" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "gpg.exe").write_text("")
+    fake = FakeGpg(home_line="Home: /c/Users/me/.gnupg")
+    which = lambda n: str(folder / "gpg.exe") if n == "gpg" else None   # noqa: E731
+    env = tt.tlmgr_env(root, base={"PATH": "p"}, windows=True, which=which, works=lambda p: True,
+                       run=fake)
+    home = tt._msys_path(env["TL_GNUPGHOME"])
+    assert home.startswith("/") and "\\" not in home
+    imp = [c for c in fake.calls if "--import" in c][0]
+    assert imp[2] == home
+    # tlmgr's own --homedir comes first; GnuPG takes the last one, from TL_GNUPGARGS.
+    assert env["TL_GNUPGARGS"].rstrip().endswith(f'--homedir "{home}"')
+
+
+def test_msys_paths():
+    assert tt._msys_path(r"D:\a\b c\d") == "/d/a/b c/d"
+    assert tt._msys_path("/already/posix") == "/already/posix"
+
+
+def test_a_gnupg_that_cannot_import_the_key_stops_the_install(tmp_path):
+    with pytest.raises(SystemExit, match="keyring"):
+        tt.prepare_keyring("/x/gpg", tmp_path / "home", run=FakeGpg(fail=True))
 
 
 def _tlmgr_says(monkeypatch, text, code=0):
