@@ -12,7 +12,10 @@ What this does, in order:
 1. Download the pinned TinyTeX-1 release for this OS and check its SHA-256 (PINS below).
 2. Unpack it into the target directory (the target ends up holding bin/, texmf-dist/, ...).
 3. ``tlmgr install`` every package in packaging/texlive-packages.txt (already-present ones
-   are skipped). These come from the TeX Live 2026 package repository on CTAN.
+   are skipped). These come from the TeX Live 2026 package repository on CTAN, and tlmgr
+   runs with ``--verify-repo=all``: it checks the repository's GnuPG signature against TeX
+   Live's own key (the keyring inside the pinned release) and each package's checksum against
+   that signed list, and stops if there is no signature, a bad one, or no GnuPG to check it.
 4. Strip what the app never runs: docs, sources, other engines (XeTeX, LuaTeX), their
    formats, font sources and metrics only those use, and tlmgr itself. What stays is
    pdflatex, its format, kpathsea and the fonts and macros the templates load.
@@ -66,6 +69,10 @@ REPOSITORIES = ([os.environ["TEXLIVE_REPOSITORY"]] if os.environ.get("TEXLIVE_RE
     "https://ctan.math.illinois.edu/systems/texlive/tlnet",
 ])
 TLMGR_TIMEOUT = 900   # seconds per tlmgr run before trying the next repository
+# Every tlmgr run checks signatures: a repository's package list must carry a valid TeX Live
+# signature, and every package must match that list's checksum. tlmgr stops when there is no
+# signature or no GnuPG to check it with (verify-repo "all" on the command line).
+VERIFY_ARGS = ("--verify-repo=all",)
 
 # The only programs the app runs (tailoring/compiler.py): pdflatex, and kpsewhich, which
 # pdflatex's own font and file lookups can call. Windows also needs the DLLs next to them.
@@ -172,22 +179,85 @@ def _tool(bindir: Path, name: str) -> list[str]:
     raise SystemExit(f"{name} not found in {bindir}")
 
 
-def tlmgr(bindir: Path, repo: str, *args: str) -> None:
-    cmd = _tool(bindir, "tlmgr") + ["--repository", repo, *args]
+def _gpg_candidates(env=None, which=shutil.which) -> list[str]:
+    """Where a GnuPG binary may be, best first: TL_GNUPG when set (tlmgr's own override), gpg or
+    gpg2 on PATH, then the one Git for Windows carries (GitHub's Windows runners have Git, and
+    its usr/bin is not always on PATH)."""
+    env = os.environ if env is None else env
+    if env.get("TL_GNUPG"):
+        return [env["TL_GNUPG"]]
+    out = [p for p in (which("gpg"), which("gpg2")) if p]
+    git = which("git")
+    if git:
+        gitroot = Path(git).resolve().parent.parent            # <Git>/cmd/git.exe -> <Git>
+        out.append(str(gitroot / "usr" / "bin" / "gpg.exe"))
+    for base in (env.get("ProgramFiles"), r"C:\Program Files"):
+        if base:
+            out.append(str(Path(base) / "Git" / "usr" / "bin" / "gpg.exe"))
+    return out
+
+
+def _gpg_works(path: str) -> bool:
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, timeout=30,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def find_gpg(root: Path, env=None, which=shutil.which, works=_gpg_works) -> str | None:
+    """The GnuPG binary tlmgr should check signatures with, or None when tlmgr can use the copy
+    shipped inside the release (tlpkg/installer/gpg). SystemExit when there is neither, or when
+    the release has no TeX Live keyring: an install that cannot check signatures never runs."""
+    keyring = root / "tlpkg" / "gpg"
+    if not keyring.is_dir() or not any(keyring.iterdir()):
+        raise SystemExit(f"no TeX Live keyring in {keyring}: cannot check package signatures")
+    for cand in _gpg_candidates(env, which):
+        if Path(cand).is_file() and works(cand):
+            return cand
+    shipped = root / "tlpkg" / "installer" / "gpg"
+    if shipped.is_dir() and any(f.name.startswith("gpg") for f in shipped.iterdir()):
+        return None
+    raise SystemExit("no GnuPG found to check the TeX Live signatures. Install gpg (macOS: "
+                     "`brew install gnupg`) or set TL_GNUPG to its path.")
+
+
+def tlmgr_cmd(bindir: Path, repo: str, *args: str) -> list[str]:
+    """The tlmgr command line: always the given repository, always with signature checks."""
+    return _tool(bindir, "tlmgr") + ["--repository", repo, *VERIFY_ARGS, *args]
+
+
+def tlmgr(bindir: Path, repo: str, *args: str, env=None) -> None:
+    cmd = tlmgr_cmd(bindir, repo, *args)
     print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, timeout=TLMGR_TIMEOUT, stdin=subprocess.DEVNULL)
+    subprocess.run(cmd, check=True, timeout=TLMGR_TIMEOUT, stdin=subprocess.DEVNULL, env=env)
+
+
+def tlmgr_env(root: Path, base=None, **find_kw) -> dict:
+    """The environment for tlmgr: TL_GNUPG names the checked GnuPG binary (when it is not the
+    release's own copy)."""
+    env = dict(os.environ if base is None else base)
+    gpg = find_gpg(root, env=env, **find_kw)
+    if gpg:
+        env["TL_GNUPG"] = gpg
+        print(f"checking TeX Live signatures with {gpg}", flush=True)
+    else:
+        print("checking TeX Live signatures with the release's own GnuPG", flush=True)
+    return env
 
 
 def install_packages(root: Path, packages: list[str]) -> str:
     """Install ``packages``; returns the repository they came from."""
     bindir = bin_dir(root)
+    env = tlmgr_env(root)
     last = None
     for repo in REPOSITORIES:
         try:
             # A release's tlmgr is older than the live repository's, which then refuses to
             # install anything until tlmgr updates itself. Only tlmgr changes, no package.
-            tlmgr(bindir, repo, "update", "--self")
-            tlmgr(bindir, repo, "install", *packages)
+            tlmgr(bindir, repo, "update", "--self", env=env)
+            tlmgr(bindir, repo, "install", *packages, env=env)
             return repo
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             print(f"tlmgr failed with {repo}: {exc}; trying the next repository", flush=True)

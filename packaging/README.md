@@ -64,6 +64,14 @@ actually opens) and strip docs, sources, tlmgr and the other engines.
 - `install_tinytex.py <dir>` downloads the pinned release (`TINYTEX_VERSION`, SHA-256
   checked), installs the package list with tlmgr, strips it, and writes
   `tinytex-manifest.txt` (release, checksum, every package with revision and licence).
+  tlmgr runs with `--verify-repo=all`: the repository's package list must carry a valid TeX
+  Live signature (checked with GnuPG against the keyring inside the pinned release) and every
+  package must match that list's checksum. Without GnuPG the script stops; on macOS install it
+  with `brew install gnupg`, and the Windows runner uses the one that comes with Git.
+- The release's Python packages come from `requirements-release.lock` (exact versions and
+  SHA-256 hashes, wheels only, compiled from `pyproject.toml` and `release-tools.in`). After
+  changing a dependency, re-run the `uv pip compile` command at the top of the lock and commit
+  it; `tests/test_release_supply_chain.py` fails until the lock covers every dependency.
 - `release.yml` runs it on the macOS arm64 and Windows x64 jobs (cached), copies it to
   `dist/SponsorJobs/tinytex` after PyInstaller, and compiles every template with it before
   building the installer.
