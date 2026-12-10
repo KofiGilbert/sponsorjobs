@@ -28,3 +28,20 @@ CREATE INDEX IF NOT EXISTS signin_codes_expires ON signin_codes(expires);
 -- ("none"). Mail the sender's own domain refuses is not taken in at all. '' = kept before this.
 ALTER TABLE mail_messages ADD COLUMN sender_check TEXT NOT NULL DEFAULT '';
 ALTER TABLE mail_events ADD COLUMN sender_check TEXT NOT NULL DEFAULT '';
+
+-- What a payment bought (src/refunds.ts): a pass, an interview pack or a renewing plan's period,
+-- by its Stripe PaymentIntent, so a refund or a dispute takes it back as far as unspent.
+-- taken_ppm: the share taken back for good (millionths); dispute_ppm: the share an open dispute holds.
+CREATE TABLE IF NOT EXISTS paid_grants (
+    payment_intent TEXT PRIMARY KEY,
+    user TEXT NOT NULL,
+    kind TEXT NOT NULL,               -- "pass" | "pack" | "period"
+    plan TEXT NOT NULL DEFAULT '',
+    seconds INTEGER NOT NULL DEFAULT 0,
+    packages INTEGER NOT NULL DEFAULT 0,
+    days INTEGER NOT NULL DEFAULT 0,
+    period_end INTEGER NOT NULL DEFAULT 0,
+    taken_ppm INTEGER NOT NULL DEFAULT 0,
+    dispute_ppm INTEGER NOT NULL DEFAULT 0,
+    at INTEGER NOT NULL
+);

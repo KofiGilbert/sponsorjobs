@@ -27,6 +27,7 @@ import { type Billing, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
 import { PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
+import { periodGrant, recordGrant } from "./refunds";
 import { endSubscriptionAccess, grantSubscriptionPeriodOnce } from "./store";
 
 /** Statuses in which a subscription is still running (it may renew, or end at its period end). */
@@ -216,6 +217,10 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
       const invId = idOf(o);
       if (!invId || inv.periodEnd <= 0) return;
       await grantSubscriptionPeriodOnce(db, `invoice:${invId}`, user, plan, inv.periodEnd, now);
+      // The payment, when the invoice names it (older API versions), so a refund finds this period
+      // at once; otherwise src/refunds.ts asks Stripe which invoice a refunded payment paid.
+      const pi = idOf(o.payment_intent);
+      if (pi) await recordGrant(db, periodGrant(pi, user, plan, inv.periodEnd), now);
       await db.prepare(
         `INSERT INTO subscriptions(id, user, customer, plan, status, current_period_end, created_at, event_at)
          VALUES(?1, ?2, ?3, ?4, 'active', ?5, ?6, 0)

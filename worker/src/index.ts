@@ -50,6 +50,7 @@ import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
+import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
 import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import * as tg from "./telegram";
@@ -862,9 +863,15 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
     return json({ error: "invalid signature" }, 400);   // spoofed, tampered, stale or unparseable
   }
   const g = grantFor(event);
-  if (g?.kind === "pass") await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+  if (g?.kind === "pass") {
+    await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+    if (g.paymentIntent) await recordGrant(env.DB, passGrant(g.paymentIntent, g.user, g.pass), now);
+  }
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
-  else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+  else if (g?.kind === "credit") {
+    await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+    if (g.paymentIntent) await recordGrant(env.DB, packGrant(g.paymentIntent, g.user, g.seconds), now);
+  }
   // Credit for the wallet: one lot per checkout session, expiring in 12 months.
   else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now, g.paymentIntent);
   else if (reversalFor(event)) await applyCreditReversal(env, b, event);
@@ -874,8 +881,9 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
 
 /** A refund or dispute of a credit purchase takes that purchase's credit back (store.refundCreditLot,
  * store.disputeCreditLot): only from the one lot it granted, never from the person's other lots. A
- * payment that granted no lot (a plan, a pass, a pack) is not credit and is left alone here. A
- * failure throws, so the webhook answers 500 and Stripe delivers the event again. */
+ * payment that granted no lot (a plan period, a pass, a pack) takes back what it bought, as far as
+ * unspent (src/refunds.ts). A failure throws, so the webhook answers 500 and Stripe delivers the
+ * event again. */
 async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promise<void> {
   const r = reversalFor(event)!;
   let lot = await creditLotByPayment(env.DB, r.paymentIntent);
@@ -890,7 +898,14 @@ async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promis
       lot = await creditLotByPayment(env.DB, r.paymentIntent);
     }
   }
-  if (!lot) return;
+  if (!lot) {
+    const back = await reverseGrant(env.DB, b, r, event, Math.floor(Date.now() / 1000));
+    if (back) {
+      console.log(`${back.grant.kind} of ${back.grant.user}: ${r.kind === "refund" ? "refund" : `dispute ${r.step}`}; ` +
+                  `${back.ppm >= 0 ? "took back" : "gave back"} ${Math.abs(back.ppm) / 10_000}%`);
+    }
+    return;
+  }
   const after = r.kind === "refund"
     ? await refundCreditLot(env.DB, lot.id, lot.cents_granted, r.amount, r.refunded)
     : await disputeCreditLot(env.DB, lot.id, r.step);
