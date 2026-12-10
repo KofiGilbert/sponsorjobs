@@ -17,6 +17,8 @@
 import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
+import { countToday, networkKey, takeDaily, takeHourly } from "./limits";
+import { isAliasAddress } from "./mail";
 import { countSend, mailerFrom } from "./mailer";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
@@ -34,7 +36,9 @@ async function body(req: Request): Promise<Record<string, unknown>> {
 
 export const CODE_TTL_SECONDS = 10 * 60;
 export const MAX_CODE_ATTEMPTS = 5;
-export const SENDS_PER_HOUR = 5;          // per e-mail address, and separately per client network
+export const SENDS_PER_HOUR = 5;          // per e-mail address from one network, and per network
+export const SENDS_PER_ADDRESS_PER_HOUR = 15;   // per e-mail address from all networks together
+export const CODE_FAILS_PER_DAY = 20;     // wrong codes per e-mail address a UTC day, across all its codes
 export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 
 /** Trimmed and lowercased, or null when it is not a plausible address. */
@@ -62,32 +66,54 @@ function sameHex(a: string, b: string): boolean {
   return x.byteLength === y.byteLength && crypto.subtle.timingSafeEqual(x, y);
 }
 
-const clientIp = (req: Request) => req.headers.get("CF-Connecting-IP") || "unknown";
+const clientIp = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
 
 // ---- e-mail code ------------------------------------------------------------------------------ //
 
 const emailOff = () => json({ error: "email sign-in is not configured" }, 503);
 
-/** Count one code e-mail for this address and this network this hour; false when either is at the
- * limit. Guarded upserts (no read-then-write), so parallel requests cannot slip past. */
+/** Count one code e-mail for this address from this network, for this address in all, and for this
+ * network, this hour; false when any is at its limit, and then nothing is counted, so one network
+ * alone cannot use up an address's hour. One batch (one transaction): the checks and the counts
+ * cannot be split by a parallel request. */
 async function allowSend(db: D1Database, email: string, ip: string, now: number): Promise<boolean> {
   const hour = Math.floor(now / 3600);
-  const upsert = (key: string) => db.prepare(
-    "INSERT INTO send_limits(key, hour, n) VALUES(?, ?, 1) " +
-    "ON CONFLICT(key, hour) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n").bind(key, hour, SENDS_PER_HOUR);
-  const [, byEmail, byIp] = await db.batch<{ n: number }>([
+  const e = await sha256Hex(email), i = await sha256Hex(ip);
+  const keys: Array<[string, number]> = [[`ei:${e}:${i}`, SENDS_PER_HOUR], [`e:${e}`, SENDS_PER_ADDRESS_PER_HOUR],
+                                         [`i:${i}`, SENDS_PER_HOUR]];
+  const ok = `ok:${tokenUrlsafe(12)}`;
+  // The keys are a prefix and hex digests only, so they can sit in the SQL text.
+  const n = (key: string) => `COALESCE((SELECT n FROM send_limits WHERE key = '${key}' AND hour = ?1), 0)`;
+  const res = await db.batch<{ n: number }>([
     db.prepare("DELETE FROM send_limits WHERE hour < ?").bind(hour),
-    upsert(`e:${await sha256Hex(email)}`),
-    upsert(`i:${await sha256Hex(ip)}`),
+    // A marker row, written only when every count is under its limit.
+    db.prepare(`INSERT INTO send_limits(key, hour, n) SELECT ?2, ?1, 1 WHERE ${
+      keys.map(([k, cap]) => `${n(k)} < ${cap}`).join(" AND ")}`).bind(hour, ok),
+    ...keys.map(([k]) => db.prepare(
+      "INSERT INTO send_limits(key, hour, n) SELECT ?1, ?2, 1 WHERE EXISTS (SELECT 1 FROM send_limits WHERE key = ?3) " +
+      "ON CONFLICT(key, hour) DO UPDATE SET n = n + 1").bind(k, hour, ok)),
+    db.prepare("DELETE FROM send_limits WHERE key = ? RETURNING n").bind(ok),
   ]);
-  return byEmail!.results.length > 0 && byIp!.results.length > 0;
+  return res[res.length - 1]!.results.length > 0;
 }
+
+/** The day's wrong-code budget for an address: kept apart from the codes, so a new code does not
+ * give more guesses. */
+const failKey = async (email: string) => `codefail:${await sha256Hex(email)}`;
+const tooManyFails = () =>
+  json({ error: "too many wrong codes today; try again tomorrow or continue with Google", reason: "locked" }, 429);
+
+/** A SponsorJobs alias forwards to whoever holds it, so it is never a sign-in e-mail. */
+const aliasRefused = () =>
+  json({ error: "use your own e-mail address, not a SponsorJobs alias", reason: "alias_email" }, 400);
 
 export async function emailStart(req: Request, env: Env, now: number): Promise<Response> {
   const mailer = mailerFrom(env);
   if (!mailer) return emailOff();
   const email = normaliseEmail((await body(req)).email);
   if (!email) return json({ error: "enter a valid email address", reason: "bad_email" }, 400);
+  if (isAliasAddress(email)) return aliasRefused();
+  if ((await countToday(env.DB, await failKey(email), now)) >= CODE_FAILS_PER_DAY) return tooManyFails();
   if (!(await allowSend(env.DB, email, clientIp(req), now))) {
     return json({ error: "too many codes requested; wait a while and try again", reason: "rate_limited" }, 429);
   }
@@ -123,7 +149,9 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
   const email = normaliseEmail(b.email);
   const code = String(b.code ?? "").replace(/\s+/g, "");
   if (!email || !/^\d{6}$/.test(code)) return json({ error: "that code is not right", reason: "bad_code" }, 400);
+  if (isAliasAddress(email)) return aliasRefused();
   const db = env.DB;
+  if ((await countToday(db, await failKey(email), now)) >= CODE_FAILS_PER_DAY) return tooManyFails();
   // Spend one attempt FIRST (atomically, only while the code is live and has attempts left).
   const row = await db.prepare(
     "UPDATE email_codes SET attempts = attempts + 1 WHERE email = ? AND attempts < ? AND expires > ? " +
@@ -135,6 +163,7 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
     return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
   }
   if (!sameHex(row.code_hash, await codeHash(row.salt, email, code))) {
+    await takeDaily(db, await failKey(email), now, CODE_FAILS_PER_DAY);
     if (row.attempts >= MAX_CODE_ATTEMPTS) {          // that was the last try: burn the code
       await db.prepare("DELETE FROM email_codes WHERE email = ? AND code_hash = ?").bind(email, row.code_hash).run();
     }
@@ -155,19 +184,33 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
 export const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 export const STATE_COOKIE = "sj_gstate";
-const DEFAULT_APP_CALLBACK = "http://127.0.0.1:57000/";
+export const GOOGLE_DONE_PATH = "/account/google/done";
+const DEFAULT_APP_CALLBACK = `http://127.0.0.1:57000${GOOGLE_DONE_PATH}`;
+/** The engine's loopback ports: the installed app (57000), the dev app (57010, dev-start.sh) and
+ * the test engine's browser mode (57100, dev-test.sh). APP_CALLBACK_PORTS replaces the list. */
+export const DEFAULT_APP_PORTS = ["57000", "57010", "57100"];
+export const REDIRECT_MAX_CHARS = 512;
+export const GOOGLE_START_PER_HOUR = 30;          // per network
 
 const googleOff = () => json({ error: "google sign-in is not configured" }, 503);
 const googleOn = (env: Env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
-/** The app's callback, only when it is the person's own machine: http://127.0.0.1[:port]/... or
- * http://localhost[:port]/..., no credentials in it. Anything else is refused (no open redirect,
- * and a token can never be sent to someone else's site). The fragment is dropped. */
-export function allowedRedirect(raw: string): string | null {
+export function appPorts(env?: Pick<Env, "APP_CALLBACK_PORTS">): string[] {
+  const own = (env?.APP_CALLBACK_PORTS ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d{1,5}$/.test(x));
+  return own.length ? own : DEFAULT_APP_PORTS;
+}
+
+/** The app's callback page, only when it is the person's own machine: http://127.0.0.1 or
+ * http://localhost on one of the engine's ports, at exactly `path`, no credentials in it.
+ * Anything else is refused (no open redirect, and a token can never be sent to another page or
+ * another listener). The fragment is dropped; the query (the app's own nonce) is kept. */
+export function allowedRedirect(raw: string, path: string, ports: string[] = DEFAULT_APP_PORTS): string | null {
+  if (!raw || raw.length > REDIRECT_MAX_CHARS) return null;
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(u.hostname)) return null;
   if (u.username || u.password) return null;
+  if (!ports.includes(u.port) || u.pathname !== path) return null;
   u.hash = "";
   return u.toString();
 }
@@ -192,8 +235,12 @@ function redirect(location: string, extra: Record<string, string> = {}): Respons
 export async function googleStart(req: Request, env: Env, now: number): Promise<Response> {
   if (!googleOn(env)) return googleOff();
   const raw = new URL(req.url).searchParams.get("redirect") || DEFAULT_APP_CALLBACK;
-  const target = allowedRedirect(raw);
-  if (!target) return json({ error: "redirect must be the app's own http://127.0.0.1 or http://localhost address" }, 400);
+  const target = allowedRedirect(raw, GOOGLE_DONE_PATH, appPorts(env));
+  if (!target) return json({ error: "redirect must be the app's own sign-in page on this machine" }, 400);
+  if (!(await takeHourly(env.DB, `gstart:${await sha256Hex(clientIp(req))}`,
+                         now, GOOGLE_START_PER_HOUR))) {
+    return json({ error: "too many tries; wait a while and try again", reason: "rate_limited" }, 429);
+  }
   // A device token on the start request (e.g. the desktop shell's loadURL extraHeaders) means
   // "attach to this account" if the Google e-mail is new; a plain browser visit just signs in.
   const caller = await identify(req, env);
@@ -289,7 +336,7 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
   } catch (err) {
     console.error("google code exchange failed:", err instanceof Error ? err.message : err);
   }
-  if (!email) return fail("signin_failed");
+  if (!email || isAliasAddress(email)) return fail("signin_failed");
   const { account_id, token } = await signInWithEmail(env.DB, email, row.account_id);
   await startTrialAfterSignIn(env.DB, account_id, now, row.device_hash);
   return redirect(`${row.redirect}#token=${encodeURIComponent(token)}`, clear);

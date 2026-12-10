@@ -16,6 +16,7 @@
 // (migrations/0008_telegram.sql).
 
 import { allowRegistration, emailOf, identify, register, revokeToken } from "./accounts";
+import { networkKey } from "./limits";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
@@ -31,15 +32,17 @@ import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
   type AccountState, accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, CREDIT_INTERVIEW_CENTS,
+  CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
   CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
-  addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, creditLotByPayment, disputeCreditLot,
-  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, sessionUsed, setLotPayment,
-  loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview,
+  addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
+  holdAvatar, releaseAvatarHold, sessionHold, settleAvatar, sweepAvatarRooms, creditLotByPayment, disputeCreditLot,
+  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
+  loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
@@ -102,7 +105,7 @@ const accountRegister: Handler = async ({ req, env, nowMs }) => {
   // On Cloudflare the edge sets CF-Connecting-IP itself, so a client cannot spoof it.
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
   const limit = intVar(env.REGISTER_PER_IP_PER_DAY, 50);   // a campus shares one IP; 5 locked out a dorm
-  if (!(await allowRegistration(env.DB, ip, dayOf(nowMs), limit))) {
+  if (!(await allowRegistration(env.DB, networkKey(ip), dayOf(nowMs), limit))) {
     return json({ error: "too many new accounts from this network today; try again tomorrow",
                   reason: "register_limit" }, 429);
   }
@@ -190,20 +193,39 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
       (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn && !creditChat)) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
-  let funding;
+  // The output the call may produce: what the caller asks, never more than the server's maximum for
+  // this purpose. A value Python's int() would refuse is a bad request (it never reaches the model).
+  let wantOut: number;
+  try {
+    wantOut = pyInt(b.max_tokens) || DEFAULT_MAX_OUTPUT_TOKENS;
+  } catch {
+    return json({ error: "max_tokens must be a whole number" }, 400);
+  }
+  wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
+  const estIn = Math.max(1, Math.floor(estChars / 4));
+  const opts = { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
+  const quota = (e: QuotaExceeded) =>
+    json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
+  let funding: LlmFunding;
   try {
     // In the trial, Maud may not spend the AI kept for the resumes left (trial_chat_used). Outside a
     // running trial her chat is never paid by the trial's grace window, only by credit tokens.
-    funding = requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)),
-                         { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn });
-  } catch (e) {
-    if (e instanceof QuotaExceeded) {
-      return json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
+    // The check counts the input AND the output the call may produce; when only the input fits,
+    // the output is lowered to what is left below.
+    try {
+      funding = requireLlm(state, now, estIn + wantOut, opts);
+    } catch (e) {
+      if (!(e instanceof QuotaExceeded)) throw e;
+      funding = requireLlm(state, now, estIn, opts);
     }
+  } catch (e) {
+    if (e instanceof QuotaExceeded) return quota(e);
     throw e;
   }
   const plan = planFor(state, now);
   const trialPays = funding === "trial";
+  const room = llmRoom(state, now, funding);
+  const maxOut = Math.max(1, Math.min(wantOut, room.left - estIn));
   // The whole free tier shares a daily token budget; past it free requests get a polite "busy"
   // and paid users are untouched. Keeps a script of anonymous accounts from running up the bill.
   // The admin dashboard can lower, raise or pause (0) it without a deploy (admin_settings). Calls
@@ -219,15 +241,26 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     // serve placeholder text, so say plainly that the model is not configured.
     return json({ error: "the AI service is not configured" }, 503);
   }
+  // Hold the most this call can cost against what pays for it, in one guarded statement, so calls
+  // running at the same moment cannot together spend past the balance. Settled to the real usage
+  // after the call (and given back in full when it fails).
+  const hold = estIn + maxOut;
+  const poolDay = trialPays ? day : null;
+  if (!(await reserveLlm(env.DB, user, funding, period, poolDay, hold, room.cap))) {
+    return quota(funding === "credit" ? new QuotaExceeded(CREDIT_TOKENS_USED_MESSAGE, "credit_tokens_used")
+      : new QuotaExceeded(funding === "trial" ? "Your free trial's AI limit is reached. Choose a plan to keep going."
+                          : "This month's AI limit is reached. It starts again next month.", "token_cap"));
+  }
   let out;
   try {
     out = await complete(env.ANTHROPIC_API_KEY, {
       model, prompt, system, messages,
-      maxTokens: pyInt(b.max_tokens) || null,
+      maxTokens: maxOut,
       effort: b.effort,
       tools: ta.tools, toolChoice: ta.toolChoice,
     });
   } catch (err) {
+    await settleLlm(env.DB, user, funding, period, poolDay, hold, 0);
     // Log before flattening: the client never gets the upstream text (it can name the key's
     // organization or its balance), and without this line the only way to find the cause is to
     // rebuild the call by hand. The log never includes the key.
@@ -248,7 +281,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   await recordOk(env, now);
   const spent = out.input_tokens + out.output_tokens;
   // The trial's tokens count over the whole trial; credit's come off the credit tokens.
-  const used = await recordLlm(env.DB, user, period, spent, trialPays ? day : null, trialPays, funding === "credit");
+  const used = await settleLlm(env.DB, user, funding, period, poolDay, hold, spent);
   const cap = plan.llmTokenCap;
   const tokens = funding === "credit"
     ? { used: spent, cap: null, over_cap: false, credit_tokens_left: used, funded_by: funding }
@@ -337,6 +370,9 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
   return json({ error, reason: "out_of_credit", what, balance_cents: wallet.cents, price_cents: price, cause, access,
                 ...extra, credit: creditView({ ...s, creditCents: wallet.cents, creditNextExpiry: wallet.next }) }, 402);
 }
+
+/** The hourly cron (wrangler.jsonc) that also sends the trial reminders; the other runs only sweep. */
+const REMINDER_CRON = "17 * * * *";
 
 /** What /llm/complete's optional `purpose` names that only a paid plan includes: the apply agent. */
 const PAID_ONLY_PURPOSES = new Set(["agent"]);
@@ -453,6 +489,16 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
       paidWithCredit = true;
     }
   }
+  // A paid interview's whole length is held from the balance now, before the room exists; what the
+  // call does not use goes back when it ends (store.settleAvatar). Two starts at once cannot both
+  // take the same seconds.
+  let hold: AvatarHold | null = null;
+  if (!trial) {
+    hold = await holdAvatar(env.DB, user, INTERVIEW_SECONDS, now);
+    if (!hold) {
+      return json({ error: "this plan's live interviews are used up", reason: "no_interviews", ...who, remaining: 0 }, 402);
+    }
+  }
   const ctx = (await body(req)).context;
   const c = ctx && typeof ctx === "object" ? (ctx as Record<string, unknown>) : {};
   try {
@@ -463,7 +509,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
       maxCallSeconds: trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS,
     });
     if (!conv.conversationId || !conv.url) throw new Error("tavus returned no room");
-    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial);
+    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial, hold);
     const room = { session_url: conv.url, token: conv.token, provider_session_id: conv.conversationId };
     if (trial) return json({ remaining: TRIAL_INTERVIEW_SECONDS, ...room, trial: true, max_seconds: TRIAL_INTERVIEW_SECONDS });
     return json(paidWithCredit ? { remaining: left, ...room, paid_with: "credit" } : { remaining: left, ...room });
@@ -471,6 +517,7 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
     // No room was made: the trial's interview is given back, so the person can try again.
     if (trial) await releaseTrialInterview(env.DB, user, now, prevClaim);
+    if (hold) await releaseAvatarHold(env.DB, user, hold);
     return json({ error: "the interview service is unavailable" }, 502);
   }
 };
@@ -496,10 +543,17 @@ const avatarHeartbeat: Handler = async ({ req, env, now }) => {
                   charged: 0, trial: true });
   }
   if (id) {
-    const before = await sessionUsed(env.DB, id, user);
-    if (before < 0) return json({ error: "not found" }, 404);
+    const h = await sessionHold(env.DB, id, user);
+    if (!h) return json({ error: "not found" }, 404);
     const after = await chargeableSeconds(env.DB, id, user, seconds, INTERVIEW_SECONDS);
-    seconds = Math.max(0, after - before);
+    seconds = Math.max(0, after - h.used);
+    if (h.held > 0) {
+      // Its time was held when the room was made: the heartbeat only counts it (the room is settled
+      // when it ends). What is left: the balance, plus what this room has not counted yet. A room
+      // the server already ended is told to stop.
+      const remaining = (await avatarBalance(env.DB, user, now)) + (h.settled ? 0 : Math.max(0, h.held - after));
+      return json({ remaining, stop: h.settled === 1, charged: h.settled ? 0 : seconds });
+    }
   }
   const remaining = await consumeAvatar(env.DB, user, seconds, now);
   return json({ remaining, stop: remaining <= 0 && !id, charged: seconds });
@@ -515,7 +569,8 @@ const avatarEnd: Handler = async ({ req, env, now }) => {
   const id = String((await body(req)).conversation_id ?? "").trim();
   if (!id || (await avatarSessionOwner(env.DB, id)) !== user) return json({ error: "not found" }, 404);
   try { await endConversation(env.TAVUS_API_KEY, id); } catch { /* already over: still read it */ }
-  await markAvatarEnded(env.DB, id, now);
+  // Settle the room from the server's clock: from when it was made to now (store.settleAvatar).
+  await settleAvatar(env.DB, id, now, "app");
   try {
     return json({ transcript: await transcript(env.TAVUS_API_KEY, id) });
   } catch (err) {
@@ -893,7 +948,7 @@ const ROUTES: Route[] = [
   // Mail aliases for the apply agent (src/mail.ts, docs/mail-alias.md).
   ["POST", /^\/mail\/alias$/, ({ req, env, now }) => aliasCreate(req, env, now)],
   ["GET", /^\/mail\/alias$/, ({ req, env }) => aliasGet(req, env)],
-  ["DELETE", /^\/mail\/alias$/, ({ req, env }) => aliasDelete(req, env)],
+  ["DELETE", /^\/mail\/alias$/, ({ req, env, now }) => aliasDelete(req, env, now)],
   ["GET", /^\/mail\/inbox$/, ({ req, env, now }) => inboxRead(req, env, now)],
   ["POST", /^\/mail\/alias\/notify$/, ({ req, env }) => aliasNotify(req, env)],
   ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],
@@ -960,7 +1015,11 @@ export default {
 
   /** The cron trigger (wrangler.jsonc "triggers", hourly): e-mail each free trial that ends in the
    * next day its one reminder (src/trial.ts). */
-  async scheduled(_ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(sendTrialReminders(env, Math.floor(Date.now() / 1000)));
+  async scheduled(ctrl: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    const now = Math.floor(Date.now() / 1000);
+    // Every run: end the live interview rooms whose heartbeats stopped, and settle what they held.
+    const key = env.TAVUS_API_KEY;
+    ctx.waitUntil(sweepAvatarRooms(env.DB, now, key ? (id) => endConversation(key, id) : null));
+    if (ctrl.cron === REMINDER_CRON) ctx.waitUntil(sendTrialReminders(env, now));
   },
 } satisfies ExportedHandler<Env>;

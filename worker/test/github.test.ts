@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {
-  GITHUB_AUTHORIZE, GITHUB_INSTALLATIONS, GITHUB_TOKEN, LIMITS, READY_TTL_SECONDS, revokeUrl, s256, STATE_COOKIE, seal, unseal,
+  GITHUB_AUTHORIZE, GITHUB_INSTALLATIONS, GITHUB_TOKEN, GITHUB_USER, LIMITS, READY_TTL_SECONDS, revokeUrl, s256, STATE_COOKIE, seal, unseal,
 } from "../src/github";
 import { call, env, freshIp } from "./helpers";
 
@@ -24,9 +24,11 @@ const newVerifier = () => `verifier-${++seq}-${"x".repeat(60)}-${Date.now()}`;
 interface Stub { token: Record<string, string>[]; installs: number }
 
 /** Stub github.com: the token endpoint and GET /user/installations. */
-function stubGitHub(o: { installs?: number[]; tokenStatus?: number; tokenError?: string; refreshError?: string } = {}) {
+function stubGitHub(o: { installs?: number[]; tokenStatus?: number; tokenError?: string; refreshError?: string;
+                         users?: number[]; failWithVerifier?: boolean } = {}) {
   const seen: Stub = { token: [], installs: 0 };
   const installs = [...(o.installs ?? [1])];
+  const users = [...(o.users ?? [])];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init as RequestInit);
     if (req.url === GITHUB_TOKEN) {
@@ -37,6 +39,7 @@ function stubGitHub(o: { installs?: number[]; tokenStatus?: number; tokenError?:
         return Response.json({ access_token: "ghu_REFRESHED", refresh_token: "ghr_NEW", expires_in: 28800,
                                refresh_token_expires_in: 15897600, token_type: "bearer", scope: "" });
       }
+      if (o.failWithVerifier && form.code_verifier) return Response.json({ error: "bad_verification_code" });
       if (o.tokenError) return new Response(JSON.stringify({ error: o.tokenError }), { status: o.tokenStatus ?? 200 });
       return Response.json({ access_token: ACCESS, refresh_token: REFRESH, expires_in: 28800,
                              refresh_token_expires_in: 15897600, token_type: "bearer", scope: "" });
@@ -45,6 +48,7 @@ function stubGitHub(o: { installs?: number[]; tokenStatus?: number; tokenError?:
       seen.installs++;
       return Response.json({ total_count: installs.length ? installs.shift() : 1, installations: [] });
     }
+    if (req.url === GITHUB_USER) return Response.json({ id: users.length ? users.shift() : 7, login: "someone" });
     throw new Error(`unexpected fetch ${req.url}`);
   });
   return seen;
@@ -129,7 +133,9 @@ describe("connect", () => {
   it("refuses a malformed state and a redirect off the person's machine", async () => {
     expect((await call(`/github/connect?state=short&redirect=${encodeURIComponent(LOOPBACK)}`, { env: APP })).status).toBe(400);
     const state = await s256(newVerifier());
-    for (const bad of ["https://evil.example/cb", "http://evil.example/cb", "sponsorjobs://x", ""]) {
+    for (const bad of ["https://evil.example/cb", "http://evil.example/cb", "sponsorjobs://x", "",
+                       "http://127.0.0.1:8123/github/app/done", "http://127.0.0.1:57000/",
+                       "http://127.0.0.1:57000/account/google/done"]) {
       expect((await call(`/github/connect?state=${state}&redirect=${encodeURIComponent(bad)}`, { env: APP })).status).toBe(400);
     }
   });
@@ -217,6 +223,41 @@ describe("callback and claim", () => {
     expect(seen.token[1]).toMatchObject({ code: "c2" });
     expect(seen.token[1]!.code_verifier).toBeUndefined();
     expect((await claim({ verifier, nonce })).data.access_token).toBe(ACCESS);
+  });
+
+  it("refuses an install-time code that belongs to another GitHub account", async () => {
+    const verifier = newVerifier();
+    const { state } = await connectRaw(verifier);
+    stubGitHub({ installs: [0, 1], users: [7, 99] });
+    expect((await callback(`code=c1&state=${state}`, state)).headers.get("Location")).toContain("/installations/new");
+    const second = await callback("code=other&installation_id=42&setup_action=install", state);
+    expect(fragment(second).get("error")).toBe("failed");
+    expect(fragment(second).get("nonce")).toBeNull();
+    expect((await claim({ verifier })).status).toBe(403);
+  });
+
+  it("takes state from the cookie alone only for the install hop it started", async () => {
+    const verifier = newVerifier();
+    const { state } = await connectRaw(verifier);
+    const seen = stubGitHub();
+    // a pending connect: a callback without state in the query (only the cookie) is refused, even
+    // when it claims to be an install hop
+    for (const q of ["code=x&installation_id=1", "code=x&setup_action=install", "code=x"]) {
+      const res = await callback(q, state);
+      expect(res.status, q).toBe(400);
+    }
+    expect(seen.token).toHaveLength(0);
+    expect((await claim({ verifier })).data.status).toBe("pending");
+  });
+
+  it("exchanges our own code only with the PKCE verifier, never retrying without it", async () => {
+    const verifier = newVerifier();
+    const { state } = await connectRaw(verifier);
+    const seen = stubGitHub({ failWithVerifier: true });
+    const res = await callback(`code=c1&state=${state}`, state);
+    expect(fragment(res).get("error")).toBe("failed");
+    expect(seen.token).toHaveLength(1);
+    expect(seen.token[0]!.code_verifier).toBeTruthy();
   });
 
   it("tells the app when the person cancels on GitHub", async () => {

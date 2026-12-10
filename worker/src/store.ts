@@ -6,8 +6,9 @@
 
 import {
   AccountState, CREDIT_DAYS, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS,
-  TRIAL_CALL_SAFETY_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_RESUMES, TRIAL_SECONDS,
-  type TrialSession,
+  AVATAR_FIRST_BEAT_SECONDS, AVATAR_JOIN_SECONDS, AVATAR_QUIET_SECONDS, CALL_SAFETY_SECONDS, TRIAL_CALL_SAFETY_SECONDS,
+  TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_RESUMES,
+  TRIAL_SECONDS, type TrialSession,
 } from "./metering";
 
 export const FREE_POOL_USER = "__free_pool__"; // the free tier's shared daily budget lives here
@@ -110,6 +111,91 @@ export async function recordLlm(db: D1Database, user: string, period: string, to
   return res[0]!.results[0]!.llm_tokens!;
 }
 
+/** Which counter pays for one model call (metering.requireLlm decides). */
+export type LlmBucket = "plan" | "trial" | "credit";
+
+/** Hold `tokens` against the bucket that pays, BEFORE the model is called: one guarded statement,
+ * so two calls at once cannot both pass on the same balance. `cap` is the bucket's limit (the plan's
+ * monthly cap, or the trial's whole-trial cap; null = none). The trial's hold also counts in the
+ * free pool for the day, so parallel calls see each other there too. False when the balance cannot
+ * cover the hold any more. settleLlm turns the hold into the real spend afterwards. */
+export async function reserveLlm(db: D1Database, user: string, bucket: LlmBucket, period: string,
+                                 poolDay: string | null, tokens: number, cap: number | null): Promise<boolean> {
+  const n = Math.max(0, Math.ceil(tokens));
+  if (bucket === "credit") {
+    const row = await db.prepare(
+      "UPDATE users SET credit_tokens = credit_tokens - ?1 WHERE user = ?2 AND credit_tokens >= ?1 RETURNING credit_tokens")
+      .bind(n, user).first();
+    return Boolean(row);
+  }
+  if (bucket === "trial") {
+    const row = await db.prepare(
+      "UPDATE accounts SET trial_tokens = trial_tokens + ?1 WHERE account_id = ?2 " +
+      "AND (?3 IS NULL OR trial_tokens + ?1 <= ?3) RETURNING trial_tokens")
+      .bind(n, user, cap).first();
+    if (!row) return false;
+    if (poolDay) {
+      await db.prepare(
+        "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
+        "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens")
+        .bind(FREE_POOL_USER, poolDay, n).run();
+    }
+    return true;
+  }
+  const row = await db.prepare(
+    "INSERT INTO usage(user, period, llm_tokens) SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR ?3 <= ?4 " +
+    "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens " +
+    "WHERE ?4 IS NULL OR llm_tokens + excluded.llm_tokens <= ?4 RETURNING llm_tokens")
+    .bind(user, period, n, cap).first();
+  return Boolean(row);
+}
+
+/** Replace a hold made by reserveLlm with what the call really spent (`spent`; 0 when the call
+ * failed, which gives the whole hold back). Returns what recordLlm returns: the plan's monthly
+ * total, the trial's total, or the credit tokens left. The monthly counter counts every call, for
+ * reporting, as recordLlm does. */
+export async function settleLlm(db: D1Database, user: string, bucket: LlmBucket, period: string,
+                                poolDay: string | null, reserved: number, spent: number): Promise<number> {
+  const held = Math.max(0, Math.ceil(reserved));
+  const real = Math.max(0, Math.floor(spent));
+  const delta = real - held;
+  if (bucket === "plan") {
+    const row = await db.prepare(
+      "INSERT INTO usage(user, period, llm_tokens) VALUES(?1, ?2, ?3) " +
+      "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = MAX(0, llm_tokens + ?4) RETURNING llm_tokens")
+      .bind(user, period, real, delta).first<{ llm_tokens: number }>();
+    if (real === 0) {
+      // A failed call: drop the row the hold created if nothing else is counted on it.
+      await db.prepare(
+        "DELETE FROM usage WHERE user = ? AND period = ? AND llm_tokens = 0 AND avatar_used = 0 AND packages = 0 " +
+        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0").bind(user, period).run();
+    }
+    return row?.llm_tokens ?? 0;
+  }
+  const stmts: D1PreparedStatement[] = [];
+  if (real > 0) {
+    stmts.push(db.prepare(
+      "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
+      "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens").bind(user, period, real));
+  }
+  if (bucket === "trial") {
+    if (poolDay) {
+      stmts.push(db.prepare("UPDATE usage SET llm_tokens = MAX(0, llm_tokens + ?) WHERE user = ? AND period = ?")
+        .bind(delta, FREE_POOL_USER, poolDay));
+    }
+    stmts.push(db.prepare(
+      "UPDATE accounts SET trial_tokens = MAX(0, trial_tokens + ?) WHERE account_id = ? RETURNING trial_tokens")
+      .bind(delta, user));
+  } else {
+    stmts.push(db.prepare(
+      "UPDATE users SET credit_tokens = MAX(0, credit_tokens - ?) WHERE user = ? RETURNING credit_tokens")
+      .bind(delta, user));
+  }
+  const res = await db.batch<{ trial_tokens?: number; credit_tokens?: number }>(stmts);
+  const last = res[res.length - 1]!.results[0];
+  return (bucket === "trial" ? last?.trial_tokens : last?.credit_tokens) ?? 0;
+}
+
 /** Start one tailored resume of the free trial: one guarded UPDATE, so the check (trial running,
  * under 3 resumes) and the count are one atomic step and two starts at once cannot both take the
  * last one. Also notes when it started (TRIAL_FINISH_GRACE). Returns the resumes used now, or null
@@ -138,7 +224,7 @@ export async function takeTrialInterview(db: D1Database, user: string, now: numb
 /** The latest room of the account's trial interview, or null when it never had one. */
 export async function latestTrialSession(db: D1Database, user: string): Promise<TrialSession | null> {
   return await db.prepare(
-    "SELECT started, ended, used FROM avatar_sessions WHERE user = ? AND trial = 1 ORDER BY started DESC, rowid DESC LIMIT 1")
+    "SELECT started, ended, used, end_by FROM avatar_sessions WHERE user = ? AND trial = 1 ORDER BY started DESC, rowid DESC LIMIT 1")
     .bind(user).first<TrialSession>();
 }
 
@@ -155,12 +241,13 @@ export async function retakeTrialInterview(db: D1Database, user: string, now: nu
      WHERE account_id = ?2 AND trial_interview_at = ?3 AND trial_interview_retries = ?4
        AND trial_interview_retries < ?5
        AND trial_started_at IS NOT NULL AND trial_started_at > ?1 - ?6 AND trial_resumes_used < ?7
-       AND (SELECT s.started >= accounts.trial_interview_at AND s.used < ?8 AND (s.ended > 0 OR ?1 - s.started > ?9)
+       AND (SELECT s.started >= accounts.trial_interview_at AND s.used < ?8
+                   AND s.ended > 0 AND COALESCE(s.end_by, '') <> 'server' AND s.ended - s.started < ?9
             FROM avatar_sessions s WHERE s.user = ?2 AND s.trial = 1
             ORDER BY s.started DESC, s.rowid DESC LIMIT 1) = 1
      RETURNING trial_interview_at`,
   ).bind(now, user, prevAt, prevRetries, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_SECONDS, TRIAL_RESUMES,
-         TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_CALL_SAFETY_SECONDS).first<{ trial_interview_at: number }>();
+         TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS).first<{ trial_interview_at: number }>();
   return Boolean(row);
 }
 
@@ -272,10 +359,117 @@ export async function consumeAvatar(db: D1Database, user: string, seconds: numbe
   return (row.pass_until > now ? Math.max(0, row.pass_seconds) : 0) + Math.max(0, row.credit_seconds);
 }
 
-/** Remember which account started a conversation, so only that account can end it and read it. */
-export async function recordAvatarSession(db: D1Database, id: string, user: string, now: number, trial = false) {
-  await db.prepare("INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started, trial) VALUES(?, ?, ?, ?)")
-    .bind(id, user, now, trial ? 1 : 0).run();
+/** Seconds held for one paid interview: how many came from the plan (the rest from purchased
+ * seconds), the plan's pass_until at that moment, and the balance left after the hold. */
+export interface AvatarHold { held: number; fromPass: number; until: number; left: number }
+
+/** Take `seconds` of live-interview time from the balance when a room is made, the plan's seconds
+ * first, then purchased ones, or nothing when the two together cannot cover it. The UPDATE only
+ * applies to the balance this request read, so two starts at once cannot both take the same
+ * seconds (a lost race reads again, a few times). null when the balance does not cover it. */
+export async function holdAvatar(db: D1Database, user: string, seconds: number, now: number): Promise<AvatarHold | null> {
+  const need = Math.max(0, Math.floor(seconds));
+  for (let i = 0; i < 4; i++) {
+    const u = await db.prepare("SELECT pass_seconds, credit_seconds, pass_until FROM users WHERE user = ?")
+      .bind(user).first<{ pass_seconds: number; credit_seconds: number; pass_until: number }>();
+    if (!u) return null;
+    const pass = u.pass_until > now ? Math.max(0, u.pass_seconds) : 0;
+    const credit = Math.max(0, u.credit_seconds);
+    if (pass + credit < need) return null;
+    const fromPass = Math.min(need, pass);
+    const row = await db.prepare(
+      "UPDATE users SET pass_seconds = pass_seconds - ?1, credit_seconds = credit_seconds - ?2 " +
+      "WHERE user = ?3 AND pass_seconds = ?4 AND credit_seconds = ?5 AND pass_until = ?6 RETURNING user")
+      .bind(fromPass, need - fromPass, user, u.pass_seconds, u.credit_seconds, u.pass_until).first();
+    if (row) return { held: need, fromPass, until: u.pass_until, left: pass + credit - need };
+  }
+  return null;
+}
+
+/** Give back seconds held for a room: the plan's share only into the same paid period. */
+async function returnHeld(db: D1Database, user: string, toPass: number, toCredit: number, until: number) {
+  if (toPass <= 0 && toCredit <= 0) return;
+  await db.prepare(
+    "UPDATE users SET pass_seconds = pass_seconds + (CASE WHEN pass_until = ?1 THEN ?2 ELSE 0 END), " +
+    "credit_seconds = credit_seconds + ?3 WHERE user = ?4")
+    .bind(until, Math.max(0, toPass), Math.max(0, toCredit), user).run();
+}
+
+/** Undo a hold whose room could not be made. */
+export async function releaseAvatarHold(db: D1Database, user: string, h: AvatarHold): Promise<void> {
+  await returnHeld(db, user, h.fromPass, h.held - h.fromPass, h.until);
+}
+
+/** Remember which account started a conversation, so only that account can end it and read it,
+ * and what was held for it. */
+export async function recordAvatarSession(db: D1Database, id: string, user: string, now: number, trial = false,
+                                          hold: AvatarHold | null = null) {
+  await db.prepare(
+    "INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started, trial, held, held_pass, held_until) " +
+    "VALUES(?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, user, now, trial ? 1 : 0, hold?.held ?? 0, hold?.fromPass ?? 0, hold?.until ?? 0).run();
+}
+
+/** Whether a conversation's seconds were held at the start (rooms made since holds exist). null
+ * when the conversation is not this account's. */
+export async function sessionHold(db: D1Database, id: string, user: string):
+    Promise<{ held: number; used: number; settled: number } | null> {
+  return await db.prepare("SELECT held, used, settled FROM avatar_sessions WHERE conversation_id = ? AND user = ?")
+    .bind(id, user).first<{ held: number; used: number; settled: number }>();
+}
+
+/** The live-interview seconds the account has now (the plan's, while it runs, and purchased). */
+export async function avatarBalance(db: D1Database, user: string, now: number): Promise<number> {
+  const u = await db.prepare("SELECT pass_seconds, credit_seconds, pass_until FROM users WHERE user = ?")
+    .bind(user).first<{ pass_seconds: number; credit_seconds: number; pass_until: number }>();
+  if (!u) return 0;
+  return (u.pass_until > now ? Math.max(0, u.pass_seconds) : 0) + Math.max(0, u.credit_seconds);
+}
+
+/** End and settle one room, once: mark it ended (at `endAt`, unless the end route already did) and
+ * by whom, then charge the server-measured length (less the time to join), or what the heartbeats
+ * counted if that is more, never more than was held, and give the rest back. True when this call
+ * settled it. */
+export async function settleAvatar(db: D1Database, id: string, endAt: number, by: "app" | "server"): Promise<boolean> {
+  const row = await db.prepare(
+    "UPDATE avatar_sessions SET settled = 1, ended = CASE WHEN ended > 0 THEN ended ELSE ?1 END, " +
+    "end_by = COALESCE(end_by, ?2) WHERE conversation_id = ?3 AND settled = 0 " +
+    "RETURNING user, started, ended, used, held, held_pass, held_until")
+    .bind(endAt, by, id).first<{ user: string; started: number; ended: number; used: number; held: number;
+                                 held_pass: number; held_until: number }>();
+  if (!row) return false;
+  if (row.held > 0) {
+    const measured = Math.max(0, row.ended - row.started - AVATAR_JOIN_SECONDS);
+    const charge = Math.min(row.held, Math.max(row.used, measured));
+    const fromPass = Math.min(charge, row.held_pass);
+    await returnHeld(db, row.user, row.held_pass - fromPass, (row.held - row.held_pass) - (charge - fromPass), row.held_until);
+  }
+  return true;
+}
+
+/** End the rooms that have gone quiet: no heartbeat for AVATAR_QUIET_SECONDS (none at all within
+ * AVATAR_FIRST_BEAT_SECONDS), or past their hard stop, and not ended by the app. Each is ended on
+ * Tavus (`end`, best effort) and settled at the moment it went quiet, at most its hard stop. Runs
+ * from the cron, a batch at a time. Returns how many it settled. */
+export async function sweepAvatarRooms(db: D1Database, now: number,
+                                       end: ((id: string) => Promise<void>) | null, limit = 50): Promise<number> {
+  const { results } = await db.prepare(
+    "SELECT conversation_id, started, last_beat, trial FROM avatar_sessions " +
+    "WHERE settled = 0 AND ended = 0 AND (held > 0 OR trial = 1) AND (" +
+    " (last_beat > 0 AND last_beat < ?1 - ?2) OR (last_beat = 0 AND started < ?1 - ?3) OR started < ?1 - ?4) " +
+    "ORDER BY started LIMIT ?5")
+    .bind(now, AVATAR_QUIET_SECONDS, AVATAR_FIRST_BEAT_SECONDS, CALL_SAFETY_SECONDS, limit)
+    .all<{ conversation_id: string; started: number; last_beat: number; trial: number }>();
+  let n = 0;
+  for (const r of results) {
+    const stop = r.started + (r.trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS);
+    const quiet = r.last_beat > 0 ? r.last_beat + AVATAR_QUIET_SECONDS : r.started + AVATAR_FIRST_BEAT_SECONDS;
+    if (end && now < stop) {
+      try { await end(r.conversation_id); } catch { /* already over */ }
+    }
+    if (await settleAvatar(db, r.conversation_id, Math.min(now, quiet, stop), "server")) n++;
+  }
+  return n;
 }
 
 /** Whether a conversation is the free trial's interview (its heartbeats draw down no balance).
@@ -302,10 +496,11 @@ export async function markAvatarEnded(db: D1Database, id: string, now: number) {
 export async function chargeableSeconds(db: D1Database, id: string, user: string, seconds: number,
                                         cap: number): Promise<number> {
   const row = await db.prepare(
-    `UPDATE avatar_sessions SET used = MIN(?1, used + ?2)
+    `UPDATE avatar_sessions SET used = CASE WHEN settled = 0 THEN MIN(?1, used + ?2) ELSE used END,
+       last_beat = CASE WHEN settled = 0 THEN ?5 ELSE last_beat END
      WHERE conversation_id = ?3 AND user = ?4
      RETURNING used`,
-  ).bind(cap, Math.max(0, Math.floor(seconds)), id, user).first<{ used: number }>();
+  ).bind(cap, Math.max(0, Math.floor(seconds)), id, user, Math.floor(Date.now() / 1000)).first<{ used: number }>();
   return row ? row.used : -1;
 }
 

@@ -255,6 +255,16 @@ describe("POST /agent/sign: who may ask, and for what", () => {
     expect((await sign(token, "app.oraclecloud.com", KEYED, {})).status).toBe(403);
   });
 
+  it("a public suffix or a shared-hosting root is not a site", async () => {
+    const { token } = await paidAccount();
+    for (const [a, site] of [["anything.com", "com"], ["shop.example.co.uk", "co.uk"], ["x.herokuapp.com", "herokuapp.com"],
+                             ["foo.github.io", "github.io"], ["a.b.com.au", "com.au"]]) {
+      const r = await sign(token, a, KEYED, { site });
+      expect(r.status, site).toBe(403);
+      expect(r.data.reason, site).toBe("not_apply_site");
+    }
+  });
+
   it("never signs for a job board that forbids automation", async () => {
     const { token } = await paidAccount();
     for (const [a, site] of [["www.linkedin.com", "www.linkedin.com"], ["uk.indeed.com", "uk.indeed.com"],

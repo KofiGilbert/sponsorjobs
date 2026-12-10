@@ -5,8 +5,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import worker from "../src/index";
 import {
-  EDIT_PER_DAY, EVENT_TTL, INBOX_LIMIT, MAX_TEXT, MSG_CONNECTED, MSG_DISCONNECTED, MSG_EXPIRED, MSG_FILE_QUEUED,
-  MSG_FILE_TYPE, MSG_NO_MEDIA, MSG_PAUSED, MSG_TOO_BIG, MSG_UNBOUND, rateCheck, SEND_PER_DAY, TELEGRAM_API,
+  EDIT_PER_DAY, EVENT_TTL, EVENTS_PER_ACCOUNT, EVENTS_PER_MINUTE, INBOX_LIMIT, maskEmail, MAX_TEXT, MSG_CONNECTED,
+  MSG_DISCONNECTED, MSG_EXPIRED, MSG_FILE_QUEUED, MSG_FILE_TYPE, MSG_MOVE_KEPT, MSG_NO_MEDIA, MSG_PAUSED, MSG_TOO_BIG,
+  MSG_UNBOUND, msgMove, rateCheck, SEND_PER_DAY, TELEGRAM_API,
 } from "../src/telegram";
 import { call, env, newAccount } from "./helpers";
 
@@ -483,5 +484,76 @@ describe("files the person sends the bot", () => {
       headers: { "X-Telegram-Bot-Api-Secret-Token": SECRET, "content-type": "application/json" },
     }), broken);
     expect(res.status).toBe(200);
+  });
+});
+
+describe("moving a connected chat to another account", () => {
+  const callback = (chatId: number, data: string) =>
+    hook({ callback_query: { id: `cq${++updateSeq}`, data, from: { id: chatId, username: "zoe" },
+                             message: { message_id: 5, chat: { id: chatId, type: "private" } } } });
+  const owner = async (chatId: number) => (await env.DB.prepare("SELECT account FROM telegram_chats WHERE chat_id = ?")
+    .bind(chatId).first<{ account: string }>())?.account ?? null;
+
+  it("asks in the chat, naming the other account's masked e-mail, and moves only on a yes", async () => {
+    const a = await linked();
+    const b = await newAccount();
+    await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind("mallory@example.com", b.id).run();
+    stubTelegram();
+    const l = await tgCall("/notify/telegram/link", b.token, { body: {} });
+    vi.restoreAllMocks();
+    const calls = stubTelegram();
+    await hook(message(a.chatId, `/start ${l.data.code}`));
+    expect(await owner(a.chatId)).toBe(a.id);                        // not moved yet
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.body.text).toBe(msgMove("m***@example.com"));
+    const buttons = calls[0]!.body.reply_markup.inline_keyboard[0];
+    expect(buttons.map((x: any) => x.callback_data)).toEqual([`lk:${l.data.code}`, `lx:${l.data.code}`]);
+    await callback(a.chatId, `lk:${l.data.code}`);
+    expect(await owner(a.chatId)).toBe(b.id);
+    expect(calls.at(-1)!.body.text).toBe(MSG_CONNECTED);
+  });
+
+  it("cancel keeps the chat where it was and uses the code up", async () => {
+    const a = await linked();
+    const b = await newAccount();
+    stubTelegram();
+    const l = await tgCall("/notify/telegram/link", b.token, { body: {} });
+    vi.restoreAllMocks();
+    const calls = stubTelegram();
+    await hook(message(a.chatId, `/start ${l.data.code}`));
+    expect(calls[0]!.body.text).toBe(msgMove(maskEmail(null)));
+    await callback(a.chatId, `lx:${l.data.code}`);
+    expect(await owner(a.chatId)).toBe(a.id);
+    expect(calls.at(-1)!.body.text).toBe(MSG_MOVE_KEPT);
+    await callback(a.chatId, `lk:${l.data.code}`);
+    expect(await owner(a.chatId)).toBe(a.id);
+    expect(calls.at(-1)!.body.text).toBe(MSG_EXPIRED);
+  });
+
+  it("a chat with no account is still connected at once", async () => {
+    const b = await newAccount();
+    stubTelegram();
+    const l = await tgCall("/notify/telegram/link", b.token, { body: {} });
+    const chatId = freshChat();
+    await hook(message(chatId, `/start ${l.data.code}`));
+    expect(await owner(chatId)).toBe(b.id);
+  });
+});
+
+describe("inbound events are capped", () => {
+  it("at most EVENTS_PER_MINUTE a minute and EVENTS_PER_ACCOUNT waiting", async () => {
+    const a = await linked();
+    stubTelegram();
+    for (let i = 0; i < EVENTS_PER_MINUTE + 5; i++) await hook(message(a.chatId, `note ${i}`));
+    const n = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM telegram_events WHERE account = ?").bind(a.id)
+      .first<{ n: number }>())!.n;
+    expect(await n()).toBe(EVENTS_PER_MINUTE);
+    const old = Math.floor(Date.now() / 1000) - 3600;
+    await env.DB.prepare("UPDATE telegram_events SET at = ? WHERE account = ?").bind(old, a.id).run();
+    const fill = Array.from({ length: EVENTS_PER_ACCOUNT }, () =>
+      env.DB.prepare("INSERT INTO telegram_events(account, type, data, text, at) VALUES(?, 'text', '', 'x', ?)").bind(a.id, old));
+    await env.DB.batch(fill);
+    await hook(message(a.chatId, "one more"));
+    expect(await n()).toBe(EVENTS_PER_MINUTE + EVENTS_PER_ACCOUNT);
   });
 });

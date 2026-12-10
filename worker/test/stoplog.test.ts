@@ -3,7 +3,7 @@
 // No personal value is stored: unknown fields are dropped and the texts lose anything that looks
 // like an email, a link or a long digit run.
 import { describe, expect, it } from "vitest";
-import { clean, DAILY_CAP, MAX_BATCH, qnorm, sanitize, stopGroups, stopHosts, stopTypes, stopWrites, storeEvents } from "../src/stoplog";
+import { clean, DAILY_CAP, GLOBAL_DAILY_CAP, MAX_BATCH, qnorm, sanitize, stopGroups, stopHosts, stopTypes, stopWrites, storeEvents } from "../src/stoplog";
 import { stopsPage } from "../src/admin_pages";
 import { call, env, newAccount } from "./helpers";
 
@@ -87,5 +87,31 @@ describe("the event rules", () => {
     expect(html).toContain("Newest reason");
     expect(html).toContain("Asked the person");
     expect(html).not.toMatch(/—|–/);
+  });
+});
+
+describe("the daily cap holds under parallel requests", () => {
+  it("all accounts together store at most GLOBAL_DAILY_CAP rows a day", async () => {
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("INSERT INTO limit_counts(key, day, n) VALUES('stoplog:*', ?, ?) " +
+                         "ON CONFLICT(key, day) DO UPDATE SET n = excluded.n").bind(day, GLOBAL_DAILY_CAP - 2).run();
+    const { id, token } = await newAccount();
+    const r = await call("/v1/autofill/events", { token, body: { events: [ev(), ev(), ev()] } });
+    expect(r.data.kept).toBe(0);
+    const two = await call("/v1/autofill/events", { token, body: { events: [ev(), ev()] } });
+    expect(two.data.kept).toBe(2);
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ?").bind(id).first<{ n: number }>();
+    expect(row!.n).toBe(2);
+    await env.DB.prepare("DELETE FROM limit_counts WHERE key = 'stoplog:*'").run();
+  });
+
+  it("parallel batches from one account never store more than DAILY_CAP rows a day", async () => {
+    const { id, token } = await newAccount();
+    const batch = { events: Array.from({ length: MAX_BATCH }, () => ev()) };
+    const rs = await Promise.all(Array.from({ length: 10 }, () => call("/v1/autofill/events", { token, body: batch })));
+    const kept = rs.reduce((n, r) => n + (r.data.kept as number), 0);
+    const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ?").bind(id).first<{ n: number }>();
+    expect(row!.n).toBe(DAILY_CAP);
+    expect(kept).toBe(DAILY_CAP);
   });
 });

@@ -62,9 +62,10 @@
   "compatibility_date": "2026-08-22",
   "observability": { "enabled": true },
   // Cron (the `scheduled` handler in src/index.ts): once an hour, e-mail each free trial that ends in
-  // the next day its one "ends tomorrow" reminder (src/trial.ts). Cron triggers are free (the free
-  // plan allows 5 per account); each run is one Worker invocation.
-  "triggers": { "crons": ["17 * * * *"] },
+  // the next day its one "ends tomorrow" reminder (src/trial.ts). Every minute, end the live
+  // interview rooms whose heartbeats stopped and settle the time held for them (store.sweepAvatarRooms).
+  // Cron triggers are free (the free plan allows 5 per account); each run is one Worker invocation.
+  "triggers": { "crons": ["17 * * * *", "* * * * *"] },
 
   "d1_databases": [
     {
