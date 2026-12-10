@@ -424,11 +424,12 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
 
 /** The app calls this ONCE when a project build STARTS (Projects tab). A paid plan includes that
  * many a calendar month (Plan.projectBuilds: Student and Standard 3, Pro 6, owner decision
- * 2026-12-10), counted here in one guarded statement, with a `claim` the app keeps so a build that
- * fails before making any files is given back (/projects/build/return). 402 build_limit when used
- * up, with the month's total and the day it resets. Everywhere else (the free trial, pay as you go,
- * the retired passes) nothing is counted here: {counted: false, builds_left: null}, and the app
- * counts the build as one tailored resume (/llm/package), as before. */
+ * 2026-12-10), and the free trial 1 of its own (not one of its 3 resumes), counted here in one
+ * guarded statement, with a `claim` the app keeps so a build that fails before making any files is
+ * given back (/projects/build/return). 402 build_limit when used up, with the total and the day it
+ * resets (and `access: "trial"` on the trial, so the app offers the plans). Everywhere else (pay as
+ * you go, the preview, the retired passes) nothing is counted here: {counted: false, builds_left:
+ * null}, and the app counts the build as one tailored resume (/llm/package), as before. */
 const projectBuild: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
@@ -441,6 +442,10 @@ const projectBuild: Handler = async ({ req, env, now, nowMs }) => {
   const resets = monthResets(nowMs);
   const took = await takeBuild(env.DB, user, period, total, now);
   if (took === null) {
+    if (!passActive(state, now)) {
+      return json({ error: "the free trial's project build is used", reason: "build_limit", tier, access: "trial",
+                    builds_left: 0, builds_total: total }, 402);
+    }
     return json({ error: "this month's project builds are used", reason: "build_limit", tier,
                   builds_left: 0, builds_total: total, month_reset: resets }, 402);
   }

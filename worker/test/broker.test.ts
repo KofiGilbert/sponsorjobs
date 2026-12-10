@@ -110,7 +110,7 @@ describe("/me/usage", () => {
     const { id, token } = await newAccount();
     expect((await call("/me/usage", { token })).data).toEqual({
       plan: "free", tier: "free", pass_until: null, interviews_left: 0, packages_left: 3, recorded_left: 1,
-      recorded_total: 1, builds_left: null, builds_total: null, month_reset: monthResets(Date.now()),
+      recorded_total: 1, builds_left: 1, builds_total: 1, month_reset: monthResets(Date.now()),
       finishes_left: 0, finishes_limit: 0, finishes_reset: monthResets(Date.now()),
       avatar_seconds_left: 0, trial_interview_seconds: 300, llm_model: "claude-haiku-4-5", subscription: null,
       access: "trial", preview_size: 10,

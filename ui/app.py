@@ -1226,6 +1226,9 @@ FREE_RECORDED_USED_LINE = "You've used this month's practice interview. Plans in
 # and when it resets. No plans offered (the app does not point a plan at a higher one for resumes).
 PLAN_RECORDED_USED_LINE = "You've used this month's {n} practice interviews. They reset on {date}."
 PLAN_BUILDS_USED_LINE = "You've used this month's {n} project builds. They reset on {date}."
+# The free trial's 1 project build of its own (2026-12-10), apart from its 3 resumes. Out of it: the
+# trial's line and "See plans", like the trial's recorded practice interview.
+TRIAL_BUILD_USED_LINE = "You've used your trial project build. Plans include 3 or 6 a month."
 # What each paid tier includes a month, for a broker reply that does not say (never shown alone).
 _PLAN_RECORDED = {"student": 20, "standard": 20, "pro": 40}
 _PLAN_BUILDS = {"student": 3, "standard": 3, "pro": 6}
@@ -1272,15 +1275,23 @@ def _recorded_refusal(data: dict | None = None):
 
 
 class BuildLimit(Exception):
-    """A paid plan's project builds for the month are used (402 build_limit from the broker)."""
+    """The project builds are used (402 build_limit from the broker). A paid plan: this month's 3
+    or 6, with the total and the day they reset, and no plans. The free trial: its 1 build, the
+    trial's line, and `upgrade: "plans"` so the page offers "See plans"."""
 
     def __init__(self, data: dict):
+        self.trial = not _on_paid_plan(data or {})
         self.total = _tier_n(_PLAN_BUILDS, data, "builds_total")
         self.resets = str((data or {}).get("month_reset") or "")
+        if self.trial:
+            super().__init__(TRIAL_BUILD_USED_LINE)
+            return
         super().__init__(PLAN_BUILDS_USED_LINE.replace("{n}", str(self.total))
                          .replace("{date}", _short_date(self.resets)))
 
     def reply(self):
+        if self.trial:
+            return jsonify({"error": str(self), "error_code": "build_limit", "upgrade": "plans"}), 402
         return jsonify({"error": str(self), "error_code": "build_limit", "total": self.total,
                         "resets": self.resets}), 402
 
@@ -1328,11 +1339,12 @@ def _count_build(llm):
     """Count one project build when it STARTS. Returns (llm to build on, claim or "").
 
       * own key (BYOK) or OpenAI: never counted -> (llm, "");
-      * a paid plan with a monthly build allowance (Student and Standard 3, Pro 6, 2026-12-10):
-        the broker counts it and hands back a claim, kept on the project so a build that fails
-        before making any files is given back (_return_build); used up -> BuildLimit;
-      * everywhere else (the free trial, pay as you go, the retired passes, a broker too old to
-        know the route): one tailored resume, exactly as before (_count_package).
+      * a paid plan with a monthly build allowance (Student and Standard 3, Pro 6, 2026-12-10), or
+        the free trial's 1 build of its own (not one of its 3 resumes): the broker counts it and
+        hands back a claim, kept on the project so a build that fails before making any files is
+        given back (_return_build); used up -> BuildLimit;
+      * everywhere else (pay as you go, the retired passes, a broker too old to know the route):
+        one tailored resume, exactly as before (_count_package).
 
     A broker that is briefly unreachable never blocks a build, like _count_package."""
     from llm.broker_client import BrokerLLM
@@ -12116,7 +12128,7 @@ def projects_start():
         # The AI builds it (one package). {local: true} builds without GitHub: files stay here.
         try:
             p = _start_ai_build(idea, bool(body.get("local")))
-        except BuildLimit as exc:      # this month's builds on the plan are used: one plain line
+        except BuildLimit as exc:      # the plan's or the trial's builds are used: one plain line
             return exc.reply()
         p = next((x for x in _load_projects() if x.get("id") == p["id"]), p)
         return jsonify({"project": _project_public(p),
@@ -12419,10 +12431,11 @@ def projects_to_cv(pid):
 # onto the resume (the gate above, enforced server-side in /publish and /tocv).
 #
 # Counting, BEFORE any model call (`_count_build`). A paid plan (owner decision 2026-12-10): one of
-# the month's project builds (Student and Standard 3, Pro 6), counted by the broker's
-# /projects/build with a claim kept on the project; a build that fails before making any files is
-# given back once (/projects/build/return, `_return_build`), and trying it again counts again. The
-# free trial and pay as you go: one "package" (the same unit as a tailoring run, `_count_package`,
+# the month's project builds (Student and Standard 3, Pro 6); the free trial: its 1 build of its own,
+# not one of its resumes. Counted by the broker's /projects/build with a claim kept on the project;
+# a build that fails before making any files is given back once (/projects/build/return,
+# `_return_build`), and trying it again counts again. Pay as you go: one "package" (the same unit as
+# a tailoring run, `_count_package`,
 # which also raises the upgrade prompt), as before. There is no refund route for packages, so a
 # failed package build is made good locally: the project keeps the package it paid for and "Try
 # again" rebuilds without counting another, up to _BUILD_ATTEMPTS generations per package. A push
@@ -12602,8 +12615,8 @@ def _start_ai_build(idea: dict, local: bool, for_resume: dict | None = None) -> 
     from ui.github_publish import slugify
     title = str(idea.get("title") or "").strip()[:80]
     target = "local" if (local or not _cred("GITHUB_TOKEN")) else "github"
-    # A paid plan: one of the month's builds (raises BuildLimit when used). The trial and pay as you
-    # go: one package, as before (raises the upgrade prompt).
+    # A paid plan: one of the month's builds; the trial: its 1 build (raises BuildLimit when used).
+    # Pay as you go: one package, as before (raises the upgrade prompt).
     llm, claim = _count_build(_make_llm())
     p = {"id": uuid.uuid4().hex[:12], "title": title,
          "summary": str(idea.get("pitch") or idea.get("summary") or "").strip()[:280],

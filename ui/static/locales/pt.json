@@ -2046,6 +2046,7 @@
   "upg.recordedUsed": "Você usou a entrevista de treino deste mês. Os planos incluem 20 ou 40 por mês.",
   "upg.recordedUsedPlan": "Você usou as {n} entrevistas de treino deste mês. Elas renovam em {date}.",
   "upg.buildsUsedPlan": "Você usou os {n} projetos deste mês. Eles renovam em {date}.",
+  "upg.buildsUsedTrial": "Você usou o projeto do seu teste grátis. Os planos incluem 3 ou 6 por mês.",
   "upg.resetSoon": "1º do próximo mês",
   "upg.practiseLive": "Pratique ao vivo com um entrevistador",
   "upg.youGetStudent": "Você tem o preço de estudante.",

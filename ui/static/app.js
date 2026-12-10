@@ -10163,7 +10163,7 @@
   }
   async function rebuildProject(p, btn) {
     if (btn) btn.disabled = true;
-    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { toast(window.__buildLimitText?.(err) || err.message || PT("projects.startFailed", "Couldn't start the project.")); }
+    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
     loadProjects();
   }
   async function setAiCredit(p, on) {
@@ -11328,7 +11328,7 @@
       const box = $("#projIdeas"); if (box) box.hidden = true;
       MYPROJ = true; loadProjects();            // the new project, building, on Your projects
     } catch (err) {
-      toast(window.__buildLimitText?.(err) || err.message || PT("projects.startFailed", "Couldn't start the project."));
+      if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   }
@@ -14282,12 +14282,23 @@
     try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
     catch { return `${m[2]}/${m[3]}`; }
   }
-  // A paid plan's project builds for the month are used (402 build_limit): the one line.
+  // The project builds are used (402 build_limit): the one line. A paid plan: this month's 3 or 6
+  // and when they reset, no plans. The free trial (its 1 build, `upgrade`): the trial's line.
   window.__buildLimitText = (err) => {
     const d = err && err.data;
     if (!d || d.error_code !== "build_limit") return "";
+    if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build. Plans include 3 or 6 a month.");
     return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
       .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
+  };
+  // Shows that line as the toast; the trial's carries "See plans", like its other run-out lines.
+  // False when the error is not a build limit.
+  window.__buildLimitToast = (err) => {
+    const text = window.__buildLimitText(err);
+    if (!text) return false;
+    if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+    else toast(text);
+    return true;
   };
   // The Round 1 report, Free only: one quiet line under the report's own actions.
   window.__r1FreeUpsell = (gate) => {

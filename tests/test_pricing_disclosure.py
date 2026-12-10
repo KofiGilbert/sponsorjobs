@@ -108,16 +108,63 @@ def test_the_website_shows_the_plans_and_says_they_renew():
     for price in ("$29", "$49", "$119", "$15"):
         assert price in text, price
     assert "Pay as you go" in text and "Standard" in text and "Pro" in text and "Students" in text
-    assert _row("Renews") == ["No, ends after 7 days", "No, use credit within 12 months", "Until you cancel", "Until you cancel"]
+    # Since 2026-12-10 the comparison table's heads carry the price and when it ends or renews;
+    # there is no Price or Renews row.
+    assert _heads() == [["Free trial", "$0", "Ends after 7 days"],
+                        ["Pay as you go", "$15", "150 credits, use within 12 months"],
+                        ["Standard", "$49 a month", "$29 for students"],
+                        ["Pro", "$119 a month", "Renews monthly"]]
+    for gone in ("Price", "Renews"):
+        assert not re.search(r'<th scope="row">%s</th>' % gone, PRICING), gone
     assert "Cancel anytime" not in PRICING and "$33" not in text
     assert "Free trial" in text and "3 tailored resumes or 7 days" in text
+
+
+def _cell(html: str) -> str:
+    """One table cell as read: a mark by its label ("Included" / "Not included"), else its text."""
+    mark = re.search(r'aria-label="([^"]+)"', html)
+    return mark.group(1) if mark else re.sub(r"<[^>]+>", "", html)
 
 
 def _row(label: str) -> list[str]:
     """The cells of one comparison-table row on the pricing page, by its row heading."""
     m = re.search(r'<tr><th scope="row">%s</th>(.*?)</tr>' % re.escape(label), PRICING)
     assert m, label
-    return [re.sub(r"<[^>]+>", "", c) for c in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1))]
+    return [_cell(c) for c in re.findall(r"<td[^>]*>(.*?)</td>", m.group(1))]
+
+
+def _heads() -> list[list[str]]:
+    """Each plan's column head in the comparison table: name, price, note."""
+    head = re.search(r'<table class="compare">.*?<thead>(.*?)</thead>', PRICING, re.S).group(1)
+    return [re.findall(r'<span class="p[npr]">([^<]*)</span>', th)
+            for th in re.findall(r'<th scope="col"[^>]*>(.*?)</th>', head) if 'class="pn"' in th]
+
+
+def test_the_compare_table_is_the_decided_rows_in_groups():
+    """The rebuilt table (owner decision 2026-12-10): four groups, two rows each, the Standard
+    column shaded on every cell. Autofill and the agent finishing a form are one feature to the
+    person, and the finish is not promised: no row names the agent, assisted apply or the AI key."""
+    table = PRICING[PRICING.index('<table class="compare">'):PRICING.index("</table>")]
+    groups = re.findall(r'<tr class="grp"><th scope="rowgroup">([^<]+)</th>', table)
+    assert groups == ["Jobs", "Resumes", "Applications", "Interviews"]
+    rows = re.findall(r'<tr><th scope="row">([^<]+)</th>', table)
+    assert rows == ["Sponsor jobs on the board", "Daily job alerts", "Tailored one-page resumes",
+                    "Projects built for your resume", "Autofill on job applications", "Application tracker",
+                    "Recorded practice interviews, scored", "Live AI interviews, 20 minutes"]
+    Y, N = "Included", "Not included"
+    assert _row("Sponsor jobs on the board") == ["All", "First 10 of any search", "All", "All"]
+    assert _row("Daily job alerts") == [Y, N, Y, Y]
+    assert _row("Autofill on job applications") == [Y, N, Y, Y]
+    assert _row("Application tracker") == [Y, Y, Y, Y]
+    for gone in ("agent", "Assisted apply", "AI included", "no key", "fills to the end", "finishes"):
+        assert gone.lower() not in table.lower(), gone
+    # the Standard column (the 4th cell of every row) is shaded, head included
+    for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", table, re.S):
+        cells = re.findall(r"<t[hd][^>]*>", tr)
+        assert len(cells) == 5 and 'class="rec"' in cells[3], tr
+        assert all('class="rec"' not in c for i, c in enumerate(cells) if i != 3), tr
+    # the marks are drawn or a check, never a dash character
+    assert table.count('<span class="no" role="img" aria-label="Not included"></span>') == 3
 
 
 def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
@@ -131,19 +178,18 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
         for gone in ("$69", "$39", "$24", "$35", "$33"):
             assert gone not in page, (name, gone)
         assert not re.search(r"\$9(?!\d)", page), name
-    assert _row("Price") == ["$0, once", "150 credits for $15", "$49 a month, $29 for students", "$119 a month"]
     assert _row("Tailored one-page resumes") == ["3 in total", "15 credits each", "60 a month", "100 a month"]
     # A month on the plans (2026-12-10), never "Unlimited"; projects the same way.
-    assert _row("Recorded practice interviews, scored") == ["1", "No", "20 a month", "40 a month"]
-    assert _row("Projects built for your resume") == ["Each uses a resume", "15 credits each", "3 a month", "6 a month"]
+    assert _row("Recorded practice interviews, scored") == ["1", "Not included", "20 a month", "40 a month"]
+    # The free trial's 1 project build of its own (2026-12-10), not one of its resumes.
+    assert _row("Projects built for your resume") == ["1", "15 credits each", "3 a month", "6 a month"]
     cards = PRICING[PRICING.index('<div class="plans">'):PRICING.index('class="student-line"')]
     assert "Unlimited" not in cards and "<li>20 recorded practice interviews a month</li>" in cards
     assert "<li>3 projects built for your resume a month</li>" in cards
     assert "<li>40 recorded practice interviews a month</li>" in cards
     assert "<li>6 projects built for your resume a month</li>" in cards
-    assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "120 credits each", "3 a month", "5 a month"]
+    assert _row("Live AI interviews, 20 minutes") == ["One 5-minute try", "120 credits each", "3 a month", "5 a month"]
     assert "a month" not in _row("Tailored one-page resumes")[0]            # no monthly free plan
-    assert _row("Application tracker") == ["Yes", "Yes", "Yes", "Yes"]
     # The structured data lists exactly the offers on sale.
     for page in (PRICING, home):
         assert re.findall(r'"@type": "Offer", "name": "([^"]+)", "price": "(\d+)"', page) == [

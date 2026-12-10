@@ -644,8 +644,20 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
 .compare caption { text-align: left; font-size: 24px; font-weight: 600; letter-spacing: -0.015em; padding-bottom: 16px; }
 .compare th, .compare td { padding: 14px 12px; border-bottom: 1px solid var(--line); text-align: center; }
 .compare th:first-child, .compare td:first-child { text-align: left; padding-left: 0; }
-.compare thead th { font-weight: 600; font-size: 15px; color: var(--text-2); }
+.compare thead th { font-weight: 600; font-size: 15px; color: var(--text-2); vertical-align: bottom; padding-bottom: 18px; }
+/* Each plan's head: name, price, one small note. */
+.compare thead .pn { display: block; font-size: 16px; font-weight: 600; color: var(--text); }
+.compare thead .pp { display: block; font-size: 15px; font-weight: 500; color: var(--text); margin-top: 4px; white-space: nowrap; }
+.compare thead .pr { display: block; font-size: 13px; font-weight: 400; color: var(--text-3); margin-top: 2px; }
+/* The Standard column is lightly shaded top to bottom. */
+.compare .rec { background: color-mix(in srgb, var(--text) 4%, transparent); }
 .compare tbody th { font-weight: 400; }
+.compare tr.grp th { font-weight: 600; font-size: 15px; padding-top: 28px; color: var(--text); }
+.compare tr.grp td { padding-top: 28px; }
+.compare tbody th .sub { display: block; font-size: 13px; color: var(--text-3); margin-top: 2px; }
+.compare .ck { font-size: 17px; color: var(--text); }
+/* Not included: a short drawn bar, so no dash character is in the copy. */
+.compare .no { display: inline-block; width: 10px; height: 2px; border-radius: 1px; vertical-align: middle; background: var(--text-3); }
 .compare td.off { color: var(--text-3); }
 .table-scroll { overflow-x: auto; }
 
@@ -752,6 +764,8 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
   .aud-path li { font-size: 13px; line-height: 16px; gap: 12px; text-align: center; }
   .compare { font-size: 14px; }
   .compare th, .compare td { padding: 12px 6px; }
+  /* Narrow screens: the table keeps readable columns and scrolls sideways in .table-scroll. */
+  table.compare { min-width: 600px; }
 }
 @media (max-width: 400px) {
   .nav-pricing { display: none; }
