@@ -311,8 +311,9 @@ export async function signPayload(payload: string, secret: string, t: number): P
 // ---- what a paid session grants ------------------------------------------------------------- //
 
 export type Grant =
-  | { kind: "pass"; key: string; user: string; pass: string }
-  | { kind: "credit"; key: string; user: string; seconds: number }   // an extra-interview pack (seconds)
+  | { kind: "pass"; key: string; user: string; pass: string; paymentIntent?: string | null }
+  | { kind: "credit"; key: string; user: string; seconds: number;   // an extra-interview pack (seconds)
+      paymentIntent?: string | null }
   | { kind: "wallet"; key: string; user: string; cents: number;     // credit for the wallet (cents)
       paymentIntent: string | null };                                // pi_...: how a refund finds the lot
 
@@ -334,13 +335,13 @@ export function grantFor(event: unknown): Grant | null {
   const key = `checkout:${sid}`;
   if (meta.kind === "pass") {
     const pass = String(meta.pass ?? "");
-    return ONE_TIME_PASSES.includes(pass) ? { kind: "pass", key, user, pass } : null;
+    return ONE_TIME_PASSES.includes(pass) ? { kind: "pass", key, user, pass, paymentIntent: idOf(s.payment_intent) || null } : null;
   }
   if (meta.kind === "credit_pack") {
     const pack = String(meta.pack ?? "");
     const fromMeta = Number.parseInt(String(meta.seconds ?? ""), 10);
     const seconds = pack in PACKS ? packSeconds(pack) : Number.isFinite(fromMeta) ? fromMeta : 0;
-    return seconds > 0 ? { kind: "credit", key, user, seconds } : null;
+    return seconds > 0 ? { kind: "credit", key, user, seconds, paymentIntent: idOf(s.payment_intent) || null } : null;
   }
   if (meta.kind === "credit") {
     // The amount is ours (CREDIT_PACKS), never the metadata's, for a product we know.

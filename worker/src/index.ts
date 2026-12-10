@@ -15,7 +15,7 @@
 // portal mailed to a student's alias, plus the Telegram bot's chat bindings and queued button taps
 // (migrations/0008_telegram.sql).
 
-import { allowRegistration, emailOf, identify, register, revokeToken } from "./accounts";
+import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
@@ -26,7 +26,7 @@ import {
   offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, reversalFor, stripeCall,
   subscriptionCheckoutUrl, UnknownProduct, verifySignature,
 } from "./billing";
-import { agentSign, directory, DIRECTORY_PATH } from "./botauth";
+import { agentRun, agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
@@ -50,6 +50,7 @@ import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
 import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
+import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
 import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import * as tg from "./telegram";
@@ -120,10 +121,16 @@ const accountMe: Handler = async ({ req, env }) => {
 
 /** Sign-out: revoke the bearer token the call carries. The app calls it before it forgets the
  * token locally. Always 200 (an unknown or already revoked token is simply not there any more),
- * so a retry or a second device's sign-out never shows an error. */
+ * so a retry or a second device's sign-out never shows an error. With {all: true} every token of
+ * the caller's account ends (sign out everywhere); `revoked` is then the number that ended. */
 const accountRevoke: Handler = async ({ req, env }) => {
   const auth = req.headers.get("Authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
+  const b = await body(req);
+  if (b.all === true) {
+    const user = token ? await identify(req, env) : null;
+    return json({ ok: true, revoked: user ? await revokeAccountTokens(env.DB, user) : 0 });
+  }
   return json({ ok: true, revoked: await revokeToken(env.DB, token) });
 };
 
@@ -203,7 +210,11 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
   const estIn = Math.max(1, Math.floor(estChars / 4));
-  const opts = { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
+  // A call with no known purpose is tailoring as far as the label goes; the trial's reserve rule
+  // then decides from the server's record of a resume being made (requireLlm), so a label cannot
+  // move a call off the chat's share of the trial.
+  const tailoring = !PAID_ONLY_PURPOSES.has(purpose) && !TRIAL_OK_PURPOSES.has(purpose);
+  const opts = { chat, tailoring, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
   const quota = (e: QuotaExceeded) =>
     json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   let funding: LlmFunding;
@@ -852,9 +863,15 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
     return json({ error: "invalid signature" }, 400);   // spoofed, tampered, stale or unparseable
   }
   const g = grantFor(event);
-  if (g?.kind === "pass") await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+  if (g?.kind === "pass") {
+    await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
+    if (g.paymentIntent) await recordGrant(env.DB, passGrant(g.paymentIntent, g.user, g.pass), now);
+  }
   // Paid is paid: a pack is granted even if the pass happened to end between checkout and payment.
-  else if (g?.kind === "credit") await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+  else if (g?.kind === "credit") {
+    await addCreditOnce(env.DB, g.key, g.user, g.seconds, now);
+    if (g.paymentIntent) await recordGrant(env.DB, packGrant(g.paymentIntent, g.user, g.seconds), now);
+  }
   // Credit for the wallet: one lot per checkout session, expiring in 12 months.
   else if (g?.kind === "wallet") await addCreditLotOnce(env.DB, g.key, g.user, g.cents, now, g.paymentIntent);
   else if (reversalFor(event)) await applyCreditReversal(env, b, event);
@@ -864,8 +881,9 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
 
 /** A refund or dispute of a credit purchase takes that purchase's credit back (store.refundCreditLot,
  * store.disputeCreditLot): only from the one lot it granted, never from the person's other lots. A
- * payment that granted no lot (a plan, a pass, a pack) is not credit and is left alone here. A
- * failure throws, so the webhook answers 500 and Stripe delivers the event again. */
+ * payment that granted no lot (a plan period, a pass, a pack) takes back what it bought, as far as
+ * unspent (src/refunds.ts). A failure throws, so the webhook answers 500 and Stripe delivers the
+ * event again. */
 async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promise<void> {
   const r = reversalFor(event)!;
   let lot = await creditLotByPayment(env.DB, r.paymentIntent);
@@ -880,7 +898,14 @@ async function applyCreditReversal(env: Env, b: Billing, event: unknown): Promis
       lot = await creditLotByPayment(env.DB, r.paymentIntent);
     }
   }
-  if (!lot) return;
+  if (!lot) {
+    const back = await reverseGrant(env.DB, b, r, event, Math.floor(Date.now() / 1000));
+    if (back) {
+      console.log(`${back.grant.kind} of ${back.grant.user}: ${r.kind === "refund" ? "refund" : `dispute ${r.step}`}; ` +
+                  `${back.ppm >= 0 ? "took back" : "gave back"} ${Math.abs(back.ppm) / 10_000}%`);
+    }
+    return;
+  }
   const after = r.kind === "refund"
     ? await refundCreditLot(env.DB, lot.id, lot.cents_granted, r.amount, r.refunded)
     : await disputeCreditLot(env.DB, lot.id, r.step);
@@ -954,6 +979,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],
   // Web Bot Auth for the apply agent (src/botauth.ts, docs/signed-agent.md): sign one page request,
   // and publish the key. The directory is also routed here from sponsorjobs.ai (wrangler.jsonc).
+  ["POST", /^\/agent\/run$/, ({ req, env, now }) => agentRun(req, env, now)],
   ["POST", /^\/agent\/sign$/, ({ req, env, now }) => agentSign(req, env, now)],
   ["GET", new RegExp(`^${DIRECTORY_PATH.replace(/[.]/g, "\\.")}$`), ({ req, env, now }) => directory(req, env, now)],
   // The official Telegram bot (src/telegram.ts, docs/notify.md). Every route answers 503

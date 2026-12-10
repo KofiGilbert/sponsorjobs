@@ -51,6 +51,9 @@
 //    hiring system's host, or the application site of the apply run the request belongs to. The
 //    app sends that run's apply host as `site`; the authority must be that host or on its domain.
 //    The job boards that forbid automation are never signed for.
+//  - The request must belong to an apply run this account opened first (POST /agent/run {site}):
+//    the run's id is sent with each signing request, and the broker keeps which account and which
+//    site it is for (`agent_runs`, 4 hours). A run counts toward the distinct sites a day below.
 //  - Daily caps, counted in D1 (`sign_daily`, `sign_sites`; migrations/0016_sign_daily.sql): the
 //    signatures per account and per client network a day, and the number of distinct application
 //    sites (not hiring systems) an account may be signed for a day. Each is a Worker var with a
@@ -58,8 +61,8 @@
 //  - Volume is logged as counts only (never the authority or the site): each refusal, and an
 //    account or the whole service passing round numbers of signatures in a day.
 
-import { identify } from "./accounts";
-import { isAtsHost, isProhibitedHost, onSite, siteKey } from "./applysites";
+import { identify, tokenUrlsafe } from "./accounts";
+import { bareHost, isAtsHost, isProhibitedHost, onSite, siteKey } from "./applysites";
 import { type Env, intVar } from "./env";
 import { isPass, PLANS } from "./metering";
 
@@ -82,6 +85,8 @@ export const SIGNS_PER_MINUTE = 120;                       // per account
 export const SIGNS_PER_ACCOUNT_PER_DAY = 3000;             // defaults; each a Worker var too
 export const SIGNS_PER_IP_PER_DAY = 10000;                 // a campus shares one network
 export const SIGN_SITES_PER_DAY = 60;                      // distinct application sites per account
+export const RUN_TTL_SECONDS = 4 * 3600;                   // an apply run may be signed for this long
+export const RUNS_PER_ACCOUNT_PER_DAY = 200;               // apply runs opened per account a day
 const LOG_EVERY = 1000;                                    // log an account's daily count at each multiple
 const LOG_TOTAL_EVERY = 10000;                             // and the service's
 export const DIRECTORY_PATH = "/.well-known/http-message-signatures-directory";
@@ -313,9 +318,59 @@ const refuse = (reason: string, status: number, error: string) => {
   return json({ error, reason }, status);
 };
 
-/** POST /agent/sign {method, authority, path, site} -> {signature_input, signature, signature_agent,
- * expires}. `site` is the apply run's application host; it is needed unless the authority is a
- * hiring system's own host. */
+const runHash = (run: string) => sha256Hex(`run:${run}`);
+
+/** POST /agent/run {site} -> {run, expires_at}. Opens an apply run on `site` (the application
+ * page's host) for this account; /agent/sign signs only with a live run of the same account and
+ * site. Same checks as signing: a paid plan, not a site that forbids automation, one owner's site
+ * (not a public suffix or a shared-hosting root). A new application site counts toward the
+ * account's distinct sites today; a hiring system's host does not. */
+export async function agentRun(req: Request, env: Env, now: number): Promise<Response> {
+  const key = keyFrom(env);
+  if (!key) return notConfigured();
+  const user = await identify(req, env);
+  if (!user) return json({ error: "no user" }, 401);
+  if (!(await maySign(env.DB, user, now))) {
+    return refuse("paid_only", 402, "The apply agent comes with a paid plan.");
+  }
+  const s = normaliseAuthority((await body(req)).site);
+  if (!s) return json({ error: "site must be a bare host", reason: "bad_site" }, 400);
+  if (isProhibitedHost(s)) return refuse("prohibited_site", 403, "this site does not allow automated applications");
+  const ats = isAtsHost(s);
+  const k = siteKey(s);
+  if (!ats && !k) return refuse("not_apply_site", 403, "only a job application site of an apply run is signed");
+  const day = dayOfSeconds(now);
+  const [, counted] = await env.DB.batch<{ n: number }>([
+    env.DB.prepare("DELETE FROM sign_daily WHERE day < ?").bind(day),
+    env.DB.prepare("INSERT INTO sign_daily(key, day, n) VALUES(?, ?, 1) " +
+                   "ON CONFLICT(key, day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n")
+      .bind(`r:${user}`, day, RUNS_PER_ACCOUNT_PER_DAY),
+  ]);
+  if (!counted!.results.length) return refuse("run_limit", 429, "too many apply runs today");
+  if (!ats && !(await allowSite(env.DB, env, user, k, now))) {
+    return refuse("site_limit", 429, "too many different sites today");
+  }
+  const run = tokenUrlsafe(24);
+  const expires = now + RUN_TTL_SECONDS;
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM agent_runs WHERE expires <= ?").bind(now),
+    env.DB.prepare("INSERT INTO agent_runs(run_hash, user, site, created, expires) VALUES(?, ?, ?, ?, ?)")
+      .bind(await runHash(run), user, bareHost(s), now, expires),
+  ]);
+  return json({ run, expires_at: expires }, 200, { "Cache-Control": "no-store" });
+}
+
+/** Is `run` a live apply run of this account on `site`? */
+async function runCovers(db: D1Database, user: string, run: unknown, site: string, now: number): Promise<boolean> {
+  if (typeof run !== "string" || !run.trim() || run.length > 100) return false;
+  const row = await db.prepare("SELECT site FROM agent_runs WHERE run_hash = ? AND user = ? AND expires > ?")
+    .bind(await runHash(run.trim()), user, now).first<{ site: string }>();
+  return !!row && row.site === bareHost(site);
+}
+
+/** POST /agent/sign {method, authority, path, site, run} -> {signature_input, signature, signature_agent,
+ * expires}. `site` is the apply run's application host and `run` the id /agent/run gave for it;
+ * the authority must be on that site or a hiring system's own host. */
 export async function agentSign(req: Request, env: Env, now: number): Promise<Response> {
   const key = keyFrom(env);
   if (!key) return notConfigured();
@@ -328,14 +383,15 @@ export async function agentSign(req: Request, env: Env, now: number): Promise<Re
   const authority = normaliseAuthority(b.authority);
   if (!authority) return json({ error: "authority must be a bare host", reason: "bad_authority" }, 400);
   if (isProhibitedHost(authority)) return refuse("prohibited_site", 403, "this site does not allow automated applications");
+  const s = normaliseAuthority(b.site);
   let site: string | null = null;
   if (!isAtsHost(authority)) {
-    const s = normaliseAuthority(b.site);
     if (!s || isProhibitedHost(s) || !onSite(authority, s)) {
       return refuse("not_apply_site", 403, "only a job application site of an apply run is signed");
     }
     site = siteKey(s);
   }
+  if (!s || !(await runCovers(env.DB, user, b.run, s, now))) return refuse("no_run", 403, "no-run");
   if (!(await allowSign(env.DB, user, now))) {
     console.log(`agent/sign: an account hit the ${SIGNS_PER_MINUTE}/minute limit`);
     return json({ error: "too many signatures this minute", reason: "rate_limited" }, 429);

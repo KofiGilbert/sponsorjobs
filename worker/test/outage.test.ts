@@ -63,8 +63,9 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 
 describe("classifyUpstream", () => {
-  const up = (status: number, message: string, retryAfter: number | null = null) =>
-    new UpstreamError(status, JSON.stringify({ error: { message } }), retryAfter);
+  const TYPE: Record<number, string> = { 400: "invalid_request_error", 402: "billing_error", 403: "permission_error", 429: "rate_limit_error", 401: "authentication_error" };
+  const up = (status: number, message: string, retryAfter: number | null = null, type = TYPE[status] ?? "api_error") =>
+    new UpstreamError(status, JSON.stringify({ error: { type, message } }), retryAfter);
 
   it("billing, credit, a disabled org and a usage limit on 400/402/403 are the company's problem", () => {
     expect(classifyUpstream(up(400, "Your credit balance is too low"))?.reason).toBe("company");
@@ -72,6 +73,14 @@ describe("classifyUpstream", () => {
     expect(classifyUpstream(up(403, "Your organization has been disabled."))?.reason).toBe("company");
     expect(classifyUpstream(up(400, "You have reached your usage limit"))?.reason).toBe("company");
     expect(classifyUpstream(up(429, "exceeded your organization's monthly spending limit"))?.reason).toBe("company");
+  });
+
+  it("a company-sounding sentence under the wrong error type is not an outage", () => {
+    expect(classifyUpstream(up(400, "Your credit balance is too low", null, "not_found_error"))).toBeNull();
+    expect(classifyUpstream(up(400, "Your credit balance is too low", null, ""))).toBeNull();
+    expect(classifyUpstream(up(403, "Your organization has been disabled.", null, "invalid_request_error"))).toBeNull();
+    expect(classifyUpstream(up(429, "exceeded your organization's monthly spending limit", null, "overloaded_error"))?.reason).toBe("transient");
+    expect(classifyUpstream(up(400, "messages: bad role"))).toBeNull();
   });
 
   it("an invalid key (401) is the company's problem", () => {
@@ -114,7 +123,7 @@ describe("/llm/complete on a company outage", () => {
     expect(r.text).not.toContain("sk-ant");
     vi.restoreAllMocks();
     logged = vi.spyOn(console, "error").mockImplementation(() => {});
-    stubBoth({ status: 403, body: { error: { message: "Your organization has been disabled." } } });
+    stubBoth({ status: 403, body: { error: { type: "permission_error", message: "Your organization has been disabled." } } });
     r = await complete(token);
     expect(r.data).toEqual({ error: "ai_unavailable", reason: "company" });
   });

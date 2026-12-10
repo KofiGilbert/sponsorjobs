@@ -116,8 +116,8 @@ The tests never touch the network: every call to Anthropic is stubbed.
    prints into `wrangler.jsonc`, in the `d1_databases` entry.
 3. Create the tables: `npx wrangler d1 migrations apply DB --remote`.
 4. Add the Anthropic key: `npx wrangler secret put ANTHROPIC_API_KEY` and paste it when asked.
-5. Deploy: `npx wrangler deploy`. Check `https://sponsorjobs-broker.<your-subdomain>.workers.dev/health`
-   says `"real_providers": true`.
+5. Deploy: `npx wrangler deploy`. Check `https://api.sponsorjobs.ai/health` says
+   `"real_providers": true` (wrangler.jsonc turns the workers.dev and preview addresses off).
 6. Custom domain: in the Cloudflare dashboard, Workers & Pages, `sponsorjobs-broker`, Settings,
    Domains & Routes, add `api.sponsorjobs.ai` (the sponsorjobs.ai zone must be on the same account).
 7. Point the official app build at `https://api.sponsorjobs.ai` (`TAILOR_BROKER_URL`).

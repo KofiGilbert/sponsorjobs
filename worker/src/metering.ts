@@ -447,7 +447,7 @@ export const CREDIT_TOKENS_USED_MESSAGE =
  * may not pay (a trial-only purpose such as Maud outside a running trial). Otherwise the refusal:
  * token_cap, trial_chat_used, credit_tokens_used, or the preview's (previewRefusal). */
 export function requireLlm(s: AccountState, now: number, estTokens: number,
-                           o: { chat?: boolean; noTrial?: boolean } = {}): LlmFunding {
+                           o: { chat?: boolean; noTrial?: boolean; tailoring?: boolean } = {}): LlmFunding {
   const est = Math.max(0, estTokens);
   const credit = (s.creditTokens ?? 0) >= Math.max(1, est);
   if (passActive(s, now)) {
@@ -468,9 +468,13 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
       if (credit) return "credit";
       throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
     }
-    if (o.chat) {
+    // Maud, and a call with no named part outside a trial resume being made (the last resume the
+    // server counted started within TRIAL_FINISH_GRACE), may not eat into the reserve the resumes
+    // left need. Which resume is being made is the server's record, not the call's label. Which part a call is for is the server's own record (the package), not the label.
+    const inResume = (s.trialLastPackage ?? null) !== null && now - (s.trialLastPackage ?? 0) < TRIAL_FINISH_GRACE;
+    if (o.chat || (o.tailoring && !inResume)) {
       try {
-        requireTrialChat(s, now);
+        requireTrialChat(s, now, o.chat ? undefined : TRIAL_OTHER_USED_MESSAGE);
       } catch (e) {
         if (credit) return "credit";
         throw e;
@@ -496,14 +500,17 @@ export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
 /** During a trial, Maud may use the trial's token pool only above what the resumes left need:
  * refused (trial_chat_used) when the tokens left are under resumes left x the reserve. A paid plan
  * is never checked here (its monthly safety net is requireLlm's). */
-export function requireTrialChat(s: AccountState, now: number): void {
+export const TRIAL_OTHER_USED_MESSAGE =
+  "Your free trial's AI for this is used. Your resumes still have their AI. Choose a plan to keep going.";
+
+export function requireTrialChat(s: AccountState, now: number, message?: string): void {
   if (passActive(s, now) || !trialActive(s, now)) return;
   const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
   if (cap === null) return;
   const tokensLeft = cap - (s.trialTokens ?? 0);
   const resumesLeft = Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
   if (tokensLeft < resumesLeft * TRIAL_RESUME_RESERVE_TOKENS) {
-    throw new QuotaExceeded("Maud has used the chat your free trial includes. Your resumes still have their AI.",
+    throw new QuotaExceeded(message ?? "Maud has used the chat your free trial includes. Your resumes still have their AI.",
                             "trial_chat_used");
   }
 }

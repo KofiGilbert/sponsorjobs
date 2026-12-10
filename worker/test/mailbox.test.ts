@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 import type { Env } from "../src/env";
-import { companyOf, fitBodies, labelOf, MESSAGE_TTL_SECONDS, MESSAGES_LIMIT, noticeFor } from "../src/mail";
+import { companyOf, fitBodies, labelOf, MESSAGE_TTL_SECONDS, MESSAGES_LIMIT, noticeFor, UNCONFIRMED_LINE } from "../src/mail";
 import { RESEND_API } from "../src/mailer";
 import { call, env, signedInAccount } from "./helpers";
 
@@ -188,7 +188,8 @@ describe("GET /mail/messages", () => {
       "Thank you for applying to Acme Robotics", "Your application to Borealis Labs", "Your verification code"]);
     const first = r.data.messages[0];
     expect(Object.keys(first).sort()).toEqual(
-      ["at", "attachment_names", "cursor", "has_attachments", "html", "sender", "sender_name", "subject", "text"]);
+      ["at", "attachment_names", "cursor", "has_attachments", "html", "sender", "sender_name", "sender_verified", "subject", "text"]);
+    expect(first.sender_verified).toBe(false);          // no result from Email Routing: unconfirmed
     expect(first).toMatchObject({ sender: "no-reply@greenhouse-mail.io", sender_name: "Acme Robotics Recruiting",
                                   html: null, has_attachments: false, attachment_names: [] });
     expect(first.at).toBeGreaterThan(Math.floor(Date.now() / 1000) - 5);
@@ -298,7 +299,9 @@ describe("notify modes", () => {
     expect(sent).toHaveLength(1);
     expect(sent[0].from).toBe("\"Acme Robotics Recruiting via SponsorJobs\" <no-reply@sponsorjobs.ai>");
     expect(sent[0].subject).toBe("Thank you for applying to Acme Robotics");
-    expect(sent[0].text.split("\n")[0]).toMatch(/^Forwarded by SponsorJobs from Acme Robotics Recruiting </);
+    // No result from Email Routing here: the forward says first that the sender is unconfirmed.
+    expect(sent[0].text.split("\n")[0]).toBe(UNCONFIRMED_LINE);
+    expect(sent[0].text.split("\n")[2]).toMatch(/^Forwarded by SponsorJobs from Acme Robotics Recruiting </);
     expect(sent[0].text).toContain(`It was sent to ${s.alias}.`);
     expect(sent[0].html).toBeUndefined();
     expect((await rows(s.id)).results).toHaveLength(1);

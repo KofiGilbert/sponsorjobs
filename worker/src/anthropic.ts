@@ -75,14 +75,17 @@ const COMPANY_START = /^(your credit balance is too low|(this|your) organization
 
 /** Whether Anthropic's error says the organization (not this request) is the problem. */
 function companyProblem(status: number, body: string): boolean {
-  let message = "";
+  let message = "", type = "";
   try {
-    const e = (JSON.parse(body) as { error?: { message?: unknown } })?.error;
+    const e = (JSON.parse(body) as { error?: { message?: unknown; type?: unknown } })?.error;
     message = typeof e?.message === "string" ? e.message.trim() : "";
+    type = typeof e?.type === "string" ? e.type : "";
   } catch { /* not JSON: not Anthropic's answer */ }
-  if (status === 402) return true;                     // Anthropic's billing_error
-  if (status === 400) return COMPANY_START.test(message);
-  if (status === 403 || status === 429) return COMPANY_WORDS.test(message);
+  if (status === 402 || type === "billing_error") return true;
+  // The structured error type must be the one that status carries, and then the sentence decides.
+  if (status === 400) return type === "invalid_request_error" && COMPANY_START.test(message);
+  if (status === 403) return type === "permission_error" && COMPANY_WORDS.test(message);
+  if (status === 429) return type === "rate_limit_error" && COMPANY_WORDS.test(message);
   return false;
 }
 
