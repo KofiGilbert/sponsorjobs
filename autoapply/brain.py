@@ -122,6 +122,11 @@ LOOP_REPEATS = 3            # the same action this often -> a nudge
 
 # The same list the shell refuses on its side (docs/apply-agent.md section 6).
 SUBMIT_RE = re.compile(r"^(submit( application)?|send( application)?|review and submit|complete application)$", re.I)
+# The click guard reads further: submit, finish or send anywhere in a control's words (a request
+# for a code or a link aside), and an input of type submit unless it is a step through the form.
+_SUBMIT_WORDS = re.compile(r"\b(submit|finish|send)\b|\bcomplete (my |your |the )?application\b", re.I)
+_CODE_REQUEST = re.compile(r"\b(code|link|passcode|otp|pin|verification)\b", re.I)
+_FORM_STEP = re.compile(r"^(next|continue|save (and|&) (continue|next)|proceed|back|previous|go back|search)\b", re.I)
 PLACEHOLDER_RE = re.compile(r"^\{\{\s*([a-z][a-z0-9_]*)\s*\}\}$", re.I)
 _DIGIT_RUN = re.compile(r"\d{4,}")              # a phone, an SSN, a card: never smuggled as "free text"
 _LINE_RE = re.compile(r"^\*?\[(\d+)\]<(\w+)([^>]*)>(.*)$")
@@ -147,6 +152,15 @@ def view_lines(view: str) -> dict[int, dict]:
 def _line_name(line: dict) -> str:
     """What a line is called: its text, else its label (an input's label is its name)."""
     return (line.get("text") or line.get("label") or "").strip()
+
+
+def is_submit_line(line: dict) -> bool:
+    """Is this view line the application's Submit, by its words or (an input) by its type?"""
+    name = " ".join(_line_name(line or {}).split())
+    if SUBMIT_RE.match(name) or (_SUBMIT_WORDS.search(name) and not _CODE_REQUEST.search(name)):
+        return True
+    return ((line or {}).get("tag") == "input" and bool(re.search(r"\btype=(submit|image)\b", line.get("attrs") or ""))
+            and not _FORM_STEP.match(name))
 
 
 # --------------------------------------------------------------------------- redaction
@@ -751,10 +765,33 @@ def answer_target(action: dict, lines: dict) -> dict | None:
     return None
 
 
-def _typed_saved(history) -> bool:
-    """Did the last step type a saved value (a placeholder, logged as "(secret)")?"""
+def _open_combobox(idx, lines: dict):
+    """The index of the expanded combobox an option line at ``idx`` belongs to, or None."""
+    for i in sorted((k for k in lines if k < idx), reverse=True):
+        ln = lines[i]
+        if ln.get("tag") == "combobox" and "expanded=true" in (ln.get("attrs") or ""):
+            return i
+    return None
+
+
+def _typed_saved(history, into=None) -> bool:
+    """Did the last step type a saved answer (a placeholder, logged as "(secret)") into the box
+    at index ``into``? A placeholder that is not a saved answer (an email, a password) is not."""
+    if into is None:
+        return False
     last = next((h for h in reversed(history or []) if isinstance(h, dict)), None)
-    return bool(last) and any(re.match(r"^type \d+ \(secret\)", _action_key(a)) for a in (last.get("actions") or []))
+    for a in (last or {}).get("actions") or []:
+        if isinstance(a, dict):
+            ph = str(a.get("placeholder") or "")
+            if (a.get("op") == "type" and str(a.get("index")) == str(into)
+                    and (a.get("sensitive") or a.get("text") == "(secret)")
+                    and (not ph or ph.startswith("answer_"))):
+                return True
+            continue
+        m = re.match(r"^type (\d+) \(secret\)", _action_key(a))
+        if m and int(m.group(1)) == into:
+            return True
+    return False
 
 
 def _guess_reason(label: str, reasons) -> str:
@@ -780,8 +817,8 @@ def check_answers(actions: list, lines: dict, material, observations: list, reje
         if t is None:
             out.append(a)
             continue
-        if a.get("op") == "click" and lines.get(a.get("index"), {}).get("tag") == "option" and _typed_saved(history) \
-                and not protocol.meta(a)["source"]:
+        if a.get("op") == "click" and lines.get(a.get("index"), {}).get("tag") == "option" \
+                and _typed_saved(history, _open_combobox(a.get("index"), lines)) and not protocol.meta(a)["source"]:
             # A suggestion clicked right after a saved value was typed (its placeholder): the typed
             # value was the answer, and the brain cannot read it.
             out.append(a)
@@ -878,8 +915,7 @@ def submit_guard(actions: list, lines: dict, view: str = "") -> bool:
             continue
         if form and a.get("index") == form["button"]:
             continue
-        line = lines.get(a.get("index")) or {}
-        if SUBMIT_RE.match(_line_name(line)):
+        if is_submit_line(lines.get(a.get("index")) or {}):
             return True
     return False
 
@@ -1105,7 +1141,7 @@ def step(req: dict, llm, applicant: dict, portal: dict | None = None, *, placeho
     # application is ready; with other actions, those run and the click is refused with the reason.
     form = auth_form(req.get("view") or "", lines)
     is_submit = lambda a: (a.get("op") == "click" and not (form and a.get("index") == form["button"])   # noqa: E731
-                           and bool(SUBMIT_RE.match(_line_name(lines.get(a.get("index")) or {}))))
+                           and is_submit_line(lines.get(a.get("index")) or {}))
     if submit_guard(reply["actions"], lines, req.get("view") or ""):
         rest = [a for a in reply["actions"] if not is_submit(a)]
         if rest:

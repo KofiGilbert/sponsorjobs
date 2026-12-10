@@ -426,8 +426,9 @@ def _check(action: dict, question: str, options=(), material=None, *, saved: boo
                else "nothing in <person> supports this answer" if not m["evidence"]
                else "the evidence you cite is not in <person> (name the fact: its id, or the employer, degree or year)")
         return Verdict(False, why + ". Answer from the material, like " + EXAMPLE + ", or report needs-answers.", klass)
-    if negative and _YES.match(value):
-        return Verdict(False, "the evidence says the material has nothing like that, which does not support Yes.", klass)
+    if negative and not (_NO.match(value) or _NONE_WORD.match(value)):
+        return Verdict(False, "the evidence says the material has nothing like that, which supports only No or "
+                       "None, never another answer.", klass)
     if filler and not (negative or _invites_none(q)):
         return Verdict(False, "a stand-in such as N/A is an answer only where the question asks for it or "
                        "nothing in the material applies.", klass)
