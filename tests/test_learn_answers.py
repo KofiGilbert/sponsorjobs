@@ -92,8 +92,15 @@ def test_saved_with_where_it_came_from_and_newest_wins_with_history(st):
     assert L.parse_ref(f["source_ref"]) == {"site": "jobs.example-ats.com", "step": "Questions"}
     # the same answer again: nothing new to learn
     assert L.learn(lib, [{"question": "Which shift do you prefer?", "value": "Day"}], url=URL) == []
-    # a newer answer on another site wins; the older one is kept as history
-    L.learn(lib, [{"question": "Which shift do you prefer? *", "value": "Either"}], url="https://other.example.org/a")
+    # a newer answer on another site waits for the person's yes; saved, it wins and the older
+    # one is kept as history
+    got = L.learn(lib, [{"question": "Which shift do you prefer? *", "value": "Either"}], url="https://other.example.org/a")
+    assert [g.get("held") for g in got] == [True]
+    assert lib.lookup("Which shift do you prefer?")["answer"] == "Day"
+    held = L.pending(st)
+    assert [(h["value"], h["site"], h["why"]) for h in held] == [("Either", "other.example.org", "replaces")]
+    L.settle(st, lib, held[0]["id"], True)
+    assert L.pending(st) == []
     assert lib.lookup("Which shift do you prefer?")["answer"] == "Either"
     key = lib.lookup("Which shift do you prefer?")["key"]
     assert [h["answer"] for h in L.history(st, key)] == ["Day"]
@@ -143,7 +150,9 @@ def test_background_questions_go_the_background_way_and_respect_always_ask(st):
     item = {"question": q, "kind": "radio", "options": ["Yes", "No"], "value": "No"}
     assert L.learn(lib, [item], url=URL, topic_of=topics, background_ask=True) == []
     got = L.learn(lib, [item], url=URL, topic_of=topics)
-    assert got and got[0]["question"].startswith("Background: ")
+    assert got and got[0]["question"].startswith("Background: ") and got[0]["held"] is True
+    assert lib.list() == []                              # a legal answer waits for the person's yes
+    L.settle(st, lib, L.pending(st)[0]["id"], True)
     assert any(r["question"] == "Background: " + q and r["answer"] == "No" for r in lib.list())
 
 
@@ -153,7 +162,7 @@ def test_the_route_counts_and_the_memory_page_says_where(app):
                    {"question": "Tell us about a tool you built", "kind": "textarea", "value": "A made-up CLI for notes."},
                    {"question": "Password", "kind": "password", "value": "nope"},
                    {"question": "Preferred work shift length", "kind": "text", "value": "8 hours", "was": "10 hours"}])
-    assert r == {"ok": True, "learned": 3, "sensitive": 0, "corrections": 1}
+    assert r == {"ok": True, "learned": 3, "held": 0, "sensitive": 0, "corrections": 1}
     page = c.get("/api/answers?view=memory", headers=H).get_json()
     rows = {x["question"]: x for x in page["answers"]}
     assert rows["Which shift do you prefer?"]["learned"] is True
@@ -340,7 +349,11 @@ def test_learned_at_one_employer_is_saved_for_every_employer_and_reused(app):
     ]
     got = c.post("/api/answers/learn", json={"url": USB_URL, "step": "Questions", "record_id": usb, "items": items},
                  headers=H).get_json()
-    assert got["learned"] == 5
+    # the two legal ones (restrictive covenants, a dismissal) wait for the person's yes
+    assert (got["learned"], got["held"]) == (3, 2)
+    page = c.get("/api/memory/page").get_json()
+    for n in [n for n in page["needs"] if n["kind"] == "learned"]:
+        assert c.post("/api/memory/learned", json={"id": n["id"].split(":", 1)[1], "save": True}).status_code == 200
     qs = {r["question"] for r in _lib_rows(A)}
     assert "Do you have an immediate family member who is currently employed by this company?" in qs
     assert not any("U.S. Bank" in q for q in qs)

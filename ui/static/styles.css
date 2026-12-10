@@ -6466,3 +6466,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .topup-buy { width: 100%; height: 40px; margin-top: 12px; justify-content: center; }
 .topup .upg-buy-err { margin-top: 8px; text-align: center; }
 .topup-plans { display: block; margin: 14px auto 0; font-size: 12.5px; }
+
+/* "Save what I changed": the changes, shown before they are saved */
+.assist-learn-review { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.assist-learn-head { margin: 0 0 6px; font-size: 13px; color: var(--ink); }
+.assist-learn-list { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 8px; font-size: 12.5px; }
+.assist-learn-list dt { color: var(--muted); }
+.assist-learn-list dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.assist-learn-acts { display: flex; gap: 8px; }

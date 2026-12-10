@@ -2244,26 +2244,68 @@
   $("#pkgFillHereBtn")?.addEventListener("click", () => pkgFill(true));
   $("#pkgAssistUrl")?.addEventListener("input", e => { PKG_FILL_URL = e.target.value.trim(); });
 
-  // Learn from corrections: after a fill, a one-click way to save what the person changed on
-  // the form into their profile (only the fields SponsorJobs itself filled are watched).
+  // Learn from corrections: after a fill, a way to save what the person changed on the form into
+  // their profile (only the fields SponsorJobs itself filled are watched). The changes are shown
+  // first; only what is shown is saved, and only after "Save these".
   function offerLearn(note) {
-    if (!window.tailorShell || !window.tailorShell.assistLearn || !note) return;
-    const old = note.parentElement && note.parentElement.querySelector(".assist-learn");
-    if (old) old.remove();
+    if (!window.tailorShell || !window.tailorShell.assistLearn || !window.tailorShell.assistLearnPreview || !note) return;
+    const host = note.parentElement;
+    if (host) host.querySelectorAll(".assist-learn, .assist-learn-review").forEach(x => x.remove());
     const b = document.createElement("button");
     b.type = "button"; b.className = "btn btn-ghost btn-sm assist-learn";
     b.textContent = I18N.t("pkg.saveChanges", "Save what I changed to my profile");
     b.addEventListener("click", async () => {
       b.disabled = true;
-      const r = await window.tailorShell.assistLearn();
+      const r = await window.tailorShell.assistLearnPreview();
       b.disabled = false;
-      if (!r || r.ok === false) { note.textContent = "Couldn't save your corrections."; return; }
-      note.textContent = r.learned && r.learned.length
-        ? "Saved to your profile: " + r.learned.join(", ") + "."
-        : "No corrections to save yet. Change a field SponsorJobs filled, then try again.";
-      if (r.learned && r.learned.length) loadProfile().catch(() => {});
+      if (!r || r.ok === false) { note.textContent = "Couldn't read your changes."; return; }
+      if (!r.changes || !r.changes.length || !r.token) {
+        note.textContent = "No changes to save yet. Change a field SponsorJobs filled, then try again.";
+        return;
+      }
+      b.hidden = true;
+      showLearnReview(note, b, r);
     });
     note.insertAdjacentElement("afterend", b);
+  }
+
+  function showLearnReview(note, offer, r) {
+    const box = document.createElement("div");
+    box.className = "assist-learn-review";
+    const head = document.createElement("p");
+    head.className = "assist-learn-head";
+    head.textContent = "Save these to your profile?";
+    const list = document.createElement("dl");
+    list.className = "assist-learn-list";
+    for (const c of r.changes) {
+      const dt = document.createElement("dt"); dt.textContent = String(c.label || c.key || "");
+      const dd = document.createElement("dd"); dd.textContent = String(c.value || "");
+      list.append(dt, dd);
+    }
+    const acts = document.createElement("div");
+    acts.className = "assist-learn-acts";
+    const save = document.createElement("button");
+    save.type = "button"; save.className = "btn btn-primary btn-sm"; save.textContent = "Save these";
+    const no = document.createElement("button");
+    no.type = "button"; no.className = "btn btn-ghost btn-sm"; no.textContent = "Don't save";
+    acts.append(save, no);
+    box.append(head, list, acts);
+    offer.insertAdjacentElement("afterend", box);
+    const done = () => { box.remove(); offer.hidden = false; };
+    no.addEventListener("click", async () => {
+      done();
+      try { if (window.tailorShell.assistLearnCancel) await window.tailorShell.assistLearnCancel(); } catch { /* fine */ }
+    });
+    save.addEventListener("click", async () => {
+      save.disabled = true; no.disabled = true;
+      const res = await window.tailorShell.assistLearn(r.token);
+      done();
+      if (!res || res.ok === false) { note.textContent = "Couldn't save your changes. Try again."; return; }
+      note.textContent = res.learned && res.learned.length
+        ? "Saved to your profile: " + res.learned.join(", ") + "."
+        : "Nothing new to save.";
+      if (res.learned && res.learned.length) loadProfile().catch(() => {});
+    });
   }
 
   // Page-by-page fill progress from the desktop shell, including the pages it fills by itself
@@ -7765,6 +7807,10 @@
       else if (a.act === "keep_salary") await memPost("/api/memory/answer", { key: "@salary", value: a.value });
       else if (a.act === "forget") await memPost("/api/memory/forget", { id: a.value });
       else if (a.act === "confirm") await memPost("/api/memory/confirm", { fact: Number(a.value) });
+      else if (a.act === "learned") {
+        const [what, id] = String(a.value || "").split(":");
+        await memPost("/api/memory/learned", { id, save: what === "save" });
+      }
       await memLoad(); ansLoad();
       toast(MT("aa.saved", "Saved"));
     } catch { /* toast said why */ }

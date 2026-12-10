@@ -21,8 +21,11 @@ What is never learned, whatever the page sends (the page engine refuses them fir
   the resume and cover letter, consents and acknowledgements (one site's terms), whether the
   person worked or applied at THIS company, and questions about one job (``answers.is_per_job``).
 
-A voluntary self-identification answer may be learned (the owner made these visible to the AI on
-2026-11-26); the store marks it sensitive from its wording. Learning and reuse are silent (the
+An answer is saved as the person's own straight away only when it is new and ordinary. One that would
+replace an answer they gave, the salary, or a legal or background one is held for their yes on the
+memory page (``hold``, ``pending``, ``settle``). A first self-identification answer may be learned
+(the owner made these visible to the AI on 2026-11-26) and the store marks it sensitive from its
+wording; one that would replace a saved self-identification answer is not learned. Learning and reuse are silent (the
 owner, 2026-12-02: nothing is announced); learned answers show on the memory page with where they
 came from, and Forget removes them. Nothing here logs a value; the event log keeps counts.
 """
@@ -180,6 +183,15 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
         cur = lib.get_key(key) if hasattr(lib, "get_key") else None
         if cur and cur.get("source") == "you" and str(cur.get("answer") or "").strip() == v:
             continue                           # what they gave before: nothing new to learn
+        why = _needs_person(key, q, cur, it["sensitive"])
+        if why:
+            # a profile answer, a legal one, or one that would replace an answer the person gave:
+            # kept for them to say yes to on the memory page, never saved as theirs here
+            if why != "refused" and hold(getattr(lib, "store", None), q, v, company="" if named else company,
+                                         ref=ref, site=site, why=why):
+                out.append({"question": q, "key": key, "sensitive": it["sensitive"], "held": True,
+                            "correction": bool(it["was"]) and it["was"] != v})
+            continue
         try:
             row = lib.save(q, v, "you", company="" if named else company, ref=ref)
         except TypeError:                      # the legacy library (brain off) keeps no ref
@@ -189,6 +201,91 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
         out.append({"question": q, "key": row.get("key") or key, "sensitive": it["sensitive"],
                     "correction": bool(it["was"]) and it["was"] != v})
     return out
+
+
+# ---------------------------------------------------------------------------- answers held for a yes
+PENDING_META = "learned_pending"
+MAX_PENDING = 40
+
+
+def _needs_person(key: str, question: str, cur: dict | None, sensitive: bool) -> str:
+    """Why a learned answer is not saved as the person's own straight away: ``hold`` reasons wait
+    for their yes on the memory page, ``refused`` is let go. "" saves it.
+      * ``legal``: a background or legal question (a criminal record, a dismissal, an age check);
+      * ``profile``: the salary;
+      * ``replaces``: it would replace an answer the person gave;
+      * ``refused``: a self-identification answer that would replace one they gave (they change
+        those under Self-identification). A first self-identification answer is learned (the owner,
+        2026-11-26)."""
+    from applicant import keys as K
+    had = bool(cur and str(cur.get("answer") or "").strip())
+    sens = K.sensitivity(K.fact_key(key), question)
+    if sensitive or sens == K.EEO:
+        return "refused" if had else ""
+    if sens == K.LEGAL:
+        return "legal"
+    if key == "@salary":
+        return "profile"
+    if had and cur.get("source") == "you":
+        return "replaces"
+    return ""
+
+
+def _pending_load(st) -> list[dict]:
+    import json
+    try:
+        v = json.loads(st.meta(PENDING_META) or "[]")
+    except (ValueError, TypeError):
+        v = []
+    return [x for x in v if isinstance(x, dict) and x.get("id")] if isinstance(v, list) else []
+
+
+def _pending_save(st, rows: list[dict]) -> None:
+    import json
+    st.set_meta(PENDING_META, json.dumps(rows[-MAX_PENDING:]))
+
+
+def hold(st, question: str, value: str, *, company: str = "", ref: str = "", site: str = "",
+         why: str = "") -> bool:
+    """Keep one learned answer for the person to say yes to (newest wins per question). False
+    without a brain store (nothing is kept, nothing saved)."""
+    import secrets
+    import time
+    if st is None or not hasattr(st, "meta") or not hasattr(st, "set_meta"):
+        return False
+    from autoapply import answers as A
+    key = A.normalize(question)
+    rows = [r for r in _pending_load(st) if r.get("key") != key]
+    rows.append({"id": secrets.token_hex(6), "key": key, "question": str(question)[:A.MAX_Q],
+                 "value": str(value)[:A.MAX_A], "company": str(company or "")[:200], "ref": str(ref or "")[:260],
+                 "site": str(site or "")[:120], "why": why, "at": time.time()})
+    _pending_save(st, rows)
+    return True
+
+
+def pending(st) -> list[dict]:
+    """The learned answers waiting for the person's yes, newest first."""
+    if st is None or not hasattr(st, "meta"):
+        return []
+    return list(reversed(_pending_load(st)))
+
+
+def settle(st, lib, pid: str, save: bool) -> dict | None:
+    """The person's answer to one held answer: ``save`` makes it their own (the answer library,
+    learned on its site); otherwise it is let go. The held row, or None when it is gone."""
+    if st is None:
+        return None
+    rows = _pending_load(st)
+    hit = next((r for r in rows if r.get("id") == str(pid or "")), None)
+    if hit is None:
+        return None
+    _pending_save(st, [r for r in rows if r is not hit])
+    if save and lib is not None:
+        try:
+            lib.save(hit["question"], hit["value"], "you", company=hit.get("company") or "", ref=hit.get("ref") or "")
+        except TypeError:                      # the legacy library keeps no ref
+            lib.save(hit["question"], hit["value"], "you", company=hit.get("company") or "")
+    return hit
 
 
 def learned_keys(st) -> set:

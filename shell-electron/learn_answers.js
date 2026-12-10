@@ -19,6 +19,14 @@ const MAX_AGE_MS = 30 * 60 * 1000;          // answers held longer than this are
 
 // deps: { post(path, body) -> Promise, recordId() -> id|null,
 //         said(msg) -> the line's JSON text when it is the engine's own line, else null }
+function paneUrl(wc) {
+  try {
+    if (!wc || typeof wc.getURL !== "function") return "";
+    if (typeof wc.isDestroyed === "function" && wc.isDestroyed()) return "";
+    return String(wc.getURL() || "");
+  } catch (e) { return ""; }
+}
+
 function create(deps) {
   const held = new Map();                    // webContents id -> { at, url, step, items }
   const watched = new WeakSet();
@@ -41,6 +49,9 @@ function create(deps) {
     let d = null;
     try { d = JSON.parse(body); } catch (e) { return true; }
     if (!d || !Array.isArray(d.items)) return true;
+    // the site the answers were given on is the pane's own address, never one the line names
+    const at = paneUrl(wc);
+    if (at) d.url = at;
     const id = wc && wc.id;
     if (d.commit) {
       // what was said before (pending, or before the app's own fill held the page) goes with it

@@ -7749,9 +7749,14 @@ def _learn_from_corrections(body: dict) -> dict:
             if v:
                 learned[k] = v
         _pbrain_do(_F.write_contact, learned, source="extension", source_ref="extension")
-    pref_patch = {k: v for k, v in screening.items()
-                  if k in ("work_auth_us", "work_authorized", "needs_sponsorship",
-                           "willing_to_relocate", "over_18")}
+    # only the answers these questions take: Yes or No, and Future for sponsorship
+    pref_patch = {}
+    for k, v in (screening.items() if isinstance(screening, dict) else ()):
+        if k not in ("work_auth_us", "work_authorized", "needs_sponsorship", "willing_to_relocate", "over_18"):
+            continue
+        a = str(v or "").strip().lower()
+        if a in ("yes", "no") or (a == "future" and k == "needs_sponsorship"):
+            pref_patch[k] = a.capitalize()
     if "eeo_decline" in body:
         pref_patch["eeo_decline"] = bool(body.get("eeo_decline"))
     prefs = _merge_prefs(pref_patch, source="extension") if pref_patch else _load_prefs()
@@ -9074,11 +9079,14 @@ def answers_learn():
     st = _brain()
     if st is not None and got:
         try:
-            st.log("answers_learned", n=len(got), corrections=sum(1 for g in got if g["correction"]))
+            st.log("answers_learned", n=sum(1 for g in got if not g.get("held")),
+                   held=sum(1 for g in got if g.get("held")), corrections=sum(1 for g in got if g["correction"]))
         except Exception:      # noqa: BLE001 - the count is a convenience
             pass
-    return jsonify({"ok": True, "learned": len(got), "sensitive": sum(1 for g in got if g["sensitive"]),
-                    "corrections": sum(1 for g in got if g["correction"])})
+    saved = [g for g in got if not g.get("held")]
+    return jsonify({"ok": True, "learned": len(saved), "held": len(got) - len(saved),
+                    "sensitive": sum(1 for g in saved if g["sensitive"]),
+                    "corrections": sum(1 for g in saved if g["correction"])})
 
 
 @app.post("/api/answers/delete")
@@ -11068,6 +11076,29 @@ def memory_noted():
             if fld:
                 _merge_prefs({fld: value})
         _P.confirm_fact(st, fid)
+    return _nostore(jsonify(_memory_page_payload()))
+
+
+@app.post("/api/memory/learned")
+@_guard
+def memory_learned():
+    """Settle one answer a form gave that waited for the person {id, save}: Save makes it their
+    own answer (learned on that site); otherwise it is let go. Returns the page."""
+    from applicant import learned as _L
+    b = request.json or {}
+    st = _brain()
+    if st is None:
+        return jsonify({"error": "Your memory is off on this computer."}), 409
+    lib = _answer_lib() if b.get("save") else None
+    try:
+        if hasattr(lib, "via"):
+            lib.via = _L.VIA
+        hit = _L.settle(st, lib, str(b.get("id") or ""), bool(b.get("save")))
+    finally:
+        if lib is not None:
+            lib.close()
+    if hit is None:
+        return jsonify({"error": "That one is settled already."}), 404
     return _nostore(jsonify(_memory_page_payload()))
 
 

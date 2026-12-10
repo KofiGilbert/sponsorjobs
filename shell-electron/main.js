@@ -1178,7 +1178,11 @@ function disarmSuccessWatch(reason) {
 
 // Learn from corrections: the engine remembers what it filled; whatever the person changed
 // since is offered back to the profile (only on their click in the app).
-ipcMain.handle("assist:learn", async () => {
+// "Save what I changed" (learn_review.js): first what the person changed is read and shown to them
+// (assist:learn-preview), then exactly what they saw is saved when they say yes (assist:learn with
+// the preview's token). Nothing is read from the page a second time.
+const learnReview = require("./learn_review").create();
+ipcMain.handle("assist:learn-preview", async () => {
   if (!pane) return { ok: false, reason: "no-page" };
   const wc = pane.webContents;
   let corrections = {};
@@ -1186,20 +1190,21 @@ ipcMain.handle("assist:learn", async () => {
     corrections = await wc.executeJavaScript(
       "window.TailorAutofill ? window.TailorAutofill.takeCorrections() : {}", true);
   } catch (e) { return { ok: false, reason: "inject-failed" }; }
-  if (!corrections || !Object.keys(corrections).length) return { ok: true, learned: [] };
-  // (the engine keeps only what the person changed with their own keys or presses) a
-  // work-authorization answer is kept only as one of the answers the profile takes
-  const fields = {}, screening = {};
-  for (const [k, v] of Object.entries(corrections)) {
-    if (k === "work_auth_us" || k === "work_authorized" || k === "needs_sponsorship") {
-      const a = String(v || "").trim().toLowerCase();
-      const ok = a === "yes" || a === "no" || (a === "future" && k === "needs_sponsorship");
-      if (ok) screening[k] = a[0].toUpperCase() + a.slice(1);
-    } else fields[k] = v;
-  }
-  const res = await postApp("/api/profile/autofill", { fields, screening });
+  const r = learnReview.preview(corrections && typeof corrections === "object" ? corrections : {},
+    wc.isDestroyed() ? "" : wc.getURL());
+  return { ok: true, token: r.token, changes: r.changes };
+});
+
+ipcMain.handle("assist:learn", async (_e, arg) => {
+  const token = arg && typeof arg.token === "string" ? arg.token : "";
+  if (!token) return { ok: false, reason: "preview-first" };
+  const got = learnReview.take(token);
+  if (!got) return { ok: false, reason: "expired" };
+  const res = await postApp("/api/profile/autofill", { fields: got.fields, screening: got.screening });
   return res || { ok: false, reason: "app-unreachable" };
 });
+
+ipcMain.handle("assist:learn-cancel", async () => { learnReview.drop(); return { ok: true }; });
 
 function waitPaneLoad(timeoutMs = 25000) {
   const wc = pane.webContents;
