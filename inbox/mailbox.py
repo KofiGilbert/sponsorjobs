@@ -28,6 +28,7 @@ import html
 import imaplib
 import re
 import socket
+import ssl
 import time
 from typing import Protocol
 
@@ -79,8 +80,10 @@ class ImapMailbox:
         self.timeout = timeout
 
     def _connect(self):
-        # imaplib.IMAP4_SSL is looked up at call time so tests can stub it.
-        conn = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout)
+        # imaplib.IMAP4_SSL is looked up at call time so tests can stub it. Its own default
+        # context checks neither the certificate nor the host name, so pass a verifying one.
+        conn = imaplib.IMAP4_SSL(self.host, self.port, timeout=self.timeout,
+                                 ssl_context=ssl.create_default_context())
         conn.login(self.email, self._password)
         return conn
 
