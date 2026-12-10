@@ -238,16 +238,16 @@ function askRoute(answers) {
     });
     s.P.left = () => (s.P.at === "wd1" ? [TEXT_Q].concat(s.P.vals[9] ? [] : ["Postal code"]).filter((q) => q !== TEXT_Q || !s.P.vals[22]) : []);
     const r = await s.agent.run(12, { url: "https://acme.wd5.myworkdayjobs.com/apply/wd1", company: "Acme" });
-    assert(r.ok && r.ready, "ready after the one page ask " + JSON.stringify(r) + "\n" + s.P.log.join("\n"));
-    const asks = realAsks(s.posts);
-    assert(asks.length === 1 && asks[0].batch && asks[0].questions.length === 1 && asks[0].questions[0].question === TEXT_Q, "one batch on that page " + JSON.stringify(asks));
+    // (2026-12-10) Next is pressed once per page; the site's error ends the run with its own words
+    // and the page goes back to the person (no ask-and-press-again loop)
+    assert(!r.ok && r.reason === "site-error", "the site's error stops the run " + JSON.stringify(r) + "\n" + s.P.log.join("\n"));
     const L = s.P.log;
+    assert(L.filter((l) => /^act click 8/.test(l)).length === 1, "Next pressed once\n" + L.join("\n"));
     const typedZip = L.findIndex((l) => /^act type 9 60601/.test(l));
-    const firstNext = L.findIndex((l) => /^act click 8/.test(l));
-    const askAt = L.findIndex((l) => /^ask batch=true/.test(l));
-    assert(typedZip >= 0 && typedZip < firstNext && firstNext < askAt, "everything else filled, Next tried, THEN asked\n" + L.join("\n"));
-    assert(!stepBodies(s.posts).some((b) => (b.observations || []).some((o) => /^Page check before Next/.test(o))), "the left question never held the Next");
-    assert(!s.progress.some((x) => x.state === "ask"), "no question list on the bar");
+    assert(typedZip >= 0 && typedZip < L.findIndex((l) => /^act click 8/.test(l)), "everything else filled before the press\n" + L.join("\n"));
+    assert(r.replies && r.replies[0] && r.replies[0].saw === "error" && /Describe a project/.test(r.replies[0].text), "the site's reply is logged " + JSON.stringify(r.replies));
+    assert((r.did || []).includes("Pressed Next once") && (r.did || []).includes("Stopped so you can fix it"), "What I did " + JSON.stringify(r.did));
+    assert(!realAsks(s.posts).length, "no ask after the error");
   }
 
   // ---- 3. a saved answer that arrives meanwhile is used: no ask at all -------------------------

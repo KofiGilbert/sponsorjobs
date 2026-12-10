@@ -67,7 +67,8 @@ def summarize(events: list[dict], since: float = 0) -> dict:
                 loose += 1
             continue
         r = runs.setdefault(rid, {"run_id": rid, "at": e.get("at") or 0, "ats": "", "host": "", "outcome": "", "pages": 0,
-                                  "filled": 0, "left": [], "steps": 0, "cost": 0.0, "finish": [], "stops": Counter(), "parts": 0})
+                                  "filled": 0, "left": [], "steps": 0, "cost": 0.0, "finish": [], "stops": Counter(), "parts": 0,
+                                  "did": [], "replies": []})
         if e.get("at"):
             r["at"] = min(r["at"] or e["at"], e["at"])
         r["ats"] = r["ats"] or str(e.get("ats") or "")
@@ -81,6 +82,9 @@ def summarize(events: list[dict], since: float = 0) -> dict:
             r["filled"] += int(e.get("filled") or 0)
             r["steps"] += int(e.get("steps") or 0)
             r["cost"] += float(e.get("cost") or 0)
+            d = e.get("detail") or {}
+            r["did"] += [x for x in (d.get("did") or []) if isinstance(x, str)]
+            r["replies"] += [x for x in (d.get("replies") or []) if isinstance(x, dict)]
         elif kind == "finish_decision":
             d = e.get("detail") or {}
             word = str(e.get("outcome") or "")
@@ -108,8 +112,19 @@ def _line(r: dict) -> str:
             f"finish {','.join(r['finish']) or '-'}  stops {stops}  left {len(r['left'])}{': ' + left if left else ''}")
 
 
-def render(s: dict) -> str:
-    out = [_line(r) for r in s["runs"]]
+def _reply(y: dict) -> str:
+    said = {"code": "a code box", "error": "an error", "changed": "the next page", "nothing": "nothing"}.get(str(y.get("saw")), "?")
+    return f"{y.get('button') or 'button'} -> {said}" + (f" \u201c{y.get('text')}\u201d" if y.get("text") else "")
+
+
+def render(s: dict, did: bool = False) -> str:
+    out = []
+    for r in s["runs"]:
+        out.append(_line(r))
+        if r.get("replies"):
+            out.append("    site replies: " + "; ".join(_reply(y) for y in r["replies"]))
+        if did and r.get("did"):
+            out += ["    - " + x for x in r["did"]]
     t = s["totals"]
     out.append("")
     out.append(f"Runs: {t['runs']} ({t['ended']} with an end), cost ${t['cost']:.2f}")
@@ -128,6 +143,7 @@ def main(argv=None) -> int:
     ap.add_argument("path", nargs="?", help="stoplog.jsonl (default: the app's data folder)")
     ap.add_argument("--days", type=float, default=0, help="only the last N days")
     ap.add_argument("--json", action="store_true", help="print the summary as JSON")
+    ap.add_argument("--did", action="store_true", help="list each run's \"What I did\" lines under it")
     a = ap.parse_args(argv)
     path = Path(a.path) if a.path else default_log()
     if not path.exists():
@@ -137,7 +153,7 @@ def main(argv=None) -> int:
     if a.json:
         print(json.dumps({**s, "runs": [{**r, "stops": dict(r["stops"])} for r in s["runs"]]}, indent=1))
     else:
-        print(render(s))
+        print(render(s, did=a.did))
     return 0
 
 

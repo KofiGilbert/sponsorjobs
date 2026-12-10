@@ -158,15 +158,17 @@ const FINISH = { url: URL1, company: "Acme", lane: "assisted", autonomous: true,
     const { agent, posts, progress } = setup("Apply\n[7]<input label=\"Code\" value=\"\" required>",
       () => ok([], { done: { outcome: "blocked", reason: "phone-code" } }));
     const r = await agent.run(13, FINISH);
-    assert(r.reason === "needs-you", "handed back: " + JSON.stringify(r));
+    // (2026-12-10) a box for a code is caught before the brain: the bar names the site and the next step
+    assert(r.reason === "code" && r.handed, "handed back: " + JSON.stringify(r));
     assert(!posts.some(([p]) => p === "/api/autoapply/agent/park"), "no park");
     const last = progress.filter((x) => x.record_id === 13).pop();
-    assert(/Press Autofill again/.test(last.message), "says how to carry on: " + last.message);
+    assert(/emailed you a code\. Enter it here; it expires soon\./.test(last.message), "says what happened and what to do: " + last.message);
   }
 
   // ---- 4. one cost figure, and the cap ------------------------------------------------------
   {
-    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[8]<input label=\"Salary\" value=\"\" required>\n[9]<button>Next</button>";
+    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[8]<input label=\"Salary\" value=\"\" required>\n[9]<button>Add another</button>";
+    // (2026-12-10) Next is pressed once per page now; the cap is reached on a button that may repeat
     let fills = 0;
     const { agent, progress } = setup(form, () => ok([{ op: "click", index: 9 }], { cost: 0.06 }), {
       runAutoApplyOnPane: async () => { fills++; return { ok: true, filled: 0, left: ["Why us?", "Salary"], cost: 0.004 }; },

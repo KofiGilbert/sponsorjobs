@@ -62,6 +62,9 @@ AGENT = DECISIONS + ("",)
 PAGE_KINDS = ("job_page", "form", "review", "sign_in", "other")
 MAX_QUESTION, MAX_OPTION, MAX_OPTIONS, MAX_REASON = 200, 60, 8, 160
 MAX_LEFT, MAX_LABEL = 20, 120
+# (2026-12-10) a run's "What I did" lines and what the site showed after each forward press
+MAX_DID, MAX_DID_LINE, MAX_REPLIES = 30, 160, 12
+SITE_REPLIES = ("code", "error", "changed", "nothing")
 KEEP_LINES = 2000
 BATCH = 50
 
@@ -152,7 +155,8 @@ def build(raw: dict, values=None, version: str = "") -> dict | None:
         agent = str(d.get("agent") or "")
         ev.update({"outcome": out if out in OUTCOMES else "other", "pages": _int(r.get("pages"), 99),
                    "filled": _int(r.get("filled"), 999), "left": [x for x in left if x][:MAX_LEFT],
-                   "detail": {"part": max(1, _int(d.get("part"), 99)), "agent": agent if agent in AGENT else ""}})
+                   "detail": {"part": max(1, _int(d.get("part"), 99)), "agent": agent if agent in AGENT else "",
+                              "did": _did(d.get("did"), values), "replies": _replies(d.get("replies"), values)}})
     elif kind == "finish_decision":
         dec = str(r.get("outcome") or "")
         d = r.get("detail") if isinstance(r.get("detail"), dict) else {}
@@ -163,6 +167,31 @@ def build(raw: dict, values=None, version: str = "") -> dict | None:
                               "invalid": _int(d.get("invalid"), 999), "next": bool(d.get("next")),
                               "modal": bool(d.get("modal"))}})
     return ev
+
+
+def _did(lines, values=None) -> list:
+    """A run's "What I did" lines: scrubbed like a question (never a value), at most MAX_DID."""
+    out = []
+    for x in lines if isinstance(lines, list) else []:
+        t = scrub(x, values, MAX_DID_LINE) if isinstance(x, str) else ""
+        if t and t not in out:
+            out.append(t)
+        if len(out) >= MAX_DID:
+            break
+    return out
+
+
+def _replies(items, values=None) -> list:
+    """What the site showed after each forward press: {button, saw, text, page}, scrubbed."""
+    out = []
+    for y in items if isinstance(items, list) else []:
+        if not isinstance(y, dict) or str(y.get("saw") or "") not in SITE_REPLIES:
+            continue
+        out.append({"button": scrub(y.get("button"), values, 40), "saw": str(y.get("saw")),
+                    "text": scrub(y.get("text"), values, MAX_DID_LINE), "page": _int(y.get("page"), 99)})
+        if len(out) >= MAX_REPLIES:
+            break
+    return out
 
 
 def _int(v, top: int) -> int:

@@ -61,6 +61,29 @@ export interface StopEvent {
   run_id: string; outcome: string; pages: number; filled: number; left: string[]; detail: Record<string, unknown>;
 }
 
+// (2026-12-10) a run's "What I did" lines and what the site showed after each forward press, cleaned
+export const MAX_DID = 30;
+export const MAX_REPLIES = 12;
+const SITE_REPLIES = ["code", "error", "changed", "nothing"] as const;
+function didOf(v: unknown): string[] {
+  const out: string[] = [];
+  for (const x of Array.isArray(v) ? v : []) {
+    const t = typeof x === "string" ? clean(x, 160) : "";
+    if (t && !out.includes(t)) out.push(t);
+    if (out.length >= MAX_DID) break;
+  }
+  return out;
+}
+function repliesOf(v: unknown): { button: string; saw: string; text: string; page: number }[] {
+  const out: { button: string; saw: string; text: string; page: number }[] = [];
+  for (const y of Array.isArray(v) ? v : []) {
+    const o = (y && typeof y === "object" ? y : {}) as Record<string, unknown>;
+    if (!(SITE_REPLIES as readonly string[]).includes(String(o.saw ?? ""))) continue;
+    out.push({ button: clean(o.button, 40), saw: String(o.saw), text: clean(o.text, 160), page: int(o.page, 99) });
+    if (out.length >= MAX_REPLIES) break;
+  }
+  return out;
+}
 const int = (v: unknown, top: number) => Math.max(0, Math.min(top, Math.trunc(Number(v) || 0)));
 const pick = (v: unknown, list: readonly string[], dflt: string) => (list.includes(String(v ?? "")) ? String(v ?? "") : dflt);
 
@@ -79,7 +102,8 @@ export function sanitize(raw: unknown): StopEvent | null {
   if (type === "run_finished") {
     run = { outcome: pick(r.outcome, OUTCOMES, "other"), pages: int(r.pages, 99), filled: int(r.filled, 999),
             left: (Array.isArray(r.left) ? r.left : []).filter((x) => typeof x === "string").map((x) => clean(x, MAX_LABEL)).filter(Boolean).slice(0, MAX_LEFT),
-            detail: { part: Math.max(1, int(d.part, 99)), agent: pick(d.agent, [...DECISIONS, ""], "") } };
+            detail: { part: Math.max(1, int(d.part, 99)), agent: pick(d.agent, [...DECISIONS, ""], ""),
+                      did: didOf(d.did), replies: repliesOf(d.replies) } };
   } else if (type === "finish_decision") {
     run.outcome = pick(r.outcome, DECISIONS, "skipped");
     run.detail = { why: pick(d.why, FINISH_WHYS, ""), refused: pick(d.refused, REFUSALS, ""), left: int(d.left, 999),

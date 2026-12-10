@@ -1775,10 +1775,43 @@ function createAgent(deps) {
     if (n) dlog("residence", "set " + n + " country of residence list(s) from the profile");
     return n;
   }
+  // (2026-12-10) The page after a forward press, looked at for up to about 4 s: its address, its form
+  // (formKey), the errors it shows, and whether a box for a code came up. Stops looking as soon as
+  // the page moved, an error showed or a code box came.
+  async function afterForward(wc, fr, before) {
+    let last = { url: wc.getURL() || "", key: before.key, errors: [], code: false };
+    for (let t = 0; t < 10; t++) {
+      await delay(t ? 400 : 600);
+      if (wc.isDestroyed()) return last;
+      const u = wc.getURL() || "";
+      let v2 = null;
+      try { v2 = await view(wc, fr); } catch (e) { if (e && e.stopped) throw e; v2 = null; }
+      if (!v2 || !v2.text) { last = { url: u, key: before.key + "|gone", errors: [], code: false }; continue; }
+      let errs = pageErrors(v2.text);
+      try { const e2 = await wc.executeJavaScript("window.TailorAgent.readErrors ? window.TailorAgent.readErrors() : []", true); if (Array.isArray(e2)) errs = errs.concat(e2.map(String)); }
+      catch (e) { if (e && e.stopped) throw e; }
+      errs = [...new Set(errs.map(cleanErr).filter(Boolean))];
+      last = { url: u, key: formKey(u, v2.text), errors: errs, code: !!codeScreen(v2.text) };
+      before.afterText = v2.text;
+      const r = forwardReply(before, last);
+      if (r.saw !== "nothing") return last;
+    }
+    return last;
+  }
   async function handleTerms(wc, run, loose) {
     let items = [];
     try { items = (await wc.executeJavaScript(`window.TailorAgent.termsItems(${loose ? "true" : "false"})`, true)) || []; } catch (e) { items = []; }
     let accepted = 0;
+    // (2026-12-10, Walmart's email page) the saved "always accept" counts on application form pages
+    // only: never on an email-first, sign-in or create-account page, whose box is the person's
+    if (items.length) {
+      let kind = "";
+      try { kind = personKind(await wc.executeJavaScript(PERSON_PAGE_JS, true)); } catch (e) { kind = ""; }
+      if (kind) {
+        dlog("terms", "not accepted: " + kind + " page, the box is the person's");
+        return { accepted: 0, personPage: kind };
+      }
+    }
     for (const it of items) {
       if (run.st.stop) return { stop: { reason: "stopped", message: "Stopped." } };
       const url = wc.getURL() || "";
@@ -1924,6 +1957,9 @@ function createAgent(deps) {
         record_id: run.recordId, title, url, kind: it.kind, via, company: run.company }).catch(() => null);
       if (!run.accepted.includes(title)) run.accepted.push(title);
       accepted++;
+      if (typeof run.onAccept === "function") {
+        run.onAccept("Ticked " + possessive(run.company, title) + " box (" + (via === "once" ? "you said yes to this one" : "your saved answer: always accept") + ")");
+      }
       say(run.recordId, "terms", "Accepted", "the " + title, { state: "done",
         detail: via === "always" ? "you said yes to this in setup" : via === "all" ? "you said yes for every application" : "you said yes to this one" });
       dlog("terms", "accepted (" + it.kind + ", " + via + ")");
@@ -2467,7 +2503,27 @@ function createAgent(deps) {
     let wcNow = null;
     const runStart = Date.now();
     feed.plan = plan; feed.cost = spent;
+    // (2026-12-10) the person's steps in the loop: what the run did in plain words, what the site
+    // showed after each forward press, and the pages a forward button was already pressed on
+    const did = [];
+    const replies = [];
+    const pressedOn = new Map();           // formKey -> { button, reply }
+    const did1 = (line) => { didPush(did, line); };
+    terms.onAccept = did1;
+    let acceptHeld = 0;                    // the brain's own presses on Accept / I agree, held
+    const siteOf = (u) => siteLabel(opts.company, u || where());
+    // A stop that is the person's: what happened and what to do next, on the bar, and the run ends.
+    // After Autofill it is the hand-back (the pointer stays on the page); elsewhere a plain stop.
+    const personStop = async (reason, line, extra) => {
+      did1(STOP_WORDS[reason] || "Stopped");
+      if (opts.finish) {
+        const r = await handBack(line);
+        return Object.assign(r, { reason, person: true }, extra || {});
+      }
+      return stopped(reason, line, Object.assign({ url: where() }, extra || {}));
+    };
     const finish = (res, keepPointer) => {
+      if (res && typeof res === "object") { res.did = did.slice(); res.replies = replies.slice(); }
       if (fr) { fr.close(); fr = null; }
       disarmSigning(); current = null;
       // the drawn pointer goes with the run (``keepPointer``: it stays on the form the person fills)
@@ -2484,7 +2540,7 @@ function createAgent(deps) {
       catch (e) { /* the hand-back goes on */ }
       feed.close();
       feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
-      progress(recordId, "handover", why || "This one is yours.", { reason: "needs-you", steps: history.length, finish: true });
+      progress(recordId, "handover", why || "I stopped on this page. Check it, then carry on with the site's own button.", { reason: "needs-you", steps: history.length, finish: true });
       return finish({ ok: false, reason: "needs-you", handed: true, steps: history.length }, true);
     };
     const stopped = (reason, message, extra) => {
@@ -3434,6 +3490,16 @@ function createAgent(deps) {
           }
           dlog("step " + step + " fill:", rep);
           dlog("step " + step + " fill cost: " + fillLogLine(rep));
+          // (2026-12-10, Walmart's email page) the fill's own hand-backs hold inside the loop too:
+          // the email-first page, LinkedIn and a fill-by-hand site end the run before any model step
+          if (rep && rep.reason === "email-step") {
+            did1("Found " + siteOf(url) + "'s email page. That page is yours, so I stopped there");
+            dlog("step " + step + " the email-first page is the person's: the run ends here, nothing typed or pressed");
+            feed.close();
+            return finish({ ok: false, reason: "email-step", email_step: rep.email_step || null, handed: true, steps: history.length, url }, true);
+          }
+          if (rep && rep.reason === "linkedin") return personStop("linkedin", "This application went to LinkedIn, which I never use. Apply there yourself, or use the company's own site.");
+          if (rep && rep.reason === "fill-by-hand") return personStop("fill-by-hand", siteOf(url) + " does not allow automated filling. Fill this page yourself.");
           // the Autofill plan's model call (none when the page did not change), in the run's cost
           if (rep && Number(rep.cost) > 0) { spent += Number(rep.cost); feed.cost = spent; }
           // (2026-11-18) Out of time is not a hang. Only a fill whose page stopped answering (no
@@ -3752,6 +3818,18 @@ function createAgent(deps) {
             dlog("step " + step + " a read-only review page (" + (rv.name || rv.button || "") + "): ready, read in " + (Date.now() - t0) + "ms");
             feed.push("check", "Checked", "the review page: nothing left to fill", { state: "done" });
             return handOver(recordId, wc, url, opts, step, terms.accepted, v.text, terms.criticIssues || [], terms);
+          }
+        }
+        // (2026-12-10) a box for a code the site emailed, or the page saying it sent one: the code is
+        // the person's after Autofill, and wherever the app cannot read the mail itself. The bar names
+        // the site and points at the box; nothing is typed into it.
+        if (!forced) {
+          const cs = codeScreen(v.text);
+          if (cs && (only || !canRead(hostOf(url)))) {
+            dlog("step " + step + " a code box (" + (cs.label || "the page says a code was sent") + "): the person's");
+            did1(siteOf(url) + " showed a box for a code");
+            if (cs.index && !v.frameOf.has(cs.index)) { try { await pointAt(wc, { op: "click", index: cs.index }, viewLine(v.text, cs.index)); } catch (e) { if (e && e.stopped) throw e; } }
+            return personStop("code", codeLine(siteOf(url), v.text));
           }
         }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
@@ -4549,10 +4627,76 @@ function createAgent(deps) {
             dlog("step " + step + " held (left for the person): " + h);
             continue;
           }
+          // (2026-12-10, Walmart: Continue pressed three times on one page) the person's presses, in
+          // code: a forward button once per page, Accept / I agree, a cloud drive, a social sign-in
+          let fwd = null;
+          if (a.op === "click" && a.index && !v.frameOf.has(a.index)) {
+            const ln = viewLine(v.text, a.index), nm = lineName(ln);
+            if (SOCIAL_NAME_RE.test(nm) && !socialRefused(nm, v.text)) {
+              hashes.pop();
+              dlog("step " + step + " held " + nm + ": a social sign-in is the person's");
+              return personStop("social", socialLine(siteOf(url), socialProvider(nm)));
+            }
+            if (CLOUD_IMPORT_RE.test(nm)) {
+              hashes.pop();
+              results.push("held: a cloud drive is the person's");
+              observations.push("Held: importing from a cloud drive is the person's. Upload the resume file itself, or leave the box for the person.");
+              dlog("step " + step + " held " + nm + ": a cloud drive");
+              continue;
+            }
+            if (/^\*?\[\d+\]<(button|a)\b/.test(ln.trim()) && ACCEPT_BTN_RE.test(nm)) {
+              hashes.pop();
+              acceptHeld++;
+              results.push("held: accepting is the person's");
+              observations.push("Held: " + nm + " accepts the site's terms, which only the person (or their saved answer, through the shell) may do. "
+                + "If it is a cookie banner, press its reject or necessary-only button instead; otherwise report done: blocked, needs-consent.");
+              dlog("step " + step + " held " + nm + ": an accept button (" + acceptHeld + ")");
+              if (acceptHeld >= 2) return personStop("needs-consent", acceptLine(siteOf(url)));
+              continue;
+            }
+            if (isForward(nm)) {
+              const key = formKey(url, v.text);
+              const was = pressedOn.get(key);
+              // Auto mode signs in and creates the site's account by design (one flag, off for
+              // Autofill runs): on its own sign-in and create-account pages the account steps keep
+              // their one bounded retry; the press and the site's reply are still recorded
+              const account = !autofillOnly(hostOf(url)) && !!accountKindOfView(v.text);
+              if (was && !account) {
+                hashes.pop();
+                dlog("step " + step + " held " + nm + ": " + was.button + " was already pressed once on this page (the site showed: " + was.reply.saw + ")");
+                return personStop("pressed-once", was.reply.saw === "error" ? forwardErrorLine(siteOf(url), was.button, was.reply.text)
+                                                                         : forwardStillLine(siteOf(url), was.button));
+              }
+              let errs0 = pageErrors(v.text);
+              try { const e0 = await wc.executeJavaScript("window.TailorAgent.readErrors ? window.TailorAgent.readErrors() : []", true); if (Array.isArray(e0)) errs0 = errs0.concat(e0.map(String)); }
+              catch (e) { if (e && e.stopped) throw e; }
+              fwd = { key, button: nm, account, before: { url, key, errors: errs0.map(cleanErr) } };
+            }
+          }
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           narrate();
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          if (fwd && r && r.ok && r.note !== "submit-guard") {
+            // what the site showed after the press: an error, a box for a code, the next page, or nothing
+            const reply = forwardReply(fwd.before, await afterForward(wc, fr, fwd.before));
+            fwd.afterText = fwd.before.afterText || "";
+            pressedOn.set(fwd.key, { button: fwd.button, reply });
+            if (replies.length < 12) replies.push({ button: fwd.button.slice(0, 40), saw: reply.saw, text: reply.text, page });
+            dlog("step " + step + " forward " + fwd.button + " -> the site showed: " + reply.saw + (reply.text ? " " + JSON.stringify(reply.text) : ""));
+            did1("Pressed " + fwd.button + " once");
+            did1(didForReply(siteOf(url), fwd.button, reply));
+            if (reply.saw === "error" && !fwd.account) {
+              // on a sign-in or create-account page the site's words say what to do (an account that
+              // already exists, a password rule): the line says to follow them, not to press again
+              const kind = accountKindOfView(fwd.afterText || v.text);
+              return personStop("site-error", kind ? accountErrorLine(siteOf(url), fwd.button, reply.text)
+                                                                            : forwardErrorLine(siteOf(url), fwd.button, reply.text));
+            }
+            if (reply.saw === "code" && (only || !canRead(hostOf(url)))) return personStop("code", codeLine(siteOf(url), fwd.afterText));
+          } else if (r && r.ok && !fwd) {
+            did1(didForAction(a, a.index && !v.frameOf.has(a.index) ? viewLine(v.text, a.index) : ""));
+          }
           // a radio the run itself chose: its own value (it may correct it once later)
           if (a.op === "click" && r && r.ok && a.index && !v.frameOf.has(a.index)) {
             const ln = viewLine(v.text, a.index);
@@ -6220,6 +6364,187 @@ function blockedMessage(reason, left) {
   }
 }
 
+// ------------------------------------------------------------- the person's steps, in the loop
+// The page is one whose agree box is the person's: "email-step", "create-account", "sign-in" or "".
+const PERSON_PAGE_JS = `(() => { const T = window.TailorAutofill;
+  try { const e = T && T.emailStep ? T.emailStep() : null; if (e && e.ref) return "email-step"; } catch (x) { /* not one */ }
+  const pw = [...document.querySelectorAll("input[type=password]")].filter((x) => x.getClientRects().length);
+  if (pw.length >= 2) return "create-account";
+  if (pw.length === 1) return /\b(create (an |your )?account|register|sign up)\b/i.test((document.body && document.body.innerText || "").slice(0, 4000)) ? "create-account" : "sign-in";
+  return ""; })()`;
+// The same sign-in / create-account test on the agent's own view of the page (its lines list
+// every password box): "create-account", "sign-in" or "".
+function accountKindOfView(viewText) {
+  const t = String(viewText || "");
+  const pw = t.split("\n").filter((ln) => /^\*?\[\d+\]<input\b[^>]*\btype="?password\b/i.test(ln.trim())).length;
+  if (pw >= 2) return "create-account";
+  if (pw === 1) return /\b(create (an |your )?account|register|sign up)\b/i.test(t.slice(0, 4000)) ? "create-account" : "sign-in";
+  return "";
+}
+// only the probe's own answers count; anything else (an error, a stub) is not a person's page
+function personKind(x) { return ["email-step", "create-account", "sign-in"].includes(x) ? x : ""; }
+// (2026-12-10, Walmart's email page) The rules that hand a page or a press to the person hold on
+// EVERY step of the agent loop, not only on the page Autofill was pressed on. Pure, tested in
+// tests/js/test_agent_person_steps.js.
+
+// A button that moves the application on. Pressed at most once per page (formKey); a plain "Save"
+// stays out (Workday saves an added entry with it, many times on one page).
+const FORWARD_RE = /^(next|continue|save (and|&) continue|save and proceed|proceed|review|next step|submit|submit application|send application|create account|register|sign up|send code|verify)$/i;
+// an error as the site words it, without its "Error:" lead or the page title a live region repeats
+function cleanErr(t) { return String(t || "").replace(/\s+/g, " ").trim().replace(/^error\b[:\s-]*/i, "").slice(0, 200); }
+function isForward(name) { return FORWARD_RE.test(String(name || "").replace(/\s+/g, " ").trim()); }
+
+// The page as a form, whatever it holds: its path and its fields' labels, never their values or
+// the errors under them. The same key before and after a press means the site kept the page.
+function formKey(url, viewText) {
+  const labels = [];
+  for (const ln of String(viewText || "").split("\n")) {
+    const m = /^\*?\[\d+\]<(input|textarea|select|combobox|checkbox|radio)\b[^>]*?\blabel="((?:[^"\\]|\\.)*)"/.exec(ln.trim());
+    if (m && !/\bsearch=true\b/.test(ln)) labels.push(m[1] + ":" + m[2].replace(/\s+/g, " ").trim().toLowerCase());
+  }
+  return pagePath(url) + "|" + labels.sort().join(";");
+}
+
+// A box for a code the site sent (or the page saying it sent one): { index, label } or null.
+// index 0: the page says a code was sent and no box is named for it.
+const CODE_LABEL_RE = /\b(verification|security|confirmation|access|one[- ]?time|sign[- ]?in|login|log[- ]?in|email|e-mail|authentication|6[- ]?digit|six[- ]?digit)\s+(code|passcode|pin)\b|\b(otp|passcode)\b|^(the )?code$|^enter (the |your )?code\b/i;
+const NOT_CODE_RE = /\b(zip|postal|post|area|country|phone|dial|calling|promo|discount|referral|coupon|source|job|requisition|reference|tax|sort|swift|course|class|dress|naics|soc|onet|employee|badge)\b/i;
+const CODE_SENT_RE = /\b(we('ve| have)?|has been|have been|was|just)\s+(just\s+)?(sent|emailed|e-mailed|texted)\b[^.\n]{0,80}?\b(code|passcode|otp|pin)\b|\b(code|passcode|otp)\b[^.\n]{0,40}?\b(sent|emailed)\s+to\b|\benter the (\d[- ]?digit |six[- ]digit |verification |security |one[- ]time )?(code|passcode)\b|\bcheck your (email|inbox)\b[^.\n]{0,40}\b(code|passcode)\b/i;
+function codeScreen(viewText) {
+  const t = String(viewText || "");
+  const sent = CODE_SENT_RE.test(t);
+  for (const ln of t.split("\n")) {
+    const s = ln.trim();
+    const m = /^\*?\[(\d+)\]<(input|textarea)\b[^>]*?\blabel="((?:[^"\\]|\\.)*)"/.exec(s);
+    if (!m || /\btype="?(password|hidden|checkbox|radio|file)\b/i.test(s) || /\bsearch=true\b/.test(s)) continue;
+    const label = m[3].replace(/\s+/g, " ").trim();
+    if (NOT_CODE_RE.test(label)) continue;
+    if (CODE_LABEL_RE.test(label) || /one-time-code/i.test(s) || (/\b(code|pin)\b/i.test(label) && sent)) return { index: Number(m[1]), label };
+  }
+  return sent ? { index: 0, label: "" } : null;
+}
+
+// The site's name for the bar (siteLabel): the company the run knows, else the host's own name ("careers.
+// walmart.com" -> "Walmart"; "acme.wd1.myworkdayjobs.com" -> "Acme"), else "The site".
+const HOSTED_ATS = ["myworkdayjobs.com", "myworkdaysite.com", "greenhouse.io", "lever.co", "ashbyhq.com", "workable.com",
+  "smartrecruiters.com", "icims.com", "taleo.net", "successfactors.com", "successfactors.eu", "jobvite.com", "recruitee.com",
+  "avature.net", "oraclecloud.com", "bamboohr.com", "breezy.hr", "applytojob.com", "paylocity.com", "ultipro.com",
+  "dayforcehcm.com", "eightfold.ai", "phenompeople.com", "jazzhr.com"];
+function siteLabel(company, url) {
+  const c = siteName(String(company || "").replace(/\s+/g, " ").trim());
+  if (c) return c.slice(0, 60);
+  let h = "";
+  try { h = new URL(String(url || "")).hostname.toLowerCase().replace(/^www\./, ""); } catch (e) { h = ""; }
+  if (!h) return "The site";
+  const ats = HOSTED_ATS.find((x) => h === x || h.endsWith("." + x));
+  const label = ats ? (h === ats ? "" : h.slice(0, -(ats.length + 1)).split(".")[0]) : regDomain(h).split(".")[0];
+  if (!label || /^(www|jobs|careers|career|apply|boards|job-boards|recruiting|hr|wd\d+)$/i.test(label)) return "The site";
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+// What the site showed after a forward press, from a look before and a look after:
+// { saw: "code" | "error" | "changed" | "nothing", text }
+function forwardReply(before, after) {
+  const b = before || {}, a = after || {};
+  if (a.code) return { saw: "code", text: "" };
+  const moved = !!((a.url && b.url && pagePath(a.url) !== pagePath(b.url)) || (a.key && b.key && a.key !== b.key));
+  const errs = Array.isArray(a.errors) ? a.errors.map(String).filter(Boolean) : [];
+  // only an error the press brought counts as the site's reply; one already showing before the
+  // press is old news (the page staying put is then "nothing", and a second press is held)
+  const fresh = errs.filter((e) => !(b.errors || []).includes(e));
+  if (!moved && fresh.length) return { saw: "error", text: fresh[0].replace(/\s+/g, " ").trim().slice(0, 160) };
+  return moved ? { saw: "changed", text: "" } : { saw: "nothing", text: "" };
+}
+
+// The bar's lines for these stops: what happened, then what to do next. Never "this one's yours".
+// a code the page says went to the phone ("we texted", "SMS"): the line says so, never "emailed"
+const PHONE_CODE_RE = /\b(texted|text message|sms|to your (phone|mobile)|(phone|mobile)( number)? ending)\b/i;
+const EMAIL_CODE_RE = /\b(emailed|e-mailed|to your e-?mail|check your (e-?mail|inbox))\b/i;
+function codeLine(site, text) {
+  const t = String(text || "");
+  if (PHONE_CODE_RE.test(t) && !EMAIL_CODE_RE.test(t)) return (site || "The site") + " sent a code to your phone. Enter it here; it expires soon.";
+  return (site || "The site") + " emailed you a code. Enter it here; it expires soon.";
+}
+function forwardErrorLine(site, button, error) {
+  const b = button || "Continue";
+  return "I pressed " + b + " once and " + (site || "the site") + " showed an error: “" + String(error || "").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "")
+    + ".” Check the page, fix what it names, then press " + b + " yourself.";
+}
+function accountErrorLine(site, button, error) {
+  return "I pressed " + (button || "Continue") + " once and " + (site || "the site") + " showed: “" + String(error || "").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "")
+    + ".” Do what it says here, then press Autofill.";
+}
+function forwardStillLine(site, button) {
+  const b = button || "Continue";
+  return "I pressed " + b + " once and " + (site || "the site") + " stayed on this page. Check it, then press " + b + " yourself.";
+}
+function emailPageLine(site) {
+  return (site || "This site") + " asks for your email first. Type it in, then press its button. I'll fill the form after.";
+}
+function socialLine(site, provider) {
+  return (site || "This site") + " wants you to sign in with " + (provider || "another account") + ". Sign in yourself here, then press Autofill.";
+}
+function acceptLine(site) {
+  return (site || "This site") + " asks you to accept its terms. Read them and accept yourself, then press Autofill.";
+}
+const ACCEPT_BTN_RE = /^(i )?(agree|accept|acknowledge|consent)( (and|&) (continue|proceed|apply))?$|^(accept|agree to) (the )?(terms|all|policy|privacy policy)$|^i (have read and )?(agree|accept|acknowledge)\b/i;
+const CLOUD_IMPORT_RE = /\b(dropbox|google drive|onedrive|one drive|icloud|box\.com)\b|^(import|upload) from (drive|box|cloud)\b/i;
+const SOCIAL_NAME_RE = /\b(sign|log) ?(in|on|up) with (google|apple|microsoft|facebook|linkedin|indeed|github)\b|^continue with (google|apple|microsoft|facebook|linkedin|indeed|github)$|^(google|apple|microsoft|facebook)$/i;
+function socialProvider(name) {
+  const m = /(google|apple|microsoft|facebook|linkedin|indeed|github)/i.exec(String(name || ""));
+  return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : "";
+}
+
+// The last line of the "What I did" list for a stop that is the person's: short, the bar says the rest
+const STOP_WORDS = { "site-error": "Stopped so you can fix it", code: "Stopped: the code is yours to enter",
+  "pressed-once": "Stopped: pressing it again is yours", social: "Stopped: signing in is yours",
+  "needs-consent": "Stopped: accepting the terms is yours", linkedin: "Stopped: LinkedIn is yours to use",
+  "fill-by-hand": "Stopped: this site is filled by hand" };
+// The "What I did" list: plain words, no value ever typed (the email is "your email", never the
+// address). Consecutive repeats fold into one line with a count.
+const DID_MAX = 30;
+function didPush(list, line) {
+  const t = String(line || "").replace(/\s+/g, " ").trim().slice(0, 160);
+  if (!t || !Array.isArray(list)) return list;
+  const last = list[list.length - 1];
+  const base = (s) => String(s || "").replace(/ \(\d+ times\)$/, "");
+  if (last && base(last) === t) {
+    const n = (Number((/ \((\d+) times\)$/.exec(last) || [])[1]) || 1) + 1;
+    list[list.length - 1] = t + " (" + n + " times)";
+  } else if (list.length < DID_MAX) list.push(t);
+  return list;
+}
+const PLACEHOLDER_WORDS = { email: "your email", phone: "your phone number", first_name: "your first name", last_name: "your last name",
+  full_name: "your name", address: "your address", city: "your city", state: "your state", postal_code: "your postal code",
+  country: "your country", linkedin: "your LinkedIn link", github: "your GitHub link", current_company: "your current company",
+  current_title: "your current title", school: "your school", portal_email: "your account email", portal_password: "your account password" };
+function didForAction(a, line) {
+  const op = a && a.op;
+  const label = (/\blabel="((?:[^"\\]|\\.)*)"/.exec(String(line || "")) || [])[1] || "";
+  const what = label ? "“" + label.replace(/\s+/g, " ").trim().slice(0, 60) + "”" : "a box";
+  if (op === "type") {
+    const ph = String((a && a.placeholder) || "");
+    if (PLACEHOLDER_WORDS[ph]) return "Typed " + PLACEHOLDER_WORDS[ph];
+    return "Typed an answer into " + what;
+  }
+  if (op === "select") return "Picked an answer for " + what;
+  if (op === "upload") return "Uploaded your resume";
+  if (op === "click") {
+    const nm = lineName(line);
+    if (/^\*?\[\d+\]<(checkbox|radio)\b/.test(String(line || "").trim())) return "Ticked " + what;
+    return nm ? "Pressed " + nm : "";
+  }
+  return "";
+}
+function didForReply(site, button, rep) {
+  const s = site || "The site";
+  if (!rep) return "";
+  if (rep.saw === "code") return s + " showed a box for a code";
+  if (rep.saw === "error") return s + " showed an error: “" + rep.text + "”";
+  if (rep.saw === "changed") return "The next page opened";
+  return "The page did not move";
+}
+
 module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
@@ -6228,4 +6553,6 @@ module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, savedSigninLine, SIGNED_IN, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,
-                   FIELD_TRIES, listQuestion, fieldQuestion, pagePath };
+                   FIELD_TRIES, listQuestion, fieldQuestion, pagePath,
+                   FORWARD_RE, isForward, personKind, accountKindOfView, formKey, codeScreen, siteLabel, forwardReply, codeLine, forwardErrorLine, accountErrorLine, forwardStillLine, emailPageLine,
+                   socialLine, acceptLine, STOP_WORDS, ACCEPT_BTN_RE, CLOUD_IMPORT_RE, SOCIAL_NAME_RE, socialProvider, didPush, didForAction, didForReply };

@@ -1552,6 +1552,7 @@
       b.type = "button"; b.className = "btn btn-sm " + (a.primary ? "btn-primary" : "btn-ghost");
       b.textContent = a.label; b.addEventListener("click", a.fn); bar.appendChild(b);
     }
+    if (Array.isArray(m.did) && m.did.length) { didButton(bar, m.did, m.details); bar.classList.toggle("is-wall", m.tone === "wall"); bar.hidden = false; return; }
     if (m.details) {
       const d = document.createElement("button");
       d.type = "button"; d.className = "bb-details"; d.textContent = T("fill.details", "Details");
@@ -1562,6 +1563,22 @@
     }
     bar.classList.toggle("is-wall", m.tone === "wall");
     bar.hidden = false;
+  }
+  // (2026-12-10) "What I did": every run's own steps in plain words (runlog.didLines), one press
+  // away on the bar, with the Details text under them
+  function didButton(bar, did, details) {
+    if (!bar || bar.querySelector(".bb-did-btn")) return;
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "bb-details bb-did-btn"; b.textContent = T("fill.whatIDid", "What I did");
+    const box = document.createElement("div");
+    box.className = "bb-details-box bb-did-box"; box.hidden = true;
+    const ol = document.createElement("ol");
+    ol.className = "bb-did";
+    for (const l of did.slice(0, 30)) { const li = document.createElement("li"); li.textContent = String(l); ol.appendChild(li); }
+    box.appendChild(ol);
+    if (details) { const p = document.createElement("p"); p.className = "bb-did-more"; p.textContent = details; box.appendChild(p); }
+    b.addEventListener("click", () => { box.hidden = !box.hidden; bar.classList.toggle("bb-stack", !box.hidden); });
+    bar.append(b, box);
   }
   // The trail on the bar (the Orb's bubble copies it). (2026-12-03, the owner: "no ticks, no stacked
   // list") ONE line, the step now, like a status line: when the step changes the old line fades out
@@ -1861,9 +1878,19 @@
     if (/[?!.]$/.test(cap)) return cap + " " + end.charAt(0).toUpperCase() + end.slice(1);
     return cap + ": " + (/^I\b/.test(end) ? end : end.charAt(0).toLowerCase() + end.slice(1));
   }
-  function needsLine(n, label, i) {
+  // (2026-12-10, Walmart: "Email address: this one's yours." on a box the site had refused) a field
+  // left for the person says why and what to do: the site's own error, its mark, or no answer
+  function yoursWhy(d) {
+    const x = d || {};
+    const err = String(x.site_error || "").replace(/\s+/g, " ").trim().replace(/[.\s]+$/, "");
+    if (err) return T("fill.siteSays", "The site says \u201c{e}.\u201d Fix it here, then carry on").replace("{e}", err);
+    if (x.marked) return T("fill.siteMarked", "The site marks this as wrong. Check it here and fix it");
+    if (x.filled) return T("fill.checkThis", "Check this answer here and change it if it's wrong");
+    return T("fill.noAnswer", "I don't have an answer for this. Fill it in here");
+  }
+  function needsLine(n, label, i, d) {
     const q = askShort(label) || label;
-    return sentenceJoin(q, T("fill.yoursS", "This one's yours."));
+    return sentenceJoin(q, yoursWhy(d));
   }
   // nothing left on the page: the pointer is on the page's own button; never pressed for them
   function allFilledLine(button) {
@@ -1890,10 +1917,10 @@
       const q0 = askShort(label) || label;
       const where = d.entry ? d.entry + ", " + q0 : q0;
       if (d.suggest) return sentenceJoin(where, (d.why_code === "box" ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest));
-      return sentenceJoin(where, T("fill.yoursS", "This one's yours."));
+      return sentenceJoin(where, yoursWhy(d));
     }
     const note = needsNote(d);
-    if (!note) return needsLine(n, label, i);
+    if (!note) return needsLine(n, label, i, d);
     const q = askShort(label) || label;
     return sentenceJoin(q, note.trim());
   }
@@ -1978,14 +2005,19 @@
   function guideSay(r) {
     if (r && (r.stale || r.reason === "superseded" || r.reason === "page-gone")) return;    // an earlier run's late answer, or a page that went
     TRAIL_CLOSED = true; AGENT_LIVE = false;
-    if (!r || r.reason === "email-step") return;      // the email-first step said its own line
+    if (!r) return;
+    if (r.reason === "email-step") {                  // the email-first step said its own line
+      const bar = $("#bbFill");
+      if (bar && !bar.hidden && Array.isArray(r.did) && r.did.length) didButton(bar, r.did, "");
+      return;
+    }
     // stuck on a field: it is the person's, and Done carries on with the rest of the page
     if (r.reason === "stuck") {
       say({ line: applyMessage(r), actions: [{ label: T("fill.stuckDone", "Done"), primary: true,
             fn: () => { say(null); document.getElementById("bbFillHere")?.click(); } }] });
       return;
     }
-    if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r) }, r.reason === "stopped" ? {} : { tone: "wall" })); return; }
+    if (r.ok === false && !r.guide) { say(Object.assign({ line: applyMessage(r), did: r.did }, r.reason === "stopped" ? {} : { tone: "wall" })); return; }
     const needs = r.guide ? Number(r.guide.needs || 0) : 0;
     // one short line (the counts); what the agent said when it stopped is under Details
     // (2026-12-03, Capital One: "Waiting on you for Do you meet all of the Basic Qualifications for
@@ -1995,7 +2027,10 @@
     // (2026-12-01, NVIDIA) the agent stopped or paused with nothing left on the page for the
     // person: the bar says why, in its words, never "Nothing new to fill here"
     const stoppedWhy = said && !needs && /^(stopped|parked|guide)$/.test(String(r.agent.state || "")) ? said : "";
-    const head = stoppedWhy || guideLine(r);
+    // (2026-12-10, Walmart) a stop that is the person's (an error after a press, a code, the email
+    // page, a sign-in): the agent's own line says what happened and what to do, never a field list
+    const personSaid = r.agent && r.agent.person && r.agent.message ? String(r.agent.message) : "";
+    const head = personSaid || stoppedWhy || guideLine(r);
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
@@ -2003,13 +2038,13 @@
     };
     NEEDS_N = needs;
     const msg = () => ({
-      line: head, whole: !!stoppedWhy || !!needsNote(r.guide),
+      line: head, whole: !!personSaid || !!stoppedWhy || !!needsNote(r.guide), did: r.did,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
       ] : []).concat(window.tailorShell && window.tailorShell.guideStep ? [{ label: T("fill.done", "Done"), fn: () => {
         try { window.tailorShell.guideStep("done"); } catch { /* fine */ } say(null); } }] : []),
-      details: [said, applyMessage(r)].filter((x) => x && x !== stoppedWhy).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
+      details: [said, applyMessage(r)].filter((x) => x && x !== stoppedWhy && x !== personSaid).filter((x, i, a) => a.indexOf(x) === i).join("\n"),
     });
     GUIDE_MSG = msg;
     say(msg());
