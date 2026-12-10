@@ -79,4 +79,17 @@ function sessionCookie(server, port, token) {
   return { url: server, name: sessionCookieName(port), value: token, httpOnly: true, sameSite: "strict", secure: false };
 }
 
-module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie };
+// Camera and microphone: only for the app window itself, on the app's own origin (the recorded
+// round and the live call engine run there) or in its Tavus frame on that exact host. Never for
+// the Browser pane, its child windows, or any other Daily room.
+const MEDIA_PERMISSIONS = ["media", "mediaKeySystem", "camera", "microphone", "audioCapture", "videoCapture"];
+const TAVUS_ORIGIN = "https://tavus.daily.co";
+
+function mediaAllowed({ permission, fromAppWindow, url, server }) {
+  if (!MEDIA_PERMISSIONS.includes(permission) || fromAppWindow !== true) return false;
+  const o = originOf(url);
+  return !!o && (o === originOf(server) || o === TAVUS_ORIGIN);
+}
+
+module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie,
+                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN };

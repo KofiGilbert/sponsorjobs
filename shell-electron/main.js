@@ -564,20 +564,19 @@ async function createWindow() {
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
 
-  // Camera + mic are needed in two places: Round 1 (the recorded screen) captures on the app's
-  // OWN local origin (127.0.0.1), and Round 2 (the live avatar) runs on Tavus over Daily. Grant
-  // media on BOTH and nowhere else the pane may browse (assisted apply visits arbitrary job sites,
-  // which never need the camera).
-  const MEDIA = ["media", "mediaKeySystem", "camera", "microphone", "audioCapture", "videoCapture"];
-  const allowMedia = (host) => host === "127.0.0.1" || host === "localhost"
-    || /(^|\.)(daily\.co|tavus\.io|tavusapi\.com)$/i.test(host || "");
-  const hostOf = (s) => { try { return new URL(s).hostname; } catch (e) { return ""; } };
-  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
-    callback(MEDIA.includes(permission) && allowMedia(hostOf(wc && wc.getURL && wc.getURL())));
+  // Camera + mic: Round 1 (the recorded screen) and Round 2 (the live call engine) both run in
+  // the app window on its own origin, and a Tavus frame there uses its exact host. Nothing the
+  // pane browses gets them (assisted apply visits arbitrary job sites, which never need the
+  // camera), and no other Daily room does (originGuard.mediaAllowed).
+  const fromAppWindow = (wc) => !!(wc && win && !win.isDestroyed() && wc === win.webContents);
+  const wcUrl = (wc) => (wc && wc.getURL && wc.getURL()) || "";
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const url = (details && details.requestingUrl) || wcUrl(wc);
+    callback(originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER }));
   });
-  session.defaultSession.setPermissionCheckHandler((wc, permission, origin) => {
-    const host = hostOf(origin) || hostOf(wc && wc.getURL && wc.getURL());
-    return MEDIA.includes(permission) && allowMedia(host);
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    const url = origin || (details && details.requestingUrl) || wcUrl(wc);
+    return originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER });
   });
 
   // Any /api/open?u=... request (the resume preview's rerouted links) opens the pane
