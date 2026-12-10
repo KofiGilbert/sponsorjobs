@@ -133,7 +133,14 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
         assert not re.search(r"\$9(?!\d)", page), name
     assert _row("Price") == ["$0, once", "150 credits for $15", "$49 a month, $29 for students", "$119 a month"]
     assert _row("Tailored one-page resumes") == ["3 in total", "15 credits each", "60 a month", "100 a month"]
-    assert _row("Recorded practice interviews, scored") == ["1", "No", "Unlimited", "Unlimited"]
+    # A month on the plans (2026-12-10), never "Unlimited"; projects the same way.
+    assert _row("Recorded practice interviews, scored") == ["1", "No", "20 a month", "40 a month"]
+    assert _row("Projects built for your resume") == ["Each uses a resume", "15 credits each", "3 a month", "6 a month"]
+    cards = PRICING[PRICING.index('<div class="plans">'):PRICING.index('class="student-line"')]
+    assert "Unlimited" not in cards and "<li>20 recorded practice interviews a month</li>" in cards
+    assert "<li>3 projects built for your resume a month</li>" in cards
+    assert "<li>40 recorded practice interviews a month</li>" in cards
+    assert "<li>6 projects built for your resume a month</li>" in cards
     assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "120 credits each", "3 a month", "5 a month"]
     assert "a month" not in _row("Tailored one-page resumes")[0]            # no monthly free plan
     assert _row("Application tracker") == ["Yes", "Yes", "Yes", "Yes"]
@@ -153,7 +160,14 @@ def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_b
     assert '.replace("{n}", planPackages(id))' in paint and "p.packages" in APP_JS
     assert "student_monthly: 40" in APP_JS and "standard_monthly: 60" in APP_JS
     assert "upg.feat60" not in APP_JS and "upg.feat60" not in EN
-    assert EN["upg.featRecorded"] == "Unlimited recorded practice interviews"
+    # A month on every plan (owner decision 2026-12-10), never "Unlimited": Standard 20 and 3, Pro 40 and 6.
+    assert EN["upg.featRecorded"] == "{n} recorded practice interviews a month"
+    assert EN["upg.featProjects"] == "{n} projects built for your resume a month"
+    assert 'planMonthly(id, "recorded", PLAN_RECORDED)' in paint and 'planMonthly(id, "builds", PLAN_BUILDS)' in paint
+    assert "{ student: 20, standard: 20, pro: 40 }" in APP_JS and "{ student: 3, standard: 3, pro: 6 }" in APP_JS
+    for d in LOCALES.values():
+        assert not re.search(r"(?i)unlimited|unbegrenzt|sin límite|illimit|sem limite",
+                             d["upg.featRecorded"] + d["upg.featProjects"] + d["upg.recordedUsed"])
     assert "upg.free" not in EN and 'data-i18n="upg.free"' not in INDEX     # no Free plan since 2026-12-08
 
 
@@ -177,7 +191,7 @@ def test_the_upgrade_lines_are_the_decided_words_and_carry_no_price():
     """Every upgrade moment opens the ONE plans panel, so no price is repeated in any of them."""
     lines = {
         "upg.freeResumesUsed": "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month.",
-        "upg.recordedUsed": "You've used this month's practice interview. Plans include unlimited recorded practice.",
+        "upg.recordedUsed": "You've used this month's practice interview. Plans include 20 or 40 a month.",
         "upg.practiseLive": "Practise live with an interviewer",
         "outage.upgrade.btn": "See plans",
     }

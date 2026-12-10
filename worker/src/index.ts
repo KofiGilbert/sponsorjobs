@@ -35,7 +35,7 @@ import {
   CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
   CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
-  recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
+  buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
 } from "./metering";
 import {
@@ -43,7 +43,7 @@ import {
   holdAvatar, releaseAvatarHold, sessionHold, settleAvatar, sweepAvatarRooms, creditLotByPayment, disputeCreditLot,
   grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
   loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
-  spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
+  returnBuild, spendCredit, takeBuild, takeFinish, takeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -390,10 +390,12 @@ const PAID_ONLY_PURPOSES = new Set(["agent"]);
 /** Purposes a paid plan or a running free trial includes: Maud (the Orb chat), Autofill, assisted apply. */
 const TRIAL_OK_PURPOSES = new Set(["orb", "chat", "autofill", "apply"]);
 
-/** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free plan
- * includes 1 scored recorded interview per calendar month, counted here in one guarded statement;
- * 402 recorded_limit when it is used up, so the app can show the plans. Every paid plan is
- * unlimited: nothing is counted and recorded_left is null. */
+/** The app calls this ONCE when a recorded practice interview is scored (Round 1). The free trial
+ * includes 1 scored recorded interview per calendar month; the renewing plans their own number
+ * (Student and Standard 20, Pro 40, owner decision 2026-12-10). Counted here in one guarded
+ * statement; 402 recorded_limit when used up, with the month's total and the day it resets, so
+ * the app can say so. Only the retired one-time passes are unlimited: nothing is counted and
+ * recorded_left is null. */
 const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
   const user = await identify(req, env);
   if (!user) return noUser();
@@ -405,12 +407,57 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
     const e = previewRefusal(state, now);
     return json({ error: e.message, reason: e.reason, tier, recorded_left: 0 }, 402);
   }
-  const used = await takeFreeRecorded(env.DB, user, period);
+  const allowance = planFor(state, now).recordedInterviews ?? 0;
+  const used = await takeRecorded(env.DB, user, period, allowance);
   if (used === null) {
-    return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
-                  tier, recorded_left: 0 }, 402);
+    if (!passActive(state, now)) {
+      return json({ error: "this month's free recorded practice interview is used", reason: "recorded_limit",
+                    tier, recorded_left: 0 }, 402);
+    }
+    return json({ error: "this month's recorded practice interviews are used", reason: "recorded_limit",
+                  tier, recorded_left: 0, recorded_total: allowance, month_reset: monthResets(nowMs) }, 402);
   }
-  return json({ recorded_left: recordedLeft({ ...state, recordedUsed: used }, now), tier });
+  const left = recordedLeft({ ...state, recordedUsed: used }, now);
+  if (!passActive(state, now)) return json({ recorded_left: left, tier });
+  return json({ recorded_left: left, tier, recorded_total: allowance, month_reset: monthResets(nowMs) });
+};
+
+/** The app calls this ONCE when a project build STARTS (Projects tab). A paid plan includes that
+ * many a calendar month (Plan.projectBuilds: Student and Standard 3, Pro 6, owner decision
+ * 2026-12-10), counted here in one guarded statement, with a `claim` the app keeps so a build that
+ * fails before making any files is given back (/projects/build/return). 402 build_limit when used
+ * up, with the month's total and the day it resets. Everywhere else (the free trial, pay as you go,
+ * the retired passes) nothing is counted here: {counted: false, builds_left: null}, and the app
+ * counts the build as one tailored resume (/llm/package), as before. */
+const projectBuild: Handler = async ({ req, env, now, nowMs }) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const period = periodOf(nowMs);
+  const { state } = await loadState(env.DB, user, period, dayOf(nowMs), now);
+  const tier = tierFor(state, now);
+  const left = buildsLeft(state, now);
+  if (left === null) return json({ counted: false, builds_left: null, tier });
+  const total = planFor(state, now).projectBuilds ?? 0;
+  const resets = monthResets(nowMs);
+  const took = await takeBuild(env.DB, user, period, total, now);
+  if (took === null) {
+    return json({ error: "this month's project builds are used", reason: "build_limit", tier,
+                  builds_left: 0, builds_total: total, month_reset: resets }, 402);
+  }
+  return json({ counted: true, claim: took.claim, builds_left: Math.max(0, total - took.used), builds_total: total,
+                month_reset: resets, tier });
+};
+
+/** Give back a counted project build that failed before making any files: once per claim, only
+ * the account that started it, within a few hours, into the month it was counted in. */
+const projectBuildReturn: Handler = async ({ req, env, now, nowMs }) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const b = await body(req);
+  const claim = typeof b.claim === "string" ? b.claim.slice(0, 64) : "";
+  const returned = await returnBuild(env.DB, user, claim, now);
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  return json({ returned, builds_left: buildsLeft(state, now) });
 };
 
 /** The app calls this ONCE per application when the apply agent steps in after the fast
@@ -932,6 +979,8 @@ const ROUTES: Route[] = [
   ["POST", /^\/llm\/package$/, llmPackage],
   ["POST", /^\/interview\/recorded$/, interviewRecorded],
   ["POST", /^\/apply\/finish$/, applyFinish],
+  ["POST", /^\/projects\/build$/, projectBuild],
+  ["POST", /^\/projects\/build\/return$/, projectBuildReturn],
   ["POST", /^\/v1\/autofill\/events$/, autofillEvents],
   ["GET", /^\/me\/usage$/, meUsage],
 

@@ -302,6 +302,9 @@ def test_three_cards_with_credit_or_pro_and_two_cards_without():
 def test_pro_numbers_come_from_the_plan_data_and_claim_no_better_model():
     pro = _fn("proFeats", 700)
     assert 'planPackages("pro_monthly")' in pro and 'planInterviews("pro_monthly")' in pro
+    # 40 recorded practice interviews and 6 project builds a month (2026-12-10), in the same style
+    assert 'planMonthly("pro_monthly", "recorded", PLAN_RECORDED)' in pro
+    assert 'planMonthly("pro_monthly", "builds", PLAN_BUILDS)' in pro
     assert "betterModel" not in pro and "model" not in LOCALES["en"]["upg.proLead"].lower()
     ints = _fn("planInterviews", 300)
     assert "p.interviews" in ints
@@ -327,7 +330,7 @@ NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "u
             "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveUses", "topup.resumeUses",
             "topup.balance", "topup.trialLiveH",
             "r2.tileCredit", "r2.creditLine", "r2.creditCost", "r2.addCredit", "signin.whyCredit",
-            "jobs.tailorResume")
+            "jobs.tailorResume", "upg.recordedUsedPlan", "upg.buildsUsedPlan", "upg.resetSoon")
 
 
 def test_new_words_are_in_every_locale_without_dashes_or_banned_words():

@@ -121,7 +121,9 @@ export function passOffer(id: string) {
 export function planOffer(id: string) {
   const p = PLANS[id]!;
   return { id, tier: p.tier!, interval: p.interval!, months: p.months!, price_label: p.priceLabel,
-           interviews: interviewsIn(p), packages: p.packages, auto_renew: true };
+           interviews: interviewsIn(p), packages: p.packages,
+           // a month (2026-12-10): scored recorded practice interviews and project builds
+           recorded: p.recordedInterviews ?? null, builds: p.projectBuilds ?? null, auto_renew: true };
 }
 
 /** Every renewing plan ON SALE with a configured price, Student first. Both tiers are listed so

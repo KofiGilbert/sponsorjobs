@@ -10163,7 +10163,7 @@
   }
   async function rebuildProject(p, btn) {
     if (btn) btn.disabled = true;
-    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { toast(err.message || PT("projects.startFailed", "Couldn't start the project.")); }
+    try { await api(`/api/projects/${p.id}/build`, {}); } catch (err) { toast(window.__buildLimitText?.(err) || err.message || PT("projects.startFailed", "Couldn't start the project.")); }
     loadProjects();
   }
   async function setAiCredit(p, on) {
@@ -11328,7 +11328,7 @@
       const box = $("#projIdeas"); if (box) box.hidden = true;
       MYPROJ = true; loadProjects();            // the new project, building, on Your projects
     } catch (err) {
-      toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
+      toast(window.__buildLimitText?.(err) || err.message || PT("projects.startFailed", "Couldn't start the project."));
       if (btn) { btn.disabled = false; btn.textContent = label; }
     }
   }
@@ -11931,8 +11931,8 @@
         clearTimeout(slow); btn.classList.remove("is-busy", "is-slow"); btn.removeAttribute("aria-busy");
         const t = $("#scrBeginT"); if (t) t.textContent = T("r1.getStarted", "Get started");
         if (msg) { msg.textContent = err.message || T("r1.cantStart", "Couldn't start the interview."); msg.hidden = false; }
-        // Free, and this month's recorded practice interview is used: the one line, and the plans.
-        if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn);
+        // This month's recorded practice interviews are used: the one line (and the plans on the trial).
+        if (msg && err.data && err.data.error_code === "recorded_limit") window.__recordedLimit?.(msg, null, btn, err.data);
         return;
       }
       SCR_PRACTICE = SCREEN.practice || null;
@@ -12410,7 +12410,7 @@
     } catch (err) {
       if (spin) spin.hidden = true;
       if (sub) sub.textContent = err.message || T("r1.cantScore", "Couldn't score this interview.");
-      if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body); return; }
+      if (sub && body && err.data && err.data.error_code === "recorded_limit") { body.innerHTML = ""; window.__recordedLimit?.(sub, body, null, err.data); return; }
       if (body) { body.innerHTML = `<div class="r1-solo-acts"><button class="r1-btn r1-btn-primary" id="r1Retry" type="button">${esc(T("r1.tryAgainScore", "Try again"))}</button></div>`;
         $("#r1Retry")?.addEventListener("click", () => finishR1(true)); }
     }
@@ -13713,6 +13713,14 @@
   // (before the offers load, or an every-3-months plan someone is still on).
   const PLAN_PACKAGES = { student_monthly: 40, student_quarterly: 100, standard_monthly: 60, standard_quarterly: 150, pro_monthly: 100 };
   const PLAN_INTERVIEWS = { pro_monthly: 5 };
+  // A month, on every renewing plan (owner decision 2026-12-10): scored recorded practice
+  // interviews and project builds. The broker's offers say it; these are for an older broker.
+  const PLAN_RECORDED = { student: 20, standard: 20, pro: 40 };
+  const PLAN_BUILDS = { student: 3, standard: 3, pro: 6 };
+  function planMonthly(id, key, table) {
+    const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
+    return String(p && p[key] > 0 ? p[key] : table[String(id).split("_")[0]] || table.standard);
+  }
   function planPackages(id) {
     const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
     return String(p && p.packages > 0 ? p.packages : PLAN_PACKAGES[id]);
@@ -13750,6 +13758,8 @@
     return `<li class="upg-feats-lead">${esc(T("upg.proLead", "Everything in Standard, plus:"))}</li>` + [
       T("upg.featApps", "{n} tailored resumes a month").replace("{n}", planPackages("pro_monthly")),
       T("upg.featLiveN", "{n} live interviews of 20 minutes a month").replace("{n}", planInterviews("pro_monthly")),
+      T("upg.featRecorded", "{n} recorded practice interviews a month").replace("{n}", planMonthly("pro_monthly", "recorded", PLAN_RECORDED)),
+      T("upg.featProjects", "{n} projects built for your resume a month").replace("{n}", planMonthly("pro_monthly", "builds", PLAN_BUILDS)),
     ].map(x => `<li>${esc(x)}</li>`).join("");
   }
   // The student line under the three cards: one line, and an action only when it can do something.
@@ -13809,9 +13819,9 @@
           .replace("{n}", planPackages(id)),
         T("upg.featAutofill", "Autofill on job applications"),
         q ? T("upg.feat9", "9 live interviews every 3 months") : T("upg.feat3", "3 live interviews of 20 minutes a month"),
-        T("upg.featRecorded", "Unlimited recorded practice interviews"),
+        T("upg.featRecorded", "{n} recorded practice interviews a month").replace("{n}", planMonthly(id, "recorded", PLAN_RECORDED)),
         T("upg.featTracker", "Tracker for every application"),
-        T("upg.featProjects", "Projects to add to your resume"),
+        T("upg.featProjects", "{n} projects built for your resume a month").replace("{n}", planMonthly(id, "builds", PLAN_BUILDS)),
         T("upg.betterModel", "Resumes tailored by our best AI model"),
       ].map(x => `<li>${esc(x)}</li>`).join("");
       card.querySelector("[data-buy]").innerHTML = buyHtml(tier, id, ctx);
@@ -14246,18 +14256,38 @@
     toast(T("upg.freeResumesUsed", "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."),
           { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
   };
-  // Free, and this month's recorded practice interview is used: the one line (plain, it is not an
-  // error) in `lineEl`, and "See plans" as the screen's one button. On the intro it takes the
-  // place of Get started (`swapBtn`), which could only fail again; on the scoring screen it goes
-  // into `actsEl`.
-  window.__recordedLimit = (lineEl, actsEl, swapBtn) => {
-    lineEl.textContent = T("upg.recordedUsed", "You've used this month's practice interview. Plans include unlimited recorded practice.");
+  // This month's recorded practice interviews are used: the one line (plain, it is not an error)
+  // in `lineEl`. The free trial also gets "See plans" as the screen's one button. On the intro it
+  // takes the place of Get started (`swapBtn`), which could only fail again; on the scoring screen
+  // it goes into `actsEl`. A paid plan (its 20 or 40, 2026-12-10, `data.total`): what ran out and
+  // when it resets, and no plans; Get started steps aside all the same.
+  window.__recordedLimit = (lineEl, actsEl, swapBtn, data) => {
+    const plan = !!(data && data.total && !data.upgrade);
+    lineEl.textContent = plan
+      ? T("upg.recordedUsedPlan", "You've used this month's {n} practice interviews. They reset on {date}.")
+          .replace("{n}", String(data.total)).replace("{date}", resetDay(data.resets))
+      : T("upg.recordedUsed", "You've used this month's practice interview. Plans include 20 or 40 a month.");
     lineEl.classList.add("is-plain"); lineEl.hidden = false;
     document.querySelector(".upg-moment-btn")?.remove();
+    if (plan) { if (swapBtn) swapBtn.hidden = true; return; }
     const b = seePlansBtn("r1-btn r1-btn-primary upg-moment-btn");
     if (swapBtn) { swapBtn.hidden = true; swapBtn.insertAdjacentElement("beforebegin", b); return; }
     const row = document.createElement("div"); row.className = "r1-solo-acts"; row.appendChild(b);
     (actsEl || lineEl.parentElement)?.appendChild(row);
+  };
+  // "2027-01-01" -> "Jan 1" in the person's language (a local date, so it never shows the day before).
+  function resetDay(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    if (!m) return T("upg.resetSoon", "the first of next month");
+    try { return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
+    catch { return `${m[2]}/${m[3]}`; }
+  }
+  // A paid plan's project builds for the month are used (402 build_limit): the one line.
+  window.__buildLimitText = (err) => {
+    const d = err && err.data;
+    if (!d || d.error_code !== "build_limit") return "";
+    return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
+      .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
   };
   // The Round 1 report, Free only: one quiet line under the report's own actions.
   window.__r1FreeUpsell = (gate) => {

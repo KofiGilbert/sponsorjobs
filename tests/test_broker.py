@@ -79,7 +79,7 @@ def test_llm_complete_meters_tokens_picks_the_plan_model_and_free_cap_blocks(cli
     assert body["tokens"]["used"] > 0
 
 
-def test_free_has_one_scored_recorded_interview_a_month_and_paid_is_unlimited(client):
+def test_free_has_one_scored_recorded_interview_a_month_and_a_plan_has_20(client):
     assert client.post("/interview/recorded").status_code == 401
     r = client.post("/interview/recorded", headers=H)
     assert r.status_code == 200 and r.get_json() == {"recorded_left": 0, "tier": "free"}
@@ -88,10 +88,10 @@ def test_free_has_one_scored_recorded_interview_a_month_and_paid_is_unlimited(cl
     assert r.get_json() == {"error": "this month's free recorded practice interview is used",
                             "reason": "recorded_limit", "tier": "free", "recorded_left": 0}
     client.post("/billing/plan", json={"plan": "standard_monthly"}, headers=H)
-    for _ in range(3):
+    for left in (18, 17, 16):           # 20 a month, and the free one was used this month
         r = client.post("/interview/recorded", headers=H)
-        assert r.status_code == 200 and r.get_json() == {"recorded_left": None, "tier": "standard_monthly"}
-    assert client.get("/me/usage", headers=H).get_json()["recorded_left"] is None
+        assert r.status_code == 200 and r.get_json() == {"recorded_left": left, "tier": "standard_monthly"}
+    assert client.get("/me/usage", headers=H).get_json()["recorded_left"] == 16
 
 
 def test_me_usage_reports_tier_pass_and_balances(client):
