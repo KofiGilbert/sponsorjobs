@@ -110,6 +110,7 @@ describe("/me/usage", () => {
     const { id, token } = await newAccount();
     expect((await call("/me/usage", { token })).data).toEqual({
       plan: "free", tier: "free", pass_until: null, interviews_left: 0, packages_left: 3, recorded_left: 1,
+      recorded_total: 1, builds_left: 1, builds_total: 1, month_reset: monthResets(Date.now()),
       finishes_left: 0, finishes_limit: 0, finishes_reset: monthResets(Date.now()),
       avatar_seconds_left: 0, trial_interview_seconds: 300, llm_model: "claude-haiku-4-5", subscription: null,
       access: "trial", preview_size: 10,
@@ -450,15 +451,15 @@ describe("/llm/package", () => {
     expect(rs.map((r) => r.status).sort()).toEqual([200, 402, 402]);
   });
 
-  it("paid plans: recorded practice interviews are unlimited and never counted", async () => {
+  it("the retired passes: recorded practice interviews are unlimited and never counted", async () => {
     const { id, token } = await newAccount();
     expect((await call("/interview/recorded", { token, method: "POST" })).status).toBe(200);   // the free one
-    await givePass(id, "standard_monthly");
+    await givePass(id, "pass30");
     expect((await call("/me/usage", { token })).data.recorded_left).toBeNull();
     for (let i = 0; i < 4; i++) {
       const r = await call("/interview/recorded", { token, method: "POST" });
       expect(r.status).toBe(200);
-      expect(r.data).toEqual({ recorded_left: null, tier: "standard_monthly" });
+      expect(r.data).toEqual({ recorded_left: null, tier: "pass30" });
     }
     const row = await env.DB.prepare("SELECT recorded_interviews AS n FROM usage WHERE user = ?").bind(id).first<{ n: number }>();
     expect(row!.n).toBe(1);

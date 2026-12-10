@@ -21,6 +21,7 @@ field or key is dropped rather than acted on.
 """
 from __future__ import annotations
 
+import contextvars
 import re
 from dataclasses import dataclass, field
 
@@ -969,11 +970,21 @@ def _op_for(f: FormField) -> str:
 
 # (2026-11-26, Meriton) "How did you hear about us?" got "Other (please specify)" and its "Please
 # specify" box was left empty. Whenever "Other" is picked for a saved answer no choice says, the
-# specify box next to it gets that answer ("Job board"). Filled per plan_known call.
+# specify box next to it gets that answer ("Job board"). Filled per plan_known call: each call has
+# its own map (a context variable), so two forms planned at once never share one.
 _OTHER_PICK = re.compile(r"^(other|others|something else|not listed|none of the above)\b")
 _SPECIFY = re.compile(r"^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$"
                       r"|^\W*other\W*(please specify|specify)?\W*$", re.I)
-_OTHER_TEXT: dict = {}
+_OTHER_TEXT: contextvars.ContextVar = contextvars.ContextVar("planner_other_text")
+
+
+def _other_text() -> dict:
+    try:
+        return _OTHER_TEXT.get()
+    except LookupError:
+        d: dict = {}
+        _OTHER_TEXT.set(d)
+        return d
 
 
 def _fill_specify_boxes(fields: list, out) -> None:
@@ -981,7 +992,7 @@ def _fill_specify_boxes(fields: list, out) -> None:
     three fields, before any other question with options) gets the saved answer behind it."""
     acted = {a.ref for a in out.actions}
     for i, f in enumerate(fields):
-        text = _OTHER_TEXT.get(f.ref)
+        text = _other_text().get(f.ref)
         if not text:
             continue
         for g in fields[i + 1:i + 4]:
@@ -1013,7 +1024,7 @@ def _literal(f: FormField, text: str, key: str = "") -> str | None:
         v = literal_for(key, text, f.options)
         # an "Other" picked for an answer no choice says: its "please specify" box gets the answer
         if v and _OTHER_PICK.match(_n(v)) and _n(v) != _n(text):
-            _OTHER_TEXT[f.ref] = text
+            _other_text()[f.ref] = text
         return v
     if t == "checkbox":
         return "Yes" if workauth.polarity(text) is True else None
@@ -1272,8 +1283,15 @@ def mapped_value(key: str, f: FormField, ctx: KnownContext) -> tuple | None:
 def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     """Answer every field the person's own material answers, in the planner's order; return the
     rest for the model and the fact questions nothing answered for the person."""
+    token = _OTHER_TEXT.set({})
+    try:
+        return _plan_known(fields, ctx)
+    finally:
+        _OTHER_TEXT.reset(token)
+
+
+def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     out = KnownResult()
-    _OTHER_TEXT.clear()
     drafted = {}
     for qa in ctx.drafted or []:
         if isinstance(qa, dict) and str(qa.get("answer") or "").strip():

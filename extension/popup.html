@@ -26,6 +26,7 @@
     footer { font-size: 10.5px; color: #98a2b3; padding: 10px 16px; border-top: 1px solid #eaecf0; line-height: 1.5; }
     a { color: #4f46e5; }
     .section { padding: 12px 16px; border-top: 1px solid #eaecf0; }
+    .section.pair { border-top: 0; border-bottom: 1px solid #eaecf0; }
     .section h2 { font-size: 12px; margin: 0 0 2px; }
     .section .hint { font-size: 11px; color: #667085; margin-bottom: 8px; }
     .frow { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; font-size: 12px; }
@@ -53,6 +54,15 @@
     <div class="sub">H-1B · green card · cap-exempt · STEM-OPT, from official USCIS/DOL data.</div>
   </header>
   <div class="status"><span class="dot" id="dot"></span><span id="statusText">Loading visa data…</span></div>
+  <div class="section pair" id="pairSection" hidden>
+    <h2>Pair with the app</h2>
+    <div class="hint">In SponsorJobs, open Settings, Connections, and copy the extension key.</div>
+    <div class="row">
+      <input id="pairKey" placeholder="Paste the key" autocomplete="off" spellcheck="false" />
+      <button id="pairSave">Pair</button>
+    </div>
+    <div class="muted" id="pairMsg" style="margin-top:6px;font-size:11px"></div>
+  </div>
   <div class="body">
     <div class="muted">Check any employer:</div>
     <div class="row">

@@ -119,5 +119,24 @@ function mediaAllowed({ permission, fromAppWindow, url, server, fromPane, paneTo
   return false;
 }
 
+// The engine's own pages the Browser pane may show: a resume, a cover letter or another file the
+// app made, read-only. Any other address on the engine's origin (its API, its app page) never
+// loads in the pane, where it would carry the session cookie.
+const APP_DOCUMENT = /^\/api\/(?:cv\.(?:pdf|docx|png)|record\/\d+\/(?:cover_letter\.(?:pdf|docx)|thumb\.png)|templates\/[\w.-]+\/(?:preview\.pdf|thumb\.png)|preps\/[\w-]+\/cheatsheet\.docx|screens\/[\w-]+\/report\.docx)$/;
+
+// May openInPane load this address? Any http(s) page off the engine's origin; on it, only a
+// document the app made.
+function paneMayOpen(url, server) {
+  const o = originOf(url);
+  if (!o) return false;
+  let engine = o === originOf(server);
+  try {
+    const u = new URL(url), s = new URL(server);
+    // The engine answers on every loopback name for its port.
+    if (["127.0.0.1", "localhost", "[::1]"].includes(u.hostname) && (u.port || "80") === (s.port || "80")) engine = true;
+    return !engine || APP_DOCUMENT.test(u.pathname);
+  } catch (e) { return false; }
+}
+
 module.exports = { originOf, sameOrigin, isFromApp, guardIpc, debugPort, sessionCookieName, sessionCookie,
-                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN, callRoomOrigin, paneMediaGrant };
+                   mediaAllowed, MEDIA_PERMISSIONS, TAVUS_ORIGIN, callRoomOrigin, paneMediaGrant, paneMayOpen };

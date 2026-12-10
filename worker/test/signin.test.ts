@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
-import { allowedRedirect, CODE_FAILS_PER_DAY, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
+import { allowedRedirect, CODE_FAILS_PER_DAY, CODE_FAILS_PER_NETWORK_PER_DAY, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
   STATE_COOKIE } from "../src/signin";
 
 let v6seq = 0;
@@ -42,11 +42,15 @@ function stubFetch(o: { resendStatus?: number; idClaims?: Record<string, unknown
 
 const codeIn = (m: Mail) => /\b(\d{6})\b/.exec(m.body.text)![1]!;
 
+// The network each address last asked from: a code is typed from the network that asked for it.
+const askedFrom = new Map<string, string>();
 async function start(email: string, ip = freshIp(), extra: Partial<Env> = {}) {
+  askedFrom.set(email.trim().toLowerCase(), ip);
   return call("/account/email/start", { body: { email }, headers: { "CF-Connecting-IP": ip }, env: { ...MAIL, ...extra } });
 }
-async function verify(email: string, code: string, token?: string) {
-  return call("/account/email/verify", { body: { email, code }, token, env: MAIL });
+async function verify(email: string, code: string, token?: string, ip?: string) {
+  const from = ip ?? askedFrom.get(email.trim().toLowerCase()) ?? "unknown";
+  return call("/account/email/verify", { body: { email, code }, token, env: MAIL, headers: { "CF-Connecting-IP": from } });
 }
 async function codeFor(email: string): Promise<string> {
   const { mails } = stubFetch();
@@ -93,7 +97,7 @@ describe("e-mail code: issue", () => {
     expect(m.body.to).toEqual(["kofi.test@example.com"]);
     const code = codeIn(m);
     expect(m.body.text).toContain(`Your SponsorJobs code is ${code}. It expires in 10 minutes.`);
-    const row = await env.DB.prepare("SELECT * FROM email_codes WHERE email = ?").bind("kofi.test@example.com").first<any>();
+    const row = await env.DB.prepare("SELECT * FROM signin_codes WHERE email = ?").bind("kofi.test@example.com").first<any>();
     expect(row.code_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(row)).not.toContain(code);
     expect(row.expires - Math.floor(Date.now() / 1000)).toBeGreaterThan(590);
@@ -213,7 +217,7 @@ describe("e-mail code: verify", () => {
     expect(r.data.reason).toBe("locked");
     expect(mails).toHaveLength(0);
     vi.restoreAllMocks();
-    await env.DB.prepare("UPDATE email_codes SET attempts = 0, expires = ? WHERE email = ?")
+    await env.DB.prepare("UPDATE signin_codes SET attempts = 0, expires = ? WHERE email = ?")
       .bind(Math.floor(Date.now() / 1000) + 600, email).run();
     expect((await verify(email, code)).data.reason).toBe("locked");
   });
@@ -229,18 +233,58 @@ describe("e-mail code: verify", () => {
   it("an expired code is 400 expired", async () => {
     const email = freshEmail();
     const code = await codeFor(email);
-    await env.DB.prepare("UPDATE email_codes SET expires = ? WHERE email = ?").bind(Math.floor(Date.now() / 1000) - 1, email).run();
+    await env.DB.prepare("UPDATE signin_codes SET expires = ? WHERE email = ?").bind(Math.floor(Date.now() / 1000) - 1, email).run();
     const r = await verify(email, code);
     expect(r.status).toBe(400);
     expect(r.data.reason).toBe("expired");
   });
 
-  it("asking again replaces the code: the old one no longer works", async () => {
+  it("asking again from the same network replaces that network's code: the old one no longer works", async () => {
     const email = freshEmail();
-    const first = await codeFor(email);
-    const second = await codeFor(email);
-    if (first !== second) expect((await verify(email, first)).data.reason).toBe("bad_code");
-    expect((await verify(email, second)).status).toBe(200);
+    const ip = freshIp();
+    const { mails } = stubFetch();
+    await start(email, ip);
+    await start(email, ip);
+    vi.restoreAllMocks();
+    const [first, second] = [codeIn(mails.at(-2)!), codeIn(mails.at(-1)!)];
+    if (first !== second) expect((await verify(email, first, undefined, ip)).data.reason).toBe("bad_code");
+    expect((await verify(email, second, undefined, ip)).status).toBe(200);
+  });
+
+  it("someone else asking for a code never replaces or spends the code the person is about to type", async () => {
+    const email = freshEmail();
+    const mine = freshIp(), theirs = freshIp();
+    const { mails } = stubFetch();
+    await start(email, mine);
+    const code = codeIn(mails.at(-1)!);
+    // Another network asks again and again, and guesses five times: on its own code only.
+    for (let i = 0; i < 3; i++) await start(email, theirs);
+    const wrong = code === "000000" ? "111111" : "000000";
+    for (let i = 0; i < 5; i++) await verify(email, wrong, undefined, theirs);
+    vi.restoreAllMocks();
+    expect((await verify(email, code, undefined, theirs)).status).toBe(400);   // not their code
+    const r = await verify(email, code, undefined, mine);
+    expect(r.status).toBe(200);
+    // Signing in ends every code the address had.
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM signin_codes WHERE email = ?").bind(email).first<{ n: number }>();
+    expect(n!.n).toBe(0);
+  });
+
+  it("wrong codes from one network lock only that network first; the address-wide day cap still holds", async () => {
+    const email = freshEmail();
+    const bad = freshIp(), good = freshIp();
+    const wrongFor = (c: string) => (c === "000000" ? "111111" : "000000");
+    for (let round = 0; round < CODE_FAILS_PER_NETWORK_PER_DAY / 5; round++) {
+      const c = await (async () => { const { mails } = stubFetch(); await start(email, bad); vi.restoreAllMocks(); return codeIn(mails.at(-1)!); })();
+      for (let i = 0; i < 5; i++) await verify(email, wrongFor(c), undefined, bad);
+    }
+    expect((await start(email, bad)).data.reason).toBe("locked");
+    expect((await verify(email, "123456", undefined, bad)).data.reason).toBe("locked");
+    // The person's own network still gets a code and signs in.
+    const { mails } = stubFetch();
+    expect((await start(email, good)).status).toBe(200);
+    vi.restoreAllMocks();
+    expect((await verify(email, codeIn(mails.at(-1)!), undefined, good)).status).toBe(200);
   });
 
   it("a malformed code is bad_code", async () => {
@@ -258,7 +302,9 @@ describe("e-mail code: verify", () => {
     expect(r.data.email).toBe(email);
     expect(await me(r.data.token)).toEqual({ account_id: id, email });
     expect(await usage(r.data.token)).toEqual(before);
-    expect((await usage(token)).tier).toBe("pass30");          // the old device token still works
+    // The device's earlier token ends: a copy of it does not gain the e-mail account.
+    expect((await call("/me/usage", { token })).status).toBe(401);
+    expect((await usage(r.data.token)).tier).toBe("pass30");
   });
 
   it("an e-mail that already has an account logs in to it: the device switches account", async () => {

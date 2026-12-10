@@ -7,7 +7,7 @@ import worker from "../src/index";
 import type { Env } from "../src/env";
 import {
   aliasLocalFor, detect, EVENT_TTL_SECONDS, EVENTS_PER_ALIAS, foldLocal, forwardBody, htmlToText, INBOX_LIMIT, kindOf,
-  LINK_CAP, localOf, otpCode, passwordResetLink, RESERVED_LOCALS, verificationLink,
+  LINK_CAP, localOf, otpCode, passwordResetLink, RESERVED_LOCALS, senderCheck, UNCONFIRMED_LINE, verificationLink,
 } from "../src/mail";
 import { RESEND_API } from "../src/mailer";
 import { call, env, newAccount, signedInAccount } from "./helpers";
@@ -46,10 +46,14 @@ async function student(name = "Zoe Muller") {
 }
 
 /** A fake ForwardableEmailMessage over a raw MIME string, as Email Routing would hand it over. */
-function fakeMessage(raw: string, to: string, from = "bounce@mailer.example") {
+/** What Email Routing adds on top of a message whose sender checked out. */
+const ROUTING_PASS = "i=1; mx.cloudflare.net; dkim=pass header.d=mailer.example; spf=pass smtp.mailfrom=mailer.example; dmarc=pass";
+
+function fakeMessage(raw: string, to: string, from = "bounce@mailer.example", auth: string | null = ROUTING_PASS) {
   const rejected: string[] = [];
   const forwarded: string[] = [];
   const headers = new Headers();
+  if (auth !== null) headers.append("ARC-Authentication-Results", auth);
   for (const line of raw.split(/\r?\n/)) {
     if (!line) break;
     const i = line.indexOf(":");
@@ -68,8 +72,8 @@ function fakeMessage(raw: string, to: string, from = "bounce@mailer.example") {
 const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext;
 
 /** Deliver one raw message to `to` through the Worker's email handler. */
-async function deliver(raw: string, to: string, extra: Partial<Env> = MAIL, from?: string) {
-  const m = fakeMessage(raw, to, from);
+async function deliver(raw: string, to: string, extra: Partial<Env> = MAIL, from?: string, auth: string | null = ROUTING_PASS) {
+  const m = fakeMessage(raw, to, from, auth);
   await worker.email(m.message, { ...env, ...extra } as Env, ctx);
   return m;
 }
@@ -89,10 +93,10 @@ const CODE_MAIL = plain("Workday <noreply@myworkday.com>", "Your verification co
 describe("alias local part", () => {
   it("folds a name to ascii first.last", () => {
     expect(foldLocal("Zoë Ångström-Müller")).toBe("zoe.muller");
-    expect(foldLocal("  Kofi   GILBERT ")).toBe("kofi.gilbert");
+    expect(foldLocal("  Ada   LOVELACE ")).toBe("ada.lovelace");
     expect(foldLocal("Jean-Luc Picard")).toBe("jean.picard");
     expect(foldLocal("Madonna")).toBe("madonna");
-    expect(foldLocal("kofigilbert007")).toBe("kofigilbert007");
+    expect(foldLocal("jsmith2024")).toBe("jsmith2024");
     expect(foldLocal("O'Brien, Pat")).toBe("o.pat");
   });
 
@@ -612,5 +616,87 @@ describe("inbound mail limits", () => {
     expect(ev[0].link.length).toBe(LINK_CAP);
     for (let i = 0; i < EVENTS_PER_ALIAS + 5; i++) await deliver(CODE_MAIL, s.alias, { ...MAIL, MAIL_FORWARDS_PER_ALIAS_PER_DAY: "0" });
     expect((await events(s.id)).results).toHaveLength(EVENTS_PER_ALIAS);
+  });
+});
+
+// ---- who really sent it ------------------------------------------------------------------------ //
+
+describe("the sender check", () => {
+  const h = (...pairs: [string, string][]) => { const x = new Headers(); for (const [k, v] of pairs) x.append(k, v); return x; };
+  const arc = (v: string) => h(["ARC-Authentication-Results", `i=1; mx.cloudflare.net; ${v}`]);
+
+  it("reads Email Routing's results: DMARC first, then DKIM or SPF for the From's own domain", () => {
+    expect(senderCheck(arc("dkim=none; spf=none; dmarc=pass header.from=acme.com"), "a@acme.com")).toBe("pass");
+    expect(senderCheck(arc("dkim=pass header.d=mail.acme.com; spf=none"), "a@acme.com")).toBe("pass");
+    expect(senderCheck(arc("dkim=pass header.i=@acme.com; spf=none"), "a@careers.acme.com")).toBe("pass");
+    expect(senderCheck(arc("dkim=none; spf=pass smtp.mailfrom=bounce@acme.com"), "a@acme.com")).toBe("pass");
+    expect(senderCheck(h(["Authentication-Results", "mx.cloudflare.net; dmarc=pass"]), "a@acme.com")).toBe("pass");
+    expect(senderCheck(arc("dkim=pass header.d=other.example; spf=pass smtp.mailfrom=x@other.example"), "a@acme.com")).toBe("none");
+    expect(senderCheck(arc("dkim=none; spf=softfail"), "a@acme.com")).toBe("none");
+    expect(senderCheck(arc("dmarc=fail header.from=acme.com"), "a@acme.com")).toBe("fail");
+    expect(senderCheck(arc("dkim=none; spf=fail smtp.mailfrom=acme.com"), "a@acme.com")).toBe("fail");
+    expect(senderCheck(arc("dkim=pass header.d=esp.example; spf=fail"), "a@acme.com")).toBe("none");
+    expect(senderCheck(new Headers(), "a@acme.com")).toBe("none");
+  });
+
+  it("trusts only the topmost block from Email Routing, never a results header the sender wrote", () => {
+    // The sender's own forged header comes below Email Routing's.
+    const both = h(["ARC-Authentication-Results", "i=1; mx.cloudflare.net; dkim=none; spf=fail; dmarc=fail"],
+                   ["ARC-Authentication-Results", "i=1; mx.cloudflare.net; dkim=pass header.d=acme.com; dmarc=pass"]);
+    expect(senderCheck(both, "a@acme.com")).toBe("fail");
+    // A results header from any other server counts for nothing.
+    expect(senderCheck(h(["Authentication-Results", "mx.evil.example; dmarc=pass"]), "a@acme.com")).toBe("none");
+  });
+
+  it("refuses mail the sender's domain refuses: nothing kept, nothing forwarded, no event", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const m = await deliver(CODE_MAIL, s.alias, MAIL, undefined, "i=1; mx.cloudflare.net; dkim=fail; spf=fail; dmarc=fail");
+    expect(m.rejected).toHaveLength(1);
+    expect(sent).toHaveLength(0);
+    expect((await events(s.id)).results).toHaveLength(0);
+    const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM mail_messages WHERE user = ?").bind(s.id).first<{ n: number }>();
+    expect(n!.n).toBe(0);
+  });
+
+  it("keeps and passes on mail nobody vouches for, marked unconfirmed everywhere", async () => {
+    const s = await student();
+    const sent = stubResend();
+    const m = await deliver(CODE_MAIL, s.alias, MAIL, undefined, null);
+    expect(m.rejected).toHaveLength(0);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.body.text.split("\n")[0]).toBe(UNCONFIRMED_LINE);
+    const r = await inbox(s.token);
+    expect(r.data.events).toHaveLength(1);
+    expect(r.data.events[0].sender_verified).toBe(false);
+    const msgs = await call("/mail/messages", { token: s.token });
+    expect(msgs.data.messages[0].sender_verified).toBe(false);
+  });
+
+  it("confirmed mail is marked so, and its forward has no warning", async () => {
+    const s = await student();
+    const sent = stubResend();
+    await deliver(CODE_MAIL, s.alias);
+    expect(sent[0]!.body.text).not.toContain(UNCONFIRMED_LINE);
+    expect((await inbox(s.token)).data.events[0].sender_verified).toBe(true);
+    expect((await call("/mail/messages", { token: s.token })).data.messages[0].sender_verified).toBe(true);
+  });
+});
+
+describe("the rules stay fast on hostile bodies", () => {
+  it("a cue word and a long run of spaces, and many unclosed script tags, finish at once", () => {
+    const t0 = Date.now();
+    detect("order", `order${" ".repeat(50_000)}x`);
+    detect("", `ref ${" \t".repeat(30_000)}#`);
+    htmlToText("<script>".repeat(40_000));
+    htmlToText(`<a ${" ".repeat(100_000)}`);
+    expect(Date.now() - t0).toBeLessThan(1500);
+  });
+
+  it("still finds what real mail carries", () => {
+    expect(otpCode("", "Order #123456 shipped. Your verification code is 482913.")).toBe("482913");
+    expect(otpCode("", "Reference number: 55512 - your code is 7788")).toBe("7788");
+    expect(htmlToText("<p>Hi</p><script>var a = 1;</script><style>p{}</style><a href=\"https://x.example/verify?t=1\">Verify</a>"))
+      .toBe("Hi\nVerify\nhttps://x.example/verify?t=1");
   });
 });

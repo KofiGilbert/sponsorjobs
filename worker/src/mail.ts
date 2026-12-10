@@ -25,6 +25,7 @@ import type { Email } from "postal-mime";
 import { emailOf, identify } from "./accounts";
 import type { Env } from "./env";
 import { intVar } from "./env";
+import { registrableDomain } from "./applysites";
 import { dayKey, takeDaily } from "./limits";
 import { countSend, mailerFrom, senderAddress } from "./mailer";
 
@@ -239,7 +240,7 @@ export async function aliasDelete(req: Request, env: Env, now = Math.floor(Date.
 }
 
 interface EventRow { id: number; kind: string; code: string | null; link: string | null; subject: string | null;
-                     sender: string | null; at: number }
+                     sender: string | null; at: number; sender_check: string }
 
 /** GET /mail/inbox?after=<cursor>: this account's codes and links from the last 30 minutes,
  * oldest first, at most 50. Passing `after=N` acknowledges (deletes) every event with cursor <= N;
@@ -253,11 +254,12 @@ export async function inboxRead(req: Request, env: Env, now: number): Promise<Re
     env.DB.prepare("DELETE FROM mail_messages WHERE received_at < ?").bind(now - MESSAGE_TTL_SECONDS),
     env.DB.prepare("DELETE FROM mail_events WHERE at < ?").bind(now - EVENT_TTL_SECONDS),
     env.DB.prepare("DELETE FROM mail_events WHERE user = ? AND id <= ?").bind(user, after),
-    env.DB.prepare("SELECT id, kind, code, link, subject, sender, at FROM mail_events WHERE user = ? ORDER BY id LIMIT ?")
+    env.DB.prepare("SELECT id, kind, code, link, subject, sender, at, sender_check FROM mail_events WHERE user = ? ORDER BY id LIMIT ?")
       .bind(user, INBOX_LIMIT),
   ]);
   const events = rows!.results.map((r) => ({
     cursor: r.id, kind: r.kind, code: r.code, link: r.link, subject: r.subject, sender: r.sender, at: r.at,
+    sender_verified: verifiedOf(r.sender_check),
   }));
   return json({ events, cursor: events.length ? events[events.length - 1]!.cursor : after });
 }
@@ -266,7 +268,12 @@ export async function inboxRead(req: Request, env: Env, now: number): Promise<Re
 
 interface MessageMeta { id: number; size: number }
 interface MessageRow { id: number; sender: string; sender_name: string; subject: string; text: string;
-                       html: string | null; received_at: number; has_attachments: number; attachment_names: string }
+                       html: string | null; received_at: number; has_attachments: number; attachment_names: string;
+                       sender_check: string }
+
+/** true when Email Routing confirmed the sender, false when nothing did, null for mail kept before
+ * the check existed. */
+const verifiedOf = (c: unknown): boolean | null => (c === "pass" ? true : c === "none" ? false : null);
 
 function namesOf(raw: string): string[] {
   try {
@@ -306,11 +313,12 @@ export async function messagesRead(req: Request, env: Env, now: number): Promise
   if (!take.length) return json({ messages: [], cursor: after, more: false });
   const last = take[take.length - 1]!;
   const { results } = await env.DB.prepare(
-    "SELECT id, sender, sender_name, subject, text, html, received_at, has_attachments, attachment_names " +
+    "SELECT id, sender, sender_name, subject, text, html, received_at, has_attachments, attachment_names, sender_check " +
     "FROM mail_messages WHERE user = ? AND id <= ? ORDER BY id").bind(user, last).all<MessageRow>();
   const messages = results.map((r) => ({
     cursor: r.id, sender: r.sender, sender_name: r.sender_name, subject: r.subject, text: r.text, html: r.html,
     at: r.received_at, has_attachments: Boolean(r.has_attachments), attachment_names: namesOf(r.attachment_names),
+    sender_verified: verifiedOf(r.sender_check),
   }));
   return json({ messages, cursor: last, more });
 }
@@ -345,6 +353,7 @@ export function fitBodies(text: string, html: string | undefined): { text: strin
  * inside the INSERT itself, so parallel deliveries cannot pass them together. */
 async function storeMessage(env: Env, user: string, local: string, m: {
   sender: string; senderName: string; subject: string; text: string; html: string | undefined; names: string[];
+  check?: SenderCheck;
 }, now: number): Promise<boolean> {
   try {
     const b = fitBodies(m.text, m.html);
@@ -354,13 +363,13 @@ async function storeMessage(env: Env, user: string, local: string, m: {
       env.DB.prepare("DELETE FROM mail_messages WHERE received_at < ?").bind(now - MESSAGE_TTL_SECONDS),
       env.DB.prepare(
         "INSERT INTO mail_messages(user, local, sender, sender_name, subject, text, html, received_at, size, " +
-        "has_attachments, attachment_names) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11 " +
+        "has_attachments, attachment_names, sender_check) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?15 " +
         "WHERE (SELECT COUNT(*) FROM mail_messages WHERE user = ?1) < ?12 " +
         "AND (SELECT COALESCE(SUM(size), 0) FROM mail_messages WHERE user = ?1) + ?9 <= ?13 " +
         "AND (SELECT COALESCE(SUM(size), 0) FROM mail_messages) + ?9 <= ?14")
         .bind(user, local, m.sender.slice(0, 320), m.senderName.slice(0, FIELD_CAP), m.subject.slice(0, 998),
               b.text, b.html, now, b.size, m.names.length ? 1 : 0, JSON.stringify(names),
-              q.storedPerAlias, q.storedBytesPerAlias, q.storedBytesTotal),
+              q.storedPerAlias, q.storedBytesPerAlias, q.storedBytesTotal, m.check ?? "none"),
     ]);
     if ((ins!.meta.changes ?? 0) === 0) {
       console.warn(`mail for ${user} not stored: mailbox quota full`);
@@ -388,7 +397,9 @@ const CODE_CUE_RE = /\bcode\b|verif|one[- ]time|\bpin\b|passcode|\botp\b|confirm
 // year. They are blanked before the scan so they never win.
 const PHONE_RE = /(?:\+?\d{1,3}[\s.-])?\(?\d{3}\)?[\s.-]\d{3}[\s.-]?\d{4}\b/g;
 const ZIP_RE = /,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?\b/g;
-const REFERENCE_RE = /\b(?:order|ticket|case|invoice|tracking|account|reference|ref|req(?:uisition)?|job|application)\s*(?:number|no\.?|id|#)?\s*[:#]?\s*#?\s*\d{4,8}\b/gi;
+// One run of up to 8 spaces between the parts, never two open-ended ones side by side (those
+// backtrack on a long run of spaces).
+const REFERENCE_RE = /\b(?:order|ticket|case|invoice|tracking|account|reference|ref|req(?:uisition)?|job|application)(?:\s{0,8}(?:number|no\.?|id))?[\s:#]{0,8}\d{4,8}\b/gi;
 const YEAR_RE = /(?<!\d)(?:19|20)\d{2}(?!\d)/g;
 const CODE_RE = /(?<![\d-])(\d{4,8})(?![\d-])/g;
 const WINDOW = 70;
@@ -448,8 +459,14 @@ export function kindOf(subject: string, body: string): MailKind {
 
 export interface Detected { kind: MailKind; code: string | null; link: string | null }
 
+/** How much of a message the rules read: a code or a link sits near the top of any real message. */
+export const RULES_SUBJECT_CAP = 1_000;
+export const RULES_BODY_CAP = 50_000;
+
 /** What the agent would wait on in this message: the kind, and the one value that goes with it. */
-export function detect(subject: string, body: string): Detected {
+export function detect(subjectIn: string, bodyIn: string): Detected {
+  const subject = subjectIn.slice(0, RULES_SUBJECT_CAP);
+  const body = bodyIn.slice(0, RULES_BODY_CAP);
   const kind = kindOf(subject, body);
   if (kind === "code") return { kind, code: otpCode(subject, body), link: null };
   if (kind === "verify") return { kind, code: null, link: verificationLink(body) || null };
@@ -470,21 +487,46 @@ function decodeEntities(s: string): string {
   });
 }
 
+/** How much of an HTML body is read as text for the rules and the forward. */
+export const HTML_READ_CAP = 200_000;
+
 /** Every link target in an HTML body, in order, entities decoded. */
-function hrefsOf(html: string): string[] {
-  return [...html.matchAll(/<a\b[^>]*?\shref\s*=\s*["']?([^"'\s>]+)/gi)].map((m) => decodeEntities(m[1]!));
+function hrefsOf(htmlIn: string): string[] {
+  const html = htmlIn.slice(0, HTML_READ_CAP);
+  return [...html.matchAll(/<a\b[^<>]{0,2000}?\shref\s{0,8}=\s{0,8}["']?([^"'\s>]{1,4000})/gi)].map((m) => decodeEntities(m[1]!));
 }
 
 /** The readable text of an HTML body, with each link's address at the end, so a verification
  * link in an HTML-only message (where the visible words are just "Verify") is still found. */
-export function htmlToText(html: string): string {
+export function htmlToText(htmlIn: string): string {
+  const html = htmlIn.slice(0, HTML_READ_CAP);
   const text = decodeEntities(
-    html.replace(/<(script|style)\b[\s\S]*?<\/\1\s*>/gi, " ")
-      .replace(/<\s*(br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^>]*>/gi, "\n")
-      .replace(/<[^>]+>/g, " "))
-    .replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+    dropBlocks(html)
+      .replace(/<\s{0,8}(br|\/p|\/div|\/tr|\/li|\/h[1-6])\b[^<>]{0,2000}>/gi, "\n")
+      .replace(/<[^<>]{0,2000}>/g, " "))
+    .replace(/[ \t]+/g, " ").replace(/[ \t\r]*\n\s*/g, "\n").trim();
   const hrefs = hrefsOf(html);
   return hrefs.length ? `${text}\n${hrefs.join("\n")}` : text;
+}
+
+/** The HTML without its script and style blocks. A linear scan: each opening tag looks for its
+ * own closing tag once, from where it is, so many unclosed tags cost no more than one pass each
+ * over what follows (and the input is capped). */
+function dropBlocks(html: string): string {
+  const lower = html.toLowerCase();
+  let out = "";
+  let i = 0;
+  const open = /<(script|style)\b/g;
+  for (let m = open.exec(lower); m; m = open.exec(lower)) {
+    const close = lower.indexOf(`</${m[1]}`, m.index);
+    if (close < 0) break;                                  // never closed: the rest stays text
+    const end = lower.indexOf(">", close);
+    if (end < 0) break;
+    out += html.slice(i, m.index) + " ";
+    i = end + 1;
+    open.lastIndex = i;
+  }
+  return out + html.slice(i);
 }
 
 /** The text the rules run over: the plain part (or the HTML read as text), plus any link the HTML
@@ -494,6 +536,49 @@ function textForRules(text: string | undefined, html: string | undefined): strin
   const extra = html ? hrefsOf(html).filter((h) => !base.includes(h)) : [];
   return extra.length ? `${base}\n${extra.join("\n")}` : base;
 }
+
+// ---- who really sent it -------------------------------------------------------------------- //
+
+/** The server whose authentication results are trusted: Cloudflare Email Routing's own MX. Its
+ * results header is added on top of the message, above anything the sender wrote. */
+export const AUTH_SERVER = "mx.cloudflare.net";
+
+export type SenderCheck = "pass" | "fail" | "none";
+
+const domainOf = (addr: string) => addr.trim().toLowerCase().replace(/^.*@/, "").replace(/[>\s.]+$/, "");
+const aligned = (a: string, b: string) => !!a && !!b && registrableDomain(a) === registrableDomain(b);
+
+/** Whether the From address is the sender's own, from Email Routing's authentication results
+ * (Authentication-Results, or the ARC-Authentication-Results it seals): "pass" when DMARC passes,
+ * or DKIM or SPF passes for the From's own domain; "fail" when DMARC fails, or SPF fails with no
+ * DKIM pass; "none" when there is no result from Email Routing or it settles nothing. Only the
+ * first result block from AUTH_SERVER is read (the topmost one, which Email Routing added). */
+export function senderCheck(headers: Headers, fromAddress: string): SenderCheck {
+  const all = [headers.get("arc-authentication-results"), headers.get("authentication-results")]
+    .filter((v): v is string => !!v).join("\n").slice(0, 20_000).toLowerCase();
+  const at = all.indexOf(AUTH_SERVER);
+  if (at < 0) return "none";
+  const rest = all.slice(at + AUTH_SERVER.length);
+  const next = rest.indexOf(AUTH_SERVER);
+  const block = next < 0 ? rest : rest.slice(0, next);
+  const result = (method: string) => new RegExp(`\\b${method}=([a-z]+)`).exec(block)?.[1] ?? "";
+  const from = domainOf(fromAddress);
+  const dmarc = result("dmarc");
+  if (dmarc === "pass") return "pass";
+  if (dmarc === "fail") return "fail";
+  const dkimPasses = [...block.matchAll(/\bdkim=pass\b[^;]{0,500}?header\.(?:d|i)=@?([a-z0-9.-]{1,253})/g)].map((m) => m[1]!);
+  const anyDkimPass = /\bdkim=pass\b/.test(block);
+  if (dkimPasses.some((d) => aligned(d, from))) return "pass";
+  const spf = result("spf");
+  const mailFrom = /\bsmtp\.mailfrom=(?:[^@\s;]{0,320}@)?([a-z0-9.-]{1,253})/.exec(block)?.[1] ?? "";
+  if (spf === "pass" && aligned(mailFrom, from)) return "pass";
+  if (spf === "fail" && !anyDkimPass) return "fail";
+  return "none";
+}
+
+/** The line a forward or notice of an unconfirmed sender starts with. */
+export const UNCONFIRMED_LINE =
+  "SponsorJobs could not confirm who sent this. Do not open its links or use its codes unless you expected it.";
 
 /** A display name safe inside a quoted From: no quotes, angle brackets or line breaks. */
 const displayName = (s: string) => s.replace(/["<>\\\r\n]/g, "").trim().slice(0, 60);
@@ -616,7 +701,8 @@ export interface Notice { subject: string; text: string }
 
 /** The short note that replaces the raw forward in "notice" mode: who wrote, the first ~300
  * characters as a quote, and where to read the rest. Plain text, no marketing. */
-export function noticeFor(m: { senderName: string; senderAddress: string; subject: string; text: string; alias: string }): Notice {
+export function noticeFor(m: { senderName: string; senderAddress: string; subject: string; text: string; alias: string;
+                                 unconfirmed?: boolean }): Notice {
   const company = companyOf(m.senderName);
   const who = company || displayName(m.senderName) || m.senderAddress || "Someone";
   const label = labelOf(m.subject, m.text);
@@ -635,6 +721,7 @@ export function noticeFor(m: { senderName: string; senderAddress: string; subjec
   const flat = m.text.replace(/\s+/g, " ").trim();
   const quote = flat.length > 300 ? `${flat.slice(0, 300).trimEnd()}...` : flat;
   const lines = [
+    ...(m.unconfirmed ? [UNCONFIRMED_LINE, ""] : []),
     first,
     `It was sent to ${m.alias}${m.subject ? ` with the subject "${m.subject.slice(0, FIELD_CAP)}"` : ""}.`,
     "",
@@ -654,9 +741,10 @@ export function noticeFor(m: { senderName: string; senderAddress: string; subjec
  * out instead, under a first line saying who it is really from. The formatted original is in
  * the app's Inbox when the message was stored; a message that could not be stored is forwarded
  * the same way, without the pointer to the app. */
-export function forwardBody(m: { sender: string; alias: string; text: string; stored: boolean }): string {
+export function forwardBody(m: { sender: string; alias: string; text: string; stored: boolean; unconfirmed?: boolean }): string {
   const from = m.sender.replace(/[\r\n]+/g, " ").trim().slice(0, FIELD_CAP) || "an unknown sender";
   const lines = [
+    ...(m.unconfirmed ? [UNCONFIRMED_LINE, ""] : []),
     `Forwarded by SponsorJobs from ${from}`,
     `It was sent to ${m.alias}. Attachments and formatting are not forwarded.`,
     ...(m.stored ? ["Open SponsorJobs and go to Inbox to see the original: sponsorjobs://inbox"] : []),
@@ -712,6 +800,14 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
   const fromAddress = (parsed.from?.address ?? message.from ?? "").trim();
   const fromName = (parsed.from?.name ?? "").trim();
   const sender = fromName ? `${fromName} <${fromAddress}>` : fromAddress;
+  // Mail whose From the sending domain itself refuses is not taken in; mail nobody vouches for is
+  // kept and passed on, marked as unconfirmed.
+  const check = senderCheck(message.headers, fromAddress);
+  if (check === "fail") {
+    console.warn(`mail for ${row.user} refused: the sender's domain did not confirm it`);
+    message.setReject("The sender could not be verified");
+    return;
+  }
   const d = detect(subject, textForRules(parsed.text, parsed.html));
   if (d.kind) {
     // At most EVENTS_PER_ALIAS waiting at once (expired ones are dropped first), a link of at most
@@ -719,10 +815,10 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
     await env.DB.batch([
       env.DB.prepare("DELETE FROM mail_events WHERE at < ?").bind(now - EVENT_TTL_SECONDS),
       env.DB.prepare(
-        "INSERT INTO mail_events(user, kind, code, link, subject, sender, at) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 " +
-        "WHERE (SELECT COUNT(*) FROM mail_events WHERE user = ?1) < ?8")
+        "INSERT INTO mail_events(user, kind, code, link, subject, sender, at, sender_check) " +
+        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?9 WHERE (SELECT COUNT(*) FROM mail_events WHERE user = ?1) < ?8")
         .bind(row.user, d.kind, d.code ? d.code.slice(0, 16) : d.code, d.link ? d.link.slice(0, LINK_CAP) : d.link,
-              subject.slice(0, FIELD_CAP), sender.slice(0, FIELD_CAP), now, EVENTS_PER_ALIAS),
+              subject.slice(0, FIELD_CAP), sender.slice(0, FIELD_CAP), now, EVENTS_PER_ALIAS, check),
     ]);
   }
   const readable = parsed.text ?? (parsed.html ? htmlToText(parsed.html) : "");
@@ -730,7 +826,7 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
   const names = (parsed.attachments ?? []).filter((a) => !a.related)
     .map((a) => String(a.filename || "attachment").replace(/[\r\n]+/g, " ").trim() || "attachment");
   const stored = await storeMessage(env, row.user, local, {
-    sender: fromAddress, senderName: fromName, subject, text: readable, html: parsed.html || undefined, names,
+    sender: fromAddress, senderName: fromName, subject, text: readable, html: parsed.html || undefined, names, check,
   }, now);
   const alias = aliasOf(local);
   const mode: NotifyMode = stored ? notifyMode(row.notify_mode) : "forward";
@@ -750,7 +846,8 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
   }
   try {
     if (mode === "notice") {
-      const n = noticeFor({ senderName: fromName, senderAddress: fromAddress, subject, text: readable, alias });
+      const n = noticeFor({ senderName: fromName, senderAddress: fromAddress, subject, text: readable, alias,
+                            unconfirmed: check !== "pass" });
       await mailer.send({
         to: row.forward_to,
         from: `"SponsorJobs" <${senderAddress(env)}>`,
@@ -759,7 +856,8 @@ export async function receiveMail(message: ForwardableEmailMessage, env: Env, no
         text: n.text,
       });
     } else {
-      const f = forwardBody({ sender, alias, text: textForRules(parsed.text, parsed.html), stored });
+      const f = forwardBody({ sender, alias, text: textForRules(parsed.text, parsed.html), stored,
+                              unconfirmed: check !== "pass" });
       const text = f.slice(0, BODY_CAP);
       await mailer.send({
         to: row.forward_to,

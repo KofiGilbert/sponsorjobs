@@ -11,9 +11,10 @@ from backend.accounts import InMemoryAccountStore
 from backend.broker import create_app
 from backend.metering import InMemoryStore, Meter
 from backend.store_sqlite import SqliteTelegramStore
-from backend.telegram_relay import (EVENT_TTL, LINK_TTL, MSG_CONNECTED, MSG_DISCONNECTED,
-                                    MSG_EXPIRED, MSG_UNBOUND, InMemoryTelegramStore,
-                                    TelegramError, TelegramRelay)
+from backend.telegram_relay import (EVENT_TTL, LINK_TTL, MAX_UPDATE_BYTES, MSG_CONNECTED,
+                                    MSG_DISCONNECTED, MSG_EXPIRED, MSG_MOVE_KEPT, MSG_UNBOUND,
+                                    InMemoryTelegramStore, TelegramError, TelegramRelay,
+                                    mask_email, msg_move)
 
 SECRET = "s3cret-webhook"
 WH = {"X-Telegram-Bot-Api-Secret-Token": SECRET}
@@ -271,12 +272,70 @@ def test_unlink_says_goodbye_and_forgets_the_chat(store):
     assert tg.texts(555)[-1] == MSG_UNBOUND
 
 
-def test_relinking_moves_the_chat_to_the_new_account(store):
-    c, _, _ = _app(store)
+def _start_code(c, H):
+    return c.post("/notify/telegram/link", headers=H).get_json()["code"]
+
+
+def test_a_linked_chat_moves_only_after_a_yes_that_names_the_account(store):
+    c, tg, _ = _app(store)
     A = _linked(c, 555)
-    B = _linked(c, 555)                                   # same Telegram chat, another install
+    B = _account(c)
+    code = _start_code(c, B)
+    c.post("/telegram/webhook", json=_msg(555, f"/start {code}"), headers=WH)
+    # Nothing moved yet: the chat is asked, with the target account masked, and two buttons.
+    assert c.get("/notify/telegram/status", headers=A).get_json()["linked"] is True
+    assert c.get("/notify/telegram/status", headers=B).get_json()["linked"] is False
+    ask = [p for m, p in tg.calls if m == "sendMessage"][-1]
+    assert ask["text"] == msg_move("an account that is not signed in")
+    buttons = ask["reply_markup"]["inline_keyboard"][0]
+    assert [b["callback_data"] for b in buttons] == [f"lk:{code}", f"lx:{code}"]
+    c.post("/telegram/webhook", json=_tap(555, f"lk:{code}"), headers=WH)
     assert c.get("/notify/telegram/status", headers=A).get_json()["linked"] is False
     assert c.get("/notify/telegram/status", headers=B).get_json()["linked"] is True
+    assert tg.texts(555)[-1] == MSG_CONNECTED
+
+
+def test_cancel_keeps_the_chat_where_it_was_and_uses_the_code_up(store):
+    c, tg, _ = _app(store)
+    A = _linked(c, 555)
+    B = _account(c)
+    code = _start_code(c, B)
+    c.post("/telegram/webhook", json=_msg(555, f"/start {code}"), headers=WH)
+    c.post("/telegram/webhook", json=_tap(555, f"lx:{code}"), headers=WH)
+    assert tg.texts(555)[-1] == MSG_MOVE_KEPT
+    assert c.get("/notify/telegram/status", headers=A).get_json()["linked"] is True
+    c.post("/telegram/webhook", json=_tap(555, f"lk:{code}"), headers=WH)    # the code is gone
+    assert tg.texts(555)[-1] == MSG_EXPIRED
+    assert c.get("/notify/telegram/status", headers=B).get_json()["linked"] is False
+
+
+def test_the_move_question_shows_a_masked_email():
+    tg, clock = FakeTelegram(), Clock()
+    relay = TelegramRelay(InMemoryTelegramStore(), tg, bot_username="SponsorJobsBot",
+                          webhook_secret=SECRET, now=clock, email_of=lambda a: "kofi@example.com")
+    relay.store.bind_chat("acct-a", 555, "k", "now")
+    code = relay.new_link("acct-b")["code"]
+    relay.handle_update(_msg(555, f"/start {code}"))
+    assert tg.texts(555)[-1] == msg_move("k***@example.com")
+    assert mask_email(None) == "an account that is not signed in" and mask_email("x") == "an account"
+
+
+def test_the_same_account_relinking_its_own_chat_needs_no_question(store):
+    c, tg, _ = _app(store)
+    A = _linked(c, 555)
+    code = _start_code(c, A)
+    c.post("/telegram/webhook", json=_msg(555, f"/start {code}"), headers=WH)
+    assert tg.texts(555)[-1] == MSG_CONNECTED
+
+
+def test_webhook_update_without_a_length_or_too_large_is_refused():
+    c, _, _ = _app()
+    r = c.post("/telegram/webhook", data=b"{}", headers={**WH, "Transfer-Encoding": "chunked",
+                                                          "Content-Type": "application/json"})
+    assert r.status_code in (411, 413)
+    big = b'{"x":"' + b"a" * (MAX_UPDATE_BYTES + 10) + b'"}'
+    r = c.post("/telegram/webhook", data=big, headers={**WH, "Content-Type": "application/json"})
+    assert r.status_code == 413
 
 
 def test_blocked_bot_unlinks_and_upstream_failure_is_502():

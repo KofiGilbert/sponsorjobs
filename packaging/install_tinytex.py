@@ -12,7 +12,11 @@ What this does, in order:
 1. Download the pinned TinyTeX-1 release for this OS and check its SHA-256 (PINS below).
 2. Unpack it into the target directory (the target ends up holding bin/, texmf-dist/, ...).
 3. ``tlmgr install`` every package in packaging/texlive-packages.txt (already-present ones
-   are skipped). These come from the TeX Live 2026 package repository on CTAN.
+   are skipped). These come from the TeX Live 2026 package repository on CTAN, and tlmgr
+   runs with ``--verify-repo=all`` and a GnuPG home that holds only TeX Live's key
+   (texlive-signing-key.asc, its fingerprint pinned below). tlmgr checks the package list's
+   signature and each package against that list's checksum; a run counts only when tlmgr says
+   the list it used was verified and every package is installed afterwards.
 4. Strip what the app never runs: docs, sources, other engines (XeTeX, LuaTeX), their
    formats, font sources and metrics only those use, and tlmgr itself. What stays is
    pdflatex, its format, kpathsea and the fonts and macros the templates load.
@@ -30,6 +34,7 @@ import argparse
 import hashlib
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -66,6 +71,10 @@ REPOSITORIES = ([os.environ["TEXLIVE_REPOSITORY"]] if os.environ.get("TEXLIVE_RE
     "https://ctan.math.illinois.edu/systems/texlive/tlnet",
 ])
 TLMGR_TIMEOUT = 900   # seconds per tlmgr run before trying the next repository
+# Every tlmgr run checks signatures: a repository's package list must carry a valid TeX Live
+# signature, and every package must match that list's checksum. tlmgr stops when there is no
+# signature or no GnuPG to check it with (verify-repo "all" on the command line).
+VERIFY_ARGS = ("--verify-repo=all",)
 
 # The only programs the app runs (tailoring/compiler.py): pdflatex, and kpsewhich, which
 # pdflatex's own font and file lookups can call. Windows also needs the DLLs next to them.
@@ -172,26 +181,188 @@ def _tool(bindir: Path, name: str) -> list[str]:
     raise SystemExit(f"{name} not found in {bindir}")
 
 
-def tlmgr(bindir: Path, repo: str, *args: str) -> None:
-    cmd = _tool(bindir, "tlmgr") + ["--repository", repo, *args]
+# TeX Live's signing key (https://tug.org/texlive/verify-install.html), kept in this folder so
+# the check does not depend on a keyring fetched or unpacked at build time. Its signing subkey
+# expires on 2027-07-13: after TeX Live extends it, replace texlive-signing-key.asc with the new
+# https://tug.org/texlive/files/texlive.asc (the primary fingerprint stays the same).
+TEXLIVE_KEY = HERE / "texlive-signing-key.asc"
+TEXLIVE_KEY_FPR = "C78B82D8C79512F79CC0D7C80D5E5D9106BAB6BC"
+# What tlmgr prints for the package list it actually used. Anything else ("not verified: ...",
+# for a missing, unknown-key, expired or bad signature) fails the run.
+_VERIFIED_RE = re.compile(r"package repository \S+ \(verified\)")
+
+
+def _gpg_candidates(env=None, which=shutil.which) -> list[str]:
+    """Where a GnuPG binary may be, best first: TL_GNUPG when set (tlmgr's own override), gpg or
+    gpg2 on PATH, then the one Git for Windows carries (GitHub's Windows runners have Git, and
+    its usr/bin is not always on PATH)."""
+    env = os.environ if env is None else env
+    if env.get("TL_GNUPG"):
+        return [env["TL_GNUPG"]]
+    out = [p for p in (which("gpg"), which("gpg2")) if p]
+    git = which("git")
+    if git:
+        gitroot = Path(git).resolve().parent.parent            # <Git>/cmd/git.exe -> <Git>
+        out.append(str(gitroot / "usr" / "bin" / "gpg.exe"))
+    for base in (env.get("ProgramFiles"), r"C:\Program Files"):
+        if base:
+            out.append(str(Path(base) / "Git" / "usr" / "bin" / "gpg.exe"))
+    return out
+
+
+def _gpg_works(path: str) -> bool:
+    try:
+        r = subprocess.run([path, "--version"], capture_output=True, timeout=30,
+                           stdin=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return r.returncode == 0
+
+
+def find_gpg(root: Path, env=None, which=shutil.which, works=_gpg_works) -> str:
+    """The GnuPG binary to check signatures with: one on this machine, else the copy a release
+    may ship (tlpkg/installer/gpg). SystemExit when there is none: an install that cannot check
+    signatures never runs."""
+    for cand in _gpg_candidates(env, which):
+        if Path(cand).is_file() and works(cand):
+            return cand
+    shipped = root / "tlpkg" / "installer" / "gpg"
+    for f in sorted(shipped.glob("gpg*")) if shipped.is_dir() else []:
+        if f.is_file() and works(str(f)):
+            return str(f)
+    raise SystemExit("no GnuPG found to check the TeX Live signatures. Install gpg (macOS: "
+                     "`brew install gnupg`) or set TL_GNUPG to its path.")
+
+
+def _msys_path(p: str) -> str:
+    """D:\\a\\b -> /d/a/b, the form an MSYS build of GnuPG (Git for Windows') reads as a home
+    folder. Without it, that build takes the Windows path as relative and finds no keys."""
+    p = p.replace("\\", "/")
+    if len(p) > 1 and p[1] == ":":
+        p = "/" + p[0].lower() + p[2:]
+    return p
+
+
+def _is_msys_gpg(gpg: str, run=subprocess.run) -> bool:
+    """True for a GnuPG built for MSYS: its own home folder is shown as a POSIX path."""
+    try:
+        out = run([gpg, "--version"], capture_output=True, text=True, timeout=30,
+                  stdin=subprocess.DEVNULL).stdout or ""
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(line.startswith("Home: /") for line in out.splitlines())
+
+
+def prepare_keyring(gpg: str, home: Path, run=subprocess.run, homearg: str | None = None) -> None:
+    """A fresh GnuPG home holding only TeX Live's key, imported with the same binary tlmgr will
+    run, so tlmgr reads it exactly as it was written. ``homearg`` is the home as that binary
+    takes it (an MSYS path for Git's GnuPG). SystemExit unless the key is there and is the
+    only one."""
+    home.mkdir(parents=True, exist_ok=True)
+    base = [gpg, "--homedir", homearg or str(home), "--batch", "--no-permission-warning"]
+
+    def gpg_run(args, **kw):
+        try:
+            return run(base + args, check=True, capture_output=True, timeout=60,
+                       stdin=subprocess.DEVNULL, **kw)
+        except subprocess.CalledProcessError as exc:
+            raise SystemExit(f"GnuPG could not set up the TeX Live keyring: {exc.stderr!r}") from exc
+    key = _msys_path(str(TEXLIVE_KEY)) if homearg else str(TEXLIVE_KEY)
+    gpg_run(["--quiet", "--import", key])
+    out = gpg_run(["--with-colons", "--fingerprint"], text=True).stdout
+    primaries = []
+    lines = out.splitlines()
+    for i, line in enumerate(lines):
+        if line.startswith("pub:"):
+            fpr = next((ln.split(":")[9] for ln in lines[i + 1:] if ln.startswith("fpr:")), "")
+            primaries.append(fpr.upper())
+    if primaries != [TEXLIVE_KEY_FPR]:
+        raise SystemExit(f"the TeX Live keyring in {home} holds {primaries}, not {TEXLIVE_KEY_FPR}")
+
+
+def tlmgr_cmd(bindir: Path, repo: str, *args: str) -> list[str]:
+    """The tlmgr command line: always the given repository, always with signature checks."""
+    return _tool(bindir, "tlmgr") + ["--repository", repo, *VERIFY_ARGS, *args]
+
+
+def tlmgr(bindir: Path, repo: str, *args: str, env=None) -> None:
+    """Run tlmgr. CalledProcessError when it fails, and also when it did not say the package list
+    it used was verified (tlmgr itself goes on after an unknown key or an expired one, and
+    tlmgr.bat can exit 0 after tlmgr stopped)."""
+    cmd = tlmgr_cmd(bindir, repo, *args)
     print("+", " ".join(cmd), flush=True)
-    subprocess.run(cmd, check=True, timeout=TLMGR_TIMEOUT, stdin=subprocess.DEVNULL)
+    r = subprocess.run(cmd, timeout=TLMGR_TIMEOUT, stdin=subprocess.DEVNULL, env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                       encoding="utf-8", errors="replace")
+    print(r.stdout, end="", flush=True)
+    if r.returncode != 0:
+        raise subprocess.CalledProcessError(r.returncode, cmd, r.stdout)
+    if not _VERIFIED_RE.search(r.stdout or ""):
+        raise subprocess.CalledProcessError(1, cmd, "the package list was not verified")
+
+
+def tlmgr_env(root: Path, base=None, windows: bool | None = None, run=subprocess.run,
+              **find_kw) -> dict:
+    """The environment for tlmgr: TL_GNUPG names the checked GnuPG binary and TL_GNUPGHOME a
+    fresh home holding only TeX Live's key (next to the bundle, never inside it). On Windows
+    tlmgr looks TL_GNUPG up on PATH by name only (TLUtils::which), so it gets the file name and
+    the binary's folder goes on the end of PATH."""
+    env = dict(os.environ if base is None else base)
+    windows = sys.platform == "win32" if windows is None else windows
+    gpg = find_gpg(root, env=env, **find_kw)
+    home = Path(tempfile.mkdtemp(prefix="tlgpg-", dir=root.parent))
+    msys = windows and _is_msys_gpg(gpg, run=run)
+    homearg = _msys_path(str(home)) if msys else None
+    prepare_keyring(gpg, home, run=run, homearg=homearg)
+    env["TL_GNUPGHOME"] = str(home)
+    if msys:
+        # tlmgr always passes TL_GNUPGHOME as a Windows path. Its own extra arguments come
+        # after it, and GnuPG takes the last --homedir it is given.
+        env["TL_GNUPGARGS"] = ("--no-secmem-warning --no-permission-warning --lock-never "
+                               f'--homedir "{homearg}" ')
+    if windows:
+        folder, name = os.path.split(gpg)
+        path = env.get("PATH", "")
+        if folder.lower() not in [d.rstrip("\\/").lower() for d in path.split(";") if d]:
+            env["PATH"] = f"{path};{folder}" if path else folder
+        env["TL_GNUPG"] = os.path.splitext(name)[0]
+    else:
+        env["TL_GNUPG"] = gpg
+    print(f"checking TeX Live signatures with {gpg} and key {TEXLIVE_KEY_FPR}", flush=True)
+    return env
+
+
+def installed_packages(root: Path) -> set[str]:
+    """The packages the bundle's database (tlpkg/texlive.tlpdb) lists as installed."""
+    db = root / "tlpkg" / "texlive.tlpdb"
+    if not db.exists():
+        return set()
+    return {line[5:].strip() for line in db.read_text(encoding="utf-8", errors="replace").splitlines()
+            if line.startswith("name ")}
 
 
 def install_packages(root: Path, packages: list[str]) -> str:
     """Install ``packages``; returns the repository they came from."""
     bindir = bin_dir(root)
+    env = tlmgr_env(root)
     last = None
-    for repo in REPOSITORIES:
-        try:
-            # A release's tlmgr is older than the live repository's, which then refuses to
-            # install anything until tlmgr updates itself. Only tlmgr changes, no package.
-            tlmgr(bindir, repo, "update", "--self")
-            tlmgr(bindir, repo, "install", *packages)
-            return repo
-        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
-            print(f"tlmgr failed with {repo}: {exc}; trying the next repository", flush=True)
-            last = exc
+    try:
+        for repo in REPOSITORIES:
+            try:
+                # A release's tlmgr is older than the live repository's, which then refuses to
+                # install anything until tlmgr updates itself. Only tlmgr changes, no package.
+                tlmgr(bindir, repo, "update", "--self", env=env)
+                tlmgr(bindir, repo, "install", *packages, env=env)
+                missing = sorted(set(packages) - installed_packages(root))
+                if missing:
+                    raise subprocess.CalledProcessError(1, "tlmgr", f"not installed: {missing}")
+                return repo
+            except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+                print(f"tlmgr failed with {repo}: {exc}; trying the next repository", flush=True)
+                last = exc
+    finally:
+        if env.get("TL_GNUPGHOME"):
+            shutil.rmtree(env["TL_GNUPGHOME"], ignore_errors=True)
     raise SystemExit(f"could not install the TeX Live packages: {last}")
 
 

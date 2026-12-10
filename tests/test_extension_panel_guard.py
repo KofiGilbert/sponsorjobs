@@ -53,3 +53,13 @@ def test_the_panel_under_node():
     out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_extension_panel_guard.js")],
                          capture_output=True, text=True, timeout=60)
     assert out.returncode == 0, out.stdout + out.stderr
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_the_extension_sends_its_pairing_key_and_says_when_it_needs_one():
+    """tests/js/test_extension_pairing.js runs extension/background.js against a fake app that
+    wants this install's key."""
+    r = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_extension_pairing.js")],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "ok extension pairing" in r.stdout

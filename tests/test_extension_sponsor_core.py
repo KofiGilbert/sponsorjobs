@@ -397,3 +397,23 @@ def test_lookup_answer_does_not_depend_on_what_was_looked_up_before(tmp_path):
     db.lookup("U.S. Bank")
     assert db.lookup("US Bank") == want
     db.close()
+
+
+@needs_node
+def test_a_huge_location_string_is_read_quickly_in_both_ports():
+    """A page writes the location: a long run of spaces after "remote" once took quadratic time."""
+    import time
+    from sourcing.sponsors import looks_us
+    evil = "remote" + " " * 200_000 + "x"
+    t = time.time()
+    assert looks_us(evil) is False
+    assert time.time() - t < 1.0
+    for ok in ("Remote - US", "remote, USA", "Remote: United States", "Remote US"):
+        assert looks_us(ok)
+    js = ("require(process.argv[1]); const C = globalThis.SponsorCore; const t = Date.now();"
+          "const r = C.looksUs('remote' + ' '.repeat(200000) + 'x');"
+          "const good = ['Remote - US', 'remote, USA', 'Remote: United States', 'Remote US'].every(C.looksUs);"
+          "console.log(JSON.stringify({r, good, ms: Date.now() - t}));")
+    out = subprocess.run(["node", "-e", js, str(CORE)], capture_output=True, text=True, timeout=60)
+    got = json.loads(out.stdout)
+    assert got == {"r": False, "good": True, "ms": got["ms"]} and got["ms"] < 1000

@@ -66,6 +66,9 @@ _CRED_NAMES = (
     "GMAIL_TOKEN",
     # IMAP fallback for the same mailbox read: the app password opens the whole inbox.
     "IMAP_EMAIL", "IMAP_PASSWORD", "IMAP_HOST",
+    # The SponsorJobs account token: it spends the account's plan, credit and trial. While the app
+    # is locked no broker call carries it (ui/app.py _account_token).
+    "TAILOR_ACCOUNT_TOKEN",
 )
 
 # In-memory session state. Deliberately not persisted: "is the app unlocked right now" is a

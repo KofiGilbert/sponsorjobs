@@ -16,7 +16,7 @@ const TEAM = "sjteam";
 const ISS = "https://sjteam.cloudflareaccess.com";
 const AUD = "aud-tag-0123456789abcdef";
 const ADMIN = "kofi@example.com";
-const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD };
+const CFG: Partial<Env> = { ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD, ADMIN_EMAILS: ADMIN };
 const HOST = "https://admin.sponsorjobs.ai";
 
 const enc = new TextEncoder();

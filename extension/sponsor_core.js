@@ -25,7 +25,7 @@
   // word boundary is spelled out with Unicode classes to behave the same on "São Paulo" etc.
   const W = "[\\p{L}\\p{N}_]";
   const B = `(?:(?<=${W})(?!${W})|(?<!${W})(?=${W}))`;
-  const US_WORDS = new RegExp(B + "(u\\.?s\\.?a?|united states|remote\\s*[-,:]?\\s*(us|usa|united states)|" +
+  const US_WORDS = new RegExp(B + "(u\\.?s\\.?a?|united states|remote[\\s,:-]{0,8}(us|usa|united states)|" +
     "anywhere in the us|us[- ]based|us remote|" +
     "new york|nyc|san francisco|los angeles|chicago|boston|seattle|austin|denver|" +
     "atlanta|dallas|houston|miami|philadelphia|phoenix|san jose|san diego|portland|" +
@@ -96,7 +96,8 @@
 
   // ---- location + industry -----------------------------------------------------------------
   function looksUs(location) {
-    const text = String(location || "").trim();
+    // A page writes this string: a bounded read, and bounded patterns, keep a huge one cheap.
+    const text = String(location || "").slice(0, 2000).trim();
     if (!text) return false;
     return US_WORDS.test(text) || US_STATE_TAIL.test(text);
   }

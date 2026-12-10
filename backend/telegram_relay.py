@@ -45,6 +45,7 @@ MAX_EVENT_TEXT = 1000                # what we keep of a typed reply in the inbo
 MAX_CAPTION = 1024
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_DOCUMENT_BYTES = 20 * 1024 * 1024
+MAX_UPDATE_BYTES = 1024 * 1024         # one webhook update is a few KB; never more than this
 EDIT_MIN_INTERVAL = 1.0
 EDIT_PER_DAY = 200
 MAX_ROWS = MAX_COLS = 3
@@ -61,6 +62,24 @@ MSG_HELP = ("I'm the SponsorJobs bot. I message you about new jobs and applicati
             "/stop pauses messages, /resume turns them back on.\n"
             "To disconnect, open SponsorJobs, Settings, Notifications.")
 MSG_DISCONNECTED = "Disconnected from SponsorJobs."
+MSG_MOVE_KEPT = "Nothing changed. This chat stays connected to the account it was on."
+
+
+def msg_move(who: str) -> str:
+    """Asked before a chat that is already connected moves to another account."""
+    return (f"This chat is connected to another SponsorJobs account. Move it to {who}? "
+            "Only say yes if that is your account.")
+
+
+def mask_email(email: str | None) -> str:
+    """"k***@example.com", so a chat can tell which account it would join without the whole
+    address being shown (worker/src/telegram.ts maskEmail)."""
+    if not email:
+        return "an account that is not signed in"
+    at = email.rfind("@")
+    if at < 1:
+        return "an account"
+    return f"{email[0]}***{email[at:]}"
 # Files from a linked chat (worker/src/telegram.ts says the same words). A resume (a document of a
 # kind the app reads, or a photo) is queued for the app as a "file" event holding only Telegram's
 # file_id, name, type, size and the caption; the app fetches the bytes through /notify/telegram/file
@@ -204,6 +223,11 @@ class InMemoryTelegramStore:
         with self._lock:
             self._links[code_hash] = (account, expires_at)
 
+    def peek_link(self, code_hash: str, now: float) -> str | None:
+        """The account a live code belongs to, without using the code up."""
+        row = self._links.get(code_hash)
+        return row[0] if row and row[1] > now else None
+
     def take_link(self, code_hash: str, now: float) -> str | None:
         with self._lock:
             for h in [h for h, (_, exp) in self._links.items() if exp <= now]:
@@ -268,8 +292,9 @@ class InMemoryTelegramStore:
 # --------------------------------------------------------------------------------------------- #
 class TelegramRelay:
     def __init__(self, store, transport, bot_username: str, webhook_secret: str, now=time.time,
-                 media_transport=None, download_transport=None):
+                 media_transport=None, download_transport=None, email_of=None):
         self.store = store
+        self.email_of = email_of or (lambda account: None)   # account -> e-mail, for a masked name
         self.transport = transport
         self.media_transport = media_transport        # multipart uploads; None -> media is 503
         self.download_transport = download_transport  # file_path -> bytes; None -> /file is 503
@@ -438,6 +463,23 @@ class TelegramRelay:
             cmd = head[1:].split("@", 1)[0].lower()
             arg = arg.strip()
             if cmd == "start" and arg:
+                if account is not None:
+                    # Already connected: moving the chat to the account the code belongs to waits
+                    # for a yes in the chat, which names that account. Only the yes uses the code.
+                    pending = self.store.peek_link(_hash_code(arg), now) if len(arg) <= 60 else None
+                    if not pending:
+                        self._say(chat_id, MSG_EXPIRED)
+                        return
+                    if pending != account:
+                        try:
+                            self.transport("sendMessage", {
+                                "chat_id": chat_id, "text": msg_move(mask_email(self.email_of(pending))),
+                                "reply_markup": {"inline_keyboard": [[
+                                    {"text": "Move it", "callback_data": f"lk:{arg}"},
+                                    {"text": "Cancel", "callback_data": f"lx:{arg}"}]]}})
+                        except Exception:                    # noqa: BLE001 - nothing changed
+                            pass
+                        return
                 bound = self.store.take_link(_hash_code(arg), now)
                 if not bound:
                     self._say(chat_id, MSG_EXPIRED)
@@ -477,6 +519,21 @@ class TelegramRelay:
         chat_id = ((cq.get("message") or {}).get("chat") or {}).get("id")
         if chat_id is None:
             chat_id = (cq.get("from") or {}).get("id")
+        data = str(cq.get("data") or "")
+        if chat_id is not None and data[:3] in ("lk:", "lx:"):
+            # The answer to "move this chat to another account?" (handle_update, /start).
+            try:
+                self.transport("answerCallbackQuery", {"callback_query_id": cq.get("id")})
+            except Exception:                                # noqa: BLE001 - a courtesy
+                pass
+            target = self.store.take_link(_hash_code(data[3:]), now)
+            if data.startswith("lx:") or not target:
+                self._say(chat_id, MSG_MOVE_KEPT if target else MSG_EXPIRED)
+                return
+            username = (cq.get("from") or {}).get("username")
+            self.store.bind_chat(target, chat_id, username, _iso(now))
+            self._say(chat_id, MSG_CONNECTED)
+            return
         account = self.store.account_for_chat(chat_id) if chat_id is not None else None
         try:
             self.transport("answerCallbackQuery", {
@@ -648,7 +705,9 @@ def register_telegram(app, relay, identify) -> None:
         user = _user()
         if not user:
             return jsonify(error="no user"), 401
-        if (request.content_length or 0) > MAX_DOCUMENT_BYTES + 64 * 1024:
+        if request.content_length is None:
+            return jsonify(error="length required"), 411           # a chunked upload has no size up front
+        if request.content_length > MAX_DOCUMENT_BYTES + 64 * 1024:
             return jsonify(error="file too large"), 413
         try:
             kind, caption, buttons = validate_media(request.form)
@@ -759,6 +818,8 @@ def register_telegram(app, relay, identify) -> None:
             return _off()
         if not relay.secret_ok(request.headers.get("X-Telegram-Bot-Api-Secret-Token")):
             return jsonify(error="forbidden"), 403
+        if request.content_length is None or request.content_length > MAX_UPDATE_BYTES:
+            return jsonify(error="bad update size"), 413
         update = request.get_json(silent=True) or {}
         try:
             relay.handle_update(update)

@@ -26,8 +26,32 @@ function dataParts(s) {
   return parts;
 }
 
+// --- Pairing: the app wants this install's key before it shares the person's data ---------
+async function savePair() {
+  const key = $("pairKey").value.trim();
+  if (!key) return;
+  $("pairSave").disabled = true;
+  const r = await ask({ type: "pair_set", key });
+  $("pairSave").disabled = false;
+  if (r && r.ok) {
+    $("pairMsg").textContent = "";
+    $("pairSection").hidden = true;
+    refreshStatus(); loadPrefs(); loadTracking();
+    return;
+  }
+  $("pairMsg").textContent = r && r.error === "not_paired" ? "That key does not match. Copy it again from the app."
+                                                            : "Open the SponsorJobs app, then try again.";
+}
+$("pairSave").addEventListener("click", savePair);
+$("pairKey").addEventListener("keydown", (e) => { if (e.key === "Enter") savePair(); });
+
 async function refreshStatus() {
   const s = await ask({ type: "status" });
+  if (s && s.error === "not_paired") {
+    setStatus("bad", "Pair with the app to use your profile here.");
+    $("pairSection").hidden = false;
+    return false;
+  }
   if (!s || s.ok === false) {
     // No app: the badges still work from the extension's own copy of the public data.
     const idx = await ask({ type: "index_status" });

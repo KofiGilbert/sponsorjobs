@@ -8,6 +8,7 @@ import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import { DAY_SECONDS, INTERVIEW_SECONDS } from "../src/metering";
 import { setPass } from "../src/store";
+import { STUDENT_ENDED_LINE } from "../src/subscriptions";
 import { call, env, newAccount, signedInAccount } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -259,6 +260,7 @@ describe("webhook: entitlement follows the paid period", () => {
     const a = await signedInAccount();
     const sub = `sub_a_${a.id}`;
     const end = now() + 30 * DAY_SECONDS;
+    await makeStudent(a.id);
     await deliver(sessionCompleted(a.id, sub, "student_monthly"));
     expect((await usage(a.token)).tier).toBe("free");              // nothing until the invoice is paid
     const paid = invoicePaid(a.id, sub, "student_monthly", now(), end);
@@ -376,7 +378,7 @@ describe("cancel, resume and the billing portal", () => {
     expect(r.data.subscription).toMatchObject({ renews: true, renews_at: end });
     const p = await call("/billing/portal", { token: a.token, method: "POST", env: STRIPE });
     expect(p.data).toEqual({ url: "https://billing.stripe.com/p/session/test_1" });
-    expect(sent[2]!.form).toMatchObject({ customer: `cus_${a.id}`, return_url: "http://127.0.0.1:57000/" });
+    expect(sent[2]!.form).toMatchObject({ customer: `cus_${a.id}`, return_url: "https://sponsorjobs.ai/paid?checkout=portal" });
   });
 
   it("without a plan there is nothing to cancel", async () => {
@@ -414,6 +416,66 @@ describe("the renewal reminder", () => {
     expect(mails[0]!.json.text).toContain("Cancel renewal");
   });
 
+  it("a student price whose school check has run out by the renewal moves to Standard first, and says so", async () => {
+    const a = await signedInAccount();
+    const sub = `sub_st_${a.id}`;
+    const renewAt = now() + 3 * DAY_SECONDS;
+    await makeStudent(a.id, "", 2);
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    await deliver(invoicePaid(a.id, sub, "student_monthly", now() - 27 * DAY_SECONDS, renewAt));
+    // The check then runs out (13 months old) before the renewal.
+    await env.DB.prepare("UPDATE student_verifications SET verified_at = ? WHERE user = ?").bind(now() - 13 * 31 * 86400, a.id).run();
+    const sent = stubStripe({ subscription: (form) => ({ id: sub, object: "subscription", customer: `cus_${a.id}`,
+      status: "active", cancel_at_period_end: false, current_period_end: renewAt,
+      items: { data: [{ id: "si_1", price: { id: form["items[0][price]"] || "price_student_m" } }] },
+      metadata: { user: a.id, plan: form["metadata[plan]"] || "student_monthly" } }) });
+    await deliver({ ...upcoming(a.id, sub, renewAt),
+                    data: { object: { object: "invoice", subscription: sub, amount_due: 2900,
+                                      subscription_details: { metadata: { user: a.id, plan: "student_monthly" } },
+                                      lines: { data: [{ period: { start: renewAt, end: renewAt + 30 * DAY_SECONDS } }] } } } });
+    const update = sent.find((x) => x.method === "POST" && x.url.startsWith(`${STRIPE_API}/subscriptions/`));
+    expect(update!.form).toMatchObject({ "items[0][price]": "price_standard_m", "metadata[plan]": "standard_monthly",
+                                         proration_behavior: "none" });
+    const mail = sent.find((x) => x.url === RESEND_API)!;
+    expect(mail.json.text).toContain(STUDENT_ENDED_LINE);
+    expect(mail.json.text).toContain("$49");
+    expect(mail.json.text).toContain("Standard plan");
+    const row = await env.DB.prepare("SELECT plan FROM subscriptions WHERE id = ?").bind(sub).first<{ plan: string }>();
+    expect(row!.plan).toBe("standard_monthly");
+  });
+
+  it("a student check that still holds at the renewal keeps the student price, with no call to Stripe", async () => {
+    const a = await signedInAccount();
+    await makeStudent(a.id, "", 2);
+    const sub = `sub_sk_${a.id}`;
+    const renewAt = now() + 3 * DAY_SECONDS;
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    await deliver(invoicePaid(a.id, sub, "student_monthly", now() - 27 * DAY_SECONDS, renewAt));
+    const sent = stubStripe();
+    await deliver({ ...upcoming(a.id, sub, renewAt),
+                    data: { object: { object: "invoice", subscription: sub, amount_due: 2900,
+                                      subscription_details: { metadata: { user: a.id, plan: "student_monthly" } },
+                                      lines: { data: [{ period: { start: renewAt, end: renewAt + 30 * DAY_SECONDS } }] } } } });
+    expect(sent.filter((x) => x.url.startsWith(STRIPE_API))).toHaveLength(0);
+    expect(sent.find((x) => x.url === RESEND_API)!.json.text).toContain("$29");
+  });
+
+  it("a paid student period whose check runs out by its end is kept, and the next one is Standard", async () => {
+    const a = await signedInAccount();
+    await makeStudent(a.id, "", 13);
+    const sub = `sub_sp_${a.id}`;
+    const end = now() + 30 * DAY_SECONDS;
+    await deliver(sessionCompleted(a.id, sub, "student_monthly"));
+    const sent = stubStripe({ subscription: (form) => ({ id: sub, object: "subscription", customer: `cus_${a.id}`,
+      status: "active", cancel_at_period_end: false, current_period_end: end,
+      items: { data: [{ id: "si_1", price: { id: form["items[0][price]"] || "price_student_m" } }] },
+      metadata: { user: a.id, plan: form["metadata[plan]"] || "student_monthly" } }) });
+    expect((await deliver(invoicePaid(a.id, sub, "student_monthly", now(), end))).status).toBe(200);
+    expect((await usage(a.token)).tier).toBe("student_monthly");          // this period was paid at that price
+    const update = sent.find((x) => x.method === "POST" && x.url.startsWith(`${STRIPE_API}/subscriptions/`));
+    expect(update!.form["items[0][price]"]).toBe("price_standard_m");
+  });
+
   it("is not sent for a plan that is set to end", async () => {
     const a = await signedInAccount();
     const sub = `sub_i_${a.id}`;
@@ -433,6 +495,7 @@ describe("switching between Student and Standard", () => {
     const a = await signedInAccount();
     const sub = `sub_sw_${a.id}`;
     const end = now() + 20 * DAY_SECONDS;
+    if (plan === "student_monthly") await makeStudent(a.id);
     await deliver(sessionCompleted(a.id, sub, plan));
     await deliver(invoicePaid(a.id, sub, plan, now() - 10 * DAY_SECONDS, end));
     const stripeSub = (form: Record<string, string>) => {

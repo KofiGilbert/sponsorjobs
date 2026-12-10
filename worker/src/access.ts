@@ -7,7 +7,7 @@
 //   - the signature, against the team's public keys (https://<team>.cloudflareaccess.com/cdn-cgi/access/certs)
 //   - the audience: the AUD tag of THIS Access application (another app's token is refused)
 //   - the issuer (the team), the expiry and not-before
-//   - optionally, that the e-mail is one of ADMIN_EMAILS
+//   - that the e-mail is one of ADMIN_EMAILS (an empty list keeps the dashboard closed)
 // With ACCESS_TEAM_DOMAIN or ACCESS_AUD unset, every admin request is refused: the dashboard is
 // closed until it is configured, never open by default.
 // Docs: https://developers.cloudflare.com/cloudflare-one/identity/authorization-cookie/validating-json/
@@ -15,7 +15,7 @@
 export interface AccessConfig {
   ACCESS_TEAM_DOMAIN?: string;  // "myteam" or "myteam.cloudflareaccess.com"
   ACCESS_AUD?: string;          // the Access application's "Application Audience (AUD) Tag"
-  ADMIN_EMAILS?: string;        // optional, comma-separated: only these e-mails, even if Access lets more in
+  ADMIN_EMAILS?: string;        // comma-separated: only these e-mails, even if Access lets more in; empty = closed
 }
 
 export interface AccessIdentity { email: string }
@@ -93,8 +93,9 @@ export async function verifyAccess(req: Request, cfg: AccessConfig, now: number)
     if (typeof claims.nbf === "number" && claims.nbf - CLOCK_SKEW > now) return null;
     const email = typeof claims.email === "string" ? claims.email.trim().toLowerCase() : "";
     if (!email) return null;                                         // a service token, not a person
+    // Only the listed e-mails, whatever Access admits. An empty list keeps the dashboard closed.
     const allowed = (cfg.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-    if (allowed.length > 0 && !allowed.includes(email)) return null;
+    if (!allowed.includes(email)) return null;
     return { email };
   } catch (err) {
     console.error("access check failed:", err instanceof Error ? err.message : err);

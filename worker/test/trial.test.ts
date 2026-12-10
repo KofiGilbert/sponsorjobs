@@ -9,7 +9,7 @@ import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
 import {
   accessOf, DAY_SECONDS, EMPTY_STATE, PLANS, previewRefusal, QuotaExceeded, requireLlm, requireTrialChat, status,
-  TRIAL_FINISH_GRACE, TRIAL_RESUME_RESERVE_TOKENS, TRIAL_SECONDS, trialView,
+  TRIAL_FINISH_GRACE, TRIAL_OTHER_USED_MESSAGE, TRIAL_RESUME_RESERVE_TOKENS, TRIAL_SECONDS, trialView,
 } from "../src/metering";
 import {
   canonicalTrialEmail, deviceFrom, endDay, reminderMail, sendTrialReminders, startTrialIfEligible,
@@ -179,6 +179,18 @@ describe("the trial starts with a confirmed e-mail", () => {
     await emailSignIn(`${base}@gmail.com`, { device: dev() });
     const again = await emailSignIn(`${base.slice(0, 2)}.${base.slice(2)}+jobs@gmail.com`, { device: dev() });
     expect((await usage(again.token)).trial.ended_reason).toBe("email");
+  });
+
+  it("an address on the company's mail domain never starts a trial, and claims nothing", async () => {
+    for (const email of [`al${++seq}x${Date.now()}@sponsorjobs.ai`, `al${++seq}@mail.sponsorjobs.ai`, "support@SponsorJobs.ai."]) {
+      const { id } = await newAccount({ trial: false });
+      await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(email, id).run();
+      expect(await startTrialIfEligible(env.DB, id, nowS(), dev())).toBe("email");
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM trial_claims WHERE account_id = ?").bind(id)
+        .first<{ n: number }>();
+      expect(n!.n).toBe(0);
+      expect(await startTrialIfEligible(env.DB, id, nowS(), dev())).toBe("skipped");   // marked for good
+    }
   });
 
   it("a refused start claims nothing: the fresh e-mail can still start a trial on another computer", async () => {
@@ -455,9 +467,24 @@ describe("the routes", () => {
                                reason: "trial_chat_used", tier: "free", access: "trial" });
       expect(r.data.error).not.toMatch(/[\u2013\u2014]/);
     }
-    for (const purpose of ["tailor", "autofill", "apply"]) {
+    for (const purpose of ["autofill", "apply"]) {
       expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose } })).status).toBe(200);
     }
+    // A call with no named part counts as a resume's only while the server has a resume being made:
+    // with none, it keeps off the reserve too, whatever it says it is for.
+    for (const purpose of ["tailor", "", "agentx"]) {
+      const r = await call("/llm/complete", { token, body: { prompt: "hi", purpose } });
+      expect(r.status).toBe(402);
+      expect(r.data.reason).toBe("trial_chat_used");
+      expect(r.data.error).toBe(TRIAL_OTHER_USED_MESSAGE);
+    }
+    await env.DB.prepare("UPDATE accounts SET trial_last_package = ? WHERE account_id = ?")
+      .bind(Math.floor(Date.now() / 1000) - 60, id).run();
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "tailor" } })).status).toBe(200);
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "orb" } })).status).toBe(402);
+    await env.DB.prepare("UPDATE accounts SET trial_last_package = ? WHERE account_id = ?")
+      .bind(Math.floor(Date.now() / 1000) - TRIAL_FINISH_GRACE - 1, id).run();
+    expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "tailor" } })).status).toBe(402);
     // One resume started: only 200k kept back now, so Maud has room again.
     await setTokens(400_000 - 3 * TRIAL_RESUME_RESERVE_TOKENS + 1, 1);
     expect((await call("/llm/complete", { token, body: { prompt: "hi", purpose: "chat" } })).status).toBe(200);

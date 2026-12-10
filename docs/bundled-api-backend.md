@@ -111,12 +111,21 @@ The switches stop NEW sales only: offers, the plans panel and checkout. The webh
 plan or pass someone already holds is untouched.
 
 **The free recorded interview limit** is enforced in the broker, where the free packages are
-(`worker/src/metering.ts` `recordedLeft`, `worker/src/store.ts` `takeFreeRecorded`, one guarded
+(`worker/src/metering.ts` `recordedLeft`, `worker/src/store.ts` `takeRecorded`, one guarded
 SQL statement). The app calls `POST /interview/recorded` once, the first time a recorded interview
 is scored; Free gets 1 per calendar month (`usage.recorded_interviews`, migration 0017, the same
-monthly row as the free packages, so it resets with them) and `402 recorded_limit` after. Paid
-plans are unlimited and never counted. `GET /me/usage` reports `recorded_left` (null = unlimited),
-which the app reads before starting another one.
+monthly row as the free packages, so it resets with them) and `402 recorded_limit` after. Since
+2026-12-10 the renewing plans are counted the same way: Student and Standard 20 a month, Pro 40;
+only the retired one-time passes stay unlimited. `GET /me/usage` reports `recorded_left` (null =
+unlimited), `recorded_total` and `month_reset`, which the app reads before starting another one.
+
+**Project builds** (2026-12-10): Student and Standard 3 a calendar month, Pro 6, and the free
+trial 1 of its own, apart from its 3 tailored resumes (`usage.project_builds`, migration 0027). The
+app calls `POST /projects/build` when a build starts; it returns a `claim`, and a build that fails
+before making any files is given back once with `POST /projects/build/return` (`build_claims`).
+Used up: `402 build_limit` (on the trial with `access: "trial"`, and the app offers the plans).
+Pay as you go is not counted there: a build is one tailored resume (`/llm/package`), as before.
+`GET /me/usage` reports `builds_left` (null = not counted here) and `builds_total` (1 on the trial).
 
 **Upgrade moments.** Each is one plain line with a "See plans" button that opens the one plans
 panel; no price is written anywhere else in the app:

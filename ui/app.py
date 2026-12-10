@@ -1220,16 +1220,80 @@ def _make_byo_llm(provider: str):
 # The upgrade lines (owner decision 2026-11-25). Each opens the ONE plans panel; no price is
 # repeated here, so a price change is made in one place.
 FREE_RESUMES_USED_LINE = "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."
-FREE_RECORDED_USED_LINE = ("You've used this month's practice interview. Plans include unlimited "
-                           "recorded practice.")
+FREE_RECORDED_USED_LINE = "You've used this month's practice interview. Plans include 20 or 40 a month."
+# A paid plan's monthly caps (owner decision 2026-12-10): Student and Standard 20 recorded practice
+# interviews and 3 project builds a month, Pro 40 and 6. Out of one: one plain line, what ran out
+# and when it resets. No plans offered (the app does not point a plan at a higher one for resumes).
+PLAN_RECORDED_USED_LINE = "You've used this month's {n} practice interviews. They reset on {date}."
+PLAN_BUILDS_USED_LINE = "You've used this month's {n} project builds. They reset on {date}."
+# The free trial's 1 project build of its own (2026-12-10), apart from its 3 resumes. Out of it: the
+# trial's line and "See plans", like the trial's recorded practice interview.
+TRIAL_BUILD_USED_LINE = "You've used your trial project build. Plans include 3 or 6 a month."
+# What each paid tier includes a month, for a broker reply that does not say (never shown alone).
+_PLAN_RECORDED = {"student": 20, "standard": 20, "pro": 40}
+_PLAN_BUILDS = {"student": 3, "standard": 3, "pro": 6}
 
 
-def _recorded_refusal():
-    """The reply when the free plan's recorded practice interview of the month is used: the one
-    line, and `upgrade: "plans"` so the page puts a "See plans" button next to it. `error_code`,
-    not `reason`: a `reason` makes the page's api() treat the reply as an AI outage."""
+def _short_date(iso: str) -> str:
+    """"2027-01-01" -> "Jan 1" (when a monthly allowance starts again)."""
+    import datetime as _d
+    try:
+        return _d.date.fromisoformat(str(iso)[:10]).strftime("%b %-d")
+    except (ValueError, TypeError):
+        return "the first of next month"
+
+
+def _tier_n(table: dict, data: dict, key: str) -> int:
+    """The month's total from the broker's reply (`key`), else the tier's own number."""
+    n = (data or {}).get(key)
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
+    tier = str((data or {}).get("tier") or (data or {}).get("plan") or "").split("_")[0]
+    return table.get(tier, 20 if table is _PLAN_RECORDED else 3)
+
+
+def _on_paid_plan(data: dict) -> bool:
+    d = data or {}
+    if d.get("access") == "paid":
+        return True
+    return str(d.get("tier") or d.get("plan") or "free") not in ("", "free")
+
+
+def _recorded_refusal(data: dict | None = None):
+    """The reply when this month's scored recorded practice interviews are used. The free trial:
+    the one line, and `upgrade: "plans"` so the page puts a "See plans" button next to it. A paid
+    plan: what ran out and when it resets, with the numbers (`total`, `resets`) so the page can
+    say it in the person's language, and no plans. `error_code`, not `reason`: a `reason` makes the
+    page's api() treat the reply as an AI outage."""
+    if data is not None and _on_paid_plan(data):
+        n = _tier_n(_PLAN_RECORDED, data, "recorded_total")
+        resets = str(data.get("month_reset") or "")
+        line = PLAN_RECORDED_USED_LINE.replace("{n}", str(n)).replace("{date}", _short_date(resets))
+        return jsonify({"error": line, "error_code": "recorded_limit", "total": n, "resets": resets}), 402
     return jsonify({"error": FREE_RECORDED_USED_LINE, "error_code": "recorded_limit",
                     "upgrade": "plans"}), 402
+
+
+class BuildLimit(Exception):
+    """The project builds are used (402 build_limit from the broker). A paid plan: this month's 3
+    or 6, with the total and the day they reset, and no plans. The free trial: its 1 build, the
+    trial's line, and `upgrade: "plans"` so the page offers "See plans"."""
+
+    def __init__(self, data: dict):
+        self.trial = not _on_paid_plan(data or {})
+        self.total = _tier_n(_PLAN_BUILDS, data, "builds_total")
+        self.resets = str((data or {}).get("month_reset") or "")
+        if self.trial:
+            super().__init__(TRIAL_BUILD_USED_LINE)
+            return
+        super().__init__(PLAN_BUILDS_USED_LINE.replace("{n}", str(self.total))
+                         .replace("{date}", _short_date(self.resets)))
+
+    def reply(self):
+        if self.trial:
+            return jsonify({"error": str(self), "error_code": "build_limit", "upgrade": "plans"}), 402
+        return jsonify({"error": str(self), "error_code": "build_limit", "total": self.total,
+                        "resets": self.resets}), 402
 
 
 def _on_bundled_ai() -> bool:
@@ -1242,29 +1306,71 @@ def _on_bundled_ai() -> bool:
         return False
 
 
-def _free_recorded_used_up() -> bool:
-    """True only when the broker says this account is on Free and has no scored recorded practice
-    interview left this month. An unreachable broker, an older broker that does not report the
-    count, a paid plan (unlimited) or the person's own key never block a start."""
+def _recorded_used_up() -> dict | None:
+    """The broker's usage when this account has no scored recorded practice interview left this
+    month (the free trial's 1, or a paid plan's 20 or 40), else None. An unreachable broker, an
+    older broker that does not report the count, an unlimited plan or the person's own key never
+    block a start."""
     if not _on_bundled_ai():
-        return False
+        return None
     st, usage = _broker_get("/me/usage")
     if st != 200 or not isinstance(usage, dict):
-        return False
+        return None
     left = usage.get("recorded_left")
-    return (usage.get("tier") or usage.get("plan")) == "free" and isinstance(left, int) \
-        and not isinstance(left, bool) and left <= 0
+    if isinstance(left, int) and not isinstance(left, bool) and left <= 0:
+        return usage
+    return None
 
 
-def _count_recorded() -> bool:
-    """Count one scored recorded practice interview with the broker, where the free plan's 1 a
-    month is enforced. False only when the broker refuses (402: this month's is used). A broker
-    that is unreachable or too old to know the route (404) never blocks a score; paid plans are
-    unlimited and the person's own key is never counted."""
+def _count_recorded() -> dict | None:
+    """Count one scored recorded practice interview with the broker, where the month's allowance
+    is enforced. Returns None when it may be scored, or the broker's refusal (402: this month's
+    are used). A broker that is unreachable or too old to know the route (404) never blocks a
+    score; the retired passes are unlimited and the person's own key is never counted."""
     if not _on_bundled_ai():
-        return True
-    st, _data = _broker_post("/interview/recorded", {})
-    return st != 402
+        return None
+    st, data = _broker_post("/interview/recorded", {})
+    if st != 402:
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def _count_build(llm):
+    """Count one project build when it STARTS. Returns (llm to build on, claim or "").
+
+      * own key (BYOK) or OpenAI: never counted -> (llm, "");
+      * a paid plan with a monthly build allowance (Student and Standard 3, Pro 6, 2026-12-10), or
+        the free trial's 1 build of its own (not one of its 3 resumes): the broker counts it and
+        hands back a claim, kept on the project so a build that fails before making any files is
+        given back (_return_build); used up -> BuildLimit;
+      * everywhere else (pay as you go, the retired passes, a broker too old to know the route):
+        one tailored resume, exactly as before (_count_package).
+
+    A broker that is briefly unreachable never blocks a build, like _count_package."""
+    from llm.broker_client import BrokerLLM
+    if not isinstance(llm, BrokerLLM):
+        return _count_package(llm), ""        # never counted there (it returns the same llm)
+    st, data = _broker_post("/projects/build", {})
+    d = data if isinstance(data, dict) else {}
+    if st == 402 and d.get("reason") == "build_limit":
+        raise BuildLimit(d)
+    if st == 200 and d.get("counted"):
+        return llm, str(d.get("claim") or "")
+    if st == 0 or st >= 500:
+        return llm, ""
+    return _count_package(llm), ""
+
+
+def _return_build(pid: str) -> None:
+    """Give a plan-counted build back once, when it failed before making any files."""
+    p = next((x for x in _load_projects() if x.get("id") == pid), None) or {}
+    pk = p.get("package") or {}
+    claim = str(pk.get("claim") or "")
+    if not claim or pk.get("returned"):
+        return
+    st, data = _broker_post("/projects/build/return", {"claim": claim})
+    if st == 200 and isinstance(data, dict) and data.get("returned"):
+        _update_project(pid, lambda x: x.setdefault("package", {}).update(returned=True))
 
 
 def _count_package(llm):
@@ -1451,6 +1557,18 @@ def _revoke_cred(name: str) -> None:
     _remove_cred(name)                # and any plaintext line
 
 
+def _custody_sweep() -> list[str]:
+    """Every credential App Lock seals: the fixed list, plus the per-host ones already in the
+    plaintext file (a portal account saved before the lock was turned on, PORTAL_<host>)."""
+    names = list(_LOCK.custody_names())
+    if _CRED_FILE.exists():
+        for line in _CRED_FILE.read_text(encoding="utf-8").splitlines():
+            k = line.split("=", 1)[0].strip() if "=" in line and not line.strip().startswith("#") else ""
+            if k and k not in names and _LOCK.custodies(k):
+                names.append(k)
+    return names
+
+
 def _migrate_plaintext_creds_into_lock() -> None:
     """Sweep any lock-custodied secret still sitting in the plaintext creds file into the
     encrypted lock, then scrub the plaintext copy. Runs after a successful unlock, so an
@@ -1458,7 +1576,7 @@ def _migrate_plaintext_creds_into_lock() -> None:
     those secrets protected with no passcode re-prompt and no plaintext left behind."""
     if not (_LOCK.enabled() and _LOCK.unlocked()):
         return
-    for name in _LOCK.custody_names():
+    for name in _custody_sweep():
         if _LOCK.cred(name):           # already sealed in the lock
             if _file_cred(name):       # ...but a stale plaintext copy lingers -> scrub it
                 _remove_cred(name)
@@ -2026,7 +2144,7 @@ _FAILURE_TEXT = {
     "paid_only": "this comes with a plan. Open SponsorJobs to see the plans.",
     "out_of_credit": "you're out of credit. Open SponsorJobs to add credit or see the plans.",
     "credit_tokens_used": ("the AI for this resume is used up. Starting a new tailored resume "
-                           "uses $1.50."),
+                           "uses 15 credits."),
     "trial_chat_used": "chat with Maud is used up for this trial. Choose a plan to keep chatting.",
     # OUR outage (the company AI key failed) and a passing one: plain words, nothing to buy,
     # nothing about the person's key or connection (llm/broker_client.py).
@@ -2100,6 +2218,11 @@ def _extension_only(fn):
         if not request.headers.get(EXTENSION_HEADER):
             return jsonify({"error": "Local endpoint, only the SponsorJobs browser extension "
                                      "on this machine may call it."}), 403
+        # The desktop shell and the app window hold the session token; the browser extension
+        # proves itself with this install's pairing key instead (any other value is refused).
+        if not (_full_session() or _extension_key_ok()):
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         # The extension just spoke, so we know it is installed and reaching us. This is the
         # ONLY honest way to know: the app cannot inspect the person's browser, and asking
         # them "have you installed it?" is a question the software should answer itself.
@@ -2117,6 +2240,13 @@ _EXT_SEEN: dict = {}
 # LinkedIn and Indeed forbid bots (§7), so the extension is the ONLY way we help there.
 # Shipped but never loaded, it is worth nothing, so the app has to notice and say so.
 _EXT_FRESH_SECONDS = 15 * 60
+
+
+@app.get("/api/extension/key")
+def extension_key():
+    """The pairing key the person copies into the extension's popup (Settings, Connections).
+    Only the app window reaches it: it is not an extension call, so the session gate applies."""
+    return _nostore(jsonify({"key": _extension_key()}))
 
 
 @app.get("/api/extension/status")
@@ -2160,7 +2290,8 @@ _LAUNCH_PATH = "/session/start"
 # and are checked by their own one-time keys instead.
 _SESSION_FREE_PAGES = ("/account/google/done", "/github/app/done", _LAUNCH_PATH)
 _SESSION_FREE_API = ("/api/account/adopt",        # needs the one-time sign-in nonce
-                     "/api/github/app/finish")    # needs the verifier kept from the start
+                     "/api/github/app/finish",    # needs the verifier kept from the start
+                     "/api/session/proof")        # answers a challenge, gives nothing away
 # The calls the Chrome extension makes (extension/background.js), as (method, path). Its header
 # lets only these through without the session token. Every other extension-marked route is used
 # by the desktop shell, which also sends the token.
@@ -2196,9 +2327,48 @@ def _has_session(token: str) -> bool:
     return bool(got) and hmac.compare_digest(got.encode("utf-8", "replace"), token.encode("utf-8"))
 
 
+# The browser extension's pairing key: a random secret made once per install and kept in the
+# data folder (0600). The person copies it from Settings, Connections into the extension's popup,
+# which sends it as the X-Tailor-Extension header. Another local program that only knows the
+# header's name gets nothing.
+_EXT_KEY_FILE = "extension_key"
+_EXT_KEY_LOCK = threading.Lock()
+
+
+def _extension_key() -> str:
+    from ui.secure_files import write_private
+    path = _DATA / _EXT_KEY_FILE
+    with _EXT_KEY_LOCK:
+        try:
+            key = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            key = ""
+        if len(key) < 20:
+            key = "sjx_" + secrets.token_urlsafe(24)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_private(path, key + "\n")
+        return key
+
+
+def _extension_key_ok() -> bool:
+    import hmac
+    got = (request.headers.get(EXTENSION_HEADER) or "").strip()
+    return len(got) >= 20 and hmac.compare_digest(got.encode("utf-8", "replace"),
+                                                  _extension_key().encode("utf-8"))
+
+
 def _is_extension_request() -> bool:
-    """One of the Chrome extension's own calls, made with its header (a web page cannot add a
-    custom header to a request to this engine: the preflight it needs is never answered)."""
+    """One of the Chrome extension's own calls, made with this install's pairing key in its
+    header (a web page cannot add a custom header to a request to this engine: the preflight it
+    needs is never answered; another local program does not have the key)."""
+    if not _extension_call_shape():
+        return False
+    # An engine run without a session token (tests, a dev checkout) is open anyway.
+    return _extension_key_ok() or not _session_token()
+
+
+def _extension_call_shape() -> bool:
+    """The request carries the extension header and is one of the extension's own calls."""
     if not request.headers.get(EXTENSION_HEADER):
         return False
     method = (request.method or "GET").upper()
@@ -2224,6 +2394,21 @@ def _launch_session() -> str:
         os.environ[SESSION_ENV] = secrets.token_urlsafe(32)
     _LAUNCH["code"] = secrets.token_urlsafe(24)
     return f"{_LAUNCH_PATH}?code={_LAUNCH['code']}"
+
+
+@app.get("/api/session/proof")
+def session_proof():
+    """The desktop shell's check that the program on this port is the engine it started: it sends
+    a fresh random challenge and expects HMAC-SHA256(session token, "sj-engine:" + challenge),
+    which only an engine holding the token can give. Never the token itself."""
+    import hashlib
+    import hmac
+    n = request.args.get("n") or ""
+    token = _session_token()
+    if not token or not re.fullmatch(r"[0-9a-f]{32,128}", n):
+        return jsonify({"proof": ""}), 400
+    proof = hmac.new(token.encode("utf-8"), ("sj-engine:" + n).encode("utf-8"), hashlib.sha256).hexdigest()
+    return _nostore(jsonify({"proof": proof}))
 
 
 @app.get(_LAUNCH_PATH)
@@ -2283,6 +2468,9 @@ def _session_gate():
     # (browsers mark where a request came from; the app's own page is same-origin).
     site = (request.headers.get("Sec-Fetch-Site") or "").lower()
     if method not in _SAFE_METHODS and site and site not in ("same-origin", "none") and not ext:
+        if _extension_call_shape():
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         return jsonify({"error": "SponsorJobs only takes requests from its own window."}), 403
     token = _session_token()
     if not token:
@@ -2294,6 +2482,11 @@ def _session_gate():
         return None if _has_session(token) else _outside_app_page()
     if p in _SESSION_FREE_API or ext or _has_session(token):
         return None
+    if _extension_call_shape():
+        # The extension's own call without this install's key: an install made before pairing,
+        # or a key from another install. The popup and the fill panel say "Pair with the app".
+        return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                 "Connections.", "reason": "not_paired"}), 403
     return jsonify({"error": "SponsorJobs only takes requests from its own window.",
                     "reason": "no_session"}), 403
 
@@ -2321,7 +2514,7 @@ def _guard_local_and_lock():
         return refused
     if _LOCK.enabled() and not _LOCK.unlocked():
         p = request.path or "/"
-        if p in ("/", _LAUNCH_PATH) or p.startswith("/static/") or p.startswith("/api/lock/"):
+        if p in ("/", _LAUNCH_PATH, "/api/session/proof") or p.startswith("/static/") or p.startswith("/api/lock/"):
             return None
         return jsonify({"error": "SponsorJobs is locked.", "reason": "locked"}), 423
     return None
@@ -2538,7 +2731,7 @@ def lock_set():
     pc = (request.get_json(silent=True) or {}).get("passcode", "")
     # Seal EVERY custodied secret the person has set (provider keys, Telegram, GitHub,
     # Tavus, Adzuna), not just the API key — so none is left in plaintext once locked.
-    creds = {name: _cred(name) for name in _LOCK.custody_names() if _cred(name)}
+    creds = {name: _cred(name) for name in _custody_sweep() if _cred(name)}
     try:
         _LOCK.set_passcode(pc, creds)
     except ValueError as exc:
@@ -8175,7 +8368,7 @@ def _legal_pick(question: str, options, lib=None):
     if not opts:
         return None
     wa_text, bg = _legal_facts(lib)
-    v, topic = legalai.pick(question, opts, wa_text, bg)
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth())
     if not v:
         return None
     return v, ("workauth" if topic == "work_authorization" else "library")
@@ -8626,6 +8819,40 @@ def _applied_employers() -> tuple:
         return ()
 
 
+def _request_site() -> str:
+    """The site of the page this request is about (its ``url``, or a parked ask's ``page_url``),
+    "" when the request names none. A model's label mapping is kept for that site only."""
+    from applicant.learned import site_of
+    try:
+        b = request.get_json(silent=True) or {}
+    except Exception:   # noqa: BLE001 - outside a request
+        return ""
+    if not isinstance(b, dict):
+        return ""
+    park = b.get("park") if isinstance(b.get("park"), dict) else {}
+    for u in (b.get("url"), b.get("page_url"), park.get("page_url")):
+        if isinstance(u, str) and u.strip():
+            return _employer_site(u.strip())
+    return ""
+
+
+def _employer_site(url: str) -> str:
+    """One employer's site: the host, and on a hiring system's shared host (boards.greenhouse.io,
+    jobs.lever.co) also the first path segment, the employer's board, so two employers on the
+    same hiring system are two sites."""
+    from urllib.parse import urlsplit
+    from applicant.learned import site_of
+    from submit.policy import is_ats_host
+    host = site_of(url)
+    if host and is_ats_host(host):
+        try:
+            seg = next((p for p in urlsplit(url).path.split("/") if p), "")
+        except ValueError:
+            seg = ""
+        return f"{host}/{seg.lower()[:80]}" if seg else host
+    return host
+
+
 def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dict, set]:
     """(Phase 4, applicant/mapper.py) The page's wordings no rule knows, mapped to the brain's
     keys with at most one model call (cached per wording): ({label: key} usable now, {label: key}
@@ -8638,7 +8865,8 @@ def _label_maps(items: list, company: str = "", library=None) -> tuple[dict, dic
     items = [{"label": it.get("label"), "options": [o for o in (it.get("options") or []) if o != _M.CONFIRM]}
              for it in items if isinstance(it, dict) and str(it.get("label") or "").strip()]
     try:
-        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers())
+        rows = _M.map_page(st, _make_llm, items, library=library, company=company, employers=_applied_employers(),
+                           site=_request_site())
     except Exception:          # noqa: BLE001 - a mapping hiccup only means the person is asked
         traceback.print_exc()
         return {}, {}, set()
@@ -11929,7 +12157,10 @@ def projects_start():
         return jsonify({"error": "Pick an idea to start."}), 400
     if body.get("build", True) is not False:
         # The AI builds it (one package). {local: true} builds without GitHub: files stay here.
-        p = _start_ai_build(idea, bool(body.get("local")))
+        try:
+            p = _start_ai_build(idea, bool(body.get("local")))
+        except BuildLimit as exc:      # the plan's or the trial's builds are used: one plain line
+            return exc.reply()
         p = next((x for x in _load_projects() if x.get("id") == p["id"]), p)
         return jsonify({"project": _project_public(p),
                         "github": {"connected": bool(_cred("GITHUB_TOKEN")), "target": p.get("target")}})
@@ -12230,13 +12461,16 @@ def projects_to_cv(pid):
 # ("Defend it"). Only a defended project is Verified, and only Verified goes public or
 # onto the resume (the gate above, enforced server-side in /publish and /tocv).
 #
-# Packages: a build is one "package" (the same unit as a tailoring run), counted through the
-# broker BEFORE any model call by `_count_package`, which also raises the upgrade prompt when none
-# are left. The broker has NO refund route (backend/broker.py: /llm/package only decrements), and a
-# client-callable refund would hand out free packages, so a failed build is made good locally
-# instead: the project keeps the package it paid for and "Try again" rebuilds without counting
-# another, up to _BUILD_ATTEMPTS generations per package. A push that fails after generation keeps
-# the files, and retrying only pushes (no model call, no package).
+# Counting, BEFORE any model call (`_count_build`). A paid plan (owner decision 2026-12-10): one of
+# the month's project builds (Student and Standard 3, Pro 6); the free trial: its 1 build of its own,
+# not one of its resumes. Counted by the broker's /projects/build with a claim kept on the project;
+# a build that fails before making any files is given back once (/projects/build/return,
+# `_return_build`), and trying it again counts again. Pay as you go: one "package" (the same unit as
+# a tailoring run, `_count_package`,
+# which also raises the upgrade prompt), as before. There is no refund route for packages, so a
+# failed package build is made good locally: the project keeps the package it paid for and "Try
+# again" rebuilds without counting another, up to _BUILD_ATTEMPTS generations per package. A push
+# that fails after generation keeps the files, and retrying only pushes (no model call, no count).
 _PROJECT_BUILDS = _DATA / "project_builds"
 _BUILD_ATTEMPTS = 3
 _BUILD_ACTIVE = ("queued", "planning", "writing", "pushing", "preparing")
@@ -12332,6 +12566,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
     except PB.BuildError as exc:
         print(f"[projects] build {pid} failed at {exc.stage}: {exc}; tokens {meter.as_dict()}")
         progress(state="failed", error=str(exc), stage=exc.stage, tokens=meter.as_dict(), finished=time.time())
+        _return_build(pid)        # no files: a plan's build is given back
         return
     except Exception as exc:   # the model or the network: say so, keep the package for a retry
         traceback.print_exc()
@@ -12346,6 +12581,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
                "The AI could not finish this build." if not reason else
                "SponsorJobs could not reach the AI. Check your connection.")
         progress(state="failed", error=msg, stage="write", tokens=meter.as_dict(), finished=time.time())
+        _return_build(pid)        # no files: a plan's build is given back
         return
     if p.get("target") == "github":
         token = _github_token()
@@ -12410,14 +12646,16 @@ def _start_ai_build(idea: dict, local: bool, for_resume: dict | None = None) -> 
     from ui.github_publish import slugify
     title = str(idea.get("title") or "").strip()[:80]
     target = "local" if (local or not _cred("GITHUB_TOKEN")) else "github"
-    llm = _count_package(_make_llm())     # one build = one package; raises the upgrade prompt
+    # A paid plan: one of the month's builds; the trial: its 1 build (raises BuildLimit when used).
+    # Pay as you go: one package, as before (raises the upgrade prompt).
+    llm, claim = _count_build(_make_llm())
     p = {"id": uuid.uuid4().hex[:12], "title": title,
          "summary": str(idea.get("pitch") or idea.get("summary") or "").strip()[:280],
          "tech": str(idea.get("tech") or "").strip()[:160],
          "skills": [str(k).strip()[:40] for k in (idea.get("skills") or []) if str(k).strip()][:5],
          "repo": slugify(idea.get("repo") or title), "status": "draft", "origin": "ai",
          "target": target, "ai_credit": True,
-         "package": {"counted_at": time.time(), "generations": 1},
+         "package": {"counted_at": time.time(), "generations": 1, **({"claim": claim} if claim else {})},
          "build": {"state": "queued", "done": 0, "total": 0, "error": "", "started": time.time(), "rev": 1}}
     if isinstance(for_resume, dict) and for_resume.get("jobname"):
         p["for_resume"] = {k: str(for_resume.get(k) or "")[:160] for k in ("jobname", "role", "company", "jd_sha")}
@@ -12462,20 +12700,32 @@ def projects_build_retry(pid):
         return jsonify({"error": "This project is already built."}), 400
     from ui import project_builder as PB
     have_files = bool(p.get("files")) and bool(PB.load_files(_build_dir(pid)))
-    gens = int((p.get("package") or {}).get("generations") or 1)
-    if have_files:
-        llm, generate = _make_llm(), False
-    elif gens < _BUILD_ATTEMPTS:
-        llm, generate = _make_llm(), True
-    else:
-        llm, generate = _count_package(_make_llm()), True
-        gens = 0
+    pk = p.get("package") or {}
+    gens = int(pk.get("generations") or 1)
+    claim = None                      # a new plan claim, when this try counts a build again
+    try:
+        if have_files:
+            llm, generate = _make_llm(), False
+        elif pk.get("returned") or gens >= _BUILD_ATTEMPTS:
+            # A plan's build that failed was given back, so trying again counts one again; past
+            # the free retries, a new build counts too.
+            llm, claim = _count_build(_make_llm())
+            generate, gens = True, 0
+        else:
+            llm, generate = _make_llm(), True
+    except BuildLimit as exc:
+        return exc.reply()
 
     def reset(x):
         x["build"] = {**(x.get("build") or {}), "state": "queued", "error": "", "stage": "", "done": 0,
                       "total": 0, "started": time.time()}
         if generate:
             x.setdefault("package", {})["generations"] = gens + 1
+        if claim is not None:
+            x["package"].pop("returned", None)
+            x["package"].pop("claim", None)
+            if claim:
+                x["package"]["claim"] = claim
     p = _update_project(pid, reset)
     _spawn_build(pid, llm, generate)
     return jsonify({"project": _project_public(p)})
@@ -13566,10 +13816,12 @@ def screens_create():
     drill = _drill_questions(b.get("drill"))
     if b.get("drill") is not None and not drill:
         return jsonify({"error": "Pick 1 to 5 questions to drill."}), 400
-    # Free: 1 scored recorded practice interview a month (the broker counts it when it is scored).
-    # Once it is used, another one does not start: one line and the plans, before any model call.
-    if _free_recorded_used_up():
-        return _recorded_refusal()
+    # 1 scored recorded practice interview a month on the trial, 20 or 40 on a plan (the broker
+    # counts it when it is scored). Once they are used, another one does not start: one line (and
+    # the plans on the trial), before any model call.
+    used_up = _recorded_used_up()
+    if used_up is not None:
+        return _recorded_refusal(used_up)
     extra = bool(b.get("extra_time"))
     if drill:
         qs = drill
@@ -13922,8 +14174,9 @@ def _score_screen(sid: str):
     # One recorded interview is counted ONCE, the first time it is scored, and the mark is saved
     # before the scoring starts, so scoring it again (a retry, a rescue) is never counted twice.
     if not s.get("counted") and not s.get("result"):
-        if not _count_recorded():
-            return None, _recorded_refusal()
+        refused = _count_recorded()
+        if refused is not None:
+            return None, _recorded_refusal(refused)
         with _SCREENS_LOCK:
             screens = _load_screens()
             cur = next((x for x in screens if x.get("id") == sid), None)
@@ -14288,7 +14541,12 @@ def _account_token() -> str | None:
     new device. Returns None if the broker can't be reached, so calls fall back to the dev identity."""
     tok = _cred("TAILOR_ACCOUNT_TOKEN")
     if tok:
+        _TOKEN_USED.v = tok
         return tok
+    if _LOCK.enabled() and not _LOCK.unlocked():
+        return None                    # sealed while locked: never a new account behind the lock
+    if _ACCOUNT_LOST.is_set():
+        return None                    # dropped mid-session: a new account only at the next launch
     import requests
     from llm.broker_client import broker_headers
     # Two tries: this is the first call a fresh install ever makes, and one slow response
@@ -14335,14 +14593,28 @@ def _token_is_stale() -> bool:
     return r.status_code == 401
 
 
+# The account token this thread last sent, and whether this session dropped a token the broker
+# no longer knows. A session never registers a new anonymous account in the middle of its work:
+# a sign-in that just replaced the token (and revoked the old one) must not be undone by a call
+# that was still carrying the old one.
+_TOKEN_USED = threading.local()
+_ACCOUNT_LOST = threading.Event()
+
+
 def _recover_from_401() -> bool:
-    """Drop a token the broker no longer knows, so the next call registers a fresh one. True when
-    a retry is worth making."""
+    """After a 401: True when a retry is worth making, because the saved token changed since this
+    thread sent its call (a sign-in just replaced it). A saved token the broker no longer knows
+    is forgotten, and no new account is made until the next launch or a sign-in."""
+    used = getattr(_TOKEN_USED, "v", None)
+    now = _cred("TAILOR_ACCOUNT_TOKEN")
+    if now and used and now != used:
+        return True
     if not _token_is_stale():
         return False
-    print("[broker] the saved account token is unknown to the broker; registering a new one")
+    print("[broker] the saved account token is unknown to the broker; it is forgotten until the next launch")
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
-    return _account_token() is not None
+    _ACCOUNT_LOST.set()
+    return False
 
 
 def _broker_post(path: str, body: dict):
@@ -14596,10 +14868,20 @@ def account_adopt():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
-    _save_cred("TAILOR_ACCOUNT_TOKEN", token)   # this device is now that account
-    _note_email_linked(True)
+    _adopt_account_token(token)                 # this device is now that account
     _tou_accept("signin")                       # "By continuing, you agree to the Terms of Use"
     return jsonify({"ok": True})
+
+
+def _adopt_account_token(token: str) -> None:
+    """Make ``token`` this device's account token, and ask the broker to revoke the one it
+    replaces, so a copy of the old one left on disk (a backup, a synced folder) stops working."""
+    old = _cred("TAILOR_ACCOUNT_TOKEN")
+    _save_cred("TAILOR_ACCOUNT_TOKEN", token)
+    _ACCOUNT_LOST.clear()
+    _note_email_linked(True)
+    if old and old != token:
+        _broker_revoke_token(old)
 
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -14645,8 +14927,7 @@ def account_email_verify():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
-        _save_cred("TAILOR_ACCOUNT_TOKEN", data["token"])   # this device is now that account
-        _note_email_linked(True)
+        _adopt_account_token(str(data["token"]))           # this device is now that account
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
@@ -14675,6 +14956,7 @@ def account_signout():
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    _ACCOUNT_LOST.clear()     # the person signed out on purpose: a fresh account is what they asked for
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
     return jsonify({"ok": True, "email": None})
 
@@ -14682,7 +14964,7 @@ def account_signout():
 def _broker_revoke_token(tok: str | None) -> bool:
     """POST /account/revoke with this token, so a copy of it left on disk (a backup, a synced
     folder) cannot be used after sign-out. Never raises; True when the broker answered 200. Not
-    through _broker_post: its 401 recovery would register a new account in the middle of this."""
+    through _broker_post: it carries this token, never the saved one."""
     if not tok:
         return False
     import requests
@@ -21137,10 +21419,17 @@ def autoapply_agent_sign():
     tok = _account_token()
     if not tok:
         return jsonify({"ok": False, "reason": "no-account"})
-    out = urllib_fetch(BROKER_URL, tok, timeout=3.0)("POST", "/agent/sign", {
-        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site,
+    fetch = urllib_fetch(BROKER_URL, tok, timeout=3.0)
+    # The broker signs only for a run it recorded (POST /agent/run, once per run's site).
+    run = _agent_run_id(site, fetch)
+    if not run:
+        return jsonify({"ok": False, "reason": "no-run"})
+    out = fetch("POST", "/agent/sign", {
+        "method": str(b.get("method") or "GET")[:10], "authority": authority, "site": site, "run": run,
         "path": str(b.get("path") or "/")[:2048]}) or {}
     if out.get("error") or not out.get("signature"):
+        if out.get("error") == "no-run":
+            _forget_agent_run_id(site)          # the broker no longer knows it: a new one next time
         return jsonify({"ok": False, "reason": str(out.get("error") or "unsigned")})
     return jsonify({"ok": True, "signature_input": out.get("signature_input"), "signature": out.get("signature"),
                     "signature_agent": out.get("signature_agent") or '"https://sponsorjobs.ai"'})
@@ -21400,6 +21689,42 @@ def _note_agent_run(url: str, hosts, now: float | None = None) -> None:
         _AGENT_RUNS[:] = [r for r in _AGENT_RUNS if r[2] > now and r[0] != host]
         _AGENT_RUNS.append((host, hs, now + _AGENT_RUN_TTL))
         del _AGENT_RUNS[:-_AGENT_RUNS_MAX]
+
+
+# The broker's record of each run (POST /agent/run {site} -> {run, expires_at}): asked once per
+# run's site, on its first signed request, and kept until it expires. Without one the broker
+# signs nothing, and the request goes out unsigned, never blocked.
+_AGENT_RUN_IDS: dict = {}         # apply_host -> (run id, expires_at)
+
+
+def _agent_run_id(site: str, fetch, now: float | None = None) -> str | None:
+    now = time.time() if now is None else now
+    with _AGENT_RUNS_LOCK:
+        have = _AGENT_RUN_IDS.get(site)
+    if have and have[1] > now + 60:
+        return have[0]
+    try:
+        out = fetch("POST", "/agent/run", {"site": site}) or {}
+    except Exception:   # noqa: BLE001 - offline: unsigned, never blocked
+        return None
+    run = str(out.get("run") or "")
+    if out.get("error") or not run or len(run) > 200:
+        return None
+    try:
+        exp = float(out.get("expires_at") or 0)
+    except (TypeError, ValueError):
+        exp = 0.0
+    exp = min(exp, now + _AGENT_RUN_TTL) if exp > now else now + 3600
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS[site] = (run, exp)
+        for k in [k for k, v in _AGENT_RUN_IDS.items() if v[1] <= now][:50]:
+            _AGENT_RUN_IDS.pop(k, None)
+    return run
+
+
+def _forget_agent_run_id(site: str) -> None:
+    with _AGENT_RUNS_LOCK:
+        _AGENT_RUN_IDS.pop(site, None)
 
 
 def _agent_run_site(authority: str, now: float | None = None) -> str | None:

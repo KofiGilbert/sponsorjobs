@@ -243,6 +243,13 @@ class SqliteTelegramStore:
             c.execute("INSERT OR REPLACE INTO telegram_links(code, account, expires_at) VALUES(?, ?, ?)",
                       (code_hash, account, expires_at))
 
+    def peek_link(self, code_hash: str, now: float) -> str | None:
+        """The account a live code belongs to, without using the code up."""
+        with self._conn() as c:
+            row = c.execute("SELECT account FROM telegram_links WHERE code = ? AND expires_at > ?",
+                            (code_hash, now)).fetchone()
+        return row[0] if row else None
+
     def take_link(self, code_hash: str, now: float) -> str | None:
         with self._conn() as c:
             c.execute("DELETE FROM telegram_links WHERE expires_at <= ?", (now,))

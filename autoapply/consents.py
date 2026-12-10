@@ -210,15 +210,39 @@ _ASKS = re.compile(r"\b(are|do|did|have|has|had|will|would|can|could|is|were|was
 _ASKS_ACK = re.compile(r"^\s*(also |hereby |fully )?(understand|acknowledge|agree|accept|confirm)\b", re.I)
 
 
+# A question that only asks to acknowledge what was said ("Do you agree?", "Do you understand
+# this?"), with nothing new in it.
+_ACK_VERB = r"(understand|acknowledge|agree|accept|confirm|have read|read)"
+_BARE_ACK_Q = re.compile(r"^\s*(also |hereby |fully )?" + _ACK_VERB + r"((,| and|, and) " + _ACK_VERB + r")*"
+                         r"( (to )?(this|that|it|these|the above|the above statement|the statement above|"
+                         r"the (above )?(terms|notice|policy|statement)))?\s*$", re.I)
+
+
+def _asks_more(lbl: str) -> bool:
+    """True when the label holds a question besides the acknowledgement: any question that is
+    neither a bare "Do you agree / understand?" nor itself about the notice or condition."""
+    for m in _ASKS.finditer(lbl):
+        if _BARE_ACK_Q.match(m.group(2)) or _ACK.search(m.group(0)):
+            continue
+        return True
+    return False
+
+
+def _cut(lbl: str) -> bool:
+    """The page view cut this label at its 80 characters: its end, which may ask something, is
+    hidden."""
+    return _VIEW_CUT[0] <= len(lbl) <= _VIEW_CUT[1] and not _ENDS.search(lbl)
+
+
 def _stated_acknowledgement(lbl: str) -> bool:
     """A notice the person is told to acknowledge with a Yes (the wordings of _ACK_SELECT),
     asking nothing else, and neither a marketing opt-in nor a question a saved key answers."""
     if is_optin(lbl):
         return False
     if not _ACK_SELECT.search(lbl):
-        if not _ACK_STATED.search(lbl) or (_VIEW_CUT[0] <= len(lbl) <= _VIEW_CUT[1] and not _ENDS.search(lbl)):
+        if not _ACK_STATED.search(lbl) or _cut(lbl):
             return False
-    if any(not _ASKS_ACK.search(m.group(2)) for m in _ASKS.finditer(lbl)):
+    if _asks_more(lbl):
         return False
     from autoapply.answers import normalize
     return not normalize(lbl).startswith("@")
@@ -235,7 +259,11 @@ def is_acknowledgement(label: str) -> bool:
     lbl = " ".join(str(label or "").split())
     if not lbl or _DISCLOSE.search(lbl) or workauth.classify(lbl):
         return False
-    return bool(_ACK.search(lbl)) or _stated_acknowledgement(lbl)
+    if _ACK.search(lbl):
+        # The notice or condition matched, but a second question riding along with it ("...
+        # Do you also agree to binding arbitration?") is never answered by the acknowledgement.
+        return not _asks_more(lbl) and not _cut(lbl)
+    return _stated_acknowledgement(lbl)
 
 
 def affirm_option(options) -> str | None:

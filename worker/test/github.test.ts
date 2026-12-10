@@ -6,7 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import {
-  GITHUB_AUTHORIZE, GITHUB_INSTALLATIONS, GITHUB_TOKEN, GITHUB_USER, LIMITS, READY_TTL_SECONDS, revokeUrl, s256, STATE_COOKIE, seal, unseal,
+  GITHUB_AUTHORIZE, GITHUB_INSTALLATIONS, GITHUB_TOKEN, GITHUB_USER, LIMITS, READY_TTL_SECONDS, grantUrl, s256, STATE_COOKIE, seal, unseal,
 } from "../src/github";
 import { call, env, freshIp } from "./helpers";
 
@@ -354,14 +354,14 @@ describe("POST /github/revoke", () => {
   const revoke = (body: unknown, e: Partial<Env> = APP, ip = freshIp()) =>
     call("/github/revoke", { body, env: e, headers: { "CF-Connecting-IP": ip } });
 
-  it("revokes the token with the App's own credentials", async () => {
+  it("revokes the whole grant (every token, the refresh token too) with the App's own credentials", async () => {
     const seen = stubRevoke(204);
     const r = await revoke({ access_token: ACCESS });
     expect(r.status).toBe(200);
     expect(r.data).toEqual({ ok: true });
 
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.url).toBe(revokeUrl(CLIENT_ID));
+    expect(seen[0]!.url).toBe(grantUrl(CLIENT_ID));
     expect(seen[0]!.method).toBe("DELETE");
     // Basic auth with the client id and secret, which is what the endpoint requires.
     expect(seen[0]!.auth).toBe(`Basic ${btoa(`${CLIENT_ID}:${APP.GITHUB_APP_CLIENT_SECRET}`)}`);
@@ -373,6 +373,31 @@ describe("POST /github/revoke", () => {
     const r = await revoke({ access_token: ACCESS });
     expect(r.status).toBe(200);
     expect(r.data).toEqual({ ok: true, already: true });
+  });
+
+  it("an expired access token: the refresh token gets one fresh token, and that revokes the grant", async () => {
+    const seen: { url: string; body: string }[] = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = new Request(input as RequestInfo, init as RequestInit);
+      const text = await req.text();
+      seen.push({ url: req.url, body: text });
+      if (req.url === GITHUB_TOKEN) return Response.json({ access_token: "ghu_fresh", refresh_token: "ghr_next" });
+      return new Response(null, { status: JSON.parse(text).access_token === "ghu_fresh" ? 204 : 404 });
+    });
+    const r = await revoke({ access_token: ACCESS, refresh_token: "ghr_old" });
+    expect(r.data).toEqual({ ok: true });
+    expect(seen.map((x) => x.url)).toEqual([grantUrl(CLIENT_ID), GITHUB_TOKEN, grantUrl(CLIENT_ID)]);
+    expect(new URLSearchParams(seen[1]!.body).get("refresh_token")).toBe("ghr_old");
+    expect(JSON.parse(seen[2]!.body)).toEqual({ access_token: "ghu_fresh" });
+  });
+
+  it("an expired access token and a dead refresh token: nothing is left, so it is already done", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const req = new Request(input as RequestInfo, init as RequestInit);
+      if (req.url === GITHUB_TOKEN) return Response.json({ error: "bad_refresh_token" }, { status: 200 });
+      return new Response(null, { status: 404 });
+    });
+    expect((await revoke({ access_token: ACCESS, refresh_token: "ghr_dead" })).data).toEqual({ ok: true, already: true });
   });
 
   it("reports a refusal rather than pretending it worked", async () => {

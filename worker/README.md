@@ -27,7 +27,9 @@ implementation; it does not replace or change anything in `backend/`.
 | `GET /account/google/callback` | 302 to the app callback with `#token=...` (or `#error=cancelled` / `#error=signin_failed`) |
 | `POST /llm/complete` | one metered completion (`402 token_cap`, `402 credit_tokens_used`, `503 free_busy`, `502` on upstream failure); a plan over its monthly cap, or an account with only credit, runs on the credit tokens a resume bought (`tokens.funded_by: "credit"`) |
 | `POST /llm/package` | counts one tailoring run: the plan's or trial's allowance first, then $1.50 of credit (`paid_with: "credit"`, 200k AI tokens), else `402 out_of_credit` `{what: "resume", balance_cents, price_cents, cause}` |
-| `POST /interview/recorded` | counts one scored recorded practice interview: Free has 1 a calendar month (`402 recorded_limit`), paid plans are unlimited and not counted |
+| `POST /interview/recorded` | counts one scored recorded practice interview a calendar month: the free trial 1, Student and Standard 20, Pro 40 (`402 recorded_limit` with `recorded_total` and `month_reset`); the retired passes are unlimited and not counted |
+| `POST /projects/build` | counts one project build when it starts on a paid plan (Student and Standard 3 a calendar month, Pro 6) or the free trial (1 of its own, not one of its resumes) (`402 build_limit`), and returns a `claim`; elsewhere (pay as you go) `{counted: false}` and the app counts a tailored resume (`/llm/package`) |
+| `POST /projects/build/return` | gives back a counted build that failed before making files: `{claim}`, once, by its own account, within 6 hours |
 | `GET /me/usage` | plan, pass end date, interviews, packages, `recorded_left` (null = unlimited), model, `credit: {balance_cents, next_expiry, resume_cents, interview_cents}` |
 | `GET /billing/offers`, `GET /billing/packs` | the plans ON SALE (Student, Standard, Pro; monthly only unless `SELL_QUARTERLY` is `"1"`), the tier this caller pays, the student check, the running plan, `credit_packs` (to everyone) and `current.credit`; packs are no longer sold (empty) |
 | `POST /billing/subscribe` | `{interval, consent: true, tier?: "pro"}`: a renewing Stripe Checkout Session, Pro when asked, else at the price the server picks (student or standard), `{url, plan}` |
@@ -116,8 +118,8 @@ The tests never touch the network: every call to Anthropic is stubbed.
    prints into `wrangler.jsonc`, in the `d1_databases` entry.
 3. Create the tables: `npx wrangler d1 migrations apply DB --remote`.
 4. Add the Anthropic key: `npx wrangler secret put ANTHROPIC_API_KEY` and paste it when asked.
-5. Deploy: `npx wrangler deploy`. Check `https://sponsorjobs-broker.<your-subdomain>.workers.dev/health`
-   says `"real_providers": true`.
+5. Deploy: `npx wrangler deploy`. Check `https://api.sponsorjobs.ai/health` says
+   `"real_providers": true` (wrangler.jsonc turns the workers.dev and preview addresses off).
 6. Custom domain: in the Cloudflare dashboard, Workers & Pages, `sponsorjobs-broker`, Settings,
    Domains & Routes, add `api.sponsorjobs.ai` (the sponsorjobs.ai zone must be on the same account).
 7. Point the official app build at `https://api.sponsorjobs.ai` (`TAILOR_BROKER_URL`).

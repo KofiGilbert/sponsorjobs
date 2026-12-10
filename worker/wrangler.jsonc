@@ -48,6 +48,10 @@
   // custom domain's Worker, so this one path comes here and the site Worker is untouched: the key
   // and the signing stay in this one Worker, and sponsorjobs-site never needs to proxy or to know
   // anything about keys. api.sponsorjobs.ai serves the same directory for testing.
+  // Only the custom domains below answer: no *.workers.dev address and no per-version preview
+  // address, so every request comes through the zone (its WAF and rate rules) and these routes.
+  "workers_dev": false,
+  "preview_urls": false,
   "routes": [
     { "pattern": "api.sponsorjobs.ai", "custom_domain": true },
     { "pattern": "admin.sponsorjobs.ai", "custom_domain": true },
@@ -131,8 +135,9 @@
     // "sponsorjobs") and the Access application's AUD tag. Empty = the dashboard stays closed (403).
     "ACCESS_TEAM_DOMAIN": "sponsorjobs",
     "ACCESS_AUD": "de6e7ffefd4c65fc94bbf637a366a6374bb0c865bbca1264d735bfed03fce867",
-    // Optional extra lock, comma-separated: only these e-mails get in, even if Access lets more through.
-    "ADMIN_EMAILS": "",
+    // ADMIN_EMAILS (comma-separated e-mails allowed into the dashboard, even if Access lets more
+    // through) is a Worker secret, not a var, so the addresses stay out of this public file:
+    // `npx wrangler secret put ADMIN_EMAILS`. Missing = the dashboard stays closed (403).
     // Connect GitHub (src/github.ts, docs/github-app.md). Not secrets: the GitHub App's Client ID
     // (starts "Iv"), and its URL name from github.com/apps/<slug>. The client secret is set with
     // `npx wrangler secret put GITHUB_APP_CLIENT_SECRET`. Empty = /github/* answers 503.

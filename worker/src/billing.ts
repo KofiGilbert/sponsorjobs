@@ -72,11 +72,17 @@ export function billingFrom(env: Env): Billing | null {
   return { key, webhookSecret: env.STRIPE_WEBHOOK_SECRET || "", passPrices, planPrices, packPrices: pick(PACK_PRICE_ENV),
            creditPrices: pick(CREDIT_PRICE_ENV),
            soldPlans: soldPlans(env), sellPasses: sellsPasses(env),
-           successUrl: `${appUrl(env)}/?checkout=success`, cancelUrl: `${appUrl(env)}/?checkout=cancel` };
+           successUrl: `${returnUrl(env)}?checkout=success`, cancelUrl: `${returnUrl(env)}?checkout=cancel` };
 }
 
-/** Where Stripe sends the person back (the desktop app's local address unless configured). */
+/** The desktop app's local address (unless configured). */
 export const appUrl = (env: Env) => (env.TAILOR_APP_URL || "http://127.0.0.1:57000").replace(/\/+$/, "");
+
+/** Where Stripe sends the person after checkout or the billing portal (2026-12-10). Payment pages
+ * open in the person's own browser, and the app notices the payment by itself, so they land on a
+ * website page that always loads (the app may be closed) and asks the browser to open the app.
+ * CHECKOUT_RETURN_URL overrides it (a web build that returns to itself sets its own address). */
+export const returnUrl = (env: Env) => (env.CHECKOUT_RETURN_URL || "https://sponsorjobs.ai/paid").replace(/[?/]+$/, "");
 
 /** The renewing plan a Stripe price id belongs to (reverse of planPrices), or null. */
 export function planForPrice(b: Billing, price: string): string | null {
@@ -115,7 +121,9 @@ export function passOffer(id: string) {
 export function planOffer(id: string) {
   const p = PLANS[id]!;
   return { id, tier: p.tier!, interval: p.interval!, months: p.months!, price_label: p.priceLabel,
-           interviews: interviewsIn(p), packages: p.packages, auto_renew: true };
+           interviews: interviewsIn(p), packages: p.packages,
+           // a month (2026-12-10): scored recorded practice interviews and project builds
+           recorded: p.recordedInterviews ?? null, builds: p.projectBuilds ?? null, auto_renew: true };
 }
 
 /** Every renewing plan ON SALE with a configured price, Student first. Both tiers are listed so
@@ -305,8 +313,9 @@ export async function signPayload(payload: string, secret: string, t: number): P
 // ---- what a paid session grants ------------------------------------------------------------- //
 
 export type Grant =
-  | { kind: "pass"; key: string; user: string; pass: string }
-  | { kind: "credit"; key: string; user: string; seconds: number }   // an extra-interview pack (seconds)
+  | { kind: "pass"; key: string; user: string; pass: string; paymentIntent?: string | null }
+  | { kind: "credit"; key: string; user: string; seconds: number;   // an extra-interview pack (seconds)
+      paymentIntent?: string | null }
   | { kind: "wallet"; key: string; user: string; cents: number;     // credit for the wallet (cents)
       paymentIntent: string | null };                                // pi_...: how a refund finds the lot
 
@@ -328,13 +337,13 @@ export function grantFor(event: unknown): Grant | null {
   const key = `checkout:${sid}`;
   if (meta.kind === "pass") {
     const pass = String(meta.pass ?? "");
-    return ONE_TIME_PASSES.includes(pass) ? { kind: "pass", key, user, pass } : null;
+    return ONE_TIME_PASSES.includes(pass) ? { kind: "pass", key, user, pass, paymentIntent: idOf(s.payment_intent) || null } : null;
   }
   if (meta.kind === "credit_pack") {
     const pack = String(meta.pack ?? "");
     const fromMeta = Number.parseInt(String(meta.seconds ?? ""), 10);
     const seconds = pack in PACKS ? packSeconds(pack) : Number.isFinite(fromMeta) ? fromMeta : 0;
-    return seconds > 0 ? { kind: "credit", key, user, seconds } : null;
+    return seconds > 0 ? { kind: "credit", key, user, seconds, paymentIntent: idOf(s.payment_intent) || null } : null;
   }
   if (meta.kind === "credit") {
     // The amount is ours (CREDIT_PACKS), never the metadata's, for a product we know.

@@ -3304,6 +3304,10 @@ body.cv-dragging * { cursor: grabbing !important; }
 .conn-msg.ok { color: var(--muted); }
 .conn-hint, .conn-detail { font-size: 11.5px; color: var(--faint); line-height: 1.5; max-width: 60ch; margin-top: 2px; }
 .conn-detail { margin: 0 0 10px; }
+/* The browser extension's pairing key: one quiet line, copied into the extension's popup. */
+.conn-key { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 12px; color: var(--muted); }
+.conn-key-v { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--ink); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 0 1 auto; user-select: all; }
 /* Connect GitHub (one click): while the person finishes in their browser, the row's button
    becomes one quiet line and a Cancel. */
 .conn-act { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }

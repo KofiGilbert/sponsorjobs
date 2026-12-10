@@ -112,7 +112,7 @@ OUT_OF_CREDIT_TEXT = "Add credit to keep going."
 # A credit-only account used the AI that came with its last tailored resume (402
 # "credit_tokens_used" on /llm/complete). It still has credit: only starting a new tailored resume
 # spends it, so this is one line, and the top-up shows only when the balance is below a resume.
-CREDIT_TOKENS_USED_TEXT = "The AI for this resume is used up. Starting a new tailored resume uses $1.50."
+CREDIT_TOKENS_USED_TEXT = "The AI for this resume is used up. Starting a new tailored resume uses 15 credits."
 # Every reason that means "a plan (or the trial) fixes it": never an outage, never a key prompt.
 PLAN_REASONS = ("upgrade_required", "trial_not_started", "trial_ended", "paid_only", "trial_chat_used",
                 "out_of_credit", "credit_tokens_used")
