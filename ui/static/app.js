@@ -14133,7 +14133,7 @@
     // refusal for it, in a subscription app's words
     cancelled_notice: ["plan.cancelledH", "Your subscription was cancelled", "plan.cancelledP", "Renew to keep using SponsorJobs."],
   };
-  // The same locked parts for a cancelled plan: the heading says renew, the line stays.
+  // The same locked parts for a cancelled plan: the heading says renew, and it stands alone.
   const RENEW_HEADS = {
     chat: ["plan.renewChatH", "Renew to chat with Maud"],
     autofill: ["plan.renewFillH", "Renew to use Autofill"],
@@ -14157,14 +14157,14 @@
     let p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (renew && kind !== "cancelled_notice") {
       const h = RENEW_HEADS[kind] || RENEW_HEADS.paid_only;
-      p = [h[0], h[1], p[2], p[3]];
+      p = [h[0], h[1], "", ""];                    // the heading says it all: no second line
     }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
     PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
     $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
-    $("#planPromptP").textContent = sg ? "" : T(p[2], p[3]);
-    $("#planPromptP").hidden = !!sg;
+    $("#planPromptP").textContent = sg || !p[2] ? "" : T(p[2], p[3]);
+    $("#planPromptP").hidden = !!sg || !p[2];
     $("#planPromptGo").textContent = sg ? sg.button
       : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
       : renew ? T("home.renew", "Renew") : T("outage.upgrade.btn", "See plans");
