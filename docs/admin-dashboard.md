@@ -174,10 +174,12 @@ near the bottom and fill them in:
 
 ```jsonc
 "ACCESS_TEAM_DOMAIN": "your-team",
-"ACCESS_AUD": "paste-the-aud-tag-here",
-// Optional extra lock: put YOUR e-mail here; only it gets in, even if the Access policy is loosened.
-"ADMIN_EMAILS": "you@example.com"
+"ACCESS_AUD": "paste-the-aud-tag-here"
 ```
+
+The extra lock, the e-mails allowed in even if the Access policy is loosened, is a secret so your
+address never sits in this public file: `npx wrangler secret put ADMIN_EMAILS` and type
+`you@example.com` (comma-separated for more than one). Without it the dashboard stays closed.
 
 Save the file. (Settings typed into the Cloudflare dashboard are overwritten by the next deploy, so
 keep them in this file.)
