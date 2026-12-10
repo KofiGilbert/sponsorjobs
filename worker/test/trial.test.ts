@@ -181,6 +181,18 @@ describe("the trial starts with a confirmed e-mail", () => {
     expect((await usage(again.token)).trial.ended_reason).toBe("email");
   });
 
+  it("an address on the company's mail domain never starts a trial, and claims nothing", async () => {
+    for (const email of [`al${++seq}x${Date.now()}@sponsorjobs.ai`, `al${++seq}@mail.sponsorjobs.ai`, "support@SponsorJobs.ai."]) {
+      const { id } = await newAccount({ trial: false });
+      await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind(email, id).run();
+      expect(await startTrialIfEligible(env.DB, id, nowS(), dev())).toBe("email");
+      const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM trial_claims WHERE account_id = ?").bind(id)
+        .first<{ n: number }>();
+      expect(n!.n).toBe(0);
+      expect(await startTrialIfEligible(env.DB, id, nowS(), dev())).toBe("skipped");   // marked for good
+    }
+  });
+
   it("a refused start claims nothing: the fresh e-mail can still start a trial on another computer", async () => {
     const used = dev();
     await emailSignIn(freshEmail(), { device: used });
