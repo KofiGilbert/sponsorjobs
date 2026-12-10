@@ -148,7 +148,7 @@ def test_the_plans_panel_sells_monthly_only_and_shows_the_switch_only_when_the_b
     paint = APP_JS[APP_JS.index("function paintPlans()"):APP_JS.index("function paintMine()")]
     assert 'p.interval === "quarterly"' in paint and "seg.hidden = !quarterlySold" in paint
     assert EN["upg.feat3"] == "3 live interviews of 20 minutes a month"
-    assert EN["upg.featApps"] == "{n} tailored applications a month"
+    assert EN["upg.featApps"] == "{n} tailored resumes a month"
     # The number is the plan's own (Student 40, Standard 60), read from the broker's offers.
     assert '.replace("{n}", planPackages(id))' in paint and "p.packages" in APP_JS
     assert "student_monthly: 40" in APP_JS and "standard_monthly: 60" in APP_JS

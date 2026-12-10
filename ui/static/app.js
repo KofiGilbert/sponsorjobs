@@ -13748,7 +13748,7 @@
   // its extras, numbers from the broker's plan. The same AI model as Standard: never "better".
   function proFeats() {
     return `<li class="upg-feats-lead">${esc(T("upg.proLead", "Everything in Standard, plus:"))}</li>` + [
-      T("upg.featApps", "{n} tailored applications a month").replace("{n}", planPackages("pro_monthly")),
+      T("upg.featApps", "{n} tailored resumes a month").replace("{n}", planPackages("pro_monthly")),
       T("upg.featLiveN", "{n} live interviews of 20 minutes a month").replace("{n}", planInterviews("pro_monthly")),
     ].map(x => `<li>${esc(x)}</li>`).join("");
   }
@@ -13805,7 +13805,7 @@
       priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
         T("upg.featJobs", "Every sponsor job, with daily alerts"),
-        (q ? T("upg.featAppsQ", "{n} tailored applications every 3 months") : T("upg.featApps", "{n} tailored applications a month"))
+        (q ? T("upg.featAppsQ", "{n} tailored resumes every 3 months") : T("upg.featApps", "{n} tailored resumes a month"))
           .replace("{n}", planPackages(id)),
         T("upg.featAutofill", "Autofill on job applications"),
         q ? T("upg.feat9", "9 live interviews every 3 months") : T("upg.feat3", "3 live interviews of 20 minutes a month"),
