@@ -3,7 +3,8 @@
 // No personal value is stored: unknown fields are dropped and the texts lose anything that looks
 // like an email, a link or a long digit run.
 import { describe, expect, it } from "vitest";
-import { clean, DAILY_CAP, GLOBAL_DAILY_CAP, MAX_BATCH, qnorm, sanitize, stopGroups, stopHosts, stopTypes, stopWrites, storeEvents } from "../src/stoplog";
+import { clean, DAILY_CAP, EVENT_TYPES, GLOBAL_DAILY_CAP, MAX_BATCH, MAX_LABEL, MAX_LEFT, OUTCOMES, qnorm, runOutcomes, sanitize, stopGroups,
+  stopHosts, stopTypes, stopWrites, storeEvents } from "../src/stoplog";
 import { stopsPage } from "../src/admin_pages";
 import { call, env, newAccount } from "./helpers";
 
@@ -30,8 +31,10 @@ describe("POST /v1/autofill/events", () => {
     expect(row!.question).toBe("Is [x] your email? Call [x] or see [link]");
     expect(String(row!.reason).length).toBe(160);
     expect(JSON.parse(String(row!.options)).length).toBe(8);
-    expect(Object.keys(row!).sort()).toEqual(["account", "at", "ats", "cost", "day", "host", "id", "options", "page_kind", "qnorm",
-      "question", "reason", "steps", "type", "version"]);
+    expect(Object.keys(row!).sort()).toEqual(["account", "at", "ats", "cost", "day", "detail", "filled", "host", "id", "left_labels",
+      "options", "outcome", "page_kind", "pages", "qnorm", "question", "reason", "run_id", "steps", "type", "version"]);
+    // a stop: no run, outcome, pages, filled or labels (migration 0028's defaults)
+    expect([row!.run_id, row!.outcome, row!.pages, row!.filled, row!.left_labels, row!.detail]).toEqual(["", "", 0, 0, "[]", "{}"]);
   });
 
   it("drops an unknown type, takes at most 50 a request and 300 an account a day", async () => {
@@ -113,5 +116,77 @@ describe("the daily cap holds under parallel requests", () => {
     const row = await env.DB.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ?").bind(id).first<{ n: number }>();
     expect(row!.n).toBe(DAILY_CAP);
     expect(kept).toBe(DAILY_CAP);
+  });
+});
+
+describe("run logging (migration 0028)", () => {
+  const RID = "runabcdefghj";
+  const fin = (o: Record<string, unknown> = {}) => ({ type: "run_finished", run_id: RID, ats: "greenhouse", host: "job-boards.greenhouse.io",
+    page_kind: "form", outcome: "needs_person", pages: 2, filled: 11, left: ["Desired salary", "Why us?"], steps: 6, cost: 0.12,
+    version: "0.9.1", detail: { part: 1, agent: "sent" }, ...o });
+
+  it("the new types are known, the run types stay off the stop counts", () => {
+    for (const t of ["popup_stop", "run_finished", "finish_decision"]) expect(EVENT_TYPES as readonly string[]).toContain(t);
+    expect(OUTCOMES as readonly string[]).toContain("ready_to_submit");
+  });
+
+  it("stores a run's end: its id, outcome, counts and labels, cleaned and capped; a bad id or word is dropped", async () => {
+    const { id, token } = await newAccount();
+    const left = ["Email (avery.example@mail.test)", 42, "", ...Array.from({ length: 30 }, (_, i) => `Question ${i} ` + "y".repeat(200))];
+    const r = await call("/v1/autofill/events", { token, body: { events: [
+      fin({ left, detail: { part: 2, agent: "sent", values: { email: "avery.example@mail.test" } }, answers: { a: "Male" } }),
+      fin({ run_id: "5550102000", outcome: "hacked", pages: 5000, filled: -1, left: "nope", detail: { part: 0, agent: "maybe" } }),
+      { type: "finish_decision", run_id: RID, ats: "greenhouse", outcome: "refused",
+        detail: { why: "empty", refused: "paid_only", left: 2, handed: 1, invalid: 0, next: true, modal: false, label: "x" } },
+      { type: "popup_stop", run_id: RID, question: "Cookie settings", page_kind: "form" },
+      { type: "captcha", run_id: RID, host: "job-boards.greenhouse.io" },
+    ] } });
+    expect(r.data).toMatchObject({ ok: true, kept: 5 });
+    const rows = (await env.DB.prepare("SELECT * FROM autofill_events WHERE account = ? ORDER BY id").bind(id).all<Record<string, unknown>>()).results;
+    const all = JSON.stringify(rows);
+    for (const bad of ["avery.example@mail.test", "Male", "5550102000"]) expect(all).not.toContain(bad);
+    const [a, b, d, p, c] = rows;
+    expect([a!.type, a!.run_id, a!.outcome, a!.pages, a!.filled]).toEqual(["run_finished", RID, "needs_person", 2, 11]);
+    const labels = JSON.parse(String(a!.left_labels)) as string[];
+    expect(labels.length).toBe(MAX_LEFT);
+    expect(labels[0]).toBe("Email ([x])");
+    expect(Math.max(...labels.map((x) => x.length))).toBeLessThanOrEqual(MAX_LABEL);
+    expect(JSON.parse(String(a!.detail))).toEqual({ part: 2, agent: "sent" });
+    expect([b!.run_id, b!.outcome, b!.pages, b!.filled, b!.left_labels]).toEqual(["", "other", 99, 0, "[]"]);
+    expect(JSON.parse(String(b!.detail))).toEqual({ part: 1, agent: "" });
+    expect([d!.type, d!.outcome]).toEqual(["finish_decision", "refused"]);
+    expect(JSON.parse(String(d!.detail))).toEqual({ why: "empty", refused: "paid_only", left: 2, handed: 1, invalid: 0, next: true, modal: false });
+    expect([p!.type, p!.question, p!.run_id, p!.outcome]).toEqual(["popup_stop", "Cookie settings", RID, ""]);
+    expect([c!.type, c!.run_id, c!.detail]).toEqual(["captcha", RID, "{}"]);
+    expect(sanitize({ type: "finish_decision", outcome: "launch", detail: { why: "because" } })).toMatchObject({ outcome: "skipped", detail: { why: "", refused: "" } });
+  });
+
+  it("the admin page: runs by how they ended (the last part), completion, labels left most; stops leave the run rows out", async () => {
+    const acct = "acct-runs";
+    const now = Math.floor(Date.now() / 1000), day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare("DELETE FROM autofill_events").run();
+    await storeEvents(env.DB, acct, [
+      fin({ run_id: "runoneaaaaaa", outcome: "next_page", left: [] }),
+      fin({ run_id: "runoneaaaaaa", outcome: "ready_to_submit", left: [], detail: { part: 2 } }),
+      fin({ run_id: "runtwoaaaaaa", outcome: "needs_person", left: ["Desired salary"] }),
+      fin({ run_id: "runthreeaaaa", outcome: "ready_to_submit", left: ["Desired salary"] }),
+      { type: "finish_decision", run_id: "runtwoaaaaaa", outcome: "sent", detail: { why: "empty" } },
+      { type: "popup_stop", run_id: "runtwoaaaaaa", question: "Cookie settings" },
+    ], now, day, () => 1);
+    const runs = await runOutcomes(env.DB, now);
+    expect(runs.runs30).toBe(3);
+    expect(runs.complete30).toBe(1);
+    expect(Object.fromEntries(runs.outcomes.map((o) => [o.outcome, o.n30]))).toEqual({ ready_to_submit: 2, needs_person: 1 });
+    expect(runs.topLeft[0]).toEqual({ label: "Desired salary", n: 2 });
+    const types = await stopTypes(env.DB, now);
+    expect(types.map((t) => t.type)).toEqual(["popup_stop"]);
+    const groups = await stopGroups(env.DB, now);
+    expect(groups.every((g) => g.type === "popup_stop")).toBe(true);
+    expect((await stopHosts(env.DB, now)).reduce((n, h) => n + h.n30, 0)).toBe(1);
+    const html = stopsPage({ types, groups, hosts: [], type: "", now, writes: { today: 6, peak: 6 }, runs });
+    expect(html).toContain("Autofill runs, 30 days: 3, ready with nothing left 33%");
+    expect(html).toContain("Desired salary");
+    expect(html).toContain("Site pop-up");
+    expect(html).not.toMatch(/—|–/);
   });
 });

@@ -2565,6 +2565,8 @@ function createAgent(deps) {
       try { url = where() || applyUrl; } catch (e) { url = applyUrl; }
       const ev = Object.assign({ type, url, page_kind: kind, reason: (o && o.reason) || lastEval || "",
                                  steps: history.length, cost: Math.round(spent * 10000) / 10000, version: deps.version || "" },
+                               // (2026-12-10) the Autofill run this finish belongs to (runlog.js), so stops and run ends join
+                               opts.runId ? { run_id: String(opts.runId) } : {},
                                o && o.question ? { question: String(o.question).slice(0, 300), options: (o.options || []).slice(0, 8) } : {});
       try { Promise.resolve(deps.postApp("/api/autoapply/stoplog", { events: [ev] })).catch(() => null); } catch (e) { /* never in a run's way */ }
     };
