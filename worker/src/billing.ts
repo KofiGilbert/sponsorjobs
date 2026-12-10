@@ -72,11 +72,17 @@ export function billingFrom(env: Env): Billing | null {
   return { key, webhookSecret: env.STRIPE_WEBHOOK_SECRET || "", passPrices, planPrices, packPrices: pick(PACK_PRICE_ENV),
            creditPrices: pick(CREDIT_PRICE_ENV),
            soldPlans: soldPlans(env), sellPasses: sellsPasses(env),
-           successUrl: `${appUrl(env)}/?checkout=success`, cancelUrl: `${appUrl(env)}/?checkout=cancel` };
+           successUrl: `${returnUrl(env)}?checkout=success`, cancelUrl: `${returnUrl(env)}?checkout=cancel` };
 }
 
-/** Where Stripe sends the person back (the desktop app's local address unless configured). */
+/** The desktop app's local address (unless configured). */
 export const appUrl = (env: Env) => (env.TAILOR_APP_URL || "http://127.0.0.1:57000").replace(/\/+$/, "");
+
+/** Where Stripe sends the person after checkout or the billing portal (2026-12-10). Payment pages
+ * open in the person's own browser, and the app notices the payment by itself, so they land on a
+ * website page that always loads (the app may be closed) and asks the browser to open the app.
+ * CHECKOUT_RETURN_URL overrides it (a web build that returns to itself sets its own address). */
+export const returnUrl = (env: Env) => (env.CHECKOUT_RETURN_URL || "https://sponsorjobs.ai/paid").replace(/[?/]+$/, "");
 
 /** The renewing plan a Stripe price id belongs to (reverse of planPrices), or null. */
 export function planForPrice(b: Billing, price: string): string | null {
