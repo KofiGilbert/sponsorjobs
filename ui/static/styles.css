@@ -2493,6 +2493,17 @@ body.panel-open .app {
 #newCvBtn[hidden], .head-upgrade[hidden] { display: none; }
 /* the plain word on New Resume's 15px icon line, so the two are the same height */
 .head-upgrade { line-height: 15px; }
+/* The weekly goal, top left on the buttons' line (2026-12-09, moved from the Tracker): one quiet
+   line, the count in ink, the goal typed in place, then a 56px bar (--border track, --good fill). */
+.home-goal { min-width: 0; display: flex; align-items: center; align-self: center; }
+.home-goal-l { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; line-height: 24px; color: var(--muted); white-space: nowrap; }
+.home-goal-l b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.home-goal-bar { flex: none; position: relative; width: 56px; height: 4px; margin-left: 6px; border-radius: 2px; background: var(--border-strong); overflow: hidden; }
+.home-goal-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--good); }
+.home-goal-in { width: 44px; height: 24px; box-sizing: border-box; padding: 0 4px; font: inherit; font-size: 12.5px; text-align: center; color: var(--ink);
+  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px; font-variant-numeric: tabular-nums; }
+.home-goal-in:hover { border-color: var(--faint); }
+.home-goal-in:focus { outline: none; border-color: var(--accent); }
 .home-center {
   max-width: 780px; margin: 9vh auto 0; padding: 0 24px;
   display: flex; flex-direction: column; gap: 26px;
@@ -2922,15 +2933,9 @@ body.cv-dragging * { cursor: grabbing !important; }
 .cv-row-flag { color: #12b76a; font-weight: 600; margin-left: 8px; }
 .cv-row-date { flex: 0 0 auto; font-size: 12px; color: var(--faint); margin-right: 4px; font-variant-numeric: tabular-nums; }
 
-/* Application funnel: a compact status selector per row + a "follow up due" nudge. */
+/* A "follow up due" nudge in the meta line. No stage pill on a resume row (2026-12-09): the
+   Tracker owns where an application stands. */
 .cv-followup { color: var(--flag); font-weight: 600; margin-left: 8px; }
-.cv-stage { flex: 0 0 auto; font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: var(--r-pill);
-  border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2); cursor: pointer; appearance: none; }
-.cv-stage:hover { border-color: var(--border-strong); }
-.cv-stage-applied { color: var(--good); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 25%, transparent); }
-.cv-stage-interviewing { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
-.cv-stage-offer { color: #12b76a; background: var(--good-soft); border-color: color-mix(in srgb, #12b76a 35%, transparent); }
-.cv-stage-rejected { color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); }
 
 .cv-row .cv-actions { position: static; top: auto; right: auto; opacity: 0; }
 .cv-row:hover .cv-actions, .cv-row:focus-within .cv-actions { opacity: 1; }
@@ -3841,6 +3846,11 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .cvs-newfolder:hover { color: var(--ink); text-decoration: none; }
 .cvs-table-head { margin-top: 0; padding: 10px 16px 10px 72px; border-bottom: 0; background: var(--row-b); font-size: 13.5px; font-weight: 600; color: var(--ink-2); }
 .cvs-th-right { display: inline-flex; align-items: center; gap: 6px; }
+/* (2026-12-09) The header's "Last opened by you" ends where the rows' date column ends: the row's
+   16px padding, the three 26px hover actions with their two 4px gaps, the 16px gap and the date's
+   8px margin. With no stage pill, the date is the last thing on a row before its actions. */
+.cvs-table-head { padding-right: calc(16px + 3 * 26px + 2 * 4px + 16px + 8px); }
+.cv-row .cv-actions { flex: none; }
 .cvs-th-right svg { width: 14px; height: 14px; color: var(--muted); }
 /* The rows: dark grey, light grey, dark grey... each one a full-width band, like Word. */
 .cvf .cv-grid { gap: 0; }
@@ -4082,28 +4092,10 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .li-pre { white-space: pre-wrap; }
 @media (max-width: 720px) { .li-row { grid-template-columns: 1fr 56px; } .li-bar { display: none; } }
 
-/* ---- From your inbox (stage suggestions) + per-stage email drafts in the Tracker panel.
-   A quiet framed strip above the funnel, on the same column as the funnel tiles; the one accent is spent on nothing here, the Move
-   button is a ghost because the person is deciding, not being pushed. ---- */
-.trk-inbox { max-width: 1320px; margin: 0 auto 16px; padding: 14px 18px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); }
-.trk-inbox-review { max-width: none; margin: 10px 0 12px; }
-.trk-inbox-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 6px; }
-.trk-inbox-h { font-size: 11.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
-.trk-inbox-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--border); font-size: 13px; }
-.trk-inbox-row:first-of-type { border-top: 0; }
-.trk-inbox-who { min-width: 0; }
-.trk-inbox-co { font-weight: 600; color: var(--ink); }
-.trk-inbox-kind { font-size: 11.5px; color: var(--faint); margin-left: 6px; }
-.trk-inbox-subj { color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.trk-inbox-why { font-size: 12px; color: var(--faint); margin-top: 1px; }
-.trk-inbox-acts { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
-.trk-inbox-empty { font-size: 12.5px; color: var(--faint); padding: 4px 0; }
-.trk-inbox-when { font-size: 12.5px; color: var(--ink); margin-top: 3px; }
-.trk-inbox-qs { margin: 5px 0 2px; padding-left: 16px; font-size: 12.5px; color: var(--ink-2); }
-.trk-inbox-qs li { margin: 1px 0; }
-.trk-inbox-done { font-size: 12px; color: var(--faint); align-self: center; margin-right: 2px; }
-/* A drafted reply reads at letter width, not across the whole 1320 strip. */
-.trk-inbox-draft { grid-column: 1 / -1; margin-top: 2px; max-width: 760px; }
+/* ---- Email updates (stage suggestions) + per-stage email drafts in the Tracker panel.
+   (2026-12-09) No strip over the board: each update sits in its own application's side panel
+   (.trk-p-inbox, below) under a mail marker on the card. The one accent is spent on nothing here;
+   the Move button is a ghost because the person is deciding, not being pushed. ---- */
 .trk-inbox-gaps { margin-top: 6px; font-size: 12px; color: var(--faint); }
 .trk-mail-out { margin-top: 10px; }
 .trk-mail-subj { width: 100%; margin-bottom: 6px; }
@@ -4111,8 +4103,7 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .trk-mail-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
 .trk-mail-hint { font-size: 11.5px; color: var(--faint); }
 @media (max-width: 700px) {
-  .trk-inbox-row, .trk-mail-row { grid-template-columns: 1fr; }
-  .trk-inbox-acts { justify-content: flex-start; }
+  .trk-mail-row { grid-template-columns: 1fr; }
 }
 
 
@@ -4241,7 +4232,7 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
    Jobs card frame so Projects reads as the same product as Home, Resumes and Jobs:
    - head = the Jobs head: a 40px neutral tile (the category glyph in --muted), the category as the
      "company" line (12px/600 --ink-2), the title under it (700), and the pills top-right where Jobs
-     shows "New 4h ago". Pills are the Resumes `.cv-stage` pill.
+     shows "New 4h ago". Pills are `.proj-idea-pill` (the old Resumes stage pill's shape).
    - chips = Jobs `.fr-tag`; a skill the job wants and the profile lacks = Jobs `.fd-gap-req`.
    - examples = GitHub grammar in neutral; eyebrows = `.section-label`.
    - hover = the Home today card: --border-strong, --surface-2, --shadow-md, no movement.
@@ -4279,7 +4270,7 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .proj-idea-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
 .proj-idea-cat { flex: 1 1 auto; min-width: 0; font-size: 12px; font-weight: 600; color: var(--ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .proj-idea-tags { flex: none; display: flex; gap: 6px; }
-/* The Resumes `.cv-stage` pill. Best match reads in ink with an ink 28% border, like `.proj-pill.ok`. */
+/* A small pill (the shape of the old Resumes stage pill). Best match reads in ink with an ink 28% border, like `.proj-pill.ok`. */
 .proj-idea-pill {
   display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 600; line-height: 1.2; padding: 3px 8px;
   color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-pill);
@@ -5557,7 +5548,7 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
   --trk-loz-warn-bg: #3a2c0c; --trk-loz-warn-ink: #f2c860;
   --trk-warn: #e6b450;
 }
-#view-tracker > .page-head, #view-tracker > .trk-inbox, #view-tracker > .trk-notice, #view-tracker > .trk-toolbar,
+#view-tracker > .page-head, #view-tracker > .trk-notice, #view-tracker > .trk-toolbar,
 #view-tracker > .trk-board, #view-tracker > .trk-table-wrap { width: 100%; max-width: none; margin-left: 0; margin-right: 0; flex: none; }
 #view-tracker > .page-head { align-items: flex-start; margin-bottom: 16px; }
 .trk-ic { flex: none; display: block; }
@@ -5567,30 +5558,9 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-stats:empty { display: none; }
 .trk-stat b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
 .trk-stat-sep { color: var(--faint); }
-.trk-stats .trk-goal-lbl { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: inherit; color: inherit; }
-.trk-stats .trk-goal-in { width: 46px; height: 24px; padding: 0 4px; font: inherit; font-size: 12.5px; text-align: center; color: var(--ink);
-  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px; font-variant-numeric: tabular-nums; }
-.trk-stats .trk-goal-in:focus { outline: none; border-color: var(--accent); }
 
 /* notices: only when there is something, and one line each */
 #view-tracker > .trk-notice { margin-bottom: 12px; font-size: 12.5px; color: var(--muted); }
-#view-tracker > .trk-inbox { display: flex; align-items: flex-start; gap: 4px 16px; margin-bottom: 12px; padding: 0 8px 0 12px;
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px; }
-#view-tracker > .trk-inbox[hidden] { display: none; }
-#view-tracker .trk-inbox-head { order: 0; flex: none; display: flex; align-items: center; gap: 12px; height: 40px; margin: 0; }
-#view-tracker .trk-inbox-h { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--ink-2); }
-#view-tracker .trk-inbox-head .link-btn { font-size: 12px; padding: 2px 0; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--border-strong); }
-#view-tracker .trk-inbox-rows { flex: 1 1 auto; min-width: 0; max-height: 34vh; overflow-y: auto; scrollbar-width: thin; }
-#view-tracker .trk-inbox-row { min-height: 40px; padding: 6px 0; gap: 4px 12px; border-top: 1px solid var(--border); font-size: 13px; }
-#view-tracker .trk-inbox-row:first-child { border-top: 0; }
-#view-tracker .trk-inbox:not(.is-open) .trk-inbox-row:not(:first-child) { display: none; }
-#view-tracker .trk-inbox-who { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap; overflow: hidden; }
-#view-tracker .trk-inbox-kind { flex: none; margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
-  color: var(--trk-loz-neutral-ink); background: var(--trk-loz-neutral-bg); }
-#view-tracker .trk-inbox-co { flex: none; font-size: 13px; font-weight: 600; }
-#view-tracker .trk-inbox-subj { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 12.5px; }
-#view-tracker .trk-inbox-acts { flex-wrap: nowrap; }
-
 /* the toolbar: one row, 32px controls */
 .trk-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
 .trk-search { flex: 0 1 300px; min-width: 200px; }
@@ -5609,6 +5579,38 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-chip-ready .trk-chip-n { color: var(--trk-loz-success-ink); background: var(--trk-loz-success-bg); }
 .trk-chip[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .trk-chip[aria-pressed="true"] .trk-chip-n { color: inherit; background: color-mix(in srgb, var(--accent-ink) 16%, transparent); }
+/* "2 email updates": the envelope, then the words (the number is in them) */
+.trk-chip-mail .trk-ic { color: var(--trk-loz-info-ink); }
+.trk-chip-mail[aria-pressed="true"] .trk-ic { color: inherit; }
+
+/* Board / Table as two 28px icons in the pill (2026-12-09), then the "..." menu */
+.trk-seg-ic { padding: 1px; gap: 1px; }
+.trk-seg-ic .trk-seg-btn { display: inline-grid; place-items: center; width: 34px; height: 28px; padding: 0; }
+.trk-seg-ic .trk-seg-btn:hover:not(.is-on) { color: var(--ink-2); }
+.trk-more { position: relative; display: inline-flex; }
+.trk-more-btn { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 1px solid var(--border-strong);
+  border-radius: var(--r-pill); background: transparent; color: var(--muted); cursor: pointer;
+  transition: color var(--dur) var(--ease), border-color var(--dur) var(--ease), background var(--dur) var(--ease); }
+.trk-more-btn:hover, .trk-more-btn[aria-expanded="true"] { color: var(--ink); border-color: var(--faint); }
+.trk-more-btn[aria-expanded="true"] { background: var(--surface-2); }
+.trk-more-btn:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; }
+.trk-menu { position: absolute; top: calc(100% + 6px); right: 0; z-index: 30; min-width: 232px; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; box-shadow: var(--shadow-md); }
+.trk-menu[hidden] { display: none; }
+.trk-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; height: 34px; padding: 0 10px;
+  border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; line-height: 18px;
+  text-align: left; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.trk-menu-item[hidden] { display: none; }
+.trk-menu-item .trk-ic, .trk-menu-item svg { flex: none; color: var(--muted); }
+.trk-menu-item:hover, .trk-menu-item:focus-visible { background: var(--surface-2); outline: none; }
+.trk-menu-item:disabled { color: var(--muted); cursor: default; }
+
+/* The mail marker on a card and a table row: an envelope and what the mail is, in the info tone */
+.trk-card-mail { display: flex; min-width: 0; height: 18px; }
+.trk-mail-mark { flex: none; display: inline-flex; align-items: center; gap: 4px; max-width: 100%; box-sizing: border-box; height: 18px; padding: 0 6px;
+  border-radius: 4px; font-size: 12px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  color: var(--trk-loz-info-ink); background: var(--trk-loz-info-bg); }
+.trk-mail-mark > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* the board: five equal columns that fill the height; no sideways scroll from 1280px up */
 #view-tracker > .trk-board { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: repeat(5, minmax(168px, 1fr)); gap: 12px;
@@ -5675,7 +5677,7 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-td-t { max-width: 420px; overflow: hidden; text-overflow: ellipsis; color: var(--ink); font-weight: 500; }
 .trk-td-co { display: flex; align-items: center; gap: 8px; color: var(--ink-2); }
 .trk-td-col { color: var(--ink-2); }
-.trk-table .trk-th-date, .trk-td-date { text-align: right; }
+.trk-table .trk-th-date, .trk-table .trk-td-date { text-align: right; }   /* both beat the plain td's left */
 .trk-td-date .trk-card-date { vertical-align: middle; }
 .trk-td-go { width: 1%; color: var(--faint); }
 .trk-table tbody tr:hover .trk-td-go { color: var(--ink-2); }
@@ -5696,6 +5698,23 @@ body.panel-open .trk-panel { right: calc(var(--panel-w) + 42px); }
 .trk-p-x:hover { color: var(--ink); background: color-mix(in srgb, var(--ink) 7%, transparent); }
 .trk-p-x:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 1px; }
 .trk-p-loz { flex-wrap: wrap; gap: 4px 6px; margin-top: 12px; padding-left: 52px; }
+/* The job's email updates, first thing under the lozenges: one framed block per mail. */
+.trk-p-inbox { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.trk-p-inbox[hidden] { display: none; }
+.trk-p-inbox .trk-inbox-row { padding: 12px; border-radius: 8px; border: 1px solid var(--border); background: color-mix(in srgb, var(--ink) 3%, transparent);
+  font-size: 13px; line-height: 20px; }
+.trk-p-inbox .trk-inbox-who { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.trk-p-inbox .trk-inbox-kind { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px; font-weight: 600;
+  color: var(--trk-loz-info-ink); }
+.trk-p-inbox .trk-inbox-day { flex: none; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.trk-p-inbox .trk-inbox-subj { margin-top: 6px; color: var(--ink); overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trk-p-inbox .trk-inbox-when { margin-top: 2px; font-size: 12.5px; color: var(--ink-2); }
+.trk-p-inbox .trk-inbox-qs { margin: 6px 0 0; padding-left: 18px; font-size: 12.5px; line-height: 18px; color: var(--ink-2); }
+.trk-p-inbox .trk-inbox-qs li { margin: 2px 0; }
+.trk-p-inbox .trk-inbox-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.trk-p-inbox .trk-inbox-acts .btn { height: 30px; padding: 0 12px; font-size: 12.5px; background: var(--surface); }
+.trk-p-inbox .trk-inbox-done { font-size: 12.5px; color: var(--ink-2); margin-right: 2px; }
+.trk-p-inbox .trk-inbox-draft { margin-top: 10px; }
 .trk-p-col { margin-right: 2px; font-size: 12px; line-height: 18px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
 .trk-ask { display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 8px 8px 8px 12px; border-radius: 8px; font-size: 13px; line-height: 20px;
   color: var(--trk-loz-warn-ink); background: var(--trk-loz-warn-bg); }
