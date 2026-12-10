@@ -41,6 +41,10 @@ services:
       # metering/usage DB on the persistent disk, so plans + usage survive a redeploy
       - key: TAILOR_BROKER_DB
         value: /var/data/broker_usage.db
+      # Render's proxy appends the caller's address to X-Forwarded-For: read that one entry
+      # (backend/broker.py _client_ip). Without it the socket address is used.
+      - key: TRUSTED_PROXY_HOPS
+        value: "1"
       # --- SECRETS: set the VALUES in the Render dashboard, never in git ---
       - key: ANTHROPIC_API_KEY
         sync: false

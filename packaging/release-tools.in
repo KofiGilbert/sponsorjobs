@@ -1,0 +1,5 @@
+# Build tools the release workflow installs next to the app's own dependencies
+# (packaging/requirements-release.lock is compiled from pyproject.toml plus this file).
+pyinstaller
+setuptools
+wheel

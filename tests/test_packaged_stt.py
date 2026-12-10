@@ -2,7 +2,7 @@
 
 The installers used to be built with ``pip install -e ".[llm]"``, so faster-whisper was never in
 them and every recorded answer came back unheard. Now release.yml installs the ``[interview]``
-extra and packaging/tailor.spec collects faster-whisper, CTranslate2, PyAV, tokenizers and the
+extra (through packaging/requirements-release.lock) and packaging/tailor.spec collects faster-whisper, CTranslate2, PyAV, tokenizers and the
 Hugging Face client (for the one-time model download), plus faster-whisper's voice filter model.
 
 No build here: the spec runs with stand-ins for PyInstaller's objects (tests/test_packaged_ocr.py).
@@ -23,9 +23,13 @@ requires_stt = pytest.mark.skipif(not _has_stt, reason="the [interview] extra is
 
 
 def test_the_release_build_installs_speech_to_text():
+    """release.yml installs from the hashed lock, which is compiled with the [interview] extra."""
     wf = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
-    assert 'pip install -e ".[llm,interview]" pyinstaller' in wf
-    assert 'pip install -e ".[llm]" pyinstaller' not in wf
+    assert "-r packaging/requirements-release.lock" in wf
+    lock = (ROOT / "packaging" / "requirements-release.lock").read_text(encoding="utf-8")
+    assert "--extra interview" in lock.splitlines()[1]          # the compile command
+    for name in ("faster-whisper==", "av==", "ctranslate2=="):
+        assert any(line.startswith(name) for line in lock.splitlines()), name
 
 
 def test_the_interview_extra_pins_versions_that_work_together():

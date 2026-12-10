@@ -63,6 +63,9 @@ class StripeClient:
         which does NOT support dict.get() -- returning it broke apply_event and made every webhook
         500. Raises stripe.error.SignatureVerificationError on a spoofed or tampered payload."""
         import json
+        if not self.webhook_secret:
+            # An empty secret would make every signature computable by anyone: refuse instead.
+            raise ValueError("STRIPE_WEBHOOK_SECRET is not set")
         self._stripe.Webhook.construct_event(payload, sig_header, self.webhook_secret)  # verify (raises)
         return json.loads(payload or b"{}")
 
@@ -158,12 +161,9 @@ class Billing:
             return
         if kind == "credit_pack":
             pack = meta.get("pack")
-            try:
-                seconds = PACKS[pack] * INTERVIEW_SECONDS if pack in PACKS else int(meta.get("seconds") or 0)
-            except (TypeError, ValueError):
-                seconds = 0
-            if seconds <= 0:
-                return
+            if pack not in PACKS:
+                return                            # only a known pack grants, and only its own size
+            seconds = PACKS[pack] * INTERVIEW_SECONDS
             if not self.meter.store.mark_processed(f"checkout:{sid}"):
                 return
             # Paid is paid: granted even if the pass happened to end between checkout and payment.

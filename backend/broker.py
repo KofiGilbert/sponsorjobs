@@ -54,14 +54,29 @@ FREE_POOL_DAILY_TOKENS = int(os.environ.get("FREE_POOL_DAILY_TOKENS", "5000000")
 FREE_POOL_USER = "__free_pool__"    # the pool's tokens live in the meter under this pseudo-user
 
 
+def _proxy_hops() -> int:
+    """How many proxies in front of this broker append to X-Forwarded-For (TRUSTED_PROXY_HOPS).
+    0, the default, trusts no proxy: the caller is the socket's own address."""
+    try:
+        return max(0, int(os.environ.get("TRUSTED_PROXY_HOPS", "0") or 0))
+    except ValueError:
+        return 0
+
+
 def _client_ip(req) -> str:
-    """The caller's IP. Behind Render's proxy the first X-Forwarded-For hop is the client; locally
-    (no RENDER env) the header is not trusted, since anyone could set it."""
-    if os.environ.get("RENDER"):
-        fwd = (req.headers.get("X-Forwarded-For") or "").split(",")[0].strip()
-        if fwd:
-            return fwd
+    """The caller's IP. X-Forwarded-For is read only when TRUSTED_PROXY_HOPS says how many
+    proxies append to it (Render: 1), and then only the entry the nearest of those proxies wrote,
+    counted from the right: entries on the left are whatever the caller sent."""
+    hops = _proxy_hops()
+    if hops:
+        fwd = [h.strip() for h in (req.headers.get("X-Forwarded-For") or "").split(",") if h.strip()]
+        if len(fwd) >= hops:
+            return fwd[-hops]
     return req.remote_addr or "unknown"
+
+
+# The largest request body any route takes: a CV document for Telegram (20 MB) plus its form.
+MAX_BODY_BYTES = 21 * 1024 * 1024
 
 
 def create_app(meter=None, provider=None, period_fn=_default_period, identify=_default_identify,
@@ -78,6 +93,8 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
     stubs that hand out passes and credits for free; by default only when real billing is off
     and the broker is not hosted (no RENDER env), so production can never be talked into it."""
     app = Flask(__name__)
+    # Flask refuses a larger body with 413, also when it arrives chunked with no Content-Length.
+    app.config["MAX_CONTENT_LENGTH"] = MAX_BODY_BYTES
     if dev_billing is None:
         dev_billing = billing is None and not os.environ.get("RENDER")
     meter = meter or Meter(InMemoryStore())
@@ -363,6 +380,11 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
         user header), so it verifies the raw body against the webhook secret before acting."""
         if billing is None:
             return jsonify(error="billing is not configured"), 503
+        if not getattr(billing.client, "webhook_secret", ""):
+            # No signing secret yet: nothing can be verified, so nothing is acted on.
+            return jsonify(error="the billing webhook is not configured"), 503
+        if request.content_length is None:
+            return jsonify(error="length required"), 411
         try:
             event = billing.client.construct_event(
                 request.get_data(), request.headers.get("Stripe-Signature", ""))
@@ -390,6 +412,16 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
                 registrations.pop(k, None)
         account_id, token = accounts.register()
         return jsonify(account_id=account_id, token=token)
+
+    @app.route("/account/revoke", methods=["POST"])
+    def account_revoke():
+        """Sign-out: revoke the bearer token the call carries, so a copy of it left anywhere stops
+        working. Always 200: an unknown or already revoked token is simply not there any more."""
+        if accounts is None:
+            return jsonify(error="accounts are not enabled"), 503
+        auth = request.headers.get("Authorization", "")
+        token = auth[len("Bearer "):].strip() if auth.startswith("Bearer ") else ""
+        return jsonify(ok=True, revoked=bool(token) and accounts.revoke(token))
 
     @app.route("/account/signup", methods=["POST"])
     def account_signup():
