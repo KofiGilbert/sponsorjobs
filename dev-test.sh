@@ -30,7 +30,7 @@ sleep 1
 git pull -q && echo "Code: $(git log --oneline -1)"
 mkdir -p "$DATA"
 TAILOR_PORT=$PORT RESUME_AGENT_DATA_DIR="$DATA" RESUME_AGENT_CRED_FILE="$DATA/credentials.env" \
-TAILOR_SERVER_ONLY=1 JOBS_FIRST_CRAWL=0 TAILOR_EDITION=official \
+TAILOR_SERVER_ONLY=1 TAILOR_DEV_NO_SESSION=1 JOBS_FIRST_CRAWL=0 TAILOR_EDITION=official \
 TAILOR_BROKER_URL=https://api.sponsorjobs.ai JOBS_FEED_URL=https://feed.sponsorjobs.ai/feed \
 nohup "$PY" -m ui.app > "$DATA/engine.log" 2>&1 &
 for i in $(seq 1 60); do curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$PORT/" && break; sleep 1; done

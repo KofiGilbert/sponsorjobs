@@ -2106,7 +2106,7 @@ def _extension_only(fn):
         _EXT_SEEN["at"] = time.time()
         return fn(*a, **k)
     wrapper.__name__ = fn.__name__
-    wrapper._tailor_extension_route = True   # the session gate lets the extension's header through
+    wrapper._tailor_extension_route = True   # marks the route; _BROWSER_EXTENSION_CALLS lists the session-free ones
     return wrapper
 
 
@@ -2153,14 +2153,29 @@ def _nostore(resp):
 # nothing changes. ----
 SESSION_ENV = "TAILOR_SESSION_TOKEN"
 SESSION_HEADER = "X-Tailor-Session"
+# The page a launcher that opens its own window (run_ui.py, main()) points that window at once:
+# it checks a one-time code and sets the session cookie (_launch_session, session_start).
+_LAUNCH_PATH = "/session/start"
 # Pages the person's own browser opens at the end of a sign-in; they carry no session cookie
 # and are checked by their own one-time keys instead.
-_SESSION_FREE_PAGES = ("/account/google/done", "/github/app/done")
+_SESSION_FREE_PAGES = ("/account/google/done", "/github/app/done", _LAUNCH_PATH)
 _SESSION_FREE_API = ("/api/account/adopt",        # needs the one-time sign-in nonce
                      "/api/github/app/finish")    # needs the verifier kept from the start
-# Read-only status the browser extension also asks for (with its header).
-_EXTENSION_EXTRA_ROUTES = ("/api/sponsors/status",)
+# The calls the Chrome extension makes (extension/background.js), as (method, path). Its header
+# lets only these through without the session token. Every other extension-marked route is used
+# by the desktop shell, which also sends the token.
+_BROWSER_EXTENSION_CALLS = frozenset({
+    ("GET", "/api/sponsors/status"), ("GET", "/api/sponsors/lookup"),
+    ("GET", "/api/tracking/summary"), ("POST", "/api/match/score"),
+    ("GET", "/api/profile/autofill"), ("GET", "/api/profile/prefs"),
+    ("POST", "/api/profile/prefs"), ("POST", "/api/profile/draft"),
+    ("POST", "/api/profile/referral"),
+})
 _SAFE_METHODS = ("GET", "HEAD", "OPTIONS")
+# A dev or test harness that starts the engine from source without a token sets this to keep
+# the engine open, as before. A frozen (installed) engine ignores it.
+_NO_SESSION_ENV = "TAILOR_DEV_NO_SESSION"
+_LAUNCH: dict = {"code": ""}
 
 
 def _session_token() -> str:
@@ -2182,14 +2197,52 @@ def _has_session(token: str) -> bool:
 
 
 def _is_extension_request() -> bool:
-    """The browser extension's own routes, called with its header (a web page cannot add a custom
-    header to a request to this engine: the preflight it needs is never answered)."""
+    """One of the Chrome extension's own calls, made with its header (a web page cannot add a
+    custom header to a request to this engine: the preflight it needs is never answered)."""
     if not request.headers.get(EXTENSION_HEADER):
         return False
-    if request.path in _EXTENSION_EXTRA_ROUTES:
-        return True
-    view = app.view_functions.get(request.endpoint or "")
-    return bool(getattr(view, "_tailor_extension_route", False))
+    method = (request.method or "GET").upper()
+    if method == "HEAD":
+        method = "GET"
+    return (method, request.path or "") in _BROWSER_EXTENSION_CALLS
+
+
+def _full_session() -> bool:
+    """True for the app window and the shell (they hold the session token), and whenever the
+    engine runs without one (tests). False for a caller that only sent the extension header."""
+    token = _session_token()
+    return not token or _has_session(token)
+
+
+def _launch_session() -> str:
+    """For a launcher that opens its own window (run_ui.py, main()): give the engine a session
+    token if it has none, and return the one-time path that sets it as that window's cookie.
+    '' when a dev harness turned the token off (_NO_SESSION_ENV)."""
+    if not _session_token():
+        if os.environ.get(_NO_SESSION_ENV) == "1" and not getattr(sys, "frozen", False):
+            return ""
+        os.environ[SESSION_ENV] = secrets.token_urlsafe(32)
+    _LAUNCH["code"] = secrets.token_urlsafe(24)
+    return f"{_LAUNCH_PATH}?code={_LAUNCH['code']}"
+
+
+@app.get(_LAUNCH_PATH)
+def session_start():
+    """The launcher's window lands here once: a matching one-time code sets the session cookie
+    (HttpOnly, SameSite=Strict, gone when the browser closes) and goes on to the app."""
+    import hmac
+    code, want, token = request.args.get("code") or "", _LAUNCH.get("code") or "", _session_token()
+    if not (code and want and token
+            and hmac.compare_digest(code.encode("utf-8", "replace"), want.encode("utf-8"))):
+        body, _status, headers = _outside_app_page()
+        return body, 403, headers
+    _LAUNCH["code"] = ""                              # one use only
+    resp = make_response("", 303)
+    resp.headers["Location"] = "/"
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.set_cookie(_session_cookie_name(), token, httponly=True, samesite="Strict", path="/")
+    return resp
 
 
 _OUTSIDE_APP_PAGE = """<!doctype html><html><head><meta charset="utf-8">
@@ -2268,7 +2321,7 @@ def _guard_local_and_lock():
         return refused
     if _LOCK.enabled() and not _LOCK.unlocked():
         p = request.path or "/"
-        if p == "/" or p.startswith("/static/") or p.startswith("/api/lock/"):
+        if p in ("/", _LAUNCH_PATH) or p.startswith("/static/") or p.startswith("/api/lock/"):
             return None
         return jsonify({"error": "SponsorJobs is locked.", "reason": "locked"}), 423
     return None
@@ -7845,6 +7898,11 @@ def _phone_digits(phone) -> str:
     return phone_digits(phone)
 
 
+# What the Chrome extension's Autofill reads from /api/profile/autofill (extension/autofill.js).
+_EXTENSION_AUTOFILL_KEYS = ("ok", "loaded", "fields", "screening", "eeo", "resumes", "app_url",
+                            "recipes")
+
+
 @app.get("/api/profile/autofill")
 @_guard
 @_extension_only
@@ -7856,6 +7914,7 @@ def profile_autofill():
     fetches this to PRE-FILL a job application form; the PERSON reviews and submits it
     themselves (CLAUDE.md §7, no unattended auto-submission). CORS-open so the
     extension, running on an ATS site, can reach this local server."""
+    with_session = _full_session()
     ident = _saved_identity()
     name = str(ident.get("name") or "").strip()
     first, last = _split_name(name)
@@ -7930,7 +7989,7 @@ def profile_autofill():
     others = {str(ident.get("email") or "").strip().lower()}
     try:
         prof = {}
-        rid = request.args.get("record_id")
+        rid = request.args.get("record_id") if with_session else None
         if rid not in (None, ""):
             rec = _get_record(rid)
             if rec:
@@ -7951,7 +8010,7 @@ def profile_autofill():
         lang_default = None if langs else language_default(prof if prof.get("experience") else full)
     except Exception:                                     # noqa: BLE001 - the contact fill still runs
         pass
-    return _nostore(jsonify({
+    out = {
         "ok": True,
         "loaded": bool(name or fields["email"]),
         "fields": {k: v for k, v in fields.items() if v},
@@ -7969,7 +8028,12 @@ def profile_autofill():
         # The per-system fill recipes ride along so the extension (whose background worker only
         # knows this route) always fills from the freshest table; also at /api/autofill/recipes.
         "recipes": _recipes(),
-    }))
+    }
+    if not with_session:
+        # The Chrome extension's own call (header only, no session): just what its Autofill
+        # button reads (extension/autofill.js doFill). The rest is for the app's own window.
+        out = {k: out[k] for k in _EXTENSION_AUTOFILL_KEYS}
+    return _nostore(jsonify(out))
 
 
 @app.get("/api/profile/prefs")
@@ -25031,7 +25095,13 @@ def main() -> None:
     port = int(os.environ.get("TAILOR_PORT") or 57000)
     url = f"http://127.0.0.1:{port}"
     if server_only:
-        print(f"SponsorJobs: serving at {url} (server only)")
+        # The desktop shell passes its own token and sets its own cookie. Started any other way,
+        # the engine makes one and prints the one-time address that opens it.
+        boot = "" if _session_token() else _launch_session()
+        if boot:
+            print(f"SponsorJobs: serving at {url} (server only). Open {url}{boot} to use it.")
+        else:
+            print(f"SponsorJobs: serving at {url} (server only)")
         app.run(host="127.0.0.1", port=port, debug=False)
         return
 
@@ -25049,10 +25119,11 @@ def main() -> None:
     import time
     for _ in range(100):
         with socket.socket() as s:
-            if s.connect_ex(("127.0.0.1", 57000)) == 0:
+            if s.connect_ex(("127.0.0.1", port)) == 0:
                 break
         time.sleep(0.05)
-    proc = open_app_window(url, _DATA / "shell-profile")
+    # The window gets the session cookie through a one-time address, so only it can use the engine.
+    proc = open_app_window(url + _launch_session(), _DATA / "shell-profile")
     if proc is None:
         print(f"SponsorJobs: no Chrome or Edge found, opened {url} in your browser instead.")
         proc_wait = None
