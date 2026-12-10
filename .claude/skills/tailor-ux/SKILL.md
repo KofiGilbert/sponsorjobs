@@ -34,7 +34,8 @@ description: How to design, word, and verify UI changes in SponsorJobs (this res
 - **Colour only when it means something**: the primary action, a real error or warning, a live
   state (for example recording). No new colours for decoration.
 - **Show the one decision this step needs.** Defer the rest to the step that needs it.
-- **Icons are inline SVG.** No emoji as icons, no letter-initial avatars.
+- **Icons are inline SVG.** No emoji as icons. The person's avatar is the person placeholder, not a
+  letter initial (company logo tiles may use initials when there is no logo).
 
 ## 3. Words
 

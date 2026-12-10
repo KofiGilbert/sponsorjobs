@@ -12497,7 +12497,7 @@
     }
     // Without a live interview left, the Round 2 intro says what it needs (one place for that).
     const st = await round2Status();
-    const why = st && st.available ? T("r1.unlockedD", "A live interview with the Tavus interviewer, 20 minutes.")
+    const why = st && st.available ? T("r1.unlockedD", "A live interview with an AI interviewer, 20 minutes.")
       : r2SignupGate() ? r2SignupGate().line + "." : T("r2.planLine", "Live interviews are part of every plan.");
     box.innerHTML = `<div class="scr-unlock"><b>${esc(T("r1.unlocked", "Round 2 unlocked."))}</b> ${esc(why)}
       <button class="btn btn-primary btn-sm" id="scrToLive" type="button">${esc(T("r2.start", "Start Round 2"))}</button></div>`;
