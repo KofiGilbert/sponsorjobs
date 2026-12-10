@@ -533,3 +533,17 @@ def test_a_database_built_before_the_change_still_matches_both_spellings():
     db._invalidate_index()
     r = db.lookup("U.S. Bank")
     assert r and r.h1b_approvals == 1841 and r.display_name == "Us Bank National Association"
+
+
+
+def test_a_very_long_company_name_stays_under_the_query_parameter_limit():
+    """A feed's company field can be any length. With SQLite's variable limit at its
+    old default of 999, a 2,000-word name still looks up (and its history reads) without
+    error, and a normal multi-word employer still matches through its prefixes."""
+    import sqlite3
+    db = _db()
+    db._conn.setlimit(sqlite3.SQLITE_LIMIT_VARIABLE_NUMBER, 999)
+    huge = "Amazon " + " ".join(f"word{i}" for i in range(2000))
+    db.lookup(huge)      # must not raise "too many SQL variables"
+    db.history(huge)
+    assert db.lookup("Amazon Web Services Extra Team Name").h1b_approvals >= 210
