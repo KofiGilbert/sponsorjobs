@@ -22,7 +22,7 @@ import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
 import { aiStatus, describeAi, recordOk, recordOutage } from "./outage";
 import {
-  appUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
+  returnUrl, type Billing, billingFor, billingFrom, creditCheckoutUrl, creditPrice, grantFor, offeredCreditPacks, offeredPacks,
   offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, reversalFor, stripeCall,
   subscriptionCheckoutUrl, UnknownProduct, verifySignature,
 } from "./billing";
@@ -769,7 +769,7 @@ const billingPortal = withBilling(async ({ req, env }, b) => {
   const customer = await customerOf(env.DB, user);
   if (!customer) return noPlan();
   try {
-    return json({ url: await portalUrl(b, customer, `${appUrl(env)}/`, env.STRIPE_PORTAL_CONFIG) });
+    return json({ url: await portalUrl(b, customer, `${returnUrl(env)}?checkout=portal`, env.STRIPE_PORTAL_CONFIG) });
   } catch (err) {
     return stripeFailed("portal", err);
   }

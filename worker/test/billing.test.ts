@@ -171,8 +171,8 @@ describe("checkout", () => {
       "metadata[seconds]": String(9 * INTERVIEW_SECONDS),
       "metadata[packages]": "150",
       "metadata[email]": email,
-      success_url: "http://127.0.0.1:57000/?checkout=success",
-      cancel_url: "http://127.0.0.1:57000/?checkout=cancel",
+      success_url: "https://sponsorjobs.ai/paid?checkout=success",
+      cancel_url: "https://sponsorjobs.ai/paid?checkout=cancel",
     });
   });
 
@@ -341,5 +341,13 @@ describe("receipts", () => {
     const body = new URLSearchParams(sent[0]);
     expect(body.get("invoice_creation[enabled]")).toBeNull();   // 0.4% a purchase; off until Kofi says yes
     expect(body.get("customer_email")).toBe("a@b.co");          // the free receipt goes here
+  });
+});
+
+describe("checkout return page (2026-12-10)", () => {
+  it("sends Stripe back to the website page, or the configured address", async () => {
+    const { returnUrl } = await import("../src/billing");
+    expect(returnUrl({} as never)).toBe("https://sponsorjobs.ai/paid");
+    expect(returnUrl({ CHECKOUT_RETURN_URL: "http://127.0.0.1:57100/" } as never)).toBe("http://127.0.0.1:57100");
   });
 });

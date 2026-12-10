@@ -376,7 +376,7 @@ describe("cancel, resume and the billing portal", () => {
     expect(r.data.subscription).toMatchObject({ renews: true, renews_at: end });
     const p = await call("/billing/portal", { token: a.token, method: "POST", env: STRIPE });
     expect(p.data).toEqual({ url: "https://billing.stripe.com/p/session/test_1" });
-    expect(sent[2]!.form).toMatchObject({ customer: `cus_${a.id}`, return_url: "http://127.0.0.1:57000/" });
+    expect(sent[2]!.form).toMatchObject({ customer: `cus_${a.id}`, return_url: "https://sponsorjobs.ai/paid?checkout=portal" });
   });
 
   it("without a plan there is nothing to cancel", async () => {
