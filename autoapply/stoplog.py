@@ -11,6 +11,19 @@ texts, whatever the caller sent.
 Events are kept on this computer (data/stoplog.jsonl) and sent to the broker in small batches by a
 background thread (``flush``): fire-and-forget, never in a run's way, and nothing is lost offline
 (the next batch takes it).
+
+(2026-12-10) Run logging, so whole Autofill runs can be read, not only their stops. Every event of
+one Autofill run carries the same ``run_id`` (random, made by the shell for that run, never linked
+to the person), and three kinds join the stops:
+
+* ``run_finished``: one when a run ends: ``outcome`` (one of ``OUTCOMES``), the furthest ``pages``
+  reached, fields ``filled``, the LABELS of the fields ``left`` empty (scrubbed like a question,
+  at most ``MAX_LEFT`` of ``MAX_LABEL`` chars, never a value), steps, cost, and ``detail``
+  {part, agent}: ``part`` 1 for the Autofill press, 2+ for a page the app filled after the
+  person's own Next; ``agent`` the finish decision ("sent", "skipped", "refused" or "").
+* ``finish_decision``: whether the agent was sent in after the fast fill (``outcome`` "sent",
+  "skipped" or "refused") and ``detail`` {why, refused, left, handed, invalid, next, modal}.
+* ``popup_stop``: the walk stopped at a site's pop-up; its title is the ``question``.
 """
 from __future__ import annotations
 
@@ -22,9 +35,33 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 TYPES = ("asked_person", "stuck_loop", "cost_cap", "captcha", "sign_in_wall", "required_left_empty",
-         "site_error", "closed_posting", "other")
+         "site_error", "closed_posting", "other", "popup_stop", "run_finished", "finish_decision")
+# The kinds that are not a stop: one a run (run_finished) and one a finish decision.
+RUN_TYPES = ("run_finished", "finish_decision")
+# How a run ended (shell-electron/runlog.js outcomeOf reads the run's end report):
+OUTCOMES = ("ready_to_submit",   # the pointer rests on the site's Submit (or a read-only Review), nothing left
+            "next_page",         # this page is done; the person presses the site's Next (the app fills the next)
+            "needs_person",      # required fields (or a password, a first-time choice) are the person's
+            "assessment",        # the site's own assessment step is next
+            "job_page",          # still on the job page: the person presses its Apply / Start
+            "no_form",           # nothing to fill on the page
+            "popup",             # a site pop-up is up: the walk stopped for it
+            "sign_in", "captcha", "email_step",
+            "closed_posting", "already_applied", "cost_cap",
+            "submitted",         # only a site on the verified AUTO allowlist, never on a finish run
+            "handed_back",       # a site the app does not fill (LinkedIn, fill by hand)
+            "stopped",           # the person's own Stop
+            "superseded",        # a newer Autofill took the page
+            "page_gone",         # the person moved on or submitted while it ran
+            "stalled",           # the page stopped answering, or a field got stuck
+            "error", "other")
+DECISIONS = ("sent", "skipped", "refused")
+FINISH_WHYS = ("job-page", "empty", "invalid", "pages", "handed", "review", "")
+REFUSALS = ("paid_only", "used_up", "no_answer", "")
+AGENT = DECISIONS + ("",)
 PAGE_KINDS = ("job_page", "form", "review", "sign_in", "other")
 MAX_QUESTION, MAX_OPTION, MAX_OPTIONS, MAX_REASON = 200, 60, 8, 160
+MAX_LEFT, MAX_LABEL = 20, 120
 KEEP_LINES = 2000
 BATCH = 50
 
@@ -41,6 +78,8 @@ _ATS = (("greenhouse", ("greenhouse.io",)), ("lever", ("lever.co",)), ("ashby", 
 _EMAIL = re.compile(r"[\w.%+-]+@[\w-]+(\.[\w-]+)+")
 _URL = re.compile(r"https?://\S+|www\.\S+", re.I)
 _DIGITS = re.compile(r"\+?\(?\d[\d\s().-]{5,}\d")        # a phone, an ID, a card: 7 or more digits with separators
+# the shell's random run id (letters), nothing else: never a number that could be a phone or an ID
+_RUN_ID = re.compile(r"^(?=.*[A-Za-z])(?!.*\d{7})[A-Za-z0-9_-]{6,40}$")
 
 
 def host_of(url: str) -> str:
@@ -97,11 +136,40 @@ def build(raw: dict, values=None, version: str = "") -> dict | None:
         cost = round(max(0.0, min(99.0, float(r.get("cost") or 0))), 4)
     except (TypeError, ValueError):
         cost = 0.0
-    return {"at": int(r.get("at") or time.time()), "host": scrub(host, values, 120), "ats": ats_of(host),
-            "page_kind": page if page in PAGE_KINDS else "other", "type": kind,
-            "question": scrub(r.get("question"), values, MAX_QUESTION), "options": opts,
-            "reason": scrub(r.get("reason"), values, MAX_REASON), "steps": steps, "cost": cost,
-            "version": scrub(r.get("version") or version, None, 24)}
+    ev = {"at": int(r.get("at") or time.time()), "host": scrub(host, values, 120), "ats": ats_of(host),
+          "page_kind": page if page in PAGE_KINDS else "other", "type": kind,
+          "question": scrub(r.get("question"), values, MAX_QUESTION), "options": opts,
+          "reason": scrub(r.get("reason"), values, MAX_REASON), "steps": steps, "cost": cost,
+          "version": scrub(r.get("version") or version, None, 24)}
+    rid = r.get("run_id")
+    if isinstance(rid, str) and _RUN_ID.match(rid):
+        ev["run_id"] = rid
+    if kind == "run_finished":
+        out = str(r.get("outcome") or "")
+        left = [scrub(x, values, MAX_LABEL) for x in (r.get("left") if isinstance(r.get("left"), list) else [])
+                if isinstance(x, str) and x.strip()]
+        d = r.get("detail") if isinstance(r.get("detail"), dict) else {}
+        agent = str(d.get("agent") or "")
+        ev.update({"outcome": out if out in OUTCOMES else "other", "pages": _int(r.get("pages"), 99),
+                   "filled": _int(r.get("filled"), 999), "left": [x for x in left if x][:MAX_LEFT],
+                   "detail": {"part": max(1, _int(d.get("part"), 99)), "agent": agent if agent in AGENT else ""}})
+    elif kind == "finish_decision":
+        dec = str(r.get("outcome") or "")
+        d = r.get("detail") if isinstance(r.get("detail"), dict) else {}
+        why, refused = str(d.get("why") or ""), str(d.get("refused") or "")
+        ev.update({"outcome": dec if dec in DECISIONS else "skipped",
+                   "detail": {"why": why if why in FINISH_WHYS else "", "refused": refused if refused in REFUSALS else "",
+                              "left": _int(d.get("left"), 999), "handed": _int(d.get("handed"), 999),
+                              "invalid": _int(d.get("invalid"), 999), "next": bool(d.get("next")),
+                              "modal": bool(d.get("modal"))}})
+    return ev
+
+
+def _int(v, top: int) -> int:
+    try:
+        return max(0, min(top, int(v or 0)))
+    except (TypeError, ValueError):
+        return 0
 
 
 # --------------------------------------------------------------------------- the local log

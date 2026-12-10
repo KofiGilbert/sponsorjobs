@@ -10,7 +10,7 @@ import {
 import { MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
-import type { StopGroup } from "./stoplog";
+import type { RunOutcomes, StopGroup } from "./stoplog";
 import { EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, trialView } from "./metering";
 import {
   ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, maskEmail, menu, mini, num,
@@ -434,14 +434,21 @@ export const notFound = () => title("Not found") + `<p><a href="/">Overview</a><
 const STOP_WORDS: Record<string, string> = {
   asked_person: "Asked the person", stuck_loop: "Stuck in a loop", cost_cap: "Cost cap", captcha: "Captcha",
   sign_in_wall: "Sign-in wall", required_left_empty: "Required left empty", site_error: "Site error",
-  closed_posting: "Closed posting", other: "Other",
+  closed_posting: "Closed posting", other: "Other", popup_stop: "Site pop-up",
+};
+const OUTCOME_WORDS: Record<string, string> = {
+  ready_to_submit: "Ready to submit", next_page: "Next page is the person's", needs_person: "Needs the person", assessment: "Assessment",
+  job_page: "Still on the job page", no_form: "No form", popup: "Site pop-up", sign_in: "Sign-in", captcha: "Captcha", email_step: "Email step",
+  closed_posting: "Closed posting", already_applied: "Already applied", cost_cap: "Cost cap", submitted: "Submitted",
+  handed_back: "Not filled here", stopped: "Stopped by the person", superseded: "A newer Autofill", page_gone: "Page left",
+  stalled: "Page stopped answering", error: "Error", other: "Other",
 };
 
 /** Where Autofill and the agent stop: by type over 7 and 30 days, then every stop grouped by its
  * question (else its host), seen most first, with the newest example and the agent's reason. */
 export function stopsPage(o: { types: Array<{ type: string; n7: number; n30: number }>; groups: StopGroup[];
                                hosts: Array<{ ats: string; host: string; n30: number }>; type: string; now: number;
-                               writes: { today: number; peak: number } }): string {
+                               writes: { today: number; peak: number }; runs?: RunOutcomes }): string {
   const t7 = o.types.reduce((a, t) => a + t.n7, 0), t30 = o.types.reduce((a, t) => a + t.n30, 0);
   const top = o.types[0];
   const typeRows = o.types.map((t) => [`<a href="/stops?type=${encodeURIComponent(t.type)}">${esc(STOP_WORDS[t.type] ?? t.type)}</a>`,
@@ -464,5 +471,17 @@ export function stopsPage(o: { types: Array<{ type: string; n7: number; n30: num
     card("By hiring system", table(["System", "Host", "30 days"], hostRows, "No stops yet."), { span: 2 }) +
     card(o.type ? `Seen most: ${STOP_WORDS[o.type] ?? o.type}` : "Seen most",
       table(["Type", "Question", "Where", "Seen", "Agent's reason", "Last"], groupRows, "No stops yet.") +
-      (o.type ? `<div class="pager"><a class="btn" href="/stops">All types</a></div>` : ""), { span: 4 });
+      (o.type ? `<div class="pager"><a class="btn" href="/stops">All types</a></div>` : ""), { span: 4 }) +
+    (o.runs ? runsCards(o.runs) : "");
+}
+
+/** (2026-12-10) Autofill runs: how each run ended (its last part), the share that ended ready to
+ * submit with nothing left, and the labels left empty most often. */
+function runsCards(r: RunOutcomes): string {
+  const rate = r.runs30 ? `${Math.round((r.complete30 / r.runs30) * 100)}%` : "None";
+  const rows = r.outcomes.map((x) => [esc(OUTCOME_WORDS[x.outcome] ?? x.outcome), num(x.n7), num(x.n30)]);
+  const left = r.topLeft.map((x) => [esc(x.label), num(x.n)]);
+  return card(`Autofill runs, 30 days: ${num(r.runs30)}, ready with nothing left ${rate}`,
+      table(["How it ended", "7 days", "30 days"], rows, "No runs yet."), { span: 2 }) +
+    card("Left empty most", table(["Field", "Runs"], left, "Nothing left empty yet."), { span: 2 });
 }

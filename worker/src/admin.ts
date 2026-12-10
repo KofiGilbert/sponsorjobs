@@ -32,7 +32,7 @@ import {
   usagePage, userPage, usersPage,
 } from "./admin_pages";
 import { cfBanner, cfUsage, cfVerdict } from "./admin_cf";
-import { EVENT_TYPES, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
+import { EVENT_TYPES, runOutcomes, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
 import { DEFAULT_FAVS, esc, KEY_SCRIPT, maskEmail, type PageId, type Prefs, type Shell, shell } from "./admin_ui";
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
 
@@ -492,10 +492,10 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   if (path === "/stops") {
     const type = (EVENT_TYPES as readonly string[]).find((t) => t === url.searchParams.get("type")) ?? "";
-    const [rd, types, groups, hosts, writes] = await Promise.all([railData(env, nowMs), stopTypes(env.DB, now),
+    const [rd, types, groups, hosts, writes, runs] = await Promise.all([railData(env, nowMs), stopTypes(env.DB, now),
       stopGroups(env.DB, now, { type: type || undefined }), stopHosts(env.DB, now),
-      stopWrites(env.DB, dayOf(nowMs), dayOf(nowMs - 6 * 86_400_000))]);
-    return page("stops", "Autofill stops", stopsPage({ types, groups, hosts, type, now, writes }), { rd, sub: type || undefined });
+      stopWrites(env.DB, dayOf(nowMs), dayOf(nowMs - 6 * 86_400_000)), runOutcomes(env.DB, now).catch(() => undefined)]);
+    return page("stops", "Autofill stops", stopsPage({ types, groups, hosts, type, now, writes, runs }), { rd, sub: type || undefined });
   }
   if (path === "/feed") {
     const rd = await railData(env, nowMs);

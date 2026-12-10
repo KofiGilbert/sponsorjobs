@@ -2451,6 +2451,8 @@ async function runAutoApplyOnPane(recordId, opts) {
     if (!opts.fromWatch) armPageWatch(wc, recordId, page, sig);
     if (walked && walked.modal) {
       // the site's window is up: the caller reads it and acknowledges it in sight, then walks on
+      runlog.sendWith(postApp, () => runlog.popupStop(_runs.current(recordId), walked.modal,
+                                                      { url: wc.getURL() || url, cost: planCost, version: app.getVersion() }));
       return { ok: true, modal: walked.modal, filled, uploaded: applied.uploaded, left: [], page, ms, counts, cost: planCost,
                ...(opts.answers ? { answers, files } : {}) };
     }
@@ -2586,7 +2588,9 @@ function sendProgress(info) {
   if (paneQuiet && info && !info.quiet) info = Object.assign({}, info, { quiet: true });
   if (info && info.agent && info.finish && info.record_id != null) {
     _finishMsg.set(String(info.record_id), { message: info.message || "", state: info.state || "",
-                                             cost: info.activity && info.activity.cost != null ? info.activity.cost : null });
+                                             cost: info.activity && info.activity.cost != null ? info.activity.cost : null,
+                                             step: info.activity ? Number(info.activity.step) || 0 : 0,
+                                             page: info.activity ? Number(info.activity.page) || 0 : 0 });
   }
   if (win && !win.isDestroyed()) win.webContents.send("autoapply:progress", info);
 }
@@ -2610,6 +2614,16 @@ const _readyReached = new Set();     // records whose run reached Review: only t
 
 const _planned = new Map();          // record + page -> the fields the AI plan was asked about (finish.js)
 const finishRules = require("./finish");
+// (2026-12-10) Autofill run logging (runlog.js): one random run id per Autofill press, on every event
+// of that run; a run_finished at its end, the finish decision, a site pop-up. Fire-and-forget only.
+const runlog = require("./runlog");
+const _runs = runlog.createRuns();
+function logRunEnd(recordId, run, ended, url) {
+  runlog.sendWith(postApp, () => runlog.runFinished(run, ended, { url: url || paneUrl(), version: app.getVersion() }));
+}
+function paneUrl() {
+  try { return pane && !pane.webContents.isDestroyed() ? pane.webContents.getURL() || "" : ""; } catch (e) { return ""; }
+}
 function pageNumberFor(wc, recordId, sig) {
   const w = _pageWatch;
   if (!w || w.wc !== wc || w.recordId !== recordId) return 1;
@@ -2705,6 +2719,9 @@ function armPageWatch(wc, recordId, page, sig) {
       // (2026-12-03) the app is at work on the form for the page's whole fill: no sent ask, no
       // "the site did not take it" line, no model reading the half-filled page (see armSuccessWatch)
       st.filling = true; st.fillAt = Date.now();
+      // (2026-12-10) the run log: this page is the next part of the same run (runlog.js)
+      let wrun = null;
+      try { wrun = _runs.part(recordId); } catch (e) { wrun = null; }
       _fillBusy++;
       try {
         // (2026-12-07) the same guard as the person's Autofill: their Stop ends it, a page that
@@ -2735,6 +2752,7 @@ function armPageWatch(wc, recordId, page, sig) {
           if (!(e2 && e2.reason === "page-gone")) sendProgress({ record_id: recordId || null, page: next, filled: e2.filled, left: e2.left || [],
                          page_end: e2, message: pageMessage(next, e2.filled, e2.left || []) });
         }
+        if (wrun) logRunEnd(recordId, wrun, out ? (out.cut ? out : out.ended) : res, urlNow);
       } finally {
         st.filling = false;
         _fillBusy--;
@@ -2808,10 +2826,14 @@ async function applyDecision(url, pageUrl) {
 // own result): the agent finishes only what the fast fill left (finish.js needsFinish), or, for a
 // plain fill, the drawn pointer goes. The site's Submit is never pressed on this path.
 ipcMain.handle("assist:finish", (_e, opts, report) => {
+  const rid = opts && opts.recordId;
+  const run = _runs.current(rid);
+  // the run's end, logged after it is decided (runlog.js: never awaited, never throws)
+  const ended = (x) => { logRunEnd(rid, run, x); return x; };
   // stopped by the person: the page is theirs, nothing more is checked, pointed at or finished
-  if (report && (report.reason === "stopped" || report.reason === "superseded")) return Promise.resolve(report);
+  if (report && (report.reason === "stopped" || report.reason === "superseded")) return Promise.resolve(ended(report));
   _fillBusy++;                       // the agent's own navigations never let the application go
-  return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; });
+  return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
 let _agentSigninFailAt = 0;
 async function finishAndEnd(o, report) {
@@ -3022,6 +3044,12 @@ async function finishAfterAutofill(o, r) {
     if (rv && rv !== fillKeys.TIMED_OUT && rv.review) {
       console.log("[finish] a read-only review page (" + JSON.stringify(rv.name || rv.button || "") + "): no agent, read in " + (Date.now() - t0) + "ms");
       _readyReached.add(String(o.recordId));
+      runlog.sendWith(postApp, () => {
+        const run = _runs.current(o.recordId);
+        run.decision = "skipped";
+        return runlog.finishDecision(run, "skipped", { go: false, why: "review" }, { modal: !!(r && r.modal) },
+                                     { url: wc.getURL() || o.url || "", cost: Number(r && r.cost) || 0, version: app.getVersion() });
+      });
       return done(Object.assign({}, r || {}, { review: true }));
     }
   }
@@ -3037,23 +3065,35 @@ async function finishAfterAutofill(o, r) {
   } catch (e) { onForm = false; }
   const d = finishRules.needsFinish(r, { invalid, handed, onForm });
   console.log("[finish] " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page) }));
+  const run = _runs.current(o.recordId);
+  // (2026-12-10) the finish decision, for the run log (runlog.js): sent in, skipped, or refused
+  const decided = (decision, refused) => {
+    run.decision = decision;
+    runlog.sendWith(postApp, () => runlog.finishDecision(run, decision, d,
+      { left: ((r && r.left) || []).length, handed: handed.length, invalid, next: !!(r && r.next_page), modal: !!(r && r.modal) },
+      { url: wc.getURL() || o.url || "", cost: Number(r && r.cost) || 0, version: app.getVersion(), refused: refused || "" }));
+  };
   // (2026-11-26) the stop log (autoapply/stoplog.py): the fast fill met a sign-in or a captcha
   if (r && (r.reason === "blocked" || r.captcha)) {
     postApp("/api/autoapply/stoplog", { events: [{ type: r.blocker === "captcha" || r.captcha ? "captcha" : "sign_in_wall",
       url: wc.getURL() || o.url || "", page_kind: r.blocker === "auth" ? "sign_in" : "form", reason: "Autofill: " + (r.blocker || "captcha"),
-      steps: 0, cost: Number(r.cost) || 0, version: app.getVersion() }] }).catch(() => null);
+      steps: 0, cost: Number(r.cost) || 0, version: app.getVersion(), run_id: run.id }] }).catch(() => null);
   }
   if (debugLine) debugLine("autofill finish: " + JSON.stringify({ go: d.go, why: d.why, left: ((r && r.left) || []).length, invalid, next: !!(r && r.next_page), reason: r && r.reason }));
-  if (!d.go) return done(r);
+  if (!d.go) { decided("skipped"); return done(r); }
   const claim = await postApp("/api/autoapply/finish/start", { record_id: o.recordId });
-  if (!claim) return done(r);
+  if (!claim) { decided("refused", "no_answer"); return done(r); }
   if (claim.ok === false) {
+    const refused = claim.reason === "paid_only" ? "paid_only" : "used_up";
+    decided("refused", refused);
     const lft = ((r && r.left) || []).map((x) => (typeof x === "string" ? x : (x && x.label) || "")).filter(Boolean);
     postApp("/api/autoapply/stoplog", { events: [{ type: "required_left_empty", url: wc.getURL() || o.url || "", page_kind: d.why === "job-page" ? "job_page" : "form",
-      question: lft[0] || "", reason: "Autofill only: this month's agent finishes are used up", steps: 0, cost: Number(r && r.cost) || 0,
-      version: app.getVersion() }] }).catch(() => null);
+      question: lft[0] || "", reason: refused === "paid_only" ? "Autofill only: the agent finish comes with a paid plan"
+        : "Autofill only: this month's agent finishes are used up", steps: 0, cost: Number(r && r.cost) || 0,
+      version: app.getVersion(), run_id: run.id }] }).catch(() => null);
     return done(Object.assign({}, r || {}, { finish_note: claim.note || "" }));
   }
+  decided("sent");
   _finishMsg.delete(String(o.recordId));
   let res = null;
   await holdLearn(wc);
@@ -3061,7 +3101,7 @@ async function finishAfterAutofill(o, r) {
   try {
     res = await agent.run(o.recordId, {
       url: o.url || wc.getURL() || "", resumePath: o.resumePath || "", lane: "assisted", autonomous: false,
-      company: o.company || "", finish: true, finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0,
+      company: o.company || "", finish: true, finishWhy: finishRules.WHY_WORDS[d.why] || "", startCost: Number(r && r.cost) || 0, runId: run.id,
       resume: { entry: null, state: null, samePage: true },
     });
   } catch (e) {
@@ -3071,10 +3111,11 @@ async function finishAfterAutofill(o, r) {
     await postApp("/api/autoapply/finish/end", {});
     if (!wc.isDestroyed()) armLearn(wc, o.recordId);
   }
+  const last = _finishMsg.get(String(o.recordId)) || {};
+  run.agentSteps = Number(last.step) || 0; run.agentPage = Number(last.page) || 0;     // for the run log
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
   if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
-  const last = _finishMsg.get(String(o.recordId)) || {};
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
     agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why,
@@ -3086,6 +3127,7 @@ const _finishMsg = new Map();        // record -> the finish run's last line, fo
 
 ipcMain.handle("assist:apply", async (_e, opts) => {
   noteCompany(opts && opts.recordId, opts && opts.company);
+  try { _runs.begin(opts && opts.recordId); } catch (e) { /* the log never stops a run */ }
   _fillBusy++;
   try { return await fillRun.run(() => assistApply(opts)); } finally { _fillBusy--; _lastFillEnd = Date.now(); }
 });

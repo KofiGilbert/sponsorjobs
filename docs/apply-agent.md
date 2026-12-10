@@ -2081,6 +2081,18 @@ empty, a site error, a closed posting, other. The person's own Stop makes none.
   every stop grouped by its question (else its host), seen most first, with the newest example and
   the agent's reason.
 - Tests: tests/test_stoplog.py, tests/js/test_stoplog_events.js, worker/test/stoplog.test.ts.
+- **Runs, not only stops (2026-12-10, `shell-electron/runlog.js`, migration 0028)**: each Autofill
+  press gets a random run id (12 letters, never linked to the person), carried by every event of
+  that run (the fast fill's and the finishing agent's stops too); a page the app fills after the
+  person's own Next is the next `part` of the same run. Three more types: `run_finished` (how the
+  run ended, one of `stoplog.OUTCOMES`; the furthest page; fields filled; the LABELS left empty,
+  scrubbed, at most 20 of 120 chars; steps; cost; the finish decision), `finish_decision` (the
+  agent `sent`, `skipped` or `refused`, with why, `refused` paid_only / used_up / no_answer, and
+  the counts) and `popup_stop` (the walk stopped at a site pop-up; its title is the question).
+  Fire-and-forget like the rest; the run types count against the same caps and stay off the stop
+  counts. `python scripts/autofill_runs.py [stoplog.jsonl] [--days N] [--json]` prints one line per
+  run and the totals (completion = ended ready to submit with nothing left); the admin's `/stops`
+  page shows the same by outcome. Tests: tests/test_autofill_runs.py, tests/js/test_autofill_runlog.js.
 
 ## 38. Guided fill: top to bottom, visible, ends where the person acts (2026-11-26)
 
