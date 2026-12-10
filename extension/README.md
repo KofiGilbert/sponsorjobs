@@ -90,6 +90,9 @@ extension asks the local app instead, as before.
 2. Open `chrome://extensions` (or `edge://extensions`).
 3. Turn on **Developer mode** (top-right).
 4. Click **Load unpacked** and select this `extension/` folder.
+   To use the app's features (form-fill, match score, tracking), pair it once: in the app open
+   **Settings, Connections**, copy the **Extension key**, then paste it in the extension's popup
+   under **Pair with the app**. Each install has its own key.
 5. Open a job on LinkedIn, Indeed, Glassdoor, Handshake, Dice, Google Jobs (the Jobs tab of
    a Google search) or ZipRecruiter: the badges appear under the title, and each result card
    in the list gets a compact one. Click the extension icon to check any employer by name, or

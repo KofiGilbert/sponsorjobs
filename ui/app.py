@@ -2112,6 +2112,11 @@ def _extension_only(fn):
         if not request.headers.get(EXTENSION_HEADER):
             return jsonify({"error": "Local endpoint, only the SponsorJobs browser extension "
                                      "on this machine may call it."}), 403
+        # The desktop shell and the app window hold the session token; the browser extension
+        # proves itself with this install's pairing key instead (any other value is refused).
+        if not (_full_session() or _extension_key_ok()):
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         # The extension just spoke, so we know it is installed and reaching us. This is the
         # ONLY honest way to know: the app cannot inspect the person's browser, and asking
         # them "have you installed it?" is a question the software should answer itself.
@@ -2129,6 +2134,13 @@ _EXT_SEEN: dict = {}
 # LinkedIn and Indeed forbid bots (§7), so the extension is the ONLY way we help there.
 # Shipped but never loaded, it is worth nothing, so the app has to notice and say so.
 _EXT_FRESH_SECONDS = 15 * 60
+
+
+@app.get("/api/extension/key")
+def extension_key():
+    """The pairing key the person copies into the extension's popup (Settings, Connections).
+    Only the app window reaches it: it is not an extension call, so the session gate applies."""
+    return _nostore(jsonify({"key": _extension_key()}))
 
 
 @app.get("/api/extension/status")
@@ -2208,9 +2220,48 @@ def _has_session(token: str) -> bool:
     return bool(got) and hmac.compare_digest(got.encode("utf-8", "replace"), token.encode("utf-8"))
 
 
+# The browser extension's pairing key: a random secret made once per install and kept in the
+# data folder (0600). The person copies it from Settings, Connections into the extension's popup,
+# which sends it as the X-Tailor-Extension header. Another local program that only knows the
+# header's name gets nothing.
+_EXT_KEY_FILE = "extension_key"
+_EXT_KEY_LOCK = threading.Lock()
+
+
+def _extension_key() -> str:
+    from ui.secure_files import write_private
+    path = _DATA / _EXT_KEY_FILE
+    with _EXT_KEY_LOCK:
+        try:
+            key = path.read_text(encoding="utf-8").strip()
+        except OSError:
+            key = ""
+        if len(key) < 20:
+            key = "sjx_" + secrets.token_urlsafe(24)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_private(path, key + "\n")
+        return key
+
+
+def _extension_key_ok() -> bool:
+    import hmac
+    got = (request.headers.get(EXTENSION_HEADER) or "").strip()
+    return len(got) >= 20 and hmac.compare_digest(got.encode("utf-8", "replace"),
+                                                  _extension_key().encode("utf-8"))
+
+
 def _is_extension_request() -> bool:
-    """One of the Chrome extension's own calls, made with its header (a web page cannot add a
-    custom header to a request to this engine: the preflight it needs is never answered)."""
+    """One of the Chrome extension's own calls, made with this install's pairing key in its
+    header (a web page cannot add a custom header to a request to this engine: the preflight it
+    needs is never answered; another local program does not have the key)."""
+    if not _extension_call_shape():
+        return False
+    # An engine run without a session token (tests, a dev checkout) is open anyway.
+    return _extension_key_ok() or not _session_token()
+
+
+def _extension_call_shape() -> bool:
+    """The request carries the extension header and is one of the extension's own calls."""
     if not request.headers.get(EXTENSION_HEADER):
         return False
     method = (request.method or "GET").upper()
@@ -2295,6 +2346,9 @@ def _session_gate():
     # (browsers mark where a request came from; the app's own page is same-origin).
     site = (request.headers.get("Sec-Fetch-Site") or "").lower()
     if method not in _SAFE_METHODS and site and site not in ("same-origin", "none") and not ext:
+        if _extension_call_shape():
+            return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                     "Connections.", "reason": "not_paired"}), 403
         return jsonify({"error": "SponsorJobs only takes requests from its own window."}), 403
     token = _session_token()
     if not token:
@@ -2306,6 +2360,11 @@ def _session_gate():
         return None if _has_session(token) else _outside_app_page()
     if p in _SESSION_FREE_API or ext or _has_session(token):
         return None
+    if _extension_call_shape():
+        # The extension's own call without this install's key: an install made before pairing,
+        # or a key from another install. The popup and the fill panel say "Pair with the app".
+        return jsonify({"error": "Pair the extension with the app: copy the key from Settings, "
+                                 "Connections.", "reason": "not_paired"}), 403
     return jsonify({"error": "SponsorJobs only takes requests from its own window.",
                     "reason": "no_session"}), 403
 

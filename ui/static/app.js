@@ -15121,6 +15121,11 @@
         : "The extension ships beside the app; load it as an unpacked extension in your browser.";
     } catch { /* leave */ }
     try {
+      const k = await fetch("/api/extension/key").then(r => r.json());
+      if ($("#extKey")) $("#extKey").textContent = k.key || "";
+      if ($("#extKeyRow")) $("#extKeyRow").hidden = !k.key;
+    } catch { /* leave */ }
+    try {
       const g = await fetch("/api/inbox/status").then(r => r.json());
       const alias = g.alias || "";
       const on = !!(g.configured || g.method);
@@ -15354,6 +15359,14 @@
   }
   $("#ghDisconnect")?.addEventListener("click", ghDisconnect);
   $("#extHelp")?.addEventListener("click", () => { const d = $("#extDetail"); if (d) d.hidden = !d.hidden; });
+  // The extension's pairing key: pasted once into the extension's popup, under "Pair with the app".
+  $("#extKeyCopy")?.addEventListener("click", async (e) => {
+    const key = $("#extKey")?.textContent || "";
+    if (!key) return;
+    try { await navigator.clipboard.writeText(key); e.target.textContent = "Copied"; }
+    catch { /* the key is on screen to select */ }
+    setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
+  });
   $("#gmHelp")?.addEventListener("click", () => { const d = $("#gmDetail"); if (d) d.hidden = !d.hidden; });
   $("#menuSettings")?.addEventListener("click", openSettings);
   // Help and support: a small panel, never the OS mail handler alone (a browser set as the mailto
