@@ -23,3 +23,8 @@ CREATE TABLE IF NOT EXISTS signin_codes (
     PRIMARY KEY (email, net)
 );
 CREATE INDEX IF NOT EXISTS signin_codes_expires ON signin_codes(expires);
+
+-- Inbound mail (src/mail.ts): whether Email Routing confirmed the sender ("pass") or nothing did
+-- ("none"). Mail the sender's own domain refuses is not taken in at all. '' = kept before this.
+ALTER TABLE mail_messages ADD COLUMN sender_check TEXT NOT NULL DEFAULT '';
+ALTER TABLE mail_events ADD COLUMN sender_check TEXT NOT NULL DEFAULT '';
