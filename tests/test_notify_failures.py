@@ -23,7 +23,10 @@ def test_an_unknown_error_is_generic_and_clean():
     assert "secret detail" not in msg and "{" not in msg
 
 
-def test_a_401_re_registers_only_when_the_identity_route_also_rejects(monkeypatch):
+def test_a_401_with_a_stale_token_forgets_it_and_never_registers_mid_session(monkeypatch):
+    """A token the broker no longer knows is forgotten, but no new anonymous account is made in
+    the middle of a session (it would undo a sign-in, or orphan a paid account): the next launch
+    or a sign-in brings an account back."""
     import requests
     creds = {"TAILOR_ACCOUNT_TOKEN": "old"}
     monkeypatch.setattr(app, "_cred", lambda k: creds.get(k))
@@ -49,8 +52,51 @@ def test_a_401_re_registers_only_when_the_identity_route_also_rejects(monkeypatc
 
     monkeypatch.setattr(requests, "get", fake_get)
     monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(app, "_ACCOUNT_LOST", __import__("threading").Event())
     code, body = app._broker_post("/notify/telegram/link", {})
-    assert code == 200 and creds["TAILOR_ACCOUNT_TOKEN"] == "new"
+    assert code == 401 and "TAILOR_ACCOUNT_TOKEN" not in creds
+    assert not any(u.endswith("/account/register") for _m, u, _h in calls)
+    # later calls in the same session do not register either
+    app._broker_post("/notify/telegram/link", {})
+    assert not any(u.endswith("/account/register") for _m, u, _h in calls)
+
+
+def test_a_401_after_a_sign_in_replaced_the_token_retries_with_the_new_one(monkeypatch):
+    import requests
+    creds = {"TAILOR_ACCOUNT_TOKEN": "old"}
+    monkeypatch.setattr(app, "_cred", lambda k: creds.get(k))
+    monkeypatch.setattr(app, "_revoke_cred", lambda k: creds.pop(k, None))
+    monkeypatch.setattr(app, "_ACCOUNT_LOST", __import__("threading").Event())
+
+    class R:
+        def __init__(self, code): self.status_code = code
+        def json(self): return {}
+    sent = []
+
+    def fake_post(url, json=None, headers=None, timeout=None):
+        tok = (headers or {}).get("Authorization", "")
+        sent.append(tok)
+        if tok.endswith("old"):
+            creds["TAILOR_ACCOUNT_TOKEN"] = "signed-in"      # a sign-in finished meanwhile
+            return R(401)
+        return R(200)
+    monkeypatch.setattr(requests, "post", fake_post)
+    monkeypatch.setattr(requests, "get", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no stale check")))
+    code, _ = app._broker_post("/some/route", {})
+    assert code == 200 and sent == ["Bearer old", "Bearer signed-in"] and creds["TAILOR_ACCOUNT_TOKEN"] == "signed-in"
+
+
+def test_signing_in_revokes_the_token_it_replaces(monkeypatch):
+    creds = {"TAILOR_ACCOUNT_TOKEN": "anon"}
+    revoked = []
+    monkeypatch.setattr(app, "_cred", lambda k: creds.get(k))
+    monkeypatch.setattr(app, "_save_cred", lambda k, v: creds.__setitem__(k, v))
+    monkeypatch.setattr(app, "_broker_revoke_token", lambda t: revoked.append(t) or True)
+    monkeypatch.setattr(app, "_note_email_linked", lambda v: None)
+    app._adopt_account_token("email-account")
+    assert creds["TAILOR_ACCOUNT_TOKEN"] == "email-account" and revoked == ["anon"]
+    app._adopt_account_token("email-account")                 # the same token: nothing to revoke
+    assert revoked == ["anon"]
 
 
 def test_a_401_with_a_valid_identity_never_orphans_the_account(monkeypatch):

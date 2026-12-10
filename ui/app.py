@@ -1451,6 +1451,18 @@ def _revoke_cred(name: str) -> None:
     _remove_cred(name)                # and any plaintext line
 
 
+def _custody_sweep() -> list[str]:
+    """Every credential App Lock seals: the fixed list, plus the per-host ones already in the
+    plaintext file (a portal account saved before the lock was turned on, PORTAL_<host>)."""
+    names = list(_LOCK.custody_names())
+    if _CRED_FILE.exists():
+        for line in _CRED_FILE.read_text(encoding="utf-8").splitlines():
+            k = line.split("=", 1)[0].strip() if "=" in line and not line.strip().startswith("#") else ""
+            if k and k not in names and _LOCK.custodies(k):
+                names.append(k)
+    return names
+
+
 def _migrate_plaintext_creds_into_lock() -> None:
     """Sweep any lock-custodied secret still sitting in the plaintext creds file into the
     encrypted lock, then scrub the plaintext copy. Runs after a successful unlock, so an
@@ -1458,7 +1470,7 @@ def _migrate_plaintext_creds_into_lock() -> None:
     those secrets protected with no passcode re-prompt and no plaintext left behind."""
     if not (_LOCK.enabled() and _LOCK.unlocked()):
         return
-    for name in _LOCK.custody_names():
+    for name in _custody_sweep():
         if _LOCK.cred(name):           # already sealed in the lock
             if _file_cred(name):       # ...but a stale plaintext copy lingers -> scrub it
                 _remove_cred(name)
@@ -2538,7 +2550,7 @@ def lock_set():
     pc = (request.get_json(silent=True) or {}).get("passcode", "")
     # Seal EVERY custodied secret the person has set (provider keys, Telegram, GitHub,
     # Tavus, Adzuna), not just the API key — so none is left in plaintext once locked.
-    creds = {name: _cred(name) for name in _LOCK.custody_names() if _cred(name)}
+    creds = {name: _cred(name) for name in _custody_sweep() if _cred(name)}
     try:
         _LOCK.set_passcode(pc, creds)
     except ValueError as exc:
@@ -14292,7 +14304,12 @@ def _account_token() -> str | None:
     new device. Returns None if the broker can't be reached, so calls fall back to the dev identity."""
     tok = _cred("TAILOR_ACCOUNT_TOKEN")
     if tok:
+        _TOKEN_USED.v = tok
         return tok
+    if _LOCK.enabled() and not _LOCK.unlocked():
+        return None                    # sealed while locked: never a new account behind the lock
+    if _ACCOUNT_LOST.is_set():
+        return None                    # dropped mid-session: a new account only at the next launch
     import requests
     from llm.broker_client import broker_headers
     # Two tries: this is the first call a fresh install ever makes, and one slow response
@@ -14339,14 +14356,28 @@ def _token_is_stale() -> bool:
     return r.status_code == 401
 
 
+# The account token this thread last sent, and whether this session dropped a token the broker
+# no longer knows. A session never registers a new anonymous account in the middle of its work:
+# a sign-in that just replaced the token (and revoked the old one) must not be undone by a call
+# that was still carrying the old one.
+_TOKEN_USED = threading.local()
+_ACCOUNT_LOST = threading.Event()
+
+
 def _recover_from_401() -> bool:
-    """Drop a token the broker no longer knows, so the next call registers a fresh one. True when
-    a retry is worth making."""
+    """After a 401: True when a retry is worth making, because the saved token changed since this
+    thread sent its call (a sign-in just replaced it). A saved token the broker no longer knows
+    is forgotten, and no new account is made until the next launch or a sign-in."""
+    used = getattr(_TOKEN_USED, "v", None)
+    now = _cred("TAILOR_ACCOUNT_TOKEN")
+    if now and used and now != used:
+        return True
     if not _token_is_stale():
         return False
-    print("[broker] the saved account token is unknown to the broker; registering a new one")
+    print("[broker] the saved account token is unknown to the broker; it is forgotten until the next launch")
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
-    return _account_token() is not None
+    _ACCOUNT_LOST.set()
+    return False
 
 
 def _broker_post(path: str, body: dict):
@@ -14600,10 +14631,20 @@ def account_adopt():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment."}), 503
     if r.status_code != 200:
         return jsonify({"error": "That sign-in didn't work. Please try again."}), 400
-    _save_cred("TAILOR_ACCOUNT_TOKEN", token)   # this device is now that account
-    _note_email_linked(True)
+    _adopt_account_token(token)                 # this device is now that account
     _tou_accept("signin")                       # "By continuing, you agree to the Terms of Use"
     return jsonify({"ok": True})
+
+
+def _adopt_account_token(token: str) -> None:
+    """Make ``token`` this device's account token, and ask the broker to revoke the one it
+    replaces, so a copy of the old one left on disk (a backup, a synced folder) stops working."""
+    old = _cred("TAILOR_ACCOUNT_TOKEN")
+    _save_cred("TAILOR_ACCOUNT_TOKEN", token)
+    _ACCOUNT_LOST.clear()
+    _note_email_linked(True)
+    if old and old != token:
+        _broker_revoke_token(old)
 
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
@@ -14649,8 +14690,7 @@ def account_email_verify():
         return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
-        _save_cred("TAILOR_ACCOUNT_TOKEN", data["token"])   # this device is now that account
-        _note_email_linked(True)
+        _adopt_account_token(str(data["token"]))           # this device is now that account
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
@@ -14679,6 +14719,7 @@ def account_signout():
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    _ACCOUNT_LOST.clear()     # the person signed out on purpose: a fresh account is what they asked for
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
     return jsonify({"ok": True, "email": None})
 
@@ -14686,7 +14727,7 @@ def account_signout():
 def _broker_revoke_token(tok: str | None) -> bool:
     """POST /account/revoke with this token, so a copy of it left on disk (a backup, a synced
     folder) cannot be used after sign-out. Never raises; True when the broker answered 200. Not
-    through _broker_post: its 401 recovery would register a new account in the middle of this."""
+    through _broker_post: it carries this token, never the saved one."""
     if not tok:
         return False
     import requests
