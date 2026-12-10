@@ -253,11 +253,21 @@ function ensurePane() {
   // application the person is filling (Dropbox, Google Drive, "Apply with ..."), it opens as a
   // small window of its own so the half-filled form stays in the pane; a window the app's own
   // click opened is never followed; anything else loads in the pane, as before.
+  // The person's own last click or key in the pane: an account or payment page the site opens
+  // goes to their browser only right after one (popupPolicy.decide), a few times a minute at most.
+  let personInputAt = 0;
+  const externalAt = [];
+  wc.on("input-event", (_e, ie) => {
+    if (ie && /^(mouseDown|rawKeyDown|keyDown|gestureTap|touchStart)$/.test(ie.type)) personInputAt = Date.now();
+  });
   wc.setWindowOpenHandler(({ url }) => {
+    const now = Date.now();
+    while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
     const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
-                                     appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet });
+                                     appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
+                                     gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
-    if (act === "external") { shell.openExternal(url); return { action: "deny" }; }
+    if (act === "external" && /^https?:$/.test(new URL(url).protocol)) { externalAt.push(now); shell.openExternal(url); return { action: "deny" }; }
     if (act === "deny") return { action: "deny" };
     if (act === "child") {
       siteSaid({ kind: "popup", recordId: _appCtx ? _appCtx.recordId : null });
@@ -332,7 +342,7 @@ const ssoGuard = popupPolicy.ssoGuard({
 // ``fromAgent``: the apply agent opening a page for its own run. Anything else is the person
 // (a link, the address bar, a Fill button), and takes the browser back from a quiet Auto run.
 function openInPane(url, fromAgent) {
-  if (!/^https?:/i.test(url)) return;
+  if (typeof url !== "string" || !/^https?:/i.test(url)) return;
   if (!fromAgent) takePaneBack();
   if (opensInOwnBrowser(url)) { shell.openExternal(url); return; }
   clearTimeout(paneReap);
@@ -579,14 +589,16 @@ async function createWindow() {
     return originGuard.mediaAllowed({ permission, fromAppWindow: fromAppWindow(wc), url, server: SERVER });
   });
 
-  // Any /api/open?u=... request (the resume preview's rerouted links) opens the pane
-  // instead of the system browser: cancel the request, keep the app where it is.
+  // Any /api/open?u=... request from the app window (the resume preview's rerouted links) opens
+  // the pane instead of the system browser: cancel the request, keep the app where it is. The
+  // same request from anything else (a page in the pane) is cancelled and does nothing.
   session.defaultSession.webRequest.onBeforeRequest(
     { urls: [SERVER + "/api/open*"] },
     (details, callback) => {
       try {
+        const fromApp = !!(win && !win.isDestroyed() && details.webContentsId === win.webContents.id);
         const u = new URL(details.url).searchParams.get("u");
-        if (u) setImmediate(() => openInPane(u));
+        if (u && fromApp) setImmediate(() => openInPane(u));
       } catch (e) { /* fall through: cancel regardless */ }
       callback({ cancel: true });
     });

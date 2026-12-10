@@ -227,6 +227,18 @@ def test_export_rows_only_applied_jobs_oldest_first_and_csv_shape():
     assert "—" not in csv_text and "–" not in csv_text
 
 
+def test_export_csv_keeps_formula_looking_cells_as_text():
+    jobs = [{"source_id": "x", "stage": "applied", "applied_at": "2026-10-01", "company": "=HYPERLINK(\"http://e\")",
+             "title": "+SUM(A1)", "location": "@cmd", "url": "-2+3", "notes": "fine"},
+            {"source_id": "y", "stage": "applied", "applied_at": "2026-10-02", "company": "\tTabbed", "title": "Analyst",
+             "location": "NYC", "url": "http://y", "notes": ""}]
+    import csv as _csv
+    rows = list(_csv.reader(export_csv(jobs).splitlines()))
+    assert rows[1][1:5] == ["'=HYPERLINK(\"http://e\")", "'+SUM(A1)", "'@cmd", "Online application"]
+    assert rows[1][5] == "'-2+3"
+    assert rows[2][1] == "'\tTabbed" and rows[2][2] == "Analyst"
+
+
 def test_inbox_suggestion_matches_by_company_and_never_forces():
     jobs = [{"source_id": "freehire::abc", "company": "Acme Robotics, Inc.", "title": "Data Analyst", "stage": "applied"},
             {"source_id": "freehire::zzz", "company": "Beta", "title": "Engineer", "stage": "interviewing"}]
