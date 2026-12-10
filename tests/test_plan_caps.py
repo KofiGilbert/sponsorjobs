@@ -2,9 +2,10 @@
 
 Recorded practice interviews: Student and Standard 20 a month, Pro 40 (the free trial keeps its 1).
 Project builds: Student and Standard 3 a month, Pro 6, counted by the broker's /projects/build when
-a build STARTS; a build that fails before making any files is given back once. The free trial and
-pay as you go are unchanged: a build there is one tailored resume (/llm/package). Out of one: one
-plain line, what ran out and when it resets, and no plans.
+a build STARTS; a build that fails before making any files is given back once. The free trial has 1
+build of its own on the same counter (2026-12-10), not one of its 3 resumes; out of it, the trial's
+line and "See plans". Pay as you go is unchanged: a build there is one tailored resume
+(/llm/package). Out of one on a plan: one plain line, what ran out and when it resets, and no plans.
 
 Offline: FakeLLM stands in for the bundled AI, and the broker is two monkeypatched functions.
 """
@@ -18,6 +19,7 @@ import pytest
 IDEA = {"title": "Invoice Parser", "pitch": "Parse invoices into rows.", "tech": "Python",
         "skills": ["Python", "parsing"], "repo": "invoice-parser"}
 BUILDS_LINE = "You've used this month's 3 project builds. They reset on Jan 1."
+TRIAL_BUILD_LINE = "You've used your trial project build. Plans include 3 or 6 a month."
 RECORDED_LINE = "You've used this month's 20 practice interviews. They reset on Jan 1."
 
 
@@ -43,13 +45,19 @@ class Broker:
     """The Worker's /projects/build, /projects/build/return, /llm/package, /interview/recorded and
     /me/usage, as far as these tests need them."""
 
-    def __init__(self, tier="standard_monthly", builds=3, recorded=20, status=200):
-        self.tier, self.builds, self.recorded, self.status = tier, builds, recorded, status
+    def __init__(self, tier="standard_monthly", builds=3, recorded=20, status=200, trial=True):
+        # tier "free": the free trial (its 1 build), or with trial=False pay as you go (not counted)
+        if tier == "free" and trial:
+            builds = 1
+        self.tier, self.builds, self.recorded, self.status, self.trial = tier, builds, recorded, status, trial
         self.total_builds, self.total_recorded = builds, recorded
         self.posts, self.used, self.claims = [], 0, {}
 
     def paid(self):
         return self.tier != "free"
+
+    def counts_builds(self):
+        return self.paid() or self.trial
 
     def get(self, path):
         left = self.recorded if self.paid() or self.tier == "free" else None
@@ -61,8 +69,11 @@ class Broker:
         if self.status != 200:
             return self.status, None
         if path == "/projects/build":
-            if not self.paid():
+            if not self.counts_builds():
                 return 200, {"counted": False, "builds_left": None, "tier": self.tier}
+            if self.used >= self.total_builds and not self.paid():
+                return 402, {"error": "the free trial's project build is used", "reason": "build_limit",
+                             "tier": self.tier, "access": "trial", "builds_left": 0, "builds_total": 1}
             if self.used >= self.total_builds:
                 return 402, {"error": "this month's project builds are used", "reason": "build_limit",
                              "tier": self.tier, "builds_left": 0, "builds_total": self.total_builds,
@@ -175,12 +186,44 @@ def test_a_build_with_files_is_never_given_back(client, monkeypatch):
     assert "/projects/build/return" not in b.posts and b.used == 1
 
 
-@pytest.mark.parametrize("tier", ["free"])
-def test_trial_and_pay_as_you_go_builds_are_still_one_tailored_resume(client, monkeypatch, tier):
+def test_pay_as_you_go_builds_are_still_one_tailored_resume(client, monkeypatch):
     A, c = client
-    b = _wire(A, monkeypatch, Broker(tier=tier))
+    b = _wire(A, monkeypatch, Broker(tier="free", trial=False))
     assert _start(c).status_code == 200
     assert b.posts == ["/projects/build", "/llm/package"]
+
+
+def test_the_trial_build_is_its_own_one_not_a_resume(client, monkeypatch):
+    A, c = client
+    b = _wire(A, monkeypatch, Broker(tier="free"))
+    r = _start(c)
+    assert r.status_code == 200, r.get_json()
+    assert b.posts == ["/projects/build"]                 # no /llm/package: the 3 resumes are untouched
+    assert _project(A, r.get_json()["project"]["id"])["package"]["claim"] == "c1"
+    assert b.used == 1
+
+
+def test_the_trials_second_build_gets_the_trial_line_and_the_plans(client, monkeypatch):
+    A, c = client
+    b = _wire(A, monkeypatch, Broker(tier="free"))
+    assert _start(c).status_code == 200
+    r = _start(c)
+    assert r.status_code == 402
+    assert r.get_json() == {"error": TRIAL_BUILD_LINE, "error_code": "build_limit", "upgrade": "plans"}
+    assert A.TRIAL_BUILD_USED_LINE == TRIAL_BUILD_LINE
+    assert "/llm/package" not in b.posts and len(A._load_projects()) == 1
+
+
+def test_a_failed_trial_build_is_given_back_and_can_be_tried_again(client, monkeypatch):
+    A, c = client
+    from llm.base import FakeLLM
+    b = _wire(A, monkeypatch, Broker(tier="free"))
+    monkeypatch.setattr(FakeLLM, "plan_project_files", lambda self, *a, **k: {"files": []})
+    pid = _start(c).get_json()["project"]["id"]
+    assert b.posts == ["/projects/build", "/projects/build/return"] and b.used == 0
+    assert _project(A, pid)["package"]["returned"] is True
+    assert c.post(f"/api/projects/{pid}/build").status_code == 200
+    assert b.posts[2] == "/projects/build" and "/llm/package" not in b.posts
 
 
 def test_a_broker_too_old_to_know_builds_counts_a_resume_as_before(client, monkeypatch):
@@ -242,5 +285,10 @@ def test_the_page_says_it_in_the_persons_language_without_plans_on_a_plan():
     js = (Path(__file__).resolve().parent.parent / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     rl = js[js.index("window.__recordedLimit = "):js.index("window.__r1FreeUpsell = ")]
     assert 'T("upg.recordedUsedPlan"' in rl and "if (plan) { if (swapBtn) swapBtn.hidden = true; return; }" in rl
-    assert 'T("upg.buildsUsedPlan"' in rl
-    assert js.count("window.__buildLimitText?.(err)") == 2
+    assert 'T("upg.buildsUsedPlan"' in rl and 'T("upg.buildsUsedTrial"' in rl
+    # the trial's line carries "See plans", like its other run-out lines; a plan's does not
+    assert 'if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);' in rl
+    assert js.count("if (!window.__buildLimitToast?.(err)) toast(") == 2
+    import json
+    en = json.loads((Path(__file__).resolve().parent.parent / "ui/static/locales/en.json").read_text(encoding="utf-8"))
+    assert en["upg.buildsUsedTrial"] == TRIAL_BUILD_LINE

@@ -50,9 +50,10 @@ export interface Plan {
   // unlimited (only the retired one-time passes, which keep what was bought).
   recordedInterviews?: number;
   // Projects the AI builds per calendar month (Projects tab, owner decision 2026-12-10): Student
-  // and Standard 3, Pro 6, counted by POST /projects/build when a build starts. Absent = not
-  // counted here: on the free trial, pay as you go and the retired passes a build is one tailored
-  // resume (/llm/package), as before.
+  // and Standard 3, Pro 6, counted by POST /projects/build when a build starts. The free trial 1
+  // of its own (2026-12-10), apart from its 3 tailored resumes, on the same counter. Absent = not
+  // counted here: on pay as you go and the retired passes a build is one tailored resume
+  // (/llm/package), as before.
   projectBuilds?: number;
   // Applications the apply agent finishes per calendar month (2026-11-26, owner decision): when the
   // fast Autofill leaves required fields, more pages, or a job page, the agent steps in, and that
@@ -74,10 +75,11 @@ export const PLANS: Record<string, Plan> = {
   // whole trial, not a month: 3 tailored resumes, a 400k token safety net shared by everything the
   // trial does (TRIAL_RESUME_RESERVE_TOKENS keeps the resumes' share from Maud), the cheap model, 1
   // scored recorded interview, 1 live interview of 5 minutes (TRIAL_INTERVIEW_SECONDS, not counted
-  // in avatarSecondsIncluded), and no apply agent (paid only). Outside a trial (the preview) there is
-  // no AI at all (requireLlm).
+  // in avatarSecondsIncluded), 1 project build of its own (not one of the 3 resumes, 2026-12-10), and
+  // no apply agent (paid only). Outside a trial (the preview) there is no AI at all (requireLlm).
   free: { name: "free", avatarSecondsIncluded: 0, llmModel: FREE_MODEL,
-          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, agentFinishes: 0 },
+          llmTokenCap: 400_000, packages: 3, days: 0, priceLabel: "", recordedInterviews: 1, projectBuilds: 1,
+          agentFinishes: 0 },
   pass30: { name: "pass30", avatarSecondsIncluded: 3 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
             llmTokenCap: 8_000_000, packages: 60, days: 30, priceLabel: "$29", agentFinishes: 60 },
   pass90: { name: "pass90", avatarSecondsIncluded: 9 * INTERVIEW_SECONDS, llmModel: PASS_MODEL,
@@ -407,10 +409,11 @@ export function recordedLeft(s: AccountState, now: number): number | null {
 }
 
 /** Project builds left this calendar month on a paid plan (Student and Standard 3, Pro 6,
- * 2026-12-10), or null where builds are not counted by the month: the free trial, pay as you go
- * and the retired passes, where a build is one tailored resume (/llm/package), as before. */
+ * 2026-12-10) or during the free trial (1 of its own, not one of its resumes), or null where builds
+ * are not counted here: pay as you go, the preview and the retired passes, where a build is one
+ * tailored resume (/llm/package), as before. */
 export function buildsLeft(s: AccountState, now: number): number | null {
-  if (!passActive(s, now)) return null;
+  if (!passActive(s, now) && !trialActive(s, now)) return null;
   const allowance = planFor(s, now).projectBuilds;
   if (allowance === undefined) return null;
   return Math.max(0, allowance - (s.buildsUsed ?? 0));
@@ -547,7 +550,7 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     packages_left: packagesLeft(s, now),
     recorded_left: recordedLeft(s, now),   // null = unlimited (only the retired passes)
     recorded_total: planFor(s, now).recordedInterviews ?? null,
-    // project builds this month on a paid plan; null = a build is one tailored resume (trial, credit)
+    // project builds this month on a paid plan or the trial (1); null = a build is one tailored resume (credit)
     builds_left: buildsLeft(s, now),
     builds_total: buildsLeft(s, now) === null ? null : planFor(s, now).projectBuilds ?? null,
     // the day the monthly counters (recorded, builds, finishes) start again

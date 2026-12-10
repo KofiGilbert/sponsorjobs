@@ -330,7 +330,7 @@ NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "u
             "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveUses", "topup.resumeUses",
             "topup.balance", "topup.trialLiveH",
             "r2.tileCredit", "r2.creditLine", "r2.creditCost", "r2.addCredit", "signin.whyCredit",
-            "jobs.tailorResume", "upg.recordedUsedPlan", "upg.buildsUsedPlan", "upg.resetSoon")
+            "jobs.tailorResume", "upg.recordedUsedPlan", "upg.buildsUsedPlan", "upg.buildsUsedTrial", "upg.resetSoon")
 
 
 def test_new_words_are_in_every_locale_without_dashes_or_banned_words():

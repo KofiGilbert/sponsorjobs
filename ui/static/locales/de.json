@@ -2046,6 +2046,7 @@
   "upg.recordedUsed": "Du hast das Übungsinterview dieses Monats aufgebraucht. Die Pläne enthalten 20 oder 40 pro Monat.",
   "upg.recordedUsedPlan": "Du hast die {n} Übungsinterviews dieses Monats aufgebraucht. Sie werden am {date} zurückgesetzt.",
   "upg.buildsUsedPlan": "Du hast die {n} Projekt-Builds dieses Monats aufgebraucht. Sie werden am {date} zurückgesetzt.",
+  "upg.buildsUsedTrial": "Du hast den Projekt-Build deiner Testphase aufgebraucht. Die Pläne enthalten 3 oder 6 pro Monat.",
   "upg.resetSoon": "Ersten des nächsten Monats",
   "upg.practiseLive": "Übe live mit einem Interviewer",
   "upg.youGetStudent": "Du bekommst den Studierendenpreis.",

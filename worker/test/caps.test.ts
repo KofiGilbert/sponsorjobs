@@ -3,12 +3,13 @@
 // Scored recorded practice interviews: Student and Standard 20 a month, Pro 40 (the free trial
 // keeps its 1; the retired one-time passes stay unlimited). Project builds: Student and Standard 3
 // a month, Pro 6, counted by POST /projects/build when a build starts, with a claim so a build that
-// fails before making files is given back once (POST /projects/build/return). The free trial and
-// pay as you go are not counted there: a build is one tailored resume (/llm/package), as before.
+// fails before making files is given back once (POST /projects/build/return). The free trial has 1
+// build of its own on the same counter (not one of its 3 resumes). Pay as you go is not counted
+// there: a build is one tailored resume (/llm/package), as before.
 import { describe, expect, it } from "vitest";
 import { buildsLeft, EMPTY_STATE, monthResets, PLANS, recordedLeft, status } from "../src/metering";
 import { BUILD_RETURN_SECONDS } from "../src/store";
-import { call, env, givePass, newAccount } from "./helpers";
+import { call, env, givePass, newAccount, startTrial } from "./helpers";
 
 const T0 = 1_780_000_000;              // 2026-05-28 UTC
 const NO_ENV = {};
@@ -26,12 +27,12 @@ describe("the plans' monthly caps", () => {
     expect(PLANS.pass90!.recordedInterviews).toBeUndefined();
   });
 
-  it("project builds: Student and Standard 3, Pro 6; the trial and the old passes are not counted by the month", () => {
+  it("project builds: Student and Standard 3, Pro 6, the trial 1; the old passes are not counted by the month", () => {
     for (const id of ["student_monthly", "student_quarterly", "standard_monthly", "standard_quarterly"]) {
       expect(PLANS[id]!.projectBuilds).toBe(3);
     }
     expect(PLANS.pro_monthly!.projectBuilds).toBe(6);
-    expect(PLANS.free!.projectBuilds).toBeUndefined();
+    expect(PLANS.free!.projectBuilds).toBe(1);
     expect(PLANS.pass30!.projectBuilds).toBeUndefined();
   });
 
@@ -40,14 +41,16 @@ describe("the plans' monthly caps", () => {
     expect(recordedLeft({ ...onPlan("pro_monthly"), recordedUsed: 99 }, T0)).toBe(0);
     expect(recordedLeft(onPlan("pass30"), T0)).toBeNull();
     expect(buildsLeft({ ...onPlan("pro_monthly"), buildsUsed: 2 }, T0)).toBe(4);
-    expect(buildsLeft({ ...EMPTY_STATE, trialStartedAt: T0 }, T0)).toBeNull();
+    expect(buildsLeft({ ...EMPTY_STATE, trialStartedAt: T0 }, T0)).toBe(1);
+    expect(buildsLeft({ ...EMPTY_STATE, trialStartedAt: T0, buildsUsed: 1 }, T0)).toBe(0);
+    expect(buildsLeft({ ...EMPTY_STATE, trialStartedAt: T0 - 8 * 86_400 }, T0)).toBeNull();   // trial over
     expect(buildsLeft(EMPTY_STATE, T0)).toBeNull();                       // pay as you go, the preview
     expect(buildsLeft({ ...onPlan("standard_monthly"), passUntil: T0 - 1 }, T0)).toBeNull();   // ended
     const st = status({ ...onPlan("student_monthly"), recordedUsed: 1, buildsUsed: 1 }, T0, NO_ENV);
     expect([st.recorded_left, st.recorded_total, st.builds_left, st.builds_total, st.month_reset])
       .toEqual([19, 20, 2, 3, "2026-06-01"]);
     const trial = status({ ...EMPTY_STATE, trialStartedAt: T0 }, T0, NO_ENV);
-    expect([trial.recorded_left, trial.recorded_total, trial.builds_left, trial.builds_total]).toEqual([1, 1, null, null]);
+    expect([trial.recorded_left, trial.recorded_total, trial.builds_left, trial.builds_total]).toEqual([1, 1, 1, 1]);
   });
 });
 
@@ -94,13 +97,54 @@ describe("POST /projects/build", () => {
     expect((await call("/projects/build/return", { method: "POST", body: {} })).status).toBe(401);
   });
 
-  it("the free trial and pay as you go: not counted here (a build is a tailored resume, as before)", async () => {
-    for (const a of [await newAccount(), await newAccount({ trial: false })]) {
-      const r = await call("/projects/build", { token: a.token, method: "POST" });
-      expect(r.status).toBe(200);
-      expect(r.data).toEqual({ counted: false, builds_left: null, tier: "free" });
-      expect((await call("/me/usage", { token: a.token })).data.builds_left).toBeNull();
-    }
+  it("pay as you go and the preview: not counted here (a build is a tailored resume, as before)", async () => {
+    const a = await newAccount({ trial: false });
+    const r = await call("/projects/build", { token: a.token, method: "POST" });
+    expect(r.status).toBe(200);
+    expect(r.data).toEqual({ counted: false, builds_left: null, tier: "free" });
+    expect((await call("/me/usage", { token: a.token })).data).toMatchObject({ builds_left: null, builds_total: null });
+  });
+
+  it("the free trial: 1 build of its own with a claim, then 402 build_limit on the trial; its resumes are untouched", async () => {
+    const { token } = await newAccount();
+    expect((await call("/me/usage", { token })).data).toMatchObject({ builds_left: 1, builds_total: 1, packages_left: 3 });
+    const r = await call("/projects/build", { token, method: "POST" });
+    expect(r.status).toBe(200);
+    expect(r.data).toMatchObject({ counted: true, builds_left: 0, builds_total: 1, tier: "free" });
+    expect(typeof r.data.claim).toBe("string");
+    // the build is not one of the trial's 3 tailored resumes
+    const u = (await call("/me/usage", { token })).data;
+    expect(u).toMatchObject({ builds_left: 0, builds_total: 1, packages_left: 3, access: "trial" });
+    expect(u.trial).toMatchObject({ state: "active", resumes_left: 3 });
+    const over = await call("/projects/build", { token, method: "POST" });
+    expect(over.status).toBe(402);
+    expect(over.data).toEqual({ error: "the free trial's project build is used", reason: "build_limit", tier: "free",
+                                access: "trial", builds_left: 0, builds_total: 1 });
+    expect((await call("/me/usage", { token })).data.packages_left).toBe(3);
+  });
+
+  it("the free trial: a failed build is given back, and the build can be tried again", async () => {
+    const { token } = await newAccount();
+    const { claim } = (await call("/projects/build", { token, method: "POST" })).data;
+    const back = await call("/projects/build/return", { token, method: "POST", body: { claim } });
+    expect(back.data).toEqual({ returned: true, builds_left: 1 });
+    expect((await call("/me/usage", { token })).data).toMatchObject({ builds_left: 1, packages_left: 3 });
+    const again = await call("/projects/build", { token, method: "POST" });
+    expect(again.status).toBe(200);
+    expect(again.data).toMatchObject({ counted: true, builds_left: 0 });
+  });
+
+  it("the free trial: a resume does not use the build", async () => {
+    const { token } = await newAccount();
+    expect((await call("/llm/package", { token, method: "POST" })).status).toBe(200);
+    expect((await call("/me/usage", { token })).data).toMatchObject({ builds_left: 1, packages_left: 2 });
+  });
+
+  it("an ended trial has no build left here (the build is not counted, so pay as you go applies)", async () => {
+    const { id, token } = await newAccount();
+    await startTrial(id, 8 * 86_400);
+    const r = await call("/projects/build", { token, method: "POST" });
+    expect(r.data).toEqual({ counted: false, builds_left: null, tier: "free" });
   });
 
   it("Standard: 3 a month with a claim each, then 402 build_limit; it resets with the month", async () => {
