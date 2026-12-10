@@ -95,7 +95,7 @@ def test_pane_windows_to_the_persons_browser_need_their_click():
 def test_pane_media_grant_is_set_by_the_app_window_and_cleared_on_navigation():
     main = (ROOT / "shell-electron" / "main.js").read_text(encoding="utf-8")
     assert 'ipcMain.on("pane:open", (e, url) => { if (fromApp(e)) paneMedia.openedByApp(url); openInPane(url); });' in main
-    assert 'wc.on("did-navigate", (_e, url) => { paneMedia.navigated(url);' in main
+    assert 'wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));' in main
     reap = main.split("function destroyPane()", 1)[1].split("\n}\n", 1)[0]
     assert "paneMedia.clear();" in reap
     assert "paneOrigin: paneMedia.origin()" in main and "paneTop: fromPaneView(wc) ? wcUrl(wc)" in main

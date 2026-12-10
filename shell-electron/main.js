@@ -289,7 +289,8 @@ function ensurePane() {
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
-  wc.on("did-navigate", (_e, url) => { paneMedia.navigated(url); forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));   // the call room's media ends when the pane leaves it
   wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) paneNavigated(wc, url); });
   for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-finish-load"]) {
     wc.on(ev, pushPaneState);

@@ -98,7 +98,7 @@ _MONTH = (r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|
           r"|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)")
 _CLOCK = r"\d{1,2}(?::\d{2})?\s?(?:am|pm|a\.m\.|p\.m\.)|\d{1,2}:\d{2}"
 _CONFIRMED_RE = re.compile(
-    r"(?:is|has been|are|now)?\s*(?:confirmed|scheduled|booked|set|locked in)\s+(?:for|on|at)\s+"
+    r"\b(?:confirmed|scheduled|booked|set|locked in)\s+(?:for|on|at)\s+"
     r"(?P<when>[^.\n]{4,90})", re.I)
 _WHEN_RE = re.compile(rf"\b(?:{_WEEKDAY}|{_MONTH})\b|{_CLOCK}|\b\d{{1,2}}/\d{{1,2}}\b", re.I)
 
