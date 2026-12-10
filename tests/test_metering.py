@@ -290,13 +290,14 @@ def test_an_account_already_on_a_quarterly_plan_still_reads_correctly():
     m.grant_pass("u", "student_quarterly")
     st = m.status("u", P)
     assert st["tier"] == "student_quarterly" and st["interviews_left"] == 9 and st["packages_left"] == 100
-    assert st["recorded_left"] is None
+    assert st["recorded_left"] == 20
 
 
 def test_free_gets_one_scored_recorded_interview_a_month_and_it_resets():
     m = _meter()
     assert PLANS["free"].recorded_interviews == 1
-    assert all(p.recorded_interviews is None for k, p in PLANS.items() if k != "free")
+    assert all(p.recorded_interviews == 20 for p in PLANS.values() if p.tier)       # 2026-12-10
+    assert all(p.recorded_interviews is None for p in PLANS.values() if p.is_pass and not p.tier)
     assert m.recorded_left("u", P) == 1 and m.status("u", P)["recorded_left"] == 1
     assert m.start_recorded("u", P) == {"recorded_left": 0, "tier": "free"}
     with pytest.raises(QuotaExceeded) as e:
@@ -307,12 +308,19 @@ def test_free_gets_one_scored_recorded_interview_a_month_and_it_resets():
     assert m.start_recorded("u", "2099-01")["recorded_left"] == 0
 
 
-def test_paid_plans_have_unlimited_recorded_interviews_and_are_never_counted():
+def test_renewing_plans_have_20_recorded_interviews_a_month_and_the_old_passes_are_unlimited():
     m = _meter()
     m.grant_pass("u", "standard_monthly")
+    for left in range(19, -1, -1):
+        assert m.start_recorded("u", P) == {"recorded_left": left, "tier": "standard_monthly"}
+    with pytest.raises(QuotaExceeded) as e:
+        m.start_recorded("u", P)
+    assert e.value.reason == "recorded_limit" and "free" not in str(e.value)
+    assert m.recorded_left("u", "2099-01") == 20           # a new calendar month: back to 20
+    m.grant_pass("v", "pass30")
     for _ in range(5):
-        assert m.start_recorded("u", P) == {"recorded_left": None, "tier": "standard_monthly"}
-    assert m.store.get_recorded_used("u", P) == 0
+        assert m.start_recorded("v", P) == {"recorded_left": None, "tier": "pass30"}
+    assert m.store.get_recorded_used("v", P) == 0
 
 
 def test_the_sqlite_store_counts_recorded_interviews_and_upgrades_an_old_db(tmp_path):

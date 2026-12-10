@@ -171,7 +171,7 @@ def test_the_student_check_is_the_school_email_only():
     assert 'T("upg.stuTitle", "Confirm you\'re a student")' in step and 'T("upg.stuContinue", "Continue")' in step
     assert 'T("upg.stuCodeTitle", "Enter the code we sent to {email}")' in step and 'T("upg.backPlans", "Plans")' in step
     assert 'T("upg.stuBack", "Use another email")' in step
-    paint = _fn("paintPlans", 4000)
+    paint = _fn("paintPlans", 4400)
     assert "const stepOn = !!(STU.open && ACCT_EMAIL && (!sub || STU.after === \"switch\") && ctx.pays !== \"student\");" in paint
     assert 'upgModal.querySelectorAll(".upg-head, .upg-plans, .upg-usage").forEach(n => n.classList.toggle("is-away", stepOn));' in paint
     assert '<div class="upg-stu-step" id="upgStu" hidden></div>' in INDEX

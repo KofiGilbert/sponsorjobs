@@ -11,7 +11,8 @@ Pricing (decided by the owner 2026-11-25; plans renew automatically until cancel
                Unlimited tailoring stays available on the person's own key (that path never
                touches the broker).
   * ``student_monthly`` / ``standard_monthly``: $29 / $49 every month, 3 live interviews of 20
-               minutes a period, unlimited recorded practice, Sonnet. Student includes 40
+               minutes a period, 20 scored recorded practice interviews a calendar month
+               (2026-12-10), Sonnet. Student includes 40
                packages a period, Standard 60 (owner decision 2026-11-25). The student
                price needs a verified school e-mail (worker/src/student.ts). These are Stripe
                subscriptions, sold by the production broker (worker/src/subscriptions.ts); this
@@ -70,7 +71,8 @@ class Plan:
     price_label: str = ""         # display only; the real price lives in Stripe
     tier: str = ""                # "student" | "standard" for a plan that renews; "" otherwise
     months: int = 0               # a renewing plan's interval in calendar months
-    # Scored recorded practice interviews per calendar month; None = unlimited (every paid plan).
+    # Scored recorded practice interviews per calendar month: free 1, the renewing plans 20
+    # (2026-12-10; Pro, sold by the Worker only, 40). None = unlimited (the retired passes).
     recorded_interviews: int | None = None
 
     @property
@@ -94,16 +96,16 @@ PLANS = {
     # (2026-11-25); the unsold every-3-months plans keep the same proportion, 100 and 150.
     "student_monthly": Plan("student_monthly", avatar_seconds_included=3 * INTERVIEW_SECONDS, llm_model=PASS_MODEL,
                             llm_token_cap=8_000_000, packages=40, days=30, price_label="$29",
-                            tier="student", months=1),
+                            tier="student", months=1, recorded_interviews=20),
     "student_quarterly": Plan("student_quarterly", avatar_seconds_included=9 * INTERVIEW_SECONDS,
                               llm_model=PASS_MODEL, llm_token_cap=8_000_000, packages=100, days=90,
-                              price_label="$69", tier="student", months=3),
+                              price_label="$69", tier="student", months=3, recorded_interviews=20),
     "standard_monthly": Plan("standard_monthly", avatar_seconds_included=3 * INTERVIEW_SECONDS,
                              llm_model=PASS_MODEL, llm_token_cap=8_000_000, packages=60, days=30,
-                             price_label="$49", tier="standard", months=1),
+                             price_label="$49", tier="standard", months=1, recorded_interviews=20),
     "standard_quarterly": Plan("standard_quarterly", avatar_seconds_included=9 * INTERVIEW_SECONDS,
                                llm_model=PASS_MODEL, llm_token_cap=8_000_000, packages=150, days=90,
-                               price_label="$119", tier="standard", months=3),
+                               price_label="$119", tier="standard", months=3, recorded_interviews=20),
 }
 DEFAULT_PLAN = "free"
 PASSES = tuple(k for k, p in PLANS.items() if p.is_pass)          # every paid plan, as stored on an account
@@ -366,21 +368,23 @@ class Meter:
     # -- recorded practice interviews (Round 1; counted when one is scored) ------------- #
     def recorded_left(self, user: str, period: str) -> int | None:
         """Scored recorded practice interviews left this calendar month, or None for unlimited
-        (every paid plan). The free plan's count resets with the month, like its packages."""
+        (the retired passes). Every count resets with the month, like the free packages."""
         allowance = self.plan_for(user).recorded_interviews
         if allowance is None:
             return None
         return max(0, allowance - self.store.get_recorded_used(user, period))
 
     def start_recorded(self, user: str, period: str) -> dict:
-        """Count one scored recorded practice interview. Paid plans are unlimited and never
-        counted; the free plan has 1 a month and raises QuotaExceeded('recorded_limit') after."""
+        """Count one scored recorded practice interview. The free plan has 1 a month, the
+        renewing plans 20, and QuotaExceeded('recorded_limit') after; the retired passes are
+        unlimited and never counted."""
         left = self.recorded_left(user, period)
         if left is None:
             return {"recorded_left": None, "tier": self.tier_for(user)}
         if left <= 0:
-            raise QuotaExceeded("this month's free recorded practice interview is used",
-                                "recorded_limit")
+            free = self.tier_for(user) == DEFAULT_PLAN
+            raise QuotaExceeded("this month's free recorded practice interview is used" if free else
+                                "this month's recorded practice interviews are used", "recorded_limit")
         self.store.add_recorded_used(user, period, 1)
         return {"recorded_left": self.recorded_left(user, period), "tier": self.tier_for(user)}
 
@@ -417,6 +421,6 @@ class Meter:
                 "pass_until": int(p["until"]) if p["active"] else None,
                 "interviews_left": self.interviews_left(user, period),
                 "packages_left": self.packages_left(user, period),
-                "recorded_left": self.recorded_left(user, period),   # None = unlimited (paid)
+                "recorded_left": self.recorded_left(user, period),   # None = unlimited (passes)
                 "avatar_seconds_left": self.avatar_seconds_left(user, period),
                 "llm_model": self.llm_model_for(user)}

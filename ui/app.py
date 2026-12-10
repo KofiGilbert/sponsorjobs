@@ -1220,16 +1220,69 @@ def _make_byo_llm(provider: str):
 # The upgrade lines (owner decision 2026-11-25). Each opens the ONE plans panel; no price is
 # repeated here, so a price change is made in one place.
 FREE_RESUMES_USED_LINE = "You've used your 3 free tailored resumes this month. Plans include 40 or 60 a month."
-FREE_RECORDED_USED_LINE = ("You've used this month's practice interview. Plans include unlimited "
-                           "recorded practice.")
+FREE_RECORDED_USED_LINE = "You've used this month's practice interview. Plans include 20 or 40 a month."
+# A paid plan's monthly caps (owner decision 2026-12-10): Student and Standard 20 recorded practice
+# interviews and 3 project builds a month, Pro 40 and 6. Out of one: one plain line, what ran out
+# and when it resets. No plans offered (the app does not point a plan at a higher one for resumes).
+PLAN_RECORDED_USED_LINE = "You've used this month's {n} practice interviews. They reset on {date}."
+PLAN_BUILDS_USED_LINE = "You've used this month's {n} project builds. They reset on {date}."
+# What each paid tier includes a month, for a broker reply that does not say (never shown alone).
+_PLAN_RECORDED = {"student": 20, "standard": 20, "pro": 40}
+_PLAN_BUILDS = {"student": 3, "standard": 3, "pro": 6}
 
 
-def _recorded_refusal():
-    """The reply when the free plan's recorded practice interview of the month is used: the one
-    line, and `upgrade: "plans"` so the page puts a "See plans" button next to it. `error_code`,
-    not `reason`: a `reason` makes the page's api() treat the reply as an AI outage."""
+def _short_date(iso: str) -> str:
+    """"2027-01-01" -> "Jan 1" (when a monthly allowance starts again)."""
+    import datetime as _d
+    try:
+        return _d.date.fromisoformat(str(iso)[:10]).strftime("%b %-d")
+    except (ValueError, TypeError):
+        return "the first of next month"
+
+
+def _tier_n(table: dict, data: dict, key: str) -> int:
+    """The month's total from the broker's reply (`key`), else the tier's own number."""
+    n = (data or {}).get(key)
+    if isinstance(n, int) and not isinstance(n, bool) and n > 0:
+        return n
+    tier = str((data or {}).get("tier") or (data or {}).get("plan") or "").split("_")[0]
+    return table.get(tier, 20 if table is _PLAN_RECORDED else 3)
+
+
+def _on_paid_plan(data: dict) -> bool:
+    d = data or {}
+    if d.get("access") == "paid":
+        return True
+    return str(d.get("tier") or d.get("plan") or "free") not in ("", "free")
+
+
+def _recorded_refusal(data: dict | None = None):
+    """The reply when this month's scored recorded practice interviews are used. The free trial:
+    the one line, and `upgrade: "plans"` so the page puts a "See plans" button next to it. A paid
+    plan: what ran out and when it resets, with the numbers (`total`, `resets`) so the page can
+    say it in the person's language, and no plans. `error_code`, not `reason`: a `reason` makes the
+    page's api() treat the reply as an AI outage."""
+    if data is not None and _on_paid_plan(data):
+        n = _tier_n(_PLAN_RECORDED, data, "recorded_total")
+        resets = str(data.get("month_reset") or "")
+        line = PLAN_RECORDED_USED_LINE.replace("{n}", str(n)).replace("{date}", _short_date(resets))
+        return jsonify({"error": line, "error_code": "recorded_limit", "total": n, "resets": resets}), 402
     return jsonify({"error": FREE_RECORDED_USED_LINE, "error_code": "recorded_limit",
                     "upgrade": "plans"}), 402
+
+
+class BuildLimit(Exception):
+    """A paid plan's project builds for the month are used (402 build_limit from the broker)."""
+
+    def __init__(self, data: dict):
+        self.total = _tier_n(_PLAN_BUILDS, data, "builds_total")
+        self.resets = str((data or {}).get("month_reset") or "")
+        super().__init__(PLAN_BUILDS_USED_LINE.replace("{n}", str(self.total))
+                         .replace("{date}", _short_date(self.resets)))
+
+    def reply(self):
+        return jsonify({"error": str(self), "error_code": "build_limit", "total": self.total,
+                        "resets": self.resets}), 402
 
 
 def _on_bundled_ai() -> bool:
@@ -1242,29 +1295,70 @@ def _on_bundled_ai() -> bool:
         return False
 
 
-def _free_recorded_used_up() -> bool:
-    """True only when the broker says this account is on Free and has no scored recorded practice
-    interview left this month. An unreachable broker, an older broker that does not report the
-    count, a paid plan (unlimited) or the person's own key never block a start."""
+def _recorded_used_up() -> dict | None:
+    """The broker's usage when this account has no scored recorded practice interview left this
+    month (the free trial's 1, or a paid plan's 20 or 40), else None. An unreachable broker, an
+    older broker that does not report the count, an unlimited plan or the person's own key never
+    block a start."""
     if not _on_bundled_ai():
-        return False
+        return None
     st, usage = _broker_get("/me/usage")
     if st != 200 or not isinstance(usage, dict):
-        return False
+        return None
     left = usage.get("recorded_left")
-    return (usage.get("tier") or usage.get("plan")) == "free" and isinstance(left, int) \
-        and not isinstance(left, bool) and left <= 0
+    if isinstance(left, int) and not isinstance(left, bool) and left <= 0:
+        return usage
+    return None
 
 
-def _count_recorded() -> bool:
-    """Count one scored recorded practice interview with the broker, where the free plan's 1 a
-    month is enforced. False only when the broker refuses (402: this month's is used). A broker
-    that is unreachable or too old to know the route (404) never blocks a score; paid plans are
-    unlimited and the person's own key is never counted."""
+def _count_recorded() -> dict | None:
+    """Count one scored recorded practice interview with the broker, where the month's allowance
+    is enforced. Returns None when it may be scored, or the broker's refusal (402: this month's
+    are used). A broker that is unreachable or too old to know the route (404) never blocks a
+    score; the retired passes are unlimited and the person's own key is never counted."""
     if not _on_bundled_ai():
-        return True
-    st, _data = _broker_post("/interview/recorded", {})
-    return st != 402
+        return None
+    st, data = _broker_post("/interview/recorded", {})
+    if st != 402:
+        return None
+    return data if isinstance(data, dict) else {}
+
+
+def _count_build(llm):
+    """Count one project build when it STARTS. Returns (llm to build on, claim or "").
+
+      * own key (BYOK) or OpenAI: never counted -> (llm, "");
+      * a paid plan with a monthly build allowance (Student and Standard 3, Pro 6, 2026-12-10):
+        the broker counts it and hands back a claim, kept on the project so a build that fails
+        before making any files is given back (_return_build); used up -> BuildLimit;
+      * everywhere else (the free trial, pay as you go, the retired passes, a broker too old to
+        know the route): one tailored resume, exactly as before (_count_package).
+
+    A broker that is briefly unreachable never blocks a build, like _count_package."""
+    from llm.broker_client import BrokerLLM
+    if not isinstance(llm, BrokerLLM):
+        return _count_package(llm), ""        # never counted there (it returns the same llm)
+    st, data = _broker_post("/projects/build", {})
+    d = data if isinstance(data, dict) else {}
+    if st == 402 and d.get("reason") == "build_limit":
+        raise BuildLimit(d)
+    if st == 200 and d.get("counted"):
+        return llm, str(d.get("claim") or "")
+    if st == 0 or st >= 500:
+        return llm, ""
+    return _count_package(llm), ""
+
+
+def _return_build(pid: str) -> None:
+    """Give a plan-counted build back once, when it failed before making any files."""
+    p = next((x for x in _load_projects() if x.get("id") == pid), None) or {}
+    pk = p.get("package") or {}
+    claim = str(pk.get("claim") or "")
+    if not claim or pk.get("returned"):
+        return
+    st, data = _broker_post("/projects/build/return", {"claim": claim})
+    if st == 200 and isinstance(data, dict) and data.get("returned"):
+        _update_project(pid, lambda x: x.setdefault("package", {}).update(returned=True))
 
 
 def _count_package(llm):
@@ -11898,7 +11992,10 @@ def projects_start():
         return jsonify({"error": "Pick an idea to start."}), 400
     if body.get("build", True) is not False:
         # The AI builds it (one package). {local: true} builds without GitHub: files stay here.
-        p = _start_ai_build(idea, bool(body.get("local")))
+        try:
+            p = _start_ai_build(idea, bool(body.get("local")))
+        except BuildLimit as exc:      # this month's builds on the plan are used: one plain line
+            return exc.reply()
         p = next((x for x in _load_projects() if x.get("id") == p["id"]), p)
         return jsonify({"project": _project_public(p),
                         "github": {"connected": bool(_cred("GITHUB_TOKEN")), "target": p.get("target")}})
@@ -12199,13 +12296,15 @@ def projects_to_cv(pid):
 # ("Defend it"). Only a defended project is Verified, and only Verified goes public or
 # onto the resume (the gate above, enforced server-side in /publish and /tocv).
 #
-# Packages: a build is one "package" (the same unit as a tailoring run), counted through the
-# broker BEFORE any model call by `_count_package`, which also raises the upgrade prompt when none
-# are left. The broker has NO refund route (backend/broker.py: /llm/package only decrements), and a
-# client-callable refund would hand out free packages, so a failed build is made good locally
-# instead: the project keeps the package it paid for and "Try again" rebuilds without counting
-# another, up to _BUILD_ATTEMPTS generations per package. A push that fails after generation keeps
-# the files, and retrying only pushes (no model call, no package).
+# Counting, BEFORE any model call (`_count_build`). A paid plan (owner decision 2026-12-10): one of
+# the month's project builds (Student and Standard 3, Pro 6), counted by the broker's
+# /projects/build with a claim kept on the project; a build that fails before making any files is
+# given back once (/projects/build/return, `_return_build`), and trying it again counts again. The
+# free trial and pay as you go: one "package" (the same unit as a tailoring run, `_count_package`,
+# which also raises the upgrade prompt), as before. There is no refund route for packages, so a
+# failed package build is made good locally: the project keeps the package it paid for and "Try
+# again" rebuilds without counting another, up to _BUILD_ATTEMPTS generations per package. A push
+# that fails after generation keeps the files, and retrying only pushes (no model call, no count).
 _PROJECT_BUILDS = _DATA / "project_builds"
 _BUILD_ATTEMPTS = 3
 _BUILD_ACTIVE = ("queued", "planning", "writing", "pushing", "preparing")
@@ -12301,6 +12400,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
     except PB.BuildError as exc:
         print(f"[projects] build {pid} failed at {exc.stage}: {exc}; tokens {meter.as_dict()}")
         progress(state="failed", error=str(exc), stage=exc.stage, tokens=meter.as_dict(), finished=time.time())
+        _return_build(pid)        # no files: a plan's build is given back
         return
     except Exception as exc:   # the model or the network: say so, keep the package for a retry
         traceback.print_exc()
@@ -12315,6 +12415,7 @@ def _run_build(pid: str, llm, generate: bool = True) -> None:
                "The AI could not finish this build." if not reason else
                "SponsorJobs could not reach the AI. Check your connection.")
         progress(state="failed", error=msg, stage="write", tokens=meter.as_dict(), finished=time.time())
+        _return_build(pid)        # no files: a plan's build is given back
         return
     if p.get("target") == "github":
         token = _github_token()
@@ -12379,14 +12480,16 @@ def _start_ai_build(idea: dict, local: bool, for_resume: dict | None = None) -> 
     from ui.github_publish import slugify
     title = str(idea.get("title") or "").strip()[:80]
     target = "local" if (local or not _cred("GITHUB_TOKEN")) else "github"
-    llm = _count_package(_make_llm())     # one build = one package; raises the upgrade prompt
+    # A paid plan: one of the month's builds (raises BuildLimit when used). The trial and pay as you
+    # go: one package, as before (raises the upgrade prompt).
+    llm, claim = _count_build(_make_llm())
     p = {"id": uuid.uuid4().hex[:12], "title": title,
          "summary": str(idea.get("pitch") or idea.get("summary") or "").strip()[:280],
          "tech": str(idea.get("tech") or "").strip()[:160],
          "skills": [str(k).strip()[:40] for k in (idea.get("skills") or []) if str(k).strip()][:5],
          "repo": slugify(idea.get("repo") or title), "status": "draft", "origin": "ai",
          "target": target, "ai_credit": True,
-         "package": {"counted_at": time.time(), "generations": 1},
+         "package": {"counted_at": time.time(), "generations": 1, **({"claim": claim} if claim else {})},
          "build": {"state": "queued", "done": 0, "total": 0, "error": "", "started": time.time(), "rev": 1}}
     if isinstance(for_resume, dict) and for_resume.get("jobname"):
         p["for_resume"] = {k: str(for_resume.get(k) or "")[:160] for k in ("jobname", "role", "company", "jd_sha")}
@@ -12431,20 +12534,32 @@ def projects_build_retry(pid):
         return jsonify({"error": "This project is already built."}), 400
     from ui import project_builder as PB
     have_files = bool(p.get("files")) and bool(PB.load_files(_build_dir(pid)))
-    gens = int((p.get("package") or {}).get("generations") or 1)
-    if have_files:
-        llm, generate = _make_llm(), False
-    elif gens < _BUILD_ATTEMPTS:
-        llm, generate = _make_llm(), True
-    else:
-        llm, generate = _count_package(_make_llm()), True
-        gens = 0
+    pk = p.get("package") or {}
+    gens = int(pk.get("generations") or 1)
+    claim = None                      # a new plan claim, when this try counts a build again
+    try:
+        if have_files:
+            llm, generate = _make_llm(), False
+        elif pk.get("returned") or gens >= _BUILD_ATTEMPTS:
+            # A plan's build that failed was given back, so trying again counts one again; past
+            # the free retries, a new build counts too.
+            llm, claim = _count_build(_make_llm())
+            generate, gens = True, 0
+        else:
+            llm, generate = _make_llm(), True
+    except BuildLimit as exc:
+        return exc.reply()
 
     def reset(x):
         x["build"] = {**(x.get("build") or {}), "state": "queued", "error": "", "stage": "", "done": 0,
                       "total": 0, "started": time.time()}
         if generate:
             x.setdefault("package", {})["generations"] = gens + 1
+        if claim is not None:
+            x["package"].pop("returned", None)
+            x["package"].pop("claim", None)
+            if claim:
+                x["package"]["claim"] = claim
     p = _update_project(pid, reset)
     _spawn_build(pid, llm, generate)
     return jsonify({"project": _project_public(p)})
@@ -13535,10 +13650,12 @@ def screens_create():
     drill = _drill_questions(b.get("drill"))
     if b.get("drill") is not None and not drill:
         return jsonify({"error": "Pick 1 to 5 questions to drill."}), 400
-    # Free: 1 scored recorded practice interview a month (the broker counts it when it is scored).
-    # Once it is used, another one does not start: one line and the plans, before any model call.
-    if _free_recorded_used_up():
-        return _recorded_refusal()
+    # 1 scored recorded practice interview a month on the trial, 20 or 40 on a plan (the broker
+    # counts it when it is scored). Once they are used, another one does not start: one line (and
+    # the plans on the trial), before any model call.
+    used_up = _recorded_used_up()
+    if used_up is not None:
+        return _recorded_refusal(used_up)
     extra = bool(b.get("extra_time"))
     if drill:
         qs = drill
@@ -13891,8 +14008,9 @@ def _score_screen(sid: str):
     # One recorded interview is counted ONCE, the first time it is scored, and the mark is saved
     # before the scoring starts, so scoring it again (a retry, a rescue) is never counted twice.
     if not s.get("counted") and not s.get("result"):
-        if not _count_recorded():
-            return None, _recorded_refusal()
+        refused = _count_recorded()
+        if refused is not None:
+            return None, _recorded_refusal(refused)
         with _SCREENS_LOCK:
             screens = _load_screens()
             cur = next((x for x in screens if x.get("id") == sid), None)

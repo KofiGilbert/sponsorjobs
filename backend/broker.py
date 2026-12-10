@@ -241,7 +241,8 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
     @app.route("/interview/recorded", methods=["POST"])
     def interview_recorded():
         """The app calls this ONCE when a recorded practice interview is scored. The free plan
-        includes 1 a calendar month (402 recorded_limit after); paid plans are unlimited."""
+        includes 1 a calendar month, the renewing plans 20 (402 recorded_limit after); the retired
+        passes are unlimited."""
         user = identify(request)
         if not user:
             return jsonify(error="no user"), 401
