@@ -203,7 +203,11 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   }
   wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
   const estIn = Math.max(1, Math.floor(estChars / 4));
-  const opts = { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
+  // A call with no known purpose is tailoring as far as the label goes; the trial's reserve rule
+  // then decides from the server's record of a resume being made (requireLlm), so a label cannot
+  // move a call off the chat's share of the trial.
+  const tailoring = !PAID_ONLY_PURPOSES.has(purpose) && !TRIAL_OK_PURPOSES.has(purpose);
+  const opts = { chat, tailoring, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
   const quota = (e: QuotaExceeded) =>
     json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   let funding: LlmFunding;
