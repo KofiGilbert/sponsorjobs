@@ -93,10 +93,10 @@ const CODE_MAIL = plain("Workday <noreply@myworkday.com>", "Your verification co
 describe("alias local part", () => {
   it("folds a name to ascii first.last", () => {
     expect(foldLocal("Zoë Ångström-Müller")).toBe("zoe.muller");
-    expect(foldLocal("  Kofi   GILBERT ")).toBe("kofi.gilbert");
+    expect(foldLocal("  Ada   LOVELACE ")).toBe("ada.lovelace");
     expect(foldLocal("Jean-Luc Picard")).toBe("jean.picard");
     expect(foldLocal("Madonna")).toBe("madonna");
-    expect(foldLocal("kofigilbert007")).toBe("kofigilbert007");
+    expect(foldLocal("jsmith2024")).toBe("jsmith2024");
     expect(foldLocal("O'Brien, Pat")).toBe("o.pat");
   });
 
