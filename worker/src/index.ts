@@ -31,6 +31,7 @@ import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
   type AccountState, accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, CREDIT_INTERVIEW_CENTS,
+  CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
   CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
@@ -39,7 +40,7 @@ import {
 import {
   addCreditLotOnce, addCreditOnce, avatarSessionOwner, chargeableSeconds, consumeAvatar, creditLotByPayment, disputeCreditLot,
   grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, sessionUsed, setLotPayment,
-  loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, recordLlm, releaseTrialInterview, retakeTrialInterview,
+  loadState, latestTrialSession, markAvatarEnded, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   spendCredit, takeFinish, takeFreeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
@@ -190,20 +191,39 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
       (TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn && !creditChat)) {
     return json({ error: PAID_ONLY_MESSAGE, reason: "paid_only", tier: tierFor(state, now), access: accessOf(state, now) }, 402);
   }
-  let funding;
+  // The output the call may produce: what the caller asks, never more than the server's maximum for
+  // this purpose. A value Python's int() would refuse is a bad request (it never reaches the model).
+  let wantOut: number;
+  try {
+    wantOut = pyInt(b.max_tokens) || DEFAULT_MAX_OUTPUT_TOKENS;
+  } catch {
+    return json({ error: "max_tokens must be a whole number" }, 400);
+  }
+  wantOut = Math.max(1, Math.min(wantOut, maxOutputTokens(purpose)));
+  const estIn = Math.max(1, Math.floor(estChars / 4));
+  const opts = { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn };
+  const quota = (e: QuotaExceeded) =>
+    json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
+  let funding: LlmFunding;
   try {
     // In the trial, Maud may not spend the AI kept for the resumes left (trial_chat_used). Outside a
     // running trial her chat is never paid by the trial's grace window, only by credit tokens.
-    funding = requireLlm(state, now, Math.max(1, Math.floor(estChars / 4)),
-                         { chat, noTrial: TRIAL_OK_PURPOSES.has(purpose) && !paid && !trialOn });
-  } catch (e) {
-    if (e instanceof QuotaExceeded) {
-      return json({ error: e.message, reason: e.reason, tier: tierFor(state, now), access: accessOf(state, now) }, 402);
+    // The check counts the input AND the output the call may produce; when only the input fits,
+    // the output is lowered to what is left below.
+    try {
+      funding = requireLlm(state, now, estIn + wantOut, opts);
+    } catch (e) {
+      if (!(e instanceof QuotaExceeded)) throw e;
+      funding = requireLlm(state, now, estIn, opts);
     }
+  } catch (e) {
+    if (e instanceof QuotaExceeded) return quota(e);
     throw e;
   }
   const plan = planFor(state, now);
   const trialPays = funding === "trial";
+  const room = llmRoom(state, now, funding);
+  const maxOut = Math.max(1, Math.min(wantOut, room.left - estIn));
   // The whole free tier shares a daily token budget; past it free requests get a polite "busy"
   // and paid users are untouched. Keeps a script of anonymous accounts from running up the bill.
   // The admin dashboard can lower, raise or pause (0) it without a deploy (admin_settings). Calls
@@ -219,15 +239,26 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     // serve placeholder text, so say plainly that the model is not configured.
     return json({ error: "the AI service is not configured" }, 503);
   }
+  // Hold the most this call can cost against what pays for it, in one guarded statement, so calls
+  // running at the same moment cannot together spend past the balance. Settled to the real usage
+  // after the call (and given back in full when it fails).
+  const hold = estIn + maxOut;
+  const poolDay = trialPays ? day : null;
+  if (!(await reserveLlm(env.DB, user, funding, period, poolDay, hold, room.cap))) {
+    return quota(funding === "credit" ? new QuotaExceeded(CREDIT_TOKENS_USED_MESSAGE, "credit_tokens_used")
+      : new QuotaExceeded(funding === "trial" ? "Your free trial's AI limit is reached. Choose a plan to keep going."
+                          : "This month's AI limit is reached. It starts again next month.", "token_cap"));
+  }
   let out;
   try {
     out = await complete(env.ANTHROPIC_API_KEY, {
       model, prompt, system, messages,
-      maxTokens: pyInt(b.max_tokens) || null,
+      maxTokens: maxOut,
       effort: b.effort,
       tools: ta.tools, toolChoice: ta.toolChoice,
     });
   } catch (err) {
+    await settleLlm(env.DB, user, funding, period, poolDay, hold, 0);
     // Log before flattening: the client never gets the upstream text (it can name the key's
     // organization or its balance), and without this line the only way to find the cause is to
     // rebuild the call by hand. The log never includes the key.
@@ -248,7 +279,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   await recordOk(env, now);
   const spent = out.input_tokens + out.output_tokens;
   // The trial's tokens count over the whole trial; credit's come off the credit tokens.
-  const used = await recordLlm(env.DB, user, period, spent, trialPays ? day : null, trialPays, funding === "credit");
+  const used = await settleLlm(env.DB, user, funding, period, poolDay, hold, spent);
   const cap = plan.llmTokenCap;
   const tokens = funding === "credit"
     ? { used: spent, cap: null, over_cap: false, credit_tokens_left: used, funded_by: funding }

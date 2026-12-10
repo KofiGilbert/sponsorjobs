@@ -396,6 +396,27 @@ export function monthResets(nowMs: number): string {
  * tokens bought with credit (users.credit_tokens). */
 export type LlmFunding = "plan" | "trial" | "credit";
 
+/** The most output tokens one /llm/complete call may ask for, by `purpose`. The app's largest call
+ * (a tailoring run's retry) asks 24,000; Maud's calls ask a few hundred. A larger max_tokens is
+ * lowered to this; an unknown purpose gets the default. */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
+export const MAX_OUTPUT_TOKENS_DEFAULT = 32_000;
+const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000 };
+export const maxOutputTokens = (purpose: string): number => MAX_OUTPUT_TOKENS[purpose] ?? MAX_OUTPUT_TOKENS_DEFAULT;
+
+/** The tokens left in what pays for a call (the plan's month, the trial, or the credit tokens), as
+ * the request's state saw them; Infinity when that allowance has no cap. And the cap itself, for
+ * the guarded hold (store.reserveLlm; credit is guarded by its own balance). */
+export function llmRoom(s: AccountState, now: number, funding: LlmFunding): { left: number; cap: number | null } {
+  if (funding === "credit") return { left: Math.max(0, s.creditTokens ?? 0), cap: null };
+  if (funding === "trial") {
+    const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
+    return { left: cap === null ? Infinity : Math.max(0, cap - (s.trialTokens ?? 0)), cap };
+  }
+  const cap = planFor(s, now).llmTokenCap;
+  return { left: cap === null ? Infinity : Math.max(0, cap - s.llmTokens), cap };
+}
+
 /** The refusal for an account whose credit tokens are used up while its wallet still has cents:
  * more AI comes with the next tailored resume it starts (which spends credit), not with a chat. */
 export const CREDIT_TOKENS_USED_MESSAGE =

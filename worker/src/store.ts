@@ -110,6 +110,91 @@ export async function recordLlm(db: D1Database, user: string, period: string, to
   return res[0]!.results[0]!.llm_tokens!;
 }
 
+/** Which counter pays for one model call (metering.requireLlm decides). */
+export type LlmBucket = "plan" | "trial" | "credit";
+
+/** Hold `tokens` against the bucket that pays, BEFORE the model is called: one guarded statement,
+ * so two calls at once cannot both pass on the same balance. `cap` is the bucket's limit (the plan's
+ * monthly cap, or the trial's whole-trial cap; null = none). The trial's hold also counts in the
+ * free pool for the day, so parallel calls see each other there too. False when the balance cannot
+ * cover the hold any more. settleLlm turns the hold into the real spend afterwards. */
+export async function reserveLlm(db: D1Database, user: string, bucket: LlmBucket, period: string,
+                                 poolDay: string | null, tokens: number, cap: number | null): Promise<boolean> {
+  const n = Math.max(0, Math.ceil(tokens));
+  if (bucket === "credit") {
+    const row = await db.prepare(
+      "UPDATE users SET credit_tokens = credit_tokens - ?1 WHERE user = ?2 AND credit_tokens >= ?1 RETURNING credit_tokens")
+      .bind(n, user).first();
+    return Boolean(row);
+  }
+  if (bucket === "trial") {
+    const row = await db.prepare(
+      "UPDATE accounts SET trial_tokens = trial_tokens + ?1 WHERE account_id = ?2 " +
+      "AND (?3 IS NULL OR trial_tokens + ?1 <= ?3) RETURNING trial_tokens")
+      .bind(n, user, cap).first();
+    if (!row) return false;
+    if (poolDay) {
+      await db.prepare(
+        "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
+        "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens")
+        .bind(FREE_POOL_USER, poolDay, n).run();
+    }
+    return true;
+  }
+  const row = await db.prepare(
+    "INSERT INTO usage(user, period, llm_tokens) SELECT ?1, ?2, ?3 WHERE ?4 IS NULL OR ?3 <= ?4 " +
+    "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens " +
+    "WHERE ?4 IS NULL OR llm_tokens + excluded.llm_tokens <= ?4 RETURNING llm_tokens")
+    .bind(user, period, n, cap).first();
+  return Boolean(row);
+}
+
+/** Replace a hold made by reserveLlm with what the call really spent (`spent`; 0 when the call
+ * failed, which gives the whole hold back). Returns what recordLlm returns: the plan's monthly
+ * total, the trial's total, or the credit tokens left. The monthly counter counts every call, for
+ * reporting, as recordLlm does. */
+export async function settleLlm(db: D1Database, user: string, bucket: LlmBucket, period: string,
+                                poolDay: string | null, reserved: number, spent: number): Promise<number> {
+  const held = Math.max(0, Math.ceil(reserved));
+  const real = Math.max(0, Math.floor(spent));
+  const delta = real - held;
+  if (bucket === "plan") {
+    const row = await db.prepare(
+      "INSERT INTO usage(user, period, llm_tokens) VALUES(?1, ?2, ?3) " +
+      "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = MAX(0, llm_tokens + ?4) RETURNING llm_tokens")
+      .bind(user, period, real, delta).first<{ llm_tokens: number }>();
+    if (real === 0) {
+      // A failed call: drop the row the hold created if nothing else is counted on it.
+      await db.prepare(
+        "DELETE FROM usage WHERE user = ? AND period = ? AND llm_tokens = 0 AND avatar_used = 0 AND packages = 0 " +
+        "AND pass_packages = 0 AND recorded_interviews = 0 AND agent_finishes = 0").bind(user, period).run();
+    }
+    return row?.llm_tokens ?? 0;
+  }
+  const stmts: D1PreparedStatement[] = [];
+  if (real > 0) {
+    stmts.push(db.prepare(
+      "INSERT INTO usage(user, period, llm_tokens) VALUES(?, ?, ?) " +
+      "ON CONFLICT(user, period) DO UPDATE SET llm_tokens = llm_tokens + excluded.llm_tokens").bind(user, period, real));
+  }
+  if (bucket === "trial") {
+    if (poolDay) {
+      stmts.push(db.prepare("UPDATE usage SET llm_tokens = MAX(0, llm_tokens + ?) WHERE user = ? AND period = ?")
+        .bind(delta, FREE_POOL_USER, poolDay));
+    }
+    stmts.push(db.prepare(
+      "UPDATE accounts SET trial_tokens = MAX(0, trial_tokens + ?) WHERE account_id = ? RETURNING trial_tokens")
+      .bind(delta, user));
+  } else {
+    stmts.push(db.prepare(
+      "UPDATE users SET credit_tokens = MAX(0, credit_tokens - ?) WHERE user = ? RETURNING credit_tokens")
+      .bind(delta, user));
+  }
+  const res = await db.batch<{ trial_tokens?: number; credit_tokens?: number }>(stmts);
+  const last = res[res.length - 1]!.results[0];
+  return (bucket === "trial" ? last?.trial_tokens : last?.credit_tokens) ?? 0;
+}
+
 /** Start one tailored resume of the free trial: one guarded UPDATE, so the check (trial running,
  * under 3 resumes) and the count are one atomic step and two starts at once cannot both take the
  * last one. Also notes when it started (TRIAL_FINISH_GRACE). Returns the resumes used now, or null
