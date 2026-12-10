@@ -17,6 +17,7 @@
 import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
+import { takeHourly } from "./limits";
 import { countSend, mailerFrom } from "./mailer";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
@@ -155,19 +156,33 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
 export const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 export const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";
 export const STATE_COOKIE = "sj_gstate";
-const DEFAULT_APP_CALLBACK = "http://127.0.0.1:57000/";
+export const GOOGLE_DONE_PATH = "/account/google/done";
+const DEFAULT_APP_CALLBACK = `http://127.0.0.1:57000${GOOGLE_DONE_PATH}`;
+/** The engine's loopback ports: the installed app (57000), the dev app (57010, dev-start.sh) and
+ * the test engine's browser mode (57100, dev-test.sh). APP_CALLBACK_PORTS replaces the list. */
+export const DEFAULT_APP_PORTS = ["57000", "57010", "57100"];
+export const REDIRECT_MAX_CHARS = 512;
+export const GOOGLE_START_PER_HOUR = 30;          // per network
 
 const googleOff = () => json({ error: "google sign-in is not configured" }, 503);
 const googleOn = (env: Env) => Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
 
-/** The app's callback, only when it is the person's own machine: http://127.0.0.1[:port]/... or
- * http://localhost[:port]/..., no credentials in it. Anything else is refused (no open redirect,
- * and a token can never be sent to someone else's site). The fragment is dropped. */
-export function allowedRedirect(raw: string): string | null {
+export function appPorts(env?: Pick<Env, "APP_CALLBACK_PORTS">): string[] {
+  const own = (env?.APP_CALLBACK_PORTS ?? "").split(",").map((x) => x.trim()).filter((x) => /^\d{1,5}$/.test(x));
+  return own.length ? own : DEFAULT_APP_PORTS;
+}
+
+/** The app's callback page, only when it is the person's own machine: http://127.0.0.1 or
+ * http://localhost on one of the engine's ports, at exactly `path`, no credentials in it.
+ * Anything else is refused (no open redirect, and a token can never be sent to another page or
+ * another listener). The fragment is dropped; the query (the app's own nonce) is kept. */
+export function allowedRedirect(raw: string, path: string, ports: string[] = DEFAULT_APP_PORTS): string | null {
+  if (!raw || raw.length > REDIRECT_MAX_CHARS) return null;
   let u: URL;
   try { u = new URL(raw); } catch { return null; }
   if (u.protocol !== "http:" || !["127.0.0.1", "localhost"].includes(u.hostname)) return null;
   if (u.username || u.password) return null;
+  if (!ports.includes(u.port) || u.pathname !== path) return null;
   u.hash = "";
   return u.toString();
 }
@@ -192,8 +207,12 @@ function redirect(location: string, extra: Record<string, string> = {}): Respons
 export async function googleStart(req: Request, env: Env, now: number): Promise<Response> {
   if (!googleOn(env)) return googleOff();
   const raw = new URL(req.url).searchParams.get("redirect") || DEFAULT_APP_CALLBACK;
-  const target = allowedRedirect(raw);
-  if (!target) return json({ error: "redirect must be the app's own http://127.0.0.1 or http://localhost address" }, 400);
+  const target = allowedRedirect(raw, GOOGLE_DONE_PATH, appPorts(env));
+  if (!target) return json({ error: "redirect must be the app's own sign-in page on this machine" }, 400);
+  if (!(await takeHourly(env.DB, `gstart:${await sha256Hex(req.headers.get("CF-Connecting-IP") || "unknown")}`,
+                         now, GOOGLE_START_PER_HOUR))) {
+    return json({ error: "too many tries; wait a while and try again", reason: "rate_limited" }, 429);
+  }
   // A device token on the start request (e.g. the desktop shell's loadURL extraHeaders) means
   // "attach to this account" if the Google e-mail is new; a plain browser visit just signs in.
   const caller = await identify(req, env);

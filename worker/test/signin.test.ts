@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
-import { allowedRedirect, emailFromIdToken, GOOGLE_AUTH, GOOGLE_TOKEN, STATE_COOKIE } from "../src/signin";
+import { allowedRedirect, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, STATE_COOKIE } from "../src/signin";
 import { call, env, freshIp, givePass, newAccount } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -238,11 +238,11 @@ describe("e-mail code: verify", () => {
 
 // ---- Google ----------------------------------------------------------------------------------- //
 
-const APP = "http://127.0.0.1:57000/signin/done";
+const APP = "http://127.0.0.1:57000/account/google/done?via=browser&n=abc";
 
 async function googleStart(o: { redirect?: string; token?: string } = {}) {
   const q = o.redirect === undefined ? `?redirect=${encodeURIComponent(APP)}` : `?redirect=${encodeURIComponent(o.redirect)}`;
-  return call(`/account/google/start${q}`, { token: o.token, env: GOOGLE });
+  return call(`/account/google/start${q}`, { token: o.token, env: GOOGLE, headers: { "CF-Connecting-IP": freshIp() } });
 }
 
 /** Start, then come back from Google with a code, in the same browser (cookie) unless told not to. */
@@ -259,7 +259,8 @@ async function googleRoundTrip(claims: Record<string, unknown>, o: { token?: str
 
 import worker from "../src/index";
 async function rawCall(path: string, headers: Record<string, string> = {}) {
-  return worker.fetch(new Request(`https://broker.test${path}`, { headers }), { ...env, ...GOOGLE } as Env);
+  return worker.fetch(new Request(`https://broker.test${path}`, { headers: { "CF-Connecting-IP": freshIp(), ...headers } }),
+                      { ...env, ...GOOGLE } as Env);
 }
 async function googleStartRaw(token?: string) {
   return rawCall(`/account/google/start?redirect=${encodeURIComponent(APP)}`, token ? { Authorization: `Bearer ${token}` } : {});
@@ -296,15 +297,45 @@ describe("Google: start", () => {
   it("only allows the app's own loopback callback as the redirect", async () => {
     for (const bad of ["https://evil.example/cb", "http://evil.example/cb", "https://127.0.0.1/cb",
                        "http://127.0.0.1.evil.example/cb", "http://user:pw@127.0.0.1/cb", "javascript:alert(1)",
-                       "http://[::1]:5/cb", "not a url"]) {
+                       "http://[::1]:5/cb", "not a url",
+                       // the app's host, but another listener or another page
+                       "http://127.0.0.1:8123/account/google/done", "http://127.0.0.1/account/google/done",
+                       "http://127.0.0.1:57000/", "http://127.0.0.1:57000/github/app/done",
+                       "http://127.0.0.1:57000/account/google/done/x",
+                       `http://127.0.0.1:57000/account/google/done?n=${"a".repeat(600)}`]) {
       const r = await googleStart({ redirect: bad });
       expect(r.status, bad).toBe(400);
     }
-    expect(allowedRedirect("http://localhost:8123/x?y=1#frag")).toBe("http://localhost:8123/x?y=1");
-    expect(allowedRedirect("http://127.0.0.1/")).toBe("http://127.0.0.1/");
-    // no redirect given: the desktop app's default address
-    const d = await call("/account/google/start", { env: GOOGLE });
+    const done = (port: string) => `http://localhost:${port}${GOOGLE_DONE_PATH}?via=tab&n=k#frag`;
+    for (const port of ["57000", "57010", "57100"]) {
+      expect(allowedRedirect(done(port), GOOGLE_DONE_PATH)).toBe(done(port).replace("#frag", ""));
+    }
+    expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH)).toBeNull();
+    expect(allowedRedirect(done("8123"), GOOGLE_DONE_PATH, ["8123"])).not.toBeNull();
+    // no redirect given: the desktop app's default page
+    const d = await call("/account/google/start", { env: GOOGLE, headers: { "CF-Connecting-IP": freshIp() } });
     expect(d.status).toBe(302);
+  });
+
+  it("honours APP_CALLBACK_PORTS in place of the default ports", async () => {
+    const at = (port: string) => call(
+      `/account/google/start?redirect=${encodeURIComponent(`http://127.0.0.1:${port}${GOOGLE_DONE_PATH}`)}`,
+      { env: { ...GOOGLE, APP_CALLBACK_PORTS: "58000" }, headers: { "CF-Connecting-IP": freshIp() } });
+    expect((await at("58000")).status).toBe(302);
+    expect((await at("57000")).status).toBe(400);
+  });
+
+  it("limits sign-in starts per network, before anything is stored", async () => {
+    const ip = freshIp();
+    const go = () => call(`/account/google/start?redirect=${encodeURIComponent(APP)}`,
+                          { env: GOOGLE, headers: { "CF-Connecting-IP": ip } });
+    for (let i = 0; i < GOOGLE_START_PER_HOUR; i++) expect((await go()).status).toBe(302);
+    const before = (await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_states").first<{ n: number }>())!.n;
+    const r = await go();
+    expect(r.status).toBe(429);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM oauth_states").first<{ n: number }>())!.n).toBe(before);
+    // another network is not affected
+    expect((await googleStart()).status).toBe(302);
   });
 });
 

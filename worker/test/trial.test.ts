@@ -262,8 +262,9 @@ describe("the trial starts with a confirmed e-mail", () => {
     const GOOGLE: Partial<Env> = { GOOGLE_CLIENT_ID: "cid.apps.googleusercontent.com", GOOGLE_CLIENT_SECRET: "gsecret" };
     const run = async (email: string, device: string, how: "header" | "query" = "header") => {
       const go = (path: string, headers: Record<string, string>) =>
-        worker.fetch(new Request(`https://broker.test${path}`, { headers }), { ...env, ...GOOGLE } as Env);
-      const redirect = `?redirect=${encodeURIComponent("http://127.0.0.1:57000/done")}`;
+        worker.fetch(new Request(`https://broker.test${path}`, { headers: { "CF-Connecting-IP": freshIp(), ...headers } }),
+                     { ...env, ...GOOGLE } as Env);
+      const redirect = `?redirect=${encodeURIComponent("http://127.0.0.1:57000/account/google/done")}`;
       const s = how === "header" ? await go(`/account/google/start${redirect}`, { "X-SJ-Device": device })
                                  : await go(`/account/google/start${redirect}&device=${encodeURIComponent(device)}`, {});
       const state = new URL(s.headers.get("Location")!).searchParams.get("state")!;
