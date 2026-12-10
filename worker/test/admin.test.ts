@@ -124,12 +124,12 @@ describe("Cloudflare Access check", () => {
     expect((await admin("/", await jwt({}), { ...CFG, ADMIN_EMAILS: " , " })).status).toBe(403);
   });
 
-  it("the deployed ADMIN_EMAILS list admits its e-mails (any case, spaces trimmed) and no one else", async () => {
-    const list = String((env as unknown as Env).ADMIN_EMAILS ?? "");
-    const names = list.split(",").map((e) => e.trim()).filter(Boolean);
-    expect(names.length).toBe(2);
+  it("a two-address ADMIN_EMAILS list admits both (any case, spaces trimmed) and no one else", async () => {
+    // the real list is a secret (`wrangler secret put ADMIN_EMAILS`), never in wrangler.jsonc, so
+    // the test uses its own two addresses in the same comma-separated shape
+    const list = " first.admin@example.org , Second.Admin@example.net ";
     const deployed = { ...CFG, ADMIN_EMAILS: list };
-    for (const e of names) {
+    for (const e of ["first.admin@example.org", "second.admin@example.net"]) {
       expect((await admin("/", await jwt({ email: ` ${e.toUpperCase()} ` }), deployed)).status).toBe(200);
     }
     expect((await admin("/", await jwt({ email: "someone@else.com" }), deployed)).status).toBe(403);
