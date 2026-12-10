@@ -26,7 +26,8 @@ import { emailHtml } from "./email_layout";
 import { type Billing, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
 import { countSend, mailerFrom } from "./mailer";
-import { PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
+import { PLANS, priceCents, SUBSCRIPTION_PLANS, subscriptionPlan } from "./metering";
+import { studentEligible, studentRow } from "./student";
 import { periodGrant, recordGrant } from "./refunds";
 import { endSubscriptionAccess, grantSubscriptionPeriodOnce } from "./store";
 
@@ -229,6 +230,10 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
            status = CASE WHEN subscriptions.status IN ('past_due', 'incomplete') THEN 'active' ELSE subscriptions.status END,
            payment_failed_at = NULL`,
       ).bind(inv.sub, user, idOf(o.customer) || null, plan, inv.periodEnd, now).run();
+      // The period is paid for at the price it was charged. If the student check has run out by
+      // its end, the next one is charged at the Standard price (when invoice.upcoming did not
+      // already move it). A Stripe failure throws, so the event is delivered again.
+      await endLapsedStudentPrice(env, b, await subById(db, inv.sub), user, plan, inv.periodEnd, now);
       return;
     }
     if (type === "invoice.payment_failed") {
@@ -238,8 +243,12 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
         .bind(now, inv.sub).run();
       return;
     }
-    // invoice.upcoming: the renewal reminder.
-    await sendRenewalReminder(env, row, user, plan, inv, num(o.amount_due), now);
+    // invoice.upcoming: the renewal reminder. A student price whose school check has run out by
+    // the renewal moves to the Standard price first, and the reminder says so.
+    const renewAt = inv.periodStart || row?.current_period_end || now;
+    const renews = await endLapsedStudentPrice(env, b, row, user, plan, renewAt, now);
+    await sendRenewalReminder(env, row, user, renews, inv, renews === plan ? num(o.amount_due) : 0, now,
+                              renews === plan ? undefined : STUDENT_ENDED_LINE);
     return;
   }
 
@@ -259,8 +268,41 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
 }
 
 /** The reminder e-mail before a renewal, at most once per subscription and period. */
+/** The line a renewal reminder adds when the student price ended. */
+export const STUDENT_ENDED_LINE = "Your student price has ended because your school email check is more than 12 months old. " +
+  "To get it back, confirm a school email in SponsorJobs before the renewal.";
+
+/** A student-priced plan whose school check no longer holds at `at` (the renewal): move it to the
+ * Standard price of the same interval from the next renewal, with nothing charged now, and return
+ * the plan it renews as. Any other plan, or a check that still holds, is returned unchanged. */
+export async function endLapsedStudentPrice(env: Env, b: Billing, row: SubRow | null, user: string, plan: string,
+                                            at: number, now: number): Promise<string> {
+  const p = PLANS[plan];
+  if (!row || p?.tier !== "student" || !p.interval) return plan;
+  const target = subscriptionPlan("standard", p.interval);
+  if (row.plan === target) return target;                      // already moved (an earlier event)
+  if (row.plan !== plan) return plan;
+  if (!LIVE_STATUSES.includes(row.status as typeof LIVE_STATUSES[number]) || row.cancel_at_period_end) return plan;
+  if (studentEligible(await studentRow(env.DB, user), at)) return plan;
+  const price = b.planPrices[target];
+  if (!price) {
+    console.error(`subscription ${row.id}: the student price ended but ${target} has no price; left as is`);
+    return plan;
+  }
+  const item = await itemOf(b, row);
+  const sub = await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
+    items: [{ id: item, price }],
+    metadata: { plan: target, user },
+    proration_behavior: "none",
+  });
+  await upsertFromSub(env.DB, sub, row.user, target, Math.max(now, row.event_at), now);
+  console.log(`subscription ${row.id}: the student price ended; renews as ${target}`);
+  return target;
+}
+
 async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, plan: string,
-                                   inv: ReturnType<typeof invoiceParts>, amountDue: number, now: number) {
+                                   inv: ReturnType<typeof invoiceParts>, amountDue: number, now: number,
+                                   note?: string) {
   if (row && (row.cancel_at_period_end || !LIVE_STATUSES.includes(row.status as typeof LIVE_STATUSES[number]))) return;
   const renewAt = inv.periodStart || row?.current_period_end || 0;
   if (!renewAt) return;
@@ -282,13 +324,15 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
     await mailer.send({
       to: email,
       subject: `Your SponsorJobs plan renews on ${date}`,
-      text: `Your SponsorJobs ${name} renews on ${date}. You will be charged ${price}, and it renews ${every} until you cancel.\n\n` +
+      text: (note ? `${note}\n\n` : "") +
+            `Your SponsorJobs ${name} renews on ${date}. You will be charged ${price}, and it renews ${every} until you cancel.\n\n` +
             "Nothing to do if you want to keep it. To cancel, open SponsorJobs, click your account, then Your plan, " +
             "then Cancel renewal. You keep the plan until the end of the period you paid for.\n",
       html: emailHtml({
         preheader: `You will be charged ${price} on ${date}.`,
         heading: `Your plan renews on ${date}`,
-        lines: [`Your ${name} renews for ${price}, then ${every} until you cancel. Nothing to do if you want to keep it.`,
+        lines: [...(note ? [note] : []),
+                `Your ${name} renews for ${price}, then ${every} until you cancel. Nothing to do if you want to keep it.`,
                 "To cancel, open SponsorJobs, click your account, then Your plan, then Cancel renewal. " +
                 "You keep the plan until the end of the period you paid for."],
       }),
