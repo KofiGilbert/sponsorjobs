@@ -149,7 +149,7 @@ def test_prices_agree_with_the_broker():
     # Pay as you go is told in credits, never as a dollar price per item (the owner, 2026-12-10,
     # after Devin, Lovable and ElevenLabs). One credit is 10 cents; the numbers are the broker's.
     per_credit = 10
-    assert f"/ {min(credit) // per_credit} credits" in pricing
+    assert re.search(rf"{min(credit) // per_credit}\s*credits for \$15", pricing)
     assert f"{cents('CREDIT_RESUME_CENTS') // per_credit} credits each" in pricing
     assert f"{cents('CREDIT_INTERVIEW_CENTS') // per_credit} credits each" in pricing
     for per_item in (dollars(cents("CREDIT_RESUME_CENTS")), dollars(cents("CREDIT_INTERVIEW_CENTS"))):

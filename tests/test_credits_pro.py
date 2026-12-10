@@ -310,19 +310,19 @@ def test_pro_numbers_come_from_the_plan_data_and_claim_no_better_model():
 
 def test_the_credit_card_says_what_it_costs_and_what_needs_a_plan():
     feats = _fn("creditFeats", 1400)
-    assert "ci.resume" in feats and "ci.interview" in feats and "fmtCredits(" in feats
-    # credits, never a price per item (2026-12-10)
-    assert "fmtMoney(" not in feats and "{price} each" not in feats
+    # each use in credits, never a dollar price per item (2026-12-10)
+    assert "fmtCredits(ci.resume)" in feats and "fmtCredits(ci.interview)" in feats
+    assert "fmtMoney(ci." not in feats
     assert 'class="is-no"' in feats and "upg.cFeatNot" in feats
     en = LOCALES["en"]
-    assert en["upg.cFeatYear"] == "Use your credits within 12 months"
+    assert en["upg.cFeatYear"] == "Use your credit within 12 months"
     assert "Autofill" in en["upg.cFeatNot"] and "alerts" in en["upg.cFeatNot"]
 
 
 NEW_KEYS = ("upg.proPlan", "upg.getPro", "upg.switchPro", "upg.creditAmount", "upg.buyCredit", "upg.balance",
-            "upg.cFeatCredits", "upg.cFeatNoSub", "upg.cWhat", "upg.cWhatResume", "upg.cWhatLive", "credit.n", "credit.one", "upg.cFeatYear", "upg.cFeatNot", "upg.proLead",
+            "upg.cFeatResume", "upg.cFeatLive", "credit.n", "credit.one", "upg.cFeatYear", "upg.cFeatNot", "upg.proLead",
             "upg.featLiveN", "upg.stripOn", "upg.stripVerified", "upg.stripSwitch", "upg.stripOffer",
-            "upg.unitCredits", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
+            "upg.unitCreditsFor", "upg.switchedPro", "upg.switchedDown", "upg.creditAdded",
             "upg.finishCredit", "upg.creditName", "upg.proName", "upg.creditTokensUsed",
             "topup.usedLiveH", "topup.usedResumeH", "topup.h", "topup.liveUses", "topup.resumeUses",
             "topup.balance", "topup.trialLiveH",

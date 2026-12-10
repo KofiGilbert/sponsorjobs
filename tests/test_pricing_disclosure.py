@@ -108,7 +108,7 @@ def test_the_website_shows_the_plans_and_says_they_renew():
     for price in ("$29", "$49", "$119", "$15"):
         assert price in text, price
     assert "Pay as you go" in text and "Standard" in text and "Pro" in text and "Students" in text
-    assert _row("Renews") == ["No, ends after 7 days", "No, use credits within 12 months", "Until you cancel", "Until you cancel"]
+    assert _row("Renews") == ["No, ends after 7 days", "No, use credit within 12 months", "Until you cancel", "Until you cancel"]
     assert "Cancel anytime" not in PRICING and "$33" not in text
     assert "Free trial" in text and "3 tailored resumes or 7 days" in text
 
@@ -131,7 +131,7 @@ def test_the_website_sells_only_the_monthly_plans_and_states_the_free_limits():
         for gone in ("$69", "$39", "$24", "$35", "$33"):
             assert gone not in page, (name, gone)
         assert not re.search(r"\$9(?!\d)", page), name
-    assert _row("Price") == ["$0, once", "$15 for 150 credits", "$49 a month, $29 for students", "$119 a month"]
+    assert _row("Price") == ["$0, once", "150 credits for $15", "$49 a month, $29 for students", "$119 a month"]
     assert _row("Tailored one-page resumes") == ["3 in total", "15 credits each", "60 a month", "100 a month"]
     assert _row("Recorded practice interviews, scored") == ["1", "No", "Unlimited", "Unlimited"]
     assert _row("Live AI interviews, 20 minutes each") == ["One 5-minute try", "120 credits each", "3 a month", "5 a month"]

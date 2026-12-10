@@ -13648,8 +13648,7 @@
   }
   function creditBuyLabel() {
     const pick = creditPick();
-    return T("upg.buyCredit", "Buy {credits} for {amount}").replace("{credits}", pick ? fmtCredits(pick.cents) : "")
-      .replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : "");
+    return T("upg.buyCredit", "Buy {credits}").replace("{credits}", pick ? fmtCredits(pick.cents) : "");
   }
   // The Pay as you go card's buy area: the amounts, "Buy $15 credit" (outlined: the screen's one
   // filled button is a plan's), and the balance under it when there is one.
@@ -13729,17 +13728,13 @@
   // Pay as you go's list: what credit pays for, how long it lasts, and (crossed, like Sonix's "Not
   // available") what only a plan brings. Never "never expires".
   function creditFeats() {
-    // Credits, never a price per item, on the card (2026-12-10). What a credit buys is one quiet
-    // disclosure under the list, the way Lovable and ElevenLabs keep their per-action table.
+    // The same four lines as before, counted in credits (the owner, 2026-12-10: never a dollar price per item).
     const ci = creditInfo();
     return [
-      `<li>${esc(T("upg.cFeatCredits", "Credits for tailored resumes and live interviews"))}</li>`,
-      `<li>${esc(T("upg.cFeatNoSub", "No subscription"))}</li>`,
-      `<li>${esc(T("upg.cFeatYear", "Use your credits within 12 months"))}</li>`,
+      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtCredits(ci.resume)))}</li>`,
+      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtCredits(ci.interview)))}</li>`,
+      `<li>${esc(T("upg.cFeatYear", "Use your credit within 12 months"))}</li>`,
       `<li class="is-no">${esc(T("upg.cFeatNot", "The full job board, alerts and Autofill come with a plan"))}</li>`,
-      `<li class="upg-cwhat-li"><details class="upg-cwhat"><summary>${esc(T("upg.cWhat", "What credits buy"))}</summary>` +
-        `<dl><dt>${esc(T("upg.cWhatResume", "Tailored resume"))}</dt><dd>${esc(fmtCredits(ci.resume))}</dd>` +
-        `<dt>${esc(T("upg.cWhatLive", "Live interview, 20 minutes"))}</dt><dd>${esc(fmtCredits(ci.interview))}</dd></dl></details></li>`,
     ].join("");
   }
   // Pro's list: "Everything in Standard, plus" (ElevenLabs' pattern) where the ticks start, then
@@ -13797,8 +13792,8 @@
       const stuPrice = lay.three && tier === "standard" && (ctx.pays === "student" || !!(sub && String(sub.plan).startsWith("student_")));
       const ci = creditInfo();
       const pick = tier === "credit" ? creditPick() : null;
-      card.querySelector("[data-price]").textContent = tier === "credit" ? (pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : planPrice(stuPrice ? "student_monthly" : id);
-      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCredits", "/ {n} credits").replace("{n}", creditsOf(pick ? pick.cents : 1500).toLocaleString()) : unitText(UPG_INTERVAL);
+      card.querySelector("[data-price]").textContent = tier === "credit" ? creditsOf(pick ? pick.cents : 1500).toLocaleString() : planPrice(stuPrice ? "student_monthly" : id);
+      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCreditsFor", "credits for {amount}").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : unitText(UPG_INTERVAL);
       const priceRow = card.querySelector(".upg-plan-price");
       priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
