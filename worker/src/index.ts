@@ -26,7 +26,7 @@ import {
   offeredPasses, offeredPlans, packCheckoutUrl, packPrice, passCheckoutUrl, reversalFor, stripeCall,
   subscriptionCheckoutUrl, UnknownProduct, verifySignature,
 } from "./billing";
-import { agentSign, directory, DIRECTORY_PATH } from "./botauth";
+import { agentRun, agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
 import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
@@ -954,6 +954,7 @@ const ROUTES: Route[] = [
   ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],
   // Web Bot Auth for the apply agent (src/botauth.ts, docs/signed-agent.md): sign one page request,
   // and publish the key. The directory is also routed here from sponsorjobs.ai (wrangler.jsonc).
+  ["POST", /^\/agent\/run$/, ({ req, env, now }) => agentRun(req, env, now)],
   ["POST", /^\/agent\/sign$/, ({ req, env, now }) => agentSign(req, env, now)],
   ["GET", new RegExp(`^${DIRECTORY_PATH.replace(/[.]/g, "\\.")}$`), ({ req, env, now }) => directory(req, env, now)],
   // The official Telegram bot (src/telegram.ts, docs/notify.md). Every route answers 503
