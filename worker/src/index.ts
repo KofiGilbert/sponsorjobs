@@ -947,7 +947,7 @@ const ROUTES: Route[] = [
   // Mail aliases for the apply agent (src/mail.ts, docs/mail-alias.md).
   ["POST", /^\/mail\/alias$/, ({ req, env, now }) => aliasCreate(req, env, now)],
   ["GET", /^\/mail\/alias$/, ({ req, env }) => aliasGet(req, env)],
-  ["DELETE", /^\/mail\/alias$/, ({ req, env }) => aliasDelete(req, env)],
+  ["DELETE", /^\/mail\/alias$/, ({ req, env, now }) => aliasDelete(req, env, now)],
   ["GET", /^\/mail\/inbox$/, ({ req, env, now }) => inboxRead(req, env, now)],
   ["POST", /^\/mail\/alias\/notify$/, ({ req, env }) => aliasNotify(req, env)],
   ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],

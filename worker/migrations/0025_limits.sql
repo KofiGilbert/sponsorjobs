@@ -37,3 +37,11 @@ CREATE INDEX IF NOT EXISTS mail_messages_user_size ON mail_messages(user, size);
 -- GitHub connect: the account the first, PKCE-checked code exchange named. The install page's own
 -- authorization (src/github.ts) is accepted only for that same account.
 ALTER TABLE github_connects ADD COLUMN gh_user INTEGER;
+
+-- Alias locals that an account has released (DELETE /mail/alias). A retired local is never given
+-- to another account (src/mail.ts aliasCreate); the account that held it may take it again.
+CREATE TABLE IF NOT EXISTS alias_retired (
+    local      TEXT PRIMARY KEY,
+    user       TEXT NOT NULL,
+    retired_at INTEGER NOT NULL
+);

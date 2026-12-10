@@ -192,9 +192,25 @@ describe("POST/GET/DELETE /mail/alias", () => {
     const m = await deliver(CODE_MAIL, s.alias);
     expect(m.rejected).toEqual(["No such address"]);
     expect(sent).toHaveLength(1);
-    // the local is free again
+    // the same account can take its local again
     const again = await createAlias(s.token, "Rae Quinn");
     expect(again.data.alias).toBe(s.alias);
+  });
+
+  it("never gives a released local to another account", async () => {
+    const first = await student("Ida Vance");
+    expect((await dropAlias(first.token)).status).toBe(200);
+    const other = await signedInAccount();
+    const r = await createAlias(other.token, "Ida Vance");
+    expect(r.status).toBe(200);
+    expect(r.data.alias).not.toBe(first.alias);
+    expect((r.data.alias as string).startsWith("ida.vance")).toBe(true);
+    // mail to the released local still bounces, and nothing reaches the other account
+    const sent = stubResend();
+    const m = await deliver(CODE_MAIL, first.alias);
+    expect(m.rejected).toEqual(["No such address"]);
+    expect(sent).toHaveLength(0);
+    expect((await events(other.id)).results).toHaveLength(0);
   });
 });
 

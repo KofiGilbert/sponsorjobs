@@ -133,6 +133,17 @@ export function localOf(to: string): string {
 
 const aliasOf = (local: string) => `${local}@${ALIAS_DOMAIN}`;
 
+/** An address on the alias domain (or a subdomain of it) that an alias could ever hold. Such an
+ * address is never a sign-in e-mail: its mail goes to whichever account holds the alias. The
+ * reserved locals (the company's own addresses) never become aliases, so they stay usable. */
+export function isAliasAddress(email: string): boolean {
+  const at = email.lastIndexOf("@");
+  if (at < 0) return false;
+  const domain = email.slice(at + 1).toLowerCase().replace(/\.+$/, "");
+  if (domain !== ALIAS_DOMAIN && !domain.endsWith(`.${ALIAS_DOMAIN}`)) return false;
+  return !isReserved(localOf(email));
+}
+
 // ---- routes ---------------------------------------------------------------------------------- //
 
 interface Owner { user: string; email: string }
@@ -160,14 +171,21 @@ export async function aliasCreate(req: Request, env: Env, now: number): Promise<
   if (have) return json({ alias: aliasOf(have.local), forward_to: o.email, notify_mode: notifyMode(have.notify_mode) });
   const b = await body(req);
   const name = typeof b.name === "string" && b.name.trim() ? b.name : o.email.split("@")[0]!;
+  // A local is taken while an alias holds it, and for good once another account has held it
+  // (alias_retired): mail meant for the earlier holder must never reach a new one.
   const taken = async (local: string) =>
-    Boolean(await db.prepare("SELECT 1 FROM mail_aliases WHERE local = ?").bind(local).first());
+    Boolean(await db.prepare("SELECT 1 FROM mail_aliases WHERE local = ?1 " +
+                             "UNION ALL SELECT 1 FROM alias_retired WHERE local = ?1 AND user <> ?2")
+      .bind(local, o.user).first());
   for (let attempt = 0; attempt < 3; attempt++) {
     const local = await aliasLocalFor(name, taken);
     try {
-      await db.prepare("INSERT INTO mail_aliases(local, user, forward_to, created_at) VALUES(?, ?, ?, ?)")
+      const put = await db.prepare(
+        "INSERT INTO mail_aliases(local, user, forward_to, created_at) SELECT ?1, ?2, ?3, ?4 " +
+        "WHERE NOT EXISTS (SELECT 1 FROM alias_retired WHERE local = ?1 AND user <> ?2)")
         .bind(local, o.user, o.email, now).run();
-      return json({ alias: aliasOf(local), forward_to: o.email, notify_mode: "forward" });
+      if (put.meta.changes > 0) return json({ alias: aliasOf(local), forward_to: o.email, notify_mode: "forward" });
+      continue;           // retired by another account a moment ago: choose again
     } catch {
       // The local, or this account, was claimed by a parallel request a moment ago: look again.
       const again = await db.prepare("SELECT local, notify_mode FROM mail_aliases WHERE user = ?").bind(o.user)
@@ -205,11 +223,14 @@ export async function aliasNotify(req: Request, env: Env): Promise<Response> {
 }
 
 /** DELETE /mail/alias: release the alias and drop its pending events and any stored messages
- * the app has not downloaded yet. Mail to it bounces from then on ("No such address"). */
-export async function aliasDelete(req: Request, env: Env): Promise<Response> {
+ * the app has not downloaded yet. Mail to it bounces from then on ("No such address"). The local
+ * is retired, not freed: only this account can take it again. */
+export async function aliasDelete(req: Request, env: Env, now = Math.floor(Date.now() / 1000)): Promise<Response> {
   const user = await identify(req, env);
   if (!user) return json({ error: "no user" }, 401);
   await env.DB.batch([
+    env.DB.prepare("INSERT INTO alias_retired(local, user, retired_at) SELECT local, user, ? FROM mail_aliases " +
+                   "WHERE user = ? ON CONFLICT(local) DO NOTHING").bind(now, user),
     env.DB.prepare("DELETE FROM mail_events WHERE user = ?").bind(user),
     env.DB.prepare("DELETE FROM mail_messages WHERE user = ?").bind(user),
     env.DB.prepare("DELETE FROM mail_aliases WHERE user = ?").bind(user),
