@@ -163,7 +163,7 @@
     const price = Number(c.resume_cents) || 150;
     return { bal, price, low: bal < price,
              line: T("upg.creditTokensUsed", "The AI for this resume is used up. Starting a new tailored resume uses {price}.")
-               .replace("{price}", fmtMoney(price, "usd")) };
+               .replace("{price}", fmtCredits(price)) };
   }
   function creditTokensUsed(d) {
     if (CHAT_BUSY > 0) return;                    // the chat says it as Maud's reply
@@ -12662,8 +12662,8 @@
     // Paid from credit (pay as you go, 2026-12-09): what it takes and what is there, in one line.
     const onCredit = !!(st && st.available && st.source === "credit" && st.credit);
     if (left) left.textContent = trial ? T("r2.trialLine", "Free trial: one 5-minute interview")
-      : onCredit ? T("r2.creditLine", "Uses {price} of your {balance} credit")
-          .replace("{price}", fmtMoney(st.credit.price_cents, "usd")).replace("{balance}", fmtMoney(st.credit.balance_cents, "usd"))
+      : onCredit ? T("r2.creditLine", "Uses {price} of your {balance}")
+          .replace("{price}", fmtCredits(st.credit.price_cents)).replace("{balance}", fmtCredits(st.credit.balance_cents))
       : st && st.available && st.minutes_left != null ? r2InterviewsLeft(st.minutes_left) : "";
     // The free trial's interview is 5 minutes: the stat row says so, not the plan's 20.
     const facts = $("#r2Facts");
@@ -12677,7 +12677,7 @@
       // no interview left and not enough credit (2026-12-09): one line, "Add credit" opens the
       // small top-up pop-up (the amounts and Buy), the plans stay one click further
       line = st.on_plan ? r2UsedUpLine(st)
-        : T("r2.creditCost", "{price} per live interview.").replace("{price}", fmtMoney(st.price_cents, "usd"));
+        : T("r2.creditCost", "A live interview uses {price}.").replace("{price}", fmtCredits(st.price_cents));
       acts = primary("r2Credit", "r2.addCredit", "Add credit") + notNow();
     }
     else if (st.reason === "no_minutes") { line = r2UsedUpLine(st); acts = st.can_buy ? primary("r2Plans", "r2.buyMore", "Buy more interviews") + notNow() : notNow(true); }
@@ -13648,14 +13648,23 @@
   }
   function creditBuyLabel() {
     const pick = creditPick();
-    return T("upg.buyCredit", "Buy {amount} credit").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : "");
+    return T("upg.buyCredit", "Buy {credits}").replace("{credits}", pick ? fmtCredits(pick.cents) : "");
   }
   // The Pay as you go card's buy area: the amounts, "Buy $15 credit" (outlined: the screen's one
   // filled button is a plan's), and the balance under it when there is one.
   function creditBuyHtml() {
     const ci = creditInfo();
-    const bal = ci.balance > 0 ? `<p class="upg-note upg-sub-line">${esc(T("upg.balance", "Balance {amount}").replace("{amount}", fmtMoney(ci.balance, "usd")))}</p>` : "";
+    const bal = ci.balance > 0 ? `<p class="upg-note upg-sub-line">${esc(T("upg.balance", "Balance {amount}").replace("{amount}", fmtCredits(ci.balance)))}</p>` : "";
     return creditAmtsHtml() + `<button class="upg-cta is-ghost" type="button" data-credit-buy>${esc(creditBuyLabel())}</button>` + bal;
+  }
+  // Pay as you go is counted in credits (the owner, 2026-12-10, after Devin, Lovable, ElevenLabs and
+  // HeyGen: credits, never a price per resume or interview). One credit is 10 cents; the broker keeps
+  // counting in cents, so this is wording only.
+  const CENTS_PER_CREDIT = 10;
+  function creditsOf(cents) { return Math.floor((Number(cents) || 0) / CENTS_PER_CREDIT); }
+  function fmtCredits(cents) {
+    const n = creditsOf(cents);
+    return n === 1 ? T("credit.one", "1 credit") : T("credit.n", "{n} credits").replace("{n}", n.toLocaleString());
   }
   function fmtMoney(cents, cur) {
     const n = Math.max(0, Number(cents) || 0) / 100;
@@ -13719,10 +13728,11 @@
   // Pay as you go's list: what credit pays for, how long it lasts, and (crossed, like Sonix's "Not
   // available") what only a plan brings. Never "never expires".
   function creditFeats() {
+    // The same four lines as before, counted in credits (the owner, 2026-12-10: never a dollar price per item).
     const ci = creditInfo();
     return [
-      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtMoney(ci.resume, "usd")))}</li>`,
-      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtMoney(ci.interview, "usd")))}</li>`,
+      `<li>${esc(T("upg.cFeatResume", "Tailored resumes, {price} each").replace("{price}", fmtCredits(ci.resume)))}</li>`,
+      `<li>${esc(T("upg.cFeatLive", "Live interviews of 20 minutes, {price} each").replace("{price}", fmtCredits(ci.interview)))}</li>`,
       `<li>${esc(T("upg.cFeatYear", "Use your credit within 12 months"))}</li>`,
       `<li class="is-no">${esc(T("upg.cFeatNot", "The full job board, alerts and Autofill come with a plan"))}</li>`,
     ].join("");
@@ -13781,8 +13791,9 @@
       // Standard at the student price (2026-12-09): a confirmed school email, or a student plan.
       const stuPrice = lay.three && tier === "standard" && (ctx.pays === "student" || !!(sub && String(sub.plan).startsWith("student_")));
       const ci = creditInfo();
-      card.querySelector("[data-price]").textContent = tier === "credit" ? fmtMoney(ci.resume, "usd") : planPrice(stuPrice ? "student_monthly" : id);
-      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.slashResume", "/ resume") : unitText(UPG_INTERVAL);
+      const pick = tier === "credit" ? creditPick() : null;
+      card.querySelector("[data-price]").textContent = tier === "credit" ? creditsOf(pick ? pick.cents : 1500).toLocaleString() : planPrice(stuPrice ? "student_monthly" : id);
+      card.querySelector("[data-unit]").textContent = tier === "credit" ? T("upg.unitCreditsFor", "credits for {amount}").replace("{amount}", pick ? (pick.label || fmtMoney(pick.cents, "usd")) : fmtMoney(1500, "usd")) : unitText(UPG_INTERVAL);
       const priceRow = card.querySelector(".upg-plan-price");
       priceRow.querySelector(".upg-price-tag")?.remove();     // the owner, 2026-12-09: no tag; the line under the cards says it
       card.querySelector("[data-feats]").innerHTML = tier === "credit" ? creditFeats() : tier === "pro" ? proFeats() : [
@@ -14031,9 +14042,10 @@
       : "";
     $("#topupH").textContent = head || T("topup.h", "Add credit");
     // Few words (the owner, 2026-12-09): the price and the balance, nothing that repeats the heading.
-    let p = (live ? T("topup.liveP", "{price} per interview.") : T("topup.resumeP", "{price} per resume."))
-      .replace("{price}", fmtMoney(price, "usd"));
-    if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtMoney(bal, "usd"));
+    // What it uses, in credits (2026-12-10); the amounts and Buy say what each buys.
+    let p = (live ? T("topup.liveUses", "A live interview uses {n}.") : T("topup.resumeUses", "A tailored resume uses {n}."))
+      .replace("{n}", fmtCredits(price));
+    if (bal > 0) p += " " + T("topup.balance", "You have {amount}.").replace("{amount}", fmtCredits(bal));
     $("#topupP").textContent = p;
     $("#topupAmts").innerHTML = creditAmtButtons();
     $("#topupAmts").querySelectorAll("[data-credit-pack]").forEach(b => b.addEventListener("click", () => { CR.pack = b.dataset.creditPack; topupPaint(); }));
@@ -14310,7 +14322,7 @@
       if (window.tailorShell && window.tailorShell.closeBrowser) window.tailorShell.closeBrowser();
       // Credit bought (2026-12-09): the new balance, in one line, and the plans read again.
       if (now.credit > before.credit && now.plan === before.plan) {
-        toast(T("upg.creditAdded", "Credit added. Your balance is {amount}.").replace("{amount}", fmtMoney(now.credit, "usd")));
+        toast(T("upg.creditAdded", "Credits added. Your balance is {amount}.").replace("{amount}", fmtCredits(now.credit)));
         await loadOffers(); loadAccount(); r2Recheck();
         return;
       }
