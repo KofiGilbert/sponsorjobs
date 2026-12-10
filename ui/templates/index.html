@@ -212,39 +212,16 @@
           </div>
         </div>
 
-        <!-- Faceted filter bar: search + location, then dropdown facets (date, work type,
-             sponsorship multi-select) and an entry-level toggle. Applied filters show as
-             removable chips below, LinkedIn/Glassdoor style. -->
+        <!-- Faceted filter bar, ONE row (2026-12-09, after Simplify and LinkedIn): search, Location,
+             Sponsorship, Any time, then "Filters N" for the rest (work type, pay, Entry-level, Ad offers
+             sponsorship), and "Save search" at the end: a small menu to save this search or apply a
+             saved one. Applied filters show as removable chips below. -->
         <div class="jobs-filters" id="jobsFilters">
           <label class="jf-search">
             <svg class="jf-ic" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true"><circle cx="9" cy="9" r="6" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M14 14l4.5 4.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             <input class="jf-input" id="jfSearch" type="search" placeholder="Search job title or company" autocomplete="off" aria-label="Search jobs" />
           </label>
           <input class="jf-input jf-loc" id="jfLocation" type="text" placeholder="Location" autocomplete="off" aria-label="Location" />
-          <select class="jf-input jf-sel" id="jfDate" aria-label="Date posted">
-            <option value="0">Any time</option>
-            <option value="1">Past 24 hours</option>
-            <option value="7">Past week</option>
-            <option value="30">Past month</option>
-          </select>
-          <select class="jf-input jf-sel" id="jfRemote" aria-label="Work type">
-            <option value="">Any type</option>
-            <option value="remote">Remote</option>
-            <option value="hybrid">Hybrid</option>
-            <option value="onsite">On-site</option>
-          </select>
-          <select class="jf-input jf-sel" id="jfPay" aria-label="Minimum pay" title="Roles that state pay at or above this. Roles without a listed salary are hidden while this is on.">
-            <option value="0">Any pay</option>
-            <option value="50000">$50k+</option>
-            <option value="80000">$80k+</option>
-            <option value="100000">$100k+</option>
-            <option value="150000">$150k+</option>
-            <option value="200000">$200k+</option>
-          </select>
-          <select class="jf-input jf-sel" id="jfSort" aria-label="Sort by">
-            <option value="">Most recent</option>
-            <option value="pay">Top paid</option>
-          </select>
           <details class="jf-dd" id="jfVisaDD">
             <summary class="jf-input jf-sel" id="jfVisaSummary" data-i18n="jobs.sponsorship">Sponsorship</summary>
             <div class="jf-dd-panel" role="group" aria-label="Sponsorship filters">
@@ -260,42 +237,65 @@
               <label><input type="checkbox" data-visa="TN" /> <span>TN (Canada / Mexico)</span></label>
             </div>
           </details>
-          <button class="jf-toggle-btn" id="jfEntry" type="button" aria-pressed="false" title="Junior, new-grad, and internship roles. Most international students are new grads.">Entry-level</button>
-          <button class="jf-toggle-btn" id="jfSponsored" type="button" aria-pressed="false" title="Only jobs whose ad itself says visa sponsorship is available. Usually H-1B for a US new hire; the ad does not name the visa.">Ad offers sponsorship</button>
-          <button class="jf-toggle-btn" id="jfSaved" type="button" aria-pressed="false" title="Only the roles you've bookmarked."><svg class="ic-bm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>Saved</button>
+          <select class="jf-input jf-sel" id="jfDate" aria-label="Date posted">
+            <option value="0">Any time</option>
+            <option value="1">Past 24 hours</option>
+            <option value="7">Past week</option>
+            <option value="30">Past month</option>
+          </select>
+          <details class="jf-dd jf-more" id="jfMoreDD">
+            <summary class="jf-input jf-sel" id="jfMoreSummary"><svg class="jf-more-ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 4.5h11M4.5 8h7M6.5 11.5h3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span data-i18n="jobs.filters">Filters</span><span class="jf-count" id="jfMoreCount" hidden></span></summary>
+            <div class="jf-dd-panel jf-more-panel" role="group" aria-label="More filters" data-i18n-aria="jobs.moreFilters">
+              <label class="jf-field"><span class="jf-field-l" data-i18n="jobs.workType">Work type</span>
+                <select class="jf-input jf-sel" id="jfRemote" aria-label="Work type" data-i18n-aria="jobs.workType">
+                  <option value="" data-i18n="jobs.anyType">Any type</option>
+                  <option value="remote">Remote</option>
+                  <option value="hybrid">Hybrid</option>
+                  <option value="onsite">On-site</option>
+                </select>
+              </label>
+              <label class="jf-field" title="Roles that state pay at or above this. Roles without a listed salary are hidden while this is on." data-i18n-title="jobs.payTip"><span class="jf-field-l" data-i18n="jobs.pay">Pay</span>
+                <select class="jf-input jf-sel" id="jfPay" aria-label="Minimum pay" data-i18n-aria="jobs.minPay">
+                  <option value="0" data-i18n="jobs.anyPay">Any pay</option>
+                  <option value="50000">$50k+</option>
+                  <option value="80000">$80k+</option>
+                  <option value="100000">$100k+</option>
+                  <option value="150000">$150k+</option>
+                  <option value="200000">$200k+</option>
+                </select>
+              </label>
+              <hr class="jf-dd-sep" />
+              <label title="Junior, new-grad, and internship roles. Most international students are new grads." data-i18n-title="jobs.entryTip"><input type="checkbox" id="jfEntry" /> <span data-i18n="jobs.entry">Entry-level</span></label>
+              <label title="Only jobs whose ad itself says visa sponsorship is available. Usually H-1B for a US new hire; the ad does not name the visa." data-i18n-title="jobs.adSponsorTip"><input type="checkbox" id="jfSponsored" /> <span data-i18n="jobs.adSponsor">Ad offers sponsorship</span></label>
+            </div>
+          </details>
+          <!-- Saved searches (strategies): a named copy of the filters above. Apply one in one click,
+               open the SAME search on the other boards (plain URLs your own browser opens; nothing is
+               driven or read there), and a "new since you last looked" count from our own feed. All
+               of it lives in the local db. Without a plan the button opens the plan prompt instead. -->
+          <details class="jf-dd jf-saves" id="jfSavesDD">
+            <summary class="jf-input jf-sel" id="jfSavesSummary"><svg class="jf-more-ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg><span id="jfSavesLabel" data-i18n="jobs.saveSearch">Save search</span><span class="strat-badge" id="jfSavesNew" hidden></span></summary>
+            <div class="jf-dd-panel jf-saves-panel" role="group" aria-label="Saved searches" data-i18n-aria="strat.label">
+              <button class="jf-menu-item strat-save-btn" id="stratSaveBtn" type="button"><svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span data-i18n="strat.save">Save this search</span></button>
+              <form class="strat-form" id="stratForm" hidden>
+                <input class="jf-input strat-name" id="stratName" type="text" maxlength="120" placeholder="Name this search" data-i18n-ph="strat.namePh" autocomplete="off" />
+                <button class="btn btn-primary btn-sm" id="stratFormOk" type="submit" data-i18n="strat.saveOk">Save</button>
+                <button class="btn btn-ghost btn-sm" id="stratFormCancel" type="button" data-i18n="strat.cancel">Cancel</button>
+              </form>
+              <div class="strat-list" id="stratList"></div>
+              <div class="strat-actions" id="stratActions" hidden>
+                <button class="jf-menu-item strat-act" id="stratUpdate" type="button" data-i18n="strat.update">Update with current filters</button>
+                <button class="jf-menu-item strat-act" id="stratRename" type="button" data-i18n="strat.rename">Rename</button>
+                <button class="jf-menu-item strat-act" id="stratDefault" type="button" data-i18n="strat.default">Set as default</button>
+                <button class="jf-menu-item strat-act" id="stratOpenBoards" type="button" data-i18n="strat.openBoards">Open on other boards</button>
+                <button class="jf-menu-item strat-act" id="stratClear" type="button" data-i18n="strat.clear">Clear</button>
+                <div class="strat-links" id="stratLinks" hidden></div>
+              </div>
+            </div>
+          </details>
         </div>
         <div class="active-filters" id="activeFilters" hidden></div>
 
-        <!-- ===== Saved searches (strategies). A named copy of the filter bar above: apply it
-             in one click, open the SAME search on the other boards (plain URLs your own browser
-             opens; nothing is driven or read there), and a "new since you last looked" count
-             from our own feed. All of it lives in the local db. ===== -->
-        <div class="strat-rail" id="stratRail">
-          <span class="strat-rail-label" data-i18n="strat.label">Saved searches</span>
-          <div class="strat-list" id="stratList"></div>
-          <button class="btn btn-ghost btn-sm strat-save-btn" id="stratSaveBtn" type="button" data-i18n="strat.save">Save this search</button>
-          <!-- The preview (free trial, 2026-12-08): daily alerts are said once, in the free trial before any
-               trial and with a plan after one (paintPreviewChrome sets the words). -->
-          <button class="strat-lock" id="stratLocked" type="button" hidden>
-            <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
-            <span class="strat-lock-text">Daily alerts for new sponsor jobs come with a plan</span>
-          </button>
-          <form class="strat-form" id="stratForm" hidden>
-            <input class="jf-input strat-name" id="stratName" type="text" maxlength="120" placeholder="Name this search" data-i18n-ph="strat.namePh" autocomplete="off" />
-            <button class="btn btn-primary btn-sm" id="stratFormOk" type="submit" data-i18n="strat.saveOk">Save</button>
-            <button class="btn btn-ghost btn-sm" id="stratFormCancel" type="button" data-i18n="strat.cancel">Cancel</button>
-          </form>
-        </div>
-        <div class="strat-actions" id="stratActions" hidden>
-          <span class="strat-active-name" id="stratActiveName"></span>
-          <button class="link-btn strat-act" id="stratOpenBoards" type="button" data-i18n="strat.openBoards">Open on other boards</button>
-          <button class="link-btn strat-act" id="stratUpdate" type="button" data-i18n="strat.update">Update with current filters</button>
-          <button class="link-btn strat-act" id="stratRename" type="button" data-i18n="strat.rename">Rename</button>
-          <button class="link-btn strat-act" id="stratDefault" type="button" data-i18n="strat.default">Set as default</button>
-          <button class="link-btn strat-act" id="stratDelete" type="button" data-i18n="strat.delete">Delete</button>
-          <button class="link-btn strat-act" id="stratClear" type="button" data-i18n="strat.clear">Clear</button>
-          <div class="strat-links" id="stratLinks" hidden></div>
-        </div>
         <section class="strat-new" id="stratNew" hidden>
           <div class="strat-new-head">
             <h2 class="strat-new-title"><span data-i18n="strat.newToday">New today</span> <span class="strat-badge" id="stratNewCount">0</span></h2>
@@ -308,7 +308,19 @@
           <button class="btn btn-primary btn-sm" id="firstBannerAdd" type="button">Add resume</button>
           <button class="first-banner-x" id="firstBannerX" type="button" aria-label="Dismiss">&times;</button>
         </div>
-        <p class="feed-note" id="jobsNote"></p>
+        <!-- The results header (2026-12-09): All | Saved, the count, and the sort beside it, the way
+             Simplify says "Found N jobs · Most relevant". -->
+        <div class="feed-head" id="feedHead">
+          <div class="fh-tabs" role="tablist" aria-label="Jobs" data-i18n-aria="jobs.listTabs">
+            <button class="fh-tab" id="jfAll" type="button" role="tab" aria-selected="true" data-i18n="jobs.tabAll">All</button>
+            <button class="fh-tab" id="jfSaved" type="button" role="tab" aria-selected="false" title="Only the roles you've bookmarked." data-i18n-title="jobs.savedTip" data-i18n="jobs.tabSaved">Saved</button>
+          </div>
+          <p class="feed-note" id="jobsNote"></p>
+          <select class="fh-sort" id="jfSort" aria-label="Sort by" data-i18n-aria="jobs.sortBy">
+            <option value="" data-i18n="jobs.sortRecent">Most recent</option>
+            <option value="pay" data-i18n="jobs.sortPay">Top paid</option>
+          </select>
+        </div>
 
         <div class="feed" id="feed">
           <div class="feed-list edge-fade" id="feedList"><!-- job rows injected --></div>

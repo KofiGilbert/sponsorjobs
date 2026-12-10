@@ -193,10 +193,11 @@ try {
   await sleep(800);
   const side = await win.evaluate(() => (document.querySelector("#jobsNote .pv-side")?.textContent || "").trim());
   check("never signed in: the Jobs link is Sign up for your free trial", side === "Sign up for your free trial", side);
-  const lock = await win.evaluate(() => (document.querySelector("#stratLocked:not([hidden])")?.textContent || "").trim());
-  check("never signed in: the alerts pill says it is in the free trial", lock === "Daily job alerts are in your free trial", lock);
+  // (2026-12-09) no alerts lock pill: Save search, pressed, opens the same gate
+  const lock = await win.evaluate(() => !!document.querySelector("#stratLocked"));
+  check("never signed in: no alerts lock pill on Jobs", !lock);
   await shot("jobs-never-signed-in");
-  await win.click("#stratLocked");
+  await win.click("#jfSavesSummary");
   await sleep(400);
   let pp = await prompt();
   check("the alerts gate: one line and the sign-up, no See plans",
@@ -244,7 +245,7 @@ try {
   await win.waitForFunction(() => !document.querySelector("#feed")?.classList.contains("is-preview"), null, { timeout: 15000 }).catch(() => {});
   await sleep(1200);
   const jobs = await win.evaluate(() => ({ preview: !!document.querySelector("#feed")?.classList.contains("is-preview"),
-    lockHidden: !!document.querySelector("#stratLocked")?.hidden, trialLine: (document.querySelector("#jobsTrialLine")?.textContent || "").trim() }));
+    lockHidden: !document.querySelector("#stratLocked"), trialLine: (document.querySelector("#jobsTrialLine")?.textContent || "").trim() }));
   check("Jobs leaves the preview: no lock, the trial line", !jobs.preview && jobs.lockHidden && /Free trial/.test(jobs.trialLine), JSON.stringify(jobs));
   const jdLine = await win.evaluate(() => (document.querySelector("#feedDetail .jd-preview-note")?.textContent || "").trim());
   check("the open job no longer asks to sign up", !/Sign up/.test(jdLine), jdLine);

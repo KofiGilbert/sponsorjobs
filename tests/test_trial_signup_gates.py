@@ -108,7 +108,9 @@ def test_the_sign_up_button_opens_the_existing_sign_in_and_rechecks_a_signed_in_
 
 def test_alerts_and_live_interviews_take_the_same_gate():
     assert 'window.__planPrompt("alerts")' in APP_JS
-    assert re.search(r'SJTrial\.signupGate\(previewAcct\(\), "alerts", T\)', APP_JS)
+    # (2026-12-09) the alerts gate opens from Save search; the prompt itself picks the sign-up
+    # before any trial (signupGateFor), so there is no separate lock pill wording any more
+    assert "SJTrial.signupGate(" in APP_JS
     assert 'alerts: ["plan.alertsH", "Daily job alerts come with a plan"' in APP_JS
     assert re.search(r'SJTrial\.signupGate\(SJ_ACCT, "interview", T\)', APP_JS)
     r2 = APP_JS.split("function renderR2Act(st) {", 1)[1][:3000]

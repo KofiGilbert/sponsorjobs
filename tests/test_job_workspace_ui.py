@@ -43,9 +43,10 @@ def test_a_tracker_job_in_progress_continues_its_resume_chat_from_the_panel():
 
 def test_jobs_detail_offers_open_your_resume_and_says_when_you_tailored():
     assert "jobs.openResume" in _fn("fdMainBtn") and "data-fd-open" in _fn("fdMainBtn")
+    # (2026-12-09) "Tailored 2 days ago", plus "Open" when the main button does not open it; no
+    # keyword % and no "not sent yet" on the card
     mine = _fn("fdMineLine")
-    assert "jobs.mineLine" in mine and "jobs.notSent" in mine and "jobs.sentOn" in mine
-    assert "fd-mine-dot" in mine
+    assert "jobs.tailoredAgo" in mine and "data-fd-open" in mine and "keywords" not in mine
     assert "jobs.mineChip" in JS and "fr-mine" in JS                      # the list card's chip
 
 
@@ -83,7 +84,7 @@ def test_a_closed_jobs_chat_shows_the_note_and_hides_apply():
 def test_every_new_label_is_in_all_five_languages_and_never_uses_resume_as_a_verb():
     keys = ["home.continue", "home.cInProgress", "home.cRecent", "home.cAll", "home.todayNew",
             "tracker.stage.in_progress", "tracker.hintInProgress", "tracker.jobClosedOn",
-            "jobs.openResume", "jobs.mineLine", "jobs.mineChip", "cvs.download", "chat.closedTitle",
+            "jobs.openResume", "jobs.tailoredAgo", "jobs.mineChip", "cvs.download", "chat.closedTitle",
             "chat.closedBody", "chat.reuse", "chat.download", "sess.resumePct", "sess.pagePct"]
     assert set(LOCALES) >= {"en", "de", "es", "fr", "pt"}
     for lang in ("en", "de", "es", "fr", "pt"):
