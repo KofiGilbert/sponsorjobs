@@ -3,7 +3,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { RESEND_API } from "../src/mailer";
-import { allowedRedirect, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, STATE_COOKIE } from "../src/signin";
+import { allowedRedirect, CODE_FAILS_PER_DAY, emailFromIdToken, GOOGLE_AUTH, GOOGLE_DONE_PATH, GOOGLE_START_PER_HOUR, GOOGLE_TOKEN, SENDS_PER_ADDRESS_PER_HOUR,
+  STATE_COOKIE } from "../src/signin";
+
+let v6seq = 0;
 import { call, env, freshIp, givePass, newAccount } from "./helpers";
 
 afterEach(() => vi.restoreAllMocks());
@@ -106,14 +109,26 @@ describe("e-mail code: issue", () => {
     expect(mails).toHaveLength(0);
   });
 
-  it("at most 5 sends per e-mail per hour (429 rate_limited), whatever the network", async () => {
+  it("at most 5 sends per e-mail from one network an hour, 15 from all networks (429 rate_limited)", async () => {
     const { mails } = stubFetch();
     const email = freshEmail();
-    for (let i = 0; i < 5; i++) expect((await start(email)).status).toBe(200);
-    const r = await start(email);
+    // one network: 5 a hour for this address; it cannot use up the address's hour for everyone
+    const ip = freshIp();
+    for (let i = 0; i < 5; i++) expect((await start(email, ip)).status).toBe(200);
+    const r = await start(email, ip);
     expect(r.status).toBe(429);
     expect(r.data.reason).toBe("rate_limited");
-    expect(mails).toHaveLength(5);
+    // other networks: up to 15 in all for the address
+    for (let i = 0; i < SENDS_PER_ADDRESS_PER_HOUR - 5; i++) expect((await start(email)).status).toBe(200);
+    expect((await start(email)).status).toBe(429);
+    expect(mails).toHaveLength(SENDS_PER_ADDRESS_PER_HOUR);
+  });
+
+  it("one IPv6 /64 counts as one network", async () => {
+    stubFetch();
+    const net = `2001:db8:${(++v6seq).toString(16)}:1`;
+    for (let i = 0; i < 5; i++) expect((await start(freshEmail(), `${net}::${i + 1}`)).status).toBe(200);
+    expect((await start(freshEmail(), `${net}:0:0:0:ff`)).status).toBe(429);
   });
 
   it("at most 5 sends per network per hour, whatever the e-mail", async () => {
@@ -181,6 +196,26 @@ describe("e-mail code: verify", () => {
     const r = await verify(email, code);
     expect(r.status).toBe(400);
     expect(r.data.reason).toBe("expired");
+  });
+
+  it("new codes do not give more guesses: 20 wrong codes a day per address, then it waits", async () => {
+    const email = freshEmail();
+    let code = "";
+    for (let round = 0; round < CODE_FAILS_PER_DAY / 5; round++) {
+      code = await codeFor(email);
+      const wrong = code === "000000" ? "111111" : "000000";
+      for (let i = 0; i < 5; i++) expect((await verify(email, wrong)).data.reason).toBe("bad_code");
+    }
+    // even the right code of a fresh request is refused today, and no new code is sent
+    const { mails } = stubFetch();
+    const r = await start(email);
+    expect(r.status).toBe(429);
+    expect(r.data.reason).toBe("locked");
+    expect(mails).toHaveLength(0);
+    vi.restoreAllMocks();
+    await env.DB.prepare("UPDATE email_codes SET attempts = 0, expires = ? WHERE email = ?")
+      .bind(Math.floor(Date.now() / 1000) + 600, email).run();
+    expect((await verify(email, code)).data.reason).toBe("locked");
   });
 
   it("parallel guesses still get at most 5 tries per code", async () => {

@@ -16,6 +16,7 @@
 // (migrations/0008_telegram.sql).
 
 import { allowRegistration, emailOf, identify, register, revokeToken } from "./accounts";
+import { networkKey } from "./limits";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
@@ -104,7 +105,7 @@ const accountRegister: Handler = async ({ req, env, nowMs }) => {
   // On Cloudflare the edge sets CF-Connecting-IP itself, so a client cannot spoof it.
   const ip = req.headers.get("CF-Connecting-IP") || "unknown";
   const limit = intVar(env.REGISTER_PER_IP_PER_DAY, 50);   // a campus shares one IP; 5 locked out a dorm
-  if (!(await allowRegistration(env.DB, ip, dayOf(nowMs), limit))) {
+  if (!(await allowRegistration(env.DB, networkKey(ip), dayOf(nowMs), limit))) {
     return json({ error: "too many new accounts from this network today; try again tomorrow",
                   reason: "register_limit" }, 429);
   }

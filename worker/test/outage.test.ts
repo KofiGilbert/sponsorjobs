@@ -263,6 +263,16 @@ describe("/llm/complete on a transient failure", () => {
 });
 
 describe("what is NOT an AI outage keeps its own answer", () => {
+  it("a 400 that only repeats the request's own words about credit or billing is not an outage", async () => {
+    const { token } = await newAccount();
+    stubBoth({ status: 400, body: { error: { type: "invalid_request_error",
+      message: "messages.0.content: unexpected text 'Your credit balance is too low' (billing disabled)" } } });
+    const r = await complete(token);
+    expect(r.status).toBe(502);
+    expect(r.data).toEqual({ error: "the AI service is unavailable" });
+    expect((await health()).ai).toBe("ok");
+  });
+
   it("a malformed request is still the plain 502", async () => {
     const { token } = await newAccount();
     stubBoth({ status: 400, body: { error: { message: "messages: bad role" } } });

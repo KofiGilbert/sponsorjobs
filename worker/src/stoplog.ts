@@ -5,13 +5,17 @@
 // Where and why, never who. The app keeps only public words; this side keeps only the listed
 // fields, cuts every text, and takes out anything that looks like an email address, a link or a
 // long digit run, whatever arrives. Capped: 50 events a request, 300 rows an account a UTC day (each
-// row's INSERT checks the count, so the free plan's 100,000 rows written a day stay safe), kept 90 days.
+// row's INSERT checks the count), and 20,000 rows a UTC day from everyone together, so the free plan's
+// 100,000 rows written a day stay safe; kept 90 days.
+
+import { takeDaily } from "./limits";
 
 export const EVENT_TYPES = ["asked_person", "stuck_loop", "cost_cap", "captcha", "sign_in_wall", "required_left_empty",
   "site_error", "closed_posting", "other"] as const;
 export const PAGE_KINDS = ["job_page", "form", "review", "sign_in", "other"] as const;
 export const MAX_BATCH = 50;
 export const DAILY_CAP = 300;
+export const GLOBAL_DAILY_CAP = 20_000;     // rows a UTC day from all accounts together
 export const KEEP_DAYS = 90;
 export const PRUNE_EVERY = 50;        // about one request in this many prunes rows past KEEP_DAYS
 
@@ -60,7 +64,9 @@ export async function storeEvents(db: D1Database, account: string, raw: unknown[
   const dropped = Math.min(raw.length, MAX_BATCH) - events.length;
   const row = await db.prepare("SELECT COUNT(*) AS n FROM autofill_events WHERE account = ? AND day = ?").bind(account, day).first<{ n: number }>();
   const room = Math.max(0, DAILY_CAP - (row?.n ?? 0));
-  const take = events.slice(0, room);
+  let take = events.slice(0, room);
+  // The day's budget for everyone: a batch that would pass it is not stored at all.
+  if (take.length && !(await takeDaily(db, "stoplog:*", nowS, GLOBAL_DAILY_CAP, take.length))) take = [];
   // Each row's INSERT checks the day's count itself, so parallel batches cannot pass DAILY_CAP
   // together (a batch runs as one transaction, and D1 runs one at a time).
   const stmts = take.map((e) => db.prepare(

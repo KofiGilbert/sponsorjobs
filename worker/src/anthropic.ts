@@ -68,8 +68,23 @@ export interface Outage {
 // "Your credit balance is too low to access the Anthropic API"; also "organization has been
 // disabled", "usage limit", "billing"). Checked only on the statuses a billing problem comes with;
 // a 429 is a passing rate limit unless its body says the organization's limit is spent.
+// Only the error's own message is read, never the rest of the body. A 400's message can repeat part
+// of the request, so there it must START with one of Anthropic's organization sentences.
 const COMPANY_WORDS = /credit|billing|disabled|usage limit|spend(ing)? limit/i;
-const COMPANY_STATUSES = new Set([400, 402, 403, 429]);
+const COMPANY_START = /^(your credit balance is too low|(this|your) organization has been disabled|you have reached your (specified )?(api )?usage limits?)/i;
+
+/** Whether Anthropic's error says the organization (not this request) is the problem. */
+function companyProblem(status: number, body: string): boolean {
+  let message = "";
+  try {
+    const e = (JSON.parse(body) as { error?: { message?: unknown } })?.error;
+    message = typeof e?.message === "string" ? e.message.trim() : "";
+  } catch { /* not JSON: not Anthropic's answer */ }
+  if (status === 402) return true;                     // Anthropic's billing_error
+  if (status === 400) return COMPANY_START.test(message);
+  if (status === 403 || status === 429) return COMPANY_WORDS.test(message);
+  return false;
+}
 
 /** The upstream message, if the body is Anthropic's {error: {message}} JSON; else its start. */
 export function upstreamMessage(body: string): string {
@@ -91,7 +106,7 @@ export function classifyUpstream(err: unknown): Outage | null {
   }
   const message = upstreamMessage(err.body);
   if (err.status === 401) return { reason: "company", retryAfter: null, note: `invalid API key (401): ${message}` };
-  if (COMPANY_STATUSES.has(err.status) && COMPANY_WORDS.test(err.body)) {
+  if (companyProblem(err.status, err.body)) {
     return { reason: "company", retryAfter: null, note: `${err.status}: ${message}` };
   }
   if (err.status === 429) return { reason: "transient", retryAfter: err.retryAfter ?? 30, note: `rate limited (429): ${message}` };

@@ -38,3 +38,20 @@ export async function countToday(db: D1Database, key: string, now: number): Prom
     .first<{ n: number }>();
   return row?.n ?? 0;
 }
+
+/** The network a client address belongs to, for per-network limits: an IPv4 address as it is, an
+ * IPv6 address as its /64 (one subscriber's whole block counts once), an IPv4-mapped IPv6 address
+ * as its IPv4 address. */
+export function networkKey(ip: string): string {
+  const raw = ip.trim().toLowerCase().split("%")[0]!;
+  if (!raw.includes(":")) return raw;
+  const v4 = /(\d{1,3}(?:\.\d{1,3}){3})$/.exec(raw);
+  if (v4 && /^(::ffff:|::)/.test(raw)) return v4[1]!;
+  const [head, tail] = raw.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  if (v4) t.splice(t.length - 1, 1, "0", "0");         // an embedded IPv4 tail fills two groups
+  const groups = raw.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  if (groups.length !== 8 || !groups.every((g) => /^[0-9a-f]{1,4}$/.test(g))) return raw;
+  return `${groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":")}::/64`;
+}

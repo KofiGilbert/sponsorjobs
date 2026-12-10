@@ -30,6 +30,7 @@
 
 import { sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
+import { networkKey } from "./limits";
 import { allowedRedirect, appPorts } from "./signin";
 
 export const GITHUB_AUTHORIZE = "https://github.com/login/oauth/authorize";
@@ -63,7 +64,7 @@ const off = () => json({ error: "github connect is not configured", reason: "not
 export const githubOn = (env: Env) =>
   Boolean(env.GITHUB_APP_CLIENT_ID && env.GITHUB_APP_CLIENT_SECRET && env.GITHUB_APP_SLUG);
 
-const clientIp = (req: Request) => req.headers.get("CF-Connecting-IP") || "unknown";
+const clientIp = (req: Request) => networkKey(req.headers.get("CF-Connecting-IP") || "unknown");
 
 export function b64url(bytes: Uint8Array): string {
   let bin = "";
