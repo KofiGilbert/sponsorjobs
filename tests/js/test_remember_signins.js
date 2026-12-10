@@ -288,6 +288,22 @@ async function partD() {
       assert(auto.failLine("U.S. Bank", r.why) === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "the stuck line");
       await page.close();
     }
+    // 1g. the pane left the site the sign-in belongs to: nothing is typed; and it left mid-way
+    //     through the password: the rest of the password is never typed
+    {
+      const { r, page } = await run("?start=signin", CRED, { onHost: () => false });
+      const typed = await page.evaluate("document.getElementById('input-4').value + document.getElementById('input-5').value");
+      assert(!r.ok && r.why === "moved" && typed === "", "not on the site: nothing typed: " + JSON.stringify(r) + " " + typed.length);
+      await page.close();
+    }
+    {
+      let asked = 0;
+      const { r, page } = await run("?start=signin", CRED, { onHost: () => ++asked < 6 });
+      const n = await page.evaluate("document.getElementById('input-5').value.length");
+      assert(!r.ok && r.why === "moved" && n < CRED.password.length, "moved while typing: the password is cut off: " + JSON.stringify(r) + " " + n);
+      assert(auto.failLine("U.S. Bank", r.why) === "I couldn't finish signing in to U.S. Bank. Press Sign In here, then Autofill.", "the moved line");
+      await page.close();
+    }
     // 1f. (2026-12-03, live on Tyson Foods' Workday) a sign-in chooser: Apple / Google / LinkedIn,
     //     "OR", "Sign in with email", no password box until email is chosen. Email is chosen,
     //     never a company's sign-in, never the job page's "Email" share link, never Create Account.
@@ -379,6 +395,18 @@ async function partD() {
       const got = await page.evaluate("window.__sjSigninAttempts");
       assert(got && got.length === 1 && got[0].username === "pat@example.com" && got[0].password === "Made-up-Pass1!" && got[0].create === false,
              "the person's sign-in noticed once (the honeypot is no username): " + JSON.stringify(got && got.map((x) => x.username)));
+      // the page's own script (a click from script, a requestSubmit, a made-up Enter) is never the person
+      await page.goto(base + "?start=signin&pw=Made-up-Pass1!");
+      await page.evaluate(pre);
+      await page.fill("#input-4", "pat@example.com");
+      await page.fill("#input-5", "Made-up-Pass1!");
+      await page.evaluate(() => {
+        document.querySelector('[data-automation-id="signInSubmitButton"]').click();
+        const f = document.querySelector("#input-5").form;
+        if (f && f.requestSubmit) { f.addEventListener("submit", (e) => e.preventDefault()); f.requestSubmit(); }
+        document.querySelector("#input-5").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      assert(!(await page.evaluate("window.__sjSigninAttempts")), "a page script's sign-in events are never taken");
       // a create form: taken only with both passwords the same
       await page.goto(base + "?start=create");
       await page.evaluate(pre);

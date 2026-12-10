@@ -63,6 +63,8 @@ class El {
   get innerHTML() { return this._html || ''; }
   set innerHTML(h) { this._html = h; this.children = []; this._text = ''; parseInto(this, h); }
   get firstElementChild() { return this.children[0] || null; }
+  // a shadow root, like a closed one, is outside the element's own children
+  attachShadow() { this._shadow = new El('#shadow-root'); return this._shadow; }
   appendChild(k) { k.parentElement = this; this.children.push(k); return k; }
   insertAdjacentElement(where, el) {
     if (where === 'afterbegin') { el.parentElement = this; this.children.unshift(el); }

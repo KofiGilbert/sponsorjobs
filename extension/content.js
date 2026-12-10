@@ -444,11 +444,34 @@
     const plan = P().highlightTerms(cov);
     const html = matchPillHTML(m) + skillsPanelHTML(plan);
     if (!html) return;
+    // Drawn inside a CLOSED shadow root: the person sees it, the page's own scripts cannot read
+    // which of the posting's terms are in their profile (the page's styles do not reach it
+    // either, so its look comes along: MATCH_CSS, the same rules as content.css).
     const wrap = document.createElement("div");
     wrap.className = "tailor-match-wrap";
-    wrap.innerHTML = html;
+    const root = wrap.attachShadow({ mode: "closed" });
+    root.innerHTML = `<style>${MATCH_CSS}</style><div class="tailor-match-in">${html}</div>`;
     row.insertAdjacentElement("afterend", wrap);
   }
+  const MATCH_CSS = `
+.tailor-match-in { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; width: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+.tailor-badge { display: inline-flex; align-items: center; font-size: 11px; font-weight: 700; letter-spacing: 0.02em;
+  line-height: 1.6; padding: 2px 9px; border-radius: 999px; border: 1px solid transparent; white-space: nowrap; cursor: help; }
+.tailor-badge.tb-off { color: #b54708; background: #fffaeb; border-color: #fedf89; font-weight: 600; text-decoration: none; cursor: pointer; }
+.tailor-match-pill { display: inline-flex; align-items: center; font-size: 11.5px; font-weight: 800;
+  padding: 2px 10px; border-radius: 999px; border: 1px solid transparent; cursor: help; }
+.tailor-match-pill.tm-high { color: #067647; background: #ecfdf3; border-color: #abefc6; }
+.tailor-match-pill.tm-mid  { color: #b54708; background: #fffaeb; border-color: #fedf89; }
+.tailor-match-pill.tm-low  { color: #b42318; background: #fef3f2; border-color: #fecdca; }
+.tailor-skills { flex-basis: 100%; margin-top: 2px; padding: 8px 10px; background: #f9fafb; border: 1px solid #e4e7ec;
+  border-radius: 10px; font-size: 11.5px; }
+.tailor-skills-hd { color: #667085; font-weight: 600; margin-bottom: 6px; }
+.tailor-skills-row { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
+.tailor-skills-lab { font-size: 10.5px; font-weight: 700; color: #475467; text-transform: uppercase; margin-right: 4px; }
+.tailor-skill { display: inline-flex; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; cursor: help; }
+.tailor-skill.sk-have { color: #067647; background: #ecfdf3; border: 1px solid #abefc6; }
+.tailor-skill.sk-miss { color: #98a2b3; background: #f2f4f7; border: 1px dashed #d0d5dd; }`;
 
   // ---- In-list: badge each card in a results list (every board adapter has cards) ----------
   const isList = () => !!BOARD;

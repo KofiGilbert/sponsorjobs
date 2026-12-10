@@ -13,7 +13,9 @@ const path = require("path"), fs = require("fs");
 const PW = process.env.SJ_PLAYWRIGHT_DIR || path.join(process.env.HOME, "sponsorjobs/shell-electron/node_modules/playwright");
 const { chromium } = require(PW);
 const ROOT = path.join(__dirname, "..", "..");
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const KEY = "0123456789abcdef0123456789abcdef";   // the shell's key for the engine's console lines (page_world.js)
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8")
+  + ";window.TailorAutofill.setChannel(" + JSON.stringify(KEY) + ");";
 const POINTER = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
@@ -32,7 +34,7 @@ const PAGE2 = (hear) => `<form onsubmit="return false">
 async function open(browser, html) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
   const told = [];
-  page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__")) told.push(JSON.parse(t.slice(12))); });
+  page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__" + KEY)) told.push(JSON.parse(t.slice(("__sj_needs__" + KEY).length))); });
   await page.setContent(html);
   await page.evaluate(CORE); await page.evaluate(POINTER);
   await page.evaluate(() => {
@@ -135,7 +137,7 @@ const pointerOn = (page, id) => page.evaluate((id) => {
     {
       const page = await browser.newPage({ viewport: { width: 1000, height: 700 } });
       const told = [];
-      page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__")) told.push(JSON.parse(t.slice(12))); });
+      page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__" + KEY)) told.push(JSON.parse(t.slice(("__sj_needs__" + KEY).length))); });
       await page.goto("file://" + path.join(ROOT, "tests", "fixtures", "forms", "job_page_side_widgets.html"));
       await page.evaluate(CORE); await page.evaluate(POINTER);
       const js = (e) => page.evaluate(`(async () => (${e}))()`);

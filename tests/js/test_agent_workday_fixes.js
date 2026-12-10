@@ -156,8 +156,9 @@ const feedLines = (progress, rid) => {
     const cdp = { send: async (method, params) => {
       sent.push(params.expression);
       const e = params.expression;
-      if (e.startsWith("typeof window.TailorAutofill")) return { result: { value: world.TailorAutofill } };
-      if (e.startsWith("typeof window.TailorAgent")) return { result: { value: world.TailorAgent } };
+      // the frame's own engine / view (an own property of the frame's window)
+      if (e.includes("getOwnPropertyDescriptor(window, 'TailorAutofill')")) return { result: { value: world.TailorAutofill } };
+      if (e.includes("getOwnPropertyDescriptor(window, 'TailorAgent')")) return { result: { value: world.TailorAgent } };
       if (e.includes("VIEW-SOURCE")) { world.TailorAgent = true; return { result: { value: 0 } }; }
       return { result: { value: undefined } };
     } };

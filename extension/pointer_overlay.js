@@ -14,7 +14,8 @@
 // with the pointer on) passes { now: true } so each field is filled as the pointer arrives.
 (function () {
   "use strict";
-  if (typeof window === "undefined" || window.TailorPointer) return;
+  if (typeof window === "undefined") return;
+  { const own = Object.getOwnPropertyDescriptor(window, "TailorPointer"); if (own && own.value) return; }   // its own object only
   const COLOR = "#7957FC";               // THE pointer token
   const MOVE_MS = 200;
   const IDLE_MS = 10000;

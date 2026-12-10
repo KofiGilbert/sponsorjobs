@@ -12,7 +12,9 @@ const path = require("path"), fs = require("fs");
 const PW = process.env.SJ_PLAYWRIGHT_DIR || path.join(process.env.HOME, "sponsorjobs/shell-electron/node_modules/playwright");
 const { chromium } = require(PW);
 const ROOT = path.join(__dirname, "..", "..");
-const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8");
+const KEY = "0123456789abcdef0123456789abcdef";   // the shell's key for the engine's console lines (page_world.js)
+const CORE = fs.readFileSync(path.join(ROOT, "extension", "autofill_core.js"), "utf8")
+  + ";window.TailorAutofill.setChannel(" + JSON.stringify(KEY) + ");";
 const POINTER = fs.readFileSync(path.join(ROOT, "extension", "pointer_overlay.js"), "utf8");
 const guided = require(path.join(ROOT, "shell-electron", "guided.js"));
 const FIX = "file://" + path.join(ROOT, "tests", "fixtures", "forms", "guided_form.html");
@@ -332,7 +334,7 @@ async function run(o) {
     const b = await chromium.launch();
     const page = await b.newPage({ viewport: { width: 1000, height: 700 } });
     const told = [];
-    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__")) told.push(JSON.parse(t.slice(12))); });
+    page.on("console", (m) => { const t = m.text(); if (t.startsWith("__sj_needs__" + KEY)) told.push(JSON.parse(t.slice(("__sj_needs__" + KEY).length))); });
     await page.setContent(`<form id="f" onsubmit="window.__sent=(window.__sent||0)+1; return false">
       <div><label for="k">California law requires that we provide you this notice about the collection and use of your personal information under the California Consumer Privacy Act (the CCPA). *</label><input id="k" type="text" required></div>
       <div><label for="n">Nickname to print on your badge *</label><input id="n" type="text" required></div>

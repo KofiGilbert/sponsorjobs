@@ -482,7 +482,7 @@ function verifyForm(entries, opts) {
 
 // ------------------------------------------------------------------ collecting
 // ``scopes``: [{ base, sessionId?, contextId? }] - the pane's own view (base 1, no session, the
-// page's main world) and each cross-origin frame the shell viewed (base 1000 * (i + 1), its
+// app's own world of the top page) and each cross-origin frame the shell viewed (base 1000 * (i + 1), its
 // session if out of process, its isolated world).
 async function collect(cdp, scopes, viewText) {
   const axBy = new Map(), axByKey = new Map();
@@ -535,6 +535,13 @@ async function collectLive(o) {
     if (release) { own = deps.frames.electronCdp(wc.debugger); cdp = own; }
   }
   try {
+    // the view's elements and the engine live in the app's own world of the top page
+    // (page_world.js), never in the page's: its DevTools context, else the page-only reading
+    if (cdp && wc) {
+      const top = await capped(require("./page_world").worldContext(cdp, wc.__real || wc), AX_MS, o.guard).catch((e) => { if (e && e.stopped) throw e; return null; });
+      if (top) scopes[0].contextId = top;
+      else cdp = null;
+    }
     if (!cdp) return await capped(collectPageOnly(wc, fr, o.text), AX_MS, o.guard);
     return await capped(collect(cdp, scopes, o.text), AX_MS, o.guard);
   } finally {

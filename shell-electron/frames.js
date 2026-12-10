@@ -94,7 +94,8 @@ async function evalIn(cdp, ctx, expression) {
 
 // Load the engine into the frame's isolated world (once) and give its refs the frame's prefix.
 async function injectEngine(cdp, ctx, coreSource) {
-  const has = await evalIn(cdp, ctx, "typeof window.TailorAutofill === 'object'");
+  // its own engine only: an element of the frame named TailorAutofill is no engine
+  const has = await evalIn(cdp, ctx, "(() => { const d = Object.getOwnPropertyDescriptor(window, 'TailorAutofill'); return !!(d && d.value && typeof d.value.extractForm === 'function'); })()");
   if (!has) await evalIn(cdp, ctx, coreSource + "\n;0");
   await evalIn(cdp, ctx, "window.TailorAutofill.setRefPrefix(" + JSON.stringify(ctx.prefix) + ")");
 }
@@ -105,7 +106,7 @@ async function injectEngine(cdp, ctx, coreSource) {
 // guards itself against a second load.
 async function injectAgentView(cdp, ctx, viewSource) {
   await evalIn(cdp, ctx, viewSource + "\n;0");
-  return !!(await evalIn(cdp, ctx, "typeof window.TailorAgent === 'object' && !!window.TailorAgent"));
+  return !!(await evalIn(cdp, ctx, "(() => { const d = Object.getOwnPropertyDescriptor(window, 'TailorAgent'); return !!(d && d.value); })()"));
 }
 
 // Attach a file to file inputs (by ref) inside a frame. Script cannot set a file input; CDP can.
@@ -170,7 +171,7 @@ async function tagOwner(cdp, ctx) {
 
 // The pointer's overlay in the frame (for its site-window checks), its moves relayed to the shell.
 async function injectPointerRelay(cdp, ctx, pointerSource) {
-  const has = await evalIn(cdp, ctx, "typeof window.TailorPointer === 'object' && !!window.TailorPointer");
+  const has = await evalIn(cdp, ctx, "(() => { const d = Object.getOwnPropertyDescriptor(window, 'TailorPointer'); return !!(d && d.value); })()");
   if (!has) await evalIn(cdp, ctx, String(pointerSource || "") + "\n;0");
   return !!(await evalIn(cdp, ctx, "window.TailorAutofill.relayPointer()"));
 }

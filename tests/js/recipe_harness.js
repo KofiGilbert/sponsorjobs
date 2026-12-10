@@ -108,7 +108,7 @@ function defineProps() {
         // click on anything that navigates or submits (button, link, submit input) is what the
         // tests forbid, so only those count.
         if (ev.type === "click" && !/^(radio|checkbox)$/.test(this.type)) clicks.push(this);
-        for (const l of listeners) if (l.type === ev.type) l.fn({ type: ev.type, target: this });
+        for (const l of listeners) if (l.type === ev.type) l.fn({ type: ev.type, target: this, isTrusted: !!ev.isTrusted });
         return true;
       },
       click() { clicks.push(this); },
@@ -296,9 +296,18 @@ for (const act of sc.actions || []) {
   } else if (act.op === "classOf") {
     const el = qsa(doc, act.sel)[0];
     out[act.as || "class"] = el ? el.attrs.class || "" : null;
-  } else if (act.op === "change") {
+  } else if (act.op === "change" || act.op === "scriptChange") {
+    // "change" is the person typing (a browser marks their events trusted); "scriptChange" is the
+    // page's own script setting the value and firing the event (never trusted)
     const el = qsa(doc, act.sel)[0];
-    if (el) { el.value = act.value; el.dispatchEvent(new Event("change", { bubbles: true })); }
+    const person = act.op === "change";
+    const ev = (type) => { const e = new Event(type, { bubbles: true }); e.isTrusted = person; return e; };
+    if (el) {
+      if (person) el.dispatchEvent(ev("keydown"));
+      el.value = act.value;
+      if (person) el.dispatchEvent(ev("input"));
+      el.dispatchEvent(ev("change"));
+    }
   } else if (act.op === "takeCorrections") {
     out[act.as || "corrections"] = TA.takeCorrections();
   } else if (act.op === "detectSuccess") {

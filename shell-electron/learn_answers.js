@@ -2,9 +2,11 @@
 // asking me repetitive questions keeps getting less and less as the user keeps using the app").
 //
 // The page engine (extension/autofill_core.js armLearn) notes what the PERSON answers or changes on
-// an application page and says it on a console line only the shell reads:
-//   __sj_learn__{"commit": false, ...}  what they answered so far (kept here, not saved yet)
-//   __sj_learn__{"commit": true, ...}   they pressed the site's Next / Save and Continue / Submit
+// an application page and says it on a console line only the shell reads. The engine runs in the
+// app's own world in the pane (page_world.js), and each line carries the key only that world holds
+// (deps.said checks it and returns the line's JSON); a line without it is the site's, and ignored:
+//   __sj_learn__<key>{"commit": false, ...}  what they answered so far (kept here, not saved yet)
+//   __sj_learn__<key>{"commit": true, ...}   they pressed the site's Next / Save and Continue / Submit
 // When they move on (a commit line, or the pane's page changes with answers still held) the
 // answers go to the engine (/api/answers/learn), which saves them in the answer library as their
 // own, learned on that site. Silently (the owner, 2026-12-02: learning and reuse are never
@@ -15,7 +17,8 @@
 const PREFIX = "__sj_learn__";
 const MAX_AGE_MS = 30 * 60 * 1000;          // answers held longer than this are let go
 
-// deps: { post(path, body) -> Promise, recordId() -> id|null }
+// deps: { post(path, body) -> Promise, recordId() -> id|null,
+//         said(msg) -> the line's JSON text when it is the engine's own line, else null }
 function create(deps) {
   const held = new Map();                    // webContents id -> { at, url, step, items }
   const watched = new WeakSet();
@@ -33,9 +36,10 @@ function create(deps) {
 
   /** A console line from the pane: true when it was ours. */
   function onConsole(wc, msg) {
-    if (typeof msg !== "string" || !msg.startsWith(PREFIX)) return false;
+    const body = typeof deps.said === "function" ? deps.said(msg) : null;
+    if (typeof body !== "string") return false;
     let d = null;
-    try { d = JSON.parse(msg.slice(PREFIX.length)); } catch (e) { return true; }
+    try { d = JSON.parse(body); } catch (e) { return true; }
     if (!d || !Array.isArray(d.items)) return true;
     const id = wc && wc.id;
     if (d.commit) {
