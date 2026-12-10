@@ -39,7 +39,9 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // window can say so. Sign-in itself finishes in the person's own browser.
   onSigninReturn: (cb) => ipcRenderer.on("signin:return", (_e, data) => cb(data)),
   // Learn from corrections: save the values the person changed after a fill to the profile.
-  assistLearn: () => ipcRenderer.invoke("assist:learn"),
+  assistLearnPreview: () => ipcRenderer.invoke("assist:learn-preview"),
+  assistLearn: (token) => ipcRenderer.invoke("assist:learn", { token: String(token || "") }),
+  assistLearnCancel: () => ipcRenderer.invoke("assist:learn-cancel"),
   // The fill engine saw the site's "application received" page after the person submitted;
   // the shell already told the app to mark the job applied, this is the UI's cue.
   onApplied: (cb) => ipcRenderer.on("assist:applied", (_e, info) => cb(info)),

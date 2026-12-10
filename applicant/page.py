@@ -470,6 +470,14 @@ def needs(st: Store | None, *, conflict: dict | None, wa: dict, lib, prefs: dict
                                 f" gave {str(r['value'])[:80]}. Which one?",
                         "acts": [{"act": "confirm", "label": f"Use {str(r['value'])[:40]}", "value": str(r["id"])},
                                  {"act": "forget", "label": "Keep mine", "value": f"fact:{r['id']}"}]})
+    from applicant import learned as _L
+    for h in _L.pending(st):
+        where = f" on {h['site']}" if h.get("site") else ""
+        out.append({"id": f"learned:{h['id']}", "kind": "learned",
+                    "text": f"A form{where} gave \"{str(h['value'])[:80]}\" as your answer to"
+                            f" \"{str(h['question'])[:90]}\". Save it?",
+                    "acts": [{"act": "learned", "label": "Save it", "value": f"save:{h['id']}"},
+                             {"act": "learned", "label": "Not this", "value": f"drop:{h['id']}"}]})
     return out
 
 
