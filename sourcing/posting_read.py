@@ -34,7 +34,7 @@ import urllib.parse
 
 from .ats import html_to_text
 from .careersite import Robots, extract_jobposting, looks_challenged
-from .liveness import Resp, closed_phrase, http_get, page_text
+from .liveness import Resp, closed_phrase, http_get, page_text, public_fetch
 
 # A link, inside any text.
 URL_IN_TEXT = re.compile(r"(?i)\b(?:https?://|www\.)[^\s<>\"')\]]+")
@@ -444,7 +444,7 @@ def read_open_page(url: str, html: str = "", text: str = "", canonical: str = ""
 def read_posting(url: str, *, fetch=None) -> dict:
     """{ok: True, title, company, location, description, url, source, source_id} for a job link,
     or {ok: False, reason, why, url, site?}. Never raises."""
-    fetch = fetch or http_get
+    fetch = fetch or public_fetch(http_get)     # a page's own link: public hosts only
     url = clean_url(url)
     if not url:
         return _fail("unknown_link", "that is not a web link")

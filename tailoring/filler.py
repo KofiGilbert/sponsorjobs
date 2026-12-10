@@ -62,7 +62,9 @@ _CONNECTOR = re.compile(
     re.IGNORECASE)
 _LEAD_WALL = re.compile(r"^\s*(?:[A-Z][\w+#./&-]*(?:\s+[\w+#./&-]+){0,2}\s*,\s*)+"
                         r"[A-Z][\w+#./&-]*(?:\s+[\w+#./&-]+){0,2}\s*:\s")
-_TAIL_LIST = re.compile(r",\s*(?P<tail>(?:[^,.;]{1,30},\s*)+(?:and\s+)?[^,.;]{1,30})\.?\s*$")
+# Each list item starts with a non-space, so the space after a comma belongs to "\s*" alone.
+_TAIL_LIST = re.compile(r",\s*(?P<tail>(?:[^,.;\s][^,.;]{0,29},\s*)+(?:and\s+)?[^,.;\s][^,.;]{0,29})\.?\s*$")
+_MAX_LIST_COMMAS = 20
 
 
 def _terms(text: str) -> set[str]:
@@ -88,6 +90,9 @@ def tacked_on_terms(original: str, candidate: str, count: bool = True) -> list[s
     body = cand.rstrip().rstrip(".!")
     hits: set[str] = set()
     for pat in (_CONNECTOR, _TAIL_LIST):
+        if pat is _TAIL_LIST and body.count(",") > _MAX_LIST_COMMAS:
+            hits |= new_terms          # a bullet with that many commas is a list in itself
+            continue
         m = pat.search(body)
         if m and m.group("tail").strip() not in orig:
             tail = m.group("tail").lower()

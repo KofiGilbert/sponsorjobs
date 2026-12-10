@@ -120,7 +120,9 @@ def test_complete_verification_refuses_non_public_or_non_http_links():
     for bad in ("file:///etc/passwd", "ftp://x/y", "gopher://x/",
                 "http://169.254.169.254/latest/meta-data/", "http://localhost:9200/",
                 "http://127.0.0.1/x", "http://10.0.0.5/", "http://192.168.1.1/",
-                "http://printer.local/"):
+                "http://printer.local/", "http://127.1/", "http://2130706433/", "http://0/",
+                "http://0x7f.0.0.1/", "http://0177.0.0.1/", "http://[::1]/", "http://[::ffff:127.0.0.1]/",
+                "http://100.64.0.1/", "http://user@acme.com/", "http://intranet/"):
         r = gmail.complete_verification(bad, opener=lambda u: 200)
         assert r["ok"] is False and r["status"] == 0, bad
 
@@ -128,3 +130,42 @@ def test_complete_verification_refuses_non_public_or_non_http_links():
 def test_complete_verification_allows_a_public_https_link():
     r = gmail.complete_verification("https://acme.com/verify?t=1", opener=lambda u: 200)
     assert r["ok"] is True and r["status"] == 200
+
+
+def test_a_host_that_resolves_to_a_private_address_is_never_connected(monkeypatch):
+    import socket
+    from sourcing import netguard
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("10.0.0.7", 443))])
+    connected = []
+    monkeypatch.setattr(socket.socket, "connect", lambda self, sa: connected.append(sa))
+    import pytest
+    with pytest.raises(OSError):
+        netguard._public_connection(("verify.acme.com", 443), timeout=1)
+    # one public and one private answer: still refused
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+        (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))])
+    with pytest.raises(OSError):
+        netguard._public_connection(("verify.acme.com", 443), timeout=1)
+    assert connected == []
+
+
+def test_a_public_answer_is_connected_at_the_checked_address(monkeypatch):
+    import socket
+    from sourcing import netguard
+    monkeypatch.setattr(socket, "getaddrinfo",
+                        lambda *a, **k: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))])
+    connected = []
+    monkeypatch.setattr(socket.socket, "connect", lambda self, sa: connected.append(sa))
+    sock = netguard._public_connection(("verify.acme.com", 443), timeout=1)
+    sock.close()
+    assert connected == [("93.184.216.34", 443)]
+
+
+def test_the_verification_opener_uses_the_public_only_connection():
+    from sourcing import netguard
+    opener = netguard.public_opener()
+    kinds = {type(h).__name__ for h in opener.handlers}
+    assert {"_PublicHTTPHandler", "_PublicHTTPSHandler"} <= kinds
+    assert "HTTPHandler" not in kinds and "HTTPSHandler" not in kinds

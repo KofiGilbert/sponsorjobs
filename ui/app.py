@@ -15383,6 +15383,33 @@ def inbox_verify():
     return _nostore(jsonify(out)), status
 
 
+# Tracker stages of an application the person has started (sourcing/board.py STAGES).
+_STARTED_STAGES = ("in_progress", "approved", "applied")
+
+
+def _started_application_hosts() -> list[str]:
+    """The sites of the applications the person has started, from the tracker."""
+    from submit.policy import _host
+    try:
+        w = _watchlist()
+    except Exception:                                    # noqa: BLE001 - no tracker: no hosts
+        return []
+    try:
+        jobs = w.board_jobs()
+    finally:
+        w.close()
+    hosts = {_host(str(j.get("url") or "")) for j in jobs if j.get("stage") in _STARTED_STAGES}
+    return sorted(h for h in hosts if h)
+
+
+def _verification_is_for(v: dict, hosts: list[str]) -> bool:
+    """Is this verification mail from one of ``hosts`` and its link on that same site?"""
+    from inbox import detect
+    msg = {"from": v.get("from") or ""}
+    return any(detect.sender_on_site(msg, h) and detect.link_on_site(v.get("link") or "", h)
+               for h in hosts)
+
+
 @app.post("/api/inbox/scan")
 @_guard
 def inbox_scan():
@@ -15407,10 +15434,14 @@ def inbox_scan():
     # Autonomous verification is DOUBLY opted in (CLAUDE.md §5): the global autonomous
     # switch AND the inbox_auto_verify preference, both OFF by default. Otherwise every
     # verification is surfaced with a button; the person's click is the consent.
+    # And only for mail that belongs to an application the person started: its sender and
+    # its link must both be that application's site (or the ATS it runs on). Any other
+    # verification stays a button.
     if _autonomous_on() and _prefs().get("inbox_auto_verify"):
         from inbox.gmail import complete_verification
+        hosts = _started_application_hosts()
         for v in result.get("verifications", []):
-            if v.get("link"):
+            if v.get("link") and _verification_is_for(v, hosts):
                 v["auto"] = complete_verification(v["link"])
     # A recruiter reply SUGGESTS a tracker move (Interviewing, or Rejected); the person clicks.
     _board_suggestions(result.get("recruiters") or [])
@@ -20472,7 +20503,8 @@ def autoapply_agent_step():
         placeholders = placeholders + ["email_code"]
     left = []
     for x in (b.get("left") or [])[:40]:
-        left.append(str(x.get("label") or x.get("ref") or "") if isinstance(x, dict) else str(x))
+        lab = str(x.get("label") or x.get("ref") or "") if isinstance(x, dict) else str(x)
+        left.append(" ".join(lab.split())[:200])        # a form label, never a page of text
     # A field the engine left open but the person HAS answered (the answer library, work
     # authorization, a drafted screening answer): the brain gets the value as a placeholder
     # next to the field and fills it itself. Workday's "How did you hear about us" is a widget
