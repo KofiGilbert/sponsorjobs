@@ -2584,21 +2584,10 @@ body.panel-open .app {
 /* Upgrade + New Resume, top right (2026-12-09). Upgrade is a quiet ghost button (New Resume keeps
    the page's one primary); stretch keeps both the same height. A head too narrow for both drops
    Upgrade (the profile menu's first item still offers the plans). */
-.home-head-acts { display: flex; align-items: stretch; gap: 10px; flex: none; }
+.home-head-acts { margin-left: auto; display: flex; align-items: stretch; gap: 10px; flex: none; }
 #newCvBtn[hidden], .head-upgrade[hidden] { display: none; }
 /* the plain word on New Resume's 15px icon line, so the two are the same height */
 .head-upgrade { line-height: 15px; }
-/* The weekly goal, top left on the buttons' line (2026-12-09, moved from the Tracker): one quiet
-   line, the count in ink, the goal typed in place, then a 56px bar (--border track, --good fill). */
-.home-goal { min-width: 0; display: flex; align-items: center; align-self: center; }
-.home-goal-l { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; line-height: 24px; color: var(--muted); white-space: nowrap; }
-.home-goal-l b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
-.home-goal-bar { flex: none; position: relative; width: 56px; height: 4px; margin-left: 6px; border-radius: 2px; background: var(--border-strong); overflow: hidden; }
-.home-goal-bar > i { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--good); }
-.home-goal-in { width: 44px; height: 24px; box-sizing: border-box; padding: 0 4px; font: inherit; font-size: 12.5px; text-align: center; color: var(--ink);
-  background: transparent; border: 1px solid var(--border-strong); border-radius: 6px; font-variant-numeric: tabular-nums; }
-.home-goal-in:hover { border-color: var(--faint); }
-.home-goal-in:focus { outline: none; border-color: var(--accent); }
 .home-center {
   max-width: 780px; margin: 9vh auto 0; padding: 0 24px;
   display: flex; flex-direction: column; gap: 26px;

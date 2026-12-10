@@ -2,7 +2,7 @@
 
 Behaviour, not wording or looks:
 * a resume row has no application-stage pill (the meta line and date stay);
-* the weekly goal is set from Home and saves through the same API as before;
+* the weekly goal is not shown on Home or in the Tracker header; its API still works;
 * email suggestions show on their own application (tested under node with made-up cards,
   tests/js/test_tracker_board.js), with a toolbar chip that filters to them, and there is no
   inbox strip over the board;
@@ -53,13 +53,10 @@ def test_a_resume_row_has_no_stage_pill():
     assert 'class="cv-row-sub"' in code and 'class="cv-row-date"' in code     # meta line and date stay
 
 
-def test_the_weekly_goal_is_set_from_home_not_the_tracker():
+def test_no_weekly_goal_on_home_or_the_tracker_header():
     home = HTML[HTML.index('id="view-dashboard"'):HTML.index('id="view-cvs"')]
-    assert 'id="homeGoal"' in home
+    assert "goal" not in home.lower()
     assert "goal" not in _fn("renderTrackerMetrics").lower()
-    goal = _fn("renderHomeGoal")
-    assert "<input" in goal and '"/api/tracker/goal"' in goal
-    assert "loadHomeGoal()" in _fn("loadDashboard")
 
 
 def test_the_goal_home_saves_is_the_one_the_metrics_report(client):

@@ -235,7 +235,7 @@ def test_every_new_string_has_every_locale():
             "tracker.loz.due", "tracker.loz.ask", "tracker.loz.jobClosed", "tracker.tailorResume",
             "tracker.continueTailoring", "tracker.statusCol", "tracker.readyChip", "tracker.readyChipTip",
             "tracker.mailMark", "tracker.mailChip1", "tracker.mailChipN", "tracker.scanNone", "tracker.export",
-            "tracker.more", "tracker.view", "home.goalLine")
+            "tracker.more", "tracker.view")
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))
         for k in keys:
