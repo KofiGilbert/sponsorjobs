@@ -2829,7 +2829,12 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   const rid = opts && opts.recordId;
   const run = _runs.current(rid);
   // the run's end, logged after it is decided (runlog.js: never awaited, never throws)
-  const ended = (x) => { logRunEnd(rid, run, x); return x; };
+  const ended = (x) => {
+    // (2026-12-10) the run's "What I did" list rides on its end report to the bar (runlog.didLines)
+    try { if (x && typeof x === "object") x.did = runlog.didLines(x, run); } catch (e) { /* the bar does without */ }
+    logRunEnd(rid, run, x);
+    return x;
+  };
   // stopped by the person: the page is theirs, nothing more is checked, pointed at or finished
   if (report && (report.reason === "stopped" || report.reason === "superseded")) return Promise.resolve(ended(report));
   _fillBusy++;                       // the agent's own navigations never let the application go
@@ -2847,6 +2852,7 @@ async function finishAndEnd(o, report) {
   const t0 = Date.now();
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   if (r && r.reason === "page-gone") return r;
+  if (r && r.reason === "email-step") return r;        // the agent met the email-first page: the person's
   // the same when the finishing agent's saved sign-in did not get through: its line, not the
   // sign-in form's own boxes as "One for you: Email Address"
   if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message && _agentSigninFailAt >= t0) {
@@ -3113,12 +3119,27 @@ async function finishAfterAutofill(o, r) {
   }
   const last = _finishMsg.get(String(o.recordId)) || {};
   run.agentSteps = Number(last.step) || 0; run.agentPage = Number(last.page) || 0;     // for the run log
+  // (2026-12-10) what the agent did, in plain words, and what the site showed after each forward
+  // press: on the run (the run log) and on the report (the bar's "What I did")
+  run.did = (res && Array.isArray(res.did)) ? res.did.slice() : [];
+  run.replies = (res && Array.isArray(res.replies)) ? res.replies.slice() : [];
+  // (2026-12-10, Walmart) the agent walked onto the email-first page and stopped there: the page is
+  // the person's, the email step's own line stays on the bar, and the form fills once they move on
+  if (res && res.reason === "email-step" && !wc.isDestroyed()) {
+    const info = Object.assign({ host: hostOfPage(wc), state: "ask", tick: false }, res.email_step || {});
+    const pg = Number(last.page) || 1;
+    try { armPageWatch(wc, o.recordId, pg, await mainSignature(wc)); } catch (e) { /* the person presses Autofill again */ }
+    sendProgress({ record_id: o.recordId, page: pg, filled: 0, left: [], email_step: info, message: emailStepLine(info) });
+    return Object.assign({}, r || {}, { ok: false, reason: "email-step", email_step: info, did: run.did,
+                                        agent: { ok: false, ready: false, reason: "email-step", why: d.why, message: emailStepLine(info), state: "handover", person: true } });
+  }
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
   if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
-    agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why,
+    did: run.did,
+    agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why, person: !!(res && res.person),
              message: last.message || "", state: last.state || "", cost: last.cost == null ? null : last.cost,
              left: claim.left, limit: claim.limit, counted: !!claim.counted },
   }));

@@ -40,14 +40,18 @@ function serve(dir) {
   const browser = await chromium.launch();
   try {
     const page = await browser.newPage({ viewport: { width: 1100, height: 900 } });
-    const load = async (q) => {
+    // (2026-12-10) the saved "always accept" never counts on a sign-in or create-account page, so
+    // the notice's mechanics are checked with the page's password boxes taken out (an application
+    // form with the same notice); the real create-account page is section 0
+    const load = async (q, account) => {
       await page.goto(base + (q || ""));
+      if (!account) await page.evaluate(`document.querySelectorAll("input[type=password]").forEach((x) => x.remove())`);
       await page.evaluate(CORE); await page.evaluate(AGENT);
       await page.evaluate("window.TailorAgent.view({})");          // numbers the page's elements
     };
     const setup = async (decision, opts) => {
       const o = opts || {};
-      await load(o.q);
+      await load(o.q, o.account);
       const posts = [], gets = [];
       const wc = { getURL: () => page.url(), isDestroyed: () => false, on: () => {}, removeListener: () => {}, executeJavaScript: (expr) => page.evaluate(expr) };
       const agent = createAgent({
@@ -88,6 +92,15 @@ function serve(dir) {
     assert(await page.evaluate(`window.TailorAgent.setCountry(${lists[0]}, "United States")`) === true && (await fx()).country === "US", "set to US");
     assert(await page.evaluate("document.getElementById('cit').value") === "", "citizenship untouched");
 
+    // 0. the real create-account page: the saved "always" does not count there; nothing is pressed,
+    //    nothing recorded, and the box stays the person's
+    {
+      const { agent, wc, run, posts } = await setup(ACCEPT, { account: true });
+      const r = await agent._test.handleTerms(wc, run);
+      const v = await fx();
+      assert(r.accepted === 0 && /^(sign-in|create-account)$/.test(r.personPage), "not accepted on the account page: " + JSON.stringify([r, v]));
+      assert(v.clicks === 0 && !v.accepted && !posts.some(([p]) => p === "/api/autoapply/agent/terms/accepted"), "nothing pressed or recorded: " + JSON.stringify(v));
+    }
     // 1. consent on: the country of residence from the profile FIRST (the site opens nothing
     //    without it), then the press, the SAP container awaited, its Accept, the hidden box checked
     {

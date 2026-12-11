@@ -90,7 +90,9 @@ const events = (posts) => posts.filter(([p]) => p === "/api/autoapply/stoplog").
 (async () => {
   // ---- the cost cap -----------------------------------------------------------------------
   {
-    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Next</button>";
+    // (2026-12-10) not a forward button: Next is pressed once per page now, so the loop that
+    // reaches the cost cap presses a button that may repeat
+    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Add another</button>";
     const { agent, posts } = setup(form, () => ok([{ op: "click", index: 9 }], { cost: 0.08, evaluation: "Next does not move on" }), {
       runAutoApplyOnPane: async () => ({ ok: true, filled: 0, left: ["Why us?"], cost: 0 }),
       version: "0.9.1",

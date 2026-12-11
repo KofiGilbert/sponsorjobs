@@ -71,12 +71,13 @@ def test_the_bar_names_the_field_never_a_count_alone():
     ])
     # (2026-12-03, the owner: no bare counts, on every needs line) the field by name first
     # (2026-12-03) one sentence, never "?:"
-    assert got[0] == "How you found the job? This one's yours."
-    assert got[1] == "Phone Number: this one's yours."
-    assert got[2] == "Phone Number: this one's yours."
+    # (2026-12-10, Walmart) never the bare hand-back: why, and what to do
+    assert got[0] == "How you found the job? I don't have an answer for this. Fill it in here."
+    assert got[1] == "Phone Number: I don't have an answer for this. Fill it in here."
+    assert got[2] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert got[3] == "All filled. Check it, then press Save and Continue"
     assert got[4] == "All filled. Check it, then press Submit"
-    assert got[5] == "How you found the job? This one's yours."
+    assert got[5] == "How you found the job? I don't have an answer for this. Fill it in here."
     assert got[6] == "All filled. Check it, then press Save and Continue"
     for line in got:
         assert "need you" not in line and "Details" not in line and "for you" not in line and "?:" not in line
@@ -94,7 +95,7 @@ def test_worked_here_keeps_who_here_is():
            "affiliates listed below, please select 'Yes'\", 0));")
     out = subprocess.run(["node", "-e", src], capture_output=True, text=True, timeout=30)
     assert out.returncode == 0, out.stderr
-    assert out.stdout == "Worked at a Mass General Brigham affiliate? This one's yours."
+    assert out.stdout == "Worked at a Mass General Brigham affiliate? I don't have an answer for this. Fill it in here."
 
 
 def test_the_page_after_next_ends_like_autofill():

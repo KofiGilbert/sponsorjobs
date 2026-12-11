@@ -108,7 +108,7 @@ def test_got_it_and_the_hand_over_note_on_the_needs_line():
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
             "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt", "trail.filling",
-            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.needsWhere",
+            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.siteSays", "fill.siteMarked", "fill.checkThis", "fill.noAnswer", "fill.whatIDid",
             "trail.filledYours", "trail.yours"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
@@ -165,21 +165,29 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     code = "\n".join([
         "const T = (k, f) => f;",
         _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
-        _fn(APP, "  function sentenceJoin(q, rest) {"), _fn(APP, "  function needsLine(n, label, i) {"), _fn(APP, "  function allFilledLine(button) {"),
+        _fn(APP, "  function sentenceJoin(q, rest) {"), _fn(APP, "  function yoursWhy(d) {"), _fn(APP, "  function needsLine(n, label, i, d) {"), _fn(APP, "  function allFilledLine(button) {"),
         _fn(APP, "  function needsNote(d) {"), _fn(APP, "  function needsLineFor(n, label, i, d) {"),
         "const d = { why: \"I couldn't work this list\", why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
         "console.log(JSON.stringify([needsLineFor(1, 'How Did You Hear About Us?', 0, d),",
         "  needsLineFor(3, 'Phone Number', 1, {}), allFilledLine('Save and Continue'),",
-        "  needsLineFor(1, 'Postal Code', 0, { why: \"I couldn't fill this box\", why_code: 'box', suggest: '60601' })]));",
+        "  needsLineFor(1, 'Postal Code', 0, { why: \"I couldn't fill this box\", why_code: 'box', suggest: '60601' }),",
+        "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true, site_error: 'Invalid input. Please check your information and try again.' }),",
+        "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true }), needsLineFor(1, 'Email address', 0, { filled: true })]));",
     ])
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
     # (2026-12-03, the owner) the field by name first, never a count
     # (2026-12-03) one sentence: never "?:"
     assert out[0] == "How you found the job? I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
-    assert out[1] == "Phone Number: this one's yours."
+    # (2026-12-10, Walmart) never "this one's yours": why, and what to do
+    assert out[1] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert out[2] == "All filled. Check it, then press Save and Continue"
     assert out[3] == "Postal Code: I couldn't fill this box. Please enter 60601 here."
+    assert out[4] == ("Email address: the site says \u201cInvalid input. Please check your information and try again.\u201d "
+                      "Fix it here, then carry on.")
+    assert out[5] == "Email address: the site marks this as wrong. Check it here and fix it."
+    assert out[6] == "Email address: check this answer here and change it if it's wrong."
+    assert not any("yours" in x for x in out)
 
 
 def test_the_agents_generic_status_never_becomes_a_trail_line_and_stop_is_one_small_button():

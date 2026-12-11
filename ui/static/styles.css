@@ -2221,6 +2221,11 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-details { border: 0; background: none; padding: 0; font: inherit; color: var(--muted, #9a9a9a);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; flex: 0 0 auto; }
 .bb-fill .bb-details-box { flex-basis: 100%; color: var(--ink-2, #cfcfcf); font-size: 12px; }
+/* (2026-12-10) "What I did": the run's steps, one per line, numbered quietly */
+.bb-fill .bb-did { margin: 4px 0 0; padding-left: 18px; display: grid; gap: 2px; }
+.bb-fill .bb-did li { line-height: 1.45; }
+.bb-fill .bb-did li::marker { color: var(--ink-3, #8a8a8a); }
+.bb-fill .bb-did-more { margin: 6px 0 0; color: var(--ink-3, #8a8a8a); }
 .bb-fill.bb-stack { flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
 .bb-fill.bb-stack .bb-fill-text { flex-basis: 100%; }
 /* Several questions: ONE at a time. "Question 2 of 4" muted over the question, the engine's note

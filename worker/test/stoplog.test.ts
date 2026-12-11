@@ -3,7 +3,7 @@
 // No personal value is stored: unknown fields are dropped and the texts lose anything that looks
 // like an email, a link or a long digit run.
 import { describe, expect, it } from "vitest";
-import { clean, DAILY_CAP, EVENT_TYPES, GLOBAL_DAILY_CAP, MAX_BATCH, MAX_LABEL, MAX_LEFT, OUTCOMES, qnorm, runOutcomes, sanitize, stopGroups,
+import { clean, DAILY_CAP, EVENT_TYPES, GLOBAL_DAILY_CAP, MAX_BATCH, MAX_DID, MAX_LABEL, MAX_LEFT, OUTCOMES, qnorm, runOutcomes, sanitize, stopGroups,
   stopHosts, stopTypes, stopWrites, storeEvents } from "../src/stoplog";
 import { stopsPage } from "../src/admin_pages";
 import { call, env, newAccount } from "./helpers";
@@ -151,14 +151,25 @@ describe("run logging (migration 0028)", () => {
     expect(labels.length).toBe(MAX_LEFT);
     expect(labels[0]).toBe("Email ([x])");
     expect(Math.max(...labels.map((x) => x.length))).toBeLessThanOrEqual(MAX_LABEL);
-    expect(JSON.parse(String(a!.detail))).toEqual({ part: 2, agent: "sent" });
+    expect(JSON.parse(String(a!.detail))).toEqual({ part: 2, agent: "sent", did: [], replies: [] });
     expect([b!.run_id, b!.outcome, b!.pages, b!.filled, b!.left_labels]).toEqual(["", "other", 99, 0, "[]"]);
-    expect(JSON.parse(String(b!.detail))).toEqual({ part: 1, agent: "" });
+    expect(JSON.parse(String(b!.detail))).toEqual({ part: 1, agent: "", did: [], replies: [] });
     expect([d!.type, d!.outcome]).toEqual(["finish_decision", "refused"]);
     expect(JSON.parse(String(d!.detail))).toEqual({ why: "empty", refused: "paid_only", left: 2, handed: 1, invalid: 0, next: true, modal: false });
     expect([p!.type, p!.question, p!.run_id, p!.outcome]).toEqual(["popup_stop", "Cookie settings", RID, ""]);
     expect([c!.type, c!.run_id, c!.detail]).toEqual(["captcha", RID, "{}"]);
     expect(sanitize({ type: "finish_decision", outcome: "launch", detail: { why: "because" } })).toMatchObject({ outcome: "skipped", detail: { why: "", refused: "" } });
+  });
+
+  it("keeps a run's What I did lines and the site's replies after each press, cleaned and capped (2026-12-10)", () => {
+    const e = sanitize(fin({ detail: { part: 1, agent: "sent",
+      did: ["Typed your email", "Pressed Continue once", "Walmart showed an error: \u201cavery.example@mail.test is taken\u201d", 7, ...Array.from({ length: 40 }, (_, i) => "line " + i)],
+      replies: [{ button: "Continue", saw: "error", text: "Call 555 010 2000", page: 2 }, { button: "Next", saw: "launched" }, "x"] } }))!;
+    const d = e.detail as { did: string[]; replies: { button: string; saw: string; text: string; page: number }[] };
+    expect(d.did.slice(0, 2)).toEqual(["Typed your email", "Pressed Continue once"]);
+    expect(d.did.length).toBe(MAX_DID);
+    expect(JSON.stringify(d)).not.toContain("avery.example@mail.test");
+    expect(d.replies).toEqual([{ button: "Continue", saw: "error", text: "Call [x]", page: 2 }]);
   });
 
   it("the admin page: runs by how they ended (the last part), completion, labels left most; stops leave the run rows out", async () => {

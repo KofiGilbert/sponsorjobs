@@ -159,7 +159,8 @@ const events = (posts) => posts.filter(([p]) => p === "/api/autoapply/stoplog").
 
   // ---- 3. the agent's stop events carry the run's id ---------------------------------------------
   {
-    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Next</button>";
+    // (2026-12-10) a button that does not move the page: Next is pressed once per page now (test_agent_person_steps.js)
+    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Add another</button>";
     const { agent, posts } = setup(form, () => ok([{ op: "click", index: 9 }], { cost: 0.08, evaluation: "Next does not move on" }), {
       runAutoApplyOnPane: async () => ({ ok: true, filled: 0, left: ["Why us?"], cost: 0 }), version: "0.9.1",
     });
@@ -170,7 +171,8 @@ const events = (posts) => posts.filter(([p]) => p === "/api/autoapply/stoplog").
   }
   {
     // no run id given (an agent run of its own): no run_id key at all, as before
-    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Next</button>";
+    // (2026-12-10) a button that does not move the page: Next is pressed once per page now (test_agent_person_steps.js)
+    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Add another</button>";
     const { agent, posts } = setup(form, () => ok([{ op: "click", index: 9 }], { cost: 0.08 }), {
       runAutoApplyOnPane: async () => ({ ok: true, filled: 0, left: ["Why us?"], cost: 0 }),
     });
@@ -180,7 +182,8 @@ const events = (posts) => posts.filter(([p]) => p === "/api/autoapply/stoplog").
 
   // ---- 4b. a stop log that throws or rejects never breaks the run --------------------------------
   for (const bad of ["throw", "reject"]) {
-    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Next</button>";
+    // (2026-12-10) a button that does not move the page: Next is pressed once per page now (test_agent_person_steps.js)
+    const form = "Apply\n[7]<input label=\"Why us?\" value=\"\" required>\n[9]<button>Add another</button>";
     let tried = 0;
     // the stop log fails; everything else answers as the scaffold does
     const { agent } = setup(form, () => ok([{ op: "click", index: 9 }], { cost: 0.08 }), {

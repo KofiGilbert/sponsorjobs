@@ -49,7 +49,7 @@ function createRuns() {
     part: safe((k) => {
       const r = runs.get(k);
       if (!r) return fresh(k);
-      Object.assign(r, { part: r.part + 1, decision: "", agentSteps: 0, agentPage: 0 });
+      Object.assign(r, { part: r.part + 1, decision: "", agentSteps: 0, agentPage: 0, did: [], replies: [] });
       return r;
     }),
     size: () => runs.size,
@@ -110,6 +110,47 @@ function labelsOf(left) {
 const num = (v) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 const money = (v) => Math.round(Math.max(0, num(v)) * 10000) / 10000;
 
+// (2026-12-10, Walmart) The run's "What I did" list, for the bar and the log: what the fast fill
+// did (from its end report), then the agent's own lines (run.did, agent.js didPush), then how it
+// ended when the agent did not say. Plain words, never a value typed; at most DID_MAX lines.
+const DID_MAX = 30;
+const SITE_REPLIES = new Set(["code", "error", "changed", "nothing"]);
+function didLines(e, run) {
+  const r = e && typeof e === "object" ? e : {};
+  const x = run && typeof run === "object" ? run : {};
+  const out = [];
+  const add = (t) => { const s = String(t || "").replace(/\s+/g, " ").trim().slice(0, 160); if (s && !out.includes(s) && out.length < DID_MAX) out.push(s); };
+  const g = r.guide && typeof r.guide === "object" ? r.guide : {};
+  const filled = num(r.filled);
+  if (filled > 0) add("Filled " + filled + (filled === 1 ? " box" : " boxes"));
+  if (num(r.uploaded) > 0) add("Uploaded your resume");
+  const agentDid = Array.isArray(x.did) ? x.did : [];
+  if (r.reason === "email-step" && !agentDid.length) add("Found the site's email page. That page is yours, so I stopped there");
+  if (r.reason === "blocked") add(r.blocker === "captcha" ? "Stopped at a check that only a person can pass" : "Stopped at a sign-in page");
+  if (r.modal && !agentDid.length) add("Stopped at the site's pop-up");
+  if (x.decision === "refused") add("Did not finish the page: the agent finish is not in your plan this month");
+  for (const l of agentDid) add(l);
+  if (!out.some((l) => /^Stopped\b/.test(l))) {
+    const oc = outcomeOf(r);
+    if (oc === "ready_to_submit") add("Stopped at Ready to send. Submitting is yours");
+    else if (oc === "needs_person") add("Stopped: some boxes on this page need you");
+    else if (oc === "next_page") add("Stopped: this page is done; its own button is yours");
+    else if (oc === "stopped") add("Stopped because you pressed Stop");
+  }
+  return out;
+}
+// What the site showed after each forward press (agent.js afterForward): { button, saw, text, page }
+function repliesOf(list) {
+  const out = [];
+  for (const y of Array.isArray(list) ? list : []) {
+    if (!y || typeof y !== "object" || !SITE_REPLIES.has(String(y.saw))) continue;
+    out.push({ button: String(y.button || "").slice(0, 40), saw: String(y.saw), text: String(y.text || "").replace(/\s+/g, " ").trim().slice(0, 160),
+               page: Math.max(0, Math.min(99, Math.trunc(num(y.page)))) });
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 // run: the createRuns() entry; e: the run's end report; o: { url, version, cost }
 function runFinished(run, e, o) {
   const x = o || {};
@@ -122,7 +163,7 @@ function runFinished(run, e, o) {
     type: "run_finished", run_id: run.id, url: x.url || "", page_kind: "form",
     outcome: outcomeOf(e), pages: Math.max(num(r.page), num(run.agentPage)), filled, left: labelsOf(r.left),
     steps: num(run.agentSteps), cost: money(cost), version: x.version || "",
-    detail: { part: run.part, agent: run.decision || "" },
+    detail: { part: run.part, agent: run.decision || "", did: didLines(e, run), replies: repliesOf(run.replies) },
   };
 }
 
@@ -159,4 +200,4 @@ function sendWith(postApp, build) {
   send(postApp, ev);
 }
 
-module.exports = { OUTCOMES, MAX_LEFT, PATH, newRunId, createRuns, outcomeOf, labelsOf, runFinished, finishDecision, popupStop, send, sendWith };
+module.exports = { OUTCOMES, MAX_LEFT, PATH, DID_MAX, newRunId, createRuns, outcomeOf, labelsOf, didLines, repliesOf, runFinished, finishDecision, popupStop, send, sendWith };

@@ -7064,10 +7064,42 @@ function qsaSafe(sel, root) {
     }
     return "";
   }
+  // (2026-12-10, Walmart: "Email address: this one's yours." under "Invalid input. Please check
+  // your information and try again.") what the site itself says about a field: its error text
+  // (aria-errormessage, aria-describedby, or an alert in the field's own box) while it marks the
+  // field invalid. -> { marked, error }
+  function siteSaysOf(el) {
+    const out = { marked: false, error: "" };
+    if (!el || !el.getAttribute) return out;
+    out.marked = el.getAttribute("aria-invalid") === "true";
+    const ids = [el.getAttribute("aria-errormessage"), el.getAttribute("aria-describedby")].filter(Boolean).join(" ").split(/\s+/).filter(Boolean);
+    const texts = [];
+    for (const id of ids) {
+      const n = document.getElementById(id);
+      const t = n ? cleanText(n.textContent || "") : "";
+      if (t) texts.push(t);
+    }
+    if (!texts.length && out.marked) {
+      const box = el.closest && el.closest("[data-testid], .field, .form-group, [class*='field'], [class*='Field'], div");
+      const alert = box && box.parentElement ? box.parentElement.querySelector("[role='alert'], [aria-live='assertive'], .error, [class*='error']") : null;
+      const t = alert ? cleanText(alert.textContent || "") : "";
+      if (t) texts.push(t);
+    }
+    const err = texts.map((t) => t.replace(/^error\b[:\s-]*/i, "").trim()).find((t) => t && t.length <= 200 && (out.marked || /\b(invalid|required|error|must|please|enter a valid|not valid|incorrect|too (long|short))\b/i.test(t)));
+    out.error = err ? err.slice(0, 160) : "";
+    return out;
+  }
   function withNote(d) {
     const entry = d && d.ref ? entryOf(d.ref) : "";
     const n = d && d.ref ? _needsNote.get(d.ref) : null;
-    const base = entry ? Object.assign({}, d, { entry }) : d;
+    let base = entry ? Object.assign({}, d, { entry }) : d;
+    const el = d && d.ref ? elByRef(d.ref) : null;
+    if (el) {
+      const said = siteSaysOf(el);
+      let has = false;
+      try { has = !!filledNow(el); } catch (e) { has = false; }
+      base = Object.assign({}, base, { marked: said.marked, filled: has }, said.error ? { site_error: said.error } : {});
+    }
     if (!n) return base;
     return Object.assign({}, base, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
   }
@@ -8455,7 +8487,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on

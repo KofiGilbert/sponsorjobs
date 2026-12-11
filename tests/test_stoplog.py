@@ -133,7 +133,7 @@ def test_run_finished_keeps_labels_only_scrubbed_and_capped():
     e = stoplog.build(raw, ME)
     assert e["type"] == "run_finished" and e["run_id"] == RID and e["outcome"] == "needs_person"
     assert e["pages"] == 3 and e["filled"] == 14 and e["steps"] == 9 and e["cost"] == 0.1235 and e["ats"] == "greenhouse"
-    assert e["detail"] == {"part": 2, "agent": "sent"}
+    assert e["detail"] == {"part": 2, "agent": "sent", "did": [], "replies": []}
     assert len(e["left"]) == stoplog.MAX_LEFT and all(len(x) <= stoplog.MAX_LABEL for x in e["left"])
     assert e["left"][:2] == ["[x], why us?", "Email ([x])"]
     flat = json.dumps({k: v for k, v in e.items() if k != "at"})
@@ -147,7 +147,7 @@ def test_run_finished_and_finish_decision_take_only_listed_words():
     e = stoplog.build({"type": "run_finished", "outcome": "hacked", "pages": 10_000, "filled": -3, "left": "not a list",
                        "detail": {"part": 0, "agent": "maybe"}}, ME)
     assert e["outcome"] == "other" and e["pages"] == 99 and e["filled"] == 0 and e["left"] == []
-    assert e["detail"] == {"part": 1, "agent": ""}
+    assert e["detail"] == {"part": 1, "agent": "", "did": [], "replies": []}
     for o in stoplog.OUTCOMES:
         assert stoplog.build({"type": "run_finished", "outcome": o}, ME)["outcome"] == o
     d = stoplog.build({"type": "finish_decision", "run_id": RID, "outcome": "refused", "url": "https://jobs.lever.co/acme/1",
