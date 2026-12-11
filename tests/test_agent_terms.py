@@ -8,7 +8,7 @@ the person's consent, recorded. So:
 * the page side finds such a dialog or required box (tests/test_agent_view.js, on the real Lam
   markup in tests/fixtures/forms/phenom_lam.html), never a marketing opt-in or a cookie banner;
 * a preference accept_required_terms ("ask" by default, or "always") in data/app_prefs.json;
-* on "ask" the person is asked on the bar and Telegram with three choices; "Accept for all
+* on "ask" the person is asked on the bar with three choices; "Accept for all
   applications" sets "always"; "Stop" stops the run and nothing is accepted; a typed reply is
   read strictly, never by a model;
 * every acceptance is recorded on the application and named in the Ready to send summary;
@@ -29,6 +29,7 @@ import pytest
 from autoapply import asks as AK
 from autoapply import brain
 from autoapply.brain import SYSTEM_PROMPT, parse_reply
+from tests.ask_reply import reply as _say
 
 # The apply agent is off by default (assisted apply only); these tests cover it, so it is on here.
 pytestmark = pytest.mark.usefixtures("apply_agent_on")
@@ -63,12 +64,9 @@ def test_the_question_and_the_three_choices():
     assert AK.terms_question("Lam Research", "Data Privacy Agreement") == QUESTION
     assert AK.terms_question("", "Terms of Use") == "This site needs you to accept its Terms of Use to apply. Accept it?"
     assert AK.TERMS_CHOICES == ("Accept for all applications", "Just this one", "Stop")
-    assert all(len(c) <= AK.LABEL_MAX for c in AK.TERMS_CHOICES)          # Telegram button labels
     assert AK.terms_decision("Accept for all applications") == ("accept", "all")
     assert AK.terms_decision("Just this one") == ("accept", "once")
     assert AK.terms_decision("Stop") == ("stop", "")
-    text, buttons = AK.telegram_ask("abc", [{"question": QUESTION, "options": list(AK.TERMS_CHOICES)}])
-    assert QUESTION in text and [b[0][0] for b in buttons] == list(AK.TERMS_CHOICES)
 
 
 @pytest.mark.parametrize("reply,want", [
@@ -130,11 +128,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     with mod._ASKS_LOCK:
         mod._ASKS.clear()
     from ui.records import CVRecords
@@ -185,13 +178,14 @@ def test_always_accepts_without_asking(A):
     assert sent == [] and not mod._ASKS
 
 
-def test_accept_for_all_applications_on_telegram_sets_always(A):
-    mod, sent, rid = A
+def test_accept_for_all_applications_on_the_bar_sets_always(A):
+    mod, _sent, rid = A
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t1", "timeout_s": 10})
     ask = _open_terms_ask(mod)
-    assert sent and sent[0][0].startswith(QUESTION) and [b[0][0] for b in sent[0][1]] == list(AK.TERMS_CHOICES)
-    assert mod._agent_ask_event("button", f"ask:{ask['id']}:0") == "Got it: Accept for all applications."
+    assert ask["items"][0]["question"].startswith(QUESTION) and ask["items"][0]["options"] == list(AK.TERMS_CHOICES)
+    got = _post(mod, "/api/autoapply/agent/answer", {"id": "t1", "answer": AK.TERMS_ALL, "exact": True, "index": 0})
+    assert got["done"] and got["reply"] == "Got it: Accept for all applications."
     th.join(15)
     assert out["r"] == {"ok": True, "id": "t1", "decision": "accept", "via": "all"}
     assert mod._terms_pref() == "always"
@@ -267,23 +261,12 @@ def test_the_preference_lives_in_app_prefs_and_survives_other_saves(A):
     assert mod._terms_pref() == "ask"
 
 
-def test_an_open_terms_ask_takes_the_reply_before_any_late_answer(A):
-    """A late answer (an ask that stopped waiting within the day) never steals a reply meant for
-    an open terms ask; a terms ask is never kept for a late reply; once it closes, late answers
-    work as before."""
+def test_a_typed_number_answers_an_open_terms_ask(A):
     mod, _sent, rid = A
-    mod._recent_ask_add("old1", [{"question": "Gender", "options": ["Male", "Female"], "all_options": ["Male", "Female"],
-                                  "partial": False}], record_id=rid, company="Lam Research", timeout=1)
-    mod._recent_ask_end("old1", [])
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t9", "timeout_s": 10})
-    assert mod._agent_ask_event("text", "1") == "Got it: Accept for all applications."
+    assert _say(mod, "1") == "Got it: Accept for all applications."
     th.join(15)
     assert out["r"]["decision"] == "accept" and out["r"]["via"] == "all"
-    rows = mod._recent_asks_load()
-    assert [r["id"] for r in rows] == ["old1"] and rows[0]["items"][0]["question"] == "Gender"
-    # the terms ask is closed now: a tap on its button is never consent, and never a late answer
-    assert mod._agent_ask_event("button", "ask:t9:1") in ("That question was already answered.", "That question is no longer open.")
-    # the late answer for the old ask still works
-    got = mod._agent_ask_event("text", "1. Male")
-    assert got and got.startswith("Saved for next time: Gender")
+    # the terms ask is closed now: another reply is never consent
+    assert _say(mod, "1") is None

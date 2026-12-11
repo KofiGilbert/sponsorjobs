@@ -75,21 +75,19 @@ def _client_ip(req) -> str:
     return req.remote_addr or "unknown"
 
 
-# The largest request body any route takes: a CV document for Telegram (20 MB) plus its form.
+# The largest request body any route takes.
 MAX_BODY_BYTES = 21 * 1024 * 1024
 
 
 def create_app(meter=None, provider=None, period_fn=_default_period, identify=_default_identify,
                billing=None, accounts=None, google=None, app_url="http://127.0.0.1:57000",
-               telegram=None, dev_billing=None):
+               dev_billing=None):
     """Build the broker app. All collaborators are injected so tests wire in fakes and a fixed
     billing period; production passes the real Meter (SQLite-backed), the real Provider, and the
     datetime-based period. ``billing`` (a backend.billing.Billing) enables the Stripe routes; when
     None the checkout/webhook endpoints return 503 so the rest of the broker still runs. ``accounts``
     (a backend.accounts store) enables per-account bearer-token identity + /account/register; when
-    None the broker stays on the X-Tailor-User header (dev/tests). ``telegram`` (a
-    backend.telegram_relay.TelegramRelay) runs the official bot relay; when None its routes answer
-    503 telegram_not_configured. ``dev_billing`` enables the /billing/plan and /billing/credits
+    None the broker stays on the X-Tailor-User header (dev/tests). ``dev_billing`` enables the /billing/plan and /billing/credits
     stubs that hand out passes and credits for free; by default only when real billing is off
     and the broker is not hosted (no RENDER env), so production can never be talked into it."""
     app = Flask(__name__)
@@ -513,10 +511,6 @@ def create_app(meter=None, provider=None, period_fn=_default_period, identify=_d
             return redirect(f"{app_url}/?signin=error")
         _account_id, token = accounts.upsert_google(email)
         return redirect(f"{app_url}/?account={token}")             # the shell grabs this + stores it
-
-    # -- the official SponsorJobs Telegram bot relay (docs/notify.md) ---------------------- #
-    from backend.telegram_relay import register_telegram
-    register_telegram(app, telegram, identify)
 
     @app.route("/health", methods=["GET"])
     def health():

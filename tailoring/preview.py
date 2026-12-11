@@ -1,4 +1,4 @@
-"""Render a CV PDF's first page to a PNG for at-a-glance review (e.g. inline in Telegram).
+"""Render a CV PDF's first page to a PNG for at-a-glance review.
 
 Best-effort and dependency-light: the app already requires a TeX toolchain to compile the
 CV, and both MiKTeX and TeX Live ship a PDF→image tool right next to ``pdflatex``

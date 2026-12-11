@@ -7,8 +7,8 @@ on the Auto-apply page:
                             Sends by itself ONLY on the verified allowlist (submit/allowlist.py);
                             everywhere else it fills the form and leaves it at Ready to send.
                             Never asks during the day. One notice per send, one daily summary.
-    assisted  "I'm here".   Visible in the Browser tab; the person presses Send. No Telegram asks.
-    hybrid    "I'm around". Like assisted, and the end-of-form questions also go to Telegram.
+    assisted  "I'm here".   Visible in the Browser tab; the person presses Send.
+    hybrid    "I'm around". Like assisted (its questions went to Telegram until 2026-12-11).
 
 Pure logic, no Flask or files: ui/app.py stores the choice and reads these back, so the rule
 "who may press Submit" lives in one tested place. Nothing here can add a site to the AUTO lane:
@@ -58,11 +58,6 @@ def may_send_alone(mode: str, lane: str, match, threshold=0, *, drafted: bool = 
         return match is not None and float(match) >= t
     except (TypeError, ValueError):
         return False
-
-
-def telegram_asks(mode: str) -> bool:
-    """Do the apply agent's questions also go to Telegram? Only in Hybrid."""
-    return mode == HYBRID
 
 
 def hidden(mode: str) -> bool:

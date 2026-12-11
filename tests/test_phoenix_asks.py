@@ -33,7 +33,7 @@ from applicant.mapper import rule_known
 from autoapply import consents as C
 from autoapply import grounded
 from autoapply.answers import AnswerLibrary, normalize
-from autoapply.asks import known_answer, prompt_text, trim_label
+from autoapply.asks import known_answer, trim_label
 from autoapply.fields import FormField
 from autoapply.planner import KnownContext, asks_worked_here, plan_known, worked_here_question
 
@@ -260,9 +260,6 @@ def test_the_context_label_is_never_cut_inside_a_bracket():
     long = "word " * 40
     t = trim_label(long, 50)
     assert t.endswith("…") and len(t) <= 51 and not t[:-1].endswith(" ")
-    text = prompt_text([{"question": "Do you have any restrictive covenants?", "options": YN,
-                         "context": SPONSOR[:82]}])
-    assert "status (" not in text and "employment visa status…”" in text
 
 
 def test_the_shells_context_line_is_trimmed_the_same_way():

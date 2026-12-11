@@ -124,16 +124,6 @@ def test_run_proceeds_once_the_details_exist(tmp_path, monkeypatch):
     assert d.get("action") != "complete_profile" and "missing" not in d
 
 
-def test_telegram_tailor_button_says_what_is_missing(tmp_path, monkeypatch):
-    _isolate(tmp_path, monkeypatch)
-    app._memory().save("default", GAPPY, {}, [])
-    out = app._JobAlertActions()._tailor({"sid": "gh:1", "title": "Analyst", "company": "Acme"})
-    assert out["ok"] is False
-    assert out["reason"] == ("your profile is missing 2 details (the employment dates for your role "
-                             "at Acme, the location (city, state) for your role at Acme). "
-                             "Add them in SponsorJobs")
-
-
 @pytest.mark.parametrize("needle", [
     'complete_profile: [() => T("aa.addDetails", "Add the details")',   # the action button
     'T("aa.missing", "I need {n} details first.")',           # the one-line head

@@ -225,6 +225,8 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   screen; the local voice-only fallback round, the text practice and typed mock modes, and the
   heartbeat-metered broker minutes were removed. Every new string carries a locale key in all
   five locales (`T(key, fallback)` in app.js, `data-i18n` in index.html).
+- 2026-12-11: Telegram was removed from the app (the Notifications tab, the Telegram rows on
+  Auto-apply and Connections, the QR code). The Telegram entries below are history.
 - 2026-10-02: Telegram moved out of Connections into its own Settings tab, "Notifications": one
   "Connect Telegram" action (official bot: t.me link button plus a client-side QR from
   `ui/static/qr.js`, no CDN; own-bot setup only as the fallback, in three numbered steps), then

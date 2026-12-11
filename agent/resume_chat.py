@@ -490,8 +490,6 @@ def state_lines(state: dict) -> list[str]:
                        f"{gh['username_on_resume']} (public repos are readable).")
         else:
             out.append("- GitHub: not connected and no username known.")
-    if "telegram_connected" in st:
-        out.append("- Telegram: " + ("connected." if st["telegram_connected"] else "not connected."))
     return out
 
 
@@ -605,10 +603,10 @@ _PAGE_CLAIM = re.compile(r"\b(?:i['’]?ve|i have|i|we['’]?ve|we have|we)\s+(?
 
 def honest(text: str, did: list | None) -> str:
     """The reply without any sentence that claims a save or an addition, when nothing changed
-    this turn (the precedent is notify/assistant.py). Never empty."""
+    this turn. Never empty."""
     if did:
         return text
-    from notify.assistant import _CLAIM, _NEG
+    from agent.claims import _CLAIM, _NEG
     lines, dropped = [], False
     for line in str(text or "").strip().split("\n"):       # a list keeps its lines
         kept = []

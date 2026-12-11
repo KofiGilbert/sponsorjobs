@@ -5,9 +5,9 @@
 //     and outlined in order; a value appearing on the page (the person used the site's own
 //     control) removes the outline, is handed to the engine and moves on; Next passes a field
 //     without an answer (it stays flagged "Needs you"); typed text is taken only once the person
-//     left the box. The run then reaches Ready to send and never asks again. Nothing on Telegram.
-//  2. HYBRID: the same questions also go to Telegram; an answer from there is filled into the
-//     form by the shell and counts the same.
+//     left the box. The run then reaches Ready to send and never asks again.
+//  2. HYBRID: an answer given on the bar instead is filled into the form by the shell and
+//     counts the same.
 //  3. AUTO (a quiet batch): nothing is outlined, nothing is asked: the job parks.
 //  4. Stop during the guided ask closes it and removes the outline.
 "use strict";
@@ -145,7 +145,7 @@ function setup(o) {
     applyDecision: async () => ({ fill: true, click_submit: false }),
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
-      : p === "/api/autoapply/mode" ? { ok: true, mode, telegram_asks: mode === "hybrid" } : { hosts: ["job-boards.greenhouse.io"] }),
+      : p === "/api/autoapply/mode" ? { ok: true, mode } : { hosts: ["job-boards.greenhouse.io"] }),
     postApp: async (p, b) => {
       posts.push([p, JSON.parse(JSON.stringify(b || {}))]);
       if (p === "/api/autoapply/agent/step") {
@@ -185,7 +185,7 @@ const hl = (s) => s.P.log.filter((l) => /^(hl|unhl) /.test(l));
     assert(JSON.stringify(hl(s)) === JSON.stringify(["hl 21", "unhl 21", "hl 22", "unhl 22", "hl 23", "unhl 23"]), "each open field outlined in order, then cleared\n" + hl(s).join("\n"));
     assert(JSON.stringify(guides(s)) === JSON.stringify(["3 fields need you. 1 of 3", "3 fields need you. 2 of 3", "3 fields need you. 3 of 3"]), "ONE slim line per field " + JSON.stringify(guides(s)));
     assert(!s.progress.some((x) => x.state === "ask"), "no question list, no answer box on the bar");
-    assert(s.E.asks.length === 1 && s.E.asks[0].batch === true && s.E.asks[0].telegram === false, "one ask, nothing on Telegram " + JSON.stringify(s.E.asks.map((a) => [a.batch, a.telegram])));
+    assert(s.E.asks.length === 1 && s.E.asks[0].batch === true, "one ask " + JSON.stringify(s.E.asks.map((a) => a.batch)));
     const A = s.E.answers;
     assert(A.length === 3, "three hand-overs " + JSON.stringify(A));
     assert(A[0].index === 0 && A[0].action === "leave" && A[0].standing === false && A[0].question === SMS, "Next passes the field, deciding nothing for other forms " + JSON.stringify(A[0]));
@@ -246,16 +246,16 @@ const hl = (s) => s.P.log.filter((l) => /^(hl|unhl) /.test(l));
     assert(guides(s).includes("All done. Press Submit when you're happy"), "the line says so " + JSON.stringify(guides(s)));
   }
 
-  // ---- 2. HYBRID: Telegram's answer is filled into the form ---------------------------------------
+  // ---- 2. HYBRID: an answer on the bar is filled into the form -------------------------------------
   {
     const s = setup({ mode: "hybrid", fields: [22, 23] });
     s.P.onLight = async (i) => {
-      // the person answers both on Telegram while the first field is outlined
+      // the person answers both on the bar while the first field is outlined
       if (i === 22) setTimeout(() => { s.E.items[0].answer = "No"; s.E.items[1].answer = "From my phone"; }, 15);
     };
     const r = await s.agent.run(3, { url: s.P.url });
     assert(r && r.ready === true, "ready " + JSON.stringify(r) + "\n" + s.P.log.join("\n"));
-    assert(s.E.asks.length === 1 && s.E.asks[0].telegram === true, "the questions also went to Telegram");
+    assert(s.E.asks.length === 1, "one ask");
     assert(s.E.asks[0].questions[0].all_options.join("|") === "Yes|No", "with the page's real choices " + JSON.stringify(s.E.asks[0].questions[0]));
     assert(s.P.acts.some((a) => a.op === "select" && a.index === 22 && a.option === "No"), "the choice was picked on the page by the shell " + JSON.stringify(s.P.acts));
     assert(s.P.acts.some((a) => a.op === "type" && a.index === 23 && a.text === "From my phone"), "the text was typed by the shell " + JSON.stringify(s.P.acts));
@@ -265,7 +265,7 @@ const hl = (s) => s.P.log.filter((l) => /^(hl|unhl) /.test(l));
     assert(s.P.lit === 0, "no outline left behind");
   }
   {
-    // whichever comes first wins: the page beats a later Telegram answer
+    // whichever comes first wins: the page beats a later answer on the bar
     const s = setup({ mode: "hybrid", fields: [22] });
     s.P.onLight = async () => { setTimeout(() => { s.P.vals[22] = "Yes"; }, 10); };
     const r = await s.agent.run(4, { url: s.P.url });

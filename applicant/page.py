@@ -9,10 +9,10 @@ Three rules hold here:
 
 * **Self-identification values never leave this module in the page.** ``eeo_rows`` says only
   "saved" or "declined" per question; the value itself is read by ``reveal`` when the person taps
-  Show, for their own screen only. Nothing here reaches a model, the broker, Telegram or a log.
+  Show, for their own screen only. Nothing here reaches a model, the broker or a log.
 * **One row per thing the person knows about themselves**, not one per store: a salary the
   answer library, the prefs file and a chat all hold is ONE row, and Forget clears every copy.
-* **Words, not codes.** "You, on Telegram, Oct 28"; "From your resume, Oct 5".
+* **Words, not codes.** "You, on the apply bar, Oct 28"; "From your resume, Oct 5".
 """
 from __future__ import annotations
 
@@ -47,23 +47,22 @@ def iso_when(iso: str) -> str:
 
 # Where a fact came from, in the person's words. The source ref says more than the source for
 # the answer library's rows (their source is only ever "you" or "drafted").
-_VIA = (("ask_telegram", "You, on Telegram"), ("late_telegram", "You, on Telegram"),
-        ("ask_bar", "You, on the apply bar"), ("card", "You, on the form answers card"),
+_VIA = (("ask_bar", "You, on the apply bar"), ("card", "You, on the form answers card"),
         ("answers_page", "You, in your form answers"), ("memory_page", "You, on this page"),
         ("package", "You, on an application"), ("extension", "You, in the browser extension"),
         ("details", "You, in setup"), ("profile", "You, on this page"), ("onboarding", "You, in setup"),
         ("builder", "You, in the resume builder"), ("diary:", "You, in the resume builder"))
-_SOURCE = {"resume": "From your resume", "chat": "From your chat", "telegram_chat": "From your Telegram chat",
+_SOURCE = {"resume": "From your resume", "chat": "From your chat",
            "drafted": "Drafted from your profile", "derived": "Worked out from your answers",
            "migration": "Saved by an earlier version", "card": "You, on the form answers card",
-           "onboarding": "You, in setup", "ask_bar": "You, on the apply bar", "ask_telegram": "You, on Telegram",
-           "late_telegram": "You, on Telegram", "extension": "You, in the browser extension",
+           "onboarding": "You, in setup", "ask_bar": "You, on the apply bar",
+           "extension": "You, in the browser extension",
            "github": "From your GitHub"}
 
 
 def source_words(source: str, ref: str = "", store: str = "") -> str:
     src, ref = str(source or ""), str(ref or "")
-    if src in ("resume", "chat", "telegram_chat", "drafted", "derived", "migration"):
+    if src in ("resume", "chat", "drafted", "derived", "migration"):
         return _SOURCE[src]
     if ref.startswith("learned:"):       # (2026-12-02) answered on a form, learned (applicant/learned.py)
         site = ref[len("learned:"):].partition("|")[0]
@@ -404,7 +403,7 @@ def noted(st: Store | None) -> list[dict]:
     if st is None:
         return []
     out = []
-    for r in st.q("SELECT * FROM fact WHERE person=? AND store='' AND status=? AND source IN ('chat','telegram_chat')"
+    for r in st.q("SELECT * FROM fact WHERE person=? AND store='' AND status=? AND source = 'chat'"
                   " AND check_reason IN ('from_chat','unconfirmed_legal') ORDER BY id DESC", (PERSON, NEEDS_CHECK)):
         if K.sensitivity(r["key"]) == K.EEO:
             continue
@@ -459,7 +458,7 @@ def needs(st: Store | None, *, conflict: dict | None, wa: dict, lib, prefs: dict
                         "text": f"A self-identification answer ({_key_label(r['key']).lower()}) was drafted for you by an"
                                 " older version. Answer it yourself under Self-identification, or forget it.",
                         "acts": [{"act": "forget", "label": "Forget it", "value": f"lib:{K.library_key(r['key'])}"}]})
-        elif reason == "unconfirmed_legal" and src not in ("chat", "telegram_chat"):
+        elif reason == "unconfirmed_legal" and src != "chat":
             out.append({"id": f"fact:{r['id']}", "kind": "unconfirmed", "fact": r["id"],
                         "text": f"Your resume says {_key_label(r['key']).lower().rstrip('?')}: {str(r['value'])[:80]}. Is that right?",
                         "acts": [{"act": "confirm", "label": "Yes, keep it", "value": str(r["id"])},

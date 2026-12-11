@@ -8,7 +8,7 @@ applying".
 * a renamed role keeps its choices, a removed role pauses them (and they come back with it);
 * the builder: the switch, Swap for ..., the ONE line that asks once ("Hide Viva for other bank
   and finance jobs too?"), "Just this time", the overlapping-roles question, the application row;
-* chat and Telegram: a choice is proposed with Save and kept only after the tap;
+* chat: a choice is proposed with Save and kept only after the tap;
 * the list on Your answers: see, edit, pause and delete every choice;
 * every rule combination still compiles to one clean page.
 Offline: FakeLLM only."""
@@ -287,7 +287,7 @@ def test_a_chat_choice_is_proposed_and_saved_only_on_the_tap(st):
 
 def test_not_quite_saves_nothing_and_unknown_names_or_scopes_propose_nothing(st):
     its = R.items(_profile())
-    props = R.propose_from_chat(st, [{"action": "hide", "items": ["Viva"], "scope": "startups"}], its, "telegram")
+    props = R.propose_from_chat(st, [{"action": "hide", "items": ["Viva"], "scope": "startups"}], its, "app")
     assert R.answer_proposal(st, props[0]["token"], False)["saved"] is False and R.list_rules(st) == []
     assert R.propose_from_chat(st, [{"action": "hide", "items": ["Google"], "scope": ""}], its, "app") == []
     assert R.propose_from_chat(st, [{"action": "hide", "items": ["Viva"], "scope": "the moon"}], its, "app") == []
@@ -469,31 +469,6 @@ def test_a_choice_said_in_the_builder_chat_waits_for_save(app):
     st = c.post("/api/session/proposal", json={"token": props[0]["token"], "save": True}).get_json()
     assert st["messages"] == ["Saved. Bank and finance jobs: show Stanbic Bank, not Viva."]
     assert not _items(st)[VIVA]["shown"] and "rule_proposals" not in st
-
-
-def test_telegram_proposes_with_buttons_and_saves_on_the_tap(app):
-    A, c = app
-    sent = []
-
-    class Ch:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-            return {"ok": True}
-
-        def ack(self, ev, text=""):
-            pass
-    hub = A._notify_hub()
-    out = hub.handle_event(Ch(), {"type": "text", "text": "On startup jobs, lead with BlackOrigin"})
-    assert out == "For startup jobs: lead with BlackOrigin."
-    text, buttons = sent[-1]
-    assert [b["label"] for row in buttons for b in row] == ["Save", "Not quite"]
-    assert R.list_rules(A._brain()) == []
-    reply = hub.handle_event(Ch(), {"type": "button", "data": buttons[0][0]["id"]})
-    assert reply.startswith("Saved. Startup jobs: lead with BlackOrigin.")
-    assert [r["action"] for r in R.list_rules(A._brain())] == ["lead"]
-    assert hub.handle_event(Ch(), {"type": "button", "data": buttons[0][0]["id"]}) == "That one was answered already."
-    # a message that names no role of theirs goes to the assistant, not the proposer
-    assert A._rule_proposer("What should I apply to this week?") is None
 
 
 def test_the_list_edits_pauses_and_deletes(app):

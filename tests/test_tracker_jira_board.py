@@ -216,12 +216,10 @@ def test_five_columns_fit_and_the_last_card_clears_the_fixed_footer():
 
 def test_the_new_column_name_is_used_where_the_old_one_was():
     import agent.home as home
-    import notify.alerts as alerts
     assert "Ready to apply" not in JS
     for text in (home.result_text(3, 0, assisted=True), home.status_text({"ready": 2}, [], assisted=True)):
         assert "Ready to apply" not in text and "apply" in text
     assert "To apply on the Tracker" in home.result_text(3, 0, assisted=True)
-    assert "the Tracker" in alerts.digest_text({"tailored": 2, "waiting": 2}, assisted=True)
     en = json.loads((ROOT / "ui/static/locales/en.json").read_text(encoding="utf-8"))
     assert not [k for k, v in en.items() if "Ready to apply" in v]
     assert en["tracker.col.todo"] == "To apply" and en["tracker.stage.approved"] == "Resume ready"

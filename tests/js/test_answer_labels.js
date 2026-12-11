@@ -3,7 +3,7 @@
 // 1. a question keeps its own words: "(please select one)" is part of Greenhouse's question, and
 //    stripping "select one" as a placeholder left "(please )?";
 // 2. a ticked box in a group lists the box's name ("Indeed"), never "Checked".
-// The same corrected label and value reach the Telegram text.
+// The same corrected label and value reach the Review answers list.
 "use strict";
 const fs = require("fs");
 const path = require("path");
@@ -96,17 +96,14 @@ for (const [inp, want] of CASES) {
   const alone = A.brainAnswer("Terms\n[3]<button>Back</button>\n[4]<checkbox label=\"I agree\" checked=false>", { op: "click", index: 4 }, {});
   assert(alone && alone.label === "I agree" && alone.value === "Checked", "a lone box " + JSON.stringify(alone));
 
-  // the list and the Telegram text carry the corrected words
+  // the list carries the corrected words
   const ans = A.createAnswers();
   A.addAnswer(ans, { page: 1, label: "How would you describe your gender identity (please select one)?", value: "Prefer not", from: "eeo" });
   A.addAnswer(ans, Object.assign({ page: 1 }, a));
   const L = A.readyAnswers(ans, { recordId: 1 });
   assert(L.rows[0].label === "How would you describe your gender identity (please select one)?", "label kept " + JSON.stringify(L.rows));
-  const tg = A.answersTelegram(L, "Analyst at Acme");
-  assert(tg.includes("How would you describe your gender identity (please select one)?: (self-identification, shown only in the app)"), tg);
-  assert(tg.includes("How did you hear about this opportunity? (select all that apply): LinkedIn (AI pick, check it)"), tg);
-  assert(!tg.includes(": Checked"), "no Checked for a group " + tg);
-  const n = A.readyNotice(L, "1");
-  assert(n.lines.some((x) => x.includes(": LinkedIn (AI pick")), "notice line " + JSON.stringify(n.lines));
+  const heard = L.rows.find((r) => r.label === "How did you hear about this opportunity? (select all that apply)");
+  assert(heard && heard.value === "LinkedIn" && heard.from === "ai", "the corrected group " + JSON.stringify(L.rows));
+  assert(!L.rows.some((r) => r.value === "Checked"), "no Checked for a group " + JSON.stringify(L.rows));
 }
 console.log("ok");

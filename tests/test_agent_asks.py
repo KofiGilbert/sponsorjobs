@@ -20,6 +20,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.ask_reply import reply as _say
+
 from autoapply import asks as AK
 from autoapply.answers import AnswerLibrary, normalize
 from autoapply.fields import FormField
@@ -36,7 +38,7 @@ LAM_CITIZENSHIP = ("For the sole purpose of determining export licensing require
                    "more than one, list each)")
 GENDER_OPTS = ["Male", "Female", "I don't wish to answer"]
 ETH_OPTS = ["Asian", "Black or African American", "White", "Hispanic or Latino", "I don't wish to answer"]
-# Workday's US self-identification choices (long, over Telegram's 30-character button labels).
+# Workday's US self-identification choices (long ones).
 WD_ETHNICITY = ["American Indian or Alaska Native (Not Hispanic or Latino) (United States of America)",
                 "Asian (Not Hispanic or Latino) (United States of America)",
                 "Black or African American (Not Hispanic or Latino) (United States of America)",
@@ -161,11 +163,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     with mod._ASKS_LOCK:
         mod._ASKS.clear()
     return mod, sent
@@ -186,6 +183,11 @@ def _ask_in_thread(mod, body):
     return th, out
 
 
+def _view(mod, aid):
+    with mod._ASKS_LOCK:
+        return mod._ask_view(mod._ASKS[aid])
+
+
 def _lib_answer(mod, q):
     lib = mod._answer_lib()
     try:
@@ -195,10 +197,10 @@ def _lib_answer(mod, q):
         lib.close()
 
 
-def test_a_telegram_reply_is_read_and_only_the_answer_saved(A):
+def test_a_a_typed_reply_is_read_and_only_the_answer_saved(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "g1", "question": "Gender", "options": [], "timeout_s": 15})
-    assert mod._agent_ask_event("text", LAM_REPLY) == "Got it: Male."
+    assert _say(mod, LAM_REPLY) == "Got it: Male."
     th.join(20)
     assert out["r"]["ok"] and out["r"]["answer"] == "Male", out
     assert _lib_answer(mod, "What is your gender?") == "Male"
@@ -207,11 +209,11 @@ def test_a_telegram_reply_is_read_and_only_the_answer_saved(A):
 def test_a_a_question_back_gets_the_options_and_the_run_keeps_waiting(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "e1", "question": "Ethnicity", "options": ETH_OPTS, "timeout_s": 15})
-    reply = mod._agent_ask_event("text", "What are the options under ethnicity ?")
+    reply = _say(mod, "What are the options under ethnicity ?")
     assert "Asian" in reply and "Got it" not in reply
     assert th.is_alive()                           # still waiting for the real answer
     assert _lib_answer(mod, "Ethnicity") is None
-    assert mod._agent_ask_event("text", "Asian") == "Got it: Asian."
+    assert _say(mod, "Asian") == "Got it: Asian."
     th.join(20)
     assert out["r"]["answer"] == "Asian" and _lib_answer(mod, "What is your ethnicity?") == "Asian"
 
@@ -242,136 +244,24 @@ def test_a_a_model_failure_is_not_counted_as_unclear(A, monkeypatch):
             raise RuntimeError("overloaded")
     monkeypatch.setattr(mod, "_make_llm", lambda: Broken())
     th, out = _ask_in_thread(mod, {"id": "m1", "question": "Gender", "options": GENDER_OPTS, "timeout_s": 15})
-    assert "could not read that just now" in mod._agent_ask_event("text", "the usual")
-    assert "could not read that just now" in mod._agent_ask_event("text", "the usual please")
+    assert "could not read that just now" in _say(mod, "the usual")
+    assert "could not read that just now" in _say(mod, "the usual please")
     with mod._ASKS_LOCK:
         assert mod._ASKS["m1"]["unclear"] == 0
-    assert mod._agent_ask_event("text", "female") == "Got it: Female."
+    assert _say(mod, "female") == "Got it: Female."
     th.join(20)
     assert out["r"]["answer"] == "Female"
 
 
-def test_a_a_timed_out_question_no_longer_captures_telegram_text(A):
+def test_a_a_timed_out_question_no_longer_captures_text(A):
     mod, sent = A
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={"question": "Favourite colour?", "timeout_s": 5},
                                    headers=H).get_json()
     assert r["reason"] == "timeout"
-    assert mod._agent_ask_event("text", "hello there") is None
-
-
-def test_a_a_command_is_never_an_answer_and_stop_ends_the_wait(A):
-    """engine-5: /stop goes on to the command router (None) and ends the wait; the run stops."""
-    mod, sent = A
-    th, out = _ask_in_thread(mod, {"id": "s1", "question": "Gender", "options": GENDER_OPTS, "timeout_s": 15,
-                                   "record_id": 7})
-    assert mod._agent_ask_event("text", "/skip 99") is None            # another application: still open
-    assert mod._agent_ask_event("text", "/list") is None
-    with mod._ASKS_LOCK:
-        assert mod._ASKS["s1"]["open"] is True
-    t0 = time.time()
-    assert mod._agent_ask_event("text", "/stop") is None
-    th.join(20)
-    assert out["r"] == {"ok": False, "id": "s1", "reason": "stopped"} and time.time() - t0 < 5
-    assert _lib_answer(mod, "Gender") is None
-    # Nothing open any more: the stopped run does not take it, but it is saved for next time as a
-    # late answer (tests/test_telegram_chat.py), and the reply says the application stopped.
-    late = mod._agent_ask_event("text", "Male")
-    assert late.startswith("Saved for next time: Gender.") and "already stopped" in late
-
-
-def test_a_text_is_taken_only_by_a_question_telegram_received(A, monkeypatch):
-    mod, sent = A
-
-    class Down:
-        def send(self, text, buttons=None):
-            raise RuntimeError("telegram down")
-    monkeypatch.setattr(mod, "_active_channel", lambda: Down())
-    out = {}
-    th = threading.Thread(target=lambda: out.update(r=mod.app.test_client().post(
-        "/api/autoapply/agent/ask", json={"id": "u1", "question": "Years of experience?", "timeout_s": 15},
-        headers=H).get_json()))
-    th.start()
-    for _ in range(50):
-        with mod._ASKS_LOCK:
-            if "u1" in mod._ASKS:
-                break
-        time.sleep(0.1)
-    time.sleep(0.5)                                # the failed Telegram send is over by now
-    with mod._ASKS_LOCK:
-        assert mod._ASKS["u1"]["sent"] is False
-    assert mod._agent_ask_event("text", "can you tailor my resume for Stripe") is None
-    d = mod.app.test_client().post("/api/autoapply/agent/answer", json={"id": "u1", "answer": "5"}, headers=H).get_json()
-    assert d["done"] is True                       # the bar still answers it
-    th.join(20)
-    assert out["r"]["answer"] == "5"
+    assert _say(mod, "hello there") is None
 
 
 # --------------------------------------------------------------------------- B: options as buttons
-def test_b_a_single_question_with_options_goes_out_with_buttons(A):
-    mod, sent = A
-    th, out = _ask_in_thread(mod, {"id": "o1", "question": "Gender", "options": GENDER_OPTS, "timeout_s": 15})
-    text, buttons = sent[-1]
-    assert "Gender" in text and "Tap a choice" in text
-    labels = [row[0][0] for row in buttons]
-    assert labels[0] == "I don't wish to answer" and set(labels) == set(GENDER_OPTS)   # C: decline first
-    tap = next(row[0][1] for row in buttons if row[0][0] == "Male")
-    assert mod._agent_ask_event("button", tap) == "Got it: Male."
-    th.join(20)
-    assert out["r"]["answer"] == "Male"
-
-
-def _broker_check(text, buttons):
-    from backend.telegram_relay import validate_buttons, validate_send
-    from notify.channel import _as_rows
-    rows = _as_rows(buttons)
-    validate_send({"text": text, "buttons": rows})       # raises on anything the broker refuses
-    return validate_buttons(rows)
-
-
-@pytest.mark.parametrize("question,options", [
-    ("Ethnicity", WD_ETHNICITY),                         # 8 choices, labels up to 93 characters
-    ("Veteran Status", GH_VETERAN),                      # 3 choices, one of 69 characters
-    ("Disability Status", CC305),
-    ("Gender", ["Male", "Female", "Non-binary", "I don't wish to answer"]),
-])
-def test_b_buttons_fit_the_broker_contract(A, question, options):
-    """shell-1 / engine-1: the broker takes at most 3 rows of 1 to 3 buttons with labels of 30
-    characters. The buttons fit, the full choices are in the text, and a cut label's button
-    still picks the full choice."""
-    mod, sent = A
-    th, out = _ask_in_thread(mod, {"id": "bt", "question": question, "options": options, "timeout_s": 15})
-    text, buttons = sent[-1]
-    rows = _broker_check(text, buttons)
-    assert sum(len(r) for r in rows) == len(options)
-    if any(len(o) > 30 for o in options) or len(options) > 3:
-        for o in options:
-            assert o in text                       # the full choices, numbered in the message
-    longest = max(options, key=len)
-    pick = next(b for row in rows for b in row if b["label"].endswith("…") or longest.startswith(b["label"].split(". ", 1)[-1]))
-    with mod._ASKS_LOCK:
-        want = mod._ASKS["bt"]["options"][int(pick["id"].rsplit(":", 1)[1])]
-    assert mod._agent_ask_event("button", pick["id"]) == f"Got it: {want}."
-    th.join(20)
-    assert out["r"]["answer"] == want and want in options
-
-
-def test_b_a_refused_button_message_is_sent_again_without_buttons(A, monkeypatch):
-    mod, sent = A
-    from notify.channel import ChannelError
-
-    class Strict:
-        def send(self, text, buttons=None):
-            if buttons:
-                raise ChannelError("http_400", "buttons must be at most 3 rows")
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Strict())
-    th, out = _ask_in_thread(mod, {"id": "nb", "question": "Ethnicity", "options": WD_ETHNICITY, "timeout_s": 15})
-    text, buttons = sent[-1]
-    assert buttons is None and "1. I do not wish to answer" in text and "number of your choice" in text
-    assert mod._agent_ask_event("text", "2") == f"Got it: {WD_ETHNICITY[0]}."   # 2 = the second listed
-    th.join(20)
-    assert out["r"]["answer"] == WD_ETHNICITY[0]
-
 
 def test_b_options_are_cleaned_capped_and_decline_first():
     many = ["Select...", "A", "B", "C", "D", "E", "F", "G", "H", "I", "Decline to self-identify"]
@@ -415,19 +305,6 @@ console.log('ok');
     assert out.returncode == 0 and out.stdout.strip() == "ok", out.stderr
 
 
-def test_b_messages_stay_under_telegrams_limit():
-    """engine-8: six long questions with eight long choices each still fit one message."""
-    from backend.telegram_relay import validate_send
-    opt = ["Choice number %d with a long explanation of what it means for this application form" % i
-           for i in range(8)]
-    items = [{"n": i, "question": ("Question %d " % i) + "x" * 280, "options": opt, "all_options": opt}
-             for i in range(1, 7)]
-    for text in (AK.prompt_text(items), AK.options_reply(items), AK.unclear_reply(items),
-                 AK.prompt_text(items[:1], list_choices=True, buttons=False)):
-        assert len(text) <= 4096
-        validate_send({"text": text})
-
-
 # --------------------------------------------------------------------------- C: EEO questions
 def test_c_eeo_decline_pref_picks_the_decline_choice_without_asking(A, monkeypatch):
     mod, sent = A
@@ -436,12 +313,11 @@ def test_c_eeo_decline_pref_picks_the_decline_choice_without_asking(A, monkeypat
         "question": "Veteran Status", "options": ["I am a protected veteran", "I am not a protected veteran",
                                                   "I don't wish to answer"], "timeout_s": 5}, headers=H).get_json()
     assert r["ok"] and r["known"] and r["answer"] == "I don't wish to answer"
-    assert sent == []                              # nothing went to Telegram
     assert _lib_answer(mod, "Veteran Status") is None   # a standing preference, not a saved answer
     # engine-6: the CC-305 "I do not want to answer" is the decline too
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={
         "question": "Disability Status", "options": CC305, "timeout_s": 5}, headers=H).get_json()
-    assert r["ok"] and r["answer"] == "I do not want to answer" and sent == []
+    assert r["ok"] and r["answer"] == "I do not want to answer"
 
 
 def test_c_known_answer_order_library_then_decline_never_a_guess():
@@ -515,10 +391,8 @@ def test_d_several_questions_go_out_as_one_numbered_message(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "d1", "timeout_s": 15, "questions": [
         {"question": "Gender", "options": GENDER_OPTS}, {"question": "Ethnicity", "options": ETH_OPTS}]})
-    assert len(sent) == 1
-    text, buttons = sent[0]
-    assert buttons is None and "1. Gender" in text and "2. Ethnicity" in text
-    assert mod._agent_ask_event("text", "1. Male\n2. Asian") == "Got it: 1. Male; 2. Asian."
+    assert [q["question"] for q in _view(mod, "d1")["questions"]] == ["Gender", "Ethnicity"]
+    assert _say(mod, "1. Male\n2. Asian") == "Got it: 1. Male; 2. Asian."
     th.join(20)
     assert out["r"]["answers"] == {"Gender": "Male", "Ethnicity": "Asian"}
     assert _lib_answer(mod, "Gender") == "Male" and _lib_answer(mod, "Ethnicity") == "Asian"
@@ -528,9 +402,9 @@ def test_d_a_partial_reply_keeps_waiting_for_the_rest(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "d2", "timeout_s": 15, "questions": [
         {"question": "Gender", "options": GENDER_OPTS}, {"question": "Ethnicity", "options": ETH_OPTS}]})
-    reply = mod._agent_ask_event("text", "Male")
+    reply = _say(mod, "Male")
     assert reply == "Got it: 1. Male. Still open: 2. Ethnicity." and th.is_alive()
-    assert mod._agent_ask_event("text", "White") == "Got it: 1. Male; 2. White."
+    assert _say(mod, "White") == "Got it: 1. Male; 2. White."
     th.join(20)
     assert out["r"]["ok"]
 
@@ -542,9 +416,9 @@ def test_d_numbered_answers_keep_their_numbers_after_a_partial_reply(A):
           "Are you willing to travel up to 50%?"]
     th, out = _ask_in_thread(mod, {"id": "d3", "timeout_s": 15, "force": True,
                                    "questions": [{"question": q, "options": ["Yes", "No"]} for q in qs]})
-    reply = mod._agent_ask_event("text", "1. Yes")
+    reply = _say(mod, "1. Yes")
     assert reply == f"Got it: 1. Yes. Still open: 2. {qs[1]}; 3. {qs[2]}."
-    assert mod._agent_ask_event("text", "2. Yes\n3. No") == "Got it: 1. Yes; 2. Yes; 3. No."
+    assert _say(mod, "2. Yes\n3. No") == "Got it: 1. Yes; 2. Yes; 3. No."
     th.join(20)
     assert out["r"]["answers"] == {qs[0]: "Yes", qs[1]: "Yes", qs[2]: "No"}
     assert _lib_answer(mod, qs[2]) == "No"
@@ -555,9 +429,9 @@ def test_d_an_answer_with_a_question_back_also_gets_the_choices(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "d4", "timeout_s": 15, "questions": [
         {"question": "Gender", "options": GENDER_OPTS}, {"question": "Ethnicity", "options": ETH_OPTS}]})
-    reply = mod._agent_ask_event("text", "Male. What are the options under ethnicity?")
+    reply = _say(mod, "Male. What are the options under ethnicity?")
     assert reply.startswith("Got it: 1. Male. Still open: 2. Ethnicity.") and "Black or African American" in reply
-    assert mod._agent_ask_event("text", "2. Asian") == "Got it: 1. Male; 2. Asian."
+    assert _say(mod, "2. Asian") == "Got it: 1. Male; 2. Asian."
     th.join(20)
 
 
@@ -566,9 +440,8 @@ def test_d_one_question_cut_short_is_asked_once(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "d5", "timeout_s": 15, "force": True, "questions": [
         {"question": LAM_CITIZENSHIP[:74]}, {"question": LAM_CITIZENSHIP}, {"question": "Gender", "options": GENDER_OPTS}]})
-    text = sent[-1][0]
-    assert text.count("export licensing") == 1 and "2. Gender" in text and LAM_CITIZENSHIP in text
-    assert mod._agent_ask_event("text", "1. Ghana\n2. Male") == "Got it: 1. Ghana; 2. Male."
+    assert [q["question"] for q in _view(mod, "d5")["questions"]] == [LAM_CITIZENSHIP, "Gender"]
+    assert _say(mod, "1. Ghana\n2. Male") == "Got it: 1. Ghana; 2. Male."
     th.join(20)
     assert out["r"]["answers"] == {LAM_CITIZENSHIP: "Ghana", "Gender": "Male"}
 
@@ -726,7 +599,7 @@ def test_e_known_answers_consult_workauth_and_the_library(A, monkeypatch):
     assert mod._known_answers_for([q], None, {}, {})[q] == "Yes"
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={
         "question": q, "options": ["Yes", "No"], "timeout_s": 5}, headers=H).get_json()
-    assert r["ok"] and r["known"] and r["answer"] == "Yes" and sent == []
+    assert r["ok"] and r["known"] and r["answer"] == "Yes"
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={
         "question": LAM_CITIZENSHIP, "timeout_s": 5}, headers=H).get_json()
     assert r["ok"] and r["answer"] == "Ghana"
@@ -755,8 +628,9 @@ def test_e_a_partly_read_list_still_finds_the_saved_answer(A):
     assert AK.known_answer("Country of citizenship", countries[:4], library=Lib({"@citizenship": "Ghana"})) is None
     th, out = _ask_in_thread(mod, {"id": "p1", "question": "Country of birth", "options": countries[:8],
                                    "all_options": countries[:8], "partial": True, "timeout_s": 15})
-    assert "more choices" in sent[-1][0]
-    assert mod._agent_ask_event("text", "Ghana") == "Got it: Ghana."
+    with mod._ASKS_LOCK:
+        assert mod._ask_items(mod._ASKS["p1"])[0]["partial"] is True   # the page has more choices
+    assert _say(mod, "Ghana") == "Got it: Ghana."
     th.join(20)
     assert out["r"]["answer"] == "Ghana"
 
@@ -775,9 +649,8 @@ def test_e_force_is_per_question(A, monkeypatch):
                                    "force_questions": ["How many years of experience do you have?"],
                                    "questions": [{"question": "How many years of experience do you have?"},
                                                  {"question": "Veteran Status", "options": GH_VETERAN}]})
-    text = sent[-1][0]
-    assert "years of experience" in text and "Veteran" not in text
-    assert mod._agent_ask_event("text", "6") == "Got it: 6."
+    assert [q["question"] for q in _view(mod, "f1")["questions"]] == ["How many years of experience do you have?"]
+    assert _say(mod, "6") == "Got it: 6."
     th.join(20)
     assert out["r"]["answers"] == {"How many years of experience do you have?": "6",
                                    "Veteran Status": "I don't wish to answer"}
@@ -794,7 +667,7 @@ def test_e_known_only_reports_what_is_still_open(A):
         {"question": "Gender", "options": GENDER_OPTS}, {"question": "Ethnicity", "options": ETH_OPTS}]}, headers=H).get_json()
     # (2026-11-16) a self-identification question nothing saved answers takes the page's decline,
     # never a question; a non-EEO question nothing answers is still open.
-    assert r["answers"] == {"Gender": "Male", "Ethnicity": "I don't wish to answer"} and r["open"] == [] and sent == []
+    assert r["answers"] == {"Gender": "Male", "Ethnicity": "I don't wish to answer"} and r["open"] == []
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={"known_only": True, "questions": [
         {"question": "Gender", "options": GENDER_OPTS}, {"question": "What is your notice period?", "options": []}]},
         headers=H).get_json()
@@ -872,7 +745,7 @@ def test_f_a_bare_answer_goes_to_the_first_open_question_only(A):
     mod, sent = A
     th, out = _phx_ask(mod, "f1")
     # "no" names Yes/No questions 1, 2 and 3 alike: it answers question 1 alone.
-    reply = mod._agent_ask_event("text", "no")
+    reply = _say(mod, "no")
     assert reply == f"Got it: 1. No. Still open: 2. {PHX_QS[1]}; 3. {PHX_QS[2]}; 4. {PHX_QS[3]}."
     assert _answers_of(mod, "f1") == ["No", None, None, None]
     # the bar's typed answer with no question named: the first one still open, question 2
@@ -880,12 +753,12 @@ def test_f_a_bare_answer_goes_to_the_first_open_question_only(A):
     d = c.post("/api/autoapply/agent/answer", json={"id": "f1", "answer": "yes"}, headers=H).get_json()
     assert d["ok"] and not d["done"] and d["reply"].startswith("Got it: 2. Yes. Still open: 3.")
     assert [x["answer"] for x in d["items"]] == ["No", "Yes", None, None]
-    assert mod._agent_ask_event("text", "no") == f"Got it: 3. No. Still open: 4. {PHX_QS[3]}."
-    reply = mod._agent_ask_event("text", "no")                 # the last one does not take "no"
+    assert _say(mod, "no") == f"Got it: 3. No. Still open: 4. {PHX_QS[3]}."
+    reply = _say(mod, "no")                 # the last one does not take "no"
     # (2026-11-17) what the form offers and the ways on, never a vague "could not tell"
     assert reply.startswith("This form only offers: Acknowledge. Choose one, leave it empty")
     assert _answers_of(mod, "f1") == ["No", "Yes", "No", None]
-    assert mod._agent_ask_event("text", "Acknowledge") == "Got it: 1. No; 2. Yes; 3. No; 4. Acknowledge."
+    assert _say(mod, "Acknowledge") == "Got it: 1. No; 2. Yes; 3. No; 4. Acknowledge."
     th.join(20)
     assert out["r"]["ok"] and out["r"]["answers"][PHX_QS[1]] == "Yes"
 
@@ -894,25 +767,25 @@ def test_f_a_bare_answer_the_first_question_does_not_take_is_never_moved_on(A):
     mod, sent = A
     th, out = _ask_in_thread(mod, {"id": "f4", "timeout_s": 15, "force": True, "questions": [
         {"question": PHX_QS[3], "options": ["Acknowledge"]}, {"question": PHX_QS[1], "options": ["Yes", "No"]}]})
-    reply = mod._agent_ask_event("text", "no")
+    reply = _say(mod, "no")
     assert reply == ("“no” does not answer question 1, “GDPR Acknowledgement”. Its choices: "
                      "Acknowledge. To answer another question, start with its number, like “2. no”.")
     assert _answers_of(mod, "f4") == [None, None]
-    assert mod._agent_ask_event("text", "2. Yes") == f"Got it: 2. Yes. Still open: 1. {PHX_QS[3]}."
-    assert mod._agent_ask_event("text", "Acknowledge") == "Got it: 1. Acknowledge; 2. Yes."
+    assert _say(mod, "2. Yes") == f"Got it: 2. Yes. Still open: 1. {PHX_QS[3]}."
+    assert _say(mod, "Acknowledge") == "Got it: 1. Acknowledge; 2. Yes."
     th.join(20)
 
 
 def test_f_numbered_answers_still_go_by_their_numbers(A):
     mod, sent = A
     th, out = _phx_ask(mod, "f2")
-    assert mod._agent_ask_event("text", "4. Acknowledge") == \
+    assert _say(mod, "4. Acknowledge") == \
         f"Got it: 4. Acknowledge. Still open: 1. {PHX_QS[0]}; 2. {PHX_QS[1]}; 3. {PHX_QS[2]}."
-    assert mod._agent_ask_event("text", "2. Yes\n3. No") == \
+    assert _say(mod, "2. Yes\n3. No") == \
         f"Got it: 2. Yes; 3. No. Still open: 1. {PHX_QS[0]}."
     assert _answers_of(mod, "f2") == [None, "Yes", "No", "Acknowledge"]
     # with one question left, a bare answer is simply its answer
-    assert mod._agent_ask_event("text", "yes") == "Got it: 1. Yes; 2. Yes; 3. No; 4. Acknowledge."
+    assert _say(mod, "yes") == "Got it: 1. Yes; 2. Yes; 3. No; 4. Acknowledge."
     th.join(20)
     assert out["r"]["ok"]
 

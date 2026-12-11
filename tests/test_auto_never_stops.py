@@ -258,7 +258,7 @@ def test_the_guessed_counts_are_kept_and_hold_the_application_for_the_persons_se
     # the daily summary counts them, in words
     c = mod._auto_counts()
     assert c["ready"] == 1 and c["check"] == 3
-    from notify.daily import summary_text
+    from autoapply.notices import summary_text
     t = summary_text(0, 1, 0, check=3, could_not=1)
     assert "3 answers need your check before you send." in t and "1 form I could not do." in t
     assert summary_text(0, 1, 0) == "Today: 0 sent for you, 1 ready for your Send, 0 need an answer."

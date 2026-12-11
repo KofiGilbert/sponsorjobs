@@ -1,8 +1,8 @@
 """The Home chat agent: the Home box understands plain requests and drives the existing
 features, stating a plan first (CLAUDE.md §4, agent/home.py, /api/agent/* in ui/app.py).
 
-Fully offline: the intent parse runs on the rules or a stub model, the tailoring, the broker
-usage and the channel are fakes. Nothing is submitted except through the fake submit path,
+Fully offline: the intent parse runs on the rules or a stub model, the tailoring and the broker
+usage are fakes. Nothing is submitted except through the fake submit path,
 and only for the verified auto lane with autonomous submission on."""
 
 from __future__ import annotations
@@ -42,18 +42,6 @@ JD = ("Data Analyst, Acme\n"
       "Requirements:\n- 2 years with SQL and Python.\n- Strong communication.\n")
 
 
-class FakeChannel:
-    name = "official"
-
-    def __init__(self):
-        self.sent = []
-
-    def send(self, text, buttons=None):
-        from notify.channel import _as_rows
-        self.sent.append({"text": text, "buttons": _as_rows(buttons) or None})
-        return {"ok": True, "message_id": len(self.sent)}
-
-
 class StubLLM:
     """A model that answers the intent prompt with whatever JSON the test scripted."""
 
@@ -76,12 +64,9 @@ def ag(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "_PREFS_FILE", tmp_path / "prefs.json")
     monkeypatch.setattr(app, "_RATE_FILE", tmp_path / "rate.json")
     monkeypatch.setattr(app, "_AUTONOMOUS_FILE", tmp_path / "auto")
-    monkeypatch.setattr(app, "_TG_OFFSET_FILE", tmp_path / "off")
-    monkeypatch.setattr(app, "_NOTIFY_STATE_FILE", tmp_path / "notify_state.json")
-    state = {"left": 20, "channel": None, "tailored": [], "runs": []}
+    state = {"left": 20, "tailored": [], "runs": []}
     monkeypatch.setattr(app, "_now_ts_today", lambda: (0.0, DAY1))
     monkeypatch.setattr(app, "_autopilot_packages_left", lambda: state["left"])
-    monkeypatch.setattr(app, "_active_channel", lambda: state["channel"])
     monkeypatch.setattr(app, "_aa_has_profile", lambda: True)
     monkeypatch.setattr(app, "_cred", lambda k: "")
     monkeypatch.setattr(app, "_make_llm", lambda: object())       # no _complete: the rules parse
@@ -146,10 +131,10 @@ def test_the_route_answers_jd_and_url_without_parsing(ag):
 def test_rules_read_the_three_examples():
     a = home.parse_request_rules(home.EXAMPLES[0])
     assert a["intent"] == "find_and_apply" and a["count"] == 5
-    assert a["titles"] == ["data analytics"] and a["telegram"] is False
+    assert a["titles"] == ["data analytics"]
     b = home.parse_request_rules(home.EXAMPLES[1])
     assert b["intent"] == "find_and_apply" and b["count"] == 10 and b["away_hours"] == 3
-    assert b["titles"] == ["business analyst"] and b["telegram"] is True
+    assert b["titles"] == ["business analyst"]
     c = home.parse_request_rules(home.EXAMPLES[2])
     assert c["intent"] == "status"
     d = home.parse_request_rules("tailor my resume for a data analyst role at Stripe")
@@ -161,11 +146,11 @@ def test_rules_read_the_three_examples():
 
 def test_model_json_is_used_and_normalized():
     llm = StubLLM('```json\n{"intent": "find_and_apply", "titles": "data analyst", '
-                  '"count": "4", "location": "Austin", "telegram": 1, "away_hours": null, '
+                  '"count": "4", "location": "Austin", "away_hours": null, '
                   '"sponsors_only": false}\n```')
-    out = home.parse_request(llm, "get me a few data analyst roles in Austin and ping telegram")
+    out = home.parse_request(llm, "get me a few data analyst roles in Austin")
     assert out == {"intent": "find_and_apply", "titles": ["data analyst"], "count": 4,
-                   "location": "Austin", "telegram": True, "away_hours": None,
+                   "location": "Austin", "away_hours": None,
                    "sponsors_only": False}
     call = llm.calls[0]
     assert call["effort"] == "low" and call["max_tokens"] <= 300
@@ -179,7 +164,7 @@ def test_a_bad_model_answer_falls_back_to_the_rules():
     assert out["intent"] == "status"
     # A backend without a free-form call (FakeLLM) parses on the rules too.
     from llm.base import FakeLLM
-    assert home.parse_request(FakeLLM(), home.EXAMPLES[1])["telegram"] is True
+    assert home.parse_request(FakeLLM(), home.EXAMPLES[1])["away_hours"] == 3
 
 
 # --- the plan ---------------------------------------------------------------------------------
@@ -205,22 +190,7 @@ def test_plan_counts_the_verified_site_when_autonomous_is_on(ag):
     d, _ = _ask("find 4 analyst roles and apply for me")
     assert ("3. Queue them in To review. 1 can be sent for you (Gamma); 3 will be filled in "
             "and ready for your click.") in d["text"]
-    assert "4. " not in d["text"]                               # Telegram was not asked for
-
-
-def test_plan_telegram_line_connected_and_not(ag):
-    # Not connected: checked first, one line and the Connect Telegram card, no plan yet
-    # (tests/test_connect_first.py has the whole flow).
-    d, _ = _ask(home.EXAMPLES[1])
-    assert d["text"] == "Telegram isn't connected yet."
-    assert d["connect"] == {"integration": "telegram", "label": "Connect Telegram"}
-    assert "Auto-apply to get them" not in home.plan_text(
-        n=3, titles=["a"], min_fit=60, auto=0, auto_companies="", auto_reason="off",
-        telegram=True, telegram_connected=False, packages_left=None)
-    ag["channel"] = FakeChannel()
-    d, _ = _ask(home.EXAMPLES[1])
-    assert "4. Message you on Telegram when they are done." in d["text"]
-    assert d["intent"]["away_hours"] == 3                       # read, not scheduled
+    assert "4. " not in d["text"]
 
 
 def test_plan_says_when_it_is_capped(ag, monkeypatch):
@@ -270,7 +240,6 @@ def test_go_ahead_runs_once_with_the_parsed_focus_and_count(ag):
     assert len(ag["tailored"]) == 2
     assert d["text"] == "Done. Tailored 2. 0 sent for you. 2 ready for your click in Applications."
     assert d["buttons"] == [{"id": "open_autoapply", "label": "Open Applications"}]
-    assert d["telegram"] is False
     # The plan was consumed: a second Go ahead has nothing to run.
     r = c.post("/api/agent/go", json={})
     assert r.status_code == 400 and "no plan" in r.get_json()["error"]
@@ -300,28 +269,6 @@ def test_go_ahead_sends_only_the_verified_site_and_only_when_autonomous_on(ag, m
     d = c.post("/api/agent/go", json={}).get_json()
     assert posted == [RT] and d["sent"] == 1
     assert d["text"] == "Done. Tailored 4. 1 sent for you. 3 ready for your click in Applications."
-
-
-def test_go_ahead_messages_telegram_with_the_batch_buttons(ag):
-    ch = FakeChannel()
-    ag["channel"] = ch
-    _ask("tailor 2 analyst roles and message me on Telegram")
-    c = app.app.test_client()
-    d = c.post("/api/agent/go", json={}).get_json()
-    assert d["telegram"] is True and len(ch.sent) == 1
-    m = ch.sent[0]
-    assert m["text"] == ("Done. Tailored 2 roles from Home (Acme, Beta). 2 are ready and waiting "
-                         "for your click (Acme, Beta).")
-    assert [b["label"] for b in m["buttons"][0]] == ["Approve all", "Review", "Skip"]
-    bid = m["buttons"][0][0]["id"].split(":")[-1]
-    batch = (app._notify_state().get("autopilot") or {}).get("batches", {}).get(bid)
-    assert batch and len(batch["ids"]) == 2
-    # The phone's Skip works on that batch, exactly as after an Autopilot run.
-    assert app._autopilot_act(f"ap:skip:{bid}")["message"].startswith("Skipped 2")
-    # Not asked for: no message, even with a channel.
-    _ask("tailor 1 analyst role for me")
-    c.post("/api/agent/go", json={})
-    assert len(ch.sent) == 1
 
 
 def test_go_ahead_waits_when_a_run_holds_the_lock(ag):
@@ -396,9 +343,7 @@ def test_texts_have_no_dashes_and_say_resume():
              home.result_text(3, 1), home.no_match_text(["a"], "b"),
              home.status_text({"review": 1}, ["x"]),
              home.plan_text(n=3, titles=["a"], min_fit=60, auto=1, auto_companies="Gamma",
-                            auto_reason="", telegram=True, telegram_connected=False,
-                            packages_left=None, note="n."),
-             home.batch_message([{"company": "A"}], [], lambda xs: "A")]
+                            auto_reason="", packages_left=None, note="n.")]
     for t in texts:
         assert "—" not in t and "–" not in t and " - " not in t, t
         assert "CV" not in t, t

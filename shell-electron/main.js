@@ -3628,7 +3628,7 @@ async function ensureBroker() {
   // Dev against a remote broker (TAILOR_LIVE_BROKER=1 in dev-start.sh sets TAILOR_BROKER_URL to
   // https://api.sponsorjobs.ai): the engine talks to that one, so there is no local broker to run.
   if (!isLocalBroker(process.env.TAILOR_BROKER_URL)) return;
-  // A developer running their own broker on purpose (e.g. with a Telegram bot configured) sets
+  // A developer running their own broker on purpose (e.g. with Stripe configured) sets
   // TAILOR_KEEP_BROKER=1 so the shell never retires it as "stale".
   if (process.env.TAILOR_KEEP_BROKER === "1") return;
   // Reuse a running broker ONLY if it is serving a real model. A broker left over from an

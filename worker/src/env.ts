@@ -70,12 +70,6 @@ export interface Env {
   SIGNS_PER_ACCOUNT_PER_DAY?: string;   // default 3000
   SIGNS_PER_IP_PER_DAY?: string;        // default 10000
   SIGN_SITES_PER_DAY?: string;          // distinct application sites per account, default 60
-  // The official SponsorJobs Telegram bot (src/telegram.ts, docs/notify.md). All three are secrets
-  // set by scripts/telegram-setup.sh; until ALL are set every /notify/telegram/* route and the
-  // webhook answer 503 telegram_not_configured.
-  TELEGRAM_BOT_TOKEN?: string;      // from @BotFather
-  TELEGRAM_BOT_USERNAME?: string;   // e.g. "SponsorJobsBot" (a leading @ is fine)
-  TELEGRAM_WEBHOOK_SECRET?: string; // proves a /telegram/webhook call came from Telegram
   // "Connect GitHub" through the SponsorJobs GitHub App (src/github.ts, docs/github-app.md). The
   // Client ID and the App's URL name (slug) are plain vars; the client secret is a secret
   // (`wrangler secret put GITHUB_APP_CLIENT_SECRET`). Until all three are set every /github/*

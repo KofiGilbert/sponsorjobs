@@ -183,7 +183,7 @@ function box() {
   assert(F.fileListing("r1", NAME, 108810).copies === 0 && b.list.children.length === 1, "only that row went");
 }
 
-// ---- 3. the Review answers list and its Telegram lines flag an earlier file ---------------
+// ---- 3. the Review answers list flags an earlier file -----------------------------------
 {
   const ans = A.createAnswers();
   A.addFile(ans, { page: 2, kind: "resume", path: "/w/uploads/9/" + NAME, how: "attached", earlier: true });
@@ -191,8 +191,6 @@ function box() {
   const L = A.readyAnswers(ans, { recordId: 9 });
   assert(L.files.length === 1 && L.files[0].flag === "earlier_file", "flagged once, and it stays " + JSON.stringify(L.files));
   assert(L.flagged === 1, "counted");
-  const tg = A.answersTelegram(L, "Analyst at Acme");
-  assert(tg.includes("the form also holds an earlier file with the same name: check which one to keep"), tg);
   // another application's resume still reads as that, first
   const o = A.createAnswers();
   A.addFile(o, { kind: "resume", path: "/w/uploads/7/" + NAME, how: "attached", earlier: true });

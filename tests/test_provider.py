@@ -79,9 +79,9 @@ def test_apikey_endpoint_is_provider_aware(app_mod, monkeypatch):
 
 def test_app_lock_custodies_both_provider_keys(app_mod):
     """App Lock custodies BOTH provider keys — and, since custody expanded, the other
-    sensitive secrets too (Telegram/GitHub/Tavus/Adzuna). Provider keys stay a subset."""
+    sensitive secrets too (GitHub/Tavus/Adzuna). Provider keys stay a subset."""
     from ui.lock import _CRED_NAMES
     assert {"ANTHROPIC_API_KEY", "OPENAI_API_KEY"} <= set(_CRED_NAMES)
     # The remote-control and write-access secrets must be custodied, not just the API key.
-    for secret in ("TELEGRAM_BOT_TOKEN", "GITHUB_TOKEN", "AVATAR_API_KEY"):
+    for secret in ("GITHUB_TOKEN", "AVATAR_API_KEY"):
         assert secret in _CRED_NAMES

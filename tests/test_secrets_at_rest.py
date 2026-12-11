@@ -91,9 +91,9 @@ def A(tmp_path, monkeypatch):
 
 @posix_only
 def test_saved_credentials_are_owner_only(A):
-    A._save_cred("TELEGRAM_BOT_TOKEN", "tg-1")
+    A._save_cred("GITHUB_LOGIN", "gh-1")
     assert _mode(A._CRED_FILE) == 0o600
-    A._remove_cred("TELEGRAM_BOT_TOKEN")
+    A._remove_cred("GITHUB_LOGIN")
     assert _mode(A._CRED_FILE) == 0o600
 
 

@@ -93,11 +93,10 @@ def test_engine_gate_and_key_custody(client):
 
 
 def test_lock_custodies_all_sensitive_secrets(tmp_path):
-    """App Lock must take custody of every secret, not just the API key — the Telegram
-    token (remote control), the GitHub PAT (write access), and the paid Tavus/Adzuna keys."""
+    """App Lock must take custody of every secret, not just the API key — the GitHub PAT
+    (write access) and the paid Tavus/Adzuna keys."""
     lk = Lock(tmp_path / "lock.json")
-    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "TELEGRAM_BOT_TOKEN",
-                 "TELEGRAM_CHAT_ID", "GITHUB_TOKEN", "GITHUB_LOGIN",
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GITHUB_TOKEN", "GITHUB_LOGIN",
                  "AVATAR_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
         assert lk.custodies(name), f"{name} should be custodied"
     assert not lk.custodies("AI_PROVIDER")   # a preference, not a secret
@@ -107,62 +106,62 @@ def test_enabling_lock_seals_and_scrubs_all_secrets(client):
     """Turning App Lock on encrypts EVERY secret at rest (not just the API key) and leaves
     no plaintext copy on disk; sealed values read back while unlocked, vanish while locked."""
     app_module, c = client
-    app_module._save_cred("TELEGRAM_BOT_TOKEN", "tg-secret-123")
+    app_module._save_cred("AVATAR_API_KEY", "av-secret-123")
     app_module._save_cred("GITHUB_TOKEN", "ghp_write_abc")
     cred_path = os.environ["RESUME_AGENT_CRED_FILE"]
-    assert "tg-secret-123" in open(cred_path).read()
+    assert "av-secret-123" in open(cred_path).read()
 
     assert c.post("/api/lock/set", json={"passcode": "123456"}).status_code == 200
     disk = open(cred_path).read()
-    for secret in ("tg-secret-123", "ghp_write_abc", "sk-ant-PLAIN"):
+    for secret in ("av-secret-123", "ghp_write_abc", "sk-ant-PLAIN"):
         assert secret not in disk, f"{secret} left in plaintext after lock"
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == "tg-secret-123"   # unlocked: readable
+    assert app_module._cred("AVATAR_API_KEY") == "av-secret-123"       # unlocked: readable
     assert app_module._cred("GITHUB_TOKEN") == "ghp_write_abc"
 
     c.post("/api/lock/lock")
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == ""                # locked: hidden
+    assert app_module._cred("AVATAR_API_KEY") == ""                    # locked: hidden
     assert app_module._cred("GITHUB_TOKEN") == ""
 
 
 def test_unlock_migrates_legacy_plaintext_secret(client):
-    """An existing setup locked BEFORE custody covered Telegram left the token in plaintext.
+    """An existing setup locked BEFORE custody covered the GitHub token left it in plaintext.
     Unlocking must sweep it into the encrypted lock and scrub the plaintext — no re-prompt."""
     app_module, c = client
     cred_path = os.environ["RESUME_AGENT_CRED_FILE"]
-    # Simulate the legacy state: only the API key was sealed; a Telegram token sits plaintext.
+    # Simulate the legacy state: only the API key was sealed; a GitHub token sits plaintext.
     app_module._LOCK.set_passcode("123456", {"ANTHROPIC_API_KEY": "sk-ant-PLAIN"})
     with open(cred_path, "a") as f:
-        f.write("TELEGRAM_BOT_TOKEN=tg-legacy-xyz\n")
+        f.write("GITHUB_TOKEN=ghp-legacy-xyz\n")
     app_module._LOCK.lock()
-    assert "tg-legacy-xyz" in open(cred_path).read()
+    assert "ghp-legacy-xyz" in open(cred_path).read()
 
     assert c.post("/api/lock/unlock", json={"passcode": "123456"}).status_code == 200
-    assert "tg-legacy-xyz" not in open(cred_path).read()               # plaintext scrubbed
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == "tg-legacy-xyz"   # now sealed + readable
+    assert "ghp-legacy-xyz" not in open(cred_path).read()               # plaintext scrubbed
+    assert app_module._cred("GITHUB_TOKEN") == "ghp-legacy-xyz"        # now sealed + readable
     app_module._LOCK.lock()
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == ""                # and hidden when locked
+    assert app_module._cred("GITHUB_TOKEN") == ""                      # and hidden when locked
 
 
 def test_removing_lock_restores_all_secrets_to_plaintext(client):
     """Turning App Lock OFF must put every custodied secret back into ordinary storage,
     not just the API key, so nothing is lost."""
     app_module, c = client
-    app_module._save_cred("TELEGRAM_BOT_TOKEN", "tg-restore-me")
+    app_module._save_cred("AVATAR_API_KEY", "av-restore-me")
     c.post("/api/lock/set", json={"passcode": "123456"})
     assert c.post("/api/lock/remove", json={"passcode": "123456"}).status_code == 200
     disk = open(os.environ["RESUME_AGENT_CRED_FILE"]).read()
-    assert "tg-restore-me" in disk and "sk-ant-PLAIN" in disk
+    assert "av-restore-me" in disk and "sk-ant-PLAIN" in disk
 
 
 def test_revoke_cred_drops_the_secret_from_the_lock(client):
     """Disconnecting a secret while App Lock is on must actually revoke it, not leave the
     sealed copy live (which _cred would still return)."""
     app_module, c = client
-    app_module._save_cred("TELEGRAM_BOT_TOKEN", "tg-123")
+    app_module._save_cred("GITHUB_TOKEN", "ghp-123")
     c.post("/api/lock/set", json={"passcode": "123456"})          # seal it, scrub plaintext
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == "tg-123"   # sealed and readable
-    app_module._revoke_cred("TELEGRAM_BOT_TOKEN")               # the Disconnect action
-    assert app_module._cred("TELEGRAM_BOT_TOKEN") == ""         # actually gone, not still usable
+    assert app_module._cred("GITHUB_TOKEN") == "ghp-123"   # sealed and readable
+    app_module._revoke_cred("GITHUB_TOKEN")               # the Disconnect action
+    assert app_module._cred("GITHUB_TOKEN") == ""         # actually gone, not still usable
 
 
 def test_host_allowlist_blocks_dns_rebinding(client):

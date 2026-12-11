@@ -14,7 +14,6 @@ from orb.store import OrbStore
 def orb(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "_DATA", tmp_path)
     monkeypatch.setattr(app, "DB_PATH", str(tmp_path / "r.db"))
-    monkeypatch.setattr(app, "_NOTIFY_STATE_FILE", tmp_path / "notify_state.json")
     monkeypatch.delenv("SJ_ORB", raising=False)
     monkeypatch.delenv("SJ_ORB_NUDGES", raising=False)
     monkeypatch.delenv("TAILOR_BROKER_URL", raising=False)

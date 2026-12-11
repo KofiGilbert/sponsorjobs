@@ -796,7 +796,7 @@ function qsaSafe(sel, root) {
   // is kept with where its value came from: ``_from``, set by the pass that runs ("profile",
   // "library", "workauth", "eeo_decline", "history", "today"), or the plan op's own origin.
   // takeFillLog() reads each control's question and what it shows now, then empties the log.
-  // Read only by the shell's local list; never sent to a model, the broker or Telegram.
+  // Read only by the shell's local list; never sent to a model or the broker.
   let _logOn = false;
   let _from = "";
   let _section = "";

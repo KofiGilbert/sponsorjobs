@@ -4,8 +4,8 @@ Skills, and attached a resume tailored for another Uline role).
 
 * the fill engine logs what it set and where each value came from (tests/js/test_fill_log.js);
 * the shell assembles every field the run filled, page by page, with its origin, flags the lines
-  that deserve a look, and keeps self-identification values out of the feed, the debug log and
-  the Telegram text (tests/js/test_ready_answers.js);
+  that deserve a look, and keeps self-identification values out of the feed and the debug log
+  (tests/js/test_ready_answers.js);
 * the app shows it on demand next to Send, with every string translated.
 """
 

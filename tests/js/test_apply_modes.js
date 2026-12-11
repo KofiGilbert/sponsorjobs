@@ -1,12 +1,12 @@
 // The three apply modes in the shell (docs/apply-agent.md section 26), under node with a fake
 // pane and a fake brain (tests/test_apply_modes.py runs it):
 //  1. AUTO (a quiet batch): the pane is put out of view and brought back (deps.setQuiet), every
-//     progress line is marked quiet, nothing is asked on the bar or on Telegram (a job with an open
-//     question parks at once), no digest and no Ready to send notice go out; a site the engine
+//     progress line is marked quiet, nothing is asked on the bar (a job with an open
+//     question parks at once); a site the engine
 //     lets it submit on is sent and reported as sent by the agent; every other site stops at
 //     Ready to send with nothing pressed.
-//  2. HYBRID: the run's one batch of questions also goes to Telegram; ASSISTED: it does not; the
-//     batch digest goes out only in Hybrid.
+//  2. HYBRID and ASSISTED: the run's one batch of questions goes to the bar, nothing goes out
+//     anywhere else, and the pane stays visible.
 //  3. SEND ALL: every ready application goes through the same Send as the bar's, one at a time,
 //     as the person's own send, and a captcha stops the list.
 "use strict";
@@ -76,7 +76,7 @@ function setup(o) {
     applyDecision: async (u) => ({ fill: true, click_submit: u.includes(AUTO_HOST) }),
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
-      : p === "/api/autoapply/mode" ? (o.modeFails ? Promise.reject(new Error("engine down")) : { ok: true, mode, telegram_asks: mode === "hybrid", hidden: mode === "auto" })
+      : p === "/api/autoapply/mode" ? (o.modeFails ? Promise.reject(new Error("engine down")) : { ok: true, mode, hidden: mode === "auto" })
       : { hosts: [AUTO_HOST, "jobs.example.com"] }),
     postApp: async (p, b) => {
       posts.push([p, JSON.parse(JSON.stringify(b || {}))]);
@@ -100,7 +100,6 @@ function setup(o) {
         return { ok: true, id: b.id, answers: got };
       }
       if (p === "/api/autoapply/agent/critic") return { ok: true, issues: [] };
-      if (p === "/api/autoapply/agent/digest") return { ok: true, sent: true };
       return { ok: true };
     },
   };
@@ -138,40 +137,32 @@ const realAsks = (posts) => of(posts, "/api/autoapply/agent/ask").filter((b) => 
     const applied = of(s.posts, "/api/autofill/applied");
     assert(applied.length === 1 && applied[0].record_id === 1 && applied[0].by === "auto", "reported as sent by the agent " + JSON.stringify(applied));
     const asks = realAsks(s.posts);
-    assert(asks.length === 0, "nothing is asked in Auto, on the bar or on Telegram " + JSON.stringify(asks));
-    assert(of(s.posts, "/api/autoapply/agent/digest").length === 0, "no digest in Auto");
+    assert(asks.length === 0, "nothing is asked in Auto " + JSON.stringify(asks));
     const readies = of(s.posts, "/api/autoapply/agent/ready").filter((b) => !b.clear);
-    assert(readies.length === 3 && readies.every((b) => !("notice" in b)), "no Ready to send notice in Auto " + JSON.stringify(readies));
+    assert(readies.length === 3, "three reach Ready to send " + JSON.stringify(readies));
     assert(readies.some((b) => b.guessed === 1 && b.guessed_legal === 0), "the guess is counted on the application " + JSON.stringify(readies));
     assert(s.agent.quiet() === false, "quiet ends with the batch");
   }
 
-  // ---- 2. HYBRID sends the batch of questions to Telegram; ASSISTED does not -----------------
-  for (const [mode, want] of [["hybrid", true], ["assisted", false]]) {
+  // ---- 2. HYBRID and ASSISTED ask on the bar only ----------------------------------------------
+  for (const mode of ["hybrid", "assisted"]) {
     const s = setup({ mode });
     const r = await s.agent.run(11, { url: "https://jobs.example.com/ask/11", lane: "assisted", company: "Cove" });
     assert(r && r.ready === true, mode + ": reaches Ready to send " + JSON.stringify(r));
     const asks = realAsks(s.posts);
     assert(asks.length === 1 && asks[0].batch === true, mode + ": one batch ask " + JSON.stringify(asks));
-    assert(asks[0].telegram === want, mode + ": telegram " + asks[0].telegram);
+    assert(!("telegram" in asks[0]), mode + ": the ask goes to the bar only " + JSON.stringify(asks[0]));
     assert(!s.progress.some((x) => x.state === "ask"), mode + ": no question list on the bar (the guided ask, test_agent_guide.js)");
     assert(s.progress.every((x) => !x.quiet), mode + ": visible");
     assert(s.quiet.length === 0, mode + ": the pane is never hidden");
     assert(s.P.clicks.length === 0, mode + ": Submit is the person's");
     const readies = of(s.posts, "/api/autoapply/agent/ready").filter((b) => !b.clear);
-    assert(readies.length === 1 && readies[0].notice, mode + ": the Ready to send notice is handed over");
-    // a visible batch: the digest goes to Telegram only in Hybrid
+    assert(readies.length === 1 && !("notice" in readies[0]), mode + ": Ready to send, nothing else handed over");
+    // a visible batch stays visible and sends nothing anywhere else
     const b = setup({ mode });
     await b.agent.batch([{ recordId: 12, url: "https://jobs.example.com/ask/12" }]);
-    assert(of(b.posts, "/api/autoapply/agent/digest").length === (want ? 1 : 0), mode + ": digest " + of(b.posts, "/api/autoapply/agent/digest").length);
+    assert(of(b.posts, "/api/autoapply/agent/digest").length === 0, mode + ": no digest");
     assert(b.progress.every((x) => !x.quiet) && b.quiet.length === 0, mode + ": a visible batch stays visible");
-  }
-  // the engine does not answer: nothing goes to Telegram
-  {
-    const s = setup({ mode: "hybrid", modeFails: true });
-    const r = await s.agent.run(13, { url: "https://jobs.example.com/ask/13" });
-    assert(r && r.ready, "ran " + JSON.stringify(r));
-    assert(realAsks(s.posts)[0].telegram === false, "mode unknown: the bar only");
   }
 
   // ---- 3. SEND ALL ---------------------------------------------------------------------------

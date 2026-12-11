@@ -11,7 +11,7 @@ I am an international student. Job hunting in the US on a visa adds three proble
 
 SponsorJobs pulls jobs from official public job boards and tags each employer with its sponsorship record from public US government data: H-1B, green card (PERM), and E-Verify for STEM OPT. Postings that say "no sponsorship" are flagged too.
 
-Pick a job and it opens a workspace for it. The app rewrites your resume toward that job's language, writing the posting's keywords into your bullets using only material you actually gave it, and keeps the whole thing on one page. From the same place it drafts the cover letter, runs a recorded practice screen and a live interview from the real job description, and fills the application form. You can review and approve from Telegram if you are away from your desk.
+Pick a job and it opens a workspace for it. The app rewrites your resume toward that job's language, writing the posting's keywords into your bullets using only material you actually gave it, and keeps the whole thing on one page. From the same place it drafts the cover letter, runs a recorded practice screen and a live interview from the real job description, and fills the application form.
 
 The AI is included. There is no API key to set up: you sign in and it works. If you would rather own the whole stack, the community edition runs from source with your own key and no limits.
 

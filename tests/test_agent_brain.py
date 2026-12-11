@@ -518,7 +518,7 @@ def test_needs_answers_is_a_blocked_reason_and_phone_is_digits():
     assert applicant_from_record({"profile": {"identity": {"name": "K", "phone": "+1 (630) 205-1184"}}})["phone"] == "6302051184"
 
 
-# ---- ask the person (docs/apply-agent.md): the bar or Telegram answers, the library remembers ----
+# ---- ask the person (docs/apply-agent.md): the bar answers, the library remembers ----
 
 def test_ask_route_returns_the_bars_answer_and_saves_it(A):
     import threading, time as _t
@@ -552,21 +552,22 @@ def test_ask_route_times_out_without_an_answer(A):
     assert r == {"ok": False, "id": r["id"], "reason": "timeout"}
 
 
-def test_telegram_button_and_text_answer_an_open_question(A):
+def test_a_tap_and_typed_text_on_the_bar_answer_an_open_question(A):
+    from tests.ask_reply import reply as _say
     A, _c, _rid, _tmp = A
+    c = A.app.test_client()
     with A._ASKS_LOCK:
         A._ASKS.clear()
         A._ASKS["ab12"] = {"id": "ab12", "question": "How did you hear about us?", "options": ["Job board", "Referral"],
                            "answer": None, "at": __import__("time").time()}
-    assert A._agent_ask_event("button", "ask:ab12:1") == "Got it: Referral."
-    assert A._ASKS["ab12"]["answer"] == "Referral"
-    assert A._agent_ask_event("button", "ask:ab12:0") == "That question was already answered."
+    d = c.post("/api/autoapply/agent/answer", json={"id": "ab12", "answer": "Referral", "exact": True},
+               headers={"X-Tailor-Extension": "1"}).get_json()
+    assert d["done"] is True and A._ASKS["ab12"]["answer"] == "Referral"
     with A._ASKS_LOCK:
         A._ASKS["cd34"] = {"id": "cd34", "question": "Years of experience?", "options": [], "answer": None,
                            "at": __import__("time").time()}
-    assert A._agent_ask_event("text", "about 5") == "Got it: about 5."
-    assert A._agent_ask_event("text", "hello") is None           # nothing open: the usual routing takes it
-    assert A._agent_ask_event("button", "job:queue:x") is None
+    assert _say(A, "about 5") == "Got it: about 5."
+    assert _say(A, "hello") is None                                # nothing open
 
 
 def test_known_answers_reach_the_brain_as_placeholders(A):

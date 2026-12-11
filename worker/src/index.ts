@@ -5,13 +5,12 @@
 // stays the reference (dev + tests); where this file differs it says why. Phase-2 routes the app
 // may call (password sign-in) answer like the Python broker does when that feature is not
 // configured, so the app degrades the same way. Live interviews (Tavus), Stripe billing,
-// passwordless sign-in (e-mail code, Google; src/signin.ts) and the official Telegram bot relay
-// (src/telegram.ts) are built, and each stays "not configured" until its secrets are set. Request
+// passwordless sign-in (e-mail code, Google; src/signin.ts) are built, and each stays
+// "not configured" until its secrets are set. Request
 // signing for the apply agent (src/botauth.ts) is new here: the private key lives only in this Worker.
 //
 // Privacy, as in the Python broker: nothing here stores prompts, resumes or replies. D1 holds
-// only account ids, token hashes, usage counts, plus the Telegram bot's chat bindings and queued button taps
-// (migrations/0008_telegram.sql).
+// only account ids, token hashes and usage counts.
 
 import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
@@ -50,7 +49,6 @@ import { studentEligible, studentGet, studentRow, studentStart, studentStatus, s
 import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
 import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
-import * as tg from "./telegram";
 import { createConversation, endConversation, transcript } from "./tavus";
 
 const json = (data: unknown, status = 200): Response =>
@@ -1026,17 +1024,6 @@ const ROUTES: Route[] = [
   ["POST", /^\/agent\/run$/, ({ req, env, now }) => agentRun(req, env, now)],
   ["POST", /^\/agent\/sign$/, ({ req, env, now }) => agentSign(req, env, now)],
   ["GET", new RegExp(`^${DIRECTORY_PATH.replace(/[.]/g, "\\.")}$`), ({ req, env, now }) => directory(req, env, now)],
-  // The official Telegram bot (src/telegram.ts, docs/notify.md). Every route answers 503
-  // telegram_not_configured until the three TELEGRAM_* secrets are set.
-  ["POST", /^\/notify\/telegram\/link$/, tg.link],
-  ["GET", /^\/notify\/telegram\/status$/, tg.status],
-  ["POST", /^\/notify\/telegram\/unlink$/, tg.unlink],
-  ["POST", /^\/notify\/telegram\/send$/, tg.send],
-  ["POST", /^\/notify\/telegram\/send_media$/, tg.sendMedia],
-  ["POST", /^\/notify\/telegram\/edit$/, tg.edit],
-  ["GET", /^\/notify\/telegram\/inbox$/, tg.inbox],
-  ["POST", /^\/notify\/telegram\/file$/, tg.file],
-  ["POST", /^\/telegram\/webhook$/, tg.webhook],
   // Server-side job search (src/search.ts, docs/server-search-plan.md). Public postings, for
   // SponsorJobs accounts only (401 no_account without a valid token). 503 no_index until the search
   // database is bound and loaded.

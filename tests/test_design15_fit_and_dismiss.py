@@ -5,7 +5,7 @@ from __future__ import annotations
 import tempfile
 
 import ui.app as app
-from notify.alerts import match_percent, profile_targets, title_fit
+from sourcing.fit import match_percent, profile_targets, title_fit
 from sourcing.watchlist import Watchlist
 from tailoring.keywords import with_stated_skills
 

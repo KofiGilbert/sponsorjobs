@@ -499,7 +499,6 @@ describe("routing", () => {
       ["POST", "/billing/webhook"], ["POST", "/account/signup"], ["POST", "/account/login"],
       ["POST", "/account/claim"], ["GET", "/account/google/start"], ["GET", "/account/google/callback"],
       ["POST", "/avatar/session/start"], ["POST", "/avatar/heartbeat"],
-      ["POST", "/notify/telegram/link"], ["GET", "/notify/telegram/status"], ["POST", "/telegram/webhook"],
     ];
     for (const [method, path] of cases) {
       const r = await call(path, { method });

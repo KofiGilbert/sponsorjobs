@@ -1,6 +1,6 @@
 """The shared Tavus CVI client (backend/tavus_client.py) and the broker's TavusProvider adapter on
 top of it: verify the real request/response handling WITHOUT a live key, using an injected fake
-transport (same pattern as TelegramBot/Gmail).
+transport.
 
 The one thing this cannot check is that Tavus accepts the request for real; that's the live smoke
 test with a key. Everything both callers depend on (URLs, the x-api-key header, body shapes for

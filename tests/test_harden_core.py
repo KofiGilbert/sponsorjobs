@@ -170,7 +170,7 @@ def test_load_key_honors_cred_file_env(tmp_path, monkeypatch):
     read a CWD-relative path and never saw it. Both must resolve to the same file now."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     cred = tmp_path / "credentials.env"
-    cred.write_text('ANTHROPIC_API_KEY="sk-ant-fromfile"\nTELEGRAM_BOT_TOKEN=x\n', encoding="utf-8")
+    cred.write_text('ANTHROPIC_API_KEY="sk-ant-fromfile"\nGITHUB_LOGIN=x\n', encoding="utf-8")
     monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(cred))
     assert ac._load_key() == "sk-ant-fromfile"
     assert ac._cred_file() == cred                          # same resolution the UI uses

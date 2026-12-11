@@ -99,11 +99,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     with mod._ASKS_LOCK:
         mod._ASKS.clear()
     lib = mod._answer_lib()
@@ -125,7 +120,6 @@ def test_known_only_names_the_choice_the_shell_picks_itself(A):
     want = {"Gender": "Male", "Ethnicity": "Black or African American", "Veteran": "No", "Disability": "No"}
     assert r["ok"] is True and r["open"] == []
     assert r["answers"] == want and r["select"] == want
-    assert sent == []                                  # nothing went to Telegram
 
 
 def test_known_only_select_is_only_an_exact_page_choice_on_an_eeo_question(A):

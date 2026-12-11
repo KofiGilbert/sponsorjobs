@@ -2,7 +2,7 @@
 // (tests/test_ready_answers.py runs it): every field the run filled with its origin, the lines that
 // deserve a look flagged (an AI pick, an optional list filled by the closest match, a fallback, a
 // resume tailored for another application), and self-identification values only in the app's
-// local list: never on the activity feed, in the debug log, or in the Telegram text.
+// local list: never on the activity feed or in the debug log.
 "use strict";
 const os = require("os");
 const fs = require("fs");
@@ -53,28 +53,6 @@ const SELF = "Zyxwv Selfid Value";          // a self-identification value no ot
   A.addFile(kept, { kind: "resume", path: "/w/uploads/9/Sam Lee Resume.pdf", how: "listed" });
   assert(A.readyAnswers(kept, { recordId: 9 }).files[0].flag === "kept_file", "a file the form already held is flagged");
   assert(A.fileRecord("C:\\w\\uploads\\12\\a.pdf") === 12 && A.fileRecord("/w/cv-4.pdf") === 4 && A.fileRecord("/x/y.pdf") === null, "fileRecord");
-
-  // the Telegram text: the same list, never a self-identification value
-  const tg = A.answersTelegram(L, "Analyst at Acme");
-  assert(!tg.includes(SELF) && !tg.includes("I decline to answer"), "no self-ID value on Telegram " + tg);
-  assert(tg.includes("Gender: (self-identification, shown only in the app)"), "the question stays, the value does not");
-  assert(tg.includes("Field of Study: Agricultural Economics") && tg.includes("\u26a0"), "flagged lines marked");
-  assert(tg.includes("tailored for another application"), "the resume flag " + tg);
-  assert(!/[\u2013\u2014]/.test(tg) && tg.length < 4096, "no dashes, fits a message");
-  // the Ready to send notice the engine sends on Telegram: counts and the flagged lines only
-  const n = A.readyNotice(L, 1763300000.5);
-  assert(n.run === "1763300000.5" && n.filled === L.rows.length && n.flagged === 5, "notice counts " + JSON.stringify(n));
-  assert(n.lines.length === 5 && n.lines.every((x) => x.includes("\u26a0")), "only flagged lines " + JSON.stringify(n.lines));
-  assert(!JSON.stringify(n).includes(SELF) && !JSON.stringify(n).includes("555 0100"), "no self-ID value, no unflagged value");
-  assert(n.lines.some((x) => x.startsWith("\u2022 Are you a protected veteran?: (self-identification, shown only in the app)")), "a flagged self-ID question keeps its question only");
-  assert(n.lines.some((x) => x.includes("Field of Study: Agricultural Economics (closest match, check it)")), "same words as answersTelegram");
-  const many = A.createAnswers();
-  for (let i = 0; i < 20; i++) A.addAnswer(many, { page: 1, label: "Pick " + i, value: "v" + i, from: "ai" });
-  const nm = A.readyNotice(A.readyAnswers(many, { recordId: 1 }), "");
-  assert(nm.lines.length === 12 && nm.more === 8 && nm.flagged === 20, "capped " + JSON.stringify(nm));
-  const big = A.createAnswers();
-  for (let i = 0; i < 150; i++) A.addAnswer(big, { page: 1 + (i % 5), label: "Question number " + i + " " + "x".repeat(40), value: "v".repeat(60), from: "profile" });
-  assert(A.answersTelegram(A.readyAnswers(big, { recordId: 1 }), "").length <= 3600, "a long list is cut");
 }
 
 // ---- 2. what a brain action answered ---------------------------------------------------------
@@ -126,7 +104,6 @@ const SELF = "Zyxwv Selfid Value";          // a self-identification value no ot
   A.addAnswer(ans, Object.assign({ page: 1, via: "brain" }, g));
   const L = A.readyAnswers(ans, {});
   assert(L.rows[0].flag === "grounded" && L.rows[0].fact === "location" && L.flagged === 1, "flagged for a look " + JSON.stringify(L));
-  assert(A.answersTelegram(L).includes("from your saved facts, check it"), "named on Telegram");
 }
 
 // ---- 3. a mock run: the list reaches the Ready to send line; self-ID stays out of the feed and log
@@ -209,7 +186,7 @@ const deps = {
   // never on the feed, never in a post to the engine, never in the debug log
   for (const p of progress) assert(!JSON.stringify(p.activity || {}).includes(SELF), "self-ID on the feed");
   for (const [p, b] of posts) assert(!b.includes(SELF), "self-ID posted to " + p);
-  // the engine hears Ready to send once, with the notice for Telegram
+  // the engine hears Ready to send once
   const readyPosts = posts.filter(([p, b]) => p === "/api/autoapply/agent/ready" && !JSON.parse(b).clear);
   assert(readyPosts.length === 1, "one ready post " + readyPosts.length);
   // the application's panel gets the same list, a self-identification row without its value
@@ -220,13 +197,10 @@ const deps = {
   assert(kept.rows.find((x) => x.label === "Field of Study").flag === "closest", "flags kept");
   // the shell's own list, values included, for the app's window only (agent:ready)
   assert(JSON.stringify(agent.readyList(5)) === JSON.stringify(L) && agent.readyList("5") === agent.readyList(5), "readyList");
-  const nb = JSON.parse(readyPosts[0][1]).notice;
-  assert(nb && /^\d+(\.\d+)?$/.test(nb.run) && nb.filled === L.rows.length && nb.flagged === L.flagged, "notice on the ready post " + JSON.stringify(nb));
-  assert(nb.lines.length === L.flagged && !nb.lines.some((x) => x.includes("555 0100")), "flagged lines only " + JSON.stringify(nb.lines));
+  assert(!("notice" in JSON.parse(readyPosts[0][1])), "no notice on the ready post");
   const log = fs.readFileSync(path.join(TMP, "sj-agent.log"), "utf8");
   assert(log.includes("(3 answers)"), "the log counts the fill's answers");
   assert(!log.includes(SELF) && !log.includes("Agricultural Economics"), "no answer value in the debug log");
-  assert(!A.answersTelegram(L, "Analyst at Acme").includes(SELF), "no self-ID on Telegram");
   fs.rmSync(TMP, { recursive: true, force: true });
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });

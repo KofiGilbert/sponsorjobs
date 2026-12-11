@@ -66,7 +66,7 @@ function serve(dir) {
         },
       });
       const run = { recordId: 30, company: "Brightwater", termsTries: new Map(), termsOk: new Map(), accepted: [],
-                    st: { stop: false }, batch: true, telegram: false, parkInfo: () => ({}) };
+                    st: { stop: false }, batch: true, parkInfo: () => ({}) };
       return { agent, wc, run, posts, gets };
     };
     const fx = () => page.evaluate("window.fxValues()");

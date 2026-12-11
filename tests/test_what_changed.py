@@ -1,6 +1,5 @@
 """"What changed" is built in code (tailoring/changes.py), never by the model: a deterministic
-diff of the tailored page against the base resume, used by the builder and by Telegram's
-caption. Also: the refine chips come from the coverage report with no model call."""
+diff of the tailored page against the base resume, used by the builder. Also: the refine chips come from the coverage report with no model call."""
 
 from __future__ import annotations
 
@@ -9,7 +8,6 @@ from pathlib import Path
 
 from intake.memory import ConversationMemory
 from llm.base import FakeLLM
-from notify import cvdoc
 from tailoring.changes import points, reworded_bullets, skills_change, summary_line, what_changed
 from ui.records import CVRecords
 from ui.session import WebIntake
@@ -75,14 +73,6 @@ def test_the_whole_diff_and_its_words_are_deterministic():
                     "terms: PnL, Airflow. Missing: Kafka.")
     for text in pts + [line]:
         assert "—" not in text and "–" not in text and " CV" not in text
-
-
-def test_telegram_caption_uses_the_coded_diff_and_the_saved_record_parts():
-    cov = {"present": ["Python", "ETL"], "missing": []}
-    saved = {"hidden": ["Viva, Analyst"], "trimmed": [{"id": "t1", "text": "Mentored two analysts."}]}
-    cap = cvdoc.change_summary("Data Engineer", "Kraken", BASE, PAGE, cov, changes=saved)
-    assert cap.startswith("Tailored for Data Engineer at Kraken: 1 bullet reworded, skills reordered, "
-                          "Viva, Analyst hidden by your choice, 1 item cut to fit.")
 
 
 def test_no_model_writes_the_change_summary():

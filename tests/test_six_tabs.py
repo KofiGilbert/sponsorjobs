@@ -7,8 +7,7 @@ agent's: hidden while it is off, back with SJ_APPLY_AGENT=1.
 * Home offers one job at a time: no batch ideas, and a batch request typed anyway runs nothing;
 * Resumes has no follow-up banner (follow-up dates live on the Tracker's cards);
 * forms get the person's own email, never the SponsorJobs address, while the agent is off;
-* Your answers and Apply setup open from Settings, Applying; old mail too, only when there is some;
-* Telegram texts name the Tracker and "Settings, Your answers" while the agent is off.
+* Your answers and Apply setup open from Settings, Applying; old mail too, only when there is some.
 
 Made-up values only.
 """
@@ -115,7 +114,7 @@ def test_agent_off_home_has_no_batch_suggestions(off):
     box = html[html.index('id="homeSuggest"'):html.index('<!-- The prompt stays put')]
     rows = re.findall(r'class="home-suggest-row"[^>]*>([^<]+)<', box)
     assert rows == ["Tailor my resume for a job I paste"]
-    for batch in ("Find 5", "I am away", "What is waiting on me?", "Telegram"):
+    for batch in ("Find 5", "I am away", "What is waiting on me?"):
         assert batch not in box
     assert 'placeholder="Paste a job description or a link..."' in html
     assert 'id="homeExamples"' in html and 'id="homeContinue"' in html     # both stay
@@ -133,7 +132,6 @@ def test_agent_on_home_keeps_its_three_ideas(apply_agent_on):
 def ag(off, monkeypatch, tmp_path):
     monkeypatch.setattr(app, "_make_llm", lambda: object())       # the rules parse
     monkeypatch.setattr(app, "_aa_has_profile", lambda: True)
-    monkeypatch.setattr(app, "_active_channel", lambda: None)
     runs = []
     monkeypatch.setattr(app, "_aa_run", lambda *a, **k: runs.append(a) or ({"tailored": []}, 200))
     monkeypatch.setitem(app._AGENT, "plan", None)
@@ -146,13 +144,13 @@ def test_agent_off_a_batch_request_runs_nothing(ag):
     from agent.home import SINGLE_JOB_TEXT
     c, runs = ag
     for text in ("Find 5 data analytics roles and tailor my resume for each",
-                 "I am away for 3 hours: tailor 10 business analyst roles and message me on Telegram"):
+                 "I am away for 3 hours: tailor 10 business analyst roles"):
         d = c.post("/api/agent/ask", json={"text": text}).get_json()
         assert d["kind"] == "agent" and d["text"] == SINGLE_JOB_TEXT, d
         assert d["buttons"] == [] and "connect" not in d
         assert app._AGENT["plan"] is None
     # Go ahead has nothing to run, even with a plan left over from before the switch
-    app._AGENT["plan"] = {"focus": {}, "count": 5, "min_fit": 60, "telegram": False, "titles": []}
+    app._AGENT["plan"] = {"focus": {}, "count": 5, "min_fit": 60, "titles": []}
     g = c.post("/api/agent/go", json={}).get_json()
     assert g["ok"] is False and g["batch"] == "off" and g["text"] == SINGLE_JOB_TEXT
     assert runs == [] and app._AGENT["plan"] is None
@@ -223,22 +221,8 @@ def test_settings_applying_opens_answers_and_setup(off):
     assert pane.count("data-agent-only") == 3                      # the agent's send switches only
     assert '$("#setAnswersOpen")?.addEventListener("click", () => { closeSettings(); openAnswers("settings"); });' in APP_JS
     assert 'openApplySetup({ origin: "settings" })' in APP_JS
-    # Telegram is not duplicated: one Connect Telegram control in Settings
-    assert html.count('id="ntConnect"') == 1
+    assert 'id="ntConnect"' not in html                            # Telegram is gone (2026-12-11)
 
-
-# --------------------------------------------------------------------------- Telegram texts
-def test_telegram_texts_follow_the_switch(off):
-    from notify import assistant as AS
-    from notify.alerts import digest_text
-    d = {"tailored": 2, "waiting": 2}
-    assert "go to the Tracker" in digest_text(d, assisted=True)
-    assert "go to Applications" in digest_text(d)
-    assert AS.where_answers(True) == "Settings, Your answers"
-    assert "Settings, Your answers" in AS.eeo_pointer(True) and "Settings, Your answers" in AS.system(True)
-    assert "Applications" not in AS.eeo_pointer(True) + AS.pointer(True) + AS.system(True)
-    assert AS.SYSTEM == AS.system() and AS.EEO_POINTER == AS.eeo_pointer()
-    assert app._autopilot_act("ap:approveall:abc")["message"] == "Open SponsorJobs to review these in the Tracker."
 
 
 # --------------------------------------------------------------------------- strings

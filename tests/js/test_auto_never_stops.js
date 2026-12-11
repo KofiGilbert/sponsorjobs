@@ -75,7 +75,7 @@ function setup(o) {
     applyDecision: async () => ({ fill: true, click_submit: true }),            // a site where the agent may send
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
-      : p === "/api/autoapply/mode" ? { ok: true, mode: o.mode || "auto", telegram_asks: false, hidden: (o.mode || "auto") === "auto" }
+      : p === "/api/autoapply/mode" ? { ok: true, mode: o.mode || "auto", hidden: (o.mode || "auto") === "auto" }
       : { hosts: [HOST] }),
     postApp: async (p, b) => {
       posts.push([p, JSON.parse(JSON.stringify(b || {}))]);
@@ -139,7 +139,7 @@ const of = (posts, p) => posts.filter(([q]) => q === p).map(([, b]) => b);
     const rp = of(s.posts, "/api/autoapply/agent/ready").find((b) => b.record_id === 1 && !b.clear);
     assert(rp && rp.guessed === 1 && rp.guessed_legal === 1, "counted on the application " + JSON.stringify(rp));
     assert(!s.P.clicks.some((u) => /legal\/1/.test(u)), "Submit was never pressed on it by the agent");
-    assert(/best guess, check it/.test(A.answersTelegram(ready.answers, "Analyst")), "the Telegram list says best guess");
+    assert(ready.answers.rows.some((r) => r.from === "best_guess"), "the list says best guess " + JSON.stringify(ready.answers.rows));
     // 2. the never-guessed field: skipped, named, and the batch moved on
     assert(by(2).ok === false && by(2).reason === "skipped", "the SSN form is skipped " + JSON.stringify(by(2)));
     const sk = of(s.posts, "/api/autoapply/agent/skip");

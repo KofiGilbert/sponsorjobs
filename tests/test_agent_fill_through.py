@@ -3,17 +3,17 @@ docs/apply-agent.md section 24).
 
 A required question nothing answers no longer parks the run. The run fills everything else; a
 required choice with a neutral option ("Prefer not to say") takes it, flagged, unless it asks
-about a fact; the rest waits for the person, and is asked ONCE, as one list on the bar and one
-Telegram message, at Ready to send (or on the one page that will not move on without it).
+about a fact; the rest waits for the person, and is asked ONCE, as one list on the bar, at Ready to send (or on the one page that will not move on without it).
 
 * the engine's parts: which question takes a neutral choice, what counts as placeholder text,
-  the known-only check's neutral picks, the ONE batch message (no self-identification value),
+  the known-only check's neutral picks, the ONE batch ask (no self-identification value),
   the step route's mark on what is left for the person;
 * the shell's loop under node with a fake pane and brain (tests/js/test_agent_fill_through.js).
 """
 from __future__ import annotations
 
 import importlib
+import json
 import shutil
 import subprocess
 import threading
@@ -24,6 +24,7 @@ import pytest
 
 from autoapply import asks as AK
 from autoapply import brain
+from tests.ask_reply import reply as _say
 
 # The apply agent is off by default (assisted apply only); these tests cover it, so it is on here.
 pytestmark = pytest.mark.usefixtures("apply_agent_on")
@@ -71,15 +72,10 @@ def test_real_answers_are_not_filler(t):
     assert not AK.is_filler(t)
 
 
-def test_the_batch_message_leads_with_what_was_filled_and_never_a_value():
-    items = [{"question": TEXT_Q, "options": [], "all_options": []},
-             {"question": LEGAL_Q, "options": ["Yes", "No"], "all_options": ["Yes", "No"]}]
-    lead = AK.batch_lead(2, "Analyst", "Acme")
-    text, buttons = AK.telegram_ask("b1", items, lead=lead)
-    assert text.startswith("I filled everything I could on your application for Analyst at Acme; these 2 need you.\n")
-    assert "1. " + TEXT_Q in text and "2. " + LEGAL_Q in text and buttons is None
-    one, rows = AK.telegram_ask("b2", items[1:], lead=AK.batch_lead(1))
-    assert one.startswith("I filled everything I could on your application; this one needs you.\n") and rows
+def test_the_batch_lead_says_what_was_filled():
+    assert AK.batch_lead(2, "Analyst", "Acme") == \
+        "I filled everything I could on your application for Analyst at Acme; these 2 need you."
+    assert AK.batch_lead(1) == "I filled everything I could on your application; this one needs you."
 
 
 def test_the_prompt_tells_the_brain_to_leave_the_marked_lines_and_carry_on():
@@ -97,11 +93,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     with mod._ASKS_LOCK:
         mod._ASKS.clear()
     return mod, sent
@@ -118,7 +109,7 @@ def test_known_only_fills_through_with_the_neutral_choice_only_when_asked(A):
     r = c.post("/api/autoapply/agent/ask", json={"known_only": True, "fill_through": True, "questions": _qs()}, headers=H).get_json()
     assert r["answers"] == {NEUTRAL_Q: "Prefer not to say"} and r["origins"] == {NEUTRAL_Q: "neutral"}
     assert r["select"] == {NEUTRAL_Q: "Prefer not to say"}                 # the shell picks it with real clicks
-    assert sorted(r["open"]) == sorted([TEXT_Q, LEGAL_Q]) and sent == []
+    assert sorted(r["open"]) == sorted([TEXT_Q, LEGAL_Q]) 
     # never saved: the next check without fill-through has nothing for it
     r = c.post("/api/autoapply/agent/ask", json={"known_only": True, "questions": _qs()}, headers=H).get_json()
     assert r["answers"] == {} and len(r["open"]) == 3
@@ -145,21 +136,20 @@ def test_the_batch_goes_out_once_with_every_question_and_no_self_identification_
     th = threading.Thread(target=run)
     th.start()
     for _ in range(50):
-        if sent:
-            break
+        with mod._ASKS_LOCK:
+            if "fb1" in mod._ASKS:
+                break
         time.sleep(0.1)
-    assert len(sent) == 1, sent                                         # ONE message
-    text, buttons = sent[0]
-    assert text.startswith("I filled everything I could on your application; these 7 need you.")
-    assert "7. Question 4" in text and "Male" not in text and buttons is None   # past the 6 of a page
     with mod._ASKS_LOCK:
         view = mod._ask_view(mod._ASKS["fb1"])
-    assert view["batch"] is True and len(view["questions"]) == 7
+        lead = (mod._ASKS["fb1"].get("ctx") or {}).get("lead") or ""
+    assert view["batch"] is True and len(view["questions"]) == 7        # ONE ask, past the 6 of a page
+    assert lead.startswith("I filled everything I could on your application; these 7 need you.")
+    assert "Male" not in json.dumps(view) and "Male" not in lead
     reply = "\n".join(["1. I rebuilt our billing pipeline", "2. Yes"] + [f"{k}. answer {k}" for k in range(3, 8)])
-    assert mod._agent_ask_event("text", reply).startswith("Got it")
+    assert _say(mod, reply).startswith("Got it")
     th.join(20)
     assert out["r"]["ok"] and len(out["r"]["answers"]) == 7 and out["r"]["answers"][LEGAL_Q] == "Yes", out
-    assert len(sent) == 1
 
 
 def test_the_step_route_marks_what_is_left_for_the_person(A, monkeypatch):

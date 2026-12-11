@@ -135,7 +135,7 @@ const FINISH = { url: URL1, company: "Acme", lane: "assisted", autonomous: true,
     assert(P.outlined, "the site's Submit is outlined for the person");
     assert(!P.acts.some((e) => /Submit application/.test(e)), "never clicked");
     const notice = posts.find(([p, b]) => p === "/api/autoapply/agent/ready" && b && b.sig !== undefined);
-    assert(notice && !("notice" in notice[1]), "no Ready to send notice to Telegram for a finish run");
+    assert(notice && !("notice" in notice[1]), "no Ready to send notice for a finish run");
     // Send refuses: autonomous was asked and the site allowed a click, but a finish run is the person's
     const s = await agent.send(11);
     assert(s.ok === false && s.reason === "your-click", "nothing presses Submit: " + JSON.stringify(s));

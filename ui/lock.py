@@ -5,7 +5,7 @@ and holds their CVs, profile and personal history locally. On a shared computer,
 who opens the app could spend the owner's tokens or read their data. A passcode fixes that.
 
 What it actually protects, honestly (see the research this was built from):
-  * The **secrets** (the API key, the Telegram bot token, the GitHub PAT, the Tavus/Adzuna
+  * The **secrets** (the API key, the GitHub PAT, the Tavus/Adzuna
     keys — everything in `_CRED_NAMES`) are encrypted AT REST with a key derived from the
     passcode (scrypt), so none sit in a plaintext file a passerby can copy. While locked
     they are not even in memory.
@@ -48,15 +48,11 @@ _N, _R, _P = 2 ** 16, 8, 1
 MIN_PASSCODE = 6
 _VERIFIER = b"tailor-lock-v1"          # a known plaintext we can round-trip to check a passcode
 # The secrets App Lock takes custody of when enabled (encrypted at rest). NOT just the
-# provider key: the Telegram token can drive runs and spend the owner's tokens, and the
-# GitHub PAT has write access to the owner's account — both are as sensitive as the API
-# key, so leaving them plaintext while encrypting only the LLM key was an inconsistency.
+# provider key: the GitHub PAT has write access to the owner's account, as sensitive as the
+# API key, so leaving it plaintext while encrypting only the LLM key was an inconsistency.
 _CRED_NAMES = (
     # Provider API keys (cost money).
     "ANTHROPIC_API_KEY", "OPENAI_API_KEY",
-    # Telegram remote-control channel: the bot token can steer a run and spend API tokens,
-    # so it is as sensitive as the API key. The chat id (the owner's own) travels with it.
-    "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
     # GitHub: a Personal Access Token with write scope on the owner's OWN account.
     "GITHUB_TOKEN", "GITHUB_LOGIN", "GITHUB_REFRESH_TOKEN", "GITHUB_TOKEN_EXPIRES",
     # Paid cloud avatar (Tavus) key, and the optional Adzuna sourcing dev key.
