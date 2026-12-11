@@ -110,6 +110,8 @@ const STRATEGIES = ["wait_for form", "reload", "back", "reopen_job", "sign in ag
 // On a sign-in page the ladder works the account first (rule 14 of the prompt, deterministic
 // here): create it if the site offers that, reset the password, wait for the site's email.
 const SIGNIN_MENU = ["create account", "reset password", "wait for the site's email", "reload", "reopen_job"];
+// The rungs that work a site account: never in an Autofill run (canDo).
+const ACCOUNT_RUNGS = new Set(["create account", "reset password", "sign in again", "wait for the site's email"]);
 const STRATEGY_WORDS = { "wait_for form": "waiting for the form", "reload": "reloading the page", "back": "going back a page",
                          "reopen_job": "opening the job again", "sign in again": "signing in again",
                          "create account": "creating the account", "reset password": "resetting the password",
@@ -3205,6 +3207,10 @@ function createAgent(deps) {
     const canDo = (wc, name) => {
       if (name === "back") return !!backTarget(wc);
       const h = hostOf(where());
+      // (2026-12-10) In an Autofill run sign-in and sign-up are the person's (PR #389): the ladder
+      // never creates an account, resets a password, signs in again or waits for a site's mail,
+      // whatever page it is stuck on (a stuck page offering "Create account" got the click).
+      if (autofillOnly(h) && ACCOUNT_RUNGS.has(name)) return false;
       // (2026-12-01) no mailbox, no wait for mail and no reset; the person's own account is theirs
       if ((name === "wait for the site's email" || name === "reset password") && !canRead(h)) return false;
       if (/^(create account|reset password|sign in again)$/.test(name) && (auth(h).person || auth(h).personSignin)) return false;
