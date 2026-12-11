@@ -31,6 +31,7 @@ const { isSupportMailto, isSupportGmailCompose, isDraftMailto, isDraftGmailCompo
 const originGuard = require("./origin_guard");
 const jobIdentity = require("./job_identity");
 const popupPolicy = require("./popup_policy");
+const browserIdentity = require("./browser_identity");
 const dropUpload = require("./drop_upload");
 const sessionKeepMod = require("./session_keep");
 const signinVault = require("./signin_vault");
@@ -267,6 +268,13 @@ function paneShown() {
   try { if (wc.debugger.isAttached()) focusEmulation.show(wc.debugger, { always: true }).catch(() => {}); } catch (e) { /* gone */ }
 }
 
+// What site pages are told about the browser (browser_identity.js): built once from Electron's own.
+let _identity = null;
+function siteIdentity() {
+  if (!_identity) _identity = browserIdentity.create({ electronUa: app.userAgentFallback, chromeVersion: process.versions.chrome });
+  return _identity;
+}
+
 function ensurePane() {
   if (pane) return pane;
   // pane_preload.js: notices the person signing in on a job site (saved sign-ins, 2026-12-02).
@@ -275,6 +283,9 @@ function ensurePane() {
   win.contentView.addChildView(pane);
   if (orb) orb.raise();                     // the Orb stays above the pane (orb_view.js)
   const wc = pane.webContents;
+  // (2026-12-11, the owner) sites see Chrome's user agent, not "Electron" (Hyatt refused the app's
+  // browser by name); Google's sign-in page keeps the app's own (browser_identity.js)
+  siteIdentity().apply(wc);
   // Everything the app runs in the pane runs in the app's own world (page_world.js): the site's
   // scripts share the DOM with it, never its globals.
   pageWorld.bind(wc);
@@ -307,9 +318,10 @@ function ensurePane() {
     return { action: "deny" };
   });
   // the site's own window: it never opens more windows, never leaves the web, never runs our code
-  wc.on("did-create-window", (child) => {
+  wc.on("did-create-window", (child, details) => {
     try {
       const cwc = child.webContents;
+      siteIdentity().apply(cwc, details && details.url);   // a window the site opened reports as the pane does
       cwc.setWindowOpenHandler(({ url }) => { if (originGuard.originOf(url) && !opensInOwnBrowser(url)) cwc.loadURL(url); return { action: "deny" }; });
       // never the app's own address, never anything but the web
       const stay = (e, url) => { if (!originGuard.originOf(url) || originGuard.sameOrigin(url, SERVER)) e.preventDefault(); };
