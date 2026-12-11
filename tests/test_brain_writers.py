@@ -3,13 +3,13 @@ ref, the readers ask the brain before asking the person, and two values that dis
 one question.
 
 Each writer lands its fact with the right source, confidence and ref: the details step, the
-resume import (app and Telegram, with a document row), My profile, the builder's chat, the
-chat's distilled facts, the extension's corrections, the agent's asks (bar and Telegram), the
-late Telegram answers and the "Answers every form asks" card. Chat never writes a
+resume import (with a document row), My profile, the builder's chat, the chat's distilled
+facts, the extension's corrections, the agent's asks on the bar and the "Answers every form
+asks" card. Chat never writes a
 self-identification value (the turn never reaches the model, and the store refuses it). A
 lower-confidence value never replaces a confirmed one: it opens a conflict. The readers: the
 fill gets city, state, ZIP and country from memory; the intake gate and the profile gate check
-the brain first; tailoring reads the brain's preferences; the Telegram summary reads the brain.
+the brain first; tailoring reads the brain's preferences.
 "Have you worked here before?" is per company. The two disagreeing salaries are one question,
 on Your answers and once in the agent's ask, never again. Offline: FakeLLM and stubs only."""
 from __future__ import annotations
@@ -27,7 +27,6 @@ import pytest
 from applicant import facts as F
 from applicant import migrate as M
 from applicant.store import ACTIVE, NEEDS_CHECK, REPLACED, RefusedWrite, open_store
-from autoapply import asks as AK
 from autoapply.fields import FormField, applicant_from_record
 from autoapply.planner import KnownContext, plan_known
 from brain_fixtures import LAM_SALARY, write_legacy
@@ -228,10 +227,6 @@ def test_a_resume_import_writes_open_facts_at_0_9_with_a_document_row(app, tmp_p
     assert (role["source"], role["confidence"], role["source_ref"]) == ("resume", pytest.approx(0.9), f"document:{docs[0]['id']}")
     assert _active(st, "skill", "skill:sql") and _active(st, "school", "school:university of ghana")
     assert _active(st, "address.postal_code")[0]["value"] == "60606"
-    # the same file on Telegram: a second document, on the telegram channel
-    monkeypatch.setattr(A, "_make_llm", lambda: _Stub(RESUME))
-    A._telegram_file_import({"name": "resume.txt", "mime": "text/plain"}, b"Kofi Test, Data Analyst at Viva")
-    assert [d["channel"] for d in st.q("SELECT channel FROM document ORDER BY id")] == ["app", "telegram"]
 
 
 def test_the_details_step_writes_the_persons_answers_as_their_own(app):
@@ -287,7 +282,7 @@ def test_the_builders_chat_writes_the_contact_the_person_typed(app):
     assert got == {"fn": "Kofi", "city": "Chicago", "st": "IL", "zip": "60606"} and not r["left"]
 
 
-def test_asks_late_answers_and_the_card_keep_where_they_came_from(app):
+def test_asks_and_the_card_keep_where_they_came_from(app):
     A, c = app
     out = {}
 
@@ -304,10 +299,6 @@ def test_asks_late_answers_and_the_card_keep_where_they_came_from(app):
     f = _active(st, "@notice_period", "", "answers.db")[0]
     assert (f["value"], f["source"], f["source_ref"]) == ("Two weeks", "you", "ask_bar:ab12cd34")
     assert st.q("SELECT 1 FROM event WHERE kind='ask_answered' AND ref='ask:ab12cd34'")
-    # a late Telegram answer
-    msg = A._late_save({"id": "ef56", "items": [{"n": 1, "question": "When can you start?", "options": []}],
-                        "company": "Acme"}, {0: "In a month"})
-    assert msg and _active(st, "@start_date", "", "answers.db")[0]["source_ref"] == "late_telegram:ef56"
     # the card
     c.post("/api/answers/basics", json={"fields": {"citizenship": "Ghana"}})
     assert _active(st, "@citizenship", "", "answers.db")[0]["source_ref"] == "card"
@@ -358,22 +349,6 @@ def test_tailoring_reads_the_brains_preferences(app):
     fid = sess.memory.list_facts("default")[0]["id"]
     sess.memory.retract_fact("default", fid)
     assert sess._avoid_token_sets() == [] and F.notes(A._brain()) == []
-
-
-def test_the_telegram_summary_reads_the_brain_and_never_a_value(app):
-    A, c = app
-    A._memory().save("default", {}, {}, [])
-    st = A._brain()
-    F.put(st, "name", "Kofi Test", source="resume")
-    F.put(st, "role", {"org": "Viva", "title": "Data Analyst", "dates": "2020"}, subject="role:viva|data analyst",
-          source="resume")
-    A._merge_prefs({"desired_salary": "95000", "earliest_start": "2 weeks"})
-    F.save_worked_here(st, "Acme Corp", "Yes")                     # a brain-only answer (per company)
-    text = A._assistant_summary()
-    assert "Name: Kofi Test" in text and "Data Analyst at Viva" in text
-    assert "salary expectations" in text and "When can you start?" in text
-    assert "Have you worked for this company before?" in text
-    assert "95000" not in text and "2 weeks" not in text
 
 
 # --------------------------------------------------------------------------- worked here before
@@ -538,21 +513,6 @@ def test_a_salary_said_in_chat_opens_the_question_and_the_card_settles_it(app):
     c.post("/api/answers/basics", json={"fields": {"salary": "110000"}})
     assert A._salary_conflict() is None
     assert _facts(st, "@salary", "")[0]["status"] == ACTIVE and _facts(st, "@salary", "")[0]["confirmed"] == 1
-
-
-# --------------------------------------------------------------------------- Telegram
-def test_telegram_buttons_carry_the_ask_id_and_the_choice_number_only():
-    opts = ["Male", "Female", "I don't wish to answer"]
-    _text, rows = AK.telegram_ask("ab12", [{"question": "Gender", "options": opts, "all_options": opts}])
-    datas = [d for row in rows for (_label, d) in row]
-    assert datas == ["ask:ab12:0", "ask:ab12:1", "ask:ab12:2"]
-    assert not any(o.lower() in d.lower() for d in datas for o in opts)
-
-
-def test_the_salary_question_reads_the_same_on_telegram():
-    text, rows = AK.telegram_ask("s1", [{"question": "Desired salary", "options": ["$120,000", "$90,000"],
-                                         "say": "Forms say $90,000 (March); you said $120,000 (Oct 28). Which one?"}])
-    assert "Forms say $90,000 (March)" in text and [d for row in rows for _l, d in row] == ["ask:s1:0", "ask:s1:1"]
 
 
 # --------------------------------------------------------------------------- the Phase 3 upgrade

@@ -38,13 +38,13 @@ WEB_FILES = ["ui/static/app.js", "ui/templates/index.html",
              "ui/static/resume_workspace.js", "ui/static/resume_guard.js"]   # the resume workspace
 WEB_FILES += [str(p) for p in sorted(Path("ui/static/locales").glob("*.json"))]   # translated copy too
 
-# The OTHER modules whose string literals reach the person: Telegram messages (notify/),
-# the review-queue lane labels + "why assisted" reasons (submit/), and the visa badges +
+# The OTHER modules whose string literals reach the person: Auto mode's notices
+# (autoapply/notices.py), the review-queue lane labels + "why assisted" reasons (submit/), and the visa badges +
 # sponsor labels (sourcing/). The copy the person reads has more than one home, and every
 # home is in scope — an end-to-end pass found dashes here that the two lists above never
 # swept. Docstrings are excluded (they're for us, like comments); everything else counts.
 COPY_MODULES = [
-    "notify/batch.py", "notify/service.py", "notify/control.py", "notify/assistant.py", "notify/channel.py",
+    "autoapply/notices.py",
     "submit/service.py", "submit/drivers.py", "submit/policy.py", "submit/allowlist.py",
     "sourcing/sponsors.py", "sourcing/ats.py", "sourcing/watchlist.py", "sourcing/service.py",
     "interview/transcribe.py", "backend/tavus_client.py",
@@ -94,7 +94,7 @@ def test_no_dashes_in_web_copy(rel):
 
 @pytest.mark.parametrize("rel", COPY_MODULES)
 def test_no_dashes_in_the_other_copy_modules(rel):
-    """Telegram / submit-lane / sponsor copy is read by the person too, f-strings included."""
+    """Notice / submit-lane / sponsor copy is read by the person too, f-strings included."""
     found = _dashed_copy_literals(Path(rel))
     assert not found, f"{rel}: {len(found)} copy strings with a dash, e.g. {found[:2]}"
 

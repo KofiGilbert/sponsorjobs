@@ -3851,18 +3851,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .pkg-qa-knockout { border-left: 3px solid #c47a00; padding-left: 10px; }
 .pkg-knockout { font-size: 0.78em; color: #c47a00; font-weight: 600; margin-left: 6px; white-space: nowrap; }
 
-/* ============ Notifications settings pane (Telegram) ============ */
-.conn-row.nt-first { border-top: 0; padding-top: 0; }
-.nt-link { display: flex; gap: 18px; align-items: center; padding: 4px 0 16px; }
-.nt-qr { flex: none; line-height: 0; border-radius: var(--r-sm); overflow: hidden; }
-.nt-qr:empty { display: none; }
-.nt-link-t { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; min-width: 0; }
-.nt-steps { margin: 0 0 4px 18px; padding: 0; font-size: 12.5px; color: var(--muted); line-height: 1.6; }
-.nt-quiet { display: flex; align-items: center; gap: 8px; flex: none; }
-.nt-to { font-size: 12.5px; color: var(--muted); }
-.nt-disc { margin-top: 14px; }
-@media (max-width: 560px) { .nt-link { flex-direction: column; align-items: flex-start; } }
-
 /* Whole-page editing (2026-10-08): every text is a slot. Quiet by default, a faint outline on
    hover, a clear one while typing, and a muted placeholder when the slot is empty. */
 .cv-ed { border-radius: 3px; padding: 0 2px; margin: 0 -2px; outline: 1px solid transparent; transition: outline-color var(--dur) var(--ease); min-width: 1ch; }

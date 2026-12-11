@@ -156,11 +156,8 @@ def _no_first_open_crawl(monkeypatch):
     several fixtures reload ui.app, which would discard a patched attribute. The bundled H-1B
     seed loads SYNCHRONOUSLY here (JOBS_SYNC_SEED=1): the app merges it on a background thread,
     but tests that open a fresh sponsor DB and read its counts straight away need it in place;
-    the one test of the background path unsets this itself (tests/test_h1b_data.py).
-    NOTIFY_OFFICIAL=0 keeps the notification hub off the broker (the official Telegram bot);
-    tests that exercise it inject fakes and set it back themselves."""
+    the one test of the background path unsets this itself (tests/test_h1b_data.py)."""
     monkeypatch.setenv("JOBS_FIRST_CRAWL", "0")
-    monkeypatch.setenv("NOTIFY_OFFICIAL", "0")
     monkeypatch.setenv("JOBS_SYNC_SEED", "1")
     # Project dates from GitHub (ui/github_dates.py) stay off the network; the tests of that
     # path set it back and replace its FETCH seam.

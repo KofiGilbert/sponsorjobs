@@ -1,16 +1,15 @@
 """The apply agent's asks wait longer and PARK instead of dying (live, Lam Research, 2026-10-31).
 
-The agent met the Data Privacy Agreement, asked on the bar and Telegram, waited 5 minutes, and
-ended the run while the owner was away. Now (docs/apply-agent.md):
+The agent met the Data Privacy Agreement, asked on the bar, waited 5 minutes, and ended the run
+while the owner was away. Now (docs/apply-agent.md):
 
 * an ask waits up to an hour (agent_ask_wait_min; SJ_AGENT_ASK_WAIT_S in the tests), in chunks
-  the shell asks for again, with ONE Telegram reminder at about 15 minutes;
-* past the wait the job PARKS: the question stays open (bar, Telegram, the Auto-apply row
+  the shell asks for again;
+* past the wait the job PARKS: the question stays open (the bar, the Auto-apply row
   "Answer and continue") for the park window, and an answer marks the job ready to re-run;
   "Just this one" is remembered on that application, "Accept for all" sets the standing choice;
 * a batch never waits: its asks park at once, and ONE digest lists every parked job;
 * a captcha or a step on the page parks with "Continue";
-* the late-answer path (PR #143) never takes an answer meant for a parked job;
 * the standing choice on terms is never made for the person (terms_decided).
 """
 from __future__ import annotations
@@ -26,6 +25,7 @@ from pathlib import Path
 import pytest
 
 from autoapply import asks as AK
+from tests.ask_reply import reply as _say
 
 # The apply agent is off by default (assisted apply only); these tests cover it, so it is on here.
 pytestmark = pytest.mark.usefixtures("apply_agent_on")
@@ -48,11 +48,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     with mod._ASKS_LOCK:
         mod._ASKS.clear()
     from ui.records import CVRecords
@@ -89,13 +84,11 @@ def _row(mod, rid):
 
 
 # --------------------------------------------------------------------------- the wait
-def test_the_wait_is_an_hour_by_default_configurable_and_the_reminder_about_15_minutes(A, monkeypatch):
+def test_the_wait_is_an_hour_by_default_and_configurable(A, monkeypatch):
     mod = A[0]
     assert mod._ask_wait_s() == 3600
-    assert mod._ask_remind_s(3600) == 900
-    assert mod._ask_remind_s(40) == 20                       # a short wait reminds half way
     mod._set_prefs({"agent_ask_wait_min": 30})
-    assert mod._ask_wait_s() == 1800 and mod._ask_remind_s(1800) == 900
+    assert mod._ask_wait_s() == 1800
     mod._set_prefs({"agent_ask_wait_min": 999})
     assert mod._ask_wait_s() == 180 * 60                     # capped at three hours
     mod._set_prefs({"agent_ask_wait_min": 1})
@@ -105,26 +98,21 @@ def test_the_wait_is_an_hour_by_default_configurable_and_the_reminder_about_15_m
     assert mod._park_window_s() == 7 * 24 * 3600
 
 
-def test_a_shell_ask_waits_in_chunks_sends_one_reminder_then_parks(A, monkeypatch):
-    mod, sent, rid, _ = A
+def test_a_shell_ask_waits_in_chunks_then_parks(A, monkeypatch):
+    mod, _sent, rid, _ = A
     monkeypatch.setenv("SJ_AGENT_ASK_WAIT_S", "3")
     r = _post(mod, "/api/autoapply/agent/ask", {"id": "w1", "question": "Years of experience?", "record_id": rid,
                                                 "park": _park(rid), "chunk_s": 0.5})
     assert r == {"ok": False, "id": "w1", "reason": "waiting"}
-    assert len(sent) == 1 and "Years of experience?" in sent[0][0]
     for _ in range(20):
         r = _post(mod, "/api/autoapply/agent/ask/wait", {"id": "w1", "chunk_s": 1})
         if r["reason"] != "waiting":
             break
     assert r == {"ok": False, "id": "w1", "reason": "parked"}
-    reminders = [t for t, _b in sent if t.startswith("Still waiting on: ")]
-    assert len(reminders) == 1 and "Years of experience?" in reminders[0]
-    assert "pause this application" in reminders[0] and "—" not in reminders[0] and "–" not in reminders[0]
-    # parked: the question is still open, nothing more went to Telegram
+    # parked: the question is still open
     with mod._ASKS_LOCK:
         ask = mod._ASKS["w1"]
         assert ask["open"] and ask["parked"]
-    assert len(sent) == 2
     e = _parked(mod)[str(rid)]
     assert e["state"] == "waiting" and e["kind"] == "questions" and e["questions"] == ["Years of experience?"]
     assert e["page_url"] == LAM_URL and e["run"]["url"] == LAM_URL
@@ -216,44 +204,39 @@ def test_a_job_only_answer_reaches_the_rerun_and_is_never_saved(A, monkeypatch):
 
 
 # --------------------------------------------------------------------------- parked consent
-def test_a_batch_terms_ask_parks_at_once_and_the_digest_lists_it_with_buttons(A):
-    mod, sent, rid, rid2 = A
+def test_a_batch_terms_ask_parks_at_once_and_the_digest_lists_it(A):
+    mod, _sent, rid, rid2 = A
     body = {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL, "id": "t1",
             "park": _park(rid, batch=True), "no_wait": True}
     r = _post(mod, "/api/autoapply/agent/terms", body)
     assert r == {"ok": False, "id": "t1", "reason": "parked"}
-    assert sent == []                                          # a batch's asks go in the digest
     _post(mod, "/api/autoapply/agent/ask", {"id": "q2", "question": "Years of experience?", "record_id": rid2,
                                             "park": _park(rid2, batch=True), "no_wait": True})
     d = _post(mod, "/api/autoapply/agent/digest", {"only_new": True})
-    assert d["sent"] and d["count"] == 1 and d["jobs"] == [str(rid), str(rid2)]
-    assert len(sent) == 1
-    text, buttons = sent[0]
+    assert d["ok"] and d["count"] == 1 and d["jobs"] == [str(rid), str(rid2)]
+    text = d["text"]
     assert text.startswith("Paused: 2 applications need you.")
     assert "1. Business Operations Analyst 2 at Lam Research: Lam Research needs you to accept its Data Privacy Agreement to apply." in text
     assert "2. Data Analyst at Acme Corp: The application asks: Years of experience?" in text
-    assert [b[0] for b in buttons[0]] == ["1. Accept for all applications", "1. Just this one", "1. Stop"]
-    assert all(len(b[0]) <= AK.LABEL_MAX and len(b[1]) <= 40 for row in buttons for b in row)
-    assert len(buttons) == 1                                   # the free-text question has no buttons
     assert "—" not in text and "–" not in text
-    # nothing new parked: the 30-minute digest sends nothing
-    assert _post(mod, "/api/autoapply/agent/digest", {"only_new": True})["sent"] is False
-    assert len(sent) == 1
+    # nothing new parked: the next digest builds nothing
+    assert _post(mod, "/api/autoapply/agent/digest", {"only_new": True})["text"] == ""
     assert _get(mod, "/api/autoapply/agent/digest")["last"]["jobs"] == [str(rid), str(rid2)]
-    # two jobs parked: a typed reply is not guessed at, it goes on (to a late answer, the chat)
-    assert mod._agent_ask_event("text", "5") is None
-    # the digest's button answers the parked job: "Just this one" is remembered on THIS application
-    got = mod._agent_ask_event("button", "ask:t1:1")
-    assert got == ("Got it: Just this one. I carry on with the application for Business Operations Analyst 2 at "
-                   "Lam Research as soon as the browser is free.")
+    # two jobs parked: a typed reply is not guessed at
+    assert _say(mod, "5") is None
+    # the bar's choice answers the parked job: "Just this one" is remembered on THIS application
+    got = _post(mod, "/api/autoapply/agent/answer", {"id": "t1", "answer": AK.TERMS_ONCE, "exact": True})
+    assert got["parked"] and got["reply"] == (
+        "Got it: Just this one. I carry on with the application for Business Operations Analyst 2 at "
+        "Lam Research as soon as the browser is free.")
     e = _parked(mod)[str(rid)]
     assert e["state"] == "answered" and e["decision"] == "accept" and e["via"] == "once"
     assert mod._terms_pref() == "ask"
     chk = {"title": "Data Privacy Agreement", "url": LAM_URL, "check_only": True}
     assert _post(mod, "/api/autoapply/agent/terms", dict(chk, record_id=rid)) == {"ok": True, "decision": "accept", "via": "once"}
     assert _post(mod, "/api/autoapply/agent/terms", dict(chk, record_id=rid2))["decision"] == "ask"
-    # one parked question left, and the digest went out: a typed reply answers it
-    assert mod._agent_ask_event("text", "5").startswith("Got it: 5. I carry on with the application for Data Analyst")
+    # one parked question left: a typed reply answers it
+    assert _say(mod, "5").startswith("Got it: 5. I carry on with the application for Data Analyst")
     assert _parked(mod)[str(rid2)]["state"] == "answered"
 
 
@@ -279,50 +262,19 @@ def test_stop_on_a_parked_terms_ask_declines_the_job(A):
 
 
 def test_a_single_parked_terms_ask_takes_a_typed_choice_and_lets_other_text_through(A, monkeypatch):
-    mod, sent, rid, _ = A
+    mod, _sent, rid, _ = A
     monkeypatch.setenv("SJ_AGENT_ASK_WAIT_S", "1")
     r = _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                                   "id": "t4", "park": _park(rid), "chunk_s": 5})
-    assert r["reason"] == "parked" and sent[0][0].startswith(QUESTION)
+    assert r["reason"] == "parked"
+    with mod._ASKS_LOCK:
+        assert mod._ASKS["t4"]["items"][0]["question"].startswith(QUESTION)
     # chat text that is not a choice is not consent, and not swallowed: it goes on to the chat
-    assert mod._agent_ask_event("text", "what new jobs are there today?") is None
+    assert _say(mod, "what new jobs are there today?") is None
     assert _parked(mod)[str(rid)]["state"] == "waiting"
-    got = mod._agent_ask_event("text", "2")
+    got = _say(mod, "2")
     assert got.startswith("Got it: Just this one. I carry on with the application for")
     assert _parked(mod)[str(rid)]["via"] == "once"
-
-
-# --------------------------------------------------------------------------- no double handling
-def test_a_late_answer_never_takes_a_parked_jobs_question(A, monkeypatch):
-    """PR #143's late answers read a reply to an ask that stopped waiting. A parked ask is still
-    open: its reply resumes the job, and the late path never saves it a second time or says the
-    application already stopped."""
-    mod, sent, rid, _ = A
-    monkeypatch.setenv("SJ_AGENT_ASK_WAIT_S", "1")
-    r = _post(mod, "/api/autoapply/agent/ask", {"id": "l1", "question": "Gender", "options": ["Male", "Female"],
-                                                "record_id": rid, "park": _park(rid), "chunk_s": 5})
-    assert r["reason"] == "parked"
-    assert [x["id"] for x in mod._recent_asks_load()] == ["l1"]     # kept for a late reply as before
-    assert mod._late_answer("text", "Male") is None                  # an open (parked) ask is never late
-    got = mod._agent_ask_event("text", "Male")
-    assert got.startswith("Got it: Male. I carry on with the application for")
-    assert "already stopped" not in got
-    assert mod._recent_asks_load() == []                             # answered: nothing left to be late
-    assert mod._agent_ask_event("text", "Male") is None              # a second "Male" goes to the chat
-    assert _parked(mod)[str(rid)]["state"] == "answered"
-
-
-def test_slash_stop_ends_a_live_wait_but_not_a_parked_job_and_skip_id_ends_it(A):
-    mod, _sent, rid, rid2 = A
-    _post(mod, "/api/autoapply/agent/ask", {"id": "s1", "question": "Years of experience?", "record_id": rid,
-                                            "park": _park(rid, batch=True), "no_wait": True})
-    _post(mod, "/api/autoapply/agent/ask", {"id": "s2", "question": "Years of experience?", "record_id": rid2,
-                                            "park": _park(rid2), "chunk_s": 0.1})
-    assert mod._agent_ask_event("text", "/stop") is None
-    with mod._ASKS_LOCK:
-        assert mod._ASKS["s1"]["open"] and not mod._ASKS["s2"]["open"]
-    assert mod._agent_ask_event("text", f"/skip {rid}") is None
-    assert _parked(mod)[str(rid)]["state"] == "stopped"
 
 
 # --------------------------------------------------------------------------- restart, expiry
@@ -331,10 +283,10 @@ def test_a_parked_question_survives_a_restart(A, monkeypatch):
     _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                               "id": "r1", "park": _park(rid, batch=True), "no_wait": True})
     importlib.reload(mod)                                   # the app restarted: the registry is empty
-    monkeypatch.setattr(mod, "_active_channel", lambda: None)
     with mod._ASKS_LOCK:
         assert "r1" not in mod._ASKS
-    assert mod._agent_ask_event("button", "ask:r1:1").startswith("Got it: Just this one. I carry on")
+    got = _post(mod, "/api/autoapply/agent/answer", {"id": "r1", "answer": AK.TERMS_ONCE, "exact": True})
+    assert got["reply"].startswith("Got it: Just this one. I carry on")
     e = _parked(mod)[str(rid)]
     assert e["state"] == "answered" and e["via"] == "once"
 

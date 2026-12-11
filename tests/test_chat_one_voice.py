@@ -301,12 +301,11 @@ def test_state_lines_say_what_is_on_the_page():
         "job_terms_on_page": ["X++", "Azure Data Factory"], "job_terms_not_on_page": ["Fabric"],
         "keywords_the_person_added": ["X++"],
         "projects_on_page": [{"name": "Gate Check", "github_link": False}],
-        "github": {"connected": False}, "telegram_connected": True}))
+        "github": {"connected": False}}))
     assert "Job terms on the page now (2): X++, Azure Data Factory." in lines
     assert "their own fact" in lines and "X++" in lines.split("ADD in the keyword panel")[1]
     assert "83% full" in lines and "Gate Check (no GitHub link)" in lines
     assert "GitHub: not connected and no username known." in lines
-    assert "Telegram: connected." in lines
     assert "—" not in lines and "–" not in lines
 
 

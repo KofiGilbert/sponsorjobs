@@ -5,13 +5,13 @@ newness, so a BI and analytics person (titles: AI Senior Business Intelligence M
 Business Analyst) was shown MongoDB Site Reliability Engineer roles first (Kofi, 2026-11-10).
 
 The ranking is cheap and runs on the slim feed rows (no description, no model): Home asks on every
-visit, and reading descriptions for a thousand rows costs seconds (notify/alerts.py makes the same
+visit, and reading descriptions for a thousand rows costs seconds (sourcing/fit.py makes the same
 trade with its title prescore before it reads any JD). Three signals, all from the saved profile:
 
 * the role's TITLE against the person's own role titles: a specific word ("intelligence",
   "business") counts fully, a word every title has ("manager", "analyst") a quarter, a two-word
   phrase from their titles ("business analyst") a bonus, and their skills ("Power BI", "SQL") in
-  the title a little (the words of notify.alerts.profile_targets);
+  the title a little (the words of sourcing.fit.profile_targets);
 * the role's FUNCTION (its feed tags, sourcing/jobtags.py) against the functions the person's own
   titles name, the most recent role weighing most;
 * reachability (a known sponsor, a US location, new today) only as a tie-breaker.
@@ -32,7 +32,7 @@ PER_COMPANY = 2      # at most this many from one employer in the strip's first 
 
 
 def _words(text: str) -> list[str]:
-    from notify.alerts import _tokens
+    from sourcing.fit import _tokens
     return _tokens(text)
 
 
@@ -51,7 +51,7 @@ def _role_titles(profile: dict) -> list[str]:
 
 def fit_targets(profile: dict) -> dict | None:
     """What a role is ranked against, or None when the profile names no role titles."""
-    from notify.alerts import profile_targets
+    from sourcing.fit import profile_targets
     from sourcing.jobtags import job_tags
     titles = _role_titles(profile)
     if not titles:

@@ -40,11 +40,6 @@ key and at least one pass price. `STRIPE_PRICE_STUDENT` / `STRIPE_PRICE_PRO` are
 longer read. Optional model overrides: `TAILOR_FREE_MODEL`, default `claude-haiku-4-5`, and
 `TAILOR_PASS_MODEL`, default `claude-sonnet-5-5`.)
 
-Optional, the official SponsorJobs Telegram bot (docs/notify.md): `TELEGRAM_BOT_TOKEN` (from
-@BotFather), `TELEGRAM_BOT_USERNAME` (e.g. `SponsorJobsBot`), `TELEGRAM_WEBHOOK_SECRET` (any random
-string) and `BROKER_PUBLIC_URL` (this service's https URL). Leave them unset and the bot routes
-answer 503. Once set, run `python -m backend.telegram_setup` from the Render Shell to register the
-webhook (see docs/notify.md, "Owner setup").
 Save — Render redeploys.
 
 ## 3. Confirm it's up

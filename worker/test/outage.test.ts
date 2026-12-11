@@ -22,14 +22,14 @@ const CREDIT_400 = { status: 400, body: { type: "error", error: { type: "invalid
 interface Reply { status?: number; body: unknown; headers?: Record<string, string> }
 
 /** Stub fetch: a queue of Anthropic replies (the last one repeats). Any other URL is recorded in
- * `telegram` (named for what it used to be) and must stay empty: alerts never leave the worker. */
+ * `outbound` and must stay empty: alerts never leave the worker. */
 function stubBoth(...anthropic: Array<Reply | Error>) {
-  const telegram: Array<{ method: string; body: any }> = [];
+  const outbound: Array<{ method: string; body: any }> = [];
   const model: Array<{ body: any }> = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init as RequestInit);
     if (!req.url.startsWith("https://api.anthropic.com/")) {
-      telegram.push({ method: req.url, body: null });
+      outbound.push({ method: req.url, body: null });
       throw new Error(`unexpected fetch ${req.url}`);
     }
     model.push({ body: await req.json() });
@@ -40,7 +40,7 @@ function stubBoth(...anthropic: Array<Reply | Error>) {
       status: next.status ?? 200, headers: { "content-type": "application/json", ...(next.headers ?? {}) },
     });
   });
-  return { telegram, model };
+  return { outbound, model };
 }
 
 const ok = { body: { content: [{ type: "text", text: "fine" }], usage: { input_tokens: 3, output_tokens: 2 } } };
@@ -128,7 +128,7 @@ describe("/llm/complete on a company outage", () => {
 
   it("writes ONE dashboard alert per outage with the cause and the billing link, and none on the hourly claims", async () => {
     const { token } = await newAccount();
-    const { telegram } = stubBoth(CREDIT_400);
+    const { outbound } = stubBoth(CREDIT_400);
     await complete(token);
     await complete(token);
     await complete(token);
@@ -153,7 +153,7 @@ describe("/llm/complete on a company outage", () => {
     const row = await env.DB.prepare("SELECT state, since FROM ai_status WHERE key = 'ai'").first<{ state: string; since: number }>();
     expect(row!.state).toBe("company_outage");
     expect(row!.since).toBe(since - ALERT_INTERVAL);
-    expect(telegram).toHaveLength(0);                         // nothing leaves the worker
+    expect(outbound).toHaveLength(0);                         // nothing leaves the worker
   });
 
   it("the Alerts page lists the outage", async () => {
@@ -186,7 +186,7 @@ describe("/llm/complete on a company outage", () => {
 
   it("the next call that goes through clears the outage and writes that the AI is back", async () => {
     const { token } = await newAccount();
-    const { telegram } = stubBoth(CREDIT_400, CREDIT_400, ok);
+    const { outbound } = stubBoth(CREDIT_400, CREDIT_400, ok);
     await complete(token);
     await complete(token);
     expect(await alerts()).toHaveLength(1);
@@ -200,7 +200,7 @@ describe("/llm/complete on a company outage", () => {
     // Once back, a success writes nothing.
     await complete(token);
     expect(await alerts()).toHaveLength(2);
-    expect(telegram).toHaveLength(0);
+    expect(outbound).toHaveLength(0);
   });
 
   it("an isolate that saw ok BEFORE another isolate's outage still clears it, within a minute", async () => {
@@ -230,18 +230,18 @@ describe("/llm/complete on a company outage", () => {
 describe("/llm/complete on a transient failure", () => {
   it("a rate limit the retries could not clear is 503 ai_unavailable/transient with retry_after, and no alert", async () => {
     const { token } = await newAccount();
-    const { telegram, model } = stubBoth({ status: 429, body: { error: { message: "rate limit" } }, headers: { "retry-after": "0" } });
+    const { outbound, model } = stubBoth({ status: 429, body: { error: { message: "rate limit" } }, headers: { "retry-after": "0" } });
     const r = await complete(token);
     expect(r.status).toBe(503);
     expect(r.data).toEqual({ error: "ai_unavailable", reason: "transient", retry_after: 0 });
     expect(model.length).toBe(3);                            // the SDK-style retries happened first
-    expect(telegram).toHaveLength(0);
+    expect(outbound).toHaveLength(0);
     expect((await health()).ai).toBe("transient");
   });
 
   it("an overload is transient with a default retry hint; a later success clears it quietly", async () => {
     const { token } = await newAccount();
-    const { telegram } = stubBoth({ status: 529, body: { error: { message: "Overloaded" } }, headers: { "retry-after": "0" } },
+    const { outbound } = stubBoth({ status: 529, body: { error: { message: "Overloaded" } }, headers: { "retry-after": "0" } },
                                   { status: 529, body: { error: { message: "Overloaded" } }, headers: { "retry-after": "0" } },
                                   { status: 529, body: { error: { message: "Overloaded" } }, headers: { "retry-after": "0" } },
                                   ok);
@@ -250,7 +250,7 @@ describe("/llm/complete on a transient failure", () => {
     expect(r.data).toEqual({ error: "ai_unavailable", reason: "transient", retry_after: 0 });
     expect((await complete(token)).status).toBe(200);
     expect((await health()).ai).toBe("ok");
-    expect(telegram).toHaveLength(0);
+    expect(outbound).toHaveLength(0);
   });
 
   it("a transient blip during a company outage does not clear the outage", async () => {

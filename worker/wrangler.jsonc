@@ -28,10 +28,6 @@
 //   GITHUB_APP_CLIENT_SECRET
 //                       "Connect GitHub" (src/github.ts, docs/github-app.md), with the two
 //                       GITHUB_APP_* vars below; until all three are set /github/* answers 503.
-//   TELEGRAM_BOT_TOKEN, TELEGRAM_BOT_USERNAME, TELEGRAM_WEBHOOK_SECRET
-//                       the official Telegram bot (src/telegram.ts, docs/notify.md). Set all three
-//                       with ./scripts/telegram-setup.sh (it also sets Telegram's webhook); until
-//                       then /notify/telegram/* and /telegram/webhook answer 503.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "sponsorjobs-broker",

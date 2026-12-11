@@ -69,7 +69,7 @@ def test_keywords_keep_tech_tokens_and_meet_plurals():
 def test_refs_count_lines_across_instances_and_threads(tmp_path):
     a = Diary(tmp_path / "palace", person="Ama")
     assert a.remember_turn("user", "one") == "diary:ama.jsonl:1"
-    b = Diary(tmp_path / "palace", person="Ama")                   # a second instance (Telegram)
+    b = Diary(tmp_path / "palace", person="Ama")                   # a second instance
     assert b.remember_turn("user", "two") == "diary:ama.jsonl:2"
     with open(a.log_path, "a", encoding="utf-8") as fh:            # an outside write moves the count
         fh.write(json.dumps({"role": "user", "content": "three"}) + "\n")

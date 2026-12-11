@@ -11,7 +11,7 @@ Auto, submits) is OFF by default behind ONE switch, ``SJ_APPLY_AGENT=1`` (ui/app
   parked list reads empty, so a stray run cannot act;
 * the shell is told never to click a site's Submit, the verified AUTO lane included, and an
   approval never submits through the Recruitee API either;
-* the Autopilot never runs and its Telegram buttons do nothing;
+* the Autopilot never runs;
 * a job the agent parked or left at Ready to send shows as a normal application to fill;
 * the UI hides every agent control and only ever calls the fill with ``submit: false``.
 
@@ -104,7 +104,7 @@ def test_the_mode_reads_assisted_whatever_was_saved_and_cannot_be_changed(A, mon
                headers=H).get_json()
     assert r["apply_mode"] == "assisted" and r["autonomous"] is False and r["autopilot"] is False
     m = c.get("/api/autoapply/mode", headers=H).get_json()
-    assert m["mode"] == "assisted" and m["telegram_asks"] is False and m["hidden"] is False
+    assert m["mode"] == "assisted" and m["hidden"] is False
     # the saved choice waits for the agent, untouched
     monkeypatch.setenv("SJ_APPLY_AGENT", "1")
     assert mod._apply_mode() == "auto"
@@ -164,7 +164,7 @@ def test_an_approval_never_submits_through_the_api(A, monkeypatch):
 
 
 # --------------------------------------------------------------------------- autopilot
-def test_the_autopilot_never_runs_and_its_buttons_do_nothing(A, monkeypatch):
+def test_the_autopilot_never_runs(A, monkeypatch):
     mod, _ = A
     mod._set_prefs({"autopilot": True})
     ran = []
@@ -175,21 +175,6 @@ def test_the_autopilot_never_runs_and_its_buttons_do_nothing(A, monkeypatch):
     assert th is None or not th.is_alive()
     assert ran == []
     assert mod._autopilot_status()["on"] is False
-    rid = _add(mod, GH_URL, status="ready")
-    _ts, today = mod._now_ts_today()
-    st = mod._autopilot_state(today)
-    st["batches"]["b1"] = {"ids": [rid], "at": "now"}
-    mod._autopilot_save(st)
-    for cmd in ("approveall", "review", "skip"):
-        out = mod._autopilot_act(f"ap:{cmd}:b1")
-        assert "Open SponsorJobs" in out["message"] and not out.get("ok")
-    assert "b1" in (mod._notify_state().get("autopilot") or {}).get("batches", {})
-    from ui.records import CVRecords
-    recs = CVRecords(mod.DB_PATH)
-    try:
-        assert json.loads(recs.get(rid)["data"])["status"] == "ready"
-    finally:
-        recs.close()
 
 
 # --------------------------------------------------------------------------- earlier agent runs
@@ -212,7 +197,7 @@ def test_a_parked_or_ready_job_from_before_is_a_normal_application_to_fill(A):
 def test_the_home_agent_promises_no_sending(A):
     from agent.home import plan_text, result_text
     t = plan_text(n=3, titles=["analyst"], min_fit=60, auto=0, auto_companies="", auto_reason="x",
-                  telegram=False, telegram_connected=False, packages_left=None, assisted=True)
+                  packages_left=None, assisted=True)
     assert "sent for you" not in t and "I fill in the form for you to check and submit" in t
     r = result_text(3, 0, assisted=True)
     assert "sent for you" not in r and "To apply on the Tracker" in r
@@ -256,7 +241,7 @@ def test_the_page_is_called_applications_and_every_new_string_has_every_locale()
     assert '<h1 class="page-title" data-i18n="nav.autoapply">Applications</h1>' in INDEX
     assert 'data-rail="Applications">Applications</span>' in INDEX
     want = {"en": "Applications", "de": "Bewerbungen", "es": "Solicitudes", "fr": "Candidatures", "pt": "Candidaturas"}
-    keys = ("bb.fillHere", "aa.howA1", "aa.howA2", "aa.howA3", "notify.tgDescA", "notify.updatesDescA",
+    keys = ("bb.fillHere", "aa.howA1", "aa.howA2", "aa.howA3",
             "aa.sub.submittedA", "aa.footA", "signin.terms2A", "home.tryPaste")
     for code in LOCALES:
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))

@@ -1572,7 +1572,7 @@ def _custody_sweep() -> list[str]:
 def _migrate_plaintext_creds_into_lock() -> None:
     """Sweep any lock-custodied secret still sitting in the plaintext creds file into the
     encrypted lock, then scrub the plaintext copy. Runs after a successful unlock, so an
-    existing setup (App Lock enabled before custody expanded to Telegram/GitHub/etc.) gets
+    existing setup (App Lock enabled before custody expanded to GitHub/etc.) gets
     those secrets protected with no passcode re-prompt and no plaintext left behind."""
     if not (_LOCK.enabled() and _LOCK.unlocked()):
         return
@@ -1670,256 +1670,6 @@ def _validate_key(provider: str, key: str) -> tuple[bool, str]:
     return _validate_openai_key(key) if provider == "openai" else _validate_anthropic_key(key)
 
 
-def _make_bot():
-    """Build the Telegram bot from local credentials, or fail with a clear message."""
-    from notify.telegram import TelegramBot
-    token = _cred("TELEGRAM_BOT_TOKEN")
-    if not token:
-        raise RuntimeError(
-            "Telegram isn't set up. Create a bot with @BotFather, then add "
-            "TELEGRAM_BOT_TOKEN (and your TELEGRAM_CHAT_ID) to config/credentials.env.")
-    return TelegramBot(token, chat_id=_cred("TELEGRAM_CHAT_ID"))
-
-
-class _RecordActions:
-    """Adapter the Telegram command loop calls into, reads/writes the application queue.
-
-    ``approve`` marks a package applied (like the review screen's 'Mark as applied'); it
-    does NOT submit, submission still follows the per-site policy where the person acts."""
-
-    def pending(self) -> list[dict]:
-        recs = _records()
-        try:
-            rows = recs.list()
-        finally:
-            recs.close()
-        out = []
-        for r in rows:
-            if (_record_data(r).get("status") or "ready") == "ready":
-                out.append({"id": r["id"], "role": r.get("role") or "",
-                            "company": r.get("company") or ""})
-        return out
-
-    def approve(self, rid: int) -> dict | None:
-        recs = _records()
-        try:
-            rec = recs.get(rid)
-            if not rec:
-                return None
-            from submit.stages import submitted_by
-            recs.merge_data(rid, {"status": "applied", "applied_at": _now_iso(),
-                                  **submitted_by("you")})
-        finally:
-            recs.close()
-        return {"id": rid, "role": rec.get("role") or "", "company": rec.get("company") or ""}
-
-    def status(self, rid: int) -> dict | None:
-        recs = _records()
-        try:
-            rec = recs.get(rid)
-        finally:
-            recs.close()
-        if not rec:
-            return None
-        return {"id": rid, "role": rec.get("role") or "", "company": rec.get("company") or "",
-                "status": _record_data(rec).get("status") or "ready"}
-
-    # -- P3: run control from Telegram (pause/skip/handle + free-text chat) -- #
-    def pause(self) -> None:
-        _control().set_paused(True)
-
-    def resume(self) -> None:
-        _control().set_paused(False)
-
-    def skip(self, rid=None) -> dict | None:
-        """No id -> skip the current in-progress item (a one-shot flag the loop consumes). An id ->
-        mark that queued application skipped so the engine and the review/submit path leave it."""
-        _control().request_skip(rid)
-        if rid is None:
-            return {"current": True}
-        recs = _records()
-        try:
-            rec = recs.get(rid)
-            if not rec:
-                return None
-            recs.merge_data(rid, {"status": "skipped"})
-        finally:
-            recs.close()
-        return {"id": rid, "role": rec.get("role") or "", "company": rec.get("company") or ""}
-
-    def handle(self, rid, note: str) -> dict | None:
-        """Attach a free-text handling note to an application; the (re)build reads it (see
-        `_handling_note`). Persisted ON the record, so it travels with it."""
-        recs = _records()
-        try:
-            rec = recs.get(rid)
-            if not rec:
-                return None
-            recs.merge_data(rid, {"handling_note": str(note or "").strip()})
-        finally:
-            recs.close()
-        return {"id": rid, "role": rec.get("role") or "", "company": rec.get("company") or ""}
-
-    def chat(self, text: str) -> str:
-        return _annalisa_reply(text)
-
-
-def _control():
-    """The persisted run-control store the auto-apply loop checks (pause / skip)."""
-    from notify.control import ControlState
-    return ControlState(_DATA / "control.json")
-
-
-def _handling_note(rec: dict) -> str:
-    """The free-text handling note attached to an application via `/handle` (Telegram), read by
-    the rebuild path so an instruction like 'use my analyst profile' is applied to that record."""
-    return str(_record_data(rec).get("handling_note") or "").strip()
-
-
-def _assistant_summary() -> str:
-    """What the app knows about the person, for the Telegram assistant (notify/assistant.py):
-    name, latest roles, schools and skills from the saved profile, the resumes built, which form
-    answers are saved (self-identification ones only as saved or not, never their values), and
-    the work authorization status. Built here, on this machine."""
-    from autoapply import workauth as _wa
-    from notify import assistant as AS
-    try:
-        profile = _saved_full_profile() or {}
-    except Exception:          # noqa: BLE001 - a missing profile is "not saved", not an error
-        profile = {}
-    resumes = []
-    try:
-        recs = _records()
-        try:
-            for r in recs.list(limit=12):
-                t = " at ".join(x for x in (str(r.get("role") or "").strip(),
-                                            str(r.get("company") or "").strip()) if x)
-                if t and t not in resumes:
-                    resumes.append(t)
-        finally:
-            recs.close()
-    except Exception:          # noqa: BLE001
-        pass
-    answers = []
-    try:
-        lib = _answer_lib()
-        try:
-            answers = [{"key": r["key"], "question": r["question"]} for r in lib.list()]
-        finally:
-            lib.close()
-    except Exception:          # noqa: BLE001
-        pass
-    try:
-        profile, answers = _assistant_from_brain(profile, answers)
-    except Exception:          # noqa: BLE001 - the summary without the brain's extras
-        traceback.print_exc()
-    try:
-        wa = _work_auth()
-    except Exception:          # noqa: BLE001
-        wa = {}
-    labels = {(cc, code): label for cc, rows in _wa.STATUSES.items() for code, label in rows}
-    return AS.summary(profile, resumes, answers, wa, labels)
-
-
-def _assistant_from_brain(profile: dict, answers: list) -> tuple[dict, list]:
-    """(Phase 3) The Telegram assistant's summary reads the brain: the name and roles, schools and
-    skills the brain holds when the saved profile has none (a resume sent on Telegram, the
-    extension), and the form answers saved outside the answer library (the prefs answers the
-    extension fills, "worked here before" per company), named by their question only. Never a
-    value: the summary lists questions, and self-identification ones only as saved or not."""
-    import json as _j
-
-    from applicant import facts as _F
-    from applicant import keys as _K
-    p = dict(profile or {})
-    ps, st = _profile_brain(), _brain()
-    if ps is None or st is None:
-        return p, list(answers)
-    ident = dict(p.get("identity") or {})
-    mem = _F.identity(ps)
-    if not str(ident.get("name") or "").strip() and mem.get("name"):
-        ident["name"] = mem["name"]
-    p["identity"] = ident
-
-    def items(key):
-        out = []
-        for r in ps.q("SELECT value FROM fact WHERE person='default' AND store='' AND status='active' AND key=?"
-                      " ORDER BY id", (key,)):
-            try:
-                out.append(_j.loads(r["value"]) if key != "skill" else r["value"])
-            except ValueError:
-                continue
-        return out
-    if not p.get("experience"):
-        p["experience"] = [{"org": v.get("org", ""), "title": v.get("title", ""), "dates": v.get("dates", "")}
-                           for v in items("role") if isinstance(v, dict)]
-    if not p.get("education"):
-        p["education"] = [v for v in items("school") if isinstance(v, dict)]
-    if not p.get("skills"):
-        sk = [str(v) for v in items("skill") if str(v).strip()]
-        if sk:
-            p["skills"] = {"Skills": ", ".join(sk)}
-    have = {str(a.get("key") or "") for a in answers}
-    extra = []
-    for r in st.q("SELECT DISTINCT key FROM fact WHERE person='default' AND status='active'"
-                  " AND store IN ('app_prefs.json', '') AND key LIKE '@%'"):
-        k = r["key"]
-        reg = _K.get(k)
-        if k in have or reg is None or reg.sensitivity == _K.EEO or not reg.ask:
-            continue
-        extra.append({"key": k, "question": reg.ask})
-        have.add(k)
-    return p, list(answers) + extra
-
-
-def _annalisa_reply(text: str) -> str:
-    """Free text from Telegram, answered by the SponsorJobs assistant (notify/assistant.py), not
-    the resume intake. It knows a short local summary of the person (``_assistant_summary``) and
-    it never claims a save: this chat saves nothing, and a sentence that says otherwise is
-    dropped from the reply. A message that states a self-identification answer never goes to
-    the model; it gets where to put it. The turn is kept in the local diary for the history.
-    Returns "" (the caller then sends help) only when nothing could answer at all."""
-    from notify import assistant as AS
-    text = str(text or "").strip()
-    if not text:
-        return ""
-    try:
-        palace = _palace()
-    except Exception:          # noqa: BLE001 - the diary is history, never a blocker
-        palace = None
-    history = []
-    if palace is not None:
-        try:
-            history = palace.load_history()
-            palace.remember_turn("user", text)
-        except Exception:      # noqa: BLE001
-            history = []
-    assisted = not _apply_agent_enabled()     # where Your answers lives: Settings with the agent off
-    if AS.carries_eeo(text):
-        reply = AS.eeo_pointer(assisted)
-    else:
-        try:
-            user = AS.build_user(_assistant_summary(), AS.scrub_history(history), text)
-            reply = AS.honest(str(_make_llm().app_assistant(AS.system(assisted), user) or ""),
-                              assisted=assisted)
-        except Exception as exc:   # noqa: BLE001 - no key, offline: help instead of a stack trace
-            traceback.print_exc()
-            # OUR AI being down is said plainly (the same words as the app), never as "help".
-            from llm.broker_client import AI_COMPANY_TEXT, AI_TRANSIENT_TEXT
-            reason = _classify_outage(exc)
-            if reason == "ai_company":
-                return AI_COMPANY_TEXT
-            if reason == "ai_transient":
-                return AI_TRANSIENT_TEXT
-            return ""
-    if palace is not None:
-        try:
-            palace.remember_turn("note", reply)
-        except Exception:      # noqa: BLE001
-            pass
-    return reply
-
-
 def _session() -> WebIntake:
     _restore_latest_once()
     s = _SESSION.get("s")
@@ -1934,20 +1684,7 @@ def _session() -> WebIntake:
         s.ideas_for = lambda: _session_ideas(s)               # ideas for THIS job (plan PR 7)
     if getattr(s, "start_build", None) is None:
         s.start_build = _chat_start_build                     # Build from a chat card (plan PR 8)
-    if getattr(s, "telegram_status", None) is None:
-        s.telegram_status = _telegram_connection              # the chat states it truly
     return s
-
-
-def _telegram_connection() -> dict:
-    """Whether Telegram is connected (the official bot linked, or the person's own bot), for the
-    chat. The official status is cached for a minute (_official_status)."""
-    try:
-        linked = bool(_official_status()[0])
-    except Exception:      # noqa: BLE001 - unreachable reads as not linked
-        linked = False
-    own = bool(_cred("TELEGRAM_BOT_TOKEN") and _cred("TELEGRAM_CHAT_ID"))
-    return {"connected": linked or own}
 
 
 def _chat_start_build(idea: dict, for_resume: dict) -> dict:
@@ -2099,17 +1836,6 @@ _FAILURE_TEXT = {
                    "affected. We have been alerted; try again in a little while."),
     "ai_transient": "the AI is busy right now. Try again in a moment.",
 }
-
-
-def _friendly_failure(who: str, exc: Exception) -> str:
-    """A message a person can act on, never a raw provider error (those can carry request ids,
-    JSON, or internal detail). The full error still goes to the log."""
-    reason = _classify_outage(exc)
-    if reason == "trial_ended" and _subscription_cancelled(str(exc)):
-        reason = "subscription_cancelled"
-    detail = _FAILURE_TEXT.get(reason, "something went wrong on this computer. Open SponsorJobs "
-                                       "to try it from the Jobs page.")
-    return f"I couldn't tailor {who}: {detail}"
 
 
 def _guard(fn):
@@ -2662,7 +2388,7 @@ def lock_unlock():
         _lock_record(ok)
     if ok:
         # Sweep any custodied secret still in plaintext (e.g. an older setup from before
-        # custody covered Telegram/GitHub) into the encrypted lock, now that we're unlocked.
+        # custody covered GitHub) into the encrypted lock, now that we're unlocked.
         _migrate_plaintext_creds_into_lock()
         return jsonify(_LOCK.status())
     return jsonify({"error": "That passcode is not correct."}), 401
@@ -2675,7 +2401,7 @@ def lock_set():
     if _LOCK.enabled():
         return jsonify({"error": "App Lock is already on. Change or remove it instead."}), 400
     pc = (request.get_json(silent=True) or {}).get("passcode", "")
-    # Seal EVERY custodied secret the person has set (provider keys, Telegram, GitHub,
+    # Seal EVERY custodied secret the person has set (provider keys, GitHub,
     # Tavus, Adzuna), not just the API key — so none is left in plaintext once locked.
     creds = {name: _cred(name) for name in _custody_sweep() if _cred(name)}
     try:
@@ -3246,14 +2972,12 @@ def _submit_driver_for(url: str):
     return driver_for(_host(url))
 
 
-# Review preferences (volume cap, spacing, and the OPT-IN one-tap approve-all). Stored in
-# a small local JSON; approve_all defaults OFF, one-tap approve-all must be deliberately
-# turned on by the person (CLAUDE.md §7 review-first default).
+# Review preferences (volume cap, spacing). Stored in a small local JSON.
 import json as _json_prefs  # noqa: E402
 
 _PREFS_FILE = _DATA / "review_prefs.json"
 _RATE_FILE = _DATA / "submit_rate.json"
-_PREFS_DEFAULT = {"approve_all": False, "daily_cap": 40, "min_gap": 45.0,
+_PREFS_DEFAULT = {"daily_cap": 40, "min_gap": 45.0,
                   "folders": [], "tracker_weekly_goal": 10,
                   "aa_min_fit": 60,   # Auto-apply's fit floor (autoapply/picker.py)
                   "aa_skip": [],      # roles the person took out of the next Auto-apply run
@@ -3298,8 +3022,6 @@ def _prefs() -> dict:
 
 def _set_prefs(patch: dict) -> dict:
     cur = _prefs()
-    if "approve_all" in patch:
-        cur["approve_all"] = bool(patch["approve_all"])
     if "daily_cap" in patch:
         cur["daily_cap"] = max(1, int(patch["daily_cap"]))
     if "min_gap" in patch:
@@ -3405,8 +3127,8 @@ def _now_ts_today():
 @app.get("/api/submit/settings")
 @_guard
 def submit_settings():
-    """Autonomous-submit flag, review prefs (approve-all opt-in, daily cap, spacing), and
-    whether Telegram is configured. Also the current day's submission count vs the cap."""
+    """Autonomous-submit flag, review prefs (approve-all opt-in, daily cap, spacing), and the
+    current day's submission count vs the cap."""
     from autoapply.picker import clamp_per_day
     p = _prefs()
     ts, today = _now_ts_today()
@@ -3416,13 +3138,11 @@ def submit_settings():
         "apply_mode": _apply_mode(),
         "auto_min_match": _auto_min_match(),
         "auto_sites": modes.auto_sites(),
-        "approve_all": p["approve_all"],
         "daily_cap": p["daily_cap"],
         "min_gap": p["min_gap"],
         "autopilot": bool(p.get("autopilot")) and _apply_agent_enabled(),
         "autopilot_per_day": clamp_per_day(p.get("autopilot_per_day")),
         "portal_accounts": _portal_accounts_on(),
-        "telegram_configured": _active_channel() is not None,
         "rate": _rate_limiter().status(ts, today),
         # The one switch (``_apply_agent_enabled``): False hides every agent control in the UI.
         "apply_agent": _apply_agent_enabled(),
@@ -3446,8 +3166,8 @@ def submit_decision():
 @app.post("/api/submit/settings")
 @_guard
 def submit_settings_set():
-    """Update settings. Body may set {autonomous, approve_all, daily_cap, min_gap, autopilot,
-    autopilot_per_day}. autonomous, approve_all and autopilot default OFF and must be turned on
+    """Update settings. Body may set {autonomous, daily_cap, min_gap, autopilot,
+    autopilot_per_day}. autonomous and autopilot default OFF and must be turned on
     deliberately."""
     body = dict(request.json or {})
     if not _apply_agent_enabled():
@@ -3471,31 +3191,12 @@ def submit_settings_set():
     return jsonify(out)
 
 
-def _notify_assisted(rec: dict, result: dict) -> None:
-    """When an application routes to assisted, nudge the person on Telegram to review and
-    click submit (if Telegram is set up). Best-effort, never breaks the submit response."""
-    if result.get("tier") != "assisted":
-        return
-    try:
-        if not _notify_state().prefs().get("app_updates", True):
-            return
-        ch = _active_channel()
-        if ch is None:
-            return
-        who = (rec.get("role") or "An application") + (
-            f" at {rec['company']}" if rec.get("company") else "")
-        ch.send(f"📝 Ready to submit: {who}. This site needs your click, open SponsorJobs, review, "
-                f"and submit. (Reply /status {rec['id']} for details.)")
-    except Exception:
-        pass
-
-
 @app.post("/api/record/<int:rid>/submit")
 @_guard
 def record_submit(rid):
     """Submit an application by the per-site policy (submit/): auto-submit where the site is
     a VERIFIED auto-eligible portal and autonomous submission is on, else assisted (fill +
-    you click, with a Telegram nudge). The outcome is recorded on the package; only a real
+    you click). The outcome is recorded on the package; only a real
     auto-submit flips the status to applied."""
     result = _submit_record_id(rid)
     if result is None:
@@ -3522,8 +3223,8 @@ def _auto_result_patch(data: dict, result: dict) -> dict:
 
 
 def _submit_record_id(rid: int) -> dict | None:
-    """The per-site submit for one queued application (shared by the route and the Telegram
-    [Apply for me] button). None when the record doesn't exist."""
+    """The per-site submit for one queued application (the route and the
+    autopilot). None when the record doesn't exist."""
     from submit import submit_record
     recs = _records()
     try:
@@ -3564,8 +3265,6 @@ def _submit_record_id(rid: int) -> dict | None:
         recs.merge_data(rid, _auto_result_patch(_record_data(rec), result))
     finally:
         recs.close()
-    if result["status"] == "assisted":
-        _notify_assisted({**rec, "id": rid}, result)
     return result
 
 
@@ -3586,25 +3285,8 @@ def _cv_preview_png(rid: int) -> str:
         return ""
 
 
-def _cv_preview_redacted(rid: int, data: dict) -> str:
-    """The Telegram preview of a saved CV: page 1 with the contact line covered unless the
-    person turned on "Show my contact details in Telegram previews". "" when unrenderable."""
-    pdf = WORKDIR / f"cv-{rid}.pdf"
-    if not pdf.exists():
-        return ""
-    try:
-        from notify.redact import render_preview
-        ident = ((data.get("page_profile") or data.get("render_profile") or {}).get("identity")
-                 or (_saved_full_profile().get("identity") or {}))
-        show = bool(_notify_state().prefs().get("show_contact"))
-        return render_preview(pdf, WORKDIR / f"tg-{rid}-preview.png", ident,
-                              redact=not show).get("path") or ""
-    except Exception:   # noqa: BLE001
-        return ""
-
-
 def _review_item(rec: dict) -> dict:
-    """One pending application summarized for review (Telegram caption + in-app queue)."""
+    """One pending application summarized for the in-app review queue."""
     data = _record_data(rec)
     rid = rec["id"]
     from submit import classify_record
@@ -3615,7 +3297,6 @@ def _review_item(rec: dict) -> dict:
     cv = WORKDIR / f"cv-{rid}.pdf"
     cov = data.get("coverage") or {}
     return {
-        "image_path": _cv_preview_redacted(rid, data) if cv.exists() else "",
         "id": rid,
         "role": rec.get("role") or "",
         "company": rec.get("company") or "",
@@ -3786,19 +3467,6 @@ class _BatchActions:
         return done
 
 
-def _batch_review():
-    """The batch review over the ACTIVE channel: the official bot (text + buttons) when linked,
-    else the person's own bot (CV preview photo + PDF), else a clear error."""
-    from notify.batch import BatchReview
-    from notify.channel import TextOnlyBot
-    ch = _active_channel()
-    if ch is not None and getattr(ch, "name", "") == "official":
-        bot = TextOnlyBot(ch)
-    else:
-        bot = _make_bot()
-    return BatchReview(bot, _BatchActions(), approve_all_enabled=_prefs()["approve_all"])
-
-
 @app.get("/api/review/queue")
 @_guard
 def review_queue():
@@ -3822,34 +3490,6 @@ def review_approve():
     for rid in body.get("skip", []) or []:
         out["skipped"].append({"id": rid, **actions.skip(rid)})
     return jsonify({"ok": True, **out})
-
-
-@app.post("/api/review/telegram/send")
-@_guard
-def review_telegram_send():
-    """SEND the pending batch to the person's Telegram (outbound only): a batch summary,
-    then per application the CV preview + what-was-filled + Approve/Skip buttons. The opt-in
-    'Approve all' button appears only if enabled."""
-    result = _batch_review().send()
-    return jsonify({"ok": True, **result})
-
-
-@app.post("/api/review/telegram/poll")
-@_guard
-def review_telegram_poll():
-    """POLL Telegram for the person's taps/replies and act on them (one notification tick:
-    Approve/Skip and job-alert buttons, text commands, due alerts and the away digest), then
-    drain any rate-limit-queued auto submissions. Outbound only; owner-only (fail-closed)."""
-    out = _notify_tick()
-    if out.get("channel") == "none":
-        return jsonify({"ok": False, "handled": 0, "error": "Telegram isn't connected. "
-                        "Connect it in Settings, Notifications."}), 400
-    if out.get("error") == "no_owner":
-        return jsonify({"ok": False, "error": "Set TELEGRAM_CHAT_ID (your own chat id) so "
-                        "the bot only obeys you, refusing to act on taps until then.",
-                        "handled": 0}), 400
-    drained = _BatchActions().drain()
-    return jsonify({**out, "ok": True, "offset": _tg_offset(), "drained": drained})
 
 
 @app.post("/api/record/<int:rid>/cover_letter")
@@ -4353,16 +3993,6 @@ def record_variant(rid: int):
     _attach_session_job(session, job_id=_board_key(rec)[0])   # the same job as its sibling
     _SESSION["s"] = session
     session.start()
-    # P3: apply any Telegram handling note attached to this record ("use my analyst profile",
-    # "don't mention the gap"). Feeding it as a turn lets P1 distill it into a preference/
-    # constraint the tailoring then honors, on the scratch "variant" profile only.
-    note = _handling_note(rec)
-    if note:
-        session._append("user", note)
-        try:
-            session._distill_facts()
-        except Exception:
-            pass
     # The scratch profile is complete by construction, so the saved-build fast path
     # tailors and compiles in this one call; the response is the review state.
     return jsonify(session.submit(
@@ -6296,7 +5926,7 @@ def _job_match(jd: str, title: str = "") -> dict | None:
                "moderate" if (req_ratio >= 0.35 or overall >= 0.5) else "weak")
     # One score for every surface (Jobs, Auto-apply, alerts): coverage, steadied by how close the
     # title is to the person's own roles, so an ad that names two skills can't read as a 100% fit.
-    from notify.alerts import (THIN_JD_SKILLS, match_percent, profile_targets, profile_titles,
+    from sourcing.fit import (THIN_JD_SKILLS, match_percent, profile_targets, profile_titles,
                                title_fit, too_thin_to_score)
     tfit = title_fit(title, profile_targets(profile), profile_titles(profile))
     m = {"total": len(terms), "ratio": overall, "required_total": req_total,
@@ -7231,8 +6861,7 @@ def profile_from_cv():
 
 
 def _import_resume_file(dest: Path, channel: str = "app") -> dict:
-    """THE resume import, shared by the in-app upload (/api/profile/from_cv) and a resume sent on
-    Telegram: read the file locally (Word, PDF, PowerPoint, text, or an image through OCR), parse
+    """THE resume import, shared by the in-app upload (/api/profile/from_cv): read the file locally (Word, PDF, PowerPoint, text, or an image through OCR), parse
     it into a profile with the real model, and fold it into the saved profile without losing
     anything. {"error": "no_text" | "no_profile"} when it could not, else {profile (saved),
     parsed (what this file held), missing, summary}. A model failure raises (the callers say why)."""
@@ -7302,65 +6931,6 @@ def _plural(n: int, word: str) -> str:
 
 
 _TG_IMPORT_UNREADABLE = {".doc": "Word 97 (.doc)", ".ppt": "PowerPoint 97 (.ppt)", ".rtf": "rich text (.rtf)"}
-
-
-def _telegram_file_import(meta: dict, blob: bytes) -> str:
-    """A resume the person sent on Telegram (notify/hub.py): saved with the uploads, then run
-    through the SAME import as the in-app upload (``_import_resume_file``). Returns the reply,
-    written here from what really happened, never by the model: what was read and added, what
-    is still missing and where to finish it, or plainly what failed."""
-    from datetime import datetime
-
-    from werkzeug.utils import secure_filename
-
-    from intake.cv_import import IMAGE_EXTS, SUPPORTED_EXTS, ocr_available
-    from notify import assistant as AS
-    shown = " ".join(str(meta.get("name") or "").split())[:80] or "your file"
-    photo = bool(meta.get("photo")) or str(meta.get("mime") or "").startswith("image/")
-    name = secure_filename(str(meta.get("name") or "")) or ("photo.jpg" if photo else "resume")
-    ext = Path(name).suffix.lower()
-    if not ext and str(meta.get("mime") or "") == "application/pdf":
-        name, ext = name + ".pdf", ".pdf"
-    what = "that photo" if photo else shown
-    if ext in _TG_IMPORT_UNREADABLE:
-        return (f"I can't read {_TG_IMPORT_UNREADABLE[ext]} files yet. Save {shown} as a PDF or "
-                "Word (.docx) file and send it again.")
-    if ext not in SUPPORTED_EXTS | {".txt"}:
-        return "I can't read that kind of file. Send your resume as a PDF, Word, PowerPoint or text file, or a photo."
-    if ext in IMAGE_EXTS and not ocr_available():
-        return ("This copy of SponsorJobs can't read text from pictures yet. A PDF or Word file "
-                "works best: send that instead.")
-    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
-    dest = UPLOADS_DIR / f"{datetime.now().strftime('%Y%m%d_%H%M%S')}_telegram_{name}"
-    dest.write_bytes(blob)      # kept with the in-app uploads: the raw backup, never sent anywhere
-    try:
-        out = _import_resume_file(dest, channel="telegram")
-    except Exception as exc:    # noqa: BLE001 - no key, offline, out of credit: say which
-        traceback.print_exc()
-        detail = _FAILURE_TEXT.get(_classify_outage(exc), "something went wrong on this computer.")
-        detail = detail.replace("tap the button again", "send the file again").replace("then tap again", "then send it again")
-        return f"I got {what} but could not read it: {detail}"
-    if out.get("error") == "no_text":
-        if photo or ext in IMAGE_EXTS:
-            return "I could not read text from that photo. A PDF or Word file works best."
-        return f"I could not read any text from {shown}. A PDF or Word file works best."
-    if out.get("error") == "no_profile":
-        return f"I read {what} but could not find a resume in it, so nothing was added to your profile."
-    parsed = out.get("parsed") or {}
-    roles = sum(len(e.get("roles") or [e]) for e in parsed.get("experience") or [] if isinstance(e, dict))
-    schools = len(parsed.get("education") or [])
-    skills = len(AS._skills(parsed))
-    msg = (f"Got {'your photo' if photo else shown}. I read {_plural(roles, 'role')}, "
-           f"{_plural(schools, 'school')} and {_plural(skills, 'skill')} and added them to your "
-           "profile. Open SponsorJobs, My profile to see it.")
-    missing = [m for m in (out.get("missing") or []) if isinstance(m, dict)]
-    if missing:
-        first = str(missing[0].get("q") or "").strip()
-        msg += (f" It still needs {_plural(len(missing), 'detail')}"
-                + (f", like {first}" if first else "")
-                + (": open SponsorJobs, Applications, Add the details to finish." if _apply_agent_enabled()
-                   else ": open SponsorJobs, My profile, to add them."))
-    return msg
 
 
 def _coerce_profile(profile) -> dict:
@@ -8850,7 +8420,7 @@ def _settle_salary(value) -> bool:
 def _save_answer(lib, question: str, answer: str, *, source: str = "you", company: str = "",
                  via: str = "", ref: str = "", job_country: str = "US"):
     """Save one answer the person gave, with where it came from as the fact's source ref
-    (``via``: ask_bar, ask_telegram, late_telegram, extension, package, answers_page...).
+    (``via``: ask_bar, extension, package, answers_page...).
     "Have you worked here before?" is kept for that company only (the brain); a salary the
     person gives settles an open salary question (it becomes the salary everywhere). Returns the
     saved row, or None when nothing was saved. (Phase 4) A salary given for a job outside the US
@@ -9068,7 +8638,7 @@ def answers_basics_save():
     """Save the card {fields: {field: value}, eeo_decline?, accept_required_terms?}: only the fields the person changed,
     "" clearing one. Saved in the answer library under the canonical keys as the person's own,
     the salary in the prefs store too (desired_salary) so the browser extension fills the same
-    number. Nothing here reaches a model, the broker, Telegram or a log."""
+    number. Nothing here reaches a model, the broker or a log."""
     from autoapply import basics
     b = request.json or {}
     fields = b.get("fields") if isinstance(b.get("fields"), dict) else {}
@@ -9112,7 +8682,7 @@ def answers_basics_save():
 # saves back into them: the profile identity and brain contact facts, the work-authorization
 # profile, the answer library, the prefs stores, the Auto-apply focus and company lists. It has
 # no store of its own beyond its place (``apply_setup``) and the wants no other store owns
-# (``apply_wants``). Local only: nothing here reaches a model, the broker, Telegram or a log.
+# (``apply_wants``). Local only: nothing here reaches a model, the broker or a log.
 def _setup_identity() -> tuple[dict, list]:
     """The saved identity (the profile's over the essentials') and the declined list."""
     mem = _memory()
@@ -9771,44 +9341,8 @@ def _application_email() -> str:
     return str((_saved_identity() or {}).get("email") or "").strip()
 
 
-# ---- Telegram: connect from the UI (Connections settings), not by hand-editing creds. ----
-@app.get("/api/telegram/status")
-@_guard
-def telegram_status():
-    token, chat = _cred("TELEGRAM_BOT_TOKEN"), _cred("TELEGRAM_CHAT_ID")
-    return jsonify({"configured": bool(token and chat), "chat": (chat[-4:] if chat else "")})
-
-
-@app.post("/api/telegram")
-@_guard
-def telegram_save():
-    """Verify a bot token with Telegram's getMe, then save token + chat id locally."""
-    b = request.json or {}
-    token, chat = (b.get("token") or "").strip(), (b.get("chat_id") or "").strip()
-    if not token or not chat:
-        return jsonify({"ok": False, "error": "Enter both the bot token and your chat ID."}), 400
-    try:
-        import requests
-        data = requests.get(f"https://api.telegram.org/bot{token}/getMe", timeout=8).json()
-    except Exception:
-        return jsonify({"ok": False, "error": "Couldn't reach Telegram to verify the token. Check your connection."}), 400
-    if not data.get("ok"):
-        return jsonify({"ok": False, "error": "That bot token was rejected by Telegram. Copy it again from @BotFather."}), 400
-    _save_cred("TELEGRAM_BOT_TOKEN", token)
-    _save_cred("TELEGRAM_CHAT_ID", chat)
-    return jsonify({"ok": True, "bot": (data.get("result") or {}).get("username", "")})
-
-
-@app.post("/api/telegram/disconnect")
-@_guard
-def telegram_disconnect():
-    _revoke_cred("TELEGRAM_BOT_TOKEN")
-    _revoke_cred("TELEGRAM_CHAT_ID")
-    return jsonify({"ok": True})
-
-
 # ---- GitHub (Connections): connect the person's OWN account with a Personal Access Token so
-# they can publish a verified project. Token validated with GitHub and stored locally, like Telegram. ----
+# they can publish a verified project. Token validated with GitHub and stored locally, like the API key. ----
 @app.get("/api/github/status")
 @_guard
 def github_status():
@@ -10216,7 +9750,7 @@ def memory_highlights():
 # ---- The memory page (docs/applicant-brain.md, section 13, Phase 6): "What SponsorJobs knows
 # about you". Every fact grouped, with where it came from and when, Edit and Forget; the
 # self-identification answers behind Show; the chat's "I noted" proposals; Export as one zip;
-# Erase everything. All local: nothing here reaches a model, the broker, Telegram or a log. ----
+# Erase everything. All local: nothing here reaches a model, the broker or a log. ----
 def _memory_page_payload() -> dict:
     from applicant import page as _P
     from applicant import rules as _R
@@ -10460,9 +9994,9 @@ def _forget(token: str, chat: bool = False) -> int:
                 finally:
                     lib.close()
             else:
-                srcs = (r["source"],) if kind in ("noted", "fact") and r["source"] in ("chat", "telegram_chat", "resume") else None
+                srcs = (r["source"],) if kind in ("noted", "fact") and r["source"] in ("chat", "resume") else None
                 n += _forget_rows(s_, r["key"], r["subject"], r["store"], sources=srcs)
-                if r["source"] in ("chat", "telegram_chat"):
+                if r["source"] == "chat":
                     n += _forget_chat_rows(r["key"], r["subject"])
             break
     elif kind == "doc" and rest.isdigit() and st is not None:
@@ -11142,55 +10676,6 @@ def brain_rule_edit(rid: int):
         if got is None:
             return jsonify({"error": "That choice is gone already."}), 404
     return brain_rules()
-
-
-def _rule_proposer(text: str):
-    """Telegram: a message that states a choice ("for banks, show Stanbic, not Viva") gets ONE
-    message back with Save and Not quite. Code checks first that it names one of the person's own
-    roles and a choice word; only then does the model read it. Nothing is saved until the tap.
-    Returns {text, buttons} or None (the message goes on to the assistant)."""
-    from applicant import rules as _R
-    st = _brain()
-    if st is None:
-        return None
-    its = _choice_items_now()
-    if not its or not _R.looks_like_choice(text, its):
-        return None
-    try:
-        from notify.assistant import carries_eeo
-        if carries_eeo(text):
-            return None
-        rows = (_make_llm().distill_memory([{"role": "user", "content": str(text)}], []) or {}).get("rules") or []
-    except Exception:          # noqa: BLE001 - no model: the assistant answers as before
-        return None
-    props = _R.propose_from_chat(st, rows, its, "telegram")
-    if not props:
-        return None
-    p = props[0]
-    buttons = [[{"id": f"rule:s:{p['token']}:{i}", "label": "Save" if len(p["options"]) == 1 else f"Save: {lab}"}]
-               for i, lab in enumerate(p["options"])]
-    buttons.append([{"id": f"rule:n:{p['token']}", "label": "Not quite"}])
-    return {"text": p["text"], "buttons": buttons}
-
-
-def _rule_button(data: str) -> dict:
-    """A tap on a Telegram choice proposal: ``rule:s:<token>:<option>`` saves, ``rule:n:<token>``
-    does not. The reply says "Saved" only after code saved it."""
-    from applicant import rules as _R
-    st = _brain()
-    parts = str(data or "").split(":")
-    if st is None or len(parts) < 3:
-        return {"message": "That choice could not be saved. Open SponsorJobs, Your answers, Resume choices."}
-    save = parts[1] == "s"
-    opt = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 0
-    res = _R.answer_proposal(st, parts[2], save, opt)
-    if res.get("gone"):
-        return {"message": "That one was answered already."}
-    if res.get("saved"):
-        rule = _R.get_rule(st, res["rule_id"])
-        return {"message": "Saved. " + (_R.sentence(rule, _choice_items_now()) if rule else "")
-                + " Change it any time on Your answers, under Resume choices."}
-    return {"message": "Not saved. Say it another way, or set it in the app on Your answers, under Resume choices."}
 
 
 # ---- Guided project builder: the defend-your-work gate. A project cannot be marked
@@ -15202,297 +14687,18 @@ def tracker_draft_email(sid):
     return _nostore(jsonify({"ok": True, **out}))
 
 
-# Where the Telegram long-poll offset persists between /api/notify/poll calls, so the
-# same command isn't handled twice. Small local file, created on demand.
-_TG_OFFSET_FILE = _DATA / "telegram_offset"
+# ---- The background tick: every 30 s while
+# the app runs it checks that the postings in Ready to apply are still open, builds Auto mode's
+# in-app notices, and every 5 minutes lets the Autopilot run. Auto's day lives in auto_state.json.
+_BACKGROUND_LOOP: dict = {"thread": None}
+BACKGROUND_INTERVAL = 30.0
+BACKGROUND_SLOW_EVERY = 10    # the Autopilot every 5 minutes
+_AUTO_STATE_FILE = None       # None -> auto_state.json beside DB_PATH (follows a test's tmp DB)
 
 
-def _tg_offset() -> int:
-    try:
-        return int(_TG_OFFSET_FILE.read_text(encoding="utf-8").strip() or "0")
-    except (OSError, ValueError):
-        return 0
-
-
-def _set_tg_offset(offset: int) -> None:
-    _TG_OFFSET_FILE.parent.mkdir(parents=True, exist_ok=True)
-    _TG_OFFSET_FILE.write_text(str(int(offset)), encoding="utf-8")
-
-
-@app.post("/api/notify/announce/<int:rid>")
-@_guard
-def notify_announce(rid):
-    """Push a 'package ready' alert to the person's Telegram so they can approve while
-    away (CLAUDE.md §5). Sends only to the owner's own chat."""
-    from notify.service import NotifyService
-    recs = _records()
-    try:
-        rec = recs.get(rid)
-    finally:
-        recs.close()
-    if not rec:
-        return jsonify({"error": "That application was not found."}), 404
-    svc = NotifyService(_make_bot(), _RecordActions())
-    svc.announce_ready({"id": rid, "role": rec.get("role") or "",
-                        "company": rec.get("company") or "",
-                        "coverage": rec.get("coverage")})
-    return jsonify({"ok": True})
-
-
-@app.post("/api/notify/poll")
-@_guard
-def notify_poll():
-    """One notification tick on demand (the background loop runs the same every 30 s): read
-    the person's Telegram replies and taps, act, send due alerts. Owner-only (fail-closed)."""
-    out = _notify_tick()
-    if out.get("channel") == "none":
-        return jsonify({"ok": False, "handled": 0, "error": "Telegram isn't connected. "
-                        "Connect it in Settings, Notifications."}), 400
-    if out.get("error") == "no_owner":
-        return jsonify({"ok": False, "handled": 0, "error": "No owner chat configured (set "
-                        "TELEGRAM_CHAT_ID); ignoring all messages."}), 400
-    return jsonify({**out, "ok": True, "offset": _tg_offset()})
-
-
-# ---- Notifications hub (notify/): one channel (official SponsorJobs bot via the broker, or the
-# person's own bot), job-match alerts, the away digest, and button/command dispatch. A
-# background loop ticks every 30 s while the app runs; /api/notify/poll runs the same tick. ----
-_NOTIFY_STATE_FILE = None    # None -> notify_state.json beside DB_PATH (follows a test's tmp DB)
-_OFFICIAL_CACHE: dict = {"at": 0.0, "linked": False, "data": None}
-_OFFICIAL_TTL = 60.0
-_NOTIFY_TICK_LOCK = threading.Lock()
-_NOTIFY_LOOP: dict = {"thread": None}
-NOTIFY_INTERVAL = 30.0
-NOTIFY_SCAN_EVERY = 10        # look for new job matches every 5 minutes
-
-
-def _notify_state():
-    from notify.alerts import NotifyState
-    return NotifyState(_NOTIFY_STATE_FILE or (Path(DB_PATH).parent / "notify_state.json"))
-
-
-def _official_channel():
-    from notify.channel import OfficialBotChannel
-    st = _notify_state()
-    return OfficialBotChannel(_broker_get, _broker_post,
-                              lambda: st.get("official_cursor", ""),
-                              lambda c: st.set("official_cursor", c),
-                              on_unlinked=_official_unlinked,
-                              post_media=_broker_post_media,
-                              fetch_file=_broker_fetch_file)
-
-
-def _broker_fetch_file(path: str, body: dict):
-    """POST to the broker for a file the person sent the official bot; the bytes come straight
-    back (passed through from Telegram, never stored there). (status, bytes_or_None), status 0
-    when the broker is unreachable."""
-    import requests
-    try:
-        r = requests.post(f"{BROKER_URL}{path}", json=body, headers=_broker_headers(), timeout=90)
-        if r.status_code == 401 and _recover_from_401():
-            r = requests.post(f"{BROKER_URL}{path}", json=body, headers=_broker_headers(), timeout=90)
-    except requests.RequestException:
-        return 0, None
-    return r.status_code, (r.content if 200 <= r.status_code < 300 else None)
-
-
-def _broker_post_media(path: str, fields: dict, file_path: str, content_type: str):
-    """Multipart upload of a CV preview picture or PDF to the broker relay, which streams it
-    straight to Telegram and keeps nothing (docs/notify.md). (status, json_or_None)."""
-    import requests
-    try:
-        with open(file_path, "rb") as fh:
-            blob = fh.read()
-    except OSError:
-        return 400, {"error": "file is missing"}
-    name = "cv.png" if content_type == "image/png" else "cv.pdf"
-
-    def go():
-        return requests.post(f"{BROKER_URL}{path}", data=fields,
-                             files={"file": (name, blob, content_type)},
-                             headers=_broker_headers(), timeout=60)
-    try:
-        r = go()
-        if r.status_code == 401 and _recover_from_401():
-            r = go()
-    except requests.RequestException:
-        return 0, None
-    try:
-        return r.status_code, r.json()
-    except ValueError:
-        return r.status_code, None
-
-
-def _official_unlinked() -> None:
-    """The broker says we're no longer linked (the person blocked the bot, or unlinked from
-    another device): forget it now so the next tick falls back to the own bot or none."""
-    _OFFICIAL_CACHE.update({"at": time.time(), "linked": False, "data": {"linked": False}})
-
-
-def _official_status(force: bool = False) -> tuple[bool, object]:
-    """(linked, channel). Cached for a minute so the 30 s loop doesn't ask the broker every tick.
-    NOTIFY_OFFICIAL=0 turns the official bot off (the test suite sets it)."""
-    if os.environ.get("NOTIFY_OFFICIAL", "1") == "0":
-        return False, None
-    now = time.time()
-    if force or now - _OFFICIAL_CACHE["at"] >= _OFFICIAL_TTL:
-        ch = _official_channel()
-        try:
-            data = ch.status()
-        except Exception:   # noqa: BLE001 - unreachable / not configured: not linked
-            data = None
-        _OFFICIAL_CACHE.update({"at": now, "linked": bool((data or {}).get("linked")),
-                                "data": data})
-    return _OFFICIAL_CACHE["linked"], (_official_channel() if _OFFICIAL_CACHE["linked"] else None)
-
-
-def _own_channel():
-    """The person's own bot as a channel, or None when it isn't set up."""
-    from notify.channel import OwnBotChannel
-    try:
-        bot = _make_bot()
-    except RuntimeError:
-        return None
-    return OwnBotChannel(bot, _tg_offset, _set_tg_offset)
-
-
-def _active_channel():
-    from notify.channel import select_channel
-    return select_channel(_official_status, _own_channel)
-
-
-def _site_name(url: str) -> str:
-    from submit.allowlist import evidence_for
-    from submit.policy import _host
-    e = evidence_for(_host(url))
-    return e.ats if e else ""
-
-
-def _can_auto_apply(job: dict) -> bool:
-    """Honest gate for [Apply for me]: the site is on the VERIFIED auto allowlist AND the
-    person turned autonomous submission on. Everything else is tailor-and-queue."""
-    from submit.policy import submission_policy
-    return _autonomous_on() and submission_policy(job.get("url") or "") == "auto"
-
-
-class _JobAlertActions:
-    """What the job-alert buttons do. Tailoring runs here, on this machine, from the saved
-    profile; submission only through the existing per-site path. ``take_ready`` hands the
-    hub the record a tap just tailored, so the chat gets its preview (notify/cvreview.py)."""
-
-    def __init__(self):
-        self._ready = None
-
-    def take_ready(self):
-        rid, self._ready = self._ready, None
-        return rid
-
-    def _job(self, alert: dict) -> dict:
-        sid = alert.get("sid") or ""
-        w = _watchlist()
-        try:
-            job = w.get_job(sid)
-        finally:
-            w.close()
-        if not job:
-            job = _job_from_feed(sid)
-        return job or {"source_id": sid, "title": alert.get("title") or "",
-                       "company": alert.get("company") or "", "location": alert.get("location") or "",
-                       "url": alert.get("url") or "", "source": alert.get("source") or ""}
-
-    def _tailor(self, alert: dict) -> dict:
-        snap = _memory().load("default") or {}
-        if not (snap.get("profile") or {}).get("experience"):
-            return {"ok": False, "reason": "Add your profile in SponsorJobs first, then I can build these."}
-        missing = _aa_missing_details()      # the same wall the run pre-flights: say what is missing
-        if missing:
-            return {"ok": False, "reason": _aa_missing_reason(missing)}
-        _autofill_saved_project_dates()
-        tex, tname = _load_template(None)
-        scratch = "_tgalert_" + uuid.uuid4().hex[:8]
-        try:
-            return _tailor_job_unattended(self._job(alert), _make_llm(), tex, tname, scratch)
-        finally:
-            try:
-                _memory().delete(scratch)
-            except Exception:   # noqa: BLE001
-                pass
-
-    def queue(self, alert: dict) -> str:
-        who = f"{alert.get('title') or 'the role'} at {alert.get('company') or 'the company'}"
-        try:
-            out = self._tailor(alert)
-        except Exception as exc:   # noqa: BLE001 - say so instead of going silent
-            traceback.print_exc()
-            return _friendly_failure(who, exc)
-        if out.get("closed"):
-            return f"{who} is closed by the employer. Nothing was spent."
-        if not out.get("ok"):
-            return f"I couldn't finish {who}: {out.get('reason') or 'it needs your review'}."
-        self._ready = out["id"]
-        cov = out.get("coverage")
-        cov_bit = f", {round(cov)}% JD match" if isinstance(cov, (int, float)) else ""
-        return (f"Ready: {who} is in your review queue (#{out['id']}{cov_bit}). "
-                "Open SponsorJobs to review it and click submit.")
-
-    def apply(self, alert: dict) -> str:
-        who = f"{alert.get('title') or 'the role'} at {alert.get('company') or 'the company'}"
-        try:
-            out = self._tailor(alert)
-        except Exception as exc:   # noqa: BLE001
-            traceback.print_exc()
-            return _friendly_failure(who, exc)
-        if out.get("closed"):
-            return f"{who} is closed by the employer. Nothing was spent."
-        if not out.get("ok"):
-            return f"I couldn't finish {who}: {out.get('reason') or 'it needs your review'}."
-        self._ready = out["id"]
-        res = _submit_record_id(out["id"]) or {}
-        if res.get("status") == "auto_submitted":
-            return f"Applied: {who} was submitted for you (#{out['id']})."
-        return (f"Tailored {who} (#{out['id']}) but did not submit: "
-                f"{res.get('message') or 'it is waiting in your review queue'}")
-
-    def dismiss(self, sid: str) -> None:
-        w = _watchlist()
-        try:
-            w.dismiss(sid)
-        finally:
-            w.close()
-
-    def autonomous_ok(self, alert: dict) -> bool:
-        return _can_auto_apply(alert)
-
-
-def _notify_hub():
-    from notify.alerts import AlertEngine
-    from notify.batch import BatchReview
-    from notify.hub import NotifyHub
-    from notify.service import NotifyService
-    state = _notify_state()
-    batch = BatchReview(None, _BatchActions(), approve_all_enabled=_prefs()["approve_all"])
-
-    def act(data: str) -> dict:
-        # The Autopilot's batch buttons (ap:...), a choice proposal's (rule:...), and the batch
-        # review's (approve:/skip:/approveall).
-        if str(data or "").startswith("rule:"):
-            return _rule_button(data)
-        return _autopilot_act(data) if str(data or "").startswith("ap:") else batch.act(data)
-    return NotifyHub(state, AlertEngine(state, match_fn=_alert_match_score),
-                     NotifyService(None, _RecordActions()),
-                     batch_callback=act, job_actions=_JobAlertActions(),
-                     review=_cv_review(state), ask_callback=_agent_ask_event,
-                     file_import=_telegram_file_import, rule_proposer=_rule_proposer)
-
-
-def _cv_review(state=None):
-    """The Telegram CV review (preview, Show changes, Send PDF, chat edits with Accept/Undo and
-    versions). Works on this machine's records and PDFs; the model only plans and rewords."""
-    from notify.cvreview import CVReview
-    return CVReview(state or _notify_state(), _records, _make_llm, WORKDIR,
-                    lambda name: _load_template(name)[0],
-                    can_apply=_record_can_auto_apply, apply=_record_apply_text,
-                    update_profile=_update_profile_fact)
+def _auto_state():
+    from autoapply.notices import AutoState
+    return AutoState(_AUTO_STATE_FILE or (Path(DB_PATH).parent / "auto_state.json"))
 
 
 def _record_can_auto_apply(rid) -> bool:
@@ -15505,227 +14711,41 @@ def _record_can_auto_apply(rid) -> bool:
     return _can_auto_apply({"url": (data.get("source_job") or {}).get("url") or ""})
 
 
-def _record_apply_text(rid) -> str:
-    """[Apply for me] after a review: re-checked at tap time, then the per-site submit path."""
-    rec = _get_record(rid)
-    who = f"#{rid}"
-    if rec:
-        who = f"{rec.get('jd_label') or rec.get('role') or 'the role'}" + (
-            f" at {rec['company']}" if rec.get("company") else "")
-    if not _record_can_auto_apply(rid):
-        return f"{who} is waiting in your review queue. Open SponsorJobs to submit."
-    res = _submit_record_id(int(rid)) or {}
-    if res.get("status") == "auto_submitted":
-        return f"Applied: {who} was submitted for you (#{rid})."
-    return f"I didn't submit {who}: {res.get('message') or 'it is waiting in your review queue'}"
+def _can_auto_apply(job: dict) -> bool:
+    """Honest gate for [Apply for me]: the site is on the VERIFIED auto allowlist AND the
+    person turned autonomous submission on. Everything else is tailor-and-queue."""
+    from submit.policy import submission_policy
+    return _autonomous_on() and submission_policy(job.get("url") or "") == "auto"
 
 
-def _update_profile_fact(change: dict, doc: dict) -> bool:
-    """"Also update my profile": one confirmed fact into the SAVED profile ('default')."""
-    from notify.cvdoc import apply_fact_to_profile
-    mem = _memory()
-    saved = mem.load("default") or {}
-    prof = saved.get("profile") or {}
-    if not apply_fact_to_profile(prof, change, doc):
-        return False
-    mem.save("default", prof, saved.get("essentials") or {}, saved.get("history") or [])
-    return True
-
-
-def _alert_match_score(row: dict):
-    """The real fit for a shortlisted role: fetch its JD (feed shard / board / local store) and
-    run the same _job_match the detail pane shows. None when there is no JD or no profile."""
-    from notify.alerts import match_percent
-    sid = row.get("source_id") or ""
-    jd = (row.get("jd_text") or "").strip()
-    if not jd:
-        w = _watchlist()
-        try:
-            job = w.get_job(sid)
-        finally:
-            w.close()
-        jd = ((job or {}).get("jd_text") or "").strip()
-    if not jd:
-        job = _job_from_feed(sid)
-        jd = ((job or {}).get("jd_text") or "").strip()
-    if not jd:
-        return None
-    from notify.alerts import UNSCORABLE, too_thin_to_score
-    m = _job_match(jd, row.get("title") or "")
-    return UNSCORABLE if too_thin_to_score(m) else match_percent(m)
-
-
-def _alert_rows() -> tuple[list[dict], str]:
-    """(rows, marker): the board's current rows and a marker that changes when the feed
-    refreshes (static feed generated_at, or the local crawl's jobs_refreshed_at)."""
-    rows, marker = [], ""
-    if _feed_serving():
-        try:
-            jobs, header = _static_feed().jobs()
-            rows = [j for j in jobs if j.get("us") is not False]
-            marker = "feed:" + str(header.get("generated_at") or "")
-        except Exception:   # noqa: BLE001 - fall through to the local store
-            rows = []
-    w = _watchlist()
-    try:
-        local = _sponsors().tag_jobs(w.list_jobs(order="recent", limit=3000))
-    finally:
-        w.close()
-    have = {r.get("source_id") for r in rows}
-    rows = rows + [j for j in local if j.get("us") and j.get("source_id") not in have]
-    marker += "|local:" + str(_sponsors().get_meta("jobs_refreshed_at") or "")
-    return rows, marker
-
-
-def _scan_job_alerts(force: bool = False) -> int:
-    """After a feed refresh (marker changed), pick new strong matches into the alert queue."""
-    from datetime import datetime
-
-    from notify.alerts import AlertEngine, profile_targets
-    state = _notify_state()
-    if not state.prefs().get("job_alerts"):
-        return 0
-    profile = _match_profile()
-    if not (profile.get("skills") or profile.get("experience")):
-        return 0
-    rows, marker = _alert_rows()
-    if not force and marker == state.get("feed_marker"):
-        return 0
-    picked = AlertEngine(state, match_fn=_alert_match_score).pick(
-        rows, profile_targets(profile), datetime.now().astimezone())
-    state.set("feed_marker", marker)
-    return len(picked)
-
-
-def _notify_records() -> list[dict]:
-    recs = _records()
-    try:
-        rows = recs.list(limit=200)
-    finally:
-        recs.close()
-    return [{**r, "data": _record_data(r)} for r in rows]
-
-
-def _notify_tick(scan: bool = False) -> dict:
-    """One tick: poll the active channel, dispatch, send due alerts and the away digest.
-    Serialised so the loop and an on-demand poll never handle the same tap twice."""
-    from datetime import datetime
-    try:
-        _liveness_tick()          # closed postings leave Ready to apply while the app is open
-    except Exception:   # noqa: BLE001 - the check is best-effort; the tick goes on
-        traceback.print_exc()
-    with _NOTIFY_TICK_LOCK:
-        ch = _active_channel()
-        if ch is None:
-            return {"ok": False, "channel": "none", "handled": 0}
-        if scan:
-            try:
-                _scan_job_alerts()
-            except Exception:   # noqa: BLE001 - alerts are best-effort
-                traceback.print_exc()
-        out = _notify_hub().tick(ch, datetime.now().astimezone(), _can_auto_apply,
-                                 records_fn=_notify_records, site_name_fn=_site_name,
-                                 assisted=not _apply_agent_enabled())
-        if out.get("error") != "no_owner":            # fail-closed: an own bot with no owner gets nothing
-            out["ready_sent"] = _ready_notice_flush(ch)
-        return out
-
-
-def start_notify_loop():
-    """Tick every NOTIFY_INTERVAL seconds while the app runs. The first tick handles anything
-    the person tapped while the app was closed. Never under tests/dev."""
-    if _NOTIFY_LOOP["thread"] is not None or _under_test_or_dev():
+def start_background_loop():
+    """Tick every BACKGROUND_INTERVAL seconds while the app runs. Never under tests/dev."""
+    if _BACKGROUND_LOOP["thread"] is not None or _under_test_or_dev():
         return None
 
     def run():
         n = 0
         while True:
             try:
-                # Taps every tick; the feed check (cheap marker compare, then scoring) every
-                # NOTIFY_SCAN_EVERY ticks, so reading the board doesn't run twice a minute.
-                _notify_tick(scan=(n % NOTIFY_SCAN_EVERY == 0))
+                _liveness_tick()          # closed postings leave Ready to apply while the app is open
             except Exception:   # noqa: BLE001 - the loop must outlive any one failure
                 traceback.print_exc()
             try:
-                _auto_daily_tick()        # Auto mode's notices, whether or not Telegram is connected
+                _auto_daily_tick()        # Auto mode's notices in the app
             except Exception:   # noqa: BLE001
                 traceback.print_exc()
-            if n % NOTIFY_SCAN_EVERY == 0:
+            if n % BACKGROUND_SLOW_EVERY == 0:
                 try:
-                    _autopilot_kick()     # whether or not Telegram is connected
+                    _autopilot_kick()
                 except Exception:   # noqa: BLE001
                     traceback.print_exc()
             n += 1
-            time.sleep(NOTIFY_INTERVAL)
+            time.sleep(BACKGROUND_INTERVAL)
 
-    t = threading.Thread(target=run, name="notify-loop", daemon=True)
-    _NOTIFY_LOOP["thread"] = t
+    t = threading.Thread(target=run, name="background-loop", daemon=True)
+    _BACKGROUND_LOOP["thread"] = t
     t.start()
     return t
-
-
-@app.post("/api/notify/presence")
-@_guard
-def notify_presence():
-    """The person is using the app (throttled ping from the UI). The away digest only goes out
-    for work done while they were NOT here."""
-    _notify_state().set("presence_at", time.time())
-    return jsonify({"ok": True})
-
-
-@app.get("/api/notify/settings")
-@_guard
-def notify_settings():
-    linked, _ch = _official_status(force=True)
-    data = _OFFICIAL_CACHE.get("data") or {}
-    own = bool(_cred("TELEGRAM_BOT_TOKEN") and _cred("TELEGRAM_CHAT_ID"))
-    return jsonify({"ok": True, "prefs": _notify_state().prefs(),
-                    "channel": "official" if linked else ("own" if own else "none"),
-                    "official": {"linked": linked, "username": data.get("username") or "",
-                                 "linked_at": data.get("linked_at") or "",
-                                 "paused": bool(linked and data.get("paused"))},
-                    "own_configured": own})
-
-
-@app.post("/api/notify/settings")
-@_guard
-def notify_settings_set():
-    return jsonify({"ok": True, "prefs": _notify_state().set_prefs(request.json or {})})
-
-
-@app.post("/api/notify/telegram/link")
-@_guard
-def notify_telegram_link():
-    """Start linking the official bot: the broker returns a one-time code and a t.me link."""
-    from notify.channel import ChannelError
-    try:
-        d = _official_channel().link()
-    except ChannelError as exc:
-        return jsonify({"ok": False, "error": exc.code}), 200
-    return jsonify({"ok": True, "url": d.get("url") or "", "code": d.get("code") or "",
-                    "expires_in": d.get("expires_in") or 600})
-
-
-@app.get("/api/notify/telegram/status")
-@_guard
-def notify_telegram_status():
-    linked, _ch = _official_status(force=True)
-    data = _OFFICIAL_CACHE.get("data") or {}
-    return jsonify({"ok": True, "linked": linked, "username": data.get("username") or "",
-                    "paused": bool(linked and data.get("paused"))})
-
-
-@app.post("/api/notify/telegram/unlink")
-@_guard
-def notify_telegram_unlink():
-    from notify.channel import ChannelError
-    try:
-        _official_channel().unlink()
-    except ChannelError as exc:
-        return jsonify({"ok": False, "error": exc.code}), 200
-    _OFFICIAL_CACHE.update({"at": 0.0, "linked": False, "data": None})
-    _notify_state().set("official_cursor", "")
-    return jsonify({"ok": True})
 
 
 @app.post("/api/sponsors/refresh")
@@ -17352,7 +16372,7 @@ def _grounded_answers(items: list, data: dict, lib, recall: dict, company: str) 
         return {}
 
 
-# ---- "Ask the person": a question the agent cannot answer goes to the bar and to Telegram, the
+# ---- "Ask the person": a question the agent cannot answer goes to the bar, the
 # run waits for the answer (up to the caller's timeout), the answer is saved for every later
 # application, and the run goes on. One registry, answered from either side first. Several open
 # questions on one page go out as ONE numbered message, and each keeps its number until all are
@@ -17631,7 +16651,7 @@ def _ask_take_reply(aid: str, text: str, parked: bool = False, only: int | None 
             return f"Got it: {choice}.", True
     if not pending or not text:
         return ("", not pending)
-    # (2026-11-17) A question whose every choice the page lists (Telegram shows them as buttons):
+    # (2026-11-17) A question whose every choice the page lists (the bar shows them as buttons):
     # "No" to a required consent whose only choice is yes leaves it empty and saves the standing
     # No; anything else is read as before, and a reply that settles nothing is told what the form
     # offers (never a loop).
@@ -17692,172 +16712,6 @@ def _ask_take_reply(aid: str, text: str, parked: bool = False, only: int | None 
         return ("I could not use that as the answer. Type just the answer, leave it empty, or skip this job."), False
 
 
-# ---- Late answers: the asks that went to Telegram, kept for a day after they stop waiting. The
-# person often replies after the 5 minute wait ran out, or after the app restarted (2026-10-30:
-# "1.Male 2.African 3.No Disability 4.Not a veteran" went to the free chat, which then claimed it
-# had kept them). A text reply while no ask is open, within LATE_WINDOW of such an ask, is read
-# with the same reader (autoapply/asks.read_late), and what it answers is saved to the answer
-# library as the person's own, under the same keys the live path uses. The file holds the
-# questions and their choices, never an answer. Local only.
-LATE_WINDOW = 24 * 3600
-_RECENT_ASKS_FILE = None      # None -> telegram_recent_asks.json in the data dir (a test's tmp dir)
-_RECENT_ASKS_LOCK = threading.Lock()
-
-
-def _recent_asks_path() -> Path:
-    return Path(_RECENT_ASKS_FILE) if _RECENT_ASKS_FILE else _DATA / "telegram_recent_asks.json"
-
-
-def _recent_asks_load() -> list:
-    """The kept asks still inside their window (a day after they stopped waiting)."""
-    import json as _json
-    try:
-        rows = _json.loads(_recent_asks_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return []
-    if not isinstance(rows, list):
-        return []
-    now = time.time()
-    return [r for r in rows if isinstance(r, dict) and r.get("items")
-            and now <= float(r.get("ended_at") or r.get("expires_at") or 0) + LATE_WINDOW]
-
-
-def _recent_asks_save(rows: list) -> None:
-    import json as _json
-    path = _recent_asks_path()
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(_json.dumps(rows[-10:], ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-    except OSError:
-        pass
-
-
-def _recent_ask_add(aid: str, items: list, *, record_id="", role="", company="", timeout=300,
-                    country="US") -> None:
-    """Keep an ask that Telegram received: its questions (with the numbers the person saw), their
-    choices, the application it belongs to, and when it stops waiting (kept even if the app
-    closes before then)."""
-    now = time.time()
-    row = {"id": aid, "record_id": str(record_id or ""), "role": str(role or "")[:120],
-           "company": str(company or "")[:120], "sent_at": now, "expires_at": now + float(timeout),
-           "ended_at": None, "country": str(country or "US")[:4],
-           "items": [{"n": i, "question": it["question"], "options": list(it.get("options") or []),
-                      "all_options": list(it.get("all_options") or it.get("options") or []),
-                      "partial": bool(it.get("partial"))} for i, it in enumerate(items, start=1)
-                     if not it.get("skip_save")]}
-    with _RECENT_ASKS_LOCK:
-        rows = [r for r in _recent_asks_load() if r.get("id") != aid]
-        _recent_asks_save(rows + [row])
-
-
-def _recent_ask_end(aid: str, answered: list) -> None:
-    """The ask stopped waiting (answered, timed out, or stopped): keep only its questions that
-    are still unanswered, for LATE_WINDOW from now. Nothing left drops it."""
-    from autoapply import asks as AK
-    with _RECENT_ASKS_LOCK:
-        rows = _recent_asks_load()
-        for r in rows:
-            if r.get("id") == aid:
-                r["items"] = [it for it in r["items"]
-                              if not any(AK.same_question(it["question"], q) for q in answered)]
-                r["ended_at"] = time.time()
-        _recent_asks_save([r for r in rows if r.get("items")])
-
-
-def _late_job(row: dict) -> str:
-    """The job an ask belonged to, "Role at Company", for the late answer's reply."""
-    role, company = str(row.get("role") or ""), str(row.get("company") or "")
-    if not (role or company) and row.get("record_id"):
-        try:
-            rec = _get_record(row["record_id"])
-        except Exception:      # noqa: BLE001 - the job's name is a courtesy
-            rec = None
-        if rec:
-            role, company = rec.get("role") or "", rec.get("company") or ""
-    if role and company:
-        return f"{role} at {company}"
-    return role or company
-
-
-def _late_save(row: dict, picks: dict) -> str | None:
-    """Save {item index: answer} from a late reply to the ask ``row`` as the person's own
-    answers, drop those questions from the record, and return the reply that says plainly what
-    was saved and that the application already stopped. A self-identification answer is named
-    by its question only, never its value (it does not travel back through the broker). None
-    when nothing could be saved."""
-    from autoapply import asks as AK
-    from notify import assistant as AS
-    items = row["items"]
-    saved = []
-    lib = _answer_lib()
-    try:
-        for j, val in sorted(picks.items()):
-            if not 0 <= j < len(items):
-                continue
-            it = items[j]
-            if _save_answer(lib, it["question"], str(val), company=row.get("company") or "",
-                            via="late_telegram", ref=str(row.get("id") or ""),
-                            job_country=str(row.get("country") or "US")):
-                saved.append((it, str(val)))
-    finally:
-        lib.close()
-    if not saved:
-        return None
-    done = {it["question"] for it, _v in saved}
-    with _RECENT_ASKS_LOCK:
-        rows = _recent_asks_load()
-        for r in rows:
-            if r.get("id") == row.get("id"):
-                r["items"] = [it for it in r["items"] if it["question"] not in done]
-        _recent_asks_save([r for r in rows if r.get("items")])
-    left = [it for it in items if it["question"] not in done]
-
-    def name(q):
-        q = " ".join(str(q).split())
-        return q if len(q) <= 60 else q[:59].rstrip() + "…"
-    parts = [name(it["question"]) if AK.is_eeo(it["question"]) else f"{name(it['question'])}: {v[:80]}"
-             for it, v in saved]
-    job = _late_job(row)
-    msg = "Saved for next time: " + "; ".join(parts) + "."
-    msg += (f" The application for {job} already stopped, so these were not used on it."
-            if job else " That application already stopped, so these were not used on it.")
-    if left:
-        msg += " Not saved yet: " + "; ".join(name(it["question"]) for it in left) + "."
-    msg += (" You can see and change your answers in SponsorJobs, "
-            + AS.where_answers(not _apply_agent_enabled()) + ".")
-    return AK.fit_text(msg)
-
-
-def _late_answer(kind: str, payload: str):
-    """A reply to an ask that is no longer open: a tap on one of its buttons, or text. Returns
-    the reply when something was saved, else None (text then goes on to the chat)."""
-    from autoapply import asks as AK
-    with _RECENT_ASKS_LOCK:
-        rows = _recent_asks_load()
-    if not rows:
-        return None
-    with _ASKS_LOCK:
-        live = {k for k, a in _ASKS.items() if a.get("open", True) and not _ask_done(a)}
-    rows = [r for r in rows if r.get("id") not in live]
-    if kind == "button":
-        parts = payload.split(":")
-        row = next((r for r in rows if len(parts) >= 3 and r.get("id") == parts[1]), None)
-        if not row or len(row["items"]) != 1:
-            return None
-        try:
-            val = row["items"][0]["options"][int(parts[2])]
-        except (ValueError, IndexError):
-            return None
-        return _late_save(row, {0: val})
-    if not rows:
-        return None
-    row = max(rows, key=lambda r: float(r.get("sent_at") or 0))
-    got = AK.read_late(_ask_reader(), row["items"], str(payload or "")[:1500])
-    return _late_save(row, got["answers"]) if got.get("answers") else None
-
-
 def _parked_reply(aid: str, msg: str) -> str:
     """A reply that answered a parked job: say it carries on (the shell re-runs it)."""
     with _ASKS_LOCK:
@@ -17875,87 +16729,6 @@ def _parked_reply(aid: str, msg: str) -> str:
                   if job else " I carry on with that application as soon as the browser is free.")
 
 
-def _agent_ask_event(kind: str, payload: str):
-    """The notify hub's hook: an "ask:<id>:<n>" button tap, or a text reply while a question is
-    open. Returns the reply text when the event answered a question, else None. A slash command
-    is never an answer: it goes on to the usual routing (None), and /stop, /pause or /skip also
-    end the wait, so the run stops instead of sitting out the question. Text is taken only by a
-    question whose Telegram message was actually sent. A PARKED job's question (the run stopped
-    waiting and released the pane) takes a tap any time in its window, and text only while it is
-    the one parked question open and only when the text answers it (else the text goes on, to a
-    late answer or the chat); its answer re-runs the job. With no question open, a tap or a text
-    reply to an ask that stopped waiting within the last day is read as a late answer
-    (``_late_answer``): what it answers is saved for next time, else text goes on to the chat."""
-    _parked_boot()
-    text = str(payload or "").strip()
-    parked_aid = None
-    with _ASKS_LOCK:
-        if kind == "button":
-            parts = text.split(":")
-            if parts[0] != "ask" or len(parts) < 3:
-                return None
-            ask = _ASKS.get(parts[1])
-            if ask and _ask_done(ask):
-                return "That question was already answered."
-            if ask and ask.get("open", True):
-                items = _ask_items(ask)
-                try:
-                    _ask_set(ask, 0, str(items[0]["options"][int(parts[2])]))
-                except (ValueError, IndexError):
-                    return None
-                ask["via"] = "telegram"
-                got = f"Got it: {items[0]['answer']}."
-                if not ask.get("parked"):
-                    return got
-                parked_aid = ask["id"]
-            aid = None
-        else:
-            if text.startswith("/"):
-                words = text.split()
-                cmd = words[0].lstrip("/").split("@", 1)[0].lower()
-                arg = words[1] if len(words) > 1 else ""
-                if cmd in ("stop", "pause", "skip"):
-                    for a in _ASKS.values():
-                        # /stop ends a live wait; a parked job is ended only by /skip <its id>
-                        if a.get("open", True) and not _ask_done(a) and (
-                                (cmd != "skip" and not a.get("parked"))
-                                or (cmd == "skip" and (str(a.get("record_id") or "") == arg
-                                                       or (not arg and not a.get("parked"))))):
-                            a["open"] = False
-                            a["closed"] = cmd
-                return None
-            open_asks = [a for a in _ASKS.values()
-                         if a.get("open", True) and not _ask_done(a) and a.get("sent", True)]
-            live = [a for a in open_asks if not a.get("parked")]
-            parked = [a for a in open_asks if a.get("parked")]
-            aid = live[-1]["id"] if live else None
-            if aid is None and len(parked) == 1:
-                parked_aid = parked[0]["id"]
-    if kind == "button" and parked_aid:
-        return _parked_reply(parked_aid, got)
-    if aid is not None:
-        with _ASKS_LOCK:
-            if aid in _ASKS:
-                _ASKS[aid]["via"] = "telegram"
-        msg, _done = _ask_take_reply(aid, text)
-        return msg
-    if parked_aid is not None:
-        with _ASKS_LOCK:
-            if parked_aid in _ASKS:
-                _ASKS[parked_aid]["via"] = "telegram"
-        msg, done = _ask_take_reply(parked_aid, text, parked=True)
-        if msg is not None:
-            return _parked_reply(parked_aid, msg) if done else msg
-    try:
-        late = _late_answer(kind, text)
-    except Exception:          # noqa: BLE001 - a late answer never breaks the chat
-        traceback.print_exc()
-        late = None
-    if kind == "button":
-        return late or "That question is no longer open."
-    return late
-
-
 @app.post("/api/autoapply/agent/ask")
 @_guard
 def autoapply_agent_ask():
@@ -17966,21 +16739,19 @@ def autoapply_agent_ask():
     person's own material (autoapply/asks.known_answer: work authorization, the answer library,
     the standing decline choice on EEO questions), except for a question in ``force_questions``
     (the run took a known answer for it and it did not stick; ``force`` means every question).
-    What is still open goes to Telegram when a channel is connected (ONE message; buttons only
-    for a single question with choices, inside the broker's limits; when the channel refuses
-    them, the same question without buttons) and to the bar, and the route waits for the answers
-    (/api/autoapply/agent/answer, or a Telegram reply). Answers are saved to the answer library.
+    What is still open goes to the bar, and the route waits for the answers
+    (/api/autoapply/agent/answer). Answers are saved to the answer library.
     Reply {ok, id, answer, answers: {question: answer}, job_answers}, or {ok:false, id,
-    reason:"timeout"}, or reason "stopped" when /stop or /skip on Telegram ended the wait.
+    reason:"timeout"}, or reason "stopped" when the run was stopped.
     The shell's runs send ``park`` ({page_url, run, batch?}): the wait is then the configured one
-    (_ask_wait_s, an hour by default, one Telegram reminder at about 15 minutes) in chunks of
+    (_ask_wait_s, an hour by default) in chunks of
     ``chunk_s`` (reason "waiting": go on with /api/autoapply/agent/ask/wait), and past it the job
     PARKS (reason "parked": the question stays open, an answer re-runs the job). With ``no_wait``
-    as well (a batch) it parks at once, and Telegram hears of it in the batch's digest.
+    as well (a batch) it parks at once, and the batch's digest names it.
     (2026-11-17, fill-through, docs/apply-agent.md section 24) ``fill_through`` with
     ``known_only``: a required choice nothing answers takes the page's neutral option (origin
     "neutral", in ``select``; never on a fact question, never saved). ``batch``: the run's ONE ask
-    at its end, up to 12 questions, its Telegram message led by asks.batch_lead."""
+    at its end, up to 12 questions, led by asks.batch_lead."""
     from autoapply import asks as AK
     b = request.json or {}
     raw = b.get("questions") if isinstance(b.get("questions"), list) else [b]
@@ -18168,11 +16939,6 @@ def autoapply_agent_ask():
     if batch:
         ctx["lead"] = AK.batch_lead(len(pending), ctx["role"], company)
     _ask_open(aid, pending, b.get("record_id"), ctx=ctx, timeout=timeout, park=park)
-    # (2026-11-17, the three apply modes) The shell says whether this run's questions also go to
-    # Telegram (``telegram``: only in Hybrid; left out, as before). Assisted asks on the bar only,
-    # and an Auto run never asks: it parks and the daily summary counts it.
-    tg = b.get("telegram") is not False
-    sent = False if (no_wait or not tg) else _ask_telegram(aid, pending, lead=ctx.get("lead", ""))
     from autoapply.answers import normalize as _nq
     if conflict:
         from applicant import facts as _F
@@ -18181,13 +16947,6 @@ def autoapply_agent_ask():
     elif stale is not None and any(_nq(it["question"]) == "@salary" for it in pending):
         from applicant import expiry as _E
         _brain_do(_E.mark_stale_asked, stale)      # (Phase 4) "Still $X?" asked once per amount
-    if sent:                                       # kept a day for a late reply (_late_answer)
-        try:
-            _recent_ask_add(aid, pending, record_id=b.get("record_id") or "",
-                            role=(rec.get("role") if rec else "") or "", company=company, timeout=timeout,
-                            country=country)
-        except Exception:      # noqa: BLE001 - the live ask never depends on it
-            traceback.print_exc()
     if no_wait:
         _park_from_ask(aid)
         return jsonify({"ok": False, "id": aid, "reason": "parked"})
@@ -18232,7 +16991,7 @@ def autoapply_agent_ask_close():
 
 def _ask_open(aid: str, pending: list, record_id=None, kind: str = "", *, ctx=None, timeout: float = 300,
               park=None):
-    """Register an ask in the registry the bar, Telegram and /answer share. ``ctx`` is what the
+    """Register an ask in the registry the bar and /answer share. ``ctx`` is what the
     ask needs to finish later (the route's items, the company, the confirm map), so the answer
     can be taken by a later wait or by a parked job (_park_settle) as well as by the first wait.
     ``park`` (the run's page and options) lets the ask PARK at its deadline instead of closing."""
@@ -18241,12 +17000,10 @@ def _ask_open(aid: str, pending: list, record_id=None, kind: str = "", *, ctx=No
         _ASKS[aid] = {"id": aid, "items": [{"question": it["question"], "options": it["options"],
                                             "all_options": it["all_options"], "partial": it["partial"],
                                             "answer": None} for it in pending],
-                      "open": True, "unclear": 0, "at": now, "sent": False, "kind": kind,
+                      "open": True, "unclear": 0, "at": now, "kind": kind,
                       "record_id": "" if record_id in (None, "") else str(record_id),
-                      # the one reminder, for the shell's runs (the ones that park)
                       "deadline": now + float(timeout),
-                      "remind_at": now + _ask_remind_s(float(timeout)) if isinstance(park, dict) else None,
-                      "reminded": False, "park": park if isinstance(park, dict) else None, "parked": False,
+                      "park": park if isinstance(park, dict) else None, "parked": False,
                       "ctx": ctx or {}}
         if len(pending) == 1:
             _ASKS[aid]["question"], _ASKS[aid]["options"], _ASKS[aid]["answer"] = \
@@ -18259,44 +17016,12 @@ def _ask_open(aid: str, pending: list, record_id=None, kind: str = "", *, ctx=No
             _ASKS.pop(k, None)
 
 
-def _ask_telegram(aid: str, pending: list, kind: str = "", lead: str = "") -> bool:
-    """Telegram: one message, and for a single question its choices as buttons (asks.telegram_ask
-    keeps them inside docs/notify.md). A channel that refuses the buttons still gets the
-    question, its choices numbered in the text, so a person away from the desk always sees it.
-    Returns whether the message went out."""
-    from autoapply import asks as AK
-    sent = False
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001 - no Telegram is fine; the bar still asks
-        ch = None
-    if ch is not None:
-        text, buttons = AK.telegram_ask(aid, pending, lead=lead)
-        if kind == "terms":                        # the site's own notice, asked as it is
-            text = pending[0]["question"] + "\nTap a choice below, or reply 1, 2 or 3."
-        try:
-            ch.send(text, buttons)
-            sent = True
-        except Exception:      # noqa: BLE001 - retried without buttons below
-            if buttons:
-                try:
-                    ch.send(AK.prompt_text(pending, list_choices=True, buttons=False, lead=lead), None)
-                    sent = True
-                except Exception:  # noqa: BLE001 - no Telegram is fine; the bar still asks
-                    pass
-    with _ASKS_LOCK:
-        if aid in _ASKS:
-            _ASKS[aid]["sent"] = sent
-    return sent
-
-
 # ---- How long an ask waits (2026-10-31, Lam Research): the person was away, the 5 minute wait
 # ran out and the run died. An ask now waits up to an hour (agent_ask_wait_min in the review
-# prefs, 5 to 180 minutes; SJ_AGENT_ASK_WAIT_S overrides it for the tests), with ONE Telegram
-# reminder at about 15 minutes. Past the wait the run PARKS instead of stopping: the question
-# stays open (bar, Telegram, the Auto-apply row) for PARK_WINDOW, and an answer re-runs the job.
+# prefs, 5 to 180 minutes; SJ_AGENT_ASK_WAIT_S overrides it for the tests). Past the wait the run
+# PARKS instead of stopping: the question stays open (bar, the Auto-apply row) for PARK_WINDOW, and
+# an answer re-runs the job.
 ASK_WAIT_MIN_DEFAULT = 60
-ASK_REMIND_MAX = 15 * 60
 ASK_CHUNK_S = 20          # one long-poll of the shell; it asks again until the wait is over
 ASK_CHUNK_MAX = 300
 PARK_WINDOW = 7 * 24 * 3600
@@ -18316,11 +17041,6 @@ def _ask_wait_s() -> float:
     return max(5.0, min(180.0, m)) * 60
 
 
-def _ask_remind_s(wait: float) -> float:
-    """When the one reminder goes: about 15 minutes in, sooner on a short wait (half of it)."""
-    return min(ASK_REMIND_MAX, float(wait) / 2)
-
-
 def _park_window_s() -> float:
     env = os.environ.get("SJ_AGENT_PARK_S")
     if env:
@@ -18336,39 +17056,15 @@ def _wait_words(seconds: float) -> str:
     return f"{m} minute" + ("" if m == 1 else "s")
 
 
-def _ask_remind(aid: str, items: list, kind: str, left: float) -> None:
-    """The ONE reminder of an ask Telegram received: the question again, with its buttons, and
-    what happens if nobody answers. Never sent twice (the caller marks it)."""
-    from autoapply import asks as AK
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001
-        ch = None
-    if ch is None or not items:
-        return
-    _text, buttons = AK.telegram_ask(aid, items)
-    qs = "; ".join(" ".join(str(it["question"]).split())[:200] for it in items)
-    text = AK.fit_text(f"Still waiting on: {qs}\nI will wait {_wait_words(left)} more. After that I pause this "
-                       "application and keep the question open, so you can answer any time and I carry on.")
-    try:
-        ch.send(text, buttons)
-    except Exception:          # noqa: BLE001 - the reminder is a courtesy
-        try:
-            ch.send(text, None)
-        except Exception:      # noqa: BLE001
-            pass
-
-
 def _ask_long_wait(aid: str, chunk: float) -> str:
     """Wait up to ``chunk`` seconds for every question of the ask to be answered. Returns
     "answered", "waiting" (the chunk ran out, the ask is still open), "parked" (its deadline
-    passed and it parks: still open, for the person to answer later), "stopped" (/stop, /skip or
-    the Stop button) or "timeout" (its deadline passed and it cannot park: it is closed, so a
-    stale question never captures a later reply). Sends the one reminder when it is due."""
+    passed and it parks: still open, for the person to answer later), "stopped" (the Stop
+    button) or "timeout" (its deadline passed and it cannot park: it is closed, so a
+    stale question never captures a later reply)."""
     end = time.time() + max(0.0, float(chunk))
     while True:
         now = time.time()
-        remind = None
         with _ASKS_LOCK:
             ask = _ASKS.get(aid)
             if not ask:
@@ -18388,13 +17084,8 @@ def _ask_long_wait(aid: str, chunk: float) -> str:
             if got > int(ask.get("told") or 0):
                 ask["told"] = got
                 return "waiting"
-            if ask.get("sent") and not ask.get("reminded") and now >= float(ask.get("remind_at") or now + 1):
-                ask["reminded"] = True
-                remind = (_ask_open_items(items), ask.get("kind") or "", float(ask.get("deadline") or now) - now)
             deadline = float(ask.get("deadline") or now)
             can_park = ask.get("park") is not None
-        if remind:
-            _ask_remind(aid, *remind)
         if now >= deadline:
             if can_park:
                 _park_from_ask(aid)
@@ -18430,14 +17121,13 @@ def _ask_result(aid: str, how: str) -> dict:
         kind = ask.get("kind") or ""
         ctx = ask.get("ctx") or {}
         reg = [dict(x) for x in _ask_items(ask)]
-        sent = bool(ask.get("sent"))
-        via = "ask_telegram" if ask.get("via") == "telegram" else "ask_bar"
+        via = "ask_bar"
         ask["result"] = {"ok": False, "id": aid, "reason": "busy"}      # one taker
     try:
         if kind == "terms":
             out = _terms_result(aid, how, reg, ctx)
         else:
-            out = _questions_result(aid, how, reg, ctx, sent, via)
+            out = _questions_result(aid, how, reg, ctx, via)
     except Exception:          # noqa: BLE001 - never leave the ask half-taken
         traceback.print_exc()
         out = {"ok": False, "id": aid, "reason": "error"}
@@ -18447,9 +17137,9 @@ def _ask_result(aid: str, how: str) -> dict:
     return out
 
 
-def _questions_result(aid: str, how: str, reg: list, ctx: dict, sent: bool, via: str) -> dict:
-    """Finish a question ask: the one-tap confirms, the answers saved to the library (never a
-    job's own answer, never a question back), the late-answer row trimmed."""
+def _questions_result(aid: str, how: str, reg: list, ctx: dict, via: str) -> dict:
+    """Finish a question ask: the one-tap confirms and the answers saved to the library (never a
+    job's own answer, never a question back)."""
     from applicant import mapper as _M
     from autoapply import asks as AK
     items = [dict(it) for it in (ctx.get("items") or [])]
@@ -18502,8 +17192,6 @@ def _questions_result(aid: str, how: str, reg: list, ctx: dict, sent: bool, via:
         how = "timeout"                            # a confirm with nothing behind it after all
     if how == "answered":
         save_all()
-        if sent:
-            _recent_ask_end(aid, asked)
         # A job's own answer (never kept) and a confirm are handed to the run as they are.
         keep = {it["question"]: it["answer"] for it in items
                 if it.get("answer") and not it.get("left") and (it["question"] in none or it.get("skip_save"))}
@@ -18515,8 +17203,6 @@ def _questions_result(aid: str, how: str, reg: list, ctx: dict, sent: bool, via:
                 "origins": origins, "facts": facts, "left": left}
     if any(it.get("answer") and not it.get("origin") for it in items):
         save_all()                                 # what the person did answer is kept
-    if sent:                                       # the rest stays open to a late reply for a day
-        _recent_ask_end(aid, [items[i]["question"] for i in pend if 0 <= i < len(items) and items[i].get("answer")])
     return {"ok": False, "id": aid, "reason": how}
 
 
@@ -18538,7 +17224,7 @@ def _terms_result(aid: str, how: str, reg: list, ctx: dict) -> dict:
 
 # ---- Parked jobs (2026-10-31, the owner's direction: "the user was away and told the agent to
 # apply for 5 jobs, and it is stuck on the first job's page"). A job that needs something only the
-# person can give is PARKED instead of stopped: its question stays open (the bar, Telegram, the
+# person can give is PARKED instead of stopped: its question stays open (the bar, the
 # Auto-apply row "Answer and continue"), the browser pane is released for the next job, and an
 # answer any time within the window re-runs it (the shell polls GET /api/autoapply/agent/parked),
 # the saved answer or consent applied on the way through. A captcha or a sign-in the person must
@@ -18696,14 +17382,29 @@ def _parked_boot() -> None:
                 _ASKS[snap["id"]] = snap
 
 
+def _role_at(row: dict) -> str:
+    """The job an ask belonged to, "Role at Company"."""
+    role, company = str(row.get("role") or ""), str(row.get("company") or "")
+    if not (role or company) and row.get("record_id"):
+        try:
+            rec = _get_record(row["record_id"])
+        except Exception:      # noqa: BLE001 - the job's name is a courtesy
+            rec = None
+        if rec:
+            role, company = rec.get("role") or "", rec.get("company") or ""
+    if role and company:
+        return f"{role} at {company}"
+    return role or company
+
+
 def _park_job(rid) -> str:
     rec = _get_record(rid) if rid not in (None, "") else None
-    return _late_job({"role": (rec or {}).get("role") or "", "company": (rec or {}).get("company") or ""}) if rec else ""
+    return _role_at({"role": (rec or {}).get("role") or "", "company": (rec or {}).get("company") or ""}) if rec else ""
 
 
 def _park_settle() -> list:
     """Move the parked jobs on: an answered ask is finished (the answers saved, the consent
-    recorded) and its job marked ready to re-run; an ask closed by /stop marks it stopped; past
+    recorded) and its job marked ready to re-run; an ask closed by the Stop button marks it stopped; past
     the window the question closes and the job leaves the list. Returns the record ids that
     became ready."""
     _parked_boot()
@@ -18719,11 +17420,6 @@ def _park_settle() -> list:
             if now > float(e.get("expires_at") or 0):
                 if aid:
                     _ask_close_quiet(aid)
-                    if e.get("kind") == "questions":
-                        try:
-                            _recent_ask_end(aid, [])
-                        except Exception:      # noqa: BLE001
-                            pass
                 rows.pop(key, None)
                 _record_park(e.get("record_id"), None)
                 changed = True
@@ -18822,7 +17518,7 @@ def autoapply_agent_park():
 @_guard
 def autoapply_agent_parked_continue(rid: int):
     """The person did the step a captcha or sign-in park needed: the job is ready to re-run. A
-    parked question is answered instead (the bar, Telegram), never skipped here."""
+    parked question is answered instead (on the bar), never skipped here."""
     with _PARK_LOCK:
         rows = _parked_load()
         e = rows.get(str(rid))
@@ -18988,9 +17684,7 @@ def autoapply_agent_ready():
     """The agent left this application on its review page, Ready to send: body {record_id, sig,
     accepted?, run} keeps it on the record (agent_ready) for the Auto-apply row's Send, which
     also works once the page is gone (the shell fills it again and submits only when the review
-    page comes out the same: ``sig``). {record_id, clear: true} drops it (sent, or a new run).
-    ``notice`` (from the shell's readyNotice: run, filled, flagged, lines) sends the Ready to send
-    notice on Telegram, once per run (_ready_notice, docs/notify.md)."""
+    page comes out the same: ``sig``). {record_id, clear: true} drops it (sent, or a new run)."""
     b = request.json or {}
     if b.get("record_id") in (None, ""):
         return jsonify({"ok": False, "reason": "no-record"}), 400
@@ -19002,7 +17696,6 @@ def autoapply_agent_ready():
             return jsonify({"ok": False, "reason": "no-record"}), 404
         if b.get("clear"):
             recs.merge_data(rid, {"agent_ready": None})
-            _ready_notice_drop(rid)
             return jsonify({"ok": True, "ready": None})
         # (Section 29) The answers the agent chose itself under the answer protocol, kept on the
         # application: the question, what was put, where it came from and the fact it cited.
@@ -19033,101 +17726,28 @@ def autoapply_agent_ready():
         return jsonify({"ok": False, "reason": "no-record"}), 400
     finally:
         recs.close()
-    notice = _ready_notice(rid, rec, b.get("notice"), view) if isinstance(b.get("notice"), dict) else ""
-    return jsonify({"ok": True, "ready": view, "notice": notice})
+    return jsonify({"ok": True, "ready": view})
 
 
-def _channel_paused(ch) -> bool:
-    """The official bot reports /stop as ``paused`` (cached status); the broker also answers a
-    send with 409 paused, which notify/ready.py treats the same way."""
-    return getattr(ch, "name", "") == "official" and bool((_OFFICIAL_CACHE.get("data") or {}).get("paused"))
-
-
-def _ready_notice(rid: int, rec: dict, notice: dict, view: dict) -> str:
-    """The Ready to send notice on Telegram (notify/ready.py): once per run, through the active
-    channel, never when it is paused or "Application updates" is off, held through quiet hours.
-    Best-effort: the bar already says Ready to send. Returns what happened."""
-    from datetime import datetime
-    from notify import ready as RN
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001 - no Telegram is fine
-        ch = None
-    if ch is None:
-        return "none"
-    try:
-        company = rec.get("company") or (view.get("run") or {}).get("company") or ""
-        key = RN.notice_key(rid, notice.get("run") or view.get("sig") or "")
-        text = RN.ready_text(rec.get("role") or "", company, notice)
-        return RN.deliver(_notify_state(), ch, key, rid, text, datetime.now().astimezone(),
-                          paused=_channel_paused(ch))
-    except Exception:          # noqa: BLE001
-        traceback.print_exc()
-        return "failed"
-
-
-def _ready_notice_drop(rid: int) -> None:
-    try:
-        from notify import ready as RN
-        RN.drop(_notify_state(), rid)
-    except Exception:          # noqa: BLE001
-        pass
-
-
-def _ready_still_waiting(rid: int) -> bool:
-    recs = _records()
-    try:
-        rec = recs.get(int(rid))
-        return bool(rec and _record_data(rec).get("agent_ready"))
-    finally:
-        recs.close()
-
-
-def _ready_notice_flush(ch) -> int:
-    """Held Ready to send notices go out once quiet hours end (the notify tick)."""
-    from datetime import datetime
-    from notify import ready as RN
-    try:
-        return RN.flush(_notify_state(), ch, datetime.now().astimezone(), _ready_still_waiting,
-                        paused=_channel_paused(ch))
-    except Exception:          # noqa: BLE001 - best-effort
-        traceback.print_exc()
-        return 0
-
-
-def _digest_text(rows: list) -> tuple[str, list | None]:
-    """ONE message for every parked job: each with what it needs, numbered; buttons for up to
-    three single-question jobs with up to three short choices (docs/notify.md: at most 3 rows of
-    1 to 3 buttons, labels up to 30 characters), "1. Just this one" pointing at that job's ask."""
+def _digest_text(rows: list) -> str:
+    """ONE list for every parked job, each with what it needs, numbered (the Auto-apply page)."""
     from autoapply import asks as AK
     lines = []
-    rows_b = []
     for n, e in enumerate(rows, start=1):
         job = " at ".join(x for x in (e.get("role") or "", e.get("company") or "") if x) or "An application"
         lines.append(f"{n}. {job}: {e.get('message') or ''}")
-        v = e.get("ask_view") or {}
-        opts = list(v.get("options") or [])
-        if v.get("id") and len(v.get("questions") or []) == 1 and 1 <= len(opts) <= 3 and len(rows_b) < 3:
-            row = []
-            for k, o in enumerate(opts):
-                label = f"{n}. {o}"
-                row.append((label if len(label) <= AK.LABEL_MAX else label[:AK.LABEL_MAX - 1] + "…", f"ask:{v['id']}:{k}"))
-            rows_b.append(row)
     head = ("Paused: 1 application needs you." if len(rows) == 1
             else f"Paused: {len(rows)} applications need you.")
-    tail = ("Tap a choice below, or answer in SponsorJobs, Applications, Needs you. " if rows_b
-            else "Answer in SponsorJobs, Applications, Needs you. ")
-    tail += "Each one carries on by itself once it has its answer."
-    return AK.fit_text(head + "\n" + "\n".join(lines) + "\n" + tail), (rows_b or None)
+    tail = "Answer in Applications, Needs you. Each one carries on by itself once it has its answer."
+    return AK.fit_text(head + "\n" + "\n".join(lines) + "\n" + tail)
 
 
 @app.post("/api/autoapply/agent/digest")
 @_guard
 def autoapply_agent_digest():
-    """The batch's ONE message: every job still parked, with its question and buttons where they
-    fit, sent to Telegram when connected. body {only_new?: true} sends nothing when no job parked
-    since the last digest. Reply {ok, sent, text, jobs, count}. The parked asks it lists count as
-    sent, so a typed reply can reach one of them (only while exactly one is open)."""
+    """The batch's ONE list: every job still parked, with what it needs, for the Auto-apply page.
+    body {only_new?: true} builds nothing when no job parked since the last digest. Reply
+    {ok, text, jobs, count}."""
     b = request.json or {}
     _park_settle()
     with _PARK_LOCK:
@@ -19135,35 +17755,14 @@ def autoapply_agent_digest():
         waiting = [e for e in sorted(rows.values(), key=lambda r: float(r.get("parked_at") or 0))
                    if e.get("state") == "waiting"]
         if not waiting or (b.get("only_new") and all(e.get("digested") for e in waiting)):
-            return jsonify({"ok": True, "sent": False, "text": "", "jobs": [], "count": _DIGEST["count"]})
+            return jsonify({"ok": True, "text": "", "jobs": [], "count": _DIGEST["count"]})
         for e in waiting:
             e["digested"] = True
         _parked_save(rows)
-    text, buttons = _digest_text(waiting)
-    sent = False
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001
-        ch = None
-    if ch is not None:
-        try:
-            ch.send(text, buttons)
-            sent = True
-        except Exception:      # noqa: BLE001 - the same list is on the Auto-apply page
-            try:
-                ch.send(text, None)
-                sent = True
-            except Exception:  # noqa: BLE001
-                pass
-    if sent:
-        with _ASKS_LOCK:
-            for e in waiting:
-                if e.get("ask_id") in _ASKS:
-                    _ASKS[e["ask_id"]]["sent"] = True
+    text = _digest_text(waiting)
     _DIGEST["count"] += 1
-    _DIGEST["last"] = {"text": text, "buttons": buttons, "jobs": [e["record_id"] for e in waiting],
-                       "sent": sent, "at": _now_iso()}
-    return jsonify({"ok": True, "sent": sent, "text": text, "jobs": [e["record_id"] for e in waiting],
+    _DIGEST["last"] = {"text": text, "jobs": [e["record_id"] for e in waiting], "at": _now_iso()}
+    return jsonify({"ok": True, "text": text, "jobs": [e["record_id"] for e in waiting],
                     "count": _DIGEST["count"]})
 
 
@@ -19184,10 +17783,10 @@ def autoapply_agent_digest_last():
 @_guard
 def autoapply_mode():
     """The saved apply mode and what follows from it, for the shell (asked once per run) and the
-    page: {mode, telegram_asks, hidden, auto_min_match, auto_sites}."""
+    page: {mode, hidden, auto_min_match, auto_sites}."""
     from autoapply import modes
     m = _apply_mode()
-    return _nostore(jsonify({"ok": True, "mode": m, "telegram_asks": modes.telegram_asks(m),
+    return _nostore(jsonify({"ok": True, "mode": m,
                              "hidden": modes.hidden(m), "auto_min_match": _auto_min_match(),
                              "auto_sites": modes.auto_sites()}))
 
@@ -19237,7 +17836,7 @@ def autoapply_auto_plan():
     jobs_idx = _aa_job_index(rows)
     ts, today = _now_ts_today()
     cap = max(1, int(_prefs().get("daily_cap") or 40))
-    state = _notify_state()
+    state = _auto_state()
     day = _auto_day(state.load(), today)
     done = set(day.get("ids") or [])
     left = max(0, cap - len(done | set(day.get("again") or [])))
@@ -19307,23 +17906,19 @@ def autoapply_auto_release():
                 out["released"].append(i)
 
     if ids:
-        _notify_state().update(_upd)
+        _auto_state().update(_upd)
     return jsonify({"ok": True, "released": out["released"]})
 
 
 def _auto_sent_notice(rec: dict) -> str:
-    """"Sent: Role at Company" for an application Auto sent by itself (notify/daily.py): Telegram
-    when linked, else in the app; once per application; held through quiet hours."""
+    """"Sent: Role at Company" in the app for an application Auto sent by itself
+    (autoapply/notices.py); once per application."""
     from datetime import datetime
-    from notify import daily as DN
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001 - no Telegram is fine: it lands in the app
-        ch = None
+    from autoapply import notices as AN
     try:
         role = (rec.get("jd_label") or rec.get("role") or "").split(" · ")[0]
-        return DN.notify_sent(_notify_state(), ch, rec["id"], role, rec.get("company") or "",
-                              datetime.now().astimezone(), paused=bool(ch) and _channel_paused(ch))
+        return AN.notify_sent(_auto_state(), rec["id"], role, rec.get("company") or "",
+                              datetime.now().astimezone())
     except Exception:          # noqa: BLE001 - the application is sent either way
         traceback.print_exc()
         return "failed"
@@ -19378,30 +17973,23 @@ def _auto_counts() -> dict:
 
 
 def _auto_daily_tick() -> dict:
-    """Auto mode's part of the notify tick, with or without Telegram: held "Sent" notices go out
-    once quiet hours end, and the ONE daily summary is built when it is due."""
+    """Auto mode's part of the background tick: the ONE daily summary is built when it is due."""
     from datetime import datetime
     from autoapply import modes
-    from notify import daily as DN
-    state = _notify_state()
+    from autoapply import notices as AN
+    out = {"summary": None}
     now = datetime.now().astimezone()
-    try:
-        ch = _active_channel()
-    except Exception:          # noqa: BLE001
-        ch = None
-    paused = bool(ch) and _channel_paused(ch)
-    out = {"sent_flushed": DN.flush_sent(state, ch, now, paused=paused), "summary": None}
-    if _apply_mode() == modes.AUTO and DN.summary_due(state, now):
-        out["summary"] = DN.daily_summary(state, ch, _auto_counts(), now, paused=paused)
+    if _apply_mode() == modes.AUTO and AN.summary_due(_auto_state(), now):
+        out["summary"] = AN.daily_summary(_auto_state(), _auto_counts(), now)
     return out
 
 
 def _auto_inbox() -> dict:
     """The page's copy of what Auto told the person: unseen "Sent" notices and the summary, with
     the live counts beside it (Send all works on what is ready NOW)."""
-    from notify import daily as DN
+    from autoapply import notices as AN
     try:
-        got = DN.inbox(_notify_state())
+        got = AN.inbox(_auto_state())
     except Exception:          # noqa: BLE001
         got = {"notices": [], "summary": None}
     return got
@@ -19411,16 +17999,16 @@ def _auto_inbox() -> dict:
 @_guard
 def autoapply_auto_seen():
     """The page showed these: body {ids?: [notice id], summary?: true}."""
-    from notify import daily as DN
+    from autoapply import notices as AN
     b = request.json or {}
-    DN.mark_seen(_notify_state(), [str(x) for x in (b.get("ids") or [])][:100], summary=bool(b.get("summary")))
+    AN.mark_seen(_auto_state(), [str(x) for x in (b.get("ids") or [])][:100], summary=bool(b.get("summary")))
     return jsonify({"ok": True, "auto": _auto_inbox()})
 
 
 @app.post("/api/autoapply/auto/tick")
 @_guard
 def autoapply_auto_tick():
-    """Run Auto's notices now (the page calls it on its own timer; the notify loop does too)."""
+    """Run Auto's notices now (the page calls it on its own timer; the background loop does too)."""
     out = _auto_daily_tick()
     return jsonify({"ok": True, **out, "auto": _auto_inbox(), "counts": _auto_counts()})
 
@@ -19429,7 +18017,7 @@ def autoapply_auto_tick():
 @_guard
 def autoapply_agent_answer():
     """The bar's answer to an open question: {id, answer, exact?, index?}. A tapped option
-    (exact) is taken as is; typed text is read like a Telegram reply (only the part answering
+    (exact) is taken as is; typed text is read like a chat reply (only the part answering
     the question is kept; a question back gets the options). Reply {ok, id, done, reply}."""
     from autoapply import asks as AK
     b = request.json or {}
@@ -19519,7 +18107,7 @@ def _ask_progress_of(aid: str) -> list:
 # ---- Terms a site requires to apply (docs/apply-agent.md): a privacy notice, a data privacy
 # agreement, terms, a consent to process the application data, an E-Verify acknowledgement. The
 # agent accepts one only with the person's consent: their standing choice in Your answers
-# (accept_required_terms "always"), else asked on the bar and on Telegram, once per site and
+# (accept_required_terms "always"), else asked on the bar, once per site and
 # run. Every acceptance is recorded on the application (terms_accepted) and named in the Ready
 # to send summary. Marketing opt-ins are never terms (extension/agent_view.js termsItems).
 def _terms_pref() -> str:
@@ -19671,7 +18259,7 @@ def autoapply_agent_terms():
     no_wait?, chunk_s?}. The person's decision on accepting a notice the site requires. With the
     standing choice "always", or "Just this one" already given for this application: at once
     {ok, decision:"accept", via:"always"|"once"}. Else check_only returns {ok, decision:"ask",
-    question, options}; without it the question goes to Telegram (three buttons) and the bar, and
+    question, options}; without it the question goes to the bar (three buttons), and
     the route waits: {ok, decision:"accept", via:"all"|"once"} ("all" also sets the standing
     choice to "always") or {ok, decision:"stop"}; {ok:false, reason:"timeout"|"stopped"} when
     nobody answered or /stop ended the wait. With ``park`` (the shell's runs) the wait is the
@@ -19709,14 +18297,10 @@ def autoapply_agent_terms():
            "record_id": "" if b.get("record_id") in (None, "") else str(b.get("record_id")),
            "role": (rec.get("role") if rec else "") or ""}
     _ask_open(aid, pending, b.get("record_id"), kind="terms", ctx=ctx, timeout=timeout, park=park)
-    # Consent is given while the ask is open (the run waits, or the job is parked), never late:
-    # a terms ask is not kept for _late_answer, and while it is open it takes the person's
-    # Telegram reply before any late-answer reading.
+    # Consent is given while the ask is open (the run waits, or the job is parked), never late.
     if no_wait:
         _park_from_ask(aid)
         return jsonify({"ok": False, "id": aid, "reason": "parked"})
-    if b.get("telegram") is not False:             # Hybrid only, when the shell says so
-        _ask_telegram(aid, pending, kind="terms")
     return jsonify(_ask_result(aid, _ask_long_wait(aid, chunk)))
 
 
@@ -19807,7 +18391,7 @@ def autoapply_agent_step():
     if rec and known:                       # (Phase 6) the memory page's history: filled from memory
         from applicant import page as _Pg
         _brain_do(_Pg.record_fills, rec.get("id"), [(lab, "library") for lab in known])
-    # What the person answered on the bar or Telegram during THIS run (or the decline choice the
+    # What the person answered on the bar during THIS run (or the decline choice the
     # ask route picked), by the question's words: theirs, so it wins. The engine's label can
     # still carry the page's error round the question ("Error: The field ... is required"),
     # the asked question never does, so both are compared without it.
@@ -20074,7 +18658,7 @@ def _liveness_kick(rows: list[dict]) -> bool:
 
 
 def _liveness_tick() -> bool:
-    """The notify loop's closed-job check (every NOTIFY_INTERVAL while the app is open), so a
+    """The background loop's closed-job check (every BACKGROUND_INTERVAL while the app is open), so a
     job that closes leaves Ready to apply even when the Applications page is not opened. Free
     (no AI, no login) and rate-limited per job (LIVENESS_RECHECK_S); _liveness_kick starts the
     background sweep only when some record is due. True while a sweep runs."""
@@ -20268,7 +18852,7 @@ def autoapply_agent_skip():
     never guessed (an ID number, a date of birth, bank details, a password, a signature) and
     nothing is saved for it. Body {record_id, field, url?}. The record moves to "Needs you" with
     the reason and the field named, so no batch picks it again; it is a job the agent could not
-    do, not a question for the person, so nothing is asked and nothing goes to Telegram."""
+    do, not a question for the person, so nothing is asked."""
     from submit.stages import failed_patch
     b = request.json or {}
     rid = b.get("record_id")
@@ -20296,8 +18880,7 @@ def autoapply_agent_skip():
 def autoapply_agent_closed():
     """(2026-11-02) The apply agent found the job closed before any model call: body {record_id,
     url, phrase}. The record moves off Waiting on you to the closed-posting state (the row reads
-    "Job closed", its action is View, so no batch picks it again). No Telegram line: nothing for
-    the person to do."""
+    "Job closed", its action is View, so no batch picks it again). Nothing for the person to do."""
     b = request.json or {}
     rid = b.get("record_id")
     rec = _get_record(rid) if rid not in (None, "") else None
@@ -20307,16 +18890,12 @@ def autoapply_agent_closed():
     return jsonify({"ok": True})
 
 
-_AI_UNAVAILABLE_TOLD = {"at": 0.0}
-
-
 @app.post("/api/autoapply/agent/unavailable")
 @_guard
 def autoapply_agent_unavailable():
     """(Section 13) The AI itself failed on an apply run (out of credits, no key, access off):
     body {record_id, message, batch} notes it on the record (the Auto-apply row shows it, never
-    as "needs you") and says it ONCE on Telegram per half hour; {record_id, clear: true} clears
-    the note when a run starts again."""
+    as "needs you"); {record_id, clear: true} clears the note when a run starts again."""
     b = request.json or {}
     rid = b.get("record_id")
     rec = _get_record(rid) if rid not in (None, "") else None
@@ -20328,21 +18907,7 @@ def autoapply_agent_unavailable():
         return jsonify({"ok": True})
     msg = " ".join(str(b.get("message") or "").split())[:300] or "SponsorJobs' AI is unavailable right now. Nothing was changed; try again later."
     _records().merge_data(rec["id"], {"agent_note": {"kind": "ai", "message": msg, "at": time.time()}})
-    told = False
-    # An Auto batch (``quiet``) tells Telegram nothing while it works: the row keeps the reason.
-    if not b.get("quiet") and time.time() - _AI_UNAVAILABLE_TOLD["at"] > 1800:
-        try:
-            ch = _active_channel()
-        except Exception:      # noqa: BLE001 - no Telegram is fine
-            ch = None
-        if ch is not None:
-            try:
-                ch.send(("Assisted apply stopped: " if not b.get("batch") else "The batch stopped: ") + msg, None)
-                told = True
-                _AI_UNAVAILABLE_TOLD["at"] = time.time()
-            except Exception:  # noqa: BLE001
-                told = False
-    return jsonify({"ok": True, "told": told})
+    return jsonify({"ok": True})
 
 
 @app.post("/api/autoapply/agent/critic")
@@ -20725,7 +19290,7 @@ def autoapply_agent_left_site():
 
 def _tailor_job_unattended(job: dict, llm, tex: str, tname: str, scratch: str) -> dict:
     """Tailor ONE role from the SAVED profile with no one present, into the review queue.
-    Shared by the autopilot (/api/autoapply/run) and the Telegram [Tailor and queue] button.
+    Shared by the autopilot (/api/autoapply/run).
     Persists to the throwaway ``scratch`` identity; "default" is loaded but never written.
     Returns {ok, id, role, company, coverage} or {ok: False, role, reason}. Never submits.
     Each role is one package on the bundled AI (counted here, before any model call)."""
@@ -20800,7 +19365,7 @@ def _aa_candidates(focus: dict) -> tuple[list[dict], dict]:
     feed, or the local board) plus their saved jobs, saved first, narrowed by their default
     saved search and today's focus, ordered by fit to the profile. See autoapply/picker.py."""
     from autoapply.picker import candidates
-    from notify.alerts import profile_targets
+    from sourcing.fit import profile_targets
     from sourcing.quality import is_entry_level
     titles = [str(t).strip() for t in (focus.get("titles") or []) if str(t).strip()]
     locations = [str(l).strip() for l in (focus.get("locations") or []) if str(l).strip()]
@@ -21049,7 +19614,7 @@ def _aa_warm_run() -> None:
 def _aa_fit(job: dict) -> int | None:
     """The same fit the Jobs detail shows for this role (0..100), or None when there is no
     description or it names no skills to match. Fills job["jd_text"] for the tailoring."""
-    from notify.alerts import match_percent
+    from sourcing.fit import match_percent
     sid = job.get("source_id") or ""
     jd = (job.get("jd_text") or "").strip()
     if not jd and sid:
@@ -21110,8 +19675,7 @@ def _aa_missing_error(missing: list[str]) -> dict:
 
 
 def _aa_missing_reason(missing: list[str]) -> str:
-    """The same cause in one Telegram-sized line, for the alert buttons (and a paused
-    autopilot): "your profile is missing 2 details (the dates for ...). Add them in SponsorJobs"."""
+    """The same cause in one short line, for a paused autopilot: "your profile is missing 2 details (the dates for ...). Add them in SponsorJobs"."""
     n = len(missing)
     return (f"your profile is missing {n} detail{'' if n == 1 else 's'} ({', '.join(missing)}). "
             "Add them in SponsorJobs")
@@ -21173,7 +19737,7 @@ def autoapply_run():
 _AA_RUN_LOCK = threading.Lock()
 
 
-def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, int]:
+def _aa_run(count: int, min_fit: int, focus: dict) -> tuple[dict, int]:
     """The Auto-apply run itself, shared by the route and the Autopilot scheduler: the same
     ranking Up next shows, the same fit floor, focus and skips, never a role that already has a
     package. Returns (payload, http_status); an error payload carries "error". The caller holds
@@ -21216,7 +19780,6 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
     # wrong-role profile. The scratch row (and its palace turns) are deleted at the end.
     scratch = "_autoapply_" + uuid.uuid4().hex[:8]
     tailored, skipped = [], []
-    ctrl = ctrl or _control()  # P3: the person can stop/skip this run from Telegram while it runs
     halted = upgrade = False
     try:                    # the open-or-closed check for every candidate, a few at a time
         from sourcing import liveness
@@ -21225,14 +19788,6 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
     except Exception:       # noqa: BLE001 - each job is checked again on its own below
         pass
     for job in jobs:
-        # Cooperate with Telegram control between items: /stop halts the run gracefully after the
-        # current one; /skip (no id) drops just the next item. Checked fresh each iteration.
-        if ctrl.paused():
-            halted = True
-            break
-        if ctrl.take_skip_current():
-            skipped.append({"role": job.get("title", "a role"), "reason": "skipped by you"})
-            continue
         try:
             out = _tailor_job_unattended(job, llm, tex, tname, scratch)
         except Exception as exc:
@@ -21257,8 +19812,6 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
         _memory().delete(scratch)   # drop the throwaway row; "default" was never written
     except Exception:
         pass
-    # A role with a package never needs a job-match alert as well (the same role twice).
-    _alerts_mark_tailored([it["source_id"] for it in tailored if it.get("source_id")])
     return {"ok": True, "queued": len(tailored), "tailored": tailored,
             "skipped": skipped, "considered": len(jobs), "halted": halted, "upgrade": upgrade,
             "matched": res["available"], "min_fit": min_fit,
@@ -21267,26 +19820,12 @@ def _aa_run(count: int, min_fit: int, focus: dict, *, ctrl=None) -> tuple[dict, 
             "search": meta["search"], "focus": focus_meta}, 200
 
 
-def _alerts_mark_tailored(sids: list[str]) -> None:
-    """Keep a tailored role out of the job-match alerts (notify/alerts.py): it has a package
-    now, so an alert asking to tailor it would be a duplicate. Best-effort."""
-    if not sids:
-        return
-    try:
-        from notify.alerts import AlertEngine
-        AlertEngine(_notify_state()).mark_tailored(sids)
-    except Exception:   # noqa: BLE001 - the packages are saved; the alert list is a nicety
-        pass
-
-
 # ----------------------------------------------------------------------------- Autopilot
 # A scheduled, capped, hands-off Auto-apply run (CLAUDE.md §4c): while the app runs, every scan
-# tick of the notify loop (5 minutes) tailors up to N new matches a day into To review, exactly
-# as a manual Tailor & queue does, and never submits anything by itself. OFF by default. One
-# Telegram message per run with [Approve all] [Review] [Skip]; Approve all goes through the
-# same guarded batch approve (verified allowlist + autonomous on submits; the rest is marked
-# approved for the person's click). Day state lives in notify_state.json under "autopilot":
-# {date, count, ids, failures, paused: {code, text} | None, batches: {id: {ids, at}}}.
+# tick of the background loop (5 minutes) tailors up to N new matches a day into To review, exactly
+# as a manual Tailor & queue does, and never submits anything by itself. OFF by default. Day
+# state lives in auto_state.json under "autopilot":
+# {date, count, ids, failures, paused: {code, text} | None}.
 AUTOPILOT_PAUSE_TEXT = {
     "no_packages": "Paused: no packages left on your plan.",
     "no_ai": "Paused: the AI is not reachable. Check your connection or key.",
@@ -21299,16 +19838,14 @@ _AUTOPILOT_THREAD: dict = {"thread": None}
 def _autopilot_state(today: str) -> dict:
     """Today's Autopilot state, started fresh on a new day (the count, the ids and any pause
     are per day: a backoff lasts until tomorrow)."""
-    st = _notify_state().get("autopilot") or {}
+    st = _auto_state().get("autopilot") or {}
     if st.get("date") != today:
-        st = {"date": today, "count": 0, "ids": [], "failures": 0, "paused": None,
-              "batches": {}}
-    st.setdefault("batches", {})
+        st = {"date": today, "count": 0, "ids": [], "failures": 0, "paused": None}
     return st
 
 
 def _autopilot_save(st: dict) -> None:
-    _notify_state().set("autopilot", st)
+    _auto_state().set("autopilot", st)
 
 
 def _autopilot_packages_left():
@@ -21343,7 +19880,7 @@ def _autopilot_status() -> dict:
 
 
 def _autopilot_kick() -> None:
-    """The notify loop's scan tick: run the Autopilot on its own thread so a multi-minute
+    """The background loop's slow tick: run the Autopilot on its own thread so a multi-minute
     tailoring never holds up taps and alerts. One thread at a time."""
     if not _apply_agent_enabled():      # assisted apply only: the Autopilot never runs
         return
@@ -21357,31 +19894,11 @@ def _autopilot_kick() -> None:
     th.start()
 
 
-def _autopilot_tell_missing(missing: list[str]) -> bool:
-    """One Telegram line per missing-details pause (not one per tick): sent when a channel is
-    active and this pause has not been told yet. The flag lives outside the day state, so a new
-    day does not repeat it; it clears when the tick finds the profile complete."""
-    ns = _notify_state()
-    if ns.get("autopilot_missing_told"):
-        return False
-    ch = _active_channel()
-    if ch is None:
-        return False
-    try:
-        ch.send(f"Autopilot is paused: {_aa_missing_reason(missing)} and it resumes on its own.")
-    except Exception:   # noqa: BLE001 - the pause shows on the page either way
-        traceback.print_exc()
-        return False
-    ns.set("autopilot_missing_told", True)
-    return True
-
-
 def _autopilot_tick() -> dict:
     """One scheduled check. Runs only when ALL hold: Autopilot is on, a profile exists, today's
     pause is not set, today's count is under the per-day number, the pass has packages left
     (when the broker knows), and no other run holds the lock. Then it tailors up to the
-    remaining allowance through _aa_run (the manual run's code) and messages Telegram when a
-    channel is active. Backs off until tomorrow on: no AI (key or connectivity), no packages
+    remaining allowance through _aa_run (the manual run's code). Backs off until tomorrow on: no AI (key or connectivity), no packages
     left, or AUTOPILOT_MAX_FAILURES runs in a row that tailored nothing because of errors."""
     from autoapply.picker import clamp_per_day
     if not _apply_agent_enabled():
@@ -21396,19 +19913,17 @@ def _autopilot_tick() -> dict:
     if st.get("paused") and st["paused"].get("code") != "missing_details":
         return {"ran": False, "why": "paused", "paused": st["paused"]}
     # The profile lacks a detail an unattended build cannot ask for: pause (never a failure,
-    # never a retry), say so once on Telegram, and resume on the first tick after it is added.
+    # never a retry); it resumes on the first tick after it is added.
     missing = _aa_missing_details()
     if missing:
         n = len(missing)
         st["paused"] = {"code": "missing_details", "n": n,
                         "text": f"Paused: {n} detail{'' if n == 1 else 's'} missing in your profile."}
         _autopilot_save(st)
-        return {"ran": False, "why": "paused", "paused": st["paused"],
-                "told": _autopilot_tell_missing(missing)}
+        return {"ran": False, "why": "paused", "paused": st["paused"]}
     if st.get("paused"):                  # the details are in: resume now
         st["paused"] = None
         _autopilot_save(st)
-    _notify_state().set("autopilot_missing_told", False)
     _autofill_saved_project_dates()
     per_day = clamp_per_day(p.get("autopilot_per_day"))
     remaining = per_day - int(st.get("count") or 0)
@@ -21456,139 +19971,8 @@ def _autopilot_tick() -> dict:
         if st["failures"] >= AUTOPILOT_MAX_FAILURES:
             st["paused"] = {"code": "failures", "text": AUTOPILOT_PAUSE_TEXT["failures"]}
     out.update(tailored=len(tailored), done=st["count"], paused=st["paused"])
-    if tailored:
-        bid = uuid.uuid4().hex[:6]
-        st["batches"][bid] = {"ids": [it["id"] for it in tailored], "at": _now_iso()}
-        if len(st["batches"]) > 20:
-            st["batches"] = dict(list(st["batches"].items())[-20:])
-        _autopilot_save(st)
-        out["batch"] = bid
-        ch = _active_channel()
-        if ch is not None:
-            try:
-                ch.send(autopilot_message(tailored, _can_auto_apply, st["count"], per_day,
-                                          _autopilot_packages_left()),
-                        autopilot_buttons(bid))
-                out["sent"] = True
-            except Exception:   # noqa: BLE001 - the packages are queued either way
-                traceback.print_exc()
-                out["sent"] = False
-    else:
-        _autopilot_save(st)
+    _autopilot_save(st)
     return out
-
-
-def _companies(items: list[dict]) -> str:
-    seen, names = set(), []
-    for it in items:
-        c = (it.get("company") or "").strip()
-        if c and c.lower() not in seen:
-            seen.add(c.lower())
-            names.append(c)
-    return ", ".join(names)
-
-
-def autopilot_message(tailored: list[dict], can_send_fn, done: int, per_day: int,
-                      packages_left=None) -> str:
-    """The one Telegram message after an Autopilot run. ``can_send_fn(item)`` is the app's own
-    gate (verified allowlist AND autonomous on), so "can be sent for you" is honest: with
-    today's allowlist that is usually none, and the line is left out when it is. The packages
-    clause is left out when the broker does not know."""
-    n = len(tailored)
-    auto = [it for it in tailored if can_send_fn({"url": it.get("url") or ""})]
-    rest = [it for it in tailored if it not in auto]
-    parts = [f"I found {n} role{'s' if n != 1 else ''} you are qualified for and tailored your "
-             f"resume for each." if n != 1 else
-             "I found 1 role you are qualified for and tailored your resume for it."]
-    if auto:
-        parts.append(f"{len(auto)} can be sent for you ({_companies(auto)}).")
-    if rest:
-        verb = "are" if len(rest) != 1 else "is"
-        parts.append(f"{len(rest)} {verb} ready and waiting for your click ({_companies(rest)}).")
-    parts.append(f"{done} of {per_day} for today.")
-    if packages_left is not None:
-        parts.append(f"{packages_left} package{'s' if packages_left != 1 else ''} left on your "
-                     "plan.")
-    return " ".join(parts)
-
-
-def autopilot_buttons(bid: str) -> list:
-    return [[{"id": f"ap:approveall:{bid}", "label": "Approve all"},
-             {"id": f"ap:review:{bid}", "label": "Review"},
-             {"id": f"ap:skip:{bid}", "label": "Skip"}]]
-
-
-def _autopilot_act(data: str) -> dict:
-    """An Autopilot batch button: ``ap:<approveall|review|skip>:<batch>``. Approve all sends
-    ONLY what the app's own gate allows (verified allowlist AND autonomous on), through the same
-    rate-limited batch approve; everything else is marked approved for the person's click.
-    Review sends the batch's items one by one with the usual Approve / Skip buttons. Skip marks
-    them skipped, as the in-app Skip does. A batch is handled once."""
-    from submit.stages import approved_patch
-    if not _apply_agent_enabled():
-        # An old Autopilot message's buttons, tapped after the agent was switched off: nothing
-        # is approved, sent or skipped from the phone; the person decides in the app.
-        return {"message": "Open SponsorJobs to review these in the Tracker."}
-    parts = (data or "").split(":")
-    if len(parts) != 3 or parts[0] != "ap":
-        return {"message": "Unrecognized action."}
-    _, cmd, bid = parts
-    _ts, today = _now_ts_today()
-    state = _notify_state()
-    st = state.get("autopilot") or {}
-    batch = (st.get("batches") or {}).get(bid)
-    if not batch:
-        return {"message": "That batch was handled already, or has expired. Open SponsorJobs "
-                           "to see To review."}
-    ids = [int(x) for x in batch.get("ids") or []]
-    pending = {r["id"]: r for r in _pending_records() if r["id"] in ids}
-    actions = _BatchActions()
-    if cmd == "approveall":
-        sent, waiting, failed = [], [], []
-        recs = _records()
-        try:
-            for rid in ids:
-                rec = pending.get(rid)
-                if not rec:
-                    continue
-                if _record_can_auto_apply(rid):
-                    res = actions.approve(rid)
-                    (sent if res.get("stage") == "submitted" else
-                     waiting if res.get("ok") else failed).append(rec)
-                else:
-                    recs.merge_data(rid, {**approved_patch(), "approved_at": _now_iso()})
-                    waiting.append(rec)
-        finally:
-            recs.close()
-        bits = []
-        if sent:
-            bits.append(f"Sent {len(sent)} for you ({_companies(sent)}).")
-        if waiting:
-            bits.append(f"{len(waiting)} approved and waiting for your click "
-                        f"({_companies(waiting)}). Open SponsorJobs to finish them.")
-        if failed:
-            bits.append(f"{len(failed)} could not be sent ({_companies(failed)}); it is under "
-                        "Needs you.")
-        msg = " ".join(bits) or "Nothing left to approve in that batch."
-    elif cmd == "review":
-        items = [_review_item(pending[rid]) for rid in ids if rid in pending]
-        if not items:
-            msg = "Nothing left to review in that batch."
-        else:
-            _batch_review().send(items)
-            msg = f"Here are the {len(items)}, one by one." if len(items) != 1 else "Here it is."
-    elif cmd == "skip":
-        n = sum(1 for rid in ids if rid in pending and actions.skip(rid).get("ok"))
-        msg = f"Skipped {n}. They stay in SponsorJobs, marked skipped."
-    else:
-        return {"message": "Unrecognized action."}
-
-    def fn(d):
-        ap = d.get("autopilot") or {}
-        (ap.get("batches") or {}).pop(bid, None)
-        d["autopilot"] = ap
-    state.update(fn)
-    return {"ok": True, "message": msg}
 
 
 # ----------------------------------------------------------------------------- Home agent
@@ -21613,15 +19997,19 @@ def _ext_connected() -> bool:
     return bool(seen and (time.time() - seen) < _EXT_FRESH_SECONDS)
 
 
+def _companies(items: list[dict]) -> str:
+    seen, names = set(), []
+    for it in items:
+        c = (it.get("company") or "").strip()
+        if c and c.lower() not in seen:
+            seen.add(c.lower())
+            names.append(c)
+    return ", ".join(names)
+
+
 def _integration_on(name: str) -> bool:
     """Is this integration connected right now? Asked fresh each time, never assumed."""
     try:
-        if name == "telegram":
-            try:
-                _official_status(force=True)   # a link made a moment ago counts now, not in a minute
-            except Exception:         # noqa: BLE001 - the cached answer stands
-                pass
-            return _active_channel() is not None
         if name == "github":
             return bool(_github_connection().get("connected"))
         if name == "extension":
@@ -21688,19 +20076,11 @@ def _agent_hold(text: str, intent: dict, need: str) -> dict:
 
 
 def _agent_continue(intent: dict, need: str) -> dict:
-    """Carry on with the held request now that ``need`` is connected. A find and apply whose
-    plan can run starts at once ("next": "go"): the person already asked for exactly this run.
-    A plan that cannot run (no profile, no packages, no match) says why instead."""
-    from agent.home import running_text
+    """Carry on with the held request now that ``need`` is connected."""
     kind = intent.get("intent")
     if kind in ("github", "email", "extension"):
         return _agent_integration_answer(intent, just=True)
     out = _agent_answer(intent)
-    if kind == "find_and_apply" and any(b.get("id") == "go" for b in out.get("buttons") or []):
-        plan = _AGENT.get("plan") or {}
-        return {"text": running_text(int(plan.get("count") or 0), plan.get("titles") or [],
-                                     bool(plan.get("telegram")) and _integration_on("telegram")),
-                "buttons": [], "next": "go", "plan": out.get("plan")}
     return {**out, "text": "Connected. " + str(out.get("text") or "")}
 
 
@@ -21777,14 +20157,10 @@ def _agent_plan(intent: dict) -> dict:
     auto = [j for j in jobs if _can_auto_apply(j)]
     reason = ("sending for you is off in Applications" if not _autonomous_on()
               else "none of these sites allows it")
-    telegram = bool(intent.get("telegram"))
-    connected = _active_channel() is not None
     text = plan_text(n=n, titles=titles, min_fit=min_fit, auto=len(auto),
-                     auto_companies=_companies(auto), auto_reason=reason, telegram=telegram,
-                     telegram_connected=connected, packages_left=left, note=note,
+                     auto_companies=_companies(auto), auto_reason=reason, packages_left=left, note=note,
                      assisted=not _apply_agent_enabled())
-    _AGENT["plan"] = {"focus": focus, "count": n, "min_fit": min_fit, "telegram": telegram,
-                      "titles": titles}
+    _AGENT["plan"] = {"focus": focus, "count": n, "min_fit": min_fit, "titles": titles}
     return {"text": text, "buttons": [{"id": "go", "label": "Go ahead"},
                                       {"id": "change", "label": "Change"}],
             "plan": {"count": n, "focus": focus, "auto": len(auto), "min_fit": min_fit}}
@@ -21887,7 +20263,6 @@ def agent_ask():
         for key in ("titles", "count", "location", "sponsors_only"):
             if intent.get(key):
                 merged[key] = intent[key]
-        merged["telegram"] = prev.get("telegram") or intent.get("telegram")
         intent = {**merged, "intent": "find_and_apply"}
     need = _agent_missing(intent)         # check first: never plan around a missing connection
     out = _agent_hold(text, intent, need) if need else _agent_answer(intent)
@@ -21964,11 +20339,8 @@ def _orb_remote_on() -> bool:
 
 
 def _orb_quiet(now) -> bool:
-    try:
-        prefs = _notify_state().prefs()
-    except Exception:                  # noqa: BLE001
-        prefs = {}
-    return _orb_rules().in_quiet_hours(now.hour, int(prefs.get("quiet_start", 22)), int(prefs.get("quiet_end", 8)))
+    """Maud's quiet hours: 22:00 to 08:00 local."""
+    return _orb_rules().in_quiet_hours(now.hour, 22, 8)
 
 
 def _orb_config(orb=None) -> dict:
@@ -22433,9 +20805,8 @@ def agent_connected():
 def agent_go():
     """Go ahead: run the plan that was shown, exactly as Tailor & queue does, under the one
     run lock. Then send only what the app's own gate allows (verified allowlist AND autonomous
-    on) through the same approve as Approve all; everything else waits in To review. With
-    Telegram asked for and connected, one message with the Autopilot batch buttons."""
-    from agent.home import batch_message, result_text, single_job_text
+    on) through the same approve as Approve all; everything else waits in To review."""
+    from agent.home import result_text, single_job_text
     if not _apply_agent_enabled():
         # Agent off: no batch ever runs from Home (a stale plan from before the switch included).
         _AGENT["plan"] = None
@@ -22468,25 +20839,7 @@ def agent_go():
     text = result_text(len(tailored), len(sent), assisted=not agent_on)
     out = {"ok": True, "text": text, "buttons": [{"id": "open_autoapply",
                                                  "label": "Open Applications"}],
-           "tailored": len(tailored), "sent": len(sent), "skipped": payload.get("skipped") or [],
-           "telegram": False}
-    ch = _active_channel() if plan.get("telegram") else None
-    if ch is not None and tailored:
-        _ts, today = _now_ts_today()
-        st = _autopilot_state(today)
-        bid = uuid.uuid4().hex[:6]
-        rest = [it["id"] for it in tailored if it not in sent]
-        st["batches"][bid] = {"ids": rest or [it["id"] for it in tailored], "at": _now_iso()}
-        if len(st["batches"]) > 20:
-            st["batches"] = dict(list(st["batches"].items())[-20:])
-        _autopilot_save(st)
-        try:
-            # With the apply agent off the batch buttons would do nothing (_autopilot_act), so
-            # the message goes without them: the person reviews in the app.
-            ch.send(batch_message(tailored, sent, _companies), autopilot_buttons(bid) if agent_on else None)
-            out["telegram"] = True
-        except Exception:               # noqa: BLE001 - the packages are queued either way
-            traceback.print_exc()
+           "tailored": len(tailored), "sent": len(sent), "skipped": payload.get("skipped") or []}
     return jsonify(out)
 
 
@@ -22503,7 +20856,7 @@ def _record_fit_info(rec: dict, data: dict, jobs: dict | None = None) -> tuple[i
     every ad on each load and every page agrees. A fit kept under an older rule is worked out
     again from the ad (an old one could be a 100% from an ad that named one skill); with no ad
     on this computer it is shown as it was, since there is nothing to judge it by."""
-    from notify.alerts import FIT_RULE, match_percent, too_thin_to_score
+    from sourcing.fit import FIT_RULE, match_percent, too_thin_to_score
     fit = data.get("fit")
     current = data.get("fit_rule") == FIT_RULE
     if current and data.get("fit_thin"):
@@ -22534,7 +20887,7 @@ def _record_fit_info(rec: dict, data: dict, jobs: dict | None = None) -> tuple[i
 def _aa_keep_fit(rid, fit, thin: bool = False) -> None:
     """Keep the run's fit percent on the record, so the page shows the same match the run used.
     ``thin``: the ad named too few skills to score; kept too, so it is not worked out again."""
-    from notify.alerts import FIT_RULE
+    from sourcing.fit import FIT_RULE
     if fit is None and not thin:
         return
     recs = _records()
@@ -22827,8 +21180,6 @@ def autoapply_board():
                   "auto_sites": _apply_modes.auto_sites()},
         "auto": _auto_inbox(),
         "recent": tiles["submitted"][:5],
-        "telegram": _active_channel() is not None,
-        "approve_all": bool(p.get("approve_all")),
         "min_fit": _aa_min_fit(),
         "autopilot": _autopilot_status(),
         "rechecking": rechecking,
@@ -24365,7 +22716,7 @@ def main() -> None:
 
     _brain()               # the applicant brain: migrate the legacy stores once (applicant/migrate.py)
     start_auto_updater()   # keep the job feed fresh on its own (only if RESUME_AGENT_AUTOUPDATE=1)
-    start_notify_loop()    # Telegram: taps, job-match alerts, the away digest (every 30 s)
+    start_background_loop()  # closed postings, Auto's notices, the Autopilot (every 30 s)
     _start_feed_download()  # the job list downloads in the background from launch, never in a request
     server_only = "--server-only" in sys.argv or os.environ.get("TAILOR_SERVER_ONLY") == "1"
     # TAILOR_PORT lets a test engine run beside the installed app (which owns 57000). Without

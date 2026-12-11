@@ -1,6 +1,6 @@
 // agent.js parking logic without Electron (tests/test_agent_park.py runs it): the chunked ask,
 // Stop during it, the poller re-running an answered parked job (from the same page when the
-// pane is still on it, else from the job's link), and a batch with its one digest.
+// pane is still on it, else from the job's link), and a batch.
 "use strict";
 const path = require("path");
 const { createAgent, reviewSig } = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
@@ -37,10 +37,9 @@ function setup(extra) {
     acquireDebugger: () => null, frames: {},
     applyDecision: async (u) => ({ fill: !/byhand/.test(u) }),
     isNewPage: () => false, attachResume: async () => false,
-    // The saved mode is Hybrid here (the questions and the digest also go to Telegram); Assisted
-    // and Auto are covered in tests/js/test_apply_modes.js.
+    // The saved mode is Hybrid here; Assisted and Auto are covered in tests/js/test_apply_modes.js.
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: extra.parked || [] }
-      : p === "/api/autoapply/mode" ? { ok: true, mode: extra.mode || "hybrid", telegram_asks: (extra.mode || "hybrid") === "hybrid" } : { hosts: [] }),
+      : p === "/api/autoapply/mode" ? { ok: true, mode: extra.mode || "hybrid" } : { hosts: [] }),
     postApp: async (p, b) => {
       posts.push([p, b]);
       if (answers[p]) return answers[p](b);
@@ -108,13 +107,12 @@ function setup(extra) {
     assert(r.resumed === 0 && !s.posts.some(([p]) => p.includes("/parked/9/")), "waiting untouched");
     assert(s.progress.some((x) => x.record_id === 10 && /You chose not to accept Acme's Terms/.test(x.message)), "declined said");
   }
-  // 6. a batch runs every job, ONE digest at the end, and says how it went
+  // 6. a batch runs every job and says how it went
   {
-    const s = setup({ answers: { "/api/autoapply/agent/digest": () => ({ ok: true, sent: true }) } });
+    const s = setup({});
     const r = await s.agent.batch([{ recordId: 1, url: "https://jobs.example.com/byhand/1" },
                                    { recordId: 2, url: "https://jobs.example.com/job/2" }]);
     assert(r.ok && r.results.length === 2, "both ran");
-    assert(s.posts.filter(([p]) => p === "/api/autoapply/agent/digest").length === 1, "one digest");
     const done = s.progress.find((x) => x.state === "batch-done");
     assert(done && done.message === "Done with 2 applications: 1 sent, 1 stopped.", "summary " + (done && done.message));
     assert(s.progress.some((x) => x.record_id === 2 && /^Application 2 of 2: Opening the job$/.test(x.message)), "numbered");

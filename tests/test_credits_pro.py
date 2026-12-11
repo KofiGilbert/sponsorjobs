@@ -189,7 +189,7 @@ def test_a_tailoring_out_of_credit_carries_what_the_pop_up_needs(engine, monkeyp
     assert code == 402 and resp.get_json()["reason"] == "credit_tokens_used"
     assert resp.get_json()["balance_cents"] == 300
     assert A._is_plan_refusal(BrokerUnavailable("x", "credit_tokens_used"))
-    assert "15 credits" in A._friendly_failure("this role", BrokerUnavailable("x", "credit_tokens_used"))
+    assert "15 credits" in A._FAILURE_TEXT["credit_tokens_used"]
 
 
 def test_a_tailoring_paid_from_credit_refreshes_the_balance(engine, monkeypatch):

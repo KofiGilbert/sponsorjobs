@@ -19,7 +19,7 @@ process.env.SJ_AGENT_PANE_MS = "300";
 process.env.SJ_AGENT_FILL_MS = "300";
 process.env.SJ_AGENT_RETRY_MS = "20";
 const A = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
-const { createAgent, DEFER_LINE, isFiller, deferNudge, errorNames, optionalEmpty, readyAnswers, readyNotice, answersTelegram } = A;
+const { createAgent, DEFER_LINE, isFiller, deferNudge, errorNames, optionalEmpty, readyAnswers } = A;
 const assert = (c, m) => { if (!c) throw new Error(m); };
 
 const NEUTRAL_Q = "Do you consider yourself a member of an underrepresented group?";
@@ -270,7 +270,7 @@ function askRoute(answers) {
     assert(s.P.acts.some((a) => a.op === "type" && a.index === 22 && a.text === "From my saved answers"), "filled from it");
   }
 
-  // ---- 4. Review answers and the notice on what was left ----------------------------------------
+  // ---- 4. Review answers on what was left ----------------------------------------------------------
   {
     const ans = { rows: [{ page: 1, label: "Gender", value: "Male", from: "eeo", via: "fill" },
                          { page: 1, label: NEUTRAL_Q, value: "Prefer not to say", from: "neutral", via: "fill" }],
@@ -280,10 +280,6 @@ function askRoute(answers) {
     assert(need && need.flag === "needs_you" && need.value === "", "needs you " + JSON.stringify(list.rows));
     assert(list.rows.filter((x) => x.label === "Gender").length === 1, "a filled box is never also left empty");
     assert(list.flagged === 2, "neutral + needs you " + list.flagged);
-    const tg = answersTelegram(list, "Analyst at Acme");
-    assert(!/Male/.test(tg) && !/LinkedIn profile/.test(tg) && /needs you/.test(tg), "telegram: no self-identification value, no optional empties " + tg);
-    const note = readyNotice(list, 1);
-    assert(note.filled === 2 && note.lines.length === 2 && !note.lines.some((l) => /LinkedIn/.test(l)), "the notice " + JSON.stringify(note));
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); }).finally(() => { try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) { /* temp */ } });

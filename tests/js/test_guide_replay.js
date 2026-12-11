@@ -127,7 +127,7 @@ function agentFor(page, P, E, progress) {
     applyDecision: async () => ({ fill: true, click_submit: false }),
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
-      : p === "/api/autoapply/mode" ? { ok: true, mode: "assisted", telegram_asks: false } : { hosts: ["job-boards.greenhouse.io"] }),
+      : p === "/api/autoapply/mode" ? { ok: true, mode: "assisted" } : { hosts: ["job-boards.greenhouse.io"] }),
     postApp: async (p, b) => {
       if (p === "/api/autoapply/agent/step") return { ok: true, summary: "Working on it", actions: [], done: { outcome: "ready_to_submit" }, cost: 0.01 };
       if (p === "/api/autoapply/agent/critic") return { ok: true, issues: [] };

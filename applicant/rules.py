@@ -10,7 +10,7 @@ A choice is a ``rule`` row: an action, the items it names, and a scope (applican
 * ``apart`` (two items): never both on one resume (the better match for the job stays).
 
 Choices are learned only from a tap: the builder's one-line ask, the overlapping-roles ask, a
-chat or Telegram proposal the person saved, or the list on Your answers. Nothing here guesses a
+chat proposal the person saved, or the list on Your answers. Nothing here guesses a
 choice. A choice only ever picks among the person's own roles and projects; it never adds words.
 
 Item ids: ``role:<org>|<title>`` (the title the person gave, not a title aligned to a job) and
@@ -33,7 +33,7 @@ from applicant.store import PERSON, Store
 ACTIONS = ("show", "hide", "lead", "prefer", "apart")
 PAIR = ("prefer", "apart")
 ACTIVE, PAUSED, REPLACED = "active", "paused", "replaced"
-SOURCES = ("builder", "chat", "telegram", "memory_page", "migration")
+SOURCES = ("builder", "chat", "memory_page", "migration")
 
 ONCE_DAYS = 30                      # "Just this time" keeps the line away this long
 OVERLAP_MONTHS = 3                  # two roles share at least this many months to count as overlapping
@@ -476,7 +476,7 @@ def years(a: dict, b: dict) -> str:
     return str(y0) if y0 == y1 else f"{y0} to {y1}"
 
 
-# ---------------------------------------------------------------------------- chat and Telegram proposals
+# ---------------------------------------------------------------------------- chat proposals
 _CHOICE_WORDS = re.compile(r"\b(show|hide|lead with|instead of|rather than|not both|together|leave (?:off|out)|"
                            r"don'?t (?:show|use|include)|do not (?:show|use|include)|never (?:show|use|include)|"
                            r"use|keep|put|drop)\b", re.I)
@@ -602,9 +602,8 @@ def answer_proposal(st: Store, token: str, save: bool, option: int = 0) -> dict:
         return {"ok": True, "saved": False, "proposal": prop}
     opts = prop.get("options") or []
     i = option if 0 <= int(option or 0) < len(opts) else 0
-    src = "telegram" if prop.get("channel") == "telegram" else "chat"
     rid = add_rule(st, prop["action"], opts[i], prop["scope_kind"], prop["scope_value"],
-                   words=prop.get("words") or "", source=src, source_ref=prop.get("ref") or "")
+                   words=prop.get("words") or "", source="chat", source_ref=prop.get("ref") or "")
     return {"ok": True, "saved": True, "rule_id": rid, "proposal": prop}
 
 

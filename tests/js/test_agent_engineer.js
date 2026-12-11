@@ -245,7 +245,7 @@ const walk = (P, a) => {
     const r = await agent.batch([{ recordId: 7, url: PAGES.job.url }, { recordId: 8, url: PAGES.job.url }, { recordId: 9, url: PAGES.job.url }]);
     assert(r.ok && r.results.length === 1 && r.results[0].reason === "ai-unavailable", "the batch stops after the first account error " + JSON.stringify(r.results));
     assert(!posts.some(([p]) => p === "/api/autoapply/agent/park"), "never parked as needs you");
-    assert(posts.some(([p, b]) => p === "/api/autoapply/agent/unavailable" && b.record_id === 7 && /credits/.test(b.message)), "the row and Telegram are told");
+    assert(posts.some(([p, b]) => p === "/api/autoapply/agent/unavailable" && b.record_id === 7 && /credits/.test(b.message)), "the row is told");
     const done = progress.find((x) => x.state === "batch-done");
     assert(done && /Stopped after 1 application/.test(done.message) && /credits/.test(done.message), "the batch says why " + (done && done.message));
     const st = progress.find((x) => x.record_id === 7 && x.state === "stopped");

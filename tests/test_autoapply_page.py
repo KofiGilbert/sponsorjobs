@@ -178,7 +178,7 @@ def test_old_review_links_land_on_auto_apply():
 def test_review_endpoints_stay():
     import ui.app as mod
     rules = {r.rule for r in mod.app.url_map.iter_rules()}
-    for path in ("/api/review/queue", "/api/review/approve", "/api/review/telegram/send"):
+    for path in ("/api/review/queue", "/api/review/approve"):
         assert path in rules
 
 

@@ -147,7 +147,7 @@ function setup(o) {
     stopSuccessWatch: () => { stoppedWatch.n++; },
     isNewPage: () => true, attachResume: async () => false,
     getApp: async (p) => (p.startsWith("/api/autoapply/agent/parked") ? { ok: true, parked: [] }
-      : p === "/api/autoapply/mode" ? { ok: true, mode: "assisted", telegram_asks: false }
+      : p === "/api/autoapply/mode" ? { ok: true, mode: "assisted" }
       : { hosts: [HOST, "myworkdayjobs.com"] }),
     postApp: async (p, b) => {
       posts.push([p, JSON.parse(JSON.stringify(b || {}))]);

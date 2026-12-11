@@ -101,7 +101,7 @@ PROFILE = {"identity": {"name": "Sam Rivera", "email": "sam@example.com"},
                            "roles": [{"title": "Backend Engineer", "dates": "2021 - 2024",
                                       "bullets": ["Built Python APIs on AWS with SQL"]}]}],
            "skills": {"Languages": ["Python", "SQL"], "Cloud": ["AWS", "Docker"], "Data": ["PostgreSQL"]}}
-# (2026-11-24) An ad must name at least 5 skills to be scored at all (notify.alerts.MIN_SCORED_SKILLS).
+# (2026-11-24) An ad must name at least 5 skills to be scored at all (sourcing.fit.MIN_SCORED_SKILLS).
 GOOD_JD = "Backend Engineer. Requirements: Python, SQL, AWS, Docker and PostgreSQL. You build REST APIs."
 POOR_JD = "Requirements: Java, Kubernetes, Go, Rust, Scala, Terraform and C++."
 

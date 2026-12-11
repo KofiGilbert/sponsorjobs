@@ -123,7 +123,7 @@
               <div class="home-suggest-l" id="homeSuggestL" data-i18n="home.askMeTo">Ask me to</div>
               {% if apply_agent %}
               <div class="home-suggest-row" id="homeSug1" role="option" aria-selected="false" data-i18n="home.try1">Find 5 data analytics roles and apply for me</div>
-              <div class="home-suggest-row" id="homeSug2" role="option" aria-selected="false" data-i18n="home.try2">I am away for 3 hours: tailor 10 business analyst roles and message me on Telegram</div>
+              <div class="home-suggest-row" id="homeSug2" role="option" aria-selected="false" data-i18n="home.try2">I am away for 3 hours: tailor 10 business analyst roles for me</div>
               <div class="home-suggest-row" id="homeSug3" role="option" aria-selected="false" data-i18n="home.try3">What is waiting on me?</div>
               {% else %}
               <!-- Agent off: one job at a time, no batch ideas (2026-11-24). The row readies the
@@ -1070,7 +1070,6 @@
                 <div class="aa-sec-h">
                   <h2 class="aa-sec-t"><span id="aaSecTitle">To review</span> <span class="aa-count" id="aaSecCount"></span></h2>
                   <div class="aa-sec-acts">
-                    <button class="link-btn" id="aaTelegramSend" type="button" hidden data-i18n="aa.sendTelegram">Send to Telegram</button>
                     <button class="link-btn" id="aaApproveAll" type="button" hidden></button>
                     <button class="link-btn" id="aaApplyAll" type="button" hidden data-agent-only></button>
                   </div>
@@ -1111,10 +1110,6 @@
               <div class="aa-set" id="aaApRow" data-agent-only>
                 <div><div class="aa-set-t" data-i18n="aa.ap">Autopilot</div><div class="aa-set-s" id="aaApSub"></div></div>
                 <button class="aa-switch" id="aaAutopilot" type="button" role="switch" aria-checked="false" aria-label="Autopilot"></button>
-              </div>
-              <div class="aa-set" id="aaTgRow">
-                <div><div class="aa-set-t" data-i18n="aa.tg">Telegram updates</div><div class="aa-set-s" id="aaTgSub"></div></div>
-                <button class="btn btn-ghost btn-sm" id="aaTgBtn" type="button"></button>
               </div>
               <div class="aa-set" id="aaAnsRow">
                 <div><div class="aa-set-t" data-i18n="ans.title">Your answers</div><div class="aa-set-s" id="aaAnsSub"></div></div>
@@ -1744,7 +1739,6 @@
         <button class="set-tab byok-only" data-set="ai" type="button" data-i18n="settings.aiKey">AI key</button>
         <button class="set-tab" data-set="lock" type="button" data-i18n="settings.appLock">App lock</button>
         <button class="set-tab" data-set="connections" type="button" data-i18n="settings.connections">Connections</button>
-        <button class="set-tab" data-set="notify" type="button" data-i18n="notify.title">Notifications</button>
         <button class="set-tab" data-set="applying" type="button" data-i18n="settings.applying">Applying</button>
         <button class="set-tab" data-set="data" type="button" data-i18n="settings.dataPrivacy">Data &amp; privacy</button>
       </nav>
@@ -1903,98 +1897,6 @@
             <p class="conn-msg" id="ghMsg" hidden></p>
             <p class="conn-hint">Create a token at github.com, Settings, Developer settings, Personal access tokens, with the 'repo' scope.</p>
           </form>
-        </section>
-
-        <section class="set-pane" data-pane="notify">
-          <h2 class="set-h" data-i18n="notify.title">Notifications</h2>
-
-          <!-- Telegram: the official SponsorJobs bot (one tap) or, when it isn't available, the
-               person's own bot in three steps. Buttons in Telegram act while the app runs. -->
-          <div class="conn-row nt-first">
-            <div class="conn-hd">
-              <div class="conn-name">Telegram <span class="conn-status" id="ntStatus"></span></div>
-              <div class="conn-desc" data-i18n="notify.tgDesc" data-agent-only>New job matches and what I did while you were away, with buttons to answer.</div>
-              <div class="conn-desc" data-i18n="notify.tgDescA" data-assisted-only>New job matches and updates on your applications, with buttons to answer.</div>
-              <div class="conn-desc" id="ntPaused" hidden data-i18n="notify.paused">Paused, send /resume in Telegram</div>
-            </div>
-            <button class="btn btn-ghost" id="ntConnect" type="button" data-i18n="notify.connect">Connect Telegram</button>
-          </div>
-          <div class="nt-link" id="ntLink" hidden>
-            <div class="nt-qr" id="ntQr" aria-hidden="true"></div>
-            <div class="nt-link-t">
-              <p class="set-row-d" data-i18n="notify.scan">Scan with your phone, or open the link, then tap Start.</p>
-              <a class="btn btn-primary btn-sm" id="ntOpen" href="#" target="_blank" rel="noopener" data-i18n="notify.open">Open Telegram</a>
-              <p class="conn-hint" id="ntWait" data-i18n="notify.waiting">Waiting for Telegram&hellip;</p>
-            </div>
-          </div>
-          <form class="conn-form" id="tgForm" hidden>
-            <ol class="nt-steps">
-              <li data-i18n="notify.step1">In Telegram, message @BotFather, send /newbot and copy the token.</li>
-              <li data-i18n="notify.step2">Send your new bot any message, then get your chat ID from @userinfobot.</li>
-              <li data-i18n="notify.step3">Paste both here.</li>
-            </ol>
-            <input class="fld" id="tgToken" type="password" placeholder="Bot token" data-i18n-ph="notify.token" autocomplete="off" spellcheck="false">
-            <input class="fld" id="tgChat" type="text" placeholder="Your chat ID" data-i18n-ph="notify.chat" autocomplete="off" spellcheck="false">
-            <div class="conn-form-foot">
-              <button class="btn btn-primary btn-sm" id="tgSave" type="submit" data-i18n="notify.verify">Verify and connect</button>
-              <button class="btn btn-ghost btn-sm" id="tgCancel" type="button" data-i18n="notify.cancel">Cancel</button>
-            </div>
-            <p class="conn-msg" id="tgMsg" hidden></p>
-          </form>
-
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.jobs">New job matches</div>
-              <div class="set-row-d" data-i18n="notify.jobsDesc">Strong fits for your profile from sponsoring employers.</div>
-            </div>
-            <label class="sw"><input type="checkbox" id="ntJobs"><span></span></label>
-          </div>
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.updates">Application updates</div>
-              <div class="set-row-d" data-i18n="notify.updatesDesc" data-agent-only>A summary of what I tailored and submitted while you were away.</div>
-              <div class="set-row-d" data-i18n="notify.updatesDescA" data-assisted-only>A note when an application is ready for you to fill and submit.</div>
-            </div>
-            <label class="sw"><input type="checkbox" id="ntUpdates"><span></span></label>
-          </div>
-          <!-- Moved here from the old Review page: the opt-in Approve all button in a Telegram batch. -->
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.approveAll">One-tap approve all</div>
-              <div class="set-row-d" data-i18n="notify.approveAllDesc">Adds an Approve all button to a batch sent to Telegram. Off by default.</div>
-            </div>
-            <label class="sw"><input type="checkbox" id="ntApproveAll"><span></span></label>
-          </div>
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.contact">Show my contact details in Telegram previews</div>
-              <div class="set-row-d" data-i18n="notify.contactDesc">Off: the picture of your resume in Telegram hides your address, phone and email behind a bar. Telegram keeps bot chats on its servers.</div>
-            </div>
-            <label class="sw"><input type="checkbox" id="ntContact"><span></span></label>
-          </div>
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.cap">Job alerts a day</div>
-            </div>
-            <div class="seg" id="ntCap">
-              <button class="seg-b" data-cap="1" type="button">1</button>
-              <button class="seg-b" data-cap="3" type="button">3</button>
-              <button class="seg-b" data-cap="5" type="button">5</button>
-            </div>
-          </div>
-          <div class="set-row">
-            <div class="set-row-t">
-              <div class="set-row-n" data-i18n="notify.quiet">Quiet hours</div>
-              <div class="set-row-d" data-i18n="notify.quietDesc">Alerts wait until morning.</div>
-            </div>
-            <div class="nt-quiet">
-              <select class="set-num" id="ntQuietStart" aria-label="Quiet hours start"></select>
-              <span class="nt-to" data-i18n="notify.to">to</span>
-              <select class="set-num" id="ntQuietEnd" aria-label="Quiet hours end"></select>
-            </div>
-          </div>
-          <p class="set-note" data-i18n="notify.note">Buttons work while SponsorJobs is open on this computer. Anything you tap while it's closed is done when you open it again.</p>
-          <button class="btn btn-danger-ghost btn-sm nt-disc" id="ntDisconnect" type="button" hidden data-i18n="notify.disconnect">Disconnect</button>
         </section>
 
         <!-- Applying: in both modes the doors to Your answers (what autofill puts in forms) and
@@ -2346,7 +2248,6 @@
   <div class="bb-fill orb-msg" id="orbMsg" aria-hidden="true" hidden></div>
 
   <script src="{{ url_for('static', filename='i18n.js') }}"></script>
-  <script src="{{ url_for('static', filename='qr.js') }}"></script>
   <!-- Daily's official call library (BSD-2-Clause, bundled so the app needs no CDN): the live
        interview runs in our own page so the timekeeper can pass notes to the interviewer. -->
   <script src="{{ url_for('static', filename='vendor/daily-0.92.2.js') }}"></script>

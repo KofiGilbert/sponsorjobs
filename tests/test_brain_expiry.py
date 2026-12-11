@@ -215,8 +215,6 @@ def test_an_expired_permit_is_asked_with_its_date(app):
     k = c.post("/api/autoapply/agent/ask", json={"known_only": True, "questions": q}, headers=H).get_json()
     assert k["answers"] == {SPONSOR_LATER: "Yes"}
     assert k["reword"][AUTH] == {"say": "Your saved work authorization ended on June 30, 2025. " + AUTH, "options": []}
-    assert AK.prompt_text([{"question": AUTH, "options": ["Yes", "No"], "say": k["reword"][AUTH]["say"]}]).startswith(
-        "Your saved work authorization ended on June 30, 2025.")
 
 
 def test_the_brain_off_keeps_the_old_answers(app, monkeypatch):

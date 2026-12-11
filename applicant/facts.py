@@ -519,7 +519,7 @@ def salary_values(st: Store) -> list[dict]:
     for f in st.facts(store="", key=SALARY, status=(ACTIVE, NEEDS_CHECK)):
         if f["subject"]:
             continue                    # (Phase 4) a salary for jobs in one other country
-        rows.append((f["value"], float(f["updated_at"] or 0), "chat" if f["source"] in ("chat", "telegram_chat") else "you"))
+        rows.append((f["value"], float(f["updated_at"] or 0), "chat" if f["source"] == "chat" else "you"))
     by: dict = {}
     for v, at, where in rows:
         amt = parse_salary(v)

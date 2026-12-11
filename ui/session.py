@@ -1266,9 +1266,6 @@ class WebIntake:
         # The stored GitHub token, () -> str, set by the app beside github_status. Only the
         # agent's list_repos callable holds it (ui/github_repos.py); it is never shown or logged.
         self.github_token = None
-        # The app's hook for the Telegram connection, () -> {"connected": bool}, so the chat
-        # states it truly. None in tests and bare sessions.
-        self.telegram_status = None
         # The repo ranking (ui/repo_rank.py): at most three model calls a session, cached by job,
         # repositories and resume projects. And the single-use tokens a repo_fit card's button
         # spends (POST /api/session/action); only the person's click uses one, never a tool.
@@ -1562,7 +1559,7 @@ class WebIntake:
         applicant brain. Best-effort: never breaks the chat."""
         from datetime import date
 
-        from notify.assistant import carries_eeo
+        from agent.claims import carries_eeo
         new: list[dict] = []
         try:
             existing = self.memory.list_facts(self.profile_name, status=None)
@@ -1789,12 +1786,6 @@ class WebIntake:
         gh = self._github_view()
         st["github"] = {"connected": bool(gh.get("connected")), "login": gh.get("login") or "",
                         "username_on_resume": gh.get("resume_login") or ""}
-        try:
-            tg = self.telegram_status() if callable(self.telegram_status) else None
-        except Exception:      # noqa: BLE001 - unknown is left out, never guessed
-            tg = None
-        if isinstance(tg, dict):
-            st["telegram_connected"] = bool(tg.get("connected"))
         return st
 
     @_builds("fill")
@@ -10569,7 +10560,7 @@ class WebIntake:
             "headings": dict(self.headings or {}),
         }
         # What the fit cut and what tailoring changed travel with the record, so nothing cut to
-        # fit is lost and Telegram's caption says the same thing the builder did.
+        # fit is lost and the application says the same thing the builder did.
         data["trims"] = list(getattr(self.assembled, "trims", None) or [])
         try:
             ch = self.changes_dict()

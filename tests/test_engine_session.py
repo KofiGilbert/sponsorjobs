@@ -224,7 +224,7 @@ def test_main_window_mode_opens_the_window_at_the_one_time_address(A, monkeypatc
     monkeypatch.delenv("TAILOR_SERVER_ONLY", raising=False)
     monkeypatch.setenv("TAILOR_PORT", "57999")
     monkeypatch.setattr(A.sys, "argv", ["ui.app"])
-    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+    for name in ("_brain", "start_auto_updater", "start_background_loop", "_start_feed_download"):
         monkeypatch.setattr(A, name, lambda: None)
     monkeypatch.setattr(A.app, "run", lambda **k: None)
     opened = []
@@ -243,7 +243,7 @@ def test_main_server_only_without_a_token_closes_the_engine(A, monkeypatch, caps
     monkeypatch.setenv("TAILOR_SESSION_TOKEN", "")
     monkeypatch.delenv("TAILOR_DEV_NO_SESSION", raising=False)
     monkeypatch.setenv("TAILOR_SERVER_ONLY", "1")
-    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+    for name in ("_brain", "start_auto_updater", "start_background_loop", "_start_feed_download"):
         monkeypatch.setattr(A, name, lambda: None)
     monkeypatch.setattr(A.app, "run", lambda **k: None)
     A.main()
@@ -252,7 +252,7 @@ def test_main_server_only_without_a_token_closes_the_engine(A, monkeypatch, caps
 
 def test_main_server_only_keeps_the_shells_token(S, monkeypatch, capsys):
     monkeypatch.setenv("TAILOR_SERVER_ONLY", "1")
-    for name in ("_brain", "start_auto_updater", "start_notify_loop", "_start_feed_download"):
+    for name in ("_brain", "start_auto_updater", "start_background_loop", "_start_feed_download"):
         monkeypatch.setattr(S, name, lambda: None)
     monkeypatch.setattr(S.app, "run", lambda **k: None)
     S.main()

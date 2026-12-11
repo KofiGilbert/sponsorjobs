@@ -239,11 +239,6 @@ def A(tmp_path, monkeypatch):
     import ui.app as mod
     importlib.reload(mod)
     sent = []
-
-    class Chan:
-        def send(self, text, buttons=None):
-            sent.append((text, buttons))
-    monkeypatch.setattr(mod, "_active_channel", lambda: Chan())
     monkeypatch.setattr(mod, "_saved_full_profile", lambda: {**PROFILE, "identity": {
         "name": "Ama Test", "city": "Chicago", "state": "IL", "country": "United States"}})
     with mod._ASKS_LOCK:
@@ -279,7 +274,7 @@ def test_the_route_answers_from_saved_facts_and_names_where_it_came_from(A, monk
     assert r["facts"][GUSTO_Q] == "location"
     # (2026-12-03, Gartner) a saved Gender answer none of the choices says is the person's to pick,
     # never declined for them
-    assert r["open"] == ["What is your notice period?", "Gender"] and sent == []
+    assert r["open"] == ["What is your notice period?", "Gender"]
     # the Gender question goes to the self-identification path, never to this call; (2026-11-26,
     # owner decision) the saved self-identification answers may be among the facts it reads
     asked = stub.users[0].split("</questions>")[0]

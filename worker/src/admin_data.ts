@@ -104,7 +104,6 @@ export interface UserDetail {
   sessions: number;                     // signed-in devices (tokens), a count only
   months: Array<{ period: string; tokens: number; packages: number; pass_packages: number }>;
   interviews: Array<{ started: number; used: number; ended: number }>;
-  telegram: { linked: boolean; paused: boolean; linked_at: string | null };
   // The free trial (2026-12-08, src/trial.ts)
   trial_started_at: number | null;
   trial_resumes_used: number;
@@ -112,7 +111,7 @@ export interface UserDetail {
 }
 
 export async function userDetail(db: D1Database, id: string, now: number): Promise<UserDetail | null> {
-  const [acct, user, toks, months, iv, tg] = await db.batch([
+  const [acct, user, toks, months, iv] = await db.batch([
     db.prepare("SELECT account_id, email, created_at, email_at, suspended_at, trial_started_at, trial_resumes_used, " +
                "trial_ended_reason FROM accounts WHERE account_id = ?").bind(id),
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?").bind(id),
@@ -120,7 +119,6 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
     db.prepare("SELECT period, llm_tokens AS tokens, packages, pass_packages FROM usage WHERE user = ? " +
                "AND length(period) = 7 ORDER BY period DESC LIMIT 6").bind(id),
     db.prepare("SELECT started, used, ended FROM avatar_sessions WHERE user = ? ORDER BY started DESC LIMIT 10").bind(id),
-    db.prepare("SELECT paused, linked_at FROM telegram_chats WHERE account = ?").bind(id),
   ]);
   const a = acct!.results[0] as { account_id: string; email: string | null; created_at: number | null; email_at: number | null;
                                   suspended_at: number | null; trial_started_at: number | null; trial_resumes_used: number;
@@ -128,7 +126,6 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
   if (!a) return null;
   const u = user!.results[0] as { plan: string; pass_until: number; pass_seconds: number; pass_packages: number;
                                   credit_seconds: number } | undefined;
-  const t = tg!.results[0] as { paused: number; linked_at: string } | undefined;
   return {
     ...a,
     plan: planNow(u?.plan, u?.pass_until, now),
@@ -140,7 +137,6 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
     sessions: Number((toks!.results[0] as { n: number } | undefined)?.n ?? 0),
     months: months!.results as UserDetail["months"],
     interviews: iv!.results as UserDetail["interviews"],
-    telegram: { linked: Boolean(t), paused: Boolean(t?.paused), linked_at: t?.linked_at ?? null },
   };
 }
 

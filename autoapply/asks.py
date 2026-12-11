@@ -1,7 +1,7 @@
 """The apply agent's questions to the person, and how their reply is read.
 
 When a run meets a required question nothing in the person's material answers, it asks them on
-the bar and on Telegram (ui/app.py, /api/autoapply/agent/ask). This module holds the pure parts:
+the bar (ui/app.py, /api/autoapply/agent/ask). This module holds the pure parts:
 
 * ``known_answer``: before asking, the person's own material (the answer library, work
   authorization, the standing "decline to self-identify" choice on EEO questions). Nothing is
@@ -12,9 +12,6 @@ the bar and on Telegram (ui/app.py, /api/autoapply/agent/ask). This module holds
   picked from every choice the page has (``all_options``, up to 40). A list the page did not
   show in full is marked ``partial``: then a saved answer or a typed reply outside it is the
   person's own words, not an error.
-* ``telegram_ask`` / ``prompt_text``: one message for one question (its choices as buttons
-  inside the broker's limits: 3 rows of up to 3, labels of 30 characters), or numbered lines for
-  several, always under Telegram's 4096 characters.
 * ``read_reply``: the person's reply goes through one small model call that takes ONLY the part
   that answers each question ("Yes, I will need H1B / Male / don't you have this?" answers
   Gender with "Male"), notices a question back ("what are the options?") and an unclear reply.
@@ -39,8 +36,7 @@ from autoapply.planner import (_DECLINE, _EEO, _n, both_halves, citizenship_text
 MAX_OPTIONS = 8          # choices offered as buttons
 MAX_ALL = 40             # choices kept to match a saved answer or a reply against
 MAX_OPTION_CHARS = 120   # one choice's words (Workday's EEO choices run past 90 characters)
-MAX_TEXT = 3900          # one Telegram message, inside its 4096 limit (docs/notify.md)
-LABEL_MAX = 30           # one Telegram button label (docs/notify.md)
+MAX_TEXT = 3900          # one reply on the bar
 READ_TIMEOUT_S = 25      # the model's reading of one reply; past it the plain reading answers
 
 # A dropdown's prompt entry ("Select...", "-- Choose one --", "Please select"), never a choice.
@@ -405,78 +401,6 @@ def batch_lead(n: int, role: str = "", company: str = "") -> str:
     return f"I filled everything I could on your application{where}; {need}."
 
 
-def prompt_text(items: list[dict], context: str = "", *, list_choices: bool = False,
-                buttons: bool = True, lead: str = "") -> str:
-    """The Telegram message for one question or a batch, under MAX_TEXT. ``list_choices`` lists
-    a single question's choices in full, numbered (its buttons are cut to 30 characters, or there
-    are no buttons at all). ``lead``: a first line (a fill-through run's batch, ``batch_lead``)."""
-    if lead:
-        body = prompt_text(items, context, list_choices=list_choices, buttons=buttons)
-        return fit_text(" ".join(str(lead).split())[:300] + "\n" + body)
-    ctx = trim_label(context, 120)
-    for cap in (MAX_OPTIONS, 4, 2, 0):
-        if len(items) == 1:
-            it = items[0]
-            c = trim_label(it.get("context") or ctx or "", 120)
-            head = (f"After “{c}”, the application asks: " if c else "The application asks: ") + it["question"]
-            if it.get("say"):                     # (Phase 3) one question for two saved values
-                say = " ".join(str(it["say"]).split())[:300]
-                # (Phase 4) a line that already quotes the question is not led by it again
-                head = say if _squash(it["question"])[:60] in _squash(say) else \
-                    "The application asks: " + it["question"] + "\n" + say
-            shown = list(it.get("options") or [])[:cap] if cap else []
-            if not (it.get("options") or []):
-                text = head + "\nReply with your answer and I will carry on."
-            else:
-                lines = [head]
-                if list_choices and shown:
-                    lines.append("The choices:")
-                    lines += [f"{k}. {o}" for k, o in enumerate(shown, start=1)]
-                if _more(it, len(it.get("options") or [])):
-                    lines.append("The page has more choices: reply with yours if it is not listed.")
-                lines.append("Tap a choice below, or reply with your answer." if buttons
-                             else "Reply with the number of your choice, or with your answer.")
-                text = "\n".join(lines)
-        else:
-            lines = [f"The application asks {len(items)} questions:"]
-            for i, it in enumerate(items, start=1):
-                opts = list(it.get("options") or [])
-                shown = opts[:cap] if cap else []
-                choice = ""
-                if shown:
-                    choice = " (choices: " + ", ".join(shown) + _more(it, len(shown)) + ")"
-                elif opts:
-                    choice = f" ({len(_every(it))} choices on the page)"
-                lines.append(f"{_num(it, i)}. {it['question']}" + choice)
-            lines.append("Reply in one message, one answer per number, and I will carry on.")
-            text = "\n".join(lines)
-        if len(text) <= MAX_TEXT:
-            return text
-    return fit_text(text)
-
-
-def _label(o: str, k: int, numbered: bool) -> str:
-    lab = f"{k}. {o}" if numbered else o
-    return lab if len(lab) <= LABEL_MAX else lab[:LABEL_MAX - 1].rstrip() + "…"
-
-
-def telegram_ask(aid: str, items: list[dict], context: str = "", lead: str = "") -> tuple[str, list | None]:
-    """The Telegram message for the open questions, and its buttons: only for a single question
-    with choices, laid out inside the broker's contract (docs/notify.md: at most 3 rows of 1 to 3
-    buttons, labels of 1 to 30 characters, ids of 40). Up to three choices go one per row with
-    their own words; more go two or three to a row, numbered, with the full choices listed in the
-    message, and so does any choice too long for a label. Each id, ask:<id>:<k>, points at the
-    full choice, so a cut label still picks the right one."""
-    if len(items) == 1 and items[0].get("options"):
-        opts = list(items[0]["options"])[:MAX_OPTIONS]
-        cols = 1 if len(opts) <= 3 else 2 if len(opts) <= 6 else 3
-        numbered = cols > 1 or any(len(o) > LABEL_MAX for o in opts)
-        flat = [(_label(o, k + 1, numbered), f"ask:{aid}:{k}") for k, o in enumerate(opts)]
-        rows = [flat[k:k + cols] for k in range(0, len(flat), cols)]
-        return prompt_text(items, context, list_choices=numbered, lead=lead), rows
-    return prompt_text(items, context, lead=lead), None
-
-
 def options_reply(items: list[dict]) -> str:
     """The answer to "what are the options?": the choices when known, else how to answer."""
     text = ""
@@ -637,6 +561,9 @@ def _accept(it: dict, raw, reply: str | None = None) -> str | None:
     return val
 
 
+_NUMBERED = re.compile(r"^\s*#?\s*(\d{1,2})\s*[.):]", re.M)
+
+
 def is_bare(reply) -> bool:
     """One short answer with no question number ("no", "Yes", "Job board"). When several
     questions are open it answers ONLY the first one still open, never a later one: on
@@ -720,7 +647,7 @@ def read_plain(items: list[dict], reply: str) -> dict:
 
 def _with_deadline(fn, seconds: float):
     """fn() in a worker thread, at most ``seconds``: a stalled model never holds the person's
-    reply (or the Telegram tick) for minutes."""
+    reply for minutes."""
     box: dict = {}
 
     def run():
@@ -783,7 +710,7 @@ def read_reply(llm, items: list[dict], reply: str, *, timeout: float = READ_TIME
 # --------------------------------------------------------------------------- terms a site requires
 # A privacy notice, data privacy agreement, terms or E-Verify acknowledgement a site needs accepted
 # before it takes the application (Lam Research's "Data Privacy Agreement", 2026-10-30). The person
-# decides: these are the three choices on the bar and on Telegram. "Accept for all applications"
+# decides: these are the three choices on the bar. "Accept for all applications"
 # also sets the standing preference (accept_required_terms = "always"); "Stop" ends the run and
 # nothing is accepted. Mirrored in shell-electron/agent.js TERMS_CHOICES and termsQuestion.
 TERMS_ALL = "Accept for all applications"
@@ -828,42 +755,3 @@ def read_terms_reply(text: str) -> str | None:
         return TERMS_STOP
     return None
 
-
-# --------------------------------------------------------------------------- a late reply
-_NUMBERED = re.compile(r"^\s*#?\s*(\d{1,2})\s*[.):]", re.M)
-
-
-def late_ok(it: dict, n: int, value: str, reply: str) -> bool:
-    """Is ``value`` (read off ``reply`` for question ``it``, numbered ``n``) safe to keep when
-    the question is no longer open? A late reply may be about something else entirely, so it
-    needs more than the live path: the person numbered the line for that question ("1. Male"),
-    or the reply is short and the value is one of the question's own choices, or, for a
-    self-identification question with no choices read, a value that names a real choice of that
-    kind (autoapply/eeo.py). A free text answer to any other question is never taken late."""
-    s = str(reply or "").strip()
-    v = str(value or "").strip()
-    if not s or not v:
-        return False
-    if n in {int(m) for m in _NUMBERED.findall(s)}:
-        return True
-    short = len(s) <= 200 and "?" not in s and s.count("\n") <= 6
-    if not short:
-        return False
-    every = _every(it)
-    if every:
-        return v in every
-    if is_eeo(it.get("question")):
-        return EEO.value_class(normalize(it.get("question") or ""), v) is not None
-    return False
-
-
-def read_late(llm, items: list[dict], reply: str, *, timeout: float = READ_TIMEOUT_S) -> dict:
-    """``read_reply`` for a reply that came after the questions stopped waiting (the run timed
-    out, stopped, or the app restarted). The same reader, then only what ``late_ok`` keeps."""
-    got = read_reply(llm, items, reply, timeout=timeout)
-    keep = {}
-    for j, v in (got.get("answers") or {}).items():
-        if 0 <= j < len(items) and late_ok(items[j], _num(items[j], j + 1), v, reply):
-            keep[j] = v
-    got["answers"] = keep
-    return got

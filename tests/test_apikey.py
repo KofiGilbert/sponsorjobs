@@ -51,10 +51,10 @@ def test_save_surfaces_validation_error(tmp_path, monkeypatch):
 def test_save_upserts_and_preserves_other_creds(tmp_path, monkeypatch):
     _isolate(tmp_path, monkeypatch)
     (tmp_path / "credentials.env").write_text(
-        "TELEGRAM_BOT_TOKEN=abc\nANTHROPIC_API_KEY=sk-ant-old\n", encoding="utf-8")
+        "GITHUB_LOGIN=abc\nANTHROPIC_API_KEY=sk-ant-old\n", encoding="utf-8")
     monkeypatch.setattr(app, "_validate_anthropic_key", lambda k: (True, ""))
     app.app.test_client().post("/api/apikey", json={"key": "sk-ant-new999"})
     saved = (tmp_path / "credentials.env").read_text(encoding="utf-8")
     assert "ANTHROPIC_API_KEY=sk-ant-new999" in saved
     assert "sk-ant-old" not in saved                 # replaced, not duplicated
-    assert "TELEGRAM_BOT_TOKEN=abc" in saved          # other creds untouched
+    assert "GITHUB_LOGIN=abc" in saved          # other creds untouched

@@ -6346,7 +6346,7 @@
       agentAsk(titles ? `Find ${titles} roles for me` : "Find roles for me");
     }
   }
-  /* Check first, connect inline, carry on (Kofi, test build 13). A request that needs Telegram,
+  /* Check first, connect inline, carry on (Kofi, test build 13). A request that needs
      GitHub, the application address or the browser extension, while it is not connected, gets
      one line and this card: one button that connects it right here (never menu steps in a
      reply). While it waits, the page asks /api/agent/connected every few seconds, on focus, and
@@ -6382,23 +6382,6 @@
   }
   async function agentConnectStart(wrap, c) {
     const kind = c.integration;
-    if (kind === "telegram") {
-      let d = {};
-      try { d = await api("/api/notify/telegram/link", {}); } catch { d = { ok: false }; }
-      if (!d.ok || !d.url) {
-        // The official bot is not reachable on this build: your own bot is the fallback.
-        await openSettings(); document.querySelector('[data-set="notify"]')?.click(); ntShowOwnBot();
-        acUi(wrap, "waiting", acT("agent.waitOwnBot", "Waiting for your bot"));
-      } else {
-        acOpen(d.url);
-        const again = wrap.querySelector(".ac-again");
-        again.textContent = acT("agent.openTelegram", "Open Telegram"); again.href = d.url; again.hidden = false;
-        again.onclick = (e) => { e.preventDefault(); acOpen(d.url); };
-        acUi(wrap, "waiting", acT("agent.waitTelegram", "Press Start in Telegram"));
-        again.hidden = false;
-      }
-      return acWatch((Number(d.expires_in) || 600) * 1000);
-    }
     if (kind === "github") {
       await renderConnections();
       if (GH_ON) return agentConnected();
@@ -6446,7 +6429,7 @@
       const r = await api("/api/agent/connected", {});
       if (!r.resumed) return;
       acStop();
-      const done = { telegram: acT("agent.tgDone", "Telegram connected"), github: acT("agent.ghDone", "GitHub connected"),
+      const done = { github: acT("agent.ghDone", "GitHub connected"),
                      email: acT("agent.mailDone", "Address ready"), extension: acT("agent.extDone", "Extension connected") };
       document.querySelectorAll("#chatScroll .agent-connect").forEach(w => {
         w.innerHTML = `<button class="btn btn-sm btn-ghost" type="button" disabled>${esc(done[w.dataset.integration] || acT("agent.connected", "Connected"))}</button>`;
@@ -7083,7 +7066,7 @@
     if ((h.documents || []).length) {
       parts.push(`<div class="mem-subh"><h3 class="mem-h3">${esc(MT("mem.docs", "Files you shared"))} <span class="ans-count">${h.documents.length}</span></h3></div>`);
       parts.push(`<div class="ans-list mem-rows">${h.documents.map(d => memRow({ id: d.id, label: d.name || MT("mem.file", "A file"),
-        source: d.channel === "telegram" ? MT("mem.onTelegram", "On Telegram") : MT("mem.inApp", "In the app"), when: d.when },
+        source: MT("mem.inApp", "In the app"), when: d.when },
         { noEdit: true, what: d.name, value: esc(MT(d.facts === 1 ? "mem.gave1" : "mem.gaveN", d.facts === 1 ? "Gave 1 fact" : "Gave {n} facts").replace("{n}", d.facts || 0)) })).join("")}</div>`);
     }
     parts.push(`<div class="mem-subh"><h3 class="mem-h3">${esc(MT("mem.diary", "Chat diary"))}</h3></div>`);
@@ -7409,8 +7392,8 @@
         : MT("mode.autoSN", "I'm away. I work through your queue in the background and never ask. Today I can send by myself on {n} sites: {sites}. Everything else is filled and waits for your Send all."))
         .replace("{sites}", list.join(", ")).replace("{n}", String(list.length));
     }
-    if (mode === "hybrid") return MT("mode.hybridS", "I'm around. You see me fill each form in the Browser tab, and my questions also reach you on Telegram. You press Send in the app.");
-    return MT("mode.assistedS", "I'm here. You see me fill each form in the Browser tab, I ask what only you know at the end, and you press Send. Nothing is asked on Telegram.");
+    if (mode === "hybrid") return MT("mode.hybridS", "I'm around. You see me fill each form in the Browser tab and answer my questions in the app. You press Send.");
+    return MT("mode.assistedS", "I'm here. You see me fill each form in the Browser tab, I ask what only you know at the end, and you press Send.");
   }
 
   const SU_SELFID = [["gender", "ans.gender", "Gender"], ["hispanic", "ans.hispanic", "Hispanic or Latino"], ["race", "ans.race", "Race"],
@@ -14084,11 +14067,10 @@
     } catch { if ($("#setDataDir")) $("#setDataDir").textContent = "this machine"; }
     renderLockSettings();
     renderConnections();
-    renderNotify();
     renderMemory();
     renderSignins();
   }
-  function closeSettings() { if (setModal) setModal.hidden = true; ntStopPoll(); }
+  function closeSettings() { if (setModal) setModal.hidden = true; }
 
   // ---- Memory: Settings keeps a door to the memory page (Phase 6), where every fact is seen,
   // edited, forgotten, exported and erased. ----
@@ -14213,7 +14195,7 @@
     finally { if (lab) { lab.textContent = MT("mem.addDoc", "Add a document"); lab.style.pointerEvents = ""; } e.target.value = ""; }
   });
 
-  // ---- Connections settings pane: Telegram (connect in-app), browser extension, Gmail ----
+  // ---- Connections settings pane: GitHub, browser extension ----
   // Connect GitHub, one click (the SponsorJobs GitHub App, ui/github_app.py). GH_APP: the Worker
   // has the App's settings. The person finishes in their own browser and lands back connected;
   // this row just waits, checking the engine every 1.5 seconds. Without the App, the device
@@ -14383,112 +14365,6 @@
       if ($("#ghManage")) $("#ghManage").href = gh.manage_url || "https://github.com/settings/installations";
     } catch { /* leave */ }
   }
-  $("#tgCancel")?.addEventListener("click", () => { const f = $("#tgForm"); if (f) { f.reset(); f.hidden = true; } });
-  $("#tgForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const msg = $("#tgMsg"), setMsg = (t, cls) => { if (msg) { msg.textContent = t; msg.className = "conn-msg " + cls; msg.hidden = false; } };
-    const token = $("#tgToken")?.value.trim() || "", chat = $("#tgChat")?.value.trim() || "";
-    if (!token || !chat) return setMsg("Enter both the bot token and your chat ID.", "err");
-    const r = await fetch("/api/telegram", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, chat_id: chat }) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) return setMsg(d.error || "Couldn't connect Telegram.", "err");
-    setMsg(d.bot ? `Connected to @${d.bot}.` : "Telegram connected.", "ok");
-    $("#tgForm").reset(); $("#tgForm").hidden = true;
-    renderNotify();
-  });
-
-  // ---- Notifications pane: Telegram (official bot via a link + QR, else your own bot in three
-  // steps), job-match alerts, the away digest, daily cap and quiet hours. ----
-  let NT_POLL = null, NT = { channel: "none" };
-  function ntStopPoll() { if (NT_POLL) { clearInterval(NT_POLL); NT_POLL = null; } }
-  function ntHours(sel, val) {
-    if (!sel) return;
-    if (!sel.options.length) {
-      for (let h = 0; h < 24; h++) sel.add(new Option(String(h).padStart(2, "0") + ":00", String(h)));
-    }
-    sel.value = String(val);
-  }
-  async function renderNotify() {
-    let d;
-    try { d = await api("/api/notify/settings"); } catch { return; }
-    NT = d;
-    const on = d.channel !== "none";
-    const label = d.channel === "official"
-      ? (d.official.username ? T("notify.connectedAs", "Connected as") + " @" + d.official.username : T("notify.connected", "Connected"))
-      : d.channel === "own" ? T("notify.ownBot", "Connected, your own bot") : T("notify.notConnected", "Not connected");
-    connPill($("#ntStatus"), on, label, label);
-    if ($("#ntPaused")) $("#ntPaused").hidden = !(d.official && d.official.paused);
-    if ($("#ntConnect")) $("#ntConnect").hidden = on;
-    if ($("#ntDisconnect")) $("#ntDisconnect").hidden = !on;
-    if (on) { ntStopPoll(); if ($("#ntLink")) $("#ntLink").hidden = true; if ($("#tgForm")) $("#tgForm").hidden = true; }
-    const p = d.prefs || {};
-    if ($("#ntJobs")) $("#ntJobs").checked = !!p.job_alerts;
-    if ($("#ntUpdates")) $("#ntUpdates").checked = !!p.app_updates;
-    if ($("#ntContact")) $("#ntContact").checked = !!p.show_contact;
-    document.querySelectorAll("#ntCap [data-cap]").forEach(b => b.classList.toggle("is-on", +b.dataset.cap === +p.daily_cap));
-    ntHours($("#ntQuietStart"), p.quiet_start ?? 22);
-    ntHours($("#ntQuietEnd"), p.quiet_end ?? 8);
-    api("/api/submit/settings").then(s => { if ($("#ntApproveAll")) $("#ntApproveAll").checked = !!s.approve_all; }).catch(() => {});
-  }
-  function ntSave(patch) { api("/api/notify/settings", patch).then(renderNotify).catch(() => {}); }
-  function ntShowOwnBot() {
-    if ($("#ntLink")) $("#ntLink").hidden = true;
-    const f = $("#tgForm");
-    if (f) { f.hidden = false; if ($("#tgMsg")) $("#tgMsg").hidden = true; $("#tgToken")?.focus(); }
-  }
-  $("#ntConnect")?.addEventListener("click", async () => {
-    let d = {};
-    try { d = await api("/api/notify/telegram/link", {}); } catch { d = { ok: false, error: "unreachable" }; }
-    if (!d.ok || !d.url) return ntShowOwnBot();     // official bot not available: your own bot instead
-    if ($("#ntOpen")) $("#ntOpen").href = d.url;
-    if ($("#ntQr")) { try { $("#ntQr").innerHTML = window.QR.svg(d.url, { px: 148 }); } catch { $("#ntQr").innerHTML = ""; } }
-    if ($("#ntLink")) $("#ntLink").hidden = false;
-    if ($("#ntWait")) $("#ntWait").textContent = T("notify.waiting", "Waiting for Telegram\u2026");
-    ntStopPoll();
-    const until = Date.now() + (Number(d.expires_in) || 600) * 1000;
-    NT_POLL = setInterval(async () => {
-      if (Date.now() > until) {
-        ntStopPoll();
-        if ($("#ntWait")) $("#ntWait").textContent = T("notify.expired", "The link expired. Connect again for a new one.");
-        return;
-      }
-      try {
-        const st = await api("/api/notify/telegram/status");
-        if (st.linked) { ntStopPoll(); toast(T("notify.linked", "Telegram connected.")); renderNotify(); }
-      } catch { /* keep waiting */ }
-    }, 3000);
-  });
-  $("#ntDisconnect")?.addEventListener("click", async () => {
-    ntStopPoll();
-    try {
-      if (NT.channel === "official") await api("/api/notify/telegram/unlink", {});
-      else await fetch("/api/telegram/disconnect", { method: "POST" });
-    } catch { /* re-render shows the truth */ }
-    renderNotify();
-  });
-  $("#ntJobs")?.addEventListener("change", (e) => ntSave({ job_alerts: e.target.checked }));
-  $("#ntUpdates")?.addEventListener("change", (e) => ntSave({ app_updates: e.target.checked }));
-  $("#ntContact")?.addEventListener("change", (e) => ntSave({ show_contact: e.target.checked }));
-  $("#ntApproveAll")?.addEventListener("change", async (e) => {   // off by default (CLAUDE.md 7)
-    try { await api("/api/submit/settings", { approve_all: e.target.checked }); }
-    catch { e.target.checked = !e.target.checked; }
-  });
-  document.querySelectorAll("#ntCap [data-cap]").forEach(b =>
-    b.addEventListener("click", () => ntSave({ daily_cap: +b.dataset.cap })));
-  $("#ntQuietStart")?.addEventListener("change", (e) => ntSave({ quiet_start: +e.target.value }));
-  $("#ntQuietEnd")?.addEventListener("change", (e) => ntSave({ quiet_end: +e.target.value }));
-
-  // Presence: the away digest is only for work done while you were NOT here. One quiet ping a
-  // minute at most, and only on real input.
-  let NT_SEEN = 0;
-  function ntPresence() {
-    const now = Date.now();
-    if (now - NT_SEEN < 60000) return;
-    NT_SEEN = now;
-    fetch("/api/notify/presence", { method: "POST" }).catch(() => {});
-  }
-  ["pointerdown", "keydown"].forEach(ev => document.addEventListener(ev, ntPresence, { passive: true }));
-  ntPresence();
   // GitHub connect. Lets a verified project be published. The default is Sign in with GitHub
   // (the device flow): one short code, approved on github.com in the person's own browser,
   // checked here at the interval GitHub asks for. The token box stays as the advanced path.
@@ -14768,7 +14644,7 @@
      stage tiles with real counts (submit/stages.py via /api/autoapply/board), the selected tile
      as a row list, Up next (/api/autoapply/upnext: what the next run would tailor), a Today
      panel, and a detail drawer per application (/api/autoapply/item). The old Review page folded
-     in here: approve (one or all), skip, open and edit the package, send the batch to Telegram,
+     in here: approve (one or all), skip, open and edit the package,
      and fill the application, all on the same endpoints Review used. Only real data is shown;
      anything the app does not know is left out, never estimated. */
   const AA = { board: null, tile: null, next: null, open: null, item: null, back: null, runBusy: false, ansAll: false };
@@ -15001,7 +14877,7 @@
     const b = AA.board, t = AA.tile, items = b.tiles[t] || [];
     $("#aaSecTitle").textContent = aaTileName(t);
     $("#aaSecCount").textContent = items.length ? fmtN(items.length) : "";
-    const all = $("#aaApproveAll"), tg = $("#aaTelegramSend"), many = $("#aaApplyAll");
+    const all = $("#aaApproveAll"), many = $("#aaApplyAll");
     if (many) {
       const n = items.filter(x => x.action === "fill" || x.action === "signin").length;
       many.hidden = !(AA_HAS_AGENT() && t === "waiting" && n > 1);
@@ -15010,7 +14886,6 @@
     }
     all.hidden = !(t === "review" && items.length > 1);
     all.textContent = T("aa.approveAll", "Approve all {n}").replace("{n}", items.length);
-    tg.hidden = !(t === "review" && items.length && b.telegram);
     const list = $("#aaList");
     if (items.length) { list.classList.remove("is-empty"); list.innerHTML = items.map(aaRow).join(""); return; }
     list.classList.add("is-empty");
@@ -15066,7 +14941,7 @@
     const b = AA.board, items = b.ready || [];
     $("#aaSecTitle").textContent = T("aa.ready", "To apply");
     $("#aaSecCount").textContent = items.length ? fmtN(items.length) : "";
-    ["#aaApproveAll", "#aaTelegramSend", "#aaApplyAll"].forEach(sel => { const el = $(sel); if (el) el.hidden = true; });
+    ["#aaApproveAll", "#aaApplyAll"].forEach(sel => { const el = $(sel); if (el) el.hidden = true; });
     aaRenderClosed();
     const n = Number(b.applied_count) || 0, ap = $("#aaApplied");
     if (ap) {
@@ -15130,8 +15005,6 @@
     aaRenderMode(d);
     aaRenderAutoSum();
     aaRenderAutopilot(b.autopilot || {});
-    $("#aaTgSub").textContent = b.telegram ? T("aa.tgOn", "Connected") : T("aa.tgOff", "Approve from your phone");
-    $("#aaTgBtn").textContent = b.telegram ? T("aa.tgSettings", "Settings") : T("aa.tgConnect", "Connect");
     const rec = b.recent || [];
     $("#aaRecent").innerHTML = rec.length ? rec.map(it => `<button class="aa-rec" type="button" data-id="${it.id}">${companyAvatar(it)}
         <span class="aa-rec-m"><span class="aa-rec-t" title="${esc(it.role)}">${esc(it.role)}</span>
@@ -15198,7 +15071,6 @@
     if (!APPLY_AGENT) { navTo("tracker"); return; }
     aaSelectTile("submitted"); $("#aaList")?.scrollIntoView({ block: "nearest" });
   });
-  $("#aaTgBtn")?.addEventListener("click", async () => { await openSettings(); document.querySelector('[data-set="notify"]')?.click(); });
   // ---- How to apply: Auto / Assisted / Hybrid (the ONE saved choice; also Apply setup step 6)
   function aaRenderMode(d) {
     const seg = $("#aaModeSeg");
@@ -15321,7 +15193,7 @@
     }
     if (/^(ready|submitted|parked|batch-done)$/.test(info.state || "") && $("#view-autoapply")?.classList.contains("is-active")) loadAutoApply();
   }
-  // What Auto told the person when Telegram is not linked (or is paused): each "Sent: Role at
+  // What Auto told the person: each "Sent: Role at
   // Company" once, as a toast and a desktop notification; then the daily summary line.
   async function aaAutoNotices() {
     let d = null;
@@ -15515,7 +15387,7 @@
   // are missing (the five self-identification ones count as answered while the person declines
   // them all), the bar says so once, with "Answer them" (Your answers, at that card; its back
   // link returns here) and "Apply anyway" (``go``, the run as before). Shown at most once per
-  // session whatever the choice; never sent to Telegram. True when the prompt is showing.
+  // session whatever the choice. True when the prompt is showing.
   const BAS_ASKED_KEY = "sj_basics_asked";
   function basAsked() {
     if (BAS.asked) return true;
@@ -15637,7 +15509,7 @@
   }
 
   // Several jobs at once (the Waiting on you tile): one after another in the pane. A job that
-  // needs the person is paused with its question and the next one goes on; one Telegram message
+  // needs the person is paused with its question and the next one goes on; the batch's digest
   // at the end lists the paused ones, and each carries on by itself once answered.
   async function aaApplyAll(opts) {
     if (!AA_HAS_AGENT() || !window.tailorShell.agentBatch) return;
@@ -15727,7 +15599,7 @@
      running | done | retry | asking | parked. The newest event is ONE live line (a spinner, the
      verb in the accent colour, the summary); every event is a step in the timeline (time,
      marker, text, muted detail), with the run's limits in its footer. A done step reads in the
-     past tense ("Opened the job"). Only for the screen; nothing here goes to Telegram. */
+     past tense ("Opened the job"). Only for the screen. */
   const FEED_PAST = {
     "Opening": "Opened", "Reading": "Read", "Signing in": "Signed in", "Filling": "Filled", "Filled": "Filled",
     "Clicking": "Clicked", "Pressing": "Pressed", "Typing": "Typed", "Entering": "Entered", "Choosing": "Chose",
@@ -16662,13 +16534,6 @@
     btn.disabled = false;
     loadAutoApply();
   });
-  $("#aaTelegramSend")?.addEventListener("click", async () => {
-    try {
-      const r = await api("/api/review/telegram/send", {});
-      toast(T("aa.tgSent", "Sent {n} to your Telegram. Approve or skip them there.").replace("{n}", r.sent));
-    } catch (e) { toast(e.message || T("aa.fail", "Couldn't do that, try again.")); }
-  });
-
   /* ---- the drawer: one application, what will be sent, and where it stands ---- */
   const AA_IC = {
     doc: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h8l4 4v14H6z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M14 3v4h4M9 12h6M9 16h6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
@@ -17185,7 +17050,7 @@
      and the five self-identification questions, saved once as the person's own (POST
      /api/answers/basics) so the apply agent never asks them again. Only the fields the person
      changed are sent ("" clears one). The decline choice folds the five rows away. Nothing here
-     reaches a model or Telegram. */
+     reaches a model. */
   const BAS = { data: null, val: {}, orig: {}, two: false, asked: false, noteT: 0 };
   const BAS_SEG = ["gender", "hispanic", "disability"];
   const BAS_SEL = { race: "#ansRace", veteran: "#ansVet" };

@@ -11,7 +11,7 @@
   stored under the old rule is worked out again, and the picker never takes a job on such a
   score;
 * "Did you submit it?" after an Autofill, until Yes or Not yet;
-* the closed-job check also runs from the notify tick.
+* the closed-job check also runs from the background tick.
 
 Every company and person here is made up. No test reaches the network (tests/conftest.py)."""
 
@@ -25,7 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from notify.alerts import MIN_SCORED_SKILLS, digest_text, match_percent, too_thin_to_score
+from sourcing.fit import MIN_SCORED_SKILLS, match_percent, too_thin_to_score
 from submit.stages import is_closed, is_ready_to_apply
 from ui.records import CVRecords
 
@@ -156,12 +156,15 @@ def test_the_closed_line_shows_once_per_batch(A):
     assert c.get("/api/autoapply/board").get_json()["closed_notice"] == {"n": 1, "at": 3000.0}
 
 
-def test_the_notify_tick_runs_the_closed_job_check(A, monkeypatch):
+def test_the_background_tick_runs_the_closed_job_check(A, monkeypatch):
     ran = []
     monkeypatch.setattr(A, "_liveness_kick", lambda rows: ran.append(len(rows)) or False)
     _add(A, "Analyst")
-    A._notify_tick()
+    A._liveness_tick()
     assert ran == [1]
+    src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
+    loop = src[src.index("def start_background_loop"):src.index("def start_background_loop") + 1500]
+    assert "_liveness_tick()" in loop
 
 
 # --------------------------------------------------------------------------- the match number
@@ -312,11 +315,7 @@ def test_every_new_string_has_every_locale():
     assert not [k for k in keys if "CV" in en[k] or "résumé" in en[k]]
 
 
-def test_telegram_names_the_page_applications():
-    from notify.assistant import WHERE_ANSWERS
-    t = digest_text({"tailored": 3, "waiting": 2})
-    assert "2 ready for you to apply" in t and "Applications" in t and "Auto-apply" not in t
-    assert WHERE_ANSWERS == "Applications, Your answers"
+def test_no_text_names_the_old_auto_apply_page():
     src = (ROOT / "ui" / "app.py").read_text(encoding="utf-8")
     assert not re.findall(r'"[^"\n]*SponsorJobs, Auto-apply[^"\n]*"', src)
 

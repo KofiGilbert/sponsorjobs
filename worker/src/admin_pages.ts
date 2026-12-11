@@ -215,7 +215,6 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
     ["Joined", esc(day(u.created_at))],
     ["Sign-in", u.email ? "E-mail" : "Anonymous"],
     ["Devices", num(u.sessions)],
-    ["Telegram", u.telegram.linked ? (u.telegram.paused ? "Paused" : "Linked") : "No"],
     ["Trial", esc(trialLine(u, now))],
   ]);
 
@@ -358,7 +357,6 @@ export function healthPage(o: { stats: Stats; revenue: Revenue; env: Env; now: n
     ["AI key", s.ai.state === "ok" ? badge("Working", "ok") : s.ai.state === "transient" ? badge("Busy", "warn") : badge("Down", "bad")],
     ["Stripe", o.revenue.mode === "live" ? badge("Live", "ok") : o.revenue.mode === "test" ? badge("Test", "warn") : badge("Off", "bad")],
     ["E-mails", e.level === "ok" ? badge("OK", "ok") : badge(e.level === "red" ? "Full" : "Busy", e.level === "red" ? "bad" : "warn")],
-    ["Telegram", ok(env.TELEGRAM_BOT_TOKEN)],
     ["Tavus", ok(env.TAVUS_API_KEY)],
     ["Google sign-in", ok(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)],
     ["Signing key", ok(env.AGENT_SIGNING_KEY)],

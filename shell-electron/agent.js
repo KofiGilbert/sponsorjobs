@@ -123,13 +123,12 @@ const STRATEGY_WORDS = { "wait_for form": "waiting for the form", "reload": "rel
 // form, or no submit-like control at all.
 const SIGNIN_BTN_RE = /^(sign ?in|log ?in|create (an )?account|sign ?up|register)$/i;
 const SUBMIT_ANY_RE = /\bsubmit\b|\bsend application\b|\breview and submit\b|\bcomplete application\b/i;
-// Asking the person (2026-10-31): an ask waits as long as the engine says (an hour by default,
-// with one Telegram reminder), in long-polls of ASK_CHUNK_S so Stop still ends it within seconds;
+// Asking the person (2026-10-31): an ask waits as long as the engine says (an hour by default),
+// in long-polls of ASK_CHUNK_S so Stop still ends it within seconds;
 // past the wait the job PARKS (the question stays open, the pane is released) and an answer
-// re-runs it. A batch never waits: its asks park at once and go out in ONE digest.
+// re-runs it. A batch never waits: its asks park at once.
 const ASK_CHUNK_S = 20;
 const PARK_POLL_MS = Number(process.env.SJ_AGENT_PARK_POLL_MS) || 4000;
-const DIGEST_MS = Number(process.env.SJ_AGENT_DIGEST_MS) || 30 * 60 * 1000;
 const PARK_REASONS = new Set(["captcha", "phone-code", "needs-person"]);
 // Fill-through (2026-11-17, the owner: "ours must never stop to ask questions" mid-application).
 // A required question nothing answers no longer parks the run: it is left for the person, the
@@ -535,7 +534,7 @@ const ASK_REREAD_MS = Number(process.env.SJ_AGENT_ASK_REREAD_MS) >= 0 && process
 // phase as the current one updates it in place; a new phase closes the current one as done (a
 // retry stays a retry). A ``transient`` step ("Reading page 2" while the AI decides) is shown
 // live and replaced by the next one, so the timeline holds what was DONE, not every wait. Only
-// for the screen: nothing here goes to Telegram, and nothing here changes what the run does.
+// for the screen: nothing here changes what the run does.
 const FEED_MAX = 40;
 const FEED_STATES = new Set(["running", "done", "retry", "asking", "parked"]);
 const feedText = (s, n) => String(s == null ? "" : s).replace(/\s+/g, " ").replace(/\u2014/g, ", ").replace(/\u2013/g, "-").trim().slice(0, n || 140);
@@ -1657,7 +1656,7 @@ function createAgent(deps) {
   // The engine maps a saved answer to the page's own option in code (autoapply/eeo.py, through
   // the ask route's known_only check); the shell then picks THAT option itself with real clicks,
   // never through the model, and checks it stuck. The choice is never logged, never sent to the
-  // broker or Telegram, and the view keeps printing the control as (filled).
+  // broker, and the view keeps printing the control as (filled).
   async function pickSaved(wc, v, label, option) {
     const idx = indexFor(v.text, label);
     if (!idx || v.frameOf.has(idx) || !option) return false;
@@ -1752,7 +1751,7 @@ function createAgent(deps) {
 
   // ---- terms a site requires to apply (a privacy notice, a data privacy agreement) ------------
   // The person decides: "always" in their answers accepts by itself; otherwise the first notice
-  // on a site is asked on the bar and Telegram ("Accept for all applications", "Just this one",
+  // on a site is asked on the bar ("Accept for all applications", "Just this one",
   // "Stop"). Every acceptance is recorded on the application and named in the Ready to send
   // summary. Then the accept button is clicked (or the box ticked) for real. Stop ends the run
   // and nothing is accepted. Returns { stop: {reason, message} } to stop, else { accepted: n }.
@@ -1837,10 +1836,10 @@ function createAgent(deps) {
           const options = (first && first.options) || TERMS_CHOICES;
           const ask = { id, question, options, questions: [{ question, options }], kind: "terms" };
           { const fd = feedOf(run.recordId); if (fd) fd.push("ask", "Asking you", "about " + title, { state: "asking" }); }
-          // In a batch the person is away: never wait, park the job and move on (the digest
-          // asks). A single run asks on the bar and Telegram and waits, then parks.
+          // In a batch the person is away: never wait, park the job and move on. A single
+          // run asks on the bar and waits, then parks.
           if (!run.batch) progress(run.recordId, "ask", question, { ask });
-          const r = await askLong("/api/autoapply/agent/terms", Object.assign({ id, park: run.parkInfo(), no_wait: !!run.batch, telegram: !!run.telegram }, body), run.st);
+          const r = await askLong("/api/autoapply/agent/terms", Object.assign({ id, park: run.parkInfo(), no_wait: !!run.batch }, body), run.st);
           dlog("terms ->", r && { ok: r.ok, decision: r.decision, reason: r.reason });
           if (r && r.reason === "stopped") return { stop: { reason: "stopped", message: "Stopped." } };
           if (r && r.reason === "parked") return { park: { kind: "terms", question: needsLine(run.company, title), ask } };
@@ -2018,7 +2017,7 @@ function createAgent(deps) {
     if (batchOn && opts.mode !== "batch" && !opts.inSendAll) return { ok: false, reason: "busy" };
     const batch = opts.mode === "batch";
     // (The three apply modes, docs/apply-agent.md section 26) ``quiet``: an Auto batch, out of
-    // sight, that never asks and tells Telegram nothing while it works.
+    // sight, that never asks while it works.
     const quiet = batch && !!opts.quiet;
     // "resend": the person pressed Send on a Ready to send job whose page is gone. The form is
     // filled again from their answers and submitted (their click is the consent) only when
@@ -2035,11 +2034,6 @@ function createAgent(deps) {
     const st = { recordId, stop: false, disarmSigning: () => {}, finish: !!opts.finish };
     current = st;
     disarmReadyWatch();                       // the pane is this run's now
-    // The saved mode, asked once per run: only Hybrid sends the run's questions to Telegram as
-    // well as the bar. Assisted asks on the bar only; a quiet (Auto) run asks nowhere. When the
-    // engine does not answer, nothing goes to Telegram.
-    const modeInfo = quiet ? null : await Promise.resolve(deps.getApp("/api/autoapply/mode")).catch(() => null);
-    const telegramAsks = !quiet && !!(modeInfo && modeInfo.telegram_asks);
     // The live feed: a fresh one per run; a parked job carrying on keeps its timeline.
     const fkey = String(recordId);
     let feed = R && !opts.finish ? feeds.get(fkey) : null;
@@ -2077,7 +2071,7 @@ function createAgent(deps) {
     const portalNew = (S && S.portalNew) || new Set(); // hosts whose account was CREATED this run (the site does not know it yet)
     const startedAt = (S && S.startedAt) || Date.now() / 1000; // mail older than the run is never used
     let emailCode = "";                  // a code the mailbox handed over, for the next step only
-    const runAnswers = (S && S.runAnswers) || {};    // question -> the person's answer this run (bar, Telegram)
+    const runAnswers = (S && S.runAnswers) || {};    // question -> the person's answer this run (the bar)
     // question -> {from, fact} for an answer that was not the person's own words this run (a
     // grounded one: answered from their saved address, jobs, schools...; Review answers flags it)
     const runOrigins = (S && S.runOrigins) || {};
@@ -2095,8 +2089,7 @@ function createAgent(deps) {
                                       termsOk: new Map(), accepted: [] };
     terms.st = st;
     terms.batch = quick;
-    terms.telegram = telegramAsks;
-    terms.startedAt = startedAt;                           // the run's identity for the Ready to send notice
+    terms.startedAt = startedAt;                           // the run's identity
     if (!terms.answers) terms.answers = createAnswers();   // the Review answers list (readyAnswers)
     const ans = terms.answers;
     // What a fill set on this page, into the Review answers list (never logged: safeReply).
@@ -2222,7 +2215,7 @@ function createAgent(deps) {
     };
     // One batch, at the end (or on the page that will not move on without it): first what the
     // person's material answers by now (a saved answer from setup or the library arriving while
-    // the run went on), then ONE ask on the bar and ONE Telegram message for all of the rest.
+    // the run went on), then ONE ask on the bar for all of the rest.
     // Returns { ret } when the run ends here (parked, stopped), else {} to carry on and fill.
     const askBatch = async (wc, v, step, reply, url, left, where) => {
       settleDeferred(v);
@@ -2246,7 +2239,7 @@ function createAgent(deps) {
       const ask = { id, question: qs[0].question, options: n === 1 ? qs[0].options : [], questions: qs, batch: true };
       feed.push("ask", "Asking you", n === 1 ? "1 field" : n + " fields, one at a time", { state: "asking", detail: where === "page" ? "this page will not move on without them" : "everything else is filled" });
       const body = { questions: qs, record_id: recordId, id, batch: true, force_questions: open.filter((d) => d.forced).map((d) => d.question),
-                     park: terms.parkInfo(), no_wait: quick, telegram: telegramAsks };
+                     park: terms.parkInfo(), no_wait: quick };
       // A batch (and an Auto run) never waits: the ask parks at once. With the person at the app
       // (Assisted, Hybrid) the questions are answered ON THE PAGE, one field at a time (guide).
       const r = quick ? await askLong("/api/autoapply/agent/ask", body, st)
@@ -2266,7 +2259,7 @@ function createAgent(deps) {
       }
       if (r && r.reason === "parked") return { ret: await park("questions", shown, { url, left, ask: batch ? undefined : ask }) };
       if (!(r && r.ok)) return { ret: stopped("needs-answers", blockedMessage("needs-answers", open.map((d) => d.question)), { url, left }) };
-      // What the person set on the page (or the shell filled from their Telegram answer) is done;
+      // What the person set on the page (or the shell filled from an answer on the bar) is done;
       // anything else answered goes to the brain as a placeholder, as before.
       const onPage = r.onPage || new Set();
       for (const [q, a] of Object.entries(r.answers || {})) if (!onPage.has(q)) runAnswers[q] = a;
@@ -2290,9 +2283,8 @@ function createAgent(deps) {
     // PAGE with the site's own control. Once the field holds a value the outline goes, the answer
     // is handed to the engine (saved to the answer library when the ask closes, so it is asked
     // once ever) and the next open field is outlined. Next moves on without an answer (the field
-    // stays flagged "Needs you"). In Hybrid the same questions are on Telegram too: an answer
-    // from there is filled into the form by the shell and counts the same; whichever comes first
-    // wins. A field on another page is outlined once the person is on that page.
+    // stays flagged "Needs you"). An answer given on the bar instead is filled into the form by
+    // the shell and counts the same; whichever comes first wins. A field on another page is outlined once the person is on that page.
     // Returns the ask's result ({ok, answers, left, onPage}) or {ok:false, reason}.
     const guide = async (wc, step, open, body) => {
       const once = (p, b) => withTimeout(deps.postApp(p, b), (ASK_CHUNK_S + 60) * 1000, "ask").catch(() => null);
@@ -2307,7 +2299,7 @@ function createAgent(deps) {
       let lastView = null;                   // the page as last read: the next field lights from it at once
       const at = (q) => open.findIndex((d) => sameLabel(d.question, q));
       const finishAsk = (res) => Object.assign({}, res, { onPage });
-      // An answer that came from Telegram (Hybrid): into the form, by the shell.
+      // An answer that came through the engine (the bar): into the form, by the shell.
       const fillFrom = async (v2, d, a) => {
         const idx = v2 ? indexFor(v2.text, d.question) : 0;
         if (!idx) return false;
@@ -2325,7 +2317,7 @@ function createAgent(deps) {
           if (await fillFrom(v2, d, a)) {
             onPage.add(q); d.done = true;
             addAnswer(ans, { page: d.page || page, label: d.question, value: a, from: "you" });
-            feed.push("fill", "Filled", "your answer from Telegram", { state: "done", detail: String(d.question).slice(0, 80) });
+            feed.push("fill", "Filled", "your answer", { state: "done", detail: String(d.question).slice(0, 80) });
           }
         }
       };
@@ -2407,7 +2399,7 @@ function createAgent(deps) {
               settled.add(d.question);
               break;
             }
-            // Telegram's answers (Hybrid), and the engine's own clock (an hour, then it parks).
+            // Answers through the engine, and its own clock (an hour, then it parks).
             const w = await once("/api/autoapply/agent/ask/wait", { id, chunk_s: 0 });
             if (w && (w.reason === "parked" || w.reason === "stopped" || w.reason === "timeout")) { await unlight(); return w; }
             if (w && (w.ok || w.partial)) {
@@ -2669,8 +2661,7 @@ function createAgent(deps) {
       const said = batch ? lead + "Paused, it needs you: " + message + " Moving on."
         : resend ? "Paused, not sent: " + message
           : (onPage ? "Paused. " : "Paused: waiting on your answer. ") + message
-            + (onPage ? "" : telegramAsks ? " The question stays open, here and on Telegram, until you answer it."
-                                         : " The question stays open here until you answer it.");
+            + (onPage ? "" : " The question stays open here until you answer it.");
       feed.close("done");
       feed.push("park", "Paused", "", { state: "parked",
         detail: (onPage ? message : "waiting on your answer") + (batch ? ", moving on to the next job" : "") });
@@ -2731,7 +2722,7 @@ function createAgent(deps) {
           : String(message || "This page needs you.").replace(/ Have a look( at it| at the page)?\.?$/, "") + " Do the step on the page, then press Continue.", extra);
     // (Section 13) The AI itself is unavailable (out of credits, no key, access off): that is
     // never "needs you". The job stops with the plain reason, nothing on it changes, the Auto-apply
-    // row and one Telegram line say so, and a batch stops after the first such error.
+    // row says so, and a batch stops after the first such error.
     const unavailable = async (message) => {
       const msg = message || "SponsorJobs' AI is unavailable right now. Nothing was changed; try again later.";
       await deps.postApp("/api/autoapply/agent/unavailable", { record_id: recordId, message: msg, batch, quiet }).catch(() => null);
@@ -4945,13 +4936,11 @@ function createAgent(deps) {
 
   // ---- a batch: "Assisted apply" on several jobs while the person is away ---------------------
   // One job after another in the pane. Nothing waits on the person: a job that needs them parks
-  // (its question stays open) and the next one starts. ONE digest goes to Telegram when the batch
-  // ends (and every 30 minutes while it runs, when something new parked). jobs: [{ recordId, url,
+  // (its question stays open) and the next one starts. jobs: [{ recordId, url,
   // resumePath, lane, autonomous, company }].
   // ``o.quiet`` (Auto mode, "I'm away"): the same batch out of sight. The pane is kept out of
-  // view (deps.setQuiet), every progress line is marked quiet, nothing is asked and no digest or
-  // Ready to send notice goes to Telegram: the person hears of it in the daily summary. In the
-  // other modes the digest goes to Telegram only in Hybrid (the engine's saved mode decides).
+  // view (deps.setQuiet), every progress line is marked quiet and nothing is asked: the person hears
+  // of it in the daily summary.
   async function batch(jobs, o) {
     if (current || batchOn) return { ok: false, reason: "busy" };
     const list = (jobs || []).filter((j) => j && j.recordId != null && /^https?:/i.test(j.url || ""));
@@ -4959,23 +4948,13 @@ function createAgent(deps) {
     const quiet = !!(o && o.quiet);
     const b = batchOn = { stop: false, quiet };
     if (quiet && deps.setQuiet) deps.setQuiet(true);
-    const modeInfo = quiet ? null : await Promise.resolve(deps.getApp("/api/autoapply/mode")).catch(() => null);
-    const tell = !quiet && !!(modeInfo && modeInfo.telegram_asks);
-    const digest = () => (tell ? deps.postApp("/api/autoapply/agent/digest", { only_new: true }).catch(() => null) : Promise.resolve(null));
-    const timer = setInterval(() => { digest(); }, DIGEST_MS);
-    if (timer.unref) timer.unref();
     const results = [];
-    try {
-      for (let i = 0; i < list.length; i++) {
-        if (b.stop) break;
-        const j = list[i];
-        const r = await run(j.recordId, Object.assign({}, j, { mode: "batch", quiet, batchAt: { i: i + 1, n: list.length } }));
-        results.push(Object.assign({ record_id: j.recordId }, r || { ok: false, reason: "error" }));
-      }
-    } finally {
-      clearInterval(timer);
+    for (let i = 0; i < list.length; i++) {
+      if (b.stop) break;
+      const j = list[i];
+      const r = await run(j.recordId, Object.assign({}, j, { mode: "batch", quiet, batchAt: { i: i + 1, n: list.length } }));
+      results.push(Object.assign({ record_id: j.recordId }, r || { ok: false, reason: "error" }));
     }
-    const d = await digest();
     const endQuiet = () => { if (quiet && deps.setQuiet) deps.setQuiet(false); };
     const n = (pred) => results.filter(pred).length;
     const readyN = n((r) => r.ready), sentN = n((r) => r.submitted), parkedN = n((r) => r.parked), closedN = n((r) => r.closed);
@@ -4992,13 +4971,13 @@ function createAgent(deps) {
     const msg = (b.stop ? "Stopped after " : "Done with ") + results.length + " application" + (results.length === 1 ? "" : "s")
       + (parts.length ? ": " + parts.join(", ") + "." : ".")
       + (b.fatal ? " " + b.fatal : "")
-      + (parkedN ? " Answer them in Auto-apply, Needs you" + (d && d.sent ? " or on Telegram" : "") + ", and I carry on with each one." : "");
+      + (parkedN ? " Answer them in Auto-apply, Needs you, and I carry on with each one." : "");
     progress(null, "batch-done", msg, { batch: { results: results.length, ready: readyN, sent: sentN, parked: parkedN, closed: closedN, aside: asideN, stopped: stoppedN, fatal: b.fatal || "" } });
     batchOn = null;
     endQuiet();
     if (parkedN) startPolling();
     setTimeout(() => { pollParked().catch(() => {}); }, 50);
-    return { ok: true, results, digest: d || null };
+    return { ok: true, results };
   }
 
   // ---- parked jobs carry on by themselves ---------------------------------------------------
@@ -5120,15 +5099,11 @@ function createAgent(deps) {
       // the person's own Send on a re-filled job stays theirs.
       return send(recordId, undefined, auto && opts.mode !== "resend" ? "auto" : "");
     }
-    // The engine keeps it on the record and sends the Ready to send notice on Telegram, once per
-    // run (docs/notify.md): counts and the flagged lines only, never a self-identification value.
-    // A quiet (Auto) run sends no notice: the daily summary counts it instead.
-    // ``answers``: the same list for the application's own panel (Auto-apply, Waiting on you), so
+    // The engine keeps it on the record. ``answers``: the same list for the application's own panel (Auto-apply, Waiting on you), so
     // a quiet run's answers can be checked before Send; self-identification values stay in the
     // shell (engineAnswers).
     deps.postApp("/api/autoapply/agent/ready", Object.assign({ record_id: recordId, sig, accepted: (accepted || []).slice(), run: runOpts(keep), agent_answers: chosen, guessed, guessed_legal: guessedLegal,
-                                                               answers: engineAnswers(answers) },
-                 opts.quiet || opts.finish ? {} : { notice: readyNotice(answers, wrote && wrote.startedAt) })).catch(() => null);
+                                                               answers: engineAnswers(answers) })).catch(() => null);
     const notes = (noted || []).slice(0, 3);
     // The bar stays ONE short line (2026-11-16, the owner: the Gusto line ran on for five
     // sentences). What the agent wrote or chose and what the check noted go to Steps, one line
@@ -5943,8 +5918,7 @@ function orderOptions(question, options) {
 // self-identification picks, the brain's own type / select / click actions, and the files it
 // attached. The page is never read again for it and nothing here goes to a model. The app shows
 // it on demand at Ready to send (aaAgentBar's Review answers). Self-identification values live
-// only in that local list: never in a log (safeReply), the activity feed, or Telegram
-// (answersTelegram). Origins: profile, history (the tailored resume's jobs and schools),
+// only in that local list: never in a log (safeReply) or the activity feed. Origins: profile, history (the tailored resume's jobs and schools),
 // library (a saved answer), you (answered this run), workauth, eeo, eeo_decline, drafted,
 // derived, letter, job, today, ai, closest (an optional list filled by the closest match),
 // skills (an optional list filled from the person's skills), grounded (answered from one of the
@@ -5956,7 +5930,7 @@ function orderOptions(question, options) {
 // board, with nothing saved).
 // (Fill-through) neutral: a required choice nothing saved answers took the page's neutral
 // option; needs_you: left for the person and still empty; left_empty: an optional box left empty
-// (shown, never counted as one to check, never sent to Telegram).
+// (shown, never counted as one to check).
 const ANSWER_FLAGS = new Set(["ai", "closest", "skills", "eeo_decline", "derived", "drafted", "grounded", "neutral", "needs_you", "left_empty", "best_guess"]);
 const FACT_KINDS = new Set(["location", "job", "school", "skills", "answer"]);
 const ANSWER_MAX = 200;
@@ -6191,65 +6165,6 @@ function agentAnswers(list) {
   return ((list && list.rows) || []).filter((r) => r.agent && !r.self_id).slice(0, 60)
     .map((r) => ({ page: r.page, label: r.label, value: r.value, source: r.from, evidence: r.evidence || "", class: r.klass || "" }));
 }
-// The same list as one short Telegram message, WITHOUT self-identification values. The Ready to
-// send Telegram notice carries only its flagged lines (readyNotice).
-const ANSWER_FROM_WORDS = {
-  profile: "your profile", history: "your resume", library: "saved answer", you: "your answer",
-  workauth: "work authorization", eeo: "self-identification", eeo_decline: "declined",
-  drafted: "drafted", derived: "worked out", letter: "cover letter", job: "the job", today: "today's date",
-  ai: "AI pick, check it", closest: "closest match, check it", skills: "from your skills, check it",
-  grounded: "from your saved facts, check it", consent: "you said yes to required notices in setup",
-  optin: "declined marketing messages", tracker: "from your tracker", common_sense: "common sense",
-  neutral: "chose the neutral option: nothing saved answers this", best_guess: "best guess, check it", needs_you: "needs you", left_empty: "left empty: optional",
-};
-// One answer as a Telegram line: a self-identification value never leaves the app.
-function answerLine(r) {
-  const v = r.from === "needs_you" || r.from === "left_empty" ? "(empty)"
-    : r.self_id ? "(self-identification, shown only in the app)" : r.value;
-  return "\u2022 " + r.label + ": " + v + " (" + (ANSWER_FROM_WORDS[r.from] || r.from) + (r.agent ? ", chosen by the agent" : "") + ")" + (r.flag ? " \u26a0" : "");
-}
-function fileLine(f) {
-  const what = f.kind === "cover_letter" ? "Cover letter" : "Resume";
-  const note = f.flag === "other_resume" ? " (tailored for another application, check it) \u26a0"
-    : f.flag === "earlier_file" ? " (the form also holds an earlier file with the same name: check which one to keep) \u26a0"
-    : f.flag === "kept_file" ? " (already on the form, not attached again, check it) \u26a0" : "";
-  return "\u2022 " + what + ": " + f.name + note;
-}
-function answersTelegram(list, job) {
-  const L = list || { rows: [], files: [] };
-  const out = ["Before you press Send" + (job ? " on " + job : "") + ", this is what I filled:"];
-  let page = 0;
-  for (const r of L.rows || []) {
-    if (r.from === "left_empty") continue;             // an optional box left empty: only in the app
-    if (r.page !== page) { page = r.page; out.push("Page " + page); }
-    out.push(answerLine(r));
-  }
-  for (const f of L.files || []) out.push(fileLine(f));
-  if (L.flagged) out.push(L.flagged + (L.flagged === 1 ? " line deserves" : " lines deserve") + " a look (\u26a0).");
-  let text = out.join("\n");
-  if (text.length > 3500) {
-    const keep = [];
-    let n = 0;
-    for (const ln of out) { if (n + ln.length + 1 > 3400) break; keep.push(ln); n += ln.length + 1; }
-    text = keep.join("\n") + "\nAnd more in the app.";
-  }
-  return text;
-}
-// What the engine needs for the Ready to send Telegram notice (ui/app.py _ready_notice): how many
-// fields the run filled, how many lines deserve a look, and those lines only, in the same words
-// as answersTelegram (never a self-identification value). ``run``: the run's start, so the
-// engine sends one notice per run.
-const NOTICE_LINES = 12;
-function readyNotice(list, run) {
-  const L = list || { rows: [], files: [] };
-  const lines = [];
-  for (const r of L.rows || []) if (r.flag && r.flag !== "left_empty") lines.push(answerLine(r));
-  for (const f of L.files || []) if (f.flag) lines.push(fileLine(f));
-  return { run: run == null ? "" : String(run), filled: (L.rows || []).filter((r) => r.value).length, files: (L.files || []).length,
-           flagged: Number(L.flagged) || lines.length, lines: lines.slice(0, NOTICE_LINES).map((x) => x.slice(0, 300)),
-           more: Math.max(0, lines.length - NOTICE_LINES) };
-}
-
 // ---- terms a site requires: the words the person sees (pure, so the tests reach them) --------
 const TERMS_CHOICES = ["Accept for all applications", "Just this one", "Stop"];
 const possessive = (company, title) => (String(company || "").trim() ? String(company).trim() + "'s " : "the site's ") + String(title || "terms");
@@ -6336,7 +6251,7 @@ function optionalEmpty(viewText) {
 }
 
 // The labels a stuck run still names to the person: never one already answered this run (on the
-// bar, on Telegram, or from their saved material), so "needs answers only you can give" lists
+// bar, or from their saved material), so "needs answers only you can give" lists
 // only what is really open.
 function stillOpen(left, runAnswers, knownSeen) {
   const done = Object.keys(runAnswers || {}).concat(Array.from(knownSeen || []));
@@ -6550,7 +6465,7 @@ module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,
-                   createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers, answersTelegram, readyNotice,
+                   createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers,
                    isSigninView, isCreateView, authForm, pageErrors, createFailure, resetAllowed, createBlockedReason, insideView,
                    agreeBox, emptyAuthForm, signedInView, signinTarget, consentLine, consentParkLine, consentPoint, signinLine, signinParkLine, forgotLine, ownLine, ownParkLine, autofillFirstLine, savedSigninLine, SIGNED_IN, signinWall, authAction, createLoopLine, WD_AGREE_SEL,
                    DEFER_LINE, PAGE_NOW_JS, isFiller, askItem, deferNudge, errorNames, optionalEmpty, pageValue, HL_ON, HL_OFF, manualOverParse, phoneError,

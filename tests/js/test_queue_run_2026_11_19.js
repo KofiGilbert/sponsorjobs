@@ -62,7 +62,7 @@ function setup(o) {
     isNewPage: () => false, attachResume: async () => false,
     getApp: async (p) => {
       if (p.startsWith("/api/autoapply/agent/parked")) return { ok: true, parked: [] };
-      if (p === "/api/autoapply/mode") return { ok: true, mode: "auto", telegram_asks: false };
+      if (p === "/api/autoapply/mode") return { ok: true, mode: "auto" };
       if (p.startsWith("/api/autoapply/agent/allowed-hosts")) {
         const u = decodeURIComponent(p.split("url=")[1] || "");
         const h = new URL(u).hostname.replace(/^www\./, "");

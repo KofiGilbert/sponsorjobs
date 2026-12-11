@@ -3,7 +3,7 @@ put to them (2026-11-17).
 
 The planner's rules answer a question about the person only in wordings someone wrote a rule
 for, so every new wording ("Where in the US do you currently reside?", "Current company", "Do you
-currently reside in one of the following locations?") went to the bar and Telegram although the
+currently reside in one of the following locations?") went to the bar although the
 profile says it. Before a page's open questions are asked, ONE model call per page answers them
 from the person's saved facts only, each answer citing the fact it used:
 

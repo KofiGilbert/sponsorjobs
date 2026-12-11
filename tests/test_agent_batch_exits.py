@@ -47,7 +47,6 @@ def A(tmp_path, monkeypatch):
     monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
     import ui.app as mod
     importlib.reload(mod)
-    monkeypatch.setattr(mod, "_active_channel", lambda: None)
 
     class Reader:                                  # the reply reader finds no answer in the text
         def ask_reply(self, system, user):
@@ -68,7 +67,7 @@ def _post(mod, path, body):
 
 def _ask(mod, rid, aid, questions):
     r = _post(mod, "/api/autoapply/agent/ask", {"questions": questions, "record_id": rid, "id": aid, "batch": True,
-                                                 "park": PARK, "chunk_s": 0, "telegram": False})
+                                                 "park": PARK, "chunk_s": 0})
     assert r["reason"] == "waiting", r
     return r
 
@@ -211,8 +210,8 @@ def test_a_free_text_reply_that_settles_nothing_still_comes_with_the_ways_out(A,
 # --------------------------------------------------------------------------- the shell and the bar
 def test_the_guided_ask_outlines_each_field_takes_the_pages_value_and_never_asks_again():
     """shell-electron/agent.js ``guide`` with a fake pane: scroll and outline per open field in
-    order; a value on the page advances and is handed over; Next passes; a Telegram answer is
-    filled into the page in Hybrid; nothing is asked in Auto; Stop clears the outline."""
+    order; a value on the page advances and is handed over; Next passes; an answer on the bar is
+    filled into the page; nothing is asked in Auto; Stop clears the outline."""
     if not shutil.which("node"):
         pytest.skip("needs node")
     out = subprocess.run(["node", str(ROOT / "tests" / "js" / "test_agent_guide.js")], capture_output=True,
@@ -237,7 +236,7 @@ def test_a_yes_to_a_forced_consent_is_the_standing_answer_and_next_decides_nothi
     assert k["answers"] == {SMS: "Yes"} and k["leave"] == [] and k["open"] == []
 
 
-def test_a_telegram_reply_to_a_closed_choice_never_loops(A):
+def test_a_typed_reply_to_a_closed_choice_never_loops(A):
     mod, rid = A
     _ask(mod, rid, "b008", [{"question": SMS, "options": ["Yes"], "all_options": ["Yes"]}])
     for _ in range(3):

@@ -7,7 +7,7 @@ never in the downloaded app. We create a private room (require_auth) and get bac
 conversation_url + a short-lived meeting_token; the user's browser joins that URL directly, so the
 interview VIDEO never flows through our broker (only the session mint + metering do).
 
-The HTTP transport is injected (``http=``), matching the repo's TelegramBot/Gmail pattern, so the
+The HTTP transport is injected (``http=``), matching the repo's other HTTP clients, so the
 request shape and response parsing are unit-tested with a fake transport without a key.
 
 Note: avatar-only. The bundled LLM uses the Anthropic provider; a production broker composes the

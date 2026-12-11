@@ -68,7 +68,7 @@ def test_forget_is_a_hard_delete_with_history_and_fills(st):
     assert not any("120000" in str(r) or "130000" in str(r) for r in _raw(st, "SELECT * FROM event"))
 
 
-@pytest.mark.parametrize("source", ["chat", "telegram_chat", "resume", "drafted", "derived", "model"])
+@pytest.mark.parametrize("source", ["chat", "resume", "drafted", "derived", "model"])
 def test_eeo_values_are_refused_from_anything_but_the_persons_own_choice(st, source):
     with pytest.raises(RefusedWrite):
         st.add_fact("@gender", "Female", source=source)
@@ -78,7 +78,7 @@ def test_eeo_values_are_refused_from_anything_but_the_persons_own_choice(st, sou
         st.add_fact("q:orientation sexual", "Straight", source=source, question="What is your sexual orientation?")
 
 
-@pytest.mark.parametrize("source", ["you", "card", "onboarding", "ask_bar", "ask_telegram", "extension"])
+@pytest.mark.parametrize("source", ["you", "card", "onboarding", "ask_bar", "extension"])
 def test_the_persons_own_eeo_choice_is_kept_without_their_words(st, source):
     fid = st.add_fact("@gender", "Female", source=source, words="I'm a woman")
     r = st.q("SELECT * FROM fact WHERE id=?", (fid,))[0]

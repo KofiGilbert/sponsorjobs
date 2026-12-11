@@ -66,16 +66,6 @@ services:
         sync: false
       - key: TAVUS_PERSONA_ID
         sync: false
-      # Official SponsorJobs Telegram bot (docs/notify.md). All three set -> the relay is on;
-      # any unset -> /notify/telegram/* answer 503. Then run `python -m backend.telegram_setup` once.
-      - key: TELEGRAM_BOT_TOKEN         # from @BotFather
-        sync: false
-      - key: TELEGRAM_BOT_USERNAME      # e.g. SponsorJobsBot
-        sync: false
-      - key: TELEGRAM_WEBHOOK_SECRET    # any random string; Telegram echoes it on every webhook call
-        sync: false
-      - key: BROKER_PUBLIC_URL          # https URL of this service, for the setup helper only
-        sync: false
       # --- LEGACY central job feed ("the kitchen"; superseded by the static feed, docs/feed.md).
       # Serves public jobs at GET /feed on this same
       # service (no second bill). Robot ON (option A): safe on the shared box because the

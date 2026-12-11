@@ -84,7 +84,7 @@ def test_no_cv_or_developer_words_in_english_ui():
     for text in (HTML, APP_JS):
         assert "CV-worthy" not in text and "on your CV" not in text
     assert "git-ignored" not in HTML
-    assert "picture of your CV" not in HTML and "picture of your CV" not in LOCALES["en"]["notify.contactDesc"]
+    assert "picture of your CV" not in HTML
 
 
 def test_back_links_name_the_page_the_rail_names():

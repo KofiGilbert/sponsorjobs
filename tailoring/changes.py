@@ -1,7 +1,7 @@
 """What changed: a tailored resume against the person's base resume, worked out in code.
 
-Every place the app or Telegram tells the person what tailoring did (the builder's "What
-changed" list, the Telegram preview caption, the record kept with an application) reads it
+Every place the app tells the person what tailoring did (the builder's "What
+changed" list, the record kept with an application) reads it
 from here. No model writes it: a model asked to summarise its own edits can describe an edit
 it did not make, and this summary is the person's check on the edits it did make. The
 pieces are all facts the build already holds:
@@ -187,7 +187,7 @@ def what_changed(base: dict | None, page: dict | None, *, coverage: dict | None 
 
 
 def public_trim(t: dict) -> dict:
-    """One cut as the builder and Telegram show it: what it was, and where."""
+    """One cut as the builder shows it: what it was, and where."""
     kind = t.get("kind", "")
     shown = {"sentence": t.get("cut"), "courses": t.get("cut"), "skills": t.get("cut"),
              "skills_line": f"{t.get('label', '')}: {t.get('value', '')}"}.get(kind) or t.get("text", "")

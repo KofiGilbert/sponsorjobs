@@ -87,7 +87,7 @@ def route(text: str) -> str:
 
 def empty_intent(intent: str = "other") -> dict:
     return {"intent": intent, "titles": [], "count": None, "location": None,
-            "telegram": False, "away_hours": None, "sponsors_only": False}
+            "away_hours": None, "sponsors_only": False}
 
 
 def _side_intent(low: str) -> str:
@@ -131,7 +131,6 @@ def parse_request_rules(text: str) -> dict:
     if not t:
         return out
     low = t.lower()
-    out["telegram"] = "telegram" in low
     out["sponsors_only"] = bool(re.search(r"\bsponsor", low))
     m = _AWAY.search(t)
     if m:
@@ -173,13 +172,13 @@ INTENT_SYSTEM = (
     "tailors resumes and applies. Answer with one JSON object only, no prose:\n"
     '{"intent": "find_and_apply" | "status" | "tailor_one" | "github" | "extension" | "other", '
     '"titles": ["job title", ...], "count": integer or null, "location": string or null, '
-    '"telegram": boolean, "away_hours": integer or null, "sponsors_only": boolean}\n'
+    '"away_hours": integer or null, "sponsors_only": boolean}\n'
     "find_and_apply: find roles, tailor, queue or apply (count = how many, titles = the roles "
     "named). status: what is waiting, pending, or done. tailor_one: tailor a resume for one "
     "named role or company with no job description given. github: anything about their GitHub "
     "repositories. extension: the browser extension, or help on LinkedIn or Indeed. "
     "other: anything else. "
-    "telegram is true when the person wants a message on Telegram. away_hours is how long "
+    "away_hours is how long "
     "they said they will be away. sponsors_only is true when they ask for visa sponsors only."
 )
 
@@ -221,7 +220,6 @@ def normalize_intent(d: dict | None, fallback: dict | None = None) -> dict:
             out[key] = fb[key]
     loc = d.get("location")
     out["location"] = str(loc).strip() if loc and str(loc).strip() else fb["location"]
-    out["telegram"] = bool(d.get("telegram")) or fb["telegram"]
     out["sponsors_only"] = bool(d.get("sponsors_only")) or fb["sponsors_only"]
     return out
 
@@ -250,7 +248,7 @@ def parse_request(llm, text: str) -> dict:
 # ----------------------------------------------------------------------------- the texts
 
 EXAMPLES = ("Find 5 data analytics roles and apply for me",
-            "I am away for 3 hours: tailor 10 business analyst roles and message me on Telegram",
+            "I am away for 3 hours: tailor 10 business analyst roles",
             "What is waiting on me?")
 
 DEFAULT_COUNT = 5
@@ -313,8 +311,7 @@ def cap_count(wanted: int | None, packages_left: int | None) -> tuple[int, str]:
 
 
 def plan_text(*, n: int, titles: list[str], min_fit: int, auto: int, auto_companies: str,
-              auto_reason: str, telegram: bool, telegram_connected: bool,
-              packages_left: int | None, note: str = "", assisted: bool = False) -> str:
+              auto_reason: str, packages_left: int | None, note: str = "", assisted: bool = False) -> str:
     """The plan the person confirms, in exactly the approved shape. ``auto`` is computed by
     the app's own gate, never assumed; ``auto_reason`` says why it is 0. ``assisted``: the
     apply agent is switched off (assisted apply only), so nothing is sent for the person and
@@ -331,10 +328,6 @@ def plan_text(*, n: int, titles: list[str], min_fit: int, auto: int, auto_compan
     else:
         lines.append(f"3. Queue them in To review. {auto} can be sent for you ({why}); {rest} "
                      "will be filled in and ready for your click.")
-    if telegram and telegram_connected:
-        lines.append("4. Message you on Telegram when they are done.")
-    elif telegram:
-        lines.append("4. Telegram is not connected yet, so I will show the results here.")
     tail = f"This uses {n} of your {packages_left} packages." if packages_left is not None \
         else f"This uses {n} {plural(n, 'package')}."
     if note:
@@ -387,29 +380,14 @@ def change_text() -> str:
     return "What should I change? The titles, how many, or where."
 
 
-def batch_message(tailored: list[dict], sent: list[dict], companies_fn) -> str:
-    """The one Telegram message after a Go ahead, with the same batch buttons as Autopilot
-    so Approve all / Review / Skip work from the phone for what is still waiting."""
-    n = len(tailored)
-    rest = [it for it in tailored if it not in sent]
-    parts = [f"Done. Tailored {n} {plural(n, 'role')} from Home ({companies_fn(tailored)})."]
-    if sent:
-        parts.append(f"{len(sent)} sent for you ({companies_fn(sent)}).")
-    if rest:
-        verb = "are" if len(rest) != 1 else "is"
-        parts.append(f"{len(rest)} {verb} ready and waiting for your click ({companies_fn(rest)}).")
-    return " ".join(parts)
-
-
 # ----------------------------------------------------------------------------- check first
 # A request that needs an integration checks it FIRST. Not connected: one line and a button
 # that connects it right there (never menu paths or steps in the reply), and the request waits.
 # Once it is connected, the agent carries on with that same request by itself, once
 # (/api/agent/connected in ui/app.py). Nothing is promised that needs a missing integration.
 
-INTEGRATIONS = ("telegram", "github", "extension")
+INTEGRATIONS = ("github", "extension")
 CONNECT = {
-    "telegram": {"label": "Connect Telegram", "line": "Telegram isn't connected yet."},
     "github": {"label": "Connect GitHub", "line": "GitHub isn't connected yet."},
     "extension": {"label": "How to load", "line": "The browser extension isn't loaded yet."},
 }
@@ -418,8 +396,6 @@ CONNECT = {
 def needs(intent: dict) -> list[str]:
     """The integrations this request cannot be done without, in the order to connect them."""
     out = []
-    if intent.get("telegram") and intent.get("intent") in ("find_and_apply", "status"):
-        out.append("telegram")
     kind = intent.get("intent")
     if kind in ("github", "extension"):
         out.append(kind)
@@ -431,13 +407,6 @@ def connect_reply(name: str) -> dict:
     c = CONNECT[name]
     return {"text": c["line"], "buttons": [],
             "connect": {"integration": name, "label": c["label"]}}
-
-
-def running_text(n: int, titles: list[str], telegram: bool) -> str:
-    """Carrying on with a find and apply once Telegram is connected: the run starts now."""
-    what = f"{n} {titles_phrase(titles)} {plural(n, 'role')}"
-    tail = " I'll message you on Telegram when they're ready." if telegram else ""
-    return f"Connected. Tailoring {what} now.{tail}".replace(". I'll", "; I'll")
 
 
 def _names(items: list[str]) -> str:

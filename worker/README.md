@@ -61,11 +61,6 @@ Stripe Checkout. Each sign-in method stays `503 ... not configured` until its se
 (`docs/sign-in-setup.md`). The Python broker's password routes (`/account/signup|login|claim`)
 answer `503 ... not configured`.
 
-The official Telegram bot (`src/telegram.ts`, `docs/notify.md`) relays alerts and button taps
-between the app and Telegram. It stays `503 telegram_not_configured` until the owner runs
-`./scripts/telegram-setup.sh` once, which stores the three `TELEGRAM_*` secrets and points
-Telegram's webhook here.
-
 When the company Anthropic key fails (no credit, disabled, invalid), `src/outage.ts` answers the
 app with a structured `503 ai_unavailable` (reason `company` or `transient`), records it so
 `/health` says `company_outage since <time>`, and puts one alert per outage (with the billing link)

@@ -9,7 +9,7 @@ JavaScript) and the resume builder (this module):
 
 ``state`` is one of running | done | retry | asking | parked. ``detail`` is optional muted text.
 The UI shows the newest event as one live line (a spinner, the verb in the accent colour, the
-summary) and every event as a timeline. Nothing here goes to Telegram, and nothing here changes
+summary) and every event as a timeline. Nothing here changes
 what a build does: when no run is active, ``step`` is a no-op.
 
 Usage (the resume builder): ``with activity.run("resume", key="builder", target=...):`` around a

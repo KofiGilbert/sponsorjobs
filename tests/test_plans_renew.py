@@ -259,11 +259,6 @@ def test_the_engine_says_renew_for_a_cancelled_plan(engine, monkeypatch):
     with pytest.raises(BrokerUnavailable) as e:
         A._count_package(llm)
     assert str(e.value) == RENEW_TEXT
-    # Telegram / the agent's line
-    assert A._friendly_failure("this role", BrokerUnavailable(RENEW_TEXT, "trial_ended")) == \
-        "I couldn't tailor this role: your subscription was cancelled. Open SponsorJobs to renew."
-    monkeypatch.setitem(A._ACCESS_CACHE, "val", None)
-    assert "free trial has ended" in A._friendly_failure("this role", BrokerUnavailable(TRIAL_ENDED_TEXT, "trial_ended"))
 
 
 def test_no_rejected_or_ended_plan_wording_is_left():

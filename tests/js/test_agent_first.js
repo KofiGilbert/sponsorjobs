@@ -62,10 +62,6 @@ const VIEW = [
   const kept = A.agentAnswers(L);
   assert(kept.length === 2 && kept[0].label === EDU_Q && kept[0].source === "history" && kept[0].evidence === FACT && kept[0].class === "factual",
          "the application's record " + JSON.stringify(kept));
-  // Telegram says the agent chose it; the notice lists it as a line to check
-  const tg = A.answersTelegram(L, "Analyst at Brightwater Freight");
-  assert(/your resume, chosen by the agent\) ⚠/.test(tg) && /common sense, chosen by the agent/.test(tg), "the Telegram lines\n" + tg);
-  assert(A.readyNotice(L, 1).flagged === 2, "the notice counts them");
 }
 
 // ---- 2. counting refusals ----------------------------------------------------------------------

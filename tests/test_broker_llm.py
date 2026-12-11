@@ -221,11 +221,8 @@ def test_app_surfaces_pass_the_company_reason_through_untouched(monkeypatch):
     exc = BrokerUnavailable(bc.AI_COMPANY_TEXT, "ai_company")
     assert A._classify_outage(exc) == "ai_company"
     assert A._classify_outage(BrokerUnavailable(bc.AI_TRANSIENT_TEXT, "ai_transient")) == "ai_transient"
-    # The Telegram "tailor and queue" reply and the file import use the same plain words.
-    msg = A._friendly_failure("Analyst at Acme", exc)
-    assert msg == "I couldn't tailor Analyst at Acme: " + bc.AI_COMPANY_TEXT
     for word in ("upgrade", "key", "credit", "connection", "needs you"):
-        assert word not in msg.lower()
+        assert word not in A._FAILURE_TEXT["ai_company"].lower()
     assert A._FAILURE_TEXT["ai_company"] == bc.AI_COMPANY_TEXT
     # The app's error wrapper hands the UI the structured reason (the overlay keys off it).
     @A._guard
@@ -235,24 +232,3 @@ def test_app_surfaces_pass_the_company_reason_through_untouched(monkeypatch):
         resp, status = boom()
     assert status == 503
     assert resp.get_json() == {"error": bc.AI_COMPANY_TEXT, "reason": "ai_company"}
-
-
-def test_telegram_assistant_says_the_plain_message_on_a_company_outage(monkeypatch):
-    import ui.app as A
-    class Down:
-        def app_assistant(self, system, user):
-            raise BrokerUnavailable(bc.AI_COMPANY_TEXT, "ai_company")
-    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: Down())
-    monkeypatch.setattr(A, "_palace", lambda: None)
-    monkeypatch.setattr(A, "_assistant_summary", lambda: "")
-    assert A._annalisa_reply("what jobs fit me?") == bc.AI_COMPANY_TEXT
-    class Busy(Down):
-        def app_assistant(self, system, user):
-            raise BrokerUnavailable(bc.AI_TRANSIENT_TEXT, "ai_transient")
-    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: Busy())
-    assert A._annalisa_reply("what jobs fit me?") == bc.AI_TRANSIENT_TEXT
-    class Dead(Down):
-        def app_assistant(self, system, user):
-            raise RuntimeError("no key")
-    monkeypatch.setattr(A, "_make_llm", lambda *a, **k: Dead())
-    assert A._annalisa_reply("what jobs fit me?") == ""          # the old "help" path is unchanged
