@@ -8943,6 +8943,18 @@
       </div>`;
   }
 
+  // (2026-12-11) The two ways out to the person's own mail: their mail app (mailto:) or Gmail's
+  // compose screen in their own browser, for the many people who only use Gmail on the web. The
+  // desktop shell lets both through for ONE plain address (shell-electron/links.js); the person
+  // reads the draft there and presses send.
+  function trkMailto(to, subject, body) {
+    return `mailto:${encodeURIComponent(to || "")}?subject=${encodeURIComponent(subject || "")}&body=${encodeURIComponent(body || "")}`;
+  }
+  function trkGmail(to, subject, body) {
+    return "https://mail.google.com/mail/?view=cm&fs=1" + (to ? "&to=" + encodeURIComponent(to) : "")
+      + "&su=" + encodeURIComponent(subject || "") + "&body=" + encodeURIComponent(body || "");
+  }
+
   function trkBindMail(sid, j) {
     const go = $("#trkMailGo"), out = $("#trkMailOut"), typeSel = $("#trkMailType"), contactSel = $("#trkMailContact");
     if (!go) return;
@@ -8958,12 +8970,14 @@
           <textarea class="fld trk-mail-body" id="trkMailBody" rows="7">${esc(d.body || "")}</textarea>
           <div class="trk-mail-foot">
             <button class="btn btn-ghost btn-sm" id="trkMailCopy" type="button">${esc(trkT("tracker.emailCopy", "Copy"))}</button>
-            <a class="btn btn-primary btn-sm" id="trkMailOpen" href="mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(d.subject || "")}&body=${encodeURIComponent(d.body || "")}">${esc(trkT("tracker.emailApp", "Open in your email app"))}</a>
+            <a class="btn btn-primary btn-sm" id="trkMailOpen" href="${esc(trkMailto(d.to, d.subject, d.body))}">${esc(trkT("tracker.emailApp", "Open in your email app"))}</a>
+            <a class="btn btn-ghost btn-sm" id="trkMailGmail" target="_blank" rel="noopener" href="${esc(trkGmail(d.to, d.subject, d.body))}">${esc(trkT("tracker.emailGmail", "Open in Gmail"))}</a>
             <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it."))}</span>
           </div>`;
-        const subj = $("#trkMailSubj"), body = $("#trkMailBody"), open = $("#trkMailOpen");
+        const subj = $("#trkMailSubj"), body = $("#trkMailBody"), open = $("#trkMailOpen"), gmail = $("#trkMailGmail");
         const sync = () => {
-          open.setAttribute("href", `mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`);
+          open.setAttribute("href", trkMailto(d.to, subj.value, body.value));
+          gmail.setAttribute("href", trkGmail(d.to, subj.value, body.value));
         };
         subj.addEventListener("input", sync); body.addEventListener("input", sync);
         $("#trkMailCopy").addEventListener("click", () => {
