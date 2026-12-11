@@ -3443,7 +3443,11 @@
     // Pay as you go (2026-12-09): an account with credit and no plan tailors from the preview too
     // (its tailoring is paid from the credit); applying with Autofill stays a plan's.
     if (FEED_PREVIEW) return creditOnly() ? fdTailorBtn(j, cls) : `<button class="${cls}" data-fd-signup type="button">${esc(SJTrial.applyLabel(previewAcct(), T))}</button>`;
-    return j.my_session
+    // (2026-12-11) The session exists from the build's first step, so "Open your resume" showed
+    // while Maud was still writing and opened a blank page. The job being built keeps its Tailor
+    // button, which bgJobBtns paints "Tailoring..." until the build ends.
+    const building = typeof BG_BUILD !== "undefined" && BG_BUILD && BG_BUILD.job === String(j.source_id) && !BG_BUILD.ready;
+    return j.my_session && !building
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
   }
@@ -18269,6 +18273,10 @@
   function orbBarMood() {
     const bar = orbAutofillBar();
     if (!bar || !OrbCore) return "";
+    // (2026-12-11) A bar left from an earlier Autofill, on a pane that is not on screen, asks
+    // nothing of the person now: it never puts Maud at rest over a resume being written.
+    const r = bar.getBoundingClientRect();
+    if (!r.width || !r.height) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
                           primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });

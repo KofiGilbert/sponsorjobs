@@ -228,6 +228,11 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   await card.click();
   await win.waitForSelector('#feedDetail [data-fd-tailor="mock:acme-da"]:visible', { timeout: 20000 });
   await win.evaluate(() => { window.__seen = []; });
+  // (2026-12-11, the owner's Walmart case) an earlier Autofill left its "You left the form" bar on
+  // the Browser pane, which is not on screen here: it must not put Maud at rest while she writes.
+  await win.evaluate(() => { const bar = document.querySelector("#bbFill");
+    bar.innerHTML = '<span class="bb-fill-text">You left the form. Press Back to return to it</span> <button class="btn btn-primary" type="button">Back to the form</button>';
+    bar.hidden = false; window.__staleBar = Math.round(bar.getBoundingClientRect().width); });
   await win.click('#feedDetail [data-fd-tailor="mock:acme-da"]:visible');
   await sleep(250);
   const b0 = await win.evaluate(() => ({ view: document.querySelector(".view.is-active").id,
@@ -237,8 +242,20 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   check("Maud's bubble says the step", busy.vis && !busy.btns.length, JSON.stringify(busy));
   await shot("1-tailoring");
   // watch every bubble until the page opens: never a question, never an answer box
-  const said = new Set(); let asked = false, btnLabels = new Set();
+  const said = new Set(); let asked = false, btnLabels = new Set(), orbStates = new Set(), redrawn = 0, openEarly = false;
   for (let t = 0; t < 150000; t += 300) {
+    // the job list redrawn mid-build (a feed refresh): the job now has a session, yet it is still
+    // being written, so its button must stay Tailoring..., never an early "Open your resume"
+    if (t > 0 && t % 3900 === 0 && redrawn < 6) {
+      redrawn++;
+      // the list fetched again (skipped once the resume page has opened over the board)
+      for (const sel of ["#jfSaved", "#jfSaved", '#view-jobs .feed-row[data-sid="mock:acme-da"]']) {
+        await win.click(sel, { timeout: 1500 }).catch(() => {}); await sleep(500);
+      }
+    }
+    if (await win.evaluate(() => !document.querySelector("#view-resume.is-active") && !!document.querySelector('#feedDetail [data-fd-open="mock:acme-da"]'))) openEarly = true;
+    const orbS = await orbEval(`document.querySelector("#orbRoot")?.dataset.state || ""`);
+    if (orbS) orbStates.add(orbS);
     const v = await win.evaluate(() => ({ on: !!document.querySelector("#view-resume.is-active[data-mode=edit]") && document.querySelector("#rwImg")?.naturalWidth > 0,
       jobs: !!document.querySelector("#view-jobs.is-active"),
       btn: (document.querySelector('#feedDetail [data-fd-tailor="mock:acme-da"]') || {}).textContent || "" }));
@@ -255,6 +272,10 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
   check("no question while tailoring from the saved profile", !asked && ![...said].some((x) => /\?/.test(x)), [...said].join(" | "));
   check("the job's button only ever said Tailoring...", [...btnLabels].every((x) => x === "Tailoring..."), [...btnLabels].join(" | "));
   check("the resume page opened when the resume was done, straight from the job board", seen1.join(",") === "view-jobs,view-resume", seen1.join(" > "));
+  check("(setup) the leftover Autofill bar is off screen", (await win.evaluate(() => window.__staleBar)) === 0, String(await win.evaluate(() => window.__staleBar)));
+  check("a leftover Autofill bar never rested Maud while she wrote", orbStates.has("writing") && !orbStates.has("needs"), [...orbStates].join(" | "));
+  check("the job list redrawn mid-build never offered Open your resume early", redrawn > 0 && !openEarly, "redrawn " + redrawn + " times");
+  await win.evaluate(() => { const bar = document.querySelector("#bbFill"); bar.hidden = true; bar.textContent = ""; });
   const b2 = await bubble();
   check("no bubble over the finished page", !b2.vis, JSON.stringify(b2));
   await shot("2-landed");
@@ -305,6 +326,7 @@ base.convert("RGB").save(sys.argv[2])`, tmp, out], { encoding: "utf8" });
         (await win.evaluate(() => document.querySelector(".view.is-active").id)) === "view-dashboard" && hb.vis && !hb.chat, JSON.stringify(hb));
   await shot("2c-home-tailoring");
   await win.waitForFunction(() => document.querySelector("#view-resume.is-active")?.dataset.mode === "edit" && document.querySelector("#rwImg")?.naturalWidth > 0, null, { timeout: 150000 });
+  await sleep(500);   // the view recorder notes every 100 ms: let it see the page that just opened
   const seenH = await win.evaluate(() => window.__seen.slice());
   check("Home paste: the resume page opened when it was done", seenH.join(",") === "view-dashboard,view-resume", seenH.join(" > "));
   check("Home paste: no chat opened", !(await bubble()).chat);
