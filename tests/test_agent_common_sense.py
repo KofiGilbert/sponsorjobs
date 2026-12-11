@@ -490,7 +490,7 @@ def test_the_shell_keeps_the_rule_origins_for_review_answers():
     # (2026-11-18) "drafted" joined them: a written answer the engine drafted (autoapply/drafts.py)
     # (2026-11-19) and "best_guess": what Auto answered when nothing was saved (autoapply/guess.py)
     assert 'new Set(["grounded", "neutral", "history", "tracker", "consent", "common_sense", "drafted", "best_guess"])' in js
-    assert 'tracker: "from your tracker"' in js and 'common_sense: "common sense"' in js
+    # (2026-12-11) the words for each origin lived only in the Telegram answer list, gone with Telegram
 
 
 # --------------------------------------------------------------------------- how did you hear
