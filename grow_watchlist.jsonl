@@ -54954,3 +54954,8 @@
 {"name": "Weave Communications Inc", "norm": "weave communications", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:weave lists 0 US jobs", "status": "miss", "ts": 1796865161}
 {"name": "Crossno & Kaye Inc", "norm": "crossno and kaye", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:crossnokaye lists 0 US jobs", "status": "miss", "ts": 1796865161}
 {"name": "Willow Innovations Inc", "norm": "willow innovations", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:willowinnovations lists 0 US jobs", "status": "miss", "ts": 1796865161}
+{"name": "Topaz Labs Llc", "norm": "topaz labs", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "lever:topazlabs lists 0 US jobs", "status": "miss", "ts": 1796958021}
+{"name": "Project Finance Advisory Limited", "norm": "project finance advisory", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "workday:project.wd5/ProjectCorp lists 0 US jobs", "status": "miss", "ts": 1796958021}
+{"name": "Horizen Labs Inc", "norm": "horizen labs", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:horizenlabs lists 0 US jobs", "status": "miss", "ts": 1796958021}
+{"name": "Avid Solutions Inc", "norm": "avid solutions", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "workday:avid.wd5/AVID lists 0 US jobs", "status": "miss", "ts": 1796958021}
+{"name": "Crossno Kaye Inc", "norm": "crossno kaye", "probed_ats": ["greenhouse", "lever", "ashby", "workable", "workday"], "reason": "greenhouse:crossnokaye lists 0 US jobs", "status": "miss", "ts": 1796958021}
