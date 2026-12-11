@@ -1,39 +1,36 @@
 // A COMPANY-side AI outage (src/outage.ts): the company key has no credit, is disabled or is
 // invalid. The app gets a structured, honest 503 with nothing of Anthropic's text in it, /health
-// says so, and the owner is told ONCE an hour on Telegram with the billing link. A passing
-// failure (rate limit, overload) is "transient" and never alerts. No network: both Anthropic and
-// the Telegram Bot API are stubbed fetches.
+// says so, and the admin dashboard gets ONE alert per outage (an admin_actions row) with the billing
+// link, plus one when it is back. A passing failure (rate limit, overload) is "transient" and never
+// alerts. No network: Anthropic is a stubbed fetch, and any other fetch is recorded as a leak.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Env } from "../src/env";
 import { classifyUpstream, UpstreamError } from "../src/anthropic";
 import { ALERT_INTERVAL, BILLING_URL, resetOutageCache } from "../src/outage";
-import { TELEGRAM_API } from "../src/telegram";
 import { call, env, newAccount } from "./helpers";
 
-const OWNER_CHAT = 424242;
-const BOT: Partial<Env> = {
-  TELEGRAM_BOT_TOKEN: "123456:TEST-not-real",
-  TELEGRAM_BOT_USERNAME: "@SponsorJobsBot",
-  TELEGRAM_WEBHOOK_SECRET: "whsec-test_not-real",
-  OWNER_TELEGRAM_CHAT_ID: String(OWNER_CHAT),
-};
+const BOT: Partial<Env> = {};
+
+/** The dashboard alerts written so far, oldest first. */
+const alerts = async () => (await env.DB.prepare(
+  "SELECT admin, action, detail FROM admin_actions WHERE action IN ('ai_outage', 'ai_recovered') ORDER BY id")
+  .all<{ admin: string; action: string; detail: string }>()).results;
 
 const CREDIT_400 = { status: 400, body: { type: "error", error: { type: "invalid_request_error",
   message: "Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits." } } };
 
 interface Reply { status?: number; body: unknown; headers?: Record<string, string> }
 
-/** Stub fetch for BOTH upstreams: a queue of Anthropic replies (the last one repeats) and a
- * recording Telegram Bot API that always says ok. */
+/** Stub fetch: a queue of Anthropic replies (the last one repeats). Any other URL is recorded in
+ * `telegram` (named for what it used to be) and must stay empty: alerts never leave the worker. */
 function stubBoth(...anthropic: Array<Reply | Error>) {
   const telegram: Array<{ method: string; body: any }> = [];
   const model: Array<{ body: any }> = [];
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const req = new Request(input as RequestInfo, init as RequestInit);
-    if (req.url.startsWith(TELEGRAM_API)) {
-      const method = req.url.slice(req.url.lastIndexOf("/") + 1);
-      telegram.push({ method, body: await req.json() });
-      return new Response(JSON.stringify({ ok: true, result: { message_id: 5 } }), { status: 200 });
+    if (!req.url.startsWith("https://api.anthropic.com/")) {
+      telegram.push({ method: req.url, body: null });
+      throw new Error(`unexpected fetch ${req.url}`);
     }
     model.push({ body: await req.json() });
     const next = anthropic.length > 1 ? anthropic.shift()! : anthropic[0];
@@ -56,6 +53,7 @@ const health = async () => (await call("/health")).data;
 let logged: ReturnType<typeof vi.spyOn>;
 beforeEach(async () => {
   await env.DB.prepare("DELETE FROM ai_status").run();
+  await env.DB.prepare("DELETE FROM admin_actions").run();
   resetOutageCache();
   logged = vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -128,31 +126,44 @@ describe("/llm/complete on a company outage", () => {
     expect(r.data).toEqual({ error: "ai_unavailable", reason: "company" });
   });
 
-  it("alerts the owner's Telegram chat ONCE with the cause and the billing link, then at most hourly", async () => {
+  it("writes ONE dashboard alert per outage with the cause and the billing link, and none on the hourly claims", async () => {
     const { token } = await newAccount();
     const { telegram } = stubBoth(CREDIT_400);
     await complete(token);
     await complete(token);
     await complete(token);
-    expect(telegram).toHaveLength(1);
-    expect(telegram[0]!.method).toBe("sendMessage");
-    expect(telegram[0]!.body.chat_id).toBe(OWNER_CHAT);
-    const text: string = telegram[0]!.body.text;
+    let rows = await alerts();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.action).toBe("ai_outage");
+    expect(rows[0]!.admin).toBe("system");
+    const text = rows[0]!.detail;
     expect(text).toContain("SponsorJobs AI outage");
     expect(text).toContain("credit balance is too low");
     expect(text).toContain(BILLING_URL);
-    expect(text).not.toMatch(/[–—]/);
+    expect(text).not.toMatch(/[\u2013\u2014]/);
     expect(logged).toHaveBeenCalled();                        // logged as well
-    // An hour on: one reminder, and the outage still dates from the first failure.
+    // An hour on: the slot is claimed again, but the log keeps one row; the outage still dates
+    // from the first failure.
     const since = (await env.DB.prepare("SELECT since FROM ai_status WHERE key = 'ai'").first<{ since: number }>())!.since;
     await env.DB.prepare("UPDATE ai_status SET last_alert_at = last_alert_at - ?, since = since - ? WHERE key = 'ai'")
       .bind(ALERT_INTERVAL, ALERT_INTERVAL).run();
     await complete(token);
-    expect(telegram).toHaveLength(2);
-    expect(telegram[1]!.body.text).toContain("STILL down");
+    rows = await alerts();
+    expect(rows).toHaveLength(1);
     const row = await env.DB.prepare("SELECT state, since FROM ai_status WHERE key = 'ai'").first<{ state: string; since: number }>();
     expect(row!.state).toBe("company_outage");
     expect(row!.since).toBe(since - ALERT_INTERVAL);
+    expect(telegram).toHaveLength(0);                         // nothing leaves the worker
+  });
+
+  it("the Alerts page lists the outage", async () => {
+    const { token } = await newAccount();
+    stubBoth(CREDIT_400);
+    await complete(token);
+    const { recentAlerts } = await import("../src/admin_data");
+    const now = Math.floor(Date.now() / 1000);
+    const recent = await recentAlerts(env.DB, now);
+    expect(recent.map((r) => r.action)).toEqual(["ai_outage"]);
   });
 
   it("/health and the admin stats say company_outage since <time>", async () => {
@@ -173,43 +184,23 @@ describe("/llm/complete on a company outage", () => {
     expect(s.ai.last_alert_at).not.toBeNull();
   });
 
-  it("falls back to the first admin's linked chat when no owner chat id is set", async () => {
-    const admin = await newAccount();
-    await env.DB.prepare("UPDATE accounts SET email = ? WHERE account_id = ?").bind("kofi@example.com", admin.id).run();
-    await env.DB.prepare("INSERT INTO telegram_chats(account, chat_id, username, paused, linked_at) VALUES(?, ?, ?, 0, ?)")
-      .bind(admin.id, 777001, "kofi", "2026-11-01T00:00:00Z").run();
-    const { token } = await newAccount();
-    const { telegram } = stubBoth(CREDIT_400);
-    await complete(token, { OWNER_TELEGRAM_CHAT_ID: "", ADMIN_EMAILS: "Kofi@example.com, other@example.com" });
-    expect(telegram).toHaveLength(1);
-    expect(telegram[0]!.body.chat_id).toBe(777001);
-  });
-
-  it("with no owner chat at all the outage is still recorded and logged, and the app still gets its 503", async () => {
-    const { token } = await newAccount();
-    const { telegram } = stubBoth(CREDIT_400);
-    const r = await complete(token, { OWNER_TELEGRAM_CHAT_ID: "", ADMIN_EMAILS: "" });
-    expect(r.status).toBe(503);
-    expect(telegram).toHaveLength(0);
-    expect((await health()).ai).toMatch(/^company_outage since/);
-    expect(logged).toHaveBeenCalledWith(expect.stringContaining("no owner chat"));
-  });
-
-  it("the next call that goes through clears the outage and tells the owner the AI is back", async () => {
+  it("the next call that goes through clears the outage and writes that the AI is back", async () => {
     const { token } = await newAccount();
     const { telegram } = stubBoth(CREDIT_400, CREDIT_400, ok);
     await complete(token);
     await complete(token);
-    expect(telegram).toHaveLength(1);
+    expect(await alerts()).toHaveLength(1);
     const r = await complete(token);
     expect(r.status).toBe(200);
     expect(r.data.text).toBe("fine");
-    expect(telegram).toHaveLength(2);
-    expect(telegram[1]!.body.text).toContain("SponsorJobs AI is back");
+    const rows = await alerts();
+    expect(rows.map((x) => x.action)).toEqual(["ai_outage", "ai_recovered"]);
+    expect(rows[1]!.detail).toContain("SponsorJobs AI is back");
     expect((await health()).ai).toBe("ok");
-    // Once back, a success writes nothing and sends nothing.
+    // Once back, a success writes nothing.
     await complete(token);
-    expect(telegram).toHaveLength(2);
+    expect(await alerts()).toHaveLength(2);
+    expect(telegram).toHaveLength(0);
   });
 
   it("an isolate that saw ok BEFORE another isolate's outage still clears it, within a minute", async () => {

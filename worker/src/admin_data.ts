@@ -378,8 +378,15 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 
 export const ACTION_LABEL: Record<string, string> = {
   give_pass: "Give pass", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
-  set_free_pool: "Free AI limit", reveal_email: "Reveal e-mail",
+  set_free_pool: "Free AI limit", reveal_email: "Reveal e-mail", ai_outage: "AI outage", ai_recovered: "AI back",
 };
+
+/** (2026-12-10) The outage alerts of the last 7 days, newest first (src/outage.ts writes them). */
+export async function recentAlerts(db: D1Database, now: number, limit = 10): Promise<AuditRow[]> {
+  return (await db.prepare("SELECT id, at, admin, action, target, detail, reason FROM admin_actions " +
+    "WHERE action IN ('ai_outage', 'ai_recovered', 'test_alert') AND at >= ? ORDER BY id DESC LIMIT ?")
+    .bind(now - 7 * 86_400, limit).all<AuditRow>()).results;
+}
 
 // ---- outside sources (cached, never fatal) ------------------------------------------------------ //
 

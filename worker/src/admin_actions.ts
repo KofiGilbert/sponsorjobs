@@ -10,7 +10,7 @@
 //   suspend          the account's tokens stop resolving (signed out everywhere) until restored
 //   unsuspend        restore it; the same tokens work again
 //   set_free_pool    the free tier's shared daily token limit: the deploy's value, a number, or 0 (paused)
-//   test_alert       one Telegram message to the owner (src/outage.ts), logged with its result
+//   test_alert       a test row the Notifications column shows for ten minutes (src/outage.ts)
 //   reveal_email     showing a person's full e-mail on their page is logged too
 //
 // Refunds and disputes stay in Stripe: the dashboard links there and never moves money.
@@ -144,7 +144,7 @@ export async function setFreePool(env: Env, admin: string, f: URLSearchParams, n
 
 /** The Health page's test alert, logged with what happened. */
 export async function testAlert(env: Env, admin: string, now: number): Promise<string> {
-  const result = await sendTestAlert(env, now);
-  await audit(env.DB, now, admin, "test_alert", "", result, "").run();
+  const result = sendTestAlert(now);
+  if (result === "noted") await audit(env.DB, now, admin, "test_alert", "", "Test alert: outage alerts show here.", "").run();
   return result;
 }

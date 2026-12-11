@@ -528,7 +528,7 @@ tbody tr:nth-child(odd) td{background:var(--stripe)}
 tbody tr:hover td{background:var(--fill)}
 td a{text-decoration:underline;text-decoration-color:var(--t3);text-underline-offset:3px}td a:hover{text-decoration-color:var(--t1)}
 td:first-child{overflow-wrap:anywhere}
-.wrapc{white-space:normal;display:block;max-width:28ch}
+.wrapc{white-space:normal;display:block;max-width:28ch;overflow-wrap:anywhere}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
 .flash{display:flex;align-items:center;gap:8px;border-radius:12px;padding:8px 12px;background:var(--fill)}
 .flash.notice{flex-wrap:wrap}.flash.notice .nt{font-weight:600}.flash.notice .nlinks{margin-left:auto;display:flex;gap:8px}

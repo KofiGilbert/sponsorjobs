@@ -10,14 +10,14 @@
 //     never in that answer; the person is never told to buy anything for a failure that is ours;
 //   * the state lives in one D1 row (migrations/0010_ai_status.sql), so every isolate agrees on
 //     it and /health can say "company_outage since <time>";
-//   * on the first "company" failure the owner gets ONE Telegram message through the official bot
-//     with the cause and the billing link, then at most one an hour while it lasts, and one
-//     "back" message when a call goes through again. The alert slot is claimed with a guarded
-//     UPDATE, so parallel isolates cannot each send one. Every outage is also logged.
+//   * (2026-12-10: no more Telegram) the owner is told on the admin dashboard: while it lasts the
+//     Notifications column says the key is failing (admin_pages.ts attention), and the start and
+//     the end of every outage are written once to the admin log (admin_actions, by "system"), so
+//     an outage that came and went while nobody looked still shows there and on the Alerts page.
+//     The alert slot is claimed with a guarded UPDATE, so parallel isolates write one row.
 
 import type { Outage } from "./anthropic";
 import type { Env } from "./env";
-import { botFrom, linkedChatId, sendText } from "./telegram";
 
 export const ALERT_INTERVAL = 3600;            // seconds between owner reminders while it lasts
 export const BILLING_URL = "https://console.anthropic.com/settings/billing";
@@ -57,26 +57,13 @@ export function describeAi(s: AiStatus): string {
 export const OK_RECHECK = 60;
 let knownOkAt: number | null = null;
 
-/** Who to tell: the OWNER_TELEGRAM_CHAT_ID secret, else the first ADMIN_EMAILS address's linked
- * chat. null when neither resolves (the log is then the only alert). */
-export async function ownerChatId(env: Env): Promise<number | null> {
-  const fixed = Number.parseInt((env.OWNER_TELEGRAM_CHAT_ID ?? "").trim(), 10);
-  if (Number.isFinite(fixed) && fixed !== 0) return fixed;         // a group chat id is negative
-  const first = (env.ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)[0];
-  if (!first) return null;
-  const row = await env.DB.prepare("SELECT account_id FROM accounts WHERE lower(email) = ?")
-    .bind(first).first<{ account_id: string }>();
-  return row ? linkedChatId(env.DB, row.account_id) : null;
-}
-
 export function alertText(note: string, since: number, reminder: boolean): string {
   return (reminder ? "SponsorJobs AI is STILL down" : "SponsorJobs AI outage") +
     ": every model call on the company Anthropic key is failing.\n" +
     `Cause: ${note || "unknown"}\n` +
     `Since: ${iso(since)}\n` +
     `People see "${USER_FACING}". Passes and packages are not affected.\n` +
-    `Check billing: ${BILLING_URL}\n` +
-    "You get one message an hour while it lasts, and one when it is back.";
+    `Check billing: ${BILLING_URL}`;
 }
 
 export function recoveredText(since: number, now: number): string {
@@ -84,35 +71,33 @@ export function recoveredText(since: number, now: number): string {
   return `SponsorJobs AI is back: model calls are going through again (down ${minutes} min, since ${iso(since)}).`;
 }
 
-async function tell(env: Env, text: string): Promise<string> {
-  const bot = botFrom(env);
-  if (!bot) return "telegram not configured";
-  const chat = await ownerChatId(env);
-  if (chat === null) return "no owner chat (set OWNER_TELEGRAM_CHAT_ID or link the first admin's Telegram)";
+// The admin log's actions for outage alerts (admin_pages.ts shows them).
+export const ALERT_ACTIONS = ["ai_outage", "ai_recovered", "test_alert"] as const;
+
+/** Write one alert to the admin log, as "system". Returns "noted", or why it was not. */
+async function note(env: Env, now: number, action: "ai_outage" | "ai_recovered", text: string): Promise<string> {
   try {
-    await sendText(bot, chat, text);
-    return "sent";
+    await env.DB.prepare("INSERT INTO admin_actions(at, admin, action, target, detail, reason) VALUES(?1, 'system', ?2, '', ?3, '')")
+      .bind(now, action, text.slice(0, 600)).run();
+    return "noted";
   } catch (err) {
-    return `telegram failed: ${err instanceof Error ? err.message : String(err)}`;
+    return `not noted: ${err instanceof Error ? err.message : String(err)}`;
   }
 }
 
-// The admin dashboard's "Send test alert" button: the same path a real alert takes (the bot, the
-// owner chat, sendMessage), so "sent" proves an outage would reach the owner. One per 30 seconds
-// per isolate, so a double click is one message.
-export const TEST_ALERT_TEXT =
-  "SponsorJobs test alert: outage alerts reach you here. Nothing is wrong; this was sent from the admin dashboard.";
+// The admin dashboard's "Send test alert" button writes a test row (admin_actions.ts testAlert),
+// which the Notifications column shows for ten minutes: proof that alerts reach the dashboard.
+// One per 30 seconds per isolate, so a double click is one row.
 let lastTestAt = 0;
 
-/** Send the test alert. Returns "sent", or why it was not sent (the same strings as a real alert). */
-export async function sendTestAlert(env: Env, now: number): Promise<string> {
+/** May a test alert be written now? "noted", or why not. */
+export function sendTestAlert(now: number): string {
   if (now - lastTestAt < 30) return "a test was sent a moment ago; wait 30 seconds";
-  const result = await tell(env, TEST_ALERT_TEXT);
-  if (result === "sent") lastTestAt = now;
-  return result;
+  lastTestAt = now;
+  return "noted";
 }
 
-/** Record a failed model call. For a company failure, alert the owner once an hour. */
+/** Record a failed model call. A company failure is written to the admin log once per outage. */
 export async function recordOutage(env: Env, outage: Outage, now: number): Promise<void> {
   knownOkAt = null;
   const state: AiState = outage.reason === "company" ? "company_outage" : "transient";
@@ -140,12 +125,14 @@ export async function recordOutage(env: Env, outage: Outage, now: number): Promi
     console.error(`AI OUTAGE (company): ${outage.note}; owner already alerted this hour`);
     return;
   }
-  const result = await tell(env, alertText(outage.note, claimed.since, Boolean(claimed.reminder)));
+  // the hourly claims after the first keep the log to one row per outage; the dashboard shows the
+  // live state on its own
+  const result = claimed.reminder ? "already on the dashboard" : await note(env, now, "ai_outage", alertText(outage.note, claimed.since, false));
   console.error(`AI OUTAGE (company): ${outage.note}; owner alert: ${result}; billing: ${BILLING_URL}`);
 }
 
-/** Record that a model call went through. Clears an outage, and tells the owner the AI is back
- * when they had been alerted. Costs nothing once this isolate has seen "ok". */
+/** Record that a model call went through. Clears an outage, and logs that the AI is back when
+ * the outage had been logged. Costs nothing once this isolate has seen "ok". */
 export async function recordOk(env: Env, now: number): Promise<void> {
   if (knownOkAt !== null && now - knownOkAt < OK_RECHECK) return;
   const before = await aiStatus(env.DB);
@@ -157,7 +144,7 @@ export async function recordOk(env: Env, now: number): Promise<void> {
   knownOkAt = now;
   if (!flipped) return;
   if (before.state === "company_outage" && before.last_alert_at !== null) {
-    const result = await tell(env, recoveredText(before.since, now));
+    const result = await note(env, now, "ai_recovered", recoveredText(before.since, now));
     console.error(`AI back after company outage since ${iso(before.since)}; owner told: ${result}`);
   } else {
     console.warn(`AI back after ${before.state} since ${iso(before.since)}`);

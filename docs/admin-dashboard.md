@@ -54,7 +54,7 @@ These choices live in one cookie (`sj_admin`) and never touch the database.
 
 **Right sidebar (every page)**
 - **Notifications:** what needs you (AI key, feed, GitHub runs, free AI, Resend, disputes, Stripe
-  mode, Telegram chat, suspended accounts).
+  mode, AI outage alerts, suspended accounts).
 - **Activities:** sign-ups, e-mail sign-ins, paid checkouts, admin actions.
 - **Contacts:** recent e-mail sign-ins, masked.
 
@@ -101,7 +101,7 @@ Every action:
 | Restore | a person | The same tokens work again. |
 | Show full e-mail | a person | Shows the full e-mail and alias once, and logs it. |
 | Free AI limit | Usage & costs | Set a daily token limit, go back to the deploy's `FREE_POOL_DAILY_TOKENS`, or pause the free AI (type `PAUSE`). Takes effect on the next request with no deploy; pass holders are never affected. |
-| Send test alert | Health | One Telegram message to the owner, logged with the result. |
+| Send test alert | Alerts | One test alert on the dashboard (Notifications and Recent Alerts), logged. |
 
 A suspended anonymous account can register a new anonymous one. Suspension is meant for e-mail
 accounts and obvious abuse. The free AI limit and the per-network sign-up limit are what stop
@@ -218,19 +218,14 @@ app told people "this one needs you", and nobody was told. Now:
   Anthropic's words. People see "SponsorJobs' AI is temporarily unavailable. Your pass and packages
   are not affected." with no upgrade button; the person's own limits (packages, pass, token cap) keep
   their usual messages. A transient answer is retried by the app a few times before it says "busy".
-- On the first company failure the owner gets ONE Telegram message through the official bot with
-  the cause and the billing link (`https://console.anthropic.com/settings/billing`), then one an
-  hour while it lasts, and one "back" message when a call goes through again. Every outage is also
-  in the Worker log (`npx wrangler tail`).
-- **Setup (once):** tell the Worker which chat to message. Either
-  `npx wrangler secret put OWNER_TELEGRAM_CHAT_ID` (your private chat id with the bot: message
-  @userinfobot on Telegram, or read `chat_id` from the `telegram_chats` row of your account), or
-  leave it unset and the first address in `ADMIN_EMAILS` is used, provided that account has
-  connected Telegram in the app (Settings, Notifications). With neither, only the log is written.
-- **Check it works:** press **Send test alert** on the dashboard's AI card. It sends one Telegram
-  message the same way an outage alert is sent and shows "Test alert sent" or the reason it was not
-  (for example "telegram failed: ... chat not found" when the id is wrong or you have never pressed
-  Start in a chat with the bot; a bot cannot message someone first).
+- On the first company failure the dashboard gets ONE alert (a `system` row in `admin_actions`,
+  action `ai_outage`) with the cause and the billing link
+  (`https://console.anthropic.com/settings/billing`), and one `ai_recovered` row when a call goes
+  through again. While it lasts, Notifications shows the live outage; for a day after, it shows that
+  the key failed and works again. The Alerts page lists the last 7 days. Every outage is also in the
+  Worker log (`npx wrangler tail`). Nothing is sent outside the dashboard, and nothing needs setting up.
+- **Check it works:** press **Send test alert** on the Alerts page. It writes one test alert, which
+  shows under Notifications for ten minutes and in the Recent Alerts list.
 - Apply the migration before deploying: `npx wrangler d1 migrations apply DB --remote`, then
   `npx wrangler deploy` (both from the `worker` folder).
 
