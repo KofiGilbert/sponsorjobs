@@ -28,7 +28,6 @@ CSS = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
 LOCALES = ("en", "de", "es", "fr", "pt")
 EXT = {"X-Tailor-Extension": "1"}
 OWN = "sam.rivera@example.com"
-ALIAS = "sam.rivera@sponsorjobs.ai"
 
 
 @pytest.fixture()
@@ -59,7 +58,7 @@ def test_agent_off_the_menu_has_six_items(off):
     shown = [m.group(1) for m in re.finditer(r'<button class="nav-item[^"]*" data-nav="(\w+)"([^>]*)>', nav)
              if "data-agent-only" not in m.group(2)]
     assert shown == ["dashboard", "cvs", "jobs", "tracker", "projects", "prep"]
-    assert set(items) - set(shown) == {"inbox", "autoapply"}
+    assert set(items) - set(shown) == {"autoapply"}
     # CSS hides [data-agent-only] while the switch is not "1"
     assert 'html:not([data-apply-agent="1"]) [data-agent-only]' in CSS
     # the live Building item is never painted with the agent off
@@ -71,7 +70,7 @@ def test_agent_on_the_three_items_are_back(apply_agent_on):
     html = _page()
     assert 'data-apply-agent="1"' in html
     nav = _nav(html)
-    assert 'data-nav="inbox"' in nav and 'data-nav="autoapply"' in nav
+    assert 'data-nav="inbox"' not in nav and 'data-nav="autoapply"' in nav
     assert 'id="liveNav"' in nav
     # with the switch at "1" the agent-only rule does not match, so they show
     assert 'html[data-apply-agent="1"] [data-agent-only]' not in CSS
@@ -87,17 +86,11 @@ def test_no_agent_off_route_reaches_a_hidden_page():
     i = APP_JS.index('document.querySelectorAll(".nav-item").forEach(n => n.addEventListener("click", () => {')
     handler = APP_JS[i:i + 900]
     assert "if (navDest(n.dataset.nav) !== n.dataset.nav)" in handler
-    assert 'if (n.dataset.nav === "inbox" && !APPLY_AGENT) ibSetBack();' in handler
     # back links never return to a hidden page
     assert 'else navTo("autoapply");   // agent off, navTo lands on the Tracker' in APP_JS      # memory page
     assert 'else if (PKG_ORIGIN === "autoapply") navTo("autoapply");' in APP_JS               # package page
     assert 'else if (SU.origin === "settings") { showView("dashboard"); loadDashboard(); openSettings(); }' in APP_JS
     assert 'settings: ["mem.backSettings", "Settings"] };' in APP_JS                          # Apply setup back
-    # the Inbox's back link goes to Settings or the Tracker, never to a hidden page
-    assert 'const IB_BACK = { settings: ["mem.backSettings", "Settings"], tracker: ["nav.tracker", "Tracker"] };' in APP_JS
-    html = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
-    assert 'id="ibPageBack" type="button" data-assisted-only' in html
-    assert html.count('id="ibPageBack"') == 1 and 'id="ibBack"' not in html   # the reader's own back link is ibBack
     # the chat's "Open Tracker" button
     assert 'open_tracker: agentT("agent.openTracker", "Open Tracker")' in APP_JS
     assert 'navTo(id === "open_tracker" ? "tracker" : "autoapply")' in APP_JS
@@ -106,13 +99,14 @@ def test_no_agent_off_route_reaches_a_hidden_page():
     assert not re.search(r"""\[data-nav=["']?(autoapply|inbox)""", APP_JS)
 
 
-def test_agent_off_the_inbox_has_no_address_line_and_no_get_address(off):
+def test_there_is_no_inbox(off):
+    """(2026-12-11) The app reads no mail: no Inbox page, no SponsorJobs address, no mail routes."""
     html = _page()
-    assert 'id="ibAddr" hidden data-agent-only' in html
-    empty = _fn("function ibPaintEmpty(kind)")
-    assert 'if (!APPLY_AGENT && kind !== "noresults")' in empty
-    head = empty[:empty.index('} else if (kind === "noaddr")')]
-    assert "data-ib-getaddr" not in head and "sponsorjobs.ai" not in head
+    for gone in ('data-nav="inbox"', 'id="view-inbox"', 'id="gmAlias"', 'id="gmForm"', 'id="mailNotify"',
+                 'id="setMailRow"', 'id="trkScan"', 'id="trkMailChip"', "inbox_view.js"):
+        assert gone not in html, gone
+    assert "/api/inbox" not in APP_JS and "SJInboxView" not in APP_JS
+    assert not any(r.rule.startswith("/api/inbox") for r in app.app.url_map.iter_rules())
 
 
 # --------------------------------------------------------------------------- Home
@@ -202,7 +196,6 @@ def test_resumes_has_no_follow_up_banner():
 # --------------------------------------------------------------------------- email
 def _identity(monkeypatch):
     monkeypatch.setattr(app, "_saved_identity", lambda: {"name": "Sam Rivera", "email": OWN})
-    monkeypatch.setattr(app, "_mail_alias", lambda: ALIAS)
 
 
 def test_agent_off_forms_get_the_persons_own_email(off, monkeypatch):
@@ -210,43 +203,26 @@ def test_agent_off_forms_get_the_persons_own_email(off, monkeypatch):
     assert app._application_email() == OWN
     f = app.app.test_client().get("/api/profile/autofill", headers=EXT).get_json()["fields"]
     assert f["email"] == OWN
-    # Apply setup does not offer "Apply with my SponsorJobs address"
-    monkeypatch.setattr(app, "_prefs", lambda: {"mail_alias": ALIAS, "apply_with_alias": True})
-    assert app._setup_payload()["contact"]["alias"] == ""
+    assert "alias" not in app._setup_payload()["contact"]
 
 
-def test_agent_on_forms_keep_the_address(apply_agent_on, monkeypatch):
+def test_agent_on_forms_get_the_persons_own_email_too(apply_agent_on, monkeypatch):
     _identity(monkeypatch)
-    monkeypatch.setattr(app, "_prefs", lambda: {"apply_with_alias": True})
-    assert app._application_email() == ALIAS
+    assert app._application_email() == OWN
     f = app.app.test_client().get("/api/profile/autofill", headers=EXT).get_json()["fields"]
-    assert f["email"] == ALIAS
-
-
-def test_agent_off_no_copy_asks_for_the_address(off):
-    html = _page()
-    # the whole Settings Email block (Get an address, copies to my e-mail, own inbox) is the agent's
-    for marker in ('<div class="conn-row" data-agent-only>', 'id="gmDetail" hidden data-agent-only',
-                   'id="mailNotifyRow" hidden data-agent-only', 'id="gmForm" hidden autocomplete="off" data-agent-only'):
-        assert marker in html, marker
-    i = html.index('<div class="conn-row" data-agent-only>')
-    assert 'id="gmAlias"' in html[i:i + 600]
+    assert f["email"] == OWN
 
 
 # --------------------------------------------------------------------------- Settings
-def test_settings_applying_opens_answers_setup_and_old_mail(off):
+def test_settings_applying_opens_answers_and_setup(off):
     html = _page()
     assert '<button class="set-tab" data-set="applying" type="button" data-i18n="settings.applying">' in html
     pane = html[html.index('data-pane="applying"'):]
     pane = pane[:pane.index("</section>")]
     assert 'id="setAnswersOpen"' in pane and 'id="setSetupOpen"' in pane
-    assert 'id="setMailRow" hidden data-assisted-only' in pane
     assert pane.count("data-agent-only") == 3                      # the agent's send switches only
     assert '$("#setAnswersOpen")?.addEventListener("click", () => { closeSettings(); openAnswers("settings"); });' in APP_JS
     assert 'openApplySetup({ origin: "settings" })' in APP_JS
-    assert 'IB_FROM = "settings"; navTo("inbox");' in APP_JS
-    row = _fn("async function renderMailRow()")
-    assert "row.hidden = !n;" in row                                # only when the mailbox has mail
     # Telegram is not duplicated: one Connect Telegram control in Settings
     assert html.count('id="ntConnect"') == 1
 
@@ -268,8 +244,8 @@ def test_telegram_texts_follow_the_switch(off):
 # --------------------------------------------------------------------------- strings
 def test_every_new_string_is_in_every_locale_without_dashes():
     keys = ("home.placeholderA", "home.tryPaste", "home.pasteHere", "agent.subA", "agent.placeholderA",
-            "agent.openTracker", "set.answersDesc", "set.setupDesc", "set.mailTitle", "setup.subA",
-            "setup.l.wantsA", "mbox.empty.oldT", "mbox.empty.old", "aa.why.allDoneA")
+            "agent.openTracker", "set.answersDesc", "set.setupDesc", "setup.subA",
+            "setup.l.wantsA", "aa.why.allDoneA")
     for code in LOCALES:
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))
         for k in keys:

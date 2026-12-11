@@ -154,50 +154,6 @@ def test_removing_lock_restores_all_secrets_to_plaintext(client):
     assert "tg-restore-me" in disk and "sk-ant-PLAIN" in disk
 
 
-def _patch_gmail_token(monkeypatch, tmp_path):
-    """Point the Gmail token at a throwaway path so tests never touch the real config file."""
-    import inbox.gmail as gm
-    p = tmp_path / "gmail_token.json"
-    monkeypatch.setattr(gm, "_TOKEN_PATH", p)
-    return p
-
-
-def test_gmail_token_sealed_and_file_scrubbed_on_enable(client, monkeypatch, tmp_path):
-    """The Gmail OAuth token (mailbox access) must be encrypted too — enabling App Lock seals
-    it into the lock and deletes the plaintext token file."""
-    app_module, c = client
-    p = _patch_gmail_token(monkeypatch, tmp_path)
-    p.write_text('{"token": "gmail-abc"}')
-    assert c.post("/api/lock/set", json={"passcode": "123456"}).status_code == 200
-    assert not p.exists()                                           # plaintext file gone
-    assert app_module._gmail_load_token() == '{"token": "gmail-abc"}'   # sealed, readable
-    c.post("/api/lock/lock")
-    assert app_module._gmail_load_token() is None                  # hidden while locked
-
-
-def test_unlock_migrates_a_legacy_plaintext_gmail_token(client, monkeypatch, tmp_path):
-    app_module, c = client
-    p = _patch_gmail_token(monkeypatch, tmp_path)
-    app_module._LOCK.set_passcode("123456", {"ANTHROPIC_API_KEY": "sk-ant-PLAIN"})  # pre-gmail
-    p.write_text('{"token": "legacy-gmail"}')
-    app_module._LOCK.lock()
-    assert c.post("/api/lock/unlock", json={"passcode": "123456"}).status_code == 200
-    assert not p.exists()
-    assert app_module._gmail_load_token() == '{"token": "legacy-gmail"}'
-
-
-def test_removing_lock_restores_gmail_token_to_its_own_file(client, monkeypatch, tmp_path):
-    """Turning App Lock OFF puts the Gmail token back in its own file, NOT the creds file."""
-    app_module, c = client
-    p = _patch_gmail_token(monkeypatch, tmp_path)
-    p.write_text('{"token": "restore-gmail"}')
-    c.post("/api/lock/set", json={"passcode": "123456"})
-    assert not p.exists()
-    assert c.post("/api/lock/remove", json={"passcode": "123456"}).status_code == 200
-    assert p.exists() and p.read_text() == '{"token": "restore-gmail"}'
-    assert "restore-gmail" not in open(os.environ["RESUME_AGENT_CRED_FILE"]).read()
-
-
 def test_revoke_cred_drops_the_secret_from_the_lock(client):
     """Disconnecting a secret while App Lock is on must actually revoke it, not leave the
     sealed copy live (which _cred would still return)."""

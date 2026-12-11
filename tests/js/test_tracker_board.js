@@ -7,9 +7,8 @@
 // * the side panel's primary action is named for the state (Apply / Continue tailoring / Tailor
 //   resume) and it, not the card, asks "Did you submit it?";
 // * a drop on a column maps to the right underlying stage;
-// * the search box and the three quick filters (Follow-ups due, Resume ready, N email updates);
-// * email updates (2026-12-09): no strip over the board; a mail marker on the card and the table
-//   row of the job the mail is about, and the suggestion with its buttons in that job's panel;
+// * the search box and the two quick filters (Follow-ups due, Resume ready); no email updates
+//   (2026-12-11: the app reads no mail);
 // * the lifecycle (2026-11-26): every Closed card says why (Job closed, Not selected, No response,
 //   Passed), the Closed column shows the last 14 days with "Show older (N)", "Still interested?",
 //   "No response?" and "Accepted" lozenges and their panel questions, Apply only with a link
@@ -58,22 +57,20 @@ const prelude = `
   const TRK_CLOSED_RECENT_DAYS = 14;
   let TRK_SHOW_OLDER = false;
   let TRK_CARDS = [];
-  const TRK_FILTER = { q: "", due: false, ready: false, mail: false };
-  let INBOX_SUGG = [], INBOX_CONNECTED = false, TRK_OPEN = null;
-  const gmailComposeUrl = (to, su, body) => "https://mail.example/?to=" + to;
+  const TRK_FILTER = { q: "", due: false, ready: false };
+  let TRK_OPEN = null;
   const MOVES = [];
   const trkMove = (sid, stage) => MOVES.push([sid, stage]);
   const $ = (sel) => HOSTS[sel] || null;
   const HOSTS = {};
 `;
-const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}"), line("INBOX_LABEL_EN"), line("INBOX_LANE_EN"),
-  line("trkMailCount")].concat(["inboxLabel", "inboxFor", "trkMailLabel", "trkMailMark", "inboxDay", "inboxDraftHtml", "inboxSuggRow", "trkRenderDueChip", "trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
+const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}")].concat(["trkRenderDueChip", "trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
   "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkPanelActions",
   "trkLinkForm", "trkIsExpired", "trkPanelAsk", "trkStatusSelect", "trkClosedRecently", "renderTrackerBoard", "renderTrackerTable"].map(fn)).join("\n");
 const api = new Function(`${prelude}\n${body}\n
   return { TRK_COLS, trkColOf, trkDropStage, trkDropOn, trkState, trkAction, trkVisible, trkCardDate, trkCardHtml, trkPanelActions, trkPanelAsk,
     trkStatusSelect, renderTrackerBoard, renderTrackerTable, MOVES, HOSTS, setCards: (c) => { TRK_CARDS = c; }, TRK_FILTER,
-    setMail: (m) => { INBOX_SUGG = m; }, trkMailMark, inboxSuggRow, trkRenderDueChip,
+    trkRenderDueChip,
     showOlder: (v) => { TRK_SHOW_OLDER = v; } };`)();
 // A day this many days back, as the engine sends it (local calendar).
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n);
@@ -265,58 +262,10 @@ api.TRK_FILTER.ready = true;
 eq(api.trkVisible().map((c) => c.source_id), ["gh:1", "gh:8"], "Resume ready shows the jobs that can be applied to now");
 api.TRK_FILTER.ready = false;
 
-// ---- email updates live on their own application (2026-12-09): no strip over the board
-assert(!/function renderInboxStrip\(/.test(SRC) && !/#trkInbox\b/.test(SRC), "no inbox strip is drawn any more");
-const rejMail = { id: "m1", source_id: "gh:2", label: "rejection", kind: "rejection", stage: "rejected", status: "pending", company: "Larkspur Labs",
-  subject: "Your application to Larkspur Labs", date: "Mon, 08 Dec 2026 10:00:00 +0000", matched_by: "domain", questions: [] };
-const askMail = { id: "m2", source_id: "gh:6", label: "interview_request", kind: "interview_invite", stage: "", status: "pending", company: "Meridian Works",
-  subject: "Next steps", interview_time: "Thursday 2pm", questions: ["Which days work for you?"] };
-const autoMail = { id: "m3", source_id: "gh:3", label: "acknowledgement", kind: "application_received", stage: "applied", status: "auto", company: "Harlow Press", subject: "Thanks for applying" };
-const ghost = { id: "m9", source_id: "gh:gone", label: "offer", kind: "offer", stage: "offer", status: "pending", company: "Nowhere Inc", subject: "Offer" };
+// ---- no email updates (2026-12-11): the app reads no mail, so no marker, chip or panel row
 api.setCards(ALL);
-api.setMail([rejMail, askMail, autoMail, ghost]);
-assert(/data-mail-mark/.test(api.trkMailMark(applied)), "the rejection marks the job it is about");
-eq(api.trkMailMark(saved), "", "a job with no mail has no marker");
-assert(/data-mail-mark/.test(api.trkCardHtml(applied)) && /class="trk-card-mail"/.test(api.trkCardHtml(applied)), "the marker sits on the card");
-assert(!/data-mail-mark/.test(api.trkCardHtml(ready)), "and only on that card");
-assert(api.trkCardHtml(applied).match(/aria-label="([^"]*)"/)[1].length > api.trkCardHtml({ ...applied, source_id: "gh:none" }).match(/aria-label="([^"]*)"/)[1].length, "a screen reader hears it too");
-assert(!/<button|<a\b/.test(api.trkCardHtml(applied)), "the marker is information, never a button on the card");
-api.renderTrackerBoard();
-eq((host.innerHTML.match(/data-mail-mark/g) || []).length, 3, "three cards carry a marker (the mail for a job off the board has none)");
-assert(/data-mail-mark/.test(host.innerHTML.split('data-sid="gh:6"')[1].split('class="trk-card"')[0]), "the interview mail marks the Meridian card");
-api.renderTrackerTable();
-const trow = thost.innerHTML.split('data-sid="gh:2"')[1].split("</tr>")[0];
-assert(/data-mail-mark/.test(trow), "the table row shows the same marker");
-// the chip: "N email updates", counted over the jobs on the board, filters to them
-const chipEl = { hidden: true, innerHTML: "", attrs: {}, setAttribute(k, v) { this.attrs[k] = v; } };
-api.HOSTS["#trkMailChip"] = chipEl;
-api.trkRenderDueChip();
-assert(chipEl.hidden === false && /\b3\b/.test(chipEl.innerHTML) && chipEl.attrs["aria-pressed"] === "false", "the chip shows, counting the updates on the board");
-api.TRK_FILTER.mail = true;
-eq(api.trkVisible().map((c) => c.source_id).sort(), ["gh:2", "gh:3", "gh:6"], "the chip shows only the jobs with an email update");
-api.trkRenderDueChip();
-eq(chipEl.attrs["aria-pressed"], "true", "and says it is on");
-api.setMail([rejMail]);
-api.trkRenderDueChip();
-assert(chipEl.hidden === false && /\b1\b/.test(chipEl.innerHTML), "one update");
-api.setMail([]);
-api.trkRenderDueChip();
-assert(chipEl.hidden === true && api.TRK_FILTER.mail === false, "no updates: the chip goes and its filter switches off");
-eq(api.trkVisible().length, ALL.length, "every card again");
-// the panel: the suggestion with its buttons
-const prow = api.inboxSuggRow(rejMail);
-assert(/Your application to Larkspur Labs/.test(prow), "the panel row shows the mail's subject");
-assert(/data-sugg-accept="m1"/.test(prow) && /data-sugg-dismiss="m1"/.test(prow), "move it, or say it is not this job");
-const arow = api.inboxSuggRow(askMail);
-assert(/data-sugg-reply="m2"/.test(arow) && /Thursday 2pm/.test(arow) && /Which days work for you\?/.test(arow) && !/data-sugg-accept/.test(arow),
-  "a mail that asks something: Draft reply, its questions and time, no move");
-const drow = api.inboxSuggRow({ ...askMail, draft: { to: "r@example.com", subject: "Re: Next steps", body: "Hello", unanswered: [] } });
-assert(/data-sugg-draft="m2"/.test(drow) && /<textarea/.test(drow) && !/data-sugg-reply/.test(drow), "a drafted reply shows in place of the button");
-const aurow = api.inboxSuggRow(autoMail);
-assert(/data-sugg-undo="m3"/.test(aurow) && /data-sugg-done="m3"/.test(aurow) && !/data-sugg-accept/.test(aurow), "a move the app made: Undo or OK");
-const panelSrc = SRC.slice(SRC.indexOf("  async function openTrackerPanel("), SRC.indexOf("\n  }\n", SRC.indexOf("  async function openTrackerPanel(")));
-assert(panelSrc.indexOf('id="trkPanelInbox"') > panelSrc.indexOf('class="trk-p-loz"') && panelSrc.indexOf('id="trkPanelInbox"') < panelSrc.indexOf("${trkPanelAsk(j)}"),
-  "the panel shows the email update first, under the lozenges");
-assert(/trkRenderPanelInbox\(sid\)/.test(panelSrc), "and fills it when it opens");
+assert(!/data-mail-mark|trk-card-mail/.test(api.trkCardHtml(applied)), "a card carries no mail marker");
+assert(!/trkMailChip|INBOX_SUGG|trkPanelInbox|trkRenderPanelInbox/.test(SRC), "no email-update code is left");
+
 
 console.log("ok tracker board");

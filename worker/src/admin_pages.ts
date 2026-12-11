@@ -216,7 +216,6 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
     ["Sign-in", u.email ? "E-mail" : "Anonymous"],
     ["Devices", num(u.sessions)],
     ["Telegram", u.telegram.linked ? (u.telegram.paused ? "Paused" : "Linked") : "No"],
-    ["Alias", u.alias ? `${esc((o.revealed ? u.alias.address : maskEmail(u.alias.address)).split("@")[0]!)}` : "No"],
     ["Trial", esc(trialLine(u, now))],
   ]);
 

@@ -348,14 +348,6 @@ const SIGNIN_LINE = "Sign in to your Acme account and I'll carry on.";
     assert(marked.length === 1 && marked[0][1].host === HOST && Object.keys(marked[0][1]).sort().join() === "host,person", "the saved password marked stale, nothing else sent: " + JSON.stringify(marked));
   }
   {
-    // an inbox that reads the account's own address: the reset path as before
-    const brain = (P) => (title(P) === "Forgot Password" || title(P) === "My Information" ? stop() : ok(SIGN2));
-    const { agent, posts, progress, P } = setup(SIGNIN_ONLY, onSign, brain, { mailbox: true, mailReadable: true, email: MAIL });
-    await agent.run(12, { url: URL1, company: "Acme" });
-    assert(P.clicks.some((c) => c === "8:Sign In") && title(P) === "Forgot Password", "Forgot password still used when the inbox reads it: " + P.clicks.join(", "));
-    assert(!guides(progress).length && !posts.some(([p, b]) => p === "/api/autoapply/agent/portal-account" && b && b.person), "no handover, nothing marked");
-  }
-  {
     // the site asks to verify the account by email, the inbox cannot read it: a plain pause
     const VERIFY = SIGNIN_ONLY.replace("Sign In\n[4]", "Sign In\nAn email has been sent to you. Please verify your account.\n[4]");
     const { agent, posts } = setup(VERIFY, () => "", () => stop(), { mailbox: true, mailReadable: false, email: MAIL });

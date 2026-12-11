@@ -64,16 +64,13 @@ def test_the_goal_home_saves_is_the_one_the_metrics_report(client):
     assert client.get("/api/tracker/metrics").get_json()["goal"]["target"] == 6
 
 
-def test_no_inbox_strip_and_every_inbox_action_still_wired():
+def test_no_email_updates_on_the_tracker():
+    """(2026-12-11) The app reads no mail: no strip, no chip, no Scan inbox, no panel rows."""
     view = _tracker_view()
     assert 'id="trkInbox"' not in view and "renderInboxStrip" not in JS
-    bind = _fn("inboxBind")
-    for act in ("accept", "dismiss", "done", "undo", "reply", "draft", "copy"):
-        assert f"data-sugg-{act}" in bind, act
-    assert "inboxBind(host)" in _fn("trkRenderPanelInbox")
-    assert 'id="trkMailChip"' in view[view.index('class="trk-toolbar"'):]
-    assert "TRK_FILTER.mail" in _fn("trkVisible")
-    assert '"/api/inbox/scan"' in _fn("inboxScan")             # Scan inbox still exists
+    assert 'id="trkMailChip"' not in view and 'id="trkScan"' not in view
+    for gone in ("inboxBind", "trkRenderPanelInbox", "inboxScan", "TRK_FILTER.mail", "/api/inbox"):
+        assert gone not in JS, gone
 
 
 def test_the_csv_download_is_in_the_more_menu(client):

@@ -316,56 +316,6 @@ const walk = (P, a) => {
     assert(snap.cost > 0 && snap.cost_cap === 0.5 && Array.isArray(snap.plan) && snap.plan.length === 4, "the snapshot carries the spend and the plan " + JSON.stringify({ c: snap.cost, p: snap.plan }));
   }
 
-  console.log("section 8 at " + Math.round((Date.now() - T0) / 1000) + " s");
-  // ---- 8. the site's mail never arrives: one more look, then park; resume looks again -------
-  {
-    let awaits = 0;
-    const hooks = { onAct: walk, post: (p, b) => { if (p === "/api/inbox/await") { awaits++; return awaits <= 2 ? { ok: false, reason: "timeout" } : { ok: true, kind: "verify", link: "https://jobs.example.com/activate/tok" }; } } };
-    const brain = (P, b) => {
-      if (P.at === "mailed" && !(b.history || []).some((h) => (h.results || []).includes("opened the emailed link"))) return ok([], { done: { outcome: "await_email", reason: "link" } });
-      if (P.at === "mailed") return ok([{ op: "click", index: 5 }]);
-      return plainBrain(P, b);
-    };
-    const s = setup("job", brain, hooks);
-    s.P.afterAuth = "mailed";
-    s.hooks = hooks;
-    const r = await s.agent.run(13, { url: PAGES.job.url, company: "Acme" });
-    assert(r.parked && r.kind === "person", "parks when the mail does not come " + JSON.stringify(r));
-    assert(awaits === 2, "the inbox was asked twice (the wait, then one more look) " + awaits);
-    const parkedMsg = s.progress.find((x) => x.record_id === 13 && x.state === "parked");
-    assert(/The Acme email \(a link\) did not arrive/.test(parkedMsg.message) && /press Continue/.test(parkedMsg.message), parkedMsg.message);
-    const mem = s.agent._test.parked.get("13");
-    assert(mem && mem.state && mem.state.await && mem.state.await.kind === "link", "the park remembers the mail it waited on");
-    // Continue: the resumed run looks in the inbox once more first, opens the link, signs in, carries on
-    const entry = { record_id: "13", state: "answered", kind: "person", page_url: PAGES.mailed.url, run: { url: PAGES.job.url, company: "Acme" } };
-    const post2 = (p, b, P) => { if (p === "/api/autoapply/agent/parked/13/take") return { ok: true, entry }; return hooks.post(p, b, P); };
-    const sealed = setup("mailed", brain, { onAct: walk, post: post2, parked: [entry],
-                                            onOpen: (P, u) => { if (/activate/.test(u)) P.at = "mailed"; else P.at = "job"; } });
-    sealed.agent._test.parked.set("13", Object.assign({}, mem, { epoch: sealed.agent._test.epoch(), pageUrl: PAGES.mailed.url, opts: { url: PAGES.job.url, company: "Acme" } }));
-    sealed.P.afterAuth = "form";
-    const pr = await sealed.agent.pollParked();
-    assert(pr.resumed === 1, "the parked job resumed " + JSON.stringify(pr));
-    assert(sealed.opened.some((u) => /activate\/tok/.test(u)), "the late link was opened on resume " + JSON.stringify(sealed.opened));
-    const end = sealed.progress.filter((x) => x.record_id === 13).pop();
-    assert(end.state === "ready", "and the run went on to Ready to send: " + end.state + " " + end.message);
-  }
-
-  // ---- 8b. an emailed link that points to another site is never opened ------------------------
-  // The run follows a link from the mail only on the site it applies on or that site's hiring
-  // system; anything else is left alone, the run never goes there, and it parks as when no
-  // mail came.
-  {
-    let awaits = 0;
-    const hooks = { onAct: walk, post: (p) => { if (p === "/api/inbox/await") { awaits++; return { ok: true, kind: "verify", link: "https://jobs.example.com.other-site.example/activate/tok" }; } } };
-    const brain = (P, b) => (P.at === "mailed" ? ok([], { done: { outcome: "await_email", reason: "link" } }) : plainBrain(P, b));
-    const s = setup("job", brain, hooks);
-    s.P.afterAuth = "mailed";
-    const r = await s.agent.run(15, { url: PAGES.job.url, company: "Acme" });
-    assert(r.parked && r.kind === "person", "an off-site link parks the run like no mail " + JSON.stringify(r));
-    assert(awaits === 2, "the inbox was asked twice " + awaits);
-    assert(!s.opened.some((u) => /other-site/.test(u)), "the off-site link was never opened " + JSON.stringify(s.opened));
-  }
-
   console.log("section 9 at " + Math.round((Date.now() - T0) / 1000) + " s");
   // ---- 9. a batch moves on from a job that takes too long -----------------------------------
   {
@@ -391,81 +341,8 @@ const walk = (P, a) => {
   }
 
   console.log("section 11 at " + Math.round((Date.now() - T0) / 1000) + " s");
-  // ---- 11. the sign-in wall, deterministically (the e2e of 2026-11-02) --------------------
-  // A brain that signs in again and again (the loop the e2e saw): the shell counts the failed
-  // sign-ins, opens Create account after two, Forgot password after the next failure, sees the
-  // "check your email" page and waits for the mail itself, opens the reset link, and carries on.
-  {
-    let inbox = 0;
-    const brain = (P, b) => {
-      if (P.at === "job") return ok([{ op: "click", index: 1 }]);
-      if (P.at === "wall" || P.at === "wallErr") return ok([{ op: "type", index: 3, text: "kofi@example.com", sensitive: true, placeholder: "portal_email" },
-                                                            { op: "type", index: 4, text: "s3cretPW!", sensitive: true, placeholder: "portal_password" }, { op: "click", index: 5 }]);
-      if (P.at === "create") return ok([{ op: "type", index: 3, text: "kofi@example.com", sensitive: true }, { op: "type", index: 4, text: "s3cretPW!", sensitive: true },
-                                        { op: "type", index: 5, text: "s3cretPW!", sensitive: true }, { op: "click", index: 6 }]);
-      if (P.at === "forgot") return ok([{ op: "type", index: 3, text: "kofi@example.com", sensitive: true }, { op: "click", index: 4 }]);
-      if (P.at === "resetSent") return ok([{ op: "scroll", direction: "down" }]);       // the shell must not wait for the brain here
-      if (P.at === "newpw") return ok([{ op: "type", index: 3, text: "s3cretPW!", sensitive: true }, { op: "type", index: 4, text: "s3cretPW!", sensitive: true }, { op: "click", index: 5 }]);
-      return plainBrain(P, b);
-    };
-    const s = setup("job", brain, {
-      onAct: (P, a) => {
-        if (P.at === "job" && a.op === "click" && a.index === 1) P.at = "wall";
-        else if ((P.at === "wall" || P.at === "wallErr") && a.op === "click" && a.index === 5) P.at = P.resetDone ? "form" : "wallErr";
-        else if ((P.at === "wall" || P.at === "wallErr") && a.op === "click" && a.index === 6) P.at = "create";
-        else if ((P.at === "wall" || P.at === "wallErr") && a.op === "click" && a.index === 7) P.at = "forgot";
-        else if (P.at === "create" && a.op === "click" && a.index === 6) P.at = "wallErr";        // "this email is already registered"
-        else if (P.at === "forgot" && a.op === "click" && a.index === 4) P.at = "resetSent";
-        else if (P.at === "newpw" && a.op === "click" && a.index === 5) { P.resetDone = true; P.at = "form"; }
-        else walk(P, a);
-      },
-      onOpen: (P, u) => { if (/reset\?token/.test(u)) P.at = "newpw"; else P.at = "job"; },
-      post: (p) => { if (p === "/api/inbox/await") { inbox++; return { ok: true, kind: "reset", link: "https://jobs.example.com/reset?token=t1" }; } },
-    });
-    const r = await s.agent.run(20, { url: PAGES.job.url, company: "Acme" });
-    assert(r.ok && r.ready, "the sign-in wall run ends ready " + JSON.stringify(r));
-    const clicks = s.P.acts.filter((a) => a.op === "click").map((a) => a.index);
-    const signins = s.P.acts.filter((a) => a.op === "click" && a.index === 5).length;
-    assert(clicks.includes(6) && clicks.includes(7), "the shell opened Create account and Forgot password " + JSON.stringify(clicks));
-    assert(signins <= 4, "never the same sign-in over and over: " + signins + " sign-in clicks");
-    assert(clicks.indexOf(6) < clicks.indexOf(7), "Create account before Forgot password");
-    assert(inbox === 1 && s.opened.some((u) => /reset\?token=t1/.test(u)), "the shell waited for the reset mail itself and opened its link " + inbox);
-    const f = feedLines(s.progress, 20);
-    assert(f.some((l) => /Trying another way creating the account/.test(l)) && f.some((l) => /Trying another way resetting the password/.test(l)), "the feed says so " + f.join(" | "));
-    assert(f.some((l) => /Waiting for the site's email \(the link arrived\)/.test(l)), "the email wait shows " + f.join(" | "));
-    const shellSteps = stepBodies(s.posts).length;
-    assert(shellSteps < 25, "no step budget burnt: " + shellSteps + " brain calls");
-  }
-  // Workday's "An email has been sent to you. Please verify your account." over the sign-in form:
-  // the shell waits for the mail without asking the brain, opens the activate link, the brain
-  // signs in from the "activated" page, the sign-in lands on the job SEARCH page (a header search
-  // box on every page), the shell opens the job again, and the run carries on to Ready to send.
-  {
-    let inbox = 0;
-    const brain = (P, b) => {
-      if (P.at === "mailed") return ok([{ op: "wait", seconds: 1 }]);           // the shell, not the brain, must act on the banner
-      if (P.at === "activated") return ok([{ op: "click", index: 2 }]);
-      if (P.at === "search") return ok([{ op: "type", index: 1, text: "Analyst", sensitive: false }]);
-      return plainBrain(P, b);
-    };
-    const s = setup("job", brain, {
-      onAct: (P, a) => {
-        if (P.at === "job" && a.op === "click" && a.index === 1) P.at = P.activated ? "auth" : "mailed";
-        else if (P.at === "activated" && a.op === "click" && a.index === 2) P.at = "auth";
-        else if (P.at === "auth" && a.op === "click" && a.index === 5) { P.at = P.searched ? "form" : "search"; P.searched = true; }
-        else walk(P, a);
-      },
-      onOpen: (P, u) => { if (/activate\/tok/.test(u)) { P.activated = true; P.at = "activated"; } else P.at = "job"; },
-      post: (p) => { if (p === "/api/inbox/await") { inbox++; return { ok: true, kind: "verify", link: "https://jobs.example.com/activate/tok" }; } },
-    });
-    const r = await s.agent.run(21, { url: PAGES.job.url, company: "Acme" });
-    assert(r.ok && r.ready, "the activation run ends ready " + JSON.stringify(r));
-    assert(inbox === 1, "one wait for the verification mail " + inbox);
-    assert(s.opened.filter((u) => u === PAGES.job.url).length === 2 && s.opened.some((u) => /activate\/tok/.test(u)), "the link, then the job again " + JSON.stringify(s.opened));
-    assert(!s.P.acts.some((a) => a.op === "type" && a.text === "Analyst"), "the search page was left to the shell, never searched by hand");
-    const f = feedLines(s.progress, 21);
-    assert(f.some((l) => /Waiting for the site's email \(the link arrived\)/.test(l)) && f.some((l) => /opening the job again/.test(l)), "the feed " + f.join(" | "));
-  }
+  // ---- 11. (the sign-in wall and Workday's verify-by-email waited for the site's mail; the
+  // app reads no mailbox since 2026-12-10, so the person does those steps on the page)
   // The search-page reopen never fires on a page of the form under a header search box, nor on
   // the activated page; and back never leaves this application (Electron's history holds the
   // previous job's pages).

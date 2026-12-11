@@ -2061,14 +2061,9 @@ function createAgent(deps) {
     const S = (R && R.state) || null;     // the parked run's own state, when it carries on in place
     const fence = {};
     const hosts = await allowedHosts(applyUrl, fence);
-    // (2026-12-01) Is the person's mailbox connected? Without one (assisted-only launch: no inbox)
-    // nothing ever reads the site's email, so the agent never waits for one and never resets a
-    // password: the person does that step on the page. Unknown counts as connected.
-    let mailbox = true;
-    try {
-      const mb = await withTimeout(Promise.resolve(deps.getApp("/api/inbox/status")), 5000, "inbox status");
-      if (mb && typeof mb.configured === "boolean") mailbox = mb.configured;
-    } catch (e) { mailbox = true; }
+    // (2026-12-10) The app reads no mailbox, so nothing ever reads the site's email: the agent
+    // never waits for one and never resets a password; the person does that step on the page.
+    const mailbox = false;
     if (S && S.hosts) for (const h of S.hosts) hosts.add(h);
     // (2026-11-19) Where the run is allowed to be, as it goes: the last allowed page (a survey's
     // park returns to it), whether an aggregator's landing site was adopted, the agent's clicks

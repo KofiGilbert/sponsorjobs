@@ -61,11 +61,6 @@ _CRED_NAMES = (
     "GITHUB_TOKEN", "GITHUB_LOGIN", "GITHUB_REFRESH_TOKEN", "GITHUB_TOKEN_EXPIRES",
     # Paid cloud avatar (Tavus) key, and the optional Adzuna sourcing dev key.
     "AVATAR_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY",
-    # The Gmail OAuth token (JSON) — mailbox read access. Stored via the app's Gmail token
-    # store (inbox/gmail.set_token_store), not the creds file, but custodied all the same.
-    "GMAIL_TOKEN",
-    # IMAP fallback for the same mailbox read: the app password opens the whole inbox.
-    "IMAP_EMAIL", "IMAP_PASSWORD", "IMAP_HOST",
     # The SponsorJobs account token: it spends the account's plan, credit and trial. While the app
     # is locked no broker call carries it (ui/app.py _account_token).
     "TAILOR_ACCOUNT_TOKEN",
@@ -222,7 +217,7 @@ class Lock:
         """Does App Lock (when enabled) own this credential, vs the plaintext creds file?
         A portal account the apply agent created (PORTAL_<host>, email|password) is one too:
         the name is per host, so it is matched by prefix rather than listed."""
-        return name in _CRED_NAMES or name.startswith("PORTAL_") or name.startswith("IMAP_")
+        return name in _CRED_NAMES or name.startswith("PORTAL_")
 
     def custody_names(self) -> tuple[str, ...]:
         """Every credential App Lock takes into encrypted custody when enabled — so callers

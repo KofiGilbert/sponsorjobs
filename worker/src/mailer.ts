@@ -1,4 +1,4 @@
-// Sending e-mail (the sign-in code, and mail forwarded from a student's alias), behind one small
+// Sending e-mail (the sign-in code, trial and billing mail), behind one small
 // interface so the provider can change without touching the logic that sends.
 //
 // Chosen (2026-10): Resend's HTTPS API (secret RESEND_API_KEY). Its free plan sends 3,000 e-mails

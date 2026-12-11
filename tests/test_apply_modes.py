@@ -374,25 +374,6 @@ def test_the_ask_goes_to_telegram_only_when_the_shell_says_so(A):
 
 
 # --------------------------------------------------------------------------- the confirmation mail
-def test_the_employers_confirmation_is_kept_on_the_application(A):
-    mod, _ = A
-    sent = _add(mod, "Analyst", "Acme", AUTO_URL, source_job={"url": AUTO_URL, "source_id": "rc:acme:1"})
-    other = _add(mod, "Analyst", "Bolt", GH_URL, source_job={"url": GH_URL, "source_id": "gh:bolt:1"})
-    _post(mod, "/api/autofill/applied", {"record_id": sent, "url": AUTO_URL})
-    msg = {"from": "Acme Careers <no-reply@acme.recruitee.com>", "subject": "We received your application",
-           "date": "Mon, 16 Nov 2026 14:02:00 +0000", "body": "Thank you for applying to Acme.  We will be in touch."}
-    assert mod._attach_confirmation("rc:acme:1", msg) == 1
-    row = _row(mod, sent)
-    assert row["confirmation"]["subject"] == "We received your application"
-    assert row["confirmation"]["snippet"] == "Thank you for applying to Acme. We will be in touch."
-    assert "Acme Careers" in (row["confirmation"]["sender"] + row["confirmation"]["from"])
-    assert _row(mod, other)["confirmation"] is None
-    later = dict(msg, subject="A second mail")
-    assert mod._attach_confirmation("rc:acme:1", later) == 0               # the first one stays
-    assert _row(mod, sent)["confirmation"]["subject"] == "We received your application"
-    assert mod._attach_confirmation("", msg) == 0 and mod._attach_confirmation("nobody", msg) == 0
-
-
 # --------------------------------------------------------------------------- the shell and the page
 def _node(script):
     if not shutil.which("node"):
@@ -448,7 +429,7 @@ def test_the_page_offers_the_three_modes_in_both_places_with_honest_copy():
     assert "Never on LinkedIn" not in en["mode.autoS1"] and "no site lets me send by myself" in en["mode.autoS0"]
     assert "Nothing is asked on Telegram" in en["mode.assistedS"] and "Telegram" in en["mode.hybridS"]
     assert "You press Send in the app" in en["mode.hybridS"]
-    keys = [k for k in en if k.startswith("mode.")] + ["aa.confirmed"]
+    keys = [k for k in en if k.startswith("mode.")]
     assert len(keys) >= 20
     for code in ("de", "es", "fr", "pt"):
         loc = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))

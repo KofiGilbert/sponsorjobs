@@ -6402,25 +6402,6 @@
       if (GH_APP) ghAppStart(); else await CARD_NAV.github();
       return acWatch(10 * 60000);
     }
-    if (kind === "email") {
-      const b = wrap.querySelector(".ac-go"); b.disabled = true;
-      let d = {};
-      try {
-        const r = await fetch("/api/inbox/alias", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-        d = await r.json().catch(() => ({})); d.ok = r.ok && d.ok !== false;
-      } catch { d = { ok: false }; }
-      b.disabled = false;
-      if (d.ok) return agentConnected();
-      if (String(d.reason || "").includes("sign_in")) {     // the address needs an account: sign in here
-        acUi(wrap, "idle", acT("agent.signInFirst", "Sign in first, then I'll make the address."));
-        const si = b.cloneNode(false);           // the same place, now Sign in
-        si.textContent = acT("agent.signIn", "Sign in");
-        si.addEventListener("click", () => { openSignin(); acUi(wrap, "waiting", acT("agent.waitSignIn", "Finish signing in")); acWatch(10 * 60000, true); });
-        b.replaceWith(si);
-        return;
-      }
-      return acUi(wrap, "idle", d.error || acT("agent.connectFailed", "That didn't work. Try again in a moment."));
-    }
     if (kind === "extension") {
       let st = {};
       try { st = await api("/api/extension/status"); } catch { /* the steps still help */ }
@@ -6440,9 +6421,8 @@
     }
   }
   function acStop() { clearInterval(AC.poll); AC.poll = null; AC.until = 0; }
-  // Ask the server every few seconds while a card waits; ``signin`` retries the address once
-  // the person has signed in.
-  function acWatch(ms, signin) {
+  // Ask the server every few seconds while a card waits.
+  function acWatch(ms) {
     acStop();
     AC.until = Date.now() + ms;
     AC.poll = setInterval(async () => {
@@ -6451,12 +6431,6 @@
         const w = document.querySelector("#chatScroll .agent-connect");
         if (w) acUi(w, "idle", acT("agent.expired", "That took too long. Click to try again."));
         return;
-      }
-      if (signin) {
-        try {
-          const r = await fetch("/api/inbox/alias", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-          if (!r.ok) return;
-        } catch { return; }
       }
       agentConnected();
     }, 3000);
@@ -7284,8 +7258,7 @@
         ${link("github", "GitHub", "https://github.com/...")}
         ${link("website", suT("mem.f.blog", "Website"), "https://...")}
       </div>
-      ${suNote("setup.linksNote", "A link you don't have is answered No, never left half-written.")}
-      ${c.alias ? suCheck("apply_with_alias", suT("setup.alias", "Apply with {email}, so codes and links reach the agent").replace("{email}", c.alias), c.apply_with_alias) : ""}`;
+      ${suNote("setup.linksNote", "A link you don't have is answered No, never left half-written.")}`;
   }
 
   function suWaEntry() { return Object.assign({ status: "", authorized: "", sponsor_now: "", sponsor_future: "", auth_end: "" }, ((SU.wa.countries || {})[SU.cc]) || {}); }
@@ -8070,106 +8043,6 @@
     setTimeout(() => { b.textContent = was; }, 1800);
   }));
 
-  /* ------------------------------------------------------------- inbox (§5)
-     Read-first: only application mail (verifications + recruiter replies) comes back. Lives on
-     the Auto-apply page's Today panel (it was on the Review page). Buttons are the consent:
-     Complete verification visits ONE link; replies are drafted for YOU to send from your own
-     mail app. SponsorJobs never sends. The row shows only when Gmail can actually be used. */
-  async function loadInboxStatus() {
-    const row = $("#aaInboxRow"), st = $("#inboxStatus"), btn = $("#inboxScan");
-    if (!row) return;
-    try {
-      const s = await api("/api/inbox/status");
-      INBOX_CONNECTED = !!s.configured;
-      // No Google libraries, or no OAuth client file: nothing the person can do from here, so
-      // the row stays hidden rather than showing a setting that cannot work.
-      row.hidden = !(s.libs && (s.configured || s.creds));
-      st.textContent = s.configured
-        ? T("aa.inbox.on", "Connected") + (s.auto_verify ? T("aa.inbox.auto", ", verifies for you") : "")
-        : T("aa.inbox.first", "Scan once to sign in to Google");
-      btn.disabled = false;
-    } catch { row.hidden = true; }
-  }
-
-  function renderInbox(r) {
-    const parts = [];
-    if (r.verifications.length) {
-      parts.push(`<div class="inbox-h">Email verifications (${r.verifications.length})</div>`);
-      r.verifications.forEach((v, i) => {
-        const done = v.auto && v.auto.ok;
-        parts.push(`<div class="inbox-row">
-          <div class="inbox-meta"><b>${esc(v.subject || "Verification")}</b> · ${esc(v.from)}</div>
-          ${done ? `<span class="inbox-ok">Verified automatically</span>`
-                 : v.link ? `<button class="btn btn-primary btn-sm" data-verify="${esc(v.link)}" type="button">Complete verification</button>`
-                          : `<span class="prof-dim">No link found, open the email yourself.</span>`}
-          <span class="prof-dim" data-verify-note="${i}"></span>
-        </div>`);
-      });
-    }
-    if (r.recruiters.length) {
-      parts.push(`<div class="inbox-h">Recruiter replies (${r.recruiters.length})</div>`);
-      r.recruiters.forEach((m, i) => {
-        const mailto = "mailto:" + encodeURIComponent(m.from) +
-          "?subject=" + encodeURIComponent("Re: " + (m.subject || "")) +
-          "&body=" + encodeURIComponent(m.reply || "");
-        parts.push(`<div class="inbox-row inbox-reply">
-          <div class="inbox-meta"><b>${esc(m.sender || m.from)}</b> · ${esc(m.subject || "")}</div>
-          <div class="prof-dim">${esc(m.snippet || "")}</div>
-          <textarea class="fld pe-bullets" data-reply="${i}" rows="5">${esc(m.reply || "")}</textarea>
-          <div class="pkg-cl-foot">
-            <button class="btn btn-ghost btn-sm" data-copy-reply="${i}" type="button">Copy</button>
-            <a class="btn btn-primary btn-sm" data-mailto="${i}" href="${mailto}">Open in your email app</a>
-          </div>
-        </div>`);
-      });
-    }
-    if (Array.isArray(r.suggestions)) { INBOX_SUGG = r.suggestions; renderInboxBits(); }
-    if (INBOX_SUGG.length) {
-      parts.push(`<div class="inbox-row"><div class="inbox-meta">${esc(T("aa.inbox.sugg", "{n} updates for jobs on your board.").replace("{n}", INBOX_SUGG.length))}</div>
-        <button class="btn btn-ghost btn-sm" type="button" data-nav-go="tracker">${esc(T("aa.inbox.openTracker", "Open Tracker"))}</button></div>`);
-    }
-    if (!parts.length) parts.push(`<p class="prof-dim">${esc(T("aa.inbox.none", "Nothing application-related in the last scan ({n} messages checked).").replace("{n}", r.scanned))}</p>`);
-    $("#inboxResults").innerHTML = parts.join("");
-    $("#aaInboxSec").hidden = false;
-    $("#inboxResults").querySelector("[data-nav-go]")?.addEventListener("click", () => navTo("tracker"));
-
-    document.querySelectorAll("[data-verify]").forEach(b => b.addEventListener("click", async () => {
-      b.disabled = true; b.textContent = "Verifying…";
-      try {
-        const out = await api("/api/inbox/verify", { url: b.dataset.verify });
-        b.textContent = out.ok ? "Verified" : "Couldn't verify";
-      } catch { b.textContent = "Couldn't verify"; b.disabled = false; }
-    }));
-    document.querySelectorAll("[data-copy-reply]").forEach(b => b.addEventListener("click", () => {
-      const ta = document.querySelector(`[data-reply="${b.dataset.copyReply}"]`);
-      navigator.clipboard.writeText(ta.value);
-      b.textContent = "Copied"; setTimeout(() => b.textContent = "Copy", 1500);
-    }));
-    // Keep each mailto in sync with the edited draft.
-    document.querySelectorAll("[data-reply]").forEach(ta => ta.addEventListener("input", () => {
-      const i = ta.dataset.reply;
-      const a = document.querySelector(`[data-mailto="${i}"]`);
-      if (!a) return;
-      const href = a.getAttribute("href").split("&body=")[0];
-      a.setAttribute("href", href + "&body=" + encodeURIComponent(ta.value));
-    }));
-  }
-
-  $("#inboxScan")?.addEventListener("click", async () => {
-    const btn = $("#inboxScan"), st = $("#inboxStatus");
-    btn.disabled = true; st.textContent = T("aa.inbox.reading", "Reading application mail\u2026");
-    try {
-      const r = await api("/api/inbox/scan", {});
-      st.textContent = T("aa.inbox.scanned", "Scanned {n} application messages").replace("{n}", r.scanned);
-      renderInbox(r);
-    } catch (e) {
-      st.textContent = e.message || T("aa.inbox.fail", "Scan failed");
-    } finally {
-      btn.disabled = false;
-    }
-  });
-  $("#aaInboxClose")?.addEventListener("click", () => { $("#aaInboxSec").hidden = true; });
-
   /* ---------------------------------------------------------------- Tracker (the job board)
      Local-first: one stage per job you saved, tailored or applied to, on the SAME rows the Jobs
      page uses (sourcing/board.py, /api/tracker/*). A Jira-style board of five STATES (To apply,
@@ -8191,11 +8064,8 @@
   let TRK_SHOW_OLDER = false, TRK_RECHECK_TRIES = 0, TRK_RECHECK_TIMER = null;
   // The toolbar's filters (Jira's search box and quick filters): words matched against the company
   // and the job title, "Follow-ups due", "Resume ready" (the jobs that can be applied to right
-  // now) and "N email updates" (the jobs an email says something about). Client side, on the
-  // cards already loaded.
-  const TRK_FILTER = { q: "", due: false, ready: false, mail: false };
-  // The email updates (the "Email updates" section below fills them).
-  let INBOX_SUGG = [], INBOX_CONNECTED = false;
+  // now). Client side, on the cards already loaded.
+  const TRK_FILTER = { q: "", due: false, ready: false };
   try { TRK_VIEW = localStorage.getItem(TRK_VIEW_KEY) === "table" ? "table" : "board"; } catch { TRK_VIEW = "board"; }
 
   // "2026-10-05" -> "Oct 5". Built as a LOCAL date on purpose: new Date("2026-10-05") is UTC
@@ -8249,7 +8119,6 @@
       .then((m) => { if (m) TRK_METRICS = m; renderTrackerMetrics(); return m; });
     const [board, metrics] = await Promise.all([boardP, metricsP]);
     trkSetDot(metrics ? metrics.due_count : (board ? board.due_count : 0));
-    loadInboxSuggestions();
   }
   // One line over the board while it could not be loaded: what is on screen stays.
   function trkRenderLoadErr() {
@@ -8342,13 +8211,12 @@
   }
 
   // The cards the toolbar lets through: every word of the search in the company or the title,
-  // and only due follow-ups (or ready resumes, or jobs with an email update) while that chip is on.
+  // and only due follow-ups (or ready resumes) while that chip is on.
   function trkVisible() {
     const words = TRK_FILTER.q.toLowerCase().split(/\s+/).filter(Boolean);
     return TRK_CARDS.filter(c => {
       if (TRK_FILTER.due && !c.follow_up_due) return false;
       if (TRK_FILTER.ready && trkAction(c) !== "apply") return false;
-      if (TRK_FILTER.mail && !inboxFor(c.source_id).length) return false;
       if (!words.length) return true;
       const hay = `${c.company || ""} ${c.display_name || ""} ${c.title || ""}`.toLowerCase();
       return words.every(w => hay.includes(w));
@@ -8415,13 +8283,7 @@
     };
     chip("#trkDueChip", "#trkDueN", "due", TRK_CARDS.filter(c => c.follow_up_due).length);
     chip("#trkReadyChip", "#trkReadyN", "ready", TRK_CARDS.filter(c => trkAction(c) === "apply").length);
-    // The email updates the board can show (a suggestion for a job no longer on it has no card).
-    const mailN = INBOX_SUGG.filter(sg => TRK_CARDS.some(c => c.source_id === sg.source_id)).length;
-    const mail = chip("#trkMailChip", "", "mail", mailN);
-    if (mail) mail.innerHTML = mailN ? `${trkIcon("inbox")}<span>${esc(trkMailCount(mailN))}</span>` : "";
   }
-  const trkMailCount = (n) => (n === 1 ? trkT("tracker.mailChip1", "1 email update")
-    : trkT("tracker.mailChipN", "{n} email updates").replace("{n}", n));
 
   // Sponsorship chips for the side panel, quiet when there is nothing to say.
   function trkChips(c) {
@@ -8557,11 +8419,10 @@
   // logo and company on the left and one date on the right. A card carries information, never a
   // button or a link: the whole card opens the side panel, where the actions are.
   function trkCardHtml(c) {
-    const co = coName(c), st = trkState(c), tag = trkChip(c), date = trkCardDate(c), sg = inboxFor(c.source_id)[0];
-    const label = [c.title || co, co, sg ? trkMailLabel(sg) : "", st ? st.text : "", date ? date.title : ""].filter(Boolean).join(", ");
+    const co = coName(c), st = trkState(c), tag = trkChip(c), date = trkCardDate(c);
+    const label = [c.title || co, co, st ? st.text : "", date ? date.title : ""].filter(Boolean).join(", ");
     return `<div class="trk-card" draggable="true" data-sid="${esc(c.source_id)}" role="button" tabindex="0" aria-label="${esc(label)}">
       <div class="trk-card-t">${esc(c.title || co)}</div>
-      ${sg ? `<div class="trk-card-mail">${trkMailMark(c)}</div>` : ""}
       ${st || tag ? `<div class="trk-card-loz">${trkLozHtml(st)}${tag}</div>` : ""}
       <div class="trk-card-foot">
         <span class="trk-card-co">${trkAvatar(c)}<span class="trk-card-co-n" title="${esc(co)}">${esc(co)}</span></span>
@@ -8580,7 +8441,7 @@
   function renderTrackerBoard() {
     const host = $("#trkBoard");
     const shown = trkVisible();
-    const filtering = !!(TRK_FILTER.q || TRK_FILTER.due || TRK_FILTER.ready || TRK_FILTER.mail);
+    const filtering = !!(TRK_FILTER.q || TRK_FILTER.due || TRK_FILTER.ready);
     host.innerHTML = TRK_COLS.map(col => {
       let cards = shown.filter(c => col.stages.includes(c.stage));
       // To apply reads top down by what can be done next: resumes that are ready, then the ones
@@ -8714,7 +8575,7 @@
         <td class="trk-td-t">${esc(c.title)}</td>
         <td><span class="trk-td-co">${trkAvatar(c)}<span>${esc(coName(c))}</span></span></td>
         <td class="trk-td-col">${esc(trkColName(trkColOf(c.stage)))}</td>
-        <td><span class="trk-td-loz">${trkMailMark(c)}${trkLozHtml(trkState(c))}${trkChip(c)}</span></td>
+        <td><span class="trk-td-loz">${trkLozHtml(trkState(c))}${trkChip(c)}</span></td>
         <td class="trk-td-date">${trkDateHtml(date)}</td>
         <td class="trk-td-go">${trkIcon("chevron")}</td>
       </tr>`; }).join("") || `<tr><td colspan="6" class="trk-td-none">${esc(trkT("tracker.noMatch", "No matches"))}</td></tr>`}</tbody></table>`;
@@ -8771,11 +8632,9 @@
   }
 
   // Walk back the newest stage change on one job (tracker_activity keeps the dates it rewrote).
-  // ``ref`` (an inbox suggestion id) makes it refuse when the job has moved on since that move.
-  async function trkUndo(sid, ref) {
+  async function trkUndo(sid) {
     try {
-      const out = await api("/api/tracker/undo", ref ? { source_id: sid, ref } : { source_id: sid });
-      if (Array.isArray(out.suggestions)) { INBOX_SUGG = out.suggestions; renderInboxBits(); }
+      const out = await api("/api/tracker/undo", { source_id: sid });
       trkSetDot(out.due_count);
       await trkReloadCards();
       TRK_METRICS = await api("/api/tracker/metrics").catch(() => TRK_METRICS);
@@ -8954,7 +8813,6 @@
     let j;
     try { j = await api("/api/tracker/job?source_id=" + encodeURIComponent(sid)); }
     catch { toast(trkT("tracker.loadFail", "Couldn't open that job.")); return; }
-    try { INBOX_CONNECTED = !!(await api("/api/inbox/status")).configured; } catch { /* keep what we knew */ }
     if (seq !== TRK_PANEL_SEQ) return;     // closed, or another job opened, while this one loaded
     TRK_OPEN = sid;
     const panel = $("#trkPanel"), scrim = $("#trkScrim");
@@ -8994,7 +8852,6 @@
         <button class="trk-p-x" id="trkPanelClose" type="button" aria-label="${esc(trkT("tracker.close", "Close"))}" title="${esc(trkT("tracker.close", "Close"))}">${trkIcon("close", 16)}</button>
       </header>
       <div class="trk-p-loz"><span class="trk-p-col">${esc(col)}</span>${loz}</div>
-      <div class="trk-p-inbox" id="trkPanelInbox" hidden><!-- this job's email suggestions --></div>
       ${trkPanelAsk(j)}
       ${trkPanelActions(j)}
       <div class="trk-p-fields">
@@ -9002,7 +8859,6 @@
         <label class="trk-p-field"><span class="trk-p-h">${esc(trkT("tracker.followUp", "Follow-up"))}${j.follow_up_due ? `<span class="trk-p-due">${esc(trkT("tracker.dueNow", "Due now"))}</span>` : ""}</span>
           <input class="fld" id="trkPanelFu" type="date" value="${esc(j.follow_up_at || "")}"></label>
       </div>
-      <div class="trk-p-msgs" id="trkPanelMsgs" hidden></div>
       ${sec("tracker.notes", "Notes", `<textarea class="fld trk-notes" id="trkPanelNotes" rows="4" placeholder="${esc(trkT("tracker.notesPh", "Anything worth remembering about this one."))}">${esc(j.notes || "")}</textarea>
         <span class="trk-p-state" id="trkPanelNotesState" role="status"></span>`)}
       ${sec("tracker.contacts", "Contacts", `<div id="trkPanelContacts">${contacts}</div>
@@ -9015,7 +8871,6 @@
         </form>`)}
       ${trkMailSectionHtml(j)}
       ${sec("tracker.files", "Files", files)}
-      ${trkPanelMailHtml(j)}
       ${sec("tracker.timeline", "Timeline", `${j.furthest_stage && j.furthest_stage !== j.stage && TRK_STAGES.indexOf(j.furthest_stage) >= 0
           ? `<div class="trk-furthest">${esc(trkT("tracker.furthest", "Got as far as {stage}").replace("{stage}", trkStageName(j.furthest_stage)))}</div>` : ""}
         <div class="trk-tl">${timeline}</div>`,
@@ -9024,7 +8879,6 @@
     panel.hidden = false;
     panel.scrollTop = 0;
     if (scrim) scrim.hidden = false;
-    trkRenderPanelInbox(sid);
     $("#trkPanelClose").addEventListener("click", closeTrackerPanel);
     panel.querySelectorAll("[data-trk-act]").forEach(b => b.addEventListener("click", (e) => {
       const act = b.dataset.trkAct;
@@ -9039,7 +8893,6 @@
     (panel.querySelector(".trk-p-main") || $("#trkPanelClose")).focus();
     $("#trkPanelUndo")?.addEventListener("click", () => trkUndo(sid));
     trkBindMail(sid, j);
-    trkPanelMessages(sid, j);
     $("#trkPanelStage").addEventListener("change", (e) => {
       const v = e.target.value;
       if (v.startsWith("closed:")) trkCloseWith(sid, v.slice(7)); else trkDropOn(sid, v);
@@ -9077,235 +8930,16 @@
     }));
   }
 
-  /* ---------------------------------------------------------------- Email updates
-     Stage suggestions built from the person's OWN mail (inbox/suggestions.py): a message that
-     names an employer on the board and reads like an interview invite, a rejection, an offer,
-     an assessment or an application confirmation. Each one shows on its OWN application
-     (2026-12-09, Simplify's pattern: never a banner): a mail marker on the board card and the
-     table row, and in the side panel the message with its buttons. The toolbar's "N email
-     updates" chip filters the board to them. Move <stage> is the person's click; Not this
-     settles it so the same mail never asks again. A move the app made on its own (a plain
-     acknowledgement matched for sure) says so, with Undo. INBOX_SUGG and INBOX_CONNECTED are
-     declared with the Tracker's state above (the board's filter reads them). */
-  // One label per message (inbox/replies.py). "kind" is the finer rules reading, kept so an
-  // assessment still says Assessment.
-  const INBOX_LABEL_EN = { interview_request: "Interview request", rejection: "Rejection", offer: "Offer",
-    question: "Question", acknowledgement: "Acknowledgement", assessment: "Assessment" };
-  const INBOX_LANE_EN = { thread: "Matched by email thread", domain: "Matched by sender's domain", role: "Matched by company and role", company: "Matched by company name" };
-
-  function inboxLabel(sg) {
-    const key = sg.kind === "assessment" ? "assessment" : (sg.label || { interview_invite: "interview_request",
-      application_received: "acknowledgement" }[sg.kind] || sg.kind);
-    return trkT("inbox.label." + key, INBOX_LABEL_EN[key] || key);
-  }
-  // This job's email suggestions, and the words its marker says ("Rejection email").
-  function inboxFor(sid) {
-    return INBOX_SUGG.filter(sg => sg.source_id === sid);
-  }
-  function trkMailLabel(sg) {
-    return trkT("tracker.mailMark", "{kind} email").replace("{kind}", inboxLabel(sg));
-  }
-  // The small marker on a card or a table row: an envelope and what the mail is.
-  function trkMailMark(c) {
-    const sg = inboxFor(c.source_id)[0];
-    if (!sg) return "";
-    return `<span class="trk-mail-mark" data-mail-mark title="${esc(sg.subject || "")}">${trkIcon("inbox", 12)}<span>${esc(trkMailLabel(sg))}</span></span>`;
-  }
-
-  async function loadInboxSuggestions() {
-    const [d, st] = await Promise.all([api("/api/inbox/suggestions").catch(() => null), api("/api/inbox/status").catch(() => null)]);
-    INBOX_SUGG = (d && d.suggestions) || [];
-    if (st) INBOX_CONNECTED = !!st.configured;
-    renderInboxBits();
-  }
-
-  function inboxDraftHtml(sg) {
-    const d = sg.draft;
-    if (!d) return "";
-    const mailHref = INBOX_CONNECTED ? gmailComposeUrl(d.to, d.subject, d.body)
-      : `mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(d.subject || "")}&body=${encodeURIComponent(d.body || "")}`;
-    return `<div class="trk-inbox-draft" data-sugg-draft="${esc(sg.id)}">
-        <textarea class="fld trk-mail-body" rows="8" aria-label="${esc(trkT("inbox.draft.body", "Reply"))}">${esc(d.body || "")}</textarea>
-        ${(d.unanswered || []).length ? `<div class="trk-inbox-gaps">${esc((d.unanswered.length === 1
-          ? trkT("inbox.draft.gap1", "Fill in 1 answer marked [Add your answer] before you send.")
-          : trkT("inbox.draft.gaps", "Fill in {n} answers marked [Add your answer] before you send.")).replace("{n}", d.unanswered.length))}</div>` : ""}
-        <div class="trk-mail-foot">
-          <button class="btn btn-ghost btn-sm" type="button" data-sugg-copy>${esc(trkT("tracker.emailCopy", "Copy"))}</button>
-          <a class="btn btn-ghost btn-sm" data-sugg-open href="${esc(mailHref)}" ${INBOX_CONNECTED ? 'target="_blank" rel="noopener"' : ""}>${esc(INBOX_CONNECTED ? trkT("tracker.emailGmail", "Open in Gmail") : trkT("tracker.emailApp", "Open in your email app"))}</a>
-          <button class="btn btn-ghost btn-sm" type="button" data-sugg-done="${esc(sg.id)}">${esc(trkT("inbox.strip.done", "Done"))}</button>
-          <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it."))}</span>
-        </div>
-      </div>`;
-  }
-
-  // The day a mail came, from its Date header ("Dec 8"); nothing when it cannot be read.
-  function inboxDay(sg) {
-    const t = Date.parse(sg.date || "") || Date.parse(sg.created_at || "");
-    return t ? new Date(t).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
-  }
-
-  // One email update inside its application's side panel: what the mail is and when, its subject,
-  // the interview time and the questions it asks, then the buttons (Move to <stage>, Draft reply,
-  // Not this; or "Moved to <stage>" with Undo and OK after a move the app made on its own), and a
-  // drafted reply under them. Why it matched stays on hover.
-  function inboxSuggRow(sg) {
-    const lane = sg.matched_by ? trkT("inbox.lane." + sg.matched_by, INBOX_LANE_EN[sg.matched_by] || "") : "";
-    const why = [sg.reason, lane].filter(Boolean).join(" · ");
-    const qs = (sg.questions || []);
-    let acts;
-    if (sg.status === "auto") {
-      acts = `<span class="trk-inbox-done">${esc(trkT("inbox.strip.autoMoved", "Moved to {stage}").replace("{stage}", trkStageName(sg.stage)))}</span>
-        <button class="btn btn-ghost btn-sm" type="button" data-sugg-undo="${esc(sg.id)}">${esc(trkT("tracker.undo", "Undo"))}</button>
-        <button class="btn btn-ghost btn-sm" type="button" data-sugg-done="${esc(sg.id)}">${esc(trkT("inbox.strip.ok", "OK"))}</button>`;
-    } else {
-      acts = (sg.stage ? `<button class="btn btn-ghost btn-sm" type="button" data-sugg-accept="${esc(sg.id)}">${esc(trkT("tracker.suggest", "Move to {stage}").replace("{stage}", trkStageName(sg.stage)))}</button>` : "")
-        + (qs.length && !sg.draft ? `<button class="btn btn-ghost btn-sm" type="button" data-sugg-reply="${esc(sg.id)}">${esc(trkT("inbox.strip.draftReply", "Draft reply"))}</button>` : "")
-        + `<button class="btn btn-ghost btn-sm" type="button" data-sugg-dismiss="${esc(sg.id)}">${esc(trkT("inbox.strip.notThis", "Not this"))}</button>`;
-    }
-    const when = sg.interview_time ? trkT("inbox.strip.when", "Interview {when}").replace("{when}", sg.interview_time) : "";
-    const day = inboxDay(sg);
-    return `<div class="trk-inbox-row" data-sugg-row="${esc(sg.id)}">
-      <div class="trk-inbox-who" title="${esc(why)}">
-        <span class="trk-inbox-kind">${trkIcon("inbox", 12)}<span>${esc(trkMailLabel(sg))}</span></span>
-        ${day ? `<span class="trk-inbox-day">${esc(day)}</span>` : ""}
-      </div>
-      <div class="trk-inbox-subj">${esc(sg.subject || sg.title || "")}</div>
-      ${when ? `<div class="trk-inbox-when">${esc(when)}</div>` : ""}
-      ${qs.length ? `<ul class="trk-inbox-qs">${qs.map(q => `<li>${esc(q)}</li>`).join("")}</ul>` : ""}
-      <div class="trk-inbox-acts">${acts}</div>
-      ${inboxDraftHtml(sg)}
-    </div>`;
-  }
-
-  // Everything that shows the email updates, redrawn together: the chip and the markers (via the
-  // board or table), and the open panel's own section.
-  function renderInboxBits() {
-    if (TRK_OPEN) trkRenderPanelInbox(TRK_OPEN);
-    if ($("#trkBoard")) renderTracker();
-  }
-  function trkRenderPanelInbox(sid) {
-    const host = $("#trkPanelInbox");
-    if (!host) return;
-    const mine = inboxFor(sid);
-    host.hidden = !mine.length;
-    host.innerHTML = mine.map(inboxSuggRow).join("");
-    inboxBind(host);
-  }
-
-  // The buttons of the email update rows inside ``host``.
-  function inboxBind(host) {
-    host.querySelectorAll("[data-sugg-accept]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggAccept, "accept")));
-    host.querySelectorAll("[data-sugg-dismiss]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDismiss, "dismiss")));
-    host.querySelectorAll("[data-sugg-done]").forEach(b => b.addEventListener("click", () => inboxSuggDecide(b.dataset.suggDone, "done")));
-    host.querySelectorAll("[data-sugg-undo]").forEach(b => b.addEventListener("click", () => {
-      const sg = INBOX_SUGG.find(x => x.id === b.dataset.suggUndo);
-      if (sg) { b.disabled = true; trkUndo(sg.source_id, sg.id); }
-    }));
-    host.querySelectorAll("[data-sugg-reply]").forEach(b => b.addEventListener("click", () => inboxDraftReply(b)));
-    host.querySelectorAll("[data-sugg-draft]").forEach(box => {
-      const sg = INBOX_SUGG.find(x => x.id === box.dataset.suggDraft);
-      const body = box.querySelector("textarea"), open = box.querySelector("[data-sugg-open]");
-      body.addEventListener("input", () => {
-        sg.draft.body = body.value;
-        open.setAttribute("href", INBOX_CONNECTED ? gmailComposeUrl(sg.draft.to, sg.draft.subject, body.value)
-          : `mailto:${encodeURIComponent(sg.draft.to || "")}?subject=${encodeURIComponent(sg.draft.subject || "")}&body=${encodeURIComponent(body.value)}`);
-      });
-      box.querySelector("[data-sugg-copy]").addEventListener("click", (e) => {
-        navigator.clipboard.writeText(body.value);
-        e.currentTarget.textContent = trkT("tracker.emailCopied", "Copied");
-      });
-    });
-  }
-
-  // Scan inbox (the toolbar's "..." menu, while the mailbox is connected): the result shows as
-  // the chip and the markers, and one toast names it.
-  async function inboxScan(b) {
-    const label = b && b.querySelector("span");
-    if (b) { b.disabled = true; if (label) label.textContent = trkT("inbox.strip.scanning", "Scanning..."); }
-    try {
-      const r = await api("/api/inbox/scan", { draft: false });
-      INBOX_SUGG = r.suggestions || [];
-      trkMenuOpen(false);
-      await trkReloadCards();
-      renderInboxBits();
-      toast(INBOX_SUGG.length ? trkMailCount(INBOX_SUGG.length) : trkT("tracker.scanNone", "No new email updates."));
-    } catch (err) {
-      toast(err.message || trkT("inbox.strip.fail", "Couldn't do that, try again."));
-    } finally {
-      if (b) { b.disabled = false; if (label) label.textContent = trkT("inbox.strip.scan", "Scan inbox"); }
-    }
-  }
-
-  async function inboxDraftReply(b) {
-    const id = b.dataset.suggReply;
-    b.disabled = true; b.textContent = trkT("tracker.emailDrafting", "Drafting...");
-    try {
-      const out = await api(`/api/inbox/suggestions/${encodeURIComponent(id)}/draft`, {});
-      INBOX_SUGG = INBOX_SUGG.map(x => x.id === id ? out.suggestion : x);
-      renderInboxBits();
-    } catch (err) {
-      toast(err.message || trkT("tracker.emailFail", "Couldn't draft that, try again."));
-      b.disabled = false; b.textContent = trkT("inbox.strip.draftReply", "Draft reply");
-    }
-  }
-
-  async function inboxSuggDecide(id, action) {
-    const sg = INBOX_SUGG.find(x => x.id === id);
-    if (!sg) return;
-    document.querySelectorAll(`[data-sugg-row="${CSS.escape(id)}"] button`).forEach(b => b.disabled = true);
-    try {
-      const out = await api(`/api/inbox/suggestions/${encodeURIComponent(id)}/${action}`, {});
-      INBOX_SUGG = out.suggestions || INBOX_SUGG.filter(x => x.id !== id);
-      renderInboxBits();
-      if (action === "accept") {
-        toast(trkT("inbox.strip.moved", "Moved {company} to {stage}").replace("{company}", sg.company).replace("{stage}", trkStageName(sg.stage)),
-          { label: trkT("tracker.undo", "Undo"), run: () => trkUndo(sg.source_id, sg.id) });
-        trkSetDot(out.due_count);
-        trkReloadCards();
-        TRK_METRICS = await api("/api/tracker/metrics").catch(() => TRK_METRICS);
-        renderTrackerMetrics();
-        if (TRK_OPEN === sg.source_id) openTrackerPanel(sg.source_id);
-      }
-    } catch (err) {
-      renderInboxBits();
-      toast(err.message || trkT("inbox.strip.fail", "Couldn't do that, try again."));
-    }
-  }
-
-  // The panel's record of the mail tied to this job, and how each one was matched.
-  const INBOX_LANE_SHORT_EN = { ...INBOX_LANE_EN, apply: "From the apply run" };
-  function trkPanelMailHtml(j) {
-    const rows = (j.mail || []).slice(0, 6);
-    if (!rows.length) return "";
-    return `<div class="trk-p-sec">
-        <div class="trk-p-h">${esc(trkT("tracker.fromInbox", "From your inbox"))}</div>
-        ${rows.map(m => `<div class="trk-tl-row">
-          <span class="trk-tl-dot" aria-hidden="true"></span>
-          <span class="trk-tl-what">${esc(m.subject || "")} <span class="prof-dim">${esc(trkT("inbox.lane." + m.matched_by, INBOX_LANE_SHORT_EN[m.matched_by] || ""))}</span></span>
-          <span class="trk-tl-when">${esc(trkDay(m.at))}</span>
-        </div>`).join("")}
-      </div>`;
-  }
-
   /* ---------------------------------------------------------------- Draft an email (Tracker panel)
      One model call per draft, grounded in the saved profile, the job and its stage
-     (inbox/drafts.py). The draft lands in an editable box: Copy, or Open in Gmail (a compose
-     link in the browser, shown when Gmail is connected; otherwise the mail app). The person
-     sends it. Nothing is sent from the app. */
+     (drafting/emails.py). The draft lands in an editable box: Copy, or open it in the person's
+     own mail app. The person sends it. Nothing is sent from the app. */
   const TRK_MAIL_TYPES = ["follow_up", "thank_you", "interview_reply", "referral", "negotiation", "decline"];
   const TRK_MAIL_EN = { follow_up: "Follow-up after applying", thank_you: "Thank-you after an interview",
     interview_reply: "Reply to an interview invite with availability", referral: "Ask a contact for a referral",
     negotiation: "Reply to an offer (negotiate)", decline: "Decline politely" };
   // The type that fits each stage best is pre-selected.
   const TRK_MAIL_DEFAULT = { saved: "referral", applied: "follow_up", interviewing: "thank_you", offer: "negotiation", rejected: "thank_you", archived: "follow_up" };
-
-  function gmailComposeUrl(to, subject, body) {
-    const q = [];
-    if (to) q.push("to=" + encodeURIComponent(to));
-    q.push("su=" + encodeURIComponent(subject || ""));
-    q.push("body=" + encodeURIComponent(body || ""));
-    return "https://mail.google.com/mail/?view=cm&" + q.join("&");
-  }
 
   function trkMailSectionHtml(j) {
     const def = TRK_MAIL_DEFAULT[j.stage] || "follow_up";
@@ -9337,16 +8971,12 @@
           <textarea class="fld trk-mail-body" id="trkMailBody" rows="7">${esc(d.body || "")}</textarea>
           <div class="trk-mail-foot">
             <button class="btn btn-ghost btn-sm" id="trkMailCopy" type="button">${esc(trkT("tracker.emailCopy", "Copy"))}</button>
-            ${INBOX_CONNECTED
-              ? `<a class="btn btn-primary btn-sm" id="trkMailOpen" href="${esc(gmailComposeUrl(d.to, d.subject, d.body))}" target="_blank" rel="noopener">${esc(trkT("tracker.emailGmail", "Open in Gmail"))}</a>`
-              : `<a class="btn btn-primary btn-sm" id="trkMailOpen" href="mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(d.subject || "")}&body=${encodeURIComponent(d.body || "")}">${esc(trkT("tracker.emailApp", "Open in your email app"))}</a>`}
+            <a class="btn btn-primary btn-sm" id="trkMailOpen" href="mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(d.subject || "")}&body=${encodeURIComponent(d.body || "")}">${esc(trkT("tracker.emailApp", "Open in your email app"))}</a>
             <span class="trk-mail-hint">${esc(trkT("tracker.emailHint", "You send it."))}</span>
           </div>`;
         const subj = $("#trkMailSubj"), body = $("#trkMailBody"), open = $("#trkMailOpen");
         const sync = () => {
-          open.setAttribute("href", INBOX_CONNECTED
-            ? gmailComposeUrl(d.to, subj.value, body.value)
-            : `mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`);
+          open.setAttribute("href", `mailto:${encodeURIComponent(d.to || "")}?subject=${encodeURIComponent(subj.value)}&body=${encodeURIComponent(body.value)}`);
         };
         subj.addEventListener("input", sync); body.addEventListener("input", sync);
         $("#trkMailCopy").addEventListener("click", () => {
@@ -9370,11 +9000,10 @@
   });
   $("#trkDueChip")?.addEventListener("click", () => { TRK_FILTER.due = !TRK_FILTER.due; renderTracker(); });
   $("#trkReadyChip")?.addEventListener("click", () => { TRK_FILTER.ready = !TRK_FILTER.ready; renderTracker(); });
-  $("#trkMailChip")?.addEventListener("click", () => { TRK_FILTER.mail = !TRK_FILTER.mail; renderTracker(); });
   $("#trkViewBoard")?.addEventListener("click", () => trkSetView("board"));
   $("#trkViewTable")?.addEventListener("click", () => trkSetView("table"));
   trkMarkView();
-  // The "..." menu: Download applications (CSV), and Scan inbox while the mailbox is connected.
+  // The "..." menu: Download applications (CSV).
   // Arrow keys move inside it; Escape, Tab or a click outside closes it.
   function trkMenuOpen(open) {
     const btn = $("#trkMoreBtn"), menu = $("#trkMoreMenu");
@@ -9382,8 +9011,6 @@
     menu.hidden = !open;
     btn.setAttribute("aria-expanded", open ? "true" : "false");
     if (!open) return;
-    const scan = $("#trkScan");
-    if (scan) scan.hidden = !INBOX_CONNECTED;
     menu.querySelector(".trk-menu-item:not([hidden])")?.focus();
   }
   $("#trkMoreBtn")?.addEventListener("click", (e) => { e.stopPropagation(); trkMenuOpen($("#trkMoreMenu").hidden); });
@@ -9397,527 +9024,9 @@
     else if (e.key === "Tab") trkMenuOpen(false);
   });
   $("#trkExport")?.addEventListener("click", () => trkMenuOpen(false));
-  $("#trkScan")?.addEventListener("click", (e) => inboxScan(e.currentTarget));
   $("#trkScrim")?.addEventListener("click", closeTrackerPanel);
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && TRK_OPEN) closeTrackerPanel(); });
   refreshTrackerDot();
-
-  /* ---------------------------------------------------------------- Inbox (docs/mail-alias.md)
-     Mail sent to the person's SponsorJobs address, read from the local mailbox (/api/inbox/messages).
-     A list and a reader; read only, no reply or compose. The pure parts (label names, times, the
-     row model, the empty state, the page a mail body is shown in) live in inbox_view.js and are
-     tested under node. A mail body is shown ONLY inside the sandboxed frame ibFrame builds. */
-  const ibT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
-  const IBV = window.SJInboxView;
-  const IB_PER = 50;               // rows per page ("Show more" loads the next 50)
-  const IB_SYNC_EVERY = 60000;     // opening the Inbox asks the server for new mail at most once a minute
-  const IB_POLL = 300000;          // the sidebar count, every 5 minutes while the app is open
-  const IB = { f: { label: "", unread: false, q: "", archived: false, job: "", jobName: "" },
-               page: 1, rows: [], count: 0, labels: {}, unread: 0, alias: null, loaded: false,
-               open: null, msg: null, stale: false, busy: false, lastSync: 0, seq: 0, again: null, top: false };
-  let IB_WANT = null;              // the application the Inbox should open on next (Tracker's "N messages")
-  const ibActive = () => !!$("#view-inbox")?.classList.contains("is-active");
-
-  // Plain fetches, not api(): a background count must never become "the last call" the outage
-  // screen retries, and an unreachable mail server is a quiet line here, not that screen.
-  async function ibGet(url) {
-    const r = await fetch(url);
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.ok === false) throw new Error(d.error || "failed");
-    return d;
-  }
-  async function ibSend(url, method, body) {
-    const r = await fetch(url, { method, headers: { "Content-Type": "application/json" },
-                                 body: body === undefined ? undefined : JSON.stringify(body) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.ok === false) throw new Error(d.error || "failed");
-    return d;
-  }
-  async function ibCopyText(text, done) {
-    try { await navigator.clipboard.writeText(text); toast(done); }
-    catch { toast(text); }         // the clipboard is closed to us: show it, so it can still be read
-  }
-
-  // The count on the sidebar entry: unread mail, hidden at zero.
-  function ibSetBadge(n) {
-    IB.unread = Math.max(0, Number(n) || 0);
-    const b = $("#navInboxBadge");
-    if (b) {
-      b.hidden = !IB.unread;
-      b.textContent = IB.unread > 99 ? "99+" : String(IB.unread);
-      b.title = IB.unread === 1 ? ibT("mbox.unread1", "1 unread message")
-                                : ibT("mbox.unreadN", "{n} unread messages").replace("{n}", String(IB.unread));
-    }
-    const all = $("#ibReadAll");
-    if (all) all.disabled = !IB.unread;
-  }
-  async function refreshInboxBadge() {
-    try { ibSetBadge((await ibGet("/api/inbox/messages?per_page=1")).unread); } catch { /* keep the last count */ }
-  }
-
-  // Open the Inbox. From the sidebar it shows all mail; from a Tracker card, that application's.
-  async function loadInbox(want) {
-    const was = IB.f.job;
-    IB.f.job = want && want.job ? String(want.job) : "";
-    IB.f.jobName = want && want.job ? String(want.jobName || "") : "";
-    if (want && want.job) { IB.f.label = ""; IB.f.unread = false; IB.f.q = ""; IB.f.archived = false; }
-    ibSyncControls();
-    // Coming back to the same list keeps its place; a different list starts at the top.
-    await ibFetch(IB.loaded && was === IB.f.job ? "refresh" : undefined);
-    if (IB.alias && Date.now() - IB.lastSync > IB_SYNC_EVERY) ibSync(false);
-  }
-  function ibSyncControls() {
-    const s = $("#ibSearch");
-    if (s && s.value !== IB.f.q) s.value = IB.f.q;
-    $("#ibUnread")?.setAttribute("aria-pressed", IB.f.unread ? "true" : "false");
-  }
-
-  // mode: undefined (first page), "more" (the next 50), "refresh" (what is on screen, again).
-  async function ibFetch(mode) {
-    const seq = ++IB.seq;
-    const page = mode === "more" ? IB.page + 1 : 1;
-    const per = mode === "refresh" ? Math.min(200, IB_PER * IB.page) : IB_PER;
-    let d;
-    try { d = await ibGet("/api/inbox/messages?" + IBV.listQuery({ ...IB.f, page, per })); }
-    catch { return false; }        // keep what is on screen
-    if (seq !== IB.seq) return false;
-    const got = d.messages || [];
-    if (!mode) IB.top = true;      // a new filter or search: the list starts at its top
-    if (mode === "more") { IB.page = page; IB.rows = IB.rows.concat(got.filter(m => !IB.rows.some(r => r.id === m.id))); }
-    else { IB.rows = got; if (mode !== "refresh") IB.page = 1; else IB.page = Math.max(1, Math.ceil(per / IB_PER)); }
-    IB.loaded = true;
-    IB.count = Number(d.count) || 0;
-    IB.labels = d.labels || {};
-    IB.alias = d.alias || null;
-    ibSetBadge(d.unread);
-    ibPaint();
-    // The engine started its own download for this request: look again once it has had time.
-    if (d.syncing && !IB.busy) {
-      clearTimeout(IB.again);
-      IB.again = setTimeout(() => { if (ibActive() && !IB.busy) ibFetch("refresh"); }, 4000);
-    }
-    return true;
-  }
-
-  // Ask the server for new mail now and wait. Offline is not an error: the saved mail stays, with one quiet line.
-  async function ibSync(manual) {
-    if (IB.busy) return;
-    IB.busy = true; IB.lastSync = Date.now();
-    const b = $("#ibRefresh");
-    if (b) { b.disabled = true; b.setAttribute("aria-busy", "true"); b.textContent = ibT("mbox.refreshing", "Checking…"); }
-    let d = null;
-    try { d = await ibSend("/api/inbox/sync", "POST", {}); } catch { d = null; }
-    IB.busy = false;
-    if (b) { b.disabled = false; b.removeAttribute("aria-busy"); b.textContent = ibT("mbox.refresh", "Refresh"); }
-    const hadAlias = !!IB.alias;
-    IB.stale = hadAlias && !(d && d.synced);
-    if (ibActive()) await ibFetch("refresh");
-    else if (d) ibSetBadge(d.unread);
-    if (manual && !IB.stale) {
-      const n = d ? Number(d.new) || 0 : 0;
-      toast(!n ? ibT("mbox.upToDate", "No new mail")
-               : n === 1 ? ibT("mbox.new1", "1 new message") : ibT("mbox.newN", "{n} new messages").replace("{n}", String(n)));
-    }
-  }
-
-  function ibPaint() {
-    if (!$("#ibSplit")) return;
-    const kind = IBV.emptyKind({ rows: IB.rows.length, filter: IB.f, alias: IB.alias });
-    $("#ibAddr").hidden = !IB.alias;
-    if (IB.alias) $("#ibAddrText").textContent = ibT("mbox.addr", "Mail sent to {alias} shows here.").replace("{alias}", IB.alias);
-    $("#ibBar").hidden = kind === "noaddr";
-    $("#ibTabs").hidden = kind === "noaddr";
-    ibPaintTabs();
-    ibPaintNote();
-    $("#ibSplit").hidden = !!kind;
-    $("#ibEmpty").hidden = !kind;
-    if (kind) { ibPaintEmpty(kind); return; }
-    ibPaintList();
-    ibPaintReader();
-  }
-
-  // The label filter: All and the five labels, each with its count, then Archived.
-  function ibPaintTabs() {
-    const host = $("#ibTabs");
-    if (!host) return;
-    const f = IB.f;
-    const tab = (v, name, n, on, cls) => `<button class="ib-tab${cls || ""}" type="button" data-ib-tab="${v}" aria-pressed="${on ? "true" : "false"}">`
-      + `${esc(name)}${n == null ? "" : ` <span class="ib-tab-n">${n}</span>`}</button>`;
-    host.innerHTML = tab("", ibT("mbox.all", "All"), IBV.totalOf(IB.labels), !f.archived && !f.label)
-      + IBV.LABELS.map(l => tab(l, IBV.labelName(l, ibT), Number(IB.labels[l]) || 0, !f.archived && f.label === l)).join("")
-      + tab("archived", ibT("mbox.archived", "Archived"), null, f.archived, " ib-tab-end");
-  }
-
-  // One muted line above the list: saved mail while the server cannot be reached, and whose mail
-  // this is when the Inbox was opened from an application.
-  function ibPaintNote() {
-    const note = $("#ibNote");
-    if (!note) return;
-    const parts = [];
-    if (IB.stale) parts.push(`<span>${esc(ibT("mbox.stale", "Showing saved mail. I could not reach the server just now."))}</span>`);
-    if (IB.f.job) {
-      const about = IB.f.jobName ? ibT("mbox.forJob", "Mail about {job}.").replace("{job}", IB.f.jobName)
-                                 : ibT("mbox.forJobPlain", "Mail about one application.");
-      parts.push(`<span>${esc(about)}</span> <button class="link-btn" type="button" data-ib-all>${esc(ibT("mbox.showAll", "Show all mail"))}</button>`);
-    }
-    note.hidden = !parts.length;
-    note.innerHTML = parts.join(" ");
-  }
-
-  function ibPaintEmpty(kind) {
-    const host = $("#ibEmpty");
-    let t, d, btn = "";
-    if (!APPLY_AGENT && kind !== "noresults") {
-      // Agent off: the Inbox is old mail, read only. It never asks for an address or says where
-      // new mail goes (forms use the person's own email).
-      t = ibT("mbox.empty.oldT", "No mail here");
-      d = ibT("mbox.empty.old", "There is no old mail to show.");
-    } else if (kind === "noaddr") {
-      t = ibT("mbox.empty.noaddrT", "No SponsorJobs address yet");
-      d = ibT("mbox.empty.noaddr", "You get a SponsorJobs address when the agent first applies for you. Mail from employers will show here.");
-      btn = `<button class="btn btn-primary" type="button" data-ib-getaddr>${esc(ibT("mail.get", "Get an address"))}</button>`;
-    } else if (kind === "nomail") {
-      t = ibT("mbox.empty.nomailT", "No mail yet");
-      d = ibT("mbox.empty.nomail", "Mail from employers to {alias} will show here.").replace("{alias}", IB.alias || "");
-    } else {
-      t = ibT("mbox.empty.noresultsT", "Nothing matches");
-      d = ibT("mbox.empty.noresults", "No mail fits this filter or search.");
-      btn = `<button class="btn btn-ghost" type="button" data-ib-all>${esc(ibT("mbox.showAll", "Show all mail"))}</button>`;
-    }
-    host.innerHTML = `<div class="ib-empty-t">${esc(t)}</div><p class="ib-empty-d">${esc(d)}</p>${btn}`;
-  }
-
-  function ibRowHtml(m, now) {
-    const r = IBV.rowModel(m, now, ibT);
-    const on = m.id === IB.open;
-    return `<button class="ib-row${r.unread ? " is-unread" : ""}${on ? " is-active" : ""}" type="button" data-id="${r.id}"${on ? ' aria-current="true"' : ""}>
-        <span class="ib-dot" aria-hidden="true"></span>
-        <span class="ib-row-main">
-          <span class="ib-row-top"><span class="ib-from">${r.unread ? `<span class="ib-sr">${esc(ibT("mbox.unread", "Unread"))}: </span>` : ""}${esc(r.from)}</span><span class="ib-time">${esc(r.time)}</span></span>
-          <span class="ib-subj">${esc(r.subject)}</span>
-          ${r.snippet ? `<span class="ib-snip">${esc(r.snippet)}</span>` : ""}
-          <span class="ib-row-meta"><span class="${r.chip}">${esc(r.labelText)}</span>${r.company ? `<span class="ib-co">${esc(r.company)}</span>` : ""}</span>
-        </span>
-      </button>`;
-  }
-  function ibPaintList() {
-    const list = $("#ibList");
-    if (!list) return;
-    const held = list.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-    const now = Date.now(), top = list.scrollTop;
-    list.innerHTML = IB.rows.map(m => ibRowHtml(m, now)).join("");
-    list.scrollTop = IB.top ? 0 : top;                                       // a refresh keeps the place in the list
-    IB.top = false;
-    if (held) list.querySelector(`.ib-row[data-id="${held}"]`)?.focus({ preventScroll: true });   // and the keyboard's place
-    const more = IB.rows.length < IB.count;
-    $("#ibMore").hidden = !more;
-    if (more) $("#ibShown").textContent = ibT("mbox.shown", "{a} of {b}").replace("{a}", String(IB.rows.length)).replace("{b}", String(IB.count));
-  }
-  // One row changed (opened, read): repaint just that row, so the list keeps its scroll and focus.
-  function ibRepaintRow(id) {
-    const m = IB.rows.find(r => r.id === id), el = $("#ibList")?.querySelector(`.ib-row[data-id="${id}"]`);
-    if (!m || !el) return;
-    const had = document.activeElement === el;
-    el.outerHTML = ibRowHtml(m, Date.now());
-    if (had) $("#ibList").querySelector(`.ib-row[data-id="${id}"]`)?.focus();
-  }
-
-  async function ibOpen(id) {
-    const before = IB.open;
-    IB.open = id; IB.msg = null;
-    if (before != null && before !== id) ibRepaintRow(before);
-    ibRepaintRow(id);
-    $("#ibSplit").classList.add("is-reading");
-    ibPaintReader();
-    let d;
-    try { d = await ibGet("/api/inbox/messages/" + id); }
-    catch {
-      if (IB.open === id) { ibCloseReader(); toast(ibT("mbox.openFail", "Couldn't open that message.")); ibFetch("refresh"); }
-      return;
-    }
-    if (IB.open !== id) return;
-    IB.msg = d.message;
-    ibPaintReader();
-    const back = $("#ibBack");
-    if (back && back.offsetParent !== null) back.focus();       // one pane: the keyboard follows into the message
-    if (!d.message.read) {
-      try { await ibSend("/api/inbox/messages/" + id, "POST", { read: true }); } catch { return; }
-      const row = IB.rows.find(r => r.id === id);
-      ibSetBadge(IB.unread - 1);
-      if (row) { row.read = true; ibRepaintRow(id); }
-      if (IB.msg && IB.msg.id === id) IB.msg.read = true;
-    }
-  }
-  function ibCloseReader(focusRow) {
-    const id = IB.open;
-    IB.open = null; IB.msg = null;
-    $("#ibSplit")?.classList.remove("is-reading");
-    if (id != null) ibRepaintRow(id);
-    ibPaintReader();
-    if (focusRow && id != null) $("#ibList")?.querySelector(`.ib-row[data-id="${id}"]`)?.focus();
-  }
-
-  // The mail body's frame. sandbox carries no allow-scripts, allow-forms, allow-popups or
-  // top-navigation, so nothing in a message can run, submit, open a window or leave the frame;
-  // allow-same-origin only lets THIS page measure the content and catch a link click. The page
-  // inside (IBV.frameDoc) loads nothing: no images, no fonts, no remote styles.
-  function ibFrame(html) {
-    const f = document.createElement("iframe");
-    f.className = "ib-frame";
-    f.setAttribute("sandbox", "allow-same-origin");
-    f.setAttribute("referrerpolicy", "no-referrer");
-    f.title = ibT("mbox.bodyTitle", "Message");
-    f.srcdoc = IBV.frameDoc(html);
-    f.addEventListener("load", () => {
-      let doc = null;
-      try { doc = f.contentDocument; } catch { doc = null; }
-      if (!doc || !doc.documentElement) return;
-      // Height fitted to the content, so the reader scrolls as one page (no scrollbar inside a scrollbar).
-      const fit = () => {
-        try { f.style.height = "0px"; f.style.height = Math.max(120, doc.documentElement.scrollHeight) + "px"; } catch { /* keep the height */ }
-      };
-      fit();
-      if (window.ResizeObserver) {
-        let w = f.clientWidth;
-        const ro = new ResizeObserver(() => {
-          if (!f.isConnected) { ro.disconnect(); return; }
-          if (f.clientWidth !== w) { w = f.clientWidth; fit(); }     // only a width change re-flows the mail
-        });
-        ro.observe(f);
-      }
-      // A link never loads inside the frame: a web link opens in the person's browser the way the
-      // app's other external links do; a mail address is copied (there is no compose here).
-      const onLink = (e) => {
-        const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
-        if (!a) return;
-        e.preventDefault();
-        if (e.type !== "click") return;
-        const act = IBV.linkAction(a.getAttribute("href"));
-        if (act.kind === "open") acOpen(act.url);
-        else if (act.kind === "copy" && act.text) ibCopyText(act.text, ibT("mbox.addrCopied", "Address copied"));
-      };
-      doc.addEventListener("click", onLink);
-      doc.addEventListener("auxclick", onLink);
-    });
-    return f;
-  }
-
-  // The reader is rebuilt only when it shows something else (another message, or none): a list
-  // refresh must not reload the mail's frame and throw the person back to the top of a message
-  // they are reading. ``force`` rebuilds it anyway (a new language, a label change that failed).
-  function ibPaintReader(force) {
-    const host = $("#ibReader");
-    if (!host) return;
-    const m = IB.msg;
-    const key = m ? "m:" + m.id : (IB.open != null ? "opening" : "none");
-    if (!force && host.dataset.key === key) return;
-    host.dataset.key = key;
-    if (!m) {
-      host.innerHTML = `<div class="ib-r-empty">${esc(IB.open != null ? ibT("mbox.opening", "Opening…") : ibT("mbox.pick", "Select a message to read it."))}</div>`;
-      return;
-    }
-    const who = IBV.senderName(m) || ibT("mbox.unknownSender", "Unknown sender");
-    const addr = m.sender && m.sender !== who ? ` <span>&lt;${esc(m.sender)}&gt;</span>` : "";
-    const app = m.application;
-    const appLine = app ? [app.role, app.company, app.status ? trkStageName(app.status) : ""].filter(Boolean).join(" · ") : "";
-    const names = (m.attachment_names || []).filter(Boolean);
-    host.innerHTML = `
-      <button class="btn btn-ghost btn-back tpl-back ib-back" id="ibBack" type="button">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5" stroke="currentColor" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span>${esc(ibT("nav.inbox", "Inbox"))}</span>
-      </button>
-      <h2 class="ib-r-subj">${esc(String(m.subject || "").trim() || ibT("mbox.noSubject", "(no subject)"))}</h2>
-      <div class="ib-r-from"><b>${esc(who)}</b>${addr} · ${esc(IBV.fullTime(m.at))}</div>
-      ${appLine ? `<div class="ib-r-app">${esc(appLine)}</div>` : ""}
-      <div class="ib-r-acts">
-        <label><span class="ib-sr">${esc(ibT("mbox.labelMenu", "Label"))}</span>
-          <select class="fld ib-label-sel" id="ibLabelSel">${IBV.LABELS.map(l =>
-            `<option value="${l}"${l === m.label ? " selected" : ""}>${esc(IBV.labelName(l, ibT))}</option>`).join("")}</select></label>
-        ${app && app.job_id ? `<button class="btn btn-ghost btn-sm" id="ibViewApp" type="button">${esc(ibT("mbox.viewApp", "View application"))}</button>` : ""}
-        <span class="ib-r-right">
-          <button class="btn btn-ghost btn-sm" id="ibArchive" type="button">${esc(m.archived ? ibT("mbox.unarchive", "Move to Inbox") : ibT("mbox.archive", "Archive"))}</button>
-          <button class="btn btn-danger-ghost btn-sm" id="ibDelete" type="button">${esc(ibT("mbox.delete", "Delete"))}</button>
-        </span>
-      </div>
-      <div class="ib-confirm" id="ibConfirm" hidden>
-        <span class="ib-confirm-t">${esc(ibT("mbox.deleteAsk", "Delete this message? This cannot be undone."))}</span>
-        <button class="btn btn-ghost btn-sm" id="ibDelYes" type="button">${esc(ibT("mbox.delete", "Delete"))}</button>
-        <button class="btn btn-ghost btn-sm" id="ibDelNo" type="button">${esc(ibT("mbox.cancel", "Cancel"))}</button>
-      </div>
-      <div class="ib-body" id="ibBody"></div>
-      ${names.length ? `<p class="ib-att">${esc(ibT("mbox.attachments", "Attachments not included: {names}.").replace("{names}", names.join(", ")))}</p>` : ""}`;
-    const body = $("#ibBody");
-    if (m.html_safe) body.appendChild(ibFrame(m.html_safe));
-    else {
-      const pre = document.createElement("pre");
-      pre.className = "ib-text";
-      pre.textContent = m.text || ibT("mbox.noBody", "This message has no text.");
-      body.appendChild(pre);
-    }
-    host.scrollTop = 0;
-    const id = m.id;
-    $("#ibBack").addEventListener("click", () => ibCloseReader(true));
-    $("#ibLabelSel").addEventListener("change", (e) => ibSetLabel(id, e.target.value));
-    $("#ibViewApp")?.addEventListener("click", () => { navTo("tracker"); openTrackerPanel(app.job_id); });
-    $("#ibArchive").addEventListener("click", () => ibArchive(id, !m.archived));
-    $("#ibDelete").addEventListener("click", () => { $("#ibConfirm").hidden = false; $("#ibDelNo").focus(); });
-    $("#ibDelNo").addEventListener("click", () => { $("#ibConfirm").hidden = true; $("#ibDelete").focus(); });
-    $("#ibDelYes").addEventListener("click", () => ibDelete(id));
-  }
-
-  // The person's own label: it sticks (the server never relabels a message they labelled).
-  async function ibSetLabel(id, label) {
-    try {
-      const d = await ibSend("/api/inbox/messages/" + id, "POST", { label });
-      if (IB.msg && IB.msg.id === id) IB.msg = d.message;
-    } catch { toast(ibT("mbox.fail", "Couldn't do that, try again.")); ibPaintReader(true); }   // the menu goes back to the truth
-    await ibFetch("refresh");
-  }
-  async function ibArchive(id, to) {
-    try { await ibSend("/api/inbox/messages/" + id, "POST", { archived: to }); }
-    catch { toast(ibT("mbox.fail", "Couldn't do that, try again.")); return; }
-    if (IB.open === id) ibCloseReader();
-    await ibFetch("refresh");
-    toast(to ? ibT("mbox.archivedDone", "Archived") : ibT("mbox.unarchivedDone", "Moved to Inbox"), {
-      label: ibT("mbox.undo", "Undo"),
-      run: async () => {
-        try { await ibSend("/api/inbox/messages/" + id, "POST", { archived: !to }); } catch { /* the list says what is true */ }
-        ibFetch("refresh");
-      },
-    });
-  }
-  async function ibDelete(id) {
-    try { await ibSend("/api/inbox/messages/" + id, "DELETE"); }
-    catch { toast(ibT("mbox.fail", "Couldn't do that, try again.")); return; }
-    if (IB.open === id) ibCloseReader();
-    await ibFetch("refresh");
-    toast(ibT("mbox.deleted", "Deleted"));
-  }
-  function ibShowAll() {
-    IB.f = { label: "", unread: false, q: "", archived: false, job: "", jobName: "" };
-    ibSyncControls();
-    ibFetch();
-  }
-
-  // Controls. Each change asks the server again from the first page.
-  let IB_SEARCH_T = null;
-  $("#ibSearch")?.addEventListener("input", (e) => {
-    clearTimeout(IB_SEARCH_T);
-    IB_SEARCH_T = setTimeout(() => { IB.f.q = e.target.value.trim(); ibFetch(); }, 250);
-  });
-  $("#ibUnread")?.addEventListener("click", () => { IB.f.unread = !IB.f.unread; ibSyncControls(); ibFetch(); });
-  $("#ibTabs")?.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-ib-tab]");
-    if (!b) return;
-    const v = b.dataset.ibTab;
-    IB.f.archived = v === "archived";
-    IB.f.label = v === "archived" ? "" : v;
-    ibPaintTabs();
-    ibFetch();
-  });
-  $("#ibReadAll")?.addEventListener("click", async () => {
-    try { await ibSend("/api/inbox/messages/read-all", "POST", {}); }
-    catch { toast(ibT("mbox.fail", "Couldn't do that, try again.")); return; }
-    if (IB.msg) IB.msg.read = true;
-    ibFetch("refresh");
-  });
-  $("#ibRefresh")?.addEventListener("click", () => ibSync(true));
-  $("#ibMoreBtn")?.addEventListener("click", () => ibFetch("more"));
-  $("#ibCopy")?.addEventListener("click", () => { if (IB.alias) ibCopyText(IB.alias, ibT("mbox.addrCopied", "Address copied")); });
-  $("#ibNote")?.addEventListener("click", (e) => { if (e.target.closest("[data-ib-all]")) ibShowAll(); });
-  $("#ibEmpty")?.addEventListener("click", (e) => {
-    if (e.target.closest("[data-ib-all]")) ibShowAll();
-    // The address is made in one place, Settings, Connections, Email: open it there.
-    else if (e.target.closest("[data-ib-getaddr]")) CARD_NAV.connections();
-  });
-  // The list: a click (or Enter, or Space, on the focused row) opens; Up and Down move between rows.
-  $("#ibList")?.addEventListener("click", (e) => {
-    const row = e.target.closest(".ib-row");
-    if (row) ibOpen(Number(row.dataset.id));
-  });
-  $("#ibList")?.addEventListener("keydown", (e) => {
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key)) return;
-    const rows = [...$("#ibList").querySelectorAll(".ib-row")];
-    if (!rows.length) return;
-    const i = rows.indexOf(document.activeElement);
-    const n = e.key === "Home" ? 0 : e.key === "End" ? rows.length - 1
-      : Math.max(0, Math.min(rows.length - 1, i + (e.key === "ArrowDown" ? 1 : -1)));
-    e.preventDefault();
-    rows[n].focus();
-    rows[n].scrollIntoView({ block: "nearest" });
-  });
-  document.addEventListener("i18n:changed", () => {
-    ibSetBadge(IB.unread);
-    if (IB.loaded) { ibPaint(); ibPaintReader(true); }
-  });
-  // The sidebar count: soon after launch, then every 5 minutes (the engine downloads new mail on
-  // the same rhythm). The open Inbox refreshes its list on the same tick.
-  setTimeout(refreshInboxBadge, 3000);
-  setInterval(() => {
-    if (document.hidden) return;
-    if (ibActive()) ibFetch("refresh"); else refreshInboxBadge();
-  }, IB_POLL);
-
-  // (2026-11-24, six tabs) Agent off, the Inbox has no sidebar item. It opens read only from
-  // Settings, Applying ("Mail to your SponsorJobs address", only when there is mail) or from a
-  // Tracker card's "N messages", and its back link returns there. IB_FROM is set by the opener
-  // ("settings"); otherwise the page it was opened from decides.
-  let IB_FROM = "", IB_BACK_TO = "settings";
-  const IB_BACK = { settings: ["mem.backSettings", "Settings"], tracker: ["nav.tracker", "Tracker"] };
-  function ibSetBack() {
-    const v = document.querySelector(".view.is-active")?.id?.replace("view-", "") || "";
-    const from = IB_FROM || (v === "inbox" ? IB_BACK_TO : v);
-    IB_FROM = "";
-    IB_BACK_TO = IB_BACK[from] ? from : "settings";
-    const lbl = $("#ibPageBackLbl");
-    if (lbl) { const b = IB_BACK[IB_BACK_TO]; lbl.dataset.i18n = b[0]; lbl.textContent = T(b[0], b[1]); }
-  }
-  $("#ibPageBack")?.addEventListener("click", async () => {
-    if (IB_BACK_TO === "tracker") { navTo("tracker"); return; }
-    showView("dashboard"); loadDashboard();
-    document.querySelectorAll(".nav-item").forEach(x => x.classList.toggle("is-active", x.dataset.nav === "dashboard"));
-    await openSettings(); document.querySelector('.set-tab[data-set="applying"]')?.click();
-  });
-
-  // Tracker's job panel: "3 messages", a door to this application's mail in the Inbox.
-  async function trkPanelMessages(sid, j) {
-    let n = 0;
-    try { n = Number((await ibGet("/api/inbox/messages?" + IBV.listQuery({ job: sid, per: 1 }))).count) || 0; }
-    catch { return; }
-    const host = $("#trkPanelMsgs");
-    if (!host || TRK_OPEN !== sid || !n) return;
-    host.innerHTML = `<button class="link-btn" type="button">${esc(IBV.countText(n, ibT))}</button>`;
-    host.hidden = false;
-    host.firstChild.addEventListener("click", () => {
-      closeTrackerPanel();
-      IB_WANT = { job: sid, jobName: [j.title, coName(j)].filter(Boolean).join(" · ") };
-      navTo("inbox");
-    });
-  }
-
-  // Settings, Connections: what the person's own e-mail gets for each message (/api/inbox/notify).
-  async function mailNotifyLoad(alias) {
-    const row = $("#mailNotifyRow"), sel = $("#mailNotify");
-    if (!row || !sel) return;
-    row.hidden = !alias;
-    if (!alias) return;
-    try {
-      const d = await ibGet("/api/inbox/notify");
-      if (d.mode) { sel.value = d.mode; sel.dataset.was = d.mode; }
-    } catch { /* keep what is shown */ }
-  }
-  $("#mailNotify")?.addEventListener("change", async (e) => {
-    const sel = e.target, was = sel.dataset.was || "forward";
-    sel.disabled = true;
-    try {
-      const d = await ibSend("/api/inbox/notify", "POST", { mode: sel.value });
-      sel.value = d.mode; sel.dataset.was = d.mode;
-      toast(ibT("mbox.notify.saved", "Saved"));
-    } catch {
-      sel.value = was;
-      toast(ibT("mbox.notify.fail", "Couldn't save that. Check your connection and try again."));
-    } finally { sel.disabled = false; }
-  });
 
   /* nav */
   document.querySelectorAll(".nav-item").forEach(n => n.addEventListener("click", () => {
@@ -9927,8 +9036,6 @@
       document.querySelector(`.nav-item[data-nav="${navDest(n.dataset.nav)}"]`)?.click();
       return;
     }
-    // Agent off: the Inbox (old mail) opens read only, with a back link named for where from.
-    if (n.dataset.nav === "inbox" && !APPLY_AGENT) ibSetBack();
     teardownCvi();   // leaving via the sidebar ends any in-progress live interview (no leaked meter or pane)
     document.querySelectorAll(".nav-item").forEach(x => x.classList.toggle("is-active", x === n));
     if (n.dataset.nav !== "jobs") stopFeedPoll();
@@ -9937,7 +9044,6 @@
     else if (n.dataset.nav === "templates") { loadTemplates(); showView("templates"); }
     else if (n.dataset.nav === "jobs") { loadJobsFeed(); showView("jobs"); }
     else if (n.dataset.nav === "tracker") { loadTracker(); showView("tracker"); }
-    else if (n.dataset.nav === "inbox") { const want = IB_WANT; IB_WANT = null; loadInbox(want); showView("inbox"); }
     else if (n.dataset.nav === "autoapply") { loadAutoApply(); showView("autoapply"); }
     else if (n.dataset.nav === "projects") { loadProjects(); showView("projects"); }
     else if (n.dataset.nav === "prep") { loadPreps(); showView("prep"); }
@@ -14976,7 +14082,6 @@
     renderConnections();
     renderNotify();
     renderMemory();
-    renderMailRow();
     renderSignins();
   }
   function closeSettings() { if (setModal) setModal.hidden = true; ntStopPoll(); }
@@ -14989,11 +14094,9 @@
   }
   $("#memOpenSettings")?.addEventListener("click", () => { closeSettings(); openMemory({ origin: "settings" }); });
   // ---- Applying (2026-11-24, six tabs): the doors that lived on the Applications page, in both
-  // modes: Your answers (what autofill puts in forms) and Apply setup. With the agent off, old
-  // mail to the SponsorJobs address opens from here too, read only, and only when there is some.
+  // modes: Your answers (what autofill puts in forms) and Apply setup.
   $("#setAnswersOpen")?.addEventListener("click", () => { closeSettings(); openAnswers("settings"); });
   $("#setSetupOpen")?.addEventListener("click", () => { closeSettings(); openApplySetup({ origin: "settings" }); });
-  $("#setMailOpen")?.addEventListener("click", () => { closeSettings(); IB_FROM = "settings"; navTo("inbox"); });
   // ---- (2026-12-02) Saved sign-ins (desktop app only): every job-site sign-in that worked in the
   // Browser is saved by itself (the owner: "just save it", no prompt); here are site, username, last
   // used and Remove (never a password), and "Sign out of all job sites", asked in the row itself. ----
@@ -15053,18 +14156,6 @@
       signoutIdle();
       toast(r && r.ok ? T("set.signoutDone", "Signed out of all job sites") : T("aa.fail", "Couldn't do that, try again."));
     });
-  }
-  async function renderMailRow() {
-    const row = $("#setMailRow");
-    if (!row || APPLY_AGENT) return;
-    let n = 0;
-    try {
-      const [a, b] = await Promise.all([ibGet("/api/inbox/messages?" + IBV.listQuery({ per: 1 })),
-                                        ibGet("/api/inbox/messages?" + IBV.listQuery({ per: 1, archived: true }))]);
-      n = (Number(a.count) || 0) + (Number(b.count) || 0);
-    } catch { n = 0; }
-    row.hidden = !n;
-    if (n && $("#setMailDesc")) $("#setMailDesc").textContent = IBV.countText(n, ibT);
   }
   $("#memAddBtn")?.addEventListener("click", async () => {
     const ta = $("#memAddText"), text = (ta?.value || "").trim();
@@ -15267,21 +14358,6 @@
       if ($("#extKeyRow")) $("#extKeyRow").hidden = !k.key;
     } catch { /* leave */ }
     try {
-      const g = await fetch("/api/inbox/status").then(r => r.json());
-      const alias = g.alias || "";
-      const on = !!(g.configured || g.method);
-      connPill($("#gmStatus"), on, alias ? alias : (g.email ? `Connected, ${g.email}` : "Connected"), "Not connected");
-      if ($("#gmAlias")) { $("#gmAlias").textContent = alias ? helpT("mail.stop", "Stop using it") : helpT("mail.get", "Get an address"); $("#gmAlias").dataset.on = alias ? "1" : ""; }
-      const imapOn = g.method === "imap";
-      if ($("#gmHelp")) { $("#gmHelp").textContent = imapOn ? helpT("mail.disconnectOwn", "Disconnect your own inbox")
-                                          : helpT("mail.useOwn", "Advanced: use your own inbox instead"); $("#gmHelp").dataset.on = imapOn ? "1" : ""; }
-      if ($("#gmDetail")) { $("#gmDetail").textContent = alias
-        ? "Applications use this address. Codes and links reach the agent; the full emails and recruiter replies land in your real inbox."
-        : "";
-        $("#gmDetail").hidden = !alias; }
-      mailNotifyLoad(alias);
-    } catch { /* leave */ }
-    try {
       const gh = await fetch("/api/github/status").then(r => r.json());
       GH_DEVICE = !!gh.device_flow; GH_APP = !!gh.app_flow; GH_ON = !!gh.configured; GH_VIA_APP = !!gh.via_app;
       connPill($("#ghStatus"), gh.configured, gh.login ? `Connected as ${gh.login}` : "Connected", "Not connected");
@@ -15303,47 +14379,6 @@
       if ($("#ghManage")) $("#ghManage").href = gh.manage_url || "https://github.com/settings/installations";
     } catch { /* leave */ }
   }
-  // The SponsorJobs address (docs/mail-alias.md): one click to take it, one to stop using it.
-  $("#gmAlias")?.addEventListener("click", async () => {
-    const b = $("#gmAlias"); b.disabled = true;
-    try {
-      if (b.dataset.on) {
-        await fetch("/api/inbox/alias", { method: "DELETE" }).catch(() => {});
-      } else {
-        const r = await fetch("/api/inbox/alias", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok || d.ok === false) toast(d.error || helpT("mail.createFailed", "Could not create the address."));
-      }
-    } finally { b.disabled = false; }
-    renderConnections();
-    if (ibActive()) loadInbox();               // the Inbox behind Settings: its address line and empty state follow
-  });
-  // Email over IMAP with a Gmail app password: the advanced path for people who want their own
-  // inbox read directly. Nothing leaves this machine. The link shows the form; Disconnect
-  // forgets the saved password.
-  $("#gmHelp")?.addEventListener("click", async (e) => {
-    e.preventDefault();
-    if ($("#gmHelp").dataset.on) {
-      await fetch("/api/inbox/disconnect-imap", { method: "POST" }).catch(() => {});
-      renderConnections(); return;
-    }
-    const f = $("#gmForm"); if (f) { f.hidden = !f.hidden; if (!f.hidden) $("#gmEmail")?.focus(); }
-  });
-  $("#gmCancel")?.addEventListener("click", () => { const f = $("#gmForm"); if (f) { f.reset(); f.hidden = true; } });
-  $("#gmForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const msg = $("#gmMsg"), setMsg = (t, cls) => { if (msg) { msg.textContent = t; msg.className = "conn-msg " + cls; msg.hidden = false; } };
-    const email = $("#gmEmail")?.value.trim() || "", pass = ($("#gmPass")?.value || "").replace(/\s+/g, "");
-    if (!email || !pass) return setMsg("Enter your email and the app password.", "err");
-    setMsg("Checking\u2026", "");
-    const r = await fetch("/api/inbox/connect-imap", { method: "POST", headers: { "Content-Type": "application/json" },
-                          body: JSON.stringify({ email, app_password: pass }) });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok || d.ok === false) return setMsg(d.error || "Could not connect. Check the app password and that IMAP is on.", "err");
-    setMsg("Connected.", "ok");
-    $("#gmForm").reset(); $("#gmForm").hidden = true;
-    renderConnections();
-  });
   $("#tgCancel")?.addEventListener("click", () => { const f = $("#tgForm"); if (f) { f.reset(); f.hidden = true; } });
   $("#tgForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -15508,7 +14543,6 @@
     catch { /* the key is on screen to select */ }
     setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
   });
-  $("#gmHelp")?.addEventListener("click", () => { const d = $("#gmDetail"); if (d) d.hidden = !d.hidden; });
   $("#menuSettings")?.addEventListener("click", openSettings);
   // Help and support: a small panel, never the OS mail handler alone (a browser set as the mailto
   // handler with no mail in it just flashes open and shut). It offers the address to copy, Gmail's
@@ -15828,7 +14862,6 @@
     aaPaintMay();
     aaTouNotice();
     aaRunLabel();
-    loadInboxStatus();
     let b;
     try { b = await api("/api/autoapply/board"); }
     catch (e) { $("#aaList").innerHTML = `<div class="aa-empty">${esc(e.message || T("aa.loadFail", "Couldn't load your applications."))}</div>`; return; }
@@ -15953,8 +14986,7 @@
       ${companyAvatar(it)}
       <div class="aa-row-main"><div class="aa-t">${esc(co || it.role || T("aa.role", "Role"))}</div>
         <div class="aa-s"><span class="co">${esc(co ? (it.role || T("aa.role", "Role")) : "")}${it.location ? (co ? " · " : "") + esc(loc) : ""}</span>${aaChip(it)}${aaCheckMark(it)}</div>${q ? `
-        <div class="aa-q">${esc(q)}</div>` : ""}${it.confirmation && it.tile === "submitted" ? `
-        <div class="aa-q aa-conf-line" title="${esc(it.confirmation.subject || "")}">${esc(T("aa.confirmed", "Confirmation received"))}</div>` : ""}</div>
+        <div class="aa-q">${esc(q)}</div>` : ""}</div>
       <span class="aa-stage ${cls}"${it.stage_detail && it.stage_detail !== text ? ` title="${esc(it.stage_detail)}"` : ""}><span class="pip"></span><span class="aa-stage-x">${esc(text)}</span></span>
       <span class="aa-match">${it.match != null ? `${it.match}%<small>${esc(T("aa.match", "match"))}</small>` : ""}</span>
       <div class="aa-act"><button class="btn btn-ghost btn-sm${primaryish ? " aa-fillbtn" : ""}" type="button" data-act="${act}"${aaActTip(act) ? ` title="${esc(aaActTip(act))}"` : ""}>${esc(aaActName(act))}</button></div>
@@ -16536,7 +15568,7 @@
   }
   function csAccountsLine(d, el) {
     if (!el) return;
-    el.textContent = d && !d.alias && d.email
+    el.textContent = d && d.email
       ? T("consent.accountsMail", "With {email}.").replace("{email}", d.email)
       : T("consent.accountsS", "With your SponsorJobs email.");
   }
@@ -17741,16 +16773,6 @@
     }
     return cards.join("");
   }
-  // The employer's own "we received your application" mail, when the inbox matched one to this
-  // application: who sent it, its subject and its first lines.
-  function aaConfirmation(it) {
-    const c = it.confirmation;
-    if (!c) return "";
-    return `<div class="aa-conf"><div class="aa-h">${esc(T("aa.confirmed", "Confirmation received"))}</div>
-      <div class="aa-conf-s">${esc(c.subject || "")}</div>
-      <div class="aa-conf-f">${esc([c.sender || c.from || "", c.date || ""].filter(Boolean).join(" · "))}</div>
-      ${c.snippet ? `<p class="aa-conf-b">${esc(c.snippet)}</p>` : ""}</div>`;
-  }
   function aaDrawerHtml(it, loading) {
     const facts = [it.company, it.location ? usLocation(it.location) : "", it.type || "", it.pay || ""].filter(Boolean);
     const stagePill = { review: T("aa.tile.review", "To review"), waiting: it.queued ? T("aa.pill.queued", "Queued") : T("aa.pill.approved", "Approved"),
@@ -17781,7 +16803,6 @@
           ${loading ? "" : aaDrAnsHTML(it)}</div>
         <aside class="aa-dr-side"><div class="aa-h">${esc(T("aa.progress", "Progress"))}</div>
           <ol class="aa-tl">${aaTimeline(it)}</ol>
-          ${aaConfirmation(it)}
           <div class="aa-facts">
             ${it.site ? `<div>${esc(T("aa.site", "Site"))} <b>${esc(it.site)}</b></div>` : ""}
             <div>${esc(T("aa.lane", "Lane"))} <b>${esc(lane)}</b></div>

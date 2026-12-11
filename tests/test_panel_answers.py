@@ -171,7 +171,7 @@ def test_the_panel_paints_answers_under_what_will_be_sent_and_send_all_opens_it(
     assert html.index("answers_panel.js") < html.index("filename='app.js'")
     # under "What will be sent", in the same column, above Progress
     d = js[js.index("function aaDrawerHtml(it, loading)"):]
-    d = d[:d.index("aaConfirmation(it)")]
+    d = d[:d.index("aaTimeline(it)")]
     assert d.index('"aa.willSend"') < d.index("aaDrAnsHTML(it)") < d.index('"aa.progress"')
     # the bar's own row, origin words and reasons
     panel = js[js.index("function aaDrAnsModel("):js.index("function aaAgentBar(info)")]
