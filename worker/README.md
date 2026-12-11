@@ -68,9 +68,9 @@ Telegram's webhook here.
 
 When the company Anthropic key fails (no credit, disabled, invalid), `src/outage.ts` answers the
 app with a structured `503 ai_unavailable` (reason `company` or `transient`), records it so
-`/health` says `company_outage since <time>`, and messages the owner once an hour through the
-Telegram bot with the billing link. Set `OWNER_TELEGRAM_CHAT_ID` (a secret) or rely on the first
-`ADMIN_EMAILS` account's linked chat; details in `docs/admin-dashboard.md`.
+`/health` says `company_outage since <time>`, and puts one alert per outage (with the billing link)
+on the admin dashboard: under Notifications and on the Alerts page, plus one when it is back.
+Details in `docs/admin-dashboard.md`.
 
 Mail aliases (`src/mail.ts`, `docs/mail-alias.md`): each student gets `first.last@sponsorjobs.ai`
 to give job portals. Email Routing's catch-all delivers to this Worker's `email` handler, which

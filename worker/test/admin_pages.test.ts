@@ -381,11 +381,11 @@ describe("health", () => {
     expect(o.text).toContain('class="nbadge"');                  // a count beside Health
   });
 
-  it("the test alert is logged with its result", async () => {
+  it("the test alert is logged as a dashboard alert", async () => {
     const r = await post("/admin/test-alert", {});
     expect(r.status).toBe(200);
     const row = await env.DB.prepare("SELECT action, detail FROM admin_actions WHERE action = 'test_alert' ORDER BY id DESC LIMIT 1").first();
-    expect(row).toEqual({ action: "test_alert", detail: "telegram not configured" });
+    expect(row).toEqual({ action: "test_alert", detail: "Test alert: outage alerts show here." });
   });
 });
 

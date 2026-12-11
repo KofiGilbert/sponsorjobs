@@ -23,7 +23,7 @@ import { dayOf, FREE_MODEL, INTERVIEW_SECONDS, PASS_MODEL, PASSES, periodOf, PLA
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
 import { ActionError, accountAction, formOf, logReveal, sameOrigin, setFreePool, testAlert } from "./admin_actions";
 import {
-  aiCostSeries, aiStatusRow, auditCounts, auditLog, emailDays, emailDomains, expiredPasses, feed, githubRuns, listUsers, monthly, poolDays, poolSetting,
+  aiCostSeries, aiStatusRow, auditCounts, auditLog, recentAlerts, emailDays, emailDomains, expiredPasses, feed, githubRuns, listUsers, monthly, poolDays, poolSetting,
   RANGES, type RangeKey, rangeBounds, rangeCounts, recentActivity, revenue, revenueSeries, signupNetworks, spend, totalUsersSeries,
   userDetail,
 } from "./admin_data";
@@ -363,11 +363,11 @@ function prefsResponse(url: URL, p: Prefs): Response {
 
 /** The page after "Send test alert": what happened, and the way back. */
 function renderTestResult(result: string): string {
-  const ok = result === "sent";
+  const ok = result === "noted";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Test alert</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}</style></head><body>
 <h1>${ok ? "Test alert sent" : "Test alert not sent"}</h1>
-<p>${ok ? "Check Telegram: the message should be there now." : `Reason: ${esc(result)}`}</p>
+<p>${ok ? "It shows under Notifications for ten minutes, and on the Alerts page." : `Reason: ${esc(result)}`}</p>
 <p><a href="/alerts">Back to the dashboard</a></p></body></html>`;
 }
 
@@ -384,13 +384,13 @@ const idOf = (raw: string) => { try { return decodeURIComponent(raw); } catch { 
 /** What every page's right sidebar and badges need. Stripe, the feed and GitHub are cached. */
 async function railData(env: Env, nowMs: number, stats?: Stats) {
   const now = Math.floor(nowMs / 1000);
-  const [st, pool, rev, fd, runs, activity, suspended, cfu] = await Promise.all([
+  const [st, pool, rev, fd, runs, activity, suspended, cfu, alerts] = await Promise.all([
     stats ? Promise.resolve(stats) : collectStats(env, nowMs), poolSetting(env), revenue(env, nowMs), feed(nowMs), githubRuns(env, nowMs),
-    recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs)]);
+    recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs), recentAlerts(env.DB, now).catch(() => [] as AuditRowT[])]);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
-  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict });
+  const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts });
   const contacts = st.recent_sign_ins.map((r) => ({ account_id: r.account_id, email: r.email }));
-  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, notice: cfBanner(cf.verdict),
+  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, notice: cfBanner(cf.verdict),
            rail: rail({ attention: att, activity, contacts, now }) };
 }
 
@@ -502,9 +502,8 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     return page("feed", "Job feed", feedPage({ feed: rd.feed, runs: rd.runs, now }), { rd });
   }
   if (path === "/alerts") {
-    const [rd, ai, tests] = await Promise.all([railData(env, nowMs), aiStatusRow(env.DB),
-      env.DB.prepare("SELECT id, at, admin, action, target, detail, reason FROM admin_actions WHERE action = 'test_alert' ORDER BY id DESC LIMIT 5").all<AuditRowT>()]);
-    return page("alerts", "Alerts", alertsPage({ stats: rd.stats, env, ai, tests: tests.results, now }), { rd });
+    const [rd, ai] = await Promise.all([railData(env, nowMs), aiStatusRow(env.DB)]);
+    return page("alerts", "Alerts", alertsPage({ stats: rd.stats, env, ai, alerts: rd.alerts, now }), { rd });
   }
   if (path === "/audit") {
     const before = Number.parseInt(url.searchParams.get("before") ?? "", 10);

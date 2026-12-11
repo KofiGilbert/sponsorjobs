@@ -357,10 +357,7 @@ describe("sign-in code e-mails against Resend's free plan", () => {
 });
 
 describe("Send test alert (the one action on the dashboard)", () => {
-  const OWNER_CHAT = 424242;
-  const BOT: Partial<Env> = { ...CFG, TELEGRAM_BOT_TOKEN: "123456:TEST-not-real", TELEGRAM_BOT_USERNAME: "@SponsorJobsBot",
-    TELEGRAM_WEBHOOK_SECRET: "whsec-test_not-real", OWNER_TELEGRAM_CHAT_ID: String(OWNER_CHAT) };
-  const press = async (token: string | undefined, origin: string | null, e: Partial<Env> = BOT, fetchSite?: string) => {
+  const press = async (token: string | undefined, origin: string | null, e: Partial<Env> = CFG, fetchSite?: string) => {
     const headers: Record<string, string> = {};
     if (token !== undefined) headers["Cf-Access-Jwt-Assertion"] = token;
     if (origin !== null) headers.Origin = origin;
@@ -369,43 +366,47 @@ describe("Send test alert (the one action on the dashboard)", () => {
       { ...env, ...e } as Env);
     return { status: res.status, text: await res.text() };
   };
-  let sent: Array<{ chat_id: number; text: string }> = [];
-  beforeEach(() => {
-    sent = [];
+  const rows = async () => (await env.DB.prepare("SELECT COUNT(*) AS n FROM admin_actions WHERE action = 'test_alert'")
+    .first<{ n: number }>())!.n;
+  let outside: string[] = [];
+  beforeEach(async () => {
+    outside = [];
+    await env.DB.prepare("DELETE FROM admin_actions").run();
     vi.restoreAllMocks();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
       const req = new Request(input as RequestInfo, init as RequestInit);
       if (req.url === `${ISS}/cdn-cgi/access/certs`) return new Response(JSON.stringify(jwks), { status: 200 });
-      if (req.url.startsWith("https://api.telegram.org/")) {
-        sent.push(await req.json());
-        return new Response(JSON.stringify({ ok: true, result: { message_id: 7 } }), { status: 200 });
-      }
+      outside.push(req.url);
       throw new Error(`unexpected fetch ${req.url}`);
     });
   });
 
   it("the dashboard shows the button, and the page may post only to itself", async () => {
-    const r = await admin("/alerts", await jwt({}), BOT);
+    const r = await admin("/alerts", await jwt({}), CFG);
     expect(r.text).toContain('<form method="post" action="/admin/test-alert"');
     expect(r.headers.get("content-security-policy")).toContain("form-action 'self'");
   });
 
-  it("pressing it sends one message to the owner chat and says so; a double press is one message", async () => {
+  it("pressing it writes one dashboard alert and says so; a double press is one alert; nothing leaves the worker", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2026-11-04T12:00:00Z"));
       const r = await press(await jwt({}), "https://admin.sponsorjobs.ai");
       expect(r.status).toBe(200);
       expect(r.text).toContain("Test alert sent");
-      expect(sent).toHaveLength(1);
-      expect(sent[0]!.chat_id).toBe(OWNER_CHAT);
-      expect(sent[0]!.text).toContain("SponsorJobs test alert");
+      expect(r.text).toContain("under Notifications");
+      expect(await rows()).toBe(1);
       const again = await press(await jwt({}), "https://admin.sponsorjobs.ai");
       expect(again.text).toContain("Test alert not sent");
-      expect(sent).toHaveLength(1);
+      expect(await rows()).toBe(1);
+      // the rail shows it right after, and the Alerts page lists it
+      const page = await admin("/alerts", await jwt({}), CFG);
+      expect(page.text).toContain("Test alert: outage alerts show here");
+      expect(page.text).toContain("Recent Alerts");
       vi.setSystemTime(new Date("2026-11-04T12:01:00Z"));
       expect((await press(await jwt({}), "https://admin.sponsorjobs.ai")).text).toContain("Test alert sent");
-      expect(sent).toHaveLength(2);
+      expect(await rows()).toBe(2);
+      expect(outside).toHaveLength(0);
     } finally { vi.useRealTimers(); }
   });
 
@@ -413,20 +414,10 @@ describe("Send test alert (the one action on the dashboard)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(new Date("2026-11-04T14:00:00Z"));
-      const r = await press(await jwt({}), "null", BOT, "same-origin");
+      const r = await press(await jwt({}), "null", CFG, "same-origin");
       expect(r.status).toBe(200);
       expect(r.text).toContain("Test alert sent");
-      expect(sent).toHaveLength(1);
-    } finally { vi.useRealTimers(); }
-  });
-
-  it("says why when Telegram is not set up, and sends nothing", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2026-11-04T15:00:00Z"));
-      const r = await press(await jwt({}), "https://admin.sponsorjobs.ai", { ...CFG, TELEGRAM_BOT_TOKEN: "" });
-      expect(r.text).toContain("telegram not configured");
-      expect(sent).toHaveLength(0);
+      expect(await rows()).toBe(1);
     } finally { vi.useRealTimers(); }
   });
 
@@ -434,9 +425,9 @@ describe("Send test alert (the one action on the dashboard)", () => {
     expect((await press(await jwt({}), "https://evil.example")).status).toBe(403);
     expect((await press(await jwt({}), null)).status).toBe(403);
     expect((await press(await jwt({}), "null")).status).toBe(403);
-    expect((await press(await jwt({}), "null", BOT, "cross-site")).status).toBe(403);
-    expect((await press(await jwt({}), "https://evil.example", BOT, "same-site")).status).toBe(403);
+    expect((await press(await jwt({}), "null", CFG, "cross-site")).status).toBe(403);
+    expect((await press(await jwt({}), "https://evil.example", CFG, "same-site")).status).toBe(403);
     expect((await press(undefined, "https://admin.sponsorjobs.ai")).status).toBe(403);
-    expect(sent).toHaveLength(0);
+    expect(await rows()).toBe(0);
   });
 });

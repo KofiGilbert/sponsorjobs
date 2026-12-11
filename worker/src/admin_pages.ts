@@ -10,6 +10,7 @@ import {
 import { MAX_INTERVIEWS } from "./admin_actions";
 import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
+import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, trialView } from "./metering";
 import {
@@ -30,13 +31,21 @@ const shortName = (email: string | null, id: string) => (email ? maskEmail(email
 export interface Attention { level: "bad" | "warn" | "ok"; text: string; sub?: string; href?: string; icon?: string }
 
 export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue; feed: Feed; runs: Runs; env: Env;
-                               now: number; suspended: number; cf?: CfVerdict }): Attention[] {
+                               now: number; suspended: number; cf?: CfVerdict; alerts?: AuditRow[] }): Attention[] {
   const out: Attention[] = [];
   const { stats: s, now } = o;
   if (o.cf?.level === "pay") out.push({ level: "bad", icon: "card", text: "Time to switch to Workers Paid ($5 a month)", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   else if (o.cf?.level === "close") out.push({ level: "warn", icon: "card", text: "Getting close to the Cloudflare free plan", sub: o.cf.reasons[0], href: "/health#cloudflare" });
   if (s.ai.state === "company_outage") out.push({ level: "bad", icon: "bug", text: "The company AI key is failing", sub: ago(s.ai.since, now), href: "/alerts" });
   else if (s.ai.state === "transient") out.push({ level: "warn", icon: "bug", text: "The last AI call was rate limited", sub: ago(s.ai.since, now), href: "/alerts" });
+  // (2026-12-10) outage alerts live here, not on Telegram: an outage that came and went in the last
+  // day, and a test alert for ten minutes
+  const back = (o.alerts ?? []).find((a) => a.action === "ai_recovered");
+  if (s.ai.state !== "company_outage" && back && now - back.at < 86_400) {
+    out.push({ level: "warn", icon: "bug", text: "The company AI key failed, and works again", sub: ago(back.at, now), href: "/alerts" });
+  }
+  const test = (o.alerts ?? []).find((a) => a.action === "test_alert");
+  if (test && now - test.at < 600) out.push({ level: "ok", icon: "broadcast", text: "Test alert: outage alerts show here", sub: ago(test.at, now), href: "/alerts" });
   if (!o.feed.ok) out.push({ level: "bad", icon: "broadcast", text: "The job feed could not be read", href: "/feed" });
   else if (o.feed.generated_at && now - o.feed.generated_at > FEED_STALE_HOURS * 3600) {
     out.push({ level: "warn", icon: "broadcast", text: "The job feed is out of date", sub: `Built ${ago(o.feed.generated_at, now)}`, href: "/feed" });
@@ -57,7 +66,6 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
   if (disputes) out.push({ level: "bad", icon: "card", text: `${disputes} payment${disputes === 1 ? " is" : "s are"} disputed`, href: "/revenue#payments" });
   if (!o.revenue.ok && o.revenue.mode !== "off") out.push({ level: "warn", icon: "card", text: "Stripe could not be read", href: "/revenue" });
   if (o.revenue.mode === "test") out.push({ level: "warn", icon: "card", text: "Stripe is in test mode", href: "/revenue" });
-  if (!o.env.OWNER_TELEGRAM_CHAT_ID) out.push({ level: "warn", icon: "broadcast", text: "Outage alerts have no Telegram chat", href: "/alerts" });
   if (o.suspended) out.push({ level: "ok", icon: "user", text: `${o.suspended} account${o.suspended === 1 ? " is" : "s are"} suspended`, href: "/users?filter=suspended" });
   return out;
 }
@@ -351,7 +359,7 @@ export function healthPage(o: { stats: Stats; revenue: Revenue; env: Env; now: n
     ["AI key", s.ai.state === "ok" ? badge("Working", "ok") : s.ai.state === "transient" ? badge("Busy", "warn") : badge("Down", "bad")],
     ["Stripe", o.revenue.mode === "live" ? badge("Live", "ok") : o.revenue.mode === "test" ? badge("Test", "warn") : badge("Off", "bad")],
     ["E-mails", e.level === "ok" ? badge("OK", "ok") : badge(e.level === "red" ? "Full" : "Busy", e.level === "red" ? "bad" : "warn")],
-    ["Telegram", ok(env.TELEGRAM_BOT_TOKEN && env.OWNER_TELEGRAM_CHAT_ID)],
+    ["Telegram", ok(env.TELEGRAM_BOT_TOKEN)],
     ["Tavus", ok(env.TAVUS_API_KEY)],
     ["Google sign-in", ok(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET)],
     ["Signing key", ok(env.AGENT_SIGNING_KEY)],
@@ -386,23 +394,39 @@ export function feedPage(o: { feed: Feed; runs: Runs; now: number }): string {
 
 // ---- Alerts ------------------------------------------------------------------------------------- //
 
+/** One short line per alert row: the cause and the billing link for an outage, how long it lasted
+ * for a recovery. The full text stays in the audit log. */
+function alertDetail(a: AuditRow): string {
+  if (a.action === "ai_outage") {
+    const cause = /^Cause: (.*)$/m.exec(a.detail)?.[1] ?? "unknown";
+    return `${esc(cause.slice(0, 90))} <a href="${BILLING_URL}" target="_blank" rel="noopener noreferrer">Check billing</a>`;
+  }
+  if (a.action === "ai_recovered") {
+    const down = /\(down (\d+) min/.exec(a.detail)?.[1];
+    return down ? `Calls go through again after ${esc(down)} min` : "Calls go through again";
+  }
+  return "Test alert";
+}
+
 export function alertsPage(o: { stats: Stats; env: Env; ai: { state: string; since: number; last_seen: number; last_alert_at: number | null; note: string } | null;
-                                tests: AuditRow[]; now: number }): string {
-  const { stats: s, env, now } = o;
+                                alerts: AuditRow[]; now: number }): string {
+  const { stats: s, now } = o;
   const e = s.sign_in_emails;
   const stateBadge = s.ai.state === "ok" ? badge("Working", "ok") : s.ai.state === "transient" ? badge("Busy", "warn") : badge("Down", "bad");
+  const kind = (a: AuditRow) => a.action === "ai_outage" ? badge("Outage", "bad") : a.action === "ai_recovered" ? badge("Back", "ok") : badge("Test", "warn");
   return title("Alerts") +
     kpi("AI Key", s.ai.state === "ok" ? "Working" : s.ai.state === "transient" ? "Busy" : "Down", { tone: "a" }) +
-    kpi("Last Alert", o.ai?.last_alert_at ? ago(o.ai.last_alert_at, now) : "Never", { tone: "b" }) +
+    kpi("Last Alert", o.alerts[0] ? ago(o.alerts[0].at, now) : "None", { tone: "b" }) +
     kpi("E-mails Today", `${num(e.today)} / ${num(e.daily_cap)}`, { tone: "a" }) +
-    kpi("Telegram", env.OWNER_TELEGRAM_CHAT_ID && env.TELEGRAM_BOT_TOKEN ? "On" : "Off", { tone: "b" }) +
+    kpi("Outages, 7 Days", num(o.alerts.filter((a) => a.action === "ai_outage").length), { tone: "b" }) +
     card("Company AI Key", mini([
       ["State", stateBadge],
       ["Since", o.ai ? esc(when(o.ai.since, now)) : "Unknown"], ["Last failure", o.ai && o.ai.state !== "ok" ? esc(when(o.ai.last_seen, now)) : "None"],
       ["Cause", o.ai?.note ? esc(o.ai.note.slice(0, 40)) : "None"],
-      ["Owner alerted", o.ai?.last_alert_at ? esc(when(o.ai.last_alert_at, now)) : "Never"],
+      ["Alerted", o.ai?.last_alert_at ? esc(when(o.ai.last_alert_at, now)) : "Never"],
     ]), { span: 2 }) +
-    card("Test Alerts", table(["When", "Result"], o.tests.map((t) => [esc(when(t.at, now)), t.detail === "sent" ? badge("Sent", "ok") : badge("Failed", "bad")]), "None yet"),
+    card("Recent Alerts", table(["When", "Kind", "Detail"], o.alerts.map((a) => [esc(when(a.at, now)), kind(a),
+      `<span class="wrapc">${alertDetail(a)}</span>`]), "None in the last 7 days"),
       { span: 2, aside: `<form method="post" action="/admin/test-alert"><button class="btn primary" type="submit">Send test alert</button></form>` });
 }
 

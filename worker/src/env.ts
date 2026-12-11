@@ -85,10 +85,6 @@ export interface Env {
   TELEGRAM_BOT_TOKEN?: string;      // from @BotFather
   TELEGRAM_BOT_USERNAME?: string;   // e.g. "SponsorJobsBot" (a leading @ is fine)
   TELEGRAM_WEBHOOK_SECRET?: string; // proves a /telegram/webhook call came from Telegram
-  // Where the owner is told the company AI key has stopped working (src/outage.ts): the owner's
-  // Telegram chat id with the official bot (a secret: `wrangler secret put OWNER_TELEGRAM_CHAT_ID`).
-  // Without it, the first ADMIN_EMAILS address's linked chat is used; with neither, only the log.
-  OWNER_TELEGRAM_CHAT_ID?: string;
   // "Connect GitHub" through the SponsorJobs GitHub App (src/github.ts, docs/github-app.md). The
   // Client ID and the App's URL name (slug) are plain vars; the client secret is a secret
   // (`wrangler secret put GITHUB_APP_CLIENT_SECRET`). Until all three are set every /github/*
