@@ -145,21 +145,6 @@ describe("users", () => {
     expect(shown.text).toContain("reveal.me@example.com");
     expect(await auditRows(a.id)).toEqual([{ admin: ADMIN, action: "reveal_email", detail: "", reason: "" }]);
   });
-
-  it("never shows a forwarded mail's code or link", async () => {
-    const a = await signedInAccount();
-    const now = Math.floor(Date.now() / 1000);
-    await env.DB.batch([
-      env.DB.prepare("INSERT INTO mail_aliases(local, user, forward_to, created_at) VALUES('zoe.test', ?, 'x@example.com', ?)").bind(a.id, now),
-      env.DB.prepare("INSERT INTO mail_events(user, kind, code, link, subject, sender, at) VALUES(?, 'code', '918273', 'https://secret.example/verify', 's', 'f', ?)").bind(a.id, now),
-    ]);
-    const page = await get(`/users/${a.id}`);
-    expect(page.text).toContain('<span class="lv">zo***</span>');   // the alias carries a name: masked too
-    expect(page.text).not.toContain("zoe.test");
-    expect((await post(`/users/${a.id}/reveal`, {})).text).toContain('<span class="lv">zoe.test</span>');
-    expect(page.text).not.toContain("918273");
-    expect(page.text).not.toContain("secret.example");
-  });
 });
 
 describe("support actions", () => {

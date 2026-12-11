@@ -1587,66 +1587,13 @@ def _migrate_plaintext_creds_into_lock() -> None:
             _remove_cred(name)             # remove the plaintext line
 
 
-# ---- Gmail OAuth token custody --------------------------------------------------------
-# The token grants mailbox read access and lives in its own JSON file (not the creds file),
-# refreshed by the OAuth flow. When App Lock owns it, keep it ENCRYPTED in the lock and hold
-# no plaintext file. We inject this into inbox/gmail via set_token_store so that module stays
-# unaware of the lock.
-_GMAIL_TOKEN = "GMAIL_TOKEN"
-
-
-def _gmail_load_token() -> str | None:
-    """The Gmail token JSON: from the lock when it holds it (unlocked), else the plaintext
-    file (an existing setup not migrated yet). None when there is no token at all."""
-    from inbox.gmail import token_path
-    _TOKEN_PATH = token_path()
-    if _LOCK.custodies(_GMAIL_TOKEN) and _LOCK.enabled():
-        sealed = _LOCK.cred(_GMAIL_TOKEN)
-        if sealed:
-            return sealed
-        # not migrated yet (or locked) -> fall through to the file
-    return _TOKEN_PATH.read_text(encoding="utf-8") if _TOKEN_PATH.exists() else None
-
-
-def _gmail_save_token(token_json: str) -> None:
-    """Persist a new/refreshed Gmail token: sealed into the lock when it has custody and is
-    unlocked (no plaintext copy), otherwise the plaintext file (default behavior)."""
-    from inbox.gmail import token_path
-    _TOKEN_PATH = token_path()
-    if _LOCK.custodies(_GMAIL_TOKEN) and _LOCK.enabled() and _LOCK.unlocked():
-        _LOCK.update_cred(_GMAIL_TOKEN, token_json)
-        _TOKEN_PATH.unlink(missing_ok=True)      # never leave a plaintext copy
-        return
-    write_private(_TOKEN_PATH, token_json)       # 0o600 from creation, swapped in atomically
-
-
-def _migrate_gmail_token_into_lock() -> None:
-    """Seal a plaintext gmail_token.json into the lock on unlock, then delete the file (the
-    same one-time, no-reprompt migration the creds file gets)."""
-    if not (_LOCK.enabled() and _LOCK.unlocked()):
-        return
-    from inbox.gmail import token_path
-    _TOKEN_PATH = token_path()
-    if _LOCK.cred(_GMAIL_TOKEN):                  # already sealed
-        _TOKEN_PATH.unlink(missing_ok=True)       # scrub any stale plaintext copy
-        return
-    if _TOKEN_PATH.exists():
-        _LOCK.update_cred(_GMAIL_TOKEN, _TOKEN_PATH.read_text(encoding="utf-8"))
-        _TOKEN_PATH.unlink(missing_ok=True)
-
-
-# Install the lock-aware token store into the Gmail module (once, at import), move a token an
-# older version left inside the install (config/) to the per-user data folder, and make sure the
-# secret files already on disk are owner-only (an older version wrote them with the default mode).
+# The secret files already on disk are owner-only (an older version wrote them with the
+# default mode).
 try:
-    from inbox import gmail as _gmail_mod
-    _gmail_mod.set_token_store(_gmail_load_token, _gmail_save_token)
-    if "pytest" not in sys.modules:      # a test run must never move a developer's real token
-        _gmail_mod.migrate_legacy_token()
-    for _secret_file in (_CRED_FILE, _gmail_mod.token_path(), _LOCK.path):
+    for _secret_file in (_CRED_FILE, _LOCK.path):
         if _secret_file.exists():
             make_private(_secret_file)
-except Exception:   # inbox module optional at import time; never block app startup
+except Exception:   # never block app startup
     pass
 
 
@@ -2717,7 +2664,6 @@ def lock_unlock():
         # Sweep any custodied secret still in plaintext (e.g. an older setup from before
         # custody covered Telegram/GitHub) into the encrypted lock, now that we're unlocked.
         _migrate_plaintext_creds_into_lock()
-        _migrate_gmail_token_into_lock()
         return jsonify(_LOCK.status())
     return jsonify({"error": "That passcode is not correct."}), 401
 
@@ -2738,8 +2684,6 @@ def lock_set():
         return jsonify({"error": str(exc)}), 400
     for name in creds:
         _remove_cred(name)   # plaintext gone; only the sealed copy remains
-    # The Gmail token lives in its own file (not readable via _cred), so seal it separately.
-    _migrate_gmail_token_into_lock()
     return jsonify(_LOCK.status())
 
 
@@ -2779,12 +2723,7 @@ def lock_remove():
             return jsonify({"error": str(exc)}), 401
         _lock_record(True)
     for k, v in creds.items():
-        # The Gmail token belongs in its own file, not the creds file — route it back there
-        # (lock is now disabled, so _gmail_save_token writes the plaintext token file).
-        if k == _GMAIL_TOKEN:
-            _gmail_save_token(v)
-        else:
-            _save_cred(k, v)
+        _save_cred(k, v)
     return jsonify(_LOCK.status())
 
 
@@ -3315,7 +3254,7 @@ import json as _json_prefs  # noqa: E402
 _PREFS_FILE = _DATA / "review_prefs.json"
 _RATE_FILE = _DATA / "submit_rate.json"
 _PREFS_DEFAULT = {"approve_all": False, "daily_cap": 40, "min_gap": 45.0,
-                  "inbox_auto_verify": False, "folders": [], "tracker_weekly_goal": 10,
+                  "folders": [], "tracker_weekly_goal": 10,
                   "aa_min_fit": 60,   # Auto-apply's fit floor (autoapply/picker.py)
                   "aa_skip": [],      # roles the person took out of the next Auto-apply run
                   "aa_focus": {},     # the page's focus fields (titles, locations, sponsor_only)
@@ -3328,8 +3267,6 @@ _PREFS_DEFAULT = {"approve_all": False, "daily_cap": 40, "min_gap": 45.0,
                   # The Terms of Use version the person agreed to, when, and how ("signin": they
                   # continued on the sign-in screen; "notice": Auto-apply's one-line notice)
                   "tou_version": "", "tou_at": 0.0, "tou_via": "",
-                  "mail_alias": "",         # the person's SponsorJobs address (docs/mail-alias.md)
-                  "apply_with_alias": True, # apply with it, so codes and links reach the agent
                   # How long the apply agent waits on a question before it parks the job (minutes)
                   "agent_ask_wait_min": 60,
                   # The person made the standing choice on terms a site requires (either way)
@@ -3367,8 +3304,6 @@ def _set_prefs(patch: dict) -> dict:
         cur["daily_cap"] = max(1, int(patch["daily_cap"]))
     if "min_gap" in patch:
         cur["min_gap"] = max(0.0, float(patch["min_gap"]))
-    if "inbox_auto_verify" in patch:
-        cur["inbox_auto_verify"] = bool(patch["inbox_auto_verify"])
     if "bg_always_ask" in patch:             # "Always ask me about background questions"
         cur["bg_always_ask"] = bool(patch["bg_always_ask"])
     if "email_step_sites" in patch:          # (2026-11-26) per site: the app types the email, or the person does
@@ -3407,10 +3342,6 @@ def _set_prefs(patch: dict) -> dict:
         cur["portal_accounts_decided"] = True     # the person's own choice, either way
     if "portal_accounts_decided" in patch:
         cur["portal_accounts_decided"] = bool(patch["portal_accounts_decided"])
-    if "mail_alias" in patch:
-        cur["mail_alias"] = str(patch["mail_alias"] or "").strip()[:120]
-    if "apply_with_alias" in patch:
-        cur["apply_with_alias"] = bool(patch["apply_with_alias"])
     if "agent_ask_wait_min" in patch:        # the apply agent's wait on a question, 5 to 180 minutes
         try:
             cur["agent_ask_wait_min"] = max(5, min(180, int(patch["agent_ask_wait_min"])))
@@ -3488,7 +3419,6 @@ def submit_settings():
         "approve_all": p["approve_all"],
         "daily_cap": p["daily_cap"],
         "min_gap": p["min_gap"],
-        "inbox_auto_verify": bool(p.get("inbox_auto_verify")),
         "autopilot": bool(p.get("autopilot")) and _apply_agent_enabled(),
         "autopilot_per_day": clamp_per_day(p.get("autopilot_per_day")),
         "portal_accounts": _portal_accounts_on(),
@@ -7809,7 +7739,7 @@ _SENT_KINDS = {
     "page-marker": "thank-you page", "page-model": "thank-you page",
     "network-ats": "sent to {ats}", "network": "sent to the site",
     "form-reset": "form cleared after Submit", "popup": "the site opened a window",
-    "email": "confirmation email", "said-yes": "you said yes",
+    "said-yes": "you said yes",
 }
 _SENT_ATS = {"Greenhouse", "Lever", "Ashby", "Workday", "iCIMS", "SmartRecruiters", "SuccessFactors", "Taleo",
              "Workable", "Recruitee", "Jobvite", "BambooHR"}
@@ -9259,9 +9189,6 @@ def _setup_payload() -> dict:
             "linkedin": link("linkedin", "linkedin"), "github": link("github", "github"),
             "website": link("blog", "website"),
             "none": {"linkedin": "linkedin" in declined, "github": "github" in declined, "website": "blog" in declined},
-            # "Apply with my SponsorJobs address" is the agent's: off, forms use the own email.
-            "alias": _mail_alias() if _apply_agent_enabled() else "",
-            "apply_with_alias": bool(p.get("apply_with_alias", True)),
         },
         "workauth": {
             "work_auth": wa,
@@ -9377,8 +9304,6 @@ def _setup_contact(f: dict) -> None:
     declined_on = {d: bool(none.get(k)) and not patch.get(d) for k, d in
                    (("linkedin", "linkedin"), ("github", "github"), ("website", "blog")) if k in none}
     _setup_save_identity(patch, declined_on)
-    if "apply_with_alias" in f:
-        _set_prefs({"apply_with_alias": bool(f["apply_with_alias"])})
 
 
 def _setup_workauth(f: dict) -> None:
@@ -9840,448 +9765,10 @@ def linkedin_review_post():
     return _nostore(jsonify(_linkedin_review_run(body.get("profile"), draft=draft)))
 
 
-@app.get("/api/inbox/status")
-@_guard
-def inbox_status():
-    """Is the person's Gmail wired up? Read-only diagnosis for the Inbox panel: the
-    optional Google libraries, the OAuth client file, and the local token. Nothing here
-    touches the mailbox."""
-    from inbox import gmail as g
-    try:
-        g._require_google()
-        libs = True
-    except RuntimeError:
-        libs = False
-    creds = g._CREDS_PATH.exists()
-    token = g.token_present()   # sees a lock-held token too, not just the plaintext file
-    # What the apply agent will read from: imap (app password), gmail (OAuth), fake (dev).
-    from inbox.mailbox import mask_email
-    box = _current_mailbox()
-    method = getattr(box, "method", "") if box is not None else ""
-    address = _cred("IMAP_EMAIL") if method == "imap" else getattr(box, "email", "")
-    if box is not None and getattr(box, "name", "") == "alias":
-        method, address = "alias", getattr(box, "alias", "")
-    return jsonify({
-        "libs": libs, "creds": creds, "token": token,
-        "configured": (libs and token) or method in ("imap", "fake", "alias"),
-        "creds_path": str(g._CREDS_PATH),
-        "auto_verify": bool(_prefs().get("inbox_auto_verify")) and _apply_agent_enabled(),
-        "query": g.DEFAULT_QUERY,
-        "method": method,
-        "email": address if method == "alias" else mask_email(address or ""),
-        "alias": _mail_alias() or None,
-        "imap_host": _cred("IMAP_HOST") if method == "imap" else "",
-    })
-
-
-def _fake_mailbox_on() -> bool:
-    """The in-memory mailbox, for tests and the shell e2e only; never in a shipped build."""
-    return os.environ.get("RESUME_AGENT_FAKE_MAILBOX") == "1" and _under_test_or_dev()
-
-
-def _mail_alias() -> str:
-    """The person's SponsorJobs address (first.last@sponsorjobs.ai), cached locally once taken."""
-    return str(_prefs().get("mail_alias") or "").strip()
-
-
 def _application_email() -> str:
-    """The e-mail forms get. With the apply agent on: the SponsorJobs alias when the person took
-    one and left "apply with it" on (docs/mail-alias.md: the site's codes and links reach the
-    agent, recruiters' replies reach the real inbox), else the profile's own address. With the
-    agent off (assisted apply, the default since 2026-11-24) ALWAYS the profile's own address:
-    the person checks and submits every form themselves, so the employer's mail must reach them
-    directly. The alias and its mail are kept untouched for when the agent is back."""
-    own = str((_saved_identity() or {}).get("email") or "").strip()
-    if not _apply_agent_enabled():
-        return own
-    alias = _mail_alias()
-    if alias and _prefs().get("apply_with_alias", True):
-        return alias
-    return own
-
-
-_RELAY = {"box": None, "alias": ""}      # one RelayMailbox per alias, so its cursor persists
-
-
-def _relay_mailbox():
-    """The alias read through the broker, or None when no alias is taken (or no account yet)."""
-    alias = _mail_alias()
-    if not alias:
-        return None
-    if _RELAY["box"] is not None and _RELAY["alias"] == alias:
-        return _RELAY["box"]
-    from inbox.relay import RelayMailbox, urllib_fetch
-    tok = _account_token()
-    if not tok:
-        return None
-    _RELAY["box"], _RELAY["alias"] = RelayMailbox(urllib_fetch(BROKER_URL, tok), alias), alias
-    return _RELAY["box"]
-
-
-def _current_mailbox():
-    """The mailbox the apply agent reads (inbox/mailbox.pick_mailbox), or None."""
-    from inbox.mailbox import pick_mailbox
-    return pick_mailbox(_cred, fake=_fake_mailbox_on(), relay=_relay_mailbox())
-
-
-# ---- The SponsorJobs address: taken, shown, released through the broker (inbox/relay.py). ----
-def _relay_fetch():
-    from inbox.relay import urllib_fetch
-    tok = _account_token()
-    return urllib_fetch(BROKER_URL, tok) if tok else None
-
-
-@app.get("/api/inbox/alias")
-@_guard
-def inbox_alias_get():
-    return jsonify({"alias": _mail_alias() or None, "apply_with_alias": bool(_prefs().get("apply_with_alias", True))})
-
-
-@app.post("/api/inbox/alias")
-@_guard
-def inbox_alias_take():
-    """Take the address (idempotent). The broker needs a signed-in account whose e-mail is
-    verified: that is where the forwarded mail goes, and it is never typed here."""
-    from inbox.relay import claim_alias
-    fetch = _relay_fetch()
-    if fetch is None:
-        return jsonify({"ok": False, "error": "The SponsorJobs service is not reachable right now."}), 503
-    name = str((_saved_identity() or {}).get("name") or "").strip()
-    r = claim_alias(fetch, name)
-    if not r.get("ok"):
-        why = str(r.get("error") or "")
-        msg = ("Sign in to SponsorJobs first (Settings > Account), so replies have somewhere to go."
-               if "sign_in" in why else "Could not create the address. Try again in a moment.")
-        return jsonify({"ok": False, "error": msg, "reason": why}), 400
-    _set_prefs({"mail_alias": r["alias"], "apply_with_alias": True})
-    _RELAY["box"] = None
-    return jsonify({"ok": True, "alias": r["alias"], "forward_to": r.get("forward_to")})
-
-
-@app.delete("/api/inbox/alias")
-@_guard
-def inbox_alias_release():
-    from inbox.relay import release_alias
-    fetch = _relay_fetch()
-    if fetch is not None:
-        release_alias(fetch)
-    _set_prefs({"mail_alias": "", "apply_with_alias": True})
-    _RELAY["box"] = None
-    return jsonify({"ok": True})
-
-
-# ---- The in-app mailbox (docs/mail-alias.md): mail to the SponsorJobs address, downloaded once
-# from the broker and kept on this machine (inbox/store.py). The broker holds a message only
-# until this app has it. Nothing here logs a subject or a body. ----
-MAILBOX_SYNC_EVERY = 60.0        # opening the Inbox pulls new mail at most this often
-_MAILBOX = {"store": None, "path": None, "thread": None, "last": 0.0, "lock": threading.Lock(),
-            "open": threading.Lock()}
-_NOTIFY_MODES = ("forward", "notice", "off")
-
-
-def _mailbox_path() -> Path:
-    return _DATA / "mailbox.db"
-
-
-def _mailbox():
-    """The local mailbox store, one per data directory (reopened when a test moves _DATA)."""
-    from inbox.store import MailboxStore
-    path = _mailbox_path()
-    with _MAILBOX["open"]:         # a request and the background sync may both ask first
-        if _MAILBOX["store"] is None or _MAILBOX["path"] != path:
-            if _MAILBOX["store"] is not None:
-                try:
-                    _MAILBOX["store"].close()
-                except Exception:  # noqa: BLE001
-                    pass
-            _MAILBOX["store"], _MAILBOX["path"] = MailboxStore(path), path
-        return _MAILBOX["store"]
-
-
-def _mailbox_forget() -> None:
-    """Close the store (before its file is erased)."""
-    if _MAILBOX["store"] is not None:
-        try:
-            _MAILBOX["store"].close()
-        except Exception:          # noqa: BLE001
-            pass
-    _MAILBOX["store"], _MAILBOX["path"] = None, None
-
-
-def _mailbox_message(row: dict) -> dict:
-    """A stored message as the dict the detectors, the matcher and the Tracker's suggestions read."""
-    from datetime import datetime, timezone
-    name, addr = row.get("sender_name") or "", row.get("sender") or ""
-    try:
-        date = datetime.fromtimestamp(float(row.get("at") or 0), tz=timezone.utc).isoformat()
-    except (TypeError, ValueError, OSError, OverflowError):
-        date = ""
-    return {"id": f"alias:{row.get('cursor')}", "from": f"{name} <{addr}>" if name else addr,
-            "subject": row.get("subject") or "", "body": row.get("text") or "", "date": date}
-
-
-def _later_positive(job: dict, received_at) -> bool:
-    """Did this application reach Interviewing or Offer AFTER the message arrived? A rejection
-    that is older than that move must not pull the card back."""
-    from datetime import datetime
-    if (job.get("stage") or "") not in ("interviewing", "offer"):
-        return False
-    try:
-        moved = datetime.fromisoformat(str(job.get("stage_at") or ""))
-        if moved.tzinfo is None:
-            moved = moved.astimezone()
-        return moved.timestamp() > float(received_at or 0)
-    except (TypeError, ValueError):
-        return False
-
-
-def _mailbox_file(ids: list[int]) -> None:
-    """Label each newly downloaded message, tie it to its application, and tell the Tracker.
-
-    The label is rules only (inbox/labels.py). The match is the Tracker's own
-    (inbox/matching.py: thread, sender's domain, company name). The status change goes through
-    the ONE existing path, _store_inbox_suggestions: a plain confirmation matched by domain moves
-    the card to Applied (with Undo) and is attached to the application; a rejection, an interview
-    request or an assessment becomes a suggestion the person taps. A message reaches that path
-    (without its small print) only when that path's rules read the same stage as the Inbox label,
-    and a rejection never does
-    when the card moved to Interviewing or Offer after the message arrived."""
-    if not ids:
-        return
-    from inbox.labels import STAGE_FOR_LABEL, decisive_text, label_of
-    from inbox.matching import match_application
-    from inbox.replies import rules_reply
-    store = _mailbox()
-    rows = [r for r in (store.get(i) for i in ids) if r]
-    for r in rows:
-        r["label"] = label_of(r["subject"], r["text"])
-        store.set_auto(r["id"], label=r["label"])
-    hand: list[dict] = []
-    try:
-        w = _watchlist()
-        try:
-            by_job = _board_reconcile(w)
-            jobs, threads = w.board_jobs(), w.thread_index()
-            for r in rows:
-                msg = _mailbox_message(r)
-                job, lane = match_application(msg, jobs, threads)
-                if job is None:
-                    continue
-                recs = by_job.get(job["source_id"]) or []
-                store.set_auto(r["id"], record_id=recs[0]["id"] if recs else None, job_id=job["source_id"],
-                               company=job.get("company") or "", role=job.get("title") or "", matched_by=lane)
-                want = STAGE_FOR_LABEL.get(r["label"], "")
-                # The Tracker's rules read the message without its small print ("if selected,
-                # we will reach out to schedule an interview"), which decides nothing.
-                msg = {**msg, "body": decisive_text(msg["body"])}
-                if not want or rules_reply(msg)["stage"] != want:
-                    continue
-                if r["label"] == "rejected" and _later_positive(job, r["at"]):
-                    continue
-                hand.append(msg)
-        finally:
-            w.close()
-        if hand:
-            # Newest first, as a mailbox scan hands them over (the path reads them oldest first).
-            _store_inbox_suggestions(list(reversed(hand)), None)
-    except Exception:              # noqa: BLE001 - the mail is already stored and labelled
-        traceback.print_exc()
-
-
-def _mailbox_sync() -> dict:
-    """Pull the alias's mail from the broker into the local store, then file what is new.
-    {ok, new} or {ok: False, new: 0} when there is no alias, no account, or no connection.
-    One sync at a time."""
-    alias = _mail_alias()
-    if not alias:
-        return {"ok": False, "new": 0, "why": "no_alias"}
-    with _MAILBOX["lock"]:
-        _MAILBOX["last"] = time.time()
-        store = _mailbox()
-        ok = False
-        try:
-            fetch = _relay_fetch()
-            if fetch is not None:
-                from inbox.relay import sync
-                sync(fetch, store, alias)
-                ok = True
-        except Exception as exc:   # noqa: BLE001 - offline, a broker error: the local store still serves
-            print(f"mailbox sync failed: {type(exc).__name__}")
-        # File whatever is stored and not filed yet: this run's mail, and any page an earlier
-        # run committed just before it failed.
-        fresh = store.ids_after(store.state("filed") or 0)
-        if fresh:
-            _mailbox_file(fresh)
-            store.set_state("filed", max(fresh))
-        return {"ok": ok, "new": len(fresh), "why": "" if ok else "offline"}
-
-
-def _mailbox_syncing() -> bool:
-    t = _MAILBOX["thread"]
-    return bool(t is not None and t.is_alive())
-
-
-def _mailbox_sync_soon(force: bool = False) -> bool:
-    """Start a background sync unless one is running or one ran in the last minute. True when a
-    sync is running after the call. Never blocks the request that asked."""
-    if _mailbox_syncing():
-        return True
-    if not _mail_alias() or (not force and time.time() - _MAILBOX["last"] < MAILBOX_SYNC_EVERY):
-        return False
-    _MAILBOX["last"] = time.time()
-    t = threading.Thread(target=_mailbox_sync, name="mailbox-sync", daemon=True)
-    _MAILBOX["thread"] = t
-    t.start()
-    return True
-
-
-_MAILBOX_LIST_KEYS = ("id", "sender", "sender_name", "subject", "snippet", "at", "read", "archived", "label",
-                      "record_id", "job_id", "company", "role", "has_attachments")
-
-
-def _mailbox_detail(m: dict) -> dict:
-    """One message for the reader: the list fields, the text, the sanitised HTML, the attachment
-    names, and its application with the card's stage as it is now."""
-    from inbox.sanitize import sanitize_html
-    out = {k: m.get(k) for k in _MAILBOX_LIST_KEYS}
-    out.update({"text": m.get("text") or "", "html_safe": sanitize_html(m.get("html")),
-                "attachment_names": m.get("attachment_names") or [], "application": None})
-    if m.get("job_id"):
-        status = ""
-        try:
-            w = _watchlist()
-            try:
-                status = w.stage_of(m["job_id"]) or ""
-            finally:
-                w.close()
-        except Exception:          # noqa: BLE001
-            traceback.print_exc()
-        out["application"] = {"record_id": m.get("record_id"), "job_id": m["job_id"],
-                              "company": m.get("company") or "", "role": m.get("role") or "", "status": status}
-    return out
-
-
-def _int_arg(name: str, default: int) -> int:
-    try:
-        return int(request.args.get(name) or default)
-    except (TypeError, ValueError):
-        return default
-
-
-@app.get("/api/inbox/messages")
-@_guard
-def inbox_messages():
-    """The Inbox list, newest first, from the local store (so it works offline and with no
-    address yet). Opening it starts a background download of new mail at most once a minute.
-    Query: label, unread=1, q, archived=0|1, job_id (one application's mail), page, per_page
-    (50, at most 200)."""
-    syncing = _mailbox_sync_soon()
-    store = _mailbox()
-    label = str(request.args.get("label") or "").strip().lower()
-    rows, count = store.list(label=label, unread=request.args.get("unread") in ("1", "true"),
-                             q=request.args.get("q") or "", archived=request.args.get("archived") in ("1", "true"),
-                             job_id=request.args.get("job_id") or "",
-                             page=_int_arg("page", 1), per_page=_int_arg("per_page", 50))
-    return _nostore(jsonify({"ok": True, "messages": [{k: r.get(k) for k in _MAILBOX_LIST_KEYS} for r in rows],
-                             "count": count, "unread": store.unread_count(), "labels": store.label_counts(),
-                             "alias": _mail_alias() or None, "syncing": syncing}))
-
-
-@app.post("/api/inbox/messages/read-all")
-@_guard
-def inbox_messages_read_all():
-    _mailbox().mark_all_read()
-    return jsonify({"ok": True, "unread": 0})
-
-
-@app.get("/api/inbox/messages/<int:mid>")
-@_guard
-def inbox_message_get(mid):
-    m = _mailbox().get(mid)
-    if m is None:
-        return jsonify({"ok": False, "error": "No such message."}), 404
-    return _nostore(jsonify({"ok": True, "message": _mailbox_detail(m)}))
-
-
-@app.post("/api/inbox/messages/<int:mid>")
-@_guard
-def inbox_message_update(mid):
-    """The person's own changes: {read?, archived?, label?}. A label set here is theirs: no
-    later automatic labelling replaces it."""
-    from inbox.labels import LABELS
-    b = request.json or {}
-    store = _mailbox()
-    if store.get(mid) is None:
-        return jsonify({"ok": False, "error": "No such message."}), 404
-    label = b.get("label")
-    if label is not None and str(label) not in LABELS:
-        return jsonify({"ok": False, "error": "Unknown label.", "labels": list(LABELS)}), 400
-    m = store.update(mid, read=bool(b["read"]) if "read" in b else None,
-                     archived=bool(b["archived"]) if "archived" in b else None,
-                     label=str(label) if label is not None else None)
-    return jsonify({"ok": True, "message": _mailbox_detail(m)})
-
-
-@app.delete("/api/inbox/messages/<int:mid>")
-@_guard
-def inbox_message_delete(mid):
-    """Delete one message from this machine. It left the broker when it was downloaded."""
-    if not _mailbox().delete(mid):
-        return jsonify({"ok": False, "error": "No such message."}), 404
-    return jsonify({"ok": True})
-
-
-@app.post("/api/inbox/sync")
-@_guard
-def inbox_sync():
-    """Download new mail now and wait for it. Offline (or with no address) this is not an error:
-    {ok: true, new: 0, synced: false} and the local mailbox is unchanged."""
-    out = _mailbox_sync()
-    return jsonify({"ok": True, "new": out["new"], "unread": _mailbox().unread_count(), "synced": bool(out["ok"])})
-
-
-@app.get("/api/inbox/notify")
-@_guard
-def inbox_notify_get():
-    """What the person's own e-mail gets for each message to the address: "forward" (the whole
-    message), "notice" (a short note) or "off". Asked from the broker; the last known answer
-    when it cannot be reached; null with no address."""
-    if not _mail_alias():
-        return jsonify({"ok": True, "mode": None})
-    store = _mailbox()
-    mode = store.state("notify_mode") or None
-    try:
-        fetch = _relay_fetch()
-        if fetch is not None:
-            from inbox.relay import notify_mode
-            got = notify_mode(fetch)
-            if got.get("ok") and got.get("mode") in _NOTIFY_MODES:
-                mode = got["mode"]
-                store.set_state("notify_mode", mode)
-    except Exception as exc:       # noqa: BLE001 - offline: the last known answer
-        print(f"mailbox notify mode not read: {type(exc).__name__}")
-    return jsonify({"ok": True, "mode": mode})
-
-
-@app.post("/api/inbox/notify")
-@_guard
-def inbox_notify_set():
-    mode = str((request.json or {}).get("mode") or "").strip().lower()
-    if mode not in _NOTIFY_MODES:
-        return jsonify({"ok": False, "error": "Unknown mode.", "modes": list(_NOTIFY_MODES)}), 400
-    if not _mail_alias():
-        return jsonify({"ok": False, "error": "Create your SponsorJobs address first.", "reason": "no_alias"}), 400
-    try:
-        fetch = _relay_fetch()
-        from inbox.relay import set_notify_mode
-        out = set_notify_mode(fetch, mode) if fetch is not None else {"ok": False}
-    except Exception:              # noqa: BLE001
-        out = {"ok": False}
-    if not out.get("ok"):
-        return jsonify({"ok": False, "error": "The SponsorJobs service is not reachable right now.",
-                        "reason": "offline"}), 503
-    _mailbox().set_state("notify_mode", out["mode"])
-    return jsonify({"ok": True, "mode": out["mode"]})
+    """The e-mail forms get: always the profile's own address, so the employer's mail reaches
+    the person directly."""
+    return str((_saved_identity() or {}).get("email") or "").strip()
 
 
 # ---- Telegram: connect from the UI (Connections settings), not by hand-editing creds. ----
@@ -11297,8 +10784,7 @@ def _export_zip(include_files: bool) -> bytes:
         tdir = PALACE_DIR / "transcripts"
         for f in sorted(tdir.glob("*.jsonl")) if tdir.is_dir() else []:
             z.write(f, f"diary/{f.name}")
-        for name in ("app_prefs.json", "aa_learn.json", "linkedin_review.json",
-                     _SUGGESTIONS_FILE.name) + _INTERVIEW_FILES:
+        for name in ("app_prefs.json", "aa_learn.json", "linkedin_review.json") + _INTERVIEW_FILES:
             f = _DATA / name
             if f.is_file():
                 z.write(f, f"stores/{name}")
@@ -11368,13 +10854,7 @@ def _brain_export() -> dict:
                                 if (_DATA / name).exists()},
                  "aa_learn": _read_json_file(_DATA / "aa_learn.json"),
                  "linkedin_review": _read_json_file(_DATA / "linkedin_review.json"),
-                 "inbox_suggestions": _read_json_file(_SUGGESTIONS_FILE) or [],
-                 "mailbox": [], "tracker": {}, "backups": []}
-    try:                       # the mail to the SponsorJobs address that this machine keeps
-        if _mailbox_path().exists():
-            out["mailbox"] = _mailbox().export()
-    except Exception:          # noqa: BLE001 - the rest of the export still goes out
-        traceback.print_exc()
+                 "tracker": {}, "backups": []}
     try:                       # the mail tied to each application and the stage history
         w = _watchlist()
         try:
@@ -11419,10 +10899,9 @@ def _erase_brain_and_answers() -> list:
     from applicant.store import db_files
     gone = []
     _bm.forget_process_state(_DATA)                 # close the brain before its file goes
-    _mailbox_forget()                               # and the in-app mailbox before its file goes
-    paths = db_files(_bm.brain_path(_DATA)) + db_files(_ANSWERS_DB) + db_files(_mailbox_path()) + [_PREFS_PATH] \
+    paths = db_files(_bm.brain_path(_DATA)) + db_files(_ANSWERS_DB) + [_PREFS_PATH] \
         + [_DATA / n for n in _INTERVIEW_FILES] + [_DATA / "aa_learn.json"] \
-        + [_DATA / "linkedin_review.json"] + [_SUGGESTIONS_FILE] \
+        + [_DATA / "linkedin_review.json"] \
         + ([_photo_path()] if _photo_path() else [])
     for f in paths:
         try:
@@ -11495,7 +10974,7 @@ def memory_erase():
             if d.is_dir():
                 shutil.rmtree(d, ignore_errors=True)
                 gone.append(d.name)
-    try:      # the Tracker's mail records (and, with the tick, its applications and history)
+    try:      # with the tick, the Tracker's applications and history
         w = _watchlist()
         try:
             if w.tracker_erase(applications=resumes):
@@ -15681,473 +15160,18 @@ def interviews_delete(iid):
     return jsonify({"ok": True})
 
 
-@app.post("/api/inbox/verify")
-@_guard
-def inbox_verify():
-    """Visit ONE application-verification link on the person's behalf (their click on
-    the button IS the consent; in autonomous mode the scan can do it for opted-in
-    accounts). The opener refuses anything that isn't a safe public http(s) URL."""
-    from inbox.gmail import complete_verification
-    url = str((request.json or {}).get("url") or "").strip()
-    if not url:
-        return jsonify({"error": "No verification link given."}), 400
-    out = complete_verification(url)
-    status = 200 if out.get("ok") else 400
-    return _nostore(jsonify(out)), status
-
-
 # Tracker stages of an application the person has started (sourcing/board.py STAGES).
 _STARTED_STAGES = ("in_progress", "approved", "applied")
-
-
-def _started_application_hosts() -> list[str]:
-    """The sites of the applications the person has started, from the tracker."""
-    from submit.policy import _host
-    try:
-        w = _watchlist()
-    except Exception:                                    # noqa: BLE001 - no tracker: no hosts
-        return []
-    try:
-        jobs = w.board_jobs()
-    finally:
-        w.close()
-    hosts = {_host(str(j.get("url") or "")) for j in jobs if j.get("stage") in _STARTED_STAGES}
-    return sorted(h for h in hosts if h)
-
-
-def _verification_is_for(v: dict, hosts: list[str]) -> bool:
-    """Is this verification mail from one of ``hosts`` and its link on that same site?"""
-    from inbox import detect
-    msg = {"from": v.get("from") or ""}
-    return any(detect.sender_on_site(msg, h) and detect.link_on_site(v.get("link") or "", h)
-               for h in hosts)
-
-
-@app.post("/api/inbox/scan")
-@_guard
-def inbox_scan():
-    """Scan the person's OWN mailbox for application-related mail (CLAUDE.md §5) and
-    return verification links to visit plus recruiter replies drafted from their profile
-    for review. Read-first, send-on-consent, nothing is sent here.
-
-    Body: optionally {messages:[...]} to scan an explicit batch (used by tests / import);
-    otherwise the live Gmail adapter is used, which needs the local OAuth token. Drafting
-    uses the real model, so it needs the internet + the user's key like every other
-    tailoring call."""
-    from inbox.service import scan_inbox
-    body = request.json or {}
-    messages = body.get("messages")
-    if messages is None:
-        from inbox.gmail import build_service, fetch_messages
-        messages = fetch_messages(build_service())
-    profile = _saved_full_profile()
-    llm = _make_llm() if body.get("draft", True) else None
-    result = scan_inbox(messages, profile=profile, llm=llm,
-                        draft_replies=bool(body.get("draft", True)))
-    # Autonomous verification is DOUBLY opted in (CLAUDE.md §5): the global autonomous
-    # switch AND the inbox_auto_verify preference, both OFF by default. Otherwise every
-    # verification is surfaced with a button; the person's click is the consent.
-    # And only for mail that belongs to an application the person started: its sender and
-    # its link must both be that application's site (or the ATS it runs on). Any other
-    # verification stays a button.
-    if _autonomous_on() and _prefs().get("inbox_auto_verify"):
-        from inbox.gmail import complete_verification
-        hosts = _started_application_hosts()
-        for v in result.get("verifications", []):
-            if v.get("link") and _verification_is_for(v, hosts):
-                v["auto"] = complete_verification(v["link"])
-    # A recruiter reply SUGGESTS a tracker move (Interviewing, or Rejected); the person clicks.
-    _board_suggestions(result.get("recruiters") or [])
-    # Mail tied to a TRACKED application (thread, domain, company) gets one label each
-    # (rejection, interview request, question, offer, acknowledgement) and lands in the "From
-    # your inbox" strip. The model labels it when one is reachable; offline, the rules do.
-    # Stored by message id so a rescan never re-asks about mail the person already settled.
-    result["suggestions"] = _store_inbox_suggestions(messages, llm if llm is not None else _classifier_llm())
-    return _nostore(jsonify({"ok": True, **result}))
-
-
-# ---- the apply agent's mailbox (docs/apply-agent.md milestone 3) -----------------------------
-# A portal that just got a new account sends a verification link, a one-time code, or a
-# password reset. These routes let the run wait for THAT mail in the person's own inbox,
-# read-only, and nothing else: every search result is gated by detect.about_site before it
-# is read any further (CLAUDE.md section 5). Nothing here logs a subject or a body.
-
-_AWAIT_POLL_S = 4
-
-
-@app.post("/api/inbox/connect-imap")
-@_guard
-def inbox_connect_imap():
-    """Body {email, app_password, host?}. Signs in once to prove the credentials, then keeps
-    them locally (App Lock custody when on). Returns {ok, email, host}; the password never
-    comes back. On failure {ok: false, error: <one plain sentence>}."""
-    from inbox.mailbox import ImapMailbox, guess_imap_host
-    b = request.json or {}
-    address = str(b.get("email") or "").strip()
-    # Google shows an app password as four groups of four; the spaces are not part of it.
-    password = str(b.get("app_password") or b.get("password") or "").replace(" ", "")
-    host = str(b.get("host") or "").strip().lower() or guess_imap_host(address)
-    if "@" not in address or "." not in address.rpartition("@")[2]:
-        return jsonify({"ok": False, "error": "Enter the email address of the mailbox."}), 400
-    if len(password) < 8:
-        return jsonify({"ok": False, "error": "Enter the app password (16 characters for a "
-                                              "Google account)."}), 400
-    check = ImapMailbox(address, password, host=host).test_login()
-    if not check.get("ok"):
-        return jsonify({"ok": False, "error": check.get("error") or "Sign-in failed."}), 400
-    _save_cred("IMAP_EMAIL", address)
-    _save_cred("IMAP_PASSWORD", password)
-    _save_cred("IMAP_HOST", host)
-    return _nostore(jsonify({"ok": True, "email": address, "host": host}))
-
-
-@app.post("/api/inbox/disconnect-imap")
-@_guard
-def inbox_disconnect_imap():
-    """Forget the IMAP credentials entirely (lock copy and plaintext line)."""
-    for name in ("IMAP_EMAIL", "IMAP_PASSWORD", "IMAP_HOST"):
-        _revoke_cred(name)
-    return jsonify({"ok": True})
-
-
-def _await_match(messages: list[dict], kind: str, host: str, company: str) -> dict | None:
-    """The first message about this site that is the kind the run waits for, as the reply."""
-    from inbox import detect
-    for msg in messages:
-        if not detect.about_site(msg, host, company):
-            continue            # not this employer's mail: never read any further
-        found = detect.kind_of(msg)
-        if not found or (kind != "any" and found != kind):
-            continue
-        out = {"ok": True, "kind": found, "subject": msg.get("subject", ""),
-               "message_id": msg.get("id", "")}
-        if found in ("verify", "reset"):
-            # A link the agent will open: the sender's own domain must be the site's (or its
-            # hiring system's), and the link itself must point back there. The company name in
-            # the subject or From name is never enough on its own for this.
-            if not detect.sender_on_site(msg, host):
-                continue
-            link = (detect.verification_link(msg) if found == "verify"
-                    else detect.password_reset_link(msg))
-            if not detect.link_on_site(link, host):
-                continue
-            out["link"] = link
-        elif found == "code":
-            out["code"] = detect.otp_code(msg)
-        return out
-    return None
-
-
-def _await_record(messages: list[dict], hit: dict, source_id: str) -> None:
-    """The run named the job it is applying to: tie the portal's mail to it, so the employer's
-    later reply in that thread matches the application by thread. Best-effort."""
-    if not source_id:
-        return
-    msg = next((m for m in messages if m.get("id") == hit.get("message_id")), None)
-    if msg is None:
-        return
-    try:
-        w = _watchlist()
-        try:
-            if w.stage_of(source_id):
-                w.record_mail(source_id, msg.get("id") or "", thread_id=msg.get("thread_id") or "",
-                              rfc_id=msg.get("rfc_id") or "", matched_by="apply",
-                              label=hit.get("kind") or "", subject=msg.get("subject") or "")
-        finally:
-            w.close()
-    except Exception:          # noqa: BLE001 - the run already has what it waited for
-        pass
-
-
-@app.post("/api/inbox/await")
-@_guard
-def inbox_await():
-    """Long-poll the person's mailbox for the mail an unattended apply run is waiting on.
-    Body {kind: verify|code|reset|any, host, company?, since (epoch seconds), timeout_s,
-    source_id? (the board job being applied to; its mail is then tied to it for thread matching)}.
-    Returns {ok: true, kind, link?, code?, subject, message_id}; {ok: false, reason:
-    "not-connected"} at once when no mailbox is set up; {ok: false, reason: "timeout"} after
-    timeout_s (default 120, at most 240). Blocks the request; the server is threaded."""
-    b = request.json or {}
-    kind = str(b.get("kind") or "any").strip().lower()
-    if kind not in ("verify", "code", "reset", "any"):
-        return jsonify({"ok": False, "error": "kind must be verify, code, reset or any."}), 400
-    from submit.policy import _host
-    host = _host(str(b.get("host") or b.get("url") or ""))
-    company = str(b.get("company") or "").strip()
-    if not host and not company:
-        return jsonify({"ok": False, "error": "Say which site (host) the mail is from."}), 400
-    try:
-        since = float(b.get("since") or time.time())
-    except (TypeError, ValueError):
-        since = time.time()
-    try:
-        timeout_s = int(b.get("timeout_s") or 120)
-    except (TypeError, ValueError):
-        timeout_s = 120
-    timeout_s = max(1, min(timeout_s, 240))
-    mailbox = _current_mailbox()
-    if mailbox is None:
-        return jsonify({"ok": False, "reason": "not-connected"})
-    poll = 3 if _under_test_or_dev() else _AWAIT_POLL_S
-    deadline = time.time() + timeout_s
-    while True:
-        try:
-            messages = mailbox.search(since)
-        except Exception as exc:     # the mailbox itself failed (server down, token stale)
-            return jsonify({"ok": False, "reason": "mailbox-error", "error": str(exc)})
-        hit = _await_match(messages, kind, host, company)
-        if hit:
-            _await_record(messages, hit, str(b.get("source_id") or "").strip())
-            return _nostore(jsonify(hit))
-        if time.time() + poll > deadline:
-            return jsonify({"ok": False, "reason": "timeout"})
-        time.sleep(poll)
-
-
-@app.post("/api/inbox/dev/deliver")
-def inbox_dev_deliver():
-    """Put a message in the FakeMailbox (shell e2e). 404 unless RESUME_AGENT_FAKE_MAILBOX=1 in
-    a dev or test session: this does not exist in a shipped build."""
-    if not _fake_mailbox_on():
-        return jsonify({"error": "Not found."}), 404
-    from inbox.mailbox import fake_mailbox
-    b = request.json or {}
-    stored = fake_mailbox().deliver({"from": b.get("from", ""), "subject": b.get("subject", ""),
-                                     "body": b.get("body", ""), "id": b.get("id", "")})
-    return jsonify({"ok": True, "id": stored["id"]})
-
-
-@app.post("/api/inbox/dev/mail")
-def inbox_dev_mail():
-    """Put one message straight into the LOCAL mailbox (the Inbox screen's store), labelled and
-    matched the way a downloaded one is, so the screen can be checked with no broker. 404 unless
-    RESUME_AGENT_FAKE_MAILBOX=1 in a dev or test session, like /api/inbox/dev/deliver: this does
-    not exist in a shipped build. The broker's cursors are positive; these use negative ones and
-    never move the sync cursor, so a later real sync is not disturbed.
-    Body: {from, name, subject, text, html?, attachment_names?, at?}."""
-    if not _fake_mailbox_on():
-        return jsonify({"error": "Not found."}), 404
-    b = request.json or {}
-    names = [str(n) for n in (b.get("attachment_names") or []) if isinstance(n, str)]
-    store = _mailbox()
-    new = store.add_page([{"cursor": -time.time_ns(), "sender": str(b.get("from") or ""),
-                           "sender_name": str(b.get("name") or ""), "subject": str(b.get("subject") or ""),
-                           "text": str(b.get("text") or b.get("body") or ""), "html": b.get("html") or None,
-                           "at": b.get("at") or int(time.time()), "attachment_names": names}],
-                         0, _mail_alias())
-    with _MAILBOX["lock"]:         # file it exactly as a sync does, and say so, so no sync files it twice
-        fresh = store.ids_after(store.state("filed") or 0)
-        if fresh:
-            _mailbox_file(fresh)
-            store.set_state("filed", max(fresh))
-    return jsonify({"ok": True, "id": new[0] if new else None})
-
-
-_SUGGESTIONS_FILE = _DATA / "inbox_suggestions.json"
-
-
-def _suggestion_store():
-    from inbox.suggestions import SuggestionStore
-    return SuggestionStore(_SUGGESTIONS_FILE)
-
-
-class _ClassifierLLM:
-    """The model for the reply classifier, built on its first use, so a scan whose mail matches
-    no application never builds (or pays for) one. When it cannot be built (no key, offline) the
-    call raises and inbox/replies falls back to the rules, so a scan never fails for want of a
-    model."""
-
-    def __init__(self):
-        self._llm = None
-        self._failed = False
-
-    def classify_reply(self, *a, **k):
-        if self._llm is None and not self._failed:
-            try:
-                self._llm = _make_llm()
-            except Exception:      # noqa: BLE001 - the rules still label every message
-                self._failed = True
-        if self._llm is None:
-            raise RuntimeError("no model for the classifier")
-        return self._llm.classify_reply(*a, **k)
-
-
-def _classifier_llm():
-    return _ClassifierLLM()
-
-
-def _store_inbox_suggestions(messages: list[dict], llm=None) -> list[dict]:
-    """Match ``messages`` to the board (same thread, then the sender's domain, then the company
-    name), label each new one (one model call per message when ``llm`` is given, the rules
-    otherwise), keep the new suggestions, and return what the strip shows. Mail that matches no
-    application is never read further, and personal mail that only names an employer never
-    reaches the model (CLAUDE.md section 5). Every matched message is recorded against its job,
-    so a later reply in the same thread matches by thread. A plain acknowledgement matched by
-    thread or domain is applied here, logged, and shown with Undo; everything else waits for the
-    person's tap."""
-    from inbox.suggestions import build_suggestions, suggestion_id
-    store = _suggestion_store()
-    known = {s["id"] for s in store.all()}
-    fresh = [m for m in (messages or []) if suggestion_id(m) not in known]
-    if fresh:
-        w = _watchlist()
-        try:
-            seen = w.known_mail(m.get("id") or suggestion_id(m) for m in fresh)
-            fresh = [m for m in fresh if (m.get("id") or suggestion_id(m)) not in seen]
-
-            threads = w.thread_index()
-
-            def remember(msg, job, lane, label):
-                w.record_mail(job["source_id"], msg.get("id") or suggestion_id(msg),
-                              thread_id=msg.get("thread_id") or "", rfc_id=msg.get("rfc_id") or "",
-                              matched_by=lane, label=label, subject=msg.get("subject") or "")
-                if label == "acknowledgement":
-                    _attach_confirmation(job["source_id"], msg)
-                # A later message in this same batch that answers this one matches by thread too.
-                if msg.get("thread_id"):
-                    threads[f"t:{str(msg['thread_id']).strip().lower()}"] = job["source_id"]
-                if msg.get("rfc_id"):
-                    threads[f"m:{str(msg['rfc_id']).strip().strip('<>').lower()}"] = job["source_id"]
-
-            by_job = _board_reconcile(w)
-            # Oldest first, so a reply is read after the message it answers.
-            new = store.add(build_suggestions(list(reversed(fresh)), w.board_jobs(), llm=llm,
-                                              threads=threads, on_match=remember))
-            for sg in new:
-                if sg.get("auto") and sg.get("stage") and w.stage_of(sg["source_id"]):
-                    note = f'From your inbox: "{(sg.get("subject") or "").strip()[:120]}"'
-                    w.move_stage(sg["source_id"], sg["stage"], note=note, ref=sg["id"])
-                    _board_patch_records(by_job.get(sg["source_id"], []), sg["stage"])
-                    if sg["stage"] == "applied":
-                        _records_sent_evidence(by_job.get(sg["source_id"], []), [{"kind": "email"}])
-                    store.set_status(sg["id"], "auto")
-        finally:
-            w.close()
-    return store.shown()
-
-
-@app.get("/api/inbox/suggestions")
-@_guard
-def inbox_suggestions():
-    """The "From your inbox" suggestions (Tracker strip, Review page): the pending ones plus any
-    acknowledgement the app applied itself that the person has not seen yet. Read-only."""
-    return _nostore(jsonify({"ok": True, "suggestions": _suggestion_store().shown()}))
-
-
-@app.post("/api/inbox/suggestions/<sid>/accept")
-@_guard
-def inbox_suggestion_accept(sid):
-    """The person's click: move the card to the suggested stage, log the mail subject in the
-    timeline (with the suggestion id, so Undo can bring the suggestion back), and settle the
-    suggestion (plus any other pending one for the same job and stage). This is the ONLY path
-    from a suggestion to a move, apart from a plain acknowledgement."""
-    from datetime import date
-    store = _suggestion_store()
-    s = store.get(sid)
-    if s is None:
-        return jsonify({"error": "No such suggestion."}), 404
-    if s.get("status", "pending") != "pending":
-        return jsonify({"error": "That suggestion was already settled."}), 409
-    if not s.get("stage"):
-        return jsonify({"error": "That message does not suggest a move."}), 400
-    w = _watchlist()
-    try:
-        by_job = _board_reconcile(w)
-        job_id = s["source_id"]
-        if not w.stage_of(job_id):
-            store.set_status(sid, "dismissed")
-            return jsonify({"error": "That job is no longer on your board."}), 404
-        note = f'From your inbox: "{(s.get("subject") or "").strip()[:120]}"'
-        row = w.move_stage(job_id, s["stage"], note=note, ref=sid)
-        _board_patch_records(by_job.get(job_id, []), s["stage"])
-        if s["stage"] == "applied":
-            _records_sent_evidence(by_job.get(job_id, []), [{"kind": "email"}])
-        job = _sponsors().tag_jobs([row])[0]
-        due = len(w.due_followups(date.today()))
-    finally:
-        w.close()
-    store.set_status(sid, "accepted")
-    for other in store.pending():
-        if other.get("source_id") == job_id and other.get("stage") == s["stage"] and not other.get("questions"):
-            store.set_status(other["id"], "dismissed")
-    return jsonify({"ok": True, "suggestion": store.get(sid),
-                    "job": _board_card(job, by_job.get(job_id, []), date.today()),
-                    "due_count": due, "suggestions": store.shown()})
-
-
-@app.post("/api/inbox/suggestions/<sid>/dismiss")
-@_guard
-def inbox_suggestion_dismiss(sid):
-    """"Not this": the suggestion is kept as dismissed so the same mail never asks again, and the
-    message is no longer tied to that job (its thread stops matching it)."""
-    store = _suggestion_store()
-    s = store.get(sid)
-    if s is None:
-        return jsonify({"error": "No such suggestion."}), 404
-    store.set_status(sid, "dismissed")
-    w = _watchlist()
-    try:
-        w.forget_mail(s.get("message_id") or sid)
-    finally:
-        w.close()
-    return jsonify({"ok": True, "suggestion": store.get(sid), "suggestions": store.shown()})
-
-
-@app.post("/api/inbox/suggestions/<sid>/done")
-@_guard
-def inbox_suggestion_done(sid):
-    """"Done" on a question (the person replied) or "OK" on a move the app made itself: the row
-    leaves the strip. Nothing on the board changes."""
-    store = _suggestion_store()
-    s = store.get(sid)
-    if s is None:
-        return jsonify({"error": "No such suggestion."}), 404
-    if s.get("status") == "auto":
-        store.update(sid, seen=True)
-    elif s.get("status", "pending") == "pending":
-        store.set_status(sid, "accepted")
-    return jsonify({"ok": True, "suggestion": store.get(sid), "suggestions": store.shown()})
-
-
-def _reply_facts() -> dict:
-    """The applicant brain's saved answers and notes a recruiter's question may be answered from
-    (applicant/facts.reply_facts: normal facts only, legal and self-identification withheld)."""
-    from applicant import facts as _facts
-    out = _brain_do(_facts.reply_facts)
-    return out if isinstance(out, dict) else {"answers": {}, "notes": []}
-
-
-@app.post("/api/inbox/suggestions/<sid>/draft")
-@_guard
-def inbox_suggestion_draft(sid):
-    """Draft a reply to the questions in one message, from the person's saved facts and profile.
-    The draft is kept on the suggestion (it survives a reload) and comes back with a compose link;
-    the person edits and sends it themselves. Nothing is sent, no mailbox draft is created."""
-    from inbox.drafts import draft_question_reply, gmail_compose_url
-    store = _suggestion_store()
-    s = store.get(sid)
-    if s is None:
-        return jsonify({"error": "No such suggestion."}), 404
-    msg = {"from": s.get("from") or "", "subject": s.get("subject") or "",
-           "body": s.get("excerpt") or s.get("snippet") or ""}
-    try:
-        d = draft_question_reply(_make_llm(), msg, s.get("questions") or [], _saved_full_profile(), _reply_facts())
-    except ValueError as exc:
-        return jsonify({"error": str(exc)}), 400
-    d["gmail_url"] = gmail_compose_url(d["to"], d["subject"], d["body"])
-    store.update(sid, draft=d)
-    return _nostore(jsonify({"ok": True, "draft": d, "suggestion": store.get(sid)}))
 
 
 @app.post("/api/tracker/<path:sid>/draft-email")
 @_guard
 def tracker_draft_email(sid):
     """Draft one email for a tracked job, for the PERSON to send (CLAUDE.md §5). Body:
-    {type: inbox.drafts.DRAFT_TYPES, contact_id?}. Returns the editable subject and body, the
+    {type: drafting.emails.DRAFT_TYPES, contact_id?}. Returns the editable subject and body, the
     recipient (the contact's email when there is one), and the Gmail compose link. Nothing is
     sent and no Gmail draft is created."""
-    from inbox.drafts import DRAFT_TYPES, draft_email, gmail_compose_url
+    from drafting.emails import DRAFT_TYPES, draft_email, gmail_compose_url
     body = request.json or {}
     kind = str(body.get("type") or "").strip()
     if kind not in DRAFT_TYPES:
@@ -16176,19 +15200,6 @@ def tracker_draft_email(sid):
     out["gmail_url"] = gmail_compose_url(out["to"], out["subject"], out["body"])
     out["source_id"] = sid
     return _nostore(jsonify({"ok": True, **out}))
-
-
-@app.post("/api/inbox/draft_reply")
-@_guard
-def inbox_draft_reply():
-    """Draft (or re-draft) a reply to one recruiter message on demand, grounded in the
-    person's saved profile. Body: {from, subject, body}. The person reviews and sends."""
-    from inbox.service import draft_reply
-    body = request.json or {}
-    msg = {"from": str(body.get("from") or ""), "subject": str(body.get("subject") or ""),
-           "body": str(body.get("body") or "")}
-    reply = draft_reply(msg, _saved_full_profile(), _make_llm())
-    return _nostore(jsonify({"ok": True, "reply": reply}))
 
 
 # Where the Telegram long-poll offset persists between /api/notify/poll calls, so the
@@ -16642,10 +15653,6 @@ def start_notify_loop():
             if n % NOTIFY_SCAN_EVERY == 0:
                 try:
                     _autopilot_kick()     # whether or not Telegram is connected
-                except Exception:   # noqa: BLE001
-                    traceback.print_exc()
-                try:
-                    _mailbox_sync_soon()  # the in-app mailbox: pull the address's new mail (5 min)
                 except Exception:   # noqa: BLE001
                     traceback.print_exc()
             n += 1
@@ -20418,35 +19425,6 @@ def autoapply_auto_tick():
     return jsonify({"ok": True, **out, "auto": _auto_inbox(), "counts": _auto_counts()})
 
 
-def _attach_confirmation(source_id: str, msg: dict) -> int:
-    """The employer's "we received your application" mail, matched to a job by the inbox
-    (inbox/matching.py: thread, sender domain or company): kept on that job's submitted
-    application(s) as ``confirmation`` (subject, sender, date, a short excerpt), shown as
-    "Confirmation received" on the Submitted list and the Tracker. The first one stays."""
-    sid = str(source_id or "").strip()
-    if not sid:
-        return 0
-    from inbox import detect
-    conf = {"subject": " ".join(str(msg.get("subject") or "").split())[:200],
-            "sender": detect.sender_name(msg)[:120], "from": str(msg.get("from") or "")[:200],
-            "date": str(msg.get("date") or "")[:60],
-            "snippet": " ".join(str(msg.get("body") or "").split())[:400], "at": _now_iso()}
-    n = 0
-    recs = _records()
-    try:
-        for r in recs.list(limit=10000):
-            d = _record_data(r)
-            if str((d.get("source_job") or {}).get("source_id") or "").strip() != sid:
-                continue
-            if d.get("confirmation") or (d.get("status") or "") not in ("applied", "approved"):
-                continue
-            recs.merge_data(r["id"], {"confirmation": conf})
-            n += 1
-    finally:
-        recs.close()
-    return n
-
-
 @app.post("/api/autoapply/agent/answer")
 @_guard
 def autoapply_agent_answer():
@@ -20629,7 +19607,7 @@ def _consent_payload() -> dict:
     accounts = {"decided": bool(_prefs().get("portal_accounts_decided")), "on": _portal_accounts_on()}
     return {"ok": True, "decided": terms["decided"] and accounts["decided"],
             "terms": terms, "accounts": accounts, "tou": _tou_status(),
-            "alias": bool(_mail_alias()), "email": _application_email()}
+            "email": _application_email()}
 
 
 @app.get("/api/autoapply/consent")
@@ -21405,7 +20383,7 @@ def autoapply_agent_sign():
     broker holds the signing key and signs {method, authority, path} for this account; the shell
     adds the three headers. {ok:false} when there is no account or the broker declines, and the
     request goes out unsigned, never blocked."""
-    from inbox.relay import urllib_fetch
+    from llm.broker_client import broker_fetch
     b = request.json or {}
     authority = str(b.get("authority") or "").strip().lower()[:253]
     if not authority or "/" in authority:
@@ -21419,7 +20397,7 @@ def autoapply_agent_sign():
     tok = _account_token()
     if not tok:
         return jsonify({"ok": False, "reason": "no-account"})
-    fetch = urllib_fetch(BROKER_URL, tok, timeout=3.0)
+    fetch = broker_fetch(BROKER_URL, tok, timeout=3.0)
     # The broker signs only for a run it recorded (POST /agent/run, once per run's site).
     run = _agent_run_id(site, fetch)
     if not run:
@@ -21496,7 +20474,7 @@ def autoapply_agent_portal_account():
                     "known_account": _applied_on_host(host, request.args.get("record_id")),
                     # (2026-12-01, U.S. Bank) can the connected inbox read this account's mail?
                     # The agent waits for a site's email (a reset, a verification) only then.
-                    "mail_readable": _mail_reads(acct["email"] if acct else _application_email()),
+                    "mail_readable": False,
                     # the person signed in here themselves: the saved password is stale
                     "person_signin": _portal_person(host),
                     # (2026-12-01) who signs in and creates accounts on this site while applying:
@@ -21515,11 +20493,9 @@ def _portal_ladder_on(host: str) -> bool:
     under the SponsorJobs alias the app reads, and never on a host where the person signed in
     themselves. With the person's own email (assisted apply, Autofill) sign-in and account creation
     are theirs: no generated password they never see, no reset mail to an inbox the app cannot read."""
-    if not _apply_agent_enabled() or _portal_person(host):
-        return False
-    alias = _mail_alias()
-    email = _application_email()
-    return bool(alias) and email.strip().lower() == alias.strip().lower() and _mail_reads(email)
+    # No mailbox and no SponsorJobs alias since 2026-12-11: the app reads no site's email, so it
+    # never makes or resets a site account. The agent's account code goes in its own removal.
+    return False
 
 
 def _portal_person_name(host: str) -> str:
@@ -21531,37 +20507,6 @@ def _portal_person_name(host: str) -> str:
 
 def _portal_person(host: str) -> bool:
     return bool(_cred(_portal_person_name(str(host or "").strip().lower())))
-
-
-_GMAIL_DOMAINS = ("gmail.com", "googlemail.com")
-
-
-def _mail_reads(address: str) -> bool:
-    """(2026-12-01, U.S. Bank) Does the mailbox the agent reads receive mail sent to ``address``?
-    The SponsorJobs alias and an IMAP login read exactly their own address. The Gmail connection
-    is the person's own Google account, whose address the app does not hold: it counts only for
-    the person's own Gmail address. The dev mailbox reads everything. A wait for a site's email
-    to any other address could never end, so the sign-in goes to the person instead."""
-    addr = str(address or "").strip().lower()
-    if "@" not in addr:
-        return False
-    try:
-        box = _current_mailbox()
-    except Exception:            # noqa: BLE001 - no mailbox readable: the person's step
-        return False
-    if box is None:
-        return False
-    method = getattr(box, "method", "")
-    if getattr(box, "name", "") == "alias":
-        return str(getattr(box, "alias", "") or "").strip().lower() == addr
-    if method == "fake":
-        return True
-    if method == "imap":
-        return str(_cred("IMAP_EMAIL") or "").strip().lower() == addr
-    if method == "gmail":
-        own = str((_saved_identity() or {}).get("email") or "").strip().lower()
-        return addr == own and addr.rpartition("@")[2] in _GMAIL_DOMAINS
-    return False
 
 
 def _applied_on_host(host: str, record_id=None) -> bool:
@@ -22668,16 +21613,6 @@ def _ext_connected() -> bool:
     return bool(seen and (time.time() - seen) < _EXT_FRESH_SECONDS)
 
 
-def _email_connected() -> bool:
-    if _mail_alias():
-        return True
-    try:
-        box = _current_mailbox()
-    except Exception:                 # noqa: BLE001 - unknown reads as not connected
-        box = None
-    return box is not None
-
-
 def _integration_on(name: str) -> bool:
     """Is this integration connected right now? Asked fresh each time, never assumed."""
     try:
@@ -22689,8 +21624,6 @@ def _integration_on(name: str) -> bool:
             return _active_channel() is not None
         if name == "github":
             return bool(_github_connection().get("connected"))
-        if name == "email":
-            return _email_connected()
         if name == "extension":
             return _ext_connected()
     except Exception:                 # noqa: BLE001 - a failed check is "not connected"
@@ -22700,14 +21633,14 @@ def _integration_on(name: str) -> bool:
 
 def _agent_missing(intent: dict) -> str:
     from agent.home import needs
-    if not _apply_agent_enabled() and intent.get("intent") in ("find_and_apply", "email"):
-        return ""     # agent off: no batch runs and no SponsorJobs address, so nothing to connect
+    if not _apply_agent_enabled() and intent.get("intent") == "find_and_apply":
+        return ""     # agent off: no batch runs, so nothing to connect
     return next((n for n in needs(intent) if not _integration_on(n)), "")
 
 
 def _agent_integration_answer(intent: dict, just: bool) -> dict:
-    """github / email / extension: what the request asked for, once its integration is on."""
-    from agent.home import email_text, extension_text, github_text
+    """github / extension: what the request asked for, once its integration is on."""
+    from agent.home import extension_text, github_text
     kind = intent.get("intent")
     if kind == "github":
         conn = _github_connection()
@@ -22717,9 +21650,6 @@ def _agent_integration_answer(intent: dict, just: bool) -> dict:
         names = [r.get("name") for r in got.get("repos") or [] if r.get("name")]
         return {"text": github_text(login, names, ok=bool(got.get("ok")), just=just),
                 "buttons": [{"id": "open_projects", "label": "Open Projects"}]}
-    if kind == "email":
-        return {"text": email_text(_mail_alias(), just=just, assisted=not _apply_agent_enabled()),
-                "buttons": []}
     return {"text": extension_text(just=just), "buttons": []}
 
 
@@ -23708,11 +22638,11 @@ def _filled_age(data: dict, now: float | None = None) -> float | None:
 
 def _ask_submitted(data: dict, stage: str, now: float | None = None) -> bool:
     """True when a fill ran for this record more than ASK_SUBMITTED_AFTER_S ago, it is still not
-    sent or skipped, and nothing showed it was sent (no thank-you page, form post or confirmation
-    email). Asked once after the fill; after a No it is asked ONE more time once the fill is a
-    day old (the daily sweep), then never again (the page watch and the inbox still mark it
-    applied when they see it; the person can drag the card)."""
-    if stage in ("submitted", "skipped") or data.get("sent_evidence") or data.get("confirmation"):
+    sent or skipped, and nothing showed it was sent (no thank-you page or form post). Asked once
+    after the fill; after a No it is asked ONE more time once the fill is a day old (the daily
+    sweep), then never again (the page watch still marks it applied when it sees it; the person
+    can drag the card)."""
+    if stage in ("submitted", "skipped") or data.get("sent_evidence"):
         return False
     age = _filled_age(data, now)
     if age is None:
@@ -23808,8 +22738,6 @@ def _aa_row(rec: dict, data: dict, jobs: dict[str, dict]) -> dict:
         "auto_send": _may_send_alone(plan["tier"], match, data),
         # (2026-11-19) Auto's best guesses on this application: "N answers need your check"
         "guessed": _guessed(data)[0], "guessed_legal": _guessed(data)[1],
-        # The employer's own "we received your application" mail, when the inbox saw it
-        "confirmation": (data.get("confirmation") if isinstance(data.get("confirmation"), dict) else None),
         "apply_url": _application_url(url, company) if url else "",
         "posting_url": url,
         "site": _aa_site(url),
@@ -23985,7 +22913,7 @@ def autoapply_not_yet():
 def autofill_sent_state():
     """Before an Autofill: was this application already sent? (?record_id=). {applied, applied_at,
     label}: applied when the record or its Tracker card is at Applied or further, or when evidence
-    says it was sent (a confirmation email) though nothing moved it yet. The app then asks
+    says it was sent though nothing moved it yet. The app then asks
     "You applied to this job on Nov 26. Fill it again?" before it fills anything."""
     try:
         rid = int(request.args.get("record_id") or "")
@@ -24002,8 +22930,7 @@ def _sent_state(rec: dict) -> dict:
     data = _record_data(rec)
     applied_at = str(data.get("applied_at") or "")
     ev = data.get("sent_evidence") if isinstance(data.get("sent_evidence"), dict) else {}
-    conf = data.get("confirmation") if isinstance(data.get("confirmation"), dict) else {}
-    applied = app_stage(data)["stage"] == "submitted" or data.get("status") == "applied" or bool(conf)
+    applied = app_stage(data)["stage"] == "submitted" or data.get("status") == "applied"
     role, company = _record_label(rec, data)
     repost = False
     if not applied:
@@ -24031,7 +22958,7 @@ def _sent_state(rec: dict) -> dict:
                 applied_at = str(same.get("applied_at") or "")
         except Exception:                   # noqa: BLE001 - no board: the record decides
             pass
-    label = str(ev.get("label") or "") or ("confirmation email" if conf else "")
+    label = str(ev.get("label") or "")
     return {"applied": bool(applied), "applied_at": applied_at if applied else "", "label": label if applied else "",
             "company": company or "", "role": role or "", "repost": repost}
 
@@ -24822,8 +23749,7 @@ def _job_session_view(row: dict | None) -> dict | None:
             "pdf": row.get("pdf")}
 
 
-def _board_card(j: dict, records: list[dict], today, sessions: dict | None = None,
-                mail_at: dict | None = None) -> dict:
+def _board_card(j: dict, records: list[dict], today, sessions: dict | None = None) -> dict:
     """One card: the job, its sponsorship badges, the latest tailored resume, its current resume
     chat (``session``, with ``has_session``), whether its posting closed, and the dates.
     ``sessions`` is {job id: current session row} read once for a whole board."""
@@ -24845,8 +23771,6 @@ def _board_card(j: dict, records: list[dict], today, sessions: dict | None = Non
                # How it was sent, or why it came back: "Submitted for you", "Needs you".
                "state": st["stage"], "state_label": st["label"], "state_detail": st["detail"],
                "how": st["how"], "reason": st["reason"],
-               # the employer's "we received it" mail, when the inbox saw one (_attach_confirmation)
-               "confirmation": (data.get("confirmation") if isinstance(data.get("confirmation"), dict) else None),
                "pdf": f"/api/cv.pdf?job={job}" if (WORKDIR / f"{job}.pdf").exists() else None,
                "cover_letter": (f"/api/record/{latest['id']}/cover_letter.pdf"
                                 if (data.get("cover_letter") or "").strip() else None),
@@ -24888,7 +23812,7 @@ def _board_card(j: dict, records: list[dict], today, sessions: dict | None = Non
         "record": rec, "record_ids": [r["id"] for r in records],
         "has_session": sess is not None, "session": sess,
         "closed_at": j.get("closed_at") or None, "closed_reason": j.get("closed_reason") or "",
-        **_card_lifecycle(j, records, sess, today, mail_at),
+        **_card_lifecycle(j, records, sess, today),
         # Ready to apply: the record "Apply" fills, when it was tailored, whether it was never
         # opened ("New"), and whether to ask "Did you submit it?" after an Autofill
         "apply_id": ready["id"] if ready else None,
@@ -24974,7 +23898,7 @@ def _day_of(value):
     return date_of(text)
 
 
-def _card_lifecycle(j: dict, records: list[dict], sess: dict | None, today, mail_at: dict | None) -> dict:
+def _card_lifecycle(j: dict, records: list[dict], sess: dict | None, today) -> dict:
     """The lifecycle facts one card carries (2026-11-26):
 
     * ``close_reason``: why a Closed card is closed (job_closed / not_selected / no_response /
@@ -25016,8 +23940,7 @@ def _card_lifecycle(j: dict, records: list[dict], sess: dict | None, today, mail
                     out["still_interested"] = True
         return out
     if stage == "applied":
-        moves = [_day_of(j.get("stage_at")), _day_of(j.get("applied_at")), _day_of(j.get("kept_at")),
-                 _day_of((mail_at or {}).get(j["source_id"]))]
+        moves = [_day_of(j.get("stage_at")), _day_of(j.get("applied_at")), _day_of(j.get("kept_at"))]
         last = max([d for d in moves if d], default=None)
         out["no_response"] = bool(last and today - last >= stale)
     return out
@@ -25044,7 +23967,6 @@ def tracker_board():
         by_job = _board_reconcile_shared(w)
         jobs = _sponsors().tag_jobs(w.board_jobs(only or None))
         due = len(w.due_followups(today))
-        mail_at = w.last_mail_at()
     finally:
         w.close()
     columns = {s: [] for s in ([only] if only else STAGES)}
@@ -25053,7 +23975,7 @@ def tracker_board():
     except Exception:      # noqa: BLE001
         sessions = {}
     for j in jobs:
-        columns[j["stage"]].append(_board_card(j, by_job.get(j["source_id"], []), today, sessions, mail_at))
+        columns[j["stage"]].append(_board_card(j, by_job.get(j["source_id"], []), today, sessions))
     closed = _closed_notice(_record_data(r) for group in by_job.values() for r in group)
     # Is each To apply posting still open? A free check in the background (no AI, no login);
     # a closed one moves to Closed with "Job closed". ``rechecking`` lets the page look again.
@@ -25113,23 +24035,17 @@ def tracker_move():
 @app.post("/api/tracker/undo")
 @_guard
 def tracker_undo():
-    """Walk back the newest stage change on one job. Body: {source_id, ref?}. With ``ref`` (an
-    inbox suggestion id) the newest change must be the one that suggestion made, else 409, so an
-    Undo on an old strip row never rewinds a later move. Undoing an inbox move puts its suggestion
-    back in the strip. Returns {job (null when the job left the board), history, due_count,
-    suggestions}."""
+    """Walk back the newest stage change on one job. Body: {source_id}. Returns {job (null when
+    the job left the board), history, due_count}."""
     from datetime import date
     body = request.json or {}
     sid = str(body.get("source_id") or "").strip()
-    ref = str(body.get("ref") or "").strip()
     w = _watchlist()
     try:
         by_job = _board_reconcile(w)
         last = w.history(sid, limit=1)
         if not last:
             return jsonify({"error": "Nothing to undo on that job."}), 404
-        if ref and last[0].get("ref") != ref:
-            return jsonify({"error": "That job has moved since, undo from its panel."}), 409
         out = w.undo_last(sid)
         undone = out["activity"]
         back = undone.get("from_stage") or None
@@ -25142,15 +24058,9 @@ def tracker_undo():
         due = len(w.due_followups(date.today()))
     finally:
         w.close()
-    store = _suggestion_store()
-    if undone.get("ref"):
-        sg = store.get(undone["ref"])
-        if sg is not None and sg.get("status") in ("accepted", "auto"):
-            store.set_status(sg["id"], "pending")
-            store.update(sg["id"], auto=False, seen=False)
     return jsonify({"ok": True, "job": card, "undone": {"from_stage": undone.get("from_stage"),
                                                          "to_stage": undone.get("to_stage")},
-                    "history": history, "due_count": due, "suggestions": store.shown()})
+                    "history": history, "due_count": due})
 
 
 @app.get("/api/tracker/job")
@@ -25170,8 +24080,6 @@ def tracker_job():
         contacts = w.contacts(sid)
         activity = w.activity(sid)
         history = w.history(sid)
-        mail = w.mail_for(sid)
-        mail_at = w.last_mail_at()
     finally:
         w.close()
     recs = []
@@ -25182,7 +24090,7 @@ def tracker_job():
                      "pdf": f"/api/cv.pdf?job={jobname}" if (WORKDIR / f"{jobname}.pdf").exists() else None,
                      "cover_letter": (f"/api/record/{r['id']}/cover_letter.pdf"
                                       if (data.get("cover_letter") or "").strip() else None)})
-    card = _board_card(job, by_job.get(sid, []), date.today(), mail_at=mail_at)
+    card = _board_card(job, by_job.get(sid, []), date.today())
     # Every resume chat for this job, newest first; the newest is the current one.
     live = _SESSION.get("s")
     if live is not None and _session_job_id(live) == sid:
@@ -25191,7 +24099,7 @@ def tracker_job():
                 for i, r in enumerate(_session_store().list(job_id=sid, limit=50))]
     return _nostore(jsonify({**card, "notes": job.get("notes") or "", "contacts": contacts,
                              "sessions": sessions,
-                             "activity": activity, "history": history, "mail": mail,
+                             "activity": activity, "history": history,
                              "furthest_stage": job.get("furthest_stage") or "",
                              "records": recs, "salary": job.get("salary") or ""}))
 
@@ -25202,8 +24110,7 @@ def _tracker_card_reply(w, sid: str, by_job: dict) -> dict:
     row = w.board_job(sid)
     card = None
     if row is not None and row.get("stage"):
-        card = _board_card(_sponsors().tag_jobs([row])[0], by_job.get(sid, []), date.today(),
-                           mail_at=w.last_mail_at())
+        card = _board_card(_sponsors().tag_jobs([row])[0], by_job.get(sid, []), date.today())
     return {"ok": True, "job": card, "due_count": len(w.due_followups(date.today()))}
 
 
@@ -25441,22 +24348,6 @@ def tracker_export():
     resp.headers["Content-Disposition"] = f'attachment; filename="applications-{date.today().isoformat()}.csv"'
     resp.headers["Cache-Control"] = "no-store"
     return resp
-
-
-def _board_suggestions(recruiters: list[dict]) -> None:
-    """Attach a SUGGESTED stage move to each recruiter reply the inbox surfaced (board job
-    matched by company). In place; never moves anything, the person clicks."""
-    from sourcing.board import suggest_stage
-    if not recruiters:
-        return
-    w = _watchlist()
-    try:
-        _board_reconcile(w)
-        jobs = w.board_jobs()
-    finally:
-        w.close()
-    for entry in recruiters:
-        entry["suggest"] = suggest_stage(entry, jobs)
 
 
 def main() -> None:

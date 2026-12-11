@@ -7,8 +7,6 @@
   timeline says it ("Application submitted: sent to Greenhouse, form cleared after Submit").
 * Starting Autofill on an application already sent is asked about first (/api/autofill/sent-state).
 * "Did you submit?" is asked after the fill, and ONE more time a day later (the daily sweep).
-* A confirmation email moves a card only when it surely names that application: a guess among
-  several, or a nameless mail from the hiring system only, asks instead.
 
 Every company and person here is made up. No test reaches the network (tests/conftest.py)."""
 
@@ -21,8 +19,6 @@ from pathlib import Path
 
 import pytest
 
-from inbox import detect, matching
-from inbox.suggestions import build_suggestions
 from ui.records import CVRecords
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -159,11 +155,6 @@ def test_the_duplicate_guard_knows_an_application_was_sent(A):
                                                      "evidence": [{"kind": "page-marker"}]})
     st = c.get(f"/api/autofill/sent-state?record_id={rid}").get_json()
     assert st["applied"] is True and st["applied_at"] and st["label"] == "thank-you page"
-    # a confirmation email on a record nothing moved yet counts too
-    rid2 = _add(A, "Engineer", "gh:lark6", url="https://boards.greenhouse.io/lark/jobs/6",
-                confirmation={"subject": "Thank you for applying", "sender": "Larkspur"})
-    st = c.get(f"/api/autofill/sent-state?record_id={rid2}").get_json()
-    assert st["applied"] is True and st["label"] == "confirmation email"
     # the card further on than its record (dragged to Interviewing)
     rid3 = _add(A, "Planner", "gh:lark7", url="https://boards.greenhouse.io/lark/jobs/7")
     _card(c, "gh:lark7")
@@ -186,7 +177,6 @@ def test_evidence_stops_the_ask_and_the_daily_sweep_asks_once_more(A, monkeypatc
     base = {"filled_at": "2030-01-01T00:00:00+00:00"}
     assert A._ask_submitted(base, "approved") is True
     assert A._ask_submitted({**base, "sent_evidence": {"label": "x"}}, "approved") is False
-    assert A._ask_submitted({**base, "confirmation": {"subject": "x"}}, "approved") is False
     no = {**base, "submit_q_hidden": base["filled_at"]}
     assert A._ask_submitted(no, "approved") is False                          # No: not again that day
     later = 1_893_456_000.0 + A.ASK_AGAIN_AFTER_S + 60
@@ -213,90 +203,6 @@ def test_every_new_bar_string_has_every_locale():
         assert f'"{k}"' in js, k
 
 
-# --------------------------------------------------------------------------- the confirmation email
-
-GH_STRIPE = {"source_id": "greenhouse::stripe-da", "company": "Stripe", "title": "Data Analyst",
-             "url": "https://job-boards.greenhouse.io/stripe/jobs/7000001", "stage": "approved"}
-CORDOVA = {"source_id": "careers::cordova-pe", "company": "Cordova Freight", "title": "Platform Engineer",
-           "url": "https://careers.cordovafreight.com/jobs/1", "stage": "approved"}
-CORDOVA_2 = {**CORDOVA, "source_id": "careers::cordova-sre", "title": "Site Reliability Engineer",
-             "url": "https://careers.cordovafreight.com/jobs/2"}
-
-
-def _mail(frm, subject, body, mid="m1"):
-    return {"id": mid, "from": frm, "subject": subject, "body": body, "date": "Thu, 26 Nov 2026 10:00:00 +0000"}
-
-
-def test_ats_no_reply_confirmations_are_recognised():
-    for subject, body in (("Thank you for your application", "Hi Alex, we have received your application."),
-                          ("Your application", "Thanks for your application to Cordova Freight."),
-                          ("Application received", "We've got your application and will review it soon."),
-                          ("Confirmation of your application", "Hello Alex,")):
-        t = detect.triage(_mail("no-reply@us.greenhouse-mail.io", subject, body))
-        assert t["kind"] == "application_received", (subject, t)
-    # a rejection that thanks you for applying is still a rejection
-    t = detect.triage(_mail("no-reply@hire.lever.co", "Thank you for your application",
-                            "Unfortunately we have decided to move forward with other candidates."))
-    assert t["kind"] == "rejection"
-
-
-def test_a_nameless_hiring_system_mail_never_moves_the_lone_card():
-    """Applied to another company on Greenhouse from his own Chrome: its nameless "thank you"
-    must not move the one Greenhouse card the app knows about."""
-    msg = _mail("no-reply@us.greenhouse-mail.io", "Thank you for applying", "We have received your application.")
-    job, lane, ambiguous = matching.match_detail(msg, [GH_STRIPE])
-    assert job["source_id"] == GH_STRIPE["source_id"] and ambiguous is True
-    s = build_suggestions([msg], [GH_STRIPE])
-    assert [(x["stage"], x["auto"], x["ambiguous"]) for x in s] == [("applied", False, True)]   # it asks
-
-
-def test_another_companys_confirmation_never_moves_this_card():
-    msg = _mail("Acme Robotics <no-reply@us.greenhouse-mail.io>", "Thank you for applying to Acme Robotics",
-                "Hi Alex, we have received your application for Data Analyst.")
-    s = build_suggestions([msg], [GH_STRIPE])
-    assert all(not x["auto"] for x in s)
-    # and the same mail for Stripe, naming the role, is sure and moves it by itself
-    ok = _mail("Stripe <no-reply@us.greenhouse-mail.io>", "Thank you for applying to Stripe",
-               "Hi Alex, we have received your application for Data Analyst.", mid="m2")
-    s = build_suggestions([ok], [GH_STRIPE])
-    assert [(x["source_id"], x["auto"], x["ambiguous"]) for x in s] == [(GH_STRIPE["source_id"], True, False)]
-
-
-def test_two_jobs_at_one_company_ask_unless_the_role_decides():
-    plain = _mail("Cordova Talent <talent@cordovafreight.com>", "Thank you for applying",
-                  "We have received your application.")
-    job, lane, ambiguous = matching.match_detail(plain, [CORDOVA, CORDOVA_2])
-    assert lane == "domain" and ambiguous is True
-    assert [x["auto"] for x in build_suggestions([plain], [CORDOVA, CORDOVA_2])] == [False]
-    named = _mail("Cordova Talent <talent@cordovafreight.com>", "Thank you for applying",
-                  "We have received your application for Site Reliability Engineer.", mid="m3")
-    job, lane, ambiguous = matching.match_detail(named, [CORDOVA, CORDOVA_2])
-    assert job["source_id"] == CORDOVA_2["source_id"] and ambiguous is False
-    assert [x["auto"] for x in build_suggestions([named], [CORDOVA, CORDOVA_2])] == [True]
-    # the same role reposted (two cards, same title): a guess, so it asks
-    repost = {**CORDOVA_2, "source_id": "careers::cordova-sre-2", "url": "https://careers.cordovafreight.com/jobs/3"}
-    assert matching.match_detail(named, [CORDOVA_2, repost])[2] is True
-
-
-def test_an_inbox_move_records_the_confirmation_email(A):
-    c = A.app.test_client()
-    snap = {"source_id": "careers::northwind-da", "company": "Northwind Traders", "title": "Data Analyst",
-            "url": "https://careers.northwind.com/jobs/1"}
-    recs = CVRecords(A.DB_PATH)
-    try:
-        rid = recs.add("Data Analyst", "Northwind Traders", 70, "", jd_label="Data Analyst",
-                       data={"status": "approved", "source_job": snap})
-    finally:
-        recs.close()
-    _card(c, snap["source_id"])
-    msg = _mail("Northwind Careers <careers@northwind.com>", "Thank you for applying",
-                "We have received your application for Data Analyst.", mid="nw-1")
-    r = c.post("/api/inbox/scan", json={"messages": [msg], "draft": False})
-    assert r.status_code == 200, r.get_json()
-    assert _card(c, snap["source_id"])["stage"] == "applied"
-    assert _data(A, rid)["sent_evidence"]["label"] == "confirmation email"
-
-
 def test_the_orb_carries_the_daily_sweep(A):
     from datetime import datetime, timedelta, timezone
     two_days = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
@@ -307,7 +213,7 @@ def test_the_orb_carries_the_daily_sweep(A):
     # evidence it was sent: no nudge
     recs = CVRecords(A.DB_PATH)
     try:
-        recs.merge_data(rid, {"sent_evidence": A._sent_evidence([{"kind": "email"}])})
+        recs.merge_data(rid, {"sent_evidence": A._sent_evidence([{"kind": "page-marker"}])})
     finally:
         recs.close()
     assert not [c for c in A._orb_candidates(datetime.now()) if c["type"] == "sent"]

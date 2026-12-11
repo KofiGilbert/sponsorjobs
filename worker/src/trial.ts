@@ -15,7 +15,6 @@
 import { sha256Hex } from "./accounts";
 import type { Env } from "./env";
 import { intVar } from "./env";
-import { ALIAS_DOMAIN } from "./mail";
 import { emailHtml } from "./email_layout";
 import { countSend, type Mail, mailerFrom } from "./mailer";
 import { type Access, accessOf, DAY_SECONDS, EMPTY_STATE, PASSES, TRIAL_RESUMES, TRIAL_SECONDS } from "./metering";
@@ -51,10 +50,12 @@ export function canonicalTrialEmail(email: string): string {
   return `${local}@${domain}`;
 }
 
-/** An address on the company's own mail domain (an alias or a company address). */
-export function onAliasDomain(email: string): boolean {
+const COMPANY_DOMAIN = "sponsorjobs.ai";
+
+/** An address on the company's own mail domain: a staff address, never a trial. */
+export function onCompanyDomain(email: string): boolean {
   const domain = email.trim().toLowerCase().slice(email.trim().lastIndexOf("@") + 1).replace(/\.+$/, "");
-  return domain === ALIAS_DOMAIN || domain.endsWith(`.${ALIAS_DOMAIN}`);
+  return domain === COMPANY_DOMAIN || domain.endsWith(`.${COMPANY_DOMAIN}`);
 }
 
 const passList = () => PASSES.map((n) => `'${n}'`).join(", ");   // our own constants, not input
@@ -77,8 +78,8 @@ export async function startTrialIfEligible(db: D1Database, accountId: string, no
     .bind(accountId).first<{ email: string | null; trial_started_at: number | null; trial_ended_reason: string | null;
                              plan: string | null; pass_until: number | null }>();
   if (!row || !row.email || row.trial_started_at !== null || row.trial_ended_reason) return "skipped";
-  if (onAliasDomain(row.email)) {
-    // A SponsorJobs address forwards to someone else's inbox: it is never a person's own inbox.
+  if (onCompanyDomain(row.email)) {
+    // A company address is staff, not a person trying the app.
     await db.prepare("UPDATE accounts SET trial_ended_reason = 'email' WHERE account_id = ? " +
                      "AND trial_started_at IS NULL AND trial_ended_reason IS NULL").bind(accountId).run();
     return "email";

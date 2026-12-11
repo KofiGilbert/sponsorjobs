@@ -159,21 +159,6 @@ describe("e-mail code: issue", () => {
   });
 });
 
-describe("e-mail code: alias addresses", () => {
-  it("refuses a SponsorJobs alias address (any case, +tag or subdomain) as a sign-in e-mail", async () => {
-    const { mails } = stubFetch();
-    for (const email of ["zoe.muller@sponsorjobs.ai", "Zoe.Muller+x@SponsorJobs.AI", "zoe@mail.sponsorjobs.ai"]) {
-      const r = await start(email);
-      expect(r.status, email).toBe(400);
-      expect(r.data.reason, email).toBe("alias_email");
-      expect((await verify(email, "123456")).data.reason, email).toBe("alias_email");
-    }
-    expect(mails).toHaveLength(0);
-    // the company's own addresses (reserved, never an alias) still work
-    expect((await start("support@sponsorjobs.ai")).status).toBe(200);
-  });
-});
-
 describe("e-mail code: verify", () => {
   it("with no device token, a right code creates an account with that e-mail", async () => {
     const email = freshEmail();
@@ -436,11 +421,6 @@ describe("Google: start", () => {
 });
 
 describe("Google: callback", () => {
-  it("refuses a Google account whose e-mail is a SponsorJobs alias", async () => {
-    const { res } = await googleRoundTrip(goodClaims("zoe.muller@sponsorjobs.ai"));
-    expect(res.headers.get("Location")).toBe(`${APP}#error=signin_failed`);
-  });
-
   it("a new Google e-mail with no device token creates an account and 302s to the app with #token", async () => {
     const email = freshEmail();
     const { res, google } = await googleRoundTrip(goodClaims(email.toUpperCase()));

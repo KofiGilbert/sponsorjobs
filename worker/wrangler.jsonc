@@ -12,9 +12,8 @@
 //                       every /billing/* route answers "billing is not configured". The
 //                       STRIPE_PRICE_*_QUARTERLY, _PASS30/90 and _PACK_* secrets are for things no
 //                       longer sold: leave any that are set, a subscription on one still needs it.
-//   RESEND_API_KEY      e-mail sign-in codes (docs/sign-in-setup.md) and mail forwarded from a
-//                       student's alias (docs/mail-alias.md); without it /account/email/*
-//                       answers "email sign-in is not configured" and aliases are not forwarded.
+//   RESEND_API_KEY      e-mail sign-in codes (docs/sign-in-setup.md); without it /account/email/*
+//                       answers "email sign-in is not configured".
 //   GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
 //                       "Continue with Google"; without both /account/google/* answers
 //                       "google sign-in is not configured".
@@ -57,9 +56,6 @@
     { "pattern": "admin.sponsorjobs.ai", "custom_domain": true },
     { "pattern": "sponsorjobs.ai/.well-known/http-message-signatures-directory", "zone_name": "sponsorjobs.ai" }
   ],
-  // Incoming mail needs no binding here: the sponsorjobs.ai Email Routing catch-all rule (set in the
-  // dashboard, docs/mail-alias.md) sends every message for the domain to this Worker's `email`
-  // handler (src/mail.ts).
   // 2026-08-22 is the newest date the test runtime (pinned by @cloudflare/vitest-pool-workers)
   // supports; keeping production on the same date means the tests exercise the same runtime
   // behaviour that ships. Nothing here needs a newer flag.

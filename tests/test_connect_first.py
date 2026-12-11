@@ -132,20 +132,7 @@ def test_github_connected_on_home_has_no_card(ag, monkeypatch):
     assert d["text"].startswith("Your GitHub is connected as kofi. I can see 2 repos")
 
 
-# --- the application address and the extension ---------------------------------------------
-
-def test_email_address_checks_first_then_carries_on(ag, monkeypatch):
-    state = {"alias": ""}
-    monkeypatch.setattr(app, "_mail_alias", lambda: state["alias"])
-    monkeypatch.setattr(app, "_current_mailbox", lambda: None)
-    d = _say("get me an email address for applications")
-    assert d["text"] == "You don't have an address for applications yet."
-    assert d["connect"] == {"integration": "email", "label": "Get an address"}
-    state["alias"] = "kwame.a7@mail.sponsorjobs.ai"
-    r = _connected()
-    assert r["resumed"] is True
-    assert r["text"].startswith("Done. Applications use kwame.a7@mail.sponsorjobs.ai.")
-
+# --- the extension ---------------------------------------------------------------------------
 
 def test_extension_checks_first_then_carries_on(ag, monkeypatch):
     monkeypatch.setattr(app, "_EXT_SEEN", {})
@@ -173,7 +160,7 @@ def test_no_reply_gives_menu_steps():
 def test_the_page_renders_the_card_and_carries_on():
     js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     for needle in ("function agentConnectCard", "/api/agent/connected", 'r.next === "go"',
-                   "/api/notify/telegram/link", "ghAppStart()", "/api/inbox/alias",
+                   "/api/notify/telegram/link", "ghAppStart()",
                    "/api/extension/status", 'addEventListener("tailor:github", () => agentConnected())'):
         assert needle in js, needle
     start = js.index("function agentConnectCard")

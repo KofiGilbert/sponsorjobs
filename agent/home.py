@@ -15,7 +15,7 @@ from __future__ import annotations
 import json
 import re
 
-INTENTS = ("find_and_apply", "status", "tailor_one", "github", "email", "extension", "other")
+INTENTS = ("find_and_apply", "status", "tailor_one", "github", "extension", "other")
 
 # Words a posting carries and a request almost never does.
 _JD_WORDS = re.compile(
@@ -45,9 +45,6 @@ _FOR_ROLE = re.compile(r"\bfor\s+(?:an?\s+)?([a-z][a-z /&+-]*?)\s+(?:role|job|po
                        re.IGNORECASE)
 # What a request needs connected (check first, connect inline, then carry on).
 _GITHUB = re.compile(r"\b(github|git hub|repos?|repositor(?:y|ies))\b", re.IGNORECASE)
-_EMAIL = re.compile(r"\b(e-?mail address|application e-?mail|an address|my inbox|inbox|"
-                    r"verification (?:codes?|e-?mails?|links?)|recruiter (?:replies|e-?mails)|"
-                    r"e-?mail alias|alias)\b", re.IGNORECASE)
 _EXTENSION = re.compile(r"\b(extension|linkedin|indeed|sponsor badges?)\b", re.IGNORECASE)
 _TITLE_NOISE = {"best", "good", "new", "more", "matching", "remote", "sponsored", "sponsoring",
                 "sponsor", "visa", "fresh", "top", "great", "suitable", "open", "the", "me", "my",
@@ -94,12 +91,10 @@ def empty_intent(intent: str = "other") -> dict:
 
 
 def _side_intent(low: str) -> str:
-    """A request about one integration's own job: GitHub repos, the application email, or the
-    browser extension (LinkedIn and Indeed). "" when it is about none of them."""
+    """A request about one integration's own job: GitHub repos or the browser extension
+    (LinkedIn and Indeed). "" when it is about none of them."""
     if _GITHUB.search(low):
         return "github"
-    if _EMAIL.search(low):
-        return "email"
     if _EXTENSION.search(low):
         return "extension"
     return ""
@@ -176,14 +171,13 @@ def parse_request_rules(text: str) -> dict:
 INTENT_SYSTEM = (
     "You turn one short request from a job seeker into JSON for an app that finds roles, "
     "tailors resumes and applies. Answer with one JSON object only, no prose:\n"
-    '{"intent": "find_and_apply" | "status" | "tailor_one" | "github" | "email" | "extension" | "other", '
+    '{"intent": "find_and_apply" | "status" | "tailor_one" | "github" | "extension" | "other", '
     '"titles": ["job title", ...], "count": integer or null, "location": string or null, '
     '"telegram": boolean, "away_hours": integer or null, "sponsors_only": boolean}\n'
     "find_and_apply: find roles, tailor, queue or apply (count = how many, titles = the roles "
     "named). status: what is waiting, pending, or done. tailor_one: tailor a resume for one "
     "named role or company with no job description given. github: anything about their GitHub "
-    "repositories. email: their application email address, inbox, verification codes or "
-    "recruiter replies. extension: the browser extension, or help on LinkedIn or Indeed. "
+    "repositories. extension: the browser extension, or help on LinkedIn or Indeed. "
     "other: anything else. "
     "telegram is true when the person wants a message on Telegram. away_hours is how long "
     "they said they will be away. sponsors_only is true when they ask for visa sponsors only."
@@ -413,12 +407,10 @@ def batch_message(tailored: list[dict], sent: list[dict], companies_fn) -> str:
 # Once it is connected, the agent carries on with that same request by itself, once
 # (/api/agent/connected in ui/app.py). Nothing is promised that needs a missing integration.
 
-INTEGRATIONS = ("telegram", "github", "email", "extension")
+INTEGRATIONS = ("telegram", "github", "extension")
 CONNECT = {
     "telegram": {"label": "Connect Telegram", "line": "Telegram isn't connected yet."},
     "github": {"label": "Connect GitHub", "line": "GitHub isn't connected yet."},
-    "email": {"label": "Get an address",
-              "line": "You don't have an address for applications yet."},
     "extension": {"label": "How to load", "line": "The browser extension isn't loaded yet."},
 }
 
@@ -429,7 +421,7 @@ def needs(intent: dict) -> list[str]:
     if intent.get("telegram") and intent.get("intent") in ("find_and_apply", "status"):
         out.append("telegram")
     kind = intent.get("intent")
-    if kind in ("github", "email", "extension"):
+    if kind in ("github", "extension"):
         out.append(kind)
     return out
 
@@ -464,18 +456,6 @@ def github_text(login: str, repos: list[str], ok: bool = True, just: bool = Fals
         return lead + " I don't see any public repos with code yet."
     n = len(repos)
     return lead + f" I can see {n} {plural(n, 'repo')}, newest first: {_names(repos[:3])}."
-
-
-def email_text(address: str, just: bool = False, assisted: bool = False) -> str:
-    if assisted:
-        # The agent is off: forms get the person's own email, never the SponsorJobs address.
-        return "Forms use the email on your profile, so employers write to you directly."
-    if address:
-        lead = "Done. Applications use " if just else "Applications already use "
-        return (lead + f"{address}. Verification codes and links reach me, and recruiter replies "
-                "land in your own inbox.")
-    return ("Your inbox is connected. I read only your applications' verification codes, links "
-            "and recruiter replies.")
 
 
 def extension_text(just: bool = False) -> str:

@@ -13,7 +13,7 @@ from datetime import date
 import pytest
 
 from sourcing.board import (FOLLOW_UP_DAYS, STAGES, TAILORED_SOURCE, company_key, export_csv,
-                            export_rows, funnel_metrics, suggest_stage, week_start)
+                            export_rows, funnel_metrics, week_start)
 from sourcing.watchlist import Watchlist
 
 TODAY = date(2026, 10, 8)                     # a Thursday; its week starts Mon 2026-10-05
@@ -239,20 +239,6 @@ def test_export_csv_keeps_formula_looking_cells_as_text():
     assert rows[2][1] == "'\tTabbed" and rows[2][2] == "Analyst"
 
 
-def test_inbox_suggestion_matches_by_company_and_never_forces():
-    jobs = [{"source_id": "freehire::abc", "company": "Acme Robotics, Inc.", "title": "Data Analyst", "stage": "applied"},
-            {"source_id": "freehire::zzz", "company": "Beta", "title": "Engineer", "stage": "interviewing"}]
-    assert company_key("Acme Robotics, Inc.") == "acme robotics"
-    s = suggest_stage({"from": "jobs@acme-robotics.com", "subject": "Next steps", "snippet": "", "status": "advanced"}, jobs)
-    assert s == {"source_id": "freehire::abc", "company": "Acme Robotics, Inc.", "title": "Data Analyst",
-                 "from_stage": "applied", "stage": "interviewing"}
-    s = suggest_stage({"from": "no-reply@acmerobotics.com", "subject": "Your application", "snippet": "", "status": "rejected"}, jobs)
-    assert s and s["stage"] == "rejected"
-    # Already interviewing at Beta: an "advanced" mail suggests nothing new.
-    assert suggest_stage({"from": "hr@beta.com", "subject": "Beta interview", "snippet": "", "status": "advanced"}, jobs) is None
-    assert suggest_stage({"from": "friend@gmail.com", "subject": "lunch?", "snippet": "", "status": ""}, jobs) is None
-
-
 # --- endpoints ---------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -388,16 +374,3 @@ def test_tailored_records_land_on_the_board_and_the_review_queue_moves_it(app):
     assert [r["id"] for r in panel["records"]] == [rid]
 
 
-def test_inbox_reply_only_suggests_a_move(app):
-    c = app.app.test_client()
-    _save(c)
-    c.post("/api/tracker/move", json={"source_id": JOB["source_id"], "stage": "applied"})
-    entries = [{"from": "talent@acmerobotics.com", "sender": "Acme Talent", "subject": "Next steps",
-                "snippet": "We'd love to schedule a call", "status": "advanced"},
-               {"from": "x@nowhere.com", "sender": "", "subject": "hi", "snippet": "", "status": ""}]
-    app._board_suggestions(entries)
-    assert entries[0]["suggest"]["stage"] == "interviewing"
-    assert entries[0]["suggest"]["source_id"] == JOB["source_id"]
-    assert entries[1]["suggest"] is None
-    # Nothing moved on its own.
-    assert c.get("/api/tracker/board").get_json()["columns"]["interviewing"] == []

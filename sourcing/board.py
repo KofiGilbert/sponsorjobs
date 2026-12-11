@@ -118,13 +118,6 @@ def migrate_board(c: sqlite3.Connection) -> None:
                       ("prev_closed_reason", "TEXT")):
         if name not in acols:
             _add_column(c, "tracker_activity", name, ddl)
-    # Mail the app has tied to an application: the thread lane of inbox matching reads it, and
-    # the record says how each message was matched (thread, domain, company).
-    c.execute("""CREATE TABLE IF NOT EXISTS tracker_mail (
-        message_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, thread_id TEXT DEFAULT '',
-        rfc_id TEXT DEFAULT '', matched_by TEXT DEFAULT '', label TEXT DEFAULT '',
-        subject TEXT DEFAULT '', at TEXT NOT NULL)""")
-    c.execute("CREATE INDEX IF NOT EXISTS tracker_mail_job ON tracker_mail(source_id)")
     c.execute("""CREATE TABLE IF NOT EXISTS tracker_contact (
         id INTEGER PRIMARY KEY AUTOINCREMENT, source_id TEXT NOT NULL,
         name TEXT NOT NULL, role TEXT DEFAULT '', email TEXT DEFAULT '', linkedin TEXT DEFAULT '',
@@ -331,10 +324,9 @@ class BoardMixin:
         return True
 
     def move_links(self, old: str, new: str) -> None:
-        """Two cards for one job were merged: the contacts and the matched mail of the one that went
-        belong to the one that stays, and its notes too when the one that stays has none."""
+        """Two cards for one job were merged: the contacts of the one that went belong to the one
+        that stays, and its notes too when the one that stays has none."""
         self._conn.execute("UPDATE tracker_contact SET source_id=? WHERE source_id=?", (new, old))
-        self._conn.execute("UPDATE tracker_mail SET source_id=? WHERE source_id=?", (new, old))
         row = self._conn.execute("SELECT notes FROM sourced_job WHERE source_id=?", (old,)).fetchone()
         if row and (row["notes"] or "").strip():
             self._conn.execute("UPDATE sourced_job SET notes=? WHERE source_id=? AND (notes IS NULL OR notes='')",
@@ -414,93 +406,33 @@ class BoardMixin:
             (source_id, int(limit))).fetchall()
         return [dict(r) for r in rows]
 
-    # -- mail tied to an application -------------------------------------- #
-    def record_mail(self, source_id: str, message_id: str, *, thread_id: str = "", rfc_id: str = "",
-                    matched_by: str = "", label: str = "", subject: str = "",
-                    now: str | None = None) -> None:
-        """Remember that one message belongs to this application, so a later reply in the same
-        thread matches it first. A message already recorded keeps its first record."""
-        mid = str(message_id or "").strip()[:200]
-        if not mid or not source_id:
-            return
-        self._conn.execute(
-            "INSERT OR IGNORE INTO tracker_mail(message_id, source_id, thread_id, rfc_id, matched_by, "
-            "label, subject, at) VALUES(?,?,?,?,?,?,?,?)",
-            (mid, source_id, str(thread_id or "")[:200], str(rfc_id or "").strip("<> ")[:300],
-             str(matched_by or "")[:20], str(label or "")[:40], str(subject or "")[:200],
-             now or now_iso()))
-        self._conn.commit()
-
-    def forget_mail(self, message_id: str) -> int:
-        """"Not this": the message is no longer tied to the application, so its thread stops
-        matching it."""
-        cur = self._conn.execute("DELETE FROM tracker_mail WHERE message_id=?", (str(message_id or ""),))
-        self._conn.commit()
-        return cur.rowcount
-
-    def thread_index(self) -> dict[str, str]:
-        """{key: source_id} for every recorded message: its mailbox thread id and its own
-        Message-ID, the two things a reply in the same conversation carries. Only jobs still on
-        the board count."""
-        out: dict[str, str] = {}
-        for r in self._conn.execute(
-                "SELECT m.source_id, m.thread_id, m.rfc_id FROM tracker_mail m JOIN sourced_job j "
-                "ON j.source_id=m.source_id WHERE j.stage IS NOT NULL AND j.stage<>'' ORDER BY m.at"):
-            thread = str(r["thread_id"] or "").strip().lower()
-            rfc = str(r["rfc_id"] or "").strip().strip("<>").lower()
-            if thread:
-                out[f"t:{thread}"] = r["source_id"]
-            if rfc:
-                out[f"m:{rfc}"] = r["source_id"]
-        return out
-
-    def known_mail(self, message_ids) -> set[str]:
-        """Which of these messages the app has already tied to an application (and labelled)."""
-        ids = [str(m or "")[:200] for m in message_ids if m]
-        out: set[str] = set()
-        for i in range(0, len(ids), 400):
-            chunk = ids[i:i + 400]
-            out.update(r[0] for r in self._conn.execute(
-                f"SELECT message_id FROM tracker_mail WHERE message_id IN ({','.join('?' * len(chunk))})", chunk))
-        return out
-
     # -- the person's Export and Erase (docs/applicant-brain.md, section 10) -- #
     def tracker_export(self) -> dict:
-        """What the Tracker remembers about the person: the mail tied to each application, the
-        stage history (with what Undo would restore), the contacts and each tracked card."""
+        """What the Tracker remembers about the person: the stage history (with what Undo would
+        restore), the contacts and each tracked card."""
         q = lambda sql: [dict(r) for r in self._conn.execute(sql).fetchall()]  # noqa: E731
-        return {"mail": q("SELECT * FROM tracker_mail ORDER BY at"),
-                "history": q("SELECT * FROM tracker_activity ORDER BY id"),
+        return {"history": q("SELECT * FROM tracker_activity ORDER BY id"),
                 "contacts": q("SELECT * FROM tracker_contact ORDER BY id"),
                 "cards": q("SELECT source_id, company, title, url, stage, stage_at, applied_at, "
                            "follow_up_at, notes, furthest_stage FROM sourced_job "
                            "WHERE stage IS NOT NULL AND stage<>''")}
 
     def tracker_erase(self, applications: bool = False) -> int:
-        """Erase what the Tracker learned from the person's mail: every tracker_mail row, and the
-        inbox's words in the stage history (an inbox move's note quotes the subject). With
-        ``applications`` the applications go too: the whole stage history, the contacts, and
-        every card's stage, dates and notes. ``secure_delete`` zeroes the freed bytes; the caller
-        vacuums the file afterwards. Returns the rows touched."""
+        """With ``applications``, erase the Tracker's applications: the whole stage history, the
+        contacts, and every card's stage, dates and notes. ``secure_delete`` zeroes the freed
+        bytes; the caller vacuums the file afterwards. Returns the rows touched (0 without
+        ``applications``)."""
+        if not applications:
+            return 0
         c = self._conn
         c.execute("PRAGMA secure_delete=ON")
-        n = c.execute("DELETE FROM tracker_mail").rowcount
-        if applications:
-            n += c.execute("DELETE FROM tracker_activity").rowcount
-            n += c.execute("DELETE FROM tracker_contact").rowcount
-            n += c.execute("UPDATE sourced_job SET stage=NULL, stage_at=NULL, applied_at=NULL, "
-                           "follow_up_at=NULL, notes='', furthest_stage=NULL "
-                           "WHERE stage IS NOT NULL OR notes<>''").rowcount
-        else:
-            n += c.execute("UPDATE tracker_activity SET note='' WHERE note<>'' AND "
-                           "(ref<>'' OR note LIKE 'From your inbox%')").rowcount
+        n = c.execute("DELETE FROM tracker_activity").rowcount
+        n += c.execute("DELETE FROM tracker_contact").rowcount
+        n += c.execute("UPDATE sourced_job SET stage=NULL, stage_at=NULL, applied_at=NULL, "
+                       "follow_up_at=NULL, notes='', furthest_stage=NULL "
+                       "WHERE stage IS NOT NULL OR notes<>''").rowcount
         c.commit()
         return n
-
-    def mail_for(self, source_id: str) -> list[dict]:
-        return [dict(r) for r in self._conn.execute(
-            "SELECT message_id, thread_id, matched_by, label, subject, at FROM tracker_mail "
-            "WHERE source_id=? ORDER BY at DESC", (source_id,)).fetchall()]
 
     def mark_posting_closed(self, source_id: str, reason: str = CLOSED_POSTING,
                             now: str | None = None) -> bool:
@@ -542,11 +474,6 @@ class BoardMixin:
         self._conn.execute("UPDATE sourced_job SET live_status=?, live_at=? WHERE source_id=?",
                            (str(status or "")[:20], now or now_iso(), source_id))
         self._conn.commit()
-
-    def last_mail_at(self) -> dict[str, str]:
-        """{source_id: when the newest mail tied to it arrived}, for "No response?"."""
-        return {r[0]: r[1] for r in self._conn.execute(
-            "SELECT source_id, MAX(at) FROM tracker_mail GROUP BY source_id")}
 
     def clear_posting_closed(self, source_id: str) -> None:
         """The person put a closed job back in the running (dragged it out of Closed): drop the
@@ -830,24 +757,6 @@ def match_job(text: str, jobs: list[dict]) -> dict | None:
             if key in squashed or key.replace(" ", "") in squashed.replace(" ", ""):
                 return j
     return None
-
-
-def suggest_stage(entry: dict, jobs: list[dict]) -> dict | None:
-    """A SUGGESTED stage move for one recruiter reply the inbox surfaced, or None.
-
-    The reply is matched to a board job by company name (in the sender, subject or snippet;
-    the domain in the address counts, so mail from jobs@acme.com matches Acme). A rejection
-    suggests Rejected; any other recruiter reply suggests Interviewing. Never forced: the
-    person clicks, the board moves. Nothing is suggested for a job already at or past the
-    suggested stage, or one that is closed."""
-    status = entry.get("status") or ""
-    target = "rejected" if status == "rejected" else "interviewing"
-    text = " ".join(str(entry.get(k) or "") for k in ("from", "sender", "subject", "snippet"))
-    j = match_job(text, jobs)
-    if j is None or not stage_move_makes_sense(j.get("stage") or "", target):
-        return None
-    return {"source_id": j["source_id"], "company": j.get("company") or "",
-            "title": j.get("title") or "", "from_stage": j.get("stage") or "", "stage": target}
 
 
 def stage_move_makes_sense(current: str, target: str) -> bool:

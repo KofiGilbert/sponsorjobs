@@ -228,12 +228,7 @@ def test_no_response_after_30_quiet_days(A):
     c.post("/api/tracker/keep", json={"source_id": "lc:8"})
     assert _card(c, "lc:8")["no_response"] is False
     _sql(A, "UPDATE sourced_job SET kept_at=? WHERE source_id='lc:8'", (_ago(31),))
-    w = A._watchlist()
-    try:
-        w.record_mail("lc:8", "m-1", subject="Re: your application", now=_ago(3))
-    finally:
-        w.close()
-    assert _card(c, "lc:8")["no_response"] is False      # mail on it is movement
+    assert _card(c, "lc:8")["no_response"] is True       # 31 days since "keep it": asked again
 
 
 def test_an_expired_to_apply_posting_moves_to_closed(A, monkeypatch):

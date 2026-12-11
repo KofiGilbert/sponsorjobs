@@ -20,7 +20,6 @@ import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countToday, networkKey, takeDaily, takeHourly } from "./limits";
-import { isAliasAddress } from "./mail";
 import { countSend, mailerFrom } from "./mailer";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
@@ -111,16 +110,11 @@ async function failsLocked(db: D1Database, email: string, net: string, now: numb
 const tooManyFails = () =>
   json({ error: "too many wrong codes today; try again tomorrow or continue with Google", reason: "locked" }, 429);
 
-/** A SponsorJobs alias forwards to whoever holds it, so it is never a sign-in e-mail. */
-const aliasRefused = () =>
-  json({ error: "use your own e-mail address, not a SponsorJobs alias", reason: "alias_email" }, 400);
-
 export async function emailStart(req: Request, env: Env, now: number): Promise<Response> {
   const mailer = mailerFrom(env);
   if (!mailer) return emailOff();
   const email = normaliseEmail((await body(req)).email);
   if (!email) return json({ error: "enter a valid email address", reason: "bad_email" }, 400);
-  if (isAliasAddress(email)) return aliasRefused();
   const net = clientIp(req);
   if (await failsLocked(env.DB, email, net, now)) return tooManyFails();
   if (!(await allowSend(env.DB, email, net, now))) {
@@ -163,7 +157,6 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
   const email = normaliseEmail(b.email);
   const code = String(b.code ?? "").replace(/\s+/g, "");
   if (!email || !/^\d{6}$/.test(code)) return json({ error: "that code is not right", reason: "bad_code" }, 400);
-  if (isAliasAddress(email)) return aliasRefused();
   const db = env.DB;
   const net = clientIp(req);
   if (await failsLocked(db, email, net, now)) return tooManyFails();
@@ -358,7 +351,7 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
   } catch (err) {
     console.error("google code exchange failed:", err instanceof Error ? err.message : err);
   }
-  if (!email || isAliasAddress(email)) return fail("signin_failed");
+  if (!email) return fail("signin_failed");
   const { account_id, token } = await signInWithEmail(env.DB, email, row.account_id);
   await startTrialAfterSignIn(env.DB, account_id, now, row.device_hash);
   return redirect(`${row.redirect}#token=${encodeURIComponent(token)}`, clear);

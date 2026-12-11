@@ -1,11 +1,8 @@
-"""Knock-out screening questions are marked for the person (drafting/drafter.py), and a
-rejection in the inbox is tagged and never gets a drafted reply (inbox/)."""
+"""Knock-out screening questions are marked for the person (drafting/drafter.py)."""
 
 from __future__ import annotations
 
 from drafting.drafter import knockout_kind, screening_answers
-from inbox.detect import application_status
-from inbox.service import scan_inbox
 
 
 class _LLM:
@@ -30,20 +27,3 @@ def test_screening_answers_carry_the_knockout_mark():
                             ["Why us?", "Are you authorized to work in the US?"])
     assert [a["knockout"] for a in out["answers"]] == [None, "work_authorization"]
     assert [k["question"] for k in out["knockouts"]] == ["Are you authorized to work in the US?"]
-
-
-def test_rejection_wording_is_tagged_and_gets_no_draft():
-    assert application_status({"subject": "Your application", "body":
-                               "Unfortunately we have decided to move forward with other candidates."}) == "rejected"
-    assert application_status({"subject": "Next steps", "body": "We'd like to schedule a call."}) == "advanced"
-    assert application_status({"subject": "Hi", "body": "Just checking in."}) == ""
-
-    msgs = [{"id": "1", "from": "Ann <ann@acme.com>", "subject": "Your application to Acme",
-             "body": "Thank you for your application. Unfortunately we will not be moving forward.",
-             "date": "2026-09-01"},
-            {"id": "2", "from": "Bob <bob@acme.com>", "subject": "Next steps at Acme",
-             "body": "We'd love to schedule a call about your application.", "date": "2026-09-02"}]
-    out = scan_inbox(msgs, profile={}, llm=_LLM())
-    by_id = {r["id"]: r for r in out["recruiters"]}
-    assert by_id["1"]["status"] == "rejected" and by_id["1"]["reply"] == ""
-    assert by_id["2"]["status"] == "advanced" and by_id["2"]["reply"]

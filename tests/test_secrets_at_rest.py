@@ -78,8 +78,6 @@ def A(tmp_path, monkeypatch):
     monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
     monkeypatch.setenv("RESUME_AGENT_DEV", "1")
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    import inbox.gmail as gm
-    monkeypatch.setattr(gm, "_TOKEN_PATH", None)        # the default: the data folder
     import ui.app as app_module
     importlib.reload(app_module)
     yield app_module
@@ -100,15 +98,6 @@ def test_saved_credentials_are_owner_only(A):
 
 
 @posix_only
-def test_the_gmail_token_lives_in_the_data_folder_owner_only(A, tmp_path):
-    import inbox.gmail as gm
-    assert gm.token_path() == (tmp_path / "data" / "gmail_token.json").resolve()
-    A._gmail_save_token('{"token": "t"}')
-    assert gm.token_path().read_text() == '{"token": "t"}' and _mode(gm.token_path()) == 0o600
-    assert A._gmail_load_token() == '{"token": "t"}'
-
-
-@posix_only
 def test_the_app_lock_file_is_owner_only(tmp_path):
     lk = Lock(tmp_path / "lock.json")
     lk.set_passcode("secret1", {"ANTHROPIC_API_KEY": "k"})
@@ -116,40 +105,6 @@ def test_the_app_lock_file_is_owner_only(tmp_path):
     lk.update_cred("ANTHROPIC_API_KEY", "k2")
     assert _mode(tmp_path / "lock.json") == 0o600
     lk.lock()
-
-
-@posix_only
-def test_an_old_gmail_token_moves_to_the_data_folder_once(tmp_path):
-    import inbox.gmail as gm
-    legacy, dest = tmp_path / "config" / "gmail_token.json", tmp_path / "data" / "gmail_token.json"
-    legacy.parent.mkdir()
-    legacy.write_text('{"token": "old"}')
-    os.chmod(legacy, 0o644)
-    assert gm.migrate_legacy_token(legacy, dest) is True
-    assert dest.read_text() == '{"token": "old"}' and _mode(dest) == 0o600
-    assert not legacy.exists()                                  # deleted after the copy
-    assert gm.migrate_legacy_token(legacy, dest) is False       # nothing left to do
-
-
-def test_an_old_gmail_token_never_overwrites_a_newer_one(tmp_path):
-    import inbox.gmail as gm
-    legacy, dest = tmp_path / "old.json", tmp_path / "data" / "gmail_token.json"
-    legacy.write_text('{"token": "stale"}')
-    secure_files.write_private(dest, '{"token": "current"}')
-    assert gm.migrate_legacy_token(legacy, dest) is True
-    assert dest.read_text() == '{"token": "current"}' and not legacy.exists()
-
-
-def test_a_failed_copy_keeps_the_old_token(tmp_path, monkeypatch):
-    import inbox.gmail as gm
-    legacy, dest = tmp_path / "old.json", tmp_path / "data" / "gmail_token.json"
-    legacy.write_text('{"token": "old"}')
-
-    def boom(*a, **k):
-        raise OSError("read-only")
-    monkeypatch.setattr(secure_files, "write_private", boom)
-    assert gm.migrate_legacy_token(legacy, dest) is False
-    assert legacy.read_text() == '{"token": "old"}' and not dest.exists()
 
 
 # ---- App Lock passcodes ----------------------------------------------------------------------

@@ -377,3 +377,31 @@ class BrokerLLM(AnthropicLLM):
                     "upgrade_required", None)
         return (detail or "Tailor's AI service is temporarily unavailable. Please try again.",
                 "service_down", None)
+
+
+def broker_fetch(broker_url: str, token: str, timeout: float = 15.0):
+    """A ``fetch(method, path, body=None) -> dict`` over the broker with the app's bearer token.
+    An HTTP error comes back as its JSON body with ``error`` and ``status`` set."""
+    import urllib.error
+    import urllib.request
+    base = (broker_url or "").rstrip("/")
+
+    def fetch(method: str, path: str, body: dict | None = None) -> dict:
+        data = json.dumps(body).encode() if body is not None else None
+        # The same User-Agent the LLM client sends: Cloudflare's edge rules answer 403 to the
+        # default Python agent.
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                   **broker_headers()}
+        req = urllib.request.Request(base + path, data=data, method=method, headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:   # nosec - our broker
+                return json.loads(resp.read().decode() or "{}")
+        except urllib.error.HTTPError as exc:
+            try:
+                err = json.loads(exc.read().decode() or "{}")
+            except ValueError:
+                err = {}
+            err.setdefault("error", f"http {exc.code}")
+            err["status"] = exc.code
+            return err
+    return fetch

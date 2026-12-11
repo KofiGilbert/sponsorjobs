@@ -6,7 +6,6 @@
 * case 9: a site window never replaces a half-filled form (popup_policy.js); a drop-only upload
   box gets the resume dragged in, in sight (drop_upload.js);
 * cases 12 and 26: the bar says when the site did not take the Submit, or the job closed;
-* case 14: confirmation emails in other languages;
 * case 7: the email-first step (owner decision): asked once per site, the email typed in sight,
   never Next, never the check box, never a password or a code.
 Made-up companies, sites and people.
@@ -22,7 +21,6 @@ from pathlib import Path
 import pytest
 
 from autoapply import jobplace
-from inbox import replies
 
 ROOT = Path(__file__).resolve().parents[1]
 H = {"X-Tailor-Extension": "1"}
@@ -225,44 +223,6 @@ def test_the_bar_says_it_plainly():
     assert "onProblem: (p) => { if (!appDriving()) siteSaid(" in main
     # (2026-12-03) said plainly, never while the app itself fills the form (its own steps)
     assert "if (v && v.problem && !appDriving()" in _between(main, "function armSuccessWatch(", "\n}\n")
-
-
-# ------------------------------------------------------------ case 14: other languages
-
-def _msg(subject, body):
-    return {"subject": subject, "body": body, "from": "Larkspur Careers <no-reply@larkspur.example>"}
-
-
-class _SaysAck:
-    def __init__(self, phrase):
-        self.phrase = phrase
-
-    def classify_reply(self, *a, **k):
-        return {"label": "acknowledgement", "questions": [], "interview_time": "", "phrase": self.phrase,
-                "reason": "Confirms the application arrived"}
-
-
-@pytest.mark.parametrize("subject,body,phrase", [
-    ("Votre candidature", "Bonjour, nous avons bien reçu votre candidature pour le poste d'analyste. Nous reviendrons vers vous.", "nous avons bien reçu votre candidature"),
-    ("Ihre Bewerbung", "Hallo, vielen Dank für Ihre Bewerbung als Analyst. Wir melden uns bald bei Ihnen.", "vielen Dank für Ihre Bewerbung"),
-    ("Tu solicitud", "Hola, hemos recibido tu solicitud para el puesto de analista. Te contactaremos pronto.", "hemos recibido tu solicitud"),
-    ("Sua candidatura", "Olá, recebemos a sua candidatura para a vaga de analista. Entraremos em contato em breve.", "recebemos a sua candidatura"),
-])
-def test_a_confirmation_in_another_language_is_a_plain_acknowledgement(subject, body, phrase):
-    v = replies.classify_reply(_msg(subject, body), llm=_SaysAck(phrase))
-    assert v["label"] == "acknowledgement" and v["plain_ack"] is True
-
-
-def test_the_model_alone_never_moves_an_english_card_or_a_made_up_phrase():
-    en = _msg("Update", "Hello, here is some news about the team and the office move this week. Thanks for reading.")
-    assert replies.classify_reply(en, llm=_SaysAck("here is some news"))["plain_ack"] is False
-    fr = _msg("Votre candidature", "Bonjour, nous avons bien reçu votre candidature pour le poste. À bientôt.")
-    assert replies.classify_reply(fr, llm=_SaysAck("we received your application"))["plain_ack"] is False
-    asks = _msg("Votre candidature", "Bonjour, nous avons bien reçu votre candidature. Quand êtes-vous disponible pour un appel ?")
-    assert replies.classify_reply(asks, llm=_SaysAck("nous avons bien reçu votre candidature"))["plain_ack"] is False
-    assert "any language" in replies.SYSTEM_PROMPT
-    assert replies.rules_can_read("Thank you for your application, we have received it and will be in touch.")
-    assert not replies.rules_can_read("Nous avons bien reçu votre candidature et nous reviendrons vers vous.")
 
 
 # --------------------------------------------------- case 7: the email-first step (owner decision)

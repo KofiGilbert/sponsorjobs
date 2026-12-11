@@ -173,43 +173,38 @@ def _seed_tracker(A, data):
     try:
         w.upsert_jobs([TRACKER_JOB])
         w.track_job(sid, "applied")
-        w.record_mail(sid, "msg-erase-1", thread_id=MAIL_THREAD, rfc_id="<rfc-erase@x>",
-                      matched_by="thread", label="interview", subject=MAIL_SUBJECT)
-        w.move_stage(sid, "interviewing", note=f'From your inbox: "{MAIL_SUBJECT}"', ref="sg-erase")
+        w.move_stage(sid, "interviewing", note=f'Call with {MAIL_SUBJECT} ({MAIL_THREAD})')
         w.set_notes(sid, JOB_NOTE)
         w.add_contact(sid, CONTACT, email="pewter@erasetest.example")
     finally:
         w.close()
-    (data / "inbox_suggestions.json").write_text(json.dumps(
-        [{"id": "sg-erase", "subject": MAIL_SUBJECT, "status": "pending"}]), encoding="utf-8")
     return sid
 
 
-def test_export_carries_the_tracker_mail_and_history(seeded):
+def test_export_carries_the_tracker_history(seeded):
     A, c, data = seeded
     sid = _seed_tracker(A, data)
     d = c.get("/api/memory/export").get_json()
     t = d["tracker"]
-    assert [m["subject"] for m in t["mail"]] == [MAIL_SUBJECT] and t["mail"][0]["thread_id"] == MAIL_THREAD
+    assert "mail" not in t                                         # the app reads no mail (2026-12-11)
     assert [h["to_stage"] for h in t["history"] if h["source_id"] == sid][-1] == "interviewing"
     assert [x["name"] for x in t["contacts"]] == [CONTACT]
-    assert d["inbox_suggestions"][0]["subject"] == MAIL_SUBJECT
     import io
     import zipfile
     z = zipfile.ZipFile(io.BytesIO(c.get("/api/memory/export.zip").data))
-    assert MAIL_SUBJECT in z.read("memory.json").decode() and "stores/inbox_suggestions.json" in z.namelist()
+    assert MAIL_SUBJECT in z.read("memory.json").decode()
 
 
-def test_erase_leaves_no_inbox_mail_but_keeps_the_cards(seeded):
+def test_erase_without_the_tick_keeps_the_tracker(seeded):
+    """Without "also erase applications" the Tracker is the person's own record: it stays whole."""
     A, c, data = seeded
     sid = _seed_tracker(A, data)
-    assert set(_hits(data, [MAIL_SUBJECT, MAIL_THREAD])) == {MAIL_SUBJECT, MAIL_THREAD}
     assert c.post("/api/memory/erase").status_code == 200
-    assert not _hits(data, [MAIL_SUBJECT, MAIL_THREAD])          # the mail is gone from every file
     w = A._watchlist()
     try:
         assert w.stage_of(sid) == "interviewing"                   # the application itself stays
-        assert w.tracker_export()["mail"] == []
+        t = w.tracker_export()
+        assert "mail" not in t and [x["name"] for x in t["contacts"]] == [CONTACT]
     finally:
         w.close()
 
@@ -223,6 +218,6 @@ def test_erase_with_applications_clears_the_tracker(seeded):
     try:
         assert not w.stage_of(sid)
         t = w.tracker_export()
-        assert t["mail"] == [] and t["history"] == [] and t["contacts"] == [] and t["cards"] == []
+        assert "mail" not in t and t["history"] == [] and t["contacts"] == [] and t["cards"] == []
     finally:
         w.close()

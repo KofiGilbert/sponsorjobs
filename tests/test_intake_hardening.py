@@ -13,7 +13,6 @@ from __future__ import annotations
 import threading
 
 import ui.app as app
-from inbox import detect  # noqa: F401  (keeps import graph warm; unrelated)
 from intake.memory import ConversationMemory
 from llm.base import FakeLLM
 from ui.records import CVRecords

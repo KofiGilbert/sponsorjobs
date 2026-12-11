@@ -172,12 +172,12 @@ def test_one_toolbar_and_one_quiet_numbers_line():
     view = HTML[HTML.index('id="view-tracker"'):HTML.index('id="trkScrim"')]
     assert view.index('id="trkMetrics"') < view.index('class="trk-toolbar"') < view.index('id="trkBoard"')
     bar = view[view.index('class="trk-toolbar"'):view.index('id="trkBoard"')]
-    for bit in ('id="trkSearch"', 'id="trkDueChip"', 'id="trkReadyChip"', 'id="trkMailChip"', 'id="trkViewBoard"', 'id="trkViewTable"',
+    for bit in ('id="trkSearch"', 'id="trkDueChip"', 'id="trkReadyChip"', 'id="trkViewBoard"', 'id="trkViewTable"',
                 'id="trkMoreBtn"', 'id="trkExport"'):
         assert bit in bar, bit
     assert 'id="trkDueChip" type="button" aria-pressed="false" hidden' in bar
     assert 'id="trkReadyChip" type="button" aria-pressed="false" hidden' in bar
-    assert 'id="trkMailChip" type="button" aria-pressed="false" hidden' in bar
+    assert 'id="trkMailChip"' not in bar and 'id="trkScan"' not in view     # the app reads no mail (2026-12-11)
     assert 'id="trkClosed"' in view
     # (2026-12-09) the header is the title, the counts line, then ONE toolbar: no inbox strip
     head = view[:view.index('class="trk-toolbar"')]
@@ -234,7 +234,7 @@ def test_every_new_string_has_every_locale():
             "tracker.col.todo", "tracker.hintTodo", "tracker.loz.ready", "tracker.loz.tailoring", "tracker.loz.none",
             "tracker.loz.due", "tracker.loz.ask", "tracker.loz.jobClosed", "tracker.tailorResume",
             "tracker.continueTailoring", "tracker.statusCol", "tracker.readyChip", "tracker.readyChipTip",
-            "tracker.mailMark", "tracker.mailChip1", "tracker.mailChipN", "tracker.scanNone", "tracker.export",
+            "tracker.export",
             "tracker.more", "tracker.view")
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))

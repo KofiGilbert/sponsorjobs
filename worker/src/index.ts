@@ -6,13 +6,11 @@
 // may call (password sign-in) answer like the Python broker does when that feature is not
 // configured, so the app degrades the same way. Live interviews (Tavus), Stripe billing,
 // passwordless sign-in (e-mail code, Google; src/signin.ts) and the official Telegram bot relay
-// (src/telegram.ts) are built, and each stays "not configured" until its secrets are set. Mail aliases for the apply agent (src/mail.ts) are
-// new here: the Python broker has no e-mail receiver, and so is request signing for the apply
-// agent (src/botauth.ts): the private key lives only in this Worker.
+// (src/telegram.ts) are built, and each stays "not configured" until its secrets are set. Request
+// signing for the apply agent (src/botauth.ts) is new here: the private key lives only in this Worker.
 //
 // Privacy, as in the Python broker: nothing here stores prompts, resumes or replies. D1 holds
-// only account ids, token hashes, usage counts, and (for 30 minutes) the code or link a job
-// portal mailed to a student's alias, plus the Telegram bot's chat bindings and queued button taps
+// only account ids, token hashes, usage counts, plus the Telegram bot's chat bindings and queued button taps
 // (migrations/0008_telegram.sql).
 
 import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
@@ -29,7 +27,6 @@ import {
 import { agentRun, agentSign, directory, DIRECTORY_PATH } from "./botauth";
 import { type Env, intVar } from "./env";
 import { storeEvents } from "./stoplog";
-import { aliasCreate, aliasDelete, aliasGet, aliasNotify, inboxRead, messagesRead, receiveMail } from "./mail";
 import {
   type AccountState, accessOf, avatarSecondsLeft, CALL_SAFETY_SECONDS, CHAT_PURPOSES, CREDIT_INTERVIEW_CENTS,
   CREDIT_TOKENS_USED_MESSAGE, DEFAULT_MAX_OUTPUT_TOKENS, type LlmFunding, llmRoom, maxOutputTokens,
@@ -1024,13 +1021,6 @@ const ROUTES: Route[] = [
   ["POST", /^\/avatar\/session\/start$/, avatarStart],
   ["POST", /^\/avatar\/heartbeat$/, avatarHeartbeat],
   ["POST", /^\/avatar\/session\/end$/, avatarEnd],
-  // Mail aliases for the apply agent (src/mail.ts, docs/mail-alias.md).
-  ["POST", /^\/mail\/alias$/, ({ req, env, now }) => aliasCreate(req, env, now)],
-  ["GET", /^\/mail\/alias$/, ({ req, env }) => aliasGet(req, env)],
-  ["DELETE", /^\/mail\/alias$/, ({ req, env, now }) => aliasDelete(req, env, now)],
-  ["GET", /^\/mail\/inbox$/, ({ req, env, now }) => inboxRead(req, env, now)],
-  ["POST", /^\/mail\/alias\/notify$/, ({ req, env }) => aliasNotify(req, env)],
-  ["GET", /^\/mail\/messages$/, ({ req, env, now }) => messagesRead(req, env, now)],
   // Web Bot Auth for the apply agent (src/botauth.ts, docs/signed-agent.md): sign one page request,
   // and publish the key. The directory is also routed here from sponsorjobs.ai (wrangler.jsonc).
   ["POST", /^\/agent\/run$/, ({ req, env, now }) => agentRun(req, env, now)],
@@ -1084,13 +1074,6 @@ export default {
       console.error(`${req.method} ${path} failed:`, err instanceof Error ? err.stack ?? err.message : err);
       return json({ error: "internal error" }, 500);
     }
-  },
-
-  /** Cloudflare Email Routing's catch-all for sponsorjobs.ai delivers here (docs/mail-alias.md).
-   * A thrown error would make Cloudflare report a temporary failure and the sender retry, which is
-   * right for a D1 hiccup; a message to no alias is rejected inside receiveMail instead. */
-  async email(message: ForwardableEmailMessage, env: Env, _ctx: ExecutionContext): Promise<void> {
-    await receiveMail(message, env, Math.floor(Date.now() / 1000));
   },
 
   /** The cron trigger (wrangler.jsonc "triggers", hourly): e-mail each free trial that ends in the
