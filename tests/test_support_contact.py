@@ -158,6 +158,61 @@ def test_shell_allows_only_the_support_gmail_compose():
     main = (ROOT / "shell-electron" / "main.js").read_text("utf-8")
     assert 'ipcMain.on("support:gmail"' in main and "isSupportGmailCompose(url)) shell.openExternal(url)" in main
     # Window-open and navigation also send it to the own browser, ahead of the in-app pane.
-    assert main.count("isSupportMailto(url) || isSupportGmailCompose(url)") == 2
+    assert main.count("isSupportMailto(url) || isSupportGmailCompose(url)") == 2  # (drafts follow on the same lines)
     pre = (ROOT / "shell-electron" / "preload.js").read_text("utf-8")
     assert 'openSupportGmail: (url) => ipcRenderer.send("support:gmail", url)' in pre
+
+
+def test_shell_opens_tracker_drafts_to_one_address():
+    """(2026-12-11) The Tracker's "Draft an email": the person's own mail app (mailto:) or Gmail's
+    compose screen, addressed to ONE plain address or none. The person sends it; nothing else opens."""
+    cases = {
+        "mailto:jane.doe@acme.com?subject=Following%20up&body=Hi%20Jane%2C%0A%0AThanks": True,
+        "mailto:?subject=Hi&body=Hello": True,                          # no contact picked
+        "mailto:recruiter%40acme.co.uk?subject=Hi": True,
+        "mailto:a@b.com,c@d.com?subject=Hi": False,                     # two recipients
+        "mailto:a@b.com%2Cc@d.com": False,
+        "mailto:a@b.com?cc=c@d.com": False,
+        "mailto:a@b.com?bcc=c@d.com": False,
+        "mailto:a@b.com?to=c@d.com": False,
+        "mailto:a@b.com?subject=a&subject=b": False,
+        "mailto:not-an-address": False,
+        "mailto:a@b": False,
+        "mailto:<a@b.com>": False,
+        "file:///etc/passwd": False,
+        "": False,
+    }
+    gm = "https://mail.google.com/mail/?view=cm&fs=1"
+    gcases = {
+        f"{gm}&to=jane.doe%40acme.com&su=Hi&body=Hello%20there": True,
+        f"{gm}&su=Hi&body=Hello": True,                                  # no contact picked
+        "https://mail.google.com/mail/?view=cm&to=jane%40acme.com": True,
+        f"{gm}&to=a%40b.com%2Cc%40d.com": False,                         # two recipients
+        f"{gm}&to=a%40b.com&cc=c%40d.com": False,
+        f"{gm}&to=a%40b.com&bcc=c%40d.com": False,
+        f"{gm}&to=a%40b.com&to=c%40d.com": False,
+        f"{gm}&to=not-an-address": False,
+        "https://mail.google.com/mail/?to=a%40b.com": False,              # not the compose view
+        "https://mail.google.com/mail/u/0/?view=cm&to=a%40b.com": False,
+        "https://mail.google.com.evil.com/mail/?view=cm&to=a%40b.com": False,
+        "https://mail.google.com@evil.com/mail/?view=cm&to=a%40b.com": False,
+        "http://mail.google.com/mail/?view=cm&to=a%40b.com": False,
+        f"{gm}&to=a%40b.com#inbox": False,
+    }
+    script = (
+        "const L = require(process.argv[1]);"
+        "const a = JSON.parse(process.argv[2]), b = JSON.parse(process.argv[3]);"
+        "console.log(JSON.stringify([Object.keys(a).map(u => [u, L.isDraftMailto(u)]),"
+        " Object.keys(b).map(u => [u, L.isDraftGmailCompose(u)])]));"
+    )
+    out = subprocess.run(["node", "-e", script, str(ROOT / "shell-electron" / "links.js"), json.dumps(cases), json.dumps(gcases)],
+                         capture_output=True, text=True, check=True).stdout
+    mail, gmail = json.loads(out)
+    for url, got in mail:
+        assert got is cases[url], url
+    for url, got in gmail:
+        assert got is gcases[url], url
+    main = (ROOT / "shell-electron" / "main.js").read_text("utf-8")
+    assert main.count("isDraftMailto(url) || isDraftGmailCompose(url)") == 2
+    js = (ROOT / "ui" / "static" / "app.js").read_text("utf-8")
+    assert 'id="trkMailGmail" target="_blank"' in js and 'T("tracker.emailGmail", "Open in Gmail")' in js.replace("trkT(", "T(")

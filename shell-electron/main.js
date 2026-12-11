@@ -27,7 +27,7 @@ const paneGuard = require("./pane_guard");
 const { isNewPage, pageMessage, wallMessage } = require("./pagewatch");
 const { createAgent } = require("./agent");
 const uploads = require("./uploads");
-const { isSupportMailto, isSupportGmailCompose } = require("./links");
+const { isSupportMailto, isSupportGmailCompose, isDraftMailto, isDraftGmailCompose } = require("./links");
 const originGuard = require("./origin_guard");
 const jobIdentity = require("./job_identity");
 const popupPolicy = require("./popup_policy");
@@ -644,12 +644,13 @@ async function createWindow() {
   // such as a resume PDF, included) open in the pane, which has no preload. No child window is
   // ever created, so nothing else gets the app's bridge; any other scheme is dropped.
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isSupportMailto(url) || isSupportGmailCompose(url)) { shell.openExternal(url); return { action: "deny" }; }
+    if (isSupportMailto(url) || isSupportGmailCompose(url) || isDraftMailto(url) || isDraftGmailCompose(url)) { shell.openExternal(url); return { action: "deny" }; }
     if (originGuard.originOf(url)) openInPane(url);
     return { action: "deny" };
   });
   win.webContents.on("will-navigate", (e, url) => {
-    if (isSupportMailto(url) || isSupportGmailCompose(url)) { e.preventDefault(); shell.openExternal(url); return; }
+    // (2026-12-11) the Tracker's drafts too: a mailto: or Gmail compose to one address (links.js)
+    if (isSupportMailto(url) || isSupportGmailCompose(url) || isDraftMailto(url) || isDraftGmailCompose(url)) { e.preventDefault(); shell.openExternal(url); return; }
     if (!originGuard.sameOrigin(url, SERVER)) { e.preventDefault(); openInPane(url); return; }
     // /api/open?u=... is a REROUTE INSTRUCTION, not a page to visit. It is same-origin,
     // so the check above lets it through, the main frame commits the navigation, and the

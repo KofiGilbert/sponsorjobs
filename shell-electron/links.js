@@ -51,4 +51,47 @@ function isSupportGmailCompose(url) {
   return true;
 }
 
-module.exports = { SUPPORT_EMAIL, isSupportMailto, isSupportGmailCompose };
+// (2026-12-11) "Draft an email" in the Tracker: the person's own draft to a recruiter or contact,
+// opened in their own mail app (mailto:) or in Gmail's compose screen in their own browser. The
+// person reads it there and presses send; the app never sends. The recipient is ONE plain address
+// (letters, digits and . _ % + - before the @, a dotted domain after it) or none at all; no
+// commas, no cc or bcc, no other parameter, each at most once. Everything else is refused.
+const ONE_ADDRESS = /^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}$/;
+
+function isDraftMailto(url) {
+  if (typeof url !== "string" || url.length > 8000 || !url.toLowerCase().startsWith("mailto:")) return false;
+  const rest = url.slice(7);
+  const q = rest.indexOf("?");
+  let to = q < 0 ? rest : rest.slice(0, q);
+  try { to = decodeURIComponent(to); } catch (e) { return false; }
+  if (to !== "" && !ONE_ADDRESS.test(to)) return false;
+  if (q < 0) return true;
+  let params;
+  try { params = new URLSearchParams(rest.slice(q + 1)); } catch (e) { return false; }
+  const seen = new Set();
+  for (const [k] of params) {
+    if (!ALLOWED_PARAMS.has(k) || seen.has(k)) return false;   // no cc, bcc, to, or repeats
+    seen.add(k);
+  }
+  return true;
+}
+
+function isDraftGmailCompose(url) {
+  if (typeof url !== "string" || url.length > 8000 || !url.startsWith(GMAIL_PREFIX)) return false;
+  let u;
+  try { u = new URL(url); } catch (e) { return false; }
+  if (u.protocol !== "https:" || u.hostname !== "mail.google.com" || u.port || u.username
+      || u.password || u.pathname !== "/mail/" || u.hash) return false;
+  const seen = new Set();
+  for (const [k] of u.searchParams) {
+    if (!GMAIL_PARAMS.has(k) || seen.has(k)) return false;   // no cc, bcc, or repeats
+    seen.add(k);
+  }
+  const p = u.searchParams;
+  if (p.get("view") !== "cm") return false;
+  if (p.has("fs") && p.get("fs") !== "1") return false;
+  if (p.has("to") && !ONE_ADDRESS.test(p.get("to"))) return false;
+  return true;
+}
+
+module.exports = { SUPPORT_EMAIL, isSupportMailto, isSupportGmailCompose, isDraftMailto, isDraftGmailCompose };

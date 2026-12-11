@@ -504,6 +504,7 @@
   "tracker.emailCopy": "Kopieren",
   "tracker.emailCopied": "Kopiert",
   "tracker.emailApp": "In deiner Mail-App öffnen",
+  "tracker.emailGmail": "In Gmail öffnen",
   "tracker.emailHint": "Du schickst sie ab.",
   "tracker.emailFail": "Entwurf fehlgeschlagen, bitte noch einmal versuchen.",
   "tracker.emailNeedContact": "Wähle einen Kontakt für die Empfehlung.",
