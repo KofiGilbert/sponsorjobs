@@ -160,3 +160,18 @@ def test_the_tracker_redraws_when_a_background_build_is_done():
     body = _fn(APP, "applyState")
     i = body.index("bgReady(st); }")
     assert 'if (curViewName() === "tracker") trkReloadCards();' in body[i:i + 200]
+
+
+def test_the_job_being_built_never_offers_open_early():
+    # (2026-12-11) the session exists from the first step: "Open your resume" mid-build opened a
+    # blank page. The job being written keeps its Tailor button, which says "Tailoring...".
+    body = _fn(APP, "fdMainBtn")
+    assert "BG_BUILD.job === String(j.source_id) && !BG_BUILD.ready" in body
+    assert "j.my_session && !building" in body
+
+
+def test_an_off_screen_autofill_bar_never_rests_maud():
+    # (2026-12-11) a left-form bar on a hidden pane read as "needs you", which outranks writing,
+    # so Maud folded his arms while a resume was being written
+    body = _fn(APP, "orbBarMood")
+    assert "getBoundingClientRect()" in body and "if (!r.width || !r.height) return \"\";" in body
