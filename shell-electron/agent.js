@@ -4716,9 +4716,13 @@ function createAgent(deps) {
               // after Autofill the person answers on the page: its choices are not read (that opens the list again)
               const items = opts.finish ? bare : await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return bare; });
               // why, and the answer the run tried (a path said with an arrow): the needs line names them
-              const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
-              for (const it of items) Object.assign(it, { why: "I couldn't work this list", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
-              noteHanded(url, fq, { why: "I couldn't work this list", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
+              // (2026-12-12, Braze) a saved-answers-only question: the tries were refused guesses, so the
+              // note says no answer is saved and never offers the guess as "Please pick X here"
+              const savedOnly = SAVED_ONLY_RE.test(fq);
+              const tried = savedOnly ? "" : String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+              const why = savedOnly ? { why: "No saved answer. Pick it here", why_code: "theirs" } : { why: "I couldn't work this list", why_code: "list" };
+              for (const it of items) Object.assign(it, why, tried && tried.length <= 60 ? { suggest: tried } : {});
+              noteHanded(url, fq, Object.assign({}, why, { suggest: tried && tried.length <= 60 ? tried : "" }));
               const fresh = defer(items);
               if (fresh.length) sayDeferred(fresh, step);
               pendingNudges.push(deferNudge(deferredOpen()));

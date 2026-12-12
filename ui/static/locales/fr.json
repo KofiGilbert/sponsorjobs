@@ -2179,6 +2179,7 @@
   "bb.paneAsk": "Est-ce la même offre ? Je peux la remplir avec le CV adapté.",
   "fill.why.list": "Je n'ai pas réussi à utiliser cette liste",
   "fill.why.box": "Je n'ai pas réussi à remplir ce champ",
+  "fill.why.theirs": "Aucune réponse enregistrée. Choisissez ici",
   "fill.whyPick": "Choisis {s} ici, s'il te plaît",
   "fill.whyEnter": "Saisis {s} ici, s'il te plaît",
   "fill.needsOneWhy": "Un pour toi : {q}. {why} Je te l'ai montré.",
