@@ -1,0 +1,73 @@
+// What the in-app browser tells job sites about itself (2026-12-11, the owner).
+//
+// Electron's own user agent names the app and Electron ("... sponsorjobs-shell/0.1.0
+// Chrome/152.0.7977.130 Electron/44.7.0 Safari/537.36"), and some career sites refuse it by name
+// (Hyatt: "Your browser is not supported. The Electron browser is not supported"). The engine IS
+// Chromium of that version, so a site page gets the user agent string Chrome of the same version
+// sends (reduced form, Chrome/<major>.0.0.0, no app or Electron token). Nothing else changes: the
+// client hints stay Electron's own ("Chromium", the same brands the open-source Chromium browser
+// reports), no debugger is attached for it, and nothing about automation is disguised.
+//
+// One exception (the owner, 2026-12-11): Google's sign-in page keeps the app's own identity. Google
+// refuses sign-in inside app browsers by that name, and the app never hides from it.
+"use strict";
+
+function majorOf(version) { return Number(String(version || "").split(".")[0]) || 0; }
+
+// The user agent string Chrome of ``version`` sends on this platform: Electron's own string with
+// only its platform part kept (the OS's, already in Chrome's reduced form).
+function chromeUserAgent(electronUa, version) {
+  const m = /^Mozilla\/5\.0 \(([^)]*)\)/.exec(String(electronUa || ""));
+  const platform = m ? m[1]
+    : process.platform === "darwin" ? "Macintosh; Intel Mac OS X 10_15_7"
+    : process.platform === "win32" ? "Windows NT 10.0; Win64; x64" : "X11; Linux x86_64";
+  return `Mozilla/5.0 (${platform}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${majorOf(version)}.0.0.0 Safari/537.36`;
+}
+
+// Google's own sign-in page (accounts.google.com): it gets the app's real identity.
+function isGoogleSignIn(url) {
+  try { return new URL(String(url || "")).hostname.toLowerCase() === "accounts.google.com"; } catch (e) { return false; }
+}
+
+function create({ electronUa, chromeVersion }) {
+  const chrome = chromeUserAgent(electronUa, chromeVersion);
+  const own = String(electronUa || "");
+  const uaFor = (url) => (isGoogleSignIn(url) ? own : chrome);
+
+  // One site page (the pane, or a window a site opened). ``firstUrl``: where it starts, if known.
+  function apply(wc, firstUrl) {
+    if (!wc || wc.isDestroyed()) return;
+    try { wc.setUserAgent(uaFor(firstUrl || "")); } catch (e) { return; }
+    const onNav = (e) => {
+      const url = e && e.url;
+      if (!url || e.isMainFrame === false) return;
+      const want = uaFor(url);
+      let now = "";
+      try { now = wc.getUserAgent(); } catch (err) { return; }
+      if (want === now) return;
+      if (isGoogleSignIn(url)) {
+        // the request into Google's page must already carry the app's own name: start it again with it
+        e.preventDefault();
+        wc.setUserAgent(want);
+        wc.loadURL(url, { userAgent: want });
+      } else {
+        wc.setUserAgent(want);               // leaving Google's page: the next requests report as Chrome
+      }
+    };
+    wc.on("will-navigate", onNav);
+    wc.on("will-redirect", onNav);
+    // the app's own loads (the address bar, Open job): each carries the name for its address
+    if (!wc.__sjLoad) {
+      const load = wc.loadURL.bind(wc);
+      wc.__sjLoad = load;
+      wc.loadURL = (url, opts) => {
+        const want = uaFor(url);
+        try { wc.setUserAgent(want); } catch (e) { /* gone */ }
+        return load(url, Object.assign({ userAgent: want }, opts || {}));
+      };
+    }
+  }
+  return { userAgent: chrome, uaFor, apply };
+}
+
+module.exports = { chromeUserAgent, isGoogleSignIn, create };
