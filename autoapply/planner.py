@@ -1830,6 +1830,12 @@ def parse_plan(raw: dict, fields: list[FormField]) -> list[FillAction]:
         value = str(item.get("value") or "").strip()
         if source and source not in keys:        # a made-up personal key -> ignore the source
             source = ""
+        # (2026-12-12, Walmart: "Preferred last name (optional)" got the preferred FIRST name) a name
+        # key goes only in a box that asks for exactly it, as the rules' own contact_key does
+        if source in ("first_name", "last_name", "full_name") and _NAME_PART.search(f.label or ""):
+            source = ""
+        if source == "preferred_name" and (not _PREFERRED_NAME.search(f.label or "") or _NOT_PREFERRED.search(f.label or "")):
+            source = ""
         if source:
             value = ""
         elif value:
