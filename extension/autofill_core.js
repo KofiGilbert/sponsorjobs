@@ -4551,7 +4551,7 @@ function qsaSafe(sel, root) {
     const until = Date.now() + (hints ? Math.max(0, (o && o.waitMs) || 3000) : 250);
     let opts = suggestionsNear(el);
     while (!opts.length && Date.now() < until) { await sleep(100); opts = suggestionsNear(el); }
-    if (!opts.length) return { list: false };
+    if (!opts.length) return { list: false, waited: hints ? "suggests" : "plain" };
     await sleep(150);                                // the list settles on the last key
     opts = suggestionsNear(el);
     let best = null, top = 0;
@@ -4571,8 +4571,8 @@ function qsaSafe(sel, root) {
   const _suggested = new Map();
   async function pickThenLeave(el, ref, text) {
     let sg = null;
-    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 3000 }); } catch (e) { sg = null; } }
-    if (sg && sg.list) _suggested.set(String(ref), sg); else _suggested.delete(String(ref));
+    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 5000 });   // Lever: 0.9 to 2.3 s measured live } catch (e) { sg = null; } }
+    if (sg) _suggested.set(String(ref), sg); else _suggested.delete(String(ref));          // {list: false} too: the log says no list showed
     return sg;
   }
   function suggestedFor(ref) { return _suggested.get(String(ref)) || null; }
