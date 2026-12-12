@@ -1904,7 +1904,11 @@
   function needsNote(d) {
     if (!d || !(d.why || d.suggest)) return "";
     const box = d.why_code === "box";
-    const why = d.why ? T("fill.why." + (box ? "box" : /^(wrong|fix)$/.test(d.why_code || "") ? d.why_code : "list"), d.why) : "";
+    // (2026-12-12, Braze) each note says its own words: a saved-answers-only question ("theirs")
+    // read "I couldn't work this list" when nothing was tried; a note with no wording of its own
+    // here ("stale") keeps the words it came with
+    const code = box ? "box" : /^(list|wrong|fix|theirs)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
+    const why = d.why ? (code === "theirs" ? T("fill.why.theirs", "No saved answer. Pick it here") : code ? T("fill.why." + code, d.why) : d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }

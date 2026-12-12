@@ -55,9 +55,10 @@ def is_placeholder(text) -> bool:
 
 def is_eeo(question: str) -> bool:
     """A voluntary self-identification question (gender, race, ethnicity, veteran, disability,
-    sexual orientation). Its answer only ever comes from the person."""
+    sexual orientation, pronouns, an age range). Its answer only ever comes from the person."""
+    from autoapply import qclass as QC
     q = str(question or "")
-    return bool(_EEO.search(q)) and not workauth.classify(q)
+    return (bool(_EEO.search(q)) or QC.is_age_range(q)) and not workauth.classify(q)
 
 
 def clean_options(options, limit: int = MAX_ALL) -> list[str]:
@@ -102,7 +103,7 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                  eeo_decline: bool = False, job_country: str = "US", hint: str = "",
                  per_company: bool = False, worked_here=None, hold=frozenset(), mapped=None, confirm=None,
                  withhold=frozenset(), job_salary: str = "", wa_ended=None,
-                 company: str = "", eeo_fallback: bool = False,
+                 company: str = "", eeo_fallback: bool = False, employers=(),
                  accept_notices: bool = False, adult: bool = False,
                  applied_here=None, full: str = "", education: str = "", job_source: str = "") -> tuple[str, str] | None:
     """(answer, origin) when the person's own material answers this question, else None.
@@ -135,7 +136,13 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
     this company before?" (origin "tracker"); a standing No on relatives employed by the company
     (``@relatives_at_employer``, origin "library"). ``full``: the question's whole wording when
     ``question`` was cut short (a long notice whose "Please select Yes to acknowledge" comes
-    last): the standing rules for opt-ins and acknowledgements read that."""
+    last): the standing rules for opt-ins and acknowledgements read that.
+
+    (2026-12-11, the owner) Self-identification and how the person heard about the job are the
+    SAVED-ANSWERS-ONLY class (qclass.saved_only): their own saved answer (or their standing
+    decline), mapped to the page's wording, else None. Never the page's decline picked for them
+    (``eeo_fallback`` no longer does anything), never "Job board" by common sense, never an answer
+    that names another employer (``employers``: the ones they applied to)."""
     q = str(question or "").strip()
     if not q:
         return None
@@ -150,7 +157,8 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
     ctx = KnownContext(work_auth=work_auth or {}, library=library, job_country=job_country, eeo_decline=eeo_decline,
                        per_company=per_company, worked_here=worked_here, hold=frozenset(hold or ()),
                        mapped=dict(mapped or {}), confirm=dict(confirm or {}), withhold=frozenset(withhold or ()),
-                       job_salary=job_salary, wa_ended=wa_ended, accept_notices=accept_notices)
+                       job_salary=job_salary, wa_ended=wa_ended, accept_notices=accept_notices,
+                       company=company, employers=tuple(employers or ()))
     from applicant.expiry import expired_kind
     ended = wa_ended if expired_kind(q, wa_ended) else None
 
@@ -205,10 +213,7 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
         # did not stick comes back as a forced question and is asked for real.
         # (2026-12-03, Gartner) never the decline while the person has a saved answer for this
         # topic that no rule placed: theirs to pick (a decline is for a saved decline, or nothing saved)
-        if own:
-            return None
-        v = decline_option(opts) if eeo_fallback else None
-        return (v, "eeo_decline") if v else None
+        return None
     # (2026-11-17) A marketing opt-in: the decline (or the person's saved yes); an acknowledgement
     # of a notice or condition: its affirmative choice under the standing consent to required
     # notices (autoapply/consents.py). A forced consent falls through to their own saved words.
@@ -255,7 +260,25 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                 return None                     # "currently employed by": only the person knows
         ok = worked_here and worked_here[1] != "confirm" and fit(worked_here[0])
         return (fit(worked_here[0]), worked_here[1] or "library") if ok else None
+    from autoapply import qclass as QC
+    so = QC.saved_only(q, opts)
     hit = library.lookup(q) if library is not None else None
+    if so:
+        # (2026-12-11) their own saved answer only: never one that names another employer, never
+        # a default; a list takes only the choice that says it (a heard answer: its own words)
+        from autoapply.planner import heard_listed, names_other_employer
+        ans = str((hit or {}).get("answer") or "").strip()
+        if not ans or names_other_employer(ans, ctx):
+            if q in ctx.mapped:
+                got = mapped_value(ctx.mapped[q], FormField(ref="q", label=q, type="select" if opts else "text",
+                                                            options=opts, required=True), ctx)
+                if got and not names_other_employer(got[0], ctx):
+                    return got[0], got[1]
+            return None
+        v = fit(ans)
+        if v and opts and key == COMMON.HEARD_KEY and not heard_listed(v, ans) and v != ans:
+            v = None
+        return (v, "library") if v else None
     if ended and not _newer(hit, ended):
         return None                         # answered before the status ended: asked again
     if key.startswith("@"):
@@ -266,10 +289,6 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
         got = COMMON.education_answer(q, opts, education, "select" if opts else "text")
         if got:
             return got                      # the highest completed degree on the resume
-    if not hit and key == COMMON.HEARD_KEY and COMMON.fast_path("heard"):
-        v = fit(COMMON.HEARD_DEFAULT)        # nothing saved: found on a job board (common sense)
-        if v:
-            return v, COMMON.HEARD_ORIGIN
     if not hit and adult and COMMON.is_adult_question(q):
         v = fit("Yes")                       # the profile shows it: a degree, or a date 4 years back
         if v:
@@ -327,8 +346,10 @@ def is_fact_question(question) -> bool:
 def neutral_option(question, options) -> str | None:
     """The page's one neutral choice for a required question nothing the person saved answers,
     or None: on a fact question, with no such choice, or with two of them (which one is theirs?).
-    A self-identification question takes its decline through ``known_answer`` already."""
-    if is_fact_question(question):
+    (2026-12-11) Never on a saved-answers-only question (self-identification, how they heard):
+    only their saved answer (or standing decline, through ``known_answer``) fills those."""
+    from autoapply import qclass as QC
+    if is_fact_question(question) or QC.saved_only(question, options):
         return None
     return decline_option(clean_options(options))
 

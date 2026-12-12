@@ -296,4 +296,5 @@ def test_the_route_makes_no_call_when_the_rules_answered_everything(A, monkeypat
     monkeypatch.setattr(mod, "_make_llm", lambda: stub)
     r = mod.app.test_client().post("/api/autoapply/agent/ask", json={"known_only": True, "questions": [
         {"question": "Gender", "options": ["Male", "Female", "I don't wish to answer"]}]}, headers=H).get_json()
-    assert r["open"] == [] and stub.calls == 0
+    # (2026-12-11, saved answers only) nothing saved: open for the person, and never the model's
+    assert r["open"] == ["Gender"] and stub.calls == 0

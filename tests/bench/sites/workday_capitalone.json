@@ -50,7 +50,7 @@
     "Postal Code": "60601",
     "State": "Illinois",
     "Country Phone Code": "United States of America (+1)",
-    "How Did You Hear About Us?": "Other",
+    "How Did You Hear About Us?": "@person",
     "Work Experience 1 | Job Title": "Senior Data Analyst",
     "Work Experience 1 | Company": "Northwind Analytics",
     "Work Experience 1 | Location": "Chicago, IL",
@@ -102,7 +102,9 @@
     {
      "id": "How did you hear about us",
      "read": "state:source",
-     "want": "Other",
+     "want": {
+      "person": true
+     },
      "el": "[data-uxi-multiselect-id=ms-source]"
     },
     {

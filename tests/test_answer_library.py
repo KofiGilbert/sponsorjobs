@@ -125,10 +125,10 @@ def test_planner_order_and_sources(tmp_path):
     assert by["g"].origin == "drafted" and "clusters" in by["g"].value
     assert by["h"].origin == "letter"
     left = {f.ref for f in res.left}
-    # Self-ID with no saved answer takes the form's decline (2026-11-16, Kofi: never asked per
-    # application); facts and free text nobody answered stay theirs.
-    assert by["i"].origin == "eeo_decline" and by["j"].origin == "eeo_decline"
-    assert {"k", "m"} <= left
+    # (2026-12-11, saved answers only) self-ID with no saved answer is the person's, never the
+    # form's decline picked for them; facts and free text nobody answered stay theirs too.
+    assert "i" not in by and "j" not in by
+    assert {"i", "j", "k", "m"} <= left
     assert [f.ref for f in res.rest] == ["l"]           # only a plain choice may go to the model
 
 
@@ -148,8 +148,8 @@ def test_model_never_answers_facts():
     by = {a.ref: a for a in res.actions}
     assert seen["refs"] == ["c", "l"]                   # never the fact or free-text fields
     assert by["l"].value == "New York" and by["l"].origin == "ai"
-    for ref in ("i", "j"):                              # declined, never a model answer
-        assert by[ref].origin == "eeo_decline"
+    for ref in ("i", "j"):                              # (2026-12-11) the person's, never a model answer
+        assert ref not in by
     for ref in ("d", "e", "f", "g", "k"):
         assert ref not in by                            # no profile -> left, never invented
     assert "c" not in by                                # the model may not fill a file with text
@@ -243,7 +243,8 @@ def test_plan_uses_drafted_letter_and_workauth(app):
     assert by["f2"]["text"] == "Yes, 4 years." and by["f2"]["from"] == "drafted"
     assert by["f3"]["text"].startswith("Dear Acme") and by["f3"]["from"] == "letter"
     assert by["f4"]["text"] == "Yes" and by["f4"]["from"] == "workauth"
-    assert "f5" not in by and {"ref": "f5", "label": "What is your race?"} in d["left"]
+    assert "f5" not in by and {"ref": "f5", "label": "What is your race?", "hold": True,
+                               "why": "No saved answer for What is your race. Pick it here."} in d["left"]
 
 
 def test_eeo_decline_only_when_chosen():
@@ -252,8 +253,8 @@ def test_eeo_decline_only_when_chosen():
     res = plan_known(f, KnownContext(eeo_decline=True))
     assert [(a.ref, a.value) for a in res.actions] == [("g", "I don't wish to answer")]
     assert [x.ref for x in res.left] == ["v"]            # no decline option: theirs
-    # 2026-11-16: a self-ID question with no saved answer takes the form's decline by default;
-    # one with no decline option is still theirs. A real answer is never guessed.
+    # (2026-12-11, saved answers only) a self-ID question with no saved answer is the person's,
+    # never the form's decline picked for them. A real answer is never guessed.
     d = plan_known(f, KnownContext())
-    assert [(a.ref, a.value) for a in d.actions] == [("g", "I don't wish to answer")]
-    assert [x.ref for x in d.left] == ["v"]
+    assert d.actions == []
+    assert [x.ref for x in d.left] == ["g", "v"]

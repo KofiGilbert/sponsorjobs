@@ -20,6 +20,8 @@ What is never learned, whatever the page sends (the page engine refuses them fir
 * what another store owns: contact fields (the profile), work authorization (its own profile),
   the resume and cover letter, consents and acknowledgements (one site's terms), whether the
   person worked or applied at THIS company, and questions about one job (``answers.is_per_job``).
+* (2026-12-11) a how-did-you-hear answer that names the employer it was given at or speaks as it
+  ("Capital One Event", "Our Web Site"): that application's, never a general answer.
 
 An answer is saved as the person's own straight away only when it is new and ordinary. One that would
 replace an answer they gave, the salary, or a legal or background one is held for their yes on the
@@ -124,6 +126,25 @@ def owned_elsewhere(question: str, company: str = "") -> bool:
     return False
 
 
+# An answer in the employer's own words about itself ("Our Web Site", "Our careers page").
+_ITSELF = re.compile(r"^\W*(our|this company'?s?|the company'?s)\b", re.I)
+
+
+def employer_specific(question: str, value: str, company: str = "", options=()) -> bool:
+    """(2026-12-11, Capital One: "Capital One Event" was learned as the person's general answer to
+    "How did you hear about us?", then picked at other employers) A how-did-you-hear answer that
+    names the employer it was given at, or speaks as that employer ("Our Web Site"), is that one
+    application's answer, never a general one: it is not learned."""
+    from autoapply import qclass
+    from autoapply.planner import PATH_SEP, employer_neutral
+    if not qclass.is_heard(question):
+        return False
+    v = str(value or "")
+    if str(company or "").strip() and employer_neutral(v, company) != v:
+        return True
+    return any(_ITSELF.search(part) for part in v.split(PATH_SEP.strip()) if part.strip())
+
+
 def clean_item(it: dict) -> dict | None:
     """One captured answer, cleaned: {question, value, kind, options, was, sensitive}, or None."""
     from autoapply import answers as A
@@ -162,6 +183,8 @@ def learn(lib, items: list, *, url: str = "", step: str = "", company: str = "",
             continue
         if per_entry(it["question"], raw):
             continue
+        if employer_specific(it["question"], it["value"], company, it["options"]):
+            continue                           # this employer's own answer, never a general one
         from autoapply.planner import employer_neutral
         named = employer_neutral(it["question"], company) != it["question"]
         q, v = employer_neutral(it["question"], company), it["value"]

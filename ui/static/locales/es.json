@@ -2179,6 +2179,7 @@
   "bb.paneAsk": "¿Es el mismo empleo? Puedo rellenarlo con el currículum que adaptaste.",
   "fill.why.list": "No pude usar esta lista",
   "fill.why.box": "No pude rellenar esta casilla",
+  "fill.why.theirs": "No hay respuesta guardada. Elígela aquí",
   "fill.whyPick": "Elige {s} aquí, por favor",
   "fill.whyEnter": "Escribe {s} aquí, por favor",
   "fill.needsOneWhy": "Uno para ti: {q}. {why} Te lo he señalado.",

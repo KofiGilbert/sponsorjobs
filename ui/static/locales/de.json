@@ -2179,6 +2179,7 @@
   "bb.paneAsk": "Ist das dieselbe Stelle? Ich kann sie mit dem angepassten Lebenslauf ausfüllen.",
   "fill.why.list": "Mit dieser Liste kam ich nicht zurecht",
   "fill.why.box": "Dieses Feld konnte ich nicht ausfüllen",
+  "fill.why.theirs": "Keine gespeicherte Antwort. Bitte hier auswählen",
   "fill.whyPick": "Bitte wähle hier {s}",
   "fill.whyEnter": "Bitte gib hier {s} ein",
   "fill.needsOneWhy": "Eins für dich: {q}. {why} Ich habe darauf gezeigt.",

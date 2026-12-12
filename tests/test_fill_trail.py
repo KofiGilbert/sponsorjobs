@@ -172,7 +172,9 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
         "  needsLineFor(3, 'Phone Number', 1, {}), allFilledLine('Save and Continue'),",
         "  needsLineFor(1, 'Postal Code', 0, { why: \"I couldn't fill this box\", why_code: 'box', suggest: '60601' }),",
         "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true, site_error: 'Invalid input. Please check your information and try again.' }),",
-        "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true }), needsLineFor(1, 'Email address', 0, { filled: true })]));",
+        "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true }), needsLineFor(1, 'Email address', 0, { filled: true }),",
+        "  needsLineFor(1, 'How Did You Hear About Us?', 0, { why: 'No saved answer for how you heard. Pick it here.', why_code: 'theirs', suggest: '' }),",
+        "  needsLineFor(1, 'Phone Number', 0, { why: 'The site kept an old answer', why_code: 'stale', suggest: '' })]));",
     ])
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
@@ -187,6 +189,10 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
                       "Fix it here, then carry on.")
     assert out[5] == "Email address: the site marks this as wrong. Check it here and fix it."
     assert out[6] == "Email address: check this answer here and change it if it's wrong."
+    # (2026-12-12, Braze) a saved-answers-only question says so, never "I couldn't work this list";
+    # a note with its own words keeps them
+    assert out[7] == "How you found the job? No saved answer. Pick it here."
+    assert out[8] == "Phone Number: the site kept an old answer."
     assert not any("yours" in x for x in out)
 
 

@@ -55,9 +55,10 @@ def test_a_long_how_did_you_hear_list_is_read_whole():
     assert p.heard_answer(late[:40], source="", company="Zillow") in (None, "Indeed", "Glassdoor", "LinkedIn")
 
 
-def test_a_saved_source_the_list_lacks_falls_back_to_common_sense():
+def test_a_saved_source_the_list_lacks_is_the_persons():
     """(2026-12-08, Zillow) the saved "University Job Board" was not among the choices read: the
-    question was handed over. Now the common-sense source is picked."""
+    common-sense source was picked from 12-08; (2026-12-11, the owner: saved answers only) it is the
+    person's again, named."""
     class Lib:
         def lookup(self, label):
             return {"answer": "University Job Board", "key": "@heard_about"} if "hear" in label.lower() else None
@@ -67,7 +68,8 @@ def test_a_saved_source_the_list_lacks_falls_back_to_common_sense():
     f = FormField(ref="h", label="How Did You Hear About Us?", type="select", options=opts, required=True)
     r = p.plan_known([f], KnownContext(library=Lib()))
     got = {a.ref: a.value for a in r.actions}
-    assert got.get("h") in ("Indeed", "LinkedIn", "Glassdoor"), (got, [x.ref for x in r.left])
+    assert got.get("h") is None and [x.ref for x in r.left] == ["h"], got
+    assert r.notes["h"] == "No saved answer for How Did You Hear About Us. Pick it here."
     # the saved answer still wins where the list has it
     f2 = FormField(ref="h2", label="How Did You Hear About Us?", type="select", options=opts + ["University Job Board"], required=True)
     r2 = p.plan_known([f2], KnownContext(library=Lib()))
@@ -76,7 +78,7 @@ def test_a_saved_source_the_list_lacks_falls_back_to_common_sense():
 
 def test_a_source_saved_at_another_company_never_becomes_other():
     """(2026-12-08, Zillow) "Capital One Event", saved on the Capital One form, came out as Zillow's
-    "Other". A saved source counts only when the list has it; else the common-sense board."""
+    "Other". A saved source counts only when the list has it; (2026-12-11) else the person's."""
     class Lib:
         def lookup(self, label):
             return {"answer": "Capital One Event", "key": "@heard_about"} if "hear" in label.lower() else None
@@ -86,6 +88,6 @@ def test_a_source_saved_at_another_company_never_becomes_other():
     f = FormField(ref="h", label="How Did You Hear About Us?", type="select", options=opts, required=True)
     r = p.plan_known([f], KnownContext(library=Lib()))
     got = {a.ref: a.value for a in r.actions}
-    assert got.get("h") not in (None, "Other"), (got, [x.ref for x in r.left])
+    assert got.get("h") is None and [x.ref for x in r.left] == ["h"], got
     assert p.heard_listed("Job Boards > University Job Board", "University Job Board")
     assert not p.heard_listed("Other", "Capital One Event")

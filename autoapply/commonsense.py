@@ -21,10 +21,10 @@ stops for them (a Workday "Application Questions" page asked five; four needed n
   question for the person. Never a default. A question about a government or public official, a
   competitor, a client or a referral is another question and stays theirs.
 
-* **How did you hear about us?**: the person's saved answer first (``@heard_about``); with
-  none, "Job board" (``HEARD_DEFAULT``, origin ``common_sense``): someone applying through a job
-  app found the job on a job board. On a list, the choice that says so is picked by
-  autoapply/planner.py generic_sources ("Job board", "Other Job Board", else "Other").
+* **How did you hear about us?**: (2026-12-11, the owner) ONLY the person's saved answer
+  (``@heard_about``), on the list's choice that says it; with none it is left for them, named
+  (autoapply/qclass.py saved_only). The "Job board" default (``HEARD_DEFAULT``, 2026-11-18 to
+  12-10) is no longer used to fill anything.
 
 * **Highest level of education completed** ("What is the highest level of education you have
   completed?", "Highest degree earned", "Education level", "Do you have a bachelor's degree or
@@ -136,7 +136,7 @@ def preference_answer(label: str, options=None, field_type: str = "select") -> t
 ADULT_KEY = "@over_18"
 RELATIVES_KEY = "@relatives_at_employer"
 HEARD_KEY = "@heard_about"
-HEARD_DEFAULT = "Job board"        # with nothing saved; a saved answer always wins
+HEARD_DEFAULT = "Job board"        # (no longer filled with nothing saved: 2026-12-11, saved answers only)
 HEARD_ORIGIN = "common_sense"
 
 # A question that asks for a detail, never a yes or no ("If yes, when did you apply?").

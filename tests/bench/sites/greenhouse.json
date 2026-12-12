@@ -15,9 +15,9 @@
      "upload": "resume"
     },
     "Cover Letter": "@skip",
-    "How did you hear about us?: LinkedIn": "No",
-    "How did you hear about us?: Referral": "No",
-    "How did you hear about us?: Other": "Yes",
+    "How did you hear about us?: LinkedIn": "@person",
+    "How did you hear about us?: Referral": "@person",
+    "How did you hear about us?: Other": "@person",
     "Phone": "3125550142"
    },
    "key": [
@@ -46,6 +46,8 @@
     {
      "id": "Phone country",
      "read": "state:country",
+     "el": "#country",
+     "not_handed": true,
      "want": "United States +1"
     },
     {
@@ -68,7 +70,9 @@
     {
      "id": "How did you hear: Other",
      "read": "css:#hear_2",
-     "want": "checked"
+     "want": {
+      "person": true
+     }
     }
    ]
   }

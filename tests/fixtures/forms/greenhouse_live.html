@@ -39,7 +39,9 @@
   const W = window.FixtureWidgets;
   const q = new URLSearchParams(location.search);
   window.fx = {
+    // (2026-12-11, Nasdaq and Braze, live) once picked, the country shows only its flag and dial code
     country: W.ReactSelect(document.getElementById("phone-country"), { id: "country", label: "Country*", live: true,
+      shown: (o) => "\u{1F3F3} +" + String(o).split("+").pop(),
       options: ["Canada +1", "United Kingdom +44", "United States +1"] }),
     location: W.ReactSelect(document.getElementById("loc"), { id: "candidate-location", label: "Location (City)*",
       live: true, async: true, delayMs: Number(q.get("delay") || 3200),

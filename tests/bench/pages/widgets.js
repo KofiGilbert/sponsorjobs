@@ -89,7 +89,9 @@
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "");
       vc.querySelectorAll(".select__single-value").forEach((x) => x.remove());
       ph.style.display = "none";
-      vc.insertBefore(h("div", { class: "select__single-value", text: o }), vc.firstChild);
+      // cfg.shown: what the box shows once chosen, when less than the option (Greenhouse's phone
+      // Country shows a flag and "+1" for "United States +1")
+      vc.insertBefore(h("div", { class: "select__single-value", text: cfg.shown ? cfg.shown(o) : o }), vc.firstChild);
       if (cfg.gh) {
         input.style.opacity = "0";
         if (!indicators.querySelector("[aria-label='Clear selections']")) {

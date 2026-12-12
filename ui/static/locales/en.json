@@ -2179,6 +2179,7 @@
   "bb.paneAsk": "Is this the same job? I can fill it with the resume you tailored.",
   "fill.why.list": "I couldn't work this list",
   "fill.why.box": "I couldn't fill this box",
+  "fill.why.theirs": "No saved answer. Pick it here",
   "fill.whyPick": "Please pick {s} here",
   "fill.whyEnter": "Please enter {s} here",
   "fill.needsOneWhy": "One for you: {q}. {why} I've pointed to it.",

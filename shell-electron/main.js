@@ -1590,8 +1590,14 @@ async function typeReal(wc, ref, text, o) {
       await send("Input.insertText", { text: chars.slice(i).join("") });
     }
     if (!alive()) return null;
-    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R})`, true);
-    return String(now || "") === String(text);
+    // (2026-12-11, Lever's "Current location") the box's suggestion picked before it is left
+    // (2026-12-12, live on Matillion's Lever form) the second way picks it too: typed whole and left
+    // without a pick, a clear-on-blur box empties
+    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R}, ${JSON.stringify(String(text))})`, true);
+    if (String(now || "") === String(text)) return true;
+    const sg = await wc.executeJavaScript(`window.TailorAutofill.suggestedFor ? window.TailorAutofill.suggestedFor(${R}) : null`, true);
+    if (sg) console.log("[walk] suggestion list under the box: " + JSON.stringify(sg).slice(0, 300) + "; the box holds \u201c" + String(now || "").slice(0, 60) + "\u201d");
+    return !!(sg && sg.ok && String(now || "") === String(sg.value || ""));
   } catch (e) { return null; }
   finally { release(); }
 }
