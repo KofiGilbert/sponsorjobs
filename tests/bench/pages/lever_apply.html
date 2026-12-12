@@ -31,7 +31,9 @@
     </label></li>
     <li class="application-question"><label>
       <div class="application-label">Current location<span class="required">✱</span></div>
-      <div class="application-field"><input type="text" name="location" id="location-input">
+      <div class="application-field"><input type="text" name="location" id="location-input" class="location-input" autocomplete="off">
+        <input type="hidden" name="selectedLocation" id="selected-location">
+        <div class="dropdown-container hidden" id="loc-drop"><div class="dropdown-results" id="loc-results"></div></div>
         <div class="dropdown-no-results hidden">No location found. Try entering a different location</div></div>
     </label></li>
   </ul>
@@ -47,6 +49,20 @@
       <li><label><input type="checkbox" name="pronouns" value="He/him"><span class="application-answer-alternative">He/him</span></label></li>
       <li><label><input type="checkbox" name="pronouns" value="She/her"><span class="application-answer-alternative">She/her</span></label></li>
       <li><label><input type="checkbox" name="pronouns" value="They/them"><span class="application-answer-alternative">They/them</span></label></li>
+    </ul></div>
+  </div>
+  <div class="application-question custom-question">
+    <div class="application-label">Which race or ethnicity best describes you? (Select all that apply)</div>
+    <div class="application-field"><ul>
+      <li><label><input type="checkbox" name="race" value="American Indian or Alaska Native"><span class="application-answer-alternative">American Indian or Alaska Native</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Asian"><span class="application-answer-alternative">Asian</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Black or African American"><span class="application-answer-alternative">Black or African American</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Hispanic or Latino"><span class="application-answer-alternative">Hispanic or Latino</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Middle Eastern or North African"><span class="application-answer-alternative">Middle Eastern or North African</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Native Hawaiian or Other Pacific Islander"><span class="application-answer-alternative">Native Hawaiian or Other Pacific Islander</span></label></li>
+      <li><label><input type="checkbox" name="race" value="White"><span class="application-answer-alternative">White</span></label></li>
+      <li><label><input type="checkbox" name="race" value="Two or more races"><span class="application-answer-alternative">Two or more races</span></label></li>
+      <li><label><input type="checkbox" name="race" value="I don't wish to answer"><span class="application-answer-alternative">I don't wish to answer</span></label></li>
     </ul></div>
   </div>
   <div class="application-question custom-question">
@@ -73,6 +89,38 @@
   <button type="submit" id="btn-submit">Submit application</button>
 </form>
 <script>
+  // Lever's "Current location" (2026-12-11): suggestions show under the box as it is typed into;
+  // only a pick from them counts, and the box is emptied when it is left without one
+  (() => {
+    const box = document.getElementById("location-input"), drop = document.getElementById("loc-drop");
+    const res = document.getElementById("loc-results"), hid = document.getElementById("selected-location");
+    const PLACES = ["Chicago Heights, Illinois, United States", "Chicago, Illinois, United States", "Chicago Ridge, Illinois, United States", "Springfield, Illinois, United States"];
+    let timer = null;
+    box.addEventListener("input", () => {
+      hid.value = "";
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const w = box.value.toLowerCase().split(",")[0].trim();
+        res.innerHTML = "";
+        const hits = w ? PLACES.filter((p) => p.toLowerCase().startsWith(w.slice(0, 4))) : [];
+        for (const p of hits) {
+          const d = document.createElement("div");
+          d.className = "dropdown-location"; d.textContent = p;
+          d.addEventListener("mousedown", (e) => { e.preventDefault(); box.value = p; hid.value = JSON.stringify({ name: p }); drop.classList.add("hidden"); });
+          res.appendChild(d);
+        }
+        drop.classList.toggle("hidden", !hits.length);
+      }, 300);
+    });
+    box.addEventListener("blur", () => setTimeout(() => { if (!hid.value) box.value = ""; drop.classList.add("hidden"); }, 150));
+  })();
+  // a stray second tick (2026-12-11, Lever): the first press on "Black or African American" also
+  // ticks "Two or more races"; the group's read-back must take that one back off
+  (() => {
+    let once = false;
+    const b = document.querySelector("input[name=race][value='Black or African American']");
+    b.addEventListener("change", () => { if (b.checked && !once) { once = true; document.querySelector("input[name=race][value='Two or more races']").checked = true; } });
+  })();
   const val = (n) => { const c = [...document.getElementsByName(n)].filter((x) => x.checked).map((x) => x.value); return c.length ? c.join("|") : null; };
   window.fxValues = () => ({ name: document.querySelector("[name=name]").value, auth: val("cards[c][field0]"),
     onsite: val("cards[d][field0]"), loc: document.getElementById("loc-select").value });

@@ -173,9 +173,11 @@ def test_cc305_group_takes_the_saved_disability_answer():
     assert all(a.origin == "library" for a in res.actions)
 
 
-def test_cc305_group_with_nothing_saved_takes_the_decline_box():
+def test_cc305_group_with_nothing_saved_is_the_persons_and_the_standing_decline_takes_its_box():
+    # (2026-12-11, saved answers only) nothing saved: no box ticked, the group is the person's, named
     res = plan_known(_cc305_fields(), _ctx())
-    assert [a.ref for a in res.actions if a.op == "check"] == ["c2"]
+    assert [a.ref for a in res.actions if a.op == "check"] == []
+    assert len(res.notes) == 1 and next(iter(res.notes.values())).startswith("No saved answer for")
     res = plan_known(_cc305_fields(), _ctx(eeo_decline=True))
     assert [a.ref for a in res.actions if a.op == "check"] == ["c2"]
 

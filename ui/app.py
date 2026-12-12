@@ -15736,6 +15736,8 @@ def autoapply_plan():
         # saved background answer settles by meaning (autoapply/legalai.py); never a guess
         from autoapply.planner import FillAction as _FA, _op_for as _opf
         for f in list(res.left):
+            if f.ref in res.notes:
+                continue                                 # (2026-12-11) saved-answers-only: the person's
             if f.options and (f.type or "").lower() in ("select", "radio", "combobox"):
                 got = _legal_pick(f.label, f.options, lib)
                 if got:
@@ -15774,7 +15776,8 @@ def autoapply_plan():
         return jsonify({"ok": False, "needs_assist": True, "wants_letter": wants_letter, "cost": plan_cost,
                         "reason": "Could not plan this form confidently. Fill it in and I'll help.",
                         "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
-                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {}),
+                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left]})
     ops = resolve_plan(plan, applicant, resume_path=resume, letter_path=letter)
     if rec:                                 # (Phase 6) the memory page's history: filled from memory
         from applicant import page as _Pg
@@ -15786,7 +15789,8 @@ def autoapply_plan():
                     "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path,
                              "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {})} for o in ops],
                     "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
-                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {})} for f in res.left]})
+                              **({"hold": True} if f.ref in getattr(res, "hold", ()) else {}),
+                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left]})
 
 
 @app.route("/api/autoapply/country-note", methods=["GET", "POST"])
@@ -16114,6 +16118,10 @@ def _known_answers_for(labels: list, rec, data: dict, applicant: dict, origins: 
                 continue                       # (Phase 4) the status it hangs on ended (planner above)
             hit = lib.lookup(lab)
             if hit and str(hit.get("answer") or "").strip():
+                from autoapply import qclass as _QC
+                from autoapply.planner import names_other_employer
+                if _QC.saved_only(lab) and names_other_employer(hit["answer"], ctx):
+                    continue                   # (2026-12-11) another employer's answer, never this one's
                 out[lab] = str(hit["answer"]).strip()
                 if origins is not None:
                     origins[lab] = "library"
@@ -16811,6 +16819,8 @@ def autoapply_agent_ask():
             wa = _work_auth()
             notices = _accept_notices()
             sense = _common_sense(company, rec)
+            employers = _applied_employers()
+            from autoapply import qclass as _QC
             if recall:
                 # (Phase 4) wordings no rule knows: the cached mapping, or one call for the page
                 mapped, confirm, none = _label_maps(
@@ -16823,16 +16833,16 @@ def autoapply_agent_ask():
             for it in unforced:
                 k = AK.known_answer(it["question"], it["page_options"], partial=it["partial"], library=lib,
                                     work_auth=wa, eeo_decline=eeo_decline, job_country=country, hint=it["hint"],
-                                    mapped=mapped, confirm=confirm, company=company,
-                                    eeo_fallback=bool(b.get("known_only")), accept_notices=notices, **sense,
+                                    mapped=mapped, confirm=confirm, company=company, employers=employers,
+                                    accept_notices=notices, **sense,
                                     full=it["full"], **recall) if recall else \
                     AK.known_answer(it["question"], it["page_options"], partial=it["partial"], library=lib,
                                     work_auth=wa, eeo_decline=eeo_decline, job_country=country, hint=it["hint"],
-                                    eeo_fallback=bool(b.get("known_only")), accept_notices=notices,
+                                    accept_notices=notices, employers=employers,
                                     company=company, full=it["full"], **sense)
                 if k:
                     it["answer"], it["origin"] = k
-                elif it["page_options"]:
+                elif it["page_options"] and not _QC.saved_only(it["question"], it["page_options"]):
                     k = _legal_pick(it["question"], it["page_options"], lib)
                     if k:
                         it["answer"], it["origin"] = k
@@ -16840,7 +16850,7 @@ def autoapply_agent_ask():
             # every answer verified against the fact it cites). Never a self-identification,
             # legal or consent question, nor one job's own answer or a waiting one-tap confirm.
             still = [it for it in unforced if not it["answer"] and it["question"] not in none
-                     and it["question"] not in confirm]
+                     and it["question"] not in confirm and not _QC.saved_only(it["question"], it["page_options"])]
             if still:
                 got = _grounded_answers([{"question": it["question"], "options": it["page_options"]}
                                          for it in still], data, lib, recall, company)

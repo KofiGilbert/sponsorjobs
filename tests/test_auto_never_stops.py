@@ -66,14 +66,16 @@ def test_else_the_first_choice_that_commits_to_nothing_else_the_brains_own():
     assert guess.choose("Describe your ideal manager", []) is None                            # no choices to read
 
 
-def test_self_identification_only_ever_declines():
-    assert guess.choose("Gender", ["Male", "Female", "Decline To Self Identify"])[0] == "Decline To Self Identify"
-    assert guess.choose("Veteran status", ["I am a veteran", "I am not a veteran", "I do not wish to answer"])[0] == "I do not wish to answer"
-    assert guess.choose("Gender", ["Male", "Female"]) is None                                  # no decline: never a guess
+def test_self_identification_is_never_guessed():
+    # (2026-12-11, the owner: saved answers only) not even its decline choice
+    assert guess.choose("Gender", ["Male", "Female", "Decline To Self Identify"]) is None
+    assert guess.choose("Veteran status", ["I am a veteran", "I am not a veteran", "I do not wish to answer"]) is None
+    assert guess.choose("Gender", ["Male", "Female"]) is None
+    assert guess.choose("How did you hear about us?", ["LinkedIn", "Job board", "Other"]) is None
     ok, why = guess.accept("Gender", "Male", ["Male", "Female", "Decline To Self Identify"])
-    assert not ok and "decline" in why
+    assert not ok and "saved answer" in why
+    assert not guess.accept("Gender", "Decline To Self Identify", ["Male", "Female", "Decline To Self Identify"])[0]
     assert not guess.accept("Race", "White", ["White", "Asian"])[0]
-    assert guess.accept("Gender", "Decline To Self Identify", ["Male", "Female", "Decline To Self Identify"])[0]
 
 
 NEVER = ["Social Security Number", "SSN (last 4 digits)", "Date of birth", "Passport number", "Driver's license number",

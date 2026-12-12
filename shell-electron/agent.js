@@ -2161,6 +2161,13 @@ function createAgent(deps) {
       noteOrigins(runOrigins, k);
       let answered = 0;
       for (const [q, a] of Object.entries(known)) {
+        // (2026-12-11, the owner) self-identification and how the person heard: their saved answer
+        // only, never a common-sense default, a neutral pick or a best guess; nothing saved, theirs
+        if (SAVED_ONLY_RE.test(q) && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
+          dlog("left (saved answers only): " + String(q).slice(0, 60));
+          markLeft(q, page);
+          continue;
+        }
         knownSeen.add(q);
         answered++;
         const from = origins[q] === "neutral" ? "neutral" : origins[q] === "eeo_decline" ? "eeo_decline" : origins[q] === "best_guess" ? "best_guess" : "eeo";
@@ -5882,6 +5889,8 @@ function indexFor(viewText, label) {
 // Voluntary self-identification questions (the planner's _EEO) and the decline choice
 // (autoapply/eeo.py DECLINE, with the federal form's "I do not want to answer" and Workday's
 // "Not Declared"): on such a question the decline option is offered FIRST, never a guess.
+// self-identification, an age range and how the person heard: answered from a saved answer only
+const SAVED_ONLY_RE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation|age range|how did you hear|how do you know about|how did you (find|learn)|referral source|where did you (hear|find|see)/i;
 const EEO_RE = /gender|\bsex\b|race|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation (professional|college|student)/i;
 const DECLINE_RE = /decline|prefer not|do not wish|don['\u2019]?t wish|not wish to|(?:do not|don['\u2019]?t) want to (?:answer|disclose|say|self[- ]?identify|provide)|choose not|rather not|not to (?:say|answer|disclose)|not declared/i;
 // A dropdown's prompt entry, never a choice. Only a pure prompt: "Choose not to disclose" (a

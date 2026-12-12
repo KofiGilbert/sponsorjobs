@@ -56,4 +56,5 @@ def test_the_walk_and_the_shell_wire_it():
     assert 'for (const [r, o] of [...byRef]) if (o.op === "stale") await staleOne(r, o);' in guided
     assert "if (o.stale && !(m && m.ok) && !grounded) { await staleOne(r, o); continue; }" in guided
     assert "today: new Date().toISOString().slice(0, 10)" in main
-    assert 'origin="derived" if own else commonsense.HEARD_ORIGIN' in planner
+    # (2026-12-11, saved answers only) how they heard is never derived from where the job came from
+    assert 'origin="derived" if own else commonsense.HEARD_ORIGIN' not in planner

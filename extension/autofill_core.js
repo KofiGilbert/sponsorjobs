@@ -3099,6 +3099,7 @@ function qsaSafe(sel, root) {
   }
   // The choices to try for a how-did-you-hear answer, best first ([] = none: the person is asked).
   function heardChoices(answer, options) {
+    if (!gn(answer)) return [];                // (2026-12-11) nothing saved: no choice is anyone's guess
     const same = sameSource(answer, options);
     return same ? [same] : genericSources(answer, options);
   }
@@ -3265,7 +3266,7 @@ function qsaSafe(sel, root) {
     }
     await closeCombo(el);
     v = comboValue(el);
-    if (sameChoice(v, label)) return { ok: true, value: label };
+    if (sameChoice(v, label)) { noteClicked(el, label); return { ok: true, value: label }; }
     noteMiss(el, want, false);                 // tried again once, then left
     return { ok: false, why: "did-not-stick" };
   }
@@ -3584,6 +3585,19 @@ function qsaSafe(sel, root) {
   // (2026-12-02) the last pick under a category, per control ({cat, leaf}): the read-back knows a
   // "1 item selected, Other" pill is the answer "Job Boards" (its Other)
   const _pickPath = new WeakMap();
+  // (2026-12-11, Greenhouse's phone Country at Nasdaq and Braze) The words of the option the app
+  // itself clicked on a list, per control. A list may show less than the option said once chosen
+  // (react-select's "United States +1" shows as a flag and "+1"): the read-back takes the shown
+  // text as that pick when the clicked words hold it and say the planned answer.
+  const _clicked = new WeakMap();
+  function noteClicked(el, label) { if (el && label) _clicked.set(el, String(label)); }
+  function shownIn(shown, clicked) {
+    const a = canon(shown), b = canon(clicked);
+    if (!a || !b) return false;
+    if (a === b || (" " + b + " ").includes(" " + a + " ")) return true;
+    const code = (t) => (/\+\s?(\d{1,4})\b/.exec(String(t)) || [])[1] || "";
+    return !!code(shown) && code(shown) === code(clicked) && !canon(String(shown).replace(/\(?\+\s?\d{1,4}\)?/g, " "));
+  }
   // the same choice in other words: case, marks and a plural "s" aside ("Job board" / "Job Boards")
   const sameLoose = (a, b) => {
     const k = (t) => gn(t).split(" ").map((w) => w.replace(/s$/, "")).join(" ");
@@ -3604,8 +3618,10 @@ function qsaSafe(sel, root) {
   async function stuckOn(el, o, ms) {
     const label = optionText(o), had = promptPicked(el), until = Date.now() + ms;
     const took = () => sameChoice(comboValue(el), label) || chosenPills(el).some((p) => sameChoice(p, label)) || promptPicked(el) > had;
-    while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); }
-    return took();
+    while (Date.now() < until) { if (took()) { noteClicked(el, label); return true; } await sleep(STEP_MS); }
+    const ok = took();
+    if (ok) noteClicked(el, label);
+    return ok;
   }
   // The list back on its first level: the header's back control, else closed and opened again.
   async function backToTop(el, topKey, left) {
@@ -3901,6 +3917,12 @@ function qsaSafe(sel, root) {
     const pills = actual.split(/,\s*/);
     const one = (a) => sameMeaning(a, want) || sameMeaning(a, leaf);
     let ok = pills.some(one) || one(actual);
+    if (!ok && el && actual) {
+      // (2026-12-11) the list shows less than the option the app clicked ("+1" for "United States
+      // +1"): the clicked words hold what it shows and say the answer meant
+      const c = _clicked.get(el);
+      if (c && pills.concat([actual]).some((a) => shownIn(a, c)) && (sameMeaning(c, want) || sameMeaning(c, leaf))) ok = true;
+    }
     if (!ok && el && parts.length < 2) {
       // the category alone was meant: the choice the engine picked under it is that answer
       const p = _pickPath.get(el);
@@ -4461,6 +4483,99 @@ function qsaSafe(sel, root) {
     const pt = await stablePoint(() => tickTarget(tickEl(ref)), false);
     return Object.assign({ on }, pt);
   }
+  // ---- (2026-12-11, Lever: a 9-box "Select all that apply" ethnicity question ended with TWO boxes
+  // ticked, one of them the app's own stray tick) A checkbox's question read back as a whole: the
+  // boxes of its group (checkboxGroup: same name, else its fieldset) that are ticked now, as refs.
+  function tickGroup(ref) {
+    const el = tickEl(ref);
+    return el && tagOf(el) === "INPUT" && /^checkbox$/i.test(el.type || "") ? checkboxGroup(el) : [];
+  }
+  function groupTicked(ref) { return tickGroup(ref).filter((b) => b.checked).map(fieldRef); }
+  // The boxes the app's own press ticked that the plan never meant (ticked now, not before the
+  // press, not planned): unticked again, each read back. Never a box that was ticked before (the
+  // person's, or the site's own). Returns the labels unticked.
+  async function untickExtra(ref, before, planned) {
+    const was = new Set(before || []), meant = new Set(planned || []);
+    meant.add(String(ref));
+    const gone = [];
+    for (const b of tickGroup(ref)) {
+      const r = fieldRef(b);
+      if (!b.checked || was.has(r) || meant.has(r)) continue;
+      // the native setter (a framework's value tracker ignores a plain assignment), then its events
+      try {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(b, false);
+        for (const ev of ["input", "change"]) b.dispatchEvent(new Event(ev, { bubbles: true }));
+      } catch (e) { /* gone */ }
+      await sleep(STEP_MS);
+      if (!b.checked) gone.push(cleanText((b.labels && b.labels[0] && b.labels[0].textContent) || b.value || ""));
+    }
+    return gone;
+  }
+  // ---- (2026-12-11, Lever's "Current location": typed, then emptied the moment the box was left,
+  // because only a pick from its suggestion list counts) A text box that offers a list of
+  // suggestions under it as it is typed into: the suggestion that says the answer, pressed the way a
+  // person presses it, and read back. Waits up to o.waitMs (3 s) for a box that says it suggests
+  // (aria-autocomplete, a combobox, a list it owns, autocomplete off), a moment for any other.
+  // {list: false} when no list showed; {list: true, ok, value} otherwise.
+  function suggestionsNear(el) {
+    const r = el.getBoundingClientRect();
+    const sel = "[role='option'], .dropdown-location, .pac-item, [class*='suggestion' i] li, [class*='autocomplete' i] li, [class*='typeahead' i] li, [class*='dropdown-results' i] > *";
+    const own = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].filter(Boolean).map((id) => byId(el, id)).filter(Boolean);
+    const pool = own.length ? own.flatMap((x) => qsaSafe(sel, x)) : qsaSafe(sel, rootOf(el));
+    return pool.filter((o) => {
+      if (!boxShown(o) || o.contains(el)) return false;
+      const t = cleanText(o.textContent || "");
+      if (!t || t.length > 140) return false;
+      if (own.length) return true;
+      const q = o.getBoundingClientRect();
+      return q.top >= r.top && q.top - r.bottom < 420 && q.left < r.right && q.right > r.left;
+    });
+  }
+  function suggestScore(opt, text) {
+    const o = canon(opt), t = canon(text);
+    if (!o || !t) return 0;
+    if (o === t || sameLoose(opt, text)) return 4;
+    const head = (x) => canon(String(x).split(",")[0]);
+    if (head(opt) && head(opt) === head(text)) return o.startsWith(t) ? 3.5 : 3;
+    if (o.startsWith(t)) return 2.5;
+    if (sameMeaning(opt, text)) return 2;
+    return 0;
+  }
+  async function pickSuggestion(ref, text, o) {
+    const el = elByRef(ref);
+    if (!el || tagOf(el) !== "INPUT") return { list: false };
+    // a box that says it suggests (its ARIA, a list it owns, a results box beside it): waited for
+    const near = el.parentElement ? qsaSafe("[class]", el.parentElement).some((x) => x !== el && /dropdown|suggest|autocomplete|typeahead|results/i.test(String(x.className || ""))) : false;
+    const hints = el.getAttribute("aria-autocomplete") || /combobox/i.test(el.getAttribute("role") || "")
+      || el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || el.getAttribute("list") || near;
+    const until = Date.now() + (hints ? Math.max(0, (o && o.waitMs) || 3000) : 250);
+    let opts = suggestionsNear(el);
+    while (!opts.length && Date.now() < until) { await sleep(100); opts = suggestionsNear(el); }
+    if (!opts.length) return { list: false };
+    await sleep(150);                                // the list settles on the last key
+    opts = suggestionsNear(el);
+    let best = null, top = 0;
+    for (const x of opts) { const sc = suggestScore(cleanText(x.textContent || ""), text); if (sc > top) { top = sc; best = x; } }
+    if (!best) return { list: true, ok: false, why: "no suggestion says it", shown: opts.slice(0, 5).map((x) => cleanText(x.textContent || "").slice(0, 60)) };
+    const words = cleanText(best.textContent || "");
+    const fire2 = (type, Ctor) => { try { best.dispatchEvent(new (Ctor || MouseEvent)(type, { bubbles: true, cancelable: true, view: window, button: 0 })); } catch (e) { /* old DOM */ } };
+    fire2("pointerdown", typeof PointerEvent === "function" ? PointerEvent : MouseEvent);
+    fire2("mousedown"); fire2("pointerup", typeof PointerEvent === "function" ? PointerEvent : MouseEvent); fire2("mouseup"); fire2("click");
+    await sleep(200);
+    const now = String(el.value || "");
+    const ok = !!now && (sameLoose(now, words) || suggestScore(now, text) > 0 || canon(now).includes(canon(String(text).split(",")[0])));
+    return { list: true, ok, value: now, picked: words };
+  }
+  // what the last typing into a box picked from its suggestions (read by the walk after the box was
+  // left): {list, ok, value, picked} or null
+  const _suggested = new Map();
+  async function pickThenLeave(el, ref, text) {
+    let sg = null;
+    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 3000 }); } catch (e) { sg = null; } }
+    if (sg && sg.list) _suggested.set(String(ref), sg); else _suggested.delete(String(ref));
+    return sg;
+  }
+  function suggestedFor(ref) { return _suggested.get(String(ref)) || null; }
   // The search input now (Workday draws it anew after a key, and the caret can leave it).
   function wdInputState(ref) {
     const f = wdField(ref);
@@ -6819,8 +6934,9 @@ function qsaSafe(sel, root) {
 
     for (let i = 1; i <= burst; i++) { heardSet(el, t.slice(0, i), t.slice(i - 1, i)); await plainSleep(per); }
     heardSet(el, t, t.slice(burst));
+    const sg = await pickThenLeave(el, ref, t);
     leaveBox(el);
-    return String(el.value || "") === t;
+    return String(el.value || "") === t || !!(sg && sg.ok && String(el.value || "") === sg.value);
   }
   // (2026-12-02, U.S. Bank's Workday: the boxes showed the text but the site's own state said
   // "required and must have a value") A value set the way the site's framework hears it: the native
@@ -6863,9 +6979,11 @@ function qsaSafe(sel, root) {
     return { ok: deepActive() === el, x: b.left + Math.min(b.width / 2, 40), y: b.top + b.height / 2 };
   }
   // After the keys: the box is left, and what it holds comes back.
-  function doneBox(ref) {
+  async function doneBox(ref, text) {
     const el = elByRef(ref);
     if (!el) return "";
+    // a suggestion list under the box: its pick, before the box is left (a site may empty it then)
+    if (text != null) await pickThenLeave(el, ref, String(text));
     leaveBox(el);
     if (String(el.value || "").trim()) markFilled(el);
     return String(el.value || "");
@@ -8497,7 +8615,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

@@ -349,6 +349,23 @@ def check(action: dict, question: str, options=(), material=None, *, saved: bool
     return Verdict(False, "Auto takes a best guess here, but not this one: " + why + ".", v.klass)
 
 
+def _saved_heard(value: str, material, company: str = "", employers=()):
+    """The person's saved how-did-you-hear answer (an answer fact in the material) that ``value``
+    says in the list's words (planner.heard_listed), else None."""
+    from autoapply.planner import KnownContext, heard_listed, names_other_employer
+    v = str(value or "").strip()
+    if not v:
+        return None
+    ctx = KnownContext(company=company, employers=tuple(employers or ()))
+    for f in getattr(material, "facts", []) or []:
+        if f.kind != "answer" or not qclass.is_heard(f.data.get("question") or ""):
+            continue
+        a = str(f.data.get("answer") or "").strip()
+        if a and not names_other_employer(a, ctx) and (heard_listed(v, a) or _n(v) == _n(a)):
+            return f
+    return None
+
+
 def _check(action: dict, question: str, options=(), material=None, *, saved: bool = False) -> Verdict:
     """May this answer go on the page? ``action``: the brain's type / select / click with its
     source, evidence and class (any of them may be missing); ``question``: the field's own label;
@@ -364,6 +381,15 @@ def _check(action: dict, question: str, options=(), material=None, *, saved: boo
     m = meta(action)
     op = str(action.get("op") or "")
     value = str(action.get("text") if op == "type" else action.get("option") or action.get("value") or "")
+    if klass == qclass.LEGAL and qclass.is_heard(q) and not qclass.is_legal(q, options, company=company, employers=employers):
+        # (2026-12-11, the owner: saved answers only) how the person heard: the brain may only MAP
+        # their saved answer (an answer fact in <person>) to the choice that says its words, never
+        # pick one itself, never another employer's answer
+        fact = _saved_heard(value, material, company, employers)
+        if fact is not None:
+            return Verdict(True, klass=klass, source="saved_answer", evidence=f"{fact.id}: {fact.data.get('answer', '')}"[:MAX_EVIDENCE])
+        return Verdict(False, HARD5 + ": how the person heard about the job takes only their saved answer, in the "
+                       "choice that says it. Leave it; report needs-answers if it is required.", klass, hard="5")
     if klass == qclass.LEGAL:
         if qclass.worked_here(q, company) and qclass.employer_in_history(company, employers):
             return Verdict(False, HARD5 + ": the work history lists this employer, so the person confirms it. "

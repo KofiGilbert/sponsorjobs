@@ -17,7 +17,10 @@ order of preference:
    background check or drug screen the job requires, to being able to do the job's functions;
 3. the first choice that commits the person to nothing ("Other", "Not applicable", "None").
 
-A self-identification question only ever takes its decline choice. What is never guessed
+(2026-12-11, the owner) A SAVED-ANSWERS-ONLY question (``qclass.saved_only``: self-identification,
+pronouns, an age range, how the person heard about the job) is never guessed at all: not its
+decline choice, not "Other", not a job board. Only the person's saved answer fills it (and their
+standing decline, which is one); with none it is left for them. What is never guessed
 (``qclass.never_guess``: an ID number, an SSN, a date of birth, bank or payment details, a
 password, a typed signature) and consents (autoapply/consents.py) are not this module's.
 A question it cannot settle from the choices is left to the brain's own best guess, which
@@ -115,9 +118,9 @@ def choose(question: str, options, *, company: str = "", employers=()) -> tuple[
     opts = [str(o) for o in (options or []) if str(o).strip()]
     if not q or not opts or qclass.never_guess(q) or qclass.is_consent(q) or is_language_question(q):
         return None
+    if qclass.saved_only(q, opts):
+        return None                               # (2026-12-11) only a saved answer: the person's
     n = neutral_choice(opts)
-    if qclass.is_self_id(q, opts):
-        return (n, "self-identification is voluntary: the form's own decline choice") if n else None
     if n:
         return n, "nothing saved answers this: the form's own neutral choice"
     m = majority(q)
@@ -145,13 +148,10 @@ def accept(question: str, value: str, options, *, typed: bool = False, reason: s
         return False, "consent"
     if is_language_question(q):
         return False, LANGUAGE_REASON
+    if qclass.saved_only(q, opts):
+        return False, ("self-identification and how the person heard about the job are answered only from "
+                       "their saved answer, never guessed; leave it for the person")
     n = neutral_choice(opts)
-    if qclass.is_self_id(q, opts):
-        if (n and v.lower() == n.lower()) or (not n and eeo.DECLINE.search(v)):
-            return True, ""
-        if n:
-            return False, f'a self-identification question only takes its decline choice ("{n[:60]}")'
-        return False, "a self-identification question with no decline choice is never guessed; leave it"
     if n and v.lower() != n.lower() and not typed:
         m = majority(q)
         if m is None or workauth.polarity(v) is not m[0]:

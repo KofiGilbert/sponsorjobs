@@ -44,10 +44,11 @@ SAVED = {"@veteran": "I am not a protected veteran", "@disability": "No"}
 
 
 def test_the_saved_answers_pick_the_greenhouse_choices():
-    for lib, want in ((Lib(SAVED), (VET[1], DIS[1])), (Lib({}), (VET[2], DIS[2]))):
+    # (2026-12-11, saved answers only) nothing saved: the person's, never the page's decline
+    for lib, want in ((Lib(SAVED), (VET[1], DIS[1])), (Lib({}), (None, None))):
         got = (asks.known_answer(VET_Q, VET, library=lib, eeo_fallback=True),
                asks.known_answer(DIS_Q, DIS, library=lib, eeo_fallback=True))
-        assert tuple(g[0] for g in got) == want
+        assert tuple(g[0] if g else None for g in got) == want
 
 
 def test_the_planner_fills_them_optional_or_not():

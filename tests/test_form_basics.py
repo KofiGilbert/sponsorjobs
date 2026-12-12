@@ -351,9 +351,10 @@ def test_the_planner_fills_a_workday_combined_list_from_two_saved_answers(tmp_pa
         fields += [FormField(f"d{i}", "Disability Status: " + o, "checkbox") for i, o in enumerate(WD_DISABILITY)]
         res = plan_known(fields, KnownContext(library=lib))
         by = {a.ref: a.value for a in res.actions}
-        # veteran not saved: the page's decline (2026-11-16: self-identification is never asked)
-        assert by == {"e": WD_ETHNICITY[1], "g": "Man", "d1": "Yes", "v": "I do not wish to self-identify"}
-        assert {f.ref for f in res.left} == {"d0", "d2"}
+        # veteran not saved: left for the person, never declined for them (2026-12-11, the owner:
+        # self-identification is answered from saved answers only)
+        assert by == {"e": WD_ETHNICITY[1], "g": "Man", "d1": "Yes"}
+        assert {f.ref for f in res.left} == {"d0", "d2", "v"}
         assert sorted(res.used_library) == ["@disability", "@gender", "@hispanic_latino", "@race"]
 
 
@@ -948,9 +949,9 @@ def test_clearing_a_race_read_from_a_combined_pick_sticks(app):
     try:
         assert AK.known_answer("Race", LV_RACE, library=lib) is None                # race unknown: asked
         assert AK.known_answer("Ethnicity", WD_ETHNICITY, library=lib) is None
-        # the planner declines it rather than ask (2026-11-16: self-identification is never asked)
+        # nothing saved: the person's, with a note, never declined for them (2026-12-11, the owner)
         res = plan_known([FormField("r", "Race", "select", LV_RACE)], KnownContext(library=lib))
-        assert res.left == [] and [(a.value, a.origin) for a in res.actions] == [("Decline to self-identify", "eeo_decline")]
+        assert [f.ref for f in res.left] == ["r"] and res.actions == [] and res.notes["r"] == "No saved answer for Race. Pick it here."
     finally:
         lib.close()
 

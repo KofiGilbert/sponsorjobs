@@ -1578,8 +1578,11 @@ async function typeReal(wc, ref, text, o) {
       await send("Input.insertText", { text: chars.slice(i).join("") });
     }
     if (!alive()) return null;
-    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R})`, true);
-    return String(now || "") === String(text);
+    // (2026-12-11, Lever's "Current location") the box's suggestion picked before it is left
+    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R}, ${o && o.whole ? "null" : JSON.stringify(String(text))})`, true);
+    if (String(now || "") === String(text)) return true;
+    const sg = await wc.executeJavaScript(`window.TailorAutofill.suggestedFor ? window.TailorAutofill.suggestedFor(${R}) : null`, true);
+    return !!(sg && sg.ok && String(now || "") === String(sg.value || ""));
   } catch (e) { return null; }
   finally { release(); }
 }

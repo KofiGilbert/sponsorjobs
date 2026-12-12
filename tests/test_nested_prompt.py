@@ -81,14 +81,12 @@ USB = ["Campus Recruiting", "Conference/Recruiting Event/Webinar", "Contact By U
        "Internal", "Job Boards", "Print/Broadcast", "Professional Networking Group", "Referral"]
 
 
-@pytest.mark.parametrize("options, want", [(USB, "Job Boards"), ([], "Job board")])
-def test_the_plan_answers_how_did_you_hear_with_common_sense(options, want):
-    """(2026-12-02, the owner: "isn't the answer to how did you hear about us common sense!") With
-    nothing saved, the person found the job on a job board: the list's choice for that (U.S. Bank's
-    "Job Boards"), and when the form read could not open the list, the words themselves (the page
-    picks the choice that says the same). Never left blank."""
+@pytest.mark.parametrize("options", [USB, []])
+def test_how_did_you_hear_with_nothing_saved_is_the_persons(options):
+    """(2026-12-11, the owner: saved answers only; this replaced the 2026-12-02 common-sense "Job
+    Boards") Nothing saved: never guessed, left for the person with a named note."""
     from autoapply.fields import FormField
     from autoapply.planner import KnownContext, plan_known
     res = plan_known([FormField("h", "How Did You Hear About Us?", "select", options=options, required=True)], KnownContext())
-    assert [(a.ref, a.value, a.origin) for a in res.actions] == [("h", want, "common_sense")]
-    assert not res.left
+    assert res.actions == [] and [f.ref for f in res.left] == ["h"]
+    assert res.notes["h"] == "No saved answer for How Did You Hear About Us. Pick it here."

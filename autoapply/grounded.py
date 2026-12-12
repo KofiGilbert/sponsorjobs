@@ -111,6 +111,9 @@ def eligible(question: str, options=(), *, company: str = "", has_salary: bool =
         return False
     if is_eeo(q) or workauth.classify(q) or _LEGAL.search(q) or _LEGAL_TOPIC.search(q):
         return False
+    from autoapply import qclass
+    if qclass.saved_only(q, options):
+        return False                                   # (2026-12-11) saved answers only, by their own rules
     if normalize(q) in eeo.KEYS:
         return False
     if any(eeo.topic_key(str(o)) in eeo.KEYS for o in (options or []) if str(o).strip()):

@@ -99,7 +99,8 @@ def test_the_planner_gives_identical_answers_from_both_libraries(data, decline, 
         assert got["salary_lam"] == got["salary_new"] == got["salary_old"] == "130000"   # the newer salary
         assert got["cuba"] == "No" and got["cit"] == "Ghana" and got["sql"] == "Yes, 3 years in production."
         assert got["auth"] == "Yes" and got["sponsor"] == "Yes"
-        assert "gender" in got        # declined by default when nothing is saved (2026-11-16)
+        # (2026-12-11, saved answers only) nothing saved: the person's, unless the standing decline is on
+        assert ("gender" in got) == decline
         if not decline:
             assert got["race"] == "Asian"
 
