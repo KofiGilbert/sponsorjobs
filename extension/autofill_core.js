@@ -4571,7 +4571,8 @@ function qsaSafe(sel, root) {
   const _suggested = new Map();
   async function pickThenLeave(el, ref, text) {
     let sg = null;
-    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 5000 });   // Lever: 0.9 to 2.3 s measured live } catch (e) { sg = null; } }
+    // Lever's list: 0.9 to 2.3 s measured live (2026-12-12), so up to 5 s for a box that suggests
+    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 5000 }); } catch (e) { sg = null; } }
     if (sg) _suggested.set(String(ref), sg); else _suggested.delete(String(ref));          // {list: false} too: the log says no list showed
     return sg;
   }
