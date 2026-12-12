@@ -1,0 +1,19 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Contact details</title></head>
+<body>
+<!-- Not a code page: a normal application form with one single-character box (middle initial),
+     an unlabelled row of three single-character boxes, and a zip code. Made up. -->
+<form>
+  <label for="fn">First name</label><input id="fn" name="first_name" type="text">
+  <label for="mi">Middle initial</label><input id="mi" name="middle_initial" type="text" maxlength="1">
+  <label for="ln">Last name</label><input id="ln" name="last_name" type="text">
+  <label for="em">Email</label><input id="em" name="email" type="email">
+  <label for="zip">Zip code</label><input id="zip" name="zip" type="text" maxlength="5">
+  <div class="initials"><span>Initials</span>
+    <input name="i1" type="text" maxlength="1" aria-label="Initial 1">
+    <input name="i2" type="text" maxlength="1" aria-label="Initial 2">
+    <input name="i3" type="text" maxlength="1" aria-label="Initial 3">
+  </div>
+  <label for="otc">Security code</label><input id="otc" name="sms" type="text" autocomplete="one-time-code">
+</form>
+</body></html>

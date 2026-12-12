@@ -3485,7 +3485,9 @@ function createAgent(deps) {
           // (2026-12-10, Walmart's email page) the fill's own hand-backs hold inside the loop too:
           // the email-first page, LinkedIn and a fill-by-hand site end the run before any model step
           if (rep && rep.reason === "email-step") {
-            did1("Found " + siteOf(url) + "'s email page. That page is yours, so I stopped there");
+            did1(rep.email_step && rep.email_step.state === "code"
+              ? "Found " + siteOf(url) + "'s code page. The code is yours, so I stopped there"
+              : "Found " + siteOf(url) + "'s email page. That page is yours, so I stopped there");
             dlog("step " + step + " the email-first page is the person's: the run ends here, nothing typed or pressed");
             feed.close();
             return finish({ ok: false, reason: "email-step", email_step: rep.email_step || null, handed: true, steps: history.length, url }, true);
@@ -6284,6 +6286,7 @@ function blockedMessage(reason, left) {
 // The page is one whose agree box is the person's: "email-step", "create-account", "sign-in" or "".
 const PERSON_PAGE_JS = `(() => { const T = window.TailorAutofill;
   try { const e = T && T.emailStep ? T.emailStep() : null; if (e && e.ref) return "email-step"; } catch (x) { /* not one */ }
+  try { const c = T && T.codeStep ? T.codeStep() : null; if (c && c.ref) return "email-step"; } catch (x) { /* not one */ }
   const pw = [...document.querySelectorAll("input[type=password]")].filter((x) => x.getClientRects().length);
   if (pw.length >= 2) return "create-account";
   if (pw.length === 1) return /\b(create (an |your )?account|register|sign up)\b/i.test((document.body && document.body.innerText || "").slice(0, 4000)) ? "create-account" : "sign-in";

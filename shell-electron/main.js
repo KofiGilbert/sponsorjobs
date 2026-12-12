@@ -2164,6 +2164,10 @@ async function runAutoApplyOnPane(recordId, opts) {
     }
     // (2026-11-26, owner decision) a page that only asks for an email first (iCIMS): the
     // person's choice for this site, never the walk's
+    // (2026-12-11, Walmart) a one-time code page: the code is in the person's email or phone, so
+    // nothing is typed, pressed or planned; the page watch fills the form once they are through
+    const cs = await wc.executeJavaScript("window.TailorAutofill.codeStep ? window.TailorAutofill.codeStep() : null", true).catch(() => null);
+    if (cs && cs.ref) return await codeStepTurn(wc, recordId, page, cs, opts);
     const es = await wc.executeJavaScript("window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
     if (es && es.ref) return await emailStepTurn(wc, recordId, page, es, opts);
     // Order of play: 1. the site's fill recipe, 2. the label patterns, 3. custom widgets (all
@@ -2505,6 +2509,26 @@ async function runAutoApplyOnPane(recordId, opts) {
     if (!wc.isDestroyed()) armLearn(wc, recordId);
   }
 }
+
+// ------------------------------------------------------------- the one-time code page
+// (2026-12-11, Walmart)
+// The one-time code page rides the email step's hand-back (reason "email-step", state "code"):
+// every path that stops for the email page stops here too, and the bar says the one line.
+async function codeStepTurn(wc, recordId, page, cs, opts) {
+  if (!opts.fromWatch) {
+    armPageWatch(wc, recordId, page, await mainSignature(wc));
+    if (opts.pointer && !opts.quietPane && await pointerOn(wc)) {
+      const ref = JSON.stringify(cs.ref);
+      await wc.executeJavaScript(`(() => { const T = window.TailorAutofill; if (T.pointAt) T.pointAt(${ref}, "Your code"); return true; })()`, true).catch(() => false);
+    }
+  }
+  const info = { host: hostOfPage(wc), state: "code", tick: false };
+  sendProgress({ record_id: recordId || null, page, filled: 0, left: [], email_step: info, message: codeStepLine() });
+  return { ok: false, reason: "email-step", email_step: info, page };
+}
+function codeStepLine() { return "Enter the code they sent you. I'll fill the form after."; }
+// the line for either of the person's first steps (the agent can meet either one)
+function personStepLine(info) { return info && info.state === "code" ? codeStepLine() : emailStepLine(info); }
 
 // ------------------------------------------------------------- the email-first step
 // (2026-11-26, owner decision; docs/apply-failure-modes.md case 7.) A page that only asks for an
@@ -3142,9 +3166,9 @@ async function finishAfterAutofill(o, r) {
     const info = Object.assign({ host: hostOfPage(wc), state: "ask", tick: false }, res.email_step || {});
     const pg = Number(last.page) || 1;
     try { armPageWatch(wc, o.recordId, pg, await mainSignature(wc)); } catch (e) { /* the person presses Autofill again */ }
-    sendProgress({ record_id: o.recordId, page: pg, filled: 0, left: [], email_step: info, message: emailStepLine(info) });
+    sendProgress({ record_id: o.recordId, page: pg, filled: 0, left: [], email_step: info, message: personStepLine(info) });
     return Object.assign({}, r || {}, { ok: false, reason: "email-step", email_step: info, did: run.did,
-                                        agent: { ok: false, ready: false, reason: "email-step", why: d.why, message: emailStepLine(info), state: "handover", person: true } });
+                                        agent: { ok: false, ready: false, reason: "email-step", why: d.why, message: personStepLine(info), state: "handover", person: true } });
   }
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
