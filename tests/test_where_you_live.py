@@ -37,7 +37,10 @@ def test_the_planner_fills_it_and_never_asks():
     assert res.left == []
 
 
-def test_lgbtq_is_self_identification_and_declines_without_a_saved_answer():
+def test_lgbtq_is_self_identification_and_is_left_without_a_saved_answer():
+    # (2026-12-11, owner rule) self-identification is never guessed, not even as a decline: with
+    # nothing saved the question is the person's
     f = [FormField("q", "Do you identify as LGBTQ+?", "select", ["Yes", "No", "I prefer not to say"])]
     res = plan_known(f, KnownContext())
-    assert [(a.ref, a.value) for a in res.actions] == [("q", "I prefer not to say")]
+    assert res.actions == []
+    assert [x.ref for x in res.left] == ["q"]
