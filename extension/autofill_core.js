@@ -585,21 +585,36 @@ function qsaSafe(sel, root) {
   // the landmark or pinned panel ``el`` sits in, when it is beside the page (not the application)
   function sidePanel(el) {
     if (!el || !el.closest) return null;
-    const lm = el.closest("footer, aside, [role='contentinfo'], [role='complementary']");
-    if (lm) return lm;
-    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
-    for (let n = el, i = 0; n && n.nodeType === 1 && i < 40; i++) {
-      if (n === document.body || n === document.documentElement) break;
-      let pos = "";
-      try { pos = getComputedStyle(n).position; } catch (e) { pos = ""; }
-      if (pos === "fixed") {
-        if (n.getAttribute("aria-modal") === "true") return null;
-        try { if (n.tagName === "DIALOG" && n.matches(":modal")) return null; } catch (e) { /* old engine */ }
-        const r = n.getBoundingClientRect();
-        const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
-        return centre ? null : n;
+    // (2026-12-12, Thermo Fisher on Phenom) a chat's own frame (same origin) is pinned in a panel of
+    // the page: from the top of a frame's document the climb goes on from the frame that holds it
+    for (let cur = el, hop = 0; cur && cur.closest && hop < 4; hop++) {
+      const lm = cur.closest("footer, aside, [role='contentinfo'], [role='complementary']");
+      if (lm) return lm;
+      const doc = cur.ownerDocument || document, win = doc.defaultView || window;
+      const vw = win.innerWidth || 1200, vh = win.innerHeight || 800;
+      const inFrame = win !== window;
+      let found = null, stop = false;
+      for (let n = cur, i = 0; n && n.nodeType === 1 && i < 40; i++) {
+        if (n === doc.body || n === doc.documentElement) break;
+        let pos = "";
+        try { pos = win.getComputedStyle(n).position; } catch (e) { pos = ""; }
+        if (pos === "fixed") {
+          if (n.getAttribute("aria-modal") === "true") { stop = true; break; }
+          try { if (n.tagName === "DIALOG" && n.matches(":modal")) { stop = true; break; } } catch (e) { /* old engine */ }
+          const r = n.getBoundingClientRect();
+          const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
+          // inside a frame a bar over the frame says nothing of the page: the frame's place decides
+          if (!centre) { found = n; break; }
+          if (!inFrame) { stop = true; break; }
+          break;
+        }
+        n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
       }
-      n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
+      if (found) return found;
+      if (stop) return null;
+      let fe = null;
+      try { fe = win.frameElement; } catch (e) { fe = null; }     // another site's frame: no way out
+      cur = fe;
     }
     return null;
   }
@@ -619,7 +634,8 @@ function qsaSafe(sel, root) {
     let few = false;
     if (start) {
       const boxes = [];
-      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !sidePanel(el)) boxes.push(el);
+      // (2026-12-12, Thermo Fisher) the site's job search bar is not the application's either
+      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !siteSearch(el) && !sidePanel(el)) boxes.push(el);
       few = boxes.length <= 3 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
     }
     _jobSig = { at: now, start, few };
@@ -643,9 +659,21 @@ function qsaSafe(sel, root) {
     // its own button moves an application on (Apply, Next, Continue): then it is a step of one
     return btns.length > 0 && !btns.some((b) => /\bappl(y|ication)\b|^(next|continue)\b/i.test(sideWords(b)));
   }
+  // (2026-12-12, Thermo Fisher: "Add To Cart" beside "Apply Now") a tick box outside any form in the
+  // small bar that holds the page's own Apply: a job action (save, compare), not the application
+  function jobAction(el) {
+    if (!el || String(el.type || "").toLowerCase() !== "checkbox" || el.form || (el.closest && el.closest("form"))) return false;
+    const start = jobSignals().start;
+    if (!start) return false;
+    for (let n = el.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      if (n.contains(start)) return sideBoxes(n).length === 1;
+    }
+    return false;
+  }
   /** A box that belongs to a site widget beside the application, never to the application. */
   function sideWidget(el) {
     if (!el) return false;
+    if (jobAction(el)) return true;
     const p = sidePanel(el);
     if (p && smallGroup(p, p.matches && p.matches("footer, aside, [role='contentinfo'], [role='complementary']") ? 3 : 2)) return true;
     return sideForm(el);
