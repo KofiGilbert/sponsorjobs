@@ -1408,7 +1408,18 @@ function qsaSafe(sel, root) {
       }
       return lg;
     }
-    return walkQuestion(control, null) || cleanText(control.getAttribute("aria-label") || "");
+    return ariaGroupName(control) || walkQuestion(control, null) || cleanText(control.getAttribute("aria-label") || "");
+  }
+  // (2026-12-13, Walmart) a role="radiogroup" (or role="group") names its question the ARIA way, with
+  // aria-labelledby or aria-label. Walmart nests each option seven boxes deep, past walkQuestion's
+  // reach, so "Have you ever worked for Walmart?" and the language question had no words and were
+  // dropped from the plan. The group's name counts only when the group holds this option set alone.
+  function ariaGroupName(control) {
+    const g = control.closest && control.closest("[role='radiogroup'], [role='group']");
+    if (!g) return "";
+    const same = optionSetOf(control);
+    if (qsaSafe("input:not([type=hidden]), select, textarea", g).some((o) => o !== control && !(same && same(o)))) return "";
+    return cleanText(ariaLabelledText(g) || g.getAttribute("aria-label") || "");
   }
   const cleanText = (t) => String(t || "").replace(/\s+/g, " ").trim();
 
