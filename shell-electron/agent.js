@@ -189,6 +189,9 @@ const SURVEY_CLICK_RE = /\b(assessments?|surveys?|questionnaires?|tax credits?|w
 //             on the ad's own Apply link) to the employer's site: that site becomes the run's own.
 //   "survey": a third-party questionnaire for the person (a tax-credit survey, an assessment).
 //   "left":   anything else, a prohibited site always: the run stops.
+//   (2026-12-12, Amazon: amazon.jobs -> atoz-login.amazon.work) "adopt" too when the new site is the
+//             employer's own by its registered name (sameEmployer), from the last allowed page or
+//             the job's link (``company``, ``applyHost``).
 function offSiteVerdict(o) {
   const f = (o && o.fence) || {};
   const h = String((o && o.host) || "");
@@ -196,6 +199,7 @@ function offSiteVerdict(o) {
   if (hostIn(h, PROHIBITED_HOSTS) || hostIn(h, f.prohibited)) return "left";
   const aggs = (f.aggregators && f.aggregators.length) ? f.aggregators : AGGREGATOR_HOSTS;
   if (hostIn(h, SURVEY_HOSTS) || hostIn(h, f.surveys) || SURVEY_CLICK_RE.test(String((o && o.lastClick) || ""))) return "survey";
+  if (!hostIn(h, aggs) && (sameEmployer(h, o.fromHost, o.company) || sameEmployer(h, o.applyHost, o.company))) return "adopt";
   if (f.aggregator && !o.adopted && hostIn(String(o.fromHost || ""), aggs) && !hostIn(h, aggs)) {
     const c = (o.clicks || []).map(String);
     if (!c.length || (c.length === 1 && APPLY_LINK_RE.test(c[0]))) return "adopt";
@@ -283,6 +287,28 @@ const hostOf = (url) => { try { return (new URL(url).hostname || "").toLowerCase
 // The registrable domain of a host (mirrors inbox/detect.py registrable_domain):
 // acme.wd5.myworkdayjobs.com -> myworkdayjobs.com, careers.acme.co.uk -> acme.co.uk.
 const REGISTRY_LABELS = new Set(["co", "com", "org", "net", "ac", "gov", "edu", "or", "ne"]);
+// (2026-12-12) The employer's own name in a host: its registered name's first label (amazon.work,
+// hyatt.com), or a brand ending (atoz.amazon). Shared hosting has none. Two hosts are the same
+// employer's when they share such a name and it is a word (4+ letters) of the company's name, so a
+// look-alike (amazon-careers.example) or a sibling on a shared host never counts.
+const GENERIC_ENDINGS = new Set(["jobs", "work", "careers", "career", "info", "site", "tech", "team", "group", "online",
+  "global", "shop", "store", "cloud", "live", "life", "blog", "news", "today", "world", "email", "link", "click"]);
+function brandKeys(host) {
+  const h = String(host || "").toLowerCase().replace(/\.+$/, "");
+  if (!h || !h.includes(".")) return [];
+  const reg = regDomain(h);
+  if (SHARED_HOSTING.includes(reg)) return [];
+  const tld = h.split(".").pop();
+  const keys = [reg.split(".")[0]];
+  if (tld.length >= 4 && !GENERIC_ENDINGS.has(tld)) keys.push(tld);
+  return keys.filter((k) => k.length >= 4);
+}
+function sameEmployer(a, b, company) {
+  const words = new Set(String(company || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4));
+  if (!words.size) return false;
+  const kb = brandKeys(b);
+  return brandKeys(a).some((k) => kb.includes(k) && words.has(k));
+}
 const regDomain = (host) => {
   const l = String(host || "").toLowerCase().replace(/\.+$/, "").split(".").filter(Boolean);
   if (l.length >= 3 && l[l.length - 1].length === 2 && REGISTRY_LABELS.has(l[l.length - 2])) return l.slice(-3).join(".");
@@ -3373,11 +3399,14 @@ function createAgent(deps) {
         }
         if (!onSite(hosts, url)) {
           const h = hostOf(url), fromHost = hostOf(lastOn);
-          const verdict = offSiteVerdict({ host: h, fence, adopted, fromHost, clicks: aggClicks, lastClick });
+          const verdict = offSiteVerdict({ host: h, fence, adopted, fromHost, clicks: aggClicks, lastClick,
+                                           company: opts.company || "", applyHost: hostOf(applyUrl) });
           if (verdict === "adopt") {
-            // The aggregator's ad link landed on the employer's site: that site (and the hiring
-            // systems it hands off to) is this run's own from here. Decided once per run.
+            // The aggregator's ad link landed on the employer's site (or the employer's own site
+            // under another of its names): that site (and the hiring systems it hands off to) is
+            // this run's own from here. Decided once per run.
             adopted = true;
+            hosts.add(h);
             for (const x of await landingHosts(url)) hosts.add(x);
             dlog("adopted", "step " + step + " " + fromHost + " -> " + h);
           }
@@ -6505,7 +6534,7 @@ function didForReply(site, button, rep) {
 }
 
 module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
-                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
+                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, sameEmployer, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers,

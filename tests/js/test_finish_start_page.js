@@ -113,5 +113,20 @@ const FINISH = { url: URL1, company: "Acme", lane: "assisted", autonomous: true,
     const s = await run("https://accounts.google.com/signin/v2", URL1);
     assert(steps(s.posts).length === 0 && s.r.reason !== "left-site", "Google sign-in: the person's " + JSON.stringify(s.r));
   }
+  // ---- the same employer under another of its names (Amazon's atoz-login.amazon.work) ----------
+  const A = require(path.join(__dirname, "..", "..", "shell-electron", "agent.js"));
+  const se = A.sameEmployer;
+  assert(se("atoz-login.amazon.work", "www.amazon.jobs", "Amazon.com Services LLC"), "amazon.work = amazon.jobs");
+  assert(se("atoz.amazon", "www.amazon.jobs", "Amazon.com Services"), "a brand ending: atoz.amazon");
+  assert(se("careers.hyatt.com", "hyatt.taleo.net", "Hyatt") === false, "a hiring system's tenant is not the employer's name");
+  assert(!se("amazon-careers.example.com", "www.amazon.jobs", "Amazon"), "a look-alike never");
+  assert(!se("amazon.scam.net", "www.amazon.jobs", "Amazon"), "a label further left never");
+  assert(!se("acme.herokuapp.com", "acme.com", "Acme Corp"), "shared hosting never");
+  assert(!se("www.amazon.jobs", "amazon.work", "Walmart"), "the company's own name only");
+  assert(!se("ibm.com", "ibm.jobs", "IBM"), "a name under 4 letters is too loose");
+  const V = (h, from, company, extra) => A.offSiteVerdict(Object.assign({ host: h, fence: {}, fromHost: from, company, applyHost: from }, extra || {}));
+  assert(V("atoz-login.amazon.work", "www.amazon.jobs", "Amazon.com Services") === "adopt", "Amazon adopts");
+  assert(V("www.linkedin.com", "www.linkedin.com", "LinkedIn") === "left", "a banned board never, even its own name");
+  assert(V("evil.example", "www.amazon.jobs", "Amazon") === "left", "elsewhere stops");
   console.log("ok");
 })().catch((e) => { console.log("FAIL " + (e && e.stack || e)); process.exit(1); });
