@@ -1034,7 +1034,9 @@ def _op_for(f: FormField) -> str:
 # its own map (a context variable), so two forms planned at once never share one.
 _OTHER_PICK = re.compile(r"^(other|others|something else|not listed|none of the above)\b")
 _SPECIFY = re.compile(r"^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$"
-                      r"|^\W*other\W*(please specify|specify)?\W*$", re.I)
+                      r"|^\W*other\W*(please specify|specify)?\W*$"
+                      # (2026-12-12, Akuna on Greenhouse) "If you selected 'Other', please list how you heard"
+                      r"|^\W*if you (selected|chose|picked|answered|checked)\W+other\b", re.I)
 _OTHER_TEXT: contextvars.ContextVar = contextvars.ContextVar("planner_other_text")
 
 

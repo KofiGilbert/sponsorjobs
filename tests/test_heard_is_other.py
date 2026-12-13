@@ -79,3 +79,15 @@ def test_the_protocol_takes_the_other_pick_and_nothing_else():
     bad = protocol._check({"op": "select", "option": "LinkedIn"}, HEARD, ["LinkedIn", "Indeed", "Other"])
     assert not bad.ok and '"Other"' in bad.reason
     assert protocol._check({"op": "type", "text": "SponsorJobs"}, HEARD, []).ok
+
+
+def test_a_real_greenhouse_follow_up_box_gets_sponsorjobs():
+    # (2026-12-12, Akuna's live Greenhouse form) the box under "Other", by its own words; the
+    # employee-name box beside it stays empty
+    opts = ["University Career Center", "Career Fair", "Akuna Employee Referral", "LinkedIn", "Word of Mouth",
+            "Third Party Job Board (Including Indeed)", "Social Media", "Glassdoor", "Other"]
+    fields = [FormField("h", "How did you hear about this job?", "select", opts, required=True),
+              FormField("o", "If you selected 'Other', please list how you heard about this job:", "textarea", [], required=False),
+              FormField("e", "If you heard about Akuna through an Akuna employee, please list their name:", "text", [], required=False)]
+    acts, _left = _acts(fields)
+    assert acts["h"] == ("Other", "common_sense") and acts["o"][0] == "SponsorJobs" and "e" not in acts
