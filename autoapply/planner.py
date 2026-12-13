@@ -1129,8 +1129,13 @@ def _saved_for(library, question: str, options) -> tuple:
     key, answers, rows = eeo.saved(library, question)
     if key in eeo.KEYS:
         return key, answers, rows
-    topics = {eeo.topic_key(str(o)) for o in (options or []) if str(o).strip()} & set(eeo.KEYS)
-    if len(topics) == 1:
+    # (2026-12-12, Thermo Fisher: "Field of study" got the saved Hispanic answer, because ONE of its
+    # 449 subjects, "Hispanic-American, Puerto Rican, and Chicano Studies", names that topic) the
+    # choices say what a list asks only when at least half of them name the same topic
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    named = [eeo.topic_key(o) for o in opts]
+    topics = {k for k in named if k in eeo.KEYS}
+    if len(topics) == 1 and 2 * sum(k in topics for k in named) >= len(opts):
         tk = topics.pop()
         _k, answers, rows = eeo.saved(library, eeo.QUESTIONS[tk])
         return tk, answers, rows
