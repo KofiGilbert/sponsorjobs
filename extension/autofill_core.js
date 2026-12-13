@@ -4030,6 +4030,10 @@ function qsaSafe(sel, root) {
     if (!have.trim() || !want.trim()) return false;
     if (have.trim() === want.trim() || gn(have) === gn(want)) return true;
     const dh = have.replace(/\D+/g, ""), dw = want.replace(/\D+/g, "");
+    // (2026-12-13, Walmart: ZIP "60615" showed as "6 0 6 1 5" and was cleared as wrong) a number
+    // the box only spaced or punctuated is the same number: the same digits, nothing else between
+    const numberOnly = (t) => /^[\d\s().+\-\/]+$/.test(t.trim());
+    if (dw && dh === dw && numberOnly(have) && numberOnly(want)) return true;
     const mostly = (t, d) => d.length >= 7 && d.length >= t.replace(/\s+/g, "").length * 0.6;
     return mostly(want, dw) && (dh === dw || (dh.length > dw.length && dh.endsWith(dw) && dh.length - dw.length <= 3));
   }
