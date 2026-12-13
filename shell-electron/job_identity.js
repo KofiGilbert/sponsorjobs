@@ -29,7 +29,9 @@
 const JOB_PARAM = /^(gh_jid|jid|job_?id|jobreq(id)?|job_?req(uisition)?_?id|req(uisition)?(_?id)?|posting_?id|position_?id|vacancy_?id|opening_?id|job_?code|token|pid|jobs?|ad_?id|offer_?id|id)$/i;
 const NOT_JOB_PARAM = /^(utm_|gh_src|src|source|ref|lang|locale|page|sort|q|query|t)$/i;
 // The steps of one application: the path up to the first of these is the job's own.
-const STEP_SEG = /^(apply|applynow|apply-now|application|applications|applymanually|autofillwithresume|usemylastapplication|candidate|candidates|login|log-in|signin|sign-in|signup|sign-up|register|registration|account|create-account|thanks|thank-you|thankyou|confirmation|confirm|submitted|success|complete|done|review|step\d*|steps|form|questions|profile|my-information|myinformation|my-experience|voluntary-disclosures|self-identify|job_app)$/i;
+// (2026-12-12, Walmart: "/jobs/contact-details" after the email code read as another posting, so the
+// bar said "You left the form" on the same application) a step's own page is never a posting
+const STEP_SEG = /^(apply|applynow|apply-now|application|applications|applymanually|autofillwithresume|usemylastapplication|candidate|candidates|login|log-in|signin|sign-in|signup|sign-up|register|registration|account|create-account|thanks|thank-you|thankyou|confirmation|confirm|submitted|success|complete|done|review|step\d*|steps|form|questions|profile|my-information|myinformation|my-experience|voluntary-disclosures|self-identify|job_app|contact-details|contact-info|contact-information|personal-details|personal-info|personal-information|verify|verification|otp|one-time-code)$/i;
 // A path part that says "this is a posting" when something follows it.
 const POSTING_SEG = /^(job|jobs|position|positions|posting|postings|opening|openings|vacancy|vacancies|requisition|requisitions|role|roles|opportunity|opportunities|career|careers|details|detail|offer|offers|j|o|p)$/i;
 const LISTING_SEG = /^(search|results|list|all|index|category|categories|locations?|teams?|departments?)$/i;
