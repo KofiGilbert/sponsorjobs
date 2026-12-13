@@ -1508,6 +1508,12 @@ function qsaSafe(sel, root) {
   // time here? Without Resume / Copy & Paste / My Computer") a page that offers a way in WITHOUT an
   // account beside its sign-in. -> {upload: a resume can go in (a file box, or a button like "My
   // Computer" / "Upload CV file" outside the sign-in form), button: its words} or null
+  // (2026-12-12, Chewy on Phenom: "press Browse Categories") an upload control is part of the form: never
+  // the page's own chrome (footer, menu, banner). (A link may be one: Avature's "My Computer" is.)
+  function pageChrome(el) {
+    try { return !!(el.closest && el.closest("footer, nav, header, [role='navigation'], [role='contentinfo'], [role='banner']")); } catch (e) { return false; }
+  }
+  function formUploadControl(el) { return !pageChrome(el); }
   const GUEST_WORDS = /\b(first time here|new (user|candidate|applicant)s?|apply without (an )?(account|registering|logging in)|continue (as|without) (a )?(guest|account)|without (an )?account|don'?t have an account|not registered)\b/i;
   function guestPath() {
     const words = (el) => cleanText(String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || ""));
@@ -1517,14 +1523,14 @@ function qsaSafe(sel, root) {
     if (pw.length) {
       for (let n = pw[0].parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
         const t = cleanText(String(n.innerText || n.textContent || ""));
-        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => UPLOAD_BTN_RE.test(words(b)))) break;
+        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => formUploadControl(b) && UPLOAD_BTN_RE.test(words(b)))) break;
         login = n;
       }
     }
     const outside = (el) => !(login && login.contains(el));
     const btns = qsaDeep("button, a, [role='button'], label, input[type='button']").filter((b) => boxShown(b) && outside(b));
     // the way that takes a file now (never "Without Resume / Upload CV later" or "Copy & Paste")
-    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
+    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && formUploadControl(b) && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
     const files = qsaDeep("input[type='file']").filter((f) => !f.disabled && outside(f) && !isLetterBox(f));
     const said = GUEST_WORDS.test(cleanText(document.body ? (document.body.innerText || document.body.textContent || "") : "").slice(0, 8000));
     if (!said && !up) return null;
@@ -1544,7 +1550,7 @@ function qsaSafe(sel, root) {
     const words = (b) => cleanText(b.getAttribute("aria-label") || b.textContent || b.value || "");
     const scored = [];
     for (const b of qsaSafe("button, [role='button'], a, label, input[type='button']", document)) {
-      if (!boxShown(b) || b.disabled) continue;
+      if (!boxShown(b) || b.disabled || !formUploadControl(b)) continue;
       const w = words(b);
       if (!w || w.length > 60 || !UPLOAD_BTN_RE.test(w) || LETTER_BOX_RE.test(w)) continue;
       // (2026-12-03, Avature) never the way that takes no file now ("Without Resume / Upload CV later")
@@ -8664,7 +8670,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();
