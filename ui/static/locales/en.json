@@ -1411,6 +1411,8 @@
   "jobs.closedOn": "posting closed {d}",
   "jobs.mineChip": "Your resume · {n}%",
   "jobs.appliedTag": "Applied",
+  "jobs.closedTag": "Closed",
+  "jobs.closedBtn": "Job closed",
   "tracker.movedAppliedCo": "{c} moved to Applied",
   "tracker.movedApplied": "Moved to Applied",
   "tracker.seePage": "See the page",

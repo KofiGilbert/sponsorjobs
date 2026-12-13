@@ -749,7 +749,8 @@ def _jobs_preview_view():
     acc = _access_state() or {}
     size = int(acc.get("preview_size") or PREVIEW_SIZE)
     sf = _static_feed()
-    hidden = _dismissed_ids() | _closed_job_ids()
+    # (2026-12-12) a closed posting stays on Jobs marked Closed (_jobs_mark); Home leaves it out
+    hidden = _dismissed_ids() | (_closed_job_ids() if home else set())
     rows: list[dict] | None = None
     search_total = None
     search_ok = False
@@ -5539,7 +5540,8 @@ def jobs_list():
                 a = request.args
                 facets = _facets(a)
                 filtered = _jobs_personal(apply_facets(jobs, **facets), home=a.get("home") == "1")
-                hidden = _dismissed_ids() | _closed_job_ids()   # the person's own Dismiss, and closed postings
+                # the person's own Dismiss; a closed posting only on Home (Jobs marks it Closed)
+                hidden = _dismissed_ids() | (_closed_job_ids() if a.get("home") == "1" else set())
                 if hidden:
                     filtered = [j for j in filtered if j.get("source_id") not in hidden]
                 fit_ranked = False
@@ -5677,7 +5679,8 @@ def _jobs_search_view(jobs: list[dict], header: dict):
     facets = _facets(a)
     home = a.get("home") == "1"
     _, _, page, per_page = paginate([], a.get("page", 1), a.get("per_page", 30))
-    hidden = _dismissed_ids() | _closed_job_ids()   # the person's own Dismiss, and closed postings
+    # the person's own Dismiss; a closed posting only on Home (Jobs marks it Closed)
+    hidden = _dismissed_ids() | (_closed_job_ids() if home else set())
     needs = needs_sponsorship(_load_prefs())
 
     def keep(j: dict) -> bool:                       # _jobs_personal + hidden, one row at a time
@@ -21731,10 +21734,17 @@ def tracker_continue():
 
 
 def _jobs_mark(page_rows: list[dict]) -> list[dict]:
-    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists, and
+    """One page of Jobs rows with ``excluded`` / ``priority`` set from the company lists, ``closed``
+    on a posting found closed, and
     ``my_applied`` ("applied") on a role the person already sent (the card's small "Applied" tag;
     the Jobs page keeps applied roles, Home leaves them out)."""
     from autoapply.learning import mark_board
+    # (2026-12-12) a posting found closed stays in the list marked Closed, so it never vanishes
+    # from a search the person is looking at (only Home leaves it out)
+    closed = _closed_job_ids() if page_rows else set()
+    for j in page_rows:
+        if j.get("source_id") in closed:
+            j["closed"] = True
     acted = _applied_jobs() if page_rows else {"ids": {}, "urls": {}}
     if acted["ids"] or acted["urls"]:
         for j in page_rows:
