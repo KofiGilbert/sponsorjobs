@@ -286,6 +286,25 @@ def listed_citizenship(question: str, library, options=(), field_type: str = "te
     return "Yes" if yes else "No"
 
 
+# (2026-12-12, Thermo Fisher on Phenom) "Please indicate which, if any, where you are a citizen.":
+# Cuba / Syria / North Korea / Iran / Sudan / None of these. The countries are the group's boxes,
+# not the question's words: each country box is listed_citizenship's; the group's "none" box is
+# ticked when every other box is a country and the saved citizenships are none of them.
+_NONE_BOX = re.compile(r"^\W*(none( of (these|the above|them))?|not applicable|n/?a|neither)\W*$", re.I)
+
+
+def none_of_listed(question: str, option: str, group, library) -> str | None:
+    """"Yes" for the "None of these" box of a group whose other boxes all name countries, when the
+    person's saved citizenships are all known and none of them is listed; else None (theirs)."""
+    if not _NONE_BOX.match(str(option or "")):
+        return None
+    others = [str(o) for o in (group or []) if str(o).strip() and not _NONE_BOX.match(str(o))]
+    if not others or not all(countries.named_in(o) for o in others):
+        return None
+    v = listed_citizenship(str(question or "").rstrip(" .?:") + ": " + ", ".join(others), library, (), "text")
+    return "Yes" if v == "No" else None
+
+
 _RESUME = re.compile(r"r[ée]sum[ée]|\bcv\b|curriculum", re.I)
 _LETTER = re.compile(r"cover\s*letter|letter of (interest|motivation)|motivation(al)? letter", re.I)
 
@@ -1479,7 +1498,8 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
 
         # 0b. a sanctions or export screen naming countries: from the saved citizenships only
-        v = listed_citizenship(label, ctx.library, f.options, t)
+        v = listed_citizenship(label, ctx.library, f.options, t) \
+            or (none_of_listed(cq, _co, groups.get(cq), ctx.library) if t == "checkbox" and csep else None)
         if v:
             out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
             continue
