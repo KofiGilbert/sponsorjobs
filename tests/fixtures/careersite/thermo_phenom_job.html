@@ -1,0 +1,57 @@
+<!doctype html>
+<!-- Thermo Fisher's job page on Phenom, as rendered live 2026-12-12 (jobs.thermofisher.com), cut down to
+     the parts the autofill reads: the site's job search bar, the job header's "Add To Cart" (save job)
+     tick beside "Apply Now", the "Get notified" job alert form in the side column, and the Phenom chat
+     pinned bottom right, whose box lives in a same-origin frame (served by the test at /global/en/chatbot). -->
+<html lang="en"><head><meta charset="utf-8"><title>Data Analyst III in Pittsburgh | Thermo Fisher Scientific</title>
+<style>
+ body { margin: 0; font: 14px sans-serif; }
+ .ph-search-group { display: flex; gap: 8px; padding: 16px 40px; background: #eee; }
+ .well { padding: 40px; background: #333; color: #fff; }
+ .job-header-actions { display: flex; gap: 12px; }
+ .savejob-checkbox label { display: inline-block; width: 240px; height: 52px; border: 1px solid #fff; position: relative; }
+ .savejob-checkbox input { position: absolute; inset: 0; width: 240px; height: 52px; opacity: 0.01; margin: 0; }
+ .btn-apply { display: inline-block; width: 158px; height: 52px; background: #e71316; color: #fff; }
+ .job-desc { display: flex; padding: 40px; }
+ .job-desc .main { flex: 2; } .job-desc .col-lg-4 { flex: 1; position: relative; }
+ #phenom-chatbot-wrapper { position: fixed; right: 10px; bottom: 10px; width: 380px; height: 600px; z-index: 9; }
+ #phenom-chatbot-wrapper iframe { width: 100%; height: 100%; border: 0; }
+</style></head>
+<body class="job-page job">
+<header><a href="/global/en">Thermo Fisher Scientific</a><nav><a href="/global/en/c/operations">Career Areas</a></nav></header>
+<div class="ph-global-search">
+ <form class="job-filter ph-search-group" action="/global/en/search-results">
+  <label class="sr-only" for="typehead">Search for Job Title</label>
+  <input type="text" placeholder="Search for job title" class="ph-input-search form-control phs-keywords" name="typehead" id="typehead" autocomplete="off">
+  <label class="sr-only" for="location">Enter location</label>
+  <input type="text" placeholder="Enter location" name="location" id="location" autocomplete="off">
+  <button type="submit">Search</button>
+ </form>
+</div>
+<div class="phs-job-details-area"><div class="job-page-external">
+ <section class="ph-widget"><div class="ph-job-details-v1-job-header-default ph-widget-target">
+  <div class="well" role="region"><div class="container">
+   <div class="job-info"><h1 class="job-title">Data Analyst III</h1><p>Pittsburgh, Pennsylvania, United States of America | R-01378436 | Full time</p></div>
+   <div class="job-header-actions">
+    <div class="savejob-checkbox"><label for="save-TFSCGLOBALR01378436EXTERNALENGLOBAL"><input type="checkbox" id="save-TFSCGLOBALR01378436EXTERNALENGLOBAL" aria-label="Add To Cart Data Analyst III" role="checkbox" aria-checked="false"><span class="label-content btn">Add To Cart</span></label></div>
+    <a class="btn btn-primary btn-apply" href="https://thermofisher.wd5.myworkdayjobs.com/en-US/ThermoFisherCareers/job/R-01378436/apply">Apply Now</a>
+   </div>
+  </div></div>
+ </div></section>
+ <div class="container phw-container-nd"><div class="job-desc row">
+  <div class="main"><h2>Job Description</h2><p>Customers globally rely on our extensive range of products and services. Our Operations team leverages our PPI (Practical Process Improvement) business system.</p></div>
+  <div class="col-lg-4 col-md-4"><section class="ph-widget phw-widget"><div class="ph-subscribe-similarjobs-v1-default-theme6 ph-widget-target">
+   <div class="phs-subscribe-jobs-area ph-widget-box"><div class="widget-container"><h3>Get notified for similar jobs</h3><p>You'll receive an email when similar jobs are posted.</p>
+    <div class="content-block"><form>
+     <div class="form-group has-feedback"><label class="sr-only" for="notifiedEmail">Enter Email address (Required)</label>
+      <div class="form-content"><input type="email" class="form-control ph-a11y-subscribe-box" id="notifiedEmail" placeholder="your@email.com" autocomplete="email" aria-label="Please enter your email address" aria-required="true"></div></div>
+     <div class="consent"><label><input type="checkbox" required> I agree to the privacy policy</label></div>
+     <button type="submit" class="btn">Activate</button>
+    </form></div>
+   </div></div>
+  </div></section></div>
+ </div></div>
+</div></div>
+<footer role="contentinfo"><a href="/global/en/privacy">Privacy</a></footer>
+<div id="phenom-chatbot-wrapper" class="phenom-chatbot-wrapper"><iframe id="phenom-chatbot-iframe" title="Chatbot" src="/global/en/chatbot?chatbotLoadedInIframe=true"></iframe></div>
+</body></html>
