@@ -1358,17 +1358,31 @@ function qsaSafe(sel, root) {
     }
     return "";
   }
-  function groupQuestionText(control) {
-    { const lg = legendOf(control); if (lg) return lg; }
+  // The other boxes of this control's own option set: a radio's or checkbox's by its name, and for
+  // boxes with no name (Thermo Fisher's questionnaire on Phenom) the nearest wrapper that holds only
+  // boxes of its type.
+  function optionSetOf(control) {
     const ctype = String(control.type || "").toLowerCase();
-    const radioName = (ctype === "radio" || ctype === "checkbox") && control.name ? control.name : null;
+    if (ctype !== "radio" && ctype !== "checkbox") return null;
+    if (control.name) return (o) => String(o.type || "").toLowerCase() === ctype && o.name === control.name;
+    for (let n = control.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      const ctl = qsaSafe("input:not([type=hidden]), select, textarea", n);
+      if (ctl.length < 2) continue;
+      if (!ctl.every((o) => String(o.type || "").toLowerCase() === ctype)) return null;
+      return (o) => n.contains(o) && String(o.type || "").toLowerCase() === ctype;
+    }
+    return null;
+  }
+  // The question's own words, from the control up to (never past) ``stop``.
+  function walkQuestion(control, stop) {
+    const same = optionSetOf(control);
     let node = control.parentElement;
-    for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+    for (let depth = 0; node && depth < 6 && node !== stop; depth++, node = node.parentElement) {
       const tag = String(node.tagName || "").toUpperCase();
       if (tag === "FORM" || tag === "BODY" || tag === "HTML") break;
       const others = qsaSafe("input, select, textarea, [role='combobox'], [role='radiogroup'], [role='checkbox']", node).filter((o) =>
         o !== control && !control.contains(o) && !o.contains(control) && String(o.type || "").toLowerCase() !== "hidden" &&
-        !(radioName && String(o.type || "").toLowerCase() === ctype && o.name === radioName));
+        !(same && same(o)));
       if (others.length) break;                       // past this question's box
       for (const lab of qsaSafe(QUESTION_LABEL, node)) {
         // An option's label wraps its control (this one's or a sibling's), or points at one with
@@ -1380,7 +1394,21 @@ function qsaSafe(sel, root) {
       }
       const aria = node.getAttribute && node.getAttribute("aria-label"); if (aria) return cleanText(aria);
     }
-    return cleanText(control.getAttribute("aria-label") || "");
+    return "";
+  }
+  function groupQuestionText(control) {
+    const lg = legendOf(control);
+    if (lg) {
+      // (2026-12-12, Thermo Fisher) a fieldset around a whole questionnaire ("REC_..._Questionnaire"):
+      // its legend names the form, not this group; the group's own row has the question
+      const fs = control.closest("fieldset"), same = optionSetOf(control);
+      if (fs && same && qsaSafe("input:not([type=hidden]), select, textarea", fs).some((o) => o !== control && !same(o))) {
+        const own = walkQuestion(control, fs);
+        if (own) return own;
+      }
+      return lg;
+    }
+    return walkQuestion(control, null) || cleanText(control.getAttribute("aria-label") || "");
   }
   const cleanText = (t) => String(t || "").replace(/\s+/g, " ").trim();
 
