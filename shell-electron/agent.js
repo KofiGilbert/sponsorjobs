@@ -2584,8 +2584,8 @@ function createAgent(deps) {
       feed.close();
       feed.push("closed", "Stopped", "the job is closed", { state: "done", detail: phrase });
       progress(recordId, "stopped", (batch ? lead : "") + (marked
-        ? "This job is closed. Nothing was spent. I took it off your list."
-        : "This job is closed (\u201c" + phrase.slice(0, 90) + "\u201d). Nothing was sent; I took it off your list."),
+        ? "This job is closed. Nothing was spent. I moved it to Closed."
+        : "This job is closed (\u201c" + phrase.slice(0, 90) + "\u201d). Nothing was sent. I moved it to Closed."),
                { reason: "job-closed", closed: true, steps: history.length, url });
       return finish({ ok: false, reason: "job-closed", closed: true, steps: history.length });
     };
@@ -5531,6 +5531,14 @@ const CLOSED_RE = new RegExp([
   "(job|position|posting) is (closed|no longer (open|available))",
   "this (job|position|posting|requisition) (is )?(closed|unavailable)",
   "applications? (for this (job|position|role) )?(are|is) (now )?closed",
+  // (2026-12-12, Form Energy on Ashby: "Page not found / The page you requested was not found" read as
+  // "This link does not lead to an application") a job link that worked when it was found and is a
+  // 404 now: the posting was taken down
+  "^(error )?(404\\b[\\s:.-]*)?(page|job|posting) (was )?not found\\.?$",
+  "^404$",
+  "(page|job|posting) you (requested|were looking for|are looking for) (was not|wasn'?t|could not be|couldn'?t be|cannot be|can'?t be) found",
+  "^(this|that) page (could not|couldn'?t|cannot|can'?t) be found",
+  "^we (can'?t|cannot|could not|couldn'?t) find (that|this|the) (page|job|posting)",
 ].join("|"), "i");
 const APPLY_CTRL_RE = /^(apply( now| manually| online| for this (job|position|role))?|i'?m interested|start (your |my )?application|easy apply|apply with e-?mail)$/i;
 // The phrase that says the job is closed (the page's own short line), or "".
