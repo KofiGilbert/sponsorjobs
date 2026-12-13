@@ -246,7 +246,7 @@ def test_the_email_step_types_the_email_in_sight_and_never_presses_anything():
     turn = _between(main, "async function emailStepTurn(", "\n// ------------------------------------------------------------- an upload box")
     assert "/api/autofill/email-step?host=" in turn and "armPageWatch(" in turn
     assert "This site creates a profile with your email. Fill it in for you?" in turn
-    assert "Tick the check box and press Next. I'll fill the form after." in turn
+    assert '"Tick the check box and press " + btn + ". I\'ll fill the form after."' in turn    # (2026-12-12) the button's own word
     import re
     for bad in (r"\.click\(", r"realclick", r"password", r"\botp\b", r"\bcode\b", r"submit"):
         assert not re.search(bad, turn.lower()), bad

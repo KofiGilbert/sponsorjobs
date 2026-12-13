@@ -2543,14 +2543,16 @@ async function emailStepTurn(wc, recordId, page, es, opts) {
   let state = choice === "yes" ? "typed" : choice === "self" ? "self" : "ask";
   if (state === "typed" && !(await typeEmailStep(wc, recordId, es))) state = "self";
   if (!opts.fromWatch) armPageWatch(wc, recordId, page, await mainSignature(wc));
-  const info = { host, state, tick: !!es.tick || !!es.captcha };
+  const info = { host, state, tick: !!es.tick || !!es.captcha, button: es.button || "" };
   sendProgress({ record_id: recordId || null, page, filled: 0, left: [], email_step: info, message: emailStepLine(info) });
   return { ok: false, reason: "email-step", email_step: info, page };
 }
 function emailStepLine(info) {
   if (info.state === "ask") return "This site creates a profile with your email. Fill it in for you?";
-  if (info.state === "typed") return info.tick ? "Tick the check box and press Next. I'll fill the form after." : "Press Next. I'll fill the form after.";
-  return "Fill in your email and press Next. I'll fill the form after.";
+  // (2026-12-12, Walmart: the line said Next under a button that says Continue) the button's own word
+  const btn = String(info.button || "").trim() || "Next";
+  if (info.state === "typed") return info.tick ? "Tick the check box and press " + btn + ". I'll fill the form after." : "Press " + btn + ". I'll fill the form after.";
+  return "Fill in your email and press " + btn + ". I'll fill the form after.";
 }
 // the application's email, typed in sight into the page's one email box; nothing else is touched
 async function typeEmailStep(wc, recordId, es) {
@@ -2575,12 +2577,11 @@ ipcMain.handle("assist:email-step", async (_e, choice, recordId) => {
   const host = hostOfPage(wc);
   const c = choice === "yes" ? "yes" : "self";
   if (host) await postApp("/api/autofill/email-step", { host, choice: c });
-  let state = "self", es = null;
-  if (c === "yes") {
-    es = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
-    if (es && es.ref && await typeEmailStep(wc, recordId, es)) state = "typed";
-  }
-  const info = { host, state, tick: !!(es && (es.tick || es.captcha)) };
+  let state = "self";
+  // read for the button's own word on either answer; the email is typed only on Yes
+  const es = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
+  if (c === "yes" && es && es.ref && await typeEmailStep(wc, recordId, es)) state = "typed";
+  const info = { host, state, tick: !!(es && (es.tick || es.captcha)), button: (es && es.button) || "" };
   return { ok: true, email_step: info, message: emailStepLine(info) };
 });
 

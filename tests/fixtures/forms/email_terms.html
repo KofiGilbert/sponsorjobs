@@ -1,0 +1,17 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Contact (email-first fixture)</title></head>
+<body>
+<!-- (2026-12-12, Walmart) made-up email-first step: one email box, a terms box the site does not mark
+     required, and a Continue button (with ?alerts: a job-alert box and a Next button instead). -->
+<h1>Let us know how to contact you</h1>
+<label for="em">Email address</label><input type="email" id="em">
+<div id="box"></div>
+<button type="button" id="go"></button>
+<script>
+  const alerts = /alerts/.test(location.search);
+  document.getElementById("box").innerHTML = alerts
+    ? '<label><input type="checkbox" id="c"> Send me job alerts</label>'
+    : '<label><input type="checkbox" id="c"> I understand and accept the Website Terms &amp; Conditions and Privacy Policy. <a href="#">Read more</a></label>';
+  document.getElementById("go").textContent = alerts ? "Next" : "Continue";
+</script>
+</body></html>
