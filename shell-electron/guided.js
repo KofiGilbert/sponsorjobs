@@ -127,6 +127,9 @@ async function walkRun(deps) {
   // the boxes left for the person: not walked again on this page, unless the caller asks for them
   // again (a rule may answer one now: the agent, before it stops on a notice, 2026-11-26)
   const asked = deps.asked || new Set();
+  // the fields a plan on this page gave no answer (their signature: words, kind, choices)
+  const planLeft = deps.planLeft || null;
+  const sigOf = deps.sigOf || ((f) => String((f && f.label) || "") + "~" + String((f && f.type) || ""));
   const out = { filled: 0, uploaded: 0, needs: [], notes: [], cost: 0, files: [], walked: 0, order: [], modal: "" };
   // the trail: the section being filled now, and what it has filled / left so far
   // (2026-12-02, U.S. Bank's Workday: "1 of 5My Information… / Address… / 1 of 5My Information… /
@@ -206,6 +209,14 @@ async function walkRun(deps) {
     // a field already tried MAX_TRIES times on this page is the person's: never planned again
     const spent = fields.filter((f) => (tries.get(fieldKey(f)) || 0) >= MAX_TRIES);
     fields = fields.filter((f) => !spent.includes(f));
+    // (2026-12-12, Walmart: "Select country code" planned again on 8 agent steps, ~1.5 s of model
+    // each, nothing new) a field an earlier plan on this page gave no answer is not planned again
+    // on the agent's later walks; the person's own Autofill plans everything again
+    if (planLeft && deps.skipLeft) {
+      const before = fields.length;
+      fields = fields.filter((f) => !planLeft.has(sigOf(f)));
+      if (fields.length < before) dbg("round " + round + ": " + (before - fields.length) + " the plan already left on this page, not planned again");
+    }
     if (!fields.length && !spent.length) break;
     dbg("round " + round + ": read " + got.length + " fields in " + (Date.now() - tr0) + "ms");
     const tp0 = Date.now();
@@ -275,6 +286,10 @@ async function walkRun(deps) {
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
+    if (planLeft) {
+      const answered = new Set(ops.map((o) => o && o.ref));
+      for (const f of fields) if (!answered.has(f.ref)) planLeft.add(sigOf(f));
+    }
     // only a REQUIRED box the plan could not answer is the person's (Meriton, 2026-11-26: an
     // optional "Preferred First Name" was flagged "Needs you"); an optional one is left empty
     const required = new Set(fields.filter((f) => f.required).map((f) => f.ref));

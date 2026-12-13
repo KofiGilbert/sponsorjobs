@@ -1775,6 +1775,7 @@ function forgetWalk(url) {
   for (const m of [_walkDone, _walkAsked]) for (const k of [...m.keys()]) if (k.endsWith(where)) m.delete(k);
 }
 const _walkAsked = new Map();          // the boxes the walk left for the person, per page
+const _walkPlanLeft = new Map();       // the fields a plan left, per page (guided.js planLeft)
 // (2026-12-01) the longest the walk waits for the Orb to reach his writing pose (get-to-work is 6 s)
 const ORB_READY_MS = 7000;
 // (2026-12-01, an NVIDIA application on Workday) What a page's walks have done, that a reload
@@ -1841,7 +1842,7 @@ function cutFill(why, r) {
 }
 // a fill (any part of it) that started before the last cut: it says and does nothing more
 function cutSince(t) { return _fillCutAt >= t; }
-async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload) {
+async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload, skipLeft) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
   let step = "";
@@ -1905,6 +1906,10 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
+    // (2026-12-12) what a plan on this page left: the agent's later walks do not plan it again
+    planLeft: (() => { let d = _walkPlanLeft.get(pkey); if (!d || !skipLeft) { d = new Set(); _walkPlanLeft.set(pkey, d); while (_walkPlanLeft.size > 40) _walkPlanLeft.delete(_walkPlanLeft.keys().next().value); } return d; })(),
+    sigOf: finishRules.fieldSig,
+    skipLeft: !!skipLeft,
     plan: (fields) => planFieldsFor(url, recordId, fields),
     upload: async (refs, pathOf, fctx) => {
       const seen = [];
@@ -2238,7 +2243,8 @@ async function runAutoApplyOnPane(recordId, opts) {
       // (2026-11-26) frames another origin serves are walked in the same pass, in sight
       fr = await openFrameSession(wc);
       if (fr) walkFrames = await prepareWalkFrames(fr);
-      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload);
+      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload,
+                                !!opts.samePlanSkip && !opts.retryAsked);
       lap("walk", "filling the page");
       // a newer walk took the page over: this run is over, it says and does nothing more
       if (walked && walked.superseded) {
