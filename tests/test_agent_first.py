@@ -117,8 +117,14 @@ def test_legal_and_attestation_questions_are_legal(q):
     assert qclass.is_legal(q, company=COMPANY) and qclass.question_class(q, company=COMPANY) == qclass.LEGAL
 
 
+def test_how_did_you_hear_is_saved_answers_only():
+    # (2026-12-11, the owner) no longer common sense: only the person's saved answer fills it
+    q = "How did you hear about us?"
+    assert not qclass.is_legal(q, company=COMPANY) and qclass.saved_only(q)
+    assert qclass.question_class(q, company=COMPANY) == qclass.LEGAL
+
+
 @pytest.mark.parametrize("q, cls", [
-    ("How did you hear about us?", qclass.COMMON),
     ("Phone Device Type", qclass.COMMON),
     ("If yes, please explain", qclass.COMMON),
     ("What is the highest level of education you have completed?", qclass.FACTUAL),
@@ -807,9 +813,10 @@ def test_the_step_route_sends_the_material_and_words_a_rules_answer_as_advice(A,
     body = {"record_id": None, "step": 2, "max_steps": 40, "url": "https://jobs.brightwater.example/apply", "view": view,
             "left": [heard, "Team name"], "history": []}
     mod.app.test_client().post("/api/autoapply/agent/step", headers=H, json=body)
-    # the fast path's common-sense answer is a SUGGESTION in words, with its placeholder
-    assert got["left"][0] == heard + " (the engine suggests Job board: type {{answer_1}})", got["left"]
-    assert got["left"][1] == "Team name" and got["values"]["answer_1"] == "Job board"
+    # (2026-12-12, the owner) nothing saved: found in SponsorJobs, so the engine's suggestion is
+    # the SponsorJobs answer, as advice with a placeholder (the protocol takes "Other" too)
+    assert got["left"][0].startswith(heard) and "SponsorJobs" in got["left"][0], got["left"]
+    assert got["left"][1] == "Team name" and got["values"].get("answer_1") == "SponsorJobs"
     m = got["material"]
     assert m and "Northwind Analytics" in m.block and "Larkspur Labs" in m.employers
     # no open question: no block is sent
@@ -817,7 +824,7 @@ def test_the_step_route_sends_the_material_and_words_a_rules_answer_as_advice(A,
     assert got["material"] is None
     # the person's own answer on the bar stays a placeholder, its words never shown
     mod.app.test_client().post("/api/autoapply/agent/step", headers=H, json={**body, "answers": {"Team name": "Blue team"}})
-    assert got["left"][1] == "Team name (saved answer: type {{answer_2}})"
+    assert got["left"][1] == "Team name (saved answer: type {{answer_2}})"      # answer_1: the SponsorJobs one
 
 
 def test_the_answers_the_agent_chose_are_kept_on_the_application(A):

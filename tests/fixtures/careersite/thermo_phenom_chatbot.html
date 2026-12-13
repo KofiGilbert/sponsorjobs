@@ -1,0 +1,14 @@
+<!doctype html>
+<!-- Phenom's chat window inside its frame (Thermo Fisher, live 2026-12-12), cut down: the
+     messages area and the footer's input bar, pinned to the bottom of the frame. -->
+<html><head><meta charset="utf-8"><style>
+ body { margin: 0; font: 13px sans-serif; }
+ .chatbot-widget-window-header { position: fixed; top: 0; left: 0; right: 0; height: 56px; background: #c00; color: #fff; }
+ .chatbot-widget-window-body { position: absolute; top: 56px; bottom: 56px; left: 0; right: 0; overflow: auto; }
+ .chatbot-widget-window-footer { position: fixed; left: 0; right: 0; bottom: 0; height: 56px; display: flex; }
+ .chatbot-input-text { flex: 1; }
+</style></head><body>
+<div class="chatbot-widget-window-header">Trudy <small>Conversational bot</small></div>
+<div class="chatbot-widget-window-body"><p>Hi! Are you interested in this job?</p><button type="button">I'm interested</button><button type="button">Ask a question</button></div>
+<div class="chatbot-widget-window-footer"><div class="chatbot-widget-window-footer__mid__input"><input id="chatbotFooterInputText" class="chatbot-input-text" autocomplete="off" type="text" placeholder="Choose an option"></div><button id="chatbotFooterSendIcon" type="button" aria-label="Send">Send</button></div>
+</body></html>

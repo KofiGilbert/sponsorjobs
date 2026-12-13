@@ -189,6 +189,9 @@ const SURVEY_CLICK_RE = /\b(assessments?|surveys?|questionnaires?|tax credits?|w
 //             on the ad's own Apply link) to the employer's site: that site becomes the run's own.
 //   "survey": a third-party questionnaire for the person (a tax-credit survey, an assessment).
 //   "left":   anything else, a prohibited site always: the run stops.
+//   (2026-12-12, Amazon: amazon.jobs -> atoz-login.amazon.work) "adopt" too when the new site is the
+//             employer's own by its registered name (sameEmployer), from the last allowed page or
+//             the job's link (``company``, ``applyHost``).
 function offSiteVerdict(o) {
   const f = (o && o.fence) || {};
   const h = String((o && o.host) || "");
@@ -196,6 +199,7 @@ function offSiteVerdict(o) {
   if (hostIn(h, PROHIBITED_HOSTS) || hostIn(h, f.prohibited)) return "left";
   const aggs = (f.aggregators && f.aggregators.length) ? f.aggregators : AGGREGATOR_HOSTS;
   if (hostIn(h, SURVEY_HOSTS) || hostIn(h, f.surveys) || SURVEY_CLICK_RE.test(String((o && o.lastClick) || ""))) return "survey";
+  if (!hostIn(h, aggs) && (sameEmployer(h, o.fromHost, o.company) || sameEmployer(h, o.applyHost, o.company))) return "adopt";
   if (f.aggregator && !o.adopted && hostIn(String(o.fromHost || ""), aggs) && !hostIn(h, aggs)) {
     const c = (o.clicks || []).map(String);
     if (!c.length || (c.length === 1 && APPLY_LINK_RE.test(c[0]))) return "adopt";
@@ -283,6 +287,28 @@ const hostOf = (url) => { try { return (new URL(url).hostname || "").toLowerCase
 // The registrable domain of a host (mirrors inbox/detect.py registrable_domain):
 // acme.wd5.myworkdayjobs.com -> myworkdayjobs.com, careers.acme.co.uk -> acme.co.uk.
 const REGISTRY_LABELS = new Set(["co", "com", "org", "net", "ac", "gov", "edu", "or", "ne"]);
+// (2026-12-12) The employer's own name in a host: its registered name's first label (amazon.work,
+// hyatt.com), or a brand ending (atoz.amazon). Shared hosting has none. Two hosts are the same
+// employer's when they share such a name and it is a word (4+ letters) of the company's name, so a
+// look-alike (amazon-careers.example) or a sibling on a shared host never counts.
+const GENERIC_ENDINGS = new Set(["jobs", "work", "careers", "career", "info", "site", "tech", "team", "group", "online",
+  "global", "shop", "store", "cloud", "live", "life", "blog", "news", "today", "world", "email", "link", "click"]);
+function brandKeys(host) {
+  const h = String(host || "").toLowerCase().replace(/\.+$/, "");
+  if (!h || !h.includes(".")) return [];
+  const reg = regDomain(h);
+  if (SHARED_HOSTING.includes(reg)) return [];
+  const tld = h.split(".").pop();
+  const keys = [reg.split(".")[0]];
+  if (tld.length >= 4 && !GENERIC_ENDINGS.has(tld)) keys.push(tld);
+  return keys.filter((k) => k.length >= 4);
+}
+function sameEmployer(a, b, company) {
+  const words = new Set(String(company || "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length >= 4));
+  if (!words.size) return false;
+  const kb = brandKeys(b);
+  return brandKeys(a).some((k) => kb.includes(k) && words.has(k));
+}
 const regDomain = (host) => {
   const l = String(host || "").toLowerCase().replace(/\.+$/, "").split(".").filter(Boolean);
   if (l.length >= 3 && l[l.length - 1].length === 2 && REGISTRY_LABELS.has(l[l.length - 2])) return l.slice(-3).join(".");
@@ -2161,6 +2187,16 @@ function createAgent(deps) {
       noteOrigins(runOrigins, k);
       let answered = 0;
       for (const [q, a] of Object.entries(known)) {
+        // (2026-12-11, the owner) self-identification and how the person heard: their saved answer
+        // only, never a common-sense default, a neutral pick or a best guess; nothing saved, theirs
+        // (2026-12-12, the owner) how they heard is the exception: found in SponsorJobs, which no
+        // list names, so the engine's "Other" (origin common_sense) stands
+        const heardOther = HEARD_RE.test(q) && String(origins[q] || "") === "common_sense";
+        if (SAVED_ONLY_RE.test(q) && !heardOther && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
+          dlog("left (saved answers only): " + String(q).slice(0, 60));
+          markLeft(q, page);
+          continue;
+        }
         knownSeen.add(q);
         answered++;
         const from = origins[q] === "neutral" ? "neutral" : origins[q] === "eeo_decline" ? "eeo_decline" : origins[q] === "best_guess" ? "best_guess" : "eeo";
@@ -2570,15 +2606,17 @@ function createAgent(deps) {
     };
     // A closed job: nothing was sent and nothing more is spent; the record is already in the
     // closed-posting state ("Job closed") when `marked` (the engine's check did it).
-    const closedStop = async (phrase, url, marked) => {
+    // quote: the phrase is the page's own line (shown in quotes); off for the AI's own reading
+    const closedStop = async (phrase, url, marked, quote = true) => {
       dlog("closed:", phrase);
       logStop("closed_posting", { reason: String(phrase || "the posting is closed") });
       if (!marked) await deps.postApp("/api/autoapply/agent/closed", { record_id: recordId, url, phrase }).catch(() => null);
       feed.close();
       feed.push("closed", "Stopped", "the job is closed", { state: "done", detail: phrase });
       progress(recordId, "stopped", (batch ? lead : "") + (marked
-        ? "This job is closed. Nothing was spent. I took it off your list."
-        : "This job is closed (\u201c" + phrase.slice(0, 90) + "\u201d). Nothing was sent; I took it off your list."),
+        ? "This job is closed. Nothing was spent. I moved it to Closed."
+        : !quote ? "This job is closed. Nothing was sent. I moved it to Closed."
+        : "This job is closed (\u201c" + phrase.slice(0, 90) + "\u201d). Nothing was sent. I moved it to Closed."),
                { reason: "job-closed", closed: true, steps: history.length, url });
       return finish({ ok: false, reason: "job-closed", closed: true, steps: history.length });
     };
@@ -3260,6 +3298,19 @@ function createAgent(deps) {
       if (R && R.samePage && deps.getPane()) {
         pane = deps.getPane();
         if (opts.finish) {
+          // (2026-12-12, Amazon's atoz.amazon and Hyatt's careers.hyatt.com) the page Autofill filled
+          // is this run's own: the job's stored link may be on another site that handed it on (a
+          // redirect, the person's own Apply), and stopping there as "sent me somewhere else" at step
+          // 0 left the application unfinished. Never a board that forbids automation or a sign-in
+          // provider's page (those stop below as before).
+          const here = pane.webContents.getURL() || "";
+          const hh = hostOf(here);
+          if (hh && !onSite(hosts, here) && !idpName(here) && !hostIn(hh, PROHIBITED_HOSTS) && !hostIn(hh, fence.prohibited || [])) {
+            hosts.add(hh);
+            for (const x of await landingHosts(here)) hosts.add(x);
+            lastOn = here;
+            dlog("adopted", "the finish starts on " + hh + " (the job's link: " + hostOf(applyUrl) + ")");
+          }
           // (2026-11-26) Autofill filled this page; the agent finishes it from here, never again
           // from the job page.
           feed.push("resume", "Finishing", "what Autofill left", { detail: opts.finishWhy || "" });
@@ -3348,11 +3399,14 @@ function createAgent(deps) {
         }
         if (!onSite(hosts, url)) {
           const h = hostOf(url), fromHost = hostOf(lastOn);
-          const verdict = offSiteVerdict({ host: h, fence, adopted, fromHost, clicks: aggClicks, lastClick });
+          const verdict = offSiteVerdict({ host: h, fence, adopted, fromHost, clicks: aggClicks, lastClick,
+                                           company: opts.company || "", applyHost: hostOf(applyUrl) });
           if (verdict === "adopt") {
-            // The aggregator's ad link landed on the employer's site: that site (and the hiring
-            // systems it hands off to) is this run's own from here. Decided once per run.
+            // The aggregator's ad link landed on the employer's site (or the employer's own site
+            // under another of its names): that site (and the hiring systems it hands off to) is
+            // this run's own from here. Decided once per run.
             adopted = true;
+            hosts.add(h);
             for (const x of await landingHosts(url)) hosts.add(x);
             dlog("adopted", "step " + step + " " + fromHost + " -> " + h);
           }
@@ -4300,6 +4354,9 @@ function createAgent(deps) {
           if (overBudget && reason === "needs-person") {
             return park("person", "I spent the $" + COST_CAP_USD.toFixed(2) + " budget for this application: " + (lastState() || "no progress") + ".", { url, left });
           }
+          // (2026-12-12) The AI read the job's own page as gone (PG&E: "The posting for this position
+          // is not currently available"): Closed, like the zero-cost check above, not "not a job".
+          if (reason === "job-closed") return closedStop(String(reply.evaluation || "the posting is gone").slice(0, 160), url, false, false);
           if (PARK_REASONS.has(reason)) {
             return parkFor(reason, blockedMessage(reason, stillOpen(left, runAnswers, knownSeen)), { url, left });
           }
@@ -4711,9 +4768,13 @@ function createAgent(deps) {
               // after Autofill the person answers on the page: its choices are not read (that opens the list again)
               const items = opts.finish ? bare : await itemsFor(wc, v, [fq]).catch((e) => { if (e && e.stopped) throw e; return bare; });
               // why, and the answer the run tried (a path said with an arrow): the needs line names them
-              const tried = String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
-              for (const it of items) Object.assign(it, { why: "I couldn't work this list", why_code: "list" }, tried && tried.length <= 60 ? { suggest: tried } : {});
-              noteHanded(url, fq, { why: "I couldn't work this list", why_code: "list", suggest: tried && tried.length <= 60 ? tried : "" });
+              // (2026-12-12, Braze) a saved-answers-only question: the tries were refused guesses, so the
+              // note says no answer is saved and never offers the guess as "Please pick X here"
+              const savedOnly = SAVED_ONLY_RE.test(fq);
+              const tried = savedOnly ? "" : String(a.option || a.text || "").split(/\s+>\s+/).map((x) => x.trim()).filter(Boolean).join(" \u2192 ");
+              const why = savedOnly ? { why: "No saved answer. Pick it here", why_code: "theirs" } : { why: "I couldn't work this list", why_code: "list" };
+              for (const it of items) Object.assign(it, why, tried && tried.length <= 60 ? { suggest: tried } : {});
+              noteHanded(url, fq, Object.assign({}, why, { suggest: tried && tried.length <= 60 ? tried : "" }));
               const fresh = defer(items);
               if (fresh.length) sayDeferred(fresh, step);
               pendingNudges.push(deferNudge(deferredOpen()));
@@ -5469,7 +5530,7 @@ const forgotLine = (email) => " If you don't know the password, use Forgot passw
 const SIGNED_IN = Symbol("signed in with the saved sign-in");
 const SIGNED_IN_LINE = require("./signin_auto").SIGNED_IN_LINE;
 const savedSigninLine = (site, why) => require("./signin_auto").failLine(siteName(site) || site, why);
-const autofillFirstLine = (company) => "I can't sign in for you. Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill and I'll fill in the rest.";
+const autofillFirstLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill.";
 // A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
 // "verify your email" page, and never the application's own form.
@@ -5522,6 +5583,14 @@ const CLOSED_RE = new RegExp([
   "(job|position|posting) is (closed|no longer (open|available))",
   "this (job|position|posting|requisition) (is )?(closed|unavailable)",
   "applications? (for this (job|position|role) )?(are|is) (now )?closed",
+  // (2026-12-12, Form Energy on Ashby: "Page not found / The page you requested was not found" read as
+  // "This link does not lead to an application") a job link that worked when it was found and is a
+  // 404 now: the posting was taken down
+  "^(error )?(404\\b[\\s:.-]*)?(page|job|posting) (was )?not found\\.?$",
+  "^404$",
+  "(page|job|posting) you (requested|were looking for|are looking for) (was not|wasn'?t|could not be|couldn'?t be|cannot be|can'?t be) found",
+  "^(this|that) page (could not|couldn'?t|cannot|can'?t) be found",
+  "^we (can'?t|cannot|could not|couldn'?t) find (that|this|the) (page|job|posting)",
 ].join("|"), "i");
 const APPLY_CTRL_RE = /^(apply( now| manually| online| for this (job|position|role))?|i'?m interested|start (your |my )?application|easy apply|apply with e-?mail)$/i;
 // The phrase that says the job is closed (the page's own short line), or "".
@@ -5884,6 +5953,9 @@ function indexFor(viewText, label) {
 // Voluntary self-identification questions (the planner's _EEO) and the decline choice
 // (autoapply/eeo.py DECLINE, with the federal form's "I do not want to answer" and Workday's
 // "Not Declared"): on such a question the decline option is offered FIRST, never a guess.
+// self-identification, an age range and how the person heard: answered from a saved answer only
+const HEARD_RE = /how did you hear|how do you know about|how did you (find|learn)|referral source|where did you (hear|find|see)/i;
+const SAVED_ONLY_RE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation|age range|how did you hear|how do you know about|how did you (find|learn)|referral source|where did you (hear|find|see)/i;
 const EEO_RE = /gender|\bsex\b|race|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation (professional|college|student)/i;
 const DECLINE_RE = /decline|prefer not|do not wish|don['\u2019]?t wish|not wish to|(?:do not|don['\u2019]?t) want to (?:answer|disclose|say|self[- ]?identify|provide)|choose not|rather not|not to (?:say|answer|disclose)|not declared/i;
 // A dropdown's prompt entry, never a choice. Only a pure prompt: "Choose not to disclose" (a
@@ -6465,7 +6537,7 @@ function didForReply(site, button, rep) {
 }
 
 module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
-                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
+                   optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, sameEmployer, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,
                    createAnswers, addAnswer, addFile, fileRecord, brainAnswer, noteOrigins, noteRejected, rejectNudge, agentAnswers, engineAnswers, emptySelfId, criticInputs, readyAnswers,

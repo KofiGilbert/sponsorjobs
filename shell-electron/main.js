@@ -301,6 +301,15 @@ function ensurePane() {
   wc.on("input-event", (_e, ie) => {
     if (ie && /^(mouseDown|rawKeyDown|keyDown|gestureTap|touchStart)$/.test(ie.type)) personInputAt = Date.now();
   });
+  // (2026-12-12, Walmart) A page that asks "Leave site?" before it unloads (beforeunload) kept the
+  // pane on it with no word: Electron cancels the navigation unless someone allows it. The app's
+  // own fill or agent leaves; any other move asks the person, as Chrome does.
+  wc.on("will-prevent-unload", (e) => {
+    if (appDriving()) { e.preventDefault(); return; }
+    const pick = dialog.showMessageBoxSync(win, { type: "question", buttons: ["Leave", "Stay"], defaultId: 0, cancelId: 1,
+                                                  message: "Leave this page?", detail: "Changes you made may not be saved." });
+    if (pick === 0) e.preventDefault();
+  });
   wc.setWindowOpenHandler(({ url }) => {
     const now = Date.now();
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
@@ -330,9 +339,9 @@ function ensurePane() {
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
-  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); needsPageLeft(wc, url); });
   wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));   // the call room's media ends when the pane leaves it
-  wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) paneNavigated(wc, url); });
+  wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) { paneNavigated(wc, url); needsPageLeft(wc, url); } });
   for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-finish-load"]) {
     wc.on(ev, pushPaneState);
   }
@@ -1002,6 +1011,7 @@ async function sentFired(r) {
 // debugger is attached, so a quiet run holds it for its whole length (holdQuietDebugger) and it
 // is not detached under it. SJ_AGENT_DEBUG=1 says once what the page reports afterwards.
 const focusEmulation = require("./focus_emulation");
+const siteDialog = require("./site_dialog");
 const appliedWatch = require("./applied_watch");
 const sentDetect = require("./sent_detect");
 sentDetect.configure({
@@ -1124,6 +1134,26 @@ function watchWork(wc, recordId, kind) {
   tick();
   return { stop: () => clearInterval(w.timer), gone: () => w.gone };
 }
+// (2026-12-12, Chewy) the site's own pop-ups while the debugger is on the pane (site_dialog.js)
+const _dialogWatched = new WeakSet();
+function watchSiteDialogs(wc, dbg) {
+  if (!_dialogWatched.has(dbg)) {
+    _dialogWatched.add(dbg);
+    dbg.on("message", (_e, method, params) => {
+      if (method !== "Page.javascriptDialogOpening") return;
+      const act = siteDialog.decide(params, appDriving());
+      const said = siteDialog.quote(params);
+      if (act === "ok") {
+        console.log("[fill] the site said \u201c" + said + "\u201d: OK pressed (a notice, it asks nothing)");
+        dbg.sendCommand("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+      } else if (act === "person") {
+        console.log("[fill] the site asks \u201c" + said + "\u201d: left to the person");
+        siteSaid({ kind: "dialog", message: said, recordId: _appCtx ? _appCtx.recordId : null });
+      }
+    });
+  }
+  dbg.sendCommand("Page.enable").catch(() => {});
+}
 function acquireDebugger(wc) {
   const dbg = wc.debugger;
   markInputOf(dbg);
@@ -1134,6 +1164,7 @@ function acquireDebugger(wc) {
       if (!dbg.isAttached()) { dbg.attach("1.3"); st.owned = true; }
     } catch (e) { return null; }
     _dbgUsers.set(wc, st);
+    watchSiteDialogs(wc, dbg);
   }
   focusEmulation.apply(dbg, { quiet: isQuietPane(wc), log: emulationLog });
   st.n++;
@@ -1590,8 +1621,14 @@ async function typeReal(wc, ref, text, o) {
       await send("Input.insertText", { text: chars.slice(i).join("") });
     }
     if (!alive()) return null;
-    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R})`, true);
-    return String(now || "") === String(text);
+    // (2026-12-11, Lever's "Current location") the box's suggestion picked before it is left
+    // (2026-12-12, live on Matillion's Lever form) the second way picks it too: typed whole and left
+    // without a pick, a clear-on-blur box empties
+    const now = await wc.executeJavaScript(`window.TailorAutofill.doneBox(${R}, ${JSON.stringify(String(text))})`, true);
+    if (String(now || "") === String(text)) return true;
+    const sg = await wc.executeJavaScript(`window.TailorAutofill.suggestedFor ? window.TailorAutofill.suggestedFor(${R}) : null`, true);
+    if (sg) console.log("[walk] suggestion list under the box: " + JSON.stringify(sg).slice(0, 300) + "; the box holds \u201c" + String(now || "").slice(0, 60) + "\u201d");
+    return !!(sg && sg.ok && String(now || "") === String(sg.value || ""));
   } catch (e) { return null; }
   finally { release(); }
 }
@@ -1760,6 +1797,7 @@ function forgetWalk(url) {
   for (const m of [_walkDone, _walkAsked]) for (const k of [...m.keys()]) if (k.endsWith(where)) m.delete(k);
 }
 const _walkAsked = new Map();          // the boxes the walk left for the person, per page
+const _walkPlanLeft = new Map();       // the fields a plan left, per page (guided.js planLeft)
 // (2026-12-01) the longest the walk waits for the Orb to reach his writing pose (get-to-work is 6 s)
 const ORB_READY_MS = 7000;
 // (2026-12-01, an NVIDIA application on Workday) What a page's walks have done, that a reload
@@ -1826,7 +1864,7 @@ function cutFill(why, r) {
 }
 // a fill (any part of it) that started before the last cut: it says and does nothing more
 function cutSince(t) { return _fillCutAt >= t; }
-async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload) {
+async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, fr, payload, skipLeft) {
   const pkey = finishRules.planKey(recordId, url);
   const run = ++_walkRun;
   let step = "";
@@ -1890,6 +1928,10 @@ async function guidedWalk(wc, recordId, url, page, say, retryAsked, walkFrames, 
     done: (() => { let d = _walkDone.get(pkey); if (!d) { d = new Set(); _walkDone.set(pkey, d); while (_walkDone.size > 40) _walkDone.delete(_walkDone.keys().next().value); } return d; })(),
     asked: (() => { let d = _walkAsked.get(pkey); if (!d || retryAsked) { d = new Set(); _walkAsked.set(pkey, d); while (_walkAsked.size > 40) _walkAsked.delete(_walkAsked.keys().next().value); } return d; })(),
     notePlanned: (fields) => { _planned.set(pkey, finishRules.notePlanned(_planned.get(pkey), fields)); },
+    // (2026-12-12) what a plan on this page left: the agent's later walks do not plan it again
+    planLeft: (() => { let d = _walkPlanLeft.get(pkey); if (!d || !skipLeft) { d = new Set(); _walkPlanLeft.set(pkey, d); while (_walkPlanLeft.size > 40) _walkPlanLeft.delete(_walkPlanLeft.keys().next().value); } return d; })(),
+    sigOf: finishRules.fieldSig,
+    skipLeft: !!skipLeft,
     plan: (fields) => planFieldsFor(url, recordId, fields),
     upload: async (refs, pathOf, fctx) => {
       const seen = [];
@@ -2227,7 +2269,8 @@ async function runAutoApplyOnPane(recordId, opts) {
       // (2026-11-26) frames another origin serves are walked in the same pass, in sight
       fr = await openFrameSession(wc);
       if (fr) walkFrames = await prepareWalkFrames(fr);
-      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload);
+      walked = await guidedWalk(wc, recordId, url, page, (t) => sendProgress(Object.assign({ record_id: recordId || null, page }, t)), !!opts.retryAsked, walkFrames, fr, payload,
+                                !!opts.samePlanSkip && !opts.retryAsked);
       lap("walk", "filling the page");
       // a newer walk took the page over: this run is over, it says and does nothing more
       if (walked && walked.superseded) {
@@ -2546,14 +2589,16 @@ async function emailStepTurn(wc, recordId, page, es, opts) {
   let state = choice === "yes" ? "typed" : choice === "self" ? "self" : "ask";
   if (state === "typed" && !(await typeEmailStep(wc, recordId, es))) state = "self";
   if (!opts.fromWatch) armPageWatch(wc, recordId, page, await mainSignature(wc));
-  const info = { host, state, tick: !!es.tick || !!es.captcha };
+  const info = { host, state, tick: !!es.tick || !!es.captcha, button: es.button || "" };
   sendProgress({ record_id: recordId || null, page, filled: 0, left: [], email_step: info, message: emailStepLine(info) });
   return { ok: false, reason: "email-step", email_step: info, page };
 }
 function emailStepLine(info) {
   if (info.state === "ask") return "This site creates a profile with your email. Fill it in for you?";
-  if (info.state === "typed") return info.tick ? "Tick the check box and press Next. I'll fill the form after." : "Press Next. I'll fill the form after.";
-  return "Fill in your email and press Next. I'll fill the form after.";
+  // (2026-12-12, Walmart: the line said Next under a button that says Continue) the button's own word
+  const btn = String(info.button || "").trim() || "Next";
+  if (info.state === "typed") return info.tick ? "Tick the check box and press " + btn + ". I'll fill the form after." : "Press " + btn + ". I'll fill the form after.";
+  return "Fill in your email and press " + btn + ". I'll fill the form after.";
 }
 // the application's email, typed in sight into the page's one email box; nothing else is touched
 async function typeEmailStep(wc, recordId, es) {
@@ -2578,12 +2623,11 @@ ipcMain.handle("assist:email-step", async (_e, choice, recordId) => {
   const host = hostOfPage(wc);
   const c = choice === "yes" ? "yes" : "self";
   if (host) await postApp("/api/autofill/email-step", { host, choice: c });
-  let state = "self", es = null;
-  if (c === "yes") {
-    es = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
-    if (es && es.ref && await typeEmailStep(wc, recordId, es)) state = "typed";
-  }
-  const info = { host, state, tick: !!(es && (es.tick || es.captcha)) };
+  let state = "self";
+  // read for the button's own word on either answer; the email is typed only on Yes
+  const es = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.emailStep ? window.TailorAutofill.emailStep() : null", true).catch(() => null);
+  if (c === "yes" && es && es.ref && await typeEmailStep(wc, recordId, es)) state = "typed";
+  const info = { host, state, tick: !!(es && (es.tick || es.captcha)), button: (es && es.button) || "" };
   return { ok: true, email_step: info, message: emailStepLine(info) };
 });
 
@@ -2877,7 +2921,6 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   _fillBusy++;                       // the agent's own navigations never let the application go
   return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
-let _agentSigninFailAt = 0;
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
@@ -2890,9 +2933,10 @@ async function finishAndEnd(o, report) {
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   if (r && r.reason === "page-gone") return r;
   if (r && r.reason === "email-step") return r;        // the agent met the email-first page: the person's
-  // the same when the finishing agent's saved sign-in did not get through: its line, not the
-  // sign-in form's own boxes as "One for you: Email Address"
-  if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message && _agentSigninFailAt >= t0) {
+  // the same when the finishing agent stopped at a sign-in (its saved sign-in did not get through,
+  // or there is none: 2026-12-12, Turo on Workday): its line, not the sign-in form's own boxes as
+  // "Email Address: I don't have an answer"
+  if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message) {
     return Object.assign({}, r, { ok: false, reason: "blocked", blocker: "auth", signin_line: r.agent.message });
   }
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
@@ -3014,7 +3058,20 @@ async function guideEnd(r) {
   // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty
   // and the site (or the person) has since answered is never reported as needing them
   const live = gate ? { left: [...new Set(gate.items)] } : {};
+  // the page the person now has questions on: leaving it ends them (needsPageLeft)
+  _needsPage = guide.where && guide.where !== "none" ? { wc, path: pathOf(wc.getURL()) } : null;
   return Object.assign({}, r || {}, live, { guide });
+}
+// (2026-12-12, the owner: "leaving the page cancels any unanswered question") the page watch
+// (watchWork) runs only while the app works; after Autofill hands the last questions to the
+// person, the pane going to another page ends them: the app hears page_gone and Maud stops.
+let _needsPage = null;
+function needsPageLeft(wc, url) {
+  if (!_needsPage || _needsPage.wc !== wc || appDriving()) return;
+  if (pathOf(url) === _needsPage.path) return;
+  _needsPage = null;
+  console.log("[fill] the person left the page with questions on it: they end here");
+  sendProgress({ record_id: null, page_gone: true, submitted: false, message: "The page moved on" });
 }
 // The bar / the Orb hear which item needs the person now. "All done" (n 0, from the place the
 // person just finished: the page or one frame) is said only after the final check over the page
@@ -3354,7 +3411,6 @@ const agent = createAgent({
   savedSignin: async (wc, url) => {
     const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
     if (r && r.ok) await afterSavedSignin(wc && wc.__real ? wc.__real : wc);
-    if (r && !r.ok) _agentSigninFailAt = Date.now();     // the run ends on the sign-in's line (finishAndEnd)
     return r;
   },
 });

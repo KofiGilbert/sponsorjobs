@@ -96,3 +96,19 @@ def test_planner_returns_empty_on_model_error():
         def plan_form_fill(self, *a, **k):
             raise RuntimeError("broker down")
     assert build_fill_plan(FIELDS, Broken()) == []       # no plan -> caller drops to assisted
+
+
+def test_the_model_never_picks_a_field_of_study():
+    # (2026-12-12, Thermo Fisher live) the model saw the first 40 of 449 subjects and none of the person's
+    # material, and picked "African-American Studies" for an MBA in Business Analytics
+    from autoapply.fields import FormField
+    from autoapply.planner import is_fact_question, parse_plan
+    subjects = ["Accounting", "African-American Studies", "Business Administration/Management", "Statistics"]
+    for q in ("Field of study", "Major", "Area of Study", "Academic discipline", "Concentration"):
+        assert is_fact_question(q), q
+        f = FormField("f1", q, "select", subjects, True)
+        got = parse_plan({"actions": [{"ref": "f1", "op": "select", "value": "African-American Studies"}]}, [f])
+        assert got == [], (q, got)
+    # a choice that is not about the person still comes from the model
+    f = FormField("f2", "Preferred interview slot", "select", ["Morning", "Afternoon"], False)
+    assert parse_plan({"actions": [{"ref": "f2", "op": "select", "value": "Morning"}]}, [f])[0].value == "Morning"

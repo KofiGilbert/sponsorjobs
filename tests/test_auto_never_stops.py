@@ -66,14 +66,16 @@ def test_else_the_first_choice_that_commits_to_nothing_else_the_brains_own():
     assert guess.choose("Describe your ideal manager", []) is None                            # no choices to read
 
 
-def test_self_identification_only_ever_declines():
-    assert guess.choose("Gender", ["Male", "Female", "Decline To Self Identify"])[0] == "Decline To Self Identify"
-    assert guess.choose("Veteran status", ["I am a veteran", "I am not a veteran", "I do not wish to answer"])[0] == "I do not wish to answer"
-    assert guess.choose("Gender", ["Male", "Female"]) is None                                  # no decline: never a guess
+def test_self_identification_is_never_guessed():
+    # (2026-12-11, the owner: saved answers only) not even its decline choice
+    assert guess.choose("Gender", ["Male", "Female", "Decline To Self Identify"]) is None
+    assert guess.choose("Veteran status", ["I am a veteran", "I am not a veteran", "I do not wish to answer"]) is None
+    assert guess.choose("Gender", ["Male", "Female"]) is None
+    assert guess.choose("How did you hear about us?", ["LinkedIn", "Job board", "Other"]) is None
     ok, why = guess.accept("Gender", "Male", ["Male", "Female", "Decline To Self Identify"])
-    assert not ok and "decline" in why
+    assert not ok and "saved answer" in why
+    assert not guess.accept("Gender", "Decline To Self Identify", ["Male", "Female", "Decline To Self Identify"])[0]
     assert not guess.accept("Race", "White", ["White", "Asian"])[0]
-    assert guess.accept("Gender", "Decline To Self Identify", ["Male", "Female", "Decline To Self Identify"])[0]
 
 
 NEVER = ["Social Security Number", "SSN (last 4 digits)", "Date of birth", "Passport number", "Driver's license number",
@@ -570,3 +572,26 @@ def test_the_ask_route_gives_that_reason_to_its_own_guess(A, monkeypatch):
     r = _post(mod, "/api/autoapply/agent/ask", {"known_only": True, "auto_guess": True,
                                                 "questions": [{"question": WA_Q, "options": opts}]})
     assert r["origins"][WA_Q] == "best_guess" and r["reasons"][WA_Q] == guess.WA_SAVED_REASON and r["classes"][WA_Q] == "legal"
+
+
+THERMO = "Thermo Fisher Scientific"
+THERMO_Q = ("Are you currently a full time or part time employee at Thermo Fisher Scientific? "
+            "(fixed-term, agency workers and contractors excluded)")
+
+
+def test_employee_at_the_company_is_the_worked_here_question():
+    # (2026-12-12, Thermo Fisher on Phenom, live) "employee at <company>" asked the person and was left
+    from autoapply.asks import known_answer
+    from autoapply.planner import currently_here_question, worked_here_question
+    assert worked_here_question(THERMO_Q, THERMO) and currently_here_question(THERMO_Q, THERMO)
+    assert qclass.worked_here(THERMO_Q, THERMO)
+    assert worked_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
+    assert worked_here_question("Are you an agency worker or contractor at Thermo Fisher Scientific?", THERMO)
+    assert not currently_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
+    for other in ("Are you related to a current employee at Thermo Fisher Scientific?",
+                  "Do you know an employee at Thermo Fisher Scientific?",
+                  "Why do you want to be an employee at Thermo Fisher Scientific?",
+                  "Do you have a relative who is a contractor at Thermo Fisher Scientific?"):
+        assert not worked_here_question(other, THERMO), other
+    got = known_answer(THERMO_Q, ["Yes", "No"], per_company=True, worked_here=("No", "history"), company=THERMO)
+    assert got == ("No", "history"), got

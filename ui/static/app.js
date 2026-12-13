@@ -1904,7 +1904,11 @@
   function needsNote(d) {
     if (!d || !(d.why || d.suggest)) return "";
     const box = d.why_code === "box";
-    const why = d.why ? T("fill.why." + (box ? "box" : /^(wrong|fix)$/.test(d.why_code || "") ? d.why_code : "list"), d.why) : "";
+    // (2026-12-12, Braze) each note says its own words: a saved-answers-only question ("theirs")
+    // read "I couldn't work this list" when nothing was tried; a note with no wording of its own
+    // here ("stale") keeps the words it came with
+    const code = box ? "box" : /^(list|wrong|fix|theirs)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
+    const why = d.why ? (code === "theirs" ? T("fill.why.theirs", "No saved answer. Pick it here") : code ? T("fill.why." + code, d.why) : d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
@@ -1980,6 +1984,7 @@
     AGENT_TRAIL_PREV = null; AGENT_TRAIL_KEY = "";
   }
   function fillRunStart() {
+    askCancelAll();
     TRAIL_CLOSED = false;
     agentTrailForget();
     if (FILL_TRAIL) FILL_TRAIL.reset();
@@ -1991,6 +1996,7 @@
   // stops typing now (no linger: his computer goes away), and on the confirmation page he
   // celebrates once and what waits on the person is read again (the job just sent drops out).
   function pageGone(info) {
+    askCancelAll();
     AGENT_LIVE = false; TRAIL_CLOSED = true; GUIDE_MSG = null; NEEDS_N = 0;
     if (WATCH_FILL) { WATCH_FILL = false; clearTimeout(WATCH_FILL_T); }
     if (FILL_TRAIL) FILL_TRAIL.reset();
@@ -3388,7 +3394,8 @@
       const place = [usLocation(j.location), workplaceLabel(j)].filter(Boolean).join(" · ");
       const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
       const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
-      const mark = j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
+      const mark = j.closed && !j.my_applied ? `<span class="fr-mark fr-mark-never">${esc(sjT("jobs.closedTag", "Closed"))}</span>`
+        : j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
         : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
         : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
         : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
@@ -3432,6 +3439,12 @@
   }
 
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
+  // A posting the engine just found closed: its row and its open card read Closed in place.
+  function markJobClosed(sid) {
+    let hit = false;
+    for (const j of [...(LAST_JOBS || []), JOB_FOCUS].filter(Boolean)) if (String(j.source_id) === String(sid)) { j.closed = true; hit = true; }
+    if (hit && curViewName() === "jobs") paintFeed();
+  }
   function fdTailorBtn(j, cls) {
     return `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">${esc(sjT("jobs.tailorResume", "Tailor resume \u2192"))}</button>`;
   }
@@ -3447,6 +3460,8 @@
     // while Maud was still writing and opened a blank page. The job being built keeps its Tailor
     // button, which bgJobBtns paints "Tailoring..." until the build ends.
     const building = typeof BG_BUILD !== "undefined" && BG_BUILD && BG_BUILD.job === String(j.source_id) && !BG_BUILD.ready;
+    // (2026-12-12) a posting found closed stays on the list, marked, with nothing to start
+    if (j.closed && !j.my_session) return `<button class="${cls}" type="button" disabled>${esc(sjT("jobs.closedBtn", "Job closed"))}</button>`;
     return j.my_session && !building
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
@@ -4513,6 +4528,8 @@
       if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
       // A closed posting is never tailored: the engine checked it first (free, no AI).
       const msg = e.data && e.data.closed ? I18N.t("job.closedNothingSpent", "This job is closed. Nothing was spent.") : e.message;
+      // the job stays where the person found it, marked Closed (never vanishes from the list)
+      if (e.data && e.data.closed) markJobClosed(sid);
       if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(msg, null, 8000); return; }
       if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(msg)}</span>`);
     }
@@ -15672,6 +15689,16 @@
   // The bar's place in an ask with several questions (aaAgentBar): which one shows, the answers
   // given so far, the engine's last reply. Kept across a repaint of the same ask.
   const AA_ASK = new Map();
+  // (2026-12-12, the owner) A new Autofill, or leaving the page, ends any question still waiting
+  // on the person: the engine's wait closes (the run it belonged to stops) and the bar lets it go.
+  function askCancelAll() {
+    for (const st of AA_ASK.values()) {
+      if (!st || !st.id) continue;
+      fetch("/api/autoapply/agent/ask/close", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({ id: st.id }) }).catch(() => null);
+    }
+    AA_ASK.clear();
+  }
   // The run's job when the Auto-apply board is not loaded (a run started from Jobs or Home): read
   // once per record; the next progress line shows it.
   function aaFeedJob(rid) {
@@ -16163,7 +16190,7 @@
       const key = ask.id || all[0].question;
       let st = AA_ASK.get(key);
       if (!st) {
-        st = { answers: {}, cur: null, note: "" };
+        st = { answers: {}, cur: null, note: "", id: ask.id || "" };
         for (const a of (ask.answered || [])) if (a.n && a.answer) st.answers[a.n - 1] = a.answer;
         AA_ASK.clear();                            // one ask on the bar at a time
         AA_ASK.set(key, st);

@@ -29,6 +29,8 @@
 //   missed    empty, should have been filled, and not handed to the person;
 //   handed    empty and handed to the person (fine where the key says person_ok, else "wrongly
 //             handed");
+//   (a key with "not_handed": a right value the run ALSO handed to the person as wrong is
+//             "wrongly handed": Greenhouse's phone country, read back as "+1", 2026-12-11);
 // plus repeated identical searches (a Workday list searched for the same words twice) and time-outs.
 // Prints one JSON object {sites: [...], total} on stdout; --out writes report.json and report.html.
 "use strict";
@@ -356,7 +358,7 @@ function score(key, before, after) {
     else if (person) {
       // the person's own: never typed by the run (a password, a judgement call)
       res = canon(v) && canon(v) !== canon(b.v) ? "wrong" : "handed-ok";
-    } else if (allowed(w, v)) res = "correct";
+    } else if (allowed(w, v)) res = k.not_handed && a.handed ? "wrongly-handed" : "correct";   // (2026-12-11) right, yet named as wrong
     else if (!canon(v)) res = a.handed ? (personOk ? "handed-ok" : "wrongly-handed") : (personOk ? "handed-ok" : "missed");
     else if (personOk && a.handed && canon(v) === canon(b.v)) res = "handed-ok";   // a stale value left AND named to the person
     else res = "wrong";

@@ -620,21 +620,36 @@ function qsaSafe(sel, root) {
   // the landmark or pinned panel ``el`` sits in, when it is beside the page (not the application)
   function sidePanel(el) {
     if (!el || !el.closest) return null;
-    const lm = el.closest("footer, aside, [role='contentinfo'], [role='complementary']");
-    if (lm) return lm;
-    const vw = window.innerWidth || 1200, vh = window.innerHeight || 800;
-    for (let n = el, i = 0; n && n.nodeType === 1 && i < 40; i++) {
-      if (n === document.body || n === document.documentElement) break;
-      let pos = "";
-      try { pos = getComputedStyle(n).position; } catch (e) { pos = ""; }
-      if (pos === "fixed") {
-        if (n.getAttribute("aria-modal") === "true") return null;
-        try { if (n.tagName === "DIALOG" && n.matches(":modal")) return null; } catch (e) { /* old engine */ }
-        const r = n.getBoundingClientRect();
-        const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
-        return centre ? null : n;
+    // (2026-12-12, Thermo Fisher on Phenom) a chat's own frame (same origin) is pinned in a panel of
+    // the page: from the top of a frame's document the climb goes on from the frame that holds it
+    for (let cur = el, hop = 0; cur && cur.closest && hop < 4; hop++) {
+      const lm = cur.closest("footer, aside, [role='contentinfo'], [role='complementary']");
+      if (lm) return lm;
+      const doc = cur.ownerDocument || document, win = doc.defaultView || window;
+      const vw = win.innerWidth || 1200, vh = win.innerHeight || 800;
+      const inFrame = win !== window;
+      let found = null, stop = false;
+      for (let n = cur, i = 0; n && n.nodeType === 1 && i < 40; i++) {
+        if (n === doc.body || n === doc.documentElement) break;
+        let pos = "";
+        try { pos = win.getComputedStyle(n).position; } catch (e) { pos = ""; }
+        if (pos === "fixed") {
+          if (n.getAttribute("aria-modal") === "true") { stop = true; break; }
+          try { if (n.tagName === "DIALOG" && n.matches(":modal")) { stop = true; break; } } catch (e) { /* old engine */ }
+          const r = n.getBoundingClientRect();
+          const centre = r.left <= vw / 2 && r.right >= vw / 2 && r.top <= vh / 2 && r.bottom >= vh / 2;
+          // inside a frame a bar over the frame says nothing of the page: the frame's place decides
+          if (!centre) { found = n; break; }
+          if (!inFrame) { stop = true; break; }
+          break;
+        }
+        n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
       }
-      n = n.parentElement || (n.getRootNode && n.getRootNode() && n.getRootNode().host) || null;
+      if (found) return found;
+      if (stop) return null;
+      let fe = null;
+      try { fe = win.frameElement; } catch (e) { fe = null; }     // another site's frame: no way out
+      cur = fe;
     }
     return null;
   }
@@ -654,7 +669,8 @@ function qsaSafe(sel, root) {
     let few = false;
     if (start) {
       const boxes = [];
-      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !sidePanel(el)) boxes.push(el);
+      // (2026-12-12, Thermo Fisher) the site's job search bar is not the application's either
+      for (const r of searchRoots()) for (const el of sideBoxes(r)) if (!el.closest("[role='search'], search, header, nav") && !siteSearch(el) && !sidePanel(el)) boxes.push(el);
       few = boxes.length <= 3 && !boxes.some((x) => /^file$/i.test(x.getAttribute("type") || ""));
     }
     _jobSig = { at: now, start, few };
@@ -678,9 +694,21 @@ function qsaSafe(sel, root) {
     // its own button moves an application on (Apply, Next, Continue): then it is a step of one
     return btns.length > 0 && !btns.some((b) => /\bappl(y|ication)\b|^(next|continue)\b/i.test(sideWords(b)));
   }
+  // (2026-12-12, Thermo Fisher: "Add To Cart" beside "Apply Now") a tick box outside any form in the
+  // small bar that holds the page's own Apply: a job action (save, compare), not the application
+  function jobAction(el) {
+    if (!el || String(el.type || "").toLowerCase() !== "checkbox" || el.form || (el.closest && el.closest("form"))) return false;
+    const start = jobSignals().start;
+    if (!start) return false;
+    for (let n = el.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      if (n.contains(start)) return sideBoxes(n).length === 1;
+    }
+    return false;
+  }
   /** A box that belongs to a site widget beside the application, never to the application. */
   function sideWidget(el) {
     if (!el) return false;
+    if (jobAction(el)) return true;
     const p = sidePanel(el);
     if (p && smallGroup(p, p.matches && p.matches("footer, aside, [role='contentinfo'], [role='complementary']") ? 3 : 2)) return true;
     return sideForm(el);
@@ -1365,17 +1393,31 @@ function qsaSafe(sel, root) {
     }
     return "";
   }
-  function groupQuestionText(control) {
-    { const lg = legendOf(control); if (lg) return lg; }
+  // The other boxes of this control's own option set: a radio's or checkbox's by its name, and for
+  // boxes with no name (Thermo Fisher's questionnaire on Phenom) the nearest wrapper that holds only
+  // boxes of its type.
+  function optionSetOf(control) {
     const ctype = String(control.type || "").toLowerCase();
-    const radioName = (ctype === "radio" || ctype === "checkbox") && control.name ? control.name : null;
+    if (ctype !== "radio" && ctype !== "checkbox") return null;
+    if (control.name) return (o) => String(o.type || "").toLowerCase() === ctype && o.name === control.name;
+    for (let n = control.parentElement, i = 0; n && i < 4; n = n.parentElement, i++) {
+      const ctl = qsaSafe("input:not([type=hidden]), select, textarea", n);
+      if (ctl.length < 2) continue;
+      if (!ctl.every((o) => String(o.type || "").toLowerCase() === ctype)) return null;
+      return (o) => n.contains(o) && String(o.type || "").toLowerCase() === ctype;
+    }
+    return null;
+  }
+  // The question's own words, from the control up to (never past) ``stop``.
+  function walkQuestion(control, stop) {
+    const same = optionSetOf(control);
     let node = control.parentElement;
-    for (let depth = 0; node && depth < 6; depth++, node = node.parentElement) {
+    for (let depth = 0; node && depth < 6 && node !== stop; depth++, node = node.parentElement) {
       const tag = String(node.tagName || "").toUpperCase();
       if (tag === "FORM" || tag === "BODY" || tag === "HTML") break;
       const others = qsaSafe("input, select, textarea, [role='combobox'], [role='radiogroup'], [role='checkbox']", node).filter((o) =>
         o !== control && !control.contains(o) && !o.contains(control) && String(o.type || "").toLowerCase() !== "hidden" &&
-        !(radioName && String(o.type || "").toLowerCase() === ctype && o.name === radioName));
+        !(same && same(o)));
       if (others.length) break;                       // past this question's box
       for (const lab of qsaSafe(QUESTION_LABEL, node)) {
         // An option's label wraps its control (this one's or a sibling's), or points at one with
@@ -1387,7 +1429,21 @@ function qsaSafe(sel, root) {
       }
       const aria = node.getAttribute && node.getAttribute("aria-label"); if (aria) return cleanText(aria);
     }
-    return cleanText(control.getAttribute("aria-label") || "");
+    return "";
+  }
+  function groupQuestionText(control) {
+    const lg = legendOf(control);
+    if (lg) {
+      // (2026-12-12, Thermo Fisher) a fieldset around a whole questionnaire ("REC_..._Questionnaire"):
+      // its legend names the form, not this group; the group's own row has the question
+      const fs = control.closest("fieldset"), same = optionSetOf(control);
+      if (fs && same && qsaSafe("input:not([type=hidden]), select, textarea", fs).some((o) => o !== control && !same(o))) {
+        const own = walkQuestion(control, fs);
+        if (own) return own;
+      }
+      return lg;
+    }
+    return walkQuestion(control, null) || cleanText(control.getAttribute("aria-label") || "");
   }
   const cleanText = (t) => String(t || "").replace(/\s+/g, " ").trim();
 
@@ -1543,6 +1599,12 @@ function qsaSafe(sel, root) {
   // time here? Without Resume / Copy & Paste / My Computer") a page that offers a way in WITHOUT an
   // account beside its sign-in. -> {upload: a resume can go in (a file box, or a button like "My
   // Computer" / "Upload CV file" outside the sign-in form), button: its words} or null
+  // (2026-12-12, Chewy on Phenom: "press Browse Categories") an upload control is part of the form: never
+  // the page's own chrome (footer, menu, banner). (A link may be one: Avature's "My Computer" is.)
+  function pageChrome(el) {
+    try { return !!(el.closest && el.closest("footer, nav, header, [role='navigation'], [role='contentinfo'], [role='banner']")); } catch (e) { return false; }
+  }
+  function formUploadControl(el) { return !pageChrome(el); }
   const GUEST_WORDS = /\b(first time here|new (user|candidate|applicant)s?|apply without (an )?(account|registering|logging in)|continue (as|without) (a )?(guest|account)|without (an )?account|don'?t have an account|not registered)\b/i;
   function guestPath() {
     const words = (el) => cleanText(String(el.innerText || el.textContent || el.value || el.getAttribute("aria-label") || ""));
@@ -1552,14 +1614,14 @@ function qsaSafe(sel, root) {
     if (pw.length) {
       for (let n = pw[0].parentElement, i = 0; n && n !== document.body && i < 8; n = n.parentElement, i++) {
         const t = cleanText(String(n.innerText || n.textContent || ""));
-        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => UPLOAD_BTN_RE.test(words(b)))) break;
+        if (GUEST_WORDS.test(t) || qsaSafe("button, a, [role='button'], label", n).some((b) => formUploadControl(b) && UPLOAD_BTN_RE.test(words(b)))) break;
         login = n;
       }
     }
     const outside = (el) => !(login && login.contains(el));
     const btns = qsaDeep("button, a, [role='button'], label, input[type='button']").filter((b) => boxShown(b) && outside(b));
     // the way that takes a file now (never "Without Resume / Upload CV later" or "Copy & Paste")
-    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
+    const up = btns.find((b) => { const w = words(b); return w.length <= 60 && formUploadControl(b) && UPLOAD_BTN_RE.test(w) && !LETTER_BOX_RE.test(w) && !/\bwithout\b|\blater\b|\bpaste\b/i.test(w); });
     const files = qsaDeep("input[type='file']").filter((f) => !f.disabled && outside(f) && !isLetterBox(f));
     const said = GUEST_WORDS.test(cleanText(document.body ? (document.body.innerText || document.body.textContent || "") : "").slice(0, 8000));
     if (!said && !up) return null;
@@ -1579,7 +1641,7 @@ function qsaSafe(sel, root) {
     const words = (b) => cleanText(b.getAttribute("aria-label") || b.textContent || b.value || "");
     const scored = [];
     for (const b of qsaSafe("button, [role='button'], a, label, input[type='button']", document)) {
-      if (!boxShown(b) || b.disabled) continue;
+      if (!boxShown(b) || b.disabled || !formUploadControl(b)) continue;
       const w = words(b);
       if (!w || w.length > 60 || !UPLOAD_BTN_RE.test(w) || LETTER_BOX_RE.test(w)) continue;
       // (2026-12-03, Avature) never the way that takes no file now ("Without Resume / Upload CV later")
@@ -2052,6 +2114,8 @@ function qsaSafe(sel, root) {
   // no password box, no other text box, list or file box (tick boxes and buttons may be there).
   // {ref, captcha} or null. The app types the email only when the person said so for this site,
   // and never presses Next or touches the check box.
+  const TERMS_TICK = /\b(terms|conditions|privacy|policy|agree|accept|consent|acknowledg)/i;
+  const STEP_FORWARD = /^(next|continue|get started|start|sign up|create (an )?account|create profile|proceed|go)\b/i;
   function emailStep() {
     if (/(^|\.)linkedin\.com$/i.test(location.hostname)) return null;
     // (2026-12-02, Chewy live) a job page whose only email box is a job alert's: not the step
@@ -2068,9 +2132,15 @@ function qsaSafe(sel, root) {
     const isEmail = (b.type || "").toLowerCase() === "email" || /email/i.test(b.getAttribute("autocomplete") || "")
       || /e-?mail|login_?name|username/i.test((b.name || "") + " " + (b.id || ""));
     if (!isEmail || b.tagName === "SELECT" || b.tagName === "TEXTAREA") return null;
-    const tick = qsaDeep("input[type='checkbox']").some((c) => shown(c) && !c.checked && (c.required || c.getAttribute("aria-required") === "true"))
+    // (2026-12-12, Walmart) a terms box the site does not mark required is still one to tick
+    const termsBox = (c) => TERMS_TICK.test(String(rawLabel(c) || c.getAttribute("aria-label") || (c.closest("label") || {}).textContent || ""));
+    const tick = qsaDeep("input[type='checkbox']").some((c) => shown(c) && !c.checked && (c.required || c.getAttribute("aria-required") === "true" || termsBox(c)))
       || qsaDeep("[role='checkbox']").some((c) => shown(c) && c.getAttribute("aria-checked") !== "true");
-    return { ref: fieldRef(b), filled: !!String(b.value || "").trim(), captcha: pageBlocker() === "captcha", tick };
+    // the step's own forward button, by its words ("Continue" on Walmart, "Next" elsewhere)
+    const fwd = qsaDeep("button, [role='button'], input[type='submit']").find((x) => shown(x)
+      && STEP_FORWARD.test(String(x.innerText || x.value || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()));
+    const button = fwd ? String(fwd.innerText || fwd.value || fwd.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 24) : "";
+    return { ref: fieldRef(b), filled: !!String(b.value || "").trim(), captcha: pageBlocker() === "captcha", tick, button };
   }
 
   // One-call orchestrator for the desktop shell: fill everything the payload supports and report
@@ -3134,8 +3204,20 @@ function qsaSafe(sel, root) {
   }
   // The choices to try for a how-did-you-hear answer, best first ([] = none: the person is asked).
   function heardChoices(answer, options) {
+    if (!gn(answer)) return [];                // (2026-12-11) nothing saved: no choice is anyone's guess
     const same = sameSource(answer, options);
-    return same ? [same] : genericSources(answer, options);
+    if (same) return [same];
+    // (2026-12-12, the owner) the SponsorJobs answer (planner.heard_other): no list names
+    // SponsorJobs, so "Other", else the job-board or online choice (a category opens its own list)
+    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
+    return genericSources(answer, options);
+  }
+  const HEARD_OTHER_RE = /^\W*(others?\b|sponsor ?jobs\b)/i;
+  function otherSources(options) {
+    const opts = (options || []).filter((o) => gn(o));
+    const other = opts.filter((o) => /^\W*others?\b/i.test(String(o)));
+    const online = opts.filter((o) => !other.includes(o) && /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
+    return other.concat(online);
   }
   const isHeardLabel = (label) => answerKeyForLabel(label) === "hear_about_us";
 
@@ -3300,7 +3382,7 @@ function qsaSafe(sel, root) {
     }
     await closeCombo(el);
     v = comboValue(el);
-    if (sameChoice(v, label)) return { ok: true, value: label };
+    if (sameChoice(v, label)) { noteClicked(el, label); return { ok: true, value: label }; }
     noteMiss(el, want, false);                 // tried again once, then left
     return { ok: false, why: "did-not-stick" };
   }
@@ -3570,7 +3652,8 @@ function qsaSafe(sel, root) {
       }
       if (!leaves || !leaves.length) continue;
       // A category: its own choices, by the same rule.
-      const pick = heardChoices(answer, leaves.map(choiceText))[0];
+      // (2026-12-12) none says it: the category's own "Other" (found in SponsorJobs)
+      const pick = heardChoices(answer, leaves.map(choiceText))[0] || otherSources(leaves.map(choiceText))[0];
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         hit(lo);
@@ -3619,6 +3702,19 @@ function qsaSafe(sel, root) {
   // (2026-12-02) the last pick under a category, per control ({cat, leaf}): the read-back knows a
   // "1 item selected, Other" pill is the answer "Job Boards" (its Other)
   const _pickPath = new WeakMap();
+  // (2026-12-11, Greenhouse's phone Country at Nasdaq and Braze) The words of the option the app
+  // itself clicked on a list, per control. A list may show less than the option said once chosen
+  // (react-select's "United States +1" shows as a flag and "+1"): the read-back takes the shown
+  // text as that pick when the clicked words hold it and say the planned answer.
+  const _clicked = new WeakMap();
+  function noteClicked(el, label) { if (el && label) _clicked.set(el, String(label)); }
+  function shownIn(shown, clicked) {
+    const a = canon(shown), b = canon(clicked);
+    if (!a || !b) return false;
+    if (a === b || (" " + b + " ").includes(" " + a + " ")) return true;
+    const code = (t) => (/\+\s?(\d{1,4})\b/.exec(String(t)) || [])[1] || "";
+    return !!code(shown) && code(shown) === code(clicked) && !canon(String(shown).replace(/\(?\+\s?\d{1,4}\)?/g, " "));
+  }
   // the same choice in other words: case, marks and a plural "s" aside ("Job board" / "Job Boards")
   const sameLoose = (a, b) => {
     const k = (t) => gn(t).split(" ").map((w) => w.replace(/s$/, "")).join(" ");
@@ -3639,8 +3735,10 @@ function qsaSafe(sel, root) {
   async function stuckOn(el, o, ms) {
     const label = optionText(o), had = promptPicked(el), until = Date.now() + ms;
     const took = () => sameChoice(comboValue(el), label) || chosenPills(el).some((p) => sameChoice(p, label)) || promptPicked(el) > had;
-    while (Date.now() < until) { if (took()) return true; await sleep(STEP_MS); }
-    return took();
+    while (Date.now() < until) { if (took()) { noteClicked(el, label); return true; } await sleep(STEP_MS); }
+    const ok = took();
+    if (ok) noteClicked(el, label);
+    return ok;
   }
   // The list back on its first level: the header's back control, else closed and opened again.
   async function backToTop(el, topKey, left) {
@@ -3936,6 +4034,12 @@ function qsaSafe(sel, root) {
     const pills = actual.split(/,\s*/);
     const one = (a) => sameMeaning(a, want) || sameMeaning(a, leaf);
     let ok = pills.some(one) || one(actual);
+    if (!ok && el && actual) {
+      // (2026-12-11) the list shows less than the option the app clicked ("+1" for "United States
+      // +1"): the clicked words hold what it shows and say the answer meant
+      const c = _clicked.get(el);
+      if (c && pills.concat([actual]).some((a) => shownIn(a, c)) && (sameMeaning(c, want) || sameMeaning(c, leaf))) ok = true;
+    }
     if (!ok && el && parts.length < 2) {
       // the category alone was meant: the choice the engine picked under it is that answer
       const p = _pickPath.get(el);
@@ -4496,6 +4600,100 @@ function qsaSafe(sel, root) {
     const pt = await stablePoint(() => tickTarget(tickEl(ref)), false);
     return Object.assign({ on }, pt);
   }
+  // ---- (2026-12-11, Lever: a 9-box "Select all that apply" ethnicity question ended with TWO boxes
+  // ticked, one of them the app's own stray tick) A checkbox's question read back as a whole: the
+  // boxes of its group (checkboxGroup: same name, else its fieldset) that are ticked now, as refs.
+  function tickGroup(ref) {
+    const el = tickEl(ref);
+    return el && tagOf(el) === "INPUT" && /^checkbox$/i.test(el.type || "") ? checkboxGroup(el) : [];
+  }
+  function groupTicked(ref) { return tickGroup(ref).filter((b) => b.checked).map(fieldRef); }
+  // The boxes the app's own press ticked that the plan never meant (ticked now, not before the
+  // press, not planned): unticked again, each read back. Never a box that was ticked before (the
+  // person's, or the site's own). Returns the labels unticked.
+  async function untickExtra(ref, before, planned) {
+    const was = new Set(before || []), meant = new Set(planned || []);
+    meant.add(String(ref));
+    const gone = [];
+    for (const b of tickGroup(ref)) {
+      const r = fieldRef(b);
+      if (!b.checked || was.has(r) || meant.has(r)) continue;
+      // the native setter (a framework's value tracker ignores a plain assignment), then its events
+      try {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked").set.call(b, false);
+        for (const ev of ["input", "change"]) b.dispatchEvent(new Event(ev, { bubbles: true }));
+      } catch (e) { /* gone */ }
+      await sleep(STEP_MS);
+      if (!b.checked) gone.push(cleanText((b.labels && b.labels[0] && b.labels[0].textContent) || b.value || ""));
+    }
+    return gone;
+  }
+  // ---- (2026-12-11, Lever's "Current location": typed, then emptied the moment the box was left,
+  // because only a pick from its suggestion list counts) A text box that offers a list of
+  // suggestions under it as it is typed into: the suggestion that says the answer, pressed the way a
+  // person presses it, and read back. Waits up to o.waitMs (3 s) for a box that says it suggests
+  // (aria-autocomplete, a combobox, a list it owns, autocomplete off), a moment for any other.
+  // {list: false} when no list showed; {list: true, ok, value} otherwise.
+  function suggestionsNear(el) {
+    const r = el.getBoundingClientRect();
+    const sel = "[role='option'], .dropdown-location, .pac-item, [class*='suggestion' i] li, [class*='autocomplete' i] li, [class*='typeahead' i] li, [class*='dropdown-results' i] > *";
+    const own = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].filter(Boolean).map((id) => byId(el, id)).filter(Boolean);
+    const pool = own.length ? own.flatMap((x) => qsaSafe(sel, x)) : qsaSafe(sel, rootOf(el));
+    return pool.filter((o) => {
+      if (!boxShown(o) || o.contains(el)) return false;
+      const t = cleanText(o.textContent || "");
+      if (!t || t.length > 140) return false;
+      if (own.length) return true;
+      const q = o.getBoundingClientRect();
+      return q.top >= r.top && q.top - r.bottom < 420 && q.left < r.right && q.right > r.left;
+    });
+  }
+  function suggestScore(opt, text) {
+    const o = canon(opt), t = canon(text);
+    if (!o || !t) return 0;
+    if (o === t || sameLoose(opt, text)) return 4;
+    const head = (x) => canon(String(x).split(",")[0]);
+    if (head(opt) && head(opt) === head(text)) return o.startsWith(t) ? 3.5 : 3;
+    if (o.startsWith(t)) return 2.5;
+    if (sameMeaning(opt, text)) return 2;
+    return 0;
+  }
+  async function pickSuggestion(ref, text, o) {
+    const el = elByRef(ref);
+    if (!el || tagOf(el) !== "INPUT") return { list: false };
+    // a box that says it suggests (its ARIA, a list it owns, a results box beside it): waited for
+    const near = el.parentElement ? qsaSafe("[class]", el.parentElement).some((x) => x !== el && /dropdown|suggest|autocomplete|typeahead|results/i.test(String(x.className || ""))) : false;
+    const hints = el.getAttribute("aria-autocomplete") || /combobox/i.test(el.getAttribute("role") || "")
+      || el.getAttribute("aria-controls") || el.getAttribute("aria-owns") || el.getAttribute("list") || near;
+    const until = Date.now() + (hints ? Math.max(0, (o && o.waitMs) || 3000) : 250);
+    let opts = suggestionsNear(el);
+    while (!opts.length && Date.now() < until) { await sleep(100); opts = suggestionsNear(el); }
+    if (!opts.length) return { list: false, waited: hints ? "suggests" : "plain" };
+    await sleep(150);                                // the list settles on the last key
+    opts = suggestionsNear(el);
+    let best = null, top = 0;
+    for (const x of opts) { const sc = suggestScore(cleanText(x.textContent || ""), text); if (sc > top) { top = sc; best = x; } }
+    if (!best) return { list: true, ok: false, why: "no suggestion says it", shown: opts.slice(0, 5).map((x) => cleanText(x.textContent || "").slice(0, 60)) };
+    const words = cleanText(best.textContent || "");
+    const fire2 = (type, Ctor) => { try { best.dispatchEvent(new (Ctor || MouseEvent)(type, { bubbles: true, cancelable: true, view: window, button: 0 })); } catch (e) { /* old DOM */ } };
+    fire2("pointerdown", typeof PointerEvent === "function" ? PointerEvent : MouseEvent);
+    fire2("mousedown"); fire2("pointerup", typeof PointerEvent === "function" ? PointerEvent : MouseEvent); fire2("mouseup"); fire2("click");
+    await sleep(200);
+    const now = String(el.value || "");
+    const ok = !!now && (sameLoose(now, words) || suggestScore(now, text) > 0 || canon(now).includes(canon(String(text).split(",")[0])));
+    return { list: true, ok, value: now, picked: words };
+  }
+  // what the last typing into a box picked from its suggestions (read by the walk after the box was
+  // left): {list, ok, value, picked} or null
+  const _suggested = new Map();
+  async function pickThenLeave(el, ref, text) {
+    let sg = null;
+    // Lever's list: 0.9 to 2.3 s measured live (2026-12-12), so up to 5 s for a box that suggests
+    if (text) { try { sg = await pickSuggestion(ref, text, { waitMs: 5000 }); } catch (e) { sg = null; } }
+    if (sg) _suggested.set(String(ref), sg); else _suggested.delete(String(ref));          // {list: false} too: the log says no list showed
+    return sg;
+  }
+  function suggestedFor(ref) { return _suggested.get(String(ref)) || null; }
   // The search input now (Workday draws it anew after a key, and the caret can leave it).
   function wdInputState(ref) {
     const f = wdField(ref);
@@ -6854,8 +7052,9 @@ function qsaSafe(sel, root) {
 
     for (let i = 1; i <= burst; i++) { heardSet(el, t.slice(0, i), t.slice(i - 1, i)); await plainSleep(per); }
     heardSet(el, t, t.slice(burst));
+    const sg = await pickThenLeave(el, ref, t);
     leaveBox(el);
-    return String(el.value || "") === t;
+    return String(el.value || "") === t || !!(sg && sg.ok && String(el.value || "") === sg.value);
   }
   // (2026-12-02, U.S. Bank's Workday: the boxes showed the text but the site's own state said
   // "required and must have a value") A value set the way the site's framework hears it: the native
@@ -6898,9 +7097,11 @@ function qsaSafe(sel, root) {
     return { ok: deepActive() === el, x: b.left + Math.min(b.width / 2, 40), y: b.top + b.height / 2 };
   }
   // After the keys: the box is left, and what it holds comes back.
-  function doneBox(ref) {
+  async function doneBox(ref, text) {
     const el = elByRef(ref);
     if (!el) return "";
+    // a suggestion list under the box: its pick, before the box is left (a site may empty it then)
+    if (text != null) await pickThenLeave(el, ref, String(text));
     leaveBox(el);
     if (String(el.value || "").trim()) markFilled(el);
     return String(el.value || "");
@@ -7269,8 +7470,11 @@ function qsaSafe(sel, root) {
   // "the privacy notice" (or "the terms"), anything else its own question, cut at a word.
   function shortName(el) {
     const raw = cleanLabel(rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
-    if (raw.length > 70 && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
-    if (raw.length > 70 && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
+    // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
+    // restrictive covenants (non-compete...) or agreement with...?" is not "the terms"
+    const notice = raw.length > 70 && !/\?/.test(raw);
+    if (notice && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
+    if (notice && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
     if (raw.length <= 70) return raw;
     const cut = raw.slice(0, 70);
     return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
@@ -7591,7 +7795,32 @@ function qsaSafe(sel, root) {
   function siteModal() {
     const P = window.TailorPointer;
     const m = P && P.openModal ? P.openModal() : null;
-    return m ? { title: (P.titleOf && P.titleOf(m)) || "the window on the page" } : null;
+    if (!m) return null;
+    const title = (P.titleOf && P.titleOf(m)) || "the window on the page";
+    return formModal(m, title) ? { title, form: true } : { title };
+  }
+  // (2026-12-12, Walmart's "Add work experience") a site window that is a piece of the form: text
+  // boxes or lists to fill, and no notice, terms, sign-in or code to read first. The walk fills the
+  // boxes inside it (and only those: nothing behind it is touched while it is open).
+  const NOTICE_MODAL = /\b(consent|terms|privacy|cookies?|notice|disclosure|acknowledg|agreement|sign ?in|log ?in|sign ?up|verif|password|code|captcha|session|timed? ?out|leave|discard|confirm)\b/i;
+  function formModal(m, title) {
+    try {
+      if (NOTICE_MODAL.test(String(title || ""))) return false;
+      // an account window (a password box) is the person's, whatever its title says
+      if (qsaSafe("input[type='password']", m).some((x) => boxShown(x))) return false;
+      return qsaSafe("input, select, textarea, [role='combobox'], [contenteditable='true']", m).some((x) => {
+        const t = String(x.getAttribute("type") || "").toLowerCase();
+        if (/^(hidden|submit|button|reset|image|checkbox|radio|file|search)$/.test(t)) return false;
+        return boxShown(x) && !x.disabled && !x.readOnly;
+      });
+    } catch (e) { return false; }
+  }
+  // the refs of these that sit inside the site's open window (a form window: the walk's fields)
+  function refsInModal(refs) {
+    const P = window.TailorPointer;
+    const m = P && P.openModal ? P.openModal() : null;
+    if (!m) return [];
+    return (refs || []).filter((r) => { const el = elByRef(r); return !!el && m.contains(el); });
   }
   // (2026-12-03, Capital One: a "Candidate Experience Survey" dialog covered the job page's Apply)
   // the site's own NON-essential overlays (a survey, feedback, a newsletter or job-alert sign-up)
@@ -8511,7 +8740,7 @@ function qsaSafe(sel, root) {
     cleanLabel, readBack, fileListed, fileListing: fileListingAt, dropDuplicateFiles, dropUnsizedCopy, fileCopies, sizeReadings, sizeMatches, applyOpsAsync, leftover, pageSignature, setRefPrefix, takeFillLog,
     crossOriginFrames, comboboxes, comboValue, pickCombo, valueScorer, answerScorer, addsQualifier,
     agentPick, agentOptions, agentClickOption, agentQueries,                // the apply agent's own hands (agent_view.js)
-    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
+    pickHeard, heardChoices, otherSources, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
     fillProgress, openCounts, lastExtract,
     // recipes: the per-system table, success detection, continue hints, corrections
     setRecipes, recipes: () => RECIPES, recipeFor, globToRe, highlightSubmit, continueButton,
@@ -8522,7 +8751,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
@@ -8532,7 +8761,7 @@ function qsaSafe(sel, root) {
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
-    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, registerAndApply, passwordStep,
+    wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

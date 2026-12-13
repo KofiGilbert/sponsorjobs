@@ -246,7 +246,7 @@ def test_the_email_step_types_the_email_in_sight_and_never_presses_anything():
     turn = _between(main, "async function emailStepTurn(", "\n// ------------------------------------------------------------- an upload box")
     assert "/api/autofill/email-step?host=" in turn and "armPageWatch(" in turn
     assert "This site creates a profile with your email. Fill it in for you?" in turn
-    assert "Tick the check box and press Next. I'll fill the form after." in turn
+    assert '"Tick the check box and press " + btn + ". I\'ll fill the form after."' in turn    # (2026-12-12) the button's own word
     import re
     for bad in (r"\.click\(", r"realclick", r"password", r"\botp\b", r"\bcode\b", r"submit"):
         assert not re.search(bad, turn.lower()), bad
@@ -308,7 +308,7 @@ def test_a_page_the_person_comes_back_to_is_walked_again():
     """Live check 2026-11-27: back on a form the site had cleared, Autofill filled nothing (the walk
     remembered the boxes of the old document). A new document forgets that page's walk."""
     main = _src("shell-electron/main.js")
-    assert 'wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });' in main
+    assert 'wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); needsPageLeft(wc, url); });' in main
     fw = _between(main, "function forgetWalk(url) {", "\n}\n")
     assert "_walkDone" in fw and "_walkAsked" in fw and 'k.endsWith(where)' in fw
     js = _src("ui/static/app.js")

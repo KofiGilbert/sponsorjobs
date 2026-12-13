@@ -164,7 +164,7 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     const picks = s.P.acts.filter((a) => a.index === 5);
     assert(picks.length === 1, "one more pick only (two in all with the walk's) " + JSON.stringify(picks));
     assert(mem.tries.get(KEY) === 2, "the shared count " + JSON.stringify([...mem.tries]));
-    assert(mem.notes.get(KEY) && mem.notes.get(KEY).why_code === "list", "its note is kept for later walks " + JSON.stringify([...mem.notes]));
+    assert(mem.notes.get(KEY) && mem.notes.get(KEY).why_code === "theirs" && !mem.notes.get(KEY).suggest, "its note (no saved answer, no guess) is kept for later walks " + JSON.stringify([...mem.notes]));
     assert(r && r.reason === "needs-you", "then handed back " + JSON.stringify(r));
     assert(s.P.saves === 0, "and no Save pressed");
   }

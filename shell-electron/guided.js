@@ -127,6 +127,9 @@ async function walkRun(deps) {
   // the boxes left for the person: not walked again on this page, unless the caller asks for them
   // again (a rule may answer one now: the agent, before it stops on a notice, 2026-11-26)
   const asked = deps.asked || new Set();
+  // the fields a plan on this page gave no answer (their signature: words, kind, choices)
+  const planLeft = deps.planLeft || null;
+  const sigOf = deps.sigOf || ((f) => String((f && f.label) || "") + "~" + String((f && f.type) || ""));
   const out = { filled: 0, uploaded: 0, needs: [], notes: [], cost: 0, files: [], walked: 0, order: [], modal: "" };
   // the trail: the section being filled now, and what it has filled / left so far
   // (2026-12-02, U.S. Bank's Workday: "1 of 5My Information… / Address… / 1 of 5My Information… /
@@ -155,8 +158,16 @@ async function walkRun(deps) {
     s2.filled++;
     if (!s2.shown && !s2.ended) { s2.shown = true; trail("step", "section", { name: s2.name, page: pg }); }
   };
+  // (2026-12-12, Walmart's "Add work experience") a site window that is a piece of the form is
+  // filled, inside it only; any other window (a notice, a sign-in) stops the walk as before
+  let formWin = "";
   const modalNow = async () => {
-    for (const c of ctxs) { const m = await c.js("window.TailorAutofill.siteModal()", 3000); if (m && m.title) return m.title; }
+    for (const c of ctxs) {
+      const m = await c.js("window.TailorAutofill.siteModal()", 3000);
+      if (m && m.title && m.form && c.top) { if (formWin !== m.title) dbg("the site's window \u201c" + String(m.title).slice(0, 40) + "\u201d is a piece of the form: filled inside it only"); formWin = m.title; return ""; }
+      if (m && m.title) return m.title;
+    }
+    formWin = "";
     return "";
   };
   const stopFor = async (title) => { out.modal = title; return out; };
@@ -195,6 +206,11 @@ async function walkRun(deps) {
       if (Array.isArray(g)) got = got.concat(g);
     }
     let fields = got.filter((f) => f && f.ref && !done.has(f.ref) && !asked.has(f.ref));
+    if (formWin) {
+      // only the boxes inside the site's form window: what is behind it waits until it closes
+      const inside = new Set((await js(`window.TailorAutofill.refsInModal(${q(fields.map((f) => f.ref))})`, 3000)) || []);
+      fields = fields.filter((f) => inside.has(f.ref));
+    }
     if (round === 0 && walked.size) {
       const keep = [];
       for (const f of fields) {
@@ -206,6 +222,14 @@ async function walkRun(deps) {
     // a field already tried MAX_TRIES times on this page is the person's: never planned again
     const spent = fields.filter((f) => (tries.get(fieldKey(f)) || 0) >= MAX_TRIES);
     fields = fields.filter((f) => !spent.includes(f));
+    // (2026-12-12, Walmart: "Select country code" planned again on 8 agent steps, ~1.5 s of model
+    // each, nothing new) a field an earlier plan on this page gave no answer is not planned again
+    // on the agent's later walks; the person's own Autofill plans everything again
+    if (planLeft && deps.skipLeft) {
+      const before = fields.length;
+      fields = fields.filter((f) => !planLeft.has(sigOf(f)));
+      if (fields.length < before) dbg("round " + round + ": " + (before - fields.length) + " the plan already left on this page, not planned again");
+    }
     if (!fields.length && !spent.length) break;
     dbg("round " + round + ": read " + got.length + " fields in " + (Date.now() - tr0) + "ms");
     const tp0 = Date.now();
@@ -275,6 +299,10 @@ async function walkRun(deps) {
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
+    if (planLeft) {
+      const answered = new Set(ops.map((o) => o && o.ref));
+      for (const f of fields) if (!answered.has(f.ref)) planLeft.add(sigOf(f));
+    }
     // only a REQUIRED box the plan could not answer is the person's (Meriton, 2026-11-26: an
     // optional "Preferred First Name" was flagged "Needs you"); an optional one is left empty
     const required = new Set(fields.filter((f) => f.required).map((f) => f.ref));
@@ -286,9 +314,16 @@ async function walkRun(deps) {
     // (2026-12-03, Mass General Brigham) a field the plan HOLDS for the person (where they live, named
     // in the question): handed over with a note, so the finishing agent never answers it either
     const holdLeft = new Set(((plan && plan.left) || []).filter((l) => l && l.ref && l.hold).map((l) => l.ref));
+    // (2026-12-11, the owner) a question only a saved answer may answer, nothing saved: the plan
+    // names it ("No saved answer for Pronouns. Pick it here.")
+    const whyLeft = new Map(((plan && plan.left) || []).filter((l) => l && l.ref && l.why).map((l) => [l.ref, String(l.why)]));
     const uploadPath = new Map(ops.filter((o) => o.op === "upload" && o.path).map((o) => [o.ref, o.path]));
     const byRef = new Map();
     for (const o of ops) if (!byRef.has(o.ref) && !done.has(o.ref)) byRef.set(o.ref, o);
+    // the boxes the plan ticks: a group's read-back keeps these and unticks any other box the app's
+    // own press ticked (2026-12-11, Lever's "Select all that apply" ethnicity, two ticked)
+    // (a box's op may be a check or a plain answer: only boxes of the press's own group are compared)
+    const planTicks = ops.filter((o) => o && o.op !== "upload" && !/^(no|false|off|unchecked|0|)$/i.test(String(o.text || "").trim())).map((o) => o.ref);
     // (2026-12-02, U.S. Bank's "Continue Application": the draft held the person's own answers) A
     // CHOICE that already holds an answer (a list, a radio group, a select: the person's, or their
     // saved draft's) is theirs: left as it is, unless the plan's answer comes from their own
@@ -417,7 +452,7 @@ async function walkRun(deps) {
         // may still answer it. Only a field whose two tries failed carries a hand-over note.
         let note = keyOf.has(ref) ? notes.get(keyOf.get(ref)) : null;
         if (!note && holdLeft.has(ref) && keyOf.has(ref)) {
-          note = { why: "", why_code: "theirs", suggest: suggest.get(ref) || "" };      // the bar: "Please pick Yes here"
+          note = { why: whyLeft.get(ref) || "", why_code: "theirs", suggest: suggest.get(ref) || "" };      // the bar: "Please pick Yes here"
           notes.set(keyOf.get(ref), note);
         }
         if (note) await cjs(`window.TailorAutofill.noteNeeds(${q(ref)}, ${q(note)})`, 2000);
@@ -561,6 +596,8 @@ async function walkRun(deps) {
           // must have a value"). A mark that was there before the try says nothing: many forms only
           // check again when they are sent, and a correct value is never thrown away for it.
           if (op.op === "fill" && !choice) {
+            // a suggestion the box offered and the walk pressed: the box holds the site's own words
+            if (sgValue && (await cjs(`window.TailorAutofill.textMatches(${q(ref)}, ${q(sgValue)})`, 2000)) === true) return true;
             const chk = await cjs(`(async () => { const T = window.TailorAutofill;
               await new Promise((r) => setTimeout(r, 120));          // the site draws the box again after it is left
               return T.textCheck ? T.textCheck(${q(ref)}, ${q(answer)}, ${invalid0 ? "true" : "false"}) : { ok: T.textMatches(${q(ref)}, ${q(answer)}) }; })()`, 3000);
@@ -581,6 +618,13 @@ async function walkRun(deps) {
           }
           return false;
         };
+        // a checkbox's group as it stood before the press (its read-back unticks only the app's own extra)
+        const tickedBefore = !(op.op === "fill" && op.text && !choice) ? await cjs(`window.TailorAutofill.groupTicked ? window.TailorAutofill.groupTicked(${q(ref)}) : null`, 2000) : null;
+        const undoExtra = async () => {
+          if (!Array.isArray(tickedBefore)) return;
+          const gone = await cjs(`window.TailorAutofill.untickExtra(${q(ref)}, ${q(tickedBefore)}, ${q(planTicks)})`, 4000);
+          if (Array.isArray(gone) && gone.length) dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: unticked the app's own extra tick: " + gone.join(", ").slice(0, 80));
+        };
         // a text box: real keys the site's framework hears (deps.type: the shell's, the top page
         // only), else the page's own typing (a frame, a test)
         let real = null;
@@ -591,6 +635,17 @@ async function walkRun(deps) {
         if (real === null && op.op === "fill" && op.text && !choice) {
           took = (await cjs(`window.TailorAutofill.typeVisibly(${q(ref)}, ${q(String(op.text))}, ${q({ perChar: t.perChar, burst: t.burst })})`, 8000)) === true;
         }
+        // (2026-12-11, Lever's "Current location": emptied when left unless a suggestion was picked)
+        // a box that offers suggestions as it is typed into: the one that says the answer, pressed
+        let sgValue = "";
+        if (op.op === "fill" && op.text && !choice) {
+          const sg = await cjs(`window.TailorAutofill.suggestedFor ? window.TailorAutofill.suggestedFor(${q(ref)}) : null`, 2000);
+          if (sg && sg.list) {
+            if (sg.ok) sgValue = String(sg.value || "");
+            else lastCheck = "its suggestion list: " + String(sg.why || "?");
+            dbg("field \u201c" + String(name).slice(0, 40) + "\u201d: suggestion list, " + (sg.ok ? "picked \u201c" + String(sg.picked || "").slice(0, 40) + "\u201d" : String(sg.why || "?")));
+          }
+        }
         if (op.op === "fill" && !choice && op.text) {
           usedOps = false;                               // a text box: its second way is the direct set
         } else if (wd) {
@@ -600,7 +655,8 @@ async function walkRun(deps) {
           // (2026-12-03, Tyson Foods) a checkbox pressed for real, its state read back; the page's
           // own tick is the second way
           let tr = null;
-          try { tr = await deps.tick(ref, !/^(no|false|off|unchecked|0)$/i.test(answer.trim())); } catch (e) { tr = null; }
+          // (2026-12-12, Walmart's SMS consent) an empty answer is a decline: left unticked, never pressed
+          try { tr = await deps.tick(ref, !/^(no|false|off|unchecked|0|)$/i.test(answer.trim())); } catch (e) { tr = null; }
           took = !!(tr && tr.ok);
           if (tr && !tr.ok) lastCheck = "the box: " + String(tr.why || "?");
           usedOps = true;
@@ -616,6 +672,7 @@ async function walkRun(deps) {
         await cjs("window.TailorAutofill.tidyMenus()", 4000);    // its list closed before the next field
         // the routine read its own pick back (the pill, still there, no error); else the read-back
         took = wd && took ? true : await verify();
+        await undoExtra();
         t1ms = Date.now() - tf0;
         // (2026-12-03, Mass General Brigham: a Job Title the plan never read, in a section the walk
         // added, logged "did not take" after one try and the wrong parsed title reached Review) a
@@ -648,6 +705,7 @@ async function walkRun(deps) {
             else await cjs(`window.TailorAutofill.pickAnotherWay(${q(ref)}, ${q(answer)}, { budgetMs: ${ms} })`, ms + 2000);
             await cjs("window.TailorAutofill.tidyMenus()", 4000);
             took = wd2 ? true : await verify();
+            await undoExtra();
             t2ms = Date.now() - tf0 - t1ms;
             if (!took) { n++; tries.set(k, n); }
           } else if (n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }   // no other way left (or a wrong pick that stuck): theirs

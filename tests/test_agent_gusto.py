@@ -93,7 +93,11 @@ def _ctx(lib, **kw):
 def test_the_gusto_form_is_answered_from_the_persons_material_and_nothing_is_left(lib):
     res = plan_known(_gusto_fields(), _ctx(lib))
     by = {a.ref: (a.op, a.value, a.origin) for a in res.actions}
-    assert res.left == []                                       # nothing for the person to answer
+    # (2026-12-11, saved answers only) the person's: how they heard ("Job board" saved, and this list
+    # names boards only: Indeed would be a guess), and the three self-identification questions
+    # nothing saved answers (never the page's decline picked for them), each named
+    assert [f.ref for f in res.left] == ["h0", "trans", "orient", "first"]
+    assert res.notes["trans"].startswith("No saved answer for I identify as transgender")
     assert by["resume"] == ("upload", "", "resume")
     assert "letter" not in by                                   # optional, no letter yet: left empty, never asked
     assert by["reside"] == ("select", "No - None of the above", "profile")
@@ -105,14 +109,18 @@ def test_the_gusto_form_is_answered_from_the_persons_material_and_nothing_is_lef
     assert by["dis"][1:] == ("No", "library")
     # (2026-12-03) "I am not a protected veteran" on an any-service list: not a veteran
     assert by["vet"][1:] == ("No, I am not a veteran", "library")
-    # nothing saved fits: the page's decline, never a question
     for ref in ("trans", "orient", "first"):
-        assert by[ref][1:] == (DECLINE, "eeo_decline"), ref
+        assert ref not in by, ref
 
 
 def test_a_checkbox_group_ticks_exactly_one_box_never_all(lib):
-    """Every box of "How did you hear" was ticked from the saved answer's Yes/No polarity. Now the
-    group gets its ONE closest choice: a job board the list names (no "Job board" or "Other")."""
+    """Every box of "How did you hear" was ticked from the saved answer's Yes/No polarity. Then the
+    group got its ONE closest choice; (2026-12-11, saved answers only) only the choice that says the
+    saved words: none here (named boards only), so no box, the group is the person's, one line."""
+    res = plan_known(_gusto_fields(), _ctx(lib))
+    assert [a.ref for a in res.actions if a.ref.startswith("h")] == []
+    assert [f.ref for f in res.left if f.ref.startswith("h")] == ["h0"]
+    lib.save("How did you hear about us?", "Indeed", "you")
     res = plan_known(_gusto_fields(), _ctx(lib))
     ticked = [a.ref for a in res.actions if a.ref.startswith("h")]
     assert ticked == [f"h{SOURCES.index('Indeed')}"]
@@ -209,10 +217,10 @@ def test_the_saved_three_fill_the_gusto_form_and_an_unmatched_one_declines(lib):
     assert by["orient"] == ("Gay and/or lesbian", "library", True)
     assert by["first"] == ("Yes", "library", True)
     assert "@transgender" in res.used_library and "@first_gen" in res.used_library
-    # a saved answer none of the choices says: the page's decline, never a guess
+    # a saved answer none of the choices says: (2026-12-11) the person's, never the page's decline
     lib.save("Sexual orientation", "Another sexual orientation", "you")
-    by = {a.ref: (a.value, a.origin) for a in plan_known(_gusto_fields(), _ctx(lib)).actions}
-    assert by["orient"] == (DECLINE, "eeo_decline")
+    res = plan_known(_gusto_fields(), _ctx(lib))
+    assert "orient" not in {a.ref for a in res.actions} and "orient" in {f.ref for f in res.left}
     # the shell's ask path reads the same saved answers
     assert known_answer(GUSTO_EEO[1][1], GUSTO_EEO[1][2], library=lib) == ("No", "library")
     assert known_answer(GUSTO_EEO[6][1], GUSTO_EEO[6][2], library=lib) == ("Yes", "library")
@@ -221,9 +229,10 @@ def test_the_saved_three_fill_the_gusto_form_and_an_unmatched_one_declines(lib):
     assert by["trans"] == (DECLINE, "eeo") and by["first"] == (DECLINE, "eeo")
 
 
-def test_the_shells_known_only_check_declines_and_a_plain_ask_still_asks(lib):
+def test_the_shells_known_only_check_never_declines_for_the_person(lib):
+    # (2026-12-11, saved answers only) the known-only check no longer picks the page's decline
     q, opts = GUSTO_EEO[1][1], GUSTO_EEO[1][2]
-    assert known_answer(q, opts, library=lib, eeo_fallback=True) == (DECLINE, "eeo_decline")
+    assert known_answer(q, opts, library=lib, eeo_fallback=True) is None
     assert known_answer(q, opts, library=lib) is None
     assert known_answer(GUSTO_EEO[0][1], GUSTO_EEO[0][2], library=lib) == ("Male", "library")
     # "working at Gusto" is the worked-here question for this company, even with the label
@@ -256,7 +265,7 @@ def test_the_cover_letter_box_gets_the_letter_never_the_resume(lib):
     assert files == {"resume": "/r/Kofi Gilbert Resume.pdf", "letter": "/r/Kofi Gilbert Cover Letter.pdf"}
     # a REQUIRED cover letter box with no letter is the person's; an optional one stays empty
     res = plan_known(_gusto_fields(required_letter=True), _ctx(lib))
-    assert [f.ref for f in res.left] == ["letter"]
+    assert [f.ref for f in res.left][:1] == ["letter"] and "resume" not in {f.ref for f in res.left}
 
 
 # --- the brain's upload, by the box it names --------------------------------------------------------

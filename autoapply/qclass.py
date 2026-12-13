@@ -3,7 +3,9 @@ may answer a form question itself (docs/apply-agent.md section 29, "The agent de
 
 ``question_class(label, options, company=, employers=)`` returns one of:
 
-* ``legal``        a legal or attestation question. Answered ONLY from a saved answer or a saved
+* ``legal``        a legal or attestation question, or one of the SAVED-ANSWERS-ONLY class
+                   (``saved_only``: self-identification and how the person heard about the job).
+                   Answered ONLY from a saved answer or a saved
                    profile field for exactly that question (hard limit 5): work authorization, visa
                    sponsorship, citizenship, criminal history or background, security clearance,
                    non-compete and other agreements, disability, veteran status, race, ethnicity,
@@ -12,8 +14,9 @@ may answer a form question itself (docs/apply-agent.md section 29, "The agent de
                    AT THIS employer when the employer is in the work history, salary expectations
                    and start date, references' details, signatures, consents, acknowledgements and
                    certifications that statements are true.
-* ``common_sense`` a question with no fact about the person that matters legally: how they heard
-                   about the job, the kind of phone, a follow-up that does not apply.
+* ``common_sense`` a question with no fact about the person that matters legally: the kind of
+                   phone, a follow-up that does not apply. (How they heard about the job was one
+                   until 2026-12-11: it is saved-answers-only now.)
 * ``preference``   what the person wants or is willing to do (relocate, travel, shifts, an office).
 * ``factual``      a fact the resume or the saved profile states: employers, titles, dates,
                    degrees, schools, skills, where they live, years of experience.
@@ -70,9 +73,15 @@ _LEGAL_KEYS = frozenset({
     "@security_clearance", "@over_18", "@salary", "@start_date", "@notice_period", "@relatives_at_employer",
     "@other_names", "@forced_consent", "@marketing_optin", "@criminal_record", "@dismissed", "@excluded_programs"})
 
-# How the person heard about the job; the kind of phone; a follow-up that only applies to a Yes.
-_HEARD = re.compile(r"how did you (hear|find|learn)|where did you (hear|find|learn|see)|hear about (us|this)"
-                    r"|learn(ed)? (about|of) (us|this)|source of (application|referral|this application)", re.I)
+# How the person heard about the job (or who referred them, as a source); the kind of phone; a
+# follow-up that only applies to a Yes.
+_HEARD = re.compile(r"how (did|do) you (hear|find|learn)|where did you (hear|find|learn|see)|hear about (us|this|the)"
+                    r"|learn(ed)? (about|of) (us|this)|source of (your )?(application|referral|this application)"
+                    r"|referral source|how were you referred|^\W*(application |candidate |job )?source\W*$", re.I)
+# (2026-12-11) An age bracket asked as demographics ("What is your age range?", "Age group"), never
+# the legal "Are you at least 18?" (commonsense.is_adult_question answers that one).
+_AGE_RANGE = re.compile(r"\bage[- ]?(range|group|bracket|band|category)\b|^\W*(what is )?(your )?age\W*$"
+                        r"|\bwhat is your (current )?age\b|\bhow old are you\b", re.I)
 _FOLLOW_UP = re.compile(r"^\W*if (yes|so|applicable|you (answered|selected|chose|checked))\b", re.I)
 
 _PREFERENCE = re.compile(r"relocat|willing|open to|comfortable (with|working)|travel|\bshifts?\b|weekend|overtime|commut"
@@ -147,6 +156,39 @@ def is_self_id(label: str, options=()) -> bool:
     lbl = _squash(label)
     return bool(lbl) and (is_eeo(lbl) or bool(_SELF_ID.search(lbl))
                           or any(eeo.topic_key(str(o)) in eeo.KEYS for o in (options or []) if str(o).strip()))
+
+
+def is_heard(label: str) -> bool:
+    """How the person heard about the job (the source of the application, a referral source)."""
+    lbl = _squash(label)
+    return bool(lbl) and len(lbl) <= 300 and (normalize(lbl) == commonsense.HEARD_KEY or bool(_HEARD.search(lbl)))
+
+
+def is_age_range(label: str) -> bool:
+    """An age bracket asked as demographics (never "Are you at least 18?")."""
+    lbl = _squash(label)
+    return bool(lbl) and bool(_AGE_RANGE.search(lbl)) and not re.search(r"\b(18|21|at least|older|over|under|minimum)\b", lbl, re.I)
+
+
+def saved_only(label: str, options=()) -> bool:
+    """(2026-12-11, the owner) The SAVED-ANSWERS-ONLY class: self-identification (race, ethnicity,
+    gender, sex, veteran, disability, sexual orientation, transgender, pronouns, age range and the
+    like) and how the person heard about the job. Answered ONLY from the person's own saved answer
+    (their standing "decline to self-identify" choice is one), mapped to the site's own wording;
+    never guessed, never the page's decline or "Other" for them, never a common-sense default, and
+    with nothing saved left for the person, named."""
+    lbl = _squash(label)
+    if not lbl:
+        return False
+    return is_self_id(lbl, options) or is_age_range(lbl) or is_heard(lbl)
+
+
+def left_note(label: str) -> str:
+    """The short note for a saved-answers-only field left for the person: "No saved answer for
+    Pronouns. Pick it here." (``label`` the field's own words, a checkbox group's question)."""
+    q = _squash(str(label or "").partition(": ")[0] if ": " in str(label or "") else label).rstrip(" *?:")
+    q = q[:60].rstrip() + ("..." if len(q) > 60 else "")
+    return f"No saved answer for {q}. Pick it here." if q else "No saved answer for this. Pick it here."
 
 
 def default_kind(label: str) -> str:
@@ -233,10 +275,11 @@ def question_class(label: str, options=(), *, company: str = "", employers=()) -
         return ""
     if is_legal(lbl, options, company=company, employers=employers):
         return LEGAL
+    if saved_only(lbl, options):
+        return LEGAL                                   # (2026-12-11) only a saved answer fills it
     if worked_here(lbl, company):
         return FACTUAL                                 # the employer is not in the work history
-    if normalize(lbl) == commonsense.HEARD_KEY or _HEARD.search(lbl) or commonsense.phone_type_question(lbl) \
-            or _FOLLOW_UP.search(lbl):
+    if commonsense.phone_type_question(lbl) or _FOLLOW_UP.search(lbl):
         return COMMON
     if commonsense.education_question(lbl):
         return FACTUAL

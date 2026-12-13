@@ -1,0 +1,36 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply (form window fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  .back{position:fixed;inset:0;background:rgba(0,0,0,.4)}
+  .win{position:fixed;left:15%;top:10%;width:70%;height:70%;background:#fff;padding:20px;overflow:auto}
+</style></head>
+<body>
+<!-- (2026-12-12, Walmart's "Add work experience") made-up page: a form, and a site window over it
+     that is itself a piece of the form (or, with ?notice, a privacy notice). No person's values. -->
+<h1>Analyst</h1>
+<form id="application-form" onsubmit="return false">
+  <div class="field"><label for="first_name">First Name *</label><input type="text" id="first_name" aria-required="true"></div>
+  <div class="field"><label for="last_name">Last Name *</label><input type="text" id="last_name" aria-required="true"></div>
+  <button type="button" id="add">Add work experience</button>
+  <button type="submit" id="submit">Submit application</button>
+</form>
+<div class="back"></div>
+<div class="win" role="dialog" aria-modal="true" aria-labelledby="wt">
+  <h2 id="wt"></h2>
+  <div id="body"></div>
+</div>
+<script>
+  const notice = /notice/.test(location.search), account = /account/.test(location.search);
+  document.getElementById("wt").textContent = notice ? "Privacy notice" : account ? "Create your profile" : "Add work experience";
+  document.getElementById("body").innerHTML = account
+    ? '<div class="field"><label for="em">Email *</label><input type="email" id="em"></div><div class="field"><label for="pw">Password *</label><input type="password" id="pw"></div>'
+    : notice
+    ? '<p>We use your data to process your application.</p><label><input type="checkbox" id="ack"> I have read the notice</label><button type="button" id="ok">Continue</button>'
+    : '<div class="field"><label for="job_title">Job title *</label><input type="text" id="job_title" aria-required="true"></div>'
+      + '<div class="field"><label for="company">Company *</label><input type="text" id="company" aria-required="true"></div>'
+      + '<button type="button" id="save">Save</button>';
+  window.fxValues = () => ({ first: document.getElementById("first_name").value, last: document.getElementById("last_name").value,
+    title: (document.getElementById("job_title") || {}).value || "", company: (document.getElementById("company") || {}).value || "" });
+</script>
+</body></html>

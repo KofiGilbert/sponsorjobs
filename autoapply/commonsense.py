@@ -21,10 +21,12 @@ stops for them (a Workday "Application Questions" page asked five; four needed n
   question for the person. Never a default. A question about a government or public official, a
   competitor, a client or a referral is another question and stays theirs.
 
-* **How did you hear about us?**: the person's saved answer first (``@heard_about``); with
-  none, "Job board" (``HEARD_DEFAULT``, origin ``common_sense``): someone applying through a job
-  app found the job on a job board. On a list, the choice that says so is picked by
-  autoapply/planner.py generic_sources ("Job board", "Other Job Board", else "Other").
+* **How did you hear about us?**: the person's saved answer (``@heard_about``) first, on the
+  list's choice that says it. (2026-12-12, the owner) With none usable: they found the job in
+  SponsorJobs, which no list names, so "Other" (a job-board category's "Other" first), with
+  "SponsorJobs" in its "please specify" box and in a text box; with no "Other", the job-board or
+  online choice (never a named board); with neither, left for them, named
+  (autoapply/planner.py heard_other).
 
 * **Highest level of education completed** ("What is the highest level of education you have
   completed?", "Highest degree earned", "Education level", "Do you have a bachelor's degree or
@@ -136,7 +138,7 @@ def preference_answer(label: str, options=None, field_type: str = "select") -> t
 ADULT_KEY = "@over_18"
 RELATIVES_KEY = "@relatives_at_employer"
 HEARD_KEY = "@heard_about"
-HEARD_DEFAULT = "Job board"        # with nothing saved; a saved answer always wins
+HEARD_DEFAULT = "Job board"        # the job-board choice heard_other falls back to when a list has no "Other"
 HEARD_ORIGIN = "common_sense"
 
 # A question that asks for a detail, never a yes or no ("If yes, when did you apply?").

@@ -25,7 +25,7 @@ import contextvars
 import re
 from dataclasses import dataclass, field
 
-from autoapply import commonsense, consents, eeo, workauth
+from autoapply import commonsense, consents, eeo, qclass, workauth
 from autoapply.answers import normalize
 from autoapply import countries
 from autoapply.countries import country_option
@@ -40,6 +40,9 @@ _FACT = re.compile(
     r"|pronoun|date of birth|birth ?date|\bage\b|criminal|convict|felony|background check|drug"
     r"|salary|compensation|\bpay\b|\brate\b|start|notice|years|experience|degree|\bgpa\b|graduat"
     r"|school|universit|education|clearance|citizen|visa|sponsor|authori[sz]|eligib|relocat"
+    # (2026-12-12, Thermo Fisher: "Field of study" = "African-American Studies", the model's pick from
+    #  the first 40 of 449 choices, with no way to know the person's subject)
+    r"|field of study|\bmajor\b|disciplin|area of study|course of study|concentration|specialization"
     r"|\brefer|hear about|how did you|previously|ever (worked|been)|related to|relative"
     r"|non-?compete|agreement|consent|acknowledg|certif|attest|signature|\bsign\b|agree|terms|privacy"
     r"|language|speak|fluent|licen[cs]e|military|travel|shift|weekend|overtime|commut|located"
@@ -286,13 +289,35 @@ def listed_citizenship(question: str, library, options=(), field_type: str = "te
     return "Yes" if yes else "No"
 
 
+# (2026-12-12, Thermo Fisher on Phenom) "Please indicate which, if any, where you are a citizen.":
+# Cuba / Syria / North Korea / Iran / Sudan / None of these. The countries are the group's boxes,
+# not the question's words: each country box is listed_citizenship's; the group's "none" box is
+# ticked when every other box is a country and the saved citizenships are none of them.
+_NONE_BOX = re.compile(r"^\W*(none( of (these|the above|them))?|not applicable|n/?a|neither)\W*$", re.I)
+
+
+def none_of_listed(question: str, option: str, group, library) -> str | None:
+    """"Yes" for the "None of these" box of a group whose other boxes all name countries, when the
+    person's saved citizenships are all known and none of them is listed; else None (theirs)."""
+    if not _NONE_BOX.match(str(option or "")):
+        return None
+    others = [str(o) for o in (group or []) if str(o).strip() and not _NONE_BOX.match(str(o))]
+    if not others or not all(countries.named_in(o) for o in others):
+        return None
+    v = listed_citizenship(str(question or "").rstrip(" .?:") + ": " + ", ".join(others), library, (), "text")
+    return "Yes" if v == "No" else None
+
+
 _RESUME = re.compile(r"r[ée]sum[ée]|\bcv\b|curriculum", re.I)
 _LETTER = re.compile(r"cover\s*letter|letter of (interest|motivation)|motivation(al)? letter", re.I)
 
 # "Have you ever, or are you currently working at Gusto or Symmetry in any capacity?": a worked-here
 # question that names the company instead of saying "this company". Never one about someone else
 # ("Do you have a relative working at ...", "Do you know anyone who works at ...").
-_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing))\b[^?]{0,40}?"
+# (2026-12-12, Thermo Fisher on Phenom) "Are you currently a full time or part time employee at
+# Thermo Fisher Scientific?", "Are you an agency worker or contractor at ...?": the noun reads as the
+# verb does ("employee at", "contractor at", "team member with")
+_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing)|employee|staff member|team member|contractor|(agency|contingent|temporary) worker)\b[^?]{0,40}?"
                         r"\b(at|for|by|with)\s+(?P<who>[^?]{2,80})", re.I)
 # (2026-11-17, Phoenix Contact on Greenhouse) The "employee" wordings: "Are you a current or former
 # Phoenix Contact employee?", "Phoenix Contact employee (current or former)", "Are you a former
@@ -375,7 +400,7 @@ def worked_here_question(label: str, company: str) -> bool:
 
 # "Are you currently employed by any of the following Acme companies, partners, or affiliates?":
 # the CURRENT job only, never the history (2026-11-19, Ochsner on Workday).
-_CURRENTLY = re.compile(r"\b(currently|presently|now|at present)\b[^?]{0,30}\b(employed|working|work|an employee)\b"
+_CURRENTLY = re.compile(r"\b(currently|presently|now|at present)\b[^?]{0,30}\b(employed|working|work|an employee|employee|staff member|team member)\b"
                         r"|\b(current|present) (employee|staff member|team member)\b", re.I)
 
 
@@ -787,8 +812,8 @@ def literal_for(key: str, text: str, options) -> str | None:
     v = match_option(text, options, strict=True)
     if v is None:
         v = path_option(text, options)
-    if v is None and key == "@heard_about":
-        v = generic_source(text, options)
+    if v is None and key == "@heard_about" and str(text or "").strip():
+        v = generic_source(text, options)          # (never for nothing saved: 2026-12-11)
     if v is None:
         v = range_option(text, options)
     return v
@@ -909,12 +934,17 @@ def heard_is_own_site(options, source: str = "", company: str = "") -> bool:
     return src in _EMPLOYER_FEEDS and bool(top) and (_own_site(top, company) is not None or _own_site_path(opts, company) is not None)
 
 
-def heard_listed(pick: str, saved: str) -> bool:
+def heard_listed(pick: str, saved: str, specify: bool = False) -> bool:
     """Is the list's pick the saved "how did you hear" answer itself (the same words, or the saved
     words inside a longer choice: "University Job Board" in "Job Boards > University Job Board")?
-    A fuzzy stand-in ("Other" for "Capital One Event") is not."""
+    A fuzzy stand-in ("Other" for "Capital One Event") is not. With ``specify`` (the planner, which
+    also fills the box after it), an "Other (please specify)" whose box then says the saved words
+    is (Meriton, 2026-11-26)."""
     a, p = _n(saved), _n(pick)
-    return bool(a) and (a == p or a in p)
+    return bool(a) and (a == p or a in p or (specify and bool(_OTHER_SPECIFY.search(str(pick or "")))))
+
+
+_OTHER_SPECIFY = re.compile(r"\bother\b.*\b(specify|explain|describe)\b", re.I)
 
 
 def heard_answer(options, source: str = "", company: str = "") -> str | None:
@@ -959,6 +989,61 @@ def heard_answer(options, source: str = "", company: str = "") -> str | None:
     return cat + PATH_SEP + pick if pick else cat
 
 
+HEARD_TEXT = "SponsorJobs"
+_OTHER_CHOICE = re.compile(r"^\W*others?\b", re.I)
+_ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", re.I)
+_BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
+
+
+def heard_other(options) -> str | None:
+    """(2026-12-12, the owner) "How did you hear about us?" with nothing saved: the person found the
+    job in SponsorJobs, which no list names, so the answer is "Other" (its "please specify" box gets
+    "SponsorJobs"). A job-board category's own "Other" first ("Job Boards > Other"), then a
+    first-level "Other", then the job-board or online choice when the list has no "Other". None
+    when the list has none of them (left for the person). Options are the form read's: first-level
+    choices and "Category > Choice" paths. A text box takes "SponsorJobs" (the caller)."""
+    opts = [str(o).strip() for o in (options or []) if str(o).strip()]
+    top = [o for o in opts if PATH_SEP not in o]
+    if not top:
+        return None
+
+    def leaves(cat: str) -> list:
+        return [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
+
+    cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top)
+    # never a board the person did not use ("Job board" came out as "Indeed" on a list of boards)
+    if cat and (_OTHER_CHOICE.match(cat) or not (_ONLINE_CHOICE.search(cat) or _BOARD_KIND.search(cat))):
+        cat = None
+    if cat:
+        other = next((x for x in leaves(cat) if _OTHER_CHOICE.match(x)), None)
+        if other:
+            return cat + PATH_SEP + other
+    other = next((o for o in top if _OTHER_CHOICE.match(o)), None)
+    if other:
+        sub = leaves(other)
+        pick = next((x for x in sub if _OTHER_CHOICE.match(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
+        return other + PATH_SEP + pick if pick else other
+    if not cat:
+        return None
+    pick = next((x for x in leaves(cat) if _ONLINE_CHOICE.search(x)), None)
+    return cat + PATH_SEP + pick if pick else cat
+
+
+def heard_common(f: FormField) -> str | None:
+    """The value for a how-did-you-hear field with no usable saved answer (heard_other), and the
+    "please specify" text after an "Other" pick: "SponsorJobs"."""
+    t = (f.type or "text").lower()
+    if t == "checkbox":
+        return None
+    if not f.options:
+        # a list whose choices were not read: the page picks the choice that says it (pickHeard)
+        return HEARD_TEXT if t in ("text", "textarea") else "Other"
+    v = heard_other(f.options)
+    if v and _OTHER_CHOICE.match(v.split(PATH_SEP)[-1].strip()):
+        _other_text()[f.ref] = HEARD_TEXT
+    return v
+
+
 def _op_for(f: FormField) -> str:
     t = (f.type or "text").lower()
     if t in ("select", "radio"):
@@ -974,7 +1059,9 @@ def _op_for(f: FormField) -> str:
 # its own map (a context variable), so two forms planned at once never share one.
 _OTHER_PICK = re.compile(r"^(other|others|something else|not listed|none of the above)\b")
 _SPECIFY = re.compile(r"^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$"
-                      r"|^\W*other\W*(please specify|specify)?\W*$", re.I)
+                      r"|^\W*other\W*(please specify|specify)?\W*$"
+                      # (2026-12-12, Akuna on Greenhouse) "If you selected 'Other', please list how you heard"
+                      r"|^\W*if you (selected|chose|picked|answered|checked)\W+other\b", re.I)
 _OTHER_TEXT: contextvars.ContextVar = contextvars.ContextVar("planner_other_text")
 
 
@@ -1045,8 +1132,13 @@ def _saved_for(library, question: str, options) -> tuple:
     key, answers, rows = eeo.saved(library, question)
     if key in eeo.KEYS:
         return key, answers, rows
-    topics = {eeo.topic_key(str(o)) for o in (options or []) if str(o).strip()} & set(eeo.KEYS)
-    if len(topics) == 1:
+    # (2026-12-12, Thermo Fisher: "Field of study" got the saved Hispanic answer, because ONE of its
+    # 449 subjects, "Hispanic-American, Puerto Rican, and Chicano Studies", names that topic) the
+    # choices say what a list asks only when at least half of them name the same topic
+    opts = [str(o) for o in (options or []) if str(o).strip()]
+    named = [eeo.topic_key(o) for o in opts]
+    topics = {k for k in named if k in eeo.KEYS}
+    if len(topics) == 1 and 2 * sum(k in topics for k in named) >= len(opts):
         tk = topics.pop()
         _k, answers, rows = eeo.saved(library, eeo.QUESTIONS[tk])
         return tk, answers, rows
@@ -1057,8 +1149,8 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
     """(FillAction, [library keys]) for a self-identification field from the person's standing
     decline or their own saved answers, else None (the field is theirs). Never a guess. The
     standing "decline to self-identify" choice comes first and ALONE: while it is on, a saved
-    answer is never used. A field with no decline choice (or whose choices are not read yet) is
-    left open, and the agent's ask, which reads the page's choices, picks the decline there."""
+    answer is never used. (2026-12-11, the owner) With nothing saved that fits, the field is the
+    person's, named: never the page's decline choice picked for them."""
     if t == "checkbox":
         # One box of a native group, labelled "Question: Option" (the engine's checkboxLabel):
         # the group's ONE chosen option is worked out from all its boxes, and only that box is
@@ -1074,8 +1166,6 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
         v = eeo_option(answers.get(key, ""), group, key, answers, question=q) if answers else None
         if v and v == opt:
             return FillAction(f.ref, "check", value="Yes", origin="library", sensitive=True), _used(key, rows)
-        if not v and decline_option(group) == opt:          # nothing saved fits: the decline
-            return FillAction(f.ref, "check", value="Yes", origin="eeo_decline", sensitive=True), []
         return None
     # (2026-12-02, U.S. Bank's "Please select your Gender" stayed "Select One" though Male is saved:
     # the list's choices had not been read, and a choice with no choices got no answer) A list whose
@@ -1092,15 +1182,9 @@ def _eeo_fill(f: FormField, label: str, t: str, ctx, groups: dict | None = None)
         # maps them to its own list by meaning and refuses a choice that asserts what they do not
         if v:
             return FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True, meant=said), _used(key, rows)
-
-        # (2026-11-16, Gusto on Greenhouse) Nothing saved fits this question (one with no saved
-        # answer, such as a first-generation college student, or a saved answer none of the
-        # choices says; transgender, sexual orientation and first-generation professional are
-        # saved on the memory page and answered above like the other five):
-        # self-identification is voluntary, so the page's own decline choice, never a question
-        # per application. The Ready to send summary says it was declined.
-        v = decline_option(f.options)
-        return (FillAction(f.ref, _op_for(f), value=v, origin="eeo_decline", sensitive=True), []) if v else None
+        # (2026-12-11, the owner: answered ONLY from saved answers) nothing saved fits: the person's.
+        # (Until then the page's own decline was picked here, 2026-11-16.)
+        return None
     # No choices read (a text box, or a dropdown whose list opens later)
     if ctx.eeo_decline:
         return None
@@ -1198,6 +1282,7 @@ class KnownResult:
     drafted_used: list = field(default_factory=list)   # (question, answer) drafted answers used
     suggest: dict = field(default_factory=dict)  # ref -> a suggestion for a field left for the person
     hold: set = field(default_factory=set)       # refs left for the person that nothing may answer for them
+    notes: dict = field(default_factory=dict)    # ref -> why a held field is the person's ("No saved answer for Pronouns. Pick it here.")
 
 
 def _newer(hit: dict | None, ended) -> bool:
@@ -1280,6 +1365,70 @@ def mapped_value(key: str, f: FormField, ctx: KnownContext) -> tuple | None:
     return (v, "library", [hit["key"]] if hit.get("key") else []) if v else None
 
 
+def names_other_employer(answer: str, ctx) -> bool:
+    """(2026-12-08/11, "Capital One Event" saved at Capital One came out at Zillow) A saved answer
+    that names an employer the person applied to OTHER than this one is that employer's answer,
+    never this one's."""
+    a = str(answer or "")
+    here = _n(getattr(ctx, "company", "") or "")
+    for c in getattr(ctx, "employers", ()) or ():
+        if str(c or "").strip() and _n(c) != here and employer_neutral(a, c) != a:
+            return True
+    return False
+
+
+def saved_only_usable(label: str, answer: str, ctx) -> bool:
+    """May a saved answer fill a saved-answers-only question here? Not one that names another
+    employer (how they heard about Capital One is not how they heard about Zillow)."""
+    return bool(str(answer or "").strip()) and not names_other_employer(answer, ctx)
+
+
+# (2026-12-11, Matillion on Lever: Black AND "Prefer not to say" ticked) A checkbox group takes ONE
+# box unless its question says several may be chosen; a decline is never ticked beside another.
+_MANY = re.compile(r"\b(select|check|mark|choose|tick|pick) (all|any|as many)\b|\ball that apply\b|\bone or more\b"
+                   r"|\bmultiple\b|\bmore than one\b", re.I)
+
+
+def allows_many(question: str) -> bool:
+    """Does a checkbox group's question let the person choose several boxes?"""
+    return bool(_MANY.search(str(question or "")))
+
+
+def _one_per_group(fields: list, out) -> None:
+    """At most one ticked box per checkbox group (several only where the question allows it, and
+    never a decline beside another). A group the plan ticked twice where only one may be: none of
+    them, the group is the person's (which one is theirs?)."""
+    by_ref = {f.ref: f for f in fields}
+    groups: dict = {}
+    for a in out.actions:
+        f = by_ref.get(a.ref)
+        if f is None or (f.type or "").lower() != "checkbox" or a.op != "check" or workauth.polarity(a.value) is not True:
+            continue
+        q, sep, opt = (f.label or "").partition(": ")
+        if sep and opt.strip():
+            groups.setdefault(q, []).append((a, opt))
+    for q, picks in groups.items():
+        if len(picks) < 2:
+            continue
+        dec = [a for a, o in picks if eeo.DECLINE.search(o)]
+        drop = []
+        if allows_many(q):
+            drop = dec if len(dec) < len(picks) else dec[1:]
+        else:
+            drop = [a for a, _o in picks]
+        if not drop:
+            continue
+        gone = {id(a) for a in drop}
+        out.actions = [a for a in out.actions if id(a) not in gone]
+        if len(drop) == len(picks):
+            f = by_ref[picks[0][0].ref]
+            if f not in out.left:
+                out.left.append(f)
+            out.hold.add(f.ref)
+            if qclass.saved_only(q):
+                out.notes[f.ref] = qclass.left_note(q)
+
+
 def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     """Answer every field the person's own material answers, in the planner's order; return the
     rest for the model and the fact questions nothing answered for the person."""
@@ -1292,6 +1441,21 @@ def plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
 
 def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     out = KnownResult()
+
+    def theirs(f: FormField, question: str = "") -> None:
+        """(2026-12-11) a saved-answers-only field with nothing usable saved: the person's, named,
+        and held (nothing else answers it for them). (2026-12-12, the owner) How they heard about the
+        job is the exception: found in SponsorJobs, which no list names, so "Other" (heard_common)."""
+        if qclass.is_heard(question or f.label or "") and not question:
+            v = heard_common(f)
+            if v:
+                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN, sensitive=True))
+                return
+        if f not in out.left:
+            out.left.append(f)
+        out.hold.add(f.ref)
+        out.notes[f.ref] = qclass.left_note(question or f.label or "")
+
     drafted = {}
     for qa in ctx.drafted or []:
         if isinstance(qa, dict) and str(qa.get("answer") or "").strip():
@@ -1331,17 +1495,22 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         # following options" but whose choices are self-identification ones ("No, I do not have a
         # disability ...") is that self-identification question
         eeo_choices = bool(f.options) and t in ("select", "radio") and any(_EEO.search(str(o)) for o in f.options)
-        if (_EEO.search(label) or eeo_group or eeo_choices) and not workauth.classify(label):
+        # (2026-12-11) an age range ("What is your age range?") is self-identification too
+        if (_EEO.search(label) or eeo_group or eeo_choices or qclass.is_age_range(label)) and not workauth.classify(label):
             got = _eeo_fill(f, label, t, ctx, groups)
             if got:
                 out.actions.append(got[0])
                 out.used_library.extend(k for k in got[1] if k not in out.used_library)
+            elif t == "checkbox" and csep:
+                out.left.append(f)                         # the group's line (one note, below)
+                out.hold.add(f.ref)
             else:
-                out.left.append(f)
+                theirs(f)
             continue
 
         # 0b. a sanctions or export screen naming countries: from the saved citizenships only
-        v = listed_citizenship(label, ctx.library, f.options, t)
+        v = listed_citizenship(label, ctx.library, f.options, t) \
+            or (none_of_listed(cq, _co, groups.get(cq), ctx.library) if t == "checkbox" and csep else None)
         if v:
             out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
             continue
@@ -1527,17 +1696,33 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         q, sep, opt = label.partition(": ")
         if t == "checkbox" and sep and opt.strip() and len(groups.get(q) or []) > 1:
             hit = ctx.library.lookup(q) if ctx.library is not None else None
+            so = qclass.saved_only(q, groups.get(q) or [])
+            if so and hit and not saved_only_usable(q, hit.get("answer"), ctx):
+                hit = None                                 # another employer's answer
             saved = bool(hit and str(hit.get("answer") or "").strip())
             v = literal_for(normalize(q), hit["answer"], groups[q]) if saved else None
+            if v and so and normalize(q) == commonsense.HEARD_KEY and not heard_listed(v, hit["answer"]):
+                v = None                                   # (2026-12-08) only the choice that says it
             origin = "library"
             # (2026-12-03) nothing saved: a preference common sense answers ("What type of work are
             # you looking for?": Full-Time; "the best time to contact you": Anytime), one box only
+            if so and v is None and qclass.is_heard(q):
+                v = heard_other(groups[q])                 # (2026-12-12) the box "Other"
+                origin = commonsense.HEARD_ORIGIN
+                if v and PATH_SEP in v:
+                    v = None
+            if so and v is None:
+                if not any(x.label.partition(": ")[0] == q for x in out.left):
+                    theirs(f, q)                           # one line for the group: theirs, named
+                continue
             if v is None and not saved and commonsense.fast_path("preferences"):
                 got = commonsense.preference_answer(q, groups[q], "checkbox")
                 if got:
                     v, origin = got
             if v == opt:
                 out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
+                if origin == commonsense.HEARD_ORIGIN and so:
+                    _other_text()[f.ref] = HEARD_TEXT      # its "please specify" box
                 if origin == "library" and hit.get("key") and hit["key"] not in out.used_library:
                     out.used_library.append(hit["key"])
             elif v is None and f.required and not any(x.label.partition(": ")[0] == q for x in out.left):
@@ -1546,32 +1731,29 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
 
         # 2. the answer library (a free-text citizenship question that asks for each country
         #    gets the second one too)
+        # (2026-12-11, the owner) a saved-answers-only question (self-identification, how they heard
+        # about the job): the person's own saved answer for it, else theirs. Never one given at
+        # another employer, a default, a drafted or a model answer, nor the list's only choice.
+        so = qclass.saved_only(label, f.options)
         hit = ctx.library.lookup(label) if ctx.library is not None else None
-        if not hit and not qkey0.startswith("@"):
+        if so and hit and not saved_only_usable(label, hit.get("answer"), ctx):
+            hit = None
+        if not hit and not qkey0.startswith("@") and not so:
             hit = generalized(label, ctx)                  # (2026-12-02) answered at another employer
         if qkey0.startswith("@"):
             hit = keyed(ctx, qkey0, hit)                   # (Phase 4) withheld, or this country's
             if not hit and qkey0 in ctx.withhold:
                 out.left.append(f)                         # a stale value: theirs to give again
                 continue
-        if not hit and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label):
+        if not hit and not so and ctx.education and commonsense.fast_path("education") and commonsense.education_question(label):
             # (2026-11-18) the highest completed degree on the resume: the list's choice for it
             got = commonsense.education_answer(label, f.options, ctx.education, t)
             if got:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=got[0], origin=got[1], sensitive=True))
                 continue
-        if not hit and qkey0 == commonsense.HEARD_KEY and commonsense.fast_path("heard"):
-            # (2026-11-18) nothing saved: someone applying through a job app found it on a job board
-            # (2026-12-02, the owner) two levels where the list has them: the job-board category,
-            # then the board the job came from when it is listed, else that category's "Other"
-            v = heard_answer(f.options, ctx.job_source, ctx.company) if f.options else None
-            own = bool(v) and heard_is_own_site(f.options, ctx.job_source, ctx.company)
-            v = v or _literal(f, commonsense.HEARD_DEFAULT, qkey0)
-            if v:
-                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="derived" if own else commonsense.HEARD_ORIGIN,
-                                              sensitive=True))
-                continue
-        if not hit and ctx.adult and commonsense.is_adult_question(label):
+        # (2026-12-11, the owner) "How did you hear about us?" with nothing saved is no longer a job
+        # board by common sense (2026-11-18 to 12-10): it is the person's (below)
+        if not hit and not so and ctx.adult and commonsense.is_adult_question(label):
             # (2026-11-17) no saved answer, and the profile shows it (a degree, or a date 4 years back)
             v = _literal(f, "Yes", qkey0)
             if v:
@@ -1582,11 +1764,18 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
         if not hit and label in ctx.mapped:
             got = mapped_value(ctx.mapped[label], f, ctx)
+            if got and so and not saved_only_usable(label, got[0], ctx):
+                got = None
             if got:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=got[0], origin=got[1], sensitive=True))
                 out.used_library.extend(k for k in got[2] if k not in out.used_library)
+            elif so:
+                theirs(f)
             else:
                 out.left.append(f)
+            continue
+        if not hit and so:
+            theirs(f)
             continue
         if not hit and commonsense.fast_path("preferences"):
             # (2026-12-03, Tyson Foods) a preference common sense answers for someone applying to a
@@ -1624,21 +1813,19 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             v = _literal(f, ans, qkey)
             # (2026-12-08, Zillow) "Capital One Event", saved at Capital One, came out as Zillow's
             # "Other": a saved source counts only when this list has it; else the common sense below
-            if v and qkey0 == commonsense.HEARD_KEY and f.options and not heard_listed(v, ans):
+            if v and qkey0 == commonsense.HEARD_KEY and f.options and not heard_listed(v, ans, specify=True):
                 v = None
+                _other_text().pop(f.ref, None)             # nor its "please specify" box
             if v:
                 out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
                 if hit.get("key"):
                     out.used_library.append(hit["key"])
                 continue
-            # (2026-12-08, Zillow, the owner: "why is it failing to answer how did you hear about us
-            # again!") a saved source this list does not have: the common-sense one (a job board,
-            # the board the job came from, else Other), never handed over for it
-            if qkey0 == commonsense.HEARD_KEY and f.options:
-                v = heard_answer(f.options, ctx.job_source, ctx.company)
-                if v:
-                    out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN, sensitive=True))
-                    continue
+            # (2026-12-11, the owner) a saved answer no choice of this list says: the person's, named
+            # (the common-sense source taken here from 2026-12-08 to 12-10 is gone)
+            if so:
+                theirs(f)
+                continue
             out.left.append(f)
             continue
 
@@ -1699,6 +1886,19 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
         out.rest.append(f)
     _fill_specify_boxes(fields, out)
+    _one_per_group(fields, out)
+    # a self-identification group answered by one box: its other boxes are not the person's to fill,
+    # and carry no "no saved answer" note (held, so nothing ticks a second one)
+    for q, opts in groups.items():
+        boxes = [f for f in fields if (f.type or "").lower() == "checkbox" and (f.label or "").partition(": ")[0] == q]
+        refs = {f.ref for f in boxes}
+        if any(a.ref in refs for a in out.actions):
+            for r in refs:
+                out.notes.pop(r, None)
+        elif qclass.saved_only(q, opts):
+            held = [f for f in boxes if f in out.left]
+            if held and not any(f.ref in out.notes for f in held):
+                out.notes[held[0].ref] = qclass.left_note(q)
     # a suggestion for an acknowledgement left for the person (typed in and selected on the page,
     # never committed by the app); a background or legal question never gets one
     for f in out.left:
@@ -1730,6 +1930,12 @@ def parse_plan(raw: dict, fields: list[FormField]) -> list[FillAction]:
         source = str(item.get("source") or "").strip()
         value = str(item.get("value") or "").strip()
         if source and source not in keys:        # a made-up personal key -> ignore the source
+            source = ""
+        # (2026-12-12, Walmart: "Preferred last name (optional)" got the preferred FIRST name) a name
+        # key goes only in a box that asks for exactly it, as the rules' own contact_key does
+        if source in ("first_name", "last_name", "full_name") and _NAME_PART.search(f.label or ""):
+            source = ""
+        if source == "preferred_name" and (not _PREFERRED_NAME.search(f.label or "") or _NOT_PREFERRED.search(f.label or "")):
             source = ""
         if source:
             value = ""

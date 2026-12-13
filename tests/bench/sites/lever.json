@@ -18,6 +18,15 @@
     "Pronouns: He/him": "@skip",
     "Pronouns: She/her": "@skip",
     "Pronouns: They/them": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Black or African American": "Yes",
+    "Which race or ethnicity best describes you? (Select all that apply): American Indian or Alaska Native": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Asian": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Hispanic or Latino": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Middle Eastern or North African": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Native Hawaiian or Other Pacific Islander": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): White": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): Two or more races": "@skip",
+    "Which race or ethnicity best describes you? (Select all that apply): I don't wish to answer": "@skip",
     "Have you worked here before?: No": "Yes",
     "Have you worked here before?: Yes": "No",
     "Are you legally authorized to work in the United States?": "Yes",
@@ -63,6 +72,18 @@
     {
      "id": "Pronouns (optional, left)",
      "read": "css:[name=pronouns][value='She/her']",
+     "want": {
+      "empty": true
+     }
+    },
+    {
+     "id": "Race: the saved answer, one box",
+     "read": "css:input[name=race][value='Black or African American']",
+     "want": "checked"
+    },
+    {
+     "id": "Race: no stray second tick",
+     "read": "css:input[name=race][value='Two or more races']",
      "want": {
       "empty": true
      }

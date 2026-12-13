@@ -82,7 +82,9 @@ def unknown_count(questions: list[dict], answered=(), *, company: str = "") -> i
         opts = q.get("options") or []
         if _CONTACT.search(label) or str(q.get("type") or "").startswith("input_file"):
             continue
-        if qclass.is_self_id(label, opts) or qclass.is_essay(label, opts, company=company) or qclass.is_consent(label):
+        # (2026-12-11) a saved-answers-only question (self-identification, how they heard) is never
+        # the agent's to answer: it does not count against the form, like before
+        if qclass.saved_only(label, opts) or qclass.is_essay(label, opts, company=company) or qclass.is_consent(label):
             continue
         if qclass.default_kind(label) or qclass.question_class(label, opts, company=company) == qclass.COMMON:
             continue

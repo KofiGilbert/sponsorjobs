@@ -26,6 +26,15 @@ same("https://job-boards.greenhouse.io/acme/jobs/7000001", "https://job-boards.g
 same("https://jobs.lever.co/acme/00000000-0000-4000-8000-000000000001/apply", "https://jobs.lever.co/acme/00000000-0000-4000-8000-000000000001/thanks", true, "Lever's thank-you page");
 same("https://jobs.lever.co/acme/00000000-0000-4000-8000-000000000001/apply", "https://jobs.lever.co/acme/00000000-0000-4000-8000-000000000002", false, "another Lever posting");
 same("https://jobs.ashbyhq.com/acme/00000000-0000-4000-8000-000000000003/application", "https://jobs.ashbyhq.com/acme/00000000-0000-4000-8000-000000000003", true, "Ashby's posting tab");
+// (2026-12-12, Walmart) the posting, then the email code, then "/jobs/contact-details" and "/jobs/apply":
+// one application (the step's own page is never another posting); another R- number still is
+const WM = "https://careers.example-mart.com/us/en/jobs/";
+same(WM + "R-2700001", WM + "contact-details?from=%2Fus%2Fen%2Fjobs%2Fapply&lang=en&country=us", true, "the contact-details step");
+same([WM + "R-2700001", WM + "contact-details?from=x"], WM + "R-2700001", true, "back to the posting from the step");
+same(WM + "R-2700001", WM + "apply/form", true, "the apply form");
+same(WM + "R-2700001", WM + "personal-information", true, "a personal-information step");
+same(WM + "R-2700001", WM + "R-2700002", false, "another Walmart-style posting");
+same(WM + "R-2700001", WM + "data-analyst-senior", false, "a posting named by its slug is still another posting");
 const WD = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Chicago-IL/Analyst_R0012345";
 same(WD + "/apply/applyManually", WD + "/apply/applyManually?step=2", true, "a later Workday step");
 same(WD + "/apply/applyManually", "https://acme.wd5.myworkdayjobs.com/en-US/External/login", true, "Workday's sign-in page");
