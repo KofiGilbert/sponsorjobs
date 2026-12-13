@@ -415,3 +415,28 @@ def test_the_public_fetch_connects_through_the_checked_connection():
     run = L.public_fetch(_REAL_HTTP_GET)
     assert run("http://127.0.0.1/x").status == 0             # refused before any connection
     assert netguard.url_ok("https://boards.greenhouse.io/acme/jobs/1")
+
+
+# --- (2026-12-12) Ashby with a hidden board page (Form Energy) ---------------------------------
+
+AB_ORG = "https://jobs.ashbyhq.com/formenergy"
+AB_POST = AB_ORG + "/77ae256f-6a93-40de-9712-340bd53cde1a"
+AB_API = "https://api.ashbyhq.com/posting-api/job-board/formenergy"
+_AB_NULL = '<script>window.__appData = {"organization":null,"posting":null}</script>'
+
+
+@pytest.mark.parametrize("ids, want", [
+    (["7620ae84-843c-43e1-9896-41ae75a02723"], L.CLOSED),               # the list lacks it: closed
+    (["77AE256F-6a93-40de-9712-340bd53cde1a"], L.OPEN),                  # listed (any case): open
+])
+def test_a_hidden_ashby_board_asks_the_public_job_list(ids, want):
+    body = json.dumps({"jobs": [{"id": i, "title": "x"} for i in ids]})
+    fetch, calls = _fake({AB_POST: (404, _AB_NULL), AB_ORG: (404, _AB_NULL), AB_API: (200, body)})
+    assert L.check(AB_POST, fetch=fetch, use_cache=False)["status"] == want
+    assert calls[-1] == AB_API
+
+
+@pytest.mark.parametrize("api", [(0, ""), (200, '{"jobs": []}'), (200, '{"jobs": [{"id": "a"'), (500, "")])
+def test_a_hidden_ashby_board_with_no_usable_list_is_unknown(api):
+    fetch, _ = _fake({AB_POST: (404, _AB_NULL), AB_ORG: (404, _AB_NULL), AB_API: api})
+    assert L.check(AB_POST, fetch=fetch, use_cache=False)["status"] == L.UNKNOWN

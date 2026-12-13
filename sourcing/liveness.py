@@ -15,7 +15,9 @@ where one exists, else the posting page itself:
                     board itself still answering, so a renamed board is never read as closed).
   * Lever           GET api.lever.co/v0/postings/{site}/{id}: 404 = closed (site still answers).
   * Ashby           the posting page jobs.ashbyhq.com/{org}/{id} (its robots.txt disallows
-                    /api/): 404 with "posting":null = closed, when the org page still answers.
+                    /api/): 404 with "posting":null = closed, when the org page still answers,
+                    or (a hidden org page) when api.ashbyhq.com's public job-board list, which
+                    sourcing reads, still answers without it.
   * Workable        GET apply.workable.com/api/v2/accounts/{account}/jobs/{shortcode}: 404 =
                     closed (account still answers). A short link /j/{code} redirects to the
                     account (301) or to /oops (302 = closed).
@@ -54,6 +56,9 @@ from .ats import _UA, drop_blocks, html_to_text
 OPEN, CLOSED, UNKNOWN = "open", "closed", "unknown"
 TIMEOUT = 10
 MAX_BYTES = 1_500_000
+# A JSON answer may be a company's whole job list (Ashby's job-board API: 2.6 MB for Form Energy);
+# a cut one does not parse, so it reads unknown, never closed.
+MAX_JSON_BYTES = 12_000_000
 WORKERS = 4
 TTL = {OPEN: 6 * 3600, CLOSED: 7 * 86400, UNKNOWN: 3600}
 
@@ -92,9 +97,10 @@ def http_get(url: str, accept: str = "application/json", follow: bool = True,
         opener = public_opener() if follow else public_opener(_NoRedirect)
     else:
         opener = urllib.request.build_opener() if follow else urllib.request.build_opener(_NoRedirect)
+    cap = MAX_JSON_BYTES if "json" in (accept or "") else MAX_BYTES
     try:
         with opener.open(req, timeout=timeout) as r:
-            body = r.read(MAX_BYTES).decode("utf-8", "replace")
+            body = r.read(cap).decode("utf-8", "replace")
             return Resp(r.status, body, r.geturl(), "", dict(r.headers or {}))
     except urllib.error.HTTPError as e:
         try:
@@ -286,6 +292,16 @@ def ashby(p, source_id, fetch):
         om = _ASHBY_ORG_RE.search(o.body or "")
         if o.status == 200 and om and om.group(1) == "{":
             return CLOSED, "Ashby: the board no longer has this posting"
+        # (2026-12-12, Form Energy) some companies hide the Ashby board page (it 404s) and show
+        # their jobs on their own site; Ashby's public job-board API (the one sourcing reads)
+        # still lists every open posting, so an id missing from a non-empty list is closed.
+        a = fetch(f"https://api.ashbyhq.com/posting-api/job-board/{org}", "application/json", True)
+        d = a.json()
+        jobs = d.get("jobs") if a.status == 200 and isinstance(d, dict) else None
+        if isinstance(jobs, list) and jobs:
+            if any(isinstance(j, dict) and str(j.get("id") or "").lower() == pid.lower() for j in jobs):
+                return OPEN, "Ashby's job list has the posting"
+            return CLOSED, "Ashby's job list no longer has this posting"
         return UNKNOWN, f"Ashby board answered {o.status or 'nothing'}"
     return UNKNOWN, f"Ashby answered {r.status or 'nothing'}"
 
