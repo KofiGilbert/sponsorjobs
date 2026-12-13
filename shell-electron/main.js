@@ -1011,6 +1011,7 @@ async function sentFired(r) {
 // debugger is attached, so a quiet run holds it for its whole length (holdQuietDebugger) and it
 // is not detached under it. SJ_AGENT_DEBUG=1 says once what the page reports afterwards.
 const focusEmulation = require("./focus_emulation");
+const siteDialog = require("./site_dialog");
 const appliedWatch = require("./applied_watch");
 const sentDetect = require("./sent_detect");
 sentDetect.configure({
@@ -1133,6 +1134,26 @@ function watchWork(wc, recordId, kind) {
   tick();
   return { stop: () => clearInterval(w.timer), gone: () => w.gone };
 }
+// (2026-12-12, Chewy) the site's own pop-ups while the debugger is on the pane (site_dialog.js)
+const _dialogWatched = new WeakSet();
+function watchSiteDialogs(wc, dbg) {
+  if (!_dialogWatched.has(dbg)) {
+    _dialogWatched.add(dbg);
+    dbg.on("message", (_e, method, params) => {
+      if (method !== "Page.javascriptDialogOpening") return;
+      const act = siteDialog.decide(params, appDriving());
+      const said = siteDialog.quote(params);
+      if (act === "ok") {
+        console.log("[fill] the site said \u201c" + said + "\u201d: OK pressed (a notice, it asks nothing)");
+        dbg.sendCommand("Page.handleJavaScriptDialog", { accept: true }).catch(() => {});
+      } else if (act === "person") {
+        console.log("[fill] the site asks \u201c" + said + "\u201d: left to the person");
+        siteSaid({ kind: "dialog", message: said, recordId: _appCtx ? _appCtx.recordId : null });
+      }
+    });
+  }
+  dbg.sendCommand("Page.enable").catch(() => {});
+}
 function acquireDebugger(wc) {
   const dbg = wc.debugger;
   markInputOf(dbg);
@@ -1143,6 +1164,7 @@ function acquireDebugger(wc) {
       if (!dbg.isAttached()) { dbg.attach("1.3"); st.owned = true; }
     } catch (e) { return null; }
     _dbgUsers.set(wc, st);
+    watchSiteDialogs(wc, dbg);
   }
   focusEmulation.apply(dbg, { quiet: isQuietPane(wc), log: emulationLog });
   st.n++;
