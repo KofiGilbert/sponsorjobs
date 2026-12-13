@@ -423,6 +423,12 @@ test("how did you hear: the rule on the page is the rule in Python (the shared c
   await page.evaluate(CORE);
   const got = await page.evaluate((cs) => cs.map((c) => window.TailorAutofill.heardChoices(c.answer, c.options)[0] || null), cases);
   cases.forEach((c, i) => assert.strictEqual(got[i], c.want, JSON.stringify(c) + " -> " + got[i]));
+  // (2026-12-12, the owner) nothing saved: the SponsorJobs answer, "Other" (planner.heard_other)
+  const other = JSON.parse(fs.readFileSync(path.join(ROOT, "tests", "fixtures", "heard_other_cases.json"), "utf8")).cases;
+  for (const word of ["Other", "SponsorJobs"]) {
+    const picks = await page.evaluate(([cs, w]) => cs.map((c) => window.TailorAutofill.heardChoices(w, c.options)[0] || null), [other, word]);
+    other.forEach((c, i) => assert.strictEqual(picks[i], c.want, word + " " + JSON.stringify(c) + " -> " + picks[i]));
+  }
   assert.strictEqual(await page.evaluate(() => window.TailorAutofill.isHeardLabel("How Did You Hear About Us?")), true);
   assert.strictEqual(await page.evaluate(() => window.TailorAutofill.isHeardLabel("Which team are you applying to?")), false);
   // the education placeholder ("Master's degree", autoapply/commonsense.py EDU_WORDS) lands on the

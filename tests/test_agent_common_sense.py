@@ -527,13 +527,13 @@ def test_python_and_the_page_side_share_the_how_did_you_hear_cases():
         assert literal_for("@heard_about", c["answer"], c["options"]) == c["want"], c
 
 
-def test_with_nothing_saved_how_did_you_hear_is_the_persons(lib):
-    # (2026-12-11, the owner: saved answers only) no longer "Job board" by common sense
+def test_with_nothing_saved_how_did_you_hear_is_other(lib):
+    # (2026-12-12, the owner) found in SponsorJobs, which no list names: "Other" ("SponsorJobs" typed)
     assert normalize(HEARD) == CS.HEARD_KEY
-    assert _plan(HEARD, _ctx(lib), options=JOB_SITES) == ([], ["f"])
-    assert _plan(HEARD, _ctx(lib), options=[], kind="text") == ([], ["f"])
-    assert known_answer(HEARD, JOB_SITES, library=lib) is None
-    assert known_answer(HEARD, [], library=lib) is None
+    assert _plan(HEARD, _ctx(lib), options=JOB_SITES) == ([("Other Job Board", "common_sense")], [])
+    assert _plan(HEARD, _ctx(lib), options=[], kind="text") == ([("SponsorJobs", "common_sense")], [])
+    assert known_answer(HEARD, JOB_SITES, library=lib) == ("Other Job Board", "common_sense")
+    assert known_answer(HEARD, [], library=lib) == ("SponsorJobs", "common_sense")
     # a list with no choice for it stays the person's
     assert _plan(HEARD, _ctx(lib), options=["College Job Board", "Staffing Agency"]) == ([], ["f"])
     # a saved answer always wins
@@ -710,8 +710,8 @@ def test_a_page_whose_only_field_is_the_education_question_is_planned(app):
     # list by the page script's strict match), and the heard-about and worked-here ones beside it
     rec = mod._get_record(rid)
     got = mod._known_answers_for([EDU, "How Did You Hear About Us?"], rec, mod._record_data(rec), {})
-    # (2026-12-11, saved answers only) how they heard, with nothing saved, is not answered
-    assert got.get(EDU) == "Master's degree" and "How Did You Hear About Us?" not in got, got
+    # (2026-12-12, the owner) how they heard, with nothing saved: found in SponsorJobs
+    assert got.get(EDU) == "Master's degree" and got.get("How Did You Hear About Us?") == "SponsorJobs", got
     assert mod._common_sense(CO, None)["education"] == ""         # no profile, no record: nothing known
 
 

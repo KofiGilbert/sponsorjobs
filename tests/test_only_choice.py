@@ -78,7 +78,8 @@ def test_a_saved_source_the_list_lacks_is_the_persons():
 
 def test_a_source_saved_at_another_company_never_becomes_other():
     """(2026-12-08, Zillow) "Capital One Event", saved on the Capital One form, came out as Zillow's
-    "Other". A saved source counts only when the list has it; (2026-12-11) else the person's."""
+    "Other". A saved source counts only when the list has it; (2026-12-12, the owner) else the
+    SponsorJobs answer: the list's "Other" for a job board."""
     class Lib:
         def lookup(self, label):
             return {"answer": "Capital One Event", "key": "@heard_about"} if "hear" in label.lower() else None
@@ -88,6 +89,7 @@ def test_a_source_saved_at_another_company_never_becomes_other():
     f = FormField(ref="h", label="How Did You Hear About Us?", type="select", options=opts, required=True)
     r = p.plan_known([f], KnownContext(library=Lib()))
     got = {a.ref: a.value for a in r.actions}
-    assert got.get("h") is None and [x.ref for x in r.left] == ["h"], got
+    assert got.get("h") == "Other Job Board" and not r.left, got
+    assert {a.ref: a.origin for a in r.actions}["h"] == "common_sense"
     assert p.heard_listed("Job Boards > University Job Board", "University Job Board")
     assert not p.heard_listed("Other", "Capital One Event")

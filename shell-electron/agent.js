@@ -2163,7 +2163,10 @@ function createAgent(deps) {
       for (const [q, a] of Object.entries(known)) {
         // (2026-12-11, the owner) self-identification and how the person heard: their saved answer
         // only, never a common-sense default, a neutral pick or a best guess; nothing saved, theirs
-        if (SAVED_ONLY_RE.test(q) && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
+        // (2026-12-12, the owner) how they heard is the exception: found in SponsorJobs, which no
+        // list names, so the engine's "Other" (origin common_sense) stands
+        const heardOther = HEARD_RE.test(q) && String(origins[q] || "") === "common_sense";
+        if (SAVED_ONLY_RE.test(q) && !heardOther && /^(common_sense|neutral|best_guess)$/.test(String(origins[q] || ""))) {
           dlog("left (saved answers only): " + String(q).slice(0, 60));
           markLeft(q, page);
           continue;
@@ -5894,6 +5897,7 @@ function indexFor(viewText, label) {
 // (autoapply/eeo.py DECLINE, with the federal form's "I do not want to answer" and Workday's
 // "Not Declared"): on such a question the decline option is offered FIRST, never a guess.
 // self-identification, an age range and how the person heard: answered from a saved answer only
+const HEARD_RE = /how did you hear|how do you know about|how did you (find|learn)|referral source|where did you (hear|find|see)/i;
 const SAVED_ONLY_RE = /gender|\bsex\b|\brace\b|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation|age range|how did you hear|how do you know about|how did you (find|learn)|referral source|where did you (hear|find|see)/i;
 const EEO_RE = /gender|\bsex\b|race|ethnic|hispanic|latin[oax]|veteran|disab|sexual orientation|transgender|lgbt|queer|pronoun|first[- ]generation (professional|college|student)/i;
 const DECLINE_RE = /decline|prefer not|do not wish|don['\u2019]?t wish|not wish to|(?:do not|don['\u2019]?t) want to (?:answer|disclose|say|self[- ]?identify|provide)|choose not|rather not|not to (?:say|answer|disclose)|not declared/i;

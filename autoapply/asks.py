@@ -266,7 +266,16 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
     if so:
         # (2026-12-11) their own saved answer only: never one that names another employer, never
         # a default; a list takes only the choice that says it (a heard answer: its own words)
-        from autoapply.planner import heard_listed, names_other_employer
+        from autoapply.planner import HEARD_TEXT, heard_listed, heard_other, names_other_employer
+
+        def heard() -> tuple | None:
+            # (2026-12-12, the owner) how they heard, nothing usable saved: found in SponsorJobs,
+            # which no list names, so "Other" (a text box: "SponsorJobs")
+            if not QC.is_heard(q):
+                return None
+            v = heard_other(opts) if opts else HEARD_TEXT
+            return (v, COMMON.HEARD_ORIGIN) if v else None
+
         ans = str((hit or {}).get("answer") or "").strip()
         if not ans or names_other_employer(ans, ctx):
             if q in ctx.mapped:
@@ -274,11 +283,11 @@ def known_answer(question: str, options, *, partial: bool = False, library=None,
                                                             options=opts, required=True), ctx)
                 if got and not names_other_employer(got[0], ctx):
                     return got[0], got[1]
-            return None
+            return heard()
         v = fit(ans)
-        if v and opts and key == COMMON.HEARD_KEY and not heard_listed(v, ans) and v != ans:
+        if v and opts and QC.is_heard(q) and not heard_listed(v, ans) and v != ans:
             v = None
-        return (v, "library") if v else None
+        return (v, "library") if v else heard()
     if ended and not _newer(hit, ended):
         return None                         # answered before the status ended: asked again
     if key.startswith("@"):

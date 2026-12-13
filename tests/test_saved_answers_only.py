@@ -99,13 +99,18 @@ def test_a_saved_answer_is_used_on_the_forms_own_words(lib):
     assert acts == [("p", "She/her", "library"), ("a", "25-34", "library")] and left == []
 
 
-def test_heard_with_nothing_saved_is_left(lib):
-    for opts, kind in ((["LinkedIn", "Job Board", "Other"], "select"), ([], "text")):
+def test_heard_with_nothing_saved_is_other(lib):
+    # (2026-12-12, the owner) found in SponsorJobs, which no list names: "Other", "SponsorJobs" typed
+    for opts, kind, want in ((["LinkedIn", "Job Board", "Other"], "select", "Other"), ([], "text", "SponsorJobs")):
         res, acts, left = _plan([FormField("h", HEARD, kind, opts, required=True)], _ctx(lib))
-        assert acts == [] and left == ["h"], (opts, kind)
-        assert res.notes["h"] == "No saved answer for How did you hear about us. Pick it here."
-    assert known_answer(HEARD, ["LinkedIn", "Job Board", "Other"], library=lib) is None
-    assert known_answer(HEARD, [], library=lib) is None
+        assert acts == [("h", want, "common_sense")] and left == [], (opts, kind)
+        assert "h" not in res.notes
+    # a list with no "Other" and no job-board choice: the person's, named
+    res, acts, left = _plan([FormField("h", HEARD, "select", ["Referral", "Career Fair"], required=True)], _ctx(lib))
+    assert acts == [] and left == ["h"]
+    assert res.notes["h"] == "No saved answer for How did you hear about us. Pick it here."
+    assert known_answer(HEARD, ["LinkedIn", "Job Board", "Other"], library=lib) == ("Other", "common_sense")
+    assert known_answer(HEARD, [], library=lib) == ("SponsorJobs", "common_sense")
     assert neutral_option(HEARD, ["LinkedIn", "Prefer not to say"]) is None
     assert guess.choose(HEARD, ["LinkedIn", "Job Board", "Other"]) is None
 
@@ -114,19 +119,19 @@ def test_heard_from_another_employer_is_never_this_ones(lib):
     lib.save(HEARD, "Capital One Event")
     opts = ["LinkedIn", "Event", "Other"]
     _res, acts, left = _plan([FormField("h", HEARD, "select", opts, required=True)], _ctx(lib))
-    assert acts == [] and left == ["h"]
+    assert acts == [("h", "Other", "common_sense")] and left == []      # (2026-12-12) the SponsorJobs answer
     _res, acts, left = _plan([FormField("h", HEARD, "text", [], required=True)], _ctx(lib))
-    assert acts == [] and left == ["h"]                    # never typed at another employer either
-    assert known_answer(HEARD, [], library=lib, company=CO, employers=("Capital One",)) is None
+    assert acts == [("h", "SponsorJobs", "common_sense")]  # never the other employer's words
+    assert known_answer(HEARD, [], library=lib, company=CO, employers=("Capital One",)) == ("SponsorJobs", "common_sense")
 
 
 def test_a_saved_heard_answer_this_list_has_is_used(lib):
     lib.save(HEARD, "LinkedIn")
     _res, acts, _left = _plan([FormField("h", HEARD, "select", ["Indeed", "LinkedIn", "Other"], required=True)], _ctx(lib))
     assert acts == [("h", "LinkedIn", "library")]
-    # a saved source this list does not have: never "Other" for it
+    # a saved source this list does not have: the SponsorJobs answer, "Other" (2026-12-12)
     _res, acts, left = _plan([FormField("h", HEARD, "select", ["Indeed", "Other"], required=True)], _ctx(lib))
-    assert acts == [] and left == ["h"]
+    assert acts == [("h", "Other", "common_sense")] and left == []
 
 
 # --------------------------------------------------------------------------- one choice per group

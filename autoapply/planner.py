@@ -964,6 +964,61 @@ def heard_answer(options, source: str = "", company: str = "") -> str | None:
     return cat + PATH_SEP + pick if pick else cat
 
 
+HEARD_TEXT = "SponsorJobs"
+_OTHER_CHOICE = re.compile(r"^\W*others?\b", re.I)
+_ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", re.I)
+_BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
+
+
+def heard_other(options) -> str | None:
+    """(2026-12-12, the owner) "How did you hear about us?" with nothing saved: the person found the
+    job in SponsorJobs, which no list names, so the answer is "Other" (its "please specify" box gets
+    "SponsorJobs"). A job-board category's own "Other" first ("Job Boards > Other"), then a
+    first-level "Other", then the job-board or online choice when the list has no "Other". None
+    when the list has none of them (left for the person). Options are the form read's: first-level
+    choices and "Category > Choice" paths. A text box takes "SponsorJobs" (the caller)."""
+    opts = [str(o).strip() for o in (options or []) if str(o).strip()]
+    top = [o for o in opts if PATH_SEP not in o]
+    if not top:
+        return None
+
+    def leaves(cat: str) -> list:
+        return [o.split(PATH_SEP, 1)[1].strip() for o in opts if o.startswith(cat + PATH_SEP)]
+
+    cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top)
+    # never a board the person did not use ("Job board" came out as "Indeed" on a list of boards)
+    if cat and (_OTHER_CHOICE.match(cat) or not (_ONLINE_CHOICE.search(cat) or _BOARD_KIND.search(cat))):
+        cat = None
+    if cat:
+        other = next((x for x in leaves(cat) if _OTHER_CHOICE.match(x)), None)
+        if other:
+            return cat + PATH_SEP + other
+    other = next((o for o in top if _OTHER_CHOICE.match(o)), None)
+    if other:
+        sub = leaves(other)
+        pick = next((x for x in sub if _OTHER_CHOICE.match(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
+        return other + PATH_SEP + pick if pick else other
+    if not cat:
+        return None
+    pick = next((x for x in leaves(cat) if _ONLINE_CHOICE.search(x)), None)
+    return cat + PATH_SEP + pick if pick else cat
+
+
+def heard_common(f: FormField) -> str | None:
+    """The value for a how-did-you-hear field with no usable saved answer (heard_other), and the
+    "please specify" text after an "Other" pick: "SponsorJobs"."""
+    t = (f.type or "text").lower()
+    if t == "checkbox":
+        return None
+    if not f.options:
+        # a list whose choices were not read: the page picks the choice that says it (pickHeard)
+        return HEARD_TEXT if t in ("text", "textarea") else "Other"
+    v = heard_other(f.options)
+    if v and _OTHER_CHOICE.match(v.split(PATH_SEP)[-1].strip()):
+        _other_text()[f.ref] = HEARD_TEXT
+    return v
+
+
 def _op_for(f: FormField) -> str:
     t = (f.type or "text").lower()
     if t in ("select", "radio"):
@@ -979,7 +1034,9 @@ def _op_for(f: FormField) -> str:
 # its own map (a context variable), so two forms planned at once never share one.
 _OTHER_PICK = re.compile(r"^(other|others|something else|not listed|none of the above)\b")
 _SPECIFY = re.compile(r"^\W*(please |if (other|yes|so)\W*(please )?)?(specify|explain|describe|tell us)\b|\bplease specify\W*$"
-                      r"|^\W*other\W*(please specify|specify)?\W*$", re.I)
+                      r"|^\W*other\W*(please specify|specify)?\W*$"
+                      # (2026-12-12, Akuna on Greenhouse) "If you selected 'Other', please list how you heard"
+                      r"|^\W*if you (selected|chose|picked|answered|checked)\W+other\b", re.I)
 _OTHER_TEXT: contextvars.ContextVar = contextvars.ContextVar("planner_other_text")
 
 
@@ -1357,7 +1414,13 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
 
     def theirs(f: FormField, question: str = "") -> None:
         """(2026-12-11) a saved-answers-only field with nothing usable saved: the person's, named,
-        and held (nothing else answers it for them)."""
+        and held (nothing else answers it for them). (2026-12-12, the owner) How they heard about the
+        job is the exception: found in SponsorJobs, which no list names, so "Other" (heard_common)."""
+        if qclass.is_heard(question or f.label or "") and not question:
+            v = heard_common(f)
+            if v:
+                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin=commonsense.HEARD_ORIGIN, sensitive=True))
+                return
         if f not in out.left:
             out.left.append(f)
         out.hold.add(f.ref)
@@ -1612,6 +1675,11 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             origin = "library"
             # (2026-12-03) nothing saved: a preference common sense answers ("What type of work are
             # you looking for?": Full-Time; "the best time to contact you": Anytime), one box only
+            if so and v is None and qclass.is_heard(q):
+                v = heard_other(groups[q])                 # (2026-12-12) the box "Other"
+                origin = commonsense.HEARD_ORIGIN
+                if v and PATH_SEP in v:
+                    v = None
             if so and v is None:
                 if not any(x.label.partition(": ")[0] == q for x in out.left):
                     theirs(f, q)                           # one line for the group: theirs, named
@@ -1622,6 +1690,8 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                     v, origin = got
             if v == opt:
                 out.actions.append(FillAction(f.ref, "check", value="Yes", origin=origin, sensitive=True))
+                if origin == commonsense.HEARD_ORIGIN and so:
+                    _other_text()[f.ref] = HEARD_TEXT      # its "please specify" box
                 if origin == "library" and hit.get("key") and hit["key"] not in out.used_library:
                     out.used_library.append(hit["key"])
             elif v is None and f.required and not any(x.label.partition(": ")[0] == q for x in out.left):

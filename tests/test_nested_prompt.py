@@ -81,12 +81,13 @@ USB = ["Campus Recruiting", "Conference/Recruiting Event/Webinar", "Contact By U
        "Internal", "Job Boards", "Print/Broadcast", "Professional Networking Group", "Referral"]
 
 
-@pytest.mark.parametrize("options", [USB, []])
-def test_how_did_you_hear_with_nothing_saved_is_the_persons(options):
-    """(2026-12-11, the owner: saved answers only; this replaced the 2026-12-02 common-sense "Job
-    Boards") Nothing saved: never guessed, left for the person with a named note."""
+@pytest.mark.parametrize("options,want", [(USB, "Job Boards"), ([], "Other"),
+                                          (USB + ["Job Boards > Indeed", "Job Boards > Other"], "Job Boards > Other")])
+def test_how_did_you_hear_with_nothing_saved_is_other(options, want):
+    """(2026-12-12, the owner) Nothing saved: found in SponsorJobs, which no list names, so the
+    job-board category's "Other" (the page picks it under the category: otherSources), or "Other"
+    for a list whose choices were not read."""
     from autoapply.fields import FormField
     from autoapply.planner import KnownContext, plan_known
     res = plan_known([FormField("h", "How Did You Hear About Us?", "select", options=options, required=True)], KnownContext())
-    assert res.actions == [] and [f.ref for f in res.left] == ["h"]
-    assert res.notes["h"] == "No saved answer for How Did You Hear About Us. Pick it here."
+    assert [(a.value, a.origin) for a in res.actions] == [(want, "common_sense")] and not res.left
