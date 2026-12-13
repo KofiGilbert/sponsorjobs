@@ -2017,6 +2017,8 @@ function qsaSafe(sel, root) {
   // no password box, no other text box, list or file box (tick boxes and buttons may be there).
   // {ref, captcha} or null. The app types the email only when the person said so for this site,
   // and never presses Next or touches the check box.
+  const TERMS_TICK = /\b(terms|conditions|privacy|policy|agree|accept|consent|acknowledg)/i;
+  const STEP_FORWARD = /^(next|continue|get started|start|sign up|create (an )?account|create profile|proceed|go)\b/i;
   function emailStep() {
     if (/(^|\.)linkedin\.com$/i.test(location.hostname)) return null;
     // (2026-12-02, Chewy live) a job page whose only email box is a job alert's: not the step
@@ -2033,9 +2035,15 @@ function qsaSafe(sel, root) {
     const isEmail = (b.type || "").toLowerCase() === "email" || /email/i.test(b.getAttribute("autocomplete") || "")
       || /e-?mail|login_?name|username/i.test((b.name || "") + " " + (b.id || ""));
     if (!isEmail || b.tagName === "SELECT" || b.tagName === "TEXTAREA") return null;
-    const tick = qsaDeep("input[type='checkbox']").some((c) => shown(c) && !c.checked && (c.required || c.getAttribute("aria-required") === "true"))
+    // (2026-12-12, Walmart) a terms box the site does not mark required is still one to tick
+    const termsBox = (c) => TERMS_TICK.test(String(rawLabel(c) || c.getAttribute("aria-label") || (c.closest("label") || {}).textContent || ""));
+    const tick = qsaDeep("input[type='checkbox']").some((c) => shown(c) && !c.checked && (c.required || c.getAttribute("aria-required") === "true" || termsBox(c)))
       || qsaDeep("[role='checkbox']").some((c) => shown(c) && c.getAttribute("aria-checked") !== "true");
-    return { ref: fieldRef(b), filled: !!String(b.value || "").trim(), captcha: pageBlocker() === "captcha", tick };
+    // the step's own forward button, by its words ("Continue" on Walmart, "Next" elsewhere)
+    const fwd = qsaDeep("button, [role='button'], input[type='submit']").find((x) => shown(x)
+      && STEP_FORWARD.test(String(x.innerText || x.value || x.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim()));
+    const button = fwd ? String(fwd.innerText || fwd.value || fwd.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim().slice(0, 24) : "";
+    return { ref: fieldRef(b), filled: !!String(b.value || "").trim(), captcha: pageBlocker() === "captcha", tick, button };
   }
 
   // One-call orchestrator for the desktop shell: fill everything the payload supports and report
