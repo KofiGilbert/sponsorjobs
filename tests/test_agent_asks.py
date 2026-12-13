@@ -837,17 +837,18 @@ PHX_HEARD = ["College Job Board", "Indeed", "LinkedIn", "Company Website", "Empl
 
 # ``literal_for`` is the mapping table; (2026-12-11, saved answers only, as the planner since
 # 2026-12-08) the ask route takes a mapped choice only when it says the saved words themselves
-# (heard_listed): "Other", "Internet" or one named board for "Job board" is the person's to pick.
+# (heard_listed). (2026-12-12, the owner) Else "Other" (found in SponsorJobs, which no list names);
+# never one named board; with neither, the person's.
 @pytest.mark.parametrize("options,want,used", [
-    (PHX_HEARD, "Other", None),
+    (PHX_HEARD, "Other", "Other"),
     (["College Job Board", "Indeed", "LinkedIn"], "Indeed", None),          # (2026-11-16) a named job board, general first
     (["LinkedIn", "Glassdoor", "Indeed", "Built In Colorado", "Gusto Blog"], "Indeed", None),   # Gusto on Greenhouse
     (["College Job Board", "Employee Referral"], None, None),                 # nothing safe: asked
     (["College Job Board", "Job Board", "Other"], "Job Board", "Job Board"),
     (["Select...", "College Job Board", "Online Job Board", "Other"], "Online Job Board", "Online Job Board"),
-    (["College Job Board", "Internet", "Referral", "Other"], "Internet", None),
-    (["Job board for students", "Indeed", "Other"], "Other", None),
-    (["Career Fair", "Job Boards (Indeed, Glassdoor)", "Other (please specify)"], "Other (please specify)", None),
+    (["College Job Board", "Internet", "Referral", "Other"], "Internet", "Other"),
+    (["Job board for students", "Indeed", "Other"], "Other", "Other"),
+    (["Career Fair", "Job Boards (Indeed, Glassdoor)", "Other (please specify)"], "Other (please specify)", "Other (please specify)"),
 ])
 def test_g_a_saved_source_never_lands_on_a_qualified_choice(options, want, used):
     from autoapply.planner import literal_for

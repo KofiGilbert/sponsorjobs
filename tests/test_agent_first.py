@@ -813,9 +813,10 @@ def test_the_step_route_sends_the_material_and_words_a_rules_answer_as_advice(A,
     body = {"record_id": None, "step": 2, "max_steps": 40, "url": "https://jobs.brightwater.example/apply", "view": view,
             "left": [heard, "Team name"], "history": []}
     mod.app.test_client().post("/api/autoapply/agent/step", headers=H, json=body)
-    # (2026-12-11, saved answers only) nothing saved: no suggestion, no placeholder: the person's
-    assert got["left"][0] == heard, got["left"]
-    assert got["left"][1] == "Team name" and "answer_1" not in got["values"]
+    # (2026-12-12, the owner) nothing saved: found in SponsorJobs, so the engine's suggestion is
+    # the SponsorJobs answer, as advice with a placeholder (the protocol takes "Other" too)
+    assert got["left"][0].startswith(heard) and "SponsorJobs" in got["left"][0], got["left"]
+    assert got["left"][1] == "Team name" and got["values"].get("answer_1") == "SponsorJobs"
     m = got["material"]
     assert m and "Northwind Analytics" in m.block and "Larkspur Labs" in m.employers
     # no open question: no block is sent
@@ -823,7 +824,7 @@ def test_the_step_route_sends_the_material_and_words_a_rules_answer_as_advice(A,
     assert got["material"] is None
     # the person's own answer on the bar stays a placeholder, its words never shown
     mod.app.test_client().post("/api/autoapply/agent/step", headers=H, json={**body, "answers": {"Team name": "Blue team"}})
-    assert got["left"][1] == "Team name (saved answer: type {{answer_1}})"
+    assert got["left"][1] == "Team name (saved answer: type {{answer_2}})"      # answer_1: the SponsorJobs one
 
 
 def test_the_answers_the_agent_chose_are_kept_on_the_application(A):

@@ -388,8 +388,14 @@ def _check(action: dict, question: str, options=(), material=None, *, saved: boo
         fact = _saved_heard(value, material, company, employers)
         if fact is not None:
             return Verdict(True, klass=klass, source="saved_answer", evidence=f"{fact.id}: {fact.data.get('answer', '')}"[:MAX_EVIDENCE])
-        return Verdict(False, HARD5 + ": how the person heard about the job takes only their saved answer, in the "
-                       "choice that says it. Leave it; report needs-answers if it is required.", klass, hard="5")
+        # (2026-12-12, the owner) nothing saved: they found the job in SponsorJobs, which no list
+        # names, so "Other" (planner.heard_other), or "SponsorJobs" in a text box
+        from autoapply.planner import HEARD_TEXT, PATH_SEP, heard_other
+        want = heard_other(options) if options else HEARD_TEXT
+        if want and value and (_n(value) == _n(want) or _n(value) == _n(want.split(PATH_SEP)[-1])):
+            return Verdict(True, klass=klass, source="common_sense", evidence="found in SponsorJobs, which the list does not name")
+        return Verdict(False, HARD5 + ": how the person heard about the job takes their saved answer, else "
+                       + (f'"{want}"' if want else "nothing (leave it; report needs-answers if it is required)") + ".", klass, hard="5")
     if klass == qclass.LEGAL:
         if qclass.worked_here(q, company) and qclass.employer_in_history(company, employers):
             return Verdict(False, HARD5 + ": the work history lists this employer, so the person confirms it. "

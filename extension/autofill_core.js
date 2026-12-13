@@ -3101,7 +3101,18 @@ function qsaSafe(sel, root) {
   function heardChoices(answer, options) {
     if (!gn(answer)) return [];                // (2026-12-11) nothing saved: no choice is anyone's guess
     const same = sameSource(answer, options);
-    return same ? [same] : genericSources(answer, options);
+    if (same) return [same];
+    // (2026-12-12, the owner) the SponsorJobs answer (planner.heard_other): no list names
+    // SponsorJobs, so "Other", else the job-board or online choice (a category opens its own list)
+    if (HEARD_OTHER_RE.test(answer)) return otherSources(options);
+    return genericSources(answer, options);
+  }
+  const HEARD_OTHER_RE = /^\W*(others?\b|sponsor ?jobs\b)/i;
+  function otherSources(options) {
+    const opts = (options || []).filter((o) => gn(o));
+    const other = opts.filter((o) => /^\W*others?\b/i.test(String(o)));
+    const online = opts.filter((o) => !other.includes(o) && /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
+    return other.concat(online);
   }
   const isHeardLabel = (label) => answerKeyForLabel(label) === "hear_about_us";
 
@@ -3536,7 +3547,8 @@ function qsaSafe(sel, root) {
       }
       if (!leaves || !leaves.length) continue;
       // A category: its own choices, by the same rule.
-      const pick = heardChoices(answer, leaves.map(choiceText))[0];
+      // (2026-12-12) none says it: the category's own "Other" (found in SponsorJobs)
+      const pick = heardChoices(answer, leaves.map(choiceText))[0] || otherSources(leaves.map(choiceText))[0];
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         hit(lo);
@@ -8595,7 +8607,7 @@ function qsaSafe(sel, root) {
     cleanLabel, readBack, fileListed, fileListing: fileListingAt, dropDuplicateFiles, dropUnsizedCopy, fileCopies, sizeReadings, sizeMatches, applyOpsAsync, leftover, pageSignature, setRefPrefix, takeFillLog,
     crossOriginFrames, comboboxes, comboValue, pickCombo, valueScorer, answerScorer, addsQualifier,
     agentPick, agentOptions, agentClickOption, agentQueries,                // the apply agent's own hands (agent_view.js)
-    pickHeard, heardChoices, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
+    pickHeard, heardChoices, otherSources, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
     fillProgress, openCounts, lastExtract,
     // recipes: the per-system table, success detection, continue hints, corrections
     setRecipes, recipes: () => RECIPES, recipeFor, globToRe, highlightSubmit, continueButton,

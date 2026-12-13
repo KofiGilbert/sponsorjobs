@@ -1,0 +1,12 @@
+{"about": "(2026-12-12, the owner) How did you hear, nothing saved: the person found the job in SponsorJobs, which no list names, so \"Other\", else the job-board or online choice, never a named board. planner.heard_other(options) and the page's heardChoices(\"Other\", options)[0] give the same pick.",
+ "cases": [
+  {"options": ["LinkedIn", "Indeed", "Other"], "want": "Other"},
+  {"options": ["Job Board", "Referral", "Other (please specify)"], "want": "Other (please specify)"},
+  {"options": ["Employee Referral", "Career Fair", "Online Job Board"], "want": "Online Job Board"},
+  {"options": ["Referral", "Event"], "want": null},
+  {"options": ["Internet", "Newspaper"], "want": "Internet"},
+  {"options": ["Glassdoor", "LinkedIn", "Indeed"], "want": null},
+  {"options": ["Social Media", "Others"], "want": "Others"},
+  {"options": ["Career Fair", "Job Boards (Indeed, Glassdoor)", "Other (please specify)"], "want": "Other (please specify)"},
+  {"options": ["College Job Board", "Internet", "Referral", "Other"], "want": "Other"}
+ ]}
