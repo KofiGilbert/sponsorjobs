@@ -135,7 +135,7 @@ function setup(o) {
 }
 const FINISH = { url: JOB_URL, company: "Acme Inc.", lane: "assisted", autonomous: false, finish: true, finishWhy: "",
                  resume: { entry: null, state: null, samePage: true } };
-const LINE = "I can't sign in for you. Sign in or create your Acme account here, then press Autofill and I'll fill in the rest.";
+const LINE = "Sign in or create your Acme account here, then press Autofill.";
 
 (async () => {
   // ---- 1. Apply -> the chooser -> Apply Manually -> the Create Account page -------------------

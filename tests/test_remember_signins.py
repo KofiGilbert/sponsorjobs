@@ -78,8 +78,10 @@ def test_a_saved_signin_that_did_not_get_through_ends_on_one_line():
     i = main.index("async function finishAndEnd(")
     body = main[i:main.index("\n}\n", i)]
     assert body.index('report.signin_line) return report') < body.index("finishAfterAutofill(")
-    # the finishing agent's saved sign-in that did not get through: its line too, before guideEnd
-    assert body.index("_agentSigninFailAt >= t0") < body.index("const ended = await guideEnd(r)")
+    # the finishing agent stopped at a sign-in (a saved one that did not get through, or none: Turo
+    # on Workday, 2026-12-12): its line too, before guideEnd, never "Email Address: I don't have..."
+    assert body.index('r.agent.reason === "sign-in" && r.agent.message)') < body.index("const ended = await guideEnd(r)")
+    assert "_agentSigninFailAt" not in main
     k = main.index("async function savedSignin(")
     signin = main[k:main.index("\n}\n", k)]
     assert 'r.why === "no-form") return null' in signin and '"stuck"' not in signin
