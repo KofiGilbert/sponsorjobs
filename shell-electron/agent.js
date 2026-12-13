@@ -2577,7 +2577,8 @@ function createAgent(deps) {
     };
     // A closed job: nothing was sent and nothing more is spent; the record is already in the
     // closed-posting state ("Job closed") when `marked` (the engine's check did it).
-    const closedStop = async (phrase, url, marked) => {
+    // quote: the phrase is the page's own line (shown in quotes); off for the AI's own reading
+    const closedStop = async (phrase, url, marked, quote = true) => {
       dlog("closed:", phrase);
       logStop("closed_posting", { reason: String(phrase || "the posting is closed") });
       if (!marked) await deps.postApp("/api/autoapply/agent/closed", { record_id: recordId, url, phrase }).catch(() => null);
@@ -2585,6 +2586,7 @@ function createAgent(deps) {
       feed.push("closed", "Stopped", "the job is closed", { state: "done", detail: phrase });
       progress(recordId, "stopped", (batch ? lead : "") + (marked
         ? "This job is closed. Nothing was spent. I moved it to Closed."
+        : !quote ? "This job is closed. Nothing was sent. I moved it to Closed."
         : "This job is closed (\u201c" + phrase.slice(0, 90) + "\u201d). Nothing was sent. I moved it to Closed."),
                { reason: "job-closed", closed: true, steps: history.length, url });
       return finish({ ok: false, reason: "job-closed", closed: true, steps: history.length });
@@ -4305,6 +4307,9 @@ function createAgent(deps) {
           if (overBudget && reason === "needs-person") {
             return park("person", "I spent the $" + COST_CAP_USD.toFixed(2) + " budget for this application: " + (lastState() || "no progress") + ".", { url, left });
           }
+          // (2026-12-12) The AI read the job's own page as gone (PG&E: "The posting for this position
+          // is not currently available"): Closed, like the zero-cost check above, not "not a job".
+          if (reason === "job-closed") return closedStop(String(reply.evaluation || "the posting is gone").slice(0, 160), url, false, false);
           if (PARK_REASONS.has(reason)) {
             return parkFor(reason, blockedMessage(reason, stillOpen(left, runAnswers, knownSeen)), { url, left });
           }
