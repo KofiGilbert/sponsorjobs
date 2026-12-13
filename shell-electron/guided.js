@@ -627,7 +627,8 @@ async function walkRun(deps) {
           // (2026-12-03, Tyson Foods) a checkbox pressed for real, its state read back; the page's
           // own tick is the second way
           let tr = null;
-          try { tr = await deps.tick(ref, !/^(no|false|off|unchecked|0)$/i.test(answer.trim())); } catch (e) { tr = null; }
+          // (2026-12-12, Walmart's SMS consent) an empty answer is a decline: left unticked, never pressed
+          try { tr = await deps.tick(ref, !/^(no|false|off|unchecked|0|)$/i.test(answer.trim())); } catch (e) { tr = null; }
           took = !!(tr && tr.ok);
           if (tr && !tr.ok) lastCheck = "the box: " + String(tr.why || "?");
           usedOps = true;
