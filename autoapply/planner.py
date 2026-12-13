@@ -40,6 +40,9 @@ _FACT = re.compile(
     r"|pronoun|date of birth|birth ?date|\bage\b|criminal|convict|felony|background check|drug"
     r"|salary|compensation|\bpay\b|\brate\b|start|notice|years|experience|degree|\bgpa\b|graduat"
     r"|school|universit|education|clearance|citizen|visa|sponsor|authori[sz]|eligib|relocat"
+    # (2026-12-12, Thermo Fisher: "Field of study" = "African-American Studies", the model's pick from
+    #  the first 40 of 449 choices, with no way to know the person's subject)
+    r"|field of study|\bmajor\b|disciplin|area of study|course of study|concentration|specialization"
     r"|\brefer|hear about|how did you|previously|ever (worked|been)|related to|relative"
     r"|non-?compete|agreement|consent|acknowledg|certif|attest|signature|\bsign\b|agree|terms|privacy"
     r"|language|speak|fluent|licen[cs]e|military|travel|shift|weekend|overtime|commut|located"
