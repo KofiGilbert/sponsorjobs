@@ -7686,6 +7686,8 @@ function qsaSafe(sel, root) {
   function formModal(m, title) {
     try {
       if (NOTICE_MODAL.test(String(title || ""))) return false;
+      // an account window (a password box) is the person's, whatever its title says
+      if (qsaSafe("input[type='password']", m).some((x) => boxShown(x))) return false;
       return qsaSafe("input, select, textarea, [role='combobox'], [contenteditable='true']", m).some((x) => {
         const t = String(x.getAttribute("type") || "").toLowerCase();
         if (/^(hidden|submit|button|reset|image|checkbox|radio|file|search)$/.test(t)) return false;

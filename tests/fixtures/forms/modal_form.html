@@ -21,9 +21,11 @@
   <div id="body"></div>
 </div>
 <script>
-  const notice = /notice/.test(location.search);
-  document.getElementById("wt").textContent = notice ? "Privacy notice" : "Add work experience";
-  document.getElementById("body").innerHTML = notice
+  const notice = /notice/.test(location.search), account = /account/.test(location.search);
+  document.getElementById("wt").textContent = notice ? "Privacy notice" : account ? "Create your profile" : "Add work experience";
+  document.getElementById("body").innerHTML = account
+    ? '<div class="field"><label for="em">Email *</label><input type="email" id="em"></div><div class="field"><label for="pw">Password *</label><input type="password" id="pw"></div>'
+    : notice
     ? '<p>We use your data to process your application.</p><label><input type="checkbox" id="ack"> I have read the notice</label><button type="button" id="ok">Continue</button>'
     : '<div class="field"><label for="job_title">Job title *</label><input type="text" id="job_title" aria-required="true"></div>'
       + '<div class="field"><label for="company">Company *</label><input type="text" id="company" aria-required="true"></div>'

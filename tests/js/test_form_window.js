@@ -52,6 +52,9 @@ async function walk(b, query) {
   assert(n.m && !n.m.form, "a notice is no form window: " + JSON.stringify(n.m));
   assert(n.out.modal === "Privacy notice", "a notice stops the walk: " + JSON.stringify(n.out.modal));
   assert(n.v.first === "" && n.seen.length === 0, "nothing touched or planned under a notice: " + JSON.stringify(n));
+  const a = await walk(b, "?account");
+  assert(a.m && !a.m.form, "an account window is no form window: " + JSON.stringify(a.m));
+  assert(a.out.modal === "Create your profile" && a.seen.length === 0, "an account window stops the walk: " + JSON.stringify(a));
   await b.close();
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exit(1); });
