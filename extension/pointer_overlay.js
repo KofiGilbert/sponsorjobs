@@ -263,8 +263,45 @@
       mt = Math.max(mt, ARROW_H - 2);                // under the arrow, never over it
     }
     if (m.y + mt + h > vh - EDGE) mt = -(h + 4);     // no room below: above the tip
-    tag.style.marginLeft = ml + "px";
-    tag.style.marginTop = mt + "px";
+    // (2026-12-12, the owner: the label sat on Walmart's SMS text and its "Read more" link) the label
+    // never covers something the person can press: the first of a few places (as above, under the
+    // arrow, above, to the left) that covers none, else the one that covers least
+    const best = clearSpot(m, w, h, ml, mt, vw, vh);
+    tag.style.marginLeft = best.ml + "px";
+    tag.style.marginTop = best.mt + "px";
+  }
+  const PRESSABLE = "a[href], button, input:not([type='hidden']), select, textarea, label, summary, [role='button'], [role='link'], "
+    + "[role='checkbox'], [role='radio'], [role='combobox'], [role='option'], [role='switch'], [role='tab'], [contenteditable='true']";
+  function pressables(vw, vh) {
+    const out = [];
+    try {
+      for (const n of document.querySelectorAll(PRESSABLE)) {
+        if (ours(n)) continue;
+        const r = n.getBoundingClientRect();
+        if (r.width < 2 || r.height < 2 || r.bottom < 0 || r.right < 0 || r.top > vh || r.left > vw) continue;
+        out.push(r);
+        if (out.length > 600) break;
+      }
+    } catch (e) { /* no document */ }
+    return out;
+  }
+  function clearSpot(m, w, h, ml0, mt0, vw, vh) {
+    const base = m.x + ARROW_W + GAP_X;
+    const cands = [[ml0, mt0], [-(ARROW_W + GAP_X), ARROW_H], [ml0, -(h + 4)], [-(w + ARROW_W + 2 * GAP_X), 0], [-(w + ARROW_W + 2 * GAP_X), -(h + 4)]];
+    const rects = pressables(vw, vh);
+    let best = null;
+    for (const [ml, mt] of cands) {
+      const L = base + ml, T = m.y + mt;
+      if (L < EDGE || T < EDGE || L + w > vw - EDGE || T + h > vh - EDGE) continue;     // whole inside the page
+      let cover = 0;
+      for (const r of rects) {
+        const x = Math.min(L + w, r.right) - Math.max(L, r.left), y = Math.min(T + h, r.bottom) - Math.max(T, r.top);
+        if (x > 0 && y > 0) cover += x * y;
+      }
+      if (!cover) return { ml, mt };
+      if (!best || cover < best.cover) best = { ml, mt, cover };
+    }
+    return best || { ml: ml0, mt: mt0 };
   }
   function show(m) {
     if (!ensure()) return;
