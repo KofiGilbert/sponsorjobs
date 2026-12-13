@@ -21,3 +21,16 @@ def test_cancel_closes_each_open_ask_on_the_engine_and_clears_the_bar():
     assert '"/api/autoapply/agent/ask/close"' in body and "st.id" in body and "AA_ASK.clear()" in body
     assert re.search(r"st = \{ answers: \{\}, cur: null, note: \"\", id: ask\.id \|\| \"\" \}", SRC)
 
+
+
+MAIN = (Path(__file__).resolve().parents[1] / "shell-electron" / "main.js").read_text()
+
+
+def test_leaving_the_page_with_questions_on_it_tells_the_app():
+    # guideEnd remembers the page the person has questions on
+    assert "_needsPage = guide.where && guide.where !== \"none\" ? { wc, path: pathOf(wc.getURL()) } : null;" in MAIN
+    body = MAIN[MAIN.index("function needsPageLeft("):MAIN.index("\n}\n", MAIN.index("function needsPageLeft("))]
+    assert "appDriving()" in body and "pathOf(url) === _needsPage.path" in body and "page_gone: true" in body
+    # both kinds of pane navigation check it
+    assert "paneNavigated(wc, url); needsPageLeft(wc, url); });" in MAIN
+    assert "{ paneNavigated(wc, url); needsPageLeft(wc, url); }" in MAIN
