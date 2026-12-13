@@ -3272,6 +3272,19 @@ function createAgent(deps) {
       if (R && R.samePage && deps.getPane()) {
         pane = deps.getPane();
         if (opts.finish) {
+          // (2026-12-12, Amazon's atoz.amazon and Hyatt's careers.hyatt.com) the page Autofill filled
+          // is this run's own: the job's stored link may be on another site that handed it on (a
+          // redirect, the person's own Apply), and stopping there as "sent me somewhere else" at step
+          // 0 left the application unfinished. Never a board that forbids automation or a sign-in
+          // provider's page (those stop below as before).
+          const here = pane.webContents.getURL() || "";
+          const hh = hostOf(here);
+          if (hh && !onSite(hosts, here) && !idpName(here) && !hostIn(hh, PROHIBITED_HOSTS) && !hostIn(hh, fence.prohibited || [])) {
+            hosts.add(hh);
+            for (const x of await landingHosts(here)) hosts.add(x);
+            lastOn = here;
+            dlog("adopted", "the finish starts on " + hh + " (the job's link: " + hostOf(applyUrl) + ")");
+          }
           // (2026-11-26) Autofill filled this page; the agent finishes it from here, never again
           // from the job page.
           feed.push("resume", "Finishing", "what Autofill left", { detail: opts.finishWhy || "" });
