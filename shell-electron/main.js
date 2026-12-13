@@ -301,6 +301,15 @@ function ensurePane() {
   wc.on("input-event", (_e, ie) => {
     if (ie && /^(mouseDown|rawKeyDown|keyDown|gestureTap|touchStart)$/.test(ie.type)) personInputAt = Date.now();
   });
+  // (2026-12-12, Walmart) A page that asks "Leave site?" before it unloads (beforeunload) kept the
+  // pane on it with no word: Electron cancels the navigation unless someone allows it. The app's
+  // own fill or agent leaves; any other move asks the person, as Chrome does.
+  wc.on("will-prevent-unload", (e) => {
+    if (appDriving()) { e.preventDefault(); return; }
+    const pick = dialog.showMessageBoxSync(win, { type: "question", buttons: ["Leave", "Stay"], defaultId: 0, cancelId: 1,
+                                                  message: "Leave this page?", detail: "Changes you made may not be saved." });
+    if (pick === 0) e.preventDefault();
+  });
   wc.setWindowOpenHandler(({ url }) => {
     const now = Date.now();
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
