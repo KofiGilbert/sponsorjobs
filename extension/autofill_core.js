@@ -7687,7 +7687,32 @@ function qsaSafe(sel, root) {
   function siteModal() {
     const P = window.TailorPointer;
     const m = P && P.openModal ? P.openModal() : null;
-    return m ? { title: (P.titleOf && P.titleOf(m)) || "the window on the page" } : null;
+    if (!m) return null;
+    const title = (P.titleOf && P.titleOf(m)) || "the window on the page";
+    return formModal(m, title) ? { title, form: true } : { title };
+  }
+  // (2026-12-12, Walmart's "Add work experience") a site window that is a piece of the form: text
+  // boxes or lists to fill, and no notice, terms, sign-in or code to read first. The walk fills the
+  // boxes inside it (and only those: nothing behind it is touched while it is open).
+  const NOTICE_MODAL = /\b(consent|terms|privacy|cookies?|notice|disclosure|acknowledg|agreement|sign ?in|log ?in|sign ?up|verif|password|code|captcha|session|timed? ?out|leave|discard|confirm)\b/i;
+  function formModal(m, title) {
+    try {
+      if (NOTICE_MODAL.test(String(title || ""))) return false;
+      // an account window (a password box) is the person's, whatever its title says
+      if (qsaSafe("input[type='password']", m).some((x) => boxShown(x))) return false;
+      return qsaSafe("input, select, textarea, [role='combobox'], [contenteditable='true']", m).some((x) => {
+        const t = String(x.getAttribute("type") || "").toLowerCase();
+        if (/^(hidden|submit|button|reset|image|checkbox|radio|file|search)$/.test(t)) return false;
+        return boxShown(x) && !x.disabled && !x.readOnly;
+      });
+    } catch (e) { return false; }
+  }
+  // the refs of these that sit inside the site's open window (a form window: the walk's fields)
+  function refsInModal(refs) {
+    const P = window.TailorPointer;
+    const m = P && P.openModal ? P.openModal() : null;
+    if (!m) return [];
+    return (refs || []).filter((r) => { const el = elByRef(r); return !!el && m.contains(el); });
   }
   // (2026-12-03, Capital One: a "Candidate Experience Survey" dialog covered the job page's Apply)
   // the site's own NON-essential overlays (a survey, feedback, a newsletter or job-alert sign-up)
@@ -8618,7 +8643,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, refsInModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on

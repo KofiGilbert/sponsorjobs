@@ -158,8 +158,16 @@ async function walkRun(deps) {
     s2.filled++;
     if (!s2.shown && !s2.ended) { s2.shown = true; trail("step", "section", { name: s2.name, page: pg }); }
   };
+  // (2026-12-12, Walmart's "Add work experience") a site window that is a piece of the form is
+  // filled, inside it only; any other window (a notice, a sign-in) stops the walk as before
+  let formWin = "";
   const modalNow = async () => {
-    for (const c of ctxs) { const m = await c.js("window.TailorAutofill.siteModal()", 3000); if (m && m.title) return m.title; }
+    for (const c of ctxs) {
+      const m = await c.js("window.TailorAutofill.siteModal()", 3000);
+      if (m && m.title && m.form && c.top) { if (formWin !== m.title) dbg("the site's window \u201c" + String(m.title).slice(0, 40) + "\u201d is a piece of the form: filled inside it only"); formWin = m.title; return ""; }
+      if (m && m.title) return m.title;
+    }
+    formWin = "";
     return "";
   };
   const stopFor = async (title) => { out.modal = title; return out; };
@@ -198,6 +206,11 @@ async function walkRun(deps) {
       if (Array.isArray(g)) got = got.concat(g);
     }
     let fields = got.filter((f) => f && f.ref && !done.has(f.ref) && !asked.has(f.ref));
+    if (formWin) {
+      // only the boxes inside the site's form window: what is behind it waits until it closes
+      const inside = new Set((await js(`window.TailorAutofill.refsInModal(${q(fields.map((f) => f.ref))})`, 3000)) || []);
+      fields = fields.filter((f) => inside.has(f.ref));
+    }
     if (round === 0 && walked.size) {
       const keep = [];
       for (const f of fields) {
