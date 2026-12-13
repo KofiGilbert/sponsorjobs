@@ -572,3 +572,24 @@ def test_the_ask_route_gives_that_reason_to_its_own_guess(A, monkeypatch):
     r = _post(mod, "/api/autoapply/agent/ask", {"known_only": True, "auto_guess": True,
                                                 "questions": [{"question": WA_Q, "options": opts}]})
     assert r["origins"][WA_Q] == "best_guess" and r["reasons"][WA_Q] == guess.WA_SAVED_REASON and r["classes"][WA_Q] == "legal"
+
+
+THERMO = "Thermo Fisher Scientific"
+THERMO_Q = ("Are you currently a full time or part time employee at Thermo Fisher Scientific? "
+            "(fixed-term, agency workers and contractors excluded)")
+
+
+def test_employee_at_the_company_is_the_worked_here_question():
+    # (2026-12-12, Thermo Fisher on Phenom, live) "employee at <company>" asked the person and was left
+    from autoapply.asks import known_answer
+    from autoapply.planner import currently_here_question, worked_here_question
+    assert worked_here_question(THERMO_Q, THERMO) and currently_here_question(THERMO_Q, THERMO)
+    assert qclass.worked_here(THERMO_Q, THERMO)
+    assert worked_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
+    assert not currently_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
+    for other in ("Are you related to a current employee at Thermo Fisher Scientific?",
+                  "Do you know an employee at Thermo Fisher Scientific?",
+                  "Why do you want to be an employee at Thermo Fisher Scientific?"):
+        assert not worked_here_question(other, THERMO), other
+    got = known_answer(THERMO_Q, ["Yes", "No"], per_company=True, worked_here=("No", "history"), company=THERMO)
+    assert got == ("No", "history"), got

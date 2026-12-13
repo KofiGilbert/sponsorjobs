@@ -292,7 +292,9 @@ _LETTER = re.compile(r"cover\s*letter|letter of (interest|motivation)|motivation
 # "Have you ever, or are you currently working at Gusto or Symmetry in any capacity?": a worked-here
 # question that names the company instead of saying "this company". Never one about someone else
 # ("Do you have a relative working at ...", "Do you know anyone who works at ...").
-_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing))\b[^?]{0,40}?"
+# (2026-12-12, Thermo Fisher on Phenom) "Are you currently a full time or part time employee at
+# Thermo Fisher Scientific?": the noun reads as the verb does ("employee at", "team member with")
+_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing)|employee|staff member|team member)\b[^?]{0,40}?"
                         r"\b(at|for|by|with)\s+(?P<who>[^?]{2,80})", re.I)
 # (2026-11-17, Phoenix Contact on Greenhouse) The "employee" wordings: "Are you a current or former
 # Phoenix Contact employee?", "Phoenix Contact employee (current or former)", "Are you a former
@@ -375,7 +377,7 @@ def worked_here_question(label: str, company: str) -> bool:
 
 # "Are you currently employed by any of the following Acme companies, partners, or affiliates?":
 # the CURRENT job only, never the history (2026-11-19, Ochsner on Workday).
-_CURRENTLY = re.compile(r"\b(currently|presently|now|at present)\b[^?]{0,30}\b(employed|working|work|an employee)\b"
+_CURRENTLY = re.compile(r"\b(currently|presently|now|at present)\b[^?]{0,30}\b(employed|working|work|an employee|employee|staff member|team member)\b"
                         r"|\b(current|present) (employee|staff member|team member)\b", re.I)
 
 
