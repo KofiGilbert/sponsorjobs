@@ -1984,6 +1984,7 @@
     AGENT_TRAIL_PREV = null; AGENT_TRAIL_KEY = "";
   }
   function fillRunStart() {
+    askCancelAll();
     TRAIL_CLOSED = false;
     agentTrailForget();
     if (FILL_TRAIL) FILL_TRAIL.reset();
@@ -1995,6 +1996,7 @@
   // stops typing now (no linger: his computer goes away), and on the confirmation page he
   // celebrates once and what waits on the person is read again (the job just sent drops out).
   function pageGone(info) {
+    askCancelAll();
     AGENT_LIVE = false; TRAIL_CLOSED = true; GUIDE_MSG = null; NEEDS_N = 0;
     if (WATCH_FILL) { WATCH_FILL = false; clearTimeout(WATCH_FILL_T); }
     if (FILL_TRAIL) FILL_TRAIL.reset();
@@ -15676,6 +15678,16 @@
   // The bar's place in an ask with several questions (aaAgentBar): which one shows, the answers
   // given so far, the engine's last reply. Kept across a repaint of the same ask.
   const AA_ASK = new Map();
+  // (2026-12-12, the owner) A new Autofill, or leaving the page, ends any question still waiting
+  // on the person: the engine's wait closes (the run it belonged to stops) and the bar lets it go.
+  function askCancelAll() {
+    for (const st of AA_ASK.values()) {
+      if (!st || !st.id) continue;
+      fetch("/api/autoapply/agent/ask/close", { method: "POST", headers: { "Content-Type": "application/json" },
+                                                body: JSON.stringify({ id: st.id }) }).catch(() => null);
+    }
+    AA_ASK.clear();
+  }
   // The run's job when the Auto-apply board is not loaded (a run started from Jobs or Home): read
   // once per record; the next progress line shows it.
   function aaFeedJob(rid) {
@@ -16167,7 +16179,7 @@
       const key = ask.id || all[0].question;
       let st = AA_ASK.get(key);
       if (!st) {
-        st = { answers: {}, cur: null, note: "" };
+        st = { answers: {}, cur: null, note: "", id: ask.id || "" };
         for (const a of (ask.answered || [])) if (a.n && a.answer) st.answers[a.n - 1] = a.answer;
         AA_ASK.clear();                            // one ask on the bar at a time
         AA_ASK.set(key, st);
