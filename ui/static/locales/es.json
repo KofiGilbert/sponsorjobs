@@ -1411,6 +1411,8 @@
   "jobs.closedOn": "oferta cerrada {d}",
   "jobs.mineChip": "Tu currículum · {n}%",
   "jobs.appliedTag": "Postulado",
+  "jobs.closedTag": "Cerrada",
+  "jobs.closedBtn": "Oferta cerrada",
   "tracker.movedAppliedCo": "{c} pasó a Postulado",
   "tracker.movedApplied": "Pasó a Postulado",
   "tracker.seePage": "Ver la página",

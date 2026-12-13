@@ -426,8 +426,19 @@ def test_closed_and_ad_says_no_rows_are_hidden_on_this_machine(app, monkeypatch)
     monkeypatch.setattr(app, "_load_prefs", lambda: {"work_auth": {"US": {"needs_sponsorship": True}}})
     import autoapply.learning as learning
     monkeypatch.setattr(learning, "needs_sponsorship", lambda prefs: True)
-    got = {j["source_id"] for j in app.app.test_client().get("/api/jobs").get_json()["jobs"]}
-    assert closed not in got and no_visa not in got and len(got) == 30
+    jobs = app.app.test_client().get("/api/jobs").get_json()["jobs"]
+    got = {j["source_id"] for j in jobs}
+    # (2026-12-12) a closed posting stays on Jobs marked Closed, never vanishing from a search
+    assert closed in got and no_visa not in got and len(got) == 30
+    assert [j["source_id"] for j in jobs if j.get("closed")] == [closed]
+
+
+def test_home_leaves_a_closed_posting_out(app, monkeypatch):
+    app.test_install(True)
+    closed = app.test_server.rows[0]["source_id"]
+    monkeypatch.setattr(app, "_closed_job_ids", lambda: {closed})
+    got = {j["source_id"] for j in app.app.test_client().get("/api/jobs?home=1").get_json()["jobs"]}
+    assert got and closed not in got
 
 
 def site_rows(sf):

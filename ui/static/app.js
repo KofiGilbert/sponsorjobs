@@ -3392,7 +3392,8 @@
       const place = [usLocation(j.location), workplaceLabel(j)].filter(Boolean).join(" · ");
       const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
       const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
-      const mark = j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
+      const mark = j.closed && !j.my_applied ? `<span class="fr-mark fr-mark-never">${esc(sjT("jobs.closedTag", "Closed"))}</span>`
+        : j.my_applied ? `<span class="fr-mark">${esc(sjT("jobs.appliedTag", "Applied"))}</span>`
         : j.excluded ? `<span class="fr-mark fr-mark-never" title="${esc(I18N.t("jobs.neverTip", "On your Never apply to list. Tailor & queue skips it."))}">${esc(I18N.t("jobs.never", "Never apply"))}</span>`
         : j.my_session && j.my_session.keywords != null ? `<span class="fr-mark">${esc(sjT("jobs.mineChip", "Your resume · {n}%").replace("{n}", j.my_session.keywords))}</span>`
         : j.priority ? `<span class="fr-mark">${esc(I18N.t("aa.priority", "Priority"))}</span>` : "";
@@ -3436,6 +3437,12 @@
   }
 
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
+  // A posting the engine just found closed: its row and its open card read Closed in place.
+  function markJobClosed(sid) {
+    let hit = false;
+    for (const j of [...(LAST_JOBS || []), JOB_FOCUS].filter(Boolean)) if (String(j.source_id) === String(sid)) { j.closed = true; hit = true; }
+    if (hit && curViewName() === "jobs") paintFeed();
+  }
   function fdTailorBtn(j, cls) {
     return `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">${esc(sjT("jobs.tailorResume", "Tailor resume \u2192"))}</button>`;
   }
@@ -3451,6 +3458,8 @@
     // while Maud was still writing and opened a blank page. The job being built keeps its Tailor
     // button, which bgJobBtns paints "Tailoring..." until the build ends.
     const building = typeof BG_BUILD !== "undefined" && BG_BUILD && BG_BUILD.job === String(j.source_id) && !BG_BUILD.ready;
+    // (2026-12-12) a posting found closed stays on the list, marked, with nothing to start
+    if (j.closed && !j.my_session) return `<button class="${cls}" type="button" disabled>${esc(sjT("jobs.closedBtn", "Job closed"))}</button>`;
     return j.my_session && !building
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
       : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
@@ -4517,6 +4526,8 @@
       if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
       // A closed posting is never tailored: the engine checked it first (free, no AI).
       const msg = e.data && e.data.closed ? I18N.t("job.closedNothingSpent", "This job is closed. Nothing was spent.") : e.message;
+      // the job stays where the person found it, marked Closed (never vanishes from the list)
+      if (e.data && e.data.closed) markJobClosed(sid);
       if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(msg, null, 8000); return; }
       if (!e.reason || !OUTAGE[e.reason]) bubble("agent", `<span style="color:var(--flag)">${esc(msg)}</span>`);
     }

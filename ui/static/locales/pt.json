@@ -1411,6 +1411,8 @@
   "jobs.closedOn": "vaga encerrada {d}",
   "jobs.mineChip": "Seu currículo · {n}%",
   "jobs.appliedTag": "Candidatura enviada",
+  "jobs.closedTag": "Encerrada",
+  "jobs.closedBtn": "Vaga encerrada",
   "tracker.movedAppliedCo": "{c} foi para Candidatura enviada",
   "tracker.movedApplied": "Foi para Candidatura enviada",
   "tracker.seePage": "Ver a página",
