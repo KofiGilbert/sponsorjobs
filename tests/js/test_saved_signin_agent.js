@@ -127,7 +127,7 @@ function setup(o) {
 }
 const FINISH = { url: JOB_URL, company: "Acme Inc.", lane: "assisted", autonomous: false, finish: true, finishWhy: "",
                  resume: { entry: null, state: null, samePage: true } };
-const LINE = "I can't sign in for you. Sign in or create your Acme account here, then press Autofill and I'll fill in the rest.";
+const LINE = "Sign in or create your Acme account here, then press Autofill.";
 
 const FORM = "Title: My Information\n[Start of page]\nMy Information\n[2]<input type=text label=\"First Name\" value=\"\" required>\n[3]<button>No</button>\n[End of page]";
 const apply2Signin = (name, P) => { if (name === "Apply") setTimeout(() => { P.page = SIGNIN_DIALOG; P.dialog = "1:120/30"; P.wall = true; }, 300); };

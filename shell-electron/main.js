@@ -2875,7 +2875,6 @@ ipcMain.handle("assist:finish", (_e, opts, report) => {
   _fillBusy++;                       // the agent's own navigations never let the application go
   return fillRun.run(() => finishAndEnd(opts || {}, report)).finally(() => { _fillBusy--; }).then(ended);
 });
-let _agentSigninFailAt = 0;
 async function finishAndEnd(o, report) {
   // the email-first step is the person's: no agent, no needs-you end (emailStepTurn said it)
   if (report && report.reason === "email-step") return report;
@@ -2888,9 +2887,10 @@ async function finishAndEnd(o, report) {
   const r = o.finish ? await finishAfterAutofill(o, report) : report;
   if (r && r.reason === "page-gone") return r;
   if (r && r.reason === "email-step") return r;        // the agent met the email-first page: the person's
-  // the same when the finishing agent's saved sign-in did not get through: its line, not the
-  // sign-in form's own boxes as "One for you: Email Address"
-  if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message && _agentSigninFailAt >= t0) {
+  // the same when the finishing agent stopped at a sign-in (its saved sign-in did not get through,
+  // or there is none: 2026-12-12, Turo on Workday): its line, not the sign-in form's own boxes as
+  // "Email Address: I don't have an answer"
+  if (r && r.agent && r.agent.reason === "sign-in" && r.agent.message) {
     return Object.assign({}, r, { ok: false, reason: "blocked", blocker: "auth", signin_line: r.agent.message });
   }
   const wc = pane && !pane.webContents.isDestroyed() ? pane.webContents : null;
@@ -3352,7 +3352,6 @@ const agent = createAgent({
   savedSignin: async (wc, url) => {
     const r = await savedSignin(wc && wc.__real ? wc.__real : wc, url);
     if (r && r.ok) await afterSavedSignin(wc && wc.__real ? wc.__real : wc);
-    if (r && !r.ok) _agentSigninFailAt = Date.now();     // the run ends on the sign-in's line (finishAndEnd)
     return r;
   },
 });

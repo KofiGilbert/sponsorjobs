@@ -5486,7 +5486,7 @@ const forgotLine = (email) => " If you don't know the password, use Forgot passw
 const SIGNED_IN = Symbol("signed in with the saved sign-in");
 const SIGNED_IN_LINE = require("./signin_auto").SIGNED_IN_LINE;
 const savedSigninLine = (site, why) => require("./signin_auto").failLine(siteName(site) || site, why);
-const autofillFirstLine = (company) => "I can't sign in for you. Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill and I'll fill in the rest.";
+const autofillFirstLine = (company) => "Sign in or create your " + (siteName(company) ? siteName(company) + " " : "") + "account here, then press Autofill.";
 // A wall only the person passes: a sign-in or create-account form, a site's sign-in chooser
 // ("Sign in with email" / Google: Workday's dialog over the job page), its /login page, or a
 // "verify your email" page, and never the application's own form.
