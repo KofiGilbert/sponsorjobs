@@ -7373,8 +7373,11 @@ function qsaSafe(sel, root) {
   // "the privacy notice" (or "the terms"), anything else its own question, cut at a word.
   function shortName(el) {
     const raw = cleanLabel(rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
-    if (raw.length > 70 && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
-    if (raw.length > 70 && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
+    // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
+    // restrictive covenants (non-compete...) or agreement with...?" is not "the terms"
+    const notice = raw.length > 70 && !/\?/.test(raw);
+    if (notice && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
+    if (notice && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
     if (raw.length <= 70) return raw;
     const cut = raw.slice(0, 70);
     return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
@@ -8651,7 +8654,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, refsInModal, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
