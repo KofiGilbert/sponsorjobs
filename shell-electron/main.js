@@ -339,9 +339,9 @@ function ensurePane() {
     } catch (e) { /* the window closed at once */ }
   });
   // (2026-11-26, audit case 35) every page the pane reaches: another job lets the application go
-  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });
+  wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); needsPageLeft(wc, url); });
   wc.on("did-navigate", (_e, url) => paneMedia.navigated(url));   // the call room's media ends when the pane leaves it
-  wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) paneNavigated(wc, url); });
+  wc.on("did-navigate-in-page", (_e, url, isMainFrame) => { if (isMainFrame !== false) { paneNavigated(wc, url); needsPageLeft(wc, url); } });
   for (const ev of ["did-navigate", "did-navigate-in-page", "page-title-updated", "did-finish-load"]) {
     wc.on(ev, pushPaneState);
   }
@@ -3012,7 +3012,20 @@ async function guideEnd(r) {
   // (2026-12-02, U.S. Bank) what is left is what the page holds NOW: a field the fill saw empty
   // and the site (or the person) has since answered is never reported as needing them
   const live = gate ? { left: [...new Set(gate.items)] } : {};
+  // the page the person now has questions on: leaving it ends them (needsPageLeft)
+  _needsPage = guide.where && guide.where !== "none" ? { wc, path: pathOf(wc.getURL()) } : null;
   return Object.assign({}, r || {}, live, { guide });
+}
+// (2026-12-12, the owner: "leaving the page cancels any unanswered question") the page watch
+// (watchWork) runs only while the app works; after Autofill hands the last questions to the
+// person, the pane going to another page ends them: the app hears page_gone and Maud stops.
+let _needsPage = null;
+function needsPageLeft(wc, url) {
+  if (!_needsPage || _needsPage.wc !== wc || appDriving()) return;
+  if (pathOf(url) === _needsPage.path) return;
+  _needsPage = null;
+  console.log("[fill] the person left the page with questions on it: they end here");
+  sendProgress({ record_id: null, page_gone: true, submitted: false, message: "The page moved on" });
 }
 // The bar / the Orb hear which item needs the person now. "All done" (n 0, from the place the
 // person just finished: the page or one frame) is said only after the final check over the page

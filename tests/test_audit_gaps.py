@@ -308,7 +308,7 @@ def test_a_page_the_person_comes_back_to_is_walked_again():
     """Live check 2026-11-27: back on a form the site had cleared, Autofill filled nothing (the walk
     remembered the boxes of the old document). A new document forgets that page's walk."""
     main = _src("shell-electron/main.js")
-    assert 'wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); });' in main
+    assert 'wc.on("did-navigate", (_e, url) => { forgetWalk(url); paneNavigated(wc, url); needsPageLeft(wc, url); });' in main
     fw = _between(main, "function forgetWalk(url) {", "\n}\n")
     assert "_walkDone" in fw and "_walkAsked" in fw and 'k.endsWith(where)' in fw
     js = _src("ui/static/app.js")
