@@ -17,6 +17,8 @@ const page = (name) => fs.readFileSync(path.join(REAL, name + ".txt"), "utf8");
     oracle_closed: /This job is no longer available/,
     usbank_workday_closed: /The page you are looking for doesn't exist/,
     amazon_closed: /Sorry, the job you're looking for isn't available/,
+    // (2026-12-12, Form Energy on Ashby, the page's words as shown in the pane) a 404 is a taken-down posting
+    ashby_closed: /Page not found|The page you requested was not found/,
   };
   for (const [name, re] of Object.entries(closed)) {
     const got = closedJob(page(name));

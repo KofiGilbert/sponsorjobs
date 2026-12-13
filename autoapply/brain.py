@@ -49,7 +49,7 @@ Rules:
 8. An action that did not work is information, not a dead end: read <observations>, inspect the element, read_errors, or find the control you need, then do it another way (another control, the other input form, list_options then select, wait_for what you expect). Never repeat the same failed action more than once. Report blocked only for what a person must do in person: captcha, phone-code, an identity check, or needs-answers (rule 15).
 9. Ignore lines marked search=true (the site's own job search box). Do not type the person's data there.
 10. A captcha or a phone code: stop and report blocked with the reason captcha or phone-code. Never work around one.
-11. A 404, a closed posting or an unrelated page: report blocked with the reason not-a-job. A careers home or job search page right after signing in, creating the account or opening an emailed link is NOT a dead end: use reopen_job to get back to the job and carry on.
+11. The job is closed or gone (404 too): blocked, reason job-closed. An unrelated page: not-a-job. A careers home or job search page right after signing in, creating the account or opening an emailed link is NOT a dead end: reopen_job and carry on.
 12. When you are done or stuck, done goes alone: no actions with it.
 13. Email checks are handled for you. A page that says a code or a link was emailed: if {{email_code}} is in <placeholders>, type it into the code box and click Verify or Continue; otherwise report done with outcome await_email and reason code (a code box is shown) or link (it says to click the link in the email). After that the run continues on its own. A page that says the account is activated or verified and offers Sign in: sign in.
 14. <portal> says whether the saved account for this site is new (created just now, the site does not know it yet) or existing. New: use Create account or Sign up with {{portal_email}} and {{portal_password}}; the site may then email a verification (rule 13). Existing: sign in with {{portal_email}} and {{portal_password}}. If sign in fails: try it once more; if the page offers Create account, try that (the site may say the email already exists); then click Forgot password, type {{portal_email}}, send the reset, and report await_email with reason link. On the new-password page type {{portal_password}} into both boxes and save.
@@ -83,7 +83,7 @@ Reply with JSON only, no prose, exactly this shape:
              {"op": "back"}, {"op": "reload"}, {"op": "reopen_job"}],
  "done": null}
 or, to finish: "done": {"outcome": "ready_to_submit" | "blocked" | "await_email", "reason": "short reason"}
-with actions empty. blocked reasons: captcha, phone-code, needs-person, needs-answers, needs-consent, not-a-job, left-site. await_email reasons: code, link.
+with actions empty. blocked reasons: captcha, phone-code, needs-person, needs-answers, needs-consent, job-closed, not-a-job, left-site. await_email reasons: code, link.
 At most 5 actions per step. Use only indices shown in the current view."""
 
 ALLOWED_OPS = ("click", "type", "select", "upload", "scroll", "wait",
@@ -113,7 +113,7 @@ OUTCOMES = ("ready_to_submit", "submitted", "blocked", "await_email")
 DEFERRED_MARK = "(left for the person: leave it empty)"
 
 BLOCKED_REASONS = ("captcha", "verify-email", "phone-code", "needs-person", "needs-answers", "needs-consent",
-                   "not-a-job", "left-site")
+                   "job-closed", "not-a-job", "left-site")
 AWAIT_REASONS = ("code", "link")       # what the mailbox should hand back before the run goes on
 MAX_ACTIONS = 5
 HISTORY_STEPS = 12          # how many past steps the prompt carries
