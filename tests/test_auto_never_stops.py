@@ -586,10 +586,12 @@ def test_employee_at_the_company_is_the_worked_here_question():
     assert worked_here_question(THERMO_Q, THERMO) and currently_here_question(THERMO_Q, THERMO)
     assert qclass.worked_here(THERMO_Q, THERMO)
     assert worked_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
+    assert worked_here_question("Are you an agency worker or contractor at Thermo Fisher Scientific?", THERMO)
     assert not currently_here_question("Are you a former employee at Thermo Fisher Scientific?", THERMO)
     for other in ("Are you related to a current employee at Thermo Fisher Scientific?",
                   "Do you know an employee at Thermo Fisher Scientific?",
-                  "Why do you want to be an employee at Thermo Fisher Scientific?"):
+                  "Why do you want to be an employee at Thermo Fisher Scientific?",
+                  "Do you have a relative who is a contractor at Thermo Fisher Scientific?"):
         assert not worked_here_question(other, THERMO), other
     got = known_answer(THERMO_Q, ["Yes", "No"], per_company=True, worked_here=("No", "history"), company=THERMO)
     assert got == ("No", "history"), got

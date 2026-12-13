@@ -293,8 +293,9 @@ _LETTER = re.compile(r"cover\s*letter|letter of (interest|motivation)|motivation
 # question that names the company instead of saying "this company". Never one about someone else
 # ("Do you have a relative working at ...", "Do you know anyone who works at ...").
 # (2026-12-12, Thermo Fisher on Phenom) "Are you currently a full time or part time employee at
-# Thermo Fisher Scientific?": the noun reads as the verb does ("employee at", "team member with")
-_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing)|employee|staff member|team member)\b[^?]{0,40}?"
+# Thermo Fisher Scientific?", "Are you an agency worker or contractor at ...?": the noun reads as the
+# verb does ("employee at", "contractor at", "team member with")
+_WORKED_AT = re.compile(r"\b(work(ed|ing)?|been employed|employed|interned|contract(ed|ing)|employee|staff member|team member|contractor|(agency|contingent|temporary) worker)\b[^?]{0,40}?"
                         r"\b(at|for|by|with)\s+(?P<who>[^?]{2,80})", re.I)
 # (2026-11-17, Phoenix Contact on Greenhouse) The "employee" wordings: "Are you a current or former
 # Phoenix Contact employee?", "Phoenix Contact employee (current or former)", "Are you a former
