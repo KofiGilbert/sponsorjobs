@@ -4322,6 +4322,10 @@ def _open_payload(s) -> dict:
     """A reopened session as the builder reads it, with ``expired`` and its ``expired_reason``.
     The AI's first line on a closed job's chat says so, once; the chat is then a record."""
     reason = _session_job_closed(s)
+    # (2026-12-14) a job that is open again (put back from Closed, or closed by mistake) opens as a
+    # working chat again: the note was only ever set, so Apply stayed hidden for good
+    if not reason and getattr(s, "expired_noted", False):
+        s.expired_noted = False
     if reason and not getattr(s, "expired_noted", False):
         with s.lock:
             s._append("agent", _expired_msg(s))

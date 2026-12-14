@@ -346,3 +346,12 @@ def test_a_job_checked_open_is_not_closed_by_missing_from_the_feed(client, monke
     finally:
         w.close()
     assert client.post(f"/api/sessions/{sid}/open").get_json()["expired"] is True
+    # open again (put back from Closed): the chat works again, Apply included
+    w = app._watchlist()
+    try:
+        w.set_live(jid, "open")
+        w.clear_posting_closed(jid)
+    finally:
+        w.close()
+    st = client.post(f"/api/sessions/{sid}/open").get_json()
+    assert st["expired"] is False and client.get("/api/session/state").get_json().get("expired") is not True
