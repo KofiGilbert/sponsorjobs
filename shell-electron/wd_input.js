@@ -40,10 +40,14 @@ const HEARD_Q = /how (did|do) you (hear|find|learn)|hear about|source of (your )
 // job-board category first ("Job Board/Job Posting"), then an online one ("Social Media/Internet");
 // never the employer's own site ("Gartner Website", 2026-12-03 live: picked for a job found on a
 // board) unless nothing else is there.
+// (2026-12-14, C.H. Robinson, live) a plain "Social Media" is not where the person found the job: its
+// Other would say they heard of it there. It counts only as "Social Media/Internet" (online words).
 const JOB_BOARDISH = /\bjob ?boards?\b|\bjob ?postings?\b|\bjob ?sites?\b|\bjob ?search\b|\bjob ?listings?\b|\bonline job\b|\bjob ads?\b|\bjob portals?\b/i;
-const ONLINEISH = /\bonline\b|\binternet\b|\bsocial media\b|\bweb\b(?!\s*site)/i;
+const ONLINEISH = /\bonline\b|\binternet\b|\bweb\b(?!\s*site)/i;
 const OWN_SITE = /\b(web ?site|careers? (site|page|portal)|company site)\b/i;
-const OTHER = /^other\b/i;
+// a level's own "Other" row, however it is worded: "Other", "Others", "Other Job Board", "Other
+// (please specify)", "Job Board - Other" (the page's OTHER_ROW_RE, autofill_core.js)
+const OTHER = /^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$/i;
 
 // ---------------------------------------------------------------------------------- dates
 async function typeDate(drv, ref, when, o) {
@@ -274,8 +278,18 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     return a;
   };
   // every row of a level: a level drawn a window at a time (Workday draws 9 of 16) is scrolled and
-  // merged; a longer one (a school list) is searched instead
-  const readAll = async (lv) => {
+  // merged; a longer one (a school list) is searched instead.
+  // (2026-12-14, C.H. Robinson, live: "Job Board" held more boards than 60 and its "Other" was never
+  // seen; the walk went on to "State Job Board" and "Social Media" and handed it over) a CATEGORY's
+  // level has no search of its own: a long one is read whole inside the page (wdScanLevel), quickly
+  const readAll = async (lv, depth) => {
+    if (depth > 0 && lv.setsize > 60 && lv.rows.length < lv.setsize && left() > 1500) {
+      const sc = await drv.js(`window.TailorAutofill.wdScanLevel ? window.TailorAutofill.wdScanLevel(${R}, ${Math.max(300, Math.min(4000, left() - 1500))}) : null`);
+      if (sc && sc.ok && sc.rows.length > lv.rows.length) {
+        if (!sc.complete) log("prompt " + tag + ": read " + sc.rows.length + " of its " + lv.setsize + " rows in the time there was");
+        return sc.rows;
+      }
+    }
     const rows = lv.rows.slice();
     const seen = new Set(rows.map((r) => r.label));
     if (lv.setsize > rows.length && lv.setsize <= 60) {
@@ -313,6 +327,12 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       if (at && at.ok) { await drv.click(at.x, at.y); return true; }
       if (at && at.why === "not drawn") {
         if (atEnd) break;
+        // (2026-12-14) far down a long level (a category's Other past its 60th row): drawn by the
+        // page itself, a window at a time, then pressed where it is
+        if (notDrawn === 0 && left() > 1000) {
+          const rv = await drv.js(`window.TailorAutofill.wdReveal ? window.TailorAutofill.wdReveal(${R}, ${q(label)}, ${Math.max(200, Math.min(3000, left() - 800))}) : null`);
+          if (rv && rv.ok) { notDrawn = 1; continue; }
+        }
         // not drawn now (a long list draws a window of it): from the top, down until it is
         const s2 = await drv.js(`window.TailorAutofill.wdScroll(${R}, ${notDrawn === 0 ? "true" : "false"})`);
         notDrawn++;
@@ -600,7 +620,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   let review = false, backs = 0;
   const tried = [new Set(), new Set(), new Set(), new Set()];
   for (let depth = 0; depth < 4 && alive() && left() > 800; ) {
-    const rows = await readAll(lv);
+    const rows = await readAll(lv, depth);
     // a long flat list with a search box (School or University, Field of Study): its own search,
     // unless the answer is right there; the second way searches first
     if (depth === 0 && info.searchable && rows.length && !rows.some((r) => r.cat) && (long(lv, rows) || o.second) && !rows.some((r) => same(r.label, last))) {

@@ -1375,7 +1375,7 @@
     try { say({ line: T("fill.reading", "Reading the page\u2026"), actions: fillStopActions() || [] }); } catch { /* the bar is optional */ }
     try { r = await window.tailorShell.assistApply(opts); } catch { r = null; }
     // the job this application was just filled on (its page in the Browser), see the sj:pane-url check
-    try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || {}).value || ""; } catch { /* fine */ }
+    try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || { dataset: {} }).dataset.full || ""; } catch { /* fine */ }
     return r;
   }
   // {applied, applied_at} from the engine; true = go ahead, "again" = the person chose to fill an
@@ -2280,10 +2280,6 @@
     await bbFillHere();
   }
   // A new address typed in the Browser bar is a new job: the application being filled is let go.
-  document.addEventListener("sj:pane-typed", () => {
-    FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; PANE_REC = null;
-    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) another job: the computer goes away
-  });
   // Always on the bar in assisted apply: a page the person opened themselves fills from the
   // saved profile (no application picked yet).
   if (!APPLY_AGENT && window.tailorShell && window.tailorShell.assistApply && $("#bbFillHere")) $("#bbFillHere").hidden = false;
@@ -4522,7 +4518,13 @@
     $("#jdGate").hidden = true;
     const wk = working(OT("orb.bg.loading", "Reading the job..."));
     try {
-      const st = await api("/api/session/start_job", { source_id: sid });
+      let st;
+      try { st = await api("/api/session/start_job", { source_id: sid }); }
+      catch (e) {
+        const page = gen === START_GEN && e.data && e.data.need_text ? await readLinkInApp(e.data) : null;
+        if (!page || gen !== START_GEN) throw e;
+        st = await api("/api/session/start_job", { source_id: sid, page });
+      }
       wk.remove();
       if (gen !== START_GEN) return;          // a newer start took the builder: never two openings in one chat
       applyState(st);
@@ -5971,8 +5973,9 @@
   function askOnHome(note) {
     HOME_PENDING.ask = true;
     loadDashboard(); showView("dashboard");
-    const n = $("#homeNote");
-    if (n) { n.textContent = note || ""; n.hidden = !note; }
+    // (2026-12-14, Kofi: "this is not the design I built") what went wrong is Maud's one line in
+    // her bubble, never a grey box over Home's own box; without Maud it is a toast
+    if (note) { if (ORB.on && typeof orbSayLine === "function") orbSayLine(note); else toast(note, null, 8000); }
     const box = $("#homePrompt");
     if (box) { box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus();
       // a closing dialog (the template preview) hands the focus back to its opener a moment later
@@ -5997,7 +6000,6 @@
     else showBuild({ fresh: true, chat: true });
     JD_HELD = p.held || {};
     jdNote("");
-    const n = $("#homeNote"); if (n) n.hidden = true;
     $("#jdInput").value = "";
     $("#jdGate").hidden = true;          // never shown: it only carries the start
   }
@@ -6011,6 +6013,19 @@
     if (!el) return;
     el.textContent = text || "";
     el.hidden = !text;
+  }
+  // (2026-12-14, Kofi: "make the failure rare") a job link the engine could not fetch because the
+  // site was busy or silent (a 429, no answer) is opened in the app's own browser, out of sight,
+  // and read from the page as the person would see it; the start is sent again with that page.
+  // Never for a closed job, a paste-only site, a page whose rules say no, or a human check.
+  const PAGE_RETRY = new Set(["http", "network", "error", "no_text"]);
+  async function readLinkInApp(data) {
+    const d = data || {};
+    if (!PAGE_RETRY.has(String(d.why || "")) || !d.url || !(window.tailorShell && window.tailorShell.readUrl)) return null;
+    try {
+      const pg = await window.tailorShell.readUrl(d.url);
+      return pg && pg.url && (pg.html || pg.text) ? pg : null;
+    } catch { return null; }
   }
   function askForJdText(message, data) {
     resetBuilder();
@@ -6057,12 +6072,18 @@
     $("#jdGate").hidden = true;
     await withWorking(async () => {
       let st;
+      const body = { jd, template: SELECTED_TEMPLATE, entry: START_ENTRY,
+                     url: isLink ? undefined : held.url, source_id: isLink ? undefined : held.source_id };
       try {
-        st = await api("/api/session/start", { jd, template: SELECTED_TEMPLATE, entry: START_ENTRY,
-                                               url: isLink ? undefined : held.url,
-                                               source_id: isLink ? undefined : held.source_id });
+        try { st = await api("/api/session/start", body); }
+        catch (e) {
+          const page = gen === START_GEN && isLink && e.data && e.data.need_text ? await readLinkInApp(e.data) : null;
+          if (!page || gen !== START_GEN) throw e;
+          st = await api("/api/session/start", Object.assign({}, body, { page }));
+        }
       } catch (e) {
-        if (gen === START_GEN && e.data && e.data.need_text) { askForJdText(e.message, e.data); return; }
+        // (2026-12-14) the background build ends with the read: Maud stops writing at her board
+        if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
         // in the background the chat is out of sight: the reason is said where the person is
         if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(e.message, null, 8000); return; }
         throw e;
@@ -18421,6 +18442,31 @@
     ORB.nudge = null;
     clearTimeout(ORB.nudgeTimer);
   }
+  // (2026-12-14) one plain line over Maud, no buttons (a link Home could not open); it steps back
+  // after a while or when the person starts typing
+  function orbSayLine(text) {
+    const box = $("#orbMsg");
+    if (!box || !text) return;
+    delete box.dataset.bg;
+    box.textContent = "";
+    const t = el("span", "bb-fill-text is-one");
+    t.textContent = String(text);
+    box.appendChild(t);
+    ORB.nudge = null;
+    box.hidden = false;
+    orbFlash("attention", 900);
+    clearTimeout(ORB.nudgeTimer);
+    ORB.nudgeTimer = setTimeout(() => { if (box.textContent === String(text)) { orbHideMsg(); orbPush(); } }, 20000);
+    // only the person's own typing (Home clears its box with a synthetic input right after)
+    const home = $("#homePrompt");
+    const typed = (e) => {
+      if (!e.isTrusted) return;
+      home.removeEventListener("input", typed);
+      if (box.textContent === String(text)) { orbHideMsg(); orbPush(); }
+    };
+    if (home) home.addEventListener("input", typed);
+    orbPush();
+  }
   function orbShowNudge(n) {
     const box = $("#orbMsg");
     if (!box || !n || BG_BUILD) return;
@@ -18888,7 +18934,7 @@
   function miniCtx(convo) {
     const bar = orbAutofillBar();
     const text = bar ? (bar.textContent || "") : "";
-    const url = (($("#bbUrl") || {}).value || "").trim();
+    const url = (($("#bbUrl") || { dataset: {} }).dataset.full || "").trim();
     const applyOn = !!(window.Panel && Panel.applyOn && Panel.applyOn());
     const web = /^https?:\/\//i.test(url) && !/(^|\.)linkedin\.com\//i.test(url.replace(/^https?:\/\//i, ""));
     return {
@@ -19104,6 +19150,9 @@
   const bodyBrowser = document.getElementById("spBodyBrowser");
   const slot = document.getElementById("browserSlot");
   const urlBox = document.getElementById("bbUrl");
+  // the website's name in an address ("chrobinson.wd5.myworkdayjobs.com"), or the address itself
+  // when it has none (about:blank)
+  const siteName = (u) => { try { return new URL(u).hostname || u; } catch { return u || ""; } };
   const back = document.getElementById("bbBack");
   const fwd = document.getElementById("bbFwd");
   const dl = document.getElementById("spDownload");
@@ -19406,7 +19455,8 @@
       shellOpen = !!st.open;
       if (act === "open") open("browser");
       else if (act === "close") close();
-      if (document.activeElement !== urlBox) urlBox.value = st.url || "";
+      urlBox.dataset.full = st.url || "";
+      if (document.activeElement !== urlBox) urlBox.value = siteName(st.url || "");
       if ((st.url || "") !== amUrl) { amUrl = st.url || ""; amPaint(); }
       document.dispatchEvent(new CustomEvent("sj:pane-url", { detail: { url: st.url || "" } }));
       back.disabled = !st.canGoBack;
@@ -19437,15 +19487,10 @@
     const out = document.getElementById("bbExternal");
     if (shell.openExternal) out.addEventListener("click", () => shell.openExternal());
     else out.hidden = true;                          // a 0.1.0 shell has no hand-off
-    urlBox.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      let u = urlBox.value.trim();
-      if (!u) return;
-      if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-      document.dispatchEvent(new CustomEvent("sj:pane-typed", { detail: { url: u } }));
-      shell.navigate(u);
-      open("browser");
-    });
+    // (2026-12-14, Kofi) the bar shows the website's name; a click shows the full address,
+    // selected, to copy; leaving it shows the name again. Read-only: a job link goes in Home's box.
+    urlBox.addEventListener("focus", () => { urlBox.value = urlBox.dataset.full || ""; urlBox.select(); });
+    urlBox.addEventListener("blur", () => { urlBox.value = siteName(urlBox.dataset.full || ""); });
   }
 })();
 

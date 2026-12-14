@@ -3563,6 +3563,47 @@ ipcMain.handle("pane:read-job", async () => {
   try { return await wc.executeJavaScript(READ_JOB_JS, true); } catch (e) { return { url }; }
 });
 
+// (2026-12-14, Kofi: "make the failure rare") A job link the engine could not fetch (the site busy,
+// a 429, no answer) is opened in the app's own browser, out of sight, and read the way the pane
+// reads a page: the same browser, the same name the pane gives sites (browser_identity.js), the
+// page as the person would see it. One page at a time; nothing on it is clicked or typed, no
+// window it opens is followed, and it is closed once read. LinkedIn is never opened. A page that
+// shows no posting in about 20 s gives what it has (the engine then asks for the text).
+let _linkReader = null;
+ipcMain.handle("pane:read-url", async (_e, url) => {
+  let u;
+  try { u = new URL(String(url || "")); } catch (e) { return null; }
+  if (!/^https?:$/.test(u.protocol) || /(^|\.)linkedin\.com$/i.test(u.hostname)) return null;
+  if (_linkReader) { try { if (!_linkReader.isDestroyed()) _linkReader.destroy(); } catch (e) { /* gone */ } _linkReader = null; }
+  const w = new BrowserWindow({ show: false, width: 1280, height: 900, skipTaskbar: true,
+                                webPreferences: { sandbox: true, backgroundThrottling: false } });
+  _linkReader = w;
+  const wc = w.webContents;
+  try { wc.setAudioMuted(true); } catch (e) { /* fine */ }
+  wc.setWindowOpenHandler(() => ({ action: "deny" }));
+  siteIdentity().apply(wc, u.href);
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let page = null;
+  try {
+    // a load that redirects or is cut short still leaves a page to read
+    await Promise.race([wc.loadURL(u.href).catch(() => {}), wait(15000)]);
+    // a page that draws its posting after loading (Workday): read until its words stop growing
+    const until = Date.now() + 8000;
+    let last = -1;
+    while (Date.now() < until && !w.isDestroyed()) {
+      try { page = await wc.executeJavaScript(READ_JOB_JS, true); } catch (e) { page = null; }
+      const n = page ? String(page.text || "").length : 0;
+      if (page && n === last && (n > 1500 || /JobPosting/.test(String(page.html || "")))) break;
+      last = n;
+      await wait(700);
+    }
+  } finally {
+    if (_linkReader === w) _linkReader = null;
+    try { if (!w.isDestroyed()) w.destroy(); } catch (e) { /* gone */ }
+  }
+  return page && page.url ? page : null;
+});
+
 // ---- the Orb (orb_view.js): its own small transparent view above the app and the pane. The app
 // page says what it shows and where (orb:set); the Orb's page reports its size, drags and clicks,
 // and each click is handed back to the app page, which decides what it means.

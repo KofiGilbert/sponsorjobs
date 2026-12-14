@@ -473,15 +473,59 @@ def read_posting(url: str, *, fetch=None) -> dict:
 
 
 def failure_message(res: dict) -> str:
-    """The plain line the person reads when a link could not be read: what happened, then what
-    to do. No dashes."""
+    """The one line Maud says when a link could not be read: what to do, in plain words. No
+    dashes, no status codes, no site machinery (2026-12-14, Kofi: "Workday answered 429" on Home
+    meant nothing to him). The reason stays in ``res`` for the log and the caller."""
     if res.get("reason") == "paste_site":
         site = res.get("site") or "that site"
-        return (f"I do not read {site} pages. Open the job on {site}, copy its description, "
-                f"and paste it here. I will tailor your resume from that.")
-    why = str(res.get("why") or "it did not answer").rstrip(".")
-    return (f"I could not read that posting: {why}. Paste the job description text here "
-            f"and I will tailor your resume from it.")
+        return f"I can't open {site} links. Paste the job description here."
+    if res.get("reason") == "closed":
+        return "That job looks closed. Paste its description if you still want to apply."
+    return "I couldn't open that job. Paste its description here."
+
+
+# a read the app's own browser can retry (the site busy or silent, or its feed short of words);
+# never a closed job, a paste-only site, a page whose rules say no, or a human check
+PAGE_RETRY = frozenset({"http", "network", "error", "no_text"})
+
+
+def read_shown_page(link: str, page: dict | None) -> dict:
+    """(2026-12-14, Kofi: "make the failure rare") The posting behind ``link`` read from the page
+    the app's own browser opened for it, out of sight, after ``read_posting`` could not fetch it:
+    the page's own JobPosting block or words, the way the person would see it. Only for the link
+    it was opened for (same site), never a paste-only site; a Workday job keeps the board's id
+    (``workday:{tenant}.wdN/{site}:{req}``) so a job already on the board is that job."""
+    link = clean_url(link)
+    page = page if isinstance(page, dict) else {}
+    url = clean_url(str(page.get("url") or "")) or link
+    if not link or ask_to_paste_site(link) or ask_to_paste_site(url):
+        return _fail("paste_site", "the app does not read that site", link)
+    try:
+        if _host(urllib.parse.urlsplit(url)).split(".")[-2:] != _host(urllib.parse.urlsplit(link)).split(".")[-2:]:
+            return _fail("unknown_link", "the page is not the job's", link)
+    except Exception:  # noqa: BLE001 - a broken address is not the job's page
+        return _fail("unknown_link", "the page is not the job's", link)
+    out = from_html(link, str(page.get("html") or "")[:2_000_000], str(page.get("text") or "")[:200_000])
+    if not out:
+        return _fail("no_text", "the page does not show the job's description", link)
+    if not out.get("ok"):
+        out.setdefault("url", link)
+        return out
+    if len(out.get("description") or "") < MIN_DESCRIPTION:
+        return _fail("no_text", "the posting has almost no description in it", link)
+    p = urllib.parse.urlsplit(link)
+    m = re.match(r"^([a-z0-9][a-z0-9-]*)\.(wd\d{1,3})\.myworkdayjobs\.com$", _host(p))
+    segs = _segs(p)
+    if segs and re.match(r"^[a-z]{2}(-[A-Za-z]{2})?$", segs[0]):
+        segs = segs[1:]
+    if m and len(segs) >= 3 and "job" in segs[1:]:
+        from sourcing.workday import req_id          # the feed's own rule ("..._R50412" -> R50412)
+        req = req_id({"externalPath": "/" + "/".join(segs)})
+        if req:
+            site = segs[segs.index("job", 1) - 1]
+            out.update(source="workday", source_id=f"workday:{m.group(1)}.{m.group(2)}/{site}:{req}")
+    out["url"] = link
+    return out
 
 
 def confirmation(res: dict) -> str:

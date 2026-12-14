@@ -482,6 +482,42 @@ test("Mass General Brigham's how-heard: a job from the employer's own career sit
   await p.close();
 });
 
+test("C.H. Robinson's how-heard (2026-12-14, live): 'Other' saved, its Other the last of Job Board's 75 rows (past the 60 the walk scrolled): reached at once; with no Other there, never Social Media's", async () => {
+  // the plan's answers for a saved "Other": the category alone (planner.heard_other, the form read
+  // saw no Other in the rows drawn first), the saved word itself, and the full path
+  for (const want of ["Job Board", "Other", "Job Board > Other"]) {
+    const p = await open("?src=chr&chrrows=75");
+    const logs = [];
+    const t0 = Date.now();
+    const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want, question: "How Did You Hear About Us?" }, { budgetMs: 8000 });
+    const ms = Date.now() - t0;
+    assert(r.ok, want + ": " + JSON.stringify(r) + "\n" + logs.join("\n"));
+    eq(r.path, ["Job Board", "Other"], want + ": the category, then its own Other");
+    const st = await state(p);
+    eq(st.source, "Other", want + ": the answer");
+    eq(st.cats, [["ms-source", "Job Board"]], want + ": only Job Board opened");
+    assert(ms < 8000, want + ": inside the field's first try (" + ms + " ms)");
+    eq(st.open, [], want + ": its list closed");
+    await p.close();
+  }
+  // the Other worded as the category's own ("Job Board - Other"), on a level of 140 rows
+  let p = await open("?src=chr&chrrows=140&chrother=" + encodeURIComponent("Job Board - Other"));
+  let logs = [];
+  let r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Other", question: "How Did You Hear About Us?" }, { budgetMs: 8000 });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq((await state(p)).source, "Job Board - Other", "its Other in other words");
+  await p.close();
+  // Job Board has no Other: never Social Media's (a source the person never gave), nothing invented
+  p = await open("?src=chr&chrrows=75&chrother=none");
+  logs = [];
+  r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, SRC), { want: "Other", question: "How Did You Hear About Us?" }, { budgetMs: 8000 });
+  const st = await state(p);
+  assert(!r.ok, JSON.stringify(r));
+  assert(!st.cats.some(([, c]) => c === "Social Media"), "never Social Media " + JSON.stringify(st.cats) + "\n" + logs.join("\n"));
+  eq(st.source, "", "nothing invented");
+  await p.close();
+});
+
 test("State by its postal code: 'IL' is Illinois on Workday's 61-row list (Mass General Brigham, Gartner)", async () => {
   const p = await blank("<p>x</p>");
   const L = ["Select One", "Alabama", "Alaska", "American Samoa", "Arizona", "Arkansas", "Armed Forces Americas", "Armed Forces Europe",

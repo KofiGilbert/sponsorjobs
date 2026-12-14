@@ -102,7 +102,7 @@ def test_ashby_finds_the_posting_on_the_public_board():
 def test_a_gone_posting_is_said_so():
     res = P.read_posting(LEVER, fetch=Net({}))
     assert res["ok"] is False and res["reason"] == "closed"
-    assert P.failure_message(res).startswith("I could not read that posting: Lever says this posting is gone.")
+    assert P.failure_message(res) == "That job looks closed. Paste its description if you still want to apply."
 
 
 # ------------------------------------------------------------------------- any other page
@@ -141,7 +141,7 @@ def test_a_page_that_loads_its_text_only_in_a_browser_asks_for_the_text():
     res = P.read_posting(url, fetch=net)
     assert res["ok"] is False and res["reason"] == "no_text"
     msg = P.failure_message(res)
-    assert "Paste the job description text here" in msg and "—" not in msg and "–" not in msg
+    assert msg == "I couldn't open that job. Paste its description here." and "—" not in msg and "–" not in msg
 
 
 def test_smartrecruiters_api_is_never_asked():
@@ -159,4 +159,41 @@ def test_linkedin_is_never_fetched_and_the_person_is_asked_to_paste():
         res = P.read_posting(url, fetch=net)
         assert res["ok"] is False and res["reason"] == "paste_site" and net.asked == []
         msg = P.failure_message(res)
-        assert msg.startswith("I do not read LinkedIn pages.") and "paste it here" in msg
+        assert msg == "I can't open LinkedIn links. Paste the job description here."
+
+
+# ------------------------------------------------------------------------- the app's own browser
+
+WD = "https://chrobinson.wd5.myworkdayjobs.com/CHRobinson/job/Eden-Prairie-MN-United-States-of-America/Order-Management-Analyst_R50412"
+WD_HTML = ('<html><head><title>Order Management Analyst</title><script type="application/ld+json">'
+           '{"@type":"JobPosting","title":"Order Management Analyst","hiringOrganization":{"name":"C.H. Robinson"},'
+           '"description":"' + "Own order accuracy, build SQL and Excel reports, and work with carriers. " * 12 + '"}'
+           '</script></head><body></body></html>')
+
+
+def test_a_message_never_carries_a_status_code_or_the_sites_machinery():
+    """(2026-12-14, Kofi) "Workday answered 429" on Home meant nothing to him."""
+    for why in ("Workday answered 429", "Workday did not answer", "reading it failed (ValueError)"):
+        for reason in ("http", "network", "error", "no_text", "robots", "blocked", "unknown_link"):
+            msg = P.failure_message({"ok": False, "reason": reason, "why": why})
+            assert msg == "I couldn't open that job. Paste its description here."
+
+
+def test_the_page_the_apps_browser_opened_is_read_and_keeps_the_boards_workday_id():
+    res = P.read_shown_page(WD, {"url": WD + "?source=x", "html": WD_HTML, "text": ""})
+    assert res["ok"] and res["title"] == "Order Management Analyst" and res["company"] == "C.H. Robinson"
+    assert res["source_id"] == "workday:chrobinson.wd5/CHRobinson:R50412" and res["url"] == WD
+
+
+def test_a_shown_page_from_another_site_or_linkedin_or_without_a_posting_is_not_taken():
+    assert P.read_shown_page(WD, {"url": "https://example.com/job", "html": WD_HTML})["ok"] is False
+    li = "https://www.linkedin.com/jobs/view/4012345678/"
+    assert P.read_shown_page(li, {"url": li, "html": WD_HTML})["reason"] == "paste_site"
+    assert P.read_shown_page(WD, {"url": WD, "html": "<html><title>Sign in</title></html>"})["reason"] == "no_text"
+    assert P.read_shown_page(WD, None)["ok"] is False
+
+
+def test_only_a_busy_or_silent_site_is_retried_in_the_apps_browser():
+    assert P.PAGE_RETRY == {"http", "network", "error", "no_text"}
+    for never in ("closed", "paste_site", "robots", "blocked", "unknown_link"):
+        assert never not in P.PAGE_RETRY

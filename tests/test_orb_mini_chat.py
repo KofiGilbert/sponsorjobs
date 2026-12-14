@@ -170,7 +170,8 @@ def test_there_is_no_separate_paste_page():
     need = _fn(APP, "askForJdText")
     assert "askOnHome(message);" in need and "held: { url:" in need
     assert "if (looksLikeJd(text) || HOME_PENDING.ask) { tailor(text); return; }" in APP
-    assert 'id="homeNote"' in INDEX
+    # (2026-12-14, Kofi) no grey note over Home's box: the line is Maud's bubble (a toast without her)
+    assert 'id="homeNote"' not in INDEX and "orbSayLine(note)" in ask
 
 
 def test_the_small_chat_carries_a_whole_build():
