@@ -638,9 +638,24 @@ def workday_detail(detail_url: str, fetch=fetch_json, sleep=time.sleep) -> dict:
         "remote": _remote(loc, str(info.get("remoteType") or "")),
         "posted_at": str(info.get("startDate") or "")[:10],
         "url": str(info.get("externalUrl") or ""),
-        "org": str((data.get("hiringOrganization") or {}).get("name") or ""),
+        "org": org_name((data.get("hiringOrganization") or {}).get("name") or ""),
         "time_type": str(info.get("timeType") or ""),
     }
+
+
+
+# (2026-12-14, C.H. Robinson: the Tracker said "002 C.H. Robinson Company, Inc.") a Workday tenant
+# can name the hiring company by its legal-entity record, with the entity's code in front. The code
+# goes; a name that really starts with a number ("84 Lumber", "1-800-Flowers") stays: only a code
+# with a leading zero, or one set off by a dash or colon, is a code.
+_ENTITY_CODE = re.compile(r"^\s*(?:0\d{1,5}\s+|\d{1,6}\s*[-\u2013:]\s+)(?=\S)")
+
+
+def org_name(name) -> str:
+    """The hiring company's name without a Workday legal-entity code in front of it."""
+    s = " ".join(str(name or "").split())
+    t = _ENTITY_CODE.sub("", s, count=1)
+    return t if t else s
 
 
 def looks_us(location: str) -> bool:

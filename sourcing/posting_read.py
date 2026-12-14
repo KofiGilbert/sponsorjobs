@@ -294,7 +294,8 @@ def workday(p, fetch):
     info = d.get("jobPostingInfo") if isinstance(d, dict) else None
     if r.status != 200 or not isinstance(info, dict):
         return _gone(r, "Workday") or _no_answer(r, "Workday")
-    org = (d.get("hiringOrganization") or {}).get("name") or _slug_name(m.group(1))
+    from sourcing.workday import org_name
+    org = org_name((d.get("hiringOrganization") or {}).get("name")) or _slug_name(m.group(1))
     board = f"{m.group(1)}.{host.split('.')[1]}/{site}"         # the feed's "{tenant}.wdN/{site}"
     return _ok("workday", board, info.get("jobReqId") or segs[-1],
                info.get("externalUrl") or urllib.parse.urlunsplit(p), info.get("title"), org,
@@ -519,11 +520,12 @@ def read_shown_page(link: str, page: dict | None) -> dict:
     if segs and re.match(r"^[a-z]{2}(-[A-Za-z]{2})?$", segs[0]):
         segs = segs[1:]
     if m and len(segs) >= 3 and "job" in segs[1:]:
-        from sourcing.workday import req_id          # the feed's own rule ("..._R50412" -> R50412)
+        from sourcing.workday import org_name, req_id   # the feed's own rules ("..._R50412" -> R50412)
         req = req_id({"externalPath": "/" + "/".join(segs)})
         if req:
             site = segs[segs.index("job", 1) - 1]
             out.update(source="workday", source_id=f"workday:{m.group(1)}.{m.group(2)}/{site}:{req}")
+        out["company"] = org_name(out.get("company"))
     out["url"] = link
     return out
 
