@@ -7544,8 +7544,49 @@ function qsaSafe(sel, root) {
   }
   // The item's name in plain words, the same on the bar and beside the pointer: a long notice is
   // "the privacy notice" (or "the terms"), anything else its own question, cut at a word.
+  // (2026-12-14, C.H. Robinson on Workday: the bubble read "Waiting on you for C.H. Robinson has
+  // partnered with Survale to help us understand and make improvem...") a question of several
+  // sentences is named by the one that ASKS, never by its first words: the sentence with the
+  // question mark, else the one that asks ("Please select yes below if you consent to Survale
+  // contacting you ..."), and in it what the person is asked ("Do you consent to Survale contacting
+  // you?"). "" for a one-sentence question (its own words, cut at a word) and when nothing asks.
+  const ASK_CUE = /\b(please (select|indicate|confirm|choose|answer|check|tick|tell|let)|do you|are you|have you|will you|would you|can you|could you|did you|if you|whether you)\b/i;
+  const ASK_AUX = /^(are|were|have|had|will|would|can|could|do|did|should|may)\b/i;
+  const ASK_HANG = /^(to|the|a|an|and|or|of|for|on|in|with|into|from|at|by|as|per|via|its|their|your|my|our|that|which|then|this|these|any|not)$/i;
+  function askCut(t, max) {
+    let w = String(t || "").replace(/[.?!:;,\s]+$/, "").split(" ").filter(Boolean);
+    while (w.length > 3 && w.join(" ").length > max) w.pop();
+    while (w.length > 2 && ASK_HANG.test(w[w.length - 1])) w.pop();
+    return w.join(" ");
+  }
+  function askPart(raw) {
+    const s = String(raw || "").replace(/\s+/g, " ").trim();
+    const sents = s.split(/(?<=[.?!])\s+(?=[A-Z\u201c"(])/).map((x) => x.trim()).filter(Boolean);
+    if (sents.length < 2) return "";
+    const pick = sents.find((x) => /\?$/.test(x)) || sents.slice().reverse().find((x) => ASK_CUE.test(x)) || "";
+    if (!pick) return "";
+    // the person's part: "if you consent to Survale contacting you for a survey" -> "consent to
+    // Survale contacting you", said as the question it is
+    const m = /\b(?:if|whether) you\s+(.+)$/i.exec(pick);
+    if (m) {
+      let c = m[1];
+      const tail = /\s+(?:via|by|about|regarding|for|in order|so that|to help|because|when|as part)\b|\s*[,;:(]/i.exec(c);
+      if (tail && c.slice(0, tail.index).split(" ").length >= 3) c = c.slice(0, tail.index);
+      c = askCut(c, 52);
+      if (c.split(" ").length < 2) return "";
+      const q = ASK_AUX.test(c) ? c.replace(ASK_AUX, (w) => w + " you") : "do you " + c;
+      return q.charAt(0).toUpperCase() + q.slice(1) + "?";
+    }
+    if (pick.length <= 70) return pick;
+    // a long asking sentence: from its own "do you" / "are you" on ("By continuing, do you agree...")
+    const k = /\b(do|are|have|will|would|can|could|did) you\b/i.exec(pick);
+    const from = k ? pick.slice(k.index) : pick;
+    const cut = askCut(from, 60);
+    return cut ? cut.charAt(0).toUpperCase() + cut.slice(1) + (k ? "?" : "") : "";
+  }
   function shortName(el) {
     const raw = cleanLabel(rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
+    if (raw.length > 70) { const ask = askPart(raw); if (ask) return ask; }
     // (2026-12-12) a question is named by its own words, never as a notice: "Do you have any
     // restrictive covenants (non-compete...) or agreement with...?" is not "the terms"
     const notice = raw.length > 70 && !/\?/.test(raw);
@@ -8589,6 +8630,10 @@ function qsaSafe(sel, root) {
       return !!(o && String(o.value || "").trim() && !/^(select|choose|--|please)/i.test(String(o.text || "").trim()));
     }
     if (isWidgetInput(el) || (el.getAttribute && el.getAttribute("role") === "combobox")) return !!(comboValue(el) || chosenPills(el).length);
+    // (2026-12-14, C.H. Robinson on Workday: a required "Select One" list read as answered, so the
+    // end said nothing was left) a select button holds an answer only when it SHOWS one, never by
+    // its value attribute (the same rule as the needs list, filledNow)
+    if (listButton(el)) return !!buttonChoice(el);
     return !!String(el.value || "").trim();
   }
   function errorTied(el) {
@@ -8669,6 +8714,29 @@ function qsaSafe(sel, root) {
           const on = qsaSafe("[role='radio'][aria-checked='true']", g);
           if (on.length > 1) out.multi_ticked.push({ label: cleanText(g.getAttribute("aria-label") || g.textContent || "").slice(0, 70) });
         }
+      }
+      return out;
+    });
+  }
+  // (2026-12-14, C.H. Robinson on Workday) the fields the finishing agent hands back as the
+  // person's own choice (a consent to a third party contacting them): marked like every field that
+  // needs the person, with the "choice" note, so the end names them, the pointer goes to them and
+  // Next reaches them. ``labels``: the questions as the agent read them (its view cuts them at 80).
+  // Returns [{ ref, label }] for each one marked, the label its plain name (shortName).
+  function markPersons(labels) {
+    const sq = (t) => cleanLabel(String(t || "")).replace(/(\u2026|\.\.\.)$/, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const want = (Array.isArray(labels) ? labels : [labels]).map(sq).filter((w) => w.length >= 6);
+    if (!want.length) return [];
+    return withRoots(() => {
+      const out = [];
+      for (const f of extractForm({})) {
+        const el = elByRef(f.ref);
+        if (!el || out.some((o) => o.ref === f.ref) || holdsAnswer(el, f)) continue;
+        const names = [sq(f.label), sq(rawLabel(el) || widgetLabel(el) || "")].filter(Boolean);
+        if (!want.some((x) => names.some((y) => y === x || y.startsWith(x) || (y.length >= 12 && x.startsWith(y))))) continue;
+        noteNeeds(f.ref, { why: "Your choice", why_code: "choice" });
+        if (markNeeds(f.ref)) out.push({ ref: f.ref, label: shortName(el) });
+        else _needsNote.delete(f.ref);
       }
       return out;
     });
@@ -8826,7 +8894,7 @@ function qsaSafe(sel, root) {
     // (2026-11-26) what the site's own parse or draft filled, checked against the profile
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
-    orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
+    orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, markPersons, askPart, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
     pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,

@@ -1907,13 +1907,32 @@
     // (2026-12-12, Braze) each note says its own words: a saved-answers-only question ("theirs")
     // read "I couldn't work this list" when nothing was tried; a note with no wording of its own
     // here ("stale") keeps the words it came with
-    const code = box ? "box" : /^(list|wrong|fix|theirs)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
+    const code = box ? "box" : /^(list|wrong|fix|theirs|choice)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
     const why = d.why ? (code === "theirs" ? T("fill.why.theirs", "No saved answer. Pick it here") : code ? T("fill.why." + code, d.why) : d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
+  // (2026-12-14, C.H. Robinson on Workday, the owner: "when she stops like this, is she not supposed
+  // to tell me what to do with a bubble pop-up message so she can continue") a required field that
+  // is the person's own choice (a consent to a third party contacting them): named by its plain
+  // name, with what to do, in one line that stays until they answer it
+  function yourChoiceLine(label) {
+    const q = askShort(label) || String(label || "").trim();
+    return q ? T("fill.yourChoice", "Your choice: answer \u201c{q}\u201d, then I'll carry on.").replace("{q}", q.replace(/[.\s]+$/, ""))
+             : T("fill.yourChoiceNone", "One answer here is your choice. Answer it, then I'll carry on.");
+  }
+  // The person's fields the finish handed the page back for: their plain names (main.js), else the
+  // one its own words name ("Waiting on you for X")
+  function handedFields(a) {
+    if (!a || a.ready) return [];
+    const f = (Array.isArray(a.fields) ? a.fields : []).map((x) => String(x || "").trim()).filter(Boolean);
+    if (f.length) return f;
+    const m = /^waiting on you for\s+(.+?)(?:\s+and \d+ more)?\s*$/i.exec(String(a.message || ""));
+    return m ? [m[1].replace(/(\u2026|\.\.\.)$/, "").trim()].filter(Boolean) : [];
+  }
   // The needs line with that note: for the one field, the note before "I've pointed to it"
   function needsLineFor(n, label, i, d) {
+    if (d && d.why_code === "choice") return yourChoiceLine(label);
     // (2026-12-03, Gartner: "3 for you. First: From I couldn't fill this box. Please enter 03/2026
     // here.") the field first, with the entry it belongs to, no count: "Work Experience 1
     // (BlackOrigin), From: please enter 03/2026"
@@ -2036,7 +2055,12 @@
     // (2026-12-10, Walmart) a stop that is the person's (an error after a press, a code, the email
     // page, a sign-in): the agent's own line says what happened and what to do, never a field list
     const personSaid = r.agent && r.agent.person && r.agent.message ? String(r.agent.message) : "";
-    const head = personSaid || stoppedWhy || guideLine(r);
+    // (2026-12-14, C.H. Robinson on Workday: the bar and the bubble went blank while Maud waited on a
+    // consent question the end check did not count) the finish handed the page back for the
+    // person's own field and the needs line has none to name: the bar names it and says what to do
+    const handed = !needs && !personSaid && !stoppedWhy ? handedFields(r.agent) : [];
+    const waitLine = handed.length ? yourChoiceLine(handed[0]) : "";
+    const head = personSaid || stoppedWhy || waitLine || guideLine(r);
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
@@ -2044,7 +2068,7 @@
     };
     NEEDS_N = needs;
     const msg = () => ({
-      line: head, whole: !!personSaid || !!stoppedWhy || !!needsNote(r.guide), did: r.did,
+      line: head, whole: !!personSaid || !!stoppedWhy || !!waitLine || !!needsNote(r.guide), did: r.did,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },

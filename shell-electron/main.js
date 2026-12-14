@@ -2673,6 +2673,7 @@ function sendProgress(info) {
   if (paneQuiet && info && !info.quiet) info = Object.assign({}, info, { quiet: true });
   if (info && info.agent && info.finish && info.record_id != null) {
     _finishMsg.set(String(info.record_id), { message: info.message || "", state: info.state || "",
+                                             fields: Array.isArray(info.fields) ? info.fields.slice(0, 5) : [],
                                              cost: info.activity && info.activity.cost != null ? info.activity.cost : null,
                                              step: info.activity ? Number(info.activity.step) || 0 : 0,
                                              page: info.activity ? Number(info.activity.page) || 0 : 0 });
@@ -3239,6 +3240,8 @@ async function finishAfterAutofill(o, r) {
     did: run.did,
     agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why, person: !!(res && res.person),
              message: last.message || "", state: last.state || "", cost: last.cost == null ? null : last.cost,
+             // (2026-12-14) the person's own fields the run handed back, by their plain names
+             fields: (res && Array.isArray(res.fields) && res.fields.length ? res.fields : last.fields || []).slice(0, 5),
              left: claim.left, limit: claim.limit, counted: !!claim.counted },
   }));
 }
