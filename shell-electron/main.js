@@ -2853,7 +2853,7 @@ function armPageWatch(wc, recordId, page, sig) {
       }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
-      st.page = next;
+      st.page = Math.max(next, Number(st.page) || 0);     // a finish that walked on keeps its page (anchorWatch)
       st.labels = new Set((after && after.labels) || s.labels);
       st.url = wc.getURL() || urlNow;
       st.wallSaid = false;
@@ -3235,6 +3235,26 @@ async function finishAfterAutofill(o, r) {
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
   if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
+  // (2026-12-14, C.H. Robinson on Workday: after the hand-back the person answered and pressed Save
+  // and Continue, and the next page was never filled) the page watch follows the run to the page it
+  // ended on (finish.js watchAfterFinish / anchorWatch): the person's own Next is followed by the
+  // next page's fill; Back to a page the run was on, and anything after Review, stay theirs
+  if (finishRules.watchAfterFinish(res) && !wc.isDestroyed()) {
+    try {
+      const sig = await mainSignature(wc);
+      const pg = Number(last.page) || 1;
+      if (sig) {
+        const w = _pageWatch;
+        if (w && w.wc === wc && String(w.recordId) === String(o.recordId)) {
+          finishRules.anchorWatch(w, sig, pg);
+          w.url = wc.getURL() || w.url; w.active = Date.now(); w.wallSaid = false;
+        } else {
+          armPageWatch(wc, o.recordId, pg, sig);
+        }
+        console.log("[watch] follows the finish to page " + pg + " (" + ((res && res.reason) || "ended") + ")");
+      }
+    } catch (e) { /* the person presses Autofill on the next page */ }
+  }
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
     did: run.did,
