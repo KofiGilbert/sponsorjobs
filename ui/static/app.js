@@ -1375,7 +1375,7 @@
     try { say({ line: T("fill.reading", "Reading the page\u2026"), actions: fillStopActions() || [] }); } catch { /* the bar is optional */ }
     try { r = await window.tailorShell.assistApply(opts); } catch { r = null; }
     // the job this application was just filled on (its page in the Browser), see the sj:pane-url check
-    try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || {}).value || ""; } catch { /* fine */ }
+    try { if (opts && opts.recordId != null && String(FILL_CTX.id) === String(opts.recordId)) FILL_CTX.job = (window.tailorShell.getState ? ((await window.tailorShell.getState()) || {}).url : "") || ($("#bbUrl") || { dataset: {} }).dataset.full || ""; } catch { /* fine */ }
     return r;
   }
   // {applied, applied_at} from the engine; true = go ahead, "again" = the person chose to fill an
@@ -2277,7 +2277,6 @@
     await bbFillHere();
   }
   // A new address typed in the Browser bar is a new job: the application being filled is let go.
-  document.addEventListener("sj:pane-typed", () => { FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; PANE_REC = null; });
   // Always on the bar in assisted apply: a page the person opened themselves fills from the
   // saved profile (no application picked yet).
   if (!APPLY_AGENT && window.tailorShell && window.tailorShell.assistApply && $("#bbFillHere")) $("#bbFillHere").hidden = false;
@@ -18868,7 +18867,7 @@
   function miniCtx(convo) {
     const bar = orbAutofillBar();
     const text = bar ? (bar.textContent || "") : "";
-    const url = (($("#bbUrl") || {}).value || "").trim();
+    const url = (($("#bbUrl") || { dataset: {} }).dataset.full || "").trim();
     const applyOn = !!(window.Panel && Panel.applyOn && Panel.applyOn());
     const web = /^https?:\/\//i.test(url) && !/(^|\.)linkedin\.com\//i.test(url.replace(/^https?:\/\//i, ""));
     return {
@@ -19084,6 +19083,9 @@
   const bodyBrowser = document.getElementById("spBodyBrowser");
   const slot = document.getElementById("browserSlot");
   const urlBox = document.getElementById("bbUrl");
+  // the website's name in an address ("chrobinson.wd5.myworkdayjobs.com"), or the address itself
+  // when it has none (about:blank)
+  const siteName = (u) => { try { return new URL(u).hostname || u; } catch { return u || ""; } };
   const back = document.getElementById("bbBack");
   const fwd = document.getElementById("bbFwd");
   const dl = document.getElementById("spDownload");
@@ -19384,7 +19386,8 @@
       shellOpen = !!st.open;
       if (act === "open") open("browser");
       else if (act === "close") close();
-      if (document.activeElement !== urlBox) urlBox.value = st.url || "";
+      urlBox.dataset.full = st.url || "";
+      if (document.activeElement !== urlBox) urlBox.value = siteName(st.url || "");
       if ((st.url || "") !== amUrl) { amUrl = st.url || ""; amPaint(); }
       document.dispatchEvent(new CustomEvent("sj:pane-url", { detail: { url: st.url || "" } }));
       back.disabled = !st.canGoBack;
@@ -19415,15 +19418,10 @@
     const out = document.getElementById("bbExternal");
     if (shell.openExternal) out.addEventListener("click", () => shell.openExternal());
     else out.hidden = true;                          // a 0.1.0 shell has no hand-off
-    urlBox.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      let u = urlBox.value.trim();
-      if (!u) return;
-      if (!/^https?:\/\//i.test(u)) u = "https://" + u;
-      document.dispatchEvent(new CustomEvent("sj:pane-typed", { detail: { url: u } }));
-      shell.navigate(u);
-      open("browser");
-    });
+    // (2026-12-14, Kofi) the bar shows the website's name; a click shows the full address,
+    // selected, to copy; leaving it shows the name again. Read-only: a job link goes in Home's box.
+    urlBox.addEventListener("focus", () => { urlBox.value = urlBox.dataset.full || ""; urlBox.select(); });
+    urlBox.addEventListener("blur", () => { urlBox.value = siteName(urlBox.dataset.full || ""); });
   }
 })();
 
