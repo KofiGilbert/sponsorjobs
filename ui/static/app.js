@@ -4514,7 +4514,13 @@
     $("#jdGate").hidden = true;
     const wk = working(OT("orb.bg.loading", "Reading the job..."));
     try {
-      const st = await api("/api/session/start_job", { source_id: sid });
+      let st;
+      try { st = await api("/api/session/start_job", { source_id: sid }); }
+      catch (e) {
+        const page = gen === START_GEN && e.data && e.data.need_text ? await readLinkInApp(e.data) : null;
+        if (!page || gen !== START_GEN) throw e;
+        st = await api("/api/session/start_job", { source_id: sid, page });
+      }
       wk.remove();
       if (gen !== START_GEN) return;          // a newer start took the builder: never two openings in one chat
       applyState(st);
@@ -5963,8 +5969,9 @@
   function askOnHome(note) {
     HOME_PENDING.ask = true;
     loadDashboard(); showView("dashboard");
-    const n = $("#homeNote");
-    if (n) { n.textContent = note || ""; n.hidden = !note; }
+    // (2026-12-14, Kofi: "this is not the design I built") what went wrong is Maud's one line in
+    // her bubble, never a grey box over Home's own box; without Maud it is a toast
+    if (note) { if (ORB.on && typeof orbSayLine === "function") orbSayLine(note); else toast(note, null, 8000); }
     const box = $("#homePrompt");
     if (box) { box.value = ""; box.dispatchEvent(new Event("input", { bubbles: true })); box.focus();
       // a closing dialog (the template preview) hands the focus back to its opener a moment later
@@ -5989,7 +5996,6 @@
     else showBuild({ fresh: true, chat: true });
     JD_HELD = p.held || {};
     jdNote("");
-    const n = $("#homeNote"); if (n) n.hidden = true;
     $("#jdInput").value = "";
     $("#jdGate").hidden = true;          // never shown: it only carries the start
   }
@@ -6003,6 +6009,19 @@
     if (!el) return;
     el.textContent = text || "";
     el.hidden = !text;
+  }
+  // (2026-12-14, Kofi: "make the failure rare") a job link the engine could not fetch because the
+  // site was busy or silent (a 429, no answer) is opened in the app's own browser, out of sight,
+  // and read from the page as the person would see it; the start is sent again with that page.
+  // Never for a closed job, a paste-only site, a page whose rules say no, or a human check.
+  const PAGE_RETRY = new Set(["http", "network", "error", "no_text"]);
+  async function readLinkInApp(data) {
+    const d = data || {};
+    if (!PAGE_RETRY.has(String(d.why || "")) || !d.url || !(window.tailorShell && window.tailorShell.readUrl)) return null;
+    try {
+      const pg = await window.tailorShell.readUrl(d.url);
+      return pg && pg.url && (pg.html || pg.text) ? pg : null;
+    } catch { return null; }
   }
   function askForJdText(message, data) {
     resetBuilder();
@@ -6049,12 +6068,18 @@
     $("#jdGate").hidden = true;
     await withWorking(async () => {
       let st;
+      const body = { jd, template: SELECTED_TEMPLATE, entry: START_ENTRY,
+                     url: isLink ? undefined : held.url, source_id: isLink ? undefined : held.source_id };
       try {
-        st = await api("/api/session/start", { jd, template: SELECTED_TEMPLATE, entry: START_ENTRY,
-                                               url: isLink ? undefined : held.url,
-                                               source_id: isLink ? undefined : held.source_id });
+        try { st = await api("/api/session/start", body); }
+        catch (e) {
+          const page = gen === START_GEN && isLink && e.data && e.data.need_text ? await readLinkInApp(e.data) : null;
+          if (!page || gen !== START_GEN) throw e;
+          st = await api("/api/session/start", Object.assign({}, body, { page }));
+        }
       } catch (e) {
-        if (gen === START_GEN && e.data && e.data.need_text) { askForJdText(e.message, e.data); return; }
+        // (2026-12-14) the background build ends with the read: Maud stops writing at her board
+        if (gen === START_GEN && e.data && e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }
         // in the background the chat is out of sight: the reason is said where the person is
         if (gen === START_GEN && BG_BUILD) { bgEnd(); if (!e.reason || !OUTAGE[e.reason]) toast(e.message, null, 8000); return; }
         throw e;
@@ -18399,6 +18424,31 @@
     if (box) { box.hidden = true; box.textContent = ""; }
     ORB.nudge = null;
     clearTimeout(ORB.nudgeTimer);
+  }
+  // (2026-12-14) one plain line over Maud, no buttons (a link Home could not open); it steps back
+  // after a while or when the person starts typing
+  function orbSayLine(text) {
+    const box = $("#orbMsg");
+    if (!box || !text) return;
+    delete box.dataset.bg;
+    box.textContent = "";
+    const t = el("span", "bb-fill-text is-one");
+    t.textContent = String(text);
+    box.appendChild(t);
+    ORB.nudge = null;
+    box.hidden = false;
+    orbFlash("attention", 900);
+    clearTimeout(ORB.nudgeTimer);
+    ORB.nudgeTimer = setTimeout(() => { if (box.textContent === String(text)) { orbHideMsg(); orbPush(); } }, 20000);
+    // only the person's own typing (Home clears its box with a synthetic input right after)
+    const home = $("#homePrompt");
+    const typed = (e) => {
+      if (!e.isTrusted) return;
+      home.removeEventListener("input", typed);
+      if (box.textContent === String(text)) { orbHideMsg(); orbPush(); }
+    };
+    if (home) home.addEventListener("input", typed);
+    orbPush();
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");

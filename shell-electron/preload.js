@@ -30,6 +30,9 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // The page open in the Browser tab, read once ({url, title, html, text, canonical}); a LinkedIn
   // page answers only {url, linkedin: true} (2026-11-26, Autofill on a job the app does not know).
   readPage: () => ipcRenderer.invoke("pane:read-job"),
+  // A job link the engine could not fetch, opened out of sight in the app's own browser and read
+  // the same way ({url, title, html, text, canonical} or null; never LinkedIn) (2026-12-14).
+  readUrl: (url) => ipcRenderer.invoke("pane:read-url", String(url || "")),
   onState: (cb) => ipcRenderer.on("pane:state", (_e, state) => cb(state)),
   // Stripe checkout finished in the pane and returned to our app; the shell closed the pane and
   // hands us the result ('success'|'cancel') so the main window can confirm cleanly.

@@ -124,7 +124,7 @@ def test_an_unreadable_link_asks_for_the_text_and_spends_nothing(client, monkeyp
     r = client.post("/api/session/start", headers=H, json={"jd": link})
     body = r.get_json()
     assert r.status_code == 422 and body["need_text"] is True and body["url"] == link
-    assert "Paste the job description text here" in body["error"]
+    assert "Paste its description" in body["error"]
     assert "s" not in app._SESSION
 
 
@@ -134,7 +134,7 @@ def test_a_linkedin_link_is_never_fetched(client, monkeypatch):
                     json={"jd": "https://www.linkedin.com/jobs/view/4012345678/"})
     body = r.get_json()
     assert r.status_code == 422 and body["need_text"] is True
-    assert body["error"].startswith("I do not read LinkedIn pages.")
+    assert body["error"] == "I can't open LinkedIn links. Paste the job description here."
     assert not any("linkedin" in u for u in client.net.asked)
 
 
@@ -242,3 +242,62 @@ def test_each_entry_point_reaches_one_of_the_two_reading_starts():
     assert "tailorJob(sid)" in trk
     tj = src.split("async function tailorJob", 1)[1].split("\n  }\n", 1)[0]
     assert '"/api/session/start_job"' in tj and "askForJdText" in tj
+
+
+# ------------------------------------------------------------------------- the app's own browser
+
+WD = "https://chrobinson.wd5.myworkdayjobs.com/CHRobinson/job/Eden-Prairie-MN-United-States-of-America/Order-Management-Analyst_R50412"
+WD_HTML = ('<html><head><title>Order Management Analyst</title><script type="application/ld+json">'
+           '{"@type":"JobPosting","title":"Order Management Analyst","hiringOrganization":{"name":"C.H. Robinson"},'
+           '"description":"' + "Own order accuracy, build SQL and Excel reports, and work with carriers. " * 12 + '"}'
+           '</script></head><body></body></html>')
+
+
+def _workday_says(monkeypatch, client, status):
+    inner = client.net
+
+    def net(url, accept="", follow=True):
+        if "myworkdayjobs.com" in url:
+            inner.asked.append(url)
+            return Resp(status, "", url)
+        return inner(url, accept, follow)
+    monkeypatch.setattr(P, "http_get", net)
+
+
+def test_a_busy_workday_link_is_read_from_the_page_the_apps_browser_opened(client, monkeypatch):
+    """(2026-12-14, C.H. Robinson) Workday answered 429 to the engine; the client opens the link in
+    the app's own browser and sends the page: the resume is tailored to that posting."""
+    _workday_says(monkeypatch, client, 429)
+    r = client.post("/api/session/start", headers=H, json={"jd": WD})
+    body = r.get_json()
+    assert r.status_code == 422 and body["need_text"] and body["why"] == "http" and body["url"] == WD
+    assert "429" not in body["error"] and "Workday" not in body["error"]
+    r = client.post("/api/session/start", headers=H, json={"jd": WD, "page": {"url": WD, "html": WD_HTML, "text": ""}})
+    assert r.status_code == 200, r.get_json()
+    s = _session()
+    assert "Own order accuracy" in s.jd and s.role == "Order Management Analyst"
+
+
+def test_a_closed_posting_is_never_replaced_by_a_page(client, monkeypatch):
+    _workday_says(monkeypatch, client, 404)
+    _no_spend(monkeypatch)
+    r = client.post("/api/session/start", headers=H, json={"jd": WD, "page": {"url": WD, "html": WD_HTML}})
+    body = r.get_json()
+    assert r.status_code == 422 and body["why"] == "closed"
+
+
+def test_the_client_retries_a_busy_link_in_the_apps_browser_and_maud_stops_writing():
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    assert 'const PAGE_RETRY = new Set(["http", "network", "error", "no_text"]);' in js
+    assert "window.tailorShell.readUrl(d.url)" in js
+    assert 'api("/api/session/start", Object.assign({}, body, { page }))' in js
+    assert 'api("/api/session/start_job", { source_id: sid, page })' in js
+    # a link that still cannot be read ends the background build: Maud stops writing
+    assert "e.data.need_text) { bgEnd(); askForJdText(e.message, e.data); return; }" in js
+    main = (root / "shell-electron" / "main.js").read_text(encoding="utf-8")
+    h = main.split('ipcMain.handle("pane:read-url"', 1)[1].split("\n});", 1)[0]
+    assert "show: false" in h and 'setWindowOpenHandler(() => ({ action: "deny" }))' in h
+    assert "linkedin" in h and "siteIdentity().apply(wc, u.href)" in h and "w.destroy()" in h
+    pre = (root / "shell-electron" / "preload.js").read_text(encoding="utf-8")
+    assert 'readUrl: (url) => ipcRenderer.invoke("pane:read-url"' in pre

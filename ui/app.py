@@ -3856,6 +3856,10 @@ def start():
     link = posting_read.link_in(jd)
     if link:
         posting = posting_read.read_posting(link)
+        # (2026-12-14) the site would not answer the engine: the page the app's own browser opened
+        # for the link, read as the person would see it (the client sends it on a second try)
+        if not posting.get("ok") and posting.get("reason") in posting_read.PAGE_RETRY and body.get("page"):
+            posting = posting_read.read_shown_page(link, body.get("page"))
         if not posting.get("ok"):
             return jsonify({"error": posting_read.failure_message(posting), "need_text": True,
                             "url": posting.get("url") or link,
@@ -15291,6 +15295,9 @@ def start_from_job():
         from sourcing import posting_read
         res = posting_read.read_posting(job.get("url") or "") if job.get("url") else \
             {"ok": False, "reason": "no_link", "why": "this job has no description or link saved"}
+        # (2026-12-14) the page the app's own browser opened for its link (the client's second try)
+        if not res.get("ok") and res.get("reason") in posting_read.PAGE_RETRY and body.get("page") and job.get("url"):
+            res = posting_read.read_shown_page(job.get("url"), body.get("page"))
         if not res.get("ok"):
             return jsonify({"error": posting_read.failure_message(res), "need_text": True,
                             "url": job.get("url") or "", "source_id": sid,
