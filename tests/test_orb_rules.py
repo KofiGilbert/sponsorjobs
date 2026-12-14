@@ -253,7 +253,7 @@ def test_orb_puts_away_when_the_work_ends():
     assert 'putaway: $("#orbPutaway")' in js
     assert 'if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }' in js
     assert 'if (V[c.put]) { show(c.put); return; }' in js
-    assert 'const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);' in js
+    assert 'const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake", "deskturn", "deskturnback"]);' in js
     assert "if (ONCE.has(cur)) return;" in js     # a one-shot: it finishes before anything else shows
 
 
@@ -332,7 +332,7 @@ def test_orb_stays_at_the_desk_for_one_application():
     app = (root / "ui" / "static" / "app.js").read_text()
     # the Orb's page: a "desk" scene made from the existing typing clip, never its own media
     assert 'const CLIP_OF = { desk: "type" };' in js
-    assert 'if (data.desk && hasComputer()) return "desk";' in js
+    assert 'if (data.desk && hasComputer()) return data.state === "needs" && hasDeskWait() ? "deskwait" : "desk";' in js
     assert not (root / "ui" / "static" / "orb" / "desk.webm").exists()
     # the app: a fill starts the desk; what ends it
     assert "desk: !!ORB.desk," in app
@@ -346,10 +346,26 @@ def test_orb_stays_at_the_desk_for_one_application():
     assert "if (was.on && !am.on && typeof window.orbDeskEnd === \"function\") window.orbDeskEnd();" in am   # left Apply mode
     drop = app[app.index("function dropCtx() {"):app.index("function dropCtx() {") + 300]
     assert "window.orbDeskEnd()" in drop                                              # another job
-    typed = app[app.index('document.addEventListener("sj:pane-typed"'):][:300]
-    assert "window.orbDeskEnd()" in typed
     # the person's own Next (page_gone, not submitted) keeps the desk: orbFillStop only stops the typing
     assert "window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };" in app
     if shutil.which("node"):
         out = subprocess.run(["node", str(root / "tests" / "js" / "test_orb_awake.js")], capture_output=True, text=True)
         assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr
+
+
+def test_orb_looks_at_the_person_while_they_answer():
+    """(2026-12-14, the owner) "isn't she supposed to be looking at me as if she is waiting for me to
+    complete my part, rather than looking at her screen?": at the desk, when the person is asked (the
+    app's "needs"), she turns to look at them (deskturn), waits looking at them (deskwait), and turns
+    back (deskturnback) when the fill goes on. Higgsfield clips; behaviour in tests/js/test_orb_awake.js."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    html = (root / "ui" / "templates" / "orb.html").read_text()
+    for name, vid, loop in (("deskturn", "orbDeskturn", False), ("deskwait", "orbDeskwait", True), ("deskturnback", "orbDeskturnback", False)):
+        assert (root / "ui" / "static" / "orb" / f"{name}.webm").stat().st_size > 50_000
+        tag = html[html.index(f'id="{vid}"'):][:200]
+        assert f"orb/{name}.webm" in tag and (" loop " in tag) == loop
+        assert f'{name}: $("#{vid}")' in js
+    assert '"deskturn", "deskturnback"]);' in js                                     # one-shot clips
+    assert 'if (k === "deskturn") { show(wanted() === "deskwait" ? "deskwait" : "deskturnback"); return; }' in js

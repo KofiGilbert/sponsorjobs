@@ -125,11 +125,12 @@
   // shell's report (tests, a plain browser) input on this page is the signal. A click (a "poke") on
   // him while asleep wakes him and does nothing else.
   const V = { rest: $("#orbRest"), getwork: $("#orbGetwork"), putaway: $("#orbPutaway"), write: $("#orbWrite"), doze: $("#orbDoze"), sleep: $("#orbSleep"), wake: $("#orbWake"), scratch: $("#orbScratch"),
-              getcomp: $("#orbGetcomp"), type: $("#orbType"), putcomp: $("#orbPutcomp") };
+              getcomp: $("#orbGetcomp"), type: $("#orbType"), putcomp: $("#orbPutcomp"),
+              deskturn: $("#orbDeskturn"), deskwait: $("#orbDeskwait"), deskturnback: $("#orbDeskturnback") };
   // each kind of work: its get-out clip, its loop, its put-away clip
   const WORK = { writing: { get: "getwork", loop: "write", put: "putaway" }, typing: { get: "getcomp", loop: "type", put: "putcomp" } };
   const LOOP_OF = { write: "writing", type: "typing" };
-  const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);
+  const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake", "deskturn", "deskturnback"]);
   const isWork = (w) => w === "writing" || w === "typing";
   const IDLE_SLEEP_S = Number(window.__orbIdleSleepS) > 0 ? Number(window.__orbIdleSleepS) : 300;   // tests may shorten it
   const WAKE_S = Math.min(3, IDLE_SLEEP_S / 2);                              // input this recent ends a sleep
@@ -143,6 +144,16 @@
   // held still on its first frame, the "computer key" pose that getcomp ends on and putcomp starts
   // from, so getting to it, typing again and putting the computer away never jump.
   const CLIP_OF = { desk: "type" };
+  // (2026-12-14, the owner: "isn't she supposed to be looking at me as if she is waiting for me to
+  // complete my part, rather than looking at her screen?") "deskwait": the application waits on the
+  // PERSON (the app's "needs": a question, a field only they can fill, the email or code step, a
+  // sign-in wall). From the typing key frame she turns to look at them (deskturn), then waits
+  // looking at them (deskwait, a loop that starts and ends on deskturn's last frame). When the fill
+  // goes on she turns back to the screen (deskturnback, deskturn backwards, ending on the typing
+  // key frame) and types, or waits at the desk, or puts the computer away. Higgsfield clips only.
+  const hasDeskWait = () => !!(V.deskturn && V.deskwait && V.deskturnback);
+  // deskwait is left at once, except during its blink (about 2.7 s to 3.3 s): the blink finishes first
+  const WAIT_BLINK = [2.7, 3.3];
   function show(name) {
     if (looking) dropLook();                                  // any scene change: the clip takes over at once
     cur = name;
@@ -169,7 +180,7 @@
   const calm = () => data.state === "idle" || data.state === "sleeping" || !data.state;
   function wanted() {
     if (BUSY.has(data.state)) return (data.state === "typing" || data.work === "type") && hasComputer() ? "typing" : "writing";
-    if (data.desk && hasComputer()) return "desk";            // one application still open: at the computer, waiting
+    if (data.desk && hasComputer()) return data.state === "needs" && hasDeskWait() ? "deskwait" : "desk";   // one application still open: at the computer, waiting (on the person: looking at them)
     if (away && calm() && !data.bubble) return "sleeping";
     return "rest";
   }
@@ -180,8 +191,9 @@
     if (cur === "scratch" && !isWork(wanted())) return;                     // a scratch finishes first (work interrupts it)
     const w = wanted();
     if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }   // that work ended: put away first
-    if (cur === "desk" && w !== "desk") { show(w === "typing" ? "type" : "putcomp"); return; }      // typing again, or the computer away
-    if (w === "desk") { if (cur !== "desk") show(cur === "sleep" ? "wake" : "getcomp"); return; }
+    if (cur === "deskwait" && w !== "deskwait") { leaveWaitSoon(); return; }                        // turn back to the screen first
+    if (cur === "desk" && w !== "desk") { show(w === "typing" ? "type" : w === "deskwait" ? "deskturn" : "putcomp"); return; }   // typing again, looking up at the person, or the computer away
+    if (w === "desk" || w === "deskwait") { if (cur !== w) show(cur === "sleep" ? "wake" : "getcomp"); return; }
     if (isWork(w)) { if (cur !== WORK[w].loop) show(cur === "sleep" ? "wake" : WORK[w].get); }
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
@@ -210,13 +222,31 @@
     const at = loop === "type" ? TYPE_AT() : PUT_AT;
     // the typing pass ends at its seam: then the computer goes away, or (one application still open)
     // he stops on the key frame and waits at it
-    const go = () => { putWait = false; const w = wanted(); if (cur === loop && w !== work) show(loop === "type" && w === "desk" ? "desk" : WORK[work].put); };
+    const go = () => { putWait = false; const w = wanted(); if (cur === loop && w !== work) show(loop === "type" && (w === "desk" || w === "deskwait") ? (w === "desk" ? "desk" : "deskturn") : WORK[work].put); };
     const guard = setTimeout(go, 9000);                     // a hidden view may stop giving frames
     const tick = () => {
       if (!putWait) return;
       if (cur !== loop || wanted() === work) { putWait = false; clearTimeout(guard); return; }   // work came back
       const t = v.currentTime;
       if (v.paused || at.some(([a, b]) => t >= a && t <= b)) { clearTimeout(guard); go(); return; }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else setTimeout(tick, 40);
+    };
+    tick();
+  }
+  // the person's part is done (or the application ended): from deskwait, outside its blink, she turns
+  // back to the screen (deskturnback ends on the typing key frame, where type, desk and putcomp start)
+  let leaveWait = false;
+  function leaveWaitSoon() {
+    if (leaveWait) return;
+    leaveWait = true;
+    const v = V.deskwait;
+    const go = () => { leaveWait = false; if (cur === "deskwait" && wanted() !== "deskwait") show("deskturnback"); };
+    const guard = setTimeout(go, 1200);
+    const tick = () => {
+      if (!leaveWait) return;
+      if (cur !== "deskwait" || wanted() === "deskwait") { leaveWait = false; clearTimeout(guard); return; }   // asked again: keep waiting
+      const t = v.currentTime;
+      if (v.paused || t < WAIT_BLINK[0] || t > WAIT_BLINK[1]) { clearTimeout(guard); go(); return; }
       if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else setTimeout(tick, 40);
     };
     tick();
@@ -363,14 +393,19 @@
         if (k === c.get) {
           if (wanted() === work) { show(c.loop); return; }
           if (work === "typing" && wanted() === "desk") { show("desk"); return; }   // out, and waiting at it
+          if (work === "typing" && wanted() === "deskwait") { show("deskturn"); return; }   // out, and the person is asked: look at them
           if (V[c.put]) { show(c.put); return; }                       // the work ended mid get-out: same pose, put away
         }
         if (k === c.put) {
-          if (wanted() === work || (work === "typing" && wanted() === "desk")) { show(c.get); return; }   // work came back: same pose, get out again
+          if (wanted() === work || (work === "typing" && (wanted() === "desk" || wanted() === "deskwait"))) { show(c.get); return; }   // work came back: same pose, get out again
           show("rest"); update(); return;                              // ends in the rest pose; the other work or a doze follows
         }
       }
       if (k === "doze") { show(wanted() === "sleeping" ? "sleep" : "wake"); return; }   // back already: open the eyes again
+      // (2026-12-14) looking at the person: wait there, or (no longer asked) straight back to the screen
+      if (k === "deskturn") { show(wanted() === "deskwait" ? "deskwait" : "deskturnback"); return; }
+      // back on the typing key frame: type, wait at the desk, look up again, or put the computer away
+      if (k === "deskturnback") { const w = wanted(); show(w === "typing" ? "type" : w === "desk" ? "desk" : w === "deskwait" ? "deskturn" : "putcomp"); return; }
       cur = ""; update();
     });
   }

@@ -11,8 +11,8 @@ const SRC = fs.readFileSync(path.resolve(__dirname, "..", "..", "ui", "static", 
 const assert = (c, m) => { if (!c) throw new Error(m); };
 const eq = (a, b, m) => assert(a === b, `${m}: ${JSON.stringify(a)} !== ${JSON.stringify(b)}`);
 
-const LOOPS = new Set(["orbRest", "orbWrite", "orbSleep", "orbType"]);
-const SCENES = ["orbRest", "orbGetwork", "orbPutaway", "orbWrite", "orbDoze", "orbSleep", "orbWake", "orbScratch", "orbGetcomp", "orbType", "orbPutcomp"];
+const LOOPS = new Set(["orbRest", "orbWrite", "orbSleep", "orbType", "orbDeskwait"]);
+const SCENES = ["orbRest", "orbGetwork", "orbPutaway", "orbWrite", "orbDoze", "orbSleep", "orbWake", "orbScratch", "orbGetcomp", "orbType", "orbPutcomp", "orbDeskturn", "orbDeskwait", "orbDeskturnback"];
 
 function makePage({ feed = true, scratchMs = 1e9 } = {}) {
   // ---- a fake clock
@@ -245,7 +245,8 @@ function makePage({ feed = true, scratchMs = 1e9 } = {}) {
 }
 
 // ---- 10. (2026-12-14, the owner) one application keeps the computer out: two page fills in a row,
-// waiting at the desk (not typing) between them and while a question waits on the person
+// waiting at the desk (not typing) between them; while the PERSON is asked something she turns from
+// the screen and looks at them (deskturn, then the deskwait loop), and turns back when the fill goes on
 {
   const p = makePage();
   p.state();
@@ -255,27 +256,61 @@ function makePage({ feed = true, scratchMs = 1e9 } = {}) {
   p.finish();
   eq(p.clip(), "type", "page 1: typing");
   assert(!p.els.orbType.paused, "page 1: the typing loop plays");
-  desk({ state: "needs" });                           // page 1 is filled, a question waits on the person
+  desk({ state: "idle" });                            // page 1 is filled, nothing asked: the next page loads
   p.advance(20);
   eq(p.clip(), "type", "between pages: still at the computer, never put away");
   assert(p.els.orbType.paused && p.els.orbType.currentTime === 0, "between pages: held on the key frame, not typing");
   assert(!p.els.orbPutcomp.classList.contains("is-on"), "no put away between pages");
+  desk({ state: "needs" });                           // a question waits on the person
+  eq(p.clip(), "deskturn", "asked: she turns from the screen to the person");
+  p.finish();
+  eq(p.clip(), "deskwait", "then waits looking at them");
+  assert(!p.els.orbDeskwait.paused, "the waiting loop plays");
   p.away(0, 400);                                     // the person takes their time
-  eq(p.clip(), "type", "waiting on the person: no doze, still at the desk");
-  assert(p.els.orbType.paused, "still not typing");
+  eq(p.clip(), "deskwait", "waiting on the person: no doze, still looking at them");
   p.idle(0);
   desk({ state: "idle" });                            // the person pressed Next themselves: the next page loads
   p.advance(20);
-  eq(p.clip(), "type", "the next page loading: at the desk");
+  eq(p.clip(), "deskturnback", "their part done: she turns back to the screen");
+  p.finish();
+  eq(p.clip(), "type", "back on the key frame, waiting at the desk");
+  assert(p.els.orbType.paused && p.els.orbType.currentTime === 0, "held on the key frame");
   desk({ state: "typing" });                          // page 2 fills
   eq(p.clip(), "type", "page 2: typing again at once, no get-out clip");
   assert(!p.els.orbType.paused, "page 2: the typing loop plays");
-  desk({ state: "needs" });
+  desk({ state: "needs" });                           // mid-typing the person is asked: at the loop's seam she looks up
   p.advance(20);
-  assert(p.els.orbType.paused, "page 2 filled: waiting again");
-  // submitted: the app ends the application (desk off) and the Orb celebrates
+  eq(p.clip(), "deskturn", "page 2: from the typing loop's seam she turns to the person");
+  p.finish();
+  eq(p.clip(), "deskwait", "and waits looking at them");
+  desk({ state: "typing" });                          // answered: the fill goes on
+  p.advance(20);
+  eq(p.clip(), "deskturnback", "the fill goes on: she turns back first");
+  p.finish();
+  eq(p.clip(), "type", "then types");
+  assert(!p.els.orbType.paused, "the typing loop plays");
+  // asked again, and the fill resumes while she is in her blink: the blink finishes first
+  desk({ state: "needs" });
+  p.advance(20); p.finish();
+  eq(p.clip(), "deskwait", "waiting again");
+  p.els.orbDeskwait.currentTime = 3.0;               // inside the blink
+  desk({ state: "typing" });
+  p.advance(100);
+  eq(p.clip(), "deskwait", "mid-blink: still waiting");
+  p.els.orbDeskwait.currentTime = 3.5;               // the blink is over
+  p.advance(100);
+  eq(p.clip(), "deskturnback", "blink over: she turns back");
+  p.finish();
+  eq(p.clip(), "type", "typing");
+  // submitted while she waits: she turns back, then the computer goes away
+  desk({ state: "needs" });
+  p.advance(20); p.finish();
+  eq(p.clip(), "deskwait", "waiting on the person");
   p.state({ state: "celebrating" });
-  eq(p.clip(), "putcomp", "submitted: the computer goes away");
+  p.advance(20);
+  eq(p.clip(), "deskturnback", "submitted: back to the screen first");
+  p.finish();
+  eq(p.clip(), "putcomp", "then the computer goes away");
   p.finish();
   eq(p.clip(), "rest", "then rest");
 }
@@ -294,13 +329,28 @@ function makePage({ feed = true, scratchMs = 1e9 } = {}) {
   eq(p.clip(), "rest", "rest");
   p.state({ state: "typing", work: "type", desk: true });
   p.finish();
-  p.state({ state: "needs", work: "type", desk: true });
+  p.state({ state: "idle", work: "type", desk: true });
   p.advance(20);
   assert(p.els.orbType.paused, "waiting at the desk");
   p.state({ state: "idle" });                          // left Apply mode while waiting
   eq(p.clip(), "putcomp", "left Apply mode while waiting: the computer goes away at once");
   p.finish();
   eq(p.clip(), "rest", "rest");
+  // a needs-you with no application open (no desk): she rests, no computer
+  p.state({ state: "needs" });
+  eq(p.clip(), "rest", "asked with no application open: rest, no desk clips");
+  // the person asked before the computer is out: get it out, then look at them
+  p.state({ state: "needs", work: "type", desk: true });
+  eq(p.clip(), "getcomp", "first ask of an application: the computer comes out");
+  p.finish();
+  eq(p.clip(), "deskturn", "then she looks at the person");
+  p.finish();
+  eq(p.clip(), "deskwait", "and waits");
+  p.state({ state: "idle" });                          // Stop while she waits
+  p.advance(20);
+  eq(p.clip(), "deskturnback", "Stop while waiting: back to the screen");
+  p.finish();
+  eq(p.clip(), "putcomp", "then the computer goes away");
 }
 
 // ---- 12. the app's side (ui/static/app.js): which events keep the desk and which end it
