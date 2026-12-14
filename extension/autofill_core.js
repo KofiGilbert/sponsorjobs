@@ -7570,8 +7570,8 @@ function qsaSafe(sel, root) {
   // is never sent, armSubmitGuard) with a valid answer moves the caret, ring and pointer to the
   // next one; an empty or invalid answer stays and says so. A list, a choice or a tick box moves
   // on by itself once answered. A multi-line box keeps Enter for a new line: its "Next" chip (or
-  // Cmd/Ctrl+Enter) moves on. Tab works as always. After the last one: the pointer ON the site's
-  // Submit, "All done. Press Submit when you're happy". The bar's Previous / Next still work.
+  // Cmd/Ctrl+Enter) moves on. Tab works as always. After the last one: the pointer ON the page's
+  // own button with no words (the line says them). The bar's Previous / Next still work.
   let _needsCur = "";
   // A Workday select button (button[aria-haspopup=listbox]) and the answer it shows ("" while it
   // shows its own "Select One")
@@ -7636,21 +7636,22 @@ function qsaSafe(sel, root) {
     }
     return nx ? { el: nx, words: buttonWords(nx) || "Next", kind: "next" } : null;
   }
-  // The pointer label once nothing on the page needs the person: the bar says the same.
-  function allFilledLabel(b) { return b && b.words ? "All filled. Check it, then press " + b.words : "All done. Press Submit when you're happy"; }
-  // ``label``: the pointer's words; a function gets the button found ({words, kind}).
-  async function restOnSubmit(label, found) {
+  // Nothing on the page needs the person: the pointer rests ON the page's own button (its Next,
+  // its Submit, or a job page's Apply) with NO words. (2026-12-14, Kofi: "The bubble and the cursor
+  // are all saying the same thing") Maud's bubble, or the bar with Maud off, already says "All
+  // filled. Check it, then press Save and Continue" (app.js allFilledLine) and the button shows its
+  // own words, so the arrow alone points at it.
+  async function restOnSubmit(found) {
     const b = found || pageButton();
     if (!b) return null;
     const sub = b.el;
-    if (typeof label === "function") label = label(b);
     // (2026-12-01, NVIDIA's Workday job page) an Apply button on a page with no application form is
-    // the START of the application, not its Submit: never "Your turn: check and submit" there
+    // the START of the application, not its Submit: never outlined as the Submit there
     const start = b.kind === "start" || (b.kind === "submit" && startNotSubmit(sub));
-    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } label = startLabel(b.words); }
+    if (start) { try { sub.classList.remove("tailor-submit-hint"); } catch (e) { /* fine */ } }
     try { sub.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { sub.scrollIntoView(); }
     await settled(sub);
-    try { window.TailorPointer && window.TailorPointer.at(sub, label, { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
+    try { window.TailorPointer && window.TailorPointer.at(sub, "", { now: true, stay: true, on: true }); } catch (e) { /* fine */ }
     try { sub.__sjStart = start; sub.__sjKind = b.kind; sub.__sjWords = b.words; } catch (e) { /* fine */ }
     return sub;
   }
@@ -7759,7 +7760,7 @@ function qsaSafe(sel, root) {
         // the bar names the page's own button (its Next on a middle page, its Submit on the last)
         const b = pageButton();
         tellNeeds({ n: 0, i: -1, label: "", button: b ? b.words : "", where: b ? b.kind : "" });
-        await restOnSubmit(allFilledLabel(b), b);
+        await restOnSubmit(b);
         return { done: true };
       }
       let i = was ? list.findIndex((r) => { const e = elByRef(r); return e && was.compareDocumentPosition(e) & 4; }) : 0;
@@ -7864,8 +7865,9 @@ function qsaSafe(sel, root) {
   }
   async function allDone() {
     try { await tidyMenus(); } catch (e) { /* fine */ }
-    // (2026-12-02) a page in the middle of the form: its own Next by name, never "Press Submit"
-    return !!(await restOnSubmit((b) => (b.kind === "next" ? allFilledLabel(b) : "All done. Press Submit when you're happy")));
+    // the pointer on the page's own button (its Next mid-form, its Submit on the last), no words:
+    // the line says what to do
+    return !!(await restOnSubmit());
   }
   // (2026-11-26) The site's own window over the page (a privacy notice), as {title}, or null.
   function siteModal() {
@@ -7989,7 +7991,7 @@ function qsaSafe(sel, root) {
     return true;
   }
   /** The end of a run: the pointer rests on the first field that needs the person, else on the
-   * site's Submit (outlined, never pressed) with "Your turn: check and submit". */
+   * site's Submit (outlined, never pressed) with no words: the bar or Maud's bubble says them. */
   // ---- (2026-12-03, Tyson Foods' step 5 of 6: "Take Assessment", its error "You must complete the
   // assessment test to continue", and the bar said "Nothing new to fill here") A step that asks the
   // person to take an assessment or a test on another site before the application goes on: its
@@ -8017,7 +8019,7 @@ function qsaSafe(sel, root) {
       try { if (P) P.at(as.el, "Take it here, then come back", { on: true, stay: true, now: true }); } catch (e) { /* fine */ }
       return { where: "assessment", n: 0, button: as.words, next: nextWordsAny() };
     }
-    const sub = await restOnSubmit((b) => "Check it, then press " + b.words);
+    const sub = await restOnSubmit();
     if (sub && sub.__sjStart) return { where: "start", n: 0, label: startLabel(sub.__sjWords), button: sub.__sjWords || "" };
     if (sub) return { where: sub.__sjKind === "next" ? "next" : "submit", n: 0, button: sub.__sjWords || "" };
     return { where: "none", n: 0 };
