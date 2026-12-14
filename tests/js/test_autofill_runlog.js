@@ -42,6 +42,8 @@ function fakePane(page) {
       }
       if (expr.includes("resumeInputOpen")) return false;
       if (expr.includes("TailorAgent.act(")) { P.acts.push(expr); return { ok: true }; }
+      // the page's look (agent.js PAGE_FP_JS): each press here changes the page, so it is never a dead press
+      if (expr.includes("[role],[jsaction]")) return "fp" + P.acts.length;
       if (expr.includes("highlightSubmit")) { P.outlined = true; return true; }
       return true;
     },

@@ -317,8 +317,11 @@ function ensurePane() {
   wc.setWindowOpenHandler(({ url }) => {
     const now = Date.now();
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
+    // (2026-12-14, The Home Depot) the link the agent's own click just pressed, on the job page
+    const link = _appLink && now - _appLink.at < APP_LINK_MS && popupPolicy.sameLink(url, _appLink.href) ? _appLink : null;
     const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
+                                     appLink: !!link, jobStage: !!(link && link.jobStage), linkedin: popupPolicy.isLinkedIn(url),
                                      gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
     if (act === "external" && /^https?:$/.test(new URL(url).protocol)) { externalAt.push(now); shell.openExternal(url); return { action: "deny" }; }
@@ -327,6 +330,7 @@ function ensurePane() {
       siteSaid({ kind: "popup", recordId: _appCtx ? _appCtx.recordId : null });
       return { action: "allow", overrideBrowserWindowOptions: popupPolicy.childOptions(win) };
     }
+    if (link) { _appLink = null; console.log("[pane] the app's own Apply link opened a new tab: loaded in the pane"); }
     wc.loadURL(url);
     return { action: "deny" };
   });
@@ -488,6 +492,14 @@ function wipePending() {
   clearTimeout(p.timer); clearInterval(p.poll);
   p.password = ""; p.username = "";
 }
+// (2026-12-14, The Home Depot) a link that opens a new tab, pressed in the pane (pane_preload.js
+// noteLink): the window it opens at that link's own address, on the job page, loads in the pane
+// (popup_policy.decide, appLink), whoever pressed it; the main frame of the pane only.
+ipcMain.onFrom("pane:link", (event) => !!pane && !pane.webContents.isDestroyed() && event.sender === pane.webContents
+  && (!event.senderFrame || !event.senderFrame.parent), (event, d) => {
+  if (!d || typeof d !== "object" || typeof d.href !== "string" || !popupPolicy.linkFollowable(d.href)) return;
+  _appLink = { href: d.href.slice(0, 2048), jobStage: d.jobStage === true, at: Date.now() };
+});
 ipcMain.onFrom("signins:attempt", (event) => !!pane && !pane.webContents.isDestroyed() && event.sender === pane.webContents
   && (!event.senderFrame || !event.senderFrame.parent), (event, d) => {
   if (!d || typeof d !== "object" || _autoSigninWc === event.sender) return;
@@ -2665,6 +2677,7 @@ function sendProgress(info) {
   if (paneQuiet && info && !info.quiet) info = Object.assign({}, info, { quiet: true });
   if (info && info.agent && info.finish && info.record_id != null) {
     _finishMsg.set(String(info.record_id), { message: info.message || "", state: info.state || "",
+                                             fields: Array.isArray(info.fields) ? info.fields.slice(0, 5) : [],
                                              cost: info.activity && info.activity.cost != null ? info.activity.cost : null,
                                              step: info.activity ? Number(info.activity.step) || 0 : 0,
                                              page: info.activity ? Number(info.activity.page) || 0 : 0 });
@@ -2685,6 +2698,8 @@ async function mainSignature(wc) {
 }
 
 
+let _appLink = null;                 // { href, jobStage, at }: a new-tab link just pressed in the pane (agent.js appLink, pane_preload.js)
+const APP_LINK_MS = 8000;
 let _pageWatch = null;
 const PAGE_WATCH_IDLE_MS = 90 * 60 * 1000;
 const _readyReached = new Set();     // records whose run reached Review: only the person's Autofill runs again
@@ -2844,7 +2859,7 @@ function armPageWatch(wc, recordId, page, sig) {
       }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
-      st.page = next;
+      st.page = Math.max(next, Number(st.page) || 0);     // a finish that walked on keeps its page (anchorWatch)
       st.labels = new Set((after && after.labels) || s.labels);
       st.url = wc.getURL() || urlNow;
       st.wallSaid = false;
@@ -3226,11 +3241,33 @@ async function finishAfterAutofill(o, r) {
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
   if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
+  // (2026-12-14, C.H. Robinson on Workday: after the hand-back the person answered and pressed Save
+  // and Continue, and the next page was never filled) the page watch follows the run to the page it
+  // ended on (finish.js watchAfterFinish / anchorWatch): the person's own Next is followed by the
+  // next page's fill; Back to a page the run was on, and anything after Review, stay theirs
+  if (finishRules.watchAfterFinish(res) && !wc.isDestroyed()) {
+    try {
+      const sig = await mainSignature(wc);
+      const pg = Number(last.page) || 1;
+      if (sig) {
+        const w = _pageWatch;
+        if (w && w.wc === wc && String(w.recordId) === String(o.recordId)) {
+          finishRules.anchorWatch(w, sig, pg);
+          w.url = wc.getURL() || w.url; w.active = Date.now(); w.wallSaid = false;
+        } else {
+          armPageWatch(wc, o.recordId, pg, sig);
+        }
+        console.log("[watch] follows the finish to page " + pg + " (" + ((res && res.reason) || "ended") + ")");
+      }
+    } catch (e) { /* the person presses Autofill on the next page */ }
+  }
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
     did: run.did,
     agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why, person: !!(res && res.person),
              message: last.message || "", state: last.state || "", cost: last.cost == null ? null : last.cost,
+             // (2026-12-14) the person's own fields the run handed back, by their plain names
+             fields: (res && Array.isArray(res.fields) && res.fields.length ? res.fields : last.fields || []).slice(0, 5),
              left: claim.left, limit: claim.limit, counted: !!claim.counted },
   }));
 }
@@ -3377,6 +3414,10 @@ ipcMain.handle("autoapply:run", async (_e, url, recordId) => {
 const agent = createAgent({
   getPane: () => pane, openInPane: (url) => openInPane(url, true), waitPaneLoad, autofillCore, agentViewSource,
   ssoHeld: () => ssoGuard.lastHeld(),
+  // (2026-12-14, The Home Depot) the link the agent is about to press opens a new tab: the window
+  // it opens at that link's own address loads in the pane (popup_policy.decide, appLink)
+  appLink: (l) => { _appLink = l && l.href ? { href: String(l.href), jobStage: !!l.jobStage, at: Date.now() } : null; },
+  linkFollowable: (u) => popupPolicy.linkFollowable(u),
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
   personActive,
   // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and

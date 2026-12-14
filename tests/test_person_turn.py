@@ -93,8 +93,9 @@ def test_the_finish_hand_back_words_are_never_a_text_wall_on_the_bubble():
     # (2026-12-03, Capital One) "Waiting on you for <two questions cut mid-word>" under the needs line
     assert 'r.agent.state !== "handover" && !/^waiting on you for\\b/i.test(r.agent.message)' in APP
     agent = (ROOT / "shell-electron" / "agent.js").read_text(encoding="utf-8")
-    # (2026-12-14, Primerica) named by its question, never its opening notice (askOf)
-    assert 'handBack("Waiting on you for " + wordsUpTo(askOf(persons[0]), 80)' in agent
+    # (2026-12-14) the hand-back names the person's fields by the page's plain names (handBack's fields)
+    assert 'if (opts.finish) return handBack("", false, persons);' in agent
+    assert '"Waiting on you for " + wordsUpTo(names[0], 80)' in agent
     import subprocess
     out = subprocess.run(["node", "-e", "const A=require('./shell-electron/agent.js');"], cwd=ROOT, capture_output=True, text=True)
     assert out.returncode == 0, out.stderr

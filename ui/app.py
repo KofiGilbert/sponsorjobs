@@ -5390,6 +5390,10 @@ def _local_board_rows(w) -> list[dict]:
     jobs = [j for j in jobs
             if j.get("us") and not employer_is_clearance_heavy(j.get("company", ""))
             and is_jd_checked(j)]
+    # the static feed's own rules: no cut-off snippets, and the employer's copy over a job board's
+    from sourcing.quality import drop_listing_copies, drop_snippets
+    jobs, _ = drop_snippets(jobs, texts)
+    jobs, _ = drop_listing_copies(jobs)
     for j in jobs:
         j["entry_level"] = is_entry_level(j.get("title", ""))
         j["sponsor_relevant"] = is_sponsor_relevant(j)

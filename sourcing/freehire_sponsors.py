@@ -46,7 +46,7 @@ from pathlib import Path
 from .ats import _UA, _freehire_row, freehire_employer_url_ok
 from .dedup import DedupIndex
 from .quality import is_intl_student_accessible, is_sponsor_relevant
-from .sponsors import _ALIASES, _BRAND_PREFIXES, looks_us, normalize_employer
+from .sponsors import _ALIASES, _BRAND_PREFIXES, normalize_employer, role_in_us
 
 API_BASE = "https://freehire.me/api/v1"
 CURSOR_FILE = "freehire_sponsor_cursor.json"     # under the feed's --data dir
@@ -322,7 +322,7 @@ def keep_row(job: dict, tag) -> bool:
     """The feed's own rules, applied before a row is stored: US, accessible to a visa holder,
     an ad that does not say no, and a sponsor badge (or a posting that states sponsorship)."""
     from .adstance import UNKNOWN, ad_stance
-    if not looks_us(job.get("location", "")) or not is_intl_student_accessible(job):
+    if not role_in_us(job) or not is_intl_student_accessible(job):
         return False
     st = ad_stance(job.get("jd_text") or "")
     if st["stance"] != UNKNOWN:

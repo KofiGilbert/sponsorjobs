@@ -102,4 +102,29 @@ function watchSkip(st, s, ready) {
   st.visited.add(key);
   return why;
 }
-module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK, sameWords, watchPageKey, watchSkip };
+// (2026-12-14, C.H. Robinson on Workday: the person answered the consent the finish handed back,
+// pressed Save and Continue, and Voluntary Disclosures was never filled) Autofill was pressed on
+// the job page (no form, so no page watch), and the finishing agent walked pages 1 to 3 with walks
+// that never arm one. When the finish ends on a page that is the person's (a hand-back, a cap, its
+// own stop), the watch follows the run to the page it ended on, so the person's own Next is
+// followed by the next page's fill. Never once the run reached Review (ready), never when the page
+// went (the person moved on or submitted), never after the person's Stop.
+function watchAfterFinish(res) {
+  if (!res || res.ready || res.submitted) return false;
+  return !/^(page-gone|stopped|email-step)$/.test(String(res.reason || ""));
+}
+// The watch's state brought to the page the run ended on (sig: its pageSignature): that page is
+// known (never "a new page"), counted as visited (the person's Back to it is theirs), and its step
+// is the furthest one reached.
+function anchorWatch(st, sig, page) {
+  const s = sig || {};
+  st.labels = new Set(s.labels || []);
+  st.page = Math.max(Number(st.page) || 1, Number(page) || 1);
+  if (!st.visited) st.visited = new Set();
+  st.visited.add(watchPageKey(s));
+  const step = Number(s.step) || 0;
+  if (step > (Number(st.maxStep) || 0)) st.maxStep = step;
+  return st;
+}
+module.exports = { needsFinish, WHY_WORDS, planKey, fieldSig, unplannedFields, notePlanned, HAND_BACK, sameWords, watchPageKey, watchSkip,
+                   watchAfterFinish, anchorWatch };

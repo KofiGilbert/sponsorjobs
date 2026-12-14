@@ -2259,7 +2259,7 @@ function createAgent(deps) {
       if (again.length) await triage(wc, v, again, true);
       const open = deferredOpen();
       // after Autofill the person answers on the page itself: the run hands back, nothing is asked here
-      if (opts.finish && open.length) return { ret: handBack((open.length === 1 ? "One question is" : open.length + " questions are") + " yours: " + open.map((d) => d.question).join("; ").slice(0, 160)) };
+      if (opts.finish && open.length) return { ret: handBack((open.length === 1 ? "One question is" : open.length + " questions are") + " yours: " + open.map((d) => d.question).join("; ").slice(0, 160), false, open.map((d) => d.question)) };
       if (!open.length) {
         pendingNudges.push("The questions left for the person are answered now: each has its placeholder in <left>. Fill them, then carry on.");
         history.push({ step, evaluation: reply.evaluation || "", memory: reply.memory || "",
@@ -2533,6 +2533,8 @@ function createAgent(deps) {
     const did = [];
     const replies = [];
     const pressedOn = new Map();           // formKey -> { button, reply }
+    const deadClicks = new Map();          // page path + the control's link (or name) -> presses that changed nothing
+    const linkLoaded = new Set();          // those whose own link the run loaded in the pane itself
     const did1 = (line) => { didPush(did, line); };
     terms.onAccept = did1;
     let acceptHeld = 0;                    // the brain's own presses on Accept / I agree, held
@@ -2558,15 +2560,46 @@ function createAgent(deps) {
     // (2026-12-02) After Autofill, what is left is the person's: the run ends at once and Autofill's
     // own end names it (main.js guideEnd: the needs line with Previous / Next / Done, the pointer
     // on the field). Never the agent's own ask with "Skip this job", never a press on Next.
-    const handBack = async (why, keep) => {
+    // (2026-12-14, C.H. Robinson on Workday: the bubble went blank while Maud waited on a consent
+    // question) ``fields``: the required questions left that are the person's own. They are marked
+    // on the page as needing the person (named, pointed to, reached by Next), and their plain names
+    // ride on the hand-back, so the bar always says which one and what to do.
+    const handBack = async (why, keep, fields) => {
       // any list a step opened is closed first: the person gets the page as a person left it
       // (never while the person is working on it: their own open list stays theirs)
       try { if (!keep && wcNow && !wcNow.isDestroyed()) await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.closeLists ? window.TailorAutofill.closeLists() : 0", true), 4000, "close"); }
       catch (e) { /* the hand-back goes on */ }
+      const asked = (fields || []).map(String).filter(Boolean).slice(0, 8);
+      let named = [];
+      if (asked.length && wcNow && !wcNow.isDestroyed()) {
+        try {
+          const m = await guard(wcNow.executeJavaScript("window.TailorAutofill && window.TailorAutofill.markPersons ? window.TailorAutofill.markPersons("
+            + JSON.stringify(asked) + ") : []", true), 4000, "mark");
+          named = Array.isArray(m) ? m.map((x) => String((x && x.label) || "")).filter(Boolean) : [];
+        } catch (e) { named = []; }
+      }
+      // a field the page could not mark is named by its own question, never its opening notice
+      const names = (named.length ? named : asked.map(askOf)).slice(0, 5);
+      const line = why || (names.length ? "Waiting on you for " + wordsUpTo(names[0], 80) + (names.length > 1 ? " and " + (names.length - 1) + " more" : "")
+                                        : "I stopped on this page. Check it, then carry on with the site's own button.");
       feed.close();
-      feed.push("stop", "Your turn", "", { state: "parked", detail: why || "" });
-      progress(recordId, "handover", why || "I stopped on this page. Check it, then carry on with the site's own button.", { reason: "needs-you", steps: history.length, finish: true });
-      return finish({ ok: false, reason: "needs-you", handed: true, steps: history.length }, true);
+      feed.push("stop", "Your turn", "", { state: "parked", detail: line });
+      progress(recordId, "handover", line, Object.assign({ reason: "needs-you", steps: history.length, finish: true }, names.length ? { fields: names } : {}));
+      return finish(Object.assign({ ok: false, reason: "needs-you", handed: true, steps: history.length }, names.length ? { fields: names } : {}), true);
+    };
+    // (2026-12-14, C.H. Robinson: the finish took 105 s to hand back a page whose only empty required
+    // field was the person's consent) the page's required fields still empty, split into the run's
+    // own and the person's (left for them this run, or handed over by the walk): { mine, persons,
+    // errors }, or null when the page cannot say
+    const splitRequired = async (wc, url) => {
+      let chk = null;
+      try { chk = await guard(wc.executeJavaScript("window.TailorAgent && window.TailorAgent.pageCheck ? window.TailorAgent.pageCheck() : null", true), 4000, "check"); }
+      catch (e) { if (e && e.stopped) throw e; chk = null; }
+      if (!chk || !Array.isArray(chk.required_empty)) return null;
+      const req = chk.required_empty.map(String);
+      const theirs = (x) => deferredOpen().some((d) => sameLabel(d.question, x)) || theirsHere(url, x);
+      return { mine: req.filter((x) => !leftEmpty(x) && !theirs(x)), persons: req.filter((x) => !leftEmpty(x) && theirs(x)),
+               errors: Array.isArray(chk.errors) ? chk.errors : [] };
     };
     const stopped = (reason, message, extra) => {
       if (reason === "stopped" && st.stopWhy === "page-gone") {
@@ -3880,6 +3913,17 @@ function createAgent(deps) {
             return personStop("code", codeLine(siteOf(url), v.text));
           }
         }
+        // (2026-12-14, C.H. Robinson on Workday: 105 s before the hand-back) after Autofill, a page
+        // whose only empty required fields are the person's (and that shows no error) has nothing left
+        // for the run: the page cannot move on without them, so it is handed back now, never after
+        // more model steps that end at the same held Next
+        if (opts.finish && !forced && !quiet) {
+          const sp = await splitRequired(wc, url);
+          if (sp && sp.persons.length && !sp.mine.length && !sp.errors.length) {
+            dlog("step " + step + " only the person's fields are left: " + sp.persons.join(", ").slice(0, 120));
+            return handBack("", false, sp.persons);
+          }
+        }
         // 3. the brain. Autofill only: one more look first, since the fill and the view took time
         // and a dialog can open a beat after the click (never a model step on a sign-in wall).
         if (only && !forced && !auth(hostOf(url)).guest && (await pageNow(wc)).wall) { const sv = await wallStop(wc, url); if (sv === SIGNED_IN) continue stepLoop; return sv; }
@@ -4298,6 +4342,15 @@ function createAgent(deps) {
           const fresh = defer(forcedIt.concat(t.open));
           const answered = t.answered + fromPark;
           const openNow = deferredOpen();
+          // (2026-12-14) after Autofill: questions just left for the person and nothing else required
+          // empty on the page: handed back at once (the next model step could only hold Next)
+          if (opts.finish && fresh.length && !answered) {
+            const sp = await splitRequired(wc, url);
+            if (sp && sp.persons.length && !sp.mine.length) {
+              dlog("step " + step + " left for the person, nothing else required: " + sp.persons.join(", ").slice(0, 120));
+              return handBack("", false, sp.persons);
+            }
+          }
           if (fresh.length || answered) {
             if (fresh.length) sayDeferred(fresh, step);
             else if (answered) {
@@ -4628,7 +4681,7 @@ function createAgent(deps) {
                 results.push("held: the person's fields are still empty");
                 dlog("step " + step + " held " + name + ": the person's fields are empty: " + persons.join(", ").slice(0, 120));
                 // one field by name, whole words (the bar's needs line names it and Next the rest)
-                if (opts.finish) return handBack("Waiting on you for " + wordsUpTo(askOf(persons[0]), 80) + (persons.length > 1 ? " and " + (persons.length - 1) + " more" : ""));
+                if (opts.finish) return handBack("", false, persons);
                 observations.push("Held " + name + ": " + persons.join(", ").slice(0, 160) + " must be answered by the person first. Never press " + name + " while a required field is empty.");
                 const b = await askBatch(wc, v, step, reply, url, left, "page");
                 if (b.ret) return b.ret;
@@ -4737,10 +4790,56 @@ function createAgent(deps) {
               fwd = { key, button: nm, account, before: { url, key, errors: errs0.map(cleanErr) } };
             }
           }
+          // (2026-12-14, The Home Depot) a press on a link or a button: its link, read first. A link
+          // that opens a new tab on the job page is the application: the shell loads the tab it
+          // opens in the pane (popup_policy.decide, appLink); the page's look before the press
+          const pressable = a.op === "click" && !!a.index && !v.frameOf.has(a.index)
+            && /^\*?\[\d+\]<(a|button)\b|role="?(button|link|menuitem)/i.test(viewLine(v.text, a.index));
+          let linkNow = null, fpNow = "";
+          if (pressable) {
+            try { linkNow = await guard(wc.executeJavaScript(LINK_JS(a.index), true), 3000, "link"); }
+            catch (e) { if (e && e.stopped) throw e; linkNow = null; }
+            fpNow = String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => ""));
+          }
+          const pressName = pressable ? (lineName(viewLine(v.text, a.index)) || "that button") : "";
+          const pressKey = pressable ? pagePath(url) + "|" + (linkNow && linkNow.href ? linkNow.href.split("#")[0] : squash(pressName)) : "";
+          // its own link was loaded and the page is still the one that did nothing: never a third press
+          if (pressable && (deadClicks.get(pressKey) || 0) >= DEAD_CLICKS) return personStop("dead-click", deadClickLine(siteOf(url), pressName));
+          if (pressable && linkNow && linkNow.newTab && deps.appLink) deps.appLink({ href: linkNow.href, jobStage: !insideView(v.text) });
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           narrate();
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          // (2026-12-14, The Home Depot) the same control pressed twice with nothing changed: never a
+          // third press. Its own link (on the job page, a web page that is no sign-in, account,
+          // payment page or LinkedIn) is loaded in the pane once; with none, the page is the person's.
+          if (pressable && !fwd && r && r.ok) {
+            let moved = r.changed === true || (wc.getURL() || "") !== url;
+            if (!moved) { await delay(400); moved = (wc.getURL() || "") !== url || String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => fpNow)) !== fpNow; }
+            const nm = pressName, ck = pressKey;
+            if (moved) deadClicks.delete(ck);
+            else {
+              const n = (deadClicks.get(ck) || 0) + 1;
+              deadClicks.set(ck, n);
+              dlog("step " + step + " " + nm + " changed nothing (" + n + ")");
+              if (n >= DEAD_CLICKS) {
+                hashes.pop();
+                if (linkNow && linkNow.href && !linkLoaded.has(ck) && !insideView(v.text) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
+                  linkLoaded.add(ck);
+                  dlog("step " + step + " " + nm + " changed nothing twice: its own link is loaded in the pane");
+                  try { await guard(Promise.resolve(wc.loadURL(linkNow.href)).catch(() => null), 30000, "link"); }
+                  catch (e) { if (e && e.stopped) throw e; }
+                  lastClick = nm;
+                  did1("Opened " + nm + " in the Browser");
+                  results.push("ok, opened its link, page changed");
+                  strategyDone = true;
+                  break;
+                }
+                return personStop("dead-click", deadClickLine(siteOf(url), nm));
+              }
+              observations.push("Pressing \u201c" + nm.slice(0, 60) + "\u201d changed nothing on the page. Never press it, or another control that does the same, again.");
+            }
+          }
           if (fwd && r && r.ok && r.note !== "submit-guard") {
             // what the site showed after the press: an error, a box for a code, the next page, or nothing
             const reply = forwardReply(fwd.before, await afterForward(wc, fr, fwd.before));
@@ -6510,8 +6609,19 @@ function socialProvider(name) {
   return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : "";
 }
 
+// (2026-12-14, The Home Depot: "Clicking Apply again to start", nine presses in 80 s, the page never
+// left) the link a press lands on (the control, the link around it, or the real link inside a styled
+// box) and whether it opens a new tab; a cheap fingerprint of the page to tell a press that changed
+// nothing; and the line when the same control changed nothing twice and has no link to follow.
+const LINK_JS = (i) => `(() => { /*sj-link*/ const el = window.TailorAgent.element(${Number(i)}); if (!el) return null;
+  const a = (el.closest && el.closest("a[href]")) || (el.querySelector && el.querySelector("a[href]"));
+  if (!a || !a.href) return null; const t = String(a.getAttribute("target") || "").toLowerCase();
+  return { href: String(a.href), newTab: !!t && !/^_(self|top|parent)$/.test(t) }; })()`;
+const PAGE_FP_JS = "(document.body && (document.body.innerText || document.body.textContent) || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role],[jsaction]').length";
+const DEAD_CLICKS = 2;
+const deadClickLine = (site, name) => "Pressing " + name + " on " + (site || "this page") + " did nothing twice, so I stopped. Press it yourself, then press Autofill on the page it opens.";
 // The last line of the "What I did" list for a stop that is the person's: short, the bar says the rest
-const STOP_WORDS = { "site-error": "Stopped so you can fix it", code: "Stopped: the code is yours to enter",
+const STOP_WORDS = { "dead-click": "Stopped: that button did nothing", "site-error": "Stopped so you can fix it", code: "Stopped: the code is yours to enter",
   "pressed-once": "Stopped: pressing it again is yours", social: "Stopped: signing in is yours",
   "needs-consent": "Stopped: accepting the terms is yours", linkedin: "Stopped: LinkedIn is yours to use",
   "fill-by-hand": "Stopped: this site is filled by hand" };
