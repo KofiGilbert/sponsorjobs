@@ -362,7 +362,23 @@
     cat("Marketing Campaigns", ["Email"]), cat("Our Web Site", MGB_SITES), cat("Professional Association", ["Association"]),
     cat("Publication", ["Journal"]), cat("Referral", ["Employee"]), cat("Social Network", ["Facebook"]), cat("Social Share", ["Share"]),
     cat("Training/Development Programs", ["Program"])];
-  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source", tree: gartner ? GARTNER : qs.get("src") === "mgb" ? MGB : SOURCE,
+  // (?src=chr) C.H. Robinson's shape (2026-12-14, the owner's live run): every first row a category,
+  // no first-level Other; "Job Board" holds the boards with its own "Other" as its LAST row, past
+  // the drawn window; "State Job Board" and "Social Media" hold no Other
+  const CHR_BOARDS = ["CareerBuilder", "Dice", "Glassdoor", "Handshake", "Indeed", "LinkedIn", "Monster", "SimplyHired",
+                      "The Muse", "Wellfound", "ZipRecruiter"];
+  // (?chrrows=N) the board level's size: a long level (past the 60 rows the walk scrolled) hides its
+  // Other; (?chrother=words) its Other's own words, "none" for no Other at all
+  for (let i = 0; CHR_BOARDS.length < (Number(qs.get("chrrows")) || 12) - 1; i++) CHR_BOARDS.push("Example Board " + String(i + 1).padStart(2, "0"));
+  CHR_BOARDS.sort();
+  const chrOther = qs.has("chrother") ? qs.get("chrother") : "Other";
+  if (chrOther !== "none") CHR_BOARDS.push(chrOther);
+  const CHR = [cat("Career Fair", ["Campus Career Fair", "Industry Career Fair"]), cat("Employee Referral", ["Current Employee"]),
+    cat("Job Board", CHR_BOARDS), cat("Recruiter", ["C.H. Robinson Recruiter", "Staffing Agency"]),
+    cat("Social Media", ["Facebook", "Instagram", "X", "YouTube"]), cat("State Job Board", ["Minnesota Works", "Illinois JobLink"]),
+    cat("University", ["Career Center", "Professor"])];
+  const src = prompt(document.getElementById("srcHost"), { aid: "source", label: "How Did You Hear About Us?", msid: "ms-source",
+                                                         tree: gartner ? GARTNER : qs.get("src") === "mgb" ? MGB : qs.get("src") === "chr" ? CHR : SOURCE,
                                                          required: true, slowLevels: gartner });
   const COUNTRIES = ["Afghanistan (+93)", "Brazil (+55)", "Canada (+1)", "China (+86)", "France (+33)", "Germany (+49)", "Ghana (+233)",
     "India (+91)", "Ireland (+353)", "Italy (+39)", "Japan (+81)", "Kenya (+254)", "Mexico (+52)", "Nigeria (+234)", "South Africa (+27)",

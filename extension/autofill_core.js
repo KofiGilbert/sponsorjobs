@@ -3224,9 +3224,13 @@ function qsaSafe(sel, root) {
     return genericSources(answer, options);
   }
   const HEARD_OTHER_RE = /^\W*(others?\b|sponsor ?jobs\b)/i;
+  // (2026-12-14) a list's own "Other" row, however it is worded: "Other", "Others", "Other Job
+  // Board", "Other (please specify)", and a category's "Job Board - Other" / "Job Board: Other"
+  const OTHER_ROW_RE = /^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$/i;
+  const otherRows = (options) => (options || []).filter((o) => gn(o) && OTHER_ROW_RE.test(String(o)));
   function otherSources(options) {
     const opts = (options || []).filter((o) => gn(o));
-    const other = opts.filter((o) => /^\W*others?\b/i.test(String(o)));
+    const other = otherRows(opts);
     const online = opts.filter((o) => !other.includes(o) && /\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b/i.test(String(o)));
     return other.concat(online);
   }
@@ -3663,8 +3667,12 @@ function qsaSafe(sel, root) {
       }
       if (!leaves || !leaves.length) continue;
       // A category: its own choices, by the same rule.
-      // (2026-12-12) none says it: the category's own "Other" (found in SponsorJobs)
-      const pick = heardChoices(answer, leaves.map(choiceText))[0] || otherSources(leaves.map(choiceText))[0];
+      // (2026-12-12) none says it: the category's own "Other" (found in SponsorJobs). Only its
+      // Other: the board-like rows otherSources also names are sources the person never gave
+      // ("College Job Board", "Job Board: Indeed"; 2026-12-14, a category's board taken for
+      // "Other"); with none, back to the first list for its "Other".
+      const texts = leaves.map(choiceText);
+      const pick = (HEARD_OTHER_RE.test(answer) ? sameSource(answer, texts) : heardChoices(answer, texts)[0]) || otherRows(texts)[0];
       const lo = pick ? leaves.find((x) => choiceText(x) === pick) : null;
       if (lo) {
         hit(lo);
@@ -4532,6 +4540,59 @@ function qsaSafe(sel, root) {
     sc.scrollTop = top ? 0 : sc.scrollTop + Math.max(20, sc.clientHeight * 0.8);
     try { sc.dispatchEvent(new Event("scroll", { bubbles: true })); } catch (e) { /* fine */ }
     return { ok: true, atEnd: !top && sc.scrollTop === was };
+  }
+  // (2026-12-14, C.H. Robinson's "How Did You Hear About Us?", live) A category's level longer than
+  // the walk reads a scroll at a time (its "Job Board" held more boards than that, and its "Other"
+  // sat far past the rows drawn first): read whole here in the page, a window at a time, each step
+  // waiting only until the rows are drawn anew, within ``ms``; the list left back at its top.
+  // {ok, rows: [{label, cat, pos}], setsize, complete}
+  async function wdScanLevel(ref, ms) {
+    const until = Date.now() + Math.max(300, Number(ms) || 3000);
+    const first = wdRows(ref);
+    if (!first || !first.ok) return { ok: false };
+    const seen = new Map();
+    const take = (r) => { for (const x of (r && r.ok ? r.rows : [])) if (!seen.has(x.label)) seen.set(x.label, { label: x.label, cat: x.cat, pos: x.pos }); };
+    const setsize = first.setsize;
+    const drawnAnew = async (before) => {
+      for (let w = 0; w < 12; w++) { await plainSleep(25); const n = wdRows(ref); if (n && n.ok && n.key !== before) return n; }
+      return wdRows(ref);
+    };
+    take(first);
+    wdScroll(ref, true);
+    await plainSleep(40);
+    take(wdRows(ref));
+    let complete = false;
+    for (let k = 0; k < 400 && Date.now() < until; k++) {
+      if (setsize && seen.size >= setsize) { complete = true; break; }
+      const key = (wdRows(ref) || {}).key;
+      const st = wdScroll(ref);
+      if (!st || st.atEnd) { complete = true; break; }
+      take(await drawnAnew(key));
+    }
+    wdScroll(ref, true);
+    const rows = [...seen.values()].sort((a, b) => (a.pos || 0) - (b.pos || 0));
+    return { ok: true, rows, setsize, complete: complete || (!!setsize && rows.length >= setsize) };
+  }
+  // A row of the field's own level not drawn now (a long level draws a window of it): the level
+  // scrolled from its top until it is, within ``ms``. {ok} when it is drawn.
+  async function wdReveal(ref, label, ms) {
+    const until = Date.now() + Math.max(200, Number(ms) || 2000);
+    const f0 = wdField(ref);
+    if (!f0) return { ok: false };
+    f0.ref = ref;
+    const drawn = () => { const g = wdField(ref); if (!g) return null; g.ref = ref; return wdRowEl(g, label); };
+    if (drawn()) return { ok: true };
+    wdScroll(ref, true);
+    await plainSleep(40);
+    for (let k = 0; k < 400 && Date.now() < until; k++) {
+      if (drawn()) return { ok: true };
+      const key = (wdRows(ref) || {}).key;
+      const st = wdScroll(ref);
+      // drawn anew: only until the rows change (a frame or a few)
+      for (let w = 0; w < 12 && !drawn(); w++) { await plainSleep(25); const n = wdRows(ref); if (n && n.ok && n.key !== key) break; }
+      if (!st || st.atEnd) break;
+    }
+    return { ok: !!drawn() };
   }
   // The row with these exact words, brought into view: its centre and whether a press there lands
   // on it (nothing drawn over it). {ok, x, y, hit, cat}
@@ -8755,7 +8816,7 @@ function qsaSafe(sel, root) {
     cleanLabel, readBack, fileListed, fileListing: fileListingAt, dropDuplicateFiles, dropUnsizedCopy, fileCopies, sizeReadings, sizeMatches, applyOpsAsync, leftover, pageSignature, setRefPrefix, takeFillLog,
     crossOriginFrames, comboboxes, comboValue, pickCombo, valueScorer, answerScorer, addsQualifier,
     agentPick, agentOptions, agentClickOption, agentQueries,                // the apply agent's own hands (agent_view.js)
-    pickHeard, heardChoices, otherSources, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
+    pickHeard, heardChoices, otherSources, otherRows, genericSources, sameSource, isHeardLabel, heardStats, setHints, nestedPaths, splitPath,
     fillProgress, openCounts, lastExtract,
     // recipes: the per-system table, success detection, continue hints, corrections
     setRecipes, recipes: () => RECIPES, recipeFor, globToRe, highlightSubmit, continueButton,
@@ -8775,7 +8836,7 @@ function qsaSafe(sel, root) {
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
-    wdInfo, wdMark, wdRows, wdScroll, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
     wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
