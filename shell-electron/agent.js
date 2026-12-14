@@ -1844,7 +1844,7 @@ function createAgent(deps) {
       const url = wc.getURL() || "";
       const host = hostOf(url);
       const title = String(it.title || "Terms").slice(0, 80);
-      const key = host + "|" + title.toLowerCase();
+      const key = host + "|" + title.toLowerCase() + (it.kind === "accept" ? "|accept" : "");
       const tries = (run.termsTries.get(key) || 0) + 1;
       run.termsTries.set(key, tries);
       if (tries > 2) {
@@ -1985,7 +1985,7 @@ function createAgent(deps) {
       if (!run.accepted.includes(title)) run.accepted.push(title);
       accepted++;
       if (typeof run.onAccept === "function") {
-        run.onAccept("Ticked " + possessive(run.company, title) + " box (" + (via === "once" ? "you said yes to this one" : "your saved answer: always accept") + ")");
+        run.onAccept((it.kind === "accept" ? "Pressed " + (it.button || "Agree") + " on " + possessive(run.company, title) : "Ticked " + possessive(run.company, title) + " box") + " (" + (via === "once" ? "you said yes to this one" : "your saved answer: always accept") + ")");
       }
       say(run.recordId, "terms", "Accepted", "the " + title, { state: "done",
         detail: via === "always" ? "you said yes to this in setup" : via === "all" ? "you said yes for every application" : "you said yes to this one" });

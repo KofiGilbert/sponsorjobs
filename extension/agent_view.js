@@ -1861,6 +1861,27 @@
         break;
       }
     }
+    // 4. (2026-12-14, Walmart's AI-use terms page) loose only, nothing else left: the page's terms
+    // box is ticked already and its one page-level Agree / Accept is all that stands between it and
+    // the next step. The brain's own press on it is held (accepting is the person's), so the shell
+    // presses it under the same consent that ticked the box; without this the run said it "could
+    // not find where" the terms were while the ticked box sat on screen.
+    if (loose && !out.length) {
+      let ticked = "";
+      for (const c of deepAll("input[type='checkbox'], [role='checkbox']")) {
+        if (!(c.checked || attrOf(c, "aria-checked") === "true") || selfHidden(c) || !boxShown(c, true)) continue;
+        const own = cleanText(ownLabel(c) || attrOf(c, "aria-label") || "");
+        if (own && TERMS_RE.test(own) && !MARKETING_RE.test(own)) { ticked = own; break; }
+      }
+      if (ticked) {
+        const accept = deepAll("button, [role='button'], input[type='button'], input[type='submit']").filter((b) =>
+          onScreen(b) && !isDisabled(b) && ACCEPT_RE.test(ownText(b)) && !submitLike(b)
+          && !(b.closest && b.closest("[role='dialog'], [role='alertdialog'], dialog, [aria-modal='true']")));
+        if (accept.length === 1) {
+          out.push({ kind: "accept", title: termsName(ticked), index: refIndex(accept[0]), button: ownText(accept[0]).slice(0, 40) });
+        }
+      }
+    }
     return out.slice(0, 4);
   }
 
