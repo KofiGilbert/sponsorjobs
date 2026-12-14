@@ -2533,6 +2533,8 @@ function createAgent(deps) {
     const did = [];
     const replies = [];
     const pressedOn = new Map();           // formKey -> { button, reply }
+    const deadClicks = new Map();          // page path + the control's link (or name) -> presses that changed nothing
+    const linkLoaded = new Set();          // those whose own link the run loaded in the pane itself
     const did1 = (line) => { didPush(did, line); };
     terms.onAccept = did1;
     let acceptHeld = 0;                    // the brain's own presses on Accept / I agree, held
@@ -4724,10 +4726,56 @@ function createAgent(deps) {
               fwd = { key, button: nm, account, before: { url, key, errors: errs0.map(cleanErr) } };
             }
           }
+          // (2026-12-14, The Home Depot) a press on a link or a button: its link, read first. A link
+          // that opens a new tab on the job page is the application: the shell loads the tab it
+          // opens in the pane (popup_policy.decide, appLink); the page's look before the press
+          const pressable = a.op === "click" && !!a.index && !v.frameOf.has(a.index)
+            && /^\*?\[\d+\]<(a|button)\b|role="?(button|link|menuitem)/i.test(viewLine(v.text, a.index));
+          let linkNow = null, fpNow = "";
+          if (pressable) {
+            try { linkNow = await guard(wc.executeJavaScript(LINK_JS(a.index), true), 3000, "link"); }
+            catch (e) { if (e && e.stopped) throw e; linkNow = null; }
+            fpNow = String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => ""));
+          }
+          const pressName = pressable ? (lineName(viewLine(v.text, a.index)) || "that button") : "";
+          const pressKey = pressable ? pagePath(url) + "|" + (linkNow && linkNow.href ? linkNow.href.split("#")[0] : squash(pressName)) : "";
+          // its own link was loaded and the page is still the one that did nothing: never a third press
+          if (pressable && (deadClicks.get(pressKey) || 0) >= DEAD_CLICKS) return personStop("dead-click", deadClickLine(siteOf(url), pressName));
+          if (pressable && linkNow && linkNow.newTab && deps.appLink) deps.appLink({ href: linkNow.href, jobStage: !insideView(v.text) });
           // the dialogs open before a click, so the settle can tell one the click opened
           const dialogBefore = a.op === "click" && !v.frameOf.has(a.index) ? await dialogSig(wc) : undefined;
           narrate();
           const r = await act(wc, fr, v, a, opts.resumePath || "");
+          // (2026-12-14, The Home Depot) the same control pressed twice with nothing changed: never a
+          // third press. Its own link (on the job page, a web page that is no sign-in, account,
+          // payment page or LinkedIn) is loaded in the pane once; with none, the page is the person's.
+          if (pressable && !fwd && r && r.ok) {
+            let moved = r.changed === true || (wc.getURL() || "") !== url;
+            if (!moved) { await delay(400); moved = (wc.getURL() || "") !== url || String(await wc.executeJavaScript(PAGE_FP_JS, true).catch(() => fpNow)) !== fpNow; }
+            const nm = pressName, ck = pressKey;
+            if (moved) deadClicks.delete(ck);
+            else {
+              const n = (deadClicks.get(ck) || 0) + 1;
+              deadClicks.set(ck, n);
+              dlog("step " + step + " " + nm + " changed nothing (" + n + ")");
+              if (n >= DEAD_CLICKS) {
+                hashes.pop();
+                if (linkNow && linkNow.href && !linkLoaded.has(ck) && !insideView(v.text) && deps.linkFollowable && deps.linkFollowable(linkNow.href)) {
+                  linkLoaded.add(ck);
+                  dlog("step " + step + " " + nm + " changed nothing twice: its own link is loaded in the pane");
+                  try { await guard(Promise.resolve(wc.loadURL(linkNow.href)).catch(() => null), 30000, "link"); }
+                  catch (e) { if (e && e.stopped) throw e; }
+                  lastClick = nm;
+                  did1("Opened " + nm + " in the Browser");
+                  results.push("ok, opened its link, page changed");
+                  strategyDone = true;
+                  break;
+                }
+                return personStop("dead-click", deadClickLine(siteOf(url), nm));
+              }
+              observations.push("Pressing \u201c" + nm.slice(0, 60) + "\u201d changed nothing on the page. Never press it, or another control that does the same, again.");
+            }
+          }
           if (fwd && r && r.ok && r.note !== "submit-guard") {
             // what the site showed after the press: an error, a box for a code, the next page, or nothing
             const reply = forwardReply(fwd.before, await afterForward(wc, fr, fwd.before));
@@ -6486,8 +6534,19 @@ function socialProvider(name) {
   return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1).toLowerCase() : "";
 }
 
+// (2026-12-14, The Home Depot: "Clicking Apply again to start", nine presses in 80 s, the page never
+// left) the link a press lands on (the control, the link around it, or the real link inside a styled
+// box) and whether it opens a new tab; a cheap fingerprint of the page to tell a press that changed
+// nothing; and the line when the same control changed nothing twice and has no link to follow.
+const LINK_JS = (i) => `(() => { /*sj-link*/ const el = window.TailorAgent.element(${Number(i)}); if (!el) return null;
+  const a = (el.closest && el.closest("a[href]")) || (el.querySelector && el.querySelector("a[href]"));
+  if (!a || !a.href) return null; const t = String(a.getAttribute("target") || "").toLowerCase();
+  return { href: String(a.href), newTab: !!t && !/^_(self|top|parent)$/.test(t) }; })()`;
+const PAGE_FP_JS = "(document.body && (document.body.innerText || document.body.textContent) || '').length + '|' + document.querySelectorAll('input,select,textarea,button,a,[role],[jsaction]').length";
+const DEAD_CLICKS = 2;
+const deadClickLine = (site, name) => "Pressing " + name + " on " + (site || "this page") + " did nothing twice, so I stopped. Press it yourself, then press Autofill on the page it opens.";
 // The last line of the "What I did" list for a stop that is the person's: short, the bar says the rest
-const STOP_WORDS = { "site-error": "Stopped so you can fix it", code: "Stopped: the code is yours to enter",
+const STOP_WORDS = { "dead-click": "Stopped: that button did nothing", "site-error": "Stopped so you can fix it", code: "Stopped: the code is yours to enter",
   "pressed-once": "Stopped: pressing it again is yours", social: "Stopped: signing in is yours",
   "needs-consent": "Stopped: accepting the terms is yours", linkedin: "Stopped: LinkedIn is yours to use",
   "fill-by-hand": "Stopped: this site is filled by hand" };

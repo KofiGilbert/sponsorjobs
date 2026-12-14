@@ -46,6 +46,9 @@ function fakePane(page) {
       }
       if (expr.includes("resumeInputOpen")) return false;
       if (expr.includes("TailorAgent.act(")) { P.acts.push(expr); return { ok: true }; }
+      // the page's look after a press: each press changes it (an "Add another" adds a section), so
+      // the agent's two-presses-that-changed-nothing stop (tests/js/test_dead_click.js) stays out
+      if (expr.includes("[jsaction]")) return "1200|" + P.acts.length;
       if (expr.includes("highlightSubmit")) { P.outlined = true; return true; }
       return true;
     },

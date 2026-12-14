@@ -22,13 +22,15 @@
 "use strict";
 
 (function () {
-  let send = null;
+  let send = null, sendLink = null;
   try {
     // eslint-disable-next-line global-require
     const { ipcRenderer } = require("electron");
     send = (d) => ipcRenderer.send("signins:attempt", d);
+    sendLink = (d) => ipcRenderer.send("pane:link", d);
   } catch (e) {
     send = (d) => { window.__sjSigninAttempts = (window.__sjSigninAttempts || []).concat([d]); };
+    sendLink = (d) => { window.__sjPaneLinks = (window.__sjPaneLinks || []).concat([d]); };
   }
 
   const shown = (el) => {
@@ -79,6 +81,31 @@
     lastKey = key; lastAt = t;
     try { send(d); } catch (e) { /* the app is gone */ }
   }
+
+  // (2026-12-14, The Home Depot) a link that opens a new tab, pressed by a real press (the person's,
+  // or the agent's own real click): its address, and whether the page shows an application form
+  // yet, go to the main process before the tab opens (pointerdown comes well before the click). On
+  // the job page that tab is the application itself and loads in the pane (popup_policy.decide);
+  // a window from a form the person is filling still gets its own small window.
+  const FILL_SKIP = /^(hidden|search|submit|button|image|reset)$/i;
+  function formShown() {
+    const els = [...document.querySelectorAll("input, select, textarea")].filter((el) => shown(el) && !FILL_SKIP.test(el.type || "")
+      && !(el.closest && el.closest('[role="search"]')));
+    return els.length >= 2 || els.some((el) => /^(password|file)$/i.test(el.type || ""));
+  }
+  function noteLink(e) {
+    if (!e || !e.isTrusted) return;
+    const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+    if (!a || !a.href) return;
+    const t = String(a.getAttribute("target") || "").toLowerCase();
+    if (!t || /^_(self|top|parent)$/.test(t)) return;
+    let jobStage = false;
+    try { jobStage = !formShown(); } catch (x) { jobStage = false; }
+    try { sendLink({ href: String(a.href).slice(0, 2048), jobStage }); } catch (x) { /* the app is gone */ }
+  }
+  document.addEventListener("pointerdown", noteLink, true);
+  document.addEventListener("click", noteLink, true);
+  document.addEventListener("keydown", (e) => { if (e && e.key === "Enter") noteLink(e); }, true);
 
   const label = (el) => String((el.innerText || el.value || el.getAttribute("aria-label") || el.textContent || "")).replace(/\s+/g, " ").trim();
   document.addEventListener("submit", (e) => {
