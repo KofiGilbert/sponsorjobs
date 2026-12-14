@@ -4912,6 +4912,16 @@ function qsaSafe(sel, root) {
       const cw = canon(w) + " ";
       const pre = L.filter((x) => canon(x).length >= 2 && cw.startsWith(canon(x) + " ")).sort((a, b) => canon(b).length - canon(a).length);
       if (pre.length) return pre[0];
+      // (2026-12-14, Cisco: "MBA - Business Analytics (STEM), With Distinction" was handed over with
+      // "Master of Business Administration" on the list) a degree written by its abbreviation is the
+      // degree row whose own words it abbreviates, read from the row (its initials, its "(PhD)"),
+      // of the same level; one row only, else the steps below
+      const ab2 = abbrevsIn(w);
+      if (ab2.length) {
+        const lvw = degreeLevelOf(w);
+        const hit = L.filter((x) => degreeLevelOf(x) && (!lvw || degreeLevelOf(x) === lvw) && rowAbbrevs(x).some((a) => ab2.includes(a)));
+        if (hit.length === 1) return hit[0];
+      }
       const lv = degreeLevelOf(w);
       if (lv) {
         const hits = L.filter((x) => degreeLevelOf(x) === lv);
@@ -4987,6 +4997,30 @@ function qsaSafe(sel, root) {
     const s = String(t || "").trim();
     for (const [re, ab] of DEGREE_ABBR) if (re.test(s)) return ab;
     return "";
+  }
+  // The abbreviations an answer is written with: its words of 2 to 6 letters with two capitals or
+  // dots between letters ("MBA", "M.B.A.", "PhD", "MSc"), lower case, letters only.
+  function abbrevsIn(t) {
+    const out = [];
+    for (const tok of String(t || "").split(/[\s,;:/()\-–—]+/)) {
+      const letters = tok.replace(/[^A-Za-z]/g, "");
+      if (letters.length < 2 || letters.length > 6 || /[^A-Za-z.']/.test(tok)) continue;
+      if ((tok.match(/[A-Z]/g) || []).length >= 2 || /[A-Za-z]\.[A-Za-z]/.test(tok)) out.push(letters.toLowerCase());
+    }
+    return [...new Set(out)];
+  }
+  // What a list row is abbreviated as, from its own words: the initials of its words ("Master of
+  // Business Administration": "mba"), an abbreviation it carries in brackets ("Doctor of Philosophy
+  // (PhD)": "phd"), and its usual one (degreeAbbr).
+  const ABBR_SKIP = new Set(["of", "in", "and", "the", "for", "&"]);
+  function rowAbbrevs(x) {
+    const s = String(x || "");
+    const head = s.replace(/\(.*$/, "").trim();
+    const initials = head.split(/[\s\-/]+/).map((w) => w.replace(/[^A-Za-z]/g, "")).filter((w) => w && !ABBR_SKIP.has(w.toLowerCase()))
+      .map((w) => w[0].toLowerCase()).join("");
+    const inner = (s.match(/\(([^()]*)\)/g) || []).map((m) => m.slice(1, -1).trim()).filter((m) => /^[A-Za-z.']{2,8}$/.test(m))
+      .map((m) => m.replace(/[^A-Za-z]/g, "").toLowerCase());
+    return [...new Set([initials, ...inner, degreeAbbr(s)].filter((a) => a && a.length >= 2))];
   }
   // A degree's level from its words ("MBA - Business Analytics (STEM)" is a master's).
   function degreeLevelOf(t) {
