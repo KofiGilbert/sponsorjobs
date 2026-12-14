@@ -1437,6 +1437,19 @@
   // application already sent (its later pages are not asked about again). A failed check never
   // blocks a fill.
   const FILL_AGAIN = new Set();
+  // (2026-12-14, Walmart) the questions a fill waits on before it starts ("Fill again?", the country
+  // note): Stop answers them "no", so a fill whose question was replaced on the bar never hangs on
+  // it and the Autofill button never stays on "Filling..."
+  const FILL_ASKS = new Set();
+  function fillAsk(make) {
+    return new Promise((resolve) => {
+      let open = true;
+      const settle = (v) => { if (!open) return; open = false; FILL_ASKS.delete(cancel); resolve(v); };
+      const cancel = () => settle(false);
+      FILL_ASKS.add(cancel);
+      make(settle);
+    });
+  }
   async function fillAgainOk(id) {
     let st = null;
     try { st = await api(`/api/autofill/sent-state?record_id=${encodeURIComponent(id)}`); } catch { st = null; }
@@ -1445,7 +1458,7 @@
     const line = when ? T("fill.againApplied", "You applied to this job on {d}. Fill it again?").replace("{d}", when)
                       : T("fill.againAppliedNoDate", "You already applied to this job. Fill it again?");
     if (window.Panel && Panel.open) { try { Panel.open("browser"); } catch { /* the bar still asks */ } }
-    return new Promise((done) => {
+    return fillAsk((done) => {
       say({ line, details: st.label ? T("fill.sentHow", "How I know: {how}").replace("{how}", st.label) : "",
             actions: [{ label: T("fill.fillAgain", "Fill again"), fn: () => { say(null); done("again"); } },
                       { label: T("fill.notNow", "Not now"), primary: true, fn: () => { say(null); done(false); } }] });
@@ -1486,7 +1499,7 @@
     } catch { note = ""; }
     if (!note) return ok;
     if (window.Panel) window.Panel.open("browser");          // where the line (or the Orb's bubble) shows
-    return new Promise((resolve) => {
+    return fillAsk((resolve) => {
       const end = (go) => { say(null); resolve(go ? ok : false); };
       say({ line: note, actions: [{ label: T("fill.countryGo", "Fill it anyway"), fn: () => end(true), primary: true },
                                   { label: T("fill.countryStop", "Not this one"), fn: () => end(false) }] });
@@ -1717,6 +1730,8 @@
     const sh = window.tailorShell || {};
     // (2026-12-14) Stop: the page is the person's, Maud puts the computer away at once
     if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();
+    for (const cancel of [...FILL_ASKS]) cancel();
+    fillButtonFree();
     let r = null;
     try { if (sh.fillStop) r = await sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
     if (r && r.tracked) return;          // the run's own end says "Stopped" (guideSay)
@@ -2368,6 +2383,14 @@
     const ctx = applyCtx(view, FILL_CTX.id, !!FILL_CTX.cv);
     Panel.enterApply({ origin: view, sid: ctx.sid });
   }
+  // The Autofill button back to its resting state. ``run``: only when no newer press started.
+  let FILL_BTN_RUN = 0;
+  function fillButtonFree(run) {
+    const b = $("#bbFillHere");
+    if (!b || (run != null && run !== FILL_BTN_RUN)) return;
+    b.disabled = false;
+    if (b.dataset.idle) b.textContent = b.dataset.idle;
+  }
   async function bbFillHere(o) {
     const b = $("#bbFillHere");
     if (!b || b.disabled) return;
@@ -2377,11 +2400,12 @@
     // read the job from the page first and offer a resume for it. ``profileOnly``: the person
     // chose to fill it from the saved profile without a resume.
     if (FILL_CTX.id == null && !(o && o.profileOnly) && window.tailorShell.readPage) { await bbFillUnknown(b); return; }
-    const label = b.textContent;
+    if (!b.dataset.idle) b.dataset.idle = b.textContent;
+    const run = ++FILL_BTN_RUN;
     b.disabled = true; b.textContent = T("aa.filling", "Filling\u2026");
     const r = await applyInPane({ url: "", recordId: FILL_CTX.id, resumePath: FILL_CTX.cv, submit: false, here: true, finish: true,
                                   company: FILL_CTX.company || "" });
-    b.disabled = false; b.textContent = label;
+    fillButtonFree(run);
     const bar = $("#bbFill");
     if (bar) guideSay(r);
     const note = $("#pkgAssistNote");
