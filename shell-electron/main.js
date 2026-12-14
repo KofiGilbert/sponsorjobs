@@ -31,6 +31,7 @@ const { isSupportMailto, isSupportGmailCompose, isDraftMailto, isDraftGmailCompo
 const originGuard = require("./origin_guard");
 const jobIdentity = require("./job_identity");
 const popupPolicy = require("./popup_policy");
+const leavePolicy = require("./leave_policy");
 const browserIdentity = require("./browser_identity");
 const dropUpload = require("./drop_upload");
 const sessionKeepMod = require("./session_keep");
@@ -302,10 +303,13 @@ function ensurePane() {
     if (ie && /^(mouseDown|rawKeyDown|keyDown|gestureTap|touchStart)$/.test(ie.type)) personInputAt = Date.now();
   });
   // (2026-12-12, Walmart) A page that asks "Leave site?" before it unloads (beforeunload) kept the
-  // pane on it with no word: Electron cancels the navigation unless someone allows it. The app's
-  // own fill or agent leaves; any other move asks the person, as Chrome does.
+  // pane on it with no word: Electron cancels the navigation unless someone allows it.
+  // (2026-12-14) The ask holds the whole app, and it sat behind other windows twice, so the app
+  // looked frozen: only a move the person just made asks, with the window in front (leave_policy.js).
   wc.on("will-prevent-unload", (e) => {
-    if (appDriving()) { e.preventDefault(); return; }
+    const act = leavePolicy.decide({ appDriving: appDriving(), sincePersonInput: Date.now() - personInputAt });
+    if (act === "leave") { console.log("[pane] the page asked to stay; it moves on (" + (appDriving() ? "the app is filling" : "the site moved by itself") + ")"); e.preventDefault(); return; }
+    if (win && !win.isDestroyed()) { if (win.isMinimized()) win.restore(); win.show(); win.focus(); app.focus({ steal: true }); }
     const pick = dialog.showMessageBoxSync(win, { type: "question", buttons: ["Leave", "Stay"], defaultId: 0, cancelId: 1,
                                                   message: "Leave this page?", detail: "Changes you made may not be saved." });
     if (pick === 0) e.preventDefault();
