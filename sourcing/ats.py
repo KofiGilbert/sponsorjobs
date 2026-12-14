@@ -756,14 +756,45 @@ def freehire_jobs(search="", company="", fetch=fetch_json, employer_url_only=Tru
     return out
 
 
+# The last paragraph of a cut-off snippet that sends the reader elsewhere for the rest: "Full job
+# description and one-click apply on <site>.", "Read the full posting at <site>", "Continue
+# reading on ...". Only ever removed when the text before it is itself cut off (ends in an
+# ellipsis): a complete posting that ends "Read more on our careers page" keeps its last line.
+_POINTER_TAIL = re.compile(
+    r"(?i)\b(full|complete|whole|entire)\s+(job\s+)?(description|details|posting|listing|ad|advert)\b|"
+    r"\b(read|see|view|continue reading)\b.{0,40}\b(more|full|rest)\b|"
+    r"\bapply\b.{0,30}\b(on|at|via)\b")
+_POINTER_TAIL_MAX = 200          # a pointer is one short line, never a paragraph of the posting
+_ELLIPSIS = ("…", "...")
+
+
+def strip_teaser_tail(jd: str) -> str:
+    """A cut-off snippet without the line after it that points to another site for the full text
+    (FreeHire relays Adzuna snippets that end "Strong…" + "Full job description and one-click
+    apply on <site>."). That line is an advert, not the job, so it is never shown or tailored from.
+    Text that is not cut off before its last line comes back unchanged."""
+    text = (jd or "").rstrip()
+    head, sep, last = text.rpartition("\n")
+    if not sep:
+        return text
+    last = last.strip()
+    body = head.rstrip()
+    if (last and len(last) <= _POINTER_TAIL_MAX and _POINTER_TAIL.search(last)
+            and body.endswith(_ELLIPSIS)):
+        return body
+    return text
+
+
 def looks_truncated(job: dict, jd: str) -> bool:
     """True when a stored JD is only a preview, not the full posting. Adzuna's API returns a
-    ~500-char snippet (their terms forbid redistributing the full text) that ends in an ellipsis.
-    Judge the ACTUAL text, not just the source: an Adzuna row we've already enriched from freehire
-    is full and must NOT re-flag as a preview. So: a trailing ellipsis, or a preview-only source
-    whose text is still short (< 900 chars)."""
-    jd = (jd or "").rstrip()
-    if jd.endswith(("…", "...")):
+    ~500-char snippet (their terms forbid redistributing the full text) that ends in an ellipsis,
+    and FreeHire relays such snippets too, sometimes with a "full description on <site>" line
+    after the ellipsis (strip_teaser_tail). Judge the ACTUAL text, not just the source: an Adzuna
+    row we've already enriched from freehire is full and must NOT re-flag as a preview. So: a
+    trailing ellipsis (before any such pointer line), or a preview-only source whose text is still
+    short (< 900 chars)."""
+    jd = strip_teaser_tail(jd)
+    if jd.endswith(_ELLIPSIS):
         return True
     return (job or {}).get("source") == "adzuna" and len(jd) < 900
 
