@@ -1851,7 +1851,10 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
 
         # 5. profile fields (placeholder keys, resolved locally)
-        ck = contact_key(label)
+        # (2026-12-13, Walmart: the text-message consent box "By entering your mobile number and
+        # checking the box..." got the phone number, then Maud said she "picked the wrong choice")
+        # a tick box or a radio choice never holds a contact detail
+        ck = contact_key(label) if t not in ("checkbox", "radio") else ""
         # (2026-11-26, the owner) "Preferred first name", "Nickname": a required one is the first
         # name on the profile; an optional one is left empty and never asked
         if not ck and _PREFERRED_NAME.search(label) and not _NOT_PREFERRED.search(label):
@@ -1931,6 +1934,8 @@ def parse_plan(raw: dict, fields: list[FormField]) -> list[FillAction]:
         value = str(item.get("value") or "").strip()
         if source and source not in keys:        # a made-up personal key -> ignore the source
             source = ""
+        if source and (f.type or "").lower() in ("checkbox", "radio"):
+            source = ""                          # a tick or a choice never holds a contact detail
         # (2026-12-12, Walmart: "Preferred last name (optional)" got the preferred FIRST name) a name
         # key goes only in a box that asks for exactly it, as the rules' own contact_key does
         if source in ("first_name", "last_name", "full_name") and _NAME_PART.search(f.label or ""):
