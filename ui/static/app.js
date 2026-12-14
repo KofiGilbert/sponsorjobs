@@ -7370,8 +7370,6 @@
         : suT("setup.workedNone", "Worked here before? Answered from your history once your resume lists your employers."))}</p>
       ${suSub("setup.consents", "Notices and messages")}
       <div class="su-rows">
-        ${suField(suT("setup.terms", "Background checks and notices a site requires"), suSeg("terms", f.terms, [["ask", "mem.termsAsk", "Ask me on each site"], ["always", "setup.accept", "Accept"]]), "su-row")}
-        ${suNote("setup.termsS", "A background check as a condition of the job, a privacy notice, at-will terms. Each one I accept is named before you send.")}
         ${suField(suT("setup.marketing", "Marketing texts and newsletters"), suSeg("marketing", f.marketing, [["No", "setup.decline", "Decline"], ["Yes", "setup.accept", "Accept"]]), "su-row")}
         ${suField(suT("setup.forced", "A required box whose only choice is yes"), suSeg("forced", f.forced, [["ask", "setup.askMe", "Ask me"], ["always", "setup.accept", "Accept"]]), "su-row")}
         ${suNote("setup.forcedS", "Like texts about this application, with no way to say no.")}

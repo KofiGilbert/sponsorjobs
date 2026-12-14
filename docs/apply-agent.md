@@ -351,9 +351,10 @@ E-Verify acknowledgement that the site needs accepted to take the application (L
 a "Data Privacy Agreement" dialog with Cancel and I Acknowledge when the resume is attached). The
 page side finds them (`termsItems`: an open dialog with one Accept / I Agree / I Acknowledge
 button, or a REQUIRED box that accepts a notice), never a marketing opt-in (job alerts, a talent
-community, texts) or a cookie banner. The person decides: `accept_required_terms` in
-data/app_prefs.json is "ask" (default) or "always" (the "Answers every form asks" card). On
-"ask" the first notice on a site is asked on the bar and Telegram: "<Company> needs you to accept
+community, texts) or a cookie banner. `accept_required_terms` is "always" by default
+(2026-12-14, the owner: the person reviews the whole application and presses the site's own
+Submit, which ratifies it); "ask", the only value stored, is the person turning it off with the
+memory page's "What I may do for you" switch. On "ask" the first notice on a site is asked on the bar and Telegram: "<Company> needs you to accept
 its <title> to apply. Accept it?" with "Accept for all applications" (sets "always"), "Just this
 one" and "Stop". A typed reply is read strictly (a choice's words or number, yes or no), never by
 a model. Then the shell clicks the accept button or ticks the box with a real click, records the
@@ -370,10 +371,8 @@ one still blocks the way.
 The owner was away when Lam Research asked for consent; the 5 minute wait ran out and the run
 died. Now nothing that only the person can give ever ends a run:
 
-- **The standing choice up front.** `accept_required_terms` is asked once in setup's "Questions
-  every form asks" step (an unticked box) and, while still not made (`terms_decided` in the
-  review prefs), as one question on the bar before the first Assisted apply or batch starts. It is
-  never made for the person; leaving the box unticked decides nothing.
+- **The standing choice.** `accept_required_terms` is on by default (2026-12-14) and never asked
+  up front; the memory page's switch turns it off.
 - **Single runs** ask live and wait (chunks of 20 s: `/ask` or `/terms` with `park`, then
   `/ask/wait`; Stop closes the ask between chunks with `/ask/close`). Past the wait the job parks.
 - **Batches** (`agent.batch`, "Assisted apply to all" on Waiting on you) never wait: an unknown
@@ -957,7 +956,7 @@ saves into the store that already owns the answer; the setup has no store of its
 | 1. Resume and contact | profile + essentials identity (name, email, phone, street, city, state, ZIP, country, links), the brain's contact facts; a link the person has none of goes on `essentials.declined` (answered No, never half-written); "apply with my SponsorJobs email" (`apply_with_alias`) |
 | 2. Work authorization | `work_auth` (prefs store) and the country of citizenship (`@citizenship`, `@citizenship2`); the "please explain" sentence (`workauth.note`) previews live |
 | 3. What you want | `aa_focus` titles and places (Auto-apply's picks), "Never apply to" (`aa_learn.json` exclude), `work_auth.relocate`, `@start_date` + `earliest_start`, `@notice_period`, `@salary` + `desired_salary`; level, job type, work style, distance and industries in `apply_wants` |
-| 4. Form questions | `@heard_about` + `hear_about_us`, `@over_18`, `@restrictive_covenants`, `@marketing_optin` (default No), `@forced_consent` (default ask), `accept_required_terms`, `@security_clearance`, `@drivers_license`, `@gpa`, `@related_degree`, `@current_salary`, `@current_bonus`, `@current_equity`; worked-here is shown as answered from the work history |
+| 4. Form questions | `@heard_about` + `hear_about_us`, `@over_18`, `@restrictive_covenants`, `@marketing_optin` (default No), `@forced_consent` (default ask), `@security_clearance`, `@drivers_license`, `@gpa`, `@related_degree`, `@current_salary`, `@current_bonus`, `@current_equity`; worked-here is shown as answered from the work history |
 | 5. Self-identification | the eight keys of `autoapply/basics.py`, and `eeo_decline` |
 | 6. How to apply | the apply mode, Auto / Assisted / Hybrid (section 26; the old autonomous switch migrates into it), Auto's match threshold (`auto_min_match`), `daily_cap`, `autopilot_per_day` |
 | 7. Finish | nothing: "The agent can now answer N of the M questions forms usually ask", from `autoapply/setup.py` `coverage()` over the real stores, each open item with a jump to its step |
@@ -1661,7 +1660,6 @@ each answered once and saved under its own key:
 | Conviction or pending charge (new) | Forms step | `@criminal_record` |
 | Ever dismissed or asked to resign (new) | Forms step | `@dismissed` |
 | Excluded, suspended or sanctioned from a health care or government program (new) | Forms step | `@excluded_programs` |
-| Background check and drug screen | Forms step, "Background checks and notices a site requires" | `accept_required_terms` (the consent setting) |
 | Willing to relocate | Wants step | the work authorization profile |
 | Notice period or earliest start date | Wants step | `@notice_period`, `@start_date` |
 | Current salary; wanted salary | Forms and Wants steps | `@current_salary`, `@salary` |

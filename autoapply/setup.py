@@ -244,7 +244,6 @@ AUTO_ITEMS: tuple[tuple[str, str, str, str], ...] = (
     ("criminal", "Conviction or pending charge", "forms", "@criminal_record"),
     ("dismissed", "Ever dismissed or asked to resign", "forms", "@dismissed"),
     ("excluded", "Excluded or sanctioned from a health care or government program", "forms", "@excluded_programs"),
-    ("background", "Background check and drug screen", "forms", "accept_required_terms"),
     ("relocate", "Willing to relocate", "wants", "work authorization profile (relocate)"),
     ("start", "Notice period or earliest start date", "wants", "@notice_period / @start_date"),
     ("current_salary", "Current salary", "forms", "@current_salary"),
@@ -255,8 +254,8 @@ AUTO_ITEMS: tuple[tuple[str, str, str, str], ...] = (
 
 def auto_checklist(snap: dict) -> dict:
     """{items: [{id, label, step, answered}], open, total, sentence, terms} from the same snapshot
-    ``answered`` reads, plus ``terms_decided`` (the person chose how required notices and
-    background checks are handled)."""
+    ``answered`` reads. Required notices and background checks are not on it: accepting them is
+    the default (accept_required_terms), turned off only on the memory page."""
     got = answered(snap)
     saved = snap.get("saved") or {}
     has = lambda k: bool(str(saved.get(k) or "").strip())           # noqa: E731
@@ -265,7 +264,6 @@ def auto_checklist(snap: dict) -> dict:
         "other_names": has(KEYS["other_names"]), "relatives": has(KEYS["relatives"]),
         "covenants": has(KEYS["covenants"]), "criminal": has(KEYS["criminal"]), "dismissed": has(KEYS["dismissed"]),
         "excluded": has(KEYS["excluded"]),
-        "background": bool(snap.get("terms_decided")),
         "relocate": got.get("relocate"),
         "start": has(KEYS["start_date"]) or has(KEYS["notice"]),
         "current_salary": has(KEYS["current_salary"]), "salary": got.get("salary"),

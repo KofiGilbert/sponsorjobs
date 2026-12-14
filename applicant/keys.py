@@ -119,7 +119,8 @@ REGISTRY: dict[str, Key] = {k.name: k for k in (
     _k("@years_experience", ask="How many years of experience do you have?",
        legacy=("app_prefs.json:years_experience",)),
     # Terms a site requires to apply (a privacy notice, an E-Verify acknowledgement): "always"
-    # accepts them for every application, "ask" (the default, never stored) asks per site.
+    # (the default, never stored) accepts them for every application, "ask" (stored only when the
+    # person turns it off) asks per site.
     _k("accept_required_terms", "choice", choices=("ask", "always"),
        ask="Accept the terms a site requires to apply?", legacy=("app_prefs.json:accept_required_terms",)),
     # Marketing texts, emails and job alerts a form offers (autoapply/consents.py): declined unless

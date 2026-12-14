@@ -2994,8 +2994,6 @@ _PREFS_DEFAULT = {"daily_cap": 40, "min_gap": 45.0,
                   "tou_version": "", "tou_at": 0.0, "tou_via": "",
                   # How long the apply agent waits on a question before it parks the job (minutes)
                   "agent_ask_wait_min": 60,
-                  # The person made the standing choice on terms a site requires (either way)
-                  "terms_decided": False,
                   # Apply setup (autoapply/setup.py): shown once after sign-in, resumable at its step
                   "apply_setup": {"seen": False, "step": "contact", "done": False},
                   # What the person wants that no other store owns (level, job types, work style,
@@ -3070,8 +3068,6 @@ def _set_prefs(patch: dict) -> dict:
             cur["agent_ask_wait_min"] = max(5, min(180, int(patch["agent_ask_wait_min"])))
         except (TypeError, ValueError):
             pass
-    if "terms_decided" in patch:
-        cur["terms_decided"] = bool(patch["terms_decided"])
     if isinstance(patch.get("form_history"), dict):   # counts only, per employer and form system (Auto's ordering)
         cur["form_history"] = {str(k)[:120]: {"runs": int(v.get("runs") or 0), "guessed": int(v.get("guessed") or 0),
                                                "skipped": int(v.get("skipped") or 0), "at": str(v.get("at") or "")[:40]}
@@ -7100,10 +7096,11 @@ def _save_prefs(prefs: dict, source: str = "you") -> dict:
         "earliest_start": _txt(prefs.get("earliest_start"), 60),
         "hear_about_us": _txt(prefs.get("hear_about_us"), 60),
         "eeo_decline": bool(prefs.get("eeo_decline")),
-        # Terms a site requires to apply: "ask" (default) or "always" (accept without asking).
-        # A write that does not carry it (the extension's whole-store save) keeps the saved one.
-        "accept_required_terms": "always" if (prefs.get("accept_required_terms") if "accept_required_terms" in prefs
-                                              else _brain_prefs().get("accept_required_terms")) == "always" else "ask",
+        # Terms a site requires to apply: "always" (the default: accept them) or "ask" (the
+        # person turned it off). A write that does not carry it (the extension's whole-store
+        # save) keeps the saved one.
+        "accept_required_terms": "ask" if (prefs.get("accept_required_terms") if "accept_required_terms" in prefs
+                                           else _brain_prefs().get("accept_required_terms")) == "ask" else "always",
     }
     # The structured work-authorization profile (autoapply/workauth.py) is the truth; the flat
     # Yes/No answers above are derived from it so the extension and older code fill the same
@@ -8620,9 +8617,8 @@ def _basics_payload(prefs: dict | None = None) -> dict:
     return {"ok": True, **d, "eeo_decline": bool(p.get("eeo_decline")),
             # (Phase 3) Needs a look: two saved salaries that disagree, as ONE question
             "conflicts": [{k: c[k] for k in ("key", "field", "text", "choices")}] if c else [],
-            "accept_required_terms": "always" if p.get("accept_required_terms") == "always" else "ask",
-            # True once the Terms of Use covered it (sign-in) or the person set the switch
-            "terms_decided": p.get("accept_required_terms") == "always" or bool(_prefs().get("terms_decided")),
+            # accepted by default; "ask" only when the person turned it off
+            "accept_required_terms": "ask" if p.get("accept_required_terms") == "ask" else "always",
             "countries": list(countries.NAMES),
             "choices": {f: [{"code": c, "label": w} for c, w in ch] for f, ch in basics.CHOICES.items()}}
 
@@ -8671,7 +8667,6 @@ def answers_basics_save():
         patch["eeo_decline"] = bool(b.get("eeo_decline"))
     if b.get("accept_required_terms") in ("ask", "always"):     # terms a site requires to apply
         patch["accept_required_terms"] = b["accept_required_terms"]
-        _set_prefs({"terms_decided": True})                   # the person's own choice, either way
     prefs = _merge_prefs(patch, source="card") if patch else _load_prefs()
     if got["salary"]:                         # the card's salary settles a salary said in chat
         from applicant import facts as _F
@@ -8743,8 +8738,7 @@ def _setup_payload() -> dict:
     except Exception:          # noqa: BLE001
         employers = []
     state = dict(p.get("apply_setup") or {})
-    snap = {"applicant": ap, "declined": declined, "work_auth": wa, "basics": b, "saved": saved,
-            "terms_decided": bool(p.get("terms_decided")) or _terms_pref() == "always"}
+    snap = {"applicant": ap, "declined": declined, "work_auth": wa, "basics": b, "saved": saved}
     return {
         "ok": True,
         "state": {"seen": bool(state.get("seen")), "step": state.get("step") if state.get("step") in S.STEPS else "contact",
@@ -8791,7 +8785,6 @@ def _setup_payload() -> dict:
             "other_names": saved.get("@other_names") or "",
             "marketing": S.yes_no(saved.get("@marketing_optin")) or "No",
             "forced": "always" if S.yes_no(saved.get("@forced_consent")) == "Yes" else "ask",
-            "terms": _terms_pref(),
             "clearance": S.clearance_level(saved.get("@security_clearance")),
             "license": S.yes_no(saved.get("@drivers_license")),
             "gpa": gpa, "gpa_scale": scale,
@@ -8981,9 +8974,6 @@ def _setup_forms(f: dict) -> None:
                 _setup_answer(lib, fld, f.get(fld))
     finally:
         lib.close()
-    if f.get("terms") in ("ask", "always"):          # the same switch as "What I may do for you"
-        patch["accept_required_terms"] = f["terms"]
-        _set_prefs({"terms_decided": True})
     if patch:
         _merge_prefs(patch, source="card")
 
@@ -9914,8 +9904,7 @@ def _forget_key(key: str, refs: list) -> int:
         _merge_prefs({fld: ""})
         n += 1
     if key == "accept_required_terms":
-        _merge_prefs({"accept_required_terms": "ask"})
-        _set_prefs({"terms_decided": False})                  # forgotten: back to asking on each site
+        _merge_prefs({"accept_required_terms": "always"})     # forgotten: back to the default, accepted
     if key == "relocate":
         wa = _work_auth()
         if wa.get("relocate"):
@@ -10203,8 +10192,7 @@ def memory_answer():
         finally:
             lib.close()
     elif key == "accept_required_terms":
-        _merge_prefs({"accept_required_terms": "always" if value == "always" else "ask"})
-        _set_prefs({"terms_decided": True})
+        _merge_prefs({"accept_required_terms": "ask" if value == "ask" else "always"})
     elif key == "relocate":
         if value not in ("Yes", "No"):
             return jsonify({"error": "Yes or No?"}), 400
@@ -17229,7 +17217,6 @@ def _terms_result(aid: str, how: str, reg: list, ctx: dict) -> dict:
     decision, via = AK.terms_decision(reg[0]["answer"])
     if via == "all":
         _merge_prefs({"accept_required_terms": "always"})
-        _set_prefs({"terms_decided": True})
     elif via == "once":
         _terms_consent_add(ctx.get("record_id"), ctx.get("title") or "", ctx.get("host") or "")
     return {"ok": True, "id": aid, "decision": decision, "via": via}
@@ -18118,14 +18105,15 @@ def _ask_progress_of(aid: str) -> list:
 
 
 # ---- Terms a site requires to apply (docs/apply-agent.md): a privacy notice, a data privacy
-# agreement, terms, a consent to process the application data, an E-Verify acknowledgement. The
-# agent accepts one only with the person's consent: their standing choice in Your answers
-# (accept_required_terms "always"), else asked on the bar, once per site and
-# run. Every acceptance is recorded on the application (terms_accepted) and named in the Ready
-# to send summary. Marketing opt-ins are never terms (extension/agent_view.js termsItems).
+# agreement, terms, a consent to process the application data, an E-Verify acknowledgement.
+# (2026-12-14, the owner) Accepting them is the default for everyone (accept_required_terms
+# "always", never stored): the person reviews the whole application and presses the site's own
+# Submit, which ratifies it. The switch on the memory page ("What I may do for you") turns it off
+# ("ask", the only value stored), and then the agent asks on the bar, once per site and run.
+# Every acceptance is recorded on the application (terms_accepted) and named in the Ready to send
+# summary. Marketing opt-ins are never terms (extension/agent_view.js termsItems).
 def _terms_pref() -> str:
-    v = str(_brain_prefs().get("accept_required_terms") or "ask")
-    return v if v in ("ask", "always") else "ask"
+    return "ask" if _brain_prefs().get("accept_required_terms") == "ask" else "always"
 
 
 def _accept_notices() -> bool:
@@ -18142,13 +18130,6 @@ def _terms_company(rec, b: dict) -> str:
     from submit.policy import _host
     company = " ".join(str((rec.get("company") if rec else "") or b.get("company") or "").split())[:80]
     return company or _host(str(b.get("url") or ""))
-
-
-def _terms_decided() -> bool:
-    """Whether the person made the standing choice on terms a site requires (either way). Never
-    made for them by guesswork: the Terms of Use they agree to turn it on (_tou_accept), and their
-    own switch on the memory page ("What I may do for you") decides it either way."""
-    return _terms_pref() == "always" or bool(_prefs().get("terms_decided"))
 
 
 # ---- Applying on your behalf (Kofi, 2026-11-01: "put it in the terms and conditions of use").
@@ -18172,14 +18153,12 @@ def _tou_status() -> dict:
 
 def _tou_accept(via: str) -> bool:
     """Record that the person agreed to this version of the Terms of Use (once per version), and
-    turn on what they cover unless the person decided it themselves. True when newly recorded."""
+    turn on what they cover unless the person decided it themselves. True when newly recorded.
+    Accepting the terms a site requires is on by default already (_terms_pref)."""
     import time
     if _prefs().get("tou_version") == TERMS_VERSION:
         return False
     _set_prefs({"tou_version": TERMS_VERSION, "tou_at": time.time(), "tou_via": via})
-    if not _terms_decided():          # never chose "ask me on each site": the Terms cover it
-        _merge_prefs({"accept_required_terms": "always"}, source="onboarding")
-        _set_prefs({"terms_decided": True})
     if not _prefs().get("portal_accounts_decided"):
         _set_prefs({"portal_accounts": True})
     return True
@@ -18204,9 +18183,9 @@ def terms_notice():
 
 # What the agent may do, as the memory page's switches ("What I may do for you").
 def _consent_payload() -> dict:
-    terms = {"decided": _terms_decided(), "on": _terms_pref() == "always"}
+    terms = {"on": _terms_pref() == "always"}         # on by default; the switch turns it off
     accounts = {"decided": bool(_prefs().get("portal_accounts_decided")), "on": _portal_accounts_on()}
-    return {"ok": True, "decided": terms["decided"] and accounts["decided"],
+    return {"ok": True, "decided": accounts["decided"],
             "terms": terms, "accounts": accounts, "tou": _tou_status(),
             "email": _application_email()}
 
@@ -18214,7 +18193,7 @@ def _consent_payload() -> dict:
 @app.get("/api/autoapply/consent")
 @_guard
 def autoapply_consent():
-    """What the apply agent may do: {terms: {decided, on}, accounts: {decided, on}, tou, alias,
+    """What the apply agent may do: {terms: {on}, accounts: {decided, on}, tou, alias,
     email}, for the memory page's "What I may do for you" switches and Auto-apply's side row."""
     return _nostore(jsonify(_consent_payload()))
 
@@ -18229,7 +18208,6 @@ def autoapply_consent_save():
         return jsonify({"error": "Send terms or accounts as true or false."}), 400
     if isinstance(b.get("terms"), bool):
         _merge_prefs({"accept_required_terms": "always" if b["terms"] else "ask"}, source="card")
-        _set_prefs({"terms_decided": True})
     if isinstance(b.get("accounts"), bool):
         _set_prefs({"portal_accounts": b["accounts"]})
     return jsonify(_consent_payload())
