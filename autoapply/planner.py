@@ -26,7 +26,7 @@ import re
 from dataclasses import dataclass, field
 
 from autoapply import commonsense, consents, eeo, qclass, workauth
-from autoapply.answers import normalize
+from autoapply.answers import clean_label, normalize
 from autoapply import countries
 from autoapply.countries import country_option
 from autoapply.fields import APPLICANT_KEYS, FillAction, FormField
@@ -104,7 +104,9 @@ _NOT_PREFERRED = re.compile(r"last|family|sur ?name|pronoun|pronunciation|phonet
 
 def contact_key(label: str) -> str:
     """The placeholder key a contact field asks for ("" when it is not one)."""
-    lbl = str(label or "")
+    # (2026-12-14, Walmart) "Address Line 1 ( Required )": the required marker is form furniture,
+    # not the question, and the anchored patterns below must read the label without it
+    lbl = clean_label(label)
     if not lbl:
         return ""
     for key, rx in _CONTACT[:2]:                  # the person's own current job ("Current company")
