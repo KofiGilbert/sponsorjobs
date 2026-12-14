@@ -4644,6 +4644,19 @@ function qsaSafe(sel, root) {
     f.ref = ref;
     return stablePoint(() => { const g = wdField(ref); if (!g) return null; g.ref = ref; return wdRowEl(g, label); }, true);
   }
+  // (2026-12-14, The Home Depot's State, live: "Illinois" pressed, "American Samoa" taken) the words
+  // of the field's own row under a point NOW ("" for none): a press is let go only on the answer.
+  function wdRowUnder(ref, x, y) {
+    const f = wdField(ref);
+    if (!f) return "";
+    f.ref = ref;
+    let t = null;
+    try { t = document.elementFromPoint(Number(x), Number(y)); } catch (e) { t = null; }
+    const o = t && t.closest ? t.closest("[role='option']") : null;
+    if (!o) return "";
+    const all = f.msid ? wdOwnRows(f) : qsaSafe("[role='option']", wdButtonList(f) || wdLists().filter((l) => wdMine(f, l))[0] || document.createElement("i"));
+    return all.includes(o) ? wdRowLabel(o) : "";
+  }
   // The field's own box (its search input, or its select button), or its icon: where to press.
   async function wdOpenAt(ref, alt) {
     return stablePoint(() => {
@@ -8836,7 +8849,7 @@ function qsaSafe(sel, root) {
     pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
-    wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
+    wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdRowUnder, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
     wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };

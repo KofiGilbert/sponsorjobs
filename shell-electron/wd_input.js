@@ -283,7 +283,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   // seen; the walk went on to "State Job Board" and "Social Media" and handed it over) a CATEGORY's
   // level has no search of its own: a long one is read whole inside the page (wdScanLevel), quickly
   const readAll = async (lv, depth) => {
-    if (depth > 0 && lv.setsize > 60 && lv.rows.length < lv.setsize && left() > 1500) {
+    // (2026-12-14) a first level with no search of its own too (a select button's 61 states)
+    if ((depth > 0 || !info.searchable) && lv.setsize > 60 && lv.rows.length < lv.setsize && left() > 1500) {
       const sc = await drv.js(`window.TailorAutofill.wdScanLevel ? window.TailorAutofill.wdScanLevel(${R}, ${Math.max(300, Math.min(4000, left() - 1500))}) : null`);
       if (sc && sc.ok && sc.rows.length > lv.rows.length) {
         if (!sc.complete) log("prompt " + tag + ": read " + sc.rows.length + " of its " + lv.setsize + " rows in the time there was");
@@ -321,10 +322,16 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   const press = async (label) => {
     // (2026-12-03, the bench: Gartner's "Economics" sat some 60 rows down a list drawn 9 rows at a
     // time: "could not reach the choice") down the whole list until it is drawn or the list ends
-    let notDrawn = 0, atEnd = false;
+    let notDrawn = 0, atEnd = false, moved = 0;
     for (let k = 0; k < 60 && alive(); k++) {
       const at = await drv.js(`window.TailorAutofill.wdRowStable(${R}, ${q(label)})`);
-      if (at && at.ok) { await drv.click(at.x, at.y); return true; }
+      if (at && at.ok) {
+        const how = await pressRow(label, at);
+        if (how === "ok") return true;
+        // the list moved under the press: let go off the list (nothing taken), the row found again
+        if (++moved >= 3) return false;
+        continue;
+      }
       if (at && at.why === "not drawn") {
         if (atEnd) break;
         // (2026-12-14) far down a long level (a category's Other past its 60th row): drawn by the
@@ -341,6 +348,30 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       } else if (k >= 8) break;
     }
     return false;
+  };
+  // (2026-12-14, The Home Depot's State, live: "Illinois" was pressed where it stood, the list moved
+  // as the press came down, and "American Samoa" was taken, on the second try too) a row is let go
+  // only while the field's own row under the pointer IS the answer: read once the pointer is over it
+  // and again with the button down. A list that moved is let go off the list, where nothing is taken.
+  // A driver with no separate down and up (a test's) presses at once, as before.
+  const under = async (x, y) => String((await drv.js(`window.TailorAutofill.wdRowUnder ? window.TailorAutofill.wdRowUnder(${R}, ${x}, ${y}) : ""`)) || "");
+  const pressRow = async (label, at) => {
+    if (!drv.down || !drv.up || !drv.move) { await drv.click(at.x, at.y); return "ok"; }
+    await drv.move(at.x, at.y);
+    await sleep(80);
+    const was = await under(at.x, at.y);
+    if (was !== label) { log("prompt " + tag + ": the list moved under the pointer (“" + (was || "nothing").slice(0, 40) + "”, not “" + label + "”): found again"); return "moved"; }
+    await drv.down(at.x, at.y);
+    await sleep(80);
+    const now = await under(at.x, at.y);
+    if (now === label) { await drv.up(at.x, at.y); return "ok"; }
+    const n = await drv.js(`window.TailorAutofill.wdNeutral(${R})`);
+    const off = n && n.ok ? n : { x: 2, y: 2 };
+    await drv.move(off.x, off.y, true);
+    await drv.up(off.x, off.y);
+    await sleep(150);
+    log("prompt " + tag + ": the list moved as the press came down (“" + (now || "nothing").slice(0, 40) + "”, not “" + label + "”): let go off the list");
+    return "moved";
   };
   // after a category's press: its level, once drawn (2026-12-03, Gartner, live: the list is drawn
   // anew for a moment, then shows two rows, then all of them; "closed on a category" was said too
@@ -842,6 +873,11 @@ function cdpDriver(wc, o) {
       await send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
     },
+    // a press in its parts, each read between (pressRow): over it, down, up; ``held`` moves with
+    // the button down
+    move: (x, y, held) => send("Input.dispatchMouseEvent", Object.assign({ type: "mouseMoved", x, y }, held ? { button: "left", buttons: 1 } : {})),
+    down: (x, y) => send("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", buttons: 1, clickCount: 1 }),
+    up: (x, y) => send("Input.dispatchMouseEvent", { type: "mouseReleased", x, y, button: "left", buttons: 0, clickCount: 1 }),
     key: async (k) => {
       const up1 = String(k).toUpperCase();
       const ev = /^\d$/.test(k) ? { key: k, code: "Digit" + k, windowsVirtualKeyCode: 48 + Number(k), nativeVirtualKeyCode: 48 + Number(k), text: k, unmodifiedText: k }

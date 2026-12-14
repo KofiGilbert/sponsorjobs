@@ -35,6 +35,9 @@ async function open(query) {
 const drvOf = (p, logs) => ({
   js: (e) => p.evaluate(`(async () => (${e}))()`),
   click: (x, y) => p.mouse.click(x, y),
+  move: (x, y) => p.mouse.move(x, y),
+  down: () => p.mouse.down(),
+  up: () => p.mouse.up(),
   key: (k) => (String(k).length === 1 ? p.keyboard.type(k) : p.keyboard.press(k)),
   insert: (t) => p.keyboard.insertText(t),
   alive: () => true,
@@ -331,6 +334,66 @@ test("State (a select button) is read from the list its aria-controls names, nev
   const r = await wd.fillWorkdayPrompt(drvOf(p), sref, { want: "Illinois", question: "State" });
   assert(r.ok, JSON.stringify(r));
   eq(await p.evaluate("fxState2()"), "Illinois", "Illinois");
+  await p.close();
+});
+
+// (2026-12-14, The Home Depot's State, live: "Illinois" planned, "American Samoa" taken, the second
+// try and the take-back failed the same way, and the field was handed over showing the wrong state)
+test("The Home Depot's State (57 rows drawn a window at a time, Illinois off screen): only Illinois is ever taken", async () => {
+  const p = await open("?hdstate=1");
+  const logs = [];
+  const sref = await refOf(p, "[data-automation-id='formField-countryRegion'] button");
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), sref, { want: "IL", question: "State" });
+  const taken = (await p.evaluate("fx.statePresses")) || [];
+  assert(taken.every((t) => t === "Illinois"), "a press only ever let go on Illinois: " + JSON.stringify(taken) + "\n" + logs.join("\n"));
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(await p.evaluate("fxState2()"), "Illinois", "Illinois");
+  await p.close();
+});
+
+// The walk around it: try 1 presses the old way (in one motion), the list moves and "Arizona" is
+// taken; it would not come off. Try 2 must run and put Illinois over it, and a field handed back
+// must name the answer meant (never only "picked the wrong choice and couldn't undo it").
+async function walkState(p, prompt) {
+  const m = { done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map() };
+  const logs = [];
+  const out = await guided.walk({
+    js: (e) => p.evaluate(`(async () => (${e}))()`), done: m.done, asked: m.asked, walked: m.walked, tries: m.tries, notes: m.notes, values: m.values,
+    plan: async (fields) => ({ ok: true, cost: 0, left: [],
+      ops: fields.filter((f) => /^state/i.test(f.label)).map((f) => ({ ref: f.ref, op: "select", text: "IL", from: "profile" })) }),
+    prompt, upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), debug: (l) => logs.push(l),
+    timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 },
+  });
+  return { out, logs, m };
+}
+const oneMotion = (p) => Object.assign(drvOf(p), { move: undefined, down: undefined, up: undefined });
+test("a wrong State that would not come off is replaced by the second try (it ran, it was not 0 ms)", async () => {
+  const p = await open("?hdstate=1&edu=0");
+  const { out, logs } = await walkState(p, (ref, intent, o) => wd.fillWorkdayPrompt(o && o.second ? drvOf(p) : oneMotion(p), ref, intent, o));
+  const why = "\n" + logs.join("\n");
+  assert(((await p.evaluate("fx.statePresses")) || [])[0] !== "Illinois", "try 1 took a wrong row (the old press)" + why);
+  eq(await p.evaluate("fxState2()"), "Illinois", "put right by try 2" + why);
+  assert(!out.needs.includes("State"), "not handed over" + why);
+  await p.close();
+});
+test("a wrong State handed back names the answer meant: 'I couldn't pick Illinois. Pick it here'", async () => {
+  const p = await open("?hdstate=1&edu=0");
+  const { out, logs } = await walkState(p, (ref, intent, o) => wd.fillWorkdayPrompt(oneMotion(p), ref, intent, o));
+  const why = "\n" + logs.join("\n");
+  const n = out.notes.find((x) => x.label === "State");
+  assert(n && n.why_code === "wrong" && n.suggest === "Illinois" && /^I couldn't pick Illinois\. Pick it here$/.test(n.why),
+         "the note names Illinois " + JSON.stringify(out.notes) + why);
+  assert(logs.some((l) => /field .State. select: try 1 \d+ms, try 2 [1-9]\d*ms/.test(l)), "try 2 ran" + why);
+  await p.close();
+});
+
+test("a select button's list longer than 60 rows (no search of its own) is read whole: Illinois found and taken", async () => {
+  const p = await open("?hdstate=61");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, "[data-automation-id='formField-countryRegion'] button"), { want: "Illinois", question: "State" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(await p.evaluate("fxState2()"), "Illinois", "Illinois");
+  eq((await p.evaluate("fx.statePresses")) || [], ["Illinois"], "one press, on Illinois");
   await p.close();
 });
 
