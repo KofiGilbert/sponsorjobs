@@ -992,7 +992,9 @@ def heard_answer(options, source: str = "", company: str = "") -> str | None:
 
 
 HEARD_TEXT = "SponsorJobs"
-_OTHER_CHOICE = re.compile(r"^\W*others?\b", re.I)
+# a list's own "Other" row, however worded ("Other Job Board", "Job Board - Other"); the page's
+# OTHER_ROW_RE (extension/autofill_core.js) is the same
+_OTHER_CHOICE = re.compile(r"^\W*others?\b|[-\u2013\u2014:/(]\s*others?\W*$", re.I)
 _ONLINE_CHOICE = re.compile(r"\bjob ?boards?\b|\binternet\b|\bonline\b|\bweb\b", re.I)
 _BOARD_KIND = re.compile(r"\bjob (sites?|postings?|listings?|search(es)?|ads?|advert)|\bwebsites?\b|\bsearch engines?\b", re.I)
 
@@ -1014,16 +1016,16 @@ def heard_other(options) -> str | None:
 
     cat = literal_for(commonsense.HEARD_KEY, commonsense.HEARD_DEFAULT, top)
     # never a board the person did not use ("Job board" came out as "Indeed" on a list of boards)
-    if cat and (_OTHER_CHOICE.match(cat) or not (_ONLINE_CHOICE.search(cat) or _BOARD_KIND.search(cat))):
+    if cat and (_OTHER_CHOICE.search(cat) or not (_ONLINE_CHOICE.search(cat) or _BOARD_KIND.search(cat))):
         cat = None
     if cat:
-        other = next((x for x in leaves(cat) if _OTHER_CHOICE.match(x)), None)
+        other = next((x for x in leaves(cat) if _OTHER_CHOICE.search(x)), None)
         if other:
             return cat + PATH_SEP + other
-    other = next((o for o in top if _OTHER_CHOICE.match(o)), None)
+    other = next((o for o in top if _OTHER_CHOICE.search(o)), None)
     if other:
         sub = leaves(other)
-        pick = next((x for x in sub if _OTHER_CHOICE.match(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
+        pick = next((x for x in sub if _OTHER_CHOICE.search(x)), None) or next((x for x in sub if _ONLINE_CHOICE.search(x)), None)
         return other + PATH_SEP + pick if pick else other
     if not cat:
         return None
@@ -1041,7 +1043,7 @@ def heard_common(f: FormField) -> str | None:
         # a list whose choices were not read: the page picks the choice that says it (pickHeard)
         return HEARD_TEXT if t in ("text", "textarea") else "Other"
     v = heard_other(f.options)
-    if v and _OTHER_CHOICE.match(v.split(PATH_SEP)[-1].strip()):
+    if v and _OTHER_CHOICE.search(v.split(PATH_SEP)[-1].strip()):
         _other_text()[f.ref] = HEARD_TEXT
     return v
 
