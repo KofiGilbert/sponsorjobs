@@ -197,3 +197,15 @@ def test_only_a_busy_or_silent_site_is_retried_in_the_apps_browser():
     assert P.PAGE_RETRY == {"http", "network", "error", "no_text"}
     for never in ("closed", "paste_site", "robots", "blocked", "unknown_link"):
         assert never not in P.PAGE_RETRY
+
+
+# (2026-12-14, C.H. Robinson) a Workday legal-entity code in front of the company's name goes;
+# a name that really starts with a number stays
+def test_workday_entity_code_is_dropped_from_the_company_name():
+    from sourcing.workday import org_name
+    assert org_name("002 C.H. Robinson Company, Inc.") == "C.H. Robinson Company, Inc."
+    assert org_name("1000 - Example Holdings LLC") == "Example Holdings LLC"
+    assert org_name("84 Lumber") == "84 Lumber"
+    assert org_name("1-800-Flowers.com") == "1-800-Flowers.com"
+    assert org_name("3M") == "3M"
+    assert org_name("") == ""
