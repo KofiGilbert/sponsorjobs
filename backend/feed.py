@@ -34,6 +34,8 @@ from flask import jsonify, request
 # whole thing is capped and cached. All env-overridable.
 FEED_FRESH_DAYS = int(os.environ.get("JOBS_FRESH_DAYS", "45"))    # drop dated rows older than this...
 FEED_SEEN_DAYS = int(os.environ.get("JOBS_SEEN_DAYS", "7"))       # ...unless the board still listed them this recently
+# ...or their board could not be read since (rate-limited, timed out, not reached): not checked is
+# not unseen, up to sourcing.scheduler.NOT_CHECKED_MAX_DAYS after the row was last seen.
 # How many rows the cached full list HOLDS (for server-side filtering + pagination). The response
 # only ever sends ONE page, so this can be large without bloating any single payload -- it just
 # sets how deep the browsable board goes and the max "N jobs" total we can report.
@@ -121,6 +123,7 @@ def feed_jobs(level: str | None = None) -> list[dict]:
     straight into its board."""
     from sourcing.quality import (employer_is_clearance_heavy, is_entry_level, is_jd_checked,
                                   is_sponsor_relevant, looks_english)
+    from sourcing.scheduler import NOT_CHECKED_MAX_DAYS
     from sourcing.watchlist import Watchlist
     jobs_db, spon_db = _paths()
     FUNNEL.clear()
@@ -130,7 +133,8 @@ def feed_jobs(level: str | None = None) -> list[dict]:
         # RECENT-sorted, fresh-only, and bounded -- so page 1 is never a 5-month-old posting
         # and the endpoint isn't tagging tens of thousands of rows on every hit.
         jobs = _sponsors(spon_db).tag_jobs(
-            w.list_jobs(order="recent", since_days=FEED_FRESH_DAYS, seen_days=FEED_SEEN_DAYS, limit=FEED_SCAN_LIMIT))
+            w.list_jobs(order="recent", since_days=FEED_FRESH_DAYS, seen_days=FEED_SEEN_DAYS,
+                        unchecked_days=NOT_CHECKED_MAX_DAYS, limit=FEED_SCAN_LIMIT))
         from sourcing.hackernews import enabled as hn_enabled
         if not hn_enabled():          # off by default: rows left from a run with it on stay out
             jobs = [j for j in jobs if j.get("source") != "hackernews"]
@@ -143,6 +147,14 @@ def feed_jobs(level: str | None = None) -> list[dict]:
                 "SELECT COUNT(*) FROM sourced_job WHERE posted_at IS NOT NULL AND posted_at != '' AND "
                 "substr(posted_at,1,10) < date('now', ?) AND last_seen >= datetime('now','-7 days')",
                 (f"-{FEED_FRESH_DAYS} days",)).fetchone()[0]
+            # Old rows kept ONLY because their board could not be read since they were last seen
+            # (Watchlist.unchecked_condition): what the 7-day rule would have hidden as "unseen".
+            FUNNEL["too_old_kept_not_checked"] = w._conn.execute(
+                "SELECT COUNT(*) FROM sourced_job WHERE posted_at IS NOT NULL AND posted_at != '' AND "
+                "substr(posted_at,1,10) < date('now', ?) AND last_seen < datetime('now', ?) AND "
+                + w.unchecked_condition(),
+                (f"-{FEED_FRESH_DAYS} days", f"-{FEED_SEEN_DAYS} days",
+                 f"-{NOT_CHECKED_MAX_DAYS} days")).fetchone()[0]
         except Exception as exc:
             FUNNEL["too_old_diag_error"] = str(exc)[:80]
         # What each ad says about sponsorship, read from its own text (sourcing/adstance.py).

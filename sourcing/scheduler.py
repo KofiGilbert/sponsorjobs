@@ -39,6 +39,10 @@ PRUNE_DAYS = int(os.environ.get("JOBS_PRUNE_DAYS", "21"))
 # board has since been read in full was not on the board, so it goes now instead of waiting out
 # PRUNE_DAYS. A board that failed to load keeps its rows for the full PRUNE_DAYS. (JOBS_FAST_PRUNE_DAYS)
 FAST_PRUNE_DAYS = int(os.environ.get("JOBS_FAST_PRUNE_DAYS", "7"))
+# A role whose board we could not read (429, timeout, breaker open, skipped for the request budget)
+# was NOT CHECKED, not unseen: it stays published until this many days after it was last actually
+# seen, so a blocked board keeps its live jobs but one that stays unreadable cannot keep them forever.
+NOT_CHECKED_MAX_DAYS = 21
 
 
 class AutoUpdater:

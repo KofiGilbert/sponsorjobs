@@ -424,9 +424,26 @@ class Watchlist(BoardMixin):
         self._conn.commit()
         return cur.rowcount
 
+    @staticmethod
+    def unchecked_condition() -> str:
+        """SQL (one `?`: the cap, e.g. '-21 days') true for a sourced_job row that was NOT CHECKED
+        since it was last seen: its board has a board_crawl row with no full read (`last_ok`) after
+        the row's last_seen (the read failed, was deferred by the Workday gate, did not reach the
+        board, or stopped at a cap), and the row was last seen within the cap. Only a full read
+        that no longer lists the row starts its unseen clock; a row's last_seen equals its board's
+        last_ok when that read listed it (record_crawl stamps after the upsert). Rows with no board
+        row (aggregators, career sites) are never "not checked": they keep the plain seen window.
+        source_id is "{ats}:{board_id}:{job_id}" (ats._job), so the board id sits between the
+        first two colons after the source."""
+        board = ("substr(sourced_job.source_id, length(sourced_job.source) + 2, "
+                 "instr(substr(sourced_job.source_id, length(sourced_job.source) + 2), ':') - 1)")
+        return ("(last_seen >= datetime('now', ?) AND EXISTS (SELECT 1 FROM board_crawl b "
+                f"WHERE b.ats = sourced_job.source AND b.board_id = {board} "
+                "AND (b.last_ok IS NULL OR b.last_ok <= sourced_job.last_seen)))")
+
     def list_jobs(self, include_dismissed: bool = False, order: str = "default",
                   limit: int | None = None, since_days: int | None = None, seen_days: int | None = None,
-                  saved_only: bool = False) -> list[dict]:
+                  saved_only: bool = False, unchecked_days: int | None = None) -> list[dict]:
         """List sourced jobs.
 
         order="recent" sorts by the POSTING date (newest first), not first_seen (when WE
@@ -435,7 +452,11 @@ class Watchlist(BoardMixin):
         since_days drops DATED rows older than the window (a 4-month-old posting is usually
         filled/dead; undated rows are kept since we can't judge them). saved_only returns just
         the user's bookmarked roles (newest-saved first). limit caps the result so the hosted
-        feed stays fast and bounded instead of recomputing over tens of thousands of rows."""
+        feed stays fast and bounded instead of recomputing over tens of thousands of rows.
+        unchecked_days (with seen_days): a dated row past since_days whose board has had no full
+        read since the row was last seen (the board was rate-limited, timed out or not reached)
+        was NOT CHECKED, not unseen, so it stays in for up to unchecked_days after it was last
+        seen (unchecked_condition)."""
         # `has_jd`: whether the row holds a description, without shipping the description. A
         # list-only feed's row (Workday) is stored before its JD is fetched, and the accessibility
         # check reads the JD, so the board must know which rows have actually been checked
@@ -457,10 +478,15 @@ class Watchlist(BoardMixin):
             # the crawler re-saw this week is open, whatever its date says (Kofi, 2026-10-11:
             # the 45-day rule alone hid 9,488 of 26,279 rows). `seen_days` is that window.
             if seen_days:
+                extra = ""
+                if unchecked_days:
+                    extra = f" OR {self.unchecked_condition()}"
                 conds.append("(posted_at IS NULL OR posted_at = '' "
                              "OR substr(posted_at, 1, 10) >= date('now', ?) "
-                             "OR last_seen >= datetime('now', ?))")
+                             f"OR last_seen >= datetime('now', ?){extra})")
                 params += [f"-{int(since_days)} days", f"-{int(seen_days)} days"]
+                if unchecked_days:
+                    params.append(f"-{int(unchecked_days)} days")
             else:
                 conds.append("(posted_at IS NULL OR posted_at = '' "
                              "OR substr(posted_at, 1, 10) >= date('now', ?))")

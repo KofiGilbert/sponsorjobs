@@ -880,6 +880,15 @@ publish filter, the other two delete rows:
 1. **Posting age** (`backend/feed.py`, `JOBS_FRESH_DAYS` = 45, `JOBS_SEEN_DAYS` = 7): a dated row
    posted over 45 days ago is left out of the feed unless a crawl saw it listed in the last 7 days.
    The row stays in the DB and comes back if a crawl sees it again. Unchanged by the rules below.
+   **Not checked is not unseen** (2026-12-14, `Watchlist.unchecked_condition`): a row whose board
+   has had no full read (`board_crawl.last_ok`) since the row was last seen -- the read hit 429,
+   timed out, was deferred by the Workday gate or stopped at a cap -- stays in the feed for up to
+   `scheduler.NOT_CHECKED_MAX_DAYS` (21) days after it was last seen. Only a full read that no
+   longer lists the row starts its 7-day clock. Rows with no board (aggregators, career sites)
+   keep the plain 7 days. Why: from 2026-12-01 Workday rate-limited the runners and the gate
+   deferred ~606 of 672 Workday boards a run; the 7-day window then hid ~96,000 rows on boards
+   we had not been able to read (state 49189877630), and the feed fell from 233k to 205k jobs.
+   The build log's funnel shows the rows this keeps as `too_old_kept_not_checked`.
 2. **Unlisted** (`Watchlist.prune_unlisted`, `scheduler.FAST_PRUNE_DAYS`, env `JOBS_FAST_PRUNE_DAYS`,
    default 7): a row is deleted once it has been unseen for 7 days AND its board had a **full,
    successful read after the row was last seen**. That read answered and did not list the job, so
