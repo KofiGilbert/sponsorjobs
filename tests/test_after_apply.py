@@ -158,7 +158,8 @@ def test_the_app_runs_it_from_both_confirmation_roads():
     ask = APP_JS[APP_JS.index("window.tailorShell.onAskSent("):APP_JS.index("// (2026-12-03) A sure confirmation, by either road")]
     assert "afterConfirmed" not in ask and "SJAfterApply" not in ask
     # the Orb puts the computer away on a confirmation
-    assert "window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };" in APP_JS
+    assert "window.orbWorkDone = () => orbDeskEnd();" in APP_JS
+    assert "function orbDeskEnd() { ORB.desk = false; ORB.filling = 0;" in APP_JS
     # the Tracker rings the card (found by its record on the agent's road) and offers the page back
     flash = APP_JS[APP_JS.index("function trkFlashPending()"):APP_JS.index("function afterApplyShowTracker(")]
     assert "record_ids" in flash and "is-just-moved" in flash and "See the page" in flash and "confirm(" not in flash
