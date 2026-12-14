@@ -340,15 +340,16 @@ def feed_detail(source_id: str) -> dict | None:
     # Adzuna returns only a ~500-char PREVIEW (their terms forbid the full text). Pull the full JD
     # from freehire when it has the same role (company + title), persist it, else flag a preview so
     # the app points to the posting rather than showing an abrupt mid-word cutoff. Same as ui/app.py.
-    from sourcing.ats import freehire_fulltext, looks_truncated
+    from sourcing.ats import freehire_fulltext, looks_truncated, strip_teaser_tail
+    jd = strip_teaser_tail(jd)          # a relayed snippet's "full description on <site>" line
     preview = False
     if looks_truncated(job, jd):
         if source_id in _ENRICH_MISS:                # freehire already checked, doesn't carry it
             preview = True
         else:
-            full = freehire_fulltext(job.get("title", ""), job.get("company", ""))
-            if full and len(full) > len(jd) + 200:
-                jd = html_to_text(full).strip()
+            full = html_to_text(freehire_fulltext(job.get("title", ""), job.get("company", ""))).strip()
+            if full and len(full) > len(jd) + 200 and not looks_truncated(job, full):
+                jd = full
                 w2 = Watchlist(jobs_db)
                 try:
                     w2.upsert_jobs([{**job, "jd_text": jd}])
