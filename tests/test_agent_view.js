@@ -1594,6 +1594,31 @@ test("terms: Lam's Data Privacy Agreement is found with its I Acknowledge button
   await page.close();
 });
 
+test("terms: a ticked terms box and the page's one Agree (Walmart, 2026-12-14): Agree is the item, loose only", async ({ open }) => {
+  const page = await open("ai_terms_agree.html");
+  await page.evaluate(AGENT);
+  await page.evaluate("window.TailorAgent.view()");
+  // unticked: the box itself is the item, as before
+  let items = await page.evaluate("window.TailorAgent.termsItems(true)");
+  assert.deepStrictEqual(items.map((x) => [x.kind, x.title]), [["checkbox", "Terms and conditions"]], JSON.stringify(items));
+  await page.check("#consent");
+  // ticked: never offered unless the page refused to go on (loose)
+  assert.deepStrictEqual(await page.evaluate("window.TailorAgent.termsItems()"), []);
+  items = await page.evaluate("window.TailorAgent.termsItems(true)");
+  assert.deepStrictEqual(items.map((x) => [x.kind, x.title, x.button]), [["accept", "Terms and conditions", "Agree"]], JSON.stringify(items));
+  assert.strictEqual(await page.evaluate(`window.TailorAgent.element(${items[0].index}).id`), "agree");
+  await realClick(page, items[0].index);
+  assert.strictEqual(await page.evaluate("window.fxAgreed"), true);
+  // a ticked marketing box is not terms; two accept buttons is no single answer
+  await page.uncheck("#consent");
+  await page.check("#alerts");
+  assert.deepStrictEqual((await page.evaluate("window.TailorAgent.termsItems(true)")).filter((x) => x.kind === "accept"), []);
+  await page.check("#consent");
+  await page.evaluate(() => document.querySelector("main").insertAdjacentHTML("beforeend", '<button type="button">I accept</button>'));
+  assert.deepStrictEqual(await page.evaluate("window.TailorAgent.termsItems(true)"), []);
+  await page.close();
+});
+
 test("a link to a privacy policy or notice is never followed (it opens a document or a dialog, not the next step)", async ({ open }) => {
   const page = await open("phenom_lam.html");
   await page.evaluate(AGENT);
