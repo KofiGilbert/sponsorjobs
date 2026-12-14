@@ -8,18 +8,17 @@ York City. Their text is Adzuna's ~500-character snippet ending "Strong…" plus
 job description and tailored from.
 
   * the country of a job board's country site decides, unless the place names the United States
-  * a cut-off snippet loses its advert line and is a preview: the Jobs pane says so, and Tailor
-    reads the posting itself (or asks for the text) instead of tailoring from the fragment
+  * a role we cannot show in full is not listed: a cut-off snippet leaves the feed, and when the
+    employer's own copy of the job is on the board only that copy is listed (the owner, 2026-12-14:
+    the app never asks the person to paste the description of a job it listed)
 """
 
 from __future__ import annotations
 
 import pytest
 
-import ui.app as app
-from sourcing import posting_read as P
 from sourcing.ats import _freehire_row, looks_truncated, strip_teaser_tail
-from sourcing.liveness import Resp
+from sourcing.quality import drop_listing_copies, drop_snippets, is_listing_copy
 from sourcing.sponsors import SponsorDB, listing_country, role_in_us
 
 SNIPPET = ("The work involves conducting real-world security assessments and building AI-powered "
@@ -86,13 +85,10 @@ def test_listing_country_reads_only_country_domains():
 
 # ------------------------------------------------------------------------------- the snippet
 
-def test_a_relayed_snippet_drops_its_advert_line_and_is_a_preview():
+def test_a_relayed_snippet_reads_as_cut_off_even_with_its_advert_line():
     row = _freehire_row(PAYLOAD)
-    assert "Examplesite" not in row["jd_text"] and "Full job description" not in row["jd_text"]
-    assert row["jd_text"].endswith("Strong…")
     assert looks_truncated(row, row["jd_text"]) is True
-    # the stored text from before the fix (advert line still on it) reads as a preview too
-    assert looks_truncated(row, SNIPPET + "\n\n" + ADVERT) is True
+    assert strip_teaser_tail(SNIPPET + "\n\n" + ADVERT) == SNIPPET
 
 
 def test_a_full_posting_keeps_its_last_line():
@@ -101,73 +97,96 @@ def test_a_full_posting_keeps_its_last_line():
     assert looks_truncated({"source": "freehire"}, full) is False
 
 
-# ------------------------------------------------------------------------------- the app
+# ------------------------------------------------------------------------------- the feed
 
-H = {"X-Tailor-Extension": "1"}
-FEED_ROW = {"source_id": "freehire::offensive-security-engineer-example-4k2eftt2", "source": "freehire",
+FULL = ("About the role. Example Coverage replaces the traditional brokerage. Responsibilities: "
+        "authorized offensive security engagements. Requirements: penetration testing, Python. ") * 8
+EMPLOYER = {"source_id": "greenhouse:examplecoverage:4529052009", "source": "greenhouse",
             "company": "Example Coverage", "title": "Offensive Security Engineer",
-            "location": "New York, Lincoln", "url": PAYLOAD["url"],
-            "jd_text": SNIPPET + "\n\n" + ADVERT, "posted_at": "", "salary": "", "remote": ""}
+            "location": "New York, NY", "url": "https://job-boards.greenhouse.io/examplecoverage/jobs/4529052009",
+            "jd_text": FULL, "remote": "", "posted_at": "2026-12-10"}
+SNIP_ROW = {"source_id": "freehire::offensive-security-engineer-example-4k2eftt2", "source": "freehire",
+            "company": "Example Coverage Inc.", "title": "Offensive Security Engineer",
+            "location": "New York, New York", "url": "https://www.adzuna.com/details/6003838272",
+            "jd_text": SNIPPET + "\n\n" + ADVERT, "remote": "", "posted_at": "2026-12-14"}
+LONE_SNIP = {**SNIP_ROW, "source_id": "freehire::lone-1", "company": "Lone Example",
+             "title": "Data Analyst", "url": "https://www.adzuna.com/details/1"}
+FULL_COPY = {**SNIP_ROW, "source_id": "freehire::full-copy", "company": "Example Coverage",
+             "title": "Offensive Security Engineer", "jd_text": FULL}
+FULL_LONE = {**FULL_COPY, "source_id": "freehire::full-lone", "company": "Only Here Example",
+             "title": "Platform Engineer", "url": "https://www.adzuna.com/details/2"}
 
 
-class _Feed:
-    """The static feed's cached list, holding one teaser row."""
+def _feed(tmp_path, monkeypatch, rows):
+    import backend.feed as feed
+    from sourcing.watchlist import Watchlist
+    jobs_db = tmp_path / "jobs.db"
+    monkeypatch.setattr(feed, "_paths", lambda: (str(jobs_db), str(tmp_path / "s.db")))
 
-    def get(self, sid):
-        return dict(FEED_ROW) if sid == FEED_ROW["source_id"] else None
+    class _Tag:
+        def tag_jobs(self, rows):
+            for j in rows:
+                j["us"], j["visa"] = True, ["H-1B"]
+            return rows
+    monkeypatch.setattr(feed, "_sponsors", lambda _p: _Tag())
+    w = Watchlist(str(jobs_db))
+    w.upsert_jobs([dict(r) for r in rows])
+    w.close()
+    return {j["source_id"] for j in feed.feed_jobs()}, feed.FUNNEL
 
-    def jd_or_limit(self, sid):
-        return (FEED_ROW["jd_text"], False) if sid == FEED_ROW["source_id"] else ("", False)
 
-    def benchmarks(self):
-        return {}
+def test_a_snippet_row_with_an_employer_copy_lists_only_the_employer_copy(tmp_path, monkeypatch):
+    got, funnel = _feed(tmp_path, monkeypatch, [EMPLOYER, SNIP_ROW])
+    assert got == {EMPLOYER["source_id"]}
+    assert funnel["jd_snippet"] == 1
 
 
-@pytest.fixture()
-def client(tmp_path, monkeypatch):
-    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+def test_a_snippet_row_with_no_employer_copy_is_not_in_the_feed(tmp_path, monkeypatch):
+    got, _ = _feed(tmp_path, monkeypatch, [EMPLOYER, LONE_SNIP])
+    assert LONE_SNIP["source_id"] not in got and EMPLOYER["source_id"] in got
+
+
+def test_a_full_job_board_copy_gives_way_to_the_employer_copy_and_stays_when_alone(tmp_path, monkeypatch):
+    got, funnel = _feed(tmp_path, monkeypatch, [EMPLOYER, FULL_COPY, FULL_LONE])
+    assert got == {EMPLOYER["source_id"], FULL_LONE["source_id"]}
+    assert funnel["listing_copy"] == 1
+
+
+def test_the_filters_on_their_own():
+    texts = {r["source_id"]: r["jd_text"] for r in (EMPLOYER, SNIP_ROW, FULL_LONE)}
+    kept, n = drop_snippets([EMPLOYER, SNIP_ROW, FULL_LONE], texts)
+    assert n == 1 and SNIP_ROW not in kept
+    assert is_listing_copy(FULL_COPY) and not is_listing_copy(EMPLOYER)
+    kept, n = drop_listing_copies([FULL_COPY, EMPLOYER, FULL_LONE])
+    assert n == 1 and kept == [EMPLOYER, FULL_LONE]
+    # a row without stored text is not judged here (is_jd_checked decides)
+    assert drop_snippets([LONE_SNIP], {})[1] == 0
+
+
+def test_the_local_board_follows_the_same_rules(tmp_path, monkeypatch):
+    import ui.app as app
     monkeypatch.setattr(app, "DB_PATH", str(tmp_path / "m.db"))
-    monkeypatch.setattr(app, "UPLOADS_DIR", tmp_path / "up")
-    monkeypatch.setattr(app, "WORKDIR", tmp_path / "cv")
-    monkeypatch.setattr(app, "PALACE_DIR", tmp_path / "palace")
-    monkeypatch.setattr(app, "_feed_serving", lambda: True)
-    monkeypatch.setattr(app, "_static_feed", lambda: _Feed())
-    monkeypatch.setattr(app, "_posting_check", lambda url, sid="": {"status": "open", "why": "", "at": 0})
-    # freehire does not carry the full text, and the job board refuses plain requests (403)
-    monkeypatch.setattr("sourcing.ats.freehire_fulltext", lambda *a, **k: "")
-    monkeypatch.setattr(P, "http_get", lambda url, accept="", follow=True: Resp(403, "", url))
-    app._ENRICH_MISS.discard(FEED_ROW["source_id"])
-    app._ENRICH_FOUND.pop(FEED_ROW["source_id"], None)
-    app._SESSION.pop("s", None)
-    app._SESSION_SIG.clear()
-    monkeypatch.setitem(app._SESSION_RESTORE, "tried", True)
-    yield app.app.test_client()
-    app._SESSION.pop("s", None)
+
+    class _Tag:
+        def tag_jobs(self, rows):
+            for j in rows:
+                j["us"], j["visa"] = True, ["H-1B"]
+            return rows
+    monkeypatch.setattr(app, "_sponsors", lambda: _Tag())
+    w = app._watchlist()
+    try:
+        w.upsert_jobs([dict(r) for r in (EMPLOYER, SNIP_ROW, LONE_SNIP, FULL_COPY, FULL_LONE)])
+        got = {j["source_id"] for j in app._local_board_rows(w)}
+    finally:
+        w.close()
+    assert got == {EMPLOYER["source_id"], FULL_LONE["source_id"]}
 
 
-def test_the_jobs_pane_shows_a_teaser_as_a_preview_without_the_advert(client):
-    r = client.get("/api/jobs/detail?source_id=" + FEED_ROW["source_id"], headers=H)
-    d = r.get_json()
-    assert r.status_code == 200, d
-    assert d["jd_preview"] is True
-    assert "Examplesite" not in d["jd"] and d["jd"].endswith("Strong…")
+def test_tailor_has_no_preview_or_paste_path_for_feed_jobs():
+    """A listed job always has its full description, so the static-feed detail never flags a
+    preview and Tailor of a feed job has no snippet branch (the owner, 2026-12-14)."""
+    import inspect
 
-
-def test_tailor_never_starts_from_a_teaser(client, monkeypatch):
-    def boom(*a, **k):
-        raise AssertionError("a model call or a package count from a cut-off description")
-    monkeypatch.setattr(app, "_count_package", boom)
-    r = client.post("/api/session/start_job", headers=H, json={"source_id": FEED_ROW["source_id"]})
-    body = r.get_json()
-    assert r.status_code == 422 and body["need_text"] is True, body
-    assert body["url"] == FEED_ROW["url"]
-
-
-def test_tailor_uses_the_full_text_when_freehire_carries_it(client, monkeypatch):
-    full = ("Location: New York, NY. Example Coverage replaces the traditional brokerage. "
-            "Requirements: offensive security, penetration testing, Python, cloud. ") * 6
-    monkeypatch.setattr("sourcing.ats.freehire_fulltext", lambda *a, **k: full)
-    r = client.post("/api/session/start_job", headers=H, json={"source_id": FEED_ROW["source_id"]})
-    assert r.status_code == 200, r.get_json()
-    assert "penetration testing, Python" in app._SESSION["s"].jd
-    assert "Strong…" not in app._SESSION["s"].jd
+    import ui.app as app
+    assert '"jd_preview": False' in inspect.getsource(app._feed_detail_response)
+    assert "looks_truncated" not in inspect.getsource(app.start_from_job)

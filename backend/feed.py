@@ -187,6 +187,10 @@ def feed_jobs(level: str | None = None) -> list[dict]:
         us = [j for j in us if not employer_is_clearance_heavy(j.get("company", ""))]
     FUNNEL["jd_unchecked"] = sum(1 for j in us if not is_jd_checked(j))
     chk = [j for j in us if is_jd_checked(j)]
+    # A role we cannot show in full is not listed at all (2026-12-14): a cut-off snippet (FreeHire's
+    # relayed Adzuna rows) is dropped here, so Tailor never meets a fragment.
+    from sourcing.quality import drop_listing_copies, drop_snippets
+    chk, FUNNEL["jd_snippet"] = drop_snippets(chk, texts)
     _closed = ("not_offered", "restricted")          # the ad says no, or citizenship / clearance
     FUNNEL["ad_says_no"] = sum(1 for j in chk if j.get("ad_stance") in _closed)
     FUNNEL["aggregator_no_signal"] = sum(1 for j in chk if j.get("ad_stance") not in _closed and not is_sponsor_relevant(j))
@@ -213,6 +217,9 @@ def feed_jobs(level: str | None = None) -> list[dict]:
         if rel or id(j) in general_ids:
             j["sponsor_relevant"] = rel
             jobs.append(j)
+    # A job board's copy of a role whose employer copy is also listed goes; the employer's stays.
+    jobs, FUNNEL["listing_copy"] = drop_listing_copies(jobs)
+    general_ids &= {id(j) for j in jobs}
     FUNNEL["kept"] = len(jobs)
     FUNNEL["kept_sponsor"] = len(jobs) - len(general_ids)
     FUNNEL["kept_general"] = len(general_ids)
@@ -295,6 +302,8 @@ def _freehire_live(q: str) -> list[dict]:
     tagged = _sponsors(spon_db).tag_jobs(raw)
     out = [j for j in tagged
            if j.get("us") and not employer_is_clearance_heavy(j.get("company", ""))]
+    from sourcing.quality import drop_snippets      # the board's rule: no cut-off snippets
+    out, _ = drop_snippets(out, {j["source_id"]: j.get("jd_text") or "" for j in out})
     for j in out:
         j["entry_level"] = is_entry_level(j.get("title", ""))
     _SEARCH_CACHE[key] = (time.time(), out)
@@ -340,16 +349,15 @@ def feed_detail(source_id: str) -> dict | None:
     # Adzuna returns only a ~500-char PREVIEW (their terms forbid the full text). Pull the full JD
     # from freehire when it has the same role (company + title), persist it, else flag a preview so
     # the app points to the posting rather than showing an abrupt mid-word cutoff. Same as ui/app.py.
-    from sourcing.ats import freehire_fulltext, looks_truncated, strip_teaser_tail
-    jd = strip_teaser_tail(jd)          # a relayed snippet's "full description on <site>" line
+    from sourcing.ats import freehire_fulltext, looks_truncated
     preview = False
     if looks_truncated(job, jd):
         if source_id in _ENRICH_MISS:                # freehire already checked, doesn't carry it
             preview = True
         else:
-            full = html_to_text(freehire_fulltext(job.get("title", ""), job.get("company", ""))).strip()
-            if full and len(full) > len(jd) + 200 and not looks_truncated(job, full):
-                jd = full
+            full = freehire_fulltext(job.get("title", ""), job.get("company", ""))
+            if full and len(full) > len(jd) + 200:
+                jd = html_to_text(full).strip()
                 w2 = Watchlist(jobs_db)
                 try:
                     w2.upsert_jobs([{**job, "jd_text": jd}])

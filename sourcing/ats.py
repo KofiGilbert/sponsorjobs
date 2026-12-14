@@ -858,9 +858,7 @@ def _freehire_salary(j, jd_text) -> str:
 
 def _freehire_row(j) -> dict:
     loc = j.get("location") or ", ".join(j.get("cities") or [])
-    # A relayed snippet loses its "full description on <site>" advert line (strip_teaser_tail);
-    # the cut-off text itself is kept and read as a preview wherever the JD is shown or tailored.
-    jd = strip_teaser_tail(html_to_text(j.get("description", "")))
+    jd = html_to_text(j.get("description", ""))
     # Keep freehire's FULL posting timestamp (e.g. "2026-08-11T02:04:05Z"), do NOT truncate to a
     # date. It's the employer's real per-job post time, to the second, which is what lets the board
     # show an honest "New 11m ago" that differs per role. Truncating to [:10] threw that away and

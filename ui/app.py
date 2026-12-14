@@ -467,43 +467,6 @@ def _kick_local_crawl() -> bool:
         t.start()
         return True
 _ENRICH_MISS: set = set()        # source_ids whose full JD freehire doesn't carry -> don't re-search
-_ENRICH_FOUND: dict = {}         # feed source_id -> the full JD found for its preview (feed rows
-                                 # are never stored locally, so the text is kept here instead)
-
-
-def _full_jd_or_preview(sid: str, job: dict, jd: str, persist=None) -> tuple[str, bool]:
-    """(jd, is_preview) for a role's stored description. Some sources share only a cut-off
-    snippet of the posting (Adzuna, and the Adzuna rows FreeHire relays, which end "Strong…" and a
-    "full description on <site>" advert line). The advert line is dropped, then the full JD is
-    looked up on freehire by company + title (at most once per role per process); found, it is
-    used (and handed to `persist` when given), else the snippet comes back flagged a preview so
-    the Jobs pane says so and Tailor reads the posting itself first."""
-    from sourcing.ats import freehire_fulltext, html_to_text, looks_truncated, strip_teaser_tail
-    jd = strip_teaser_tail(jd)
-    if not looks_truncated(job, jd):
-        return jd, False
-    if sid and sid in _ENRICH_FOUND:
-        return _ENRICH_FOUND[sid], False
-    if sid and sid in _ENRICH_MISS:
-        return jd, True
-    try:
-        full = html_to_text(freehire_fulltext(job.get("title", ""), job.get("company", ""))).strip()
-    except Exception:                                # noqa: BLE001 - enrichment is best-effort
-        full = ""
-    if full and len(full) > len(jd) + 200 and not looks_truncated(job, full):
-        if persist is not None:
-            try:
-                persist(full)
-            except Exception:                        # noqa: BLE001 - persisting is a nicety
-                pass
-        elif sid:
-            if len(_ENRICH_FOUND) >= 500:            # bounded: drop the oldest
-                _ENRICH_FOUND.pop(next(iter(_ENRICH_FOUND)))
-            _ENRICH_FOUND[sid] = full
-        return full, False
-    if sid:
-        _ENRICH_MISS.add(sid)
-    return jd, True
 _LOCAL_BENCH: tuple[float, dict] | None = None   # (built_at, {family: (median, count)}) for pay insight
 
 
@@ -5427,6 +5390,10 @@ def _local_board_rows(w) -> list[dict]:
     jobs = [j for j in jobs
             if j.get("us") and not employer_is_clearance_heavy(j.get("company", ""))
             and is_jd_checked(j)]
+    # the static feed's own rules: no cut-off snippets, and the employer's copy over a job board's
+    from sourcing.quality import drop_listing_copies, drop_snippets
+    jobs, _ = drop_snippets(jobs, texts)
+    jobs, _ = drop_listing_copies(jobs)
     for j in jobs:
         j["entry_level"] = is_entry_level(j.get("title", ""))
         j["sponsor_relevant"] = is_sponsor_relevant(j)
@@ -5847,20 +5814,32 @@ def job_detail():
     # Clean on read too: jobs stored before the html_to_text fix hold literal HTML tags in jd_text,
     # so run them through the cleaner here. It's idempotent on already-clean text, so this is a safe
     # net that fixes existing rows without forcing a full re-fetch.
-    from sourcing.ats import html_to_text, salary_from_text
+    from sourcing.ats import (freehire_fulltext, html_to_text, looks_truncated,
+                              salary_from_text)
     jd = html_to_text((job.get("jd_text") or "")).strip()
     # Adzuna's API returns only a ~500-char PREVIEW of the posting (their terms forbid the full
     # text), which read as an abrupt mid-word cutoff. Pull the full JD from freehire when it has
     # the same role (matched by company + title), and persist it so it sticks; otherwise flag it a
     # preview so the UI can point to the posting instead of showing a broken cutoff.
-
-    def _persist(full):
-        w2 = _watchlist()
-        try:
-            w2.upsert_jobs([{**job, "jd_text": full}])   # persist the fuller text for next time
-        finally:
-            w2.close()
-    jd, preview = _full_jd_or_preview(sid, job, jd, persist=_persist)
+    preview = False
+    if looks_truncated(job, jd):
+        # Only hit freehire ONCE per role per process: a role freehire doesn't carry would otherwise
+        # re-search on every open (2-4s each). A miss is remembered so repeat opens are instant.
+        if sid in _ENRICH_MISS:
+            preview = True
+        else:
+            full = freehire_fulltext(job.get("title", ""), job.get("company", ""))
+            if full and len(full) > len(jd) + 200:
+                jd = html_to_text(full).strip()
+                job["jd_text"] = jd
+                w2 = _watchlist()
+                try:
+                    w2.upsert_jobs([{**job, "jd_text": jd}])   # persist the fuller text for next time
+                finally:
+                    w2.close()
+            else:
+                preview = True
+                _ENRICH_MISS.add(sid)
     job["jd_text"] = jd
     # Fill pay from the posting's prose when the feed didn't carry a figure. Employers often
     # state it in the body ("The base pay for this position is $78,000 - $156,000"); this is the
@@ -15240,25 +15219,21 @@ def _feed_detail_response(job: dict):
     The MATCH is computed locally from the user's private profile."""
     from sourcing.ats import salary_from_text
     from sourcing.filters import salary_insight
+    jd = job.get("jd_text") or ""
     limited = bool(job.pop("jd_limited", False))
-    # A cut-off snippet (strip_teaser_tail / looks_truncated) is the full JD when freehire has it,
-    # else shown as a preview: the same answer the local-store path gives.
-    jd, preview = _full_jd_or_preview(job.get("source_id") or "", job, job.get("jd_text") or "") \
-        if (job.get("jd_text") or "").strip() and not limited else (job.get("jd_text") or "", False)
-    job["jd_text"] = jd
     if not (job.get("salary") or "").strip():
         job["salary"] = salary_from_text(jd)
     return jsonify({"job": job, "jd": jd, "match": _job_match(jd, job.get("title", "")),
                     "terms": _jd_terms(jd),
                     "pay_insight": salary_insight(job, _static_feed().benchmarks()),
-                    "jd_preview": preview, **({"jd_limited": True} if limited else {})})
+                    "jd_preview": False, **({"jd_limited": True} if limited else {})})
 
 
 def _feed_job_with_jd(sid: str) -> dict | None:
     """One role from the static feed's cached list, with `jd_text` filled from its JD shard or,
     when the shard lacks it (e.g. SmartRecruiters rows are crawled list-only), from the company's
     own public board endpoint. None when the feed doesn't list this source_id."""
-    from sourcing.ats import html_to_text, strip_teaser_tail
+    from sourcing.ats import html_to_text
     from sourcing.feedclient import fetch_board_jd
     sf = _static_feed()
     row = sf.get(sid)
@@ -15281,8 +15256,7 @@ def _feed_job_with_jd(sid: str) -> dict | None:
         jd = fetch_board_jd(job)
         if jd and role_excludes_international(job.get("company", ""), jd):
             return None
-    # a relayed snippet's "full description on <site>" advert line is never shown or tailored from
-    job["jd_text"] = strip_teaser_tail(html_to_text(jd).strip())
+    job["jd_text"] = html_to_text(jd).strip()
     return job
 
 
@@ -15326,28 +15300,16 @@ def start_from_job():
     if _job_closed_check({**job, "source_id": sid}):
         return jsonify({"error": JOB_CLOSED_MSG, "closed": True}), 409
     jd = (job.get("jd_text") or "").strip()
-    preview = False
-    if jd:
-        # (2026-12-14) A cut-off snippet (Adzuna's, or one FreeHire relays) is not the job: the full
-        # JD from freehire when it carries the role, else the posting itself is read, like a role
-        # with no description, so a resume is never tailored from a fragment.
-        jd, preview = _full_jd_or_preview(sid, job, jd)
-    if not jd or preview:
+    if not jd:
         # (2026-11-26) No stored description: read it from the posting's link (the same reader a
         # pasted link uses). A role with no readable description is never tailored from its title
         # alone: the person is asked for the text, before any model call or package count.
         from sourcing import posting_read
-        from sourcing.ats import looks_truncated
         res = posting_read.read_posting(job.get("url") or "") if job.get("url") else \
             {"ok": False, "reason": "no_link", "why": "this job has no description or link saved"}
         # (2026-12-14) the page the app's own browser opened for its link (the client's second try)
         if not res.get("ok") and res.get("reason") in posting_read.PAGE_RETRY and body.get("page") and job.get("url"):
             res = posting_read.read_shown_page(job.get("url"), body.get("page"))
-        if preview and res.get("ok") and (
-                looks_truncated(job, res.get("description") or "")
-                or len(res.get("description") or "") <= len(jd) + 200):
-            # the page shows the same snippet (a job board that only has the preview itself)
-            res = {"ok": False, "reason": "no_text", "why": "the page shows only a preview of the job"}
         if not res.get("ok"):
             return jsonify({"error": posting_read.failure_message(res), "need_text": True,
                             "url": job.get("url") or "", "source_id": sid,
