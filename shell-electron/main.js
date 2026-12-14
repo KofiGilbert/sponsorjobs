@@ -2685,6 +2685,7 @@ function sendProgress(info) {
   if (paneQuiet && info && !info.quiet) info = Object.assign({}, info, { quiet: true });
   if (info && info.agent && info.finish && info.record_id != null) {
     _finishMsg.set(String(info.record_id), { message: info.message || "", state: info.state || "",
+                                             fields: Array.isArray(info.fields) ? info.fields.slice(0, 5) : [],
                                              cost: info.activity && info.activity.cost != null ? info.activity.cost : null,
                                              step: info.activity ? Number(info.activity.step) || 0 : 0,
                                              page: info.activity ? Number(info.activity.page) || 0 : 0 });
@@ -2866,7 +2867,7 @@ function armPageWatch(wc, recordId, page, sig) {
       }
       const after = await mainSignature(wc);
       if (framed && !(res && res.ok)) return;            // an ad or widget frame reloading
-      st.page = next;
+      st.page = Math.max(next, Number(st.page) || 0);     // a finish that walked on keeps its page (anchorWatch)
       st.labels = new Set((after && after.labels) || s.labels);
       st.url = wc.getURL() || urlNow;
       st.wallSaid = false;
@@ -3248,11 +3249,33 @@ async function finishAfterAutofill(o, r) {
   // the page went (the person moved on, or submitted): nothing more is said about it
   if (work.gone()) return { ok: false, reason: "page-gone", gone: work.gone() };
   if (res && res.ready && o.recordId != null) _readyReached.add(String(o.recordId));   // the run is over
+  // (2026-12-14, C.H. Robinson on Workday: after the hand-back the person answered and pressed Save
+  // and Continue, and the next page was never filled) the page watch follows the run to the page it
+  // ended on (finish.js watchAfterFinish / anchorWatch): the person's own Next is followed by the
+  // next page's fill; Back to a page the run was on, and anything after Review, stay theirs
+  if (finishRules.watchAfterFinish(res) && !wc.isDestroyed()) {
+    try {
+      const sig = await mainSignature(wc);
+      const pg = Number(last.page) || 1;
+      if (sig) {
+        const w = _pageWatch;
+        if (w && w.wc === wc && String(w.recordId) === String(o.recordId)) {
+          finishRules.anchorWatch(w, sig, pg);
+          w.url = wc.getURL() || w.url; w.active = Date.now(); w.wallSaid = false;
+        } else {
+          armPageWatch(wc, o.recordId, pg, sig);
+        }
+        console.log("[watch] follows the finish to page " + pg + " (" + ((res && res.reason) || "ended") + ")");
+      }
+    } catch (e) { /* the person presses Autofill on the next page */ }
+  }
   return done(Object.assign({}, r && r.ok !== false ? r : { filled: 0 }, {
     ok: true,
     did: run.did,
     agent: { ok: !!(res && res.ok), ready: !!(res && res.ready), reason: (res && res.reason) || "", why: d.why, person: !!(res && res.person),
              message: last.message || "", state: last.state || "", cost: last.cost == null ? null : last.cost,
+             // (2026-12-14) the person's own fields the run handed back, by their plain names
+             fields: (res && Array.isArray(res.fields) && res.fields.length ? res.fields : last.fields || []).slice(0, 5),
              left: claim.left, limit: claim.limit, counted: !!claim.counted },
   }));
 }
