@@ -2175,18 +2175,24 @@ mark.jd-gap { text-decoration-color: var(--flag); }
   display: flex; align-items: center; gap: 6px;
   padding: 8px 10px; border-bottom: 1px solid var(--border); background: var(--sidebar);
 }
-.bb-btn {
-  border: 1px solid #2e2e2e; background: #1f1f1f; color: #cfcfcf;
+/* (2026-12-14, Kofi) every button on the bar is ONE style from the theme tokens, in light and
+   dark: Back to Tracker, back, forward, reload, Resume, Open in browser. Only Autofill, the
+   feature, has a colour of its own. */
+.bb-btn, .bb-leave {
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink-2);
   border-radius: 6px; width: 30px; height: 28px; cursor: pointer; font-size: 14px;
   line-height: 1; flex: 0 0 auto;
 }
-.bb-btn:hover { background: #2a2a2a; }
+.bb-btn:hover, .bb-leave:hover { background: var(--surface-2); color: var(--ink); }
 .bb-btn:disabled { opacity: .35; cursor: default; }
 .bb-btn.bb-out { width: auto; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
 /* Assisted apply's one action on the bar (Fill this page): the bar's own green, so it reads as
    the thing to press once a page is open. */
-.bb-btn.bb-fillhere { background: #14201a; border-color: #2c4a38; color: #b7e4c7; }
-.bb-btn.bb-fillhere:hover { background: #1b2c22; }
+.bb-btn.bb-fillhere {
+  background: color-mix(in srgb, var(--good) 14%, var(--surface));
+  border-color: color-mix(in srgb, var(--good) 50%, var(--surface)); color: var(--good); font-weight: 600;
+}
+.bb-btn.bb-fillhere:hover { background: color-mix(in srgb, var(--good) 22%, var(--surface)); color: var(--good); }
 /* the website's name, quiet and read-only; a click shows the full address to copy (2026-12-14) */
 .bb-url {
   flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 10px;
@@ -5713,19 +5719,16 @@ body.apply-mode .browser-bar { padding: 8px 12px; gap: 6px; }
 /* the address stays, compact; the actions sit at the right end */
 body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 .bb-leave {
-  position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
-  height: 28px; padding: 0 10px 0 6px; margin-right: 11px; border: 1px solid transparent;
-  border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer;
-  font-size: 13px; font-weight: 500; white-space: nowrap;
+  position: relative; display: inline-flex; align-items: center; gap: 4px; width: auto;
+  padding: 0 10px 0 6px; margin-right: 11px; font-size: 12.5px; white-space: nowrap;
 }
 /* theme tokens, not the old dark hexes: #e6e6e6 on the light bar was invisible until hover (2026-12-14) */
 .bb-leave svg { width: 16px; height: 16px; flex: none; }
-.bb-leave:hover { background: var(--surface-2); border-color: var(--border-strong); }
-.bb-leave:focus-visible, .bb-btn:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 1px; }
+.bb-leave:focus-visible, .bb-btn:focus-visible { outline: 2px solid var(--muted); outline-offset: 1px; }
 .bb-leave::after {                       /* a hairline between the way back and the site's own controls */
   content: ""; position: absolute; right: -7px; top: 5px; bottom: 5px; width: 1px; background: var(--border-strong);
 }
-.bb-btn.bb-out.is-on { background: #2a2a2a; border-color: #4a4a4a; color: #eee; }
+.bb-btn.bb-out.is-on { background: var(--surface-2); border-color: var(--muted); color: var(--ink); }
 .bb-expand { display: inline-flex; align-items: center; justify-content: center; }
 .bb-expand svg { width: 14px; height: 14px; }
 /* Resume: a drawer from the right over the site, under the bar. The native pane ends where it
