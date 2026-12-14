@@ -5712,14 +5712,15 @@ body.apply-mode .bb-url { flex: 0 1 560px; margin-right: auto; }
 .bb-leave {
   position: relative; display: inline-flex; align-items: center; gap: 4px; flex: 0 0 auto;
   height: 28px; padding: 0 10px 0 6px; margin-right: 11px; border: 1px solid transparent;
-  border-radius: 6px; background: transparent; color: #e6e6e6; cursor: pointer;
+  border-radius: 6px; background: transparent; color: var(--ink); cursor: pointer;
   font-size: 13px; font-weight: 500; white-space: nowrap;
 }
+/* theme tokens, not the old dark hexes: #e6e6e6 on the light bar was invisible until hover (2026-12-14) */
 .bb-leave svg { width: 16px; height: 16px; flex: none; }
-.bb-leave:hover { background: #232323; border-color: #2e2e2e; }
+.bb-leave:hover { background: var(--surface-2); border-color: var(--border-strong); }
 .bb-leave:focus-visible, .bb-btn:focus-visible { outline: 2px solid #8a8a8a; outline-offset: 1px; }
 .bb-leave::after {                       /* a hairline between the way back and the site's own controls */
-  content: ""; position: absolute; right: -7px; top: 5px; bottom: 5px; width: 1px; background: #2e2e2e;
+  content: ""; position: absolute; right: -7px; top: 5px; bottom: 5px; width: 1px; background: var(--border-strong);
 }
 .bb-btn.bb-out.is-on { background: #2a2a2a; border-color: #4a4a4a; color: #eee; }
 .bb-expand { display: inline-flex; align-items: center; justify-content: center; }
