@@ -318,6 +318,29 @@ test("a needs item never takes the caret: not from the person typing elsewhere, 
   await p.close();
 });
 
+test("a number the box only spaces out is the same number (Walmart ZIP, 2026-12-13)", async () => {
+  const p = await browser.newPage();
+  // the ZIP box shows its digits spaced, as Walmart's did ("6 0 6 1 5" for 60615)
+  await p.setContent(`<form><label for="zip">ZIP code</label><input id="zip"></form>
+    <script>
+      const z = document.getElementById("zip");
+      z.addEventListener("input", () => { z.value = z.value.replace(/\\D+/g, "").split("").join(" "); });
+    </script>`);
+  await p.evaluate(CORE); await p.evaluate(POINTER);
+  eq(await p.evaluate(() => { const T = window.TailorAutofill; const f = T.extractForm({}); const r = f[0].ref;
+    document.getElementById("zip").value = "6 0 6 1 5";
+    return [T.textMatches(r, "60615"), T.textMatches(r, "60616"), T.textMatches(r, "606 15a")]; }),
+     [true, false, false], "same digits pass; other digits or letters do not");
+  await p.evaluate("document.getElementById('zip').value = ''");
+  const js = (e) => p.evaluate(`(async () => (${e}))()`);
+  const out = await guided.walk({ js, done: new Set(), asked: new Set(), walked: new Set(), tries: new Map(), notes: new Map(), values: new Map(),
+    plan: async (fields) => ({ ok: true, cost: 0, left: [], ops: fields.map((f) => ({ ref: f.ref, op: "fill", text: "60615" })) }),
+    upload: async () => ({ n: 0, seen: [] }), wait: () => Promise.resolve(), timing: { min: 0, move: 0, scroll: 0, needs: 0, perChar: 10, burst: 14 } });
+  eq(await p.evaluate("document.getElementById('zip').value"), "6 0 6 1 5", "the ZIP stays in the box");
+  eq(out.notes.map((n) => n.label), [], "nothing handed to the person");
+  await p.close();
+});
+
 test("a text box that holds only part of the answer never passes; it is set whole, else handed over empty", async () => {
   const p = await browser.newPage();
   // "ph" keeps at most 8 characters however it is set; "ad" loses what is typed after 10 keys, but takes a whole value
