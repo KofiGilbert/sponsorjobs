@@ -310,10 +310,46 @@ def test_autofill_types_at_the_computer_and_resume_building_writes():
     assert "orbWriting" not in app[i:i + 1000]
     j = app.index("async function withWorking(fn, label)")
     assert "orbWriting(+1)" in app[j:j + 600] and "orbFilling" not in app[j:j + 600]
-    assert 'work: orbFillingNow() || mood === "working" ? "type" : "write",' in app
+    assert 'work: orbFillingNow() || ORB.desk || mood === "working" ? "type" : "write",' in app
     assert "filling: orbFillingNow()" in app
     # (2026-12-03) a run of several pages is one piece of typing: a fill's end lingers before he
     # puts the computer away, so the next page's fill finds him still typing
     assert "function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }" in app
     # the typing loop is left only at its seam (first or last quarter second), no jump into putcomp
     assert 'const at = loop === "type" ? TYPE_AT() : PUT_AT;' in js
+
+
+def test_orb_stays_at_the_desk_for_one_application():
+    """(2026-12-14, the owner) "I don't think she needs to push her computer away after filling every
+    page ... when we hit submit, she can push her computer away": one application keeps the computer
+    out from its first fill to its end; between pages she waits at it (the typing loop held on its
+    key frame, no new art). The behaviour runs in tests/js/test_orb_awake.js (sections 10-12)."""
+    from pathlib import Path
+    import shutil
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    app = (root / "ui" / "static" / "app.js").read_text()
+    # the Orb's page: a "desk" scene made from the existing typing clip, never its own media
+    assert 'const CLIP_OF = { desk: "type" };' in js
+    assert 'if (data.desk && hasComputer()) return "desk";' in js
+    assert not (root / "ui" / "static" / "orb" / "desk.webm").exists()
+    # the app: a fill starts the desk; what ends it
+    assert "desk: !!ORB.desk," in app
+    assert "if (step > 0) { ORB.fillUntil = 0; ORB.desk = true; }" in app
+    assert "function orbDeskEnd() { ORB.desk = false; ORB.filling = 0; ORB.fillUntil = 0; orbPush(); }" in app
+    sub = app[app.index("window.orbSubmitted = () => {"):]
+    assert sub.index("orbDeskEnd();") < sub.index("orbCelebrate();")                 # submitted
+    stop = app[app.index("async function fillStopNow()"):]
+    assert stop.index("window.orbDeskEnd()") < stop.index("if (r && r.tracked) return;")   # Stop, tracked or not
+    am = app[app.index("function amSet(ev) {"):app.index("function enterApply(o) {")]
+    assert "if (was.on && !am.on && typeof window.orbDeskEnd === \"function\") window.orbDeskEnd();" in am   # left Apply mode
+    drop = app[app.index("function dropCtx() {"):app.index("function dropCtx() {") + 300]
+    assert "window.orbDeskEnd()" in drop                                              # another job
+    typed = app[app.index('document.addEventListener("sj:pane-typed"'):][:300]
+    assert "window.orbDeskEnd()" in typed
+    # the person's own Next (page_gone, not submitted) keeps the desk: orbFillStop only stops the typing
+    assert "window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };" in app
+    if shutil.which("node"):
+        out = subprocess.run(["node", str(root / "tests" / "js" / "test_orb_awake.js")], capture_output=True, text=True)
+        assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr

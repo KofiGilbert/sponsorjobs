@@ -138,18 +138,25 @@
   const reduceMotion = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
   let cur = "", ready = false, away = false, scratchTimer = null;
   let looking = null;                                         // the gaze still showing over the rest clip (see below), or null
+  // (2026-12-14, the owner) "desk": at the computer between the pages of one application, or while
+  // the person answers something, NOT typing. No clip of its own: it is the typing loop (type.webm)
+  // held still on its first frame, the "computer key" pose that getcomp ends on and putcomp starts
+  // from, so getting to it, typing again and putting the computer away never jump.
+  const CLIP_OF = { desk: "type" };
   function show(name) {
     if (looking) dropLook();                                  // any scene change: the clip takes over at once
     cur = name;
+    const clipName = CLIP_OF[name] || name;
     for (const [k, v] of Object.entries(V)) {
       if (!v) continue;
-      const on = k === name;
+      const on = k === clipName;
       v.classList.toggle("is-on", on);
       if (!on && !v.paused) v.pause();
     }
-    const v = V[name];
+    const v = V[clipName];
     if (!v) return;
     try { v.currentTime = 0; } catch { /* fine */ }
+    if (name === "desk") { if (!v.paused) v.pause(); return; }   // held on the key frame: waiting, hands still
     if (name === "rest") setTimeout(lookAgain, 0);            // back at rest: straight back to where the pointer is
     if (reduceMotion && v.loop) return;                       // reduced motion: the loop's first frame, still
     v.play().catch(() => { /* fine */ });
@@ -162,6 +169,7 @@
   const calm = () => data.state === "idle" || data.state === "sleeping" || !data.state;
   function wanted() {
     if (BUSY.has(data.state)) return (data.state === "typing" || data.work === "type") && hasComputer() ? "typing" : "writing";
+    if (data.desk && hasComputer()) return "desk";            // one application still open: at the computer, waiting
     if (away && calm() && !data.bubble) return "sleeping";
     return "rest";
   }
@@ -172,6 +180,8 @@
     if (cur === "scratch" && !isWork(wanted())) return;                     // a scratch finishes first (work interrupts it)
     const w = wanted();
     if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }   // that work ended: put away first
+    if (cur === "desk" && w !== "desk") { show(w === "typing" ? "type" : "putcomp"); return; }      // typing again, or the computer away
+    if (w === "desk") { if (cur !== "desk") show(cur === "sleep" ? "wake" : "getcomp"); return; }
     if (isWork(w)) { if (cur !== WORK[w].loop) show(cur === "sleep" ? "wake" : WORK[w].get); }
     else if (w === "sleeping") { if (cur !== "sleep") show(cur === "rest" ? "doze" : "sleep"); }
     else if (cur === "sleep") show("wake");
@@ -198,7 +208,9 @@
     putWait = true;
     const loop = cur, work = LOOP_OF[loop], v = V[loop];
     const at = loop === "type" ? TYPE_AT() : PUT_AT;
-    const go = () => { putWait = false; if (cur === loop && wanted() !== work) show(WORK[work].put); };
+    // the typing pass ends at its seam: then the computer goes away, or (one application still open)
+    // he stops on the key frame and waits at it
+    const go = () => { putWait = false; const w = wanted(); if (cur === loop && w !== work) show(loop === "type" && w === "desk" ? "desk" : WORK[work].put); };
     const guard = setTimeout(go, 9000);                     // a hidden view may stop giving frames
     const tick = () => {
       if (!putWait) return;
@@ -350,10 +362,11 @@
       for (const [work, c] of Object.entries(WORK)) {
         if (k === c.get) {
           if (wanted() === work) { show(c.loop); return; }
+          if (work === "typing" && wanted() === "desk") { show("desk"); return; }   // out, and waiting at it
           if (V[c.put]) { show(c.put); return; }                       // the work ended mid get-out: same pose, put away
         }
         if (k === c.put) {
-          if (wanted() === work) { show(c.get); return; }              // work came back: same pose, get out again
+          if (wanted() === work || (work === "typing" && wanted() === "desk")) { show(c.get); return; }   // work came back: same pose, get out again
           show("rest"); update(); return;                              // ends in the rest pose; the other work or a doze follows
         }
       }

@@ -244,4 +244,100 @@ function makePage({ feed = true, scratchMs = 1e9 } = {}) {
   eq(p.clip(), "rest", "back to rest after the scratch");
 }
 
+// ---- 10. (2026-12-14, the owner) one application keeps the computer out: two page fills in a row,
+// waiting at the desk (not typing) between them and while a question waits on the person
+{
+  const p = makePage();
+  p.state();
+  const desk = (d) => p.state(Object.assign({ desk: true, work: "type" }, d));
+  desk({ state: "typing" });                          // page 1 fills
+  eq(p.clip(), "getcomp", "page 1: the computer comes out");
+  p.finish();
+  eq(p.clip(), "type", "page 1: typing");
+  assert(!p.els.orbType.paused, "page 1: the typing loop plays");
+  desk({ state: "needs" });                           // page 1 is filled, a question waits on the person
+  p.advance(20);
+  eq(p.clip(), "type", "between pages: still at the computer, never put away");
+  assert(p.els.orbType.paused && p.els.orbType.currentTime === 0, "between pages: held on the key frame, not typing");
+  assert(!p.els.orbPutcomp.classList.contains("is-on"), "no put away between pages");
+  p.away(0, 400);                                     // the person takes their time
+  eq(p.clip(), "type", "waiting on the person: no doze, still at the desk");
+  assert(p.els.orbType.paused, "still not typing");
+  p.idle(0);
+  desk({ state: "idle" });                            // the person pressed Next themselves: the next page loads
+  p.advance(20);
+  eq(p.clip(), "type", "the next page loading: at the desk");
+  desk({ state: "typing" });                          // page 2 fills
+  eq(p.clip(), "type", "page 2: typing again at once, no get-out clip");
+  assert(!p.els.orbType.paused, "page 2: the typing loop plays");
+  desk({ state: "needs" });
+  p.advance(20);
+  assert(p.els.orbType.paused, "page 2 filled: waiting again");
+  // submitted: the app ends the application (desk off) and the Orb celebrates
+  p.state({ state: "celebrating" });
+  eq(p.clip(), "putcomp", "submitted: the computer goes away");
+  p.finish();
+  eq(p.clip(), "rest", "then rest");
+}
+
+// ---- 11. Stop (or leaving Apply mode, or another job): the application ends, the computer goes away
+{
+  const p = makePage();
+  p.state();
+  p.state({ state: "typing", work: "type", desk: true });
+  p.finish();
+  eq(p.clip(), "type", "typing");
+  p.state({ state: "idle" });                          // Stop pressed mid-fill: desk off and no fill
+  p.advance(20);
+  eq(p.clip(), "putcomp", "Stop mid-fill: the computer goes away at the loop's seam");
+  p.finish();
+  eq(p.clip(), "rest", "rest");
+  p.state({ state: "typing", work: "type", desk: true });
+  p.finish();
+  p.state({ state: "needs", work: "type", desk: true });
+  p.advance(20);
+  assert(p.els.orbType.paused, "waiting at the desk");
+  p.state({ state: "idle" });                          // left Apply mode while waiting
+  eq(p.clip(), "putcomp", "left Apply mode while waiting: the computer goes away at once");
+  p.finish();
+  eq(p.clip(), "rest", "rest");
+}
+
+// ---- 12. the app's side (ui/static/app.js): which events keep the desk and which end it
+{
+  const APP = fs.readFileSync(path.resolve(__dirname, "..", "..", "ui", "static", "app.js"), "utf8");
+  const a = APP.indexOf("  const ORB_FILL_LINGER_MS = 9000;");
+  const b = APP.indexOf("\n", APP.indexOf("  window.orbWorkDone = "));
+  assert(a > 0 && b > a, "the Orb's fill block is in app.js");
+  let now = 5000;
+  const pushes = { n: 0 }, celebrated = { n: 0 };
+  const ctx = { window: {}, Date: { now: () => now }, Math, setTimeout: () => 0,
+                ORB: { on: true }, orbPush: () => { pushes.n++; }, orbCelebrate: () => { celebrated.n++; }, orbPoll: () => {} };
+  vm.createContext(ctx);
+  vm.runInContext(APP.slice(a, b) + "\nwindow.orbFillingNow = orbFillingNow;", ctx);
+  const W = ctx.window, ORB = ctx.ORB;
+  W.orbFilling(+1);
+  assert(ORB.desk === true && W.orbFillingNow(), "a fill starts: at the desk, typing");
+  W.orbFilling(-1);
+  assert(ORB.desk === true && !W.orbFillingNow(), "the page is filled: at the desk, not typing (no linger)");
+  W.orbFillStop();                                    // the person's own Next: the page they were on is gone
+  assert(ORB.desk === true, "the page moving on keeps the desk");
+  W.orbFilling(+1);
+  assert(ORB.desk === true && W.orbFillingNow(), "page 2: typing again");
+  W.orbFilling(-1);
+  W.orbSubmitted();
+  assert(ORB.desk === false && !W.orbFillingNow() && celebrated.n === 1, "submitted: the desk ends and she celebrates");
+  W.orbFilling(+1);
+  W.orbDeskEnd();                                     // Stop, leaving Apply mode, another job
+  assert(ORB.desk === false && !W.orbFillingNow(), "Stop mid-fill: no desk, no typing");
+  W.orbFilling(-1);
+  assert(ORB.filling === 0, "the stopped run's own end never goes below zero");
+  W.orbFillHold();                                    // the finishing agent's step
+  assert(ORB.desk === true && W.orbFillingNow(), "the finishing agent types at the desk");
+  now += 10000;
+  assert(ORB.desk === true && !W.orbFillingNow(), "its step over: waiting at the desk");
+  W.orbWorkDone();
+  assert(ORB.desk === false, "a sure confirmation: the desk ends");
+}
+
 console.log("ok");

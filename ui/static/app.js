@@ -1635,6 +1635,8 @@
   // bubble: it ends whatever is filling the page at once (main.js assist:stop), the page is theirs
   async function fillStopNow() {
     const sh = window.tailorShell || {};
+    // (2026-12-14) Stop: the page is the person's, Maud puts the computer away at once
+    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();
     let r = null;
     try { if (sh.fillStop) r = await sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
     if (r && r.tracked) return;          // the run's own end says "Stopped" (guideSay)
@@ -2091,6 +2093,7 @@
   let FILL_BUSY = 0;
   function dropCtx() {
     if (FILL_CTX.id == null) return;
+    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) another job: the computer goes away
     LAST_CTX = { id: FILL_CTX.id, cv: FILL_CTX.cv, job: FILL_CTX.job, company: FILL_CTX.company || "" };
     FILL_CTX.id = null; FILL_CTX.cv = ""; FILL_CTX.job = "";
   }
@@ -2277,7 +2280,10 @@
     await bbFillHere();
   }
   // A new address typed in the Browser bar is a new job: the application being filled is let go.
-  document.addEventListener("sj:pane-typed", () => { FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; PANE_REC = null; });
+  document.addEventListener("sj:pane-typed", () => {
+    FILL_CTX.id = null; FILL_CTX.cv = ""; BROWSER_JOB = null; PANE_REC = null;
+    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) another job: the computer goes away
+  });
   // Always on the bar in assisted apply: a page the person opened themselves fills from the
   // saved profile (no application picked yet).
   if (!APPLY_AGENT && window.tailorShell && window.tailorShell.assistApply && $("#bbFillHere")) $("#bbFillHere").hidden = false;
@@ -2454,6 +2460,7 @@
       const co = (mine && FILL_CTX.company) || (LAST_CTX && String(LAST_CTX.id) === String(d.recordId) && LAST_CTX.company) || "";
       if (d.kind === "left") {
         if (mine) dropCtx();
+        if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) off the form: the computer goes away
         if (d.clicked) return;                       // they pressed its Submit: the sent ask says it
         GUIDE_MSG = null;
         const back = window.tailorShell.goBack ? [{ label: T("bb.backToForm", "Back to the form"), primary: true, fn: () => { say(null); window.tailorShell.goBack(); } }] : [];
@@ -18220,34 +18227,43 @@
   function orbWriting(step) { ORB.writing = Math.max(0, (ORB.writing || 0) + step); orbPush(); }
   window.orbWriting = orbWriting;
   // How many form fills are running (applyInPane): above zero the Orb types at his computer.
-  // (2026-12-03, Tyson Foods) a run of several pages is ONE piece of typing: when a page's fill
-  // ends he keeps typing for a while, so the next page (the agent's Save and Continue, then the
-  // page's own fill) finds him at his computer, never putting it away and taking it out again
+  // (2026-12-14, the owner: "I don't think she needs to push her computer away after filling every
+  // page, if she needs me to complete something before she continues, she can just wait by not
+  // typing and resume typing when I am done, but when we hit submit, she can push her computer
+  // away") ONE application keeps the computer out (ORB.desk) from its first fill to its end: between
+  // pages, and while a question or a field waits on the person, Maud sits at it NOT typing, and
+  // types again when the next fill starts. The application ends (orbDeskEnd) on the site's
+  // confirmation, Stop, leaving Apply mode or closing the Browser, or the pane going to another job.
   const ORB_FILL_LINGER_MS = 9000;
   function orbFilling(step) {
     ORB.filling = Math.max(0, (ORB.filling || 0) + step);
-    if (step > 0) ORB.fillUntil = 0;
-    else if (!ORB.filling) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); }
+    if (step > 0) { ORB.fillUntil = 0; ORB.desk = true; }
+    else if (!ORB.filling) ORB.fillUntil = 0;    // the page is filled: she waits at the desk, no typing
     orbPush();
   }
   // still at it: a fill running, or one that ended a moment ago (the run's next page may follow)
   function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }
   // the agent finishing the form keeps him typing (each of its steps holds the linger open)
-  function orbFillHold() { if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
+  function orbFillHold() { ORB.desk = true; if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
   window.orbFilling = orbFilling;
   window.orbFillHold = orbFillHold;
   // (2026-12-03) the page he was filling is gone: he stops typing now, never lingering at it
+  // (2026-12-14) the computer stays out: the person's own Next leads to the same application's next page
   window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };
+  // (2026-12-14) the application is over for now: no typing, and the computer goes away
+  function orbDeskEnd() { ORB.desk = false; ORB.filling = 0; ORB.fillUntil = 0; orbPush(); }
+  window.orbDeskEnd = orbDeskEnd;
   // the site's confirmation: one hop, and what waits on the person read again now (the job just
   // sent is no longer "ready" or "did you send it?"); once more a moment later, when the Tracker
   // has it as Applied
   window.orbSubmitted = () => {
+    orbDeskEnd();                        // (2026-12-14) submitted: now the computer goes away
     orbCelebrate();
     if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
   };
   // (2026-12-03) the site confirmed the application: the work is over, whatever run still holds
   // its count (the finishing agent's ended at the confirmation): he puts the computer away
-  window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };
+  window.orbWorkDone = () => orbDeskEnd();
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
@@ -18261,6 +18277,9 @@
   }
   function orbSend() {
     if (!ORB_SHELL) return;
+    // (2026-12-14) the Browser closed (Apply mode left, another page opened): the application is
+    // not on screen, so the computer goes away (a fill still running holds it, its end decides)
+    if (ORB.desk && !(ORB.filling > 0) && !(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) ORB.desk = false;
     if (!ORB.on) { if (ORB.lastKey !== "off") { ORB.lastKey = "off"; ORB_SHELL.orbSet({ visible: false }); } return; }
     const overlay = [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0);
     const visible = !overlay && !orbCameraOn() && document.visibilityState !== "hidden";
@@ -18322,7 +18341,8 @@
     const payload = {
       visible, anchor, kind, state, bubble, count: ORB.badge || 0, avoid,
       // which work a busy state is: a form being filled (Autofill's bar says so) types, else writes
-      work: orbFillingNow() || mood === "working" ? "type" : "write",
+      work: orbFillingNow() || ORB.desk || mood === "working" ? "type" : "write",
+      desk: !!ORB.desk,                          // (2026-12-14) at the computer between pages, not typing
       theme: document.documentElement.getAttribute("data-theme") || "dark",
       lang: document.documentElement.lang || "en", labels: orbLabels(),
       muted: !!(ORB.cfg && ORB.cfg.muted), chime: ORB.chime,
@@ -19234,6 +19254,8 @@
     // Back, or the Browser closed: the person left the application's full screen on purpose, so
     // the Orb's pick-up opens it beside the chat. Another page opened in the app keeps the mark.
     if (was.on && !am.on && ev.type !== "view" && AM) AM.remember(amStore, was.sid, false);
+    // (2026-12-14) out of Apply mode: the application is not on screen, Maud puts her computer away
+    if (was.on && !am.on && typeof window.orbDeskEnd === "function") window.orbDeskEnd();
     amPaint();
     // Back, or another page opened: the site goes away with Apply mode, never left beside the page
     if (was.on && !am.on && (ev.type === "back" || ev.type === "view")
