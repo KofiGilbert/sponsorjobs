@@ -16496,7 +16496,10 @@
       d.addEventListener("click", () => { box.hidden = !box.hidden; bar.classList.toggle("bb-stack", !box.hidden); });
       bar.append(d, box);
     }
-    bar.classList.toggle("is-wall", info.state === "stopped");
+    // (2026-12-14, Kofi: Maud kept typing on Cloudflare's "Verify you are human") the run waiting on
+    // the person (a human check, a parked step) is the person's turn, the same as a stop: the
+    // bubble says so and Maud stops typing and looks at them
+    bar.classList.toggle("is-wall", info.state === "stopped" || info.state === "parked" || !!info.human_check);
     bar.classList.toggle("is-ready", /^(ready|ask|guide|basics|parked|answered|batch-done|sendall-done)$/.test(info.state || ""));
     // A question longer than a line (a new wording to confirm, "After ..., the application asks")
     // reads on its own row, the choices and the answer box under it: beside three choices it was

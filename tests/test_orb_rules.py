@@ -369,3 +369,18 @@ def test_orb_looks_at_the_person_while_they_answer():
         assert f'{name}: $("#{vid}")' in js
     assert '"deskturn", "deskturnback"]);' in js                                     # one-shot clips
     assert 'if (k === "deskturn") { show(wanted() === "deskwait" ? "deskwait" : "deskturnback"); return; }' in js
+
+
+def test_orb_looks_at_the_person_on_a_human_check():
+    """(2026-12-14, the owner: Maud kept typing on Cloudflare's "Verify you are human") the agent's
+    human-check wait and any parked step are the person's turn: the bar is a wall (orb_core mood
+    "needs"), so she turns from the desk to look at the person instead of typing."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    agent = (root / "shell-electron" / "agent.js").read_text()
+    app = (root / "ui" / "static" / "app.js").read_text()
+    core = (root / "ui" / "static" / "orb_core.js").read_text()
+    assert 'progress(recordId, "guide", line, { human_check: true' in agent
+    assert ('bar.classList.toggle("is-wall", info.state === "stopped" || info.state === "parked" '
+            '|| !!info.human_check);') in app
+    assert "bar.wall" in core                                                          # a wall reads as "needs"
