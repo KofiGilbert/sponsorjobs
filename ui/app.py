@@ -4194,7 +4194,11 @@ def _session_job_closed(s) -> str:
             rec = _get_record(rid)
             closed = bool(rec and app_stage(_record_data(rec)).get("reason") == "posting_closed")
         source = str(row.get("source") or (getattr(s, "source_job", None) or {}).get("source") or "")
-        if not closed and source not in (PASTED_SOURCE, TAILORED_SOURCE) \
+        # (2026-12-14, C.H. Robinson) a job its own posting check last found OPEN is not closed by
+        # being missing from the feed: a pasted Workday link carries a feed-shaped id but was never
+        # in the feed (Workday's 429s keep many of its jobs out), and reopening its resume stamped
+        # an open job "posting closed", archived it and hid Apply
+        if not closed and source not in (PASTED_SOURCE, TAILORED_SOURCE) and row.get("live_status") != "open" \
                 and not sid.startswith((PASTED_SOURCE + ":", TAILORED_SOURCE + ":")) and _feed_serving():
             try:
                 sf = _static_feed()
@@ -4318,6 +4322,10 @@ def _open_payload(s) -> dict:
     """A reopened session as the builder reads it, with ``expired`` and its ``expired_reason``.
     The AI's first line on a closed job's chat says so, once; the chat is then a record."""
     reason = _session_job_closed(s)
+    # (2026-12-14) a job that is open again (put back from Closed, or closed by mistake) opens as a
+    # working chat again: the note was only ever set, so Apply stayed hidden for good
+    if not reason and getattr(s, "expired_noted", False):
+        s.expired_noted = False
     if reason and not getattr(s, "expired_noted", False):
         with s.lock:
             s._append("agent", _expired_msg(s))

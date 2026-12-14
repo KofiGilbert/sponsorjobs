@@ -311,3 +311,47 @@ def test_an_applied_job_whose_posting_closes_stays_applied_and_says_so(client):
             assert w.stage_of(jid) == stage
         finally:
             w.close()
+
+
+class _FeedWithout:
+    """The feed being served, without the job in it."""
+    def jobs(self):
+        return []
+
+    def get(self, sid):
+        return None
+
+
+def test_a_job_checked_open_is_not_closed_by_missing_from_the_feed(client, monkeypatch):
+    """(2026-12-14, C.H. Robinson) a pasted Workday link carries a feed-shaped id but was never in the
+    feed; reopening its resume stamped the open job "posting closed" and hid Apply."""
+    jid = _feed_job(sid="workday:chrobinson.wd5/CHRobinson:R50412", title="Order Management Analyst", company="C.H. Robinson")
+    assert client.post("/api/session/start_job", json={"source_id": jid}).status_code == 200
+    sid = str(app._SESSION["s"].jobname)
+    monkeypatch.setattr(app, "_feed_serving", lambda: True)
+    monkeypatch.setattr(app, "_static_feed", lambda: _FeedWithout())
+    w = app._watchlist()
+    try:
+        w.set_live(jid, "open")
+    finally:
+        w.close()
+    st = client.post(f"/api/sessions/{sid}/open").get_json()
+    assert st["expired"] is False
+    card = client.get(f"/api/tracker/job?source_id={jid}").get_json()
+    assert not card["closed_at"] and card["stage"] != "archived"
+    # not checked open: missing from the feed still closes it, as before
+    w = app._watchlist()
+    try:
+        w.set_live(jid, "unknown")
+    finally:
+        w.close()
+    assert client.post(f"/api/sessions/{sid}/open").get_json()["expired"] is True
+    # open again (put back from Closed): the chat works again, Apply included
+    w = app._watchlist()
+    try:
+        w.set_live(jid, "open")
+        w.clear_posting_closed(jid)
+    finally:
+        w.close()
+    st = client.post(f"/api/sessions/{sid}/open").get_json()
+    assert st["expired"] is False and client.get("/api/session/state").get_json().get("expired") is not True
