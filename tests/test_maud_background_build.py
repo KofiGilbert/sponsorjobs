@@ -174,4 +174,7 @@ def test_an_off_screen_autofill_bar_never_rests_maud():
     # (2026-12-11) a left-form bar on a hidden pane read as "needs you", which outranks writing,
     # so Maud folded his arms while a resume was being written
     body = _fn(APP, "orbBarMood")
-    assert "getBoundingClientRect()" in body and "if (!r.width || !r.height) return \"\";" in body
+    # (2026-12-14) the pane being open decides, never the bar's size: with Maud on the bar is
+    # display:none, so a size test blanked every mood and she never looked at the person
+    assert 'window.Panel.isOpen("browser"))) return "";' in body
+    assert "getBoundingClientRect" not in body

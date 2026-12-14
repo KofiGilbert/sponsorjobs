@@ -18210,8 +18210,10 @@
     if (!bar || !OrbCore) return "";
     // (2026-12-11) A bar left from an earlier Autofill, on a pane that is not on screen, asks
     // nothing of the person now: it never puts Maud at rest over a resume being written.
-    const r = bar.getBoundingClientRect();
-    if (!r.width || !r.height) return "";
+    // (2026-12-14, Kofi: Maud typed on "Verify you are human") the bar itself is never measured: with
+    // Maud on it is display:none (its words show in her bubble), so a size test made every mood blank
+    // and she never turned to the person. The pane being on screen is what counts.
+    if (!(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
                           primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });
