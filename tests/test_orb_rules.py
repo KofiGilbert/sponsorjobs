@@ -253,7 +253,7 @@ def test_orb_puts_away_when_the_work_ends():
     assert 'putaway: $("#orbPutaway")' in js
     assert 'if (LOOP_OF[cur] && LOOP_OF[cur] !== w && V[WORK[LOOP_OF[cur]].put]) { putAwaySoon(); return; }' in js
     assert 'if (V[c.put]) { show(c.put); return; }' in js
-    assert 'const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake"]);' in js
+    assert 'const ONCE = new Set(["getwork", "putaway", "getcomp", "putcomp", "doze", "wake", "deskturn", "deskturnback"]);' in js
     assert "if (ONCE.has(cur)) return;" in js     # a one-shot: it finishes before anything else shows
 
 
@@ -310,10 +310,77 @@ def test_autofill_types_at_the_computer_and_resume_building_writes():
     assert "orbWriting" not in app[i:i + 1000]
     j = app.index("async function withWorking(fn, label)")
     assert "orbWriting(+1)" in app[j:j + 600] and "orbFilling" not in app[j:j + 600]
-    assert 'work: orbFillingNow() || mood === "working" ? "type" : "write",' in app
+    assert 'work: orbFillingNow() || ORB.desk || mood === "working" ? "type" : "write",' in app
     assert "filling: orbFillingNow()" in app
     # (2026-12-03) a run of several pages is one piece of typing: a fill's end lingers before he
     # puts the computer away, so the next page's fill finds him still typing
     assert "function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }" in app
     # the typing loop is left only at its seam (first or last quarter second), no jump into putcomp
     assert 'const at = loop === "type" ? TYPE_AT() : PUT_AT;' in js
+
+
+def test_orb_stays_at_the_desk_for_one_application():
+    """(2026-12-14, the owner) "I don't think she needs to push her computer away after filling every
+    page ... when we hit submit, she can push her computer away": one application keeps the computer
+    out from its first fill to its end; between pages she waits at it (the typing loop held on its
+    key frame, no new art). The behaviour runs in tests/js/test_orb_awake.js (sections 10-12)."""
+    from pathlib import Path
+    import shutil
+    import subprocess
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    app = (root / "ui" / "static" / "app.js").read_text()
+    # the Orb's page: a "desk" scene made from the existing typing clip, never its own media
+    assert 'const CLIP_OF = { desk: "type" };' in js
+    assert 'if (data.desk && hasComputer()) return data.state === "needs" && hasDeskWait() ? "deskwait" : "desk";' in js
+    assert not (root / "ui" / "static" / "orb" / "desk.webm").exists()
+    # the app: a fill starts the desk; what ends it
+    assert "desk: !!ORB.desk," in app
+    assert "if (step > 0) { ORB.fillUntil = 0; ORB.desk = true; }" in app
+    assert "function orbDeskEnd() { ORB.desk = false; ORB.filling = 0; ORB.fillUntil = 0; orbPush(); }" in app
+    sub = app[app.index("window.orbSubmitted = () => {"):]
+    assert sub.index("orbDeskEnd();") < sub.index("orbCelebrate();")                 # submitted
+    stop = app[app.index("async function fillStopNow()"):]
+    assert stop.index("window.orbDeskEnd()") < stop.index("if (r && r.tracked) return;")   # Stop, tracked or not
+    am = app[app.index("function amSet(ev) {"):app.index("function enterApply(o) {")]
+    assert "if (was.on && !am.on && typeof window.orbDeskEnd === \"function\") window.orbDeskEnd();" in am   # left Apply mode
+    drop = app[app.index("function dropCtx() {"):app.index("function dropCtx() {") + 300]
+    assert "window.orbDeskEnd()" in drop                                              # another job
+    # the person's own Next (page_gone, not submitted) keeps the desk: orbFillStop only stops the typing
+    assert "window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };" in app
+    if shutil.which("node"):
+        out = subprocess.run(["node", str(root / "tests" / "js" / "test_orb_awake.js")], capture_output=True, text=True)
+        assert out.returncode == 0 and out.stdout.strip().endswith("ok"), out.stdout + out.stderr
+
+
+def test_orb_looks_at_the_person_while_they_answer():
+    """(2026-12-14, the owner) "isn't she supposed to be looking at me as if she is waiting for me to
+    complete my part, rather than looking at her screen?": at the desk, when the person is asked (the
+    app's "needs"), she turns to look at them (deskturn), waits looking at them (deskwait), and turns
+    back (deskturnback) when the fill goes on. Higgsfield clips; behaviour in tests/js/test_orb_awake.js."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    js = (root / "ui" / "static" / "orb.js").read_text()
+    html = (root / "ui" / "templates" / "orb.html").read_text()
+    for name, vid, loop in (("deskturn", "orbDeskturn", False), ("deskwait", "orbDeskwait", True), ("deskturnback", "orbDeskturnback", False)):
+        assert (root / "ui" / "static" / "orb" / f"{name}.webm").stat().st_size > 50_000
+        tag = html[html.index(f'id="{vid}"'):][:200]
+        assert f"orb/{name}.webm" in tag and (" loop " in tag) == loop
+        assert f'{name}: $("#{vid}")' in js
+    assert '"deskturn", "deskturnback"]);' in js                                     # one-shot clips
+    assert 'if (k === "deskturn") { show(wanted() === "deskwait" ? "deskwait" : "deskturnback"); return; }' in js
+
+
+def test_orb_looks_at_the_person_on_a_human_check():
+    """(2026-12-14, the owner: Maud kept typing on Cloudflare's "Verify you are human") the agent's
+    human-check wait and any parked step are the person's turn: the bar is a wall (orb_core mood
+    "needs"), so she turns from the desk to look at the person instead of typing."""
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    agent = (root / "shell-electron" / "agent.js").read_text()
+    app = (root / "ui" / "static" / "app.js").read_text()
+    core = (root / "ui" / "static" / "orb_core.js").read_text()
+    assert 'progress(recordId, "guide", line, { human_check: true' in agent
+    assert ('bar.classList.toggle("is-wall", info.state === "stopped" || info.state === "parked" '
+            '|| !!info.human_check);') in app
+    assert "bar.wall" in core                                                          # a wall reads as "needs"

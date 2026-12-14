@@ -152,6 +152,43 @@ def looks_us(location: str) -> bool:
     return any(_one_place_us(p) for p in _PLACE_SPLIT.split(text) if p.strip())
 
 
+# Country-code domains that Google treats as generic, because sites everywhere use them as plain
+# brand endings (.io, .ai, .co, .me, .tv ...): they say nothing about a country. Google Search
+# Central, "Managing multi-regional and multilingual sites" (generic ccTLDs). ".us" is the US.
+_GENERIC_CCTLDS = frozenset("ad ai as bz cc cd co dj fm io la me ms nu sc sr su tk tv us ws".split())
+# The location names the country in words ("..., United States", "Chicago, IL, USA"). A two-letter
+# state is not enough on its own: "Perth, WA" is Western Australia on an .com.au site.
+_US_COUNTRY_WORDS = re.compile(r"\b(u\.s\.a?\.?|usa|united states(?: of america)?|us remote|"
+                               r"remote[\s,:-]{0,8}(?:us|usa))\b|(?:^|[\s,(])us(?:$|[\s,)])", re.I)
+
+
+def listing_country(url: str) -> str:
+    """The country a job link's site is for, from its country-code domain: "GB" for
+    www.adzuna.co.uk, "AU" for www.adzuna.com.au, "CA" for ...ca. '' for .com, .org, the US and
+    the generic-use country codes (.io, .ai, .co ...), which carry no country."""
+    m = re.match(r"^\s*https?://([^/?#:]+)", str(url or ""), re.I)
+    host = (m.group(1) if m else "").lower().rstrip(".")
+    tld = host.rsplit(".", 1)[-1] if "." in host else ""
+    if len(tld) != 2 or not tld.isalpha() or tld in _GENERIC_CCTLDS:
+        return ""
+    return "GB" if tld == "uk" else tld.upper()
+
+
+def role_in_us(job: dict) -> bool:
+    """Does this row's ROLE sit in the US? `looks_us` on its location, unless the row links to a
+    country edition of a site for another country (a job board's UK or Australian site) and the
+    location does not name the United States in words. Such a site writes the place in its own
+    country's terms: FreeHire relays Adzuna UK rows placed in "New York, Lincoln" (New York,
+    Lincolnshire, which looks_us reads as New York City) and "Norwich, Norfolk", and Adzuna
+    Australia rows in "Marbelup, Albany Area", all tagged US by the relay (2026-12-14). A careers
+    site on a foreign domain that says "Greenville, South Carolina, United States" stays US."""
+    loc = (job or {}).get("location") or ""
+    if not looks_us(loc):
+        return False
+    country = listing_country((job or {}).get("url") or "")
+    return not country or bool(_US_COUNTRY_WORDS.search(loc))
+
+
 def names_foreign(location: str) -> bool:
     """True when the location text names a foreign country, province or city (the same word
     list `looks_us` uses to keep "Cambridge, UK" abroad). Used to keep a clearly foreign row
@@ -1442,7 +1479,7 @@ class SponsorDB:
         """
         for j in jobs:
             rec = self.lookup(j.get("company", ""))
-            in_us = looks_us(j.get("location", ""))
+            in_us = role_in_us(j)
             # Published so the feed can filter on it. Computed here, once, next to the
             # badge it gates, rather than re-derived in the UI from the same string.
             j["us"] = in_us

@@ -58,6 +58,7 @@ function fakePane(P) {
       if (expr.includes("chosenIs(")) return !!P.picked;
       if (expr.includes("popupOpen(")) return false;
       if (expr.includes("personChose")) return !!P.personChose;
+      if (expr.includes("markPersons(")) { P.marked = (P.marked || []).concat([expr]); return P.markPersons || []; }
       if (expr.includes("pageCheck")) return { required_empty: [].concat(P.city ? [] : ["City"], P.picked ? [] : [HEAR_Q]), errors: [] };
       if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? "Save and Continue" : "";
       if (expr.includes("TailorAgent.act(")) {
@@ -150,8 +151,12 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     assert(!s.progress.some((x) => x.state === "guide"), "never its own ask (no Skip this job)");
     assert(s.progress.some((x) => x.state === "handover" && x.finish), "the hand-back line " + JSON.stringify(s.progress.map((x) => x.state)));
     const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
-    assert(steps.length <= plan.length + 1, "it ended quickly: " + steps.length + " steps");
-    assert(steps.some((b) => (b.deferred || []).some((q) => /how did you hear/i.test(q))), "the brain was told it is the person's from the first step");
+    // (2026-12-14, C.H. Robinson) the only empty required field is the person's: handed back before
+    // any model step, named, and marked on the page for the needs line
+    assert(steps.length === 0, "handed back before any model step: " + steps.length + " steps");
+    assert(Array.isArray(r.fields) && r.fields[0] === HEAR_Q, "the hand-back names the field " + JSON.stringify(r));
+    assert((s.P.marked || []).some((e) => e.includes(JSON.stringify([HEAR_Q]))), "the field is marked on the page as the person's");
+    assert(s.progress.some((x) => x.state === "handover" && Array.isArray(x.fields) && x.fields[0] === HEAR_Q), "the hand-back line carries it");
   }
 
   // ---- 3. the cap is shared: the walk's one failed try + the agent's one = the person's ------------
@@ -240,6 +245,24 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     assert(!s.progress.some((x) => /Looping|could not find a question/i.test(String(x.message))), "never the run's own narration");
     const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
     assert(steps.length <= 3 && steps.some((b) => (b.observations || []).some((o) => /never go back a page/.test(o))), "held, and told why");
+  }
+  // ---- 8. (2026-12-14, C.H. Robinson on Workday) the brain leaves a required consent question for the
+  // person and nothing else is empty: handed back at once (no more model steps that can only end at a
+  // held Save and Continue), the field marked on the page and named by its plain name
+  {
+    let n = 0;
+    const s = setup(() => (n++ === 0 ? ok([], { done: { outcome: "blocked", reason: "needs-answers" } }) : ok([{ op: "click", index: 9 }])),
+                    freshMem(), { city: "Austin", markPersons: [{ ref: "r5", label: "How did you find the job?" }] });
+    const t0 = Date.now();
+    const r = await runFinish(s);
+    const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
+    assert(r && r.reason === "needs-you" && r.handed, "handed back " + JSON.stringify(r));
+    assert(steps.length === 1, "no model step after the question was left for the person: " + steps.length);
+    assert(s.P.saves === 0, "Save and Continue never pressed");
+    assert(JSON.stringify(r.fields) === JSON.stringify(["How did you find the job?"]), "named by the page's plain name " + JSON.stringify(r.fields));
+    const h = s.progress.find((x) => x.state === "handover");
+    assert(h && h.message === "Waiting on you for How did you find the job?" && h.fields[0] === "How did you find the job?", "the hand-back line " + JSON.stringify(h));
+    assert(Date.now() - t0 < 20000, "promptly: " + (Date.now() - t0) + "ms");
   }
   console.log("ok");
 })().catch((e) => { console.error(e && e.stack || e); process.exitCode = 1; })

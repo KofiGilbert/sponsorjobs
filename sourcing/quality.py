@@ -210,6 +210,59 @@ AGGREGATOR_SOURCES = frozenset({"remotive", "adzuna", "arbeitnow", "remoteok", "
                                 "hackernews"})
 
 
+def _site_name(url: str) -> str:
+    """The site's own name from a link's host: "adzuna" for www.adzuna.co.uk and adzuna.com."""
+    m = re.match(r"^\s*https?://([^/?#:]+)", str(url or ""), re.I)
+    labels = (m.group(1) if m else "").lower().rstrip(".").split(".")
+    if len(labels) >= 3 and len(labels[-1]) == 2 and labels[-2] in ("co", "com", "org", "net", "ac", "gov"):
+        return labels[-3]
+    return labels[-2] if len(labels) >= 2 else ""
+
+
+def is_listing_copy(job: dict) -> bool:
+    """Does this row link to a job board's copy of the posting rather than the employer's own?
+    A board whose terms or habits make it a repost (is_job_board_link), or one of the job boards we
+    read ourselves (AGGREGATOR_SOURCES): FreeHire relays Adzuna rows whose link is the Adzuna
+    listing, not the employer's page."""
+    url = (job or {}).get("url") or ""
+    return is_job_board_link(url) or _site_name(url) in AGGREGATOR_SOURCES
+
+
+def _role_key(job: dict) -> str:
+    """Company + title, place left out: a job board places a role in its own terms ("New York,
+    Lincoln"), so the employer's copy of the same job is matched without the location."""
+    from .ats import _norm_co
+    from .dedup import _fold, _without_trailing_place
+    co, title = _norm_co(job.get("company", "")), _fold(_without_trailing_place(job.get("title") or ""))
+    return f"{co}::{title}" if co and title else ""
+
+
+def drop_snippets(jobs: list[dict], texts: dict) -> tuple[list[dict], int]:
+    """(rows, how many dropped): a row whose description is only a cut-off snippet of the posting
+    (ats.looks_truncated: Adzuna's ~500 characters ending in an ellipsis, with or without a "full
+    description on <site>" line after it) is never listed. Its JD cannot be shown in full or
+    tailored from, and the app never asks the person to paste the text of a job it listed. A row
+    with no stored text is left to is_jd_checked."""
+    from .ats import looks_truncated
+    kept = []
+    for j in jobs:
+        text = (texts.get(j.get("source_id")) or "").strip()
+        if text and looks_truncated(j, text):
+            continue
+        kept.append(j)
+    return kept, len(jobs) - len(kept)
+
+
+def drop_listing_copies(jobs: list[dict]) -> tuple[list[dict], int]:
+    """(rows, how many dropped): a job board's copy of a role whose employer copy (same company and
+    title, linking to the employer) is also in `jobs` goes; the employer's copy stays. Order is
+    kept."""
+    employer = {_role_key(j) for j in jobs if not is_listing_copy(j)}
+    employer.discard("")
+    kept = [j for j in jobs if not (is_listing_copy(j) and _role_key(j) in employer)]
+    return kept, len(jobs) - len(kept)
+
+
 # Boards of employers with NO sponsorship record (2026-11-25, "every employer, not only
 # sponsors"). The watchlist used to promise that every board on it belongs to a sponsor; since the
 # product opened to all job seekers it also carries boards of employers the H-1B / PERM data does

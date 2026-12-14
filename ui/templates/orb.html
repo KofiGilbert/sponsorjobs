@@ -100,6 +100,13 @@
       <video class="orb-scene" id="orbGetcomp" src="{{ url_for('static', filename='orb/getcomp.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbType" src="{{ url_for('static', filename='orb/type.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbPutcomp" src="{{ url_for('static', filename='orb/putcomp.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <!-- (2026-12-14, the owner: "she should be looking at me as if she is waiting for me to complete my
+           part") waiting on the person at the computer: deskturn (from the typing key frame she stops
+           and looks at you), deskwait (looking at you, hands still, a loop), deskturnback (deskturn
+           backwards, to the typing key frame). Higgsfield clips, same frame as the typing scenes. -->
+      <video class="orb-scene" id="orbDeskturn" src="{{ url_for('static', filename='orb/deskturn.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbDeskwait" src="{{ url_for('static', filename='orb/deskwait.webm') }}" muted loop playsinline preload="auto" aria-hidden="true"></video>
+      <video class="orb-scene" id="orbDeskturnback" src="{{ url_for('static', filename='orb/deskturnback.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <video class="orb-scene" id="orbScratch" src="{{ url_for('static', filename='orb/scratch.webm') }}" muted playsinline preload="auto" aria-hidden="true"></video>
       <!-- (2026-12-02) his eyes follow the mouse while he rests: the rest clip's first frame nine times,
            only the pupils differ (centre, then the eight 45-degree directions). orb.js fades one in over

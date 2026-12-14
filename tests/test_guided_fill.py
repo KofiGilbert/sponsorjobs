@@ -149,7 +149,8 @@ def test_the_status_line_stays_one_short_line_when_the_agent_stops():
     g = app[app.index("  function guideSay(r) {"):]
     g = g[:g.index("\n  }\n")]
     # (2026-12-10) the agent's own stop line ("Walmart emailed you a code...") comes first
-    assert "const head = personSaid || stoppedWhy || guideLine(r);" in g and "said" in g
+    # (2026-12-14, C.H. Robinson) then the person's own field the finish handed back, named
+    assert "const head = personSaid || stoppedWhy || waitLine || guideLine(r);" in g and "said" in g
     # (2026-12-01, NVIDIA) with nothing left for the person, a stop or pause says why on the line
     # itself, never "Nothing new to fill here"; with fields left, the counts stay
     assert "said && !needs && /^(stopped|parked|guide)$/" in g

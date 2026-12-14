@@ -5,7 +5,13 @@
 // Now:
 //   external  account and payment pages: the person's own browser, as before;
 //   deny      the app itself is driving the page (a fill, the agent): a window its own click
-//             opened is never followed; the app never uses another service to fill a form;
+//             opened is never followed; the app never uses another service to fill a form.
+//             (2026-12-14, The Home Depot) One exception: on the job page, before any application
+//             form is shown, the window a click on a link opened at that link's own address (an
+//             Apply link with target=_blank) is the application itself: it loads in the pane
+//             (``appLink``, ``jobStage``), never a sign-in service, an account or payment page, or
+//             LinkedIn. The same holds when the person pressed it (no small window over the job
+//             page, so never two copies of the application);
 //   child     the pane holds an application the person is filling: the site's window opens as a
 //             small window of its own above the app, so the form stays as it is, and the site's
 //             chooser can still hand the file back to the page that opened it;
@@ -27,8 +33,10 @@ function decide(o) {
   o = o || {};
   if (!o.valid) return "deny";
   if (o.idp) return o.appDriving ? "deny" : "child";
-  if (o.appDriving) return "deny";
+  if (o.appDriving) return o.appLink && o.jobStage && !o.ownBrowser && !o.linkedin ? "pane" : "deny";
   if (o.ownBrowser) return o.gesture === true && (Number(o.externalRecent) || 0) < EXTERNAL_PER_MINUTE ? "external" : "deny";
+  // the job page's own new-tab link (the person's press too): the application, in the pane
+  if (o.appLink && o.jobStage && !o.linkedin) return "pane";
   if (o.formHeld) return "child";
   return "pane";
 }
@@ -86,6 +94,27 @@ function opensInOwnBrowser(url) {
     return OWN_BROWSER_PATHS.some(([h, p]) => (host === h || host === "www." + h)
                                             && (path === p || path.startsWith(p + "/")));
   } catch (e) { return false; }
+}
+
+// (2026-12-14, The Home Depot: the agent pressed "Apply" nine times; each opened a new tab at the
+// Workday application, and each was refused) the window a click opened is that link's own: the
+// same http(s) address, its #fragment aside. A redirect happens after it loads, in the pane.
+function sameLink(url, href) {
+  try {
+    const a = new URL(String(url)), b = new URL(String(href));
+    if (!/^https?:$/.test(a.protocol) || !/^https?:$/.test(b.protocol)) return false;
+    a.hash = ""; b.hash = "";
+    return a.href === b.href;
+  } catch (e) { return false; }
+}
+function isLinkedIn(url) {
+  try { return hostIs(new URL(String(url)).hostname.toLowerCase(), "linkedin.com"); } catch (e) { return false; }
+}
+// A link the app may load in the pane itself (its own click on it opened nothing): a web page that
+// is not a sign-in service, the person's account or payment page, or LinkedIn.
+function linkFollowable(url) {
+  try { if (!/^https?:$/.test(new URL(String(url)).protocol)) return false; } catch (e) { return false; }
+  return !idpOf(url) && !opensInOwnBrowser(url) && !isLinkedIn(url);
 }
 
 // The sign-in services a job site hands its "Continue with ..." to, by name for the bar.
@@ -168,4 +197,4 @@ function ssoGuard(deps) {
   };
 }
 
-module.exports = { decide, EXTERNAL_PER_MINUTE, GESTURE_MS, childOptions, opensInOwnBrowser, idpOf, ssoGuard, returnUrl, OWN_BROWSER_HOSTS, IDP_HOSTS };
+module.exports = { decide, sameLink, isLinkedIn, linkFollowable, EXTERNAL_PER_MINUTE, GESTURE_MS, childOptions, opensInOwnBrowser, idpOf, ssoGuard, returnUrl, OWN_BROWSER_HOSTS, IDP_HOSTS };

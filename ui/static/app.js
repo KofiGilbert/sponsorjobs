@@ -1635,6 +1635,8 @@
   // bubble: it ends whatever is filling the page at once (main.js assist:stop), the page is theirs
   async function fillStopNow() {
     const sh = window.tailorShell || {};
+    // (2026-12-14) Stop: the page is the person's, Maud puts the computer away at once
+    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();
     let r = null;
     try { if (sh.fillStop) r = await sh.fillStop(); else if (sh.agentStop) sh.agentStop(); } catch { /* nothing running */ }
     if (r && r.tracked) return;          // the run's own end says "Stopped" (guideSay)
@@ -1907,7 +1909,7 @@
     // (2026-12-12, Braze) each note says its own words: a saved-answers-only question ("theirs")
     // read "I couldn't work this list" when nothing was tried; a note with no wording of its own
     // here ("stale") keeps the words it came with
-    const code = box ? "box" : /^(list|wrong|fix|theirs)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
+    const code = box ? "box" : /^(list|wrong|fix|theirs|choice)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
     // (2026-12-14, The Home Depot's State) a wrong pick that would not come off names the answer meant,
     // once: "I couldn't pick Illinois. Pick it here", never only "picked the wrong choice"
     if (code === "wrong") return " " + (d.suggest ? T("fill.why.wrongPick", "I couldn't pick {s}. Pick it here").replace("{s}", d.suggest)
@@ -1916,8 +1918,27 @@
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");
   }
+  // (2026-12-14, C.H. Robinson on Workday, the owner: "when she stops like this, is she not supposed
+  // to tell me what to do with a bubble pop-up message so she can continue") a required field that
+  // is the person's own choice (a consent to a third party contacting them): named by its plain
+  // name, with what to do, in one line that stays until they answer it
+  function yourChoiceLine(label) {
+    const q = askShort(label) || String(label || "").trim();
+    return q ? T("fill.yourChoice", "Your choice: answer \u201c{q}\u201d, then I'll carry on.").replace("{q}", q.replace(/[.\s]+$/, ""))
+             : T("fill.yourChoiceNone", "One answer here is your choice. Answer it, then I'll carry on.");
+  }
+  // The person's fields the finish handed the page back for: their plain names (main.js), else the
+  // one its own words name ("Waiting on you for X")
+  function handedFields(a) {
+    if (!a || a.ready) return [];
+    const f = (Array.isArray(a.fields) ? a.fields : []).map((x) => String(x || "").trim()).filter(Boolean);
+    if (f.length) return f;
+    const m = /^waiting on you for\s+(.+?)(?:\s+and \d+ more)?\s*$/i.exec(String(a.message || ""));
+    return m ? [m[1].replace(/(\u2026|\.\.\.)$/, "").trim()].filter(Boolean) : [];
+  }
   // The needs line with that note: for the one field, the note before "I've pointed to it"
   function needsLineFor(n, label, i, d) {
+    if (d && d.why_code === "choice") return yourChoiceLine(label);
     // (2026-12-03, Gartner: "3 for you. First: From I couldn't fill this box. Please enter 03/2026
     // here.") the field first, with the entry it belongs to, no count: "Work Experience 1
     // (BlackOrigin), From: please enter 03/2026"
@@ -2040,7 +2061,12 @@
     // (2026-12-10, Walmart) a stop that is the person's (an error after a press, a code, the email
     // page, a sign-in): the agent's own line says what happened and what to do, never a field list
     const personSaid = r.agent && r.agent.person && r.agent.message ? String(r.agent.message) : "";
-    const head = personSaid || stoppedWhy || guideLine(r);
+    // (2026-12-14, C.H. Robinson on Workday: the bar and the bubble went blank while Maud waited on a
+    // consent question the end check did not count) the finish handed the page back for the
+    // person's own field and the needs line has none to name: the bar names it and says what to do
+    const handed = !needs && !personSaid && !stoppedWhy ? handedFields(r.agent) : [];
+    const waitLine = handed.length ? yourChoiceLine(handed[0]) : "";
+    const head = personSaid || stoppedWhy || waitLine || guideLine(r);
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
@@ -2048,7 +2074,7 @@
     };
     NEEDS_N = needs;
     const msg = () => ({
-      line: head, whole: !!personSaid || !!stoppedWhy || !!needsNote(r.guide), did: r.did,
+      line: head, whole: !!personSaid || !!stoppedWhy || !!waitLine || !!needsNote(r.guide), did: r.did,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
@@ -2095,6 +2121,7 @@
   let FILL_BUSY = 0;
   function dropCtx() {
     if (FILL_CTX.id == null) return;
+    if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) another job: the computer goes away
     LAST_CTX = { id: FILL_CTX.id, cv: FILL_CTX.cv, job: FILL_CTX.job, company: FILL_CTX.company || "" };
     FILL_CTX.id = null; FILL_CTX.cv = ""; FILL_CTX.job = "";
   }
@@ -2457,6 +2484,7 @@
       const co = (mine && FILL_CTX.company) || (LAST_CTX && String(LAST_CTX.id) === String(d.recordId) && LAST_CTX.company) || "";
       if (d.kind === "left") {
         if (mine) dropCtx();
+        if (typeof window.orbDeskEnd === "function") window.orbDeskEnd();   // (2026-12-14) off the form: the computer goes away
         if (d.clicked) return;                       // they pressed its Submit: the sent ask says it
         GUIDE_MSG = null;
         const back = window.tailorShell.goBack ? [{ label: T("bb.backToForm", "Back to the form"), primary: true, fn: () => { say(null); window.tailorShell.goBack(); } }] : [];
@@ -16496,7 +16524,10 @@
       d.addEventListener("click", () => { box.hidden = !box.hidden; bar.classList.toggle("bb-stack", !box.hidden); });
       bar.append(d, box);
     }
-    bar.classList.toggle("is-wall", info.state === "stopped");
+    // (2026-12-14, Kofi: Maud kept typing on Cloudflare's "Verify you are human") the run waiting on
+    // the person (a human check, a parked step) is the person's turn, the same as a stop: the
+    // bubble says so and Maud stops typing and looks at them
+    bar.classList.toggle("is-wall", info.state === "stopped" || info.state === "parked" || !!info.human_check);
     bar.classList.toggle("is-ready", /^(ready|ask|guide|basics|parked|answered|batch-done|sendall-done)$/.test(info.state || ""));
     // A question longer than a line (a new wording to confirm, "After ..., the application asks")
     // reads on its own row, the choices and the answer box under it: beside three choices it was
@@ -18207,8 +18238,10 @@
     if (!bar || !OrbCore) return "";
     // (2026-12-11) A bar left from an earlier Autofill, on a pane that is not on screen, asks
     // nothing of the person now: it never puts Maud at rest over a resume being written.
-    const r = bar.getBoundingClientRect();
-    if (!r.width || !r.height) return "";
+    // (2026-12-14, Kofi: Maud typed on "Verify you are human") the bar itself is never measured: with
+    // Maud on it is display:none (its words show in her bubble), so a size test made every mood blank
+    // and she never turned to the person. The pane being on screen is what counts.
+    if (!(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) return "";
     return OrbCore.mood({ hidden: false, text: (bar.querySelector(".bb-fill-text") || bar).textContent || "",
                           wall: bar.classList.contains("is-wall"), input: !!bar.querySelector("input"),
                           primary: !!bar.querySelector(".btn-primary"), spin: !!bar.querySelector(".act-spin, .bb-trail") });
@@ -18248,34 +18281,43 @@
   function orbWriting(step) { ORB.writing = Math.max(0, (ORB.writing || 0) + step); orbPush(); }
   window.orbWriting = orbWriting;
   // How many form fills are running (applyInPane): above zero the Orb types at his computer.
-  // (2026-12-03, Tyson Foods) a run of several pages is ONE piece of typing: when a page's fill
-  // ends he keeps typing for a while, so the next page (the agent's Save and Continue, then the
-  // page's own fill) finds him at his computer, never putting it away and taking it out again
+  // (2026-12-14, the owner: "I don't think she needs to push her computer away after filling every
+  // page, if she needs me to complete something before she continues, she can just wait by not
+  // typing and resume typing when I am done, but when we hit submit, she can push her computer
+  // away") ONE application keeps the computer out (ORB.desk) from its first fill to its end: between
+  // pages, and while a question or a field waits on the person, Maud sits at it NOT typing, and
+  // types again when the next fill starts. The application ends (orbDeskEnd) on the site's
+  // confirmation, Stop, leaving Apply mode or closing the Browser, or the pane going to another job.
   const ORB_FILL_LINGER_MS = 9000;
   function orbFilling(step) {
     ORB.filling = Math.max(0, (ORB.filling || 0) + step);
-    if (step > 0) ORB.fillUntil = 0;
-    else if (!ORB.filling) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); }
+    if (step > 0) { ORB.fillUntil = 0; ORB.desk = true; }
+    else if (!ORB.filling) ORB.fillUntil = 0;    // the page is filled: she waits at the desk, no typing
     orbPush();
   }
   // still at it: a fill running, or one that ended a moment ago (the run's next page may follow)
   function orbFillingNow() { return (ORB.filling || 0) > 0 || Date.now() < (ORB.fillUntil || 0); }
   // the agent finishing the form keeps him typing (each of its steps holds the linger open)
-  function orbFillHold() { if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
+  function orbFillHold() { ORB.desk = true; if (!(ORB.filling > 0)) { ORB.fillUntil = Date.now() + ORB_FILL_LINGER_MS; setTimeout(orbPush, ORB_FILL_LINGER_MS + 60); orbPush(); } }
   window.orbFilling = orbFilling;
   window.orbFillHold = orbFillHold;
   // (2026-12-03) the page he was filling is gone: he stops typing now, never lingering at it
+  // (2026-12-14) the computer stays out: the person's own Next leads to the same application's next page
   window.orbFillStop = () => { ORB.filling = 0; ORB.fillUntil = 0; orbPush(); };
+  // (2026-12-14) the application is over for now: no typing, and the computer goes away
+  function orbDeskEnd() { ORB.desk = false; ORB.filling = 0; ORB.fillUntil = 0; orbPush(); }
+  window.orbDeskEnd = orbDeskEnd;
   // the site's confirmation: one hop, and what waits on the person read again now (the job just
   // sent is no longer "ready" or "did you send it?"); once more a moment later, when the Tracker
   // has it as Applied
   window.orbSubmitted = () => {
+    orbDeskEnd();                        // (2026-12-14) submitted: now the computer goes away
     orbCelebrate();
     if (typeof orbPoll === "function") { orbPoll(true); setTimeout(() => orbPoll(true), 4000); }
   };
   // (2026-12-03) the site confirmed the application: the work is over, whatever run still holds
   // its count (the finishing agent's ended at the confirmation): he puts the computer away
-  window.orbWorkDone = () => { ORB.filling = 0; orbPush(); };
+  window.orbWorkDone = () => orbDeskEnd();
   document.addEventListener("keydown", (e) => {
     const t = e.target;
     if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable)) ORB.typingAt = Date.now();
@@ -18289,6 +18331,9 @@
   }
   function orbSend() {
     if (!ORB_SHELL) return;
+    // (2026-12-14) the Browser closed (Apply mode left, another page opened): the application is
+    // not on screen, so the computer goes away (a fill still running holds it, its end decides)
+    if (ORB.desk && !(ORB.filling > 0) && !(window.Panel && window.Panel.isOpen && window.Panel.isOpen("browser"))) ORB.desk = false;
     if (!ORB.on) { if (ORB.lastKey !== "off") { ORB.lastKey = "off"; ORB_SHELL.orbSet({ visible: false }); } return; }
     const overlay = [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0);
     const visible = !overlay && !orbCameraOn() && document.visibilityState !== "hidden";
@@ -18350,7 +18395,8 @@
     const payload = {
       visible, anchor, kind, state, bubble, count: ORB.badge || 0, avoid,
       // which work a busy state is: a form being filled (Autofill's bar says so) types, else writes
-      work: orbFillingNow() || mood === "working" ? "type" : "write",
+      work: orbFillingNow() || ORB.desk || mood === "working" ? "type" : "write",
+      desk: !!ORB.desk,                          // (2026-12-14) at the computer between pages, not typing
       theme: document.documentElement.getAttribute("data-theme") || "dark",
       lang: document.documentElement.lang || "en", labels: orbLabels(),
       muted: !!(ORB.cfg && ORB.cfg.muted), chime: ORB.chime,
@@ -19290,6 +19336,8 @@
     // Back, or the Browser closed: the person left the application's full screen on purpose, so
     // the Orb's pick-up opens it beside the chat. Another page opened in the app keeps the mark.
     if (was.on && !am.on && ev.type !== "view" && AM) AM.remember(amStore, was.sid, false);
+    // (2026-12-14) out of Apply mode: the application is not on screen, Maud puts her computer away
+    if (was.on && !am.on && typeof window.orbDeskEnd === "function") window.orbDeskEnd();
     amPaint();
     // Back, or another page opened: the site goes away with Apply mode, never left beside the page
     if (was.on && !am.on && (ev.type === "back" || ev.type === "view")
