@@ -294,20 +294,20 @@ def test_the_known_only_pick_for_lam_is_identical(app, monkeypatch, decline):
 
 def test_the_terms_preference_reads_the_brain_and_is_mirrored(app, monkeypatch):
     A, c = app
-    assert A._terms_pref() == "ask"
-    A._merge_prefs({"accept_required_terms": "always"})
+    assert A._terms_pref() == "always"                        # the default, never stored
+    A._merge_prefs({"accept_required_terms": "ask"})          # the person turned it off
     st = open_store(A._DATA / "applicant.db")
-    assert [f["value"] for f in st.facts(key="accept_required_terms", status="active")] == ["always"]
-    assert json.loads((A._DATA / "app_prefs.json").read_text())["accept_required_terms"] == "always"
+    assert [f["value"] for f in st.facts(key="accept_required_terms", status="active")] == ["ask"]
+    assert json.loads((A._DATA / "app_prefs.json").read_text())["accept_required_terms"] == "ask"
     def read():
         d = c.get("/api/answers/basics").get_json()
         d.pop("conflicts", None)             # Phase 3: the brain's Needs a look (the fixture's salaries)
         return A._terms_pref(), d
     on, off = _twice(monkeypatch, read)
-    assert on == off and on[0] == "always" and on[1]["accept_required_terms"] == "always"
+    assert on == off and on[0] == "ask" and on[1]["accept_required_terms"] == "ask"
     # a whole-store save without the key (the extension's) keeps it
     A._save_prefs({"work_auth_us": "Yes"}, source="extension")
-    assert A._terms_pref() == "always"
-    c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "ask"})
+    assert A._terms_pref() == "ask"
+    c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "always"})
     on, off = _twice(monkeypatch, A._terms_pref)
-    assert on == off == "ask" and st.facts(key="accept_required_terms", status="active") == []
+    assert on == off == "always" and st.facts(key="accept_required_terms", status="active") == []

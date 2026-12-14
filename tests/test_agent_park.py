@@ -10,7 +10,8 @@ while the owner was away. Now (docs/apply-agent.md):
   "Just this one" is remembered on that application, "Accept for all" sets the standing choice;
 * a batch never waits: its asks park at once, and ONE digest lists every parked job;
 * a captcha or a step on the page parks with "Continue";
-* the standing choice on terms is never made for the person (terms_decided).
+* accepting the terms a site requires is on by default (2026-12-14); these tests run with the
+  person's switch turned off ("ask"), the only state in which a terms ask opens.
 """
 from __future__ import annotations
 
@@ -55,6 +56,7 @@ def A(tmp_path, monkeypatch):
     rid = recs.add("Business Operations Analyst 2", "Lam Research", 70, "", data={"status": "approved"})
     rid2 = recs.add("Data Analyst", "Acme Corp", 70, "", data={"status": "approved"})
     recs.close()
+    mod._merge_prefs({"accept_required_terms": "ask"})       # the switch off: terms are asked
     return mod, sent, rid, rid2
 
 
@@ -245,7 +247,7 @@ def test_accept_for_all_from_a_parked_ask_sets_the_standing_choice(A):
     _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                               "id": "t2", "park": _park(rid, batch=True), "no_wait": True})
     assert _post(mod, "/api/autoapply/agent/answer", {"id": "t2", "answer": AK.TERMS_ALL, "exact": True})["parked"]
-    assert mod._terms_pref() == "always" and mod._terms_decided()
+    assert mod._terms_pref() == "always"
     assert _parked(mod)[str(rid)]["via"] == "all"
 
 
@@ -329,19 +331,19 @@ def test_continue_never_skips_a_question(A):
 
 
 # --------------------------------------------------------------------------- the standing choice
-def test_the_terms_choice_is_never_made_for_the_person(A):
+def test_the_persons_off_switch_is_never_turned_back_on_for_them(A):
     mod, _sent, rid, _ = A
     c = mod.app.test_client()
-    assert c.get("/api/answers/basics", headers=H).get_json()["terms_decided"] is False
-    # asking, parking, answering "Just this one" decides nothing for good
+    assert c.get("/api/answers/basics", headers=H).get_json()["accept_required_terms"] == "ask"
+    # asking, parking, answering "Just this one" leaves the switch off
     _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                               "id": "d1", "park": _park(rid, batch=True), "no_wait": True})
     _post(mod, "/api/autoapply/agent/answer", {"id": "d1", "answer": AK.TERMS_ONCE, "exact": True})
     _get(mod, "/api/autoapply/agent/parked")
-    assert c.get("/api/answers/basics", headers=H).get_json()["terms_decided"] is False
-    # the person's own "No, ask me first" is a decision, and so is "Yes"
-    d = c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "ask"}, headers=H).get_json()
-    assert d["terms_decided"] is True and d["accept_required_terms"] == "ask"
+    assert c.get("/api/answers/basics", headers=H).get_json()["accept_required_terms"] == "ask"
+    # the person's own "Yes" turns it back on
+    d = c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "always"}, headers=H).get_json()
+    assert d["accept_required_terms"] == "always" and "terms_decided" not in d
 
 
 def test_the_shell_helpers_ask_in_chunks_and_resume_parked_jobs():

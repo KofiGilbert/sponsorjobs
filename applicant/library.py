@@ -374,8 +374,8 @@ def prefs_facts(prefs: dict | None) -> dict:
         out[(W.SIGNUP_KEY, "")] = (wa[W.SIGNUP_KEY], "work_auth." + W.SIGNUP_KEY)
     if p.get("eeo_decline"):
         out[("@eeo_decline", "")] = ("Yes", "eeo_decline")
-    if p.get("accept_required_terms") == "always":          # "ask" is the default, never stored
-        out[("accept_required_terms", "")] = ("always", "accept_required_terms")
+    if p.get("accept_required_terms") == "ask":             # "always" is the default, never stored
+        out[("accept_required_terms", "")] = ("ask", "accept_required_terms")
     for fld, key in K.PREFS_FIELDS:
         v = str(p.get(fld) or "").strip()
         if v:
@@ -418,7 +418,7 @@ def prefs_view(store: Store) -> dict:
     wa = W.clean({"countries": countries, "relocate": cur.get(("relocate", ""), ""),
                   W.SIGNUP_KEY: cur.get((W.SIGNUP_KEY, ""), "")})
     view = {"work_auth": wa, **W.legacy_prefs(wa), "eeo_decline": cur.get(("@eeo_decline", "")) == "Yes",
-            "accept_required_terms": "always" if cur.get(("accept_required_terms", "")) == "always" else "ask"}
+            "accept_required_terms": "ask" if cur.get(("accept_required_terms", "")) == "ask" else "always"}
     for fld, key in K.PREFS_FIELDS:
         view[fld] = cur.get((key, ""), "")
     return view

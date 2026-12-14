@@ -286,20 +286,21 @@ def test_a_required_never_guessed_field_skips_the_application_and_it_is_not_a_qu
 def test_the_checklist_round_trip(A):
     mod = A
     c = _get(mod, "/api/autoapply/auto/checklist")
-    assert c["total"] == 14 and c["open"] == 14 and [x["id"] for x in c["items"]] == [i for i, *_ in S.AUTO_ITEMS]
+    assert c["total"] == 13 and c["open"] == 13 and [x["id"] for x in c["items"]] == [i for i, *_ in S.AUTO_ITEMS]
     assert c["sentence"].startswith("Auto never stops to ask. Answer these once so it never has to guess.")
     assert "best judgement" in c["terms"] and "responsible for checking" in c["terms"]
     # it never blocks turning Auto on
     assert _post(mod, "/api/submit/settings", {"apply_mode": "auto"})["apply_mode"] == "auto"
     save = lambda step, fields: _post(mod, "/api/apply-setup/save", {"step": step, "fields": fields})   # noqa: E731
     d = save("forms", {"criminal": "No", "dismissed": "No", "covenants": "No", "relatives": "No", "other_names": "None",
-                       "clearance": "None", "current_salary": "90000", "terms": "always"})
+                       "clearance": "None", "current_salary": "90000"})
     assert d["forms"]["criminal"] == "No" and d["forms"]["dismissed"] == "No"
     save("wants", {"notice": "Two weeks"})
     c2 = _get(mod, "/api/autoapply/auto/checklist")
     done = {x["id"] for x in c2["items"] if x["answered"]}
-    assert {"criminal", "dismissed", "covenants", "relatives", "other_names", "clearance", "current_salary", "background", "start"} <= done
-    assert c2["open"] == 14 - len(done) and c2["open"] < 14
+    assert {"criminal", "dismissed", "covenants", "relatives", "other_names", "clearance", "current_salary", "start"} <= done
+    assert "background" not in [x["id"] for x in c2["items"]]       # on by default: not a question (2026-12-14)
+    assert c2["open"] == 13 - len(done) and c2["open"] < 13
     # saved under their own keys, so a form's own wording finds them and nothing is guessed
     assert S.KEYS["criminal"] == "@criminal_record" and S.KEYS["dismissed"] == "@dismissed"
     r = _post(mod, "/api/autoapply/agent/ask", {"known_only": True, "auto_guess": True, "questions": [

@@ -7,7 +7,8 @@ the person's consent, recorded. So:
 
 * the page side finds such a dialog or required box (tests/test_agent_view.js, on the real Lam
   markup in tests/fixtures/forms/phenom_lam.html), never a marketing opt-in or a cookie banner;
-* a preference accept_required_terms ("ask" by default, or "always") in data/app_prefs.json;
+* a preference accept_required_terms ("always" by default since 2026-12-14, or "ask" when the
+  person turns it off) in data/app_prefs.json;
 * on "ask" the person is asked on the bar with three choices; "Accept for all
   applications" sets "always"; "Stop" stops the run and nothing is accepted; a typed reply is
   read strictly, never by a model;
@@ -156,14 +157,34 @@ def _terms_in_thread(mod, body):
     return th, out
 
 
+def _ask_me(mod):
+    """The person turned the switch off: asked on each site."""
+    mod._merge_prefs({"accept_required_terms": "ask"})
+    assert mod._terms_pref() == "ask"
+
+
 def _open_terms_ask(mod):
     with mod._ASKS_LOCK:
         return next(a for a in mod._ASKS.values() if a.get("kind") == "terms" and a.get("open", True))
 
 
-def test_the_preference_defaults_to_ask_and_check_only_returns_the_question(A):
+def test_a_fresh_profile_accepts_required_terms_without_asking(A):
+    # (2026-12-14, the owner) accepting the terms a site requires is the default for everyone:
+    # nothing stored, and the engine accepts at once without a question on the bar
     mod, sent, rid = A
-    assert mod._terms_pref() == "ask"
+    assert mod._terms_pref() == "always" and mod._accept_notices() is True
+    body = {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL}
+    assert _post(mod, "/api/autoapply/agent/terms", dict(body, check_only=True)) == \
+        {"ok": True, "decision": "accept", "via": "always"}
+    assert _post(mod, "/api/autoapply/agent/terms", body) == {"ok": True, "decision": "accept", "via": "always"}
+    assert sent == [] and not mod._ASKS
+    from applicant import library as L
+    assert ("accept_required_terms", "") not in L.prefs_facts(mod._load_prefs())    # the default is never stored
+
+
+def test_turned_off_check_only_returns_the_question(A):
+    mod, sent, rid = A
+    _ask_me(mod)
     r = _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                                   "check_only": True})
     assert r == {"ok": True, "decision": "ask", "question": QUESTION, "options": list(AK.TERMS_CHOICES)}
@@ -172,6 +193,7 @@ def test_the_preference_defaults_to_ask_and_check_only_returns_the_question(A):
 
 def test_always_accepts_without_asking(A):
     mod, sent, rid = A
+    _ask_me(mod)
     mod._merge_prefs({"accept_required_terms": "always"})
     r = _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL})
     assert r == {"ok": True, "decision": "accept", "via": "always"}
@@ -180,6 +202,7 @@ def test_always_accepts_without_asking(A):
 
 def test_accept_for_all_applications_on_the_bar_sets_always(A):
     mod, _sent, rid = A
+    _ask_me(mod)
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t1", "timeout_s": 10})
     ask = _open_terms_ask(mod)
@@ -194,6 +217,7 @@ def test_accept_for_all_applications_on_the_bar_sets_always(A):
 
 def test_just_this_one_on_the_bar_accepts_once_and_keeps_asking_next_time(A):
     mod, _sent, rid = A
+    _ask_me(mod)
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t2", "timeout_s": 10})
     # the bar only takes one of the three choices
@@ -209,6 +233,7 @@ def test_just_this_one_on_the_bar_accepts_once_and_keeps_asking_next_time(A):
 
 def test_stop_declines_and_a_typed_reply_is_never_guessed(A):
     mod, _sent, rid = A
+    _ask_me(mod)
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t3", "timeout_s": 10})
     # an unclear typed reply is not consent: the person is told to pick one, the question stays open
@@ -224,6 +249,7 @@ def test_stop_declines_and_a_typed_reply_is_never_guessed(A):
 
 def test_no_answer_is_never_an_acceptance(A):
     mod, _sent, rid = A
+    _ask_me(mod)
     r = _post(mod, "/api/autoapply/agent/terms", {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                                   "timeout_s": 1})
     assert r["ok"] is False and r["reason"] == "timeout" and "decision" not in r
@@ -248,21 +274,22 @@ def test_the_preference_lives_in_app_prefs_and_survives_other_saves(A):
     mod, _sent, _rid = A
     c = mod.app.test_client()
     d = c.get("/api/answers/basics", headers=H).get_json()
+    assert d["accept_required_terms"] == "always"                 # the default
+    d = c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "ask"}, headers=H).get_json()
     assert d["accept_required_terms"] == "ask"
-    d = c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "always"}, headers=H).get_json()
-    assert d["accept_required_terms"] == "always"
-    assert json.loads((mod._DATA / "app_prefs.json").read_text())["accept_required_terms"] == "always"
+    assert json.loads((mod._DATA / "app_prefs.json").read_text())["accept_required_terms"] == "ask"
     # the browser extension's whole-store save does not carry it, and does not reset it
     mod._save_prefs({"work_auth_us": "Yes"})
+    assert mod._terms_pref() == "ask"
+    c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "always"}, headers=H)
     assert mod._terms_pref() == "always"
-    c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "ask"}, headers=H)
-    assert mod._terms_pref() == "ask"
     c.post("/api/answers/basics", json={"fields": {}, "accept_required_terms": "sometimes"}, headers=H)
-    assert mod._terms_pref() == "ask"
+    assert mod._terms_pref() == "always"
 
 
 def test_a_typed_number_answers_an_open_terms_ask(A):
     mod, _sent, rid = A
+    _ask_me(mod)
     th, out = _terms_in_thread(mod, {"record_id": rid, "title": "Data Privacy Agreement", "url": LAM_URL,
                                      "id": "t9", "timeout_s": 10})
     assert _say(mod, "1") == "Got it: Accept for all applications."

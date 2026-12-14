@@ -4,9 +4,12 @@ time to be clicking around; put it in the terms and conditions of use").
 * The person agrees where they already click: finishing sign-in (email code or Google) records
   the Terms version, the time and "signin"; a person who agreed to an older version (or never
   signed in) gets one quiet line on Auto-apply, and showing it records "notice".
-* Agreeing turns on what the Terms cover (accepting the notices a site requires, creating a site
-  account) unless the person decided an item themselves: a switch they turned off stays off.
-* Before that, nothing is on, and creating a portal account is refused.
+* Agreeing turns on what the Terms cover (creating a site account) unless the person decided it
+  themselves: a switch they turned off stays off.
+* Accepting the notices a site requires is on by default for everyone (2026-12-14, the owner):
+  the person reviews the application and presses the site's Submit, which ratifies it. Only the
+  person's own switch turns it off.
+* Before agreeing, creating a portal account is refused.
 * Nothing asks before a run: the bar's up-front terms question and setup's terms box are gone;
   the memory page's "What I may do for you" card holds the switches.
 """
@@ -58,12 +61,12 @@ def _sign_in(mod, c, monkeypatch, ok=True):
 
 
 # --------------------------------------------------------------------------- before agreeing
-def test_nothing_is_on_before_the_person_agreed(A):
+def test_before_agreeing_only_the_terms_default_is_on(A):
     mod, c = A
     st = _status(c)
     assert st["accepted"] is False and st["version"] == mod.TERMS_VERSION and st["accepted_version"] == ""
     d = _consent(c)
-    assert d["terms"]["on"] is False and d["accounts"]["on"] is False
+    assert d["terms"] == {"on": True} and d["accounts"]["on"] is False
     r = c.post("/api/autoapply/agent/portal-account", json={"host": "acme.wd5.myworkdayjobs.com", "create": True},
                headers=H).get_json()
     assert r["ok"] is False and r["reason"] == "portal_accounts_off"
@@ -84,9 +87,9 @@ def test_sign_in_records_the_version_and_turns_on_what_the_terms_cover(A, monkey
     assert st["accepted"] is True and st["accepted_version"] == mod.TERMS_VERSION and st["via"] == "signin"
     assert st["at"] > 0
     d = _consent(c)
-    assert d["terms"] == {"decided": True, "on": True} and d["accounts"] == {"decided": True, "on": True}
+    assert d["terms"] == {"on": True} and d["accounts"] == {"decided": True, "on": True}
     b = c.get("/api/answers/basics", headers=H).get_json()
-    assert b["accept_required_terms"] == "always" and b["terms_decided"] is True
+    assert b["accept_required_terms"] == "always" and "terms_decided" not in b
     r = c.post("/api/autoapply/agent/portal-account", json={"host": "acme.wd5.myworkdayjobs.com", "create": True},
                headers=H).get_json()
     assert r["ok"] is True
@@ -107,7 +110,7 @@ def test_google_sign_in_records_it_too(A, monkeypatch):
 def test_a_failed_sign_in_records_nothing(A, monkeypatch):
     mod, c = A
     assert _sign_in(mod, c, monkeypatch, ok=False).status_code == 400
-    assert _status(c)["accepted"] is False and _consent(c)["terms"]["on"] is False
+    assert _status(c)["accepted"] is False and _consent(c)["accounts"]["on"] is False
 
 
 def test_a_switch_the_person_turned_off_stays_off(A, monkeypatch):
@@ -118,7 +121,7 @@ def test_a_switch_the_person_turned_off_stays_off(A, monkeypatch):
     _sign_in(mod, c, monkeypatch)
     d = _consent(c)
     assert _status(c)["accepted"] is True
-    assert d["terms"] == {"decided": True, "on": False} and d["accounts"] == {"decided": True, "on": False}
+    assert d["terms"] == {"on": False} and d["accounts"] == {"decided": True, "on": False}
 
 
 def test_turning_off_after_agreeing_is_kept_and_signing_in_again_changes_nothing(A, monkeypatch):
@@ -155,7 +158,7 @@ def test_the_switches_take_only_true_or_false(A):
     mod, c = A
     assert c.post("/api/autoapply/consent", json={}, headers=H).status_code == 400
     assert c.post("/api/autoapply/consent", json={"terms": "yes", "accounts": 1}, headers=H).status_code == 400
-    assert _consent(c)["terms"]["on"] is False
+    assert _consent(c)["terms"]["on"] is True and _consent(c)["accounts"]["on"] is False
 
 
 def test_the_memory_page_says_the_terms_choice_once(A):
@@ -218,7 +221,10 @@ def test_the_terms_page_says_it_in_plain_words():
     for words in ("where you turn it on and a site permits it, submit applications for you",
                   "creating an account on a site that needs one",
                   "accepting the privacy notices and terms a site requires",
-                  "You are the applicant", "following the rules of each site you use"):
+                  "You are the applicant", "following the rules of each site you use",
+                  # (2026-12-14) accepting a site's required terms is Autofill's default
+                  "When you use Autofill, you authorise SponsorJobs to tick or accept the terms a job site requires",
+                  "submitting it confirms that acceptance"):
         assert words in sec, words
     for gone in ("never submits", "yourself", "never solves"):
         assert gone not in sec, gone

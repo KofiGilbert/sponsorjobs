@@ -66,7 +66,7 @@ WANTS = {"titles": "Data Analyst, BI Analyst", "locations": "Chicago", "level": 
          "work_style": ["remote", "hybrid"], "radius": 25, "industries": "Fintech", "salary": "95000",
          "relocate": "Yes", "start_date": "Two weeks after an offer", "notice": "Two weeks", "avoid": "Acme Corp"}
 FORMS = {"heard": "Job board", "over_18": "Yes", "covenants": "No", "marketing": "No", "forced": "ask",
-         "terms": "always", "clearance": "None", "license": "Yes", "gpa": "3.7", "gpa_scale": "4.0"}
+         "clearance": "None", "license": "Yes", "gpa": "3.7", "gpa_scale": "4.0"}
 SELFID = {"gender": "female", "hispanic": "no", "race": "black", "veteran": "not", "disability": "decline",
           "transgender": "decline", "orientation": "decline", "first_gen": "decline"}
 
@@ -122,7 +122,9 @@ def test_a_new_install_has_nothing_answered_and_starts_at_contact(app):
     d = c.get("/api/apply-setup").get_json()
     assert d["state"] == {"seen": False, "step": "contact", "done": False}
     assert d["count"]["answered"] == 0 and d["count"]["total"] == len(S.ITEMS) == 20
-    assert d["forms"]["marketing"] == "No" and d["forms"]["forced"] == "ask" and d["forms"]["terms"] == "ask"
+    assert d["forms"]["marketing"] == "No" and d["forms"]["forced"] == "ask"
+    # (2026-12-14) accepting the terms a site requires is the default, so setup never asks it
+    assert "terms" not in d["forms"]
 
 
 def test_contact_prefills_from_the_resume_never_anchor_text(app):
@@ -202,7 +204,7 @@ def test_forms_saves_standing_answers_and_clears_them(app):
     assert got["@forced_consent"] is None                       # "ask" saves nothing
     assert got["@security_clearance"] == "No" and got["@drivers_license"] == "Yes"
     assert got["@gpa"] == "3.7 / 4.0" and got["@current_salary"] == "80000" and got["@related_degree"] == "Yes"
-    assert A._terms_pref() == "always" and A._prefs()["terms_decided"] is True
+    assert A._terms_pref() == "always" and "terms_decided" not in A._prefs()
     d = _save(c, "forms", {"related_degree": "", "current_salary": "", "forced": "always", "clearance": "Secret"})
     assert d["forms"]["related_degree"] == "" and d["forms"]["current_salary"] == ""
     assert d["forms"]["forced"] == "always" and d["forms"]["clearance"] == "Secret"
