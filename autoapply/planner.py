@@ -1762,7 +1762,14 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
         if not hit and label in ctx.confirm:
             out.left.append(f)                             # a new wording of a legal question: asked once
             continue
-        if not hit and label in ctx.mapped:
+        # (2026-12-13, Walmart: "Preferred last name (optional)" got the saved preferred FIRST name
+        # through a model mapping to @preferred_name) a mapping to the preferred name holds only
+        # where the rules' own preferred-name test agrees, as the model's plan already must
+        if not hit and ctx.mapped.get(label) == "@preferred_name" and (
+                not _PREFERRED_NAME.search(label) or _NOT_PREFERRED.search(label)):
+            if not f.required:
+                continue                                   # an optional one stays empty, never asked
+        elif not hit and label in ctx.mapped:
             got = mapped_value(ctx.mapped[label], f, ctx)
             if got and so and not saved_only_usable(label, got[0], ctx):
                 got = None
