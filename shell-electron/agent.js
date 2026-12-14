@@ -4610,12 +4610,25 @@ function createAgent(deps) {
               const theirs = (x) => deferredOpen().some((d) => sameLabel(d.question, x)) || theirsHere(url, x);
               const mine = req.filter((x) => !leftEmpty(x) && !theirs(x));
               const persons = strict ? req.filter((x) => !leftEmpty(x) && theirs(x)) : [];
+              // (2026-12-14, Primerica's Workday: Save and Continue pressed with the handed "How Did You
+              // Hear About Us?" empty, which the page check did not list; the site's "Errors Found" came
+              // first) the fields the walk handed to the person that the page itself still shows empty
+              // hold it too, whatever the check read
+              if (strict) {
+                let h = null;
+                try { h = await wc.executeJavaScript("window.TailorAutofill && window.TailorAutofill.handedOpen ? window.TailorAutofill.handedOpen() : []", true); }
+                catch (e) { if (e && e.stopped) throw e; h = null; }
+                for (const x of Array.isArray(h) ? h : []) {
+                  const lab = String((x && x.label) || "").trim();
+                  if (lab && !persons.some((y) => sameLabel(y, lab)) && !mine.some((y) => sameLabel(y, lab))) persons.push(lab);
+                }
+              }
               if (!mine.length && persons.length) {
                 hashes.pop();
                 results.push("held: the person's fields are still empty");
                 dlog("step " + step + " held " + name + ": the person's fields are empty: " + persons.join(", ").slice(0, 120));
                 // one field by name, whole words (the bar's needs line names it and Next the rest)
-                if (opts.finish) return handBack("Waiting on you for " + wordsUpTo(persons[0], 80) + (persons.length > 1 ? " and " + (persons.length - 1) + " more" : ""));
+                if (opts.finish) return handBack("Waiting on you for " + wordsUpTo(askOf(persons[0]), 80) + (persons.length > 1 ? " and " + (persons.length - 1) + " more" : ""));
                 observations.push("Held " + name + ": " + persons.join(", ").slice(0, 160) + " must be answered by the person first. Never press " + name + " while a required field is empty.");
                 const b = await askBatch(wc, v, step, reply, url, left, "page");
                 if (b.ret) return b.ret;
@@ -5644,6 +5657,17 @@ function wordsUpTo(t, n) {
   const cut = s.slice(0, n);
   return cut.slice(0, Math.max(20, cut.lastIndexOf(" "))).replace(/[\s,;:.-]+$/, "") + "\u2026";
 }
+// (2026-12-14, Primerica) a long label is named by its own question, the last sentence asked
+// ("Certain positions may involve access to ... controls. Are you a citizen, national, or resident
+// of Cuba...?" is the question about Cuba), as the page's needs line names it (autofill_core shortName)
+function askOf(t) {
+  const s = String(t || "").replace(/\s+/g, " ").trim();
+  if (s.length <= 80) return s;
+  const asked = (s.match(/[^.?!]*[^.?!\s][^.?!]*\?/g) || []).map((x) => x.trim()).filter((x) => x.length >= 12);
+  const ask = asked.length ? asked[asked.length - 1] : "";
+  const before = ask ? s.slice(0, s.lastIndexOf(ask)).trim() : "";
+  return ask && before && /([a-z]{3,}|\))[.!?:]$/i.test(before) ? ask : s;
+}
 function navError(e) { return !!e && NAV_ERR.test(String((e && e.message) || e)); }
 const NAV_RETRIES = 3;
 const PERSON_WAIT_MS = Number(process.env.SJ_PERSON_WAIT_MS) || 20000;   // how long a Next waits for the person to stop working on the page
@@ -6536,7 +6560,7 @@ function didForReply(site, button, rep) {
   return "The page did not move";
 }
 
-module.exports = { HUMAN_CHECK_JS, checkSite, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
+module.exports = { HUMAN_CHECK_JS, checkSite, askOf, registerAndApplyView, createAgent, createFeed, splitSummary, failWords, blockedMessage, applyReword, stillOpen, orderOptions, cleanOptions, sameLabel, questionsFor, cleanQuestion, guardNoteLine,
                    optionsFor, indexFor, contextFor, trimLabel, SUBMIT_RE, submitWords, ATS_HOSTS, offSiteVerdict, sameEmployer, mailLinkOk, regDomain, atsFamily, SURVEY_LINE, BOARD_LINE, boardName, idpName, IDP_LINE, uploadsOpen, isUploadLabel, MAX_STEPS, COST_CAP_USD, EEO_RE,
                    TERMS_CHOICES, termsQuestion, acceptedLine, noteAbove, reviewSig, reviewLines, refillChanged, reviewDiff, boxRefusal, notReady, lineName, safeReply, STRATEGIES,
                    closedJob, alreadyApplied, socialRefused, wroteLines,

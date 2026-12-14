@@ -611,3 +611,64 @@ def relatives_list_answer(label: str, library, field_type: str = "text") -> tupl
     if (field_type or "text").lower() not in ("text", "textarea") or not relatives_list_question(label):
         return None
     return (none_word(label), "library") if relatives_saved(library) == "No" else None
+
+
+# ---- (2026-12-14, Primerica's Workday) "What is your desired start date?" as a date box ------------
+# Its Month / Day / Year boxes took only "03" from the saved availability ("March"): no day, no
+# year, and the finish then typed into it three times and left it empty. A date box needs a whole
+# date: the person's saved availability made into one (a full date as it is; a month alone its first
+# day, the next time it comes at least two weeks from today; "in 3 weeks", "one month" from today),
+# else two weeks from today (any other wording: "Immediately", "Flexible", "Two weeks' notice"; and
+# nothing saved at all, autoapply/planner.py).
+_MONTHS = ("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+_WORD_NUM = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "eight": 8, "ten": 10, "twelve": 12}
+START_FLOOR_DAYS = 14
+
+
+def _safe_date(y: int, m: int, d: int):
+    try:
+        return _dt.date(y, m, d)
+    except ValueError:
+        return None
+
+
+def start_date_when(saved: str, today: _dt.date | None = None) -> str:
+    """The saved availability as a whole date (ISO "YYYY-MM-DD") for a start-date box; see above."""
+    today = today or _dt.date.today()
+    floor = today + _dt.timedelta(days=START_FLOOR_DAYS)
+    t = " ".join(str(saved or "").lower().split())
+    full = None
+    m = re.search(r"\b(\d{1,2})[/.-](\d{1,2})[/.-]((?:19|20)\d{2})\b", t)                # 03/02/2027
+    if m:
+        full = _safe_date(int(m.group(3)), int(m.group(1)), int(m.group(2)))
+    m = None if full else re.search(r"\b((?:19|20)\d{2})-(\d{1,2})-(\d{1,2})\b", t)         # 2027-03-02
+    if m:
+        full = _safe_date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+    mon = re.search(r"\b(" + "|".join(_MONTHS) + r")[a-z]*\.?(?![a-z])", t)
+    if not full and mon:
+        mi = _MONTHS.index(mon.group(1)) + 1
+        after = re.match(r"\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\d)", t[mon.end():])                  # March 3
+        before = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?$", t[:mon.start()])           # 3 March
+        d = int((after or before).group(1)) if (after or before) else 1
+        yr = re.search(r"\b((?:19|20)\d{2})\b", t)
+        if yr:
+            full = _safe_date(int(yr.group(1)), mi, d)
+        else:
+            full = _safe_date(today.year, mi, d)
+            if full and full < today:
+                # a month gone this year is next year's; this very month (no day said) is soon
+                full = floor if (mi == today.month and not (after or before)) else _safe_date(today.year + 1, mi, d)
+    if full:
+        return (full if full >= today else floor).isoformat()
+    rel = re.search(r"\b(\d{1,2}|" + "|".join(_WORD_NUM) + r")\s*(?:-\s*)?(day|week|month)s?\b", t)
+    if rel:
+        n = int(rel.group(1)) if rel.group(1).isdigit() else _WORD_NUM[rel.group(1)]
+        days = n * {"day": 1, "week": 7, "month": 30}[rel.group(2)]
+        return max(today + _dt.timedelta(days=days), today + _dt.timedelta(days=1)).isoformat()
+    return floor.isoformat()
+
+
+def us_date(iso: str) -> str:
+    """"2026-12-28" as "12/28/2026", the way a US form's date box reads it."""
+    y, m, d = str(iso).split("-")
+    return f"{m}/{d}/{y}"

@@ -1,0 +1,49 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Information (Workday select-button fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>
+  ul.wd-select{position:absolute;background:#fff;border:1px solid #999;margin:0;padding:0;list-style:none;z-index:6;width:280px;max-height:240px;overflow-y:auto}
+  ul.wd-select li{height:24px;line-height:24px;padding:0 8px;cursor:pointer}
+  section{margin:10px 0}
+</style></head>
+<body>
+<!-- Modelled on Primerica's Workday "My Information" step, read live 2026-12-14 (the values here are
+     made up): the required "How Did You Hear About Us?" is a select button (button#source--source,
+     aria-haspopup=listbox, in formField-source) over ONE flat list with no "Other":
+     Select One, Campus Recruiting, Career Builder, Corporate Website, Dice, I am a current employee,
+     I am a former Primerica employee, I know someone at the company., Indeed, Job Fair, Linked In,
+     Monster, Primerica Representative, Recruiting Event, Simply Hired, Twitter.
+     ?rows=<json array> replaces the list (Select One stays first). -->
+<h2 id="pageHead">My Information</h2>
+<section id="host"></section>
+<button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+<script>
+  const h = (tag, attrs, kids) => { const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) { if (k === "text") e.textContent = v; else e.setAttribute(k, v); }
+    for (const c of kids || []) e.appendChild(c); return e; };
+  const qs = new URLSearchParams(location.search);
+  const ROWS = qs.get("rows") ? JSON.parse(qs.get("rows")) : ["Campus Recruiting", "Career Builder", "Corporate Website", "Dice",
+    "I am a current employee", "I am a former Primerica employee", "I know someone at the company.", "Indeed", "Job Fair", "Linked In",
+    "Monster", "Primerica Representative", "Recruiting Event", "Simply Hired", "Twitter"];
+  window.fx = { presses: [] };
+  const btn = h("button", { type: "button", id: "source--source", name: "source", "aria-haspopup": "listbox", "aria-controls": "source--list",
+                            "aria-required": "true", text: "Select One" });
+  document.getElementById("host").appendChild(h("div", { "data-automation-id": "formField-source" }, [
+    h("label", { for: "source--source", text: "How Did You Hear About Us?*" }), btn]));
+  let open = null;
+  btn.addEventListener("click", () => {
+    if (open) { open.remove(); open = null; return; }
+    const r = btn.getBoundingClientRect();
+    const ul = h("ul", { role: "listbox", id: "source--list", class: "wd-select", style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
+    for (const t of ["Select One"].concat(ROWS)) {
+      const li = h("li", { role: "option", "aria-selected": btn.textContent === t ? "true" : "false", text: t });
+      li.addEventListener("click", () => { window.fx.presses.push(t); btn.textContent = t; ul.remove(); open = null; });
+      ul.appendChild(li);
+    }
+    document.body.appendChild(ul);
+    open = ul;
+  });
+  document.addEventListener("mousedown", (e) => { if (open && !open.contains(e.target) && e.target !== btn) { open.remove(); open = null; } }, true);
+  window.fxState = () => ({ source: btn.textContent === "Select One" ? "" : btn.textContent, presses: window.fx.presses.slice(), open: !!open });
+</script>
+</body></html>

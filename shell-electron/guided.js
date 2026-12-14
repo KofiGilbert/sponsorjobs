@@ -279,12 +279,28 @@ async function walkRun(deps) {
           if (have && have.from === "history") continue;                  // the profile's date wins
           // a date is a fact about the person: never a model's guess (the plan's fact gate says so too)
           if (/^(ai|model|guess)$/i.test(String(o.from || ""))) { dbg("a guessed date for \u201c" + String(si.label || "a date").slice(0, 30) + "\u201d: not typed"); continue; }
-          const v = segValue(si.part, String(o.text != null ? o.text : o.value != null ? o.value : ""));
+          // (2026-12-14, Primerica's start date: "March" gave a month and no day or year) the plan's
+          // whole date for a date box when it has one ("YYYY-MM-DD"), else its words
+          const v = segValue(si.part, String(o.when || (o.text != null ? o.text : o.value != null ? o.value : "")));
           if (!v) { dbg("the plan's answer for \u201c" + String(si.label || "a date").slice(0, 30) + "\u201d is no " + ({ m: "month", y: "year", d: "day" }[si.part] || "date") + ": not typed"); continue; }
           const d = have || { ref: si.key, op: "date", when: {}, parts: [], from: o.from || "plan", label: si.label };
           d.when[si.part] = v;
           if (!d.parts.includes(o.ref)) d.parts.push(o.ref);
           dates.set(si.key, d);
+        }
+        // (2026-12-14, Primerica's "What is your desired start date?": the plan's "March" typed only the
+        // Month, and the finish typed into it three times) a date the plan gives only part of, for
+        // boxes of the page's own (a Day and a Year it has no number for), is never half typed: it is
+        // the person's, named, with what the plan meant. A profile date is as before.
+        const partsOf = {};
+        for (const si of Object.values(segs)) (partsOf[si.key] = partsOf[si.key] || new Set()).add(si.part);
+        for (const [k, d] of [...dates]) {
+          if (d.from === "history" || (plan.ops || []).includes(d) || !partsOf[k]) continue;
+          if ([...partsOf[k]].every((p) => d.when[p])) continue;
+          dates.delete(k);
+          dbg("the plan's answer for “" + String(d.label || "a date").slice(0, 30) + "” is part of a date: the person's");
+          plan.left = (plan.left || []).concat([{ ref: d.parts[0], label: d.label, hold: true,
+            why: "I need the whole date here", suggest: dateWords(d.when) }]);
         }
         plan.ops = (plan.ops || []).filter((o) => o && !segs[o.ref] && o.op !== "date").concat([...dates.values()]);
         const covered = new Set([...dates.values()].flatMap((d) => [d.ref].concat(d.parts || [])));
@@ -722,6 +738,8 @@ async function walkRun(deps) {
                 const seen = ((wdr && wdr.labels) || []).map((x) => String(x).trim().toLowerCase());
                 if (!seen.includes(lastWords)) note.suggest = "";
               }
+              // (2026-12-14, Primerica) no row of the list is true: the row the engine would pick, named
+              if (wd && wdr && !wdr.ok && wdr.suggest) note.suggest = String(wdr.suggest);
               // a text box that would not take the whole answer: no PART of it is left behind (a box
               // that holds the answer is never emptied, whatever the site's marks say)
               if (op.op === "fill" && !choice) {

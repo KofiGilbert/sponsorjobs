@@ -12,6 +12,12 @@ open, the model reads it:
   mental-health adjudication, discharge from the forces...): NEVER invented. Answered only from the
   person's own earlier answer to a question with the same meaning (saved under "Background: ..." in
   their answers, from a form they submitted), unless they asked to be asked every time;
+* the person's own relationship with the employer the question names (2026-12-14, Primerica: "Are
+  you an active or former Primerica Agent?", "Are you now or have you ever been a supplier of goods
+  and services for Primerica?" were left for the person): an employee, agent, representative,
+  contractor, consultant, supplier or vendor of it, now or before. Answered No only when the work
+  history shows the employer nowhere (the same verdict that answers "Have you worked for <it>
+  before?"); a Yes is never given here;
 * anything else: left as it is.
 
 ``pick`` returns (option, topic) or (None, topic). One short model call per question, options and
@@ -27,17 +33,20 @@ import threading
 from pathlib import Path
 
 BG_PREFIX = "Background: "
-TOPICS = ("work_authorization", "background", "other")
+TOPICS = ("work_authorization", "background", "employer_history", "other")
 
 _SYSTEM = (
     "You read one question from a job application form and its numbered options. First say its topic: "
     "work_authorization (immigration, visa type or status, authorization to work, sponsorship now or later, "
     "citizenship, permanent residence, lawful presence), background (criminal convictions, charges, court orders, "
     "fugitive status, controlled substances, firearms eligibility, mental-health adjudication, military discharge, "
-    "renounced citizenship and other legal-background facts), or other. Then pick the option that the person's "
-    "saved facts answer, by meaning, in any wording or language. For work_authorization use only the saved work "
-    "authorization. For background use only a saved background answer to a question with the SAME meaning; never "
-    "infer one background fact from another and never assume. If the facts do not clearly answer it, pick 0. "
+    "renounced citizenship and other legal-background facts), employer_history (whether the person is or ever was an "
+    "employee, agent, representative, contractor, consultant, supplier, vendor or other business relation of the "
+    "employer the question names, themselves, not a relative or friend), or other. Then pick the option that the "
+    "person's saved facts answer, by meaning, in any wording or language. For work_authorization use only the saved "
+    "work authorization. For background use only a saved background answer to a question with the SAME meaning; never "
+    "infer one background fact from another and never assume. For employer_history use only the saved work history. "
+    "If the facts do not clearly answer it, pick 0. "
     "Also name what the pick rests on: for work_authorization, \"kind\" is the one fact the question asks, one of "
     + ", ".join(f'"{k}"' for k in ("authorized", "authorized_unlimited", "authorized_unrestricted",
                                    "authorized_no_sponsor", "sponsor_now", "sponsor_future", "sponsor_any",
@@ -84,7 +93,7 @@ def _save(d: dict) -> None:
     p.write_text(json.dumps(d), encoding="utf-8")
 
 
-def prompt(question: str, options: list, work_auth: str, background: list) -> tuple[str, str]:
+def prompt(question: str, options: list, work_auth: str, background: list, history: str = "") -> tuple[str, str]:
     lines = [f"Question: {' '.join(str(question or '').split())[:800]}", "Options:"]
     lines += [f"{i}. {' '.join(str(o).split())[:200]}" for i, o in enumerate(options, 1)]
     lines.append("Saved work authorization: " + (" ".join(str(work_auth or "").split())[:800] or "(none saved)"))
@@ -94,6 +103,8 @@ def prompt(question: str, options: list, work_auth: str, background: list) -> tu
                   for i, (q, a) in enumerate(background[:30], 1)]
     else:
         lines.append("Saved background answers: (none)")
+    if history:
+        lines.append("Saved work history: " + " ".join(str(history).split())[:400])
     return _SYSTEM, "\n".join(lines)
 
 
@@ -175,30 +186,33 @@ def work_auth_ok(question: str, option: str, kind, wa: dict) -> bool:
     return _wa.polarity(option) is want
 
 
-def pick(question: str, options, work_auth: str = "", background=None, *, wa: dict | None = None
-         ) -> tuple[str | None, str]:
+def pick(question: str, options, work_auth: str = "", background=None, *, wa: dict | None = None,
+         history: str = "", history_no: bool = False) -> tuple[str | None, str]:
     """(the option the saved facts answer, the question's topic); (None, topic) when they do not.
     A background pick is used only when it rests on a saved answer about the same subject and says
     the same; with ``wa`` (the structured work authorization), a work-authorization pick only when
-    the profile's fact for what the question asks matches the option."""
+    the profile's fact for what the question asks matches the option. ``history``: the work
+    history in words for a question that names the employer; ``history_no``: that history shows
+    the employer nowhere (then an employer_history pick that says No is kept, nothing else)."""
     opts = [str(o) for o in (options or []) if str(o).strip()]
     bg = [(str(q), str(a)) for q, a in (background or []) if str(q).strip() and str(a).strip()]
     if not opts or len(opts) > 40:
         return None, "other"
     raw_key = "|".join([_norm(question)[:800], "\x1f".join(sorted(_norm(o) for o in opts)), _norm(work_auth),
-                        "\x1f".join(sorted(_norm(q) + "=" + _norm(a) for q, a in bg))])
+                        "\x1f".join(sorted(_norm(q) + "=" + _norm(a) for q, a in bg))]
+                       + ([_norm(history)] if history else []))
     sig = hashlib.sha256(raw_key.encode("utf-8")).hexdigest()[:32]
     with _LOCK:
         hit = _load().get(sig)
     if isinstance(hit, dict) and "topic" in hit and "kind" in hit:
         p = hit.get("pick")
         return _checked(question, p if p in opts else None, hit["topic"], hit.get("kind"), hit.get("basis"),
-                        bg, wa), hit["topic"]
+                        bg, wa, history_no), hit["topic"]
     model = _STATE["model"]
     if model is None:
         return None, "other"
     try:
-        raw = model(*prompt(question, opts, work_auth, bg))
+        raw = model(*prompt(question, opts, work_auth, bg, history))
     except Exception:                                    # noqa: BLE001 - no model: left for the person
         return None, "other"
     p, topic = parse(raw, opts)
@@ -210,12 +224,15 @@ def pick(question: str, options, work_auth: str = "", background=None, *, wa: di
         d = _load()
         d[sig] = {"pick": p, "topic": topic, "kind": kind, "basis": basis}
         _save(d)
-    return _checked(question, p, topic, kind, basis, bg, wa), topic
+    return _checked(question, p, topic, kind, basis, bg, wa, history_no), topic
 
 
-def _checked(question, p, topic, kind, basis, bg, wa):
+def _checked(question, p, topic, kind, basis, bg, wa, history_no=False):
     if not p:
         return None
+    if topic == "employer_history":
+        from autoapply import workauth as _wa
+        return p if history_no and _wa.polarity(p) is False else None
     if topic == "background":
         return p if background_ok(question, p, basis, bg) else None
     if topic == "work_authorization" and wa is not None:
