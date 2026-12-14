@@ -2187,12 +2187,15 @@ mark.jd-gap { text-decoration-color: var(--flag); }
    the thing to press once a page is open. */
 .bb-btn.bb-fillhere { background: #14201a; border-color: #2c4a38; color: #b7e4c7; }
 .bb-btn.bb-fillhere:hover { background: #1b2c22; }
+/* the website's name, quiet and read-only; a click shows the full address to copy (2026-12-14) */
 .bb-url {
   flex: 1 1 auto; min-width: 0; height: 28px; padding: 0 10px;
-  border: 1px solid #2e2e2e; border-radius: 6px;
-  background: #101010; color: #bdbdbd; font-size: 12.5px;
+  border: 1px solid transparent; border-radius: 6px;
+  background: transparent; color: var(--muted); font-size: 12.5px; cursor: pointer;
+  text-overflow: ellipsis;
 }
-.bb-url:focus { outline: none; border-color: #4a4a4a; color: #e6e6e6; }
+.bb-url:hover { background: var(--surface-2); }
+.bb-url:focus { outline: none; cursor: text; border-color: var(--border-strong); background: var(--surface); color: var(--ink); }
 .bb-close { margin-left: 2px; }
 .browser-slot { flex: 1 1 auto; background: #0d0d0d; }
 .bb-fill {

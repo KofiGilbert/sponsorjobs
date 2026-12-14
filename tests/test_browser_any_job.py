@@ -22,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FX = ROOT / "tests" / "fixtures" / "posting_read"
 APP_JS = ROOT / "ui" / "static" / "app.js"
 MAIN_JS = ROOT / "shell-electron" / "main.js"
+INDEX_HTML = ROOT / "ui" / "templates" / "index.html"
 H = {"X-Tailor-Extension": "1"}
 LEVER = "https://jobs.lever.co/example-advisory/0a1b2c3d-1111-2222-3333-444455556666"
 LEVER_API = "https://api.lever.co/v0/postings/example-advisory/0a1b2c3d-1111-2222-3333-444455556666?mode=json"
@@ -211,8 +212,14 @@ def test_the_button_reads_the_job_when_no_application_is_behind_the_page():
     state = src.split("async function browserJobState(st)", 1)[1].split("\n  }\n", 1)[0]
     assert '"/api/session/apply"' in state and "fillCtx(r.record_id" in state and "bbFillHere()" in state
     assert "if (BROWSER_JOB) browserJobState(st);" in src
-    # a new address typed in the bar lets the previous application go
-    assert '"sj:pane-typed"' in src.split('urlBox.addEventListener("keydown"', 1)[1].split("});", 1)[0]
+    # (2026-12-14) the bar is read-only: it shows the website's name, a click shows the full
+    # address selected to copy, and nothing can be typed there to navigate
+    box = INDEX_HTML.read_text(encoding="utf-8").split('id="bbUrl"', 1)[1].split("/>", 1)[0]
+    assert " readonly" in box and "placeholder" not in box
+    assert 'urlBox.addEventListener("keydown"' not in src and "sj:pane-typed" not in src
+    assert "urlBox.dataset.full = st.url" in src and "urlBox.value = siteName(st.url" in src
+    focus = src.split('urlBox.addEventListener("focus"', 1)[1].split("\n", 1)[0]
+    assert "urlBox.dataset.full" in focus and "select()" in focus
 
 
 def test_the_shell_never_reads_a_linkedin_page():
@@ -293,7 +300,7 @@ def test_the_app_sends_the_panes_application_with_an_unknown_page():
     APP_JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     assert "if (id != null) PANE_REC = { id };" in APP_JS
     assert "const hint = PANE_REC && !page.linkedin ? { record_hint: PANE_REC.id } : {};" in APP_JS
-    assert "PANE_REC = null; });" in APP_JS                     # a new address typed is a new job
+    # (2026-12-14) nothing is typed in the read-only bar, so no typed address resets PANE_REC
 
 
 # ---- (2026-12-03, Capital One) the record carries from its job page to the hiring system's form ------

@@ -2200,8 +2200,10 @@
         <button class="bb-btn" id="bbBack" title="Back" aria-label="Back">&#8592;</button>
         <button class="bb-btn" id="bbFwd" title="Forward" aria-label="Forward">&#8594;</button>
         <button class="bb-btn" id="bbReload" title="Reload" aria-label="Reload">&#8635;</button>
-        <input class="bb-url" id="bbUrl" type="text" spellcheck="false"
-               aria-label="Address" placeholder="Enter a URL and press Enter" />
+        <!-- (2026-12-14, Kofi) the website's name only, read-only; a click shows the full address
+             selected, ready to copy (the way Safari and in-app browsers show it) -->
+        <input class="bb-url" id="bbUrl" type="text" spellcheck="false" readonly
+               aria-label="Website" title="Click to see and copy the full address" />
         <!-- Assisted apply (the apply agent switched off): fill the page open here, again after
              each Next on the site. The person checks it and clicks Submit on the site. -->
         <!-- Apply mode only: the tailored resume as a drawer over the site (PDF and Download). -->
