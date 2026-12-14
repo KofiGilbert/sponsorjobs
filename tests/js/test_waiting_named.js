@@ -93,10 +93,13 @@ const { chromium } = require(PW);
       const marked = T.markPersons([agentLabel + "…"]);
       return { name: T.shortName(el), auth: T.shortName(document.getElementById("q1")), needs: v.needs.map((x) => x.label),
                filled: v.filled, marked, list: T.needsList().length,
+               bank: T.askPart("Please describe any previous employment with U.S. Bank or its affiliates, including the dates and the roles you held there?"),
                one: T.askPart("Do you have any restrictive covenants (non-compete, non-solicitation, confidentiality agreement) with either your current or any prior employer?") };
     }, QUESTION);
     assert(got.name === NAME, "the long question by the part that asks: " + got.name);
     assert(got.auth === "Are you legally authorized to work in the United States?", "a short one keeps its words: " + got.auth);
+    // "U.S." is no sentence end: the question is never named "Bank or its affiliates..."
+    assert(got.bank === "", "U.S. is no sentence end: one sentence keeps its own words " + JSON.stringify(got.bank));
     assert(got.one === "", "a one-sentence question keeps its own words (shortName's cut) " + JSON.stringify(got.one));
     assert(JSON.stringify(got.needs) === JSON.stringify([NAME]), "the end check counts the unanswered list, never its value attribute " + JSON.stringify(got));
     assert(got.filled === 1, "the answered one is filled " + JSON.stringify(got));

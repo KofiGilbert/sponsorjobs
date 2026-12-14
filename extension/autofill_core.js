@@ -7561,7 +7561,8 @@ function qsaSafe(sel, root) {
   }
   function askPart(raw) {
     const s = String(raw || "").replace(/\s+/g, " ").trim();
-    const sents = s.split(/(?<=[.?!])\s+(?=[A-Z\u201c"(])/).map((x) => x.trim()).filter(Boolean);
+    // a full stop ends a sentence only after a real word or ")", never "U.S." of "U.S. Bank"
+    const sents = s.split(/(?:(?<=[?!])|(?<=(?:[a-z]{3,}|\))\.))\s+(?=[A-Z\u201c"(])/).map((x) => x.trim()).filter(Boolean);
     if (sents.length < 2) return "";
     const pick = sents.find((x) => /\?$/.test(x)) || sents.slice().reverse().find((x) => ASK_CUE.test(x)) || "";
     if (!pick) return "";
