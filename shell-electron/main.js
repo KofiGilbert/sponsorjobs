@@ -317,8 +317,11 @@ function ensurePane() {
   wc.setWindowOpenHandler(({ url }) => {
     const now = Date.now();
     while (externalAt.length && now - externalAt[0] > 60000) externalAt.shift();
+    // (2026-12-14, The Home Depot) the link the agent's own click just pressed, on the job page
+    const link = _appLink && now - _appLink.at < APP_LINK_MS && popupPolicy.sameLink(url, _appLink.href) ? _appLink : null;
     const act = popupPolicy.decide({ valid: !!originGuard.originOf(url), idp: popupPolicy.idpOf(url), ownBrowser: opensInOwnBrowser(url),
                                      appDriving: appDriving(), formHeld: !!_appCtx && !paneQuiet,
+                                     appLink: !!link, jobStage: !!(link && link.jobStage), linkedin: popupPolicy.isLinkedIn(url),
                                      gesture: now - personInputAt < popupPolicy.GESTURE_MS, externalRecent: externalAt.length });
     if (act !== "deny" || originGuard.originOf(url)) sentDetect.signal({ kind: "popup", url });   // a window the site opens after Submit
     if (act === "external" && /^https?:$/.test(new URL(url).protocol)) { externalAt.push(now); shell.openExternal(url); return { action: "deny" }; }
@@ -327,6 +330,7 @@ function ensurePane() {
       siteSaid({ kind: "popup", recordId: _appCtx ? _appCtx.recordId : null });
       return { action: "allow", overrideBrowserWindowOptions: popupPolicy.childOptions(win) };
     }
+    if (link) { _appLink = null; console.log("[pane] the app's own Apply link opened a new tab: loaded in the pane"); }
     wc.loadURL(url);
     return { action: "deny" };
   });
@@ -488,6 +492,14 @@ function wipePending() {
   clearTimeout(p.timer); clearInterval(p.poll);
   p.password = ""; p.username = "";
 }
+// (2026-12-14, The Home Depot) a link that opens a new tab, pressed in the pane (pane_preload.js
+// noteLink): the window it opens at that link's own address, on the job page, loads in the pane
+// (popup_policy.decide, appLink), whoever pressed it; the main frame of the pane only.
+ipcMain.onFrom("pane:link", (event) => !!pane && !pane.webContents.isDestroyed() && event.sender === pane.webContents
+  && (!event.senderFrame || !event.senderFrame.parent), (event, d) => {
+  if (!d || typeof d !== "object" || typeof d.href !== "string" || !popupPolicy.linkFollowable(d.href)) return;
+  _appLink = { href: d.href.slice(0, 2048), jobStage: d.jobStage === true, at: Date.now() };
+});
 ipcMain.onFrom("signins:attempt", (event) => !!pane && !pane.webContents.isDestroyed() && event.sender === pane.webContents
   && (!event.senderFrame || !event.senderFrame.parent), (event, d) => {
   if (!d || typeof d !== "object" || _autoSigninWc === event.sender) return;
@@ -2693,6 +2705,8 @@ async function mainSignature(wc) {
 }
 
 
+let _appLink = null;                 // { href, jobStage, at }: a new-tab link just pressed in the pane (agent.js appLink, pane_preload.js)
+const APP_LINK_MS = 8000;
 let _pageWatch = null;
 const PAGE_WATCH_IDLE_MS = 90 * 60 * 1000;
 const _readyReached = new Set();     // records whose run reached Review: only the person's Autofill runs again
@@ -3385,6 +3399,10 @@ ipcMain.handle("autoapply:run", async (_e, url, recordId) => {
 const agent = createAgent({
   getPane: () => pane, openInPane: (url) => openInPane(url, true), waitPaneLoad, autofillCore, agentViewSource,
   ssoHeld: () => ssoGuard.lastHeld(),
+  // (2026-12-14, The Home Depot) the link the agent is about to press opens a new tab: the window
+  // it opens at that link's own address loads in the pane (popup_policy.decide, appLink)
+  appLink: (l) => { _appLink = l && l.href ? { href: String(l.href), jobStage: !!l.jobStage, at: Date.now() } : null; },
+  linkFollowable: (u) => popupPolicy.linkFollowable(u),
   runAutoApplyOnPane, fillPhase, postApp, getApp, sendProgress, acquireDebugger, frames, applyDecision,
   personActive,
   // (2026-12-02) what the walks of a page did, shared with the agent: one try count per field and

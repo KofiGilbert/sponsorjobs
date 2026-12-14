@@ -86,3 +86,37 @@ assert(!P.opensInOwnBrowser(JOB) && !P.opensInOwnBrowser("https://github.com/mad
   assert(g.openJob() === true && opened[0] === APPLY, "after the hold: the application page opens: " + opened.join());
 }
 console.log("popup policy ok");
+
+// ---- (2026-12-14, The Home Depot) the job page's Apply link opens a new tab ---------------------
+// The app pressed Apply, a target=_blank link, nine times in 80 s: every window it opened was
+// denied. That one window (the clicked link's own address, on the job page) now loads in the pane.
+{
+  const APPLY = "https://careers.employer.example/jobs/123/apply?source=site";
+  assert(P.sameLink(APPLY, APPLY) && P.sameLink(APPLY + "#top", APPLY), "the clicked link's own address (its #part aside)");
+  assert(!P.sameLink("https://ads.example/x", APPLY) && !P.sameLink("javascript:void(0)", "javascript:void(0)") && !P.sameLink("", ""),
+         "any other address, or no web address, is not the link");
+  assert(P.isLinkedIn("https://www.linkedin.com/jobs/view/1") && !P.isLinkedIn("https://linkedin.com.evil.example/x") && !P.isLinkedIn(APPLY), "LinkedIn by its host");
+  assert(P.linkFollowable(APPLY), "a web page on the employer's site can be followed");
+  for (const u of ["javascript:alert(1)", "mailto:jobs@employer.example", "https://accounts.google.com/o/oauth2/auth?x=1",
+                   "https://checkout.stripe.com/c/pay/x", "https://www.linkedin.com/jobs/view/1"]) {
+    assert(!P.linkFollowable(u), "never followed: " + u);
+  }
+  assert(P.decide({ valid: true, appDriving: true, appLink: true, jobStage: true }) === "pane", "the app's own Apply link, on the job page: the pane");
+  assert(P.decide({ valid: true, appDriving: true, appLink: true, jobStage: false }) === "deny", "once a form is held: never");
+  assert(P.decide({ valid: true, appDriving: true, appLink: false, jobStage: true }) === "deny", "a window that is not the clicked link: never");
+  assert(P.decide({ valid: true, appDriving: true, appLink: true, jobStage: true, idp: "Google" }) === "deny", "a sign-in window: never");
+  assert(P.decide({ valid: true, appDriving: true, appLink: true, jobStage: true, ownBrowser: true }) === "deny", "an account or payment page: never");
+  assert(P.decide({ valid: true, appDriving: true, appLink: true, jobStage: true, linkedin: true }) === "deny", "LinkedIn: never");
+  assert(P.decide({ valid: false, appDriving: true, appLink: true, jobStage: true }) === "deny", "not a web address: never");
+}
+// the person pressed that same link (the app's Apply had set an application context, so a form
+// counted as held): the application in the pane, never a small window over the job page
+{
+  assert(P.decide({ valid: true, formHeld: true, gesture: true, appLink: true, jobStage: true }) === "pane", "the person's press on the job page's Apply: the pane");
+  assert(P.decide({ valid: true, formHeld: true, gesture: true, appLink: true, jobStage: false }) === "child", "a window from a form being filled: its own window, as before");
+  assert(P.decide({ valid: true, formHeld: true, gesture: true, appLink: false, jobStage: true }) === "child", "a chooser or another service: its own window, as before");
+  assert(P.decide({ valid: true, formHeld: true, appLink: true, jobStage: true, linkedin: true }) === "child", "LinkedIn: unchanged");
+  assert(P.decide({ valid: true, formHeld: true, appLink: true, jobStage: true, idp: "Google" }) === "child", "a sign-in service: unchanged");
+  assert(P.decide({ valid: true, formHeld: true, gesture: true, appLink: true, jobStage: true, ownBrowser: true }) === "external", "account pages: the person's own browser");
+}
+console.log("popup policy (new-tab Apply link) ok");
