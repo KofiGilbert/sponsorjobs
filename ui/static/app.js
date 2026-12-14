@@ -18440,8 +18440,14 @@
     orbFlash("attention", 900);
     clearTimeout(ORB.nudgeTimer);
     ORB.nudgeTimer = setTimeout(() => { if (box.textContent === String(text)) { orbHideMsg(); orbPush(); } }, 20000);
+    // only the person's own typing (Home clears its box with a synthetic input right after)
     const home = $("#homePrompt");
-    if (home) home.addEventListener("input", () => { if (box.textContent === String(text)) { orbHideMsg(); orbPush(); } }, { once: true });
+    const typed = (e) => {
+      if (!e.isTrusted) return;
+      home.removeEventListener("input", typed);
+      if (box.textContent === String(text)) { orbHideMsg(); orbPush(); }
+    };
+    if (home) home.addEventListener("input", typed);
     orbPush();
   }
   function orbShowNudge(n) {
