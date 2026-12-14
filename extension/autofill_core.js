@@ -192,7 +192,7 @@ function qsaSafe(sel, root) {
       // A dropdown's search box (Greenhouse's #candidate-location is a react-select): typed text
       // is not a choice, so the widget layer picks the option instead of the recipe typing.
       if (isWidgetInput(el)) continue;
-      if (!shown(el) || honeypot(el)) continue;
+      if (!shown(el) || honeypot(el) || codeBox(el)) continue;
       return el;
     }
     return null;
@@ -537,6 +537,41 @@ function qsaSafe(sel, root) {
     return HONEYPOT_RE.test(bits.filter(Boolean).join(" "));
   }
 
+  // (2026-12-11, Walmart) A one-time code box: the code the site sent to the person's email or
+  // phone. Only the person has it, so no fill, plan or walk ever touches one (the walk typed into
+  // Walmart's six "Digit N of 6" boxes while the person was typing the code). Read from the box's
+  // own signals: autocomplete="one-time-code", its words, or a row of 4+ single-character boxes.
+  const CODE_WORDS_RE = /\b(otp|one[- ]?time (pass)?code|one[- ]?time password|pass ?code|verification code|security code|confirmation code|access code|digit \d+ of \d+|enter (the|your) code)\b/i;
+  function codeBox(el) {
+    if (!el || String(el.tagName || "").toUpperCase() !== "INPUT") return false;
+    const t = String(el.type || "text").toLowerCase();
+    if (!/^(text|tel|number|password)$/.test(t)) return false;
+    if (/one-time-code/i.test(el.getAttribute("autocomplete") || "")) return true;
+    const bits = [el.getAttribute("aria-label"), el.placeholder, el.name, el.id];
+    if (el.id) { const l = labelFor(el); if (l) bits.push(l.textContent); }
+    const p = el.closest && el.closest("label"); if (p) bits.push(p.textContent);
+    bits.push(ariaLabelledText(el));
+    if (CODE_WORDS_RE.test(bits.filter(Boolean).join(" "))) return true;
+    // a row of 4+ one-character boxes in a container that holds nothing else to type in (a middle
+    // initial beside other fields, or three initials, is not a code)
+    if (el.maxLength === 1) {
+      let box = el.parentElement;
+      for (let i = 0; i < 3 && box; i++, box = box.parentElement) {
+        const typed = Array.from(box.querySelectorAll("input, textarea, select")).filter((x) => !/^(hidden|submit|button|reset|image|checkbox|radio)$/i.test(x.type || ""));
+        if (typed.some((x) => x.maxLength !== 1)) break;
+        if (typed.length >= 4) return true;
+      }
+    }
+    return false;
+  }
+  // The page's code step: shown code boxes, as {ref (the first empty one), boxes, filled}, or null
+  function codeStep() {
+    const boxes = qsaDeep("input").filter((e) => boxShown(e) && !e.disabled && codeBox(e));
+    if (!boxes.length) return null;
+    const empty = boxes.find((e) => !String(e.value || "").trim());
+    return { ref: fieldRef(empty || boxes[0]), boxes: boxes.length, filled: !empty };
+  }
+
   // Off the PAGE (left:-9999px), not merely scrolled out of view. The rect is relative to the
   // viewport, so a field the person scrolled past has a negative bottom too: add the scroll back
   // (a real page filled after scrolling to the bottom skipped every field above the fold).
@@ -760,7 +795,7 @@ function qsaSafe(sel, root) {
   function candidates() {
     const out = [];
     qsaDeep("input, textarea, select").forEach((el) => {
-      if (!shown(el) || honeypot(el) || siteSearch(el)) return;
+      if (!shown(el) || honeypot(el) || codeBox(el) || siteSearch(el)) return;
       const tag = el.tagName.toLowerCase();
       if (tag === "input") {
         const t = (el.type || "text").toLowerCase();
@@ -2267,7 +2302,7 @@ function qsaSafe(sel, root) {
       // A box a person cannot see or reach: react-select's hidden "required" mirror input
       // (aria-hidden, opacity 0), and the classic honeypot. Never offered to the plan.
       if (raw !== "file" && raw !== "checkbox" && (el.getAttribute("aria-hidden") === "true" || !shown(el))) return;
-      if (honeypot(el)) return;
+      if (honeypot(el) || codeBox(el)) return;                              // a one-time code: the person's
       let label = rawLabel(el);
       if (!label && raw !== "file") return;                                  // need a question to answer
       if (raw === "checkbox") label = checkboxLabel(el, label);
@@ -8716,7 +8751,7 @@ function qsaSafe(sel, root) {
     enforceContact, checkHistory, prefillIssues, phoneCodeOnPage, guardContact, phoneRetype, setPointer,
     // (2026-11-26) guided fill: top to bottom, visible, ends where the person acts
     orderRefs, walkTo, pointAt, typeVisibly, tidyMenus, topRect, setSight, verifyForm, verifyAndMark, armFrameSubmitWatch, formFill, refPlaces, frameBox, pointFrom, relayPointer, relayTake, refRect, markNeeds, needsList, needsStep, clearNeeds, guideEnd, glow, unglow, armSubmitSnapshot,
-    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
+    pickAnyLists, siteModal, refsInModal, shortName, readModal, flash, sideWidget, sideButton, sideFrame, jobPageOnly, siteParseBox, resetBoxes, armSubmitGuard, dropZones, dropTook, emailStep, codeStep, codeBox, siteSaysOf, enterWouldSubmit, submitLike, needsNext, needsKind,
     // (2026-11-26) the apply agent's guided ask: what a field holds, the pointer on it, then Submit
     fieldValue, refHolds, pointNeeds, allDone,
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on

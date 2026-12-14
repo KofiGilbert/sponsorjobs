@@ -1,0 +1,21 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Verify your email</title></head>
+<body>
+<!-- Shaped on Walmart's careers code page (2026-12-11): six one-digit boxes, each named "Digit N of 6",
+     no autocomplete hint. Made up; no real site. -->
+<main>
+  <h1>Check your email</h1>
+  <p>We sent a 6-digit code to a***@example.com.</p>
+  <form id="codeForm" onsubmit="window.__submits=(window.__submits||0)+1;return false;">
+    <div class="otp">
+      <input id="d1" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 1 of 6">
+      <input id="d2" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 2 of 6">
+      <input id="d3" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 3 of 6">
+      <input id="d4" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 4 of 6">
+      <input id="d5" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 5 of 6">
+      <input id="d6" type="text" inputmode="numeric" maxlength="1" aria-label="Digit 6 of 6">
+    </div>
+    <button type="submit">Verify</button>
+  </form>
+</main>
+</body></html>
