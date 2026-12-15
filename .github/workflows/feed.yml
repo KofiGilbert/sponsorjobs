@@ -186,8 +186,13 @@ jobs:
           # so 1,500 requests take at most ~14 minutes. FREEHIRE_SPONSOR_PASS_MINUTES caps the pass
           # (it runs after the board pass, inside this job's 175 minutes). Without the key secret the
           # old keyless budgets apply (200 requests, 2,000 sponsor rows, 6,000 bulk rows).
-          FREEHIRE_SPONSOR_PASS_REQUESTS: ${{ vars.FREEHIRE_SPONSOR_PASS_REQUESTS || (secrets.FREEHIRE_API_KEY != '' && 1500 || 200) }}
-          FREEHIRE_SPONSOR_PASS_MINUTES: ${{ vars.FREEHIRE_SPONSOR_PASS_MINUTES || 15 }}
+          # 2026-12-14: with the key the pass covers the top 20,000 H-1B employers (was 4,000, which
+          # one keyed run used up in 1,096 requests, so later runs only re-read the same employers).
+          # Each run resumes where the last stopped; a new employer costs one company look-up (then
+          # cached 30 days), so 4,000 requests in up to 40 minutes resolve the new 16,000 in a few runs.
+          FREEHIRE_SPONSOR_PASS_EMPLOYERS: ${{ vars.FREEHIRE_SPONSOR_PASS_EMPLOYERS || (secrets.FREEHIRE_API_KEY != '' && 20000 || 4000) }}
+          FREEHIRE_SPONSOR_PASS_REQUESTS: ${{ vars.FREEHIRE_SPONSOR_PASS_REQUESTS || (secrets.FREEHIRE_API_KEY != '' && 4000 || 200) }}
+          FREEHIRE_SPONSOR_PASS_MINUTES: ${{ vars.FREEHIRE_SPONSOR_PASS_MINUTES || (secrets.FREEHIRE_API_KEY != '' && 40 || 15) }}
           # Newest rows whose posting states sponsorship (sourcing/service.py step 3b). The code
           # default is 2,000; 10,000 is the deepest any one freehire query can page (offset + limit
           # may not pass 10,000). About 200 requests with the key (each page read twice).

@@ -185,3 +185,15 @@ def test_app_freehire_reads_stay_keyless_even_with_the_variable_set(sent, monkey
     ats.freehire_fulltext("Data Engineer", "Acme")
     assert not ats.freehire_keyed()
     assert sent and all(_auth(r) is None for r in sent)
+
+
+def test_keyed_sponsor_pass_covers_20000_employers_and_keyless_keeps_4000():
+    # 2026-12-14: one keyed run used up the 4,000-employer list in 1,096 requests, so the keyed
+    # pass now reaches the top 20,000 H-1B employers, with the budget to resolve them in a few runs.
+    wf = (ROOT / ".github" / "workflows" / "feed.yml").read_text(encoding="utf-8")
+    assert ("FREEHIRE_SPONSOR_PASS_EMPLOYERS: ${{ vars.FREEHIRE_SPONSOR_PASS_EMPLOYERS || "
+            "(secrets.FREEHIRE_API_KEY != '' && 20000 || 4000) }}") in wf
+    assert "(secrets.FREEHIRE_API_KEY != '' && 4000 || 200)" in wf
+    assert "(secrets.FREEHIRE_API_KEY != '' && 40 || 15)" in wf
+    import sourcing.freehire_sponsors as fs
+    assert fs.DEFAULT_EMPLOYERS == 4000                     # the keyless code default is unchanged
