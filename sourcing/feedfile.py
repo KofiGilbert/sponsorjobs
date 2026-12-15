@@ -110,16 +110,31 @@ def slim_row(job: dict) -> dict:
     return row
 
 
+def _mirrors_workday(row: dict) -> bool:
+    """A career-site row from a site that also lists an employer's Workday requisitions."""
+    sid = str(row.get("source_id") or "")
+    if row.get("source") != "careersite" or sid.count(":") < 2:
+        return False
+    from .careersite import workday_tenants_for
+    return bool(workday_tenants_for(sid.split(":", 2)[1]))
+
+
 def dedupe_rows(rows: list[dict]) -> list[dict]:
     """One row per opening across feeds, preferring the company's own board over an aggregator
-    copy (sourcing/dedup.py keeps the FIRST sighting, so board rows are indexed first). The
-    survivors come back in the input order, so the feed's recency sort is preserved."""
+    copy (sourcing/dedup.py keeps the FIRST sighting, so board rows are indexed first). A row
+    from an employer's own career site that mirrors its Workday board goes before even the
+    board rows: the site is read live, while Workday has challenged our crawler since
+    2026-12-01. The survivors come back in the input order, so the feed's recency sort is
+    preserved."""
     index = DedupIndex()
+    mirror = [r for r in rows if _mirrors_workday(r)]
+    mirror_ids = {id(r) for r in mirror}
     board = [r for r in rows if r.get("source") in BOARD_SOURCES]
-    rest = [r for r in rows if r.get("source") not in BOARD_SOURCES]
-    kept_board, _ = index.filter(board)
-    kept_rest, _ = index.filter(rest)
-    keep_ids = {id(r) for r in kept_board} | {id(r) for r in kept_rest}
+    rest = [r for r in rows if r.get("source") not in BOARD_SOURCES and id(r) not in mirror_ids]
+    keep_ids: set[int] = set()
+    for group in (mirror, board, rest):
+        kept, _ = index.filter(group)
+        keep_ids.update(id(r) for r in kept)
     return [r for r in rows if id(r) in keep_ids]
 
 

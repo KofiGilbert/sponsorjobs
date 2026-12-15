@@ -77,6 +77,22 @@ def test_dedupe_prefers_the_board_row_over_the_aggregator_copy():
     assert [r["source_id"] for r in out] == ["greenhouse:acme:1", "greenhouse:acme:2"]
 
 
+def test_dedupe_prefers_the_career_site_copy_of_a_workday_requisition(monkeypatch):
+    """Workday has challenged our crawler since 2026-12-01, so when an employer's own career
+    site lists the same requisition, the site's live row is the one published."""
+    from sourcing import careersite
+    monkeypatch.setitem(careersite.SITES, "jobs.acme.example", {
+        "company": "Acme", "job_url": r"^https://jobs\.acme\.example/", "workday": ["acme"]})
+    wd = _row("workday:acme.wd5/External:R1234567-1", source="workday", company="Acme Inc",
+              url="https://acme.wd5.myworkdayjobs.com/External/job/NY/SE_R1234567-1")
+    cs = _row("careersite:jobs.acme.example:R1234567", source="careersite",
+              url="https://jobs.acme.example/us/en/job/R1234567/Software-Engineer", location="New York, US")
+    other = _row("workday:acme.wd5/External:R7654321", source="workday", title="Data Engineer",
+                 url="https://acme.wd5.myworkdayjobs.com/External/job/NY/DE_R7654321")
+    out = dedupe_rows([wd, other, cs])                 # Workday row listed first, still loses
+    assert [r["source_id"] for r in out] == [other["source_id"], cs["source_id"]]
+
+
 def test_write_feed_builds_list_shards_and_manifest(tmp_path):
     rows = [_row("greenhouse:acme:1"), _row("lever:beta:9", company="Beta", source="lever",
                                             url="https://beta.example/9")]

@@ -93,6 +93,67 @@ def role_key(company: str, title: str, location: str = "") -> str:
     return f"{key}@@{'|'.join(places)}" if places else key
 
 
+_REQ_MIN_DIGITS = 5          # shorter numbers ("00263") are too easy to meet by chance
+_HASH_KEY = re.compile(r"[0-9a-f]{16}")     # careersite._job_key's stand-in when a page has no id
+
+
+def _req_number(text: str) -> str:
+    """Every digit of a requisition id, joined, leading zeros gone: "R0624346" -> "624346",
+    "202109-125486" -> "202109125486" (Roche), "2025-0003115" -> "20250003115" (U.S. Bank).
+    "" when fewer than _REQ_MIN_DIGITS are left."""
+    num = "".join(re.findall(r"\d", text or "")).lstrip("0")
+    return num if len(num) >= _REQ_MIN_DIGITS else ""
+
+
+def _workday_tenant_req(source_id: str) -> tuple[str, str]:
+    """(tenant, requisition number) of a Workday row ("workday:cvshealth.wd1/Site:R0624346-1"
+    -> ("cvshealth", "624346")), or ("", "") when the id has no usable number. Workday adds
+    "-1", "-2" to a requisition it posts more than once; that suffix is not part of the number."""
+    parts = str(source_id or "").split(":")
+    if len(parts) < 3 or parts[0] != "workday":
+        return "", ""
+    tenant = parts[1].split(".", 1)[0].lower()
+    num = _req_number(re.sub(r"-\d{1,2}$", "", parts[-1]))
+    return (tenant, num) if tenant and num else ("", "")
+
+
+def _careersite_req_numbers(source_id: str, url: str) -> set[str]:
+    """The numbers a career-site row may share with the Workday copy of its requisition: its
+    JobPosting identifier (the source-id key, unless that is a URL hash) and each digit run of
+    its URL path (Phenom: /job/ROCHGLOBAL202607119628EXTERNALENGLOBAL/...)."""
+    key = source_id.split(":", 2)[-1]
+    nums = set()
+    if not _HASH_KEY.fullmatch(key):
+        nums.add(_req_number(key))
+    try:
+        path = urlsplit(url or "").path
+    except ValueError:
+        path = ""
+    nums.update(_req_number(run) for run in re.findall(r"\d+", path))
+    return {n for n in nums if n}
+
+
+def req_keys(job: dict) -> list[str]:
+    """``req::tenant::number`` keys: the same requisition listed on an employer's Workday
+    board and on its own career site (sourcing/careersite.py). A career-site row gets keys only
+    when its site's table entry names the Workday tenant(s) it mirrors ("workday": [...]), and
+    only for numbers in its own id and URL path, so two employers never share a key. Checked on
+    the live data (2026-12-15): Cisco, Accenture, Comcast, State Street, ICF, Cigna and Novartis
+    list the same requisition number on both for 96 to 100% of their Workday rows."""
+    sid = str(job.get("source_id") or "")
+    if sid.startswith("workday:"):
+        tenant, num = _workday_tenant_req(sid)
+        return [f"req::{tenant}::{num}"] if num else []
+    if not sid.startswith("careersite:"):
+        return []
+    from .careersite import workday_tenants_for
+    tenants = workday_tenants_for(sid.split(":", 2)[1])
+    if not tenants:
+        return []
+    nums = _careersite_req_numbers(sid, str(job.get("url") or ""))
+    return [f"req::{t}::{n}" for t in tenants for n in sorted(nums)]
+
+
 class DedupIndex:
     """Keys of every posting already known, mapped to the source_id that owns them.
 
@@ -109,7 +170,8 @@ class DedupIndex:
     def keys_for(job: dict) -> list[str]:
         return [k for k in (url_key(job.get("url", "")),
                             role_key(job.get("company", ""), job.get("title", ""),
-                                     job.get("location", "")))
+                                     job.get("location", "")),
+                            *req_keys(job))
                 if k]
 
     def add(self, job: dict) -> None:
@@ -119,7 +181,18 @@ class DedupIndex:
 
     def is_duplicate(self, job: dict) -> bool:
         sid = str(job.get("source_id") or "")
-        return any(self._owner.get(k) not in (None, sid) for k in self.keys_for(job))
+        kind = sid.split(":", 1)[0]
+        for k in self.keys_for(job):
+            owner = self._owner.get(k)
+            if owner in (None, sid):
+                continue
+            # A requisition key joins a Workday row to a career-site row, never two rows of the
+            # same feed: a number every URL of a site shares (a Radancy org id) or a Workday
+            # requisition posted twice ("-1", "-2") is not the same opening.
+            if k.startswith("req::") and owner.split(":", 1)[0] == kind:
+                continue
+            return True
+        return False
 
     def filter(self, jobs: list[dict]) -> tuple[list[dict], int]:
         """Keep the first sighting of each posting; returns (kept, dropped_count)."""
