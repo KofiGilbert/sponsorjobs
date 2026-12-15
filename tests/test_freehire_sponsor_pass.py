@@ -420,3 +420,39 @@ def test_keyed_search_without_its_link_page_is_retried_next_run(api, tmp_path, k
     s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)), budget=2)   # lookup + agent page
     assert w.list_jobs() == [] and s["requests"] == 2
     assert s["next"] == "Zentrix Analytics"
+
+
+def test_a_failed_request_is_tried_again_and_the_pass_goes_on(api, tmp_path):
+    """(2026-12-15, feed run 49468874437) one failed request ended the whole pass, silently, after
+    726 of 20,000 employers. A 5xx is now tried again and the pass carries on."""
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 1},
+                     {"slug": "korvel", "name": "Korvel Labs", "job_count": 1}]
+    api.jobs = {"zentrix": [_raw("z1", "Zentrix Analytics")], "korvel": [_raw("k1", "Korvel Labs")]}
+    api.status_queue = [(502, {}), (503, {})]
+    slept, logs = [], []
+    w = Watchlist(":memory:")
+    s = fs.run_pass(w, tmp_path, tag, seed_rows=_seed(("Zentrix Analytics", 900), ("Korvel Labs", 800)),
+                    base=api.base, sleep=slept.append, log=logs.append, budget=50)
+    assert s["stopped"] == "" and s["retried"] == 2 and s["employers"] == 2 and s["new"] == 2
+    assert list(fs.RETRY_WAITS) == [x for x in slept if x in fs.RETRY_WAITS][:2]
+    assert sum("trying again" in str(m) for m in logs) == 2
+
+
+def test_a_request_that_keeps_failing_stops_the_pass_and_says_why(api, tmp_path):
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 1}]
+    api.status_queue = [(500, {})] * (len(fs.RETRY_WAITS) + 1)
+    logs = []
+    w = Watchlist(":memory:")
+    s = fs.run_pass(w, tmp_path, tag, seed_rows=_seed(("Zentrix Analytics", 900)), base=api.base,
+                    sleep=lambda x: None, log=logs.append, budget=50)
+    assert s["stopped"] == "/companies failed: status 500"
+    assert s["requests"] == len(fs.RETRY_WAITS) + 1
+    assert any("the pass stops here" in str(m) for m in logs)
+
+
+def test_a_client_error_is_not_retried(api, tmp_path):
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 1}]
+    api.status_queue = [(400, {})]
+    w = Watchlist(":memory:")
+    s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)))
+    assert s["stopped"] == "/companies failed: status 400" and s["requests"] == 1

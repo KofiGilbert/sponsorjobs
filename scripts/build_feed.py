@@ -355,7 +355,8 @@ def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
         f"(with freehire slugs {s['employers_with_slugs']}, list {s['list_size']} from #{s['start']}) "
         f"fetched={s['fetched']} new={s['new']} already_held={s['already_held']} "
         f"cross_feed_duplicates={s['duplicates']} not_sponsor={s['not_sponsor']} no_employer_url={s['no_employer_url']} "
-        f"rate_limited={s['rate_limited']}" + (f" stopped: {s['stopped']}" if s["stopped"] else ""))
+        f"rate_limited={s['rate_limited']} retried={s.get('retried', 0)}"
+        + (f" stopped: {s['stopped']}" if s["stopped"] else ""))
     return s
 
 
