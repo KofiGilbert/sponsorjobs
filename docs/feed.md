@@ -529,8 +529,9 @@ freehire reaches the feed three ways, all through its documented API
    they sponsor, so slice 1 misses the bulk of roles at real H-1B employers (about 9% of fresh US
    freehire rows). This pass asks for them by employer:
    - **Which employers.** The committed sponsor seed, summed per employer, ranked by H-1B approvals,
-     still filing within 2 years of the newest year, top `FREEHIRE_SPONSOR_PASS_EMPLOYERS` (4,000;
-     roughly 50+ approvals). Employers our own crawl covers (a watched board, active or not, or a
+     still filing within 2 years of the newest year, top `FREEHIRE_SPONSOR_PASS_EMPLOYERS` (code default 4,000,
+     roughly 50+ approvals; 20,000 with the API plan key since 2026-12-14). Each run resumes at the
+     employer where the last one stopped (`freehire_sponsor_cursor.json`). Employers our own crawl covers (a watched board, active or not, or a
      career site) are skipped: their rows come from the employer directly.
    - **Matching names.** One company search (`GET /companies?q=`) per employer finds its freehire
      company slugs; a slug is kept only when its name is the same employer (`names_match`: Inc /
@@ -545,8 +546,8 @@ freehire reaches the feed three ways, all through its documented API
      employer sponsor badge after `SponsorDB.tag_jobs` (`is_sponsor_relevant`). Then cross-feed
      dedup (`sourcing/dedup.py`) against everything stored, so a board's own copy always wins.
    - **Budget and politeness.** At most `FREEHIRE_SPONSOR_PASS_REQUESTS` (code default 200, the
-     workflow sets 1,500; 0 = off) requests per run, company searches included, within
-     `FREEHIRE_SPONSOR_PASS_MINUTES` (15). The API publishes its limits (300/min keyless, 1,200/min
+     workflow sets 4,000 with the key; 0 = off) requests per run, company searches included, within
+     `FREEHIRE_SPONSOR_PASS_MINUTES` (15; 40 with the key). The API publishes its limits (300/min keyless, 1,200/min
      with the API plan key): the pass waits for `X-RateLimit-Reset` when
      `X-RateLimit-Remaining` drops to 10, honours `Retry-After` on a 429 and stops for the run on
      a second 429 or 3 failures in a row. It also stops if the API reports it ignored a parameter
@@ -575,7 +576,9 @@ keyless (`tests/test_freehire_api_key.py`). With the key:
   own 1,200 a minute) and joined on `public_slug`; that search returns the employer's `url` but only
   a description preview, so the full text still comes from `/agent/jobs/search`.
 - **Budgets** (old -> new): sponsor pass 200 -> 1,500 requests per run, with a new 15-minute cap
-  (`FREEHIRE_SPONSOR_PASS_MINUTES`); sponsor slice 2,000 -> 10,000 rows; general bulk 6,000 ->
+  (`FREEHIRE_SPONSOR_PASS_MINUTES`), then the same night 4,000 requests, 40 minutes and 20,000
+  employers (the first keyed run covered all 4,000 employers in 1,096 requests and kept 16,496 new
+  roles); sponsor slice 2,000 -> 10,000 rows; general bulk 6,000 ->
   10,000 rows (10,000 is the deepest one query can page). The account allows 1,200 requests a
   minute, but requests carrying `offset` or `company_slug` also meet a per-IP limit of 2 a second,
   paid ones included, so keyed paged requests are spaced 0.55 s apart. The `X-RateLimit-*` /
