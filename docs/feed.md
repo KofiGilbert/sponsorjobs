@@ -375,6 +375,16 @@ Auto-apply pool. Everything below describes the default, switch-off behaviour.
   it (a Workday row stored list-only before the crawl checked descriptions), it
   asks the company's **own public board endpoint** for that one posting (`fetch_board_jd`), the same
   GREEN-lane API the crawl uses, and runs the accessibility check on it before showing the role.
+  An aggregator row has no board of its own, so it shows the text the feed carries; a cut-off
+  description is flagged as a preview (`jd_preview`) and the role keeps its link to the original
+  posting.
+- **The app never calls freehire.me** (2026-12-14). freehire's keyless API is for personal,
+  non-commercial use; our paid API plan's key lives only in the feed build, which carries
+  freehire's rows (employer links, full text) in the feed. So nothing on a user's machine asks
+  freehire anything: a keyword search that finds few jobs shows what the board holds (no live
+  lookup), a cut-off description gets no full-text lookup, and the local crawl skips the freehire
+  pulls (`refresh_watchlist(freehire=False)`, the default; `scripts/build_feed.py` passes
+  `freehire=True`). Pinned by `tests/test_no_runtime_freehire.py`.
 - **Fallback.** If the download fails and nothing is cached, `/api/jobs` serves the local crawl
   unchanged with `"source": "local"` and `"degraded": true` (the client keeps its last good board and
   retries). If a cached copy exists, it is served even when the origin is down. With `JOBS_FEED_URL`

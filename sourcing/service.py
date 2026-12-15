@@ -370,7 +370,7 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
                       detail_budgets: dict[str, int] | None = None, sleep=time.sleep,
                       boards: list[dict] | None = None, time_budget: float | None = None,
                       clock=time.monotonic, include_aggregators: bool = True,
-                      all_roles: bool = False, workday_gate=None) -> dict:
+                      all_roles: bool = False, workday_gate=None, freehire: bool = False) -> dict:
     """Fetch every watched company's official feed, filter by criteria, and
     upsert matches. Returns a summary the UI can show. `detail_budgets` is the per-board
     description budget of each list-only ATS ({"workday": n, "smartrecruiters": n}; default: env
@@ -384,6 +384,9 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
     feed build's second crawl shard leaves the aggregators to the first, so no API is hit twice.
     `all_roles=True` (the central feed build) stores every role, including the ones a visa holder
     cannot take (crawl_keeps); the default keeps the desktop crawl to accessible roles.
+    `freehire=True` (the central feed build only, which holds freehire's paid API plan) runs the
+    freehire pulls (steps 3 and 3b). The default skips them: freehire's keyless API is for
+    personal, non-commercial use, so nothing on a user's machine calls it; the feed carries its rows.
 
     Workday (2026-12-08): every Workday request goes through one run-wide gate
     (`workday_gate`, default a fresh workday.WorkdayRunGate): an instance that still answers 429
@@ -523,7 +526,7 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
     # that dump is off by default: FREEHIRE_GENERAL_BULK=1 turns it back on for a deployment
     # that wants the breadth and filters at serve time. The sponsor slice (3b) is the default.
     general_bulk = os.environ.get("FREEHIRE_GENERAL_BULK", "0") == "1"
-    if include_aggregators and (aggs is None or "freehire" in aggs) and general_bulk:
+    if freehire and include_aggregators and (aggs is None or "freehire" in aggs) and general_bulk:
         try:
             fjobs = freehire_bulk(fetch=fetch)
             fetched += len(fjobs)
@@ -536,7 +539,7 @@ def refresh_watchlist(store: Watchlist, fetch=fetch_json, *, workday_max_detail:
         except Exception as exc:                         # never let one source kill the refresh
             errors.append({"company": "freehire", "error": str(exc)})
 
-    if include_aggregators and (aggs is None or "freehire" in aggs):
+    if freehire and include_aggregators and (aggs is None or "freehire" in aggs):
         # 3b) freehire SPONSOR slice: a second, smaller pull using freehire's own verified
         # visa_sponsorship filter, so the board reliably carries a healthy depth of roles whose
         # POSTING states sponsorship -- the ones our international-student users most want. The

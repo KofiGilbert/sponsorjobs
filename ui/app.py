@@ -466,7 +466,6 @@ def _kick_local_crawl() -> bool:
         _LOCAL_CRAWL["started"] = time.time()
         t.start()
         return True
-_ENRICH_MISS: set = set()        # source_ids whose full JD freehire doesn't carry -> don't re-search
 _LOCAL_BENCH: tuple[float, dict] | None = None   # (built_at, {family: (median, count)}) for pay insight
 
 
@@ -1080,7 +1079,6 @@ def start_auto_updater():
             or _under_test_or_dev():
         return None
     from sourcing.scheduler import AutoUpdater
-    from sourcing.service import refresh_freehire_only as _fast_refresh
     from sourcing.service import refresh_watchlist as _refresh
 
     # Weekly discovery runs the SAME ranked-sponsor crawl the committed seed was grown with
@@ -1103,8 +1101,7 @@ def start_auto_updater():
     except Exception:                            # noqa: BLE001 - discovery is optional
         discover_fn = None
 
-    _AUTO_UPDATER = AutoUpdater(_watchlist, lambda w: _refresh(w), discover_fn=discover_fn,
-                               fast_fn=lambda w: _fast_refresh(w))
+    _AUTO_UPDATER = AutoUpdater(_watchlist, lambda w: _refresh(w), discover_fn=discover_fn)
     _AUTO_UPDATER.start()
     return _AUTO_UPDATER
 
@@ -5588,7 +5585,6 @@ def jobs_list():
     w = _watchlist()
     try:
         from sourcing.filters import apply_facets, paginate
-        from sourcing.quality import employer_is_clearance_heavy, is_entry_level
         # One-time-per-process: fill pay from the JD for rows a feed left blank, so the min-pay
         # filter + top-paid sort work over the whole board immediately (not only after a refresh).
         global _SALARY_BACKFILLED
@@ -5607,25 +5603,6 @@ def jobs_list():
         a = request.args
         facets = _facets(a)
         filtered = apply_facets(jobs, **facets)
-        # On-demand search: a keyword thin in what we hold triggers a live query into freehire's
-        # full 1M+ index (persisted so it sticks), so search reaches everything, not just the slice.
-        qterm = facets["q"].strip()
-        if qterm and len(filtered) < 25:
-            try:
-                from sourcing.ats import freehire_jobs
-                extra = _sponsors().tag_jobs(freehire_jobs(qterm))
-                w.upsert_jobs(extra)
-                extra = [j for j in extra if j.get("us")
-                         and not employer_is_clearance_heavy(j.get("company", ""))]
-                from sourcing.quality import is_sponsor_relevant
-                for j in extra:
-                    j["entry_level"] = is_entry_level(j.get("title", ""))
-                    j["sponsor_relevant"] = is_sponsor_relevant(j)
-                seen = {j.get("source_id") for j in filtered}
-                filtered = filtered + [j for j in apply_facets(extra, **facets)
-                                       if j.get("source_id") not in seen]
-            except Exception:                            # noqa: BLE001 - search still returns the local matches
-                pass
         filtered = _jobs_personal(filtered, home=a.get("home") == "1")
         fit_ranked = False
         if a.get("home") == "1":
@@ -5814,32 +5791,12 @@ def job_detail():
     # Clean on read too: jobs stored before the html_to_text fix hold literal HTML tags in jd_text,
     # so run them through the cleaner here. It's idempotent on already-clean text, so this is a safe
     # net that fixes existing rows without forcing a full re-fetch.
-    from sourcing.ats import (freehire_fulltext, html_to_text, looks_truncated,
-                              salary_from_text)
+    from sourcing.ats import html_to_text, looks_truncated, salary_from_text
     jd = html_to_text((job.get("jd_text") or "")).strip()
-    # Adzuna's API returns only a ~500-char PREVIEW of the posting (their terms forbid the full
-    # text), which read as an abrupt mid-word cutoff. Pull the full JD from freehire when it has
-    # the same role (matched by company + title), and persist it so it sticks; otherwise flag it a
-    # preview so the UI can point to the posting instead of showing a broken cutoff.
-    preview = False
-    if looks_truncated(job, jd):
-        # Only hit freehire ONCE per role per process: a role freehire doesn't carry would otherwise
-        # re-search on every open (2-4s each). A miss is remembered so repeat opens are instant.
-        if sid in _ENRICH_MISS:
-            preview = True
-        else:
-            full = freehire_fulltext(job.get("title", ""), job.get("company", ""))
-            if full and len(full) > len(jd) + 200:
-                jd = html_to_text(full).strip()
-                job["jd_text"] = jd
-                w2 = _watchlist()
-                try:
-                    w2.upsert_jobs([{**job, "jd_text": jd}])   # persist the fuller text for next time
-                finally:
-                    w2.close()
-            else:
-                preview = True
-                _ENRICH_MISS.add(sid)
+    # A feed that licenses only a short PREVIEW of the posting (Adzuna) ends mid-word: flag it so
+    # the UI points to the original posting instead of showing a broken cutoff. The app never
+    # looks the full text up elsewhere at runtime; the hosted feed already carries what it can.
+    preview = looks_truncated(job, jd)
     job["jd_text"] = jd
     # Fill pay from the posting's prose when the feed didn't carry a figure. Employers often
     # state it in the body ("The base pay for this position is $78,000 - $156,000"); this is the

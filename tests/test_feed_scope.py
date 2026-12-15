@@ -71,10 +71,14 @@ def test_general_bulk_dump_is_off_by_default(monkeypatch, tmp_path):
     monkeypatch.setattr(svc, "freehire_bulk", fake_bulk)
     monkeypatch.delenv("FREEHIRE_GENERAL_BULK", raising=False)
     w = Watchlist(str(tmp_path / "j.db"))
-    svc.refresh_watchlist(w, fetch=lambda *a, **k: {}, boards=[])
+    # the feed build (freehire=True) is the only caller that runs the freehire pulls
+    svc.refresh_watchlist(w, fetch=lambda *a, **k: {}, boards=[], freehire=True)
     assert calls == [True]                       # only the sponsor slice ran
     monkeypatch.setenv("FREEHIRE_GENERAL_BULK", "1")
     calls.clear()
-    svc.refresh_watchlist(w, fetch=lambda *a, **k: {}, boards=[])
+    svc.refresh_watchlist(w, fetch=lambda *a, **k: {}, boards=[], freehire=True)
     assert calls == [False, True]
+    calls.clear()
+    svc.refresh_watchlist(w, fetch=lambda *a, **k: {}, boards=[])   # the app's local crawl
+    assert calls == []
     w.close()
