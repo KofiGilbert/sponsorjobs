@@ -565,8 +565,12 @@ def posting_to_job(host: str, company: str, url: str, posting: dict, employer: s
     org_name = employer or (org.get("name") if isinstance(org, dict) else org) or company
     location, remote = _location_text(posting)
     jd = html_to_text(str(posting.get("description") or ""))
+    # The link is the page we read it from, never the posting's own "url": the next visit finds
+    # a stored job by the sitemap's link. Gap's pages name another address (/Jobs/W57/89/...),
+    # Eliassen's another path and Thumbtack's only "/jobs/<id>", so none of their jobs were ever
+    # recognised (the same pages were read again every run) and Thumbtack's link opened nothing.
     job = _job(SOURCE, host, _job_key(url, posting), str(org_name).strip() or company, title,
-               location, remote, str(posting.get("url") or url), jd, _date(posting.get("datePosted")))
+               location, remote, url, jd, _date(posting.get("datePosted")))
     emp = ", ".join(str(x) for x in _as_list(posting.get("employmentType")) if x)
     if emp:
         job["employment_type"] = emp
