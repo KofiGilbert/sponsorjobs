@@ -4915,11 +4915,16 @@ function qsaSafe(sel, root) {
       // (2026-12-14, Cisco: "MBA - Business Analytics (STEM), With Distinction" was handed over with
       // "Master of Business Administration" on the list) a degree written by its abbreviation is the
       // degree row whose own words it abbreviates, read from the row (its initials, its "(PhD)"),
-      // of the same level; one row only, else the steps below
-      const ab2 = abbrevsIn(w);
+      // of the same level; one row only, else the steps below.
+      // (2026-12-14, The Nature Conservancy: "Bachelor of Arts in Economics and Sociology" was handed
+      // over with "Bachelor of Arts (B.A.)" on the list: the row's "(B.A.)" kept it from being a prefix
+      // of the answer, and the bachelor's level holds B.A. and B.S.) a degree written out in full with
+      // its field of study is read by its degree type's abbreviation too ("Bachelor of Arts ..." is
+      // "ba"), the field ignored; a BSc / MSc is a B.S. / M.S.
+      const ab2 = [...new Set([...abbrevsIn(w), degreeAbbr(w)].filter(Boolean).map(sameAbbr))];
       if (ab2.length) {
         const lvw = degreeLevelOf(w);
-        const hit = L.filter((x) => degreeLevelOf(x) && (!lvw || degreeLevelOf(x) === lvw) && rowAbbrevs(x).some((a) => ab2.includes(a)));
+        const hit = L.filter((x) => degreeLevelOf(x) && (!lvw || degreeLevelOf(x) === lvw) && rowAbbrevs(x).some((a) => ab2.includes(sameAbbr(a))));
         if (hit.length === 1) return hit[0];
       }
       const lv = degreeLevelOf(w);
@@ -4998,6 +5003,8 @@ function qsaSafe(sel, root) {
     for (const [re, ab] of DEGREE_ABBR) if (re.test(s)) return ab;
     return "";
   }
+  // One spelling of a degree abbreviation: a BSc / MSc is a BS / MS.
+  const sameAbbr = (a) => String(a || "").replace(/^([bm])sc$/, "$1s");
   // The abbreviations an answer is written with: its words of 2 to 6 letters with two capitals or
   // dots between letters ("MBA", "M.B.A.", "PhD", "MSc"), lower case, letters only.
   function abbrevsIn(t) {
