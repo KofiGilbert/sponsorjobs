@@ -58,3 +58,17 @@ def test_a_dollar_sign_with_no_digits_is_not_a_salary_and_never_crashes():
     for text in ("The base salary is $, - $,", "salary range: $,,,", "Compensation: $ , to $ ,"):
         assert salary_from_text(text) == ""
     assert salary_from_text("The base salary is $, - $, or $120,000 per year") != ""
+
+
+def test_salary_hourly_range_label_keeps_cents():
+    # The Gap Retail Supervisor ad (careersite:www.gapinc.com:R225789), word for word: the card
+    # said "No salary listed" because "Hourly Range" was not a pay cue, and $20.50 read as $20.
+    jd = ("Can move around the stockroom and office and can lift up to 30 pounds. Hourly Range: "
+          "$17.00 - $20.50 Employee pay will vary based on factors such as qualifications.")
+    assert salary_from_text(jd) == "$17-$20.50/hr"
+    assert salary_from_text("Starting pay $18.25 per hour.") == "$18.25/hr"
+    assert salary_from_text("Wage range: $22 - $26 per hour.") == "$22-$26/hr"
+    # a whole-dollar hourly range is unchanged
+    assert salary_from_text("Pay range $28 - $34 / hour depending on experience.") == "$28-$34/hr"
+    # "hourly" alone near a dollar figure that is not pay still does not count
+    assert salary_from_text("We pay hourly employees weekly. Raised $40 million in funding.") == ""

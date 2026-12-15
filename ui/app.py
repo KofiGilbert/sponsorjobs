@@ -5815,7 +5815,39 @@ _SENIOR_RE = re.compile(
 _ENTRY_RE = re.compile(
     r"\b(intern(?:ship)?|new[\s-]?grad(?:uate)?|entry[\s-]?level|junior|jr\.?|apprentice|trainee|"
     r"early[\s-]?career|recent\s+graduate|no\s+experience\s+(?:required|necessary))\b", re.I)
-_YEARS_RE = re.compile("(\\d{1,2})\\s*\\+?\\s*(?:to|[-\\u2013\\u2014])?\\s*\\d{0,2}\\s*years?", re.I)
+# Years of EXPERIENCE only. A bare "N years" counted "at least 18 years of age", "16 years old",
+# "a sabbatical after 10 years of service" and "for more than 140 years" as an experience bar, so
+# about one store or warehouse ad in twelve read "Senior-level role (asks for ~18+ years)". A
+# range counts by its low end ("2-6+ years" asks for 2).
+_YRS_N = (r"(?<![\d.,$])(\d{1,2})\s*\+?\s*"
+          r"(?:(?:to|or|" + "[-\\u2013\\u2014]" + r")\s*\d{1,2}\s*\+?\s*)?"
+          r"(?:years?|yrs?)(?:['" + "\\u2019" + r"]s?)?")
+_YRS_NOT = (r"(?!age\b|old\b|service\b|history\b|tradition\b|operations?\b|business\b|existence\b|"
+            r"innovation\b|excellence\b|growth\b|serving\b)")
+_YEARS_RE = re.compile(
+    # "5+ years of experience", "3 years' experience", "7+ years of hands-on software experience"
+    _YRS_N + r"\s+(?!(?:of\s+)?(?:age|old|service)\b)"
+    r"(?:of\s+)?(?:[\w/&,+.-]+\s+){0,6}?(?:experience|exp\b)"
+    # "10+ years in product management", "6 years of finance leadership", "5 years working with"
+    r"|" + _YRS_N + r"\s+(?:of\s+|in\s+(?:an?\s+|the\s+)?|working\s+(?:in|with|as|on)\s+|"
+    r"as\s+an?\s+|"
+    r"within\s+(?:an?\s+|the\s+)?)" + _YRS_NOT + r"(?=[a-z])"
+    # "7+ years building production systems"
+    r"|" + _YRS_N + r"\s+(?!serving\b)[a-z]{3,}ing\b"
+    # "Experience: 7 - 10 years", "experience in financial services, 10+ years preferred"
+    r"|(?:experience|exp\.?)\b[^.;" + "\\u2022" + r"\n]{0,60}?" + _YRS_N
+    + r"(?!\s+(?:of\s+age|old)\b)",
+    re.I)
+
+
+def _experience_years(jd: str) -> list[int]:
+    """Every years-of-experience figure the ad states (25 or fewer), in order."""
+    out = []
+    for m in _YEARS_RE.finditer(jd or ""):
+        n = next((g for g in m.groups() if g), None)
+        if n is not None and int(n) <= 25:
+            out.append(int(n))
+    return out
 
 
 def _jd_seniority(title: str, jd: str) -> dict | None:
@@ -5826,7 +5858,7 @@ def _jd_seniority(title: str, jd: str) -> dict | None:
     title = title or ""
     if _ENTRY_RE.search(title) or _ENTRY_RE.search((jd or "")[:800]):
         return {"level": "entry", "note": "Entry-level / new-grad friendly."}
-    years = [int(m.group(1)) for m in _YEARS_RE.finditer(jd or "") if int(m.group(1)) <= 25]
+    years = _experience_years(jd)
     max_years = max(years) if years else 0
     if _SENIOR_RE.search(title) or max_years >= 6:
         extra = f" (asks for ~{max_years}+ years)" if max_years >= 6 else ""
