@@ -180,8 +180,25 @@ async function walkRun(deps) {
     const rep = await c.js(`window.TailorAutofill.applyOpsAsync(${q([op])}, { budgetMs: 8000 })`, 10000);
     if (rep && (rep.uploads || []).length && deps.upload) {
       const u = await deps.upload(rep.uploads, (r) => uploadPath.get(r) || "", c.top ? null : c);
-      out.uploaded += (u && u.n) || 0;
-      for (const x of (u && u.seen) || []) out.files.push({ kind: op.from === "letter" ? "cover_letter" : "resume", path: x.path, how: x.how, earlier: !!x.earlier });
+      let n = (u && u.n) || 0;
+      let seen = (u && u.seen) || [];
+      // (2026-12-14, Turo on Workday) attached only when the page shows the file: its box holds it,
+      // or its area lists it (Workday uploads, empties the input and lists the file). A file the page
+      // never shows is not claimed; the box stays the person's (the final check names it).
+      if (n) {
+        let shows = false;
+        for (let k = 0; k < 10 && !shows; k++) {
+          shows = (await c.js(`window.TailorAutofill.fileHeldRef ? window.TailorAutofill.fileHeldRef(${q(op.ref)}) : true`, 2000)) !== false;
+          if (!shows) await wait(400);
+        }
+        if (!shows) {
+          dbg("upload \u201c" + String(op.label || op.ref).slice(0, 40) + "\u201d: the page does not show the file, not claimed");
+          n = 0;
+          seen = seen.filter((x) => x.ref !== op.ref);
+        }
+      }
+      out.uploaded += n;
+      for (const x of seen) out.files.push({ kind: op.from === "letter" ? "cover_letter" : "resume", path: x.path, how: x.how, earlier: !!x.earlier });
     }
   };
   let i = 0;

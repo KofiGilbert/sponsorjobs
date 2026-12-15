@@ -1,0 +1,57 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>My Experience (Workday resume box fixture)</title>
+<link rel="stylesheet" href="style.css">
+<style>[data-automation-id="file-upload-drop-zone"] { border: 1px dashed #889; padding: 16px; width: 360px; }
+[data-automation-id="file-upload-item"] { border: 1px solid #888; padding: 4px; margin: 4px 0; width: 300px; }</style>
+</head>
+<body>
+<!-- Turo's Workday "My Experience" step (turo.wd12, 2026-12-14), the parts that matter: the section
+     heading "Resume/CV", the line "If you would like, please upload a cover letter along with your
+     resume", and ONE required file box whose own label is only "Upload a file (5MB max)*" (a drop
+     zone: "Drop files here or Select files", its input hidden in it). Like Workday, the page uploads
+     a chosen file, empties the input and lists the file as a row with its own Delete button.
+     Autofill attached nothing there and the bubble said "First time here: press Upload a file (5MB
+     max)* and choose your resume". ?reject=1: the site takes no file. No personal values. -->
+<div data-automation-id="progressBar"><span>My Information</span> <span aria-current="step">My Experience</span> <span>Application Questions</span></div>
+<h2>My Experience</h2>
+<div data-automation-id="applyFlowMyExpPage">
+  <div role="group" aria-labelledby="resume-heading" data-automation-id="resumeSection">
+    <h3 id="resume-heading">Resume/CV</h3>
+    <p>If you would like, please upload a cover letter along with your resume</p>
+    <div data-automation-id="formField-resume" class="fx-q">
+      <label for="resumeAttachments--attachments" data-automation-id="formLabel">Upload a file (5MB max)<abbr title="required">*</abbr></label>
+      <div data-automation-id="file-upload-drop-zone">
+        <span>Drop files here</span> or <button type="button" data-automation-id="select-files" id="select-files">Select files</button>
+        <input type="file" multiple id="resumeAttachments--attachments" data-automation-id="file-upload-input-ref" aria-required="true"
+          style="position:absolute;opacity:0;width:1px;height:1px">
+      </div>
+      <div data-automation-id="file-upload-list" id="file-list"></div>
+    </div>
+  </div>
+  <button type="button" data-automation-id="bottom-navigation-next-button" onclick="window.fxNext++">Save and Continue</button>
+</div>
+<script>
+  window.fxNext = 0;
+  window.fxSubmits = 0;
+  window.fxFiles = [];
+  const input = document.getElementById("resumeAttachments--attachments");
+  document.getElementById("select-files").addEventListener("click", () => input.click());
+  // ?reject=1: the site takes no file (it empties the input and lists nothing), so nothing may be
+  // claimed as attached
+  const reject = new URLSearchParams(location.search).get("reject") === "1";
+  input.addEventListener("change", () => {
+    if (reject) { input.value = ""; return; }
+    for (const f of input.files) {
+      window.fxFiles.push(f.name);
+      const d = document.createElement("div");
+      d.setAttribute("data-automation-id", "file-upload-item");
+      d.innerHTML = '<div data-automation-id="file-upload-item-name"></div><div>Successfully Uploaded!</div>'
+        + '<button type="button" data-automation-id="delete-file">Delete</button>';
+      d.firstChild.textContent = f.name;
+      d.lastChild.addEventListener("click", () => d.remove());
+      document.getElementById("file-list").appendChild(d);
+    }
+    input.value = "";                                  // Workday empties its input after each upload
+  });
+</script>
+</body></html>
