@@ -194,14 +194,17 @@ async function run(kind, A, B, port, browser) {
   const restState = await page.evaluate("window.TailorPointer.state()");
 
   // the needs-you Enter flow inside the frame: the person types the answer and presses Enter; the
-  // pointer moves on to the frame's Submit ("All done"), never pressing it
+  // pointer moves on to the frame's Submit with no words (the bar or Maud's bubble says them,
+  // 2026-12-14 #551), never pressing it
+  await inFrame("(delete document.getElementById('submit').__sjKind, 0)");
   await clickIn("why");
   await page.keyboard.type("Because the work fits");
   await page.keyboard.press("Enter");
   await page.waitForTimeout(700);
-  let allDone = "";
-  if (wctx.length) { const t = await pollOnce(0); allDone = t && t.point ? t.point.label : ""; }
-  else { const st2 = await page.evaluate("window.TailorPointer.state()"); allDone = st2 ? st2.label : ""; }
+  let label = null;
+  if (wctx.length) { const t = await pollOnce(0); label = t && t.point ? t.point.label : null; }
+  else { const st2 = await page.evaluate("window.TailorPointer.state()"); label = st2 ? st2.label : null; }
+  const allDone = { label, on: await inFrame("document.getElementById('submit').__sjKind || ''") };
 
   // the person's Enter in a frame's box never sends the form; a script's click on Submit is stopped
   if (wctx.length) await wctx[0].js("window.TailorAutofill.clearNeeds()"); else await js("window.TailorAutofill.clearNeeds()");
@@ -287,7 +290,7 @@ async function runSubmit(kind, after, A, B, port, browser) {
       assert(r.restState && r.restState.label, tag + "the pointer is showing at the end");
       assert(kind === "same" ? r.out.frames === 0 : r.out.frames === 1, tag + "frames walked " + r.out.frames);
       assert(r.sight === true, tag + "the end brings the question into the person's sight");
-      assert(/All (done|filled)/.test(r.allDone), tag + "Enter on the answered question moves on to Submit " + JSON.stringify(r.allDone));
+      assert(r.allDone.on === "submit" && r.allDone.label === "", tag + "Enter on the answered question moves on to Submit, no words " + JSON.stringify(r.allDone));
     }
     // what the frame says after the person's Submit (signals for the app's sent detector)
     for (const kind of ["oopif", "cross", "same"]) {
