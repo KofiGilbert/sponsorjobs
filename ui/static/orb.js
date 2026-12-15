@@ -155,7 +155,7 @@
   // deskwait is left at once, except during its blink (about 2.7 s to 3.3 s): the blink finishes first
   const WAIT_BLINK = [2.7, 3.3];
   function show(name) {
-    if (looking) dropLook();                                  // any scene change: the clip takes over at once
+    if (looking || blinking) dropLook();                      // any scene change: the clip takes over at once
     cur = name;
     const clipName = CLIP_OF[name] || name;
     for (const [k, v] of Object.entries(V)) {
@@ -256,7 +256,7 @@
     if (!V.scratch || reduceMotion || cur !== "rest" || away || !calm() || data.bubble) return;
     scratchTimer = setTimeout(() => {
       // not while the pointer moves; a pointer at rest does not freeze him: the scratch, then his eyes back on it
-      if (cur === "rest" && !away && calm() && !data.bubble && (!looking || Date.now() - movedAt >= SCRATCH_STILL_MS)) show("scratch");
+      if (cur === "rest" && !away && calm() && !data.bubble && !blinking && (!looking || Date.now() - movedAt >= SCRATCH_STILL_MS)) show("scratch");
       else armScratch();
     }, SCRATCH_MIN + Math.random() * SCRATCH_SPREAD);
   }
@@ -282,7 +282,19 @@
   // (often to the right), so going back to it after 2.5 s read as "the tracking breaks". 0 = hold; tests may set it.
   const LOOK_HOLD_MS = Number(window.__orbLookHoldMs) > 0 ? Number(window.__orbLookHoldMs) : 0;
   const SCRATCH_STILL_MS = 10000;             // the pointer still this long: a scratch may come even while he looks
+  // (2026-12-14, the owner: "when i stop moving the mouse pointer, her eye stays fixed in that direction
+  // forever ... make her blink and look straight at me if ... i stop for about 15secs") the pointer still
+  // this long while she looks away: she blinks and looks at the person (look_c) until it moves again.
+  // The blink is the rest clip's own (rest.webm frames 63 to 65, measured 2026-12-14: frame 63 only a
+  // thin top lid, 64 half closed, 65 opening, 66 open again); nothing is drawn. The clip is started on
+  // frame 62, still hidden under the gaze still; the still goes the moment frame 64 shows, so the pupils
+  // change behind the half-closed lids (cut on frame 63 the swap showed a frame before the lids did), and
+  // look_c (the clip's first frame) fades in once frame 66 shows.
+  const IDLE_LOOK_MS = Number(window.__orbIdleLookMs) > 0 ? Number(window.__orbIdleLookMs) : 15000;   // tests may shorten it
+  const BLINK_FROM = 2.59, BLINK_SHUT = 2.66, BLINK_OPEN = 2.745;   // rest.webm seconds: frame 62 (open), 64 (half closed), 66 (open)
+  const BLINK_GUARD_MS = 500;                 // a hidden view may stop giving frames: look at the person anyway
   let lookTimer = null, fadeTimer = null, lookZ = 1, movedAt = 0, lastPtr = null;
+  let idleLookTimer = null, blinking = 0, blinkGuard = null;   // blinking: 0, 1 (clip on frame 62 under the still), 2 (the blink shows)
   const hasLooks = () => LOOKS.every((k) => LOOK[k] && LOOK[k].complete !== false && LOOK[k].naturalWidth !== 0);
   const mayLook = () => ready && cur === "rest" && !away && !putWait && wanted() === "rest" && hasLooks();
   // which still for a pointer dx, dy (CSS px from his eyes, y down), given the one showing now
@@ -298,6 +310,7 @@
     return LOOKS[((Math.round(ang / 45) % 8) + 8) % 8 + 1];
   }
   function lookAt(k) {
+    stopBlink();
     clearTimeout(lookTimer);
     if (LOOK_HOLD_MS) lookTimer = setTimeout(lookBack, LOOK_HOLD_MS);
     if (k === looking) return;
@@ -333,8 +346,10 @@
   }
   // a scene takes over: the stills go at once
   function dropLook() {
+    const wasBlinking = !!blinking;
+    stopBlink(); clearTimeout(idleLookTimer);
     clearTimeout(lookTimer); clearTimeout(fadeTimer); lookTimer = null;
-    const was = looking;
+    const was = looking || wasBlinking;
     looking = null;
     for (const k of LOOKS) if (LOOK[k]) LOOK[k].classList.remove("is-on", "is-leaving");
     if (was && cur === "rest" && V.rest && V.rest.paused && !reduceMotion) V.rest.play().catch(() => { /* fine */ });
@@ -343,14 +358,64 @@
   function pointerAt(x, y, again) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
     if (!again) { movedAt = Date.now(); lastPtr = { x, y }; }
-    if (!mayLook()) { if (looking) dropLook(); return; }
+    if (!mayLook()) { if (looking || blinking) dropLook(); return; }
     const r = ball.getBoundingClientRect();
     if (!(r.width > 0)) return;
     const dx = x - ((r.left || 0) + r.width * EYE_X), dy = y - ((r.top || 0) + r.height * EYE_Y);
     lookAt(gazeFor(dx, dy, looking));
+    armIdleLook();
   }
-  // the shell sends only moves: back in rest (after a scratch, work, a wake) he looks at where it already is
-  function lookAgain() { if (lastPtr && cur === "rest") pointerAt(lastPtr.x, lastPtr.y, true); }
+  // the shell sends only moves: back in rest (after a scratch, work, a wake) he looks at where it already
+  // is, or, the pointer still for IDLE_LOOK_MS by then, at the person (look_c is the clip's first frame)
+  function lookAgain() {
+    if (!lastPtr || cur !== "rest") return;
+    if (Date.now() - movedAt >= IDLE_LOOK_MS && mayLook()) lookAt("c");
+    else pointerAt(lastPtr.x, lastPtr.y, true);
+  }
+  // looking away and the pointer still: when IDLE_LOOK_MS has passed since it last moved, blink and look at the person
+  function armIdleLook() {
+    clearTimeout(idleLookTimer); idleLookTimer = null;
+    if (!looking || looking === "c") return;
+    idleLookTimer = setTimeout(idleLook, Math.max(0, movedAt + IDLE_LOOK_MS - Date.now()));
+  }
+  function idleLook() {
+    idleLookTimer = null;
+    if (!mayLook() || !looking || looking === "c" || blinking) return;
+    if (Date.now() - movedAt < IDLE_LOOK_MS) { armIdleLook(); return; }
+    if (reduceMotion || !V.rest) { lookAt("c"); return; }                  // reduced motion: straight to the person, no blink
+    blink();
+  }
+  function stopBlink() {
+    if (!blinking) return;
+    const hidden = blinking === 1 && looking;                               // the clip still under the gaze still
+    blinking = 0; clearTimeout(blinkGuard); blinkGuard = null;
+    if (hidden && V.rest) { V.rest.pause(); try { V.rest.currentTime = 0; } catch { /* fine */ } }   // as it was
+  }
+  // the rest clip's own blink, then look_c (see IDLE_LOOK_MS)
+  function blink() {
+    const v = V.rest, el = LOOK[looking];
+    clearTimeout(fadeTimer);
+    blinking = 1;
+    try { v.currentTime = BLINK_FROM; } catch { /* fine */ }
+    v.play().catch(() => { /* fine */ });                                    // hidden under the still for now
+    const shut = () => {                                                     // the lids half closed: the still goes at once
+      blinking = 2;
+      for (const k of LOOKS) if (LOOK[k]) LOOK[k].classList.remove("is-on", "is-leaving");
+      looking = null;
+    };
+    const open = () => { stopBlink(); if (mayLook()) lookAt("c"); };         // eyes open again: at the person
+    const guard = () => { if (blinking === 1) { stopBlink(); if (mayLook()) lookAt("c"); } else open(); };   // no frames yet: a plain fade to look_c
+    blinkGuard = setTimeout(guard, BLINK_GUARD_MS);
+    const tick = (_now, meta) => {
+      if (!blinking) return;
+      const t = meta && Number.isFinite(meta.mediaTime) ? meta.mediaTime : v.currentTime;
+      if (blinking === 1 && t >= BLINK_SHUT && t < BLINK_OPEN + 0.2) shut();
+      if (blinking === 2 && t >= BLINK_OPEN) { open(); return; }
+      if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(tick); else setTimeout(tick, 40);
+    };
+    if (!el) shut();
+    tick();
+  }
   if (S.onCursor) S.onCursor((d) => pointerAt(Number(d && d.x), Number(d && d.y)));
   else window.addEventListener("pointermove", (e) => pointerAt(e.clientX, e.clientY), { passive: true });
   window.__orbGazeFor = gazeFor;                                            // tests
