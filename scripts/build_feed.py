@@ -465,7 +465,7 @@ def build(out_dir, data_dir, *, crawl: bool = True, fetch=None, jobs_url: str = 
                                             detail_budgets=feed_detail_budgets(), boards=boards,
                                             time_budget=crawl_minutes * 60 if crawl_minutes else None,
                                             include_aggregators=owns_lanes(index),
-                                            all_roles=all_roles)
+                                            all_roles=all_roles, freehire=True)
                 save_cursor(data_dir, start, summary.get("boards_crawled", 0), len(boards), boards,
                             cursor_file=cfile)
                 log(f"[build_feed] {'shard %d/%d ' % (index, count) if count > 1 else ''}"

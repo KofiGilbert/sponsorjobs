@@ -1307,10 +1307,10 @@ class StaticFeed:
 
 def fetch_board_jd(job: dict, fetch=None) -> str:
     """Last resort when a shard lacks a description: ask the company's OWN public board endpoint
-    for this one posting (the same GREEN-lane APIs the crawl uses, CLAUDE.md §6), or, for an
-    aggregator row, freehire's full-text lookup. Returns plain text, or '' on any failure."""
-    from .ats import (ats_disabled, fetch_json, freehire_fulltext, html_to_text,
-                      smartrecruiters_detail, valid_board_id)
+    for this one posting (the same GREEN-lane APIs the crawl uses, CLAUDE.md §6). An aggregator
+    row has no board of its own and gets '': the app never asks an aggregator for text at
+    runtime, the feed carries what it has. Returns plain text, or '' on any failure."""
+    from .ats import ats_disabled, fetch_json, html_to_text, smartrecruiters_detail, valid_board_id
     fetch = fetch or fetch_json
     sid = str(job.get("source_id") or "")
     parts = sid.split(":", 2)
@@ -1349,9 +1349,7 @@ def fetch_board_jd(job: dict, fetch=None) -> str:
         if source == "workday":                     # the cxs detail URL is derived from the row's url
             from .workday import jd_for_job
             return jd_for_job(job, fetch)
-        # Aggregator rows: freehire carries full text for most US roles, matched by company+title.
-        return html_to_text(freehire_fulltext(job.get("title", ""), job.get("company", ""),
-                                              fetch=fetch))
+        return ""                                 # an aggregator row: no board to ask
     except Exception:                                     # noqa: BLE001 - best-effort only
         return ""
 
