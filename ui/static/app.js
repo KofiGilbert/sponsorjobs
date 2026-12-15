@@ -1910,6 +1910,10 @@
     // read "I couldn't work this list" when nothing was tried; a note with no wording of its own
     // here ("stale") keeps the words it came with
     const code = box ? "box" : /^(list|wrong|fix|theirs|choice)$/.test(d.why_code || "") ? d.why_code : d.why_code ? "" : "list";
+    // (2026-12-14, The Home Depot's State) a wrong pick that would not come off names the answer meant,
+    // once: "I couldn't pick Illinois. Pick it here", never only "picked the wrong choice"
+    if (code === "wrong") return " " + (d.suggest ? T("fill.why.wrongPick", "I couldn't pick {s}. Pick it here").replace("{s}", d.suggest)
+                                                    : T("fill.why.wrong", "I couldn't pick the right choice. Pick it here")) + ".";
     const why = d.why ? (code === "theirs" ? T("fill.why.theirs", "No saved answer. Pick it here") : code ? T("fill.why." + code, d.why) : d.why) : "";
     const sug = d.suggest ? (box ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest) : "";
     return " " + [why, sug].filter(Boolean).map((x) => (/[.?!]$/.test(x) ? x : x + ".")).join(" ");

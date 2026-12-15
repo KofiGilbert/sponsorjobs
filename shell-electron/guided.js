@@ -573,9 +573,12 @@ async function walkRun(deps) {
           wd = !!(wi && wi.ok);
           if (wd && wi.searchable) wdBudget = Math.max(wdBudget, 28000);   // a searched list: two searches and its Other (2026-12-03)
         }
+        let wdMeant = "";
         const wdTry = async (ms, second) => {
           try { wdr = await deps.prompt(ref, intent, { budgetMs: ms, second: !!second }); } catch (e) { wdr = null; }
           if (wdr && !wdr.ok) lastCheck = "the list: " + String(wdr.why || "?");
+          // the list's own words for the answer it meant ("Illinois" for "IL"), for the hand-back
+          if (wdr && Array.isArray(wdr.path) && wdr.path.length) wdMeant = String(wdr.path[wdr.path.length - 1] || "");
           if (wdr && wdr.ok && keep.has(ref) && wdr.picked && wdr.picked.length > 1) {
             await cjs(`window.TailorAutofill.wdKeepOnly ? window.TailorAutofill.wdKeepOnly(${q(ref)}, ${q((wdr.path || []).slice(-1)[0] || "")}) : 0`, 4000);
           }
@@ -691,8 +694,12 @@ async function walkRun(deps) {
           // way would only search the same words again; the person's at once, with why
           const notListed = !!(wd && wdr && !wdr.ok && wdr.not_listed);
           if (notListed && n < MAX_TRIES) { n = MAX_TRIES; tries.set(k, n); }
-          if (n < MAX_TRIES && room >= 800 && second && !wrong) {
-            const ms = Math.round(Math.min(room, 4000));
+          // (2026-12-14, The Home Depot's State: "American Samoa" taken for Illinois and it would not
+          // come off; try 2 never ran, 0 ms) a Workday list's wrong pick is REPLACED by the second
+          // try (the answer picked over it), with time of its own
+          const replace = !!(wrong && wd);
+          if (n < MAX_TRIES && (room >= 800 || replace) && second && (!wrong || replace)) {
+            const ms = Math.round(replace ? Math.max(4000, Math.min(room, 8000)) : Math.min(room, 4000));
             // a text box: its whole value at once, still as real input the site hears (typed text,
             // not keys), else the page's own way; a typing that was cut is finished, never left
             let wd2 = false;
@@ -735,7 +742,12 @@ async function walkRun(deps) {
               }
               // a wrong answer that could not be undone: said so, and it stays on the needs list until
               // the person changes it
-              if (wrong) Object.assign(note, { why: "I picked the wrong choice and couldn't undo it", why_code: "wrong" });
+              // (2026-12-14) it names the answer it meant: "I couldn't pick Illinois. Pick it here"
+              if (wrong) {
+                const meant = wdMeant || String(answer).split(/\s+>\s+/).pop().trim();
+                Object.assign(note, meant && meant.length <= 60 ? { why: "I couldn't pick " + meant + ". Pick it here", why_code: "wrong", suggest: meant }
+                                                              : { why: "I couldn't pick the right choice. Pick it here", why_code: "wrong", suggest: "" });
+              }
               // an answer already in it that the person's material contradicts, and it would not change
               else if (keep.has(ref) && pre) { dbg("pre-filled \u201c" + String(name).slice(0, 50) + "\u201d: could not be corrected"); wrong = pre; Object.assign(note, { why: "This answer doesn't match your profile and I couldn't change it", why_code: "fix" }); }
               notes.set(k, note);

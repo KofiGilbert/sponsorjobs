@@ -108,7 +108,7 @@ def test_got_it_and_the_hand_over_note_on_the_needs_line():
 def test_every_trail_string_is_in_every_language():
     keys = ["trail.read", "trail.readDone", "trail.check", "trail.checkDone", "trail.page", "trail.thisPage",
             "trail.filled", "trail.filledLeft", "trail.left", "trail.head", "trail.headDone", "trail.gotIt", "trail.filling",
-            "fill.why.list", "fill.why.box", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.siteSays", "fill.siteMarked", "fill.checkThis", "fill.noAnswer", "fill.whatIDid",
+            "fill.why.list", "fill.why.box", "fill.why.wrong", "fill.why.wrongPick", "fill.whyPick", "fill.whyEnter", "fill.needsWhy", "fill.siteSays", "fill.siteMarked", "fill.checkThis", "fill.noAnswer", "fill.whatIDid",
             "trail.filledYours", "trail.yours"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
@@ -174,7 +174,9 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
         "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true, site_error: 'Invalid input. Please check your information and try again.' }),",
         "  needsLineFor(1, 'Email address', 0, { marked: true, filled: true }), needsLineFor(1, 'Email address', 0, { filled: true }),",
         "  needsLineFor(1, 'How Did You Hear About Us?', 0, { why: 'No saved answer for how you heard. Pick it here.', why_code: 'theirs', suggest: '' }),",
-        "  needsLineFor(1, 'Phone Number', 0, { why: 'The site kept an old answer', why_code: 'stale', suggest: '' })]));",
+        "  needsLineFor(1, 'Phone Number', 0, { why: 'The site kept an old answer', why_code: 'stale', suggest: '' }),",
+        "  needsLineFor(1, 'State', 0, { why: \"I couldn't pick Illinois. Pick it here\", why_code: 'wrong', suggest: 'Illinois' }),",
+        "  needsLineFor(1, 'State', 0, { why: \"I couldn't pick the right choice. Pick it here\", why_code: 'wrong', suggest: '' })]));",
     ])
     out = json.loads(subprocess.run(["node", "-e", code], capture_output=True, text=True, check=True).stdout)
     # (the owner) honest: what it could not work, the answer it meant, then the pointer
@@ -193,6 +195,10 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     # a note with its own words keeps them
     assert out[7] == "How you found the job? No saved answer. Pick it here."
     assert out[8] == "Phone Number: the site kept an old answer."
+    # (2026-12-14, The Home Depot's State) a wrong pick that would not come off names the answer meant,
+    # once, never only "I picked the wrong choice and couldn't undo it"
+    assert out[9] == "State: I couldn't pick Illinois. Pick it here."
+    assert out[10] == "State: I couldn't pick the right choice. Pick it here."
     assert not any("yours" in x for x in out)
 
 
