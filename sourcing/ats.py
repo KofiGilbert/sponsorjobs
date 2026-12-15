@@ -926,19 +926,31 @@ def _freehire_row(j) -> dict:
     return row
 
 
-def freehire_employer_url_ok(row: dict) -> bool:
-    """Does a freehire row link to the ORIGINAL employer posting? freehire's `url` is documented
-    as the employer's own application URL, and that is the only link we show. A row whose url is
-    missing, not http(s), or points back at freehire.me itself is dropped, never shown."""
+def freehire_link_problem(row: dict) -> str:
+    """Why a freehire row has no link to the ORIGINAL employer posting, or "" when it has one.
+    freehire's `url` is documented as the employer's own application URL, and that is the only
+    link we show. "no link" when the url is missing or not http(s), "freehire.me" when it points
+    back at freehire itself, else the job board's host when it opens a board's copy
+    (quality.is_job_board_link). The feed log counts these reasons, so a run says which kind of
+    row was dropped."""
     url = str((row or {}).get("url") or "").strip()
     if not re.match(r"^https?://", url, re.I):
-        return False
+        return "no link"
     host = (urllib.parse.urlsplit(url).hostname or "").lower()
-    if not host or host == "freehire.me" or host.endswith(".freehire.me"):
-        return False
-    # A job board's copy (quality.is_job_board_link) is not the employer's posting either.
+    if not host:
+        return "no link"
+    if host == "freehire.me" or host.endswith(".freehire.me"):
+        return "freehire.me"
     from .quality import is_job_board_link
-    return not is_job_board_link(url)
+    if is_job_board_link(url):
+        return host[4:] if host.startswith("www.") else host
+    return ""
+
+
+def freehire_employer_url_ok(row: dict) -> bool:
+    """Does a freehire row link to the ORIGINAL employer posting? A row without one is dropped,
+    never shown (freehire_link_problem says why)."""
+    return not freehire_link_problem(row)
 
 
 # The feed build's freehire pulls with the API plan key (freehire_keyed). freehire's ordinary job

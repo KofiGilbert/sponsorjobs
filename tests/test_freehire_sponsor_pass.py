@@ -322,6 +322,20 @@ def test_rows_without_an_employer_url_are_dropped(api, tmp_path):
     s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)))
     assert {j["source_id"] for j in w.list_jobs()} == {"freehire::z1"}
     assert s["no_employer_url"] == 2
+    assert s["no_employer_url_why"] == {"freehire.me": 1, "no link": 1}
+
+
+def test_why_line_names_the_biggest_reasons_first():
+    import scripts.build_feed as bf
+    assert bf.why_line({"no link": 3, "linkedin.com": 9}) == "linkedin.com 9, no link 3"
+    assert bf.why_line({}) == "none"
+
+
+def test_link_problem_names_the_job_board():
+    from sourcing.ats import freehire_link_problem
+    assert freehire_link_problem({"url": "https://www.linkedin.com/jobs/view/1"}) == "linkedin.com"
+    assert freehire_link_problem({"url": "https://careers.acme.com/job/2"}) == ""
+    assert freehire_link_problem({}) == "no link"
 
 
 @pytest.mark.parametrize("url,ok", [

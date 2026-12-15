@@ -49,7 +49,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 from .ats import (_UA, FREEHIRE_PAGED_INTERVAL, _freehire_row, freehire_auth_headers,
-                  freehire_data_params, freehire_employer_url_ok, freehire_join_links,
+                  freehire_data_params, freehire_join_links, freehire_link_problem,
                   freehire_keyed, freehire_link_map)
 from .dedup import DedupIndex
 from .quality import is_intl_student_accessible, is_sponsor_relevant
@@ -390,7 +390,7 @@ def run_pass(store, data_dir, tag, *, seed_rows=None, http=http_get, sleep=time.
             budget = DEFAULT_REQUESTS
     summary = {"requests": 0, "employers": 0, "employers_with_slugs": 0, "fetched": 0,
                "kept": 0, "new": 0, "already_held": 0, "duplicates": 0, "not_sponsor": 0,
-               "no_employer_url": 0,
+               "no_employer_url": 0, "no_employer_url_why": {},
                "rate_limited": 0, "retried": 0, "stopped": "", "list_size": 0, "start": 0}
     if budget <= 0:
         summary["stopped"] = "off"
@@ -435,7 +435,14 @@ def run_pass(store, data_dir, tag, *, seed_rows=None, http=http_get, sleep=time.
                 seen.add(key)
                 rows.append(_freehire_row(j))
         summary["fetched"] += len(rows)
-        linked = [r for r in rows if freehire_employer_url_ok(r)]
+        why = summary["no_employer_url_why"]
+        linked = []
+        for r in rows:
+            problem = freehire_link_problem(r)
+            if problem:
+                why[problem] = why.get(problem, 0) + 1
+            else:
+                linked.append(r)
         summary["no_employer_url"] += len(rows) - len(linked)
         rows = linked
         keep = []
