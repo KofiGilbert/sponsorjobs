@@ -49,13 +49,60 @@ def _cred(name: str) -> str:
     return ""
 
 
+# -- the freehire API plan key (FEED BUILD ONLY) ------------------------------------------- #
+# freehire.me's paid API plan licenses its postings for use in our product, lifts the account to
+# 1,200 requests a minute and opens the original-link endpoints (/data/jobs/...). The key is sent
+# exactly as https://freehire.me/docs/api ("API plans") documents: `Authorization: Bearer <key>`.
+# It lives ONLY in the GitHub Actions secret FREEHIRE_API_KEY and is switched on ONLY by the feed
+# build (scripts/build_feed.py main -> enable_freehire_key). Nothing a user's machine runs (ui/,
+# extension/, shell-electron/, sourcing.feedclient) calls enable_freehire_key, so the app stays
+# keyless even if a variable of that name happens to be set there; tests/test_freehire_api_key.py
+# pins both. The key is read from the process environment only (never config/credentials.env),
+# never put in a URL and never logged.
+FREEHIRE_HOST = "freehire.me"
+FREEHIRE_KEY_ENV = "FREEHIRE_API_KEY"
+_freehire_key = ""
+
+
+def enable_freehire_key(env=None) -> bool:
+    """Feed build only: switch on the freehire API plan key from FREEHIRE_API_KEY. Returns whether
+    a key is now in use. Unset or blank leaves every freehire request keyless, exactly as before."""
+    global _freehire_key
+    _freehire_key = str((os.environ if env is None else env).get(FREEHIRE_KEY_ENV) or "").strip()
+    return bool(_freehire_key)
+
+
+def disable_freehire_key() -> None:
+    global _freehire_key
+    _freehire_key = ""
+
+
+def freehire_keyed() -> bool:
+    """Is the paid freehire key in use in this process (the feed build with the secret set)?"""
+    return bool(_freehire_key)
+
+
+def freehire_auth_headers(url: str) -> dict:
+    """The Authorization header for a request to freehire's API, or {} when no key is in use or
+    the URL is not https://freehire.me (the key never goes to any other host)."""
+    if not _freehire_key:
+        return {}
+    parts = urllib.parse.urlsplit(url or "")
+    if parts.scheme != "https" or (parts.hostname or "").lower() != FREEHIRE_HOST:
+        return {}
+    return {"Authorization": f"Bearer {_freehire_key}"}
+
+
 def fetch_json(url: str, timeout: int = 20, data=None, raw: bool = False):
-    """GET a public JSON endpoint. No auth, no proxy — official feeds only.
+    """GET a public JSON endpoint. No auth, no proxy — official feeds only. The one exception:
+    in the feed build with the freehire API plan key switched on, requests to freehire.me carry
+    it (freehire_auth_headers).
 
     `data` (a dict) turns the request into a JSON POST: Workday's public job list is
     POST-only (a GET answers 400). `raw=True` returns the decoded body as text instead of
     parsed JSON, for the one non-JSON document discovery reads: a tenant's robots.txt."""
-    headers = {"User-Agent": _UA, "Accept": "text/plain, */*" if raw else "application/json"}
+    headers = {"User-Agent": _UA, "Accept": "text/plain, */*" if raw else "application/json",
+               **freehire_auth_headers(url)}
     body = None
     if data is not None:
         body = json.dumps(data).encode("utf-8")
@@ -894,7 +941,50 @@ def freehire_employer_url_ok(row: dict) -> bool:
     return not is_job_board_link(url)
 
 
-def freehire_bulk(search="", company="", fetch=fetch_json, cap=None, visa_sponsorship=False):
+# The feed build's freehire pulls with the API plan key (freehire_keyed). freehire's ordinary job
+# reads never carry the employer's own link (`url` is empty wherever `apply_url`, a freehire
+# redirect, is set: https://freehire.me/docs/api, "API plans"), so without the key nearly every row
+# fails freehire_employer_url_ok and is dropped (the 2026-12-14 run: 12,796 of 13,384 sponsor-pass
+# rows). The paid plan's `GET /data/jobs/search` takes the same filters and returns each posting's
+# `url`, but only a ~1,000-character description preview; `/agent/jobs/search` returns the full
+# description without the link. So each page is read from both, with identical filters, offset and
+# order, and joined on `public_slug`. The two budgets are counted apart (1,200 a minute each).
+FREEHIRE_DATA_SEARCH = "https://freehire.me/api/v1/data/jobs/search"
+# Requests carrying `offset` or `company_slug` also pass per-IP nginx limits of 2 a second, paid
+# requests included (docs, "API plans"). Keyed pulls page deeper, so they keep under it.
+FREEHIRE_PAGED_INTERVAL = 0.55
+# Parameters only the agent search reads; /data/jobs/search would list them as ignored.
+_AGENT_ONLY_PARAMS = ("include_description", "description_format", "semantic_ratio")
+
+
+def freehire_data_params(params):
+    """The agent-search parameters (a dict or a list of pairs) with the agent-only ones removed,
+    for the matching /data/jobs/search call. Returns a list of pairs."""
+    items = params.items() if isinstance(params, dict) else params
+    return [(k, v) for k, v in items if k not in _AGENT_ONLY_PARAMS]
+
+
+def freehire_link_map(data) -> dict:
+    """public_slug -> the employer's own URL, from a /data/jobs/search answer."""
+    out = {}
+    for j in ((data or {}).get("data") or []) if isinstance(data, dict) else []:
+        slug, url = j.get("public_slug"), str(j.get("url") or "").strip()
+        if slug and url:
+            out[slug] = url
+    return out
+
+
+def freehire_join_links(rows, links: dict) -> None:
+    """Fill each agent-search row's empty `url` from the matching /data/jobs/search row."""
+    for j in rows or ():
+        if not str(j.get("url") or "").strip():
+            url = links.get(j.get("public_slug"))
+            if url:
+                j["url"] = url
+
+
+def freehire_bulk(search="", company="", fetch=fetch_json, cap=None, visa_sponsorship=False,
+                  sleep=time.sleep):
     """Bulk-pull the FRESHEST US jobs from freehire.me (newest-first), paginated across all
     fields -- this is the free high-volume feed. freehire carries tens of thousands of US roles
     posted in the last week, so rather than a few per search term we grab the newest ~1,200 and
@@ -904,13 +994,18 @@ def freehire_bulk(search="", company="", fetch=fetch_json, cap=None, visa_sponso
     cap so each tick is a handful of requests, not ~60). `visa_sponsorship=True` asks freehire for
     ONLY roles whose posting states visa sponsorship (its own verified server-side filter) -- used
     to guarantee the board carries a healthy slice of sponsor-friendly roles for our users.
-    Tunable: FREEHIRE_BULK (rows), FREEHIRE_MAX_DAYS (recency)."""
+    Tunable: FREEHIRE_BULK (rows), FREEHIRE_MAX_DAYS (recency).
+
+    In the feed build with the API plan key on (freehire_keyed), each page is also read from
+    /data/jobs/search for the employer links (see FREEHIRE_DATA_SEARCH above), and the paged
+    requests are spaced FREEHIRE_PAGED_INTERVAL apart. Without the key nothing changes."""
     try:
         cap = max(100, min(20000, int(cap if cap is not None
                                       else (_cred("FREEHIRE_BULK") or FREEHIRE_BULK_MAX))))
     except (ValueError, TypeError):
         cap = FREEHIRE_BULK_MAX
     days = _cred("FREEHIRE_MAX_DAYS") or "14"
+    keyed = freehire_keyed()
     out, seen, per = [], set(), 100
     for offset in range(0, cap, per):
         p = {
@@ -922,12 +1017,22 @@ def freehire_bulk(search="", company="", fetch=fetch_json, cap=None, visa_sponso
             p["visa_sponsorship"] = "true"
         params = urllib.parse.urlencode(p)
         try:
+            if keyed and offset:
+                sleep(FREEHIRE_PAGED_INTERVAL)
             data = fetch(f"https://freehire.me/api/v1/agent/jobs/search?{params}") or {}
         except Exception:
             break                                        # transient upstream: keep what we have
         if not isinstance(data, dict):
             break                                        # unexpected shape: stop, keep what we have
         rows = data.get("data") or []
+        if keyed and rows:
+            try:
+                sleep(FREEHIRE_PAGED_INTERVAL)
+                links = freehire_link_map(fetch(
+                    f"{FREEHIRE_DATA_SEARCH}?{urllib.parse.urlencode(freehire_data_params(p))}"))
+            except Exception:
+                links = {}                               # rows without a link are dropped below
+            freehire_join_links(rows, links)
         for j in rows:
             key = j.get("public_slug") or j.get("external_id")
             if not key or key in seen:

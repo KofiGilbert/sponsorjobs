@@ -23,10 +23,15 @@ This pass does that, politely and in small steps:
    its ad does not say no, and it carries an employer sponsor badge (quality.is_sponsor_relevant
    after SponsorDB tagging); then drops rows we already hold through another feed (dedup.py).
 
-Every request counts against one budget per run (env FREEHIRE_SPONSOR_PASS_REQUESTS, default 200).
+Every request counts against one budget per run (env FREEHIRE_SPONSOR_PASS_REQUESTS, default 200)
+and a wall-clock cap (env FREEHIRE_SPONSOR_PASS_MINUTES, default 15).
 The API publishes its limits in X-RateLimit-* headers: the pass slows down when the remaining
 budget runs low, honours Retry-After on a 429, and gives up for the run on a second 429 or a run
-of failures. It sends the same identifying User-Agent as the rest of the crawl, and short timeouts.
+of failures. In the feed build with the paid API plan key on (ats.freehire_keyed), every job
+search is paired with the same search on /data/jobs/search, which carries each posting's employer
+link, and job searches are spaced FREEHIRE_PAGED_INTERVAL apart (freehire's per-IP limit of 2 a
+second on requests carrying company_slug or offset, paid requests included). It sends the same
+identifying User-Agent as the rest of the crawl, and short timeouts.
 Rows keep source "freehire" internally (dedup, debugging); it is never shown. A row links only to
 the ORIGINAL employer posting (freehire's `url`); one without such a URL is dropped.
 """
@@ -43,7 +48,9 @@ import urllib.request
 from datetime import date, timedelta
 from pathlib import Path
 
-from .ats import _UA, _freehire_row, freehire_employer_url_ok
+from .ats import (_UA, FREEHIRE_PAGED_INTERVAL, _freehire_row, freehire_auth_headers,
+                  freehire_data_params, freehire_employer_url_ok, freehire_join_links,
+                  freehire_keyed, freehire_link_map)
 from .dedup import DedupIndex
 from .quality import is_intl_student_accessible, is_sponsor_relevant
 from .sponsors import _ALIASES, _BRAND_PREFIXES, normalize_employer, role_in_us
@@ -52,6 +59,7 @@ API_BASE = "https://freehire.me/api/v1"
 CURSOR_FILE = "freehire_sponsor_cursor.json"     # under the feed's --data dir
 SLUG_CACHE_FILE = "freehire_sponsor_slugs.json"
 DEFAULT_REQUESTS = 200          # env FREEHIRE_SPONSOR_PASS_REQUESTS (0 switches the pass off)
+DEFAULT_MINUTES = 15            # env FREEHIRE_SPONSOR_PASS_MINUTES: wall-clock cap per run
 DEFAULT_EMPLOYERS = 4000        # env FREEHIRE_SPONSOR_PASS_EMPLOYERS: how deep the ranked list goes
 ACTIVE_YEARS = 2                # employers whose last H-1B filing is older than newest-2 are skipped
 SLUGS_PER_REQUEST = 10          # company_slug values ORed into one search
@@ -212,7 +220,8 @@ class RateLimited(Exception):
 def http_get(url: str, timeout: int = TIMEOUT):
     """GET a freehire JSON endpoint -> (status, headers, body). An HTTP error status comes back
     as a status, not an exception, so the caller can read Retry-After and the rate headers."""
-    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "application/json"})
+    req = urllib.request.Request(url, headers={"User-Agent": _UA, "Accept": "application/json",
+                                               **freehire_auth_headers(url)})
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.status, dict(resp.headers.items()), json.load(resp)
@@ -234,15 +243,31 @@ class Client:
     """Counts every request against the run's budget and paces by the API's own headers."""
 
     def __init__(self, budget: int, *, http=http_get, sleep=time.sleep, base: str = API_BASE,
-                 log=print):
+                 log=print, paged_interval: float = 0.0, deadline: float | None = None,
+                 clock=time.monotonic):
         self.budget, self.used, self.http, self.sleep = budget, 0, http, sleep
         self.base, self.log = base.rstrip("/"), log
         self.rate_limited = 0
         self.failures = 0
         self.stopped = ""               # why the run stopped early, '' while it may go on
+        # Seconds between requests carrying company_slug or offset (0 = no spacing), and the
+        # clock time after which no new request starts (None = no cap).
+        self.paged_interval, self.deadline, self.clock = paged_interval, deadline, clock
+        self._last_paged: float | None = None
 
     def left(self) -> int:
+        if not self.stopped and self.deadline is not None and self.clock() >= self.deadline:
+            self.stopped = "time cap"
         return self.budget - self.used if not self.stopped else 0
+
+    def _space(self, params) -> None:
+        if self.paged_interval <= 0 or not any(k in ("offset", "company_slug") for k, _ in params):
+            return
+        if self._last_paged is not None:
+            wait = self.paged_interval - (self.clock() - self._last_paged)
+            if wait > 0:
+                self.sleep(wait)
+        self._last_paged = self.clock()
 
     def get(self, path: str, params: list[tuple[str, str]]):
         """One request (two on a 429 when the budget allows), or None. Never raises."""
@@ -250,6 +275,7 @@ class Client:
         for attempt in (1, 2):
             if self.left() <= 0:
                 return None
+            self._space(params)
             self.used += 1
             try:
                 status, headers, body = self.http(url)
@@ -311,6 +337,15 @@ def search_slugs(client: Client, slugs: list[str], days: str) -> tuple[list[dict
         if body is None:
             return out, False
         rows = body.get("data") or []
+        if rows and freehire_keyed():
+            # The same page from the paid original-link search: the employer's own `url` for each
+            # row (the agent search leaves it empty). When that call does not happen (budget, time
+            # cap, a refusal) the rows stay unlinked and are dropped, and the search counts as
+            # unfinished, so the cursor comes back to this employer next run.
+            links = client.get("/data/jobs/search", freehire_data_params(params))
+            if links is None:
+                return out + rows, False
+            freehire_join_links(rows, freehire_link_map(links))
         out.extend(rows)
         if len(rows) < PAGE:
             return out, True
@@ -366,7 +401,13 @@ def run_pass(store, data_dir, tag, *, seed_rows=None, http=http_get, sleep=time.
     today = today or date.today()
     fresh_after = (today - timedelta(days=SLUG_CACHE_DAYS)).isoformat()
     days = os.environ.get("FREEHIRE_MAX_DAYS") or "14"
-    client = Client(budget, http=http, sleep=sleep, base=base, log=log)
+    try:
+        minutes = float(os.environ.get("FREEHIRE_SPONSOR_PASS_MINUTES") or DEFAULT_MINUTES)
+    except ValueError:
+        minutes = DEFAULT_MINUTES
+    client = Client(budget, http=http, sleep=sleep, base=base, log=log,
+                    paged_interval=FREEHIRE_PAGED_INTERVAL if freehire_keyed() else 0.0,
+                    deadline=time.monotonic() + minutes * 60 if minutes > 0 else None)
     jobs = store.list_jobs(include_dismissed=True)
     held = {j["source_id"] for j in jobs}
     index = DedupIndex(jobs)

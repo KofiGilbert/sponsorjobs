@@ -12,7 +12,8 @@ Reuses, never copies: sourcing.service.refresh_watchlist for the crawl and
 backend.feed.feed_jobs for the sponsor-tagging / US-only / freshness shaping. GREEN-lane sources only (CLAUDE.md §6).
 
 Aggregator policy (details + sources in docs/feed.md): keyless feeds whose API notices invite
-sharing with attribution (Remotive, Remote OK) or set no restriction (freehire) are always in.
+sharing with attribution (Remotive, Remote OK) are always in, and so is freehire, whose paid API
+plan (key FREEHIRE_API_KEY, this script only) licenses showing its postings in our product.
 Hacker News "Who is hiring?" (facts plus a link back, sourcing/hackernews.py) is OFF unless
 HN_WHOISHIRING=1: Y Combinator's terms restrict commercial use of HN content.
 Keyed aggregators are governed by FEED_INCLUDE_AGGREGATORS: JSearch's publisher (OpenWeb Ninja)
@@ -339,7 +340,8 @@ def aggregators_for_feed(env=None, log=print) -> list[str]:
 
 def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
     """The freehire search-by-sponsor pass (sourcing/freehire_sponsors.py): at most
-    FREEHIRE_SPONSOR_PASS_REQUESTS requests (default 200, 0 = off) asking freehire for the fresh
+    FREEHIRE_SPONSOR_PASS_REQUESTS requests (default 200, 0 = off; the workflow sets more with the
+    paid key) asking freehire for the fresh
     US roles of H-1B employers our own crawl does not cover. Shard 0 only (owns_lanes), so the
     API is never asked twice in one run. Best-effort: a failure is logged, never fatal."""
     import backend.feed as feed
@@ -579,6 +581,11 @@ def main(argv=None) -> int:
             # state would pretend a run happened. Fail loudly instead; the last feed stays up.
             print(f"[build_feed] no shard delta under {a.merge_dir}: refusing to publish", file=sys.stderr)
             return 2
+    # The freehire API plan key (GitHub secret FREEHIRE_API_KEY, the crawl step only): switched on
+    # HERE and nowhere a user's machine runs, so the desktop app and extension stay keyless
+    # (sourcing/ats.py enable_freehire_key). Only whether it is on is logged, never the key.
+    from sourcing.ats import enable_freehire_key
+    print(f"[build_feed] freehire: {'API plan key' if enable_freehire_key() else 'keyless'}")
     build(a.out, a.data, crawl=not (a.no_crawl or a.merge_dir), jobs_url=a.jobs_url, limit=a.limit,
           crawl_minutes=a.crawl_minutes, shard=shard, delta_out=a.export_delta, merge=merge)
     return 0
