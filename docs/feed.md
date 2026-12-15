@@ -444,7 +444,7 @@ Checked 2026-09-30. `FEED_INCLUDE_AGGREGATORS` (a repository *variable*, comma l
 |---|---|---|
 | Company boards (Greenhouse, Lever, Ashby, Workable, Recruitee, Workday) | public, keyless board APIs published for exactly this (CLAUDE.md §6) | **yes** |
 | **SmartRecruiters** | [`api.smartrecruiters.com/robots.txt`](https://api.smartrecruiters.com/robots.txt) reads `User-agent: LinkedInBot / Allow: /v1/companies/ / User-agent: * / Disallow: /`: every robot but LinkedInBot is disallowed from the whole API (checked 2026-10-19) | **not used.** No code path requests that API (`sourcing.ats.DISABLED_ATS`; pinned by `tests/test_smartrecruiters_disabled.py`). See "SmartRecruiters is switched off" below |
-| **freehire.me** | [Terms](https://freehire.me/terms): "no scraping beyond our documented API, no attempting to bypass rate limits or authentication". The terms do not require attribution and are silent on caching and redistribution; the [API docs](https://freehire.me/docs/api) describe it as free and open-source (MIT, [strelov1/freehire](https://github.com/strelov1/freehire)). We use only the documented API, within its published rate limits | **yes.** No credit is shown in the UI or the feed file's `attribution` block (none is required); rows link only to the employer's own posting. The search-by-sponsor pass switches off with `FREEHIRE_SPONSOR_PASS_REQUESTS=0` |
+| **freehire.me** | [Terms](https://freehire.me/terms): "no scraping beyond our documented API, no attempting to bypass rate limits or authentication". Its [data licence](https://freehire.me/terms#data-licence) (checked 2026-12-14): without a plan the API is "for personal and non-commercial use"; "Showing our postings in a product or service you offer to others, paid or not, needs a plan." With an API plan "you may store the data you read through our API and show it in your own product, including a commercial one", but "You may not resell or redistribute the raw data, as a download, a dataset, or an API or feed whose purpose is to hand the postings on to other services", and "When the plan ends, stop showing the postings in your product". No attribution is required. We hold the API plan since 2026-12-14 (paid to 2027-01-14); the feed build sends its key (`FREEHIRE_API_KEY`, see "freehire: search by sponsor" below) | **yes, while the API plan is active.** No credit is shown (none is required); rows link only to the employer's own posting. The search-by-sponsor pass switches off with `FREEHIRE_SPONSOR_PASS_REQUESTS=0` |
 | **Remotive** | the API response's own `0-legal-notice`: "API documentation and access is granted so that developers can share our jobs further. Please do not submit Remotive jobs to third Party websites [job aggregators] ... Please link back to the URL found on Remotive AND mention Remotive as a source" (https://remotive.com/api/remote-jobs) | **yes**, with attribution; the file's `attribution` block carries the credit |
 | **Remote OK** | the API's first array element: "Please link back (with follow, and without nofollow!) to the URL on Remote OK and mention Remote OK as a source ... Please don't use the Remote OK logo" (https://remoteok.com/api) | **yes**, with attribution |
 | **JSearch** (RapidAPI, publisher OpenWeb Ninja) | [OpenWeb Ninja Terms](https://www.openwebninja.com/terms): "we additionally grant you a non-exclusive, non-transferable license to use, reproduce, and commercially exploit such API Data in your own products, services, applications, or business, including for resale or redistribution as part of a broader product offering, provided that you do not resell, sublicense, or redistribute API Data as a standalone data or API product that substantially replicates the Services themselves." RapidAPI's platform policy defers to the provider's terms. | **yes by default** (`jsearch`); our feed is part of the app, not a standalone data product |
@@ -516,13 +516,14 @@ that do not use one of our ATS boards, and the thread's convention is a first li
 
 ### freehire: search by sponsor (`sourcing/freehire_sponsors.py`)
 
-freehire reaches the feed three ways, all through its documented, keyless API
+freehire reaches the feed three ways, all through its documented API
 (`https://freehire.me/api/v1`, [docs](https://freehire.me/docs/api),
 [OpenAPI](https://freehire.me/openapi.yaml)), US only and posted within `FREEHIRE_MAX_DAYS` (14):
 
 1. **Sponsor slice** (`service.refresh_watchlist` step 3b): the newest `FREEHIRE_SPONSOR_ROWS`
-   (2,000) rows whose posting states sponsorship (`visa_sponsorship=true`).
-2. **General bulk**: off (`FREEHIRE_GENERAL_BULK=1`).
+   (code default 2,000; the workflow sets 10,000) rows whose posting states sponsorship
+   (`visa_sponsorship=true`).
+2. **General bulk**: `FREEHIRE_GENERAL_BULK=1`, `FREEHIRE_BULK` rows (the workflow sets 10,000).
 3. **Search by sponsor** (since 2026-10-18), shard 0 only. Any one freehire query reaches only its
    newest ~10,000 rows (`offset + limit` may not pass 10,000), and most postings never say whether
    they sponsor, so slice 1 misses the bulk of roles at real H-1B employers (about 9% of fresh US
@@ -543,9 +544,10 @@ freehire reaches the feed three ways, all through its documented, keyless API
      (`is_intl_student_accessible`), its ad does not say no (`adstance`), and it carries an
      employer sponsor badge after `SponsorDB.tag_jobs` (`is_sponsor_relevant`). Then cross-feed
      dedup (`sourcing/dedup.py`) against everything stored, so a board's own copy always wins.
-   - **Budget and politeness.** At most `FREEHIRE_SPONSOR_PASS_REQUESTS` (200; 0 = off) requests
-     per run, company searches included. The API publishes its limits (300/min for the agent
-     search, 600/min for the rest): the pass waits for `X-RateLimit-Reset` when
+   - **Budget and politeness.** At most `FREEHIRE_SPONSOR_PASS_REQUESTS` (code default 200, the
+     workflow sets 1,500; 0 = off) requests per run, company searches included, within
+     `FREEHIRE_SPONSOR_PASS_MINUTES` (15). The API publishes its limits (300/min keyless, 1,200/min
+     with the API plan key): the pass waits for `X-RateLimit-Reset` when
      `X-RateLimit-Remaining` drops to 10, honours `Retry-After` on a 429 and stops for the run on
      a second 429 or 3 failures in a row. It also stops if the API reports it ignored a parameter
      (`meta.ignored_params`), since an unknown filter is dropped, which would turn a company query
@@ -558,6 +560,29 @@ freehire reaches the feed three ways, all through its documented, keyless API
      freehire path, `ats.freehire_employer_url_ok`). Rows keep `source: "freehire"` internally for
      dedup and debugging; no freehire credit is shown in the UI (its terms do not require one).
    - **Switching it off.** `FREEHIRE_SPONSOR_PASS_REQUESTS=0` (a repository variable).
+
+**The API plan key (2026-12-14).** The feed build's crawl step gets the GitHub secret
+`FREEHIRE_API_KEY` and `scripts/build_feed.py` switches it on (`ats.enable_freehire_key`); it is
+sent as `Authorization: Bearer <key>` on requests to `https://freehire.me` only, as the
+[docs](https://freehire.me/docs/api) ("API plans") say, never in a URL and never logged. Nothing a
+user's machine runs switches it on: the app, the extension and `sourcing/feedclient.py` stay
+keyless (`tests/test_freehire_api_key.py`). With the key:
+
+- **Employer links.** freehire's ordinary job reads leave `url` empty wherever `apply_url` (a
+  freehire redirect) is set, so keyless nearly every row failed `freehire_employer_url_ok` (the
+  2026-12-14 run: 12,796 of 13,384 sponsor-pass rows dropped for no employer link). Each page of
+  all three paths is now also read from `GET /data/jobs/search` (API plan only, same filters, its
+  own 1,200 a minute) and joined on `public_slug`; that search returns the employer's `url` but only
+  a description preview, so the full text still comes from `/agent/jobs/search`.
+- **Budgets** (old -> new): sponsor pass 200 -> 1,500 requests per run, with a new 15-minute cap
+  (`FREEHIRE_SPONSOR_PASS_MINUTES`); sponsor slice 2,000 -> 10,000 rows; general bulk 6,000 ->
+  10,000 rows (10,000 is the deepest one query can page). The account allows 1,200 requests a
+  minute, but requests carrying `offset` or `company_slug` also meet a per-IP limit of 2 a second,
+  paid ones included, so keyed paged requests are spaced 0.55 s apart. The `X-RateLimit-*` /
+  `Retry-After` pacing is unchanged.
+- **When the plan ends**, the licence says to stop showing the postings: remove the secret, set
+  `FREEHIRE_SPONSOR_PASS_REQUESTS=0` and `FREEHIRE_SPONSOR_ROWS=0` and `FREEHIRE_GENERAL_BULK=0`,
+  and let the prune clear the stored rows.
 
    **Short proof run (2026-10-18, 20 requests, against a local copy of the 113,361-row public
    feed):** 6 employers looked up (Cognizant, TCS, Google, Deloitte, Apple, Capgemini), 1,200 rows

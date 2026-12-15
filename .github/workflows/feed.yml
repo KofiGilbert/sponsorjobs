@@ -138,6 +138,12 @@ jobs:
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_APP_KEY: ${{ secrets.ADZUNA_APP_KEY }}
           RAPIDAPI_KEY: ${{ secrets.RAPIDAPI_KEY }}
+          # freehire's paid API plan key (2026-12-14; plan paid to 2027-01-14). Sent as
+          # `Authorization: Bearer` on freehire requests only (https://freehire.me/docs/api, "API
+          # plans"); switched on by scripts/build_feed.py alone, never by the app. It licenses
+          # showing the postings in our product and opens the original-link search, so freehire rows
+          # keep the employer's own link. Unset = keyless, as before. Only this step gets it.
+          FREEHIRE_API_KEY: ${{ secrets.FREEHIRE_API_KEY }}
           # Repository VARIABLES (Settings > Secrets and variables > Actions > Variables):
           FEED_INCLUDE_AGGREGATORS: ${{ vars.FEED_INCLUDE_AGGREGATORS }}
           # Rows kept per board per run. 2000 cut every giant employer (CVS Health lists 19,541) to
@@ -174,11 +180,22 @@ jobs:
           # newest N per run; stored rows are still capped by JOBS_MAX_PER_COMPANY.
           AMAZON_MAX_JOBS: ${{ vars.AMAZON_MAX_JOBS || 5000 }}
           # freehire search-by-sponsor pass (sourcing/freehire_sponsors.py, shard 0 only): requests
-          # per run against freehire's keyless API, company look-ups included. 0 switches it off.
-          FREEHIRE_SPONSOR_PASS_REQUESTS: ${{ vars.FREEHIRE_SPONSOR_PASS_REQUESTS || 200 }}
+          # per run, company look-ups and the paired original-link searches included. 0 switches it
+          # off. 200 suited the keyless 300/min; the paid plan allows 1,200/min, but job searches
+          # carry company_slug and offset, which freehire limits to 2 a second per IP even when paid,
+          # so 1,500 requests take at most ~14 minutes. FREEHIRE_SPONSOR_PASS_MINUTES caps the pass
+          # (it runs after the board pass, inside this job's 175 minutes). Without the key secret the
+          # old keyless budgets apply (200 requests, 2,000 sponsor rows, 6,000 bulk rows).
+          FREEHIRE_SPONSOR_PASS_REQUESTS: ${{ vars.FREEHIRE_SPONSOR_PASS_REQUESTS || (secrets.FREEHIRE_API_KEY != '' && 1500 || 200) }}
+          FREEHIRE_SPONSOR_PASS_MINUTES: ${{ vars.FREEHIRE_SPONSOR_PASS_MINUTES || 15 }}
+          # Newest rows whose posting states sponsorship (sourcing/service.py step 3b). The code
+          # default is 2,000; 10,000 is the deepest any one freehire query can page (offset + limit
+          # may not pass 10,000). About 200 requests with the key (each page read twice).
+          FREEHIRE_SPONSOR_ROWS: ${{ vars.FREEHIRE_SPONSOR_ROWS || (secrets.FREEHIRE_API_KEY != '' && 10000 || 2000) }}
           # GENERAL jobs (2026-11-20, all jobs with a sponsors-first filter in the app): shard 0
           # also pulls freehire's newest US roles in every field, sponsor or not
-          # (sourcing/service.py step 3), FREEHIRE_BULK rows per run (about 60 requests for 6,000).
+          # (sourcing/service.py step 3), FREEHIRE_BULK rows per run (100 a page; with the key each
+          # page is read twice, so 10,000 rows, the deepest one query can page, is ~200 requests).
           # FREEHIRE_GENERAL_BULK=0 switches the pull off; the merge's FEED_GENERAL_MAX caps what
           # is published.
           FREEHIRE_GENERAL_BULK: ${{ vars.FREEHIRE_GENERAL_BULK || 1 }}
@@ -188,7 +205,7 @@ jobs:
           # sponsor roles, and count against FEED_GENERAL_MAX in the merge. 0 = store accessible
           # roles only, as before (scripts/build_feed.py all_roles_enabled).
           FEED_ALL_ROLES: ${{ vars.FEED_ALL_ROLES || 1 }}
-          FREEHIRE_BULK: ${{ vars.FREEHIRE_BULK || 6000 }}
+          FREEHIRE_BULK: ${{ vars.FREEHIRE_BULK || (secrets.FREEHIRE_API_KEY != '' && 10000 || 6000) }}
         run: |
           python scripts/build_feed.py --data "$FEED_DATA_DIR" \
             --export-delta "${{ github.workspace }}/.shard/shard-${{ matrix.shard }}.db"

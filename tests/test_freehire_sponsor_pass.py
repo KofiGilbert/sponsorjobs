@@ -30,6 +30,7 @@ class Stub:
         self.headers = {"X-RateLimit-Limit": "300", "X-RateLimit-Remaining": "250",
                         "X-RateLimit-Reset": "1"}
         self.ignore_params = False
+        self.agent_links = True          # False: the agent search leaves `url` empty, as freehire does
 
     def handle(self, path, qs):
         self.requests.append((path, qs))
@@ -42,10 +43,19 @@ class Stub:
             q = (qs.get("q") or [""])[0].lower()
             data = [c for c in self.companies if q in c["name"].lower()]
             return 200, self.headers, {"data": data, "meta": meta}
-        if path == "/api/v1/agent/jobs/search":
+        if path in ("/api/v1/agent/jobs/search", "/api/v1/data/jobs/search"):
             rows = [r for s in qs.get("company_slug", []) for r in self.jobs.get(s, [])]
             off, lim = int(qs["offset"][0]), int(qs["limit"][0])
-            return 200, self.headers, {"data": rows[off:off + lim], "meta": meta}
+            rows = rows[off:off + lim]
+            if path.startswith("/api/v1/agent/") and not self.agent_links:
+                rows = [{**r, "url": ""} for r in rows]
+            if path.startswith("/api/v1/data/"):
+                # The paid original-link search: the employer url, a description preview only, and
+                # it does not read description_format (it would be listed as ignored).
+                rows = [{**r, "description": (r.get("description") or "")[:20]} for r in rows]
+                if "description_format" in qs:
+                    meta = {"ignored_params": [{"param": "description_format"}]}
+            return 200, self.headers, {"data": rows, "meta": meta}
         return 404, {}, {"error": "nope"}
 
 
@@ -332,3 +342,81 @@ def test_bulk_and_search_drop_rows_without_an_employer_url():
     data = {"data": [_raw("a", "Acme"), _raw("b", "Acme", url="https://freehire.me/jobs/b")]}
     assert [r["source_id"] for r in freehire_bulk(fetch=lambda u, **k: data, cap=100)] == ["freehire::a"]
     assert [r["source_id"] for r in freehire_jobs("x", fetch=lambda u, **k: data)] == ["freehire::a"]
+
+
+# -- with the paid API plan key (feed build only) ---------------------------------------- #
+
+@pytest.fixture
+def keyed():
+    from sourcing import ats
+    assert ats.enable_freehire_key({"FREEHIRE_API_KEY": "fhk_test_not_real"})
+    yield
+    ats.disable_freehire_key()
+
+
+def test_keyed_pass_takes_employer_links_from_the_data_search(api, tmp_path, keyed):
+    api.agent_links = False                      # what freehire really does without the plan
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 2}]
+    long_jd = "Build data pipelines for the analytics platform. " * 10
+    api.jobs = {"zentrix": [_raw("z1", "Zentrix Analytics", jd=long_jd),
+                            _raw("z2", "Zentrix Analytics", title="ML Engineer", jd=long_jd)]}
+    w = Watchlist(":memory:")
+    s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)))
+    got = {j["source_id"]: j for j in w.list_jobs()}
+    assert set(got) == {"freehire::z1", "freehire::z2"} and s["no_employer_url"] == 0
+    assert got["freehire::z1"]["url"] == "https://jobs.example/z1"      # from /data/jobs/search
+    assert w.get_job("freehire::z1")["jd_text"].startswith(long_jd.strip()[:60])   # full, agent search
+    data = [qs for p, qs in api.requests if p.endswith("/data/jobs/search")]
+    agent = [qs for p, qs in api.requests if p.endswith("/agent/jobs/search")]
+    assert len(data) == len(agent) == 1
+    assert "description_format" not in data[0]
+    assert {k: v for k, v in agent[0].items() if k != "description_format"} == data[0]
+
+
+def test_keyless_pass_never_calls_the_data_search(api, tmp_path):
+    api.agent_links = False
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 1}]
+    api.jobs = {"zentrix": [_raw("z1", "Zentrix Analytics")]}
+    w = Watchlist(":memory:")
+    s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)))
+    assert not any(p.endswith("/data/jobs/search") for p, _ in api.requests)
+    assert w.list_jobs() == [] and s["no_employer_url"] == 1           # as before the key
+
+
+def test_keyed_paged_requests_are_spaced_under_the_per_ip_limit():
+    from sourcing.ats import FREEHIRE_PAGED_INTERVAL
+    now, slept = [0.0], []
+
+    def sleep(sec):
+        slept.append(sec)
+        now[0] += sec
+
+    c = fs.Client(10, http=lambda u: (200, {}, {"data": []}), sleep=sleep, log=lambda *a: None,
+                  paged_interval=FREEHIRE_PAGED_INTERVAL, clock=lambda: now[0])
+    c.get("/companies", [("q", "acme")])                       # no offset / company_slug: free
+    c.get("/agent/jobs/search", [("company_slug", "a"), ("offset", "0")])
+    c.get("/data/jobs/search", [("company_slug", "a"), ("offset", "0")])
+    c.get("/agent/jobs/search", [("company_slug", "a"), ("offset", "100")])
+    assert slept == [FREEHIRE_PAGED_INTERVAL, FREEHIRE_PAGED_INTERVAL]
+    assert FREEHIRE_PAGED_INTERVAL >= 0.5                       # 2 a second per IP, paid included
+
+
+def test_the_pass_stops_at_its_time_cap():
+    now = [0.0]
+    c = fs.Client(100, http=lambda u: (200, {}, {"data": []}), sleep=lambda s: None,
+                  log=lambda *a: None, deadline=5.0, clock=lambda: now[0])
+    assert c.get("/companies", [("q", "a")]) == {"data": []}
+    now[0] = 5.0
+    assert c.get("/companies", [("q", "a")]) is None and c.stopped == "time cap" and c.used == 1
+
+
+def test_keyed_search_without_its_link_page_is_retried_next_run(api, tmp_path, keyed):
+    """Budget gone between the agent page and its link page: nothing unlinked is stored, and the
+    cursor stays on the employer so the next run asks again."""
+    api.agent_links = False
+    api.companies = [{"slug": "zentrix", "name": "Zentrix Analytics", "job_count": 1}]
+    api.jobs = {"zentrix": [_raw("z1", "Zentrix Analytics")]}
+    w = Watchlist(":memory:")
+    s = _run(api, tmp_path, w, _seed(("Zentrix Analytics", 900)), budget=2)   # lookup + agent page
+    assert w.list_jobs() == [] and s["requests"] == 2
+    assert s["next"] == "Zentrix Analytics"
