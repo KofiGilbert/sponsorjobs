@@ -794,14 +794,7 @@
       list.hidden = true; box.setAttribute("aria-expanded", "false"); setActive(-1);
     };
     const pick = (i) => {
-      // Agent off the list has one row, "Tailor my resume for a job I paste": it readies the box
-      // for the paste (one line in it says what to paste) instead of sending its own words.
-      if (rows[i].hasAttribute("data-sug-paste")) {
-        closeList();
-        box.placeholder = sjT("home.pasteHere", "Paste the job description or a link here.");
-        box.focus();
-        return;
-      }
+      // The list exists only with the agent on; with it off there is no list (2026-12-14).
       box.value = rows[i].textContent.trim(); closeList(); sync(); start();
     };
     rows.forEach((r, i) => {

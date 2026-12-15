@@ -78,8 +78,8 @@ def test_the_page_and_the_settings_carry_the_switch(A, monkeypatch):
     mod, c = A
     page = c.get("/").get_data(as_text=True)
     assert '<html lang="en" data-apply-agent="0"' in page
-    # (six tabs) Home offers one job at a time: no batch idea at all
-    assert "Tailor my resume for a job I paste" in page and "Find 5 data analytics roles" not in page
+    # (six tabs) Home offers one job at a time: no batch idea, and no examples list at all
+    assert 'id="homeSuggest"' not in page and "Find 5 data analytics roles" not in page
     assert "apply for me" not in page
     s = c.get("/api/submit/settings", headers=H).get_json()
     assert s["apply_agent"] is False and s["autopilot"] is False
@@ -242,7 +242,7 @@ def test_the_page_is_called_applications_and_every_new_string_has_every_locale()
     assert 'data-rail="Applications">Applications</span>' in INDEX
     want = {"en": "Applications", "de": "Bewerbungen", "es": "Solicitudes", "fr": "Candidatures", "pt": "Candidaturas"}
     keys = ("bb.fillHere", "aa.howA1", "aa.howA2", "aa.howA3",
-            "aa.sub.submittedA", "aa.footA", "signin.terms2A", "home.tryPaste")
+            "aa.sub.submittedA", "aa.footA", "signin.terms2A")
     for code in LOCALES:
         d = json.loads((ROOT / f"ui/static/locales/{code}.json").read_text(encoding="utf-8"))
         assert d["nav.autoapply"] == want[code]

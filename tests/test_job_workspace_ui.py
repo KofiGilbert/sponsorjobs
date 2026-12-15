@@ -57,9 +57,9 @@ def test_a_resume_row_opens_its_workspace_and_download_is_a_hover_action():
     assert 'data-act="download"' in row and "cv-chat-ic" in row and "cvs.appliedOn" in row
 
 
-def test_home_continue_link_sits_beside_see_examples_and_lists_like_it():
+def test_home_continue_link_sits_in_the_box_foot_and_lists_like_the_examples():
     foot = HTML.split('class="home-foot-links"', 1)[1].split("</span>", 1)[0]
-    assert 'id="homeExamples"' in foot and 'id="homeContinue"' in foot
+    assert 'id="homeContinue"' in foot
     assert 'id="homeContinueList"' in HTML and 'class="home-suggest home-continue"' in HTML
     load = _fn("loadHomeContinue")
     assert "btn.hidden = !n" in load                                     # hidden at 0

@@ -109,17 +109,20 @@ def test_there_is_no_inbox(off):
 
 
 # --------------------------------------------------------------------------- Home
-def test_agent_off_home_has_no_batch_suggestions(off):
+def test_agent_off_home_has_no_examples_link_and_no_list(off):
+    # Kofi 2026-12-14: "See examples" opened a one-row list that repeated the box's hint, and the
+    # list popped open on every click into the box. With the agent off both are gone; Continue
+    # tailoring and Start tailoring stay.
     html = _page()
-    box = html[html.index('id="homeSuggest"'):html.index('<!-- The prompt stays put')]
-    rows = re.findall(r'class="home-suggest-row"[^>]*>([^<]+)<', box)
-    assert rows == ["Tailor my resume for a job I paste"]
-    for batch in ("Find 5", "I am away", "What is waiting on me?"):
-        assert batch not in box
+    assert 'id="homeSuggest"' not in html and "home-suggest-row" not in html
+    assert 'id="homeExamples"' not in html and ">See examples<" not in html
+    assert 'aria-controls="homeSuggest"' not in html and 'role="combobox"' not in html
+    for batch in ("Find 5", "I am away", "What is waiting on me?", "Tailor my resume for a job I paste"):
+        assert batch not in html
     assert 'placeholder="Paste a job description or a link..."' in html
-    assert 'id="homeExamples"' in html and 'id="homeContinue"' in html     # both stay
-    # the row readies the box for a paste instead of sending its own words
-    assert 'if (rows[i].hasAttribute("data-sug-paste"))' in APP_JS
+    foot = html.split('class="home-foot-links"', 1)[1].split("</span>", 1)[0]
+    assert 'id="homeContinue"' in foot and 'id="homeGo"' in html
+    assert "data-sug-paste" not in APP_JS
 
 
 def test_agent_on_home_keeps_its_three_ideas(apply_agent_on):
@@ -227,7 +230,7 @@ def test_settings_applying_opens_answers_and_setup(off):
 
 # --------------------------------------------------------------------------- strings
 def test_every_new_string_is_in_every_locale_without_dashes():
-    keys = ("home.placeholderA", "home.tryPaste", "home.pasteHere", "agent.subA", "agent.placeholderA",
+    keys = ("home.placeholderA", "agent.subA", "agent.placeholderA",
             "agent.openTracker", "set.answersDesc", "set.setupDesc", "setup.subA",
             "setup.l.wantsA", "aa.why.allDoneA")
     for code in LOCALES:

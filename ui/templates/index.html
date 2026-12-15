@@ -105,11 +105,11 @@
           <div class="home-ask">
             <div class="home-promptbox">
               <textarea id="homePrompt" rows="4" spellcheck="false" aria-label="Job description or request"
-                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="homeSuggest"
+                {% if apply_agent %}role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="homeSuggest"{% endif %}
                 placeholder="{{ 'Paste a job description, or tell me what to do...' if apply_agent else 'Paste a job description or a link...' }}" data-i18n-ph="{{ 'home.placeholder' if apply_agent else 'home.placeholderA' }}"></textarea>
               <div class="home-prompt-foot">
                 <span class="home-foot-links">
-                  <button class="home-examples" id="homeExamples" type="button" data-i18n="home.seeExamples">See examples</button>
+                  {% if apply_agent %}<button class="home-examples" id="homeExamples" type="button" data-i18n="home.seeExamples">See examples</button>{% endif %}
                   <!-- The jobs whose resume is not sent yet (their sessions), with the count; hidden at 0. -->
                   <button class="home-examples" id="homeContinue" type="button" hidden aria-haspopup="listbox"
                     aria-expanded="false" aria-controls="homeContinueList"></button>
@@ -118,18 +118,16 @@
               </div>
             </div>
             <div class="home-suggest home-continue" id="homeContinueList" role="listbox" aria-label="Continue tailoring" hidden></div>
+            <!-- Agent off: no "Ask me to" list and no See examples (Kofi, 2026-12-14). Its one row
+                 repeated the box's own hint and it opened on every click into the box. -->
+            {% if apply_agent %}
             <div class="home-suggest" id="homeSuggest" role="listbox" aria-labelledby="homeSuggestL" hidden>
               <div class="home-suggest-l" id="homeSuggestL" data-i18n="home.askMeTo">Ask me to</div>
-              {% if apply_agent %}
               <div class="home-suggest-row" id="homeSug1" role="option" aria-selected="false" data-i18n="home.try1">Find 5 data analytics roles and apply for me</div>
               <div class="home-suggest-row" id="homeSug2" role="option" aria-selected="false" data-i18n="home.try2">I am away for 3 hours: tailor 10 business analyst roles for me</div>
               <div class="home-suggest-row" id="homeSug3" role="option" aria-selected="false" data-i18n="home.try3">What is waiting on me?</div>
-              {% else %}
-              <!-- Agent off: one job at a time, no batch ideas (2026-11-24). The row readies the
-                   box for a paste instead of sending its own words. -->
-              <div class="home-suggest-row" id="homeSug1" role="option" aria-selected="false" data-sug-paste data-i18n="home.tryPaste">Tailor my resume for a job I paste</div>
-              {% endif %}
             </div>
+            {% endif %}
           </div>
 
           <!-- The prompt stays put; only the roles scroll under it (Kofi, 2026-10-14). -->
