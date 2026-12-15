@@ -190,7 +190,8 @@ const guides = (progress) => progress.filter((x) => x.state === "guide").map((x)
       check(Object.values(menuAfter).every((x) => x === false), "each list closed after the pick", JSON.stringify(menuAfter));
       check(!(await page.evaluate("!!document.querySelector('.select__menu')")), "no list open at the end");
       const ptr = await page.evaluate("window.TailorPointer && window.TailorPointer.state()");
-      check(ptr && /All done/.test(ptr.label), "the pointer rests on Submit with All done", JSON.stringify(ptr));
+      // (2026-12-14) the line says "All done" (above); the pointer rests ON Submit with no words
+      check(ptr && ptr.label === "" && ptr.side === "on", "the pointer rests on Submit, no words", JSON.stringify(ptr));
       check(!(await page.evaluate("window.__submits || 0")) && !P.acts.length, "nothing submitted, nothing changed by the shell");
       await page.close();
     }

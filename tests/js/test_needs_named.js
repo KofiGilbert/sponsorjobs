@@ -3,8 +3,8 @@
 // wrong. The end of a page's fill now names the field and points at it, live from the page:
 //   * one required field left: the end rests ON it (scrolled into view), named;
 //   * the person answers it: the bar hears "nothing left" with the page's own button words, and the
-//     pointer rests ON that button ("All filled. Check it, then press Save and Continue"), never
-//     pressed;
+//     pointer rests ON that button with no words (2026-12-14: the bar says "All filled. Check it,
+//     then press Save and Continue"; the pointer never repeats it), never pressed;
 //   * a stale "left" list (the site filled the field after the fill looked) is never reported;
 //   * a box answered by typing moves on only once the person leaves it, never while they type.
 // Real headless Chromium, made-up data. Run by tests/test_needs_named.py.
@@ -77,7 +77,7 @@ const pointerOn = (page, id) => page.evaluate((id) => {
       assert(last && last.n === 0 && last.button === "Save and Continue" && last.where === "next",
              "nothing left: the bar hears the page's own button " + JSON.stringify(told));
       const nx = await pointerOn(page, "next");
-      assert(nx.on && nx.label === "All filled. Check it, then press Save and Continue", "the pointer rests ON Save and Continue " + JSON.stringify(nx));
+      assert(nx.on && nx.label === "", "the pointer rests ON Save and Continue, no words (the bar says them) " + JSON.stringify(nx));
       assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
       await page.close();
     }
@@ -93,7 +93,7 @@ const pointerOn = (page, id) => page.evaluate((id) => {
       assert(gate.needs === 0 && !gate.items.includes("How Did You Hear About Us?"), "the live check does not report it " + JSON.stringify(gate));
       assert(end.where === "next" && end.n === 0 && end.button === "Save and Continue", "the end is the page's Next " + JSON.stringify(end));
       const nx = await pointerOn(page, "next");
-      assert(nx.on && nx.label === "Check it, then press Save and Continue", "the pointer ON it " + JSON.stringify(nx));
+      assert(nx.on && nx.label === "", "the pointer ON it, no words " + JSON.stringify(nx));
       assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
       await page.close();
     }
@@ -168,7 +168,7 @@ const pointerOn = (page, id) => page.evaluate((id) => {
       assert(marked === false && needs.length === 0 && gate.needs === 0, "nothing needs the person " + JSON.stringify({ marked, needs, gate }));
       assert(end.where === "start" && end.button === "Apply Now" && end.label === "Click Apply Now to start your application",
              "the end is the job page's Apply Now, in its own words " + JSON.stringify(end));
-      assert(st.on && st.label === "Click Apply Now to start your application", "the pointer rests ON Apply Now " + JSON.stringify(st));
+      assert(st.on && st.label === "", "the pointer rests ON Apply Now, no words (the bar says them) " + JSON.stringify(st));
       assert(!told.some((d) => d.n > 0), "the bar never hears a needs-you item " + JSON.stringify(told));
       assert(clicked.length === 0 && alertVal === "|", "nothing pressed, nothing typed " + JSON.stringify({ clicked, alertVal }));
     }

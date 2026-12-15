@@ -122,8 +122,9 @@ async function run(o) {
     const outlined = await page.evaluate("!!document.querySelector('#submit.tailor-submit-hint')");
     const clicked = await page.evaluate("document.getElementById('submit').dataset.clicked || ''");
     await b.close();
-    // (2026-12-02) the page's own button in its own words, on the bar and beside the pointer
-    assert(end.where === "submit" && end.button === "Submit application" && st && st.label === "Check it, then press Submit application", "rests on Submit " + JSON.stringify([end, st]));
+    // (2026-12-02) the page's own button in its own words on the bar; (2026-12-14) the pointer rests
+    // on it with no words, never repeating the bar
+    assert(end.where === "submit" && end.button === "Submit application" && st && st.label === "", "rests on Submit " + JSON.stringify([end, st]));
     assert(st.side === "on" && st.x >= tip.left && st.x <= tip.right && st.y >= tip.top && st.y <= tip.bottom, "the tip ON the button " + JSON.stringify([st, tip]));
     assert(outlined && !clicked, "Submit outlined, never pressed");
   }
@@ -324,7 +325,7 @@ async function run(o) {
     assert(s4[0] === "c" && s4[1] === "Choose an answer", "on to the list " + JSON.stringify(s4));
     assert(s5[0] === "t" && s5[1] === "Fill this, then press Next" && chip, "a choice moves on by itself; the Next chip " + JSON.stringify([s5, chip]));
     assert(s6[0] === "t" && s6[1] === "Line one\nLine two", "Enter is a new line in a multi-line box " + JSON.stringify(s6));
-    assert(end.label === "All filled. Check it, then press Submit application" && end.on && end.sent === 0, "the end ON Submit, never sent " + JSON.stringify(end));
+    assert(end.label === "" && end.on && end.sent === 0, "the end ON Submit, no words, never sent " + JSON.stringify(end));
   }
 
   // ---- (Vestmark, 2026-11-26, the owner) a suggestion is typed in and left selected ("Suggested: I
@@ -434,7 +435,7 @@ async function run(o) {
     await b.close();
     assert(startPress.hit === 1 && startPress.stopped === 0, "the job page's Apply is not blocked as Submit " + JSON.stringify(startPress));
     assert(formPress.hit === 0 && formPress.stopped === 1, "a form's own Apply is still never pressed for the person " + JSON.stringify(formPress));
-    assert(end.where === "start" && st && st.label === "Click Apply to start your application", "job page: start, not submit " + JSON.stringify([end, st]));
+    assert(end.where === "start" && st && st.label === "", "job page: start, not submit, the pointer on Apply with no words " + JSON.stringify([end, st]));
     assert(!outlined, "Apply on a job page is not outlined as Submit");
     assert(end2.where === "submit", "a form's own Apply still rests as Submit " + JSON.stringify(end2));
   }
