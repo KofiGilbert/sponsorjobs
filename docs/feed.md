@@ -1121,6 +1121,56 @@ either, but the public keyless JSON its own search page reads is open to crawler
 disallows only `/internal`): `sourcing/amazonjobs.py` reads it as the `amazonjobs` adapter (board id
 = country code, `AMAZON_MAX_JOBS` newest rows per run, default 1,000, full text in every row; the newest 500 are stored per run, and a row stays while it is re-seen).
 
+#### Workday employers read from their own sites (2026-12-15)
+
+Since about 2026-12-01 every `*.myworkdayjobs.com` host (the CXS JSON, robots.txt and the
+sitemaps) answers our crawler with a Cloudflare bot challenge (429, `cf-mitigated: challenge`). We
+do not try to get past it (CLAUDE.md §7). About 165,000 stored Workday rows from ~300 tenants stopped
+being re-seen and reach the 21-day prune around 2026-12-22. Many of those employers also publish
+the same requisitions on a second, non-Workday careers site (Phenom, Eightfold, Radancy, their own
+site with JSON-LD), and the lane reads those like any other site.
+
+The top 246 at-risk tenants (every one with 94 or more stored rows) were probed with the discovery
+checks above (robots.txt first, our own user agent, one request a second per domain, a hard stop on
+401 / 403 / 429 or a challenge page), then each verified site got a short capped run of the lane
+itself. **66 sites were added** and 11 sites already in the table were found to list the same
+requisitions as a Workday tenant. Three verified hosts were left out because they belong to a
+different employer with a similar name (`careers.nationwide.com` is the insurer, not Nationwide
+Children's Hospital; `careers.mercy.com` is Mercy in St. Louis, not Mercy Health in Ohio;
+`www.reed.com` is a UK recruiter, not Reed College): a requisition number the two share is the
+check.
+
+Two entry fields serve this:
+
+* `workday`: the Workday tenants (the label before `.wdN.myworkdayjobs.com`) whose postings the
+  site also lists. `sourcing/dedup.py` then gives a Workday row and a career-site row a shared
+  `req::<tenant>::<number>` key (every digit of the requisition id, leading zeros gone, at least 5
+  digits; Workday's `-1` / `-2` repost suffix dropped; on the site side the JobPosting identifier
+  and each digit run of the URL path), so one requisition is published once. A requisition key
+  never joins two rows of the same feed. `feedfile.dedupe_rows` indexes these sites' rows before
+  the board rows, so the live site's copy wins over the stale Workday one. On the 2026-12-15 data
+  Cisco, Accenture, Comcast, State Street, ICF, Cigna and Novartis matched 96 to 100% of their
+  Workday rows this way, and those duplicates were already on the board.
+* `employer`: the legal name every row from the site carries in place of the page's
+  `hiringOrganization`, when the page's brand finds no H-1B record or a much smaller filer ("CVS
+  Health", "PNC", "HPE", "Mastercard" do not match; "Cvs Pharmacy Inc" and the others the Workday
+  board stored do). The row then looks like the Workday row it stands in for.
+
+Store-heavy sites (TJX, Petco, Five Below, Dick's, Floor & Decor, Wawa, Meijer, CarMax, Skechers,
+Sunbelt, Academy, Saks Global, Target, Sysco, New Balance, FedEx, Republic Services, Sleep Number)
+carry the `keep` rule with `"else": "drop"`, like Home Depot; CVS also keeps pharmacist, nurse,
+physician and clinical roles. Their sitemaps shrink to the professional roles before any page is
+read, so the hourly store rows the Workday boards held are not re-sourced.
+
+Probed and left out (do not re-probe without a reason): 403 on the sitemap or job pages at
+Bridgestone, Leidos, MultiCare, KeyBank, Generac, General Motors (`search-careers.gm.com`,
+`careers.gm.com`), Ferguson, Regal Rexnord, 3M, Centene, Terminix, Freudenberg and Cox; a bot
+challenge on Baker Hughes's job pages; robots.txt disallows the sitemap at PwC
+(`www.pwccareers.com`), U-Haul (`www.uhaulcareers.com`), Penn, Baxter and the University of
+Maryland; no JobPosting data on PwC (`careers.pwc.com`), Parsons and Sanford Health
+(`sanfordcareers.com`); Booz Allen is Avature. The rest either have no second careers site or
+send it back to Workday.
+
 #### Discovering more sites (`scripts/discover_careersites.py`)
 
 A maintainer script finds and verifies career sites for the biggest sponsors. It ranks employers by

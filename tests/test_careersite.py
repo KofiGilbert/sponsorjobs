@@ -4,6 +4,7 @@ JobPosting JSON-LD turned into rows, and a hard stop on a 403 / 429 / challenge 
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import urllib.error
 
 import pytest
@@ -123,6 +124,25 @@ def test_posting_to_job_drops_closed_and_untitled():
     closed = cs.extract_jobposting(posting_page(1, extra={"validThrough": "2020-01-01"}))
     assert cs.posting_to_job(HOST, "X", "u", closed) is None
     assert cs.posting_to_job(HOST, "X", "u", {"@type": "JobPosting"}) is None
+
+
+def test_posting_to_job_unescapes_an_entity_in_the_title():
+    """Target's JSON-LD title reads "Senior Engineer - Tax, Fees &amp; Finance Enablement"."""
+    job = cs.posting_to_job(HOST, "Target", "u", {"@type": "JobPosting", "title": "Tax, Fees &amp; Finance"})
+    assert job["title"] == "Tax, Fees & Finance"
+
+
+def test_posting_to_job_takes_the_entry_employer_over_the_page_organization():
+    p = {"@type": "JobPosting", "title": "Analyst", "hiringOrganization": {"name": "CVS Health"}}
+    assert cs.posting_to_job(HOST, "CVS Health", "u", p)["company"] == "CVS Health"
+    assert cs.posting_to_job(HOST, "CVS Health", "u", p, employer="Cvs Pharmacy Inc")["company"] == "Cvs Pharmacy Inc"
+    assert not cs.site_entry_ok("jobs.cvshealth.com", {"company": "CVS", "employer": 5,
+                                                       "job_url": r"^https://jobs\.cvshealth\.com/"})
+    assert not cs.site_entry_ok("jobs.cvshealth.com", {"company": "CVS", "workday": ["CVS Health"],
+                                                       "job_url": r"^https://jobs\.cvshealth\.com/"})
+    assert cs.site_entry_ok("jobs.cvshealth.com", {"company": "CVS", "employer": "Cvs Pharmacy Inc",
+                                                   "workday": ["cvshealth"],
+                                                   "job_url": r"^https://jobs\.cvshealth\.com/"})
 
 
 def test_remote_posting_location():
@@ -477,3 +497,20 @@ def test_crawl_sites_budget_and_cursor_carry_over_between_runs(tmp_path):
     assert out2[0]["host"] == "jobs1.example.com"               # resumes where the budget ran out
     assert site2.calls[0] == "https://jobs1.example.com/robots.txt"
     assert sum(x["fetched"] for x in out2) == 4
+
+
+def test_every_workday_tenant_a_site_mirrors_is_a_watched_workday_board():
+    """A site's "workday" list joins its rows to a Workday tenant's rows (sourcing/dedup.py);
+    a misspelled tenant would join nothing, silently. Each one must be a watched board."""
+    import csv
+    root = Path(__file__).resolve().parents[1] / "seed"
+    tenants = set()
+    for name in ("watchlist_seed.csv", "watchlist_general.csv"):
+        with open(root / name, newline="", encoding="utf-8") as f:
+            tenants |= {r["board_id"].split(".", 1)[0].lower() for r in csv.DictReader(f)
+                        if r.get("ats") == "workday"}
+    mirrored = {(h, t) for h, c in cs.load_sites().items() for t in c.get("workday", [])}
+    assert len(mirrored) >= 77
+    assert not [(h, t) for h, t in mirrored if t not in tenants]
+    assert cs.workday_tenants_for("jobs.cvshealth.com") == ["cvshealth"]
+    assert cs.workday_tenants_for("careers.qualcomm.com") == [] and cs.workday_tenants_for("nope") == []

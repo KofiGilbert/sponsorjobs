@@ -73,3 +73,50 @@ def test_refresh_reports_duplicates_and_stores_the_opening_once(tmp_path):
     assert out["duplicates"] == 1 and out["new"] == 1
     assert len(store.list_jobs()) == 1
     store.close()
+
+
+# -- one requisition on an employer's Workday board and on its own career site ----------- #
+
+def _mirror_site(monkeypatch):
+    from sourcing import careersite
+    monkeypatch.setitem(careersite.SITES, "jobs.acme.example", {
+        "company": "Acme", "job_url": r"^https://jobs\.acme\.example/", "workday": ["acme"]})
+
+
+def test_req_keys_join_a_workday_row_to_its_career_site_copy(monkeypatch):
+    from sourcing.dedup import req_keys
+    _mirror_site(monkeypatch)
+    wd = _job("workday:acme.wd5/External:R0624346-1", "Acme Holdings Inc", "Data Engineer",
+              "https://acme.wd5.myworkdayjobs.com/External/job/Austin-TX/Data-Engineer_R0624346-1",
+              location="Austin, TX")
+    cs = _job("careersite:jobs.acme.example:R0624346", "Acme", "Data Engineer",
+              "https://jobs.acme.example/us/en/job/R0624346/Data-Engineer", location="Austin, Texas, US")
+    assert req_keys(wd) == ["req::acme::624346"]
+    assert "req::acme::624346" in req_keys(cs)
+    idx = DedupIndex([cs])
+    assert idx.is_duplicate(wd)                       # different names and places, one requisition
+
+
+def test_req_keys_stay_off_for_unmapped_sites_short_numbers_and_one_feed(monkeypatch):
+    from sourcing.dedup import req_keys
+    _mirror_site(monkeypatch)
+    # a career site whose entry names no Workday tenant gets no requisition keys
+    assert req_keys(_job("careersite:careers.other.example:R0624346", "Other", "X",
+                         "https://careers.other.example/job/R0624346")) == []
+    # a short requisition number is too easy to meet by chance
+    assert req_keys(_job("workday:acme.wd5/External:00263", "Acme", "X", "https://a/1")) == []
+    # another tenant's requisition with the same number is another employer's posting
+    other = _job("workday:beta.wd1/Ext:R0624346", "Beta", "Data Engineer", "https://b/1")
+    cs = _job("careersite:jobs.acme.example:R0624346", "Acme", "Data Engineer",
+              "https://jobs.acme.example/us/en/job/R0624346/Data-Engineer")
+    assert not DedupIndex([cs]).is_duplicate(other)
+    # two rows of the SAME feed never merge on a requisition number: Workday's "-1"/"-2" reposts,
+    # or a number every URL of one site carries (a Radancy organisation id)
+    a = _job("workday:acme.wd5/External:R0624346-1", "Acme", "Nurse", "https://a/1", location="Austin, TX")
+    b = _job("workday:acme.wd5/External:R0624346-2", "Acme", "Nurse", "https://a/2", location="Dallas, TX")
+    assert not DedupIndex([a]).is_duplicate(b)
+    s1 = _job("careersite:jobs.acme.example:h1", "Acme", "Engineer",
+              "https://jobs.acme.example/job/austin/engineer/44408/11111111", location="Austin, TX")
+    s2 = _job("careersite:jobs.acme.example:h2", "Acme", "Analyst",
+              "https://jobs.acme.example/job/dallas/analyst/44408/22222222", location="Dallas, TX")
+    assert not DedupIndex([s1]).is_duplicate(s2)

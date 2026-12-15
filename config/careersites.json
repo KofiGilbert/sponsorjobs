@@ -39,7 +39,10 @@
       ],
       "job_url": "^https://careers\\.cisco\\.com/global/en/job/",
       "verified": "2026-10-11",
-      "jobs_seen": 1500
+      "jobs_seen": 1500,
+      "workday": [
+        "cisco"
+      ]
     },
     "careers.walmart.com": {
       "company": "Walmart",
@@ -56,7 +59,10 @@
       },
       "platform": "other",
       "verified": "2026-10-12",
-      "jobs_seen": 15839
+      "jobs_seen": 15839,
+      "workday": [
+        "walmart"
+      ]
     },
     "careers.homedepot.com": {
       "company": "The Home Depot",
@@ -90,7 +96,10 @@
       "job_url": "^https://www\\.accenture\\.com/us-en/careers/jobdetails\\?id=",
       "platform": "other",
       "verified": "2026-10-12",
-      "jobs_seen": 952
+      "jobs_seen": 952,
+      "workday": [
+        "accenture"
+      ]
     },
     "bostonscientific.eightfold.ai": {
       "company": "Boston Scientific",
@@ -306,7 +315,10 @@
       "verified": "2026-10-12",
       "jobs_seen": 2513,
       "sponsor": "Hitachi Vantara Llc",
-      "h1b_approvals": 724
+      "h1b_approvals": 724,
+      "workday": [
+        "hitachi"
+      ]
     },
     "careers.howardhughes.com": {
       "company": "Howard Hughes Medical Institute",
@@ -438,7 +450,10 @@
       "verified": "2026-10-12",
       "jobs_seen": 1098,
       "sponsor": "State Street Bank And Trust Company",
-      "h1b_approvals": 1317
+      "h1b_approvals": 1317,
+      "workday": [
+        "statestreet"
+      ]
     },
     "careers.synopsys.com": {
       "company": "Synopsys",
@@ -522,7 +537,10 @@
       "verified": "2026-10-12",
       "jobs_seen": 702,
       "sponsor": "Comcast Cable Communications Llc",
-      "h1b_approvals": 1955
+      "h1b_approvals": 1955,
+      "workday": [
+        "comcast"
+      ]
     },
     "jobs.ericsson.com": {
       "company": "Ericsson",
@@ -582,7 +600,10 @@
       "verified": "2026-10-12",
       "jobs_seen": 528,
       "sponsor": "Cigna Health And Life Insurance Company",
-      "h1b_approvals": 487
+      "h1b_approvals": 487,
+      "workday": [
+        "cigna"
+      ]
     },
     "jobs.thermofisher.com": {
       "company": "Thermo Fisher Scientific",
@@ -666,7 +687,10 @@
       "verified": "2026-10-12",
       "jobs_seen": 176,
       "sponsor": "Santander Bank Na",
-      "h1b_approvals": 271
+      "h1b_approvals": 271,
+      "workday": [
+        "santander"
+      ]
     },
     "www.synchronycareers.com": {
       "company": "Synchrony Bank",
@@ -762,7 +786,10 @@
       "verified": "2026-10-23",
       "jobs_seen": 3681,
       "sponsor": "Iqvia Rds Inc",
-      "h1b_approvals": 199
+      "h1b_approvals": 199,
+      "workday": [
+        "iqvia"
+      ]
     },
     "careers.alexion.com": {
       "company": "Alexion Pharmaceuticals",
@@ -798,7 +825,10 @@
       "verified": "2026-10-23",
       "jobs_seen": 424,
       "sponsor": "Icf Incorporated Llc",
-      "h1b_approvals": 98
+      "h1b_approvals": 98,
+      "workday": [
+        "icf"
+      ]
     },
     "careers.incyte.com": {
       "company": "Incyte",
@@ -906,7 +936,958 @@
       "verified": "2026-10-23",
       "jobs_seen": 895,
       "sponsor": "Novartis Institutes For Biomedical",
-      "h1b_approvals": 180
+      "h1b_approvals": 180,
+      "workday": [
+        "novartis"
+      ]
+    },
+    "careers.academy.com": {
+      "company": "Academy Sports + Outdoors",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.academy.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.academy\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 788,
+      "workday": [
+        "academy"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.aegistherapies.com": {
+      "company": "Aegis Therapies",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.aegistherapies.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.aegistherapies\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1704,
+      "workday": [
+        "aegistherapies"
+      ]
+    },
+    "careers.aspendental.com": {
+      "company": "Aspen Dental",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.aspendental.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.aspendental\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1561,
+      "workday": [
+        "aspendental"
+      ]
+    },
+    "careers.astrazeneca.com": {
+      "company": "AstraZeneca",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.astrazeneca.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.astrazeneca\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 500,
+      "workday": [
+        "astrazeneca"
+      ],
+      "employer": "Astrazeneca Pharmaceuticals Lp"
+    },
+    "careers.asurion.com": {
+      "company": "Asurion",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.asurion.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.asurion\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 134,
+      "workday": [
+        "asurion"
+      ]
+    },
+    "careers.blackrock.com": {
+      "company": "BlackRock",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://careers.blackrock.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.blackrock\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 260,
+      "workday": [
+        "blackrock"
+      ],
+      "employer": "Blackrock Financial Management Inc"
+    },
+    "careers.brighthorizons.com": {
+      "company": "Bright Horizons",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.brighthorizons.com/uk/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.brighthorizons\\.com/uk/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 809,
+      "workday": [
+        "brighthorizons"
+      ]
+    },
+    "careers.carmax.com": {
+      "company": "CarMax",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.carmax.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.carmax\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1160,
+      "workday": [
+        "carmax"
+      ],
+      "employer": "Carmax Enterprise Services Llc Ces",
+      "keep": {
+        "drop": "\\b(sales consultant|detailer|porter|mechanic|automotive technician|buyer assistant)\\b",
+        "else": "drop"
+      }
+    },
+    "careers.catalent.com": {
+      "company": "Catalent",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.catalent.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.catalent\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 343,
+      "workday": [
+        "catalent"
+      ],
+      "employer": "Catalent Pharma Solutions"
+    },
+    "careers.chenmed.com": {
+      "company": "ChenMed",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.chenmed.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.chenmed\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 588,
+      "workday": [
+        "chenmed"
+      ]
+    },
+    "careers.conagrabrands.com": {
+      "company": "Conagra Brands",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.conagrabrands.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.conagrabrands\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 235,
+      "workday": [
+        "conagrabrands"
+      ],
+      "employer": "Conagra Brands Inc"
+    },
+    "careers.costargroup.com": {
+      "company": "CoStar Group",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://careers.costargroup.com/careers/sitemap_index.xml?domain=costar.com&microsite=all"
+      ],
+      "job_url": "^https://careers\\.costargroup\\.com/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 410,
+      "workday": [
+        "costar"
+      ],
+      "employer": "Costar Realty Information Inc"
+    },
+    "careers.dexcom.com": {
+      "company": "Dexcom",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://careers.dexcom.com/careers/sitemap_index.xml?domain=dexcom.com"
+      ],
+      "job_url": "^https://careers\\.dexcom\\.com/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 277,
+      "workday": [
+        "dexcom"
+      ]
+    },
+    "careers.elevancehealth.com": {
+      "company": "Elevance Health",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.elevancehealth.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.elevancehealth\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 244,
+      "workday": [
+        "elevancehealth"
+      ]
+    },
+    "careers.exemplarluxurygroup.com": {
+      "company": "Saks Global",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.exemplarluxurygroup.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.exemplarluxurygroup\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 641,
+      "workday": [
+        "saks"
+      ],
+      "employer": "Saks Com Llc",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.fedex.com": {
+      "company": "FedEx",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.fedex.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.fedex\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2931,
+      "workday": [
+        "fedex"
+      ],
+      "employer": "Fedex Corporate Services Inc",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.fiserv.com": {
+      "company": "Fiserv",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.fiserv.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.fiserv\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 481,
+      "workday": [
+        "fiserv"
+      ],
+      "employer": "Fiserv Solutions Llc"
+    },
+    "careers.fivebelow.com": {
+      "company": "Five Below",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.fivebelow.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.fivebelow\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2408,
+      "workday": [
+        "fivebelow"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.flagstar.com": {
+      "company": "Flagstar Bank",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.flagstar.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.flagstar\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 219,
+      "workday": [
+        "flagstar"
+      ]
+    },
+    "careers.flooranddecor.com": {
+      "company": "Floor & Decor",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.flooranddecor.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.flooranddecor\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1653,
+      "workday": [
+        "flooranddecoroutlets"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.gevernova.com": {
+      "company": "GE Vernova",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.gevernova.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.gevernova\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2041,
+      "workday": [
+        "gevernova"
+      ]
+    },
+    "careers.highmarkhealth.org": {
+      "company": "Highmark Health",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.highmarkhealth.org/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.highmarkhealth\\.org/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1796,
+      "workday": [
+        "highmarkhealth"
+      ]
+    },
+    "careers.hpe.com": {
+      "company": "Hewlett Packard Enterprise",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.hpe.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.hpe\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1715,
+      "workday": [
+        "hpe"
+      ],
+      "employer": "Hewlett Packard Enterprise Company"
+    },
+    "careers.humana.com": {
+      "company": "Humana",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.humana.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.humana\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2262,
+      "workday": [
+        "humana"
+      ],
+      "employer": "Humana Inc"
+    },
+    "careers.landolakesinc.com": {
+      "company": "Land O'Lakes",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.landolakesinc.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.landolakesinc\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 157,
+      "workday": [
+        "landolakes"
+      ],
+      "employer": "Land O Lakes Inc"
+    },
+    "careers.lennar.com": {
+      "company": "Lennar",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.lennar.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.lennar\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 256,
+      "workday": [
+        "lennar"
+      ]
+    },
+    "careers.mastercard.com": {
+      "company": "Mastercard",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.mastercard.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.mastercard\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 479,
+      "workday": [
+        "mastercard"
+      ],
+      "employer": "Mastercard International Incorporated"
+    },
+    "careers.micron.com": {
+      "company": "Micron Technology",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://careers.micron.com/careers/sitemap_index.xml?domain=micron.com"
+      ],
+      "job_url": "^https://careers\\.micron\\.com/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 3023,
+      "workday": [
+        "micron"
+      ]
+    },
+    "careers.ochsner.org": {
+      "company": "Ochsner Health",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://careers.ochsner.org/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.ochsner\\.org/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1778,
+      "workday": [
+        "ochsner"
+      ]
+    },
+    "careers.petco.com": {
+      "company": "Petco",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://careers.petco.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.petco\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 3820,
+      "workday": [
+        "petco"
+      ],
+      "employer": "Petco Animal Supplies Stores Inc",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.pnc.com": {
+      "company": "PNC",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.pnc.com/global/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.pnc\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1778,
+      "workday": [
+        "pnc"
+      ],
+      "employer": "The Pnc Financial Services Gr Inc"
+    },
+    "careers.roche.com": {
+      "company": "Roche",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.roche.com/global/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.roche\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1195,
+      "workday": [
+        "roche"
+      ],
+      "employer": "Roche Diagnostics Operations Inc"
+    },
+    "careers.skechers.com": {
+      "company": "Skechers",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.skechers.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.skechers\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1624,
+      "workday": [
+        "skechers"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.sleepnumber.com": {
+      "company": "Sleep Number",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.sleepnumber.com/us/en/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.sleepnumber\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 124,
+      "workday": [
+        "sleepnumber"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.stryker.com": {
+      "company": "Stryker",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.stryker.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.stryker\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1372,
+      "workday": [
+        "stryker"
+      ]
+    },
+    "careers.sunbeltrentals.com": {
+      "company": "Sunbelt Rentals",
+      "platform": "other",
+      "sitemaps": [
+        "https://careers.sunbeltrentals.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.sunbeltrentals\\.com/[^/]+/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 894,
+      "workday": [
+        "sunbeltrentals"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.sunrun.com": {
+      "company": "Sunrun",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://careers.sunrun.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.sunrun\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 223,
+      "workday": [
+        "sunrun"
+      ]
+    },
+    "careers.sysco.com": {
+      "company": "Sysco",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://careers.sysco.com/sitemap.xml"
+      ],
+      "job_url": "^https://careers\\.sysco\\.com/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1488,
+      "workday": [
+        "sysco"
+      ],
+      "employer": "Sysco Corporation",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.truist.com": {
+      "company": "Truist",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.truist.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.truist\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1049,
+      "workday": [
+        "truist"
+      ]
+    },
+    "careers.usbank.com": {
+      "company": "U.S. Bank",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.usbank.com/global/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.usbank\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1223,
+      "workday": [
+        "usbank"
+      ]
+    },
+    "careers.wawa.com": {
+      "company": "Wawa",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.wawa.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.wawa\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1564,
+      "workday": [
+        "wawa"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "careers.wellstar.org": {
+      "company": "Wellstar Health System",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://careers.wellstar.org/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://careers\\.wellstar\\.org/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1304,
+      "workday": [
+        "wellstar"
+      ],
+      "employer": "Wellstar Medical Group"
+    },
+    "corporate.target.com": {
+      "company": "Target",
+      "platform": "other",
+      "sitemaps": [
+        "https://corporate.target.com/sitemapjob.xml"
+      ],
+      "job_url": "^https://corporate\\.target\\.com/jobs/",
+      "verified": "2026-12-15",
+      "jobs_seen": 6000,
+      "workday": [
+        "target"
+      ],
+      "employer": "Target Enterprise Inc",
+      "keep": {
+        "else": "drop"
+      },
+      "max_urls": 20000
+    },
+    "jobs.boeing.com": {
+      "company": "Boeing",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://jobs.boeing.com/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.boeing\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1016,
+      "workday": [
+        "boeing"
+      ]
+    },
+    "jobs.clarios.com": {
+      "company": "Clarios",
+      "platform": "other",
+      "sitemaps": [
+        "https://jobs.clarios.com/sitemap.php"
+      ],
+      "job_url": "^https://jobs\\.clarios\\.com/posting/",
+      "verified": "2026-12-15",
+      "jobs_seen": 226,
+      "workday": [
+        "clarios"
+      ]
+    },
+    "jobs.cvshealth.com": {
+      "company": "CVS Health",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.cvshealth.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.cvshealth\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 6000,
+      "workday": [
+        "cvshealth"
+      ],
+      "employer": "Cvs Pharmacy Inc",
+      "keep": {
+        "keep": "\\b(pharmacists?|nurse|nurse practitioner|physicians?|clinical|medical director)\\b",
+        "else": "drop"
+      },
+      "max_urls": 20000
+    },
+    "jobs.danaher.com": {
+      "company": "Danaher",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.danaher.com/global/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.danaher\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1521,
+      "workday": [
+        "danaher"
+      ]
+    },
+    "jobs.eversource.com": {
+      "company": "Eversource",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://jobs.eversource.com/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.eversource\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 208,
+      "workday": [
+        "eversource"
+      ],
+      "employer": "Eversource Energy Service Company"
+    },
+    "jobs.geisinger.org": {
+      "company": "Geisinger",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://jobs.geisinger.org/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.geisinger\\.org/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1302,
+      "workday": [
+        "geisinger"
+      ],
+      "employer": "Geisinger Clinic"
+    },
+    "jobs.greystar.com": {
+      "company": "Greystar",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://jobs.greystar.com/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.greystar\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 500,
+      "workday": [
+        "greystar"
+      ],
+      "employer": "Greystar Management Services Lp"
+    },
+    "jobs.meijer.com": {
+      "company": "Meijer",
+      "platform": "other",
+      "sitemaps": [
+        "https://jobs.meijer.com/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.meijer\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1567,
+      "workday": [
+        "meijer"
+      ],
+      "employer": "Meijer Great Lakes Limited Partnership",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "jobs.memorialhermann.org": {
+      "company": "Memorial Hermann",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.memorialhermann.org/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.memorialhermann\\.org/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 742,
+      "workday": [
+        "memorialhermann"
+      ]
+    },
+    "jobs.newbalance.com": {
+      "company": "New Balance",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.newbalance.com/global/en/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.newbalance\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 250,
+      "workday": [
+        "newbalance"
+      ],
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "jobs.northropgrumman.com": {
+      "company": "Northrop Grumman",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://jobs.northropgrumman.com/careers/sitemap_index.xml?domain=ngc.com"
+      ],
+      "job_url": "^https://jobs\\.northropgrumman\\.com/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 3467,
+      "workday": [
+        "ngc"
+      ]
+    },
+    "jobs.nvidia.com": {
+      "company": "NVIDIA",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://jobs.nvidia.com/careers/sitemap.xml?domain=nvidia.com"
+      ],
+      "job_url": "^https://jobs\\.nvidia\\.com/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 2613,
+      "workday": [
+        "nvidia"
+      ]
+    },
+    "jobs.republicservices.com": {
+      "company": "Republic Services",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.republicservices.com/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.republicservices\\.com/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1490,
+      "workday": [
+        "republic"
+      ],
+      "employer": "Republic Services Inc",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "jobs.sutterhealth.org": {
+      "company": "Sutter Health",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.sutterhealth.org/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.sutterhealth\\.org/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1228,
+      "workday": [
+        "sutterhealth"
+      ]
+    },
+    "jobs.takeda.com": {
+      "company": "Takeda",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://jobs.takeda.com/sitemap.xml"
+      ],
+      "job_url": "^https://jobs\\.takeda\\.com/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 988,
+      "workday": [
+        "takeda"
+      ],
+      "employer": "Takeda Pharmaceuticals Usa Inc"
+    },
+    "jobs.tjx.com": {
+      "company": "TJX Companies",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.tjx.com/global/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.tjx\\.com/global/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 6000,
+      "workday": [
+        "tjx"
+      ],
+      "keep": {
+        "else": "drop"
+      },
+      "max_urls": 20000
+    },
+    "jobs.trinity-health.org": {
+      "company": "Trinity Health",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://jobs.trinity-health.org/sitemap_index.xml"
+      ],
+      "job_url": "^https://jobs\\.trinity\\-health\\.org/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 5726,
+      "workday": [
+        "trinityhealth"
+      ]
+    },
+    "paypal.eightfold.ai": {
+      "company": "PayPal",
+      "platform": "eightfold",
+      "sitemaps": [
+        "https://paypal.eightfold.ai/careers/sitemap_index.xml?domain=paypal.com"
+      ],
+      "job_url": "^https://paypal\\.eightfold\\.ai/careers/job/\\d+",
+      "verified": "2026-12-15",
+      "jobs_seen": 456,
+      "workday": [
+        "paypal"
+      ]
+    },
+    "search.jobs.barclays": {
+      "company": "Barclays",
+      "platform": "other",
+      "sitemaps": [
+        "https://search.jobs.barclays/sitemap.xml"
+      ],
+      "job_url": "^https://search\\.jobs\\.barclays/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 503,
+      "workday": [
+        "barclays"
+      ],
+      "employer": "Barclays Services Corp"
+    },
+    "www.att.jobs": {
+      "company": "AT&T",
+      "platform": "radancy",
+      "sitemaps": [
+        "https://www.att.jobs/sitemap.xml"
+      ],
+      "job_url": "^https://www\\.att\\.jobs/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2016,
+      "workday": [
+        "att"
+      ]
+    },
+    "www.dickssportinggoods.jobs": {
+      "company": "Dick's Sporting Goods",
+      "platform": "other",
+      "sitemaps": [
+        "https://www.dickssportinggoods.jobs/sitemap_index.xml"
+      ],
+      "job_url": "^https://www\\.dickssportinggoods\\.jobs/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2576,
+      "workday": [
+        "dickssportinggoods"
+      ],
+      "employer": "Dicks Sporting Goods Inc",
+      "keep": {
+        "else": "drop"
+      }
+    },
+    "www.gdit.com": {
+      "company": "GDIT",
+      "platform": "other",
+      "sitemaps": [
+        "https://www.gdit.com/sitemap.xml"
+      ],
+      "job_url": "^https://www\\.gdit\\.com/careers/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 1301,
+      "workday": [
+        "gdit"
+      ]
+    },
+    "www.jobs.abbott": {
+      "company": "Abbott",
+      "platform": "phenom",
+      "sitemaps": [
+        "https://www.jobs.abbott/us/en/sitemap_index.xml"
+      ],
+      "job_url": "^https://www\\.jobs\\.abbott/us/en/job/",
+      "verified": "2026-12-15",
+      "jobs_seen": 2002,
+      "workday": [
+        "abbott"
+      ]
     }
   }
 }

@@ -76,7 +76,9 @@ MAX_PAGE_ERRORS = 25            # unreadable job pages (404, timeout) before the
 # for pages without JSON-LD; `keep` is the professional-roles rule (careersite_readers.decide:
 # hourly words drop, professional words keep, `department` keeps, `else` decides the rest; `drop`
 # / `keep` add site words); `id_order` reads a sitemap without lastmod newest requisition first;
-# `max_urls` lifts the per-site sitemap cap. Walmart, Home Depot, Bank of America and Accenture
+# `max_urls` lifts the per-site sitemap cap; `workday` names the Workday tenants whose postings
+# the site also lists (dedup, see workday_tenants_for), and `employer` the legal name every row
+# from the site carries (posting_to_job). Walmart, Home Depot, Bank of America and Accenture
 # (verified 2026-10-12) use them; their notes are in docs/feed.md.
 SITES_FILE = Path(__file__).resolve().parents[1] / "config" / "careersites.json"
 
@@ -117,6 +119,12 @@ def site_entry_ok(host: str, cfg) -> bool:
         re.compile(cfg["job_url"])
     except re.error:
         return False
+    if not isinstance(cfg.get("employer", ""), str):
+        return False
+    tenants = cfg.get("workday", [])
+    if not (isinstance(tenants, list) and all(isinstance(t, str) and re.fullmatch(r"[a-z0-9_-]+", t)
+                                              for t in tenants)):
+        return False
     sitemaps = cfg.get("sitemaps") or []
     return isinstance(sitemaps, list) and all(
         isinstance(sm, str) and urlsplit(sm).scheme == "https" and urlsplit(sm).netloc.lower() == host
@@ -146,6 +154,15 @@ def load_sites(path=None, log=None) -> dict[str, dict]:
 
 
 SITES: dict[str, dict] = load_sites()
+
+
+def workday_tenants_for(host: str) -> list[str]:
+    """The Workday tenants (the label before ".wdN.myworkdayjobs.com") whose postings this
+    site also lists, from its table entry's "workday" list. sourcing/dedup.py uses it to show a
+    requisition once when it is on both, and the feed prefers this site's copy: since 2026-12-01
+    Workday answers our crawler with a Cloudflare challenge, so the Workday copy goes stale."""
+    cfg = SITES.get(str(host or "").lower())
+    return list(cfg.get("workday") or []) if isinstance(cfg, dict) else []
 
 
 class Blocked(Exception):
@@ -532,17 +549,20 @@ def _job_key(url: str, posting: dict) -> str:
     return ident or hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
 
 
-def posting_to_job(host: str, company: str, url: str, posting: dict) -> dict | None:
+def posting_to_job(host: str, company: str, url: str, posting: dict, employer: str = "") -> dict | None:
     """A normalized job dict from a JobPosting, or None when the posting is closed
-    (validThrough in the past) or has no title."""
-    title = str(posting.get("title") or "").strip()
+    (validThrough in the past) or has no title. `employer` (a site entry's "employer") replaces
+    the posting's hiringOrganization: the legal name the employer's Workday board stored, which
+    the sponsor overlay matches ("CVS Health" on the page finds no H-1B record, "Cvs Pharmacy
+    Inc" does), so a row read here looks like the Workday row it stands in for."""
+    title = _html.unescape(str(posting.get("title") or "")).strip()     # Target: "Tax &amp; Fees"
     if not title:
         return None
     valid = _date(posting.get("validThrough"))
     if valid and valid < date.today().isoformat():
         return None
     org = posting.get("hiringOrganization")
-    org_name = (org.get("name") if isinstance(org, dict) else org) or company
+    org_name = employer or (org.get("name") if isinstance(org, dict) else org) or company
     location, remote = _location_text(posting)
     jd = html_to_text(str(posting.get("description") or ""))
     job = _job(SOURCE, host, _job_key(url, posting), str(org_name).strip() or company, title,
@@ -641,7 +661,8 @@ def crawl_site(store, host_name: str, cfg: dict, *, text_fetch=fetch_page, sleep
                 summary["dropped"] += 1                            # an hourly / store role
                 skip.remember(host_name, url, str(posting.get("title") or ""))
                 continue
-            job = posting_to_job(host_name, cfg.get("company", host_name), url, posting) if posting else None
+            job = (posting_to_job(host_name, cfg.get("company", host_name), url, posting,
+                                  employer=str(cfg.get("employer") or "")) if posting else None)
             if job is None:
                 summary["no_posting"] += 1
                 if skip is not None:                               # closed requisition (Walmart
