@@ -184,6 +184,32 @@ def test_second_run_touches_known_rows_without_refetching():
     assert all(r[0] > "2025" for r in seen)
 
 
+@pytest.mark.parametrize("own_url", ["/jobs/200", "https://jobs.example.com/Jobs/W2/00/Software-Dev",
+                                     "https://other.example.com/job/200", ""])
+def test_a_job_keeps_the_page_it_was_read_from_and_is_recognised_next_time(own_url):
+    """Gap, Eliassen and Thumbtack name another address in the posting itself than the one their
+    sitemap lists, so their stored jobs were never recognised and were read again every run."""
+    pages = base_pages()
+    pages[f"https://{HOST}/job/200"] = posting_page(200, extra={"url": own_url})
+    _, store, _, _ = run(pages)
+    rows = {r["source_id"]: r for r in store.list_jobs()}
+    assert rows["careersite:jobs.example.com:REQ-200"]["url"] == f"https://{HOST}/job/200"
+    site2, _, summary, _ = run(pages, store=store)
+    assert summary["known"] == 2
+    assert f"https://{HOST}/job/200" not in site2.calls
+
+
+def test_a_row_stored_with_the_postings_own_link_is_read_once_more_and_then_known():
+    pages = base_pages()
+    _, store, _, _ = run(pages)
+    store._conn.execute("UPDATE sourced_job SET url='/jobs/200' WHERE source_id LIKE '%REQ-200'")
+    store._conn.commit()
+    site2, _, summary, _ = run(pages, store=store)
+    assert f"https://{HOST}/job/200" in site2.calls and summary["known"] == 1
+    site3, _, summary, _ = run(pages, store=store)
+    assert f"https://{HOST}/job/200" not in site3.calls and summary["known"] == 2
+
+
 def test_detail_budget_and_deadline_stop_the_crawl():
     _, _, summary, _ = run(base_pages(), max_detail=1)
     assert summary["fetched"] == 1 and summary["kept"] == 1
