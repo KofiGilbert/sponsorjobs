@@ -57,6 +57,7 @@ class FillAction:
     origin: str = "ai"                           # who decided: workauth|library|drafted|letter|profile|resume|ai
     sensitive: bool = False                      # the literal is the person's own answer (never sent to the model)
     meant: str = ""                              # a self-identification answer's own saved words (the page maps them by meaning)
+    when: str = ""                               # a whole date ("YYYY-MM-DD") for a date box (a start date from the saved availability)
 
 
 @dataclass
@@ -70,6 +71,7 @@ class ConcreteOp:
     is_sensitive: bool = False                   # true when text came from personal data
     origin: str = "ai"                           # which step of the planner decided it
     meant: str = ""                              # see FillAction.meant
+    when: str = ""                               # see FillAction.when
 
 
 def phone_digits(phone: str) -> str:
@@ -182,5 +184,6 @@ def resolve_plan(actions: list[FillAction], applicant: dict, *, resume_path: str
             continue
         if str(a.value).strip():                 # a non-personal literal the model chose
             ops.append(ConcreteOp(a.ref, a.op or "fill", text=str(a.value).strip(),
-                                  is_sensitive=bool(a.sensitive), origin=a.origin, meant=str(a.meant or "")))
+                                  is_sensitive=bool(a.sensitive), origin=a.origin, meant=str(a.meant or ""),
+                                  when=str(a.when or "")))
     return ops

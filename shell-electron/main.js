@@ -1708,18 +1708,10 @@ async function planFieldsFor(url, recordId, fields) {
 // The routine's choice when no path, rule or meaning decides: the engine's plan (the person's saved
 // answers and rules first, the model last) picks ONE of the labels shown at this level; a level
 // under a category is offered as "Category > Choice" so the rules that know two levels apply
-// (how they heard: the board the job came from, else the category's Other). Anything that is not
-// one of the labels is refused (wd_input.js).
+// (how they heard: the board the job came from, else the category's Other; on a list with neither,
+// the closest true row). Anything that is not one of the labels is refused (wd_input.js planPicker).
 function promptPicker(url, recordId) {
-  return async (question, labels, ctx) => {
-    const pre = ((ctx && ctx.sofar) || []).join(" > ");
-    const options = (pre ? [pre].concat(labels.map((l) => pre + " > " + l)) : labels.slice()).slice(0, 40);
-    const plan = await planFieldsFor(url, recordId, [{ ref: "wdpick", label: String(question || ""), type: "select", options, required: true }]);
-    const op = plan && plan.ok !== false ? (plan.ops || []).find((x) => x && x.ref === "wdpick") : null;
-    const v = op ? String(op.text != null ? op.text : op.value || "") : "";
-    const leaf = v.split(/\s+>\s+/).pop().trim();
-    return labels.includes(leaf) ? leaf : "";
-  };
+  return wdInput.planPicker((fields) => planFieldsFor(url, recordId, fields));
 }
 // The way through a Workday list that worked, kept per employer site and question (the next
 // application there takes it first): userData/workday_paths.json, labels only, never a value the

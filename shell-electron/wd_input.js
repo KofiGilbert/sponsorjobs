@@ -38,8 +38,8 @@ const same = (a, b) => !!canon(a) && canon(a) === canon(b);
 const HEARD_Q = /how (did|do) you (hear|find|learn)|hear about|source of (your )?application|how were you referred|where did you (find|see|hear)|referral source|^source$/i;
 // How they heard, by common sense (someone applying through a job app found it on a job board): the
 // job-board category first ("Job Board/Job Posting"), then an online one ("Social Media/Internet");
-// never the employer's own site ("Gartner Website", 2026-12-03 live: picked for a job found on a
-// board) unless nothing else is there.
+// the employer's own site ("Gartner Website", 2026-12-03 live: picked for a job found on a board)
+// only when no board row is there (2026-12-14, Primerica: the application is made on that site).
 // (2026-12-14, C.H. Robinson, live) a plain "Social Media" is not where the person found the job: its
 // Other would say they heard of it there. It counts only as "Social Media/Internet" (online words).
 const JOB_BOARDISH = /\bjob ?boards?\b|\bjob ?postings?\b|\bjob ?sites?\b|\bjob ?search\b|\bjob ?listings?\b|\bonline job\b|\bjob ads?\b|\bjob portals?\b/i;
@@ -126,7 +126,8 @@ async function typeDate(drv, ref, when, o) {
 // ------------------------------------------------------------------------- Workday prompts
 // intent: {want: "Job Boards > LinkedIn" | "MBA - Business Analytics (STEM)", path: [labels] (a
 //          saved path), question, kind: "heard" | "degree" | "school" | "field" | ""}
-// o:      {pick(question, labels, {sofar, want}) -> one of labels or "" (the model), budgetMs,
+// o:      {pick(question, labels, {sofar, want}) -> one of labels or "" (the model), or {pick: "",
+//          suggest} (no row is true; the row the model would suggest to the person), budgetMs,
 //          second (the other way in: its search, its own button), allowOther, keyGap (ms between
 //          a search's keys)}
 // -> {ok, picked: [pill texts], path: [labels pressed], how, why, review, labels (on a miss)}
@@ -210,6 +211,18 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
   const kind = intent.kind || (KIND_OF.find(([re]) => re.test(question)) || [])[1] || "";
   const gap = Number(o.keyGap) > 0 ? Number(o.keyGap) : 300;
   const pressed = [];
+  // (2026-12-14, Primerica) the row the engine would suggest to the person when no row of the list
+  // is true: said with the hand-back, never pressed
+  let suggested = "";
+  const askPick = async (labels, ctx) => {
+    let r = "";
+    try { r = await o.pick(question, labels, ctx); } catch (e) { r = ""; }
+    if (r && typeof r === "object") {
+      if (r.suggest && labels.includes(String(r.suggest))) suggested = String(r.suggest);
+      return String(r.pick || "");
+    }
+    return String(r || "");
+  };
   const tag = (question || ref).slice(0, 40);
   const say = (why, extra) => { log("prompt " + tag + ": " + why); return Object.assign({ ok: false, why, path: pressed.slice(), picked: [] }, extra || {}); };
   const pillsNow = async () => (await drv.js(`window.TailorAutofill.wdPicked(${R})`)) || [];
@@ -459,12 +472,15 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       // (2026-12-03, Mass General Brigham) the engine's plan first: it knows where the job was found
       // (the employer's own career site is "Our Web Site", a board's job is "Job Board")
       if (o.pick && !tried.size && left() > 2500) {
-        let p0 = "";
-        try { p0 = String((await o.pick(question, labels, { sofar: [], want })) || ""); } catch (e) { p0 = ""; }
+        const p0 = await askPick(labels, { sofar: [], want });
         if (p0 && labels.includes(p0)) return { label: p0, how: "plan" };
       }
       const by = (re) => free.find((r) => r.cat && re.test(r.label) && !OWN_SITE.test(r.label)) || free.find((r) => re.test(r.label) && !OWN_SITE.test(r.label));
-      const cat = by(JOB_BOARDISH) || by(ONLINEISH) || free.find((r) => r.cat && OWN_SITE.test(r.label));
+      // (2026-12-14, Primerica's flat list: "Corporate Website" was passed over and the field handed
+      // back) the application is made on the employer's own careers site, so its own-site row is
+      // true: next after a job board, before a general online one. Never a blind last row.
+      const own = free.find((r) => r.cat && OWN_SITE.test(r.label) && !OTHER.test(r.label)) || free.find((r) => OWN_SITE.test(r.label) && !OTHER.test(r.label));
+      const cat = by(JOB_BOARDISH) || own || by(ONLINEISH);
       if (cat) return { label: cat.label, how: "rule" };
     }
     // 3. the label that means the answer (its own words, a degree's abbreviation or level, whole
@@ -480,8 +496,7 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
     // the plan's to pick, and no pick may change a degree's level
     const wantLevel = await drv.js(`window.TailorAutofill.degreeLevelOf(${q(want)})`);
     if (o.pick && !po.noModel && kind !== "degree" && left() > 2500) {
-      let p = "";
-      try { p = String((await o.pick(question, labels, { sofar: pressed.slice(), want, context: po.context || intent.context || "" })) || ""); } catch (e) { p = ""; }
+      let p = await askPick(labels, { sofar: pressed.slice(), want, context: po.context || intent.context || "" });
       if (p && labels.includes(p) && wantLevel && (await drv.js(`window.TailorAutofill.degreeLevelOf(${q(p)})`)) !== wantLevel) {
         log("prompt " + tag + ": the plan's “" + p + "” is another degree level; refused"); p = "";
       }
@@ -674,7 +689,8 @@ async function fillWorkdayPrompt(drv, ref, intent, o) {
       // a field or degree the list does not have: its "Other" (Kofi, 2026-12-03)
       { const oth = await otherFallback(memoFor(drv, question, intent.context, ref)); if (oth) return oth; }
       await closeList(drv, R);
-      return say("no choice on this list means the answer", { labels: rows.map((r) => r.label).slice(0, 12) });
+      return say("no choice on this list means the answer" + (suggested ? " (closest: “" + suggested + "”)" : ""),
+                 Object.assign({ labels: rows.map((r) => r.label).slice(0, 12) }, suggested ? { suggest: suggested } : {}));
     }
     tried[depth].add(choice.label);
     const row = rows.find((r) => r.label === choice.label) || {};
@@ -896,4 +912,26 @@ function cdpDriver(wc, o) {
   };
 }
 
-module.exports = { typeDate, fillWorkdayPrompt, tickReal, cdpDriver, searchTerms, closestByWords, HEARD_Q };
+// The routine's pick when no path, rule or meaning decides (main.js): the engine's plan
+// (/api/autoapply/plan, through ``plan(fields)``: the person's saved answers and rules first, the
+// model last) picks ONE of the labels shown at this level; a level under a category is offered as
+// "Category > Choice" so the rules that know two levels apply. Anything that is not one of the
+// labels is refused. A list the plan leaves for the person with a suggestion (no row is true:
+// autoapply/closest.py) gives {pick: "", suggest} so the hand-back can name it.
+function planPicker(plan) {
+  return async (question, labels, ctx) => {
+    const pre = ((ctx && ctx.sofar) || []).join(" > ");
+    const options = (pre ? [pre].concat(labels.map((l) => pre + " > " + l)) : labels.slice()).slice(0, 40);
+    const res = await plan([{ ref: "wdpick", label: String(question || ""), type: "select", options, required: true }]);
+    const ok = res && res.ok !== false;
+    const op = ok ? (res.ops || []).find((x) => x && x.ref === "wdpick") : null;
+    const leaf = (v) => String(v == null ? "" : v).split(/\s+>\s+/).pop().trim();
+    const v = op ? leaf(op.text != null ? op.text : op.value || "") : "";
+    if (labels.includes(v)) return v;
+    const lf = res && Array.isArray(res.left) ? res.left.find((x) => x && x.ref === "wdpick" && x.suggest) : null;
+    const sg = lf ? leaf(lf.suggest) : "";
+    return sg && labels.includes(sg) ? { pick: "", suggest: sg } : "";
+  };
+}
+
+module.exports = { typeDate, fillWorkdayPrompt, tickReal, cdpDriver, searchTerms, closestByWords, HEARD_Q, planPicker };

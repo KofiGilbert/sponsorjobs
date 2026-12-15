@@ -7850,6 +7850,8 @@ def _selfid_setup() -> None:
     from autoapply import legalai, selfid
     selfid.configure(_DATA / "selfid_options.json", model=_selfid_model)
     legalai.configure(_DATA / "legal_options.json", model=_selfid_model)
+    from autoapply import closest
+    closest.configure(_DATA / "closest_options.json", model=_selfid_model)   # a list with no row for the plan
     from autoapply import jobplace
     jobplace.configure(_DATA / "job_places.json", model=_selfid_model)   # where a job is (the country note)
 
@@ -7876,18 +7878,50 @@ def _legal_facts(lib=None) -> tuple[str, list]:
     return " ".join(parts), bg
 
 
-def _legal_pick(question: str, options, lib=None):
+def _legal_pick(question: str, options, lib=None, company: str = "", worked_here=None):
     """(value, origin) for a choice question the engine's rules left open, when the saved work
-    authorization or a saved background answer settles it by meaning (autoapply/legalai.py)."""
+    authorization or a saved background answer settles it by meaning (autoapply/legalai.py).
+    (2026-12-14, Primerica: "Are you an active or former Primerica Agent?") a question that names
+    the employer gets the work history too: the person's own past role with it (an agent, a
+    supplier...) is No when the history shows the employer nowhere (``worked_here``, the verdict
+    that answers "Have you worked for it before?")."""
     from autoapply import legalai
+    from autoapply.planner import names_company
     opts = [str(o) for o in (options or []) if str(o).strip()]
     if not opts:
         return None
     wa_text, bg = _legal_facts(lib)
-    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth())
+    history, history_no = "", False
+    if company and names_company(question, company):
+        wh = worked_here if worked_here and len(worked_here) > 1 and worked_here[1] != "confirm" else None
+        history_no = bool(wh) and str(wh[0]).strip().lower() == "no"
+        if history_no:
+            history = (f"{company} appears in none of the person's jobs on their resume and saved profile; nothing "
+                       f"saved says they had any other role with {company}.")
+    v, topic = legalai.pick(question, opts, wa_text, bg, wa=_work_auth(), history=history, history_no=history_no)
     if not v:
         return None
+    if topic == "employer_history":
+        return v, (worked_here[1] if worked_here and worked_here[1] else "history")
     return v, ("workauth" if topic == "work_authorization" else "library")
+
+
+def _closest_heard(f, url: str, data: dict, company: str, ctx):
+    """(choice, suggestion) for a how-did-you-hear list the rules left for the person because none of
+    its rows says the plan's answer and it has no "Other" (2026-12-14, Primerica's Workday): the
+    closest TRUE row, read by the model from what code knows about where this job came from
+    (autoapply/closest.py). None for any other field."""
+    from autoapply import closest, qclass
+    if not f.options or (f.type or "").lower() not in ("select", "radio", "combobox") or not qclass.is_heard(f.label or ""):
+        return None
+    sj = (data or {}).get("source_job") if isinstance((data or {}).get("source_job"), dict) else {}
+    facts = closest.heard_facts(job_source=getattr(ctx, "job_source", "") or "", job_url=str(sj.get("url") or (data or {}).get("url") or ""),
+                                apply_url=url, company=company, worked_here=getattr(ctx, "worked_here", None))
+    try:
+        return closest.pick(f.label, f.options, closest.HEARD_PLANNED, facts)
+    except Exception:          # noqa: BLE001 - then it stays the person's, as before
+        traceback.print_exc()
+        return None
 
 
 _selfid_setup()
@@ -15747,12 +15781,34 @@ def autoapply_plan():
         from autoapply.planner import FillAction as _FA, _op_for as _opf
         for f in list(res.left):
             if f.ref in res.notes:
+                # (2026-12-14, Primerica's Workday) how they heard, on a list with no "Other" and no
+                # row for the plan's answer: the closest TRUE row, by the model from what code knows
+                # about this job (autoapply/closest.py); none true, the row it would suggest
+                got = _closest_heard(f, url, data, company, ctx)
+                if got and got[0]:
+                    res.left.remove(f)
+                    res.hold.discard(f.ref)
+                    res.notes.pop(f.ref, None)
+                    res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin="common_sense", sensitive=True))
+                elif got and got[1]:
+                    res.suggest[f.ref] = got[1]
                 continue                                 # (2026-12-11) saved-answers-only: the person's
             if f.options and (f.type or "").lower() in ("select", "radio", "combobox"):
-                got = _legal_pick(f.label, f.options, lib)
+                got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
                 if got:
                     res.left.remove(f)
                     res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
+        # (2026-12-14, Primerica: the model's plan left "Are you an active or former Primerica Agent?")
+        # a choice for the model that names this employer: the person's own past role with it, read
+        # by meaning from the work history first (never the model's own guess)
+        if company:
+            from autoapply.planner import names_company as _names_co
+            for f in list(res.rest):
+                if f.options and (f.type or "").lower() in ("select", "radio", "combobox") and _names_co(f.label, company):
+                    got = _legal_pick(f.label, f.options, lib, company, ctx.worked_here)
+                    if got:
+                        res.rest.remove(f)
+                        res.actions.append(_FA(f.ref, _opf(f), value=got[0], origin=got[1], sensitive=True))
         if res.rest:
             try:
                 llm = _llm_for("autofill")
@@ -15797,7 +15853,8 @@ def autoapply_plan():
                    if o.origin in ("library", "eeo", "workauth", "derived", "eeo_decline") and o.ref in by_ref])
     return jsonify({"ok": True, "filled": len(ops), "wants_letter": wants_letter, "cost": plan_cost,
                     "ops": [{"ref": o.ref, "op": o.op, "text": o.text, "path": o.path,
-                             "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {})} for o in ops],
+                             "sensitive": o.is_sensitive, "from": o.origin, **({"meant": o.meant} if o.meant else {}),
+                             **({"when": o.when} if o.when else {})} for o in ops],
                     "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
                               **({"hold": True} if f.ref in getattr(res, "hold", ()) else {}),
                               **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left]})

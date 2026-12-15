@@ -1,0 +1,38 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Application Questions (Workday-style start date fixture)</title>
+<link rel="stylesheet" href="style.css"><style>.spin{width:48px}</style></head>
+<body>
+<!-- Modelled on Primerica's Workday "Application Questions" (2026-12-14): "What is your desired start
+     date?" as Month / Day / Year spinbuttons (MM/DD/YYYY) that keep only REAL key presses and move on
+     by themselves once a segment is full, as tests/fixtures/forms/workday_date.html. Made-up page. -->
+<h3>Application Questions</h3>
+<fieldset id="start"><legend><label>What is your desired start date?*</label></legend>
+  <div role="group">
+    <input class="spin" type="text" role="spinbutton" aria-label="Month" aria-required="true" id="primaryQuestionnaire--start-dateSectionMonth-input">
+    <input class="spin" type="text" role="spinbutton" aria-label="Day" aria-required="true" id="primaryQuestionnaire--start-dateSectionDay-input">
+    <input class="spin" type="text" role="spinbutton" aria-label="Year" aria-required="true" id="primaryQuestionnaire--start-dateSectionYear-input">
+  </div>
+</fieldset>
+<button type="button">Save and Continue</button>
+<script>
+  const segs = ["Month", "Day", "Year"].map((n) => document.getElementById("primaryQuestionnaire--start-dateSection" + n + "-input"));
+  const size = [2, 2, 4];
+  const state = ["", "", ""];
+  let keys = 0;
+  const render = () => segs.forEach((el, i) => { el.value = state[i]; });
+  segs.forEach((el, i) => {
+    el.addEventListener("keydown", (e) => {
+      e.preventDefault();
+      if (!e.isTrusted || !/^\d$/.test(e.key)) return;
+      keys++;
+      if (state[i].length >= size[i]) state[i] = "";
+      state[i] += e.key;
+      render();
+      if (state[i].length === size[i] && segs[i + 1]) segs[i + 1].focus();
+    });
+    el.addEventListener("input", (e) => { if (!e.isTrusted) render(); });   // a script's value never stays
+    el.addEventListener("blur", render);
+  });
+  window.fxValues = () => ({ date: state[0] + "/" + state[1] + "/" + state[2], keys });
+</script>
+</body></html>

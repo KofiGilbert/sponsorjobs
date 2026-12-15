@@ -1746,6 +1746,14 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             hit = generalized(label, ctx)                  # (2026-12-02) answered at another employer
         if qkey0.startswith("@"):
             hit = keyed(ctx, qkey0, hit)                   # (Phase 4) withheld, or this country's
+            # (2026-12-14, Primerica: the model planned "March" for "What is your desired start date?",
+            # a Month / Day / Year box, and the finish typed into it three times) nothing saved: a
+            # whole date two weeks from today, the usual notice (one that passed stays the person's)
+            if not hit and qkey0 == "@start_date" and not f.options and qkey0 not in ctx.withhold:
+                when = commonsense.start_date_when("")
+                out.actions.append(FillAction(f.ref, _op_for(f), value=commonsense.us_date(when), origin="common_sense",
+                                              sensitive=True, when=when))
+                continue
             if not hit and qkey0 in ctx.withhold:
                 out.left.append(f)                         # a stale value: theirs to give again
                 continue
@@ -1828,7 +1836,10 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                 v = None
                 _other_text().pop(f.ref, None)             # nor its "please specify" box
             if v:
-                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True))
+                # (2026-12-14, Primerica) a start date also as a whole date, for a date box's Month /
+                # Day / Year (a text box still takes the saved words)
+                when = commonsense.start_date_when(ans) if qkey == "@start_date" and not f.options else ""
+                out.actions.append(FillAction(f.ref, _op_for(f), value=v, origin="library", sensitive=True, when=when))
                 if hit.get("key"):
                     out.used_library.append(hit["key"])
                 continue

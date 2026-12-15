@@ -7371,6 +7371,17 @@ function qsaSafe(sel, root) {
     }
     return false;
   }
+  // (2026-12-14, Primerica's Workday: the finish pressed Save and Continue with "How Did You Hear
+  // About Us?" empty, and only the site's "Errors Found" sent it back) the fields handed to the
+  // person (a note on them) that are still empty, by their own words: the finishing agent presses
+  // no forward button while one is listed (shell-electron/agent.js)
+  function handedOpen() {
+    return needsList().filter((r) => _needsNote.has(r)).map((r) => {
+      const el = elByRef(r);
+      const label = el ? cleanLabel(rawLabel(el) || widgetLabel(el) || el.getAttribute("aria-label") || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim() : "";
+      return { ref: r, label: label.slice(0, 400) };
+    }).filter((x) => x.label);
+  }
   // the note joined onto a needs item ({n, i, label, ref, ...}): why / why_code / suggest
   // (2026-12-03, Gartner) the entry a field of a repeating section belongs to: "Work Experience 1
   // (BlackOrigin)", so the bar names it ("Work Experience 1 (BlackOrigin), From: please enter 03/2026")
@@ -7607,6 +7618,17 @@ function qsaSafe(sel, root) {
     if (notice && /privacy|personal information|ccpa|data protection|gdpr/i.test(raw)) return "the privacy notice";
     if (notice && /terms|conditions|agreement|acknowledg/i.test(raw)) return "the terms";
     if (raw.length <= 70) return raw;
+    // (2026-12-14, Primerica: "Certain positions may involve access to..." named an export-control
+    // question by its notice) a long label is named by its own question, the last sentence asked
+    // (a sentence's own start: what comes before it ends a real sentence, never "U.S." of "U.S. Bank")
+    const asked = (raw.match(/[^.?!]*[^.?!\s][^.?!]*\?/g) || []).map((x) => x.trim()).filter((x) => x.length >= 12);
+    const ask = asked.length ? asked[asked.length - 1] : "";
+    const before = ask ? raw.slice(0, raw.lastIndexOf(ask)).trim() : "";
+    if (ask && before && /([a-z]{3,}|\))[.!?:]$/i.test(before)) {
+      if (ask.length <= 70) return ask;
+      const c2 = ask.slice(0, 70);
+      return c2.slice(0, Math.max(40, c2.lastIndexOf(" "))) + "...";
+    }
     const cut = raw.slice(0, 70);
     return cut.slice(0, Math.max(40, cut.lastIndexOf(" "))) + "...";
   }
@@ -8915,7 +8937,7 @@ function qsaSafe(sel, root) {
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
     armLearn, learnPending, learnSay, learnHold, setChannel, personOn,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
-    pickAnotherWay, noteNeeds, isHanded, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
+    pickAnotherWay, noteNeeds, isHanded, handedOpen, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdRowUnder, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,

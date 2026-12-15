@@ -44,6 +44,8 @@ function fakePane(P) {
     reload: () => { P.reloads++; },
     navigationHistory: { canGoBack: () => false, goBack: () => {}, getActiveIndex: () => 0, getEntryAtIndex: () => ({ url: URL0 }) },
     executeJavaScript: async (expr) => {
+      // the fields the walk handed to the person that the page still shows empty (its needs marks)
+      if (expr.includes("TailorAutofill.handedOpen")) return P.handedOnPage && !P.picked ? [{ ref: "r5", label: HEAR_Q }] : [];
       if (expr.includes("!!window.TailorAutofill && !!window.TailorAgent")) return true;
       if (expr.includes("__tailorQuiet.at")) return "5000|complete";
       if (expr.includes("pageSignature")) return { labels: ["my information"] };
@@ -59,7 +61,8 @@ function fakePane(P) {
       if (expr.includes("popupOpen(")) return false;
       if (expr.includes("personChose")) return !!P.personChose;
       if (expr.includes("markPersons(")) { P.marked = (P.marked || []).concat([expr]); return P.markPersons || []; }
-      if (expr.includes("pageCheck")) return { required_empty: [].concat(P.city ? [] : ["City"], P.picked ? [] : [HEAR_Q]), errors: [] };
+      // (?checkMisses: Primerica's select button, which the page check did not list)
+      if (expr.includes("pageCheck")) return { required_empty: [].concat(P.city ? [] : ["City"], P.picked || P.checkMisses ? [] : [HEAR_Q]), errors: [] };
       if (expr.includes("innerText || el.value")) return /element\(9\)/.test(expr) ? "Save and Continue" : "";
       if (expr.includes("TailorAgent.act(")) {
         const a = JSON.parse(expr.slice(expr.indexOf("(") + 1, expr.lastIndexOf(")")));
@@ -246,7 +249,24 @@ const NOTE = { why: "I couldn't work this list", why_code: "list", suggest: "Job
     const steps = s.posts.filter(([p]) => p === "/api/autoapply/agent/step").map(([, b]) => b);
     assert(steps.length <= 3 && steps.some((b) => (b.observations || []).some((o) => /never go back a page/.test(o))), "held, and told why");
   }
-  // ---- 8. (2026-12-14, C.H. Robinson on Workday) the brain leaves a required consent question for the
+  // ---- 8. the page check misses the handed list (Primerica, 2026-12-14): its needs mark still holds
+  //         Save and Continue, and the hand-back names the field --------------------------------------
+  {
+    const mem = freshMem();
+    mem.tries.set(KEY, 2); mem.notes.set(KEY, NOTE);
+    let n = 0;
+    const s = setup(() => (n++ < 1 ? ok([{ op: "click", index: 9 }]) : READY), mem, { city: "Austin", checkMisses: true, handedOnPage: true });
+    const r = await runFinish(s);
+    assert(s.P.saves === 0, "Save and Continue never pressed while the handed list is empty (" + s.P.saves + ")");
+    assert(r && r.reason === "needs-you" && r.handed, "handed back first " + JSON.stringify(r));
+    assert(s.progress.some((x) => x.state === "handover" && /How Did You Hear About Us\?/.test(String(x.message || ""))),
+           "the hand-back names the field " + JSON.stringify(s.progress.filter((x) => x.state === "handover").map((x) => x.message)));
+    // the person picked it: the same press goes ahead
+    const s2 = setup(() => (s2.P.saves ? READY : ok([{ op: "click", index: 9 }])), freshMem(), { city: "Austin", checkMisses: true, handedOnPage: true, picked: "x" });
+    await runFinish(s2);
+    assert(s2.P.saves === 1, "pressed once the field holds an answer (" + s2.P.saves + ")");
+  }
+  // ---- 9. (2026-12-14, C.H. Robinson on Workday) the brain leaves a required consent question for the
   // person and nothing else is empty: handed back at once (no more model steps that can only end at a
   // held Save and Continue), the field marked on the page and named by its plain name
   {
