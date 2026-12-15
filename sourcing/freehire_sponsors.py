@@ -70,7 +70,10 @@ COMPANY_SEARCH_LIMIT = 100
 TIMEOUT = 15                    # seconds per request
 LOW_REMAINING = 10              # X-RateLimit-Remaining at or below this -> wait for the reset
 MAX_WAIT = 60.0                 # never sleep longer than this on one header
-MAX_FAILURES = 3                # consecutive network / 5xx failures before the run gives up
+# (2026-12-15) A request that fails with a network error, a 5xx or an unreadable answer is tried
+# again after these waits (seconds) before the pass stops. One failed request used to end the
+# whole pass with no reason logged: run 49468874437 stopped after 726 of 20,000 employers.
+RETRY_WAITS = (2.0, 6.0)
 
 # Spellings H-1B filings abbreviate that the employer's own name spells out.
 _ABBREV = {"svcs": "services", "svc": "service", "intl": "international", "natl": "national",
@@ -248,7 +251,7 @@ class Client:
         self.budget, self.used, self.http, self.sleep = budget, 0, http, sleep
         self.base, self.log = base.rstrip("/"), log
         self.rate_limited = 0
-        self.failures = 0
+        self.retried = 0               # requests tried again after a network error or a 5xx
         self.stopped = ""               # why the run stopped early, '' while it may go on
         # Seconds between requests carrying company_slug or offset (0 = no spacing), and the
         # clock time after which no new request starts (None = no cap).
@@ -270,33 +273,44 @@ class Client:
         self._last_paged = self.clock()
 
     def get(self, path: str, params: list[tuple[str, str]]):
-        """One request (two on a 429 when the budget allows), or None. Never raises."""
+        """One request, or None. A 429 is waited out once; a network error, a 5xx or an unreadable
+        answer is tried again after each of RETRY_WAITS. When the pass has to stop, `stopped` says
+        why (the log line prints it). Never raises."""
         url = f"{self.base}{path}?{urllib.parse.urlencode(params)}"
-        for attempt in (1, 2):
+        limited = errors = 0
+        while True:
             if self.left() <= 0:
                 return None
             self._space(params)
             self.used += 1
+            err = ""
             try:
                 status, headers, body = self.http(url)
             except Exception as exc:                     # noqa: BLE001 - timeouts, resets
                 status, headers, body = 0, {}, None
-                self.log(f"[freehire-sponsors] {path}: {exc}")
+                err = f"{type(exc).__name__}: {exc}"
             if status == 429:
                 self.rate_limited += 1
-                wait = min(MAX_WAIT, _header(headers, "Retry-After") or 5.0)
-                if attempt == 2:
+                limited += 1
+                if limited == 2:
                     self.stopped = "rate limited twice"
                     return None
+                wait = min(MAX_WAIT, _header(headers, "Retry-After") or 5.0)
                 self.log(f"[freehire-sponsors] 429: waiting {wait:.0f}s as asked")
                 self.sleep(wait)
                 continue
             if status != 200 or not isinstance(body, dict):
-                self.failures += 1
-                if self.failures >= MAX_FAILURES:
-                    self.stopped = f"{self.failures} failures in a row (last status {status})"
+                what = err or (f"status {status}" if status != 200 else "an unreadable answer")
+                if (status == 0 or status >= 500 or status == 200) and errors < len(RETRY_WAITS):
+                    wait = RETRY_WAITS[errors]
+                    errors += 1
+                    self.retried += 1
+                    self.log(f"[freehire-sponsors] {path}: {what}; trying again in {wait:.0f}s")
+                    self.sleep(wait)
+                    continue
+                self.stopped = f"{path} failed: {what}"
+                self.log(f"[freehire-sponsors] {path}: {what}; the pass stops here and resumes next run")
                 return None
-            self.failures = 0
             remaining = _header(headers, "X-RateLimit-Remaining")
             if remaining is not None and remaining <= LOW_REMAINING:
                 self.sleep(min(MAX_WAIT, max(1.0, _header(headers, "X-RateLimit-Reset") or 1.0)))
@@ -307,7 +321,6 @@ class Client:
                 self.stopped = f"the API ignored {ignored}"
                 return None
             return body
-        return None
 
 
 # -- the pass ------------------------------------------------------------------------------- #
@@ -378,7 +391,7 @@ def run_pass(store, data_dir, tag, *, seed_rows=None, http=http_get, sleep=time.
     summary = {"requests": 0, "employers": 0, "employers_with_slugs": 0, "fetched": 0,
                "kept": 0, "new": 0, "already_held": 0, "duplicates": 0, "not_sponsor": 0,
                "no_employer_url": 0,
-               "rate_limited": 0, "stopped": "", "list_size": 0, "start": 0}
+               "rate_limited": 0, "retried": 0, "stopped": "", "list_size": 0, "start": 0}
     if budget <= 0:
         summary["stopped"] = "off"
         return summary
@@ -484,6 +497,7 @@ def run_pass(store, data_dir, tag, *, seed_rows=None, http=http_get, sleep=time.
         cache_path.write_text(json.dumps(cache, sort_keys=True) + "\n")
     except OSError as exc:
         log(f"[freehire-sponsors] could not save the slug cache: {exc}")
-    summary.update(requests=client.used, rate_limited=client.rate_limited, stopped=client.stopped,
+    summary.update(requests=client.used, rate_limited=client.rate_limited, retried=client.retried,
+                   stopped=client.stopped,
                    next=nxt["name"])
     return summary
