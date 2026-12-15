@@ -1547,6 +1547,14 @@
     <button class="signin-x" id="signinClose" type="button" data-i18n-aria="signin.close" aria-label="Close">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
     </button>
+    <!-- The art panel (2026-12-15, the owner, Rive's login): the left half of the screen, its own
+         light panel in both themes, the walking character on its bottom edge. Decoration only: not
+         focusable, not announced. app.js plays it while this screen shows (never under reduced
+         motion) and pauses it when the screen hides. Hidden below 900px wide. -->
+    <div class="signin-art" aria-hidden="true">
+      <video class="signin-walker" id="signinWalker" src="{{ url_for('static', filename='media/signin-walker.mp4') }}"
+             muted loop playsinline preload="metadata" disablepictureinpicture disableremoteplayback tabindex="-1"></video>
+    </div>
     <div class="signin-card">
       <svg class="signin-logo" viewBox="0 0 20 20" fill="none" aria-hidden="true">
         <rect width="20" height="20" rx="4.5" fill="var(--surface-2)" stroke="var(--border-strong)" stroke-width=".5"/>

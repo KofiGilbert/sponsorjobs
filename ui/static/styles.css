@@ -3147,6 +3147,23 @@ body.cv-dragging * { cursor: grabbing !important; }
   border: 2px solid var(--border-strong); border-top-color: var(--ink-2); animation: signin-spin 0.9s linear infinite; }
 @keyframes signin-spin { to { transform: rotate(360deg); } }
 @media (max-width: 400px) { .signin-digit { width: 40px; height: 48px; font-size: 19px; } .signin-otp { gap: 6px; } }
+/* The art panel (2026-12-15, the owner, Rive's login): two columns over the whole screen, the art
+   on the left half reaching the window edges, the card centred in the right half as before. The
+   panel keeps its own light colour in both themes, like Rive's illustration panel; the right half
+   keeps the app theme. The colour is the video's background as Chromium draws it (#fff: the clip
+   is limited-range H.264, so its near-white decodes to 255), so there is no seam around the frame. The whole frame shows (contain),
+   the character standing on the bottom edge. Below 900px wide the panel goes and the form is as
+   before. */
+.signin-art { display: none; }
+@media (min-width: 900px) {
+  .signin:has(.signin-art) { grid-template-columns: 1fr 1fr; padding: 0; }
+  .signin-art { display: block; grid-column: 1; grid-row: 1; align-self: start; justify-self: stretch;
+    position: sticky; top: 0; height: 100vh; height: 100dvh; overflow: hidden; background: #fff; }
+  .signin-walker { position: absolute; inset: 0; width: 100%; height: 100%; display: block;
+    object-fit: contain; object-position: 50% 100%; pointer-events: none; }
+  .signin:has(.signin-art) .signin-card { grid-column: 2; grid-row: 1; margin: 24px 16px; }
+  .signin-x { z-index: 1; }
+}
 
 /* App-lock settings form */
 .lock-form { display: flex; flex-direction: column; gap: 8px; margin: 4px 0 6px; max-width: 320px; }

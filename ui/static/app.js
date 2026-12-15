@@ -13702,6 +13702,26 @@
     if (id !== "signinGoogleWait") stopGooglePoll();
   }
   function siErr(id, msg) { const el = $("#" + id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; }
+  // The art panel's walking character (2026-12-15): plays only while this screen shows, so it costs
+  // nothing in the background; under reduced motion it stays on its first frame. The screen is
+  // shown and hidden from several places, so this follows its `hidden` attribute rather than each
+  // caller. Below 900px wide the panel is not shown (styles.css), so it does not play there either.
+  (function signinWalker() {
+    const v = $("#signinWalker");
+    if (!signinEl || !v) return;
+    const still = () => !!(window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches);
+    const wide = () => !!(window.matchMedia && matchMedia("(min-width: 900px)").matches);
+    const sync = () => {
+      if (!signinEl.hidden && wide() && !still()) { const p = v.play(); if (p && p.catch) p.catch(() => {}); }
+      else if (!v.paused) v.pause();
+    };
+    new MutationObserver(sync).observe(signinEl, { attributes: true, attributeFilter: ["hidden"] });
+    try {
+      matchMedia("(prefers-reduced-motion: reduce)").addEventListener("change", sync);
+      matchMedia("(min-width: 900px)").addEventListener("change", sync);
+    } catch { /* older engines: the screen's own show/hide still drives it */ }
+    sync();
+  })();
   function buyLine(b) {
     if (!b) return "";
     if (b.kind === "pack") return T("signin.whyPack", "Sign in to buy extra live interviews");

@@ -1200,3 +1200,12 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   when the chat is where it happened. Cards stay level (price, button, features, height) in every
   state, and the view fits without scrolling at 1440x806 and 1893x1183, 100% and 76%. With
   neither Pro nor credit on offer (an older broker) the two cards are unchanged.
+- 2026-12-15, the sign-in art panel (owner, like Rive's login): the sign-in screen is two halves.
+  Left, a light panel (#fff, the video's own background as Chromium draws it, so no seam) with the
+  owner's walking character (`ui/static/media/signin-walker.mp4`, a Higgsfield clip: never redraw,
+  warp or re-animate it, only place it) at `object-fit: contain; object-position: 50% 100%`, so
+  the whole frame shows, the character on the bottom edge and reaching the window edges. The panel
+  stays light in the dark theme. Right, the card exactly as before, centred; the close button top
+  right. It plays only while the screen shows (app.js follows the screen's `hidden`), never under
+  reduced motion (first frame), and is decoration only (aria-hidden, no controls, not focusable).
+  Below 900px wide the panel goes and the form is as before. Pinned by tests/test_signin_walker.py.
