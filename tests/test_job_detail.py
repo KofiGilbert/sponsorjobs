@@ -119,3 +119,43 @@ def _match_with_profile(jd, title, profile):
         return app._job_match(jd, title)
     finally:
         app._memory = orig
+
+
+# --- Seniority reads years of EXPERIENCE, never an age, a benefit or company history ---
+# Every line below is real wording from ads in the feed (2026-12-15). Before, a bare "N years"
+# counted, so about one store or warehouse ad in twelve read "Senior-level role (asks for ~18+ years)".
+
+def test_age_benefits_and_company_history_are_not_an_experience_bar():
+    for jd in [
+        "Required Qualifications • At least 16 years of age  Physical Requirements: • Remaining upright",
+        "• Must be at least 18 years old and able to perform all essential job functions",
+        "• Must be at least 18 years of age and possess a valid driver's license.",
+        "• 6-Week Paid Sabbatical after 10 years of service (and every 5 years thereafter).",
+        "Serving our neighbors across the Pacific Northwest for more than 140 years.",
+        "For 175 years, Tiffany has created a legacy of exquisite design.",
+        "Must be 21 years of age or older, have at least 3 years of driving experience.",
+        "Our more than 100 years of experience, beginning in 1906 under the Italian flag.",
+        "Applicants must be 18 years of age or older.",
+        "You must be 21 years old.",
+    ]:
+        assert app._jd_seniority("Store Associate", jd) is None, jd
+
+
+def test_years_of_experience_still_flag_a_senior_role():
+    cases = {
+        "• 14+ years of experience in internal controls, SOX compliance and audit.": 14,
+        "• 8+ years’ experience in business analysis for technology solutions": 8,
+        "### Years of Experience:  7 - 10 Years": 7,
+        "• 10+ years in product management; relevant bachelor's degree": 10,
+        "• 7+ years building production-grade data solutions": 7,
+        "experience in financial services or a related field, 10+ years preferred": 10,
+        "Must be at least 18 years of age. • 6 years of relevant experience in retail.": 6,
+    }
+    for jd, n in cases.items():
+        s = app._jd_seniority("Analyst", jd)
+        assert s and s["level"] == "senior" and f"~{n}+ years" in s["note"], (jd, s)
+
+
+def test_a_range_reads_by_its_low_end():
+    # "2-6+ years" asks for two; it is not a senior bar
+    assert app._jd_seniority("Analyst", "• 2–6+ years of experience in structured credit") is None

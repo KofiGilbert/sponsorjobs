@@ -271,8 +271,8 @@ _SAL_PERIOD = {"year": "/yr", "yr": "/yr", "annual": "/yr", "annually": "/yr",
 
 def _fmt_salary(lo, hi, currency="USD", period="year") -> str:
     """Format a min/max pay range into a compact, scannable string. Yearly figures collapse to
-    'k' ($120k), hourly/daily stay whole ($45/hr). Empty string when there's no usable number,
-    so the caller can fall back to 'Salary TBD'."""
+    'k' ($120k), hourly/daily stay whole ($45/hr) unless the ad gives cents ($20.50/hr). Empty
+    string when there's no usable number, so the caller can fall back to 'Salary TBD'."""
     def num(x):
         try:
             v = float(x)
@@ -287,7 +287,10 @@ def _fmt_salary(lo, hi, currency="USD", period="year") -> str:
     sym = "$" if (currency or "USD").upper() == "USD" else (currency or "").upper() + " "
 
     def money(v):
-        return f"{sym}{round(v / 1000)}k" if (not hourly and v >= 1000) else f"{sym}{v:,.0f}"
+        if not hourly and v >= 1000:
+            return f"{sym}{round(v / 1000)}k"
+        # an hourly "$20.50" keeps its cents: rounded it read as $20 (or $21), not what the ad says
+        return f"{sym}{v:,.0f}" if float(v).is_integer() else f"{sym}{v:,.2f}"
 
     body = f"{money(lo)}-{money(hi)}" if (lo and hi and hi >= lo) else money(hi or lo)
     return f"{body}{per}"
@@ -304,7 +307,8 @@ _PER_YR = re.compile(r"(per\s*year|/\s*year|/\s*yr|annual|annually|a\s*year|per\
 # a missing range ("Salary TBD") is honest, a wrong one is not (CLAUDE.md §8).
 _PAY_CUE = re.compile(
     r"(salary|salaries|base\s*pay|base\s*salary|pay\s*range|pay\s*rate|compensation|"
-    r"total\s*comp|the\s*base\s*pay|hourly\s*rate|annual\s*(?:base|salary|pay)|"
+    r"total\s*comp|the\s*base\s*pay|hourly\s*(?:rate|range|pay|wage)|wage\s*(?:range|rate)|"
+    r"starting\s*(?:pay|wage)|annual\s*(?:base|salary|pay)|"
     r"(?:pay|compensation)\s*(?:is|of|range))", re.I)
 
 
