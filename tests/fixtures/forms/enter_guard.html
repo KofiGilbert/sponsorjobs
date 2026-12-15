@@ -1,0 +1,26 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Enter guard (made-up form)</title></head>
+<body>
+<!-- tests/js/test_enter_never_submits.js: every kind of one-line box a site's form may hold, and a
+     typeless button (the form's default button, which the browser clicks on Enter) -->
+<form id="f" onsubmit="window.__subs++; return false">
+  <label for="combo">Country</label>
+  <input id="combo" type="text" role="combobox" aria-expanded="true" aria-controls="combo-list">
+  <ul id="combo-list" role="listbox"><li role="option">Canada</li><li role="option">United States</li></ul>
+  <label for="auto">City</label>
+  <input id="auto" type="text" aria-autocomplete="list">
+  <label for="plain">Last name</label>
+  <input id="plain" type="text">
+  <label for="tick">I agree</label>
+  <input id="tick" type="checkbox">
+  <button id="submit">Submit</button>
+</form>
+<script>
+  window.__subs = 0; window.__clicks = 0; window.__keydowns = { combo: 0, auto: 0, plain: 0, tick: 0 };
+  document.getElementById("submit").addEventListener("click", () => { window.__clicks++; });
+  // the site's own list handlers: they read Enter on keydown and do not cancel it
+  for (const id of Object.keys(window.__keydowns)) {
+    document.getElementById(id).addEventListener("keydown", (e) => { if (e.key === "Enter") window.__keydowns[id]++; });
+  }
+</script>
+</body></html>

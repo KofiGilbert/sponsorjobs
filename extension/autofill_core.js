@@ -8152,6 +8152,23 @@ function qsaSafe(sel, root) {
         if (P && sub) P.at(sub, "Press Submit yourself when you are ready", { now: true, stay: true, on: true });
       } catch (err) { /* never in the page's way */ }
     }, true);
+    // (2026-12-14) the keydown rule above leaves a site's list box (role=combobox,
+    // aria-autocomplete, an open list) its Enter, so react-select and Workday's list search keep
+    // working. The browser sends a form on the KEYPRESS that follows an Enter keydown the site did
+    // not cancel (its "implicit submission": a trusted click on the form's first Submit or Next,
+    // which the click guard lets through). Stopping that keypress, in every one-line box of a form,
+    // list boxes included, keeps every site keydown handler running and the form unsent. A tick
+    // box or a round choice sends the form on Enter the same way, so it is stopped there too.
+    doc.addEventListener("keypress", (e) => {
+      try {
+        if (e.key !== "Enter" || e.isComposing) return;
+        const t = e.target;
+        if (!t || tagOf(t) !== "INPUT" || !(ONE_LINE_RE.test(t.type || "text") || /^(checkbox|radio)$/i.test(t.type))) return;
+        if (!(t.form || (t.closest && t.closest("form")))) return;
+        e.preventDefault();
+        window.__sjEnterStopped = (window.__sjEnterStopped || 0) + 1;
+      } catch (err) { /* never in the page's way */ }
+    }, true);
     doc.addEventListener("click", (e) => {
       try {
         if (e.isTrusted) return;                            // the person's own click (or a real one)
