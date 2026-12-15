@@ -13,7 +13,8 @@
      Select One, Campus Recruiting, Career Builder, Corporate Website, Dice, I am a current employee,
      I am a former Primerica employee, I know someone at the company., Indeed, Job Fair, Linked In,
      Monster, Primerica Representative, Recruiting Event, Simply Hired, Twitter.
-     ?rows=<json array> replaces the list (Select One stays first). -->
+     ?rows=<json array> replaces the list (Select One stays first). ?pre=<row> is a value the site
+     kept from an earlier application (2026-12-14, Capital One: "Capital One Event"). -->
 <h2 id="pageHead">My Information</h2>
 <section id="host"></section>
 <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
@@ -25,14 +26,15 @@
   const ROWS = qs.get("rows") ? JSON.parse(qs.get("rows")) : ["Campus Recruiting", "Career Builder", "Corporate Website", "Dice",
     "I am a current employee", "I am a former Primerica employee", "I know someone at the company.", "Indeed", "Job Fair", "Linked In",
     "Monster", "Primerica Representative", "Recruiting Event", "Simply Hired", "Twitter"];
-  window.fx = { presses: [] };
+  window.fx = { presses: [], opens: 0 };
   const btn = h("button", { type: "button", id: "source--source", name: "source", "aria-haspopup": "listbox", "aria-controls": "source--list",
-                            "aria-required": "true", text: "Select One" });
+                            "aria-required": "true", text: qs.get("pre") || "Select One" });
   document.getElementById("host").appendChild(h("div", { "data-automation-id": "formField-source" }, [
     h("label", { for: "source--source", text: "How Did You Hear About Us?*" }), btn]));
   let open = null;
   btn.addEventListener("click", () => {
     if (open) { open.remove(); open = null; return; }
+    window.fx.opens++;
     const r = btn.getBoundingClientRect();
     const ul = h("ul", { role: "listbox", id: "source--list", class: "wd-select", style: `left:${Math.round(r.left + scrollX)}px;top:${Math.round(r.bottom + scrollY + 2)}px` });
     for (const t of ["Select One"].concat(ROWS)) {
@@ -44,6 +46,6 @@
     open = ul;
   });
   document.addEventListener("mousedown", (e) => { if (open && !open.contains(e.target) && e.target !== btn) { open.remove(); open = null; } }, true);
-  window.fxState = () => ({ source: btn.textContent === "Select One" ? "" : btn.textContent, presses: window.fx.presses.slice(), open: !!open });
+  window.fxState = () => ({ source: btn.textContent === "Select One" ? "" : btn.textContent, presses: window.fx.presses.slice(), open: !!open, opens: window.fx.opens });
 </script>
 </body></html>
