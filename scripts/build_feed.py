@@ -338,6 +338,12 @@ def aggregators_for_feed(env=None, log=print) -> list[str]:
     return [*PUBLIC_OK_AGGREGATORS, *opt_in, *keyed]
 
 
+def why_line(why) -> str:
+    """"no link 900, linkedin.com 40": the reasons rows had no employer link, largest first."""
+    top = sorted((why or {}).items(), key=lambda kv: (-kv[1], kv[0]))[:8]
+    return ", ".join(f"{k} {v}" for k, v in top) or "none"
+
+
 def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
     """The freehire search-by-sponsor pass (sourcing/freehire_sponsors.py): at most
     FREEHIRE_SPONSOR_PASS_REQUESTS requests (default 200, 0 = off; the workflow sets more with the
@@ -355,7 +361,7 @@ def freehire_sponsor_pass(w, data_dir, log=print, **kw) -> dict:
         f"(with freehire slugs {s['employers_with_slugs']}, list {s['list_size']} from #{s['start']}) "
         f"fetched={s['fetched']} new={s['new']} already_held={s['already_held']} "
         f"cross_feed_duplicates={s['duplicates']} not_sponsor={s['not_sponsor']} no_employer_url={s['no_employer_url']} "
-        f"rate_limited={s['rate_limited']} retried={s.get('retried', 0)}"
+        f"({why_line(s.get('no_employer_url_why'))}) rate_limited={s['rate_limited']} retried={s.get('retried', 0)}"
         + (f" stopped: {s['stopped']}" if s["stopped"] else ""))
     return s
 
