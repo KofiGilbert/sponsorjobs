@@ -5447,10 +5447,20 @@ html[data-apply-agent="1"] #bbFillHere { display: none !important; }
 .trk-td-none { color: var(--muted); text-align: center; }
 
 /* the side panel: the one place that acts */
-.trk-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 40; }
-/* It stops at the 42px icon rail (and at an open side panel), like the content does. */
+.trk-scrim { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.35); z-index: 40; opacity: 0; transition: opacity 340ms var(--ease); }
+.trk-scrim.is-in { opacity: 1; } .trk-scrim:not(.is-in) { pointer-events: none; }   /* fading out: a click reaches the board */
+/* It stops at the 42px icon rail (and at an open side panel), like the content does. It slides in
+   from under the rail and leaves by the same path (2026-12-16: it used to only toggle `hidden`, so
+   it appeared in one frame); the timing is ui/static/slide_sheet.js, shared with the job pane. */
 .trk-panel { position: fixed; top: 0; bottom: 0; right: 42px; width: min(460px, calc(100vw - 42px)); z-index: 41; overflow-y: auto; scrollbar-width: thin;
-  padding: 24px 24px 32px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-md); }
+  padding: 24px 24px 32px; background: var(--surface); border-left: 1px solid var(--border); box-shadow: var(--shadow-md);
+  transform: translateX(100%); transition: transform 340ms var(--ease); }
+.trk-panel.is-in { transform: none; }
+@media (prefers-reduced-motion: reduce) {
+  .trk-panel { transform: none; opacity: 0; transition: opacity 160ms ease !important; }
+  .trk-panel.is-in { opacity: 1; }
+  .trk-scrim { transition: opacity 160ms ease !important; }
+}
 body.panel-open .trk-panel { right: calc(var(--panel-w) + 42px); }
 .trk-p-head { display: grid; grid-template-columns: 40px minmax(0, 1fr) 28px; align-items: start; gap: 12px; }
 .trk-p-logo .fr-logo { width: 40px; height: 40px; border-radius: 8px; }
@@ -6125,7 +6135,8 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* ============ The job pane (2026-12-15, the approved "At a glance" design; ui/static/job_pane.js) ============
    One shared surface for the list and the job, split by one hairline. The ad reads in the wide
    column, its facts sit in the narrow one beside it, the visa record and past pay wait closed at the
-   bottom; under 880px of pane the side column folds above and below the ad. Every class is pz-. */
+   bottom; under 760px of pane three facts stay above the ad and the side column waits in the At a
+   glance sheet (2026-12-16). Every class is pz-. */
 .view-jobs .page-head, #view-jobs .jobs-filters, #view-jobs .feed-head, #view-jobs .active-filters, #view-jobs .feed-note,
 #view-jobs .visa-bar, #view-jobs .first-banner, #view-jobs .sponsor-ask, #view-jobs .strat-new { max-width: 1480px; }
 #view-jobs .feed { max-width: 1480px; grid-template-columns: 464px minmax(0, 1fr); gap: 0; height: calc(100vh - 204px); margin-bottom: -30px;
@@ -6217,6 +6228,36 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 
 .pz-line { display: block; } .pz-all { display: flex; font-size: 13px; } .pz-all[aria-expanded="true"] .pz-ic { transform: rotate(180deg); }
 
+/* The At a glance sheet (2026-12-16, ui/static/job_pane.js glanceOpen): on a folded pane the side
+   column slides in from the pane's right edge, inside the pane, over a scrim. The button is quiet
+   (outline, like the icon buttons beside it); the accent stays on Tailor & apply. The dock is a
+   sticky zero-height strip at the top of the pane's scroll; its inner box takes the pane's visible
+   height (set in JS) and clips the sheet, so the sheet waiting off the edge never widens the pane. */
+.pz-glb { display: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px 0 10px; border: 1px solid var(--border-strong); border-radius: 9px;
+  background: transparent; color: var(--ink-2); font-size: 13.5px; font-weight: 500; white-space: nowrap; margin-right: 4px;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
+.pz-glb:hover, .pz-glb[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
+.pz-glb .pz-ic { color: var(--muted); } .pz-glb:hover .pz-ic { color: var(--ink-2); }
+.pz-dock { position: sticky; top: 0; height: 0; z-index: 9; }
+.pz-dock-in { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; pointer-events: none; }
+.pz-scrim { position: absolute; inset: 0; pointer-events: auto; background: rgba(15, 18, 24, 0.22); opacity: 0; transition: opacity 340ms var(--ease); }
+:root:not([data-theme="light"]) .pz-scrim { background: rgba(0, 0, 0, 0.45); }
+.pz-scrim.is-in { opacity: 1; } .pz-scrim:not(.is-in) { pointer-events: none; }
+.pz-sheet { position: absolute; top: 0; right: 0; bottom: 0; width: min(320px, 90%); pointer-events: auto; display: flex; flex-direction: column; outline: none;
+  background: var(--surface); border-left: 1px solid var(--border); box-shadow: -12px 0 32px rgba(0, 0, 0, 0.14);
+  transform: translateX(100%); transition: transform 340ms var(--ease); }
+.pz-sheet.is-in { transform: none; }
+.pz-sheet-x { position: absolute; top: 14px; right: 14px; z-index: 1; background: var(--surface); }
+.pz-sheet-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 20px 24px 28px; }
+.pz-sheet .pz-side-in { position: static; }
+.pz-sheet .pz-side-in > .pz-sec:first-child .pz-h { padding-right: 44px; }
+@media (prefers-reduced-motion: reduce) {
+  /* Gentler, not dead: the sheet and its scrim cross-fade; nothing moves. */
+  .pz-sheet { transform: none; opacity: 0; transition: opacity 160ms ease !important; }
+  .pz-sheet.is-in { opacity: 1; }
+  .pz-scrim { transition: opacity 160ms ease !important; }
+}
+
 /* Room for two columns only when the text column keeps a real reading width. */
 .pz-nar { display: none; }
 @media (max-width: 1560px) { #view-jobs .feed { grid-template-columns: 400px minmax(0, 1fr); } }
@@ -6238,20 +6279,15 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   .pz-brief .pz-row dt { font-size: 13px; line-height: 18px; margin-bottom: 2px; }
   .pz-brief .pz-visa.is-good { padding-left: 20px; } .pz-brief .pz-visa .pz-ic { left: 0; }
   .pz-brief .is-good ~ .pz-also { padding-left: 20px; } .pz-brief .pz-also + .pz-also { display: none; }
-  .pz-nar-bot { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 48px; align-items: start; }
-  .pz-nar-bot:empty { display: none; }
-  .pz-nar-bot .pz-sec + .pz-sec { margin-top: 0; }
-  .pz-nar-bot .pz-skills { grid-column: 1; grid-row: 1 / span 2; }
   .pz-foot { margin-top: 36px; }
-}
-@container pane (max-width: 620px) {
-  .pz-nar-bot { grid-template-columns: minmax(0, 1fr); } .pz-nar-bot .pz-skills { grid-row: auto; }
+  .pz-glb { display: inline-flex; }
 }
 @container pane (max-width: 560px) {
   #view-jobs .feed-detail, .pz { --pad: 20px; }
   .pz-title { font-size: 22px; line-height: 28px; }
   .pz-brief { gap: 12px 32px; }
   .pz-go { padding: 0 14px; margin-left: 4px; }
+  .pz-glb { width: 36px; padding: 0; justify-content: center; } .pz-glb span { display: none; }
 }
 @container pane (max-width: 440px) { .pz-brief .pz-row dd { white-space: normal; } }
 

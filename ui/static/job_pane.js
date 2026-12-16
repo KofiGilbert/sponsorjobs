@@ -3,8 +3,10 @@
 // The ad reads first under three plain headings (What you'll do, What you need, Nice to have), with
 // a Key parts / Full ad switch; its facts sit in fixed seats in one quiet column beside it (visa,
 // pay, place, type, level, experience, education, then skills and benefits); the visa record and
-// past pay wait, closed, at the very bottom. Under 880px the column folds: three facts above the
-// ad, the rest below it. The words of the ad are never changed, only sorted and spaced.
+// past pay wait, closed, at the very bottom. Under 760px of pane the column folds: three facts stay
+// above the ad, and an "At a glance" button in the header slides the whole column in as a sheet
+// from the pane's right edge (2026-12-16). The words of the ad are never changed, only sorted and
+// spaced.
 //
 // The pure parts (parseJd, the place tidy, the job object) run under node in
 // tests/js/test_job_pane.js; app.js fetches the data, builds the job with JobPane.build and wires
@@ -207,6 +209,8 @@
     out: () => ic('<path d="M5.5 10.5l5-5M6.2 5.3h4.5v4.5"/>', 14, 1.4),
     down: (w = 16) => ic('<path d="M4.2 6.2L8 10l3.8-3.8"/>', w, w < 14 ? 1.8 : 1.4),
     next: () => ic('<path d="M6.2 4.2L10 8l-3.8 3.8"/>', 12, 1.8),
+    side: () => ic('<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><path d="M9.75 2.75v10.5"/>', 16, 1.4),
+    x: () => ic('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 16, 1.5),
   };
   const rx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const n = (x) => Number(x || 0).toLocaleString("en-US");
@@ -385,11 +389,10 @@
       ["Education", ed ? esc(ed.text) + (ed.orExperience ? `<span class="pz-also">or experience</span>` : ed.preferred ? `<span class="pz-also">preferred</span>` : "") : ""]].filter((x) => x[1]);
   };
   const glance = (job) => `<section class="pz-sec"><h3 class="pz-h">At a glance</h3><dl class="pz-spec">${facts(job).map(([k, v]) => row(k, v)).join("")}</dl></section>`;
-  /* Narrow panes: one compact row of three facts above the ad; the rest waits below it. */
+  /* Narrow panes: one compact row of three facts above the ad; the whole column waits in the sheet. */
   const BRIEF = ["Visa", "Pay", "Experience", "Level", "Type", "Place"];
   const briefKeys = (job) => { const f = new Map(facts(job)); return BRIEF.filter((k) => f.has(k) && !(k === "Place" && (job.places || []).length > 3)).slice(0, 3); };
   const brief = (job) => { const f = new Map(facts(job)); return `<dl class="pz-spec pz-brief">${briefKeys(job).map((k) => row(k, f.get(k))).join("")}</dl>`; };
-  const details = (job) => { const ks = briefKeys(job), rest = facts(job).filter(([k]) => !ks.includes(k)); return rest.length ? `<section class="pz-sec"><h3 class="pz-h">Details</h3><dl class="pz-spec">${rest.map(([k, v]) => row(k, v)).join("")}</dl></section>` : ""; };
 
   const chip = (x, on) => `<span class="pz-sk${on ? " is-have" : ""}" data-ad>${on ? I.check(12) : ""}${esc(x)}</span>`;
   const group = (label, list, on) => list.length ? `<div class="pz-grp">${label ? `<div class="pz-gl">${label}</div>` : ""}<div class="pz-chips2" data-pack>${list.map((x) => chip(x, on)).join("")}</div></div>` : "";
@@ -434,12 +437,20 @@
     keepWords = new Set(String(job.company || "").split(/\s+/).map((x) => x.replace(/[^\w]/g, "")).concat(["I", "US", "AI", "API", "SQL"]));
     const meta = [job.category && `<span data-ad>${esc(job.category)}</span>`, job.posted && "Posted " + esc(job.posted)].filter(Boolean).map((x) => `<span>${x}</span>`).join("")
       + (job.showPosting && job.url ? `<a href="${esc(job.url)}" target="_blank" rel="noopener">View posting${I.out()}</a>` : "") + (job.metaExtra || "");
+    glanceShut(el, true);   // a new job: the sheet of the last one goes with it, without the slide
     el.innerHTML = `<div class="pz">
+      <div class="pz-dock"><div class="pz-dock-in">
+        <div class="pz-scrim" data-act="glance-close" hidden></div>
+        <aside class="pz-sheet" role="dialog" aria-modal="true" aria-label="At a glance" tabindex="-1" hidden>
+          <button class="pz-icb pz-sheet-x" type="button" data-act="glance-close" aria-label="Close">${I.x()}</button>
+          <div class="pz-sheet-body"></div>
+        </aside></div></div>
       <header class="pz-bar">
         ${job.logoHtml}
         <div class="pz-id"><div class="pz-id-a"><div class="pz-co" data-ad>${esc(job.company)}</div><div class="pz-ind" data-ad${job.about ? "" : " hidden"}>${esc(job.about)}</div></div>
           <div class="pz-id-b" aria-hidden="true"><div class="pz-co" data-ad>${esc(job.title)}</div><div class="pz-ind" data-ad>${esc(job.company)}</div></div></div>
-        <div class="pz-acts"><div class="pz-menu"><button class="pz-icb" type="button" data-act="menu" aria-label="More" aria-expanded="false">${I.dots()}</button><div class="pz-pop" hidden><button type="button" data-act="dismiss">Not interested</button></div></div>
+        <div class="pz-acts"><button class="pz-glb" type="button" data-act="glance" aria-label="At a glance" aria-haspopup="dialog" aria-expanded="false">${I.side()}<span>At a glance</span></button>
+          <div class="pz-menu"><button class="pz-icb" type="button" data-act="menu" aria-label="More" aria-expanded="false">${I.dots()}</button><div class="pz-pop" hidden><button type="button" data-act="dismiss">Not interested</button></div></div>
           <button class="pz-icb pz-save${job.saved ? " is-saved" : ""}" type="button" data-act="save" aria-label="Save" aria-pressed="${job.saved ? "true" : "false"}">${I.mark()}</button>
           ${job.mainBtn}</div>
       </header>
@@ -465,11 +476,68 @@
           <div class="pz-nar pz-nar-top">${brief(job)}</div>
           <div class="pz-read">${sw}
           ${hasShort ? `<div class="pz-view" data-v="short">${s}</div>` : ""}<div class="pz-view" data-v="full"${hasShort ? " hidden" : ""}>${full(job, mk)}</div>${note}</div>
-          <div class="pz-nar pz-nar-bot">${details(job)}${sb}</div>
           <div class="pz-foot-slot">${footHtml(job, open)}</div>
         </div>
         <aside class="pz-side"><div class="pz-side-in">${g}${sb}</div></aside>`;
+    glanceKeep(el);
     if (el._seat) el._seat();
+  }
+
+  /* ---------- The At a glance sheet (2026-12-16): folded panes only ----------
+     The side column itself moves into the sheet while it is open and back once it has slid out, so
+     the facts, skills, gaps plan and benefits exist once (an opened plan or Show more stays open).
+     The sheet lives in a sticky, zero-height dock at the top of the pane's scroll, sized to the
+     pane's visible height, so it covers what the person sees wherever they have scrolled to; the
+     dock clips it, so the sheet waiting off the right edge never widens the pane. The slide itself
+     is ui/static/slide_sheet.js, shared with the Tracker panel. */
+  const gParts = (el) => ({ sheet: el.querySelector(".pz-sheet"), scrim: el.querySelector(".pz-scrim"), body: el.querySelector(".pz-sheet-body"), btn: el.querySelector(".pz-glb"), dock: el.querySelector(".pz-dock-in") });
+  const gOpen = (el) => { const s = el.querySelector(".pz-sheet"); return !!(s && root.SJSlide && root.SJSlide.isOpen(s)); };
+  const folded = (el) => { const b = el.querySelector(".pz-glb"); return !!b && b.getClientRects().length > 0; };   // the button shows only in the folded layout (CSS)
+  const gSize = (el) => { const d = el.querySelector(".pz-dock-in"); if (d) d.style.height = Math.max(0, Math.min(el.clientHeight, root.innerHeight || el.clientHeight)) + "px"; };
+  function glanceOpen(el) {
+    const p = gParts(el), slide = root.SJSlide; if (!p.sheet || !slide || !folded(el)) return;
+    const s = el.querySelector(".pz-side-in");
+    if (s && s.parentElement !== p.body) { p.body.replaceChildren(s); p.body.scrollTop = 0; }
+    gSize(el);
+    p.btn.setAttribute("aria-expanded", "true");
+    if (!el._gKey) {
+      el._gKey = (e) => {
+        if (!gOpen(el)) return;
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); glanceShut(el); return; }
+        if (e.key !== "Tab") return;
+        const f = [...p.sheet.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])")].filter((x) => x.getClientRects().length && !x.closest("[hidden]"));
+        if (!f.length) return;
+        const first = f[0], last = f[f.length - 1], at = document.activeElement;
+        if (!p.sheet.contains(at)) { e.preventDefault(); first.focus(); }
+        else if (e.shiftKey && (at === first || at === p.sheet)) { e.preventDefault(); last.focus(); }
+        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+      };
+      document.addEventListener("keydown", el._gKey, true);
+    }
+    slide.slide(p.sheet, p.scrim, true);
+    el.querySelector(".pz-sheet-x").focus({ preventScroll: true });
+  }
+  // now: no slide (a new job, or the pane grew past the fold and the side column is back).
+  function glanceShut(el, now) {
+    if (el._gKey) { document.removeEventListener("keydown", el._gKey, true); el._gKey = null; }
+    const p = gParts(el); if (!p.sheet || !root.SJSlide) return;
+    const was = gOpen(el);
+    if (p.btn) p.btn.setAttribute("aria-expanded", "false");
+    root.SJSlide.slide(p.sheet, p.scrim, false, { now, ms: 460, onHidden: () => glanceHome(el) });
+    if (was && !now && p.btn && folded(el)) p.btn.focus({ preventScroll: true });
+  }
+  // the column goes back beside the ad (or, when the body was drawn again meanwhile, the old copy goes)
+  function glanceHome(el) {
+    const p = gParts(el), s = p.body && p.body.querySelector(".pz-side-in"), aside = el.querySelector(".pz-side");
+    if (!s) return;
+    if (aside && !aside.querySelector(".pz-side-in")) { aside.append(s); s.style.top = ""; if (el._seat) el._seat(); }
+    else s.remove();
+  }
+  // the body was drawn again (the description arrived) while the sheet is open: the new column goes in
+  function glanceKeep(el) {
+    const p = gParts(el); if (!p.body) return;
+    if (gOpen(el)) { const s = el.querySelector(".pz-side .pz-side-in"); if (s) p.body.replaceChildren(s); }
+    else if (p.sheet && p.sheet.hidden) p.body.replaceChildren();
   }
   // The visa record and past pay, once the employer's record has loaded (open rows stay open).
   function foot(el, job) {
@@ -489,7 +557,10 @@
       for (const c of box._kids) { const w = c.getBoundingClientRect().width; let r = rows.find((x) => x.w + gap + w <= W + 0.5); if (!r) rows.push(r = { w: -gap, c: [] }); r.w += gap + w; r.c.push(c); }
       box.append(...rows.flatMap((r) => r.c));
     });
-    const seat = () => { const s = side(); if (!s) return; pack(); const pin = bar.offsetHeight + 12, room = el.clientHeight - s.offsetHeight - 28; s.style.top = Math.min(pin, room) + "px"; };
+    const seat = () => {
+      if (gOpen(el)) { if (!folded(el)) glanceShut(el, true); else gSize(el); }   // grown past the fold: the column is back beside the ad
+      const s = side(); if (!s) return; pack(); const pin = bar.offsetHeight + 12, room = el.clientHeight - s.offsetHeight - 28; s.style.top = Math.min(pin, room) + "px";
+    };
     el._seat = () => { seat(); if (el._ro && side()) el._ro.observe(side()); };
     el.onscroll = onScroll; seat(); onScroll();
     if (el._ro) el._ro.disconnect();
@@ -497,7 +568,10 @@
     /* the page itself never moves: every jump happens inside the pane */
     const hold = (fn) => { const S = [document.scrollingElement, ...(function* () { for (let x = el.parentElement; x; x = x.parentElement) yield x; })()].filter(Boolean).map((x) => [x, x.scrollTop]); fn(); S.forEach(([x, t]) => { if (x.scrollTop !== t) x.scrollTop = t; }); };
     el.onmousedown = (e) => { if (e.target.closest("[data-row],[data-view]")) e.preventDefault(); };
+    /* the scrim is not a scroll handle: the ad under it stays where it was */
+    const scrim = $(".pz-scrim"); if (scrim) scrim.addEventListener("wheel", (e) => e.preventDefault(), { passive: false });
     el.onclick = (e) => {
+      if (e.target.closest(".pz-scrim")) { glanceShut(el); return; }
       const b = e.target.closest("button"); const pop = $(".pz-pop"), dots = $('[data-act="menu"]');
       if (!b || b.dataset.act !== "menu") { pop.hidden = true; dots.setAttribute("aria-expanded", "false"); }
       if (!b) return;
@@ -509,6 +583,8 @@
       else if (b.dataset.more === "in") { const sec = b.closest(".pz-sec"); sec.querySelectorAll("[data-x]").forEach((x) => { x.hidden = false; }); b.remove(); seat(); }
       else if (b.dataset.act === "menu") { pop.hidden = !pop.hidden; b.setAttribute("aria-expanded", String(!pop.hidden)); }
       else if (b.dataset.act === "places") { const l = b.nextElementSibling; l.hidden = !l.hidden; b.setAttribute("aria-expanded", String(!l.hidden)); }
+      else if (b.dataset.act === "glance") { if (gOpen(el)) glanceShut(el); else glanceOpen(el); }
+      else if (b.dataset.act === "glance-close") glanceShut(el);
       else if (b.dataset.act && hooks.onAct) hooks.onAct(b.dataset.act, b, e);
     };
   }
