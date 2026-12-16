@@ -1307,3 +1307,15 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   bottom right seat, the open tab never over the list. Measured at 1096x690 and 1214x806 (folded),
   1440x806 and 1893x1183 (column shows, tab hidden), light and dark. tests/test_slide_sheet.py
   test_glance_edge_tab, tests/js/test_job_pane.js, tests/js/test_slide_sheet.js.
+- 2026-12-16: Pop-ups reuse the welcome pop-up's card; upgrades need a tick box (Kofi picked "E2"
+  after an OJO-style mock round with the welcome pop-up shown beside it). A new pop-up is built from
+  the existing one's parts, never a new look: `.welcome-pass` (500px, 20px radius), its x,
+  `.welcome-pass-h` / `-sub`, `.btn-primary` / `.btn-ghost`, the tokens. The upgrade confirm
+  (#upgConfirm) adds only its lines box (the new plan until the renewal, the credit for the plan
+  already paid with its dates, Due today in bold, the card on file with Change), a tick box with the
+  terms in bold ("I agree to pay $X today, then **$119 a month from Jan 15** until I cancel. I can
+  cancel any time in Your plan."; nothing due today drops the "pay ... today" part), and Cancel /
+  Upgrade side by side. Upgrade stays off until the box is ticked ("Tick the box to continue" under
+  it until then); Cancel has the focus on open with a quiet ring, so Enter on open never pays; Esc
+  and x close only the pop-up. Any move up uses it (real names, prices, dates); a move down never
+  does (it keeps "Changes to X on date / Keep X"). Tests: tests/test_upgrade_confirm.py.

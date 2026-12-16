@@ -593,6 +593,84 @@ describe("switching between Student and Standard", () => {
     expect(sent[3]!.form).toMatchObject({ proration_date: String(pd), proration_behavior: "always_invoice" });
   });
 
+  // The confirm pop-up (2026-12-16) shows Stripe's own lines: the new plan for the rest of the
+  // period, the credit for the old plan's unused time, the next renewal, and the card on file.
+  describe("the preview's lines for the confirm pop-up", () => {
+    const pv = (token: string, tier = "standard") =>
+      call("/billing/subscription/switch", { token, method: "POST", body: { tier, preview: true }, env: STRIPE });
+    /** A Student plan whose GET /subscriptions/<id> also carries the expanded card fields `extra`. */
+    async function withCard(extra: Record<string, unknown>, preview: unknown) {
+      const { a, sub, end, sent } = await onPlan("student_monthly", { preview });
+      vi.restoreAllMocks();
+      const base = { id: sub, object: "subscription", customer: `cus_${a.id}`, status: "active", cancel_at_period_end: false,
+                     metadata: { user: a.id, plan: "student_monthly" },
+                     items: { data: [{ id: `si_${a.id}`, current_period_end: end, price: { id: "price_student_m" } }] } };
+      const sent2 = stubStripe({ subscription: () => ({ ...base, ...extra }), preview });
+      return { a, sub, end, sent: sent2, before: sent };
+    }
+    const start = now() - 5, end0 = now() + 20 * DAY_SECONDS;
+    // The 2025+ shape: proration under parent.subscription_item_details.
+    const NEW_SHAPE = { amount_due: 1333, currency: "usd", lines: { data: [
+      { amount: -1933, description: "Unused time on Student", period: { start, end: end0 },
+        parent: { subscription_item_details: { proration: true } } },
+      { amount: 3266, description: "Remaining time on Standard", period: { start, end: end0 },
+        parent: { subscription_item_details: { proration: true } } }] } };
+
+    it("gives the remaining and unused lines with their periods, the next price and date, and the subscription's card", async () => {
+      const { a, sub, end, sent } = await withCard(
+        { default_payment_method: { id: "pm_1", object: "payment_method", type: "card", card: { brand: "visa", last4: "4242" } } },
+        NEW_SHAPE);
+      const r = await pv(a.token);
+      expect(r.status).toBe(200);
+      expect(r.data.preview).toMatchObject({
+        amount_due: 1333, currency: "usd", keep: false, plan: "standard_monthly", from_plan: "student_monthly",
+        remaining: { plan: "standard_monthly", amount: 3266, period_start: start, period_end: end0 },
+        unused: { plan: "student_monthly", amount: -1933, period_start: start, period_end: end0 },
+        next_amount: 4900, next_date: end, card: { brand: "visa", last4: "4242" },
+      });
+      expect(Number.isInteger(r.data.preview.proration_date)).toBe(true);
+      // The card comes from the same GET that names the item, with the card fields expanded.
+      expect(sent[0]!.method).toBe("GET");
+      const u = new URL(sent[0]!.url);
+      expect(u.pathname).toBe(`/v1/subscriptions/${sub}`);
+      expect(u.searchParams.getAll("expand[]")).toEqual(["default_payment_method", "default_source",
+        "customer.invoice_settings.default_payment_method", "customer.default_source"]);
+      expect(sent[1]!.url).toBe(`${STRIPE_API}/invoices/create_preview`);
+      expect(sent).toHaveLength(2);                 // nothing is changed or charged
+    });
+
+    it("falls back to the customer's default card, then to an old card source; the older line shape works", async () => {
+      const OLD_SHAPE = { amount_due: 1333, currency: "usd", lines: { data: [
+        { amount: 3266, proration: true, period: { start, end: end0 } },
+        { amount: -1933, proration: true, period: { start, end: end0 } },
+        { amount: 4900, proration: false, period: { start: end0, end: end0 + 30 * DAY_SECONDS } }] } };
+      const c = await withCard({ default_payment_method: "pm_not_expanded",
+        customer: { id: "cus_x", invoice_settings: { default_payment_method: { type: "card", card: { brand: "mastercard", last4: "4444" } } } } },
+        OLD_SHAPE);
+      const r = await pv(c.a.token);
+      expect(r.data.preview).toMatchObject({ amount_due: 1333, card: { brand: "mastercard", last4: "4444" },
+        remaining: { amount: 3266 }, unused: { amount: -1933 } });
+      const s = await withCard({ customer: { id: "cus_y", default_source: { id: "card_1", object: "card", brand: "Visa", last4: "1881" } } }, OLD_SHAPE);
+      expect((await pv(s.a.token)).data.preview.card).toEqual({ brand: "Visa", last4: "1881" });
+    });
+
+    it("no card on file: card is null (the pop-up hides the row); no proration lines: both lines are null", async () => {
+      const { a } = await withCard({ default_payment_method: { type: "us_bank_account", us_bank_account: { last4: "6789" } } },
+                                   { amount_due: 0, currency: "usd", lines: { data: [] } });
+      const r = await pv(a.token);
+      expect(r.data.preview).toMatchObject({ amount_due: 0, card: null, remaining: null, unused: null, next_amount: 4900 });
+    });
+
+    it("a move down previews free without asking Stripe, with the next price and date", async () => {
+      const { a, end, sent } = await onPlan("standard_monthly");
+      await makeStudent(a.id);
+      const r = await pv(a.token, "student");
+      expect(r.data.preview).toMatchObject({ amount_due: 0, keep: false, plan: "student_monthly", from_plan: "standard_monthly",
+                                             remaining: null, unused: null, card: null, next_amount: 2900, next_date: end });
+      expect(sent).toHaveLength(0);
+    });
+  });
+
   it("without a plan there is nothing to switch", async () => {
     const a = await signedInAccount();
     stubStripe();

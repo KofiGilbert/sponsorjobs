@@ -355,6 +355,15 @@ def test_no_never_expire_and_no_cancel_anytime_on_the_new_screens():
         assert "never expire" not in json.dumps(d, ensure_ascii=False).lower()
     # the plans panel and the top-up pop-up: no "Cancel anytime"
     plans = APP_JS[APP_JS.index("function buyHtml("):APP_JS.index("async function openPortal(")]
+    # One exception (2026-12-16, Kofi picked the "E2" upgrade confirm): its tick box is the renewal
+    # consent, which has to say how to cancel ("... until I cancel. I can cancel any time in Your
+    # plan."). That is the disclosure next to a charge, not a selling line on the cards; it lives
+    # in upg.cfAgree / upg.cfAgreeFree only.
+    i = plans.index("// ---- The upgrade confirm pop-up")
+    j = plans.index("// Buy pay-as-you-go credit", i)
+    consent = plans[i:j]
+    plans = plans[:i] + plans[j:]
+    assert [m for m in re.findall(r'T\("([\w.]+)",\s*"[^"]*cancel any time', consent)] == ["upg.cfAgree", "upg.cfAgreeFree"]
     panel = INDEX[INDEX.index('id="upgModal"'):][:9000] + INDEX[INDEX.index('id="topupModal"'):INDEX.index('id="downModal"')]
     words = [plans, panel] + [d[k] for d in LOCALES.values() for k in NEW_KEYS]
     for t in words:

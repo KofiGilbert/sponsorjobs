@@ -14093,7 +14093,8 @@ def billing_resume():
 def billing_switch():
     """Switch a running plan between Student, Standard and Pro: {tier, preview?, proration_date?}.
     With preview: what a move up (to Standard, or to Pro) charges today ({preview: {amount_due, currency,
-    proration_date}}), nothing changes. Otherwise {subscription} as it now stands."""
+    proration_date, remaining, unused, next_amount, next_date, card}}, passed through as the broker
+    gives it for the confirm pop-up), nothing changes. Otherwise {subscription} as it now stands."""
     body = request.get_json(silent=True) or {}
     tier = body.get("tier")
     if tier not in ("student", "standard", "pro"):
