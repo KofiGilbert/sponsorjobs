@@ -18563,7 +18563,9 @@
     askCheckPaint();
     ackEl.hidden = false;
     orbPush();
-    $("#askCheckSkip")?.focus();
+    // the dialog itself takes the focus on open: no button wears a ring until the keyboard moves
+    // (Tab then goes to the first button; rings show for keyboard focus only)
+    ackEl.querySelector(".welcome-pass")?.focus();
     return new Promise((res) => { ACK.resolve = res; });
   }
   function askCheckPaint() {

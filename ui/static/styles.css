@@ -6000,6 +6000,9 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .ack .rw-chip { padding: 6px 11px; font-size: 13px; }
 .ack .rw-chip.is-on .rw-ic { color: var(--ink); }
 .ack .rw-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring); }
+/* the Apply check opens with the focus on the card itself, and its buttons ring for the keyboard only */
+.welcome-pass.ack:focus { outline: none; }
+.ack .cf-cancel:focus:not(:focus-visible) { box-shadow: none; }
 
 /* ---- The resume page while it is being written (no full-page chat, 2026-12-07) ---- */
 .view-resume[data-mode="build"] .rw-actions, .view-resume[data-mode="build"] .rw-stage, .view-resume[data-mode="build"] .rw-strip { display: none; }

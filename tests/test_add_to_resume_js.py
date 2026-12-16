@@ -98,3 +98,13 @@ def test_the_bubble_steps_aside_while_the_apply_check_is_open():
 
 def test_the_questions_move_when_the_pages_area_changes_not_only_the_window():
     assert "new ResizeObserver(() => askRoomCheck())" in WS
+
+
+def test_the_apply_check_opens_with_no_ring_on_a_button():
+    # the card takes the focus on open (tabindex=-1); rings show for keyboard focus only
+    assert re.search(r'class="welcome-pass cf ack" tabindex="-1" role="dialog"', HTML)
+    check = _block()[_block().index("function askCheck()"):_block().index("function askCheckPaint()")]
+    assert 'ackEl.querySelector(".welcome-pass")?.focus()' in check and '"#askCheckSkip")?.focus()' not in check
+    css = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
+    assert ".welcome-pass.ack:focus { outline: none; }" in css
+    assert ".ack .cf-cancel:focus:not(:focus-visible) { box-shadow: none; }" in css
