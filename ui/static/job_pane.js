@@ -558,6 +558,7 @@
     // the app empties the pane (no results): the tab goes with the job, an open sheet's keys too
     if (root.MutationObserver) new MutationObserver(() => {
       if (!el.querySelector(".pz") && el._gKey) { document.removeEventListener("keydown", el._gKey, true); el._gKey = null; }
+      if (!el.querySelector(".pz") && el._gOut) { document.removeEventListener("pointerdown", el._gOut, true); el._gOut = null; }
       again();
     }).observe(el, { childList: true });
   }
@@ -572,15 +573,18 @@
         if (!gOpen(el)) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); glanceShut(el); return; }
         if (e.key !== "Tab") return;
-        // the tab rides on the sheet's edge, so it is part of the loop (it closes the sheet)
-        const f = [p.tab, ...p.sheet.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])")].filter((x) => x && x.getClientRects().length && !x.closest("[hidden]"));
+        const f = [...p.sheet.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])")].filter((x) => x && x.getClientRects().length && !x.closest("[hidden]"));
         if (!f.length) return;
-        // the tab sits outside the sheet in the page's order, so the loop is walked by hand
         const i = f.indexOf(document.activeElement), n = f.length;
         e.preventDefault();
         f[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n].focus();
       };
       document.addEventListener("keydown", el._gKey, true);
+    }
+    // a press anywhere outside the sheet closes it (the tab is hidden while it is open)
+    if (!el._gOut) {
+      el._gOut = (e) => { if (gOpen(el) && !p.sheet.contains(e.target)) glanceShut(el); };
+      document.addEventListener("pointerdown", el._gOut, true);
     }
     slide.slide(p.sheet, p.scrim, true, { ride: [p.tab] });
     tabSync(el);   // the sheet is unhidden now: its real width sets how far the tab travels
@@ -589,6 +593,7 @@
   // now: no slide (a new job, or the pane grew past the fold and the side column is back).
   function glanceShut(el, now) {
     if (el._gKey) { document.removeEventListener("keydown", el._gKey, true); el._gKey = null; }
+    if (el._gOut) { document.removeEventListener("pointerdown", el._gOut, true); el._gOut = null; }
     const p = gParts(el); if (!p.sheet || !root.SJSlide) return;
     const was = gOpen(el);
     if (p.tab) p.tab.setAttribute("aria-expanded", "false");

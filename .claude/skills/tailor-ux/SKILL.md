@@ -1319,3 +1319,4 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   it until then); Cancel has the focus on open with a quiet ring, so Enter on open never pays; Esc
   and x close only the pop-up. Any move up uses it (real names, prices, dates); a move down never
   does (it keeps "Changes to X on date / Keep X"). Tests: tests/test_upgrade_confirm.py.
+- 2026-12-16: The At a glance edge tab steps away while its sheet is open (Kofi): the sheet closes on a press anywhere outside it, Esc or its X, and the tab fades back after the slide. A handle that stays on screen beside an open drawer is one more thing to read.
