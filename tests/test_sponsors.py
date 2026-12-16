@@ -547,3 +547,23 @@ def test_a_very_long_company_name_stays_under_the_query_parameter_limit():
     db.lookup(huge)      # must not raise "too many SQL variables"
     db.history(huge)
     assert db.lookup("Amazon Web Services Extra Team Name").h1b_approvals >= 210
+
+
+def test_a_territory_among_many_countries_is_a_regional_job_abroad():
+    from sourcing.sponsors import looks_us, role_in_us
+    """2026-12-16: Software Mind and 14 other rows listed ~45 Latin American and Caribbean
+    countries ending "Puerto Rico, ... Virgin Islands, U.S.", and the territory alone made them
+    US. A territory named among 3+ foreign countries is a regional hire abroad; the territory on
+    its own, or beside a real US place, stays US."""
+    latam = ("Anguilla, Antigua and Barbuda, Argentina, Aruba, Bahamas, Brazil, Chile, Colombia, "
+             "Mexico, Peru, Puerto Rico, Uruguay, Venezuela, Virgin Islands, British, Virgin Islands, U.S.")
+    assert looks_us(latam) is False
+    assert looks_us("Argentina, Brazil, Chile, Colombia, Virgin Islands, U.S.") is False
+    assert looks_us("México D.F., CDMX,MX, Mexico; Puerto Rico; São Paulo, SP,BR, Brazil; Chile; Peru") is False
+    # US soil stays US
+    assert looks_us("San Juan, Puerto Rico") is True
+    assert looks_us("Puerto Rico") is True
+    assert looks_us("Mexico City, Mexico; San Juan, Puerto Rico") is True        # fewer than 3 abroad
+    assert looks_us("Austin, TX; Puerto Rico; Mexico; Brazil; Chile") is True    # a real US place
+    assert looks_us("Puerto Rico, Mexico, Brazil, Chile, United States") is True
+    assert role_in_us({"location": latam, "url": "https://jobs.example.com/1"}) is False

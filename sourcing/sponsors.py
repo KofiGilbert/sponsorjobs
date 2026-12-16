@@ -149,7 +149,32 @@ def looks_us(location: str) -> bool:
     if not text:
         return False
     # A multi-location posting is US when any one of its places is.
-    return any(_one_place_us(p) for p in _PLACE_SPLIT.split(text) if p.strip())
+    if not any(_one_place_us(p) for p in _PLACE_SPLIT.split(text) if p.strip()):
+        return False
+    return not _regional_abroad(text)
+
+
+# US territories are US soil (an H-1B there is valid), so "San Juan, Puerto Rico" stays US. But a
+# posting that names one territory among many other countries is a regional hire abroad: Software
+# Mind's "Anguilla, Antigua and Barbuda, Argentina, ... Puerto Rico, ... Virgin Islands, U.S." is a
+# Latin America and Caribbean role (2026-12-16, 25 such rows on the board). It is US only when
+# something besides the territory is (a state, a US city, "United States").
+_TERRITORY = re.compile(
+    r"\bpuerto rico\b|\b(?:u\.s\.|us|united states)\s+virgin islands\b|"
+    r"\bvirgin islands,?\s*(?:u\.s\.a?\.?|usa?\b|united states\b)|"
+    r"\bguam\b|\bamerican samoa\b|\bnorthern mariana islands\b", re.I)
+_REGION_MIN_FOREIGN = 3
+
+
+def _regional_abroad(text: str) -> bool:
+    if not _TERRITORY.search(text):
+        return False
+    if len({m.group(0).lower() for m in _FOREIGN.finditer(text)}) < _REGION_MIN_FOREIGN:
+        return False
+    rest = _TERRITORY.sub(" ", text)
+    if _US_WORDS.search(rest) or _US_STATE_TAIL.search(rest):
+        return False
+    return not any(_one_place_us(p) for p in _PLACE_SPLIT.split(rest) if p.strip())
 
 
 # Country-code domains that Google treats as generic, because sites everywhere use them as plain
