@@ -507,7 +507,7 @@ function wireValues() {
 }
 
 // ---- 6. the Autofill demo --------------------------------------------------------------------
-// The Apply step's picture: a made-up form filled the way the app fills one. The violet pointer goes
+// The Apply step's picture: a made-up form filled the way the app fills one. The blue pointer goes
 // to each field with the app's own label, one box is left for the person (the glow ring and "Fill
 // this, then press Enter"), and the pointer comes to rest on Submit. The person presses Submit; the
 // demo never does. The HTML is the finished state, so with no script, or for people who asked for

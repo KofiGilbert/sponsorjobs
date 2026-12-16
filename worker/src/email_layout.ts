@@ -11,7 +11,7 @@
 // drop them), no SVG (Gmail drops it), so the mark is a PNG on the website. Every e-mail also
 // carries the same words as plain text (Mail.text), which some people read instead.
 
-export const LOGO_URL = "https://sponsorjobs.ai/email-logo.png";
+export const LOGO_URL = "https://sponsorjobs.ai/email-logo.png?v=2"; // ?v=2: the new logo (2026-12-16); mail clients cache images by address
 export const SITE_URL = "https://sponsorjobs.ai";
 
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
