@@ -585,7 +585,7 @@ describe("the 'ends tomorrow' reminder", () => {
     expect(mails[0].text).toContain("https://sponsorjobs.ai/pricing.html");
     expect(mails[0].html).toContain("https://sponsorjobs.ai/pricing.html");
     expect(mails[0].html).toContain(">Keep full access</a>");
-    expect(mails[0].html).toContain("https://sponsorjobs.ai/email-logo.png");
+    expect(mails[0].html).toContain("https://sponsorjobs.ai/email-logo.png?v=2");
     expect(mails[0].subject + mails[0].text + mails[0].html).not.toMatch(/[–—]| - /);
     const row = await env.DB.prepare("SELECT trial_reminded_at FROM accounts WHERE account_id = ?").bind(id)
       .first<{ trial_reminded_at: number }>();

@@ -1,7 +1,7 @@
 /* Hallmark · checked: 2026-11-26 · genre: modern-minimal (inferred)
  * floor: 0 FAIL (was 127), 0 REFLEX open (was 83), 2 waived · fixed: 2a, 4, 7a, 10a, 19, 30a, 34, 40, 48, 50, 26b, 39b, 38iii (aud)
  * built: the project · redesign: polish · v2.0.0 */
-/* Hallmark · waive 38iii · .vals-big is the live count of roles, a number fed by script.js, not a word · the features heading leads with that figure set big in the one violet, the way the app's own Jobs count reads */
+/* Hallmark · waive 38iii · .vals-big is the live count of roles, a number fed by script.js, not a word · the features heading leads with that figure set big in the one blue, the way the app's own Jobs count reads */
 /* Hallmark · waive 39b · the Try buttons in the employer lookup are 32px suggestion chips with a 44px hit area · they sit inside the lookup panel as app UI under its own Check button */
 /* Hallmark · dropped 9:41, 8:59pm, 000)000-0000, 30hours, 95% · the figures of the Telegram phone mockup (its clock, message times, the sample resume and match score); it showed approvals the launch app does not have, and the Autofill demo replaces it */
 /* Hallmark · dismissed F4 · the two hero items are the Windows and macOS OS tabs, text tabs with an underline, not filled buttons */
@@ -9,7 +9,7 @@
 /* Hallmark · answered F24 · the download menu floats over the page, so it keeps both its hairline and its shadow, as the app's menus do */
 /* Hallmark · dismissed 25 · both long measures are single lines, the pricing lede and the footer copyright line, so no line ever runs 80 characters of prose */
 /* Hallmark · dropped img/apply video from the Apply step · it shows the old Applications review queue; the Autofill demo replaces it */
-/* Hallmark · reworded "Press Fill and the form fills in. You check it and click Submit. Approve packages from Telegram." to "Press Autofill. A violet pointer fills each field, then you press Submit and the Tracker marks it Applied." · the launch app has no Telegram approvals */
+/* Hallmark · reworded "Press Fill and the form fills in. You check it and click Submit. Approve packages from Telegram." to "Press Autofill. A blue pointer fills each field, then you press Submit and the Tracker marks it Applied." · the launch app has no Telegram approvals */
 
 /* SponsorJobs website.
    One typeface: Inter (SIL OFL, self-hosted variable woff2, licence in /fonts). Weights 400, 500, 600.
@@ -57,14 +57,14 @@
   --shadow: 0 1px 2px rgba(17, 18, 22, .06), 0 18px 48px -12px rgba(17, 18, 22, .22);
   --shadow-head: 0 10px 30px -18px rgba(17, 18, 22, .28);
   --field-line: #8A8E97;   /* a field's edge, 3:1 or better on the page */
-  /* One anchor hue: the app's pointer violet. Surfaces stay neutral; the violet marks the figure,
+  /* One anchor hue: the app's pointer blue. Surfaces stay neutral; the blue marks the figure,
      the rail, the chosen plan and the Autofill demo, nothing else. */
-  --accent: #7957FC;
+  --accent: #1E5BFF;
   --band: #F5F6F8;          /* the calm surface under a product picture (was a pastel gradient) */
   --band-line: #E7E8EC;
   --shot-bg: #1B1B1F;       /* behind a screenshot or clip while it loads */
   /* The Autofill demo: the pointer, the glow ring and the Orb share the app's --sj-pointer. */
-  --pointer: #7957FC;
+  --pointer: #1E5BFF;
   --on-pointer: #FFFFFF;
   --demo-ground: #ECEDF1;
   --demo-card: #FFFFFF;
@@ -73,13 +73,13 @@
   --demo-btn: #19191C;
   --demo-btn-ink: #FFFFFF;
   --demo-shadow: 0 1px 2px rgba(17, 18, 22, .06), 0 10px 28px -14px rgba(17, 18, 22, .3);
-  --orb-1: #B9A8FF;
-  --orb-2: #8F72FF;
-  --orb-3: #7957FC;
-  --orb-4: #4A2BD0;
-  --orb-ink: #1F1452;
+  --orb-1: #A8BFFF;
+  --orb-2: #7298FF;
+  --orb-3: #5783FC;
+  --orb-4: #2B57D0;
+  --orb-ink: #142552;
   --orb-white: #FFFFFF;
-  --orb-shadow: rgba(36, 18, 110, .32);
+  --orb-shadow: rgba(18, 43, 110, .32);
   /* The footer is dark in both themes. */
   --foot-bg: #0B0B0D;
   --foot-text: #B3B6BE;
@@ -120,7 +120,7 @@
     --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 48px -12px rgba(0, 0, 0, .7);
     --shadow-head: 0 10px 30px -18px rgba(0, 0, 0, .7);
     --field-line: #6B6F78;
-    --accent: #A592FF;
+    --accent: #82A6FF;
     --band: #18191C;
     --band-line: #2B2D32;
     --demo-ground: #17181B;
@@ -153,7 +153,7 @@
   --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 18px 48px -12px rgba(0, 0, 0, .7);
   --shadow-head: 0 10px 30px -18px rgba(0, 0, 0, .7);
   --field-line: #6B6F78;
-  --accent: #A592FF;
+  --accent: #82A6FF;
   --band: #18191C;
   --band-line: #2B2D32;
   --demo-ground: #17181B;
@@ -380,9 +380,9 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
 .vals-tag span { display: none; }
 .vals-tag span.is-on { display: inline; }
 /* ---------- the Autofill demo (the Apply step's picture) ----------
-   A made-up job form being filled the way the app does it: the violet pointer moves to each field
+   A made-up job form being filled the way the app does it: the blue pointer moves to each field
    with its label ("Filling: First name"), one box is left for the person with the glow ring, and the
-   pointer comes to rest on Submit, which the person presses. The Orb, the app's violet helper, says
+   pointer comes to rest on Submit, which the person presses. The Orb, the app's blue helper, says
    one line. The markup is the finished state, so it reads complete with no script and under reduced
    motion; script.js plays the steps when the Apply step comes into view. Sizes are in em off one
    base that follows the window's width, so the form fits the pinned window at any size. */
@@ -465,9 +465,9 @@ h1, h2, h3 { font-weight: 600; color: var(--text); }
   .fd[data-orb] .fd-pupil, .fd[data-orb] .fd-ball, .fd-field.is-typing .fd-val::after { animation: none; }
 }
 
-/* ---------- colour: the calm band under the window, one violet accent ----------
+/* ---------- colour: the calm band under the window, one blue accent ----------
    The app window sits on the same neutral band as the hero's screenshot. One accent, the app's
-   pointer violet, on the rail thumb, the tab's icon and the big figure. */
+   pointer blue, on the rail thumb, the tab's icon and the big figure. */
 .vals-big { color: var(--accent); }
 .vals-thumb { background: var(--accent); }
 .vals-media { padding: 28px; border-radius: 24px; background: var(--band); box-shadow: inset 0 0 0 1px var(--band-line); }
