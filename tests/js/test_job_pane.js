@@ -44,5 +44,22 @@ eq(j.sections.map((s) => s.kind), ["do", "need"], "sections");
 const before = P.build(row, null, null, null, ui);
 eq([before.loading, before.sections.length, before.employer.greenCards, before.employer.span], [true, 0, null, "2020 to 2023"], "before the detail loads");
 
+// ---- the At a glance edge tab (2026-12-16): where it sits, closed and riding on the open sheet
+// measured at 1096x690 in the app: the box 152..997, the pane's inner box 483..996, the view from 104
+const base = { feed: { left: 152, top: 229, right: 997, bottom: 715 }, dock: { left: 483, right: 996 }, tab: { w: 30, h: 117 }, sheetW: 320,
+  view: { left: 104, top: 0, bottom: 690, clientWidth: 940, scrollLeft: 0, scrollTop: 0 }, win: { w: 1096, h: 690 } };
+const at = (o) => P.tabPlace(Object.assign({}, base, o));
+eq(at({}), { left: 892, top: 401, dx: -349 }, "on the pane's outer edge over its border, centred on the visible pane, riding 349px to the sheet");
+// the gutter is too thin for it: it stays inside the view (never over the scrollbar or the rail)
+eq(at({ view: Object.assign({}, base.view, { clientWidth: 900 }) }).left, 900 - 30, "kept inside the view");
+// a short window: lifted clear of Maud's corner (72px ball, 16px in, plus a gap)
+eq(at({ win: { w: 1096, h: 520 } }).top, 520 - 96 - 117, "clear of Maud");
+// Maud is not under it (a wide window, the tab far from the corner): centred as usual
+eq(at({ win: { w: 1600, h: 520 }, view: Object.assign({}, base.view, { bottom: 520 }) }).top, Math.round((229 + 520) / 2 - 117 / 2), "centred when Maud is elsewhere");
+// the view scrolled: centred on the part still on screen, in the view's scrolled coordinates
+eq(at({ feed: { left: 152, top: -50, right: 997, bottom: 436 }, view: Object.assign({}, base.view, { scrollTop: 279 }) }).top, Math.round(436 / 2 - 117 / 2) + 279, "centred on the visible part when scrolled");
+// a narrow pane: the open tab never crosses the pane's left edge into the list
+eq(at({ dock: { left: 600, right: 850 }, sheetW: 225 }).dx, 600 - 996, "open tab stops at the pane's left edge");
+
 console.log(bad ? bad + " wrong" : "job pane checks pass");
 process.exit(bad ? 1 : 0);

@@ -1290,3 +1290,20 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   Software Mind [8SO] job: ~46 countries) splits too when it has 4+ comma parts and nothing else
   separates it, so "City, ST" and "City, ST, Country" stay whole; anything that reads as one
   address (a number, a county, "Inc., City, ST, US", one place said twice) stays one string.
+- 2026-12-16: The At a glance way in is an EDGE TAB, not a header button (Kofi's pick, design 1 of
+  3: he found the header button easy to miss). A drawer handle on the job pane's outer right edge
+  that sticks out into the gutter (`#glanceTab`, `.pz-tab`): the pane's surface colour, a 1px
+  `--border-strong` border open on the side that meets the pane, radius 0 10px 10px 0, 30px wide, a
+  soft shadow, a left chevron over the words "At a glance" written vertically (12.5px/600, `--ink`),
+  centred on the visible part of the pane. Shown only when the side column is folded away (under
+  760px of pane); the header button is removed. It is a real button (aria-expanded,
+  aria-controls="pzGlance", Enter/Space). While the sheet is open it rides on the sheet's left edge,
+  turned to face the other way, chevron pointing right, moving in the same 340ms slide (SJSlide's
+  `ride` option gives it `.is-in` in the sheet's frame), and a click on it closes the sheet; Esc, the
+  X and the scrim still close it, Tab loops through the tab and the sheet, focus returns to the tab.
+  Reduced motion: no slide, same states. It lives in the Jobs view outside the rounded list-and-pane
+  box (whose clip would cut it) and is placed from measured edges (JobPane.tabPlace, pure and
+  tested): never past the view's right edge (scrollbar, rail), lifted clear of Maud's default
+  bottom right seat, the open tab never over the list. Measured at 1096x690 and 1214x806 (folded),
+  1440x806 and 1893x1183 (column shows, tab hidden), light and dark. tests/test_slide_sheet.py
+  test_glance_edge_tab, tests/js/test_job_pane.js, tests/js/test_slide_sheet.js.

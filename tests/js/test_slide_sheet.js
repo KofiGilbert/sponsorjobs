@@ -68,6 +68,17 @@ s = fakeEl(); let h2 = 0;
 slide(s, null, true, { now: true }); ok(s.classList.contains("is-in") && !s.hidden, "now opens in place");
 slide(s, null, false, { now: true, onHidden: () => h2++ }); ok(s.hidden && h2 === 1, "now hides at once");
 
+// ride: the edge tab takes .is-in in the same frame as the sheet and leaves with it, but is never hidden
+s = fakeEl(); let tab = fakeEl(); tab.hidden = false;
+slide(s, null, true, { ride: [tab, null] });
+ok(!tab.classList.contains("is-in"), "ride: not in during the unhide frame");
+tick(); tick(); ok(tab.classList.contains("is-in") && s.classList.contains("is-in"), "ride: in with the sheet");
+slide(s, null, false, { ride: [tab] });
+ok(!tab.classList.contains("is-in"), "ride: out with the sheet");
+s.fire("transitionend"); ok(s.hidden && !tab.hidden, "ride: the sheet hides, the rider never does");
+slide(s, null, true, { now: true, ride: [tab] }); ok(tab.classList.contains("is-in"), "ride: now opens it in place");
+slide(s, null, false, { now: true, ride: [tab] }); ok(!tab.classList.contains("is-in") && !tab.hidden, "ride: now closes it in place");
+
 // the fallback timer hides it when no transitionend comes (reduced motion, a tab in the background)
 s = fakeEl();
 slide(s, null, true); tick(); tick();

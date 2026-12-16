@@ -4,13 +4,14 @@
 // a Key parts / Full ad switch; its facts sit in fixed seats in one quiet column beside it (visa,
 // pay, place, type, level, experience, education, then skills and benefits); the visa record and
 // past pay wait, closed, at the very bottom. Under 760px of pane the column folds: three facts stay
-// above the ad, and an "At a glance" button in the header slides the whole column in as a sheet
-// from the pane's right edge (2026-12-16). The words of the ad are never changed, only sorted and
-// spaced.
+// above the ad, and an "At a glance" tab on the pane's outer right edge, like a drawer handle,
+// slides the whole column in as a sheet from that edge (2026-12-16). The words of the ad are never
+// changed, only sorted and spaced.
 //
 // The pure parts (parseJd, the place tidy, the job object) run under node in
 // tests/js/test_job_pane.js; app.js fetches the data, builds the job with JobPane.build and wires
-// the actions (Tailor & apply, save, Not interested, the gaps plan, Add your resume).
+// the actions (Tailor & apply, save, Not interested, the gaps plan, Add your resume) and hands in
+// the edge tab (#glanceTab, which lives outside the pane so it can stick out past its edge).
 (function (root) {
   "use strict";
 
@@ -210,7 +211,6 @@
     out: () => ic('<path d="M5.5 10.5l5-5M6.2 5.3h4.5v4.5"/>', 14, 1.4),
     down: (w = 16) => ic('<path d="M4.2 6.2L8 10l3.8-3.8"/>', w, w < 14 ? 1.8 : 1.4),
     next: () => ic('<path d="M6.2 4.2L10 8l-3.8 3.8"/>', 12, 1.8),
-    side: () => ic('<rect x="2" y="2.75" width="12" height="10.5" rx="2"/><path d="M9.75 2.75v10.5"/>', 16, 1.4),
     x: () => ic('<path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/>', 16, 1.5),
   };
   const rx = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -453,7 +453,7 @@
     el.innerHTML = `<div class="pz">
       <div class="pz-dock"><div class="pz-dock-in">
         <div class="pz-scrim" data-act="glance-close" hidden></div>
-        <aside class="pz-sheet" role="dialog" aria-modal="true" aria-label="At a glance" tabindex="-1" hidden>
+        <aside class="pz-sheet" id="pzGlance" role="dialog" aria-modal="true" aria-label="At a glance" tabindex="-1" hidden>
           <button class="pz-icb pz-sheet-x" type="button" data-act="glance-close" aria-label="Close">${I.x()}</button>
           <div class="pz-sheet-body"></div>
         </aside></div></div>
@@ -461,7 +461,7 @@
         ${job.logoHtml}
         <div class="pz-id"><div class="pz-id-a"><div class="pz-co" data-ad>${esc(job.company)}</div><div class="pz-ind" data-ad${job.about ? "" : " hidden"}>${esc(job.about)}</div></div>
           <div class="pz-id-b" aria-hidden="true"><div class="pz-co" data-ad>${esc(job.title)}</div><div class="pz-ind" data-ad>${esc(job.company)}</div></div></div>
-        <div class="pz-acts"><button class="pz-glb" type="button" data-act="glance" aria-label="At a glance" aria-haspopup="dialog" aria-expanded="false">${I.side()}<span>At a glance</span></button>
+        <div class="pz-acts">
           <div class="pz-menu"><button class="pz-icb" type="button" data-act="menu" aria-label="More" aria-expanded="false">${I.dots()}</button><div class="pz-pop" hidden><button type="button" data-act="dismiss">Not interested</button></div></div>
           <button class="pz-icb pz-save${job.saved ? " is-saved" : ""}" type="button" data-act="save" aria-label="Save" aria-pressed="${job.saved ? "true" : "false"}">${I.mark()}</button>
           ${job.mainBtn}</div>
@@ -471,6 +471,7 @@
       </div>
       <div class="pz-cols"></div></div>`;
     el._seat = null;
+    if (hooks && hooks.tab) el._tab = hooks.tab;
     fill(el, job);
     wire(el, job, hooks || {});
   }
@@ -501,32 +502,88 @@
      The sheet lives in a sticky, zero-height dock at the top of the pane's scroll, sized to the
      pane's visible height, so it covers what the person sees wherever they have scrolled to; the
      dock clips it, so the sheet waiting off the right edge never widens the pane. The slide itself
-     is ui/static/slide_sheet.js, shared with the Tracker panel. */
-  const gParts = (el) => ({ sheet: el.querySelector(".pz-sheet"), scrim: el.querySelector(".pz-scrim"), body: el.querySelector(".pz-sheet-body"), btn: el.querySelector(".pz-glb"), dock: el.querySelector(".pz-dock-in") });
+     is ui/static/slide_sheet.js, shared with the Tracker panel.
+     The way in is an edge tab, like a drawer handle (#glanceTab, Kofi's pick of 2026-12-16): it sits
+     on the pane's outer right edge and sticks out into the gutter, centred on the visible part of
+     the pane. It lives in the Jobs view, outside the list-and-pane box (whose rounded clip would cut
+     it), and is placed here from the pane's measured edges. While the sheet is open it rides on the
+     sheet's left edge (it takes .is-in in the same frame as the sheet, so the same 340ms slide moves
+     it), flipped to face the other way, and a click on it closes the sheet. */
+  const gParts = (el) => ({ sheet: el.querySelector(".pz-sheet"), scrim: el.querySelector(".pz-scrim"), body: el.querySelector(".pz-sheet-body"), tab: el._tab || null, dock: el.querySelector(".pz-dock-in") });
   const gOpen = (el) => { const s = el.querySelector(".pz-sheet"); return !!(s && root.SJSlide && root.SJSlide.isOpen(s)); };
-  const folded = (el) => { const b = el.querySelector(".pz-glb"); return !!b && b.getClientRects().length > 0; };   // the button shows only in the folded layout (CSS)
+  const folded = (el) => { const b = el.querySelector(".pz-nar-top"); return !!b && b.getClientRects().length > 0; };   // the fact row above the ad shows only in the folded layout (CSS)
   const gSize = (el) => { const d = el.querySelector(".pz-dock-in"); if (d) d.style.height = Math.max(0, Math.min(el.clientHeight, root.innerHeight || el.clientHeight)) + "px"; };
+  const MAUD = 96;   // Maud's default seat: a 72px ball 16px in from the window's bottom right corner, plus a gap
+  /** Where the edge tab goes. Pure, so tests/js/test_job_pane.js pins it.
+   *  m.feed: the list-and-pane box, m.dock: the pane's inner box (the sheet's frame), m.view: the
+   *  Jobs view (its box, scroll and clientWidth), all in window px; m.tab: {w, h}; m.sheetW: the
+   *  sheet's width; m.win: {w, h}. Returns left and top in the view's scrolled coordinates, and dx,
+   *  how far the tab moves to ride on the open sheet's left edge. */
+  function tabPlace(m) {
+    const v = m.view, f = m.feed, w = m.tab.w, h = m.tab.h, gap = 12;
+    // over the box's own 1px border, sticking out; never past the view's right edge (its scrollbar, the rail)
+    const x = Math.min(f.right - 1, v.left + v.clientWidth - w);
+    const top = Math.max(f.top, v.top), bottom = Math.min(f.bottom, v.bottom, m.win.h);
+    let low = bottom - gap;
+    if (x + w > m.win.w - MAUD) low = Math.min(low, m.win.h - MAUD);   // clear of Maud
+    const y = Math.max(top + gap, Math.min((top + bottom) / 2 - h / 2, low - h));
+    // open: its right edge on the sheet's left border, never past the pane's left edge (the list)
+    const ox = Math.max(m.dock.left, m.dock.right - m.sheetW - w + 1);
+    return { left: Math.round(x - v.left + v.scrollLeft), top: Math.round(y - v.top + v.scrollTop), dx: Math.round(ox - x) };
+  }
+  // Show the tab only on a folded pane with a job in it, and put it in its place.
+  function tabSync(el) {
+    const t = el._tab; if (!t) return;
+    const show = !!el.querySelector(".pz") && folded(el);
+    if (t.hidden === show) t.hidden = !show;
+    if (!show) return;
+    const view = t.offsetParent, feed = el.parentElement, dock = el.querySelector(".pz-dock-in"), sheet = el.querySelector(".pz-sheet");
+    if (!view || !feed || !dock) return;
+    const V = view.getBoundingClientRect(), d = dock.getBoundingClientRect();
+    const p = tabPlace({ feed: feed.getBoundingClientRect(), dock: d, tab: { w: t.offsetWidth, h: t.offsetHeight },
+      view: { left: V.left, top: V.top, bottom: V.bottom, clientWidth: view.clientWidth, scrollLeft: view.scrollLeft, scrollTop: view.scrollTop },
+      sheetW: sheet && !sheet.hidden ? sheet.offsetWidth : Math.min(320, 0.9 * d.width), win: { w: root.innerWidth, h: root.innerHeight } });
+    t.style.left = p.left + "px"; t.style.top = p.top + "px"; t.style.setProperty("--gx", p.dx + "px");
+  }
+  function tabWire(el) {
+    const t = el._tab; if (!t) return;
+    t.setAttribute("aria-controls", "pzGlance");
+    t.onclick = () => { if (gOpen(el)) glanceShut(el); else glanceOpen(el); };
+    if (el._tabWired) return;
+    el._tabWired = true;
+    const run = () => { el._tabRaf = 0; tabSync(el); };
+    const again = () => { if (!el._tabRaf) el._tabRaf = root.requestAnimationFrame ? root.requestAnimationFrame(run) : setTimeout(run, 16); };
+    const view = el.closest(".view"); if (view) view.addEventListener("scroll", again, { passive: true });
+    root.addEventListener("resize", again);
+    // the app empties the pane (no results): the tab goes with the job, an open sheet's keys too
+    if (root.MutationObserver) new MutationObserver(() => {
+      if (!el.querySelector(".pz") && el._gKey) { document.removeEventListener("keydown", el._gKey, true); el._gKey = null; }
+      again();
+    }).observe(el, { childList: true });
+  }
   function glanceOpen(el) {
     const p = gParts(el), slide = root.SJSlide; if (!p.sheet || !slide || !folded(el)) return;
     const s = el.querySelector(".pz-side-in");
     if (s && s.parentElement !== p.body) { p.body.replaceChildren(s); p.body.scrollTop = 0; }
     gSize(el);
-    p.btn.setAttribute("aria-expanded", "true");
+    if (p.tab) p.tab.setAttribute("aria-expanded", "true");
     if (!el._gKey) {
       el._gKey = (e) => {
         if (!gOpen(el)) return;
         if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); glanceShut(el); return; }
         if (e.key !== "Tab") return;
-        const f = [...p.sheet.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])")].filter((x) => x.getClientRects().length && !x.closest("[hidden]"));
+        // the tab rides on the sheet's edge, so it is part of the loop (it closes the sheet)
+        const f = [p.tab, ...p.sheet.querySelectorAll("button:not([disabled]), a[href], [tabindex]:not([tabindex='-1'])")].filter((x) => x && x.getClientRects().length && !x.closest("[hidden]"));
         if (!f.length) return;
-        const first = f[0], last = f[f.length - 1], at = document.activeElement;
-        if (!p.sheet.contains(at)) { e.preventDefault(); first.focus(); }
-        else if (e.shiftKey && (at === first || at === p.sheet)) { e.preventDefault(); last.focus(); }
-        else if (!e.shiftKey && at === last) { e.preventDefault(); first.focus(); }
+        // the tab sits outside the sheet in the page's order, so the loop is walked by hand
+        const i = f.indexOf(document.activeElement), n = f.length;
+        e.preventDefault();
+        f[i < 0 ? (e.shiftKey ? n - 1 : 0) : (i + (e.shiftKey ? n - 1 : 1)) % n].focus();
       };
       document.addEventListener("keydown", el._gKey, true);
     }
-    slide.slide(p.sheet, p.scrim, true);
+    slide.slide(p.sheet, p.scrim, true, { ride: [p.tab] });
+    tabSync(el);   // the sheet is unhidden now: its real width sets how far the tab travels
     el.querySelector(".pz-sheet-x").focus({ preventScroll: true });
   }
   // now: no slide (a new job, or the pane grew past the fold and the side column is back).
@@ -534,9 +591,11 @@
     if (el._gKey) { document.removeEventListener("keydown", el._gKey, true); el._gKey = null; }
     const p = gParts(el); if (!p.sheet || !root.SJSlide) return;
     const was = gOpen(el);
-    if (p.btn) p.btn.setAttribute("aria-expanded", "false");
-    root.SJSlide.slide(p.sheet, p.scrim, false, { now, ms: 460, onHidden: () => glanceHome(el) });
-    if (was && !now && p.btn && folded(el)) p.btn.focus({ preventScroll: true });
+    if (p.tab) p.tab.setAttribute("aria-expanded", "false");
+    if (now && p.tab) p.tab.style.transition = "none";   // a new job: the tab is home at once, like the sheet
+    root.SJSlide.slide(p.sheet, p.scrim, false, { now, ms: 460, ride: [p.tab], onHidden: () => glanceHome(el) });
+    if (now && p.tab) { void p.tab.offsetWidth; p.tab.style.transition = ""; }
+    if (was && !now && p.tab && !p.tab.hidden) p.tab.focus({ preventScroll: true });
   }
   // the column goes back beside the ad (or, when the body was drawn again meanwhile, the old copy goes)
   function glanceHome(el) {
@@ -571,9 +630,11 @@
     });
     const seat = () => {
       if (gOpen(el)) { if (!folded(el)) glanceShut(el, true); else gSize(el); }   // grown past the fold: the column is back beside the ad
+      tabSync(el);
       const s = side(); if (!s) return; pack(); const pin = bar.offsetHeight + 12, room = el.clientHeight - s.offsetHeight - 28; s.style.top = Math.min(pin, room) + "px";
     };
     el._seat = () => { seat(); if (el._ro && side()) el._ro.observe(side()); };
+    tabWire(el);
     el.onscroll = onScroll; seat(); onScroll();
     if (el._ro) el._ro.disconnect();
     if (root.ResizeObserver) { el._ro = new ResizeObserver(seat); el._ro.observe(el); if (side()) el._ro.observe(side()); }
@@ -595,13 +656,12 @@
       else if (b.dataset.more === "in") { const sec = b.closest(".pz-sec"); sec.querySelectorAll("[data-x]").forEach((x) => { x.hidden = false; }); b.remove(); seat(); }
       else if (b.dataset.act === "menu") { pop.hidden = !pop.hidden; b.setAttribute("aria-expanded", String(!pop.hidden)); }
       else if (b.dataset.act === "places") { togglePlaces(b); seat(); }
-      else if (b.dataset.act === "glance") { if (gOpen(el)) glanceShut(el); else glanceOpen(el); }
       else if (b.dataset.act === "glance-close") glanceShut(el);
       else if (b.dataset.act && hooks.onAct) hooks.onAct(b.dataset.act, b, e);
     };
   }
 
-  const api = { parseJd, kindOf, build, render, fill, foot, tidyPlace, placeLine, organise };
+  const api = { parseJd, kindOf, build, render, fill, foot, tidyPlace, placeLine, organise, tabPlace };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.JobPane = api;
 })(typeof window !== "undefined" ? window : globalThis);

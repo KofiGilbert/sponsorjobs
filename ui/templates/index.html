@@ -317,6 +317,10 @@
           <div class="feed-list edge-fade" id="feedList"><!-- job rows injected --></div>
           <div class="feed-detail" id="feedDetail"><!-- selected role JD + match injected --></div>
         </div>
+        <!-- The At a glance edge tab (2026-12-16): a drawer handle on the job pane's outer right edge,
+             shown only when the pane is too narrow for its side column. It lives here, outside the
+             rounded box that clips the pane, so it can stick out; ui/static/job_pane.js places it. -->
+        <button class="pz-tab" id="glanceTab" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pzGlance" hidden><svg class="pz-ic" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span data-i18n="jobs.atGlance">At a glance</span></button>
       </section>
 
       <!-- ============ BUILDER (chat + live preview) ============ -->

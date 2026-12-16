@@ -8,7 +8,9 @@
 // browser skip straight to the end (the first style it ever computes is already "in"), so the
 // sheet appears instead of sliding. Closing drops .is-in and hides once the slide has ended (or
 // after `ms`, whichever comes first). Opening again mid-close re-targets from wherever the sheet
-// is, because a CSS transition always starts from the current value. No DOM is touched at load,
+// is, because a CSS transition always starts from the current value. `ride` elements (the job
+// pane's At a glance edge tab) take .is-in in the same frame as the sheet, so they move with it,
+// but are never hidden. No DOM is touched at load,
 // so tests/js/test_slide_sheet.js drives it under node with a fake element.
 (function (root) {
   "use strict";
@@ -18,10 +20,11 @@
   /** Show or hide `sheet` (and `scrim`, optional) with the slide.
    *  opts.ms: the longest the close may take before the sheet is hidden anyway (default 420).
    *  opts.now: skip the motion (a job change or a resize that takes the sheet's room away).
-   *  opts.onHidden: called once the sheet is hidden after a close (not after a re-open). */
+   *  opts.onHidden: called once the sheet is hidden after a close (not after a re-open).
+   *  opts.ride: elements that take .is-in in step with the sheet but are never hidden. */
   function slide(sheet, scrim, open, opts) {
     if (!sheet) return;
-    const o = opts || {}, els = [sheet, scrim].filter(Boolean);
+    const o = opts || {}, els = [sheet, scrim].filter(Boolean), all = els.concat((o.ride || []).filter(Boolean));
     const st = sheet._slide || (sheet._slide = { open: false, timer: 0, end: null, wait: false });
     clearTimeout(st.timer);
     if (st.end) { sheet.removeEventListener("transitionend", st.end); st.end = null; }
@@ -29,14 +32,14 @@
     if (open) {
       const fromHidden = sheet.hidden;
       els.forEach((x) => { x.hidden = false; });
-      if (o.now) { els.forEach((x) => x.classList.add("is-in")); return; }
-      if (!fromHidden && !st.wait) { els.forEach((x) => x.classList.add("is-in")); return; }   // mid-close: re-target
+      if (o.now) { all.forEach((x) => x.classList.add("is-in")); return; }
+      if (!fromHidden && !st.wait) { all.forEach((x) => x.classList.add("is-in")); return; }   // mid-close: re-target
       if (st.wait) return;                                                                     // already on its way in
       st.wait = true;
-      raf(() => raf(() => { st.wait = false; if (st.open) els.forEach((x) => x.classList.add("is-in")); }));
+      raf(() => raf(() => { st.wait = false; if (st.open) all.forEach((x) => x.classList.add("is-in")); }));
       return;
     }
-    els.forEach((x) => x.classList.remove("is-in"));
+    all.forEach((x) => x.classList.remove("is-in"));
     const done = () => {
       if (st.open) return;
       clearTimeout(st.timer);
