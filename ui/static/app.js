@@ -12419,6 +12419,9 @@
   function buyHtml(tier, id, ctx) {
     const { sub, stu, pays, three } = ctx;
     const btn = (attr, label, cls) => `<button class="upg-cta ${cls || "is-get"}" type="button" ${attr}>${esc(label)}</button>`;
+    if (sub && sub.next_plan && sub.renews && (three ? planTier(sub.next_plan) : sub.next_tier) === tier) {
+      return `<p class="upg-note upg-sub-line">${esc(T("upg.startsOn", "Starts {date}").replace("{date}", fmtDate(sub.changes_at || sub.renews_at)))}</p>`;
+    }
     if (three) {
       if (tier === "credit") return creditBuyHtml(ctx);
       if (sub) {
@@ -12532,7 +12535,19 @@
     } catch { return `$${n.toFixed(2)}`; }
   }
   // Under "Manage plan": one tiny muted line, "Renews Dec 29" or "Ends Dec 29" (a failed payment says so).
+  // A plan's name on its card (Pro, Standard, Student).
+  function tierName(tier) {
+    return tier === "pro" ? T("upg.proName", "Pro") : tier === "student" ? T("upg.studentName", "Student") : T("upg.standardName", "Standard");
+  }
   function subLine(sub) {
+    // A move down waiting for the renewal (2026-12-16, like Claude's plan page): this plan stays
+    // until then, one line says what it changes to and when, and "Keep Pro" undoes it for free.
+    if (sub.next_plan && sub.renews && !sub.payment_failed) {
+      const line = T("upg.changesTo", "Changes to {plan} on {date}")
+        .replace("{plan}", tierName(sub.next_tier)).replace("{date}", fmtDate(sub.changes_at || sub.renews_at));
+      return `<p class="upg-note upg-sub-line">${esc(line)}</p>` +
+        `<button class="upg-link upg-switch-cancel" type="button" data-keep="${esc(sub.tier)}"${PSW.busy ? " disabled" : ""}>${esc(T("upg.keep", "Keep {plan}").replace("{plan}", tierName(sub.tier)))}</button>`;
+    }
     const txt = sub.payment_failed ? T("upg.payFailedShort", "Last payment didn't go through")
       : sub.renews ? T("upg.renewsOn", "Renews {date}").replace("{date}", fmtDate(sub.renews_at))
       : T("upg.endsOn", "Ends {date}").replace("{date}", fmtDate(sub.ends_at));
@@ -12736,6 +12751,7 @@
       box.querySelector("[data-switch-cancel]")?.addEventListener("click", () => { PSW.tier = ""; PSW.preview = null; paintPlans(); });
       const manage = box.querySelector("[data-manage]");
       manage?.addEventListener("click", () => openPortal(manage));
+      box.querySelector("[data-keep]")?.addEventListener("click", (e) => keepPlan(e.currentTarget.dataset.keep, e.currentTarget));
       box.querySelector("[data-stu-open]")?.addEventListener("click", () => openStudentStep(""));
       box.querySelectorAll("[data-credit-pack]").forEach(b => b.addEventListener("click", () => { CR.pack = b.dataset.creditPack; paintPlans(); }));
       box.querySelector("[data-credit-buy]")?.addEventListener("click", (e) => buyCredit(e.currentTarget));
@@ -12831,6 +12847,24 @@
     } catch (e) {
       PSW.busy = false; paintPlans();
       buyError(upgModal.querySelector(`[data-buy="${tier}"] [data-switch]`), e);
+    }
+  }
+  // "Keep Pro": undo a move down before the renewal. Nothing is charged (this period was paid at
+  // this plan); the broker refuses a keep that would need a payment, so this never skips one.
+  async function keepPlan(tier, btn) {
+    if (PSW.busy) return;
+    PSW.busy = true;
+    if (btn) btn.disabled = true;
+    try {
+      await api("/api/billing/switch", { tier });
+      PSW.busy = false;
+      toast(T("upg.kept", "You're staying on {plan}.").replace("{plan}", tierName(tier)));
+      await loadOffers();
+      loadAccount();
+    } catch (e) {
+      PSW.busy = false;
+      if (btn) btn.disabled = false;
+      buyError(btn, e);
     }
   }
   async function doSwitch(tier, btn) {

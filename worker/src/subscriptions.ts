@@ -132,17 +132,36 @@ export async function customerOf(db: D1Database, user: string): Promise<string |
   return r?.customer ?? null;
 }
 
-/** What the app shows about a running plan: whether and when it renews, or when it ends. */
-export function subView(r: SubRow | null) {
+/** The dearer plan paid for this period while a move down waits for the renewal (Pro paid for,
+ * Standard from the renewal), or null. A move down changes Stripe's price at once without a refund,
+ * so the subscription already names the cheaper plan; the account (users.plan, the allowance) keeps
+ * the plan paid for until the renewal's invoice. Like Claude's and ChatGPT's plan pages (2026-12-16,
+ * Kofi), the person is on the plan they paid for until then, with "Changes to Standard on <date>". */
+export function paidAbove(r: SubRow, paidPlan: string | null | undefined): string | null {
+  if (!paidPlan || paidPlan === r.plan) return null;
+  const paid = PLANS[paidPlan], cur = PLANS[r.plan];
+  if (!paid?.tier || !cur?.tier || paid.interval !== cur.interval) return null;
+  return switchIsUp(r.plan, paidPlan) ? paidPlan : null;
+}
+
+/** What the app shows about a running plan: whether and when it renews, or when it ends. With the
+ * account's paid plan (`paidPlan`, only while its pass runs): during a move down that waits for the
+ * renewal, the plan shown is the one paid for, and `next_plan` the one it changes to at `changes_at`. */
+export function subView(r: SubRow | null, paidPlan?: string | null) {
   if (!r || !LIVE_STATUSES.includes(r.status as typeof LIVE_STATUSES[number])) return null;
   const end = r.current_period_end || null;
   const canceling = Boolean(r.cancel_at_period_end);
+  const paid = paidAbove(r, paidPlan);
+  const shown = paid ?? r.plan;
+  const next = paid && !canceling ? r.plan : null;
   return {
-    plan: r.plan, tier: PLANS[r.plan]?.tier ?? null, interval: PLANS[r.plan]?.interval ?? null,
-    price_label: PLANS[r.plan]?.priceLabel ?? null, status: r.status,
+    plan: shown, tier: PLANS[shown]?.tier ?? null, interval: PLANS[shown]?.interval ?? null,
+    price_label: PLANS[shown]?.priceLabel ?? null, status: r.status,
     renews: !canceling, renews_at: canceling ? null : end, ends_at: canceling ? end : null,
     current_period_end: end, cancel_at_period_end: canceling,
     payment_failed: r.status === "past_due" || Boolean(r.payment_failed_at),
+    next_plan: next, next_tier: next ? PLANS[next]?.tier ?? null : null,
+    next_price_label: next ? PLANS[next]?.priceLabel ?? null : null, changes_at: next ? end : null,
   };
 }
 
@@ -401,12 +420,15 @@ export async function previewSwitch(b: Billing, row: SubRow, target: string, now
 }
 
 export async function switchPlan(env: Env, b: Billing, row: SubRow, target: string, now: number,
-                                 prorationDate?: number): Promise<SubRow | null> {
+                                 prorationDate?: number, keep = false): Promise<SubRow | null> {
   const price = b.planPrices[target];
   const from = PLANS[row.plan], to = PLANS[target];
   if (!price || !from || !to) throw new Error(`no price for ${target}`);
   const item = await itemOf(b, row);
-  const up = switchIsUp(row.plan, target);
+  // `keep`: back to the plan already paid for this period (a move down undone before the renewal).
+  // Nothing is charged and nothing is added: this period was paid at that plan, and the account
+  // still has its allowance.
+  const up = !keep && switchIsUp(row.plan, target);
   const sub = await stripeCall(b, "POST", `/subscriptions/${encodeURIComponent(row.id)}`, {
     items: [{ id: item, price }],
     metadata: { plan: target },

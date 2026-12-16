@@ -193,7 +193,9 @@ describe("Pro: offered, bought and switched to and from", () => {
     expect(r.status).toBe(200);
     expect(sent[1]!.form).toMatchObject({ "items[0][price]": "price_standard_m", proration_behavior: "none" });
     expect(sent[1]!.form.payment_behavior).toBeUndefined();
-    expect(r.data.subscription).toMatchObject({ plan: "standard_monthly", tier: "standard" });
+    // Still Pro until the renewal (paid for), changing to Standard then, like Claude's plan page.
+    expect(r.data.subscription).toMatchObject({ plan: "pro_monthly", tier: "pro", next_plan: "standard_monthly",
+                                                next_tier: "standard", next_price_label: "$49", changes_at: end });
     expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 80, interviews_left: 5 });
     vi.restoreAllMocks();
     await deliver(invoice(a.id, sub, "standard_monthly", end, end + 30 * DAY_SECONDS));
@@ -213,6 +215,39 @@ describe("Pro: offered, bought and switched to and from", () => {
     // Still this month's Pro allowance, never Pro's extra added on top of it again.
     expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 80, interviews_left: 5 });
     expect(await seconds()).toBe(before);
+  });
+
+  it("Keep Pro after a move to Standard: free (this month is paid at Pro), no second allowance, renews at Pro", async () => {
+    const { a, end, sent } = await onPlan("pro_monthly");
+    await env.DB.prepare("UPDATE users SET pass_packages = 80 WHERE user = ?").bind(a.id).run();   // 20 used
+    const seconds = async () => (await env.DB.prepare("SELECT pass_seconds FROM users WHERE user = ?")
+      .bind(a.id).first<{ pass_seconds: number }>())!.pass_seconds;
+    const before = await seconds();
+    expect((await sw(a.token, "standard")).status).toBe(200);
+    const offers = await call("/billing/offers", { token: a.token, env: STRIPE });
+    expect(offers.data.subscription).toMatchObject({ plan: "pro_monthly", next_plan: "standard_monthly", changes_at: end });
+    // The preview says free and does not ask Stripe for a charge.
+    const n = sent.length;
+    const pv = await call("/billing/subscription/switch", { token: a.token, method: "POST", body: { tier: "pro", preview: true }, env: STRIPE });
+    expect(pv.data.preview).toMatchObject({ amount_due: 0, keep: true });
+    expect(sent.length).toBe(n);
+    const keep = await sw(a.token, "pro");
+    expect(keep.status).toBe(200);
+    const post = sent.filter(x => x.method === "POST").pop()!;
+    expect(post.form).toMatchObject({ "items[0][price]": "price_pro_m", "metadata[plan]": "pro_monthly", proration_behavior: "none" });
+    expect(post.form.payment_behavior).toBeUndefined();
+    expect(keep.data.subscription).toMatchObject({ plan: "pro_monthly", tier: "pro", next_plan: null, changes_at: null, renews_at: end });
+    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 80, interviews_left: 5 });
+    expect(await seconds()).toBe(before);
+  });
+
+  it("a real Standard plan moving to Pro is still charged (no keep without a Pro payment this period)", async () => {
+    const { a, sent } = await onPlan("standard_monthly");
+    const r = await sw(a.token, "pro");
+    expect(r.status).toBe(200);
+    expect(sent.filter(x => x.method === "POST").pop()!.form).toMatchObject({ proration_behavior: "always_invoice",
+                                                                             payment_behavior: "error_if_incomplete" });
+    expect(r.data.subscription).toMatchObject({ plan: "pro_monthly", next_plan: null });
   });
 
   it("a plan on the every-3-months interval cannot move to Pro (monthly only)", async () => {

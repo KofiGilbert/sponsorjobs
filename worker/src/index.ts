@@ -47,7 +47,7 @@ import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
 import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, liveSub, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 
@@ -145,7 +145,7 @@ const meUsage: Handler = async ({ req, env, now, nowMs }) => {
     ? await latestTrialSession(env.DB, user) : null;
   const st = status(state, now, env, last);
   // `subscription`: whether a renewing plan renews and when (null for free and for one-time passes).
-  return json({ plan: st.tier, ...st, subscription: subView(sub) });
+  return json({ plan: st.tier, ...st, subscription: subView(sub, passActive(state, now) ? state.plan : null) });
 };
 
 const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
@@ -676,7 +676,7 @@ const billingOffers: Handler = async ({ req, env, now, nowMs }) => {
     current = { tier: st.tier, pass_until: st.pass_until, interviews_left: st.interviews_left,
                 packages_left: st.packages_left, credit: st.credit };
     student = studentStatus(srow, now);
-    subscription = subView(sub);
+    subscription = subView(sub, passActive(state, now) ? state.plan : null);
     if (b && passActive(state, now)) packs = offeredPacks(b);
   }
   return json({ plans: b ? offeredPlans(b) : [], price_tier: student?.eligible ? "student" : "standard",
@@ -782,7 +782,7 @@ const billingResume = withBilling(async ({ req, env, now }, b) => {
  * (Pro since 2026-12-09; monthly only, so a quarterly plan cannot move to it). Up or down is by price
  * (subscriptions.switchIsUp). Student needs a current school email check, as at checkout. Not while the plan is set to end
  * (renew it first). A card declined for the prorated difference leaves the plan as it was. */
-const billingSwitch = withBilling(async ({ req, env, now }, b) => {
+const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   const user = await identify(req, env);
   if (!user) return noUser();
   const row = await liveSub(env.DB, user);
@@ -804,12 +804,19 @@ const billingSwitch = withBilling(async ({ req, env, now }, b) => {
   // equals the amount shown.
   const pd = Number(bd.proration_date);
   const prorationDate = Number.isInteger(pd) && pd <= now && pd > now - 3600 ? pd : undefined;
+  // The plan paid for this period, while a move down waits for the renewal: going back to it is
+  // "Keep Pro", free (this period was paid at it), never a second charge or a second allowance.
+  const { state } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+  const paid = passActive(state, now) ? state.plan : null;
+  const keep = paidAbove(row, paid) === target;
   try {
     if (bd.preview === true) {
-      if (!switchIsUp(row.plan, target)) return json({ preview: { amount_due: 0, currency: "usd", proration_date: now } });
+      if (keep || !switchIsUp(row.plan, target)) return json({ preview: { amount_due: 0, currency: "usd", proration_date: now, keep } });
       return json({ preview: await previewSwitch(b, row, target, now) });
     }
-    return json({ subscription: subView(await switchPlan(env, b, row, target, now, prorationDate)) });
+    const after = await switchPlan(env, b, row, target, now, prorationDate, keep);
+    const { state: st2 } = await loadState(env.DB, user, periodOf(nowMs), dayOf(nowMs), now);
+    return json({ subscription: subView(after, passActive(st2, now) ? st2.plan : null) });
   } catch (err) {
     if (err instanceof Error && /^stripe \S+ 402\b/.test(err.message)) {
       console.error("switch declined:", err.message);
