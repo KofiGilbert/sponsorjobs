@@ -6477,6 +6477,16 @@ def _saved_full_profile() -> dict:
 IDENTITY_KEYS = ("name", "email", "phone", "address", "linkedin", "github", "blog")
 
 
+def _profile_city() -> str:
+    """The person's own city (2026-12-16): the same map Apply setup's City field reads (the saved
+    address line split into parts, then the brain's contact facts). The job lists put a place in
+    this city first. '' when none is known; never raises."""
+    try:
+        return str(_applicant_for(_saved_full_profile() or {}).get("city") or "").strip()
+    except Exception:          # noqa: BLE001 - a missing city only leaves the listed order
+        return ""
+
+
 @app.get("/api/profile")
 @_guard
 def profile_view():
@@ -6492,6 +6502,7 @@ def profile_view():
         "has_profile": bool(identity.get("name") or profile.get("experience")
                             or essentials.get("experience")),
         "identity": {k: str(identity.get(k) or "") for k in IDENTITY_KEYS},
+        "city": _profile_city(),
         "education": profile.get("education") or essentials.get("education") or [],
         "experience": profile.get("experience") or essentials.get("experience") or [],
         "skills": profile.get("skills") or {},

@@ -1022,7 +1022,9 @@
     const tries = Number.isInteger(attempt) ? attempt : 0;
     if (!tries) el.innerHTML = feedLoadingHtml();
     try {
+      const city = cityWait();
       const r = await api("/api/jobs?home=1");   // server leaves out roles closed to a visa holder
+      await city;
       noteVia(r);
       const foot = $(".home-roles-foot");
       if (r.loading) { if (foot) foot.hidden = true; el.innerHTML = feedLoadingHtml(r.feed); watchFeedDownload(loadHomeToday); return; }
@@ -1062,7 +1064,7 @@
             <div class="fr-main">
               <div class="tc-co">${esc(coName(j))}</div>
               <div class="tc-title">${esc(j.title)}</div>
-              <div class="tc-loc">${esc(usLocation(j.location) || I18N.t("jobs.noLocation", "Location not listed"))}</div>
+              <div class="tc-loc">${esc(placeText(j) || I18N.t("jobs.noLocation", "Location not listed"))}</div>
             </div>
             ${f.label ? `<span class="tc-fresh">${esc(f.label)}</span>` : ""}
           </div>
@@ -2817,6 +2819,17 @@
   let JF_LEVEL = "";            // "" | "entry"
   let JF_DATE = 0;             // max posting age in days (0 = any time)
   let JF_SEARCH = "", JF_LOC = "", JF_REMOTE = "";   // live client-side filters (title/company, location, work type)
+  // (2026-12-16) The person's own city (/api/profile `city`, read from the saved profile's
+  // address): a job that lists many places shows that one first. The lists wait for it briefly.
+  let MY_CITY = "", MY_CITY_SET = () => {};
+  const MY_CITY_READY = new Promise(r => { MY_CITY_SET = r; });
+  const cityWait = () => Promise.race([MY_CITY_READY, new Promise(r => setTimeout(r, 1500))]);
+  // A job that lists 2+ places reads "<your city> +N more" (ui/static/places.js); one place reads
+  // exactly as before.
+  function placeText(j) {
+    const s = window.SJPlaces ? SJPlaces.short(j.location, { city: MY_CITY, filter: JF_LOC }) : null;
+    return s ? s.text : usLocation(j.location);
+  }
   let JF_PAY = 0;              // minimum annual pay in dollars (0 = any)
   let JF_SORT = "";            // "" (most recent) | "pay" (top paid)
   let JF_SAVED = false;        // when true, show only the user's bookmarked roles
@@ -3401,7 +3414,7 @@
     list.innerHTML = jobs.map(j => {
       const f = freshness(j);
       const posted = postedWords(j);
-      const place = [usLocation(j.location), workplaceLabel(j)].filter(Boolean).join(" · ");
+      const place = [placeText(j), workplaceLabel(j)].filter(Boolean).join(" · ");
       const when = [f.cls === "hot" ? `<span class="fr-new">${esc(sjT("jobs.newShort", "New"))}</span>` : "", posted ? esc(posted) : ""].filter(Boolean).join(" ");
       const facts = [(j.salary || "").trim() ? esc(j.salary.trim()) : "", when].filter(Boolean).join(" · ");
       const mark = j.closed && !j.my_applied ? `<span class="fr-mark fr-mark-never">${esc(sjT("jobs.closedTag", "Closed"))}</span>`
@@ -3538,7 +3551,7 @@
     const cats = Array.isArray(j.tags) ? j.tags.filter(Boolean) : [];
     const emp = EMP_CACHE[empKey(Object.assign({}, j, (data || {}).job || {}))] || {};
     return JobPane.build(j, data, emp.hist, emp.wages, {
-      company: coName(j), usLocation, type: employmentType(j), category: cats[0] || "", posted: postedWords(j),
+      company: coName(j), usLocation, myCity: MY_CITY, locFilter: JF_LOC, type: employmentType(j), category: cats[0] || "", posted: postedWords(j),
       workplace: { remote: "Remote", hybrid: "Hybrid", onsite: "In person" }[(j.remote || "").toLowerCase()] || "",
       logoHtml: companyAvatar(j).replace('class="fr-logo"', 'class="fr-logo pz-logo"'),
       mainBtn: fdMainBtn(j), metaExtra: viaLink(j) + fdMineLine(j), showPosting: !FEED_PREVIEW,
@@ -3834,7 +3847,9 @@
     JOBS_PAGE = Math.max(1, page || 1);
     const my = ++FEED_REQ;
     try {
+      const city = cityWait();
       const r = await api("/api/jobs?" + feedParams(JOBS_PAGE));
+      await city;
       if (my !== FEED_REQ) return;                 // a newer request already superseded this
       noteVia(r);
       // The first download of the list is still running: show its progress and reload when it
@@ -7506,6 +7521,7 @@
   var ACCT_EMAIL = null, ACCT_PLAN = null, ACCT_PROFILE_NAME = "";
   function paintAccount(p) {
     ACCT_PROFILE_NAME = (((p || {}).identity || {}).name || "").trim();
+    MY_CITY = String((p || {}).city || "").trim(); MY_CITY_SET();
     paintIdentity();
     loadPhoto();
   }
@@ -17545,7 +17561,7 @@
   async function boot() {
     renderPreview({});
     loadDashboard();
-    api("/api/profile").then(paintAccount).catch(() => {});   // sidebar identity, from turn one
+    api("/api/profile").then(paintAccount).catch(() => MY_CITY_SET());   // sidebar identity, from turn one
     loadApiKeyStatus();                                       // paints the sidebar chip, asks nothing
     const prof = await api("/api/profile").catch(() => ({}));
     let off = false;
