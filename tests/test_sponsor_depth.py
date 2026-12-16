@@ -148,7 +148,7 @@ def test_history_bundle_rows_round_trip_and_perm_year_counts_take_max(tmp_path):
     db2.ingest_perm_year_counts([{"EMPLOYER_NAME": "ACME CORP", "FY": "2024", "PERM_CERTS": "3"}])
     assert db2.history("Acme Corp")["years"][-1] == {
         "fy": 2024, "initial_approvals": 0, "initial_denials": 0, "continuing_approvals": 0,
-        "continuing_denials": 0, "approvals": 0, "denials": 0, "perm": 7}
+        "continuing_denials": 0, "approvals": 0, "denials": 0, "perm": 7, "partial": False}
     db.close(); db2.close()
 
 
@@ -586,3 +586,36 @@ def test_offer_below_every_filed_level_gets_a_ceiling_not_silence():
     # Only Level I is unknown-below: that is plain Level I, not a ceiling.
     r = offer_check(50000, dict(wages, pw1=90000, pw3=0, pw4=0))
     assert r["likely_level"] == 1 and r["level_ceiling"] == 0 and r["odds_is_ceiling"] is False
+
+
+# ---------------------------------------------------------------- one window per figure (2026-12-15)
+
+def _row(fy, emp, ia, ide=0, ca=0, cd=0):
+    return {"Fiscal Year": str(fy), "Employer": emp, "Initial Approval": str(ia), "Initial Denial": str(ide),
+            "Continuing Approval": str(ca), "Continuing Denial": str(cd), "NAICS": "541511", "State": "CA"}
+
+
+def test_a_trailing_year_far_below_the_one_before_is_partial_for_every_employer():
+    db = SponsorDB(":memory:")
+    db.ingest_h1b_rows([_row(2021, "Acme Corp", 40, 1), _row(2022, "Acme Corp", 50, 2), _row(2023, "Acme Corp", 30),
+                        _row(2021, "Big Co", 900), _row(2022, "Big Co", 1000), _row(2023, "Big Co", 100)])
+    assert db.partial_h1b_fys() == {2023}                 # judged on the country's total, not Acme's
+    years = {y["fy"]: y["partial"] for y in db.history("Acme Corp")["years"]}
+    assert years == {2021: False, 2022: False, 2023: True}
+    full = SponsorDB(":memory:")
+    full.ingest_h1b_rows([_row(2022, "Acme Corp", 50), _row(2023, "Acme Corp", 45)])
+    assert full.partial_h1b_fys() == set()
+
+
+def test_approvals_denial_rate_and_green_cards_each_carry_one_stated_window():
+    db = _acme_db(with_lca=False)
+    db.ingest_perm_year_counts([{"EMPLOYER_NAME": "ACME CORP", "FY": "2024", "PERM_CERTS": "10"},
+                                {"EMPLOYER_NAME": "ACME CORP", "FY": "2025", "PERM_CERTS": "13"}])
+    h = db.history("Acme Corp")
+    # H-1B: approvals and denials over the same years, the record's span
+    assert h["h1b_window"] == "FY2022 to 2023"
+    assert (h["approvals_window"], h["denials_window"]) == (32, 6)
+    assert h["denial_rate_window"] == round(6 / 38, 3)
+    # green cards: the per-year certifications, summed over the years that have them
+    assert h["perm_years_total"] == sum(y["perm"] for y in h["years"])
+    assert h["perm_window"].startswith("FY") and h["perm_window"].endswith("2025")

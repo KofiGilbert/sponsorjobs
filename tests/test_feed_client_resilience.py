@@ -335,7 +335,8 @@ def test_detail_falls_through_to_the_local_store_when_the_feed_has_no_jd(client,
         w.close()
     d = client.app.test_client().get("/api/jobs/detail?source_id=greenhouse:acme:1").get_json()
     assert d["jd"].startswith("The saved full description.") and d["job"]["company"] == "Acme"
-    assert d["job"]["jd_text"] == d["jd"] and "match" in d and "pay_insight" in d
+    assert d["job"]["jd_text"] == d["jd"] and "match" in d
+    assert set(d["glance"]) == {"workplace", "level", "experience", "education", "benefits", "skills"}
 
 
 def test_detail_keeps_the_empty_jd_shape_when_nobody_has_the_text(client, monkeypatch):
@@ -344,8 +345,10 @@ def test_detail_keeps_the_empty_jd_shape_when_nobody_has_the_text(client, monkey
     r = client.app.test_client().get("/api/jobs/detail?source_id=greenhouse:acme:1")
     assert r.status_code == 200
     d = r.get_json()
-    assert set(d) == {"job", "jd", "match", "terms", "pay_insight", "jd_preview"}
-    assert d["terms"] == []                     # no description, so no skills to underline
+    assert set(d) == {"job", "jd", "match", "jd_preview", "glance"}
+    # the pane's facts read from the ad (sourcing/glance.py): nothing stated, nothing shown, and
+    # the feed's own remote field still answers the workplace
+    assert d["glance"]["experience"] is None and d["glance"]["benefits"] == [] and d["glance"]["workplace"] == "Hybrid"
     assert d["jd"] == "" and d["jd_preview"] is False and d["job"]["source_id"] == "greenhouse:acme:1"
 
 

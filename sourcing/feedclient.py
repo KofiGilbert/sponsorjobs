@@ -306,7 +306,6 @@ class StaticFeed:
         self._header: dict = {}
         self._loaded_mtime: float | None = None
         self._by_id: tuple[float | None, dict] | None = None
-        self._bench: tuple[float | None, dict] | None = None
 
     # -- persisted state ---------------------------------------------------------------- #
 
@@ -1126,7 +1125,6 @@ class StaticFeed:
         self._header = {k: v for k, v in data.items() if k != "jobs"}
         self._loaded_mtime = mtime
         self._by_id = None
-        self._bench = None
 
     def _cached_rows_exist(self) -> bool:
         """Does the in-memory list or the on-disk cache hold at least one row?"""
@@ -1241,18 +1239,6 @@ class StaticFeed:
                     self._remembered.move_to_end(sid)
             while len(self._remembered) > REMEMBER_MAX:
                 self._remembered.popitem(last=False)
-
-    def benchmarks(self) -> dict:
-        """Board-wide pay medians per role family over the cached list (for pay_insight), computed
-        once per downloaded file."""
-        from .filters import salary_benchmarks
-        try:
-            jobs, _ = self.jobs()
-        except FeedUnavailable:
-            return {}
-        if self._bench is None or self._bench[0] != self._loaded_mtime:
-            self._bench = (self._loaded_mtime, salary_benchmarks(jobs))
-        return self._bench[1]
 
     # -- the descriptions ------------------------------------------------------------------ #
 

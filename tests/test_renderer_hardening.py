@@ -35,9 +35,12 @@ def test_no_inline_event_handlers_in_the_renderer():
     assert not re.search(r'\son(error|load|click|mouseover)="', APP.replace("<img onerror=…>", ""))
 
 
-def test_company_name_is_escaped_in_the_sponsor_strip():
-    assert "Public U.S. filings show ${esc(name)} with" in APP
-    assert "public sponsorship record for ${esc(name)} yet" in APP
+def test_company_name_is_escaped_in_the_visa_record():
+    # (2026-12-15) the job pane (ui/static/job_pane.js) draws the record; outside text goes through esc
+    pane = (ROOT / "ui" / "static" / "job_pane.js").read_text(encoding="utf-8")
+    assert "What <span data-ad>${esc(job.company)}</span> paid visa workers." in pane
+    assert '<div class="pz-co" data-ad>${esc(job.company)}</div>' in pane
+    assert "\"'\": \"&#39;\"" in pane                       # esc covers the single quote too
 
 
 def test_the_app_page_has_a_script_policy(monkeypatch, tmp_path):

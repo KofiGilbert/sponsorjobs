@@ -877,12 +877,7 @@ button { font-family: inherit; cursor: pointer; }
 .vbadge.vb-stated { color: #fff; font-weight: 700; letter-spacing: 0;
   background: var(--good); border-color: var(--good); }
 /* Entry-level: a filled accent-tinted badge so early-career roles stand out at a glance. */
-.vbadge.vb-entry { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: color-mix(in srgb, var(--accent) 8%, transparent); }
 /* Nationality visas (E-3/TN/H-1B1): muted + dashed, since they're a by-nationality signal. */
-.fd-natvisa { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 7px; }
-.nat-visa-lead { font-size: 10.5px; color: var(--faint); }
-.vbadge.vb-nat { color: var(--faint); border-style: dashed; border-color: var(--border-strong); }
 .manage-import { grid-column: 1 / -1; border-top: 1px solid var(--border); padding-top: 14px; }
 .manage-import code { font-size: 11px; background: color-mix(in srgb, var(--ink) 7%, transparent); padding: 1px 4px; border-radius: 4px; }
 
@@ -1182,7 +1177,6 @@ button { font-family: inherit; cursor: pointer; }
    clear for it (they overlapped: "New 17h ago" ran under the star). */
 .feed-row.is-saved .fr-top { padding-right: 14px; }
 /* The detail Save button, once saved: filled-star state gets the accent so it reads as "on". */
-.btn.fd-save.is-saved { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .feed-row:hover { background: var(--surface-2); border-color: var(--border-strong); }
 /* Selected reads at a glance: a real border in the ink colour, not a sliver. */
 .feed-row.is-active { background: var(--surface-2); border-color: var(--ink-2); }
@@ -1240,7 +1234,7 @@ button { font-family: inherit; cursor: pointer; }
   background: color-mix(in srgb, var(--ink) 7%, transparent);
   border: 1px solid var(--border-strong); border-radius: var(--r-pill); padding: 2px 9px; }
 /* Fact row (salary · work-mode · type · entry-level) with a dot separator, like the competitor's. */
-.fr-meta, .fd-facts { display: flex; flex-wrap: wrap; gap: 4px 13px; align-items: center; margin-top: 8px; }
+.fr-meta { display: flex; flex-wrap: wrap; gap: 4px 13px; align-items: center; margin-top: 8px; }
 .fr-meta { flex-wrap: nowrap; overflow: hidden; }   /* the card fact row stays one line (detail can wrap) */
 .fr-fact { font-size: 11.5px; color: var(--muted); position: relative; }
 .fr-fact + .fr-fact::before { content: ""; position: absolute; left: -8px; top: 50%; width: 3px; height: 3px;
@@ -1320,8 +1314,6 @@ button { font-family: inherit; cursor: pointer; }
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 10 10'%3E%3Cpath d='M2 3.5l3 3 3-3' fill='none' stroke='%238b8b94' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 10px center; background-size: 10px 10px; }
 .fh-sort { padding-left: 6px; background-position: right 6px center; padding-right: 22px; }
-/* The job card (2026-12-09): a grey meta line (category · posted), at most four plain grey pills
-   in sentence case, the sponsorship badges the only colour. */
 /* The header's rhythm is Simplify's, measured at 1x: a 48px logo with the company (16/600) and one
    grey fact (14) inside its height, 17px down to the title (24/700), 6px to the grey meta line (14),
    12px to the pills (30px, fully round, soft grey, no border, 14px text, small icons), 20px to the
@@ -1329,39 +1321,8 @@ button { font-family: inherit; cursor: pointer; }
 .fd-head .fd-headrow { align-items: center; gap: 12px; }
 .fd-head .fd-headrow .fr-logo { width: 48px; height: 48px; border-radius: 11px; }
 .fd-head .fd-headmain { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; height: 48px; }
-.fd-coname, .fd-cosub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fd-coname { font-size: 16px; font-weight: 600; line-height: 21px; color: var(--ink); }
-.fd-cosub { font-size: 14px; line-height: 19px; color: var(--muted); }
 .fd-head .fd-title { margin: 17px 0 0; font-size: 24px; font-weight: 700; line-height: 1.25; letter-spacing: -0.01em; color: var(--ink); }
-.fd-metaline { margin-top: 6px; font-size: 14px; line-height: 20px; color: var(--muted); }
-.fd-metaline .fd-via { display: inline; margin: 0; font-size: inherit; }
-.fd-metaline .fd-via a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
-.fd-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.fd-pill { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; font-size: 14px; color: var(--ink);
-  background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: var(--r-pill); white-space: nowrap; max-width: 100%; }
-.fd-pill svg { flex: none; color: var(--ink-2); }
-.fd-pill-t { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-/* the sponsorship badges sit in the same row, the same size, and keep their colour */
-.fd-pills .vbadge { display: inline-flex; align-items: center; height: 30px; box-sizing: border-box; font-size: 14px; letter-spacing: 0;
-  padding: 0 12px; border-radius: var(--r-pill); text-transform: none; border-color: transparent; }
-.feed-detail .fd-head { padding-bottom: 20px; margin-bottom: 18px; }
-.feed-detail .fd-actions { margin-bottom: 18px; }
-.feed-detail .fd-payins { margin: -6px 0 14px; }
-.feed-detail > .fd-adnote, .feed-detail > .fd-natvisa { margin: 0 0 14px; }
 .fd-actions { align-items: center; }
-/* One compact skills block: the count, the fit word, the skills, then the gaps link. */
-.fd-skills-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-.fd-skills-n { font-size: 13.5px; font-weight: 600; color: var(--ink); }
-.fd-skills-verdict { font-size: 12.5px; color: var(--muted); }
-.fd-skills-verdict.is-good { color: var(--good); }
-.fd-skills-verdict.is-mid { color: var(--flag); }
-.fd-skill-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.fd-skill { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; line-height: 18px; padding: 1px 9px;
-  border-radius: var(--r-pill); border: 1px dashed var(--border-strong); color: var(--muted); white-space: nowrap; cursor: default; }
-.fd-skill.is-must { border-style: solid; color: var(--ink-2); }
-.fd-skill.is-have { border: 1px solid color-mix(in srgb, var(--good) 35%, transparent); color: var(--good);
-  background: color-mix(in srgb, var(--good) 8%, transparent); }
-.fd-skills .fd-upskill-btn { display: block; }
 /* Loading skeleton (shimmer) for the job list. */
 .feed-skeleton { display: flex; flex-direction: column; gap: 8px; }
 .sk-row { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
@@ -1376,47 +1337,6 @@ button { font-family: inherit; cursor: pointer; }
 .fd-headrow { display: flex; gap: 13px; align-items: flex-start; }
 .fd-headrow .fr-logo { width: 46px; height: 46px; }
 .fd-headmain { min-width: 0; flex: 1; }
-.fd-tags { margin-top: 11px; flex-wrap: wrap; overflow: visible; row-gap: 6px; }
-/* The posting, sectioned. LinkedIn puts a thin border round each block of a posting and it
-   is the whole reason theirs is scannable and ours was a wall: the structure is already IN
-   the text, we were just discarding it. Hairline borders only, no fills, so the segregation
-   costs nothing visually. */
-.jd-sec + .jd-sec { margin-top: 12px; }
-.jd-sec { border: 1px solid var(--border); border-radius: var(--r-sm); padding: 12px 14px;
-  background: var(--surface); }
-.jd-sec-h { font-size: 12.5px; font-weight: 700; letter-spacing: .02em; color: var(--ink);
-  margin: 0 0 7px; }
-.jd-sec-b { font-size: 13px; line-height: 1.62; color: var(--ink-2); }
-/* A "Label:" prefix on a key-value line (Location:, Remote Type:, ...), bolded LinkedIn-style so
-   the scannable facts stand out from the surrounding prose. */
-.jd-sec-b .jd-lbl { color: var(--ink); font-weight: 650; }
-.jd-sec-b p { margin: 0 0 8px; }
-.jd-sec-b p:last-child { margin-bottom: 0; }
-/* Real bullet lists, so a run of "•" items reads as a list instead of one run-on paragraph. */
-.jd-sec-b .jd-list { margin: 2px 0 8px; padding-left: 18px; list-style: none; }
-.jd-sec-b .jd-list:last-child { margin-bottom: 0; }
-.jd-sec-b .jd-list li { position: relative; margin: 0 0 5px; padding-left: 2px; }
-.jd-sec-b .jd-list li:last-child { margin-bottom: 0; }
-.jd-sec-b .jd-list li::before { content: "•"; position: absolute; left: -14px; color: var(--muted); }
-
-/* The JD's own key terms, marked in place the way froghire/LinkedIn do it. Two tones carry two
-   different facts: a quiet green for terms the profile ALREADY backs (reassurance), and the
-   emphasis tone for the GAPS, the terms that decide whether the role is worth an application. */
-/* Inline skill marks on the job description, the way the job-screener extensions do it:
-   a coloured underline, green for a skill your resume already has, red for one the ad asks
-   for that your resume lacks. Underlines keep the text readable; no block highlights. */
-mark.jd-have, mark.jd-gap, mark.jd-key { background: none; color: inherit; font-weight: 500; padding: 0;
-  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
-mark.jd-key { text-decoration-color: var(--ink-2); font-weight: 600; }
-.jd-legend .jd-swatch.key { border-color: var(--ink-2); }
-mark.jd-have { text-decoration-color: var(--good); }
-mark.jd-gap { text-decoration-color: var(--flag); }
-.jd-legend { display: flex; flex-wrap: nowrap; gap: 14px; align-items: center; margin: 0 0 10px; overflow: hidden;
-  font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.jd-legend .jd-key { display: inline-flex; align-items: center; gap: 6px; }
-.jd-legend .jd-swatch { width: 18px; height: 0; border-bottom: 2px solid; display: inline-block; }
-.jd-legend .jd-swatch.have { border-color: var(--good); }
-.jd-legend .jd-swatch.gap { border-color: var(--flag); }
 
 .fr-fresh { font-size: 11px; font-weight: 600; color: var(--muted); }
 /* Why this role is in the list: the employer files this visa. It's the strongest fact on
@@ -1431,128 +1351,15 @@ mark.jd-gap { text-decoration-color: var(--flag); }
 
 .feed-detail { overflow-y: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg);
   padding: 22px 24px; box-shadow: var(--shadow-sm); }
-.fd-empty { color: var(--muted); font-size: 14px; display: grid; place-items: center; height: 100%; text-align: center; }
 .fd-head { border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 14px; }
 .fd-title { font-size: 19px; font-weight: 700; letter-spacing: -0.01em; color: var(--ink); }
 .fd-co { font-size: 13.5px; color: var(--muted); margin-top: 4px; }
 .fd-co span { color: var(--faint); }
 .fd-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 9px; }
-/* Pay-vs-typical line: a quiet, factual read under the salary. A small dot carries the verdict
-   (above / around / below), the rest stays ink so the number leads, not a colour. */
-.fd-payins { font-size: 12px; color: var(--ink-2); margin-top: 7px; display: flex; align-items: center; gap: 6px; }
-.fd-payins b { color: var(--ink); font-weight: 650; }
-.fd-payins .pi-n { color: var(--muted); }
-.fd-payins .pi-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--muted); }
-.fd-payins .pi-above { background: var(--good); }
-.fd-payins .pi-below { background: var(--flag); }
-.fd-payins .pi-around { background: var(--muted); }
 .fd-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-bottom: 16px; }
-.fd-jd { font-size: 13.5px; line-height: 1.62; color: var(--ink-2); }
-.fd-jd p { margin: 0 0 0.8em; }
-.fd-jd .muted { color: var(--muted); }
-/* Honest note when a source (Adzuna) only licenses a preview of the posting, so the JD is short. */
-.jd-preview-note { margin-top: 12px; font-size: 12px; color: var(--muted); border-top: 1px dashed var(--border); padding-top: 10px; }
-.jd-preview-note a { color: var(--accent); text-decoration: none; }
-.jd-preview-note a:hover { text-decoration: underline; }
 
-/* "About the company" strip -- our honest answer to LinkedIn's company panel. Where LinkedIn
-   shows follower counts and employee posts (their social graph, which we can't and won't fake),
-   we lead with the fact an international student actually needs: the employer's public visa
-   track record, from the same USCIS/DOL data behind the badges. */
-.fd-company { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--r-sm);
-  padding: 13px 15px; background: var(--surface-2); }
-.fd-company:empty { display: none; }
-/* No filings record and nothing from the history/wages yet (or ever): the strip holds only an
-   empty depth box, so it would draw as an empty grey bar. Hide it until something arrives. */
-.fd-company:not(:has(.fd-company-h)):not(:has(.fd-depth > *)) { display: none; }
-.fd-company-h { font-size: 13px; font-weight: 700; color: var(--ink); }
-.fd-company-meta { font-size: 12px; color: var(--muted); margin-top: 3px; }
-.fd-company-track { font-size: 12.5px; line-height: 1.55; color: var(--ink-2); margin: 8px 0 0; }
-.fd-company-track b { color: var(--ink); font-weight: 650; }
-
-/* Per-employer depth inside the About strip: flag chips, the year-by-year bars, the LCA wage
-   line and the offer check. Same quiet palette: one good hue for approvals, the flag hue for
-   denials, everything else ink and muted. Numbers tabular so columns of years line up. */
-.fd-depth:empty { display: none; }
-.fd-flags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 9px; }
-.fd-flag { font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; padding: 1.5px 8px; border-radius: var(--r-pill);
-  color: var(--ink-2); border: 1px solid var(--border-strong); background: transparent; cursor: help; }
-.fd-flag-warn { color: var(--flag); border-color: color-mix(in srgb, var(--flag) 40%, transparent); background: var(--flag-soft); }
-.fd-flag-bad { color: var(--flag); border-color: color-mix(in srgb, var(--flag) 70%, transparent); background: var(--flag-soft); font-weight: 700; }
-.fd-hist { margin-top: 12px; }
-.fd-hist-h { font-size: 12px; font-weight: 650; color: var(--ink); }
-.fd-hist-sub { font-weight: 500; color: var(--muted); margin-left: 4px; }
-.fd-bars { display: flex; align-items: flex-end; gap: 6px; height: 78px; margin-top: 8px; padding-bottom: 0; }
-.fd-bar { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; align-items: stretch; height: 100%; cursor: help; }
-.fd-bar-col { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; border-bottom: 1px solid var(--border-strong); }
-.fd-bar-app { display: block; background: var(--good); border-radius: 3px 3px 0 0; min-height: 2px; }
-.fd-bar-den { display: block; background: var(--flag); border-radius: 3px 3px 0 0; min-height: 1px; }
-.fd-bar:hover .fd-bar-app { filter: brightness(1.15); }
-.fd-bar-lbl { font-size: 10px; color: var(--muted); text-align: center; margin-top: 3px; font-variant-numeric: tabular-nums; }
-.fd-bar-perm { font-size: 9.5px; color: var(--faint); text-align: center; min-height: 11px; font-variant-numeric: tabular-nums; }
-.fd-hist-foot { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; margin-top: 6px; font-size: 11px; color: var(--muted); }
-.fd-key { display: inline-flex; align-items: center; gap: 4px; }
-.fd-key i { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
-.fd-key-app { background: var(--good); }
-.fd-key-den { background: var(--flag); }
-.fd-hist-5y { margin-left: auto; color: var(--ink-2); }
-.fd-hist-5y b { color: var(--ink); font-weight: 650; }
-.fd-wages { margin-top: 12px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
-.fd-wages b { color: var(--ink); font-weight: 650; }
-.fd-wages-src { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
-.fd-offer { margin-top: 12px; border-top: 1px solid var(--border); padding-top: 10px; }
-.fd-offer summary { cursor: pointer; font-size: 12.5px; font-weight: 650; color: var(--ink); list-style: none; }
-.fd-offer summary::-webkit-details-marker { display: none; }
-.fd-offer summary::before { content: "▸"; display: inline-block; width: 12px; color: var(--muted); font-size: 11px; }
-.fd-offer[open] summary::before { content: "▾"; }
-.fd-offer-sub { font-weight: 500; color: var(--muted); font-size: 12px; margin-left: 4px; }
-.fd-offer-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
-.fd-offer-form .fld { flex: 1 1 150px; min-width: 0; padding: 6px 9px; font-size: 12.5px; }
-.fd-offer-form .fd-offer-short { flex: 0 1 120px; }
-.fd-offer-form .fd-offer-tiny { flex: 0 0 52px; text-transform: uppercase; }
-.fd-offer-out { margin-top: 10px; font-size: 12.5px; line-height: 1.55; color: var(--ink-2); }
-.fd-offer-out:empty { display: none; }
-.fd-offer-head b, .fd-offer-level b { color: var(--ink); font-weight: 650; }
-.fd-offer-level { margin-top: 7px; }
-.fd-offer-pill { font-size: 11px; font-weight: 700; padding: 1.5px 8px; border-radius: var(--r-pill); color: var(--good); background: var(--good-soft); }
-.fd-offer-odds { margin-left: 6px; }
-.fd-offer-basis { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
-.fd-offer-bylevel { display: flex; gap: 6px; margin-top: 7px; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
-.fd-offer-bylevel span { padding: 1px 7px; border: 1px solid var(--border); border-radius: var(--r-pill); }
-.fd-offer-bylevel span.is-on { color: var(--ink); border-color: var(--border-strong); font-weight: 650; }
-.fd-offer-pts-h { margin-top: 9px; font-size: 11.5px; font-weight: 650; color: var(--ink); }
-.fd-offer-pts { margin: 4px 0 0; padding-left: 18px; }
-.fd-offer-pts li { margin: 3px 0; }
-.fd-offer-note { margin-top: 8px; font-size: 11px; color: var(--faint); }
-.fd-offer-err { color: var(--flag); }
-
-.fd-match { margin: 0 0 16px; }
-.fd-match-none { font-size: 12.5px; color: var(--muted); background: var(--surface-2); border: 1px dashed var(--border-strong); border-radius: var(--r); padding: 10px 14px; }
-.fd-match-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 7px; }
-.fd-match-score { font-size: 14px; font-weight: 700; padding: 2px 10px; border-radius: var(--r-pill); }
-.fd-match-score.good { color: var(--good); background: var(--good-soft); }
-.fd-match-score.mid { color: var(--flag); background: var(--flag-soft); }
-.fd-match-score.low { color: var(--muted); background: color-mix(in srgb, var(--ink) 6%, transparent); }
-.fd-match-sub { font-size: 12.5px; color: var(--muted); }
-.fd-match-bar span.good { background: var(--good); }
-.fd-match-bar span.mid { background: var(--flag); }
-.fd-match-bar span.low { background: var(--faint); }
-.fd-gaps { margin-top: 9px; font-size: 12px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.fd-gaps-lbl { font-weight: 600; }
 .fd-gap { font-size: 11px; color: var(--ink-2); background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--border); padding: 1.5px 8px; border-radius: var(--r-pill); }
-/* Must-have gaps stand out from nice-to-haves, missing one of these is the honest, load-bearing signal. */
-.fd-gap-req { color: var(--flag); background: var(--flag-soft); border-color: color-mix(in srgb, var(--flag) 30%, transparent); font-weight: 600; }
-/* Honest one-line fit heads-ups: seniority level + sponsorship-record flag. */
-.fd-fit-note { margin-top: 7px; font-size: 12px; line-height: 1.45; padding: 5px 10px; border-radius: var(--r-sm, 8px); border: 1px solid var(--border); background: var(--surface-2); color: var(--ink-2); }
-.fd-fit-note.fit-entry { color: var(--good); background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 25%, transparent); }
-.fd-fit-note.fit-senior { color: var(--ink-2); background: color-mix(in srgb, var(--ink) 4%, transparent); }
-.fd-fit-note.fit-warn { color: var(--flag); background: var(--flag-soft); border-color: color-mix(in srgb, var(--flag) 25%, transparent); }
 /* Upskill: turn the gaps into a short "how to close each" plan, on demand. */
-.fd-upskill-btn { margin-top: 10px; font-size: 12.5px; font-weight: 600; color: var(--accent);
-  background: none; border: 0; padding: 0; cursor: pointer; }
-.fd-upskill-btn:hover { text-decoration: underline; }
-.fd-upskill-btn[disabled] { color: var(--muted); cursor: default; text-decoration: none; }
-.fd-upskill { margin-top: 10px; }
 .us-lead { font-size: 12px; font-weight: 600; color: var(--ink-2); margin-bottom: 8px; }
 .us-item { border-left: 2px solid color-mix(in srgb, var(--accent) 45%, var(--border));
   padding: 2px 0 2px 11px; margin-bottom: 11px; }
@@ -3890,13 +3697,10 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 /* Resumes page, nothing saved yet: a framed empty state with the one next action. */
 .cvs-empty { display: flex; align-items: center; justify-content: center; gap: 14px; padding: 36px 12px; }
 .cvs-empty-t { font-size: 13.5px; color: var(--muted); }
-/* The ad's own sponsorship line, as a sentence with its caveat, under the facts in the detail. */
-.fd-adnote { margin-top: 10px; padding: 9px 12px; border-left: 2px solid var(--good); font-size: 12.5px; color: var(--ink-2); background: var(--surface-2); border-radius: 0 var(--r-xs) var(--r-xs) 0; }
 /* The ad says NO: the loudest chip on the card, because it is the one that saves the student
    an application. Same shape as the others; the colour is the one flag the system allows. */
 .vbadge.vb-no, .tc-chips .vbadge.vb-no { color: var(--flag); font-weight: 700;
   background: color-mix(in srgb, var(--flag) 14%, transparent); border-color: color-mix(in srgb, var(--flag) 40%, transparent); }
-.fd-adnote-no { border-left-color: var(--flag); }
 .tc-chips .vbadge.vb-more { color: var(--muted); background: var(--surface-2); cursor: help; }
 .fr-tag.fr-tag-more, .tc-tags .fr-tag.fr-tag-more { color: var(--muted); cursor: help; }
 /* With the side pane open the main column can drop under ~520px. The card then stacks its
@@ -3988,16 +3792,6 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
    A zero-height sticky anchor at the top of the pane carries a compact bar that is shown only
    once the full header has scrolled out of view, so nothing is duplicated at rest. */
 .feed-detail { position: relative; }
-.fd-stick { position: sticky; top: -22px; height: 0; z-index: 6; }
-.fd-stick-in { display: none; position: absolute; left: -24px; right: -24px; top: 0;
-  align-items: center; gap: 12px; padding: 10px 24px; background: var(--surface);
-  border-bottom: 1px solid var(--border); border-radius: var(--r-lg) var(--r-lg) 0 0; }
-.fd-stick.is-on .fd-stick-in { display: flex; }
-.fd-stick-in .fr-logo { width: 32px; height: 32px; flex: none; }
-.fd-stick-main { min-width: 0; flex: 1; }
-.fd-stick-t { font-size: 14.5px; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fd-stick-c { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fd-stick-in .btn { flex: none; }
 
 /* Official app: own-key options belong to the open-source edition and never show here. */
 .is-managed .byok-only { display: none !important; }
@@ -6155,7 +5949,6 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .view-resume[data-mode="build"] .rw-rmatch { display: none; }
 .view-resume[data-mode="build"][data-agent="1"] .rw-ribbon { display: none; }
 
-
 /* (2026-12-07) A job's Tailor & apply while Maud writes its resume in the background: the button
    says the step's state where the person clicked it (Writing, Answer Maud's question, Open). */
 .btn.is-writing { gap: 8px; cursor: default; }
@@ -6319,3 +6112,143 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .assist-learn-list dt { color: var(--muted); }
 .assist-learn-list dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .assist-learn-acts { display: flex; gap: 8px; }
+
+/* ============ The job pane (2026-12-15, the approved "At a glance" design; ui/static/job_pane.js) ============
+   One shared surface for the list and the job, split by one hairline. The ad reads in the wide
+   column, its facts sit in the narrow one beside it, the visa record and past pay wait closed at the
+   bottom; under 880px of pane the side column folds above and below the ad. Every class is pz-. */
+.view-jobs .page-head, #view-jobs .jobs-filters, #view-jobs .feed-head, #view-jobs .active-filters, #view-jobs .feed-note,
+#view-jobs .visa-bar, #view-jobs .first-banner, #view-jobs .sponsor-ask, #view-jobs .strat-new { max-width: 1480px; }
+#view-jobs .feed { max-width: 1480px; grid-template-columns: 464px minmax(0, 1fr); gap: 0; height: calc(100vh - 204px); margin-bottom: -30px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 16px; overflow: hidden; box-shadow: var(--shadow-sm); }
+#view-jobs .feed-list { padding: 0; gap: 0; }
+#feedList .feed-row { border: 0; border-radius: 0; background: transparent; padding: 15px 20px 14px; }
+#feedList .feed-row + .feed-row { margin-top: 0; }
+#feedList .feed-row:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+#feedList .feed-row.is-active { background: var(--surface-2); }
+#view-jobs .feed-pager { background: var(--surface); margin-top: 0; padding: 12px 20px; }
+
+#view-jobs .feed-detail { --pad: 28px; border: 0; border-left: 1px solid var(--border); border-radius: 0; box-shadow: none; padding: 0; background: var(--surface); container: pane / inline-size; scrollbar-width: thin; }
+.pz { color: var(--ink); font-size: 15px; line-height: 23px; display: flex; flex-direction: column; min-height: 100%; }
+.pz ul, .pz dl, .pz dd, .pz p { margin: 0; padding: 0; } .pz ul { list-style: none; }
+.pz [hidden] { display: none !important; }
+.pz-ic { flex: none; display: block; }
+
+.pz-bar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 20px var(--pad) 12px; background: var(--surface); border-bottom: 1px solid transparent; }
+.pz-bar.is-stuck { border-bottom-color: var(--border); }
+.fr-logo.pz-logo { width: 48px; height: 48px; border-radius: 11px; }
+.pz-id { position: relative; flex: 1; min-width: 0; }
+.pz-co { font-size: 16px; line-height: 22px; font-weight: 600; letter-spacing: -.005em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pz-ind { font-size: 14px; line-height: 20px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pz-id-a, .pz-id-b { transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease); }
+.pz-id-b { position: absolute; inset: 0; opacity: 0; transform: translateY(8px); visibility: hidden; }
+.is-stuck .pz-id-a { opacity: 0; transform: translateY(-8px); visibility: hidden; } .is-stuck .pz-id-b { opacity: 1; transform: none; visibility: visible; }
+.pz-acts { display: flex; align-items: center; gap: 4px; flex: none; }
+.pz-icb { width: 36px; height: 36px; display: grid; place-items: center; border: 0; border-radius: 9px; background: transparent; color: var(--ink-2); }
+.pz-icb:hover { background: var(--surface-2); color: var(--ink); } .pz-save.is-saved { color: var(--ink); } .pz-save.is-saved path { fill: currentColor; }
+.pz-go { height: 38px; padding: 0 18px; border-radius: 10px; font-size: 14px; font-weight: 600; margin-left: 8px; }
+.pz-menu { position: relative; } .pz-pop { position: absolute; right: 0; top: 42px; min-width: 168px; padding: 5px; background: var(--surface); border: 1px solid var(--border-strong); border-radius: 11px; box-shadow: var(--shadow-md); }
+.pz-pop button { width: 100%; text-align: left; border: 0; background: none; color: var(--ink); font-size: 14px; padding: 8px 10px; border-radius: 7px; } .pz-pop button:hover { background: var(--surface-2); }
+
+.pz-top { padding: 2px var(--pad) 20px; border-bottom: 1px solid var(--border); }
+.pz-title { font-size: 25px; line-height: 32px; font-weight: 700; letter-spacing: -.018em; margin: 0; }
+.pz .pz-meta { display: flex; flex-wrap: wrap; align-items: center; margin-top: 4px; font-size: 14px; line-height: 20px; color: var(--muted); }
+.pz-meta > * + *::before { content: "·"; margin: 0 7px; color: var(--muted); }
+.pz-meta a { display: inline-flex; align-items: center; color: var(--ink); text-decoration: none; font-weight: 500; } .pz-meta a:hover { text-decoration: underline; text-underline-offset: 3px; }
+.pz-chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pz-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 99px; background: var(--surface-2); font-size: 13.5px; font-weight: 500; } .pz-chip.has-ic { padding-left: 10px; } .pz-chip .pz-ic { color: var(--muted); }
+.pz-plus { border: 0; background: none; padding: 0; color: var(--muted); font-size: 13.5px; font-weight: 500; }
+
+.pz-cols { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) 331px; }
+.pz-text { position: relative; padding: 24px var(--pad) 32px; }
+.pz-side { border-left: 1px solid var(--border); padding: 24px var(--pad) 28px; } .pz-side-in { position: sticky; }
+.pz-sec + .pz-sec { margin-top: 28px; }
+.pz-h { margin: 0 0 12px; font-size: 16px; line-height: 24px; font-weight: 650; letter-spacing: -.006em; }
+.pz-view p + p, .pz-view p + ul, .pz-view ul + p, .pz-view dl + p, .pz-view p + dl, .pz-view ul + ul, .pz-view dl + ul, .pz-view ul + dl { margin-top: 12px; }
+.pz-view { text-wrap: pretty; color: var(--ink-2); } .pz-view .pz-h, .pz-view b { color: var(--ink); }
+.pz-ul li { position: relative; } .pz-ul li + li { margin-top: 8px; }
+.pz-ul li::before { content: ""; position: absolute; left: -15px; top: 9.5px; width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--ink) 38%, var(--surface)); }
+.pz-ul b { font-weight: 600; }
+.pz-ul .pz-li-label { font-weight: 600; color: var(--ink); } .pz-ul .pz-li-label::before { display: none; } .pz-ul li + .pz-li-label { margin-top: 16px; }
+.pz-kids { margin-top: 4px; } .pz-kids > li + li { margin-top: 2px; } .pz-kids > li::before { left: -14px; top: 11px; width: 6px; height: 1px; border-radius: 0; }
+.pz-adh { margin: 20px 0 6px; font-size: 15px; line-height: 23px; font-weight: 600; color: var(--ink); }
+.pz-u { text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--ink) 30%, transparent); text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.pz-link { display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 0; color: var(--ink); font-size: 13.5px; line-height: 20px; font-weight: 600; } .pz-link .pz-ic { color: var(--muted); } .pz-link:hover .pz-ic { color: var(--ink); }
+.pz-more { margin: 10px 0 0 18px; }
+.pz-read { position: relative; }
+.pz-sw { position: absolute; right: 0; top: -3px; display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--surface-2); z-index: 1; }
+.pz-sw button { height: 26px; padding: 0 11px; border: 0; border-radius: 7px; background: none; color: var(--muted); font-size: 13px; font-weight: 500; } .pz-sw button[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--border); }
+
+.pz-spec { display: grid; gap: 9px; } .pz-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); font-size: 14px; line-height: 20px; } .pz-row dt { color: var(--muted); } .pz-row dd { color: var(--ink); font-weight: 500; }
+.pz-visa { position: relative; display: inline-block; } .pz-visa .pz-ic { position: absolute; left: -21px; top: 3px; } .pz-visa b { font-weight: 600; } .pz-visa.is-good { color: var(--good); } .pz-visa.is-flag { color: var(--flag); } .pz-visa.is-flag b { font-weight: 500; } .pz-visa.is-none { color: var(--ink-2); } .pz-visa.is-none b { font-weight: 500; }
+.pz-also { display: block; color: var(--muted); font-weight: 400; font-size: 13px; line-height: 19px; }
+.pz-h .pz-n { float: right; font-size: 13px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.pz-chips2 { display: flex; flex-wrap: wrap; gap: 7px; }
+.pz-grp + .pz-grp { margin-top: 14px; } .pz-gl { font-size: 13px; line-height: 18px; color: var(--muted); margin-bottom: 7px; }
+.pz-sk { white-space: nowrap; max-width: 100%; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 11px; border-radius: 99px; border: 1px solid var(--border-strong); color: var(--ink-2); font-size: 13px; font-weight: 500; }
+.pz-sk.is-have { border-color: transparent; background: var(--good-soft); color: var(--good); padding-left: 8px; }
+.pz-chips2 + .pz-link, .pz-grp + .pz-link, .pz-more2 + .pz-link { margin-top: 14px; } .pz-more2 { display: flex; margin-top: 10px; } .pz-ben + .pz-more2 { margin-left: 22px; } .pz-more2 .pz-ic { margin-left: 0; }
+.pz-ben { display: grid; gap: 7px; font-size: 14px; line-height: 20px; } .pz-ben li { display: flex; align-items: center; gap: 8px; } .pz-ben .pz-ic { color: var(--muted); }
+
+.pz-foot { margin-top: 40px; border-bottom: 1px solid var(--border); }
+.pz-fold { border-top: 1px solid var(--border); }
+.pz-fold-b { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; padding: 15px 0; border: 0; background: none; color: var(--ink); font-size: 15px; line-height: 22px; font-weight: 600; text-align: left; cursor: pointer; }
+.pz-hint { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 400; color: var(--muted); } .pz-hint .pz-ic { transition: transform var(--dur) var(--ease); }
+.pz-fold-b[aria-expanded="true"] .pz-ic { transform: rotate(180deg); } .pz-fold-b[aria-expanded="true"] .pz-hint span { visibility: hidden; }
+.pz-fold-b:hover .pz-hint { color: var(--ink-2); }
+.pz-fold-in { padding: 0 0 24px; }
+.pz .pz-tbl { display: grid; font-size: 14px; line-height: 20px; border-top: 1px solid var(--border); } .pz-tbl > div { display: flex; justify-content: space-between; gap: 24px; padding: 8px 0; border-bottom: 1px solid var(--border); }
+.pz-tbl dt { color: var(--ink-2); } .pz-tbl dd { color: var(--ink); text-align: right; font-variant-numeric: tabular-nums; font-weight: 500; } .pz-dim { color: var(--muted); font-weight: 400; }
+.pz-h4 { margin: 24px 0 10px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.pz-years { display: grid; gap: 6px; } .pz-years > div { display: grid; grid-template-columns: 48px 1fr 64px; align-items: center; font-size: 13.5px; line-height: 20px; color: var(--ink-2); font-variant-numeric: tabular-nums; } .pz-years b { display: block; height: 8px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 34%, var(--surface)); } .pz-years i { display: block; } .pz-years span:last-child { text-align: right; color: var(--ink); font-weight: 500; }
+.pz .pz-src { margin-top: 16px; font-size: 13px; line-height: 19px; color: var(--muted); }
+.pz-kv { display: grid; gap: 6px; } .pz-kv div { display: grid; grid-template-columns: 160px 1fr; } .pz-kv dt { color: var(--muted); }
+.pz .pz-rates { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; font-size: 14px; line-height: 20px; } .pz-rates div { border-bottom: 1px solid var(--border); padding: 5px 0; } .pz-nw { white-space: nowrap; } .pz-rates div { display: flex; justify-content: space-between; gap: 10px; } .pz-rates dt { color: var(--ink-2); } .pz-rates dd { font-variant-numeric: tabular-nums; }
+.is-legal { color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
+
+.pz-line { display: block; } .pz-all { display: flex; font-size: 13px; } .pz-all[aria-expanded="true"] .pz-ic { transform: rotate(180deg); }
+
+/* Room for two columns only when the text column keeps a real reading width. */
+.pz-nar { display: none; }
+@media (max-width: 1560px) { #view-jobs .feed { grid-template-columns: 400px minmax(0, 1fr); } }
+@media (max-width: 1300px) { #view-jobs .feed { grid-template-columns: 360px minmax(0, 1fr); } }
+@media (max-width: 1160px) { #view-jobs .feed { grid-template-columns: 330px minmax(0, 1fr); } }
+@container pane (max-width: 879px) {
+  .pz-cols { grid-template-columns: minmax(0, 1fr); }
+  .pz-side { display: none; }
+  .pz-nar { display: block; }
+  .pz-bar { padding-top: 16px; } .pz-top { padding-bottom: 16px; }
+  .pz-title { font-size: 23px; line-height: 30px; }
+  .pz-text { padding-top: 16px; }
+  .pz-nar-top { padding-bottom: 16px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+  .pz-brief { display: flex; flex-wrap: wrap; gap: 12px 48px; } .pz-brief .pz-row dd { white-space: nowrap; }
+  .pz-brief .pz-row { grid-template-columns: minmax(0, 1fr); align-content: start; }
+  .pz-brief .pz-row dt { font-size: 13px; line-height: 18px; margin-bottom: 2px; }
+  .pz-brief .pz-visa.is-good { padding-left: 20px; } .pz-brief .pz-visa .pz-ic { left: 0; }
+  .pz-brief .is-good ~ .pz-also { padding-left: 20px; } .pz-brief .pz-also + .pz-also { display: none; }
+  .pz-nar-bot { margin-top: 40px; padding-top: 28px; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 48px; align-items: start; }
+  .pz-nar-bot:empty { display: none; }
+  .pz-nar-bot .pz-sec + .pz-sec { margin-top: 0; }
+  .pz-nar-bot .pz-skills { grid-column: 1; grid-row: 1 / span 2; }
+  .pz-foot { margin-top: 36px; }
+}
+@container pane (max-width: 620px) {
+  .pz-nar-bot { grid-template-columns: minmax(0, 1fr); } .pz-nar-bot .pz-skills { grid-row: auto; }
+}
+@container pane (max-width: 560px) {
+  #view-jobs .feed-detail, .pz { --pad: 20px; }
+  .pz-title { font-size: 22px; line-height: 28px; }
+  .pz-brief { gap: 12px 32px; }
+  .pz-go { padding: 0 14px; margin-left: 4px; }
+}
+@container pane (max-width: 440px) { .pz-brief .pz-row dd { white-space: normal; } }
+
+.pz-note { margin-top: 16px; font-size: 14px; line-height: 21px; color: var(--muted); } .pz-note a { color: var(--ink); }
+.pz-plan:empty { display: none; } .pz-plan { margin-top: 12px; }
+.pz-meta .fd-via, .pz-meta .fd-mine { margin: 0; font-size: inherit; color: var(--muted); }
+.pz-meta .fd-via a { color: var(--ink); }
+.pz-meta .fd-mine .link-btn { font-size: inherit; }
+@media (max-width: 820px) {
+  #view-jobs .feed { grid-template-columns: 1fr; height: auto; overflow: visible; margin-bottom: 0; }
+  #view-jobs .feed-detail { border-left: 0; border-top: 1px solid var(--border); }
+}

@@ -2879,27 +2879,13 @@
     if (!v.length) {
       return stated || `<span class="vbadge vb-none" title="We have no public government record that this employer has sponsored a work visa, and the ad does not say. They still might, it's worth asking.">No sponsorship record</span>`;
     }
-    // The job card says what STEM OPT means for the reader ("STEM OPT eligible"); a list card keeps
-    // the short name.
-    const name = (code) => opts && opts.detail && code === "STEM-OPT" ? I18N.t("jobs.stemOptEligible", "STEM OPT eligible") : badgeName(code);
     const chips = v.map(x =>
-      `<span class="vbadge vb-spon vb-${esc(x.code)}" title="${esc(visaTitle(x))}">${esc(name(x.code))}</span>`);
+      `<span class="vbadge vb-spon vb-${esc(x.code)}" title="${esc(visaTitle(x))}">${esc(badgeName(x.code))}</span>`);
     if (compact && chips.length > 1) {
       const rest = v.slice(1).map(x => badgeName(x.code)).join(", ");
       return stated + chips[0] + `<span class="vbadge vb-more" title="${esc(rest)}">+${chips.length - 1}</span>`;
     }
     return stated + chips.join("");
-  }
-
-  // Nationality-based visas an H-1B sponsor can usually also support (E-3/H-1B1/TN). Shown
-  // muted and clearly labelled, because they're a propensity signal gated on the candidate's
-  // nationality, not an approval-backed badge. Rendered only in the detail, to avoid clutter.
-  function natVisaBadges(j) {
-    const nv = j.nationality_visas || [];
-    if (!nv.length) return "";
-    return `<span class="nat-visa-lead">By nationality:</span>` + nv.map(v =>
-      `<span class="vbadge vb-nat" title="${esc(v.basis || v.label)}">${esc(v.code)}</span>`
-    ).join("");
   }
 
   // ---- job-card enrichers -------------------------------------------------------------
@@ -3452,16 +3438,6 @@
     if (JOB_FOCUS) list.querySelector(".feed-row.is-active")?.scrollIntoView({ block: "nearest" });
   }
 
-  function wireDetailStick(det) {
-    if (det.dataset.stickWired) return;
-    det.dataset.stickWired = "1";
-    det.addEventListener("scroll", () => {
-      const head = det.querySelector(".fd-head"), bar = det.querySelector("#fdStick");
-      if (!head || !bar) return;
-      bar.classList.toggle("is-on", det.scrollTop > head.offsetTop + head.offsetHeight - 8);
-    }, { passive: true });
-  }
-
   // A role you already tailored a resume for opens that resume (its workspace); the rest tailor.
   // A posting the engine just found closed: its row and its open card read Closed in place.
   function markJobClosed(sid) {
@@ -3472,8 +3448,8 @@
   function fdTailorBtn(j, cls) {
     return `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">${esc(sjT("jobs.tailorResume", "Tailor resume \u2192"))}</button>`;
   }
-  function fdMainBtn(j, small) {
-    const cls = "btn btn-primary" + (small ? " btn-sm" : "");
+  function fdMainBtn(j) {
+    const cls = "btn btn-primary pz-go";
     // the preview (the free trial, 2026-12-08): the job opens in full, applying needs an account
     // and a plan. "Sign up to apply" only without an account, "Renew to apply" after a cancelled
     // plan, else "Upgrade to apply" (2026-12-09, trial_core.js applyLabel).
@@ -3488,7 +3464,7 @@
     if (j.closed && !j.my_session) return `<button class="${cls}" type="button" disabled>${esc(sjT("jobs.closedBtn", "Job closed"))}</button>`;
     return j.my_session && !building
       ? `<button class="${cls}" data-fd-open="${esc(j.source_id)}" type="button">${esc(sjT("jobs.openResume", "Open your resume \u2192"))}</button>`
-      : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply →</button>`;
+      : `<button class="${cls}" data-fd-tailor="${esc(j.source_id)}" type="button">Tailor &amp; apply</button>`;
   }
   // When something happened, in the person's language: "2 hours ago", "yesterday", "2 days ago",
   // then the date ("Dec 1"). `ms` is epoch ms; a date-only posting passes its local midnight and
@@ -3531,6 +3507,10 @@
     return `<span class="fd-mine">${parts.join(" \u00b7 ")}</span>`;
   }
 
+  // (2026-12-15) The job pane: the approved "At a glance" design (ui/static/job_pane.js draws it).
+  // The ad reads first, its facts sit in one quiet column beside it, the visa record and past pay
+  // wait closed at the very bottom. The row paints at once; the description, the facts read from
+  // it (/api/jobs/detail `glance`) and the employer's record arrive after and fill the body in place.
   function selectJob(sid) {
     SELECTED_SID = sid;
     const j = LAST_JOBS.find(x => x.source_id === sid);
@@ -3538,97 +3518,75 @@
     if (list) list.querySelectorAll(".feed-row").forEach(r => r.classList.toggle("is-active", r.dataset.sid === sid));
     const det = $("#feedDetail");
     if (!det || !j) return;
-    wireDetailStick(det);
     det.scrollTop = 0;
-    const wm = workMode(j);
-    // (2026-12-09, after Simplify's job header) Top to bottom: the logo with two lines beside it
-    // (the company, then one grey fact about it: its industry from the public filings, else the
-    // city), the title, one grey meta line (category · Entry-level · posted), then one row of grey
-    // pills (type, place, pay, workplace) with the sponsorship badges as the only colour.
-    const cats = (Array.isArray(j.tags) && j.tags.filter(Boolean).length ? j.tags.filter(Boolean)
-      : ROLE_CATS.filter(([re]) => re.test(j.title || "")).map(([, l]) => l)).slice(0, 1);
-    const posted = postedWords(j);
-    const metaLine = [cats[0] || "", j.entry_level ? sjT("jobs.entry", "Entry-level") : "",
-      posted ? sjT("jobs.postedAgo", "Posted {t}").replace("{t}", posted) : ""].filter(Boolean).map(esc).join(" · ");
-    const city = String(usLocation(j.location) || "").split(",")[0].trim();
-    const coSub = ((j.sponsor || {}).industry) || city;
-    const place = workplaceLabel(j);
-    const PIN = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 14.2s4.5-4.1 4.5-7.6a4.5 4.5 0 0 0-9 0c0 3.5 4.5 7.6 4.5 7.6z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><circle cx="8" cy="6.6" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>`;
-    const BLDG = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 14V2.8h8V14M2.5 14h11M6.3 5h1M8.7 5h1M6.3 7.6h1M8.7 7.6h1M6.3 10.2h1M8.7 10.2h1" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const HOME = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 7.4 8 2.8l5.5 4.6M4 6.3V13.5h8V6.3M6.6 13.5V9.6h2.8v3.9" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const pay = (j.salary || "").trim();
-    const pills = [
-      `<span class="fd-pill">${esc(employmentType(j))}</span>`,
-      usLocation(j.location) ? `<span class="fd-pill">${PIN}<span class="fd-pill-t">${esc(usLocation(j.location))}</span></span>` : "",
-      `<span class="fd-pill fd-pill-pay">${esc(pay || sjT("jobs.noSalary", "No salary listed"))}</span>`,
-      place ? `<span class="fd-pill">${(j.remote || "").toLowerCase() === "remote" ? HOME : BLDG}${esc(place)}</span>` : "",
-    ].filter(Boolean);
-    det.innerHTML = `
-      <div class="fd-stick" id="fdStick"><div class="fd-stick-in">
-        ${companyAvatar(j)}
-        <div class="fd-stick-main">
-          <div class="fd-stick-t">${esc(j.title)}</div>
-          <div class="fd-stick-c">${esc(coName(j))} <span>·</span> ${esc(usLocation(j.location))}</div>
-        </div>
-        ${fdMainBtn(j, true)}
-      </div></div>
-      <div class="fd-head">
-        <div class="fd-headrow">
-          ${companyAvatar(j)}
-          <div class="fd-headmain">
-            <div class="fd-coname" title="${esc(coName(j))}">${esc(coName(j))}</div>
-            ${coSub ? `<div class="fd-cosub" id="fdCoSub" title="${esc(coSub)}">${esc(coSub)}</div>` : `<div class="fd-cosub" id="fdCoSub" hidden></div>`}
-          </div>
-        </div>
-        <h2 class="fd-title">${esc(j.title)}</h2>
-        ${metaLine || viaSource(j) ? `<div class="fd-metaline">${metaLine}${viaSource(j) ? `${metaLine ? " · " : ""}${viaLink(j)}` : ""}</div>` : ""}
-        <div class="fd-pills">${pills.join("")}${visaBadges(j, { detail: true })}</div>
-      </div>
-      <div class="fd-actions">
-        ${fdMainBtn(j)}
-        ${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting ↗</a>`}
-        <button class="btn btn-ghost fd-save ${j.saved ? "is-saved" : ""}" data-fd-save="${esc(j.source_id)}" type="button" aria-pressed="${j.saved ? "true" : "false"}">${saveLabel(!!j.saved)}</button>
-        <button class="btn btn-ghost" data-fd-dismiss="${esc(j.source_id)}" type="button">Dismiss</button>
-        ${fdMineLine(j)}
-      </div>
-      <div class="fd-payins" id="fdPayInsight" hidden></div>
-      ${j.ad_stance === "offered" ? `<div class="fd-adnote">The ad says: “${esc(j.ad_sentence || "visa sponsorship is available")}” For a US new hire that usually means H-1B; the ad does not name the visa. The badges above are the employer's government record.</div>` : ""}
-      ${j.ad_stance === "not_offered" ? `<div class="fd-adnote fd-adnote-no">The ad says: “${esc(j.ad_sentence || "no visa sponsorship")}” This role is not open to someone who needs a visa.</div>` : ""}
-      ${j.ad_stance === "restricted" ? `<div class="fd-adnote fd-adnote-no">The ad says: “${esc(j.ad_sentence || "US citizenship or a security clearance is required")}” This role requires US citizenship, permanent residency, or a security clearance, so it is closed to a visa holder whatever the employer's record says.</div>` : ""}
-      ${(j.nationality_visas || []).length ? `<div class="fd-natvisa">${natVisaBadges(j)}</div>` : ""}
-      <div class="fd-match" id="fdMatch"></div>
-      <div class="fd-jd" id="fdJd"><span class="muted">Loading the full description…</span></div>
-      <div class="fd-company" id="fdCompany"></div>`;
+    const data = DETAIL_CACHE[sid] || null;
+    JobPane.render(det, paneJob(j, data), { onAct: (act, btn) => paneAct(act, btn, j) });
     det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
     det.querySelectorAll("[data-fd-signup]").forEach(b => b.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct()))));
-    bgJobBtns();
     det.querySelectorAll("[data-fd-open]").forEach(b => b.addEventListener("click", async e => {
-      const sid = e.currentTarget.dataset.fdOpen;
-      if (!(await openJobWorkspace(sid))) tailorJob(sid);
+      const s = e.currentTarget.dataset.fdOpen;
+      if (!(await openJobWorkspace(s))) tailorJob(s);
     }));
-    det.querySelector("[data-fd-save]")?.addEventListener("click", e => toggleSave(e.currentTarget, j));
-    det.querySelector("[data-fd-dismiss]")?.addEventListener("click", async e => {
-      const s = e.currentTarget.dataset.fdDismiss;
-      await api("/api/jobs/dismiss", { source_id: s });
-      SELECTED_SID = null;
-      loadPage(JOBS_PAGE);              // re-fetch the page so counts + backfill stay correct
-      skipWhy({ source_id: s, title: j.title, company: j.company, location: j.location, salary: j.salary });
-    });
+    bgJobBtns();
     loadJobDetail(sid);
+  }
+
+  // What the pane draws for a row: the row, its detail (null while it loads) and the employer's
+  // record, plus what only this file knows (the company's name, the place reader, the buttons).
+  function paneJob(j, data) {
+    // The feed's own category only (the design): no guessing one from the title.
+    const cats = Array.isArray(j.tags) ? j.tags.filter(Boolean) : [];
+    const emp = EMP_CACHE[empKey(Object.assign({}, j, (data || {}).job || {}))] || {};
+    return JobPane.build(j, data, emp.hist, emp.wages, {
+      company: coName(j), usLocation, type: employmentType(j), category: cats[0] || "", posted: postedWords(j),
+      workplace: { remote: "Remote", hybrid: "Hybrid", onsite: "In person" }[(j.remote || "").toLowerCase()] || "",
+      logoHtml: companyAvatar(j).replace('class="fr-logo"', 'class="fr-logo pz-logo"'),
+      mainBtn: fdMainBtn(j), metaExtra: viaLink(j) + fdMineLine(j), showPosting: !FEED_PREVIEW,
+      note: data ? paneNote(data, j) : "",
+    });
+  }
+  // One quiet line under the ad when the text is missing or cut: never an error.
+  function paneNote(data, j) {
+    if (data.jd_limited) {
+      const pa = previewAcct();
+      return esc(SJTrial.cancelled(pa) ? T("preview.jdLimitedRenew", "Renew your plan to read more job descriptions.")
+        : SJTrial.trialState(pa) === "ended" ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
+        : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."));
+    }
+    // Some sources (Adzuna) only license a short PREVIEW of the posting, so the text ends abruptly.
+    if (data.jd_preview) {
+      return "This source shares only a preview of this posting. " + (j.url && !FEED_PREVIEW
+        ? `<a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the full description ↗</a>` : "Open the posting for the full description.");
+    }
+    if (!(data.jd || "").trim()) return "This board didn't include the full text, open the posting to read it. You can still tailor from the title and company.";
+    return "";
+  }
+  function paneAct(act, btn, j) {
+    if (act === "save") toggleSave(btn, j);
+    else if (act === "dismiss") dismissJob(j);
+    else if (act === "add-resume") openResumeBox();
+    else if (act === "gaps") {
+      const sk = (((DETAIL_CACHE[j.source_id] || {}).glance) || {}).skills || {};
+      loadUpskill((sk.must || []).concat(sk.nice || []).slice(0, 8), btn, sk.must || [], btn.nextElementSibling);
+    }
+  }
+  async function dismissJob(j) {
+    await api("/api/jobs/dismiss", { source_id: j.source_id });
+    SELECTED_SID = null;
+    loadPage(JOBS_PAGE);              // re-fetch the page so counts + backfill stay correct
+    skipWhy({ source_id: j.source_id, title: j.title, company: j.company, location: j.location, salary: j.salary });
   }
 
   // A bookmark, never a star (2026-12-09, the owner: no stars or sparkles anywhere in the app).
   function bmIcon(on) {
     return `<svg class="ic-bm" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 2.5h7v11L8 10.8l-3.5 2.7z" fill="${on ? "currentColor" : "none"}" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>`;
   }
-  function saveLabel(on) { return bmIcon(on) + (on ? "Saved" : "Save"); }
   // Bookmark / un-bookmark. Optimistic: flip the button now, persist in the background. We send the
   // job snapshot so a kitchen-sourced role can be saved even though it isn't in the local DB.
   async function toggleSave(btn, j) {
     const now = btn.getAttribute("aria-pressed") !== "true";
-    btn.setAttribute("aria-pressed", now ? "true" : "false");
-    btn.classList.toggle("is-saved", now);
-    btn.innerHTML = saveLabel(now);
+    const paint = (on) => { btn.setAttribute("aria-pressed", on ? "true" : "false"); btn.classList.toggle("is-saved", on); };
+    paint(now);
     if (j) j.saved = now;
     // keep the matching card's bookmark in sync without a full reload (source_ids contain ':',
     // which breaks a CSS attribute selector, so match by iterating).
@@ -3649,12 +3607,9 @@
           salary: j.salary } : null });
       if (!now && JF_SAVED) loadPage(JOBS_PAGE);   // un-saved inside the Saved view -> drop it out
     } catch (e) {                                   // revert on failure
-      const back = !now;
-      btn.setAttribute("aria-pressed", back ? "true" : "false");
-      btn.classList.toggle("is-saved", back);
-      btn.innerHTML = saveLabel(back);
-      if (j) j.saved = back;
-      markCard(back);
+      paint(!now);
+      if (j) j.saved = !now;
+      markCard(!now);
       showMsg("Couldn't save that just now, try again.");
     }
   }
@@ -3671,305 +3626,54 @@
     let data = DETAIL_CACHE[sid];
     if (!data) {
       try { data = await api("/api/jobs/detail?source_id=" + encodeURIComponent(sid)); DETAIL_CACHE[sid] = data; }
-      catch { if (SELECTED_SID === sid) renderJd(""); return; }
+      catch { data = { jd: "" }; }
+      if (SELECTED_SID !== sid) return;   // the person clicked another role while we fetched
+      const j = LAST_JOBS.find(x => x.source_id === sid), el = $("#feedDetail");
+      if (!j || !el) return;
+      JobPane.fill(el, paneJob(j, data));
     }
-    if (SELECTED_SID !== sid) return;   // the person clicked another role while we fetched
-    renderMatch(data.match, data.job);
-    renderJd(data.jd, data.match, data.terms);
-    // Some sources (Adzuna) only license a short PREVIEW of the posting, so the JD ends abruptly.
-    // Be honest about it and point to the full text rather than showing a broken mid-word cutoff.
-    if (data.jd_preview) {
-      const el = $("#fdJd");
-      const j = LAST_JOBS.find(x => x.source_id === SELECTED_SID) || {};
-      if (el) el.insertAdjacentHTML("beforeend",
-        `<div class="jd-preview-note">This source shares only a preview of this posting. `
-        + `${j.url && !FEED_PREVIEW ? `<a href="${safeHref(j.url)}" target="_blank" rel="noopener">Open the full description ↗</a>` : "Open the posting for the full description."}</div>`);
-    }
-    // (2026-12-08) a preview account has read its share of descriptions: the job without one and
-    // one quiet line, never an error
-    if (data.jd_limited) {
-      const el = $("#fdJd");
-      const pa = previewAcct();
-      const ended = SJTrial.trialState(pa) === "ended";
-      if (el) el.insertAdjacentHTML("beforeend", `<div class="jd-preview-note">${esc(SJTrial.cancelled(pa)
-        ? T("preview.jdLimitedRenew", "Renew your plan to read more job descriptions.")
-        : ended ? T("preview.jdLimitedPlans", "Choose a plan to read more job descriptions.")
-        : T("preview.jdLimited", "Sign up for your free trial to read more job descriptions."))}</div>`);
-    }
-    renderCompany(data.job);
-    const ind = (((data.job || {}).sponsor) || {}).industry;
-    const sub = $("#fdCoSub");
-    if (ind && sub) { sub.textContent = ind; sub.title = ind; sub.hidden = false; }
-    // The list row often has no pay (feeds rarely publish it); the detail fetch can recover a
-    // figure from the posting body, so reflect it in the header instead of leaving "Salary TBD".
-    const sal = ((data.job || {}).salary || "").trim();
-    if (sal) { const f = $("#feedDetail .fd-pills .fd-pill-pay"); if (f) f.textContent = sal; }
-    renderPayInsight(data.pay_insight);
+    loadEmployerDepth(sid, data);
   }
 
-  // A LinkedIn-Premium-style pay read, from our OWN board: how this role's stated pay compares to
-  // the median for its role family here. Honest and inspectable (shows the median + sample size),
-  // and shown ONLY when the role states pay and its family has enough priced roles to compare.
-  function renderPayInsight(ins) {
-    const el = $("#fdPayInsight");
-    if (!el) return;
-    if (!ins || !ins.family || !ins.median) { el.hidden = true; el.innerHTML = ""; return; }
-    const money = "$" + Math.round(ins.median / 1000) + "k";
-    const word = { above: "above", around: "around", below: "below" }[ins.verdict] || "around";
-    const cls = ins.verdict === "above" ? "pi-above" : ins.verdict === "below" ? "pi-below" : "pi-around";
-    el.hidden = false;
-    el.innerHTML = `<span class="pi-dot ${cls}"></span>${word === "around" ? "Around" : word[0].toUpperCase() + word.slice(1)} the typical `
-      + `<b>${money}</b> for ${esc(ins.family)} roles here <span class="pi-n">(${ins.count.toLocaleString()} with pay listed)</span>`;
-  }
-
-  // "About the company" strip, our honest, local answer to LinkedIn's company panel. We can't
-  // (and won't fake) their social feed, so instead we lead with the fact an international student
-  // actually needs: this employer's public visa-sponsorship track record, plus industry and where
-  // they file from. All from the USCIS/DOL data we already hold; shown only when we matched them.
-  function renderCompany(job) {
-    const el = $("#fdCompany");
-    if (!el) return;
-    const s = (job || {}).sponsor;
-    if (!s) {
-      // No totals record, but the year-by-year history (ten years) or the LCA wages may still
-      // know this employer; the depth loader adds the heading only when something comes back.
-      el.innerHTML = `<div class="fd-depth" id="fdDepth"></div>`;
-      if ((job || {}).company) loadEmployerDepth(job, job.company);
-      return;
+  // The employer's public record behind the visa answer: H-1B approvals and denials by fiscal year
+  // with green-card certifications (/history), and what this employer paid for this title at this
+  // place (/wages, DOL LCA filings). Fetched after the description so a slow lookup never holds the
+  // job; it fills the closed Visa record and Past pay rows at the bottom of the pane.
+  const EMP_CACHE = {};
+  const empKey = (job) => [job.company, job.title, job.location].join("|");
+  async function loadEmployerDepth(sid, data) {
+    const row = LAST_JOBS.find(x => x.source_id === sid);
+    const job = Object.assign({}, row || {}, (data || {}).job || {});
+    if (!row || !job.company) return;
+    const key = empKey(job);
+    if (!EMP_CACHE[key]) {
+      const enc = encodeURIComponent(job.company);
+      const q = "?title=" + encodeURIComponent(job.title || "") + "&location=" + encodeURIComponent(job.location || "");
+      try {
+        const [hist, wages] = await Promise.all([api("/api/sponsors/" + enc + "/history"), api("/api/sponsors/" + enc + "/wages" + q)]);
+        EMP_CACHE[key] = { hist, wages };
+      } catch { return; }
     }
-    const name = s.matched_name || (job || {}).company || "this employer";
-    const facts = [];
-    if (s.industry) facts.push(esc(s.industry));
-    if (s.state) facts.push("Files from " + esc(s.state));
-    const track = [];
-    if (s.h1b_approvals > 0) track.push(`<b>${s.h1b_approvals.toLocaleString()}</b> approved H-1B petition${s.h1b_approvals === 1 ? "" : "s"}${s.fy_range ? " (" + esc(s.fy_range) + ")" : ""}`);
-    if (s.perm_certs > 0) track.push(`<b>${s.perm_certs.toLocaleString()}</b> certified green-card (PERM) case${s.perm_certs === 1 ? "" : "s"}`);
-    if (s.e_verify) track.push("enrolled in <b>E-Verify</b> (required for a STEM-OPT hire)");
-    const line = track.length
-      ? `Public U.S. filings show ${esc(name)} with ${listJoin(track)}. A track record from government data, not a promise this role sponsors.`
-      : `We have no public sponsorship record for ${esc(name)} yet. They still might sponsor, it's worth asking.`;
-    el.innerHTML = `
-      <div class="fd-company-h">About ${esc(name)}</div>
-      ${facts.length ? `<div class="fd-company-meta">${facts.join(" · ")}</div>` : ""}
-      <p class="fd-company-track">${line}</p>
-      <div class="fd-depth" id="fdDepth"></div>`;
-    loadEmployerDepth(job, name);
-  }
-
-  // The per-employer depth behind the badge (the H1BGrader / Ellis layer, from the same public
-  // data, all local): H-1B approvals AND denials by fiscal year with PERM alongside, the three
-  // flags, what this employer paid for this title at this worksite (DOL LCA filings), and an
-  // offer check that puts a salary against those filings and the weighted lottery. Fetched after
-  // the strip renders so a slow lookup never holds the job detail; stale answers are dropped.
-  const empT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
-  const empMoney = (x) => "$" + Math.round(Number(x || 0)).toLocaleString();
-  const empK = (x) => "$" + Math.round(Number(x || 0) / 1000) + "k";
-  const ROMAN = { 1: "I", 2: "II", 3: "III", 4: "IV" };
-  async function loadEmployerDepth(job, name) {
-    const sid = (job || {}).source_id;
-    const company = (job || {}).company || name;
-    if (!company) return;
-    const enc = encodeURIComponent(company);
-    const q = "?title=" + encodeURIComponent((job || {}).title || "") + "&location=" + encodeURIComponent((job || {}).location || "");
-    let hist = null, wages = null;
-    try {
-      [hist, wages] = await Promise.all([
-        api("/api/sponsors/" + enc + "/history"),
-        api("/api/sponsors/" + enc + "/wages" + q),
-      ]);
-    } catch { return; }
     if (SELECTED_SID !== sid) return;
-    const el = $("#fdDepth");
-    if (!el) return;
-    const known = (hist && hist.matched) || (wages && wages.found);
-    const strip = el.closest("#fdCompany");
-    if (!known && strip && !strip.querySelector(".fd-company-h")) { el.innerHTML = ""; return; }
-    const head = (strip && !strip.querySelector(".fd-company-h"))
-      ? `<div class="fd-company-h">About ${esc((hist && hist.matched_name) || company)}</div>` : "";
-    el.innerHTML = head + renderFlags(hist) + renderHistory(hist) + renderWages(wages, job) + renderOfferBox(job, wages);
-    wireOfferCheck(el, job);
+    const el = $("#feedDetail");
+    if (el) JobPane.foot(el, paneJob(row, data));
   }
 
-  function renderFlags(h) {
-    const f = (h || {}).flags || {};
-    const chips = [];
-    if (f.h1b_dependent) chips.push(`<span class="fd-flag fd-flag-warn" title="${esc(empT("emp.depTip", "The employer attested on its DOL LCA filings that it is H-1B dependent: H-1B workers are 15% or more of its US workforce. It then owes extra recruitment and non-displacement attestations for some hires. A fact from the filings, not a judgement."))}">${esc(empT("emp.dependent", "H-1B dependent"))}</span>`);
-    if (f.willful_violator) chips.push(`<span class="fd-flag fd-flag-bad" title="${esc(empT("emp.wvTip", "The employer attested on its DOL LCA filings that it was previously found to be a willful violator of H-1B wage or working-condition rules. From the filings themselves."))}">${esc(empT("emp.violator", "Willful violator"))}</span>`);
-    if (f.cap_exempt) chips.push(`<span class="fd-flag" title="${esc(empT("emp.capTip", "Guessed from the employer's name and industry (higher education, research, teaching hospitals skip the H-1B lottery). A heuristic, not verified."))}">${esc(empT("emp.capExempt", "Cap-exempt (likely)"))}</span>`);
-    return chips.length ? `<div class="fd-flags">${chips.join("")}</div>` : "";
-  }
-
-  // Year-by-year bars, plain CSS (no chart library): one column per fiscal year, approvals in
-  // the good hue with denials stacked on top in the flag hue, PERM as a small text line below.
-  // Each column carries the exact numbers in its title; the footer gives the 5-year read.
-  function renderHistory(h) {
-    const years = ((h || {}).years || []).filter(y => y.approvals || y.denials || y.perm);
-    if (!years.length) return "";
-    const peak = Math.max(1, ...years.map(y => y.approvals + y.denials));
-    const cols = years.map(y => {
-      const total = y.approvals + y.denials;
-      const hA = Math.round(100 * y.approvals / peak), hD = Math.max(total ? 1 : 0, Math.round(100 * y.denials / peak));
-      const tip = `FY${y.fy}: ${y.approvals.toLocaleString()} approved (${y.initial_approvals.toLocaleString()} new, ${y.continuing_approvals.toLocaleString()} continuing), ${y.denials.toLocaleString()} denied` + (y.perm ? `, ${y.perm.toLocaleString()} PERM certified` : "");
-      return `<div class="fd-bar" title="${esc(tip)}">
-        <div class="fd-bar-col">${y.denials ? `<span class="fd-bar-den" style="height:${hD}%"></span>` : ""}${y.approvals ? `<span class="fd-bar-app" style="height:${hA}%"></span>` : ""}</div>
-        <div class="fd-bar-lbl">${String(y.fy).slice(2)}</div>
-        ${y.perm ? `<div class="fd-bar-perm">${y.perm.toLocaleString()}</div>` : `<div class="fd-bar-perm"></div>`}
-      </div>`;
-    }).join("");
-    const rate = h.denial_rate_5y == null ? "" : `, ${(h.denial_rate_5y * 100).toFixed(h.denial_rate_5y < 0.1 ? 1 : 0)}% ${empT("emp.denied", "denied")}`;
-    const anyPerm = years.some(y => y.perm);
-    return `<div class="fd-hist">
-      <div class="fd-hist-h">${esc(empT("emp.history", "H-1B petitions by fiscal year"))} <span class="fd-hist-sub">${esc(h.fy_span || "")}</span></div>
-      <div class="fd-bars">${cols}</div>
-      <div class="fd-hist-foot">
-        <span class="fd-key"><i class="fd-key-app"></i>${esc(empT("emp.approved", "approved"))}</span>
-        <span class="fd-key"><i class="fd-key-den"></i>${esc(empT("emp.denied", "denied"))}</span>
-        ${anyPerm ? `<span class="fd-key">${esc(empT("emp.permRow", "number under a year: PERM green-card certifications"))}</span>` : ""}
-        <span class="fd-hist-5y">${esc(empT("emp.last5", "Last 5 years"))}: <b>${(h.approvals_5y || 0).toLocaleString()}</b> ${esc(empT("emp.approved", "approved"))}${rate}</span>
-      </div>
-    </div>`;
-  }
-
-  function renderWages(res, job) {
-    const w = (res || {}).wages;
-    if (!w) return "";
-    const where = w.city ? `${w.city}, ${w.state}` : (w.state ? w.state : "");
-    const lvl = w.top_level ? `, ${empT("emp.mostly", "mostly Level")} ${ROMAN[w.top_level]}` : "";
-    const fys = (w.fiscal_years || []);
-    const span = fys.length ? (fys.length === 1 ? `FY${fys[0]}` : `FY${fys[0]} to ${fys[fys.length - 1]}`) : "";
-    return `<div class="fd-wages">
-      <span class="fd-wages-line">${esc(empT("emp.paid", "This employer paid"))} <b>${empK(w.wage_min)} to ${empK(w.wage_max)}</b> (${esc(empT("emp.median", "median"))} <b>${empK(w.wage_median)}</b>) ${esc(empT("emp.for", "for"))} ${esc(w.title_label)}${where ? " in " + esc(where) : ""}, ${w.n.toLocaleString()} ${esc(empT("emp.filings", "filings"))}${lvl}.</span>
-      <span class="fd-wages-src">${esc(w.scope_note || "")} ${esc(empT("emp.lcaSrc", "DOL LCA filings"))}${span ? ", " + esc(span) : ""}.</span>
-    </div>`;
-  }
-
-  function renderOfferBox(job, wages) {
-    const j = job || {};
-    return `<details class="fd-offer">
-      <summary>${esc(empT("emp.offerCheck", "Offer check"))} <span class="fd-offer-sub">${esc(empT("emp.offerSub", "put a salary against these filings and the H-1B lottery"))}</span></summary>
-      <form class="fd-offer-form" data-offer-form>
-        <input class="fld" name="offer" inputmode="numeric" placeholder="${esc(empT("emp.offerPh", "Offer salary, e.g. 125000"))}" required />
-        <input class="fld" name="title" value="${esc(j.title || "")}" placeholder="${esc(empT("emp.titlePh", "Job title"))}" />
-        <input class="fld fd-offer-short" name="city" value="${esc(((wages || {}).city) || "")}" placeholder="${esc(empT("emp.cityPh", "City"))}" />
-        <input class="fld fd-offer-tiny" name="state" value="${esc(((wages || {}).state) || "")}" placeholder="${esc(empT("emp.statePh", "ST"))}" maxlength="2" />
-        <button class="btn btn-ghost btn-sm" type="submit">${esc(empT("emp.offerBtn", "Check my offer"))}</button>
-      </form>
-      <div class="fd-offer-out" data-offer-out></div>
-    </details>`;
-  }
-
-  function wireOfferCheck(root, job) {
-    const form = root.querySelector("[data-offer-form]");
-    const out = root.querySelector("[data-offer-out]");
-    if (!form || !out) return;
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const fd = new FormData(form);
-      const body = { company: (job || {}).company || "", offer: fd.get("offer"), title: fd.get("title"),
-        city: fd.get("city"), state: fd.get("state"), location: (job || {}).location || "" };
-      out.innerHTML = `<span class="muted">${esc(empT("emp.checking", "Checking against public filings…"))}</span>`;
-      let r;
-      try { r = await api("/api/sponsors/offer-check", body); }
-      catch (err) { out.innerHTML = `<span class="fd-offer-err">${esc((err && err.message) || empT("emp.offerErr", "Couldn't check that offer."))}</span>`; return; }
-      out.innerHTML = renderOfferResult(r);
-    });
-  }
-
-  function renderOfferResult(r) {
-    if (!r) return "";
-    if (r.error) return `<span class="fd-offer-err">${esc(r.error)}</span>`;
-    const w = r.wages;
-    const pos = { below_range: empT("emp.belowRange", "below every filing on record"), below_median: empT("emp.belowMedian", "below the median"),
-      above_median: empT("emp.aboveMedian", "above the median"), above_range: empT("emp.aboveRange", "above every filing on record") }[r.position] || "";
-    const head = w
-      ? `<div class="fd-offer-head"><b>${empMoney(r.offer)}</b> ${empT("emp.is", "is")} ${esc(pos)} (${empK(w.wage_min)} to ${empK(w.wage_max)}, ${esc(empT("emp.median", "median"))} ${empK(w.wage_median)}, ${w.n.toLocaleString()} ${esc(empT("emp.filings", "filings"))}).</div>`
-      : `<div class="fd-offer-head"><b>${empMoney(r.offer)}</b>: ${esc(empT("emp.noWages", "no LCA wage filings matched this employer and title."))}</div>`;
-    const lvl = r.likely_level
-      ? `<div class="fd-offer-level"><span class="fd-offer-pill">${esc(empT("emp.likelyLevel", "Likely Level"))} ${ROMAN[r.likely_level]}</span>${r.odds ? ` <span class="fd-offer-odds">${esc(empT("emp.odds", "about"))} <b>${r.odds.percent}%</b> ${esc(empT("emp.oddsTail", "lottery odds at this level"))} (${r.odds.entries} ${esc(empT("emp.entries", "entries"))})</span>` : ""}<div class="fd-offer-basis">${esc(r.level_basis || "")}</div></div>`
-      : r.level_ceiling && r.odds
-        ? `<div class="fd-offer-level"><span class="fd-offer-pill">${esc(empT("emp.atMostLevel", "At most Level"))} ${ROMAN[r.level_ceiling]}</span> <span class="fd-offer-odds">${esc(empT("emp.atMost", "at most about"))} <b>${r.odds.percent}%</b> ${esc(empT("emp.oddsTail", "lottery odds at this level"))} (${r.odds.entries} ${esc(empT("emp.entries", "entries"))})</span><div class="fd-offer-basis">${esc(r.level_basis || "")}</div></div>`
-        : (r.level_basis ? `<div class="fd-offer-basis">${esc(r.level_basis)}</div>` : "");
-    const onLevel = r.likely_level || r.level_ceiling;
-    const by = r.odds && r.odds.by_level
-      ? `<div class="fd-offer-bylevel">${[1, 2, 3, 4].map(l => `<span class="${l === onLevel ? "is-on" : ""}">${ROMAN[l]} ${Math.round(r.odds.by_level[l] * 100)}%</span>`).join("")}</div>` : "";
-    const pts = (r.talking_points || []).map(p => `<li>${esc(p)}</li>`).join("");
-    return `${head}${lvl}${by}
-      <div class="fd-offer-pts-h">${esc(empT("emp.talk", "Three things to say"))}</div>
-      <ul class="fd-offer-pts">${pts}</ul>
-      <div class="fd-offer-note">${esc(r.note || "")}</div>`;
-  }
-
-  // "a, b and c" -- keeps the sponsorship sentence reading naturally for 1, 2 or 3 facts.
-  function listJoin(xs) {
-    if (xs.length <= 1) return xs.join("");
-    return xs.slice(0, -1).join(", ") + " and " + xs[xs.length - 1];
-  }
-
-  // Verdict band -> label + colour tier (reuses the good/mid/low tokens).
-  const VERDICT = { strong: ["Strong fit", "good"], good: ["Good fit", "good"],
-    moderate: ["Moderate fit", "mid"], weak: ["Weak fit", "low"] };
-
-  // An HONEST, multi-dimensional read (not a bare keyword %): a verdict weighted toward the role's
-  // MUST-HAVES, must-have gaps called out apart from nice-to-haves, a seniority heads-up, and the
-  // eligibility flag that matters most to an international student -- whether the employer sponsors.
-  function renderMatch(m, job) {
-    const el = $("#fdMatch");
-    if (!el) return;
-    if (!m) { el.innerHTML = `<div class="fd-match-none">Add your resume, or complete your profile in the chat, and this shows how you match this role and every other one: skills you have and skills the ad asks for.</div>`; return; }
-    if (!m.total) { el.innerHTML = `<div class="fd-match-none">No specific skills called out in this posting, tailoring will still align your resume to it.</div>`; return; }
-    const pct = Math.round((m.ratio || 0) * 100);
-    // (2026-11-24) An ad naming fewer than 5 skills is not scored anywhere: no fit word either.
-    // (2026-12-09) The fit is a word in plain text beside the count, never a pill; "Ad too short to
-    // score" is quiet grey.
-    const thin = m.verdict === "thin";
-    const v = thin ? [I18N.t("aa.matchThin", "Ad too short to score"), "quiet"] : VERDICT[m.verdict];
-    const label = v ? v[0] : `${pct}% match`;
-    const cls = v ? v[1] : (pct >= 60 ? "good" : pct >= 35 ? "mid" : "low");
-    const reqMiss = (m.required_missing || []).slice(0, 8);
-    const optMiss = (m.optional_missing || []).slice(0, 8);
-    const gaps = reqMiss.concat(optMiss).slice(0, 8);   // upskill plans the must-haves first
-    // One compact block: "3 of 6 skills on your resume", then the skills themselves, the ones on
-    // the resume ticked, the missing ones plain (a must-have in ink), then the gaps link.
-    const have = (m.present || []).slice(0, 6);
-    const reqSet = new Set(reqMiss.map(x => String(x).toLowerCase()));
-    const tick = `<svg viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><path d="M2.5 6.3l2.2 2.2 4.8-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
-    const haveTip = I18N.t("jobs.skillHave", "On your resume"), missTip = I18N.t("jobs.skillMissing", "Not on your resume"), mustTip = I18N.t("jobs.skillMust", "Must-have, not on your resume");
-    const chips = have.map(g => `<span class="fd-skill is-have" title="${esc(haveTip)}">${tick}${esc(g)}</span>`)
-      .concat(gaps.map(g => `<span class="fd-skill is-miss${reqSet.has(String(g).toLowerCase()) ? " is-must" : ""}" title="${esc(reqSet.has(String(g).toLowerCase()) ? mustTip : missTip)}">${esc(g)}</span>`));
-    // Eligibility: for an int'l student, "this employer has no sponsorship record" is a real fit
-    // signal worth flagging honestly (don't burn an application on a likely dead-end). When there
-    // IS a record the green badges above already say so, so we only add the downside note.
-    const j = job || LAST_JOBS.find(x => x.source_id === SELECTED_SID) || {};
-    const hasSponsor = ((j.visa || j.visa_badges || []).length > 0) || !!j.sponsor;
-    el.innerHTML = `
-      <div class="fd-skills">
-        <div class="fd-skills-top">
-          <span class="fd-skills-n">${esc(I18N.t("jobs.skillsOn", "{n} of {total} skills on your resume").replace("{n}", m.covered).replace("{total}", m.total))}</span>
-          <span class="fd-skills-verdict is-${cls}">${esc(label)}</span>
-        </div>
-        ${chips.length ? `<div class="fd-skill-list">${chips.join("")}</div>` : ""}
-        ${gaps.length ? `<button class="fd-upskill-btn" data-upskill type="button">${esc(empT("emp.planCta", "How do I close these gaps? →"))}</button>
-          <div class="fd-upskill" id="fdUpskill"></div>` : ""}
-      </div>
-      ${m.seniority ? `<div class="fd-fit-note fit-${esc(m.seniority.level)}">${esc(m.seniority.note)}</div>` : ""}
-      ${!hasSponsor ? `<div class="fd-fit-note fit-warn">No public sponsorship record for this employer, worth confirming before you apply.</div>` : ""}`;
-    el.querySelector("[data-upskill]")?.addEventListener("click", e => loadUpskill(gaps, e.currentTarget, reqMiss));
-  }
-
+  const empT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
   // On-demand: turn the skill gaps into a short, PRIORITIZED learning plan. Runs the model only when
   // asked, so it costs nothing unless used. Smarter than a flat list: must-haves (what a screener
   // gates on) come first and are labelled, each step carries an honest effort estimate, and a
   // "builds on..." note appears when a gap is a short hop from something they already have.
-  async function loadUpskill(gaps, btn, required) {
-    const box = $("#fdUpskill");
+  async function loadUpskill(gaps, btn, required, box) {
     const j = LAST_JOBS.find(x => x.source_id === SELECTED_SID) || {};
+    const label = btn.innerHTML;
     btn.disabled = true; btn.textContent = empT("emp.planBuilding", "Building your plan…");
     try {
       const r = await api("/api/jobs/upskill", { gaps, role: j.title || "", required: required || [] });
       const plan = (r && r.plan) || [];
       if (!plan.length) {
         box.innerHTML = `<div class="us-empty">Couldn't build a plan right now, try again in a moment.</div>`;
-        btn.disabled = false; btn.textContent = empT("emp.planCta", "How do I close these gaps? →");
+        btn.disabled = false; btn.innerHTML = label;
         return;
       }
       const mustN = plan.filter(p => p.priority === "must-have").length;
@@ -3989,139 +3693,9 @@
         </div>`).join("");
       btn.remove();
     } catch (e) {
-      btn.disabled = false; btn.textContent = empT("emp.planCta", "How do I close these gaps? →");
+      btn.disabled = false; btn.innerHTML = label;
       box.innerHTML = `<div class="us-empty">${esc((e && e.message) || empT("emp.planFailed", "Something went wrong."))}</div>`;
     }
-  }
-
-  // A posting HAS structure ("About the company", "The role", "Responsibilities",
-  // "Qualifications"). We threw it away and rendered one undivided block of prose, so the
-  // reader did the parsing that the posting had already done. A heading is a short line
-  // that doesn't end like a sentence and has something under it.
-  const looksHeading = (line, next) => {
-    const t = line.trim();
-    return t.length > 2 && t.length <= 52 && !/[.!?,;:]$/.test(t)
-      && !/^[•\-*·]/.test(t) && /[A-Za-z]/.test(t)
-      && !/:\s+\S/.test(t)               // "Label: value" is a key-value line, not a heading
-      && !!(next || "").trim();
-  };
-
-  function jdSections(text) {
-    const lines = text.split("\n");
-    const out = [];
-    let cur = { head: "", body: [] };
-    lines.forEach((line, i) => {
-      if (looksHeading(line, lines[i + 1]) && (cur.body.length || cur.head)) {
-        out.push(cur);
-        cur = { head: line.trim(), body: [] };
-      } else if (looksHeading(line, lines[i + 1]) && !cur.head) {
-        cur.head = line.trim();
-      } else {
-        cur.body.push(line);
-      }
-    });
-    out.push(cur);
-    return out.filter(s => s.head || s.body.join("").trim());
-  }
-
-  // Mark the JD's own key terms IN the prose. We already extract them and were showing them as
-  // chips above the posting, which asks the reader to hold a list in their head and then hunt for
-  // it. Marking them in place is the same information doing the work itself. Two tones, the way
-  // froghire/LinkedIn do it: terms the profile already backs get a quiet "you have this" green,
-  // and gaps, the terms that decide whether this role is worth applying to, get the emphasis.
-  // Longer terms are marked first so "data science" wins over a bare "data".
-  function markTerms(html, present, missing, neutral) {
-    const marks = [
-      ...(missing || []).map(t => [t, "jd-gap"]),
-      ...(present || []).map(t => [t, "jd-have"]),
-      ...(neutral || []).map(t => [t, "jd-key"]),
-    ].filter(([t]) => String(t).trim().length >= 2)
-     .sort((a, b) => String(b[0]).length - String(a[0]).length);
-    marks.forEach(([term, cls]) => {
-      const t = String(term).trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-      // Skip anything already inside a <mark …>…</mark> so a shorter term can't re-tag a longer hit.
-      const rx = new RegExp("(?<![\\w>])(" + t + ")(?![\\w<])(?![^<]*</mark>)", "gi");
-      html = html.replace(rx, `<mark class="${cls}">$1</mark>`);
-    });
-    return html;
-  }
-
-  const isBullet = (line) => /^\s*[•*\-·▪‣]\s+/.test(line);
-  const stripBullet = (line) => line.replace(/^\s*[•*\-·▪‣]\s+/, "").trim();
-
-  // Render one JD paragraph. A "Label: value" line (Location:, Remote Type:, Job Family Group:,
-  // Application Deadline:, ...) gets its LABEL bolded, the way LinkedIn does, so the scannable
-  // facts stand out; everything else is plain prose. Key terms are still marked inside the value.
-  function renderJdLine(text, present, missing, neutral) {
-    const m = text.match(/^([A-Z][A-Za-z0-9 &/()\-.]{1,30}):(\s*)(.*)$/);
-    if (m && m[1].trim().split(/\s+/).length <= 5) {
-      const val = m[3] ? " " + markTerms(esc(m[3]), present, missing, neutral) : "";
-      return `<b class="jd-lbl">${esc(m[1])}:</b>${val}`;
-    }
-    return markTerms(esc(text), present, missing, neutral);
-  }
-
-  // Turn a section's lines into HTML: runs of bullet lines become a real <ul>, everything else is
-  // a paragraph. A marker sitting alone on its line (some stored feeds split "•" from its text)
-  // is folded into the line beneath it so it still reads as one bullet.
-  function jdBody(lines, present, missing, neutral) {
-    const rows = [];
-    for (let i = 0; i < lines.length; i++) {
-      let ln = lines[i];
-      // A marker alone on its line: fold its text up, SKIPPING any blank lines between them
-      // (some feeds format a list as "* \n\ntext", e.g. Abbott), so it reads as one bullet.
-      if (/^\s*[•*\-·▪‣]\s*$/.test(ln)) {
-        let k = i + 1;
-        while (k < lines.length && !(lines[k] || "").trim()) k++;
-        if (k < lines.length) { ln = "• " + lines[k].trim(); i = k; }
-      }
-      rows.push(ln);
-    }
-    const out = [];
-    let bullets = [];
-    const flush = () => {
-      if (!bullets.length) return;
-      out.push(`<ul class="jd-list">${bullets.map(b =>
-        `<li>${markTerms(esc(b), present, missing, neutral)}</li>`).join("")}</ul>`);
-      bullets = [];
-    };
-    rows.forEach(ln => {
-      if (isBullet(ln)) { bullets.push(stripBullet(ln)); return; }
-      if (!ln.trim()) return;                 // blank lines are spacing, not a break in a bullet run
-      flush();
-      out.push(`<p>${renderJdLine(ln.trim(), present, missing, neutral)}</p>`);
-    });
-    flush();
-    return out.join("");
-  }
-
-  function renderJd(jd, match, terms) {
-    const el = $("#fdJd");
-    if (!el) return;
-    jd = (jd || "").trim();
-    if (!jd) {
-      el.innerHTML = '<span class="muted">This board didn\'t include the full text, open the posting to read it. You can still tailor from the title and company.</span>';
-      return;
-    }
-    const present = (match || {}).present || [], missing = (match || {}).missing || [];
-    // No profile yet: every skill the ad asks for is still underlined (neutral), so the JD
-    // reads as a skills list from the first launch; with a profile the underlines turn
-    // green / red. Nobody is forced to upload a resume to get a readable description.
-    const neutral = (present.length || missing.length) ? [] : (terms || []);
-    const html = jdSections(jd).map(s => {
-      const body = jdBody(s.body, present, missing, neutral);
-      return `<section class="jd-sec">
-        ${s.head ? `<h4 class="jd-sec-h">${markTerms(esc(s.head), present, missing, neutral)}</h4>` : ""}
-        ${body ? `<div class="jd-sec-b">${body}</div>` : ""}
-      </section>`;
-    }).join("");
-    // (2026-12-09) The legend names only the marks the description actually carries, on one quiet
-    // line; no marks, no legend.
-    const keys = [];
-    if (html.includes(`class="jd-have"`)) keys.push(`<span class="jd-key"><span class="jd-swatch have"></span>${esc(I18N.t("jobs.skillHave", "On your resume"))}</span>`);
-    if (html.includes(`class="jd-gap"`)) keys.push(`<span class="jd-key"><span class="jd-swatch gap"></span>${esc(I18N.t("jobs.legendGap", "Asked for, not on your resume"))}</span>`);
-    if (html.includes(`class="jd-key"`)) keys.push(`<span class="jd-key" title="${esc(I18N.t("jobs.legendKeyTip", "Add your resume and these turn green (you have it) or red (you don't)."))}"><span class="jd-swatch key"></span>${esc(I18N.t("jobs.legendKey", "Skills this ad asks for"))}</span>`);
-    el.innerHTML = (keys.length ? `<div class="jd-legend">${keys.join("")}</div>` : "") + html;
   }
 
   // Whole calendar days since a YYYY-MM-DD date, in the viewer's local zone (0 = today, 1 = yesterday).
@@ -19103,7 +18677,7 @@
     if (fh && !fh.hidden && !fh.disabled) fh.click();
   }
   function miniSimilar() {
-    const t = (document.querySelector("#feedDetail .fd-title") || {}).textContent || "";
+    const t = (document.querySelector("#feedDetail .pz-title") || {}).textContent || "";
     const q = window.OrbChatCore ? OrbChatCore.similarQuery(t) : t.trim();
     const sb = $("#jfSearch");
     if (!q || !sb) return;
