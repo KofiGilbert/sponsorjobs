@@ -21,7 +21,8 @@
   const stateCode = (w) => {
     const t = String(w || "").trim().replace(/\.$/, "");
     if (DC.test(t)) return "DC";
-    if (/^[A-Z]{2}$/.test(t) && BY_CODE[t]) return t;
+    const d = t.replace(/\./g, "");
+    if (/^[A-Z]{2}$/.test(d) && BY_CODE[d] && (d === t || /^[A-Z]\.[A-Z]$/.test(t))) return d;   // "NY", "N.Y", "M.A."
     return BY_NAME[t.toLowerCase()] || "";
   };
   const stateName = (code) => (code === "DC" ? "Washington, DC" : BY_CODE[code] || code);
@@ -81,9 +82,66 @@
     let m = t.match(/^([A-Za-z .]+?)\s*[-\u2013]\s*([^,\-\u2013]+)$/);
     if (m && stateCode(m[1]) && (!stateCode(m[2]) || norm(m[1]) === norm(m[2]))) return `${title(m[2].trim())}, ${stateCode(m[1])}`;
     if (m && stateCode(m[2]) && !stateCode(m[1]) && /^[A-Z]{2}$/.test(m[2].trim())) return `${title(m[1].trim())}, ${stateCode(m[2])}`;
+    m = t.match(/^([A-Z][A-Za-z .']+?)\s+([A-Z]{2})$/);
+    if (m && BY_CODE[m[2]] && !stateCode(m[1])) return `${title(m[1].trim())}, ${m[2]}`;
     m = t.match(/^([A-Z]{2})\s+([A-Z][A-Za-z .]+)$/);
     if (m && BY_CODE[m[1]] && !stateCode(m[2])) return `${m[2].trim()}, ${m[1]}`;
     return parts.join(", ");
+  }
+
+  // Commas outside brackets: "Falkland Islands (Malvinas), Grenada" -> two parts, not three.
+  function commaParts(s) {
+    const out = []; let depth = 0, cur = "";
+    for (const ch of s) {
+      if (ch === "(" || ch === "[") depth++;
+      else if ((ch === ")" || ch === "]") && depth) depth--;
+      if (ch === "," && !depth) { out.push(cur.trim()); cur = ""; } else cur += ch;
+    }
+    out.push(cur.trim());
+    return out.filter(Boolean);
+  }
+  // A list written with commas only ("Anguilla, Antigua and Barbuda, Argentina, ..."): four or
+  // more comma parts once the country and region tails are off, so "City, ST" and "City, ST,
+  // Country" stay one place. Anything that reads as one address stays one string: a number (a
+  // street or ZIP), a county, a bracketed code list, a part with its own dash or wide gap, a state
+  // code with no city before it, state names mixed with codes ("Mogadore, Ohio, Mogadore, OH"), or
+  // one place said twice ("Lincoln, NE, Lincoln, NE, US"). "San Francisco, CA, New York, NY" and
+  // "Atlanta, Georgia, Austin, Texas" pair back into their places; an ISO-style name ("Virgin
+  // Islands, British", "Korea, Republic of") keeps its two halves.
+  const REGION = "(?:amer|americas|emea|apac|latam|noram|na|global)";
+  const REGION_TAIL = new RegExp("[\\s,]+" + REGION + "\\s*$", "i"), REGION_ONLY = new RegExp("^" + REGION + "$", "i");
+  function commaList(s) {
+    s = s.replace(/^locations?\s*:\s*/i, "");
+    let core = s, prev;
+    do { prev = core; core = dropCountry(core.replace(REGION_TAIL, "")); } while (core !== prev);
+    const code = (p) => /^[A-Z]\.?[A-Z]\.?$/.test(p) && !!stateCode(p) || /^d\.?c\.?$/i.test(p);
+    // "Chicago, IL or Austin, TX": an "or" / "and" after a state or the country starts a new place
+    const cut = (xs) => xs.flatMap((p) => { const m = p.match(/^(.+?)\s+(?:or|and)\s+(.+)$/i); return m && (code(m[1]) || US_ONLY.test(m[1])) ? [m[1], m[2]] : [p]; });
+    const parts = cut(commaParts(s)), cp = cut(commaParts(core));
+    if (cp.length < 4 || parts.some((p) => /\d|\bcounty\b|[[\]'"]|\s[-\u2013]\s|\s{2}|\)\s*[A-Za-z]|^US[-\s][A-Z]{2}$/i.test(p))) return null;
+    if (parts.some((p) => /^[A-Za-z]\.?[A-Za-z]?\.?$/.test(p) && !code(p) && !US_ONLY.test(p))) return null;   // a stray letter or two: one address
+    // "Chemence, Inc., Alpharetta, GA, US": the country once, right after a state, ends ONE address
+    const us = parts.map((p, i) => (US_ONLY.test(p) ? i : -1)).filter((i) => i >= 0);
+    if (us.length === 1 && us[0] > 0 && code(parts[us[0] - 1])) return null;
+    const distinct = (out) => new Set(out.filter((p) => !US_ONLY.test(p) && !REGION_ONLY.test(p)).map((p) => tidy(p).toLowerCase())).size;
+    // "Greensboro, North Carolina, United States, Raleigh, North Carolina, United States": the
+    // country ends each place
+    const seg = [[]]; for (const p of parts) { if (US_ONLY.test(p)) { if (seg[seg.length - 1].length) seg.push([]); } else seg[seg.length - 1].push(p); }
+    const segs = seg.filter((x) => x.length);
+    if (segs.length >= 2 && segs.every((x) => x.length === 1 || (x.length === 2 && stateCode(x[1])))) { const out = segs.map((x) => x.join(", ")); return distinct(out) >= 2 ? out : null; }
+    const pairAll = cp.length % 2 === 0 && cp.every((p, i) => (i % 2 ? !!stateCode(p) : !code(p) && (!stateCode(p) || norm(p) === norm(cp[i + 1]))));
+    if (!pairAll && cp.some((p) => code(p)) && cp.some((p, i) => !code(p) && BY_NAME[p.toLowerCase()] && !code(cp[i + 1] || ""))) return null;
+    const out = [];
+    for (const p of parts) {
+      const last = out.length ? out[out.length - 1] : "", lone = last && !/,/.test(last);
+      const dc = /^d\.?c\.?$/i.test(p);
+      if (dc && !/^washington$/i.test(last)) out.push(p);                                                          // "New York, D.C": D.C. is its own place
+      else if (lone && (code(p) || (pairAll && stateCode(p)))) out[out.length - 1] = last + ", " + p;              // "Portland, OR"
+      else if (code(p)) return null;                                                                              // a code with no city
+      else if (lone && (/^(?:british|u\.s\.?|the)$/i.test(p) || /\bof(?: the)?$/i.test(p))) out[out.length - 1] = last + ", " + p;   // "Virgin Islands, U.S."
+      else out.push(p.replace(/^(?:or|and)\s+/i, ""));
+    }
+    return distinct(out) >= 2 ? out : null;
   }
 
   // The whole string -> its places, each once. A string that is one address cut into fields
@@ -91,12 +149,13 @@
   function list(loc) {
     const s = clean(loc);
     if (!s) return [];
-    const raw = s.split(SPLIT).map((p) => p.trim()).filter(Boolean);
-    if (raw.length < 2) return raw.length ? [s] : [];
-    if (!s.includes(";") && raw.some((p) => US_ONLY.test(p) || /^[A-Z]{2}$/.test(p))) return [s];
+    let raw = s.split(SPLIT).map((p) => p.trim()).filter(Boolean), byComma = false;
+    if (raw.length < 2) { const c = commaList(s); if (!c) return raw.length ? [s] : []; raw = c; byComma = true; }
+    if (!byComma && !s.includes(";") && raw.some((p) => US_ONLY.test(p) || /^[A-Z]{2}$/.test(p))) return [s];
     const out = [], seen = new Set();
     for (const p of raw) {
-      const x = tidy(p); const k = x.toLowerCase();
+      // among countries, "Remote" is not "Remote (US)", and "Virgin Islands, U.S." keeps its "U.S."
+      const x = byComma && (/^remote$/i.test(p) || /,\s*(?:british|u\.s\.?|.*\bof(?: the)?)$/i.test(p)) ? p : tidy(p); const k = x.toLowerCase();
       if (x && !seen.has(k)) { seen.add(k); out.push(x); }
     }
     return out;

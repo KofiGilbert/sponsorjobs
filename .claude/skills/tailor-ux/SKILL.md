@@ -1286,4 +1286,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the first only when it is the profile city), then a link-style "Show all N locations" that opens
   the full list in place (remote last) and turns into "Show fewer", aria-expanded, keyboard
   reachable, in the side column and inside the folded pane's At a glance sheet alike. The folded
-  fact row shows "<first> +N more" if it shows Place at all.
+  fact row shows "<first> +N more" if it shows Place at all. A list written with commas only (the
+  Software Mind [8SO] job: ~46 countries) splits too when it has 4+ comma parts and nothing else
+  separates it, so "City, ST" and "City, ST, Country" stay whole; anything that reads as one
+  address (a number, a county, "Inc., City, ST, US", one place said twice) stays one string.

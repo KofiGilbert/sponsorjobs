@@ -52,6 +52,21 @@ eq(P.list("Reading, PA | 40.3309 | -75.9187"), ["Reading, PA"], "map coordinates
 eq(P.list(""), [], "empty");
 eq(P.short("Chicago, Illinois", {}), null, "no short line for one place");
 
+// ---- a list written with commas only (the Software Mind [8SO] job): 4+ comma parts, no other separator
+const SOFTWARE_MIND = "Anguilla, Antigua and Barbuda, Argentina, Aruba, Bahamas, Barbados, Belize, Bermuda, Bolivia, Bonaire, Sint Eustatius and Saba, Brazil, Cayman Islands, Chile, Colombia, Costa Rica, Cuba, Dominica, Dominican Republic, Ecuador, El Salvador, Falkland Islands (Malvinas), Grenada, Guatemala, Guyana, Haiti, Honduras, Jamaica, Mexico, Montserrat, Nicaragua, Panama, Paraguay, Peru, Puerto Rico, Saint Kitts and Nevis, Saint Lucia, Saint Vincent and the Grenadines, South Georgia and the South Sandwich Islands, Suriname, Trinidad and Tobago, Turks and Caicos Islands, Uruguay, Venezuela, Virgin Islands, British, Virgin Islands, U.S.";
+const sm = P.list(SOFTWARE_MIND);
+eq([sm.length, sm[0], sm[21], sm[sm.length - 2], sm[sm.length - 1]], [46, "Anguilla", "Falkland Islands (Malvinas)", "Virgin Islands, British", "Virgin Islands, U.S."], "40-odd countries, one per place");
+eq(P.short(SOFTWARE_MIND, {}).text, "Puerto Rico +45 more", "the US place first");
+eq(P.list("Austin, TX, United States"), ["Austin, TX, United States"], "City, ST, Country stays one place");
+eq(P.list("Remote, United States, Canada, Mexico"), ["Remote", "United States", "Canada", "Mexico"], "remote plus countries: four places");
+eq(P.list("Atlanta, Georgia, Austin, Texas, Boston, Massachusetts"), ["Atlanta, GA", "Austin, TX", "Boston, MA"], "City, State pairs");
+eq(P.list("San Francisco, CA, New York, NY, Portland, OR, or Remote within United States"), ["San Francisco, CA", "New York, NY", "Portland, OR", "Remote within United States"], "City, ST pairs and an or");
+eq(P.list("Greensboro, North Carolina, United States, Raleigh, North Carolina, United States"), ["Greensboro, NC", "Raleigh, NC"], "the country ends each place");
+eq(P.list("Chicago, IL or Austin, TX or Atlanta, GA"), ["Chicago, IL", "Austin, TX", "Atlanta, GA"], "or after a state");
+for (const one of ["San Diego, CA,US, US", "Juno Beach, FL, US, 33408", "Chemence, Inc., Alpharetta, GA, US", "Boston, Suffolk County, MA, US", "Lincoln, NE, Lincoln, NE, US",
+  "Mogadore, Ohio, Mogadore, OH, US", "Denver, Colorado, United States, AMER", "Norfolk, VA - Corporate, Norfolk, VA, US", "Junction City, L, Junction City, KS, US",
+  "Washington, District of Columbia, United States, Washington, District of Columbia, United States", "Field Sales (USA), ['Field', 'US'], US"]) eq(P.list(one).length, 1, "one address stays one place: " + one);
+
 // ---- your city first: the profile city, else the Jobs location filter, else the first listed
 let o = P.order(db, { city: "Chicago" });
 eq([o.how, o.places[0], o.places.length, o.places[o.places.length - 1]], ["city", "Chicago, IL", 13, "Remote (California only)"], "profile city first, remote last");
