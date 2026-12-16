@@ -6283,11 +6283,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .pz-tab .pz-ic { transition: transform 340ms var(--ease); }
 .pz-tab:hover { box-shadow: 2px 2px 14px rgba(0, 0, 0, 0.13); }
 .pz-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-.pz-tab.is-in { transform: translateX(var(--gx, 0px)); border-radius: 10px 0 0 10px; border-left-color: var(--border-strong); border-right-color: transparent;
-  box-shadow: -2px 2px 10px rgba(0, 0, 0, 0.07); }
-.pz-tab.is-in .pz-ic { transform: rotate(180deg); }
+/* (2026-12-16) Open, the tab steps away: the sheet is closed by a click anywhere outside it, Esc
+   or its X, and the tab fades back once the sheet has slid off. */
+.pz-tab { transition: opacity 160ms ease 300ms, box-shadow 340ms var(--ease); }
+.pz-tab.is-in { opacity: 0; visibility: hidden; pointer-events: none; transition: opacity 120ms ease, visibility 0s linear 120ms; }
 :root:not([data-theme="light"]) .pz-tab { box-shadow: 2px 2px 12px rgba(0, 0, 0, 0.35); }
-:root:not([data-theme="light"]) .pz-tab.is-in { box-shadow: -2px 2px 12px rgba(0, 0, 0, 0.35); }
 .pz-dock { position: sticky; top: 0; height: 0; z-index: 9; }
 .pz-dock-in { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; pointer-events: none; }
 .pz-scrim { position: absolute; inset: 0; pointer-events: auto; background: rgba(15, 18, 24, 0.22); opacity: 0; transition: opacity 340ms var(--ease); }

@@ -100,11 +100,14 @@ def test_glance_edge_tab():
         assert want in tab, want
     assert "display: none" in _rule(".pz-tab[hidden]")
     assert "writing-mode: vertical-rl" in _rule(".pz-tab span")
-    # open: it rides the sheet's slide (same 340ms), turned to face the other way, chevron pointing right
+    # open (2026-12-16, Kofi): the tab steps away while the sheet is out, and a press anywhere outside
+    # the sheet closes it; the tab fades back after the slide
     open_ = _rule(".pz-tab.is-in")
-    assert "translateX(var(--gx, 0px))" in open_ and "border-radius: 10px 0 0 10px" in open_
-    assert "rotate(180deg)" in _rule(".pz-tab.is-in .pz-ic")
+    assert "opacity: 0" in open_ and "visibility: hidden" in open_ and "pointer-events: none" in open_
     assert "ride: [p.tab]" in PANE and PANE.count("ride: [p.tab]") == 2
+    assert 'document.addEventListener("pointerdown", el._gOut, true)' in PANE
+    assert "!p.sheet.contains(e.target)" in PANE
+    assert PANE.count('document.removeEventListener("pointerdown", el._gOut, true)') == 2
     # reduced motion: same states, no slide
     rm = CSS[CSS.index("@media (prefers-reduced-motion: reduce) {\n  /* Gentler, not dead"):]
     assert ".pz-tab, .pz-tab .pz-ic { transition: none !important; }" in rm[:rm.index("\n}\n")]
