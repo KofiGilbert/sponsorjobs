@@ -18,6 +18,14 @@ from sourcing.quality import is_job_board_link
     ("https://www.glassdoor.com/job-listing/x", True),
     ("https://www.ziprecruiter.com/c/x", True),
     ("https://powertofly.com/jobs/detail/1?utm_source=freehire.me", True),
+    ("https://www.adzuna.com/details/6006257210?utm_medium=api&utm_source=aa2b179f", True),
+    ("https://www.adzuna.co.uk/jobs/land/ad/1", True),
+    ("https://himalayas.app/companies/beigene/jobs/director?utm_source=freehire.me", True),
+    ("https://www.whatjobs.com/pub_api__cpl__3138926998__7065?geoID=1", True),
+    ("https://news.ycombinator.com/item?id=49929264&utm_source=freehire.me", True),
+    ("https://gigs.com/careers?gh_jid=4855127101&utm_source=freehire.me", False),
+    ("https://jobs.qureos.com/jobs/8474929-ai-field-engineer", False),
+    ("https://www.notadzuna.com/jobs/1", False),
     ("https://workforcenow.adp.com/mascsr/default/careercenter/x", False),
     ("https://jobs.lever.co/acme/1", False),
     ("https://acme.wd5.myworkdayjobs.com/en-US/careers/job/1", False),
@@ -55,3 +63,20 @@ def test_a_feed_built_before_the_rule_hides_its_linkedin_copies(tmp_path):
     ]}, 0.0)
     assert [j["source_id"] for j in feed._jobs] == ["freehire::a", "greenhouse::c"]
     assert feed._header == {"generated_at": "2026-11-24T00:00:00Z"}
+
+
+def test_freehire_drops_an_adzuna_relay_when_the_feed_is_built():
+    """(2026-12-16) A Citigroup role linked to Adzuna, which sent the person to Experteer's sign-in
+    wall: a row on a board that relays postings is dropped like a LinkedIn copy."""
+    from sourcing.ats import freehire_employer_url_ok, freehire_link_problem
+    url = "https://www.adzuna.com/details/6006257210?utm_medium=api&utm_source=aa2b179f"
+    assert not freehire_employer_url_ok({"url": url})
+    assert freehire_link_problem({"url": url}) == "adzuna.com"
+    assert freehire_employer_url_ok({"url": "https://jpmc.fa.oraclecloud.com/hcmUI/job/1"})
+
+
+def test_server_search_hides_a_board_copy_still_in_the_index():
+    src = open("ui/app.py", encoding="utf-8").read()
+    i = src.index("def _jobs_search_view(")
+    body = src[i:src.index("\ndef ", i + 10)]
+    assert "not is_job_board_link(j.get(\"url\"))" in body
