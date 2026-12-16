@@ -195,7 +195,13 @@ def is_entry_level(title: str, jd_text: str = "") -> bool:
 # so such a row is dropped when the feed is built and when the app reads a feed built before this
 # rule. The hosts are the apply side's own list of sites that ban automation
 # (submit/allowlist.PROHIBITED_HOSTS), plus a few boards that only re-post.
-REPOST_ONLY_HOSTS = ("powertofly.com", "simplyhired.com", "careerbuilder.com")
+# (2026-12-16) More boards FreeHire relays, found when a Citigroup role opened Adzuna, which sent
+# the person on to Experteer's sign-in wall instead of Citi's own posting: Himalayas and WhatJobs
+# copy postings to their own pages, and a Hacker News "Who is hiring" comment is not a posting.
+REPOST_ONLY_HOSTS = ("powertofly.com", "simplyhired.com", "careerbuilder.com", "himalayas.app",
+                     "whatjobs.com", "news.ycombinator.com")
+# Boards with a domain per country (adzuna.com, adzuna.co.uk, adzuna.de ...), matched by site name.
+REPOST_ONLY_SITES = frozenset({"adzuna"})
 
 
 def is_job_board_link(url: str) -> bool:
@@ -203,7 +209,10 @@ def is_job_board_link(url: str) -> bool:
     from submit.allowlist import PROHIBITED_HOSTS
     m = re.match(r"^\s*https?://([^/?#:]+)", str(url or ""), re.I)
     host = (m.group(1) if m else "").lower().rstrip(".")
-    return any(host == h or host.endswith("." + h) for h in PROHIBITED_HOSTS + REPOST_ONLY_HOSTS)
+    if not host:
+        return False
+    return (any(host == h or host.endswith("." + h) for h in PROHIBITED_HOSTS + REPOST_ONLY_HOSTS)
+            or _site_name(url) in REPOST_ONLY_SITES)
 
 
 AGGREGATOR_SOURCES = frozenset({"remotive", "adzuna", "arbeitnow", "remoteok", "jsearch", "freehire",

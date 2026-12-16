@@ -5655,8 +5655,12 @@ def _jobs_search_view(jobs: list[dict], header: dict):
     hidden = _dismissed_ids() | (_closed_job_ids() if home else set())
     needs = needs_sponsorship(_load_prefs())
 
+    from sourcing.quality import is_job_board_link
+
     def keep(j: dict) -> bool:                       # _jobs_personal + hidden, one row at a time
-        return j.get("source_id") not in hidden and not (needs and closed_to_visa(j, title=True))
+        # a job board's copy the search index still holds (built before the board rule) stays off
+        return (j.get("source_id") not in hidden and not is_job_board_link(j.get("url"))
+                and not (needs and closed_to_visa(j, title=True)))
 
     extra: dict = {"search": "slice"}
     server = None
