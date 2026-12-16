@@ -816,8 +816,8 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   show everything. Old cards were given reasons once: archived = Passed, a closed posting = Job
   closed, rejected = Not selected.
 - 2026-11-26 (owner decision): the Orb, the app's assistant, is the ONE floating thing in the app.
-  Look: option B of the avatar study, a violet ball with a face in the pointer token --sj-pointer
-  (#7957FC), 56 px (64 while it talks), a slow glow; states idle, attention (one bounce on a real
+  Look: option B of the avatar study, a ball with a face (violet, blue #1E5BFF since 2026-12-16) in the pointer token --sj-pointer
+  (#1E5BFF), 56 px (64 while it talks), a slow glow; states idle, attention (one bounce on a real
   nudge), thinking (eyes up, orbiting dots), talking, working (pulse ring during Autofill), needs
   you (eyes wide, a soft chime unless muted), celebrating (once: submitted, interview booked,
   resume saved), sleeping (quiet hours), offline (grey). Reduced motion keeps only the face and
@@ -827,7 +827,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the spot kept per anchor, Shift and the arrows move it, right click for Mute, Put back in the
   corner and Hide the assistant (2026-12-02: no double click on the Orb any more). ONE message surface at a time: during Autofill its bubble IS the Browser
   bar's status line (the same words and buttons; #bbFill hides while the Orb is on and comes back
-  exactly as before when it is off). The bubble is violet with white words, one short line and up
+  exactly as before when it is off). The bubble is blue with white words, one short line and up
   to three buttons, the line on top and the buttons under it on the right. Chat messages stay
   avatar-less: a click on the Orb opens his mini chat (2026-12-02, below; "Open full chat" there is
   the existing chat with what is waiting first and suggested questions as quiet ghost buttons). Nudges only from real data, at most 3 unasked
@@ -897,7 +897,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   cropped from the rest still and his name on ONE line with the chat's name as a quiet second line,
   "Open full chat" (a link, to that chat full size; in Apply mode it goes Back to the split first),
   the x; the messages (the person's words as the near-white pill, his as flowing text, a message's
-  own buttons under it, three at most); his status line folded in as the last row (the violet bubble
+  own buttons under it, three at most); his status line folded in as the last row (the blue bubble
   with the same words and buttons: the bubble and the panel are one thing, and a click on the
   bubble's words opens the panel at that row); quick replies for what is happening, three at most
   (filling: Pause, only when the run has a Stop, which then leaves the row so one action has one
@@ -1000,7 +1000,7 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   the job, whatever its length.
 - 2026-12-07 (night): The Orb's chat copies Chewy's Scout (Kofi's reference), measured in his Chrome:
   360 wide, as tall as the window allows above the Orb (19 from the top), radius 24, white, soft shadow,
-  no border; a 69 px header (36 px round face, name 18/600, close); bot words in a pale violet bubble,
+  no border; a 69 px header (36 px round face, name 18/600, close); bot words in a pale blue bubble,
   the person's in a grey one on the right; offered answers as white pills one per row (radius 30); a
   floating 48 px input pill at the foot. No Bigger/Smaller switch: it was never asked for. Lesson: a
   named reference is the spec; measure it and copy it, and propose any extra control first.

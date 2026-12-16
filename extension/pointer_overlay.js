@@ -10,13 +10,13 @@
 //
 // (2026-11-26) One signature colour, ONE token (--sj-pointer): the arrow's fill and the label's
 // background. The owner's pick (2026-11-26): violet, one shade deeper than #7C5CFF so the white label
-// text passes 4.5:1 (4.58:1; the arrow's edge 4.58:1 on white, 4.09:1 on a dark page). Moves take MOVE_MS; a fill that paces itself to the pointer (the engine's fillAsync
+// text passes 4.5:1 (4.58:1). 2026-12-16: blue #1E5BFF, the new logo colour, white label text 5.26:1. Moves take MOVE_MS; a fill that paces itself to the pointer (the engine's fillAsync
 // with the pointer on) passes { now: true } so each field is filled as the pointer arrives.
 (function () {
   "use strict";
   if (typeof window === "undefined") return;
   { const own = Object.getOwnPropertyDescriptor(window, "TailorPointer"); if (own && own.value) return; }   // its own object only
-  const COLOR = "#7957FC";               // THE pointer token
+  const COLOR = "#1E5BFF";               // THE pointer token
   const MOVE_MS = 200;
   const IDLE_MS = 10000;
   const GAP = 10;                      // pointer tip to the field's edge

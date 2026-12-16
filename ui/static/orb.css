@@ -1,12 +1,13 @@
-/* The Orb (2026-11-26, owner approved: option B, a violet ball with a face). Its page is a small
+/* The Orb (2026-11-26, owner approved: option B, a violet ball with a face; recoloured blue 2026-12-16
+   to match the new white-on-blue logo #1E5BFF, owner approved). Its page is a small
    transparent view above the app and the in-app browser (shell-electron/orb_view.js), so nothing
-   here may paint a background. One colour, the pointer token --sj-pointer (#7957FC), shared with
+   here may paint a background. One colour, the pointer token --sj-pointer (#1E5BFF), shared with
    the Autofill pointer, so the person reads the ball, its bubble and the pointer as one helper. */
 
 html, body.orb-page { background: transparent !important; height: auto; overflow: hidden; }
 :root:has(body.orb-page) { color-scheme: normal !important; }
 body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-select: none; }
-.orb-page { --sj-pointer: #7957FC; --orb-deep: #4A2BD0; --orb-ink: #1F1452; }
+.orb-page { --sj-pointer: #1E5BFF; --orb-deep: #2B57D0; --orb-ink: #142552; }
 
 .orb-root { position: absolute; display: flex; flex-direction: column; gap: 4px; width: max-content; }
 .orb-root[data-side="right"] { right: 0; align-items: flex-end; }
@@ -19,10 +20,10 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
   border-radius: 50%; cursor: grab; touch-action: none; -webkit-tap-highlight-color: transparent; outline: none; }
 .orb:active { cursor: grabbing; }
 .orb-ball { position: absolute; left: 8px; top: 8px; width: 56px; height: 56px; overflow: visible;
-  filter: drop-shadow(0 3px 6px rgba(36, 18, 110, 0.32));
+  filter: drop-shadow(0 3px 6px rgba(18, 43, 110, 0.32));
   transition: transform 260ms cubic-bezier(.2, .8, .2, 1), filter 260ms ease; }
 .orb-glow { position: absolute; inset: 0; border-radius: 50%;
-  background: radial-gradient(circle, rgba(121, 87, 252, 0.55) 30%, rgba(121, 87, 252, 0.18) 52%, rgba(121, 87, 252, 0) 70%);
+  background: radial-gradient(circle, rgba(30, 91, 255, 0.55) 30%, rgba(30, 91, 255, 0.18) 52%, rgba(30, 91, 255, 0) 70%);
   animation: orb-breathe 4.2s ease-in-out infinite; }
 @keyframes orb-breathe { 0%, 100% { opacity: .55; transform: scale(.94); } 50% { opacity: .95; transform: scale(1.04); } }
 .orb:focus-visible::after { content: ""; position: absolute; inset: 5px; border-radius: 50%;
@@ -51,7 +52,7 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
   background: #ffffff; box-shadow: 0 0 0 1px var(--sj-pointer); opacity: 0; transform: rotate(45deg); }
 .orb-badge { position: absolute; right: 6px; top: 6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
   background: #ffffff; color: var(--orb-deep); font: 700 10.5px/18px var(--sans, system-ui); text-align: center;
-  box-shadow: 0 1px 3px rgba(36, 18, 110, 0.35); }
+  box-shadow: 0 1px 3px rgba(18, 43, 110, 0.35); }
 
 /* idle: the slow glow above. attention: one bounce on a real nudge */
 .orb-root[data-state="attention"] .orb-ball { animation: orb-bounce 700ms cubic-bezier(.3, 1.6, .5, 1) 1; }
@@ -105,10 +106,10 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 
 /* ---------------------------------------------------------------- the bubble
    The ONE message surface during Autofill (it replaces the Browser bar's status line, the same
-   words and the same buttons), and the place an unasked nudge shows. Violet, white words. */
+   words and the same buttons), and the place an unasked nudge shows. Blue, white words. */
 .orb-bubble { position: relative; box-sizing: border-box; width: max-content; max-width: 360px; margin: 14px 14px 0;
   padding: 10px 12px; border-radius: 14px; background: var(--sj-pointer); color: #ffffff;
-  box-shadow: 0 6px 14px rgba(36, 18, 110, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+  box-shadow: 0 6px 14px rgba(18, 43, 110, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
   font-size: 12.5px; line-height: 1.4; user-select: text; -webkit-user-select: text;
   animation: orb-rise 180ms cubic-bezier(.2, .8, .2, 1); }
 @keyframes orb-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
@@ -120,11 +121,11 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 /* the tail points at the ball's centre: 36 px in from the view's edge */
 .orb-root[data-side="right"] .orb-bubble::after { right: 16px; }
 .orb-root[data-side="left"] .orb-bubble::after { left: 16px; }
-/* the bar's markup, recoloured for the violet ground */
-.orb-bubble .bb-fill { --bg: #6a48f0; --surface: rgba(255, 255, 255, .12); --surface-2: rgba(255, 255, 255, .16);
+/* the bar's markup, recoloured for the blue ground */
+.orb-bubble .bb-fill { --bg: #1D55F0; --surface: rgba(255, 255, 255, .12); --surface-2: rgba(255, 255, 255, .16);
   --ink: #ffffff; --ink-2: rgba(255, 255, 255, .9); --muted: rgba(255, 255, 255, .76); --faint: rgba(255, 255, 255, .6);
   --border: rgba(255, 255, 255, .3); --border-strong: rgba(255, 255, 255, .46);
-  --accent: #ffffff; --accent-hover: #f1edff; --accent-ink: #3a1fb8; --accent-ring: rgba(255, 255, 255, .55);
+  --accent: #ffffff; --accent-hover: #EDF2FF; --accent-ink: #1F48B8; --accent-ring: rgba(255, 255, 255, .55);
   position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
   gap: 8px; padding: 0; border: 0; background: transparent; color: #ffffff; font-size: 12.5px; }
 .orb-bubble .bb-fill.is-wall, .orb-bubble .bb-fill.is-ready { background: transparent; color: #ffffff; }
@@ -144,7 +145,7 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-fill .bb-row .btn { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .orb-bubble .bb-fill .btn-ghost:hover { background: rgba(255, 255, 255, .12); border-color: rgba(255, 255, 255, .7); }
-.orb-bubble .bb-fill .btn-primary { background: #ffffff; color: #3a1fb8; box-shadow: none; }
+.orb-bubble .bb-fill .btn-primary { background: #ffffff; color: #1F48B8; box-shadow: none; }
 .orb-bubble .bb-fill .btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .orb-bubble .bb-fill .bb-details { color: rgba(255, 255, 255, .82); margin-right: auto; }
 .orb-bubble .bb-fill .bb-details-box { color: rgba(255, 255, 255, .9); white-space: pre-line; max-height: 140px; overflow: auto; }

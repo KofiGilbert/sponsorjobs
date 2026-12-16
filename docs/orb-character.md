@@ -1,13 +1,13 @@
 # The Orb character (Rive) - brief
 
-The Orb is SponsorJobs' assistant: today a violet ball with a face drawn in SVG/CSS
+The Orb is SponsorJobs' assistant: today a blue ball with a face (violet until 2026-12-16) drawn in SVG/CSS
 (`ui/templates/orb.html`, `shell-electron/orb_view.js`). This brief is for rebuilding it as a
 **Rive** character with a real range of motion, built through Rive's official MCP from Claude
 Code (Rive desktop app open; `claude mcp add --transport http rive http://127.0.0.1:9791/mcp`).
 The current SVG Orb stays as the fallback until the Rive file ships.
 
 ## Look
-- A round violet body (#7957FC, the app's `--sj-pointer` token), soft inner glow, simple face:
+- A round blue body (2026-12-16, was violet; the app's `--sj-pointer` token is #1E5BFF, the logo blue), soft inner glow, simple face:
   two big oval eyes with pupils, expressive brows, a small mouth. Readable at 56 px.
 - Small hands that appear only when it holds or uses something (no permanent arms).
 - Props: a **pen tucked behind its "ear"** (a little nub on the side of the head), **serious

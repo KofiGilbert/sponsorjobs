@@ -2025,7 +2025,7 @@ person's own click, attended, and it stops at Ready to send for the person's own
   pointer moves beside each field it fills or element it clicks, with a short label ("Filling:
   First name", "Clicking: Next", "Uploading resume"). A picture in its own shadow root,
   pointer-events none, placed right of the field (or under it) so it never covers it; glides
-  0.2 s, jumps under reduced motion; gone when the run ends or after 10 s idle. One colour token, `--sj-pointer`, violet `#7957FC` (white label text 4.58:1).
+  0.2 s, jumps under reduced motion; gone when the run ends or after 10 s idle. One colour token, `--sj-pointer`, blue `#1E5BFF` since 2026-12-16, was violet `#7957FC` (white label text 5.26:1).
 - Tests: tests/test_autofill_finish.py, tests/js/test_autofill_finish.js,
   worker/test/finishes.test.ts.
 ## 36. Self-identification on any wording; the AI reads the saved answers (2026-11-26, owner decision)
@@ -2127,7 +2127,7 @@ and a redesign:
 ## 39. The glow, immigration and background questions, and the end at submit (2026-11-26)
 
 - **The glow** (`autofill_core.js glow / markNeeds / needsStep`): every field that needs the person
-  gets a violet (#7957FC) ring drawn in its own overlay (a shadow root above the page), so the
+  gets a ring in the pointer colour (blue #1E5BFF, was violet #7957FC) drawn in its own overlay (a shadow root above the page), so the
   site's layout and its own error text are never moved or covered. The ring pulses about every 2 s
   (still under reduced motion); the current field is brighter, with the pointer resting on it and
   "Needs you: <question>". Previous / Next scroll to and focus the current field. A ring goes as

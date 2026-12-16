@@ -18093,7 +18093,7 @@
 
 
   /* ---------------------------------------------------------------- the Orb (2026-11-26)
-     SponsorJobs' floating assistant, owner approved: a violet ball with a face (orb.css) in its
+     SponsorJobs' floating assistant, owner approved: a ball with a face, blue since 2026-12-16 (orb.css) in its
      own small view above the app and the in-app browser (shell-electron/orb_view.js). The ONE
      floating thing in the app. What it does:
        * During Autofill its bubble IS the Browser bar's status line: the same words and the same
@@ -18354,7 +18354,7 @@
     document.querySelectorAll("[data-celebrate]").forEach((b) => b.classList.toggle("is-on", (b.dataset.celebrate === "on") === (cfg.celebrations !== false)));
     $("#setOrbDesc").textContent = cfg.off_reason === "remote"
       ? OT("orb.setPaused", "Paused by SponsorJobs for now.")
-      : OT("orb.setDesc", "The violet helper in the corner. It guides Autofill and tells you what is waiting.");
+      : OT("orb.setDesc", "The blue helper in the corner. It guides Autofill and tells you what is waiting.");
   }
   document.querySelectorAll("[data-orb-opt]").forEach((b) => b.addEventListener("click", () =>
     orbSettings({ enabled: b.dataset.orbOpt === "on", from: "settings" })));
