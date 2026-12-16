@@ -373,6 +373,24 @@
     // preview is the separate, explicit step that starts the JD flow.
     strip.querySelectorAll("[data-use]").forEach(b =>
       b.addEventListener("click", () => openTplPreview(b.dataset.use)));
+    cvsTplOneRow();
+    if (!strip._oneRow && window.ResizeObserver) {
+      strip._oneRow = new ResizeObserver(() => cvsTplOneRow());
+      strip._oneRow.observe(strip);
+    }
+  }
+
+  // (2026-12-16) The strip is ONE row, like Word's: on a narrower window the cards that do not fit
+  // step out (hidden, so Tab skips them too) instead of wrapping to a second row. "More templates"
+  // has them all.
+  function cvsTplOneRow() {
+    const strip = $("#cvsTplStrip");
+    if (!strip || !strip.children.length) return;
+    const cards = [...strip.children];
+    const cs = getComputedStyle(strip);
+    const min = 150, gap = parseFloat(cs.columnGap) || 0;
+    const fits = Math.max(1, Math.floor((strip.clientWidth + gap) / (min + gap)));
+    cards.forEach((c, i) => { c.hidden = i >= fits; });
   }
 
   async function loadCvs() {
