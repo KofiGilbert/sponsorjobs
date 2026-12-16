@@ -10,6 +10,9 @@ contextBridge.exposeInMainWorld("orbShell", {
   // { x, y }: the mouse pointer in the Orb page's CSS pixels (from the view's top left; anywhere on the
   // screen, so it can be far outside the page). main.js, about 12 times a second while it moves.
   onCursor: (cb) => ipcRenderer.on("orb:cursor", (_e, data) => cb(data)),
+  // (2026-12-16) { x, y, w, h, ball: { x, y, w, h }, side, vert }: the view's bounds and the ball's box in
+  // this page's CSS pixels, after each resize (orb_view.js viewInfo). The mini chat's zoom waits on it.
+  onView: (cb) => ipcRenderer.on("orb:view", (_e, data) => cb(data)),
   size: (w, h) => ipcRenderer.send("orb:size", { w, h }),
   drag: (dx, dy) => ipcRenderer.send("orb:drag", { dx, dy }),
   dragEnd: () => ipcRenderer.send("orb:drag-end"),

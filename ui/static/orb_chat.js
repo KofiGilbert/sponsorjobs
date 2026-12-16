@@ -10,6 +10,9 @@
 
    Rules:
    * It never opens by itself: only a click on the Orb, a click on its bubble, or Cmd/Ctrl+J.
+   * (2026-12-16) It zooms out of the Orb and back into it, and takes the Orb's spot while open: the
+     Orb is hidden then and shows again, in the same place, once the panel has closed ("zoom in,
+     zoom out" below). The Orb itself never moves or animates for it.
    * It takes the keyboard only when the person opened it (the app sends a new focus token then);
      new messages never move the focus, so typing on the site is never interrupted.
    * The Orb's bubble and the panel are one thing: while the panel is open the bubble is its last
@@ -158,29 +161,153 @@
     return m ? String(m.text || "").split("\n")[0] : L("ask", "Ask anything");
   }
 
-  // Scout's height: from 19 px under the window's top down to the ball (what sits under the panel in
-  // this view, the ball and the gap, is measured, so a bigger ball still fits)
+  // Scout's height: from 19 px under the window's top down to Maud's spot. (2026-12-16) The panel
+  // takes Maud's place while it is open (Maud is hidden then), so nothing sits under it any more.
   function fitHeight(compact) {
     if (compact) { panel.style.removeProperty("--oc-h"); return; }
     const room = data.place && data.place.room;
     if (!room || !(room.h > 0)) return;
-    // above the panel 19 px, under it 12 px, the root's 4 px gap, the ball, and the view's 16 px margin
-    const ballH = Math.ceil(ball.getBoundingClientRect().height) || 72;
-    const h = Math.round(Math.min(760, Math.max(380, room.h - 19 - 12 - 4 - ballH - 16)));
+    // above the panel 19 px, under it 12 px, and the view's 16 px margin from the window's edge
+    const h = Math.round(Math.min(760, Math.max(380, room.h - 19 - 12 - 16)));
     panel.style.setProperty("--oc-h", h + "px");
-    panel.dataset.fit = room.h + "," + ballH + "," + h;   // for the e2e: what it measured
+    panel.dataset.fit = room.h + "," + h;   // for the e2e: what it measured
   }
+
+  // ---------------------------------------------------------------- zoom in, zoom out (2026-12-16)
+  // Kofi, after OJO's Glim: a click on Maud zooms the chat out of Maud, and Maud disappears into it;
+  // closing zooms it back into Maud, who shows again, at once and in the same place. Maud itself is
+  // never drawn or moved here: it is hidden while the chat is open, that is all.
+  //
+  // The view is a native rectangle sized to what this page shows (orb_view.js), and a resize lands
+  // on its own time. So nothing shows while it changes size:
+  //   open:  hide Maud (in place, so nothing moves) -> lay the panel out unseen (the view takes its
+  //          size) -> once the page fills the new view, set the zoom's origin (Maud's centre) and play
+  //   close: play the zoom out -> hide the panel and lay Maud out unseen (the view shrinks) -> once
+  //          the page fills the new view, show Maud
+  // Phases, on the root's data-chat for tests and the e2e: closed, hiding, sizing, opening, open,
+  // closing, returning. Under prefers-reduced-motion the same steps run without the zoom.
+  const ZOOM_IN_MS = 390, ZOOM_OUT_MS = 310, LAND_FRAMES = 40;
+  let phase = "closed", token = 0, wantFocus = false, zoomTimer = 0;
+  let view = null;                     // the view's bounds and Maud's box, in this page's pixels (orb_view.js)
+  if (S.onView) S.onView((v) => { view = v || null; });
+  const reduced = () => !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const setPhase = (p) => { phase = p; root.dataset.chat = p; };
+  setPhase("closed");
+  function frames(n, fn) { if (n <= 0) fn(); else requestAnimationFrame(() => frames(n - 1, fn)); }
+  // the native view has the size this page asks for (a shell that does not report its view: at once)
+  function landed() {
+    if (!S.onView) return true;
+    const r = root.getBoundingClientRect();
+    const w = window.innerWidth, h = window.innerHeight;
+    const near = (a, b) => Math.abs(a - b) <= 2;
+    return near(w, Math.ceil(r.width)) && near(h, Math.ceil(r.height)) && !!view && near(view.w, w) && near(view.h, h);
+  }
+  function whenLanded(my, fn) {
+    let n = 0;
+    const tick = () => {
+      if (my !== token) return;
+      if (landed() || ++n >= LAND_FRAMES) fn(); else requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  }
+  // Maud's centre, from the panel's top left: where the zoom starts and ends. Maud's box comes from
+  // the shell; the clip sits in its right (or left) and bottom (or top) corner, as the root lays it out.
+  function setOrigin() {
+    const p = panel.getBoundingClientRect();
+    const bw = ball.offsetWidth || 72, bh = ball.offsetHeight || 72;
+    const side = root.dataset.side === "left" ? "left" : "right", vert = root.dataset.vert === "down" ? "down" : "up";
+    let cx, cy;
+    if (view && view.ball) {
+      cx = (side === "left" ? view.ball.x + bw / 2 : view.ball.x + view.ball.w - bw / 2) - view.x;
+      cy = (vert === "down" ? view.ball.y + bh / 2 : view.ball.y + view.ball.h - bh / 2) - view.y;
+    } else {                            // no shell: the root's corner, where Maud sits
+      const r = root.getBoundingClientRect();
+      cx = side === "left" ? r.left + bw / 2 : r.right - bw / 2;
+      cy = vert === "down" ? r.top + bh / 2 : r.bottom - bh / 2;
+    }
+    panel.style.setProperty("--oc-ox", Math.round(cx - p.left) + "px");
+    panel.style.setProperty("--oc-oy", Math.round(cy - p.top) + "px");
+  }
+  function takeFocus(tries) {
+    if (!wantFocus || panel.hidden || panel.classList.contains("is-compact")) return;
+    try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+    // a box still unseen this frame cannot take the keys: try again on the next ones
+    if (document.activeElement === input || (tries || 0) >= 5) { wantFocus = false; return; }
+    requestAnimationFrame(() => takeFocus((tries || 0) + 1));
+  }
+  function clearZoom() {
+    clearTimeout(zoomTimer);
+    panel.classList.remove("oc-zoom-in", "oc-zoom-out", "oc-prep");
+  }
+  function startOpen() {
+    const my = ++token;
+    if (phase === "closing" || phase === "opening" || phase === "open") {
+      // opened again mid-close: zoom out of Maud again from here, the view is still the panel's
+      clearZoom(); setOrigin(); reveal(my); return;
+    }
+    setPhase("hiding");
+    root.classList.add("oc-away");      // Maud and the bubble hidden in place: the view's size stays
+    // one frame later (the hidden frame is on screen), the panel is laid out and the view may resize
+    frames(1, () => {
+      if (my !== token) return;
+      setPhase("sizing");
+      clearZoom();
+      panel.classList.add("oc-prep");   // laid out, unseen: the view grows to the panel
+      panel.hidden = false;
+      root.classList.add("chat-open");
+      toBottom();
+      whenLanded(my, () => { setOrigin(); reveal(my); });
+    });
+  }
+  function reveal(my) {
+    panel.classList.remove("oc-prep");
+    if (reduced()) { setPhase("open"); }
+    else {
+      setPhase("opening");
+      void panel.offsetWidth;
+      panel.classList.add("oc-zoom-in");
+      zoomTimer = setTimeout(() => { if (my === token && phase === "opening") { clearZoom(); setPhase("open"); } }, ZOOM_IN_MS + 150);
+    }
+    toBottom();
+    takeFocus(0);
+  }
+  function startClose() {
+    const my = ++token;
+    wantFocus = false;
+    if (phase === "hiding" || phase === "sizing" || reduced() || panel.hidden) { finishClose(my); return; }
+    setPhase("closing");
+    clearZoom();
+    setOrigin();
+    void panel.offsetWidth;
+    panel.classList.add("oc-zoom-out");
+    zoomTimer = setTimeout(() => finishClose(my), ZOOM_OUT_MS + 150);
+  }
+  function finishClose(my) {
+    if (my !== token || phase === "returning" || phase === "closed") return;
+    setPhase("returning");
+    clearZoom();
+    panel.hidden = true;
+    root.classList.remove("chat-open"); // Maud back in the flow, still hidden: the view shrinks to it
+    whenLanded(my, () => { root.classList.remove("oc-away"); setPhase("closed"); });
+  }
+  panel.addEventListener("animationend", (e) => {
+    if (e.target !== panel) return;
+    if (e.animationName === "oc-expand" && phase === "opening") { clearZoom(); setPhase("open"); }
+    else if (e.animationName === "oc-contract" && phase === "closing") finishClose(token);
+  });
 
   function render(d) {
     data = d || {};
     const c = data.chat || {};
     const was = isOpen;
     isOpen = !!c.open;
-    root.classList.toggle("chat-open", isOpen);
-    panel.hidden = !isOpen;
     ball.setAttribute("aria-expanded", isOpen ? "true" : "false");
     ball.setAttribute("aria-keyshortcuts", mac ? "Meta+J" : "Control+J");
-    if (!isOpen) { msgKey = ""; statusKey = ""; chipKey = ""; return; }
+    if (!isOpen) {
+      if (phase !== "closed" && phase !== "returning") startClose();
+      msgKey = ""; statusKey = ""; chipKey = ""; return;
+    }
+    if (!was || phase === "closed" || phase === "closing" || phase === "returning") startOpen();
     const compact = !!(data.place && data.place.compact);
     panel.classList.toggle("is-compact", compact);
     head.hidden = compact; form.hidden = compact; line.hidden = !compact;
@@ -213,7 +340,9 @@
     // the keys come here only when the person asked for the panel (a click on the Orb, the shortcut)
     if (c.focus && c.focus !== focusSeen) {
       focusSeen = c.focus;
-      if (!compact) requestAnimationFrame(() => { try { input.focus({ preventScroll: true }); } catch { input.focus(); } });
+      // the box takes the keys once the panel shows (an unseen box cannot take them)
+      wantFocus = !compact;
+      if (phase === "opening" || phase === "open") requestAnimationFrame(() => takeFocus(0));
     }
   }
   S.onUpdate(render);

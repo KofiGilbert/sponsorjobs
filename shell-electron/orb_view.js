@@ -98,6 +98,17 @@ function chatCompact(args, full) {
   return hits(r.rect, avoid);
 }
 
+// (2026-12-16) What the Orb's page is told after each resize: the view's bounds and the ball's box,
+// in the page's CSS pixels (window points / zoom). The mini chat zooms out of Maud's centre and waits
+// for the view to have its new size before it shows anything (ui/static/orb_chat.js).
+function viewInfo(out, zoom) {
+  const z = num(zoom, 1) > 0 ? num(zoom, 1) : 1;
+  const px = (v) => Math.round(num(v, 0) / z * 100) / 100;
+  const r = (out && out.rect) || {}, b = (out && out.ball) || {};
+  return { x: px(r.x), y: px(r.y), w: px(r.width), h: px(r.height),
+           ball: { x: px(b.x), y: px(b.y), w: px(b.width), h: px(b.height) }, side: out && out.side, vert: out && out.vert };
+}
+
 // Cmd+J (Mac) / Ctrl+J (elsewhere) as Electron's before-input-event reports it: opens or closes the
 // mini chat from anywhere in the window, the job site in the pane included.
 function isChatKey(input, platform) {
@@ -131,6 +142,7 @@ function createOrb(deps) {
   let glideTimer = null;
   let idle = null;                    // the person's activity (setIdle), replayed when the page (re)loads
   let cursorKey = "";                 // the pointer's place last sent to the page (setCursor)
+  let viewKey = "";                   // the view's bounds last sent to the page (orb:view)
   // the mini chat (2026-12-02): open, shrunk to one line, the full panel's last size, the focus asked for
   let chat = { open: false, compact: false, full: null, focus: 0, fitAt: 0, timer: null };
   const focusBack = deps.focusBack || (() => {});   // the window or the site, where the keys were before
@@ -160,7 +172,7 @@ function createOrb(deps) {
     wc.on("will-navigate", (e) => e.preventDefault());
     // transparent: set again once the page is up, or the page's first paint brings an opaque ground
     wc.on("dom-ready", () => { try { view.setBackgroundColor("#00000000"); } catch (e) { /* gone */ } });
-    wc.on("did-finish-load", () => { ready = true; send(); sendIdle(); layout(); onReady(); });
+    wc.on("did-finish-load", () => { ready = true; viewKey = ""; send(); sendIdle(); layout(); onReady(); });
     wc.on("render-process-gone", () => { ready = false; setTimeout(() => { try { if (view) wc.reload(); } catch (e) { /* gone */ } }, 1500); });
     win.contentView.addChildView(view);
     wc.setZoomFactor(zoom());
@@ -224,6 +236,9 @@ function createOrb(deps) {
     else { clearInterval(glideTimer); glideTimer = null; view.setBounds(out.rect); }
     shown = { rect: out.rect, spot, visible: !!ready };
     view.setVisible(ready);
+    // the page hears the view's new bounds right after they are set: the mini chat's zoom waits on them
+    const vi = viewInfo(out, z), vk = JSON.stringify(vi);
+    if (ready && vk !== viewKey) { viewKey = vk; try { view.webContents.send("orb:view", vi); } catch (e) { /* gone */ } }
     if (out.side !== place.side || out.vert !== place.vert) { place = { side: out.side, vert: out.vert }; send(); }
   }
 
@@ -364,4 +379,4 @@ function createOrb(deps) {
   };
 }
 
-module.exports = { orbRect, cursorInView, chatCompact, isChatKey, windowPoint, createOrb, BOX, MARGIN };
+module.exports = { orbRect, cursorInView, chatCompact, isChatKey, windowPoint, viewInfo, createOrb, BOX, MARGIN };
