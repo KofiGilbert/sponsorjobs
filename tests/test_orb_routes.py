@@ -374,7 +374,7 @@ def test_the_confetti_layer_never_blocks_a_click_and_fires_once_per_submit():
     assert "Date.now() - (ORB.confettiAt || 0) < 5000" in js
     assert 'matchMedia("(prefers-reduced-motion: reduce)")' in js
     page = (root / "ui" / "static" / "confetti.js").read_text()
-    assert "requestAnimationFrame" in page and "#7957FC" in page and "import " not in page
+    assert "requestAnimationFrame" in page and "#1E5BFF" in page and "import " not in page
 
 
 def test_the_confetti_page_is_served(orb):

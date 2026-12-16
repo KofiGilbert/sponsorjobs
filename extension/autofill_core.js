@@ -7220,14 +7220,14 @@ function qsaSafe(sel, root) {
   // The fields that need the person, in page order: a glow ring each until answered (or Done), and
   // the pointer can step through them (Next / Previous on the status line).
   //
-  // (2026-11-26, the owner) The glow: a soft violet ring (#7957FC, the pointer's colour) around each
+  // (2026-11-26, the owner) The glow: a soft ring in the pointer's colour (blue #1E5BFF since 2026-12-16, was violet) around each
   // field, gently pulsing (static under reduced motion); the current one brighter. Drawn in an
   // overlay of its own (fixed, pointer-events none, its own shadow root), so the site's layout and
   // styles never change, the field's own error text is never covered (the ring sits just outside
-  // the box), and it reads on white and dark pages (violet ring plus a white hairline). A field's
+  // the box), and it reads on white and dark pages (blue ring plus a white hairline). A field's
   // ring goes as soon as the field holds an answer.
   let _needs = [], _needsAt = -1;
-  const GLOW = "#7957FC";
+  const GLOW = "#1E5BFF";
   let _glowHost = null, _glowRoot = null, _glowTimer = null;
   const _glowEls = new Map();                  // element -> ring div
   function glowRoot() {
@@ -7241,10 +7241,10 @@ function qsaSafe(sel, root) {
     st.textContent = `
       .r { position: fixed; border-radius: 8px; pointer-events: none; box-sizing: border-box;
            border: 2px solid ${GLOW}; outline: 1px solid rgba(255,255,255,.85); outline-offset: 0;
-           box-shadow: 0 0 0 3px rgba(121,87,252,.18), 0 0 14px 2px rgba(121,87,252,.35);
+           box-shadow: 0 0 0 3px rgba(30,91,255,.18), 0 0 14px 2px rgba(30,91,255,.35);
            opacity: .55; animation: sjpulse 2s ease-in-out infinite; }
       .r.cur { border-width: 3px; opacity: 1;
-               box-shadow: 0 0 0 4px rgba(121,87,252,.28), 0 0 22px 6px rgba(121,87,252,.55); }
+               box-shadow: 0 0 0 4px rgba(30,91,255,.28), 0 0 22px 6px rgba(30,91,255,.55); }
       .r.off { display: none; }
       .chip { position: fixed; pointer-events: auto; cursor: pointer; padding: 3px 12px; border-radius: 999px;
               background: ${GLOW}; color: #fff; border: 1px solid rgba(255,255,255,.6);

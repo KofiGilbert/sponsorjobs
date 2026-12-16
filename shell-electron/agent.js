@@ -64,12 +64,12 @@ const SIGNIN_WAIT_S = Math.max(1, Number(process.env.SJ_AGENT_SIGNIN_WAIT_S) || 
 const NOTICE_IN_BOX = "The site asks you to acknowledge its notice in the box marked on the page.";
 const HL_ON = (i) => `(() => { /*sj-highlight*/ const el = window.TailorAgent.element(${Number(i)}); if (!el) return false;
   el.scrollIntoView({ block: "center", inline: "nearest" });
-  // (2026-11-26) the guided fill's violet glow ring when the engine is there (an overlay: the site's
+  // (2026-11-26) the guided fill's glow ring when the engine is there (an overlay: the site's
   // own styles and layout untouched); the inline outline below otherwise
   if (window.TailorAutofill && window.TailorAutofill.glow) { el.setAttribute("data-sj-hl", JSON.stringify([el.style.outline, el.style.outlineOffset, el.style.boxShadow]));
     window.TailorAutofill.glow(el, true); return true; }
   el.setAttribute("data-sj-hl", JSON.stringify([el.style.outline, el.style.outlineOffset, el.style.boxShadow]));
-  el.style.outline = "3px solid #7957FC"; el.style.outlineOffset = "3px"; el.style.boxShadow = "0 0 0 7px rgba(121, 87, 252, 0.3)";
+  el.style.outline = "3px solid #1E5BFF"; el.style.outlineOffset = "3px"; el.style.boxShadow = "0 0 0 7px rgba(30, 91, 255, 0.3)";
   return true; })()`;
 const HL_OFF = `(() => { /*sj-unhighlight*/ let n = 0;
   for (const el of document.querySelectorAll("[data-sj-hl]")) {

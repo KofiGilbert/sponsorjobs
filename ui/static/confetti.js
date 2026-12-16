@@ -1,6 +1,6 @@
 /* The celebration burst (2026-11-27, the owner's idea, like a merged pull request's confetti).
    Plain canvas, no library. Two sizes: "light" (a routine submit) and "big" (the first application,
-   every 10th, an interview, an offer). Brand violet with a few warm accents; it falls away by
+   every 10th, an interview, an offer). Brand blue (the logo, 2026-12-16) with a few warm accents; it falls away by
    itself in about 1.4 s. The page is shown only when motion is allowed (the app checks first). */
 (() => {
   "use strict";
@@ -12,7 +12,7 @@
   cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + "px"; cv.style.height = H + "px";
   const g = cv.getContext("2d");
   g.scale(dpr, dpr);
-  const COLORS = ["#7957FC", "#7957FC", "#9B82FD", "#B9A8FF", "#5B3BE6", "#FFB547", "#FF7A59", "#FFD166"];
+  const COLORS = ["#1E5BFF", "#1E5BFF", "#82A3FD", "#A8BFFF", "#3B69E6", "#FFB547", "#FF7A59", "#FFD166"];
   const N = big ? 170 : 70;
   const LIFE = 1400;
   const parts = [];

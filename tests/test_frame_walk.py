@@ -1,7 +1,7 @@
 """Autofill: forms inside frames follow the same visible walk (2026-11-26).
 
 iCIMS (and similar) draw the application inside an iframe. The guided walk (top to bottom, in sight,
-with the violet pointer, the glow ring, the needs-you Enter flow and the submit guard) reached only
+with the blue pointer, the glow ring, the needs-you Enter flow and the submit guard) reached only
 the top page, so a frame's form was filled by the engine's frame pass out of sight. Now a frame's
 fields join the same walk: same-origin frames through the top page's own engine, frames another
 origin serves through their own engine (CDP isolated world; a frame in its own process through its
