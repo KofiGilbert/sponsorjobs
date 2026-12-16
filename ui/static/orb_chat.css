@@ -57,6 +57,8 @@
 .orb-chat .oc-status.orb-bubble { width: auto; max-width: none; margin: 2px 0 0; box-shadow: none; animation: none; }
 .orb-chat .oc-status.orb-bubble::after { display: none; }
 .orb-chat .oc-status.is-flash { animation: oc-flash 900ms ease-out 1; }
+/* (2026-12-16) opened at a message ("All questions" in Maud's bubble): its buttons flash once */
+.orb-chat .oc-msg.is-flash > .oc-btns, .orb-chat .oc-msg.is-flash > .oc-text { border-radius: 12px; animation: oc-flash 900ms ease-out 1; }
 @keyframes oc-flash { 0% { box-shadow: 0 0 0 0 rgba(121, 87, 252, .55); } 100% { box-shadow: 0 0 0 8px rgba(121, 87, 252, 0); } }
 
 /* the quick replies: what is happening now */
@@ -84,7 +86,7 @@
 .oc-line-t { flex: 1 1 auto; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 @media (prefers-reduced-motion: reduce) {
-  .orb-chat, .oc-spin, .orb-chat .oc-status.is-flash { animation: none !important; }
+  .orb-chat, .oc-spin, .orb-chat .oc-status.is-flash, .orb-chat .oc-msg.is-flash > * { animation: none !important; }
 }
 
 /* a picked chip or choice */

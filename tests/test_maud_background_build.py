@@ -62,7 +62,7 @@ def test_done_opens_only_if_they_stayed():
     assert 'if (BG_BUILD.opening && curViewName() === "resume") { bgEnd(); return; }' in _fn(APP, "bgPaint")
     assert "else { bgHold = true; wsTake = false; bgReady(st); }" in body
     # moved on: the side panel stays shut too (no resume popping over the page they went to)
-    assert "(wsTake || bgHold) && Panel.noteQuiet" in body
+    assert "(wsTake || bgHold || onSite) && Panel.noteQuiet" in body
     still = _fn(APP, "bgStillThere")
     assert "BG_BUILD.from" in still and "ORB_OVERLAYS" in still and "applyOn" in still
 

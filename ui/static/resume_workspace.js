@@ -474,7 +474,9 @@
     const host = $("#rwRight");
     if (!host) return;
     // building without the Orb's small chat: the chat itself is the panel
-    const name = W.mode === "build" ? (buildInfo().mini ? null : "chat") : W.cmp ? "cmp" : W.panel;
+    const name = W.mode === "build" ? (buildInfo().mini ? null : "chat") : W.cmp ? "cmp"
+      : W.panel || (askData() && askRoom() ? "asks" : null);
+    paintAskBand(name);
     host.hidden = !name;
     view().dataset.panel = name || "";
     // the chat is one DOM node that app.js owns: it goes home before this panel is repainted
@@ -493,6 +495,11 @@
       return;
     }
     delete host.dataset.chat;
+    if (name === "asks") {
+      host.setAttribute("aria-label", T("asks.title", "Add to your resume"));
+      host.innerHTML = askHead("rwAskH") + `<div class="rw-pb rw-asks">${askHTML(askData())}</div>`;
+      return;
+    }
     const title = { match: T("ws.jobWords", "Job words"), sections: T("ws.jobsProjects", "Jobs and projects"),
                     versions: T("ws.versions", "Versions"), cmp: T("ws.versions", "Versions") }[name];
     host.setAttribute("aria-label", title);
@@ -505,6 +512,92 @@
       + `<div class="rw-pb">${body}</div>`;
     host.querySelector(".rw-pb").scrollTop = top;
     if (name === "versions" && W.versions === null) loadVersions();
+  }
+
+  /* ------------------------------------------------------------------ "Add to your resume" (2026-12-16)
+     Maud's questions after a build (ui/static/asks_core.js; one state in the engine, st.asks): the
+     job's skills the person may have used, each a "+ X" chip that puts it on Skills, and the
+     projects offer. Beside the page when there is room (the right panel's own place, while no other
+     panel is open), else a card above the page. Answered items leave; the panel closes when nothing
+     is left, and its x closes it for this resume. The same questions stay in the chat. */
+  const AC = () => window.AsksCore || null;
+  function askData() {
+    const C = AC();
+    return C && W.mode !== "build" ? C.panel(B().asks ? B().asks() : null) : null;
+  }
+  // the panel fits beside a full page; without the room the card goes above the page
+  function askRoom() {
+    const body = $("#view-resume .rw-body"), C = AC();
+    return !body || !C || !body.clientWidth || C.roomBeside(body.clientWidth);
+  }
+  function askHead(id) {
+    return `<div class="rw-ph"><h2 class="rw-ph-t" id="${id}">${esc(T("asks.title", "Add to your resume"))}</h2>`
+      + `<button type="button" class="rw-ph-x" data-ask-op="panel_close" aria-label="${esc(T("ws.close", "Close"))}">${ICON.x}</button></div>`;
+  }
+  function askHTML(d) {
+    if (!d) return "";
+    const busy = (t) => !!(B().asksBusy && B().asksBusy(t));
+    let html = "";
+    if (d.skills.length) {
+      const chips = d.skills.map((s) => s.added
+        ? `<span class="rw-chip is-have">${ICON.check}${esc(s.term)}</span>`
+        : busy(s.term)
+          ? `<button type="button" class="rw-chip is-miss" disabled aria-busy="true">${ICON.spin}${esc(T("kw.adding", "Adding"))}</button>`
+          : `<button type="button" class="rw-chip is-miss" data-ask-add="${esc(s.term)}">+ ${esc(s.term)}</button>`).join("");
+      html += `<div class="rw-kw rw-ask" data-ask="skills"><p class="rw-kw-d">${esc(T("asks.skillsLine", "Have you used any of these? Tap each one and I add it to Skills."))}</p>`
+        + `<div class="rw-chips">${chips}</div>`
+        + `<div class="rw-kw-a"><button type="button" class="btn btn-ghost btn-sm" data-ask-op="skills_done">${esc(d.done ? T("asks.done", "Done") : T("asks.none", "None of these"))}</button></div></div>`;
+    }
+    if (d.project) {
+      // a skill's name never breaks across lines ("VS / Code")
+      let said = String(d.project.text || "");
+      const all = ((B().asks && B().asks()) || {}).skills || d.skills;
+      all.forEach((s) => { if (/\s/.test(String(s.term || ""))) said = said.split(s.term).join(s.term.replace(/\s+/g, "\u00a0")); });
+      html += `<div class="rw-kw rw-ask" data-ask="project"><p class="rw-kw-d">${esc(said)}</p>`
+        + `<div class="rw-kw-a"><button type="button" class="btn btn-primary btn-sm" data-ask-proj="${esc(d.project.choice)}">${esc(d.project.label)}</button>`
+        + `<button type="button" class="btn btn-ghost btn-sm" data-ask-proj="decline">${esc(T("asks.noThanks", "No thanks"))}</button></div></div>`;
+    }
+    return html;
+  }
+  // the card above the page (no room beside it), or nothing
+  function paintAskBand(panelName) {
+    const band = $("#rwAskBand");
+    if (!band) return;
+    const d = panelName === "asks" ? null : askData();
+    const show = !!d && !askRoom();
+    band.hidden = !show;
+    if (!show) { if (band.innerHTML) band.innerHTML = ""; delete band.dataset.k; return; }
+    const two = d.skills.length && d.project;
+    const html = askHead("rwAskBandH") + `<div class="rw-askband-b${two ? " is-two" : ""}">${askHTML(d)}</div>`;
+    if (band.dataset.k !== html) { band.dataset.k = html; band.innerHTML = html; }
+  }
+  // the questions changed (an answer anywhere, a new resume): the panel or the card follows
+  function asksPaint() {
+    if (!isOn() || W.mode === "build") return;
+    const page = $("#rwPage"), stage = $("#rwStage");
+    paintPanel();
+    // the panel took room from the page: a page now wider than the stage fits its width again
+    if (page && stage && stage.clientWidth) {
+      const cs = getComputedStyle(stage);
+      const inner = stage.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+      if (page.offsetWidth > inner + 1) setZoom(fitPct("width"));
+    }
+  }
+  async function askClick(t) {
+    const add = t.closest("[data-ask-add]");
+    if (add) { if (!add.disabled && B().asksAdd) B().asksAdd(add.dataset.askAdd); return true; }
+    const op = t.closest("[data-ask-op]");
+    if (op) { if (B().asksOp) B().asksOp(op.dataset.askOp); return true; }
+    const pj = t.closest("[data-ask-proj]");
+    if (pj) {
+      if (pj.getAttribute("aria-disabled") === "true" || !B().asksProject) return true;
+      pj.closest(".rw-kw-a")?.querySelectorAll("button").forEach((b) => b.setAttribute("aria-disabled", "true"));
+      pj.setAttribute("aria-busy", "true");
+      await B().asksProject(pj.dataset.askProj);
+      asksPaint();
+      return true;
+    }
+    return false;
   }
 
   // Jobs and projects: one row per job or project with its switch (off ones stay listed, so the
@@ -1331,6 +1424,8 @@
     gate = G.applyGate(overList(), W.problems);
     if (gate.blocked) { applyWhy(gate.reasons); return; }
     btn.blur();
+    // Maud's open questions for this resume, once, before the first Apply (never blocks it)
+    if (B().askCheck && (await B().askCheck()) === "cancel") return;
     await B().apply();
     // Apply asked for the application's link: that question is in the chat
     if (B().applyAsked && B().applyAsked()) B().openChat && B().openChat("");
@@ -1502,6 +1597,7 @@
       if (dis && v.contains(dis)) { e.preventDefault(); tipShow(dis); if (dis.id === "rwApply") onApply(); return; }
       if (t.closest("#rwZoom, #rwLegend, #rwVersions")) return;          // their own listeners
       if (t.closest("[data-panel-close]")) { if (W.cmp) endCompare(); else setPanel(W.panel); return; }
+      if (t.closest("[data-ask-add], [data-ask-op], [data-ask-proj]")) { askClick(t); return; }
       const rt = t.closest("#rwRibbon [data-act], #rwSecMenu [data-act]");
       if (rt) { toolAct(rt.dataset.act, rt); return; }
       if (t.closest("[data-addline]")) { closeMenu(); closeEditor(true); B().openChat && B().openChat(T("ws.addLineDraft", "Add a line to my resume about: ")); return; }
@@ -1850,13 +1946,25 @@
   };
 
   window.SJWorkspace = {
-    detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel,
+    detect, takesOver, onState, open, viewShown, build, buildTick, chatPanel, asksPaint,
     get available() { return W.available === true; },
     // for tests and the e2e: what the workspace holds now
     /** Re-read the page map and repaint (after a change made outside the workspace). */
     refresh: async () => { if (await loadLayout()) paint(); },
     _state: () => ({ mode: W.mode, panel: W.panel, zoom: W.zoom, undo: W.undo.length, redo: W.redo.length, sel: W.sel, drafts: JSON.parse(JSON.stringify(W.drafts)), problems: W.problems.slice(), editing: W.ed ? W.ed.ref : null }),
   };
+  // the page's area grew or shrank past the point where the questions fit beside the page (the
+  // window resized, or the job's site pane opened or closed): they move
+  let askRoomWas = null;
+  const askRoomCheck = () => {
+    if (!isOn() || !askData()) return;
+    const r = askRoom();
+    if (r !== askRoomWas) { askRoomWas = r; asksPaint(); }
+  };
+  window.addEventListener("resize", askRoomCheck);
+  if (window.ResizeObserver && document.getElementById("view-resume")) {
+    new ResizeObserver(() => askRoomCheck()).observe(document.getElementById("view-resume"));
+  }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => { wire(); detect(); });
   else { wire(); detect(); }
 })();

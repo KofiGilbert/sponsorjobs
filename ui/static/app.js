@@ -302,6 +302,7 @@
     if (window.Panel && Panel.viewShown) Panel.viewShown(name);
     if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
     if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
+    if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
@@ -4941,26 +4942,37 @@
       if (b.token) {
         // A filled button, so it never reads as one more keyword chip beside the "+ skill" chips
         // (Kofi, 2026-11-16: "the button should differentiate itself from the keywords").
-        const btn = el("button", "btn btn-sm btn-primary agent-act");
+        // (2026-12-16) "No thanks" beside Build 2 projects: the quiet one of the pair
+        const no = b.choice === "decline";
+        const btn = el("button", "btn btn-sm agent-act " + (no ? "btn-ghost" : "btn-primary"));
         btn.type = "button"; btn.textContent = unDash(b.label);
-        if (card.used) { btn.disabled = true; btn.textContent = unDash(b.label) + " (done)"; }
+        btn.dataset.token = b.token; btn.dataset.choice = b.choice || ""; btn.dataset.label = unDash(b.label);
+        if (card.used) {
+          btn.disabled = true;
+          if (card.declined) { if (no) btn.setAttribute("aria-pressed", "true"); }
+          else if (!no) btn.textContent = unDash(b.label) + " (done)";
+        }
         btn.addEventListener("click", async () => {
           if (composerBusy || btn.disabled) return;
           composerBusy = true; btn.disabled = true;
+          wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = true; });
           const label = btn.textContent;
           btn.textContent = "Working";
           try {
             await withWorking(async () => {
               const st = await api("/api/session/action", { token: b.token, choice: b.choice || "" });
               if (st && st.action_ok === false) {
+                wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = false; });
                 btn.disabled = false; btn.textContent = label;
                 bubble("agent", chatText(st.action_error || "That did not work just now."));
                 return;
               }
-              btn.textContent = unDash(b.label) + " (done)";
+              if (no) { btn.textContent = label; btn.setAttribute("aria-pressed", "true"); }
+              else btn.textContent = unDash(b.label) + " (done)";
               applyState(st);
             }, "…");
           } catch (err) {
+            wrap.querySelectorAll(`.agent-act[data-token="${CSS.escape(b.token)}"]`).forEach((x) => { x.disabled = false; });
             btn.disabled = false; btn.textContent = label;
             bubble("agent", chatText(err.message || "That did not work just now."));
           } finally { composerBusy = false; }
@@ -5002,9 +5014,11 @@
     terms.forEach(t => {
       const btn = el("button", "btn btn-sm btn-ghost kw-chip");
       btn.type = "button";
+      btn.dataset.term = String(t);
       const done = onPage.has(String(t).toLowerCase());
       btn.textContent = done ? `${unDash(t)} added` : `+ ${unDash(t)}`;
-      btn.disabled = done;
+      // answered in another place ("None of these" on the resume page): answered here too
+      btn.disabled = done || asksStateOf(t) === "declined";
       btn.addEventListener("click", () => {
         if (btn.disabled) return;
         kwAdd(t, btn);
@@ -5155,10 +5169,14 @@
       if (curViewName() === "tracker") trkReloadCards();
     }
     if (st && st.pdf && window.Panel) {
-      if ((wsTake || bgHold) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
+      // a skill added from Maud's bubble on the job's site keeps the person on the site
+      const onSite = ASKS_QUIET > 0 && Panel.applyOn && Panel.applyOn();
+      if ((wsTake || bgHold || onSite) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
       else Panel.noteBuild(st.pdf);
     }
     if (!st) return;
+    // Maud's questions for this resume ("Add to your resume"): every session state carries them
+    if (Object.prototype.hasOwnProperty.call(st, "asks")) asksSet(st.asks);
     if (st.pdf || st.preview) WS_LAST = st;
     paintTemplateUsed(st);
     paintLiveNav(st);
@@ -18199,7 +18217,7 @@
   function orbPush() {
     if (!ORB_SHELL || ORB.queued) return;
     ORB.queued = true;
-    requestAnimationFrame(() => { ORB.queued = false; orbSend(); });
+    requestAnimationFrame(() => { ORB.queued = false; asksBubble(); orbSend(); });
   }
   function orbSend() {
     if (!ORB_SHELL) return;
@@ -18343,7 +18361,7 @@
   // ---- nudges: a line, the one button for it, and Not now
   function orbHideMsg() {
     const box = $("#orbMsg");
-    if (box) { box.hidden = true; box.textContent = ""; }
+    if (box) { box.hidden = true; box.textContent = ""; delete box.dataset.ask; }
     ORB.nudge = null;
     clearTimeout(ORB.nudgeTimer);
   }
@@ -18352,7 +18370,7 @@
   function orbSayLine(text) {
     const box = $("#orbMsg");
     if (!box || !text) return;
-    delete box.dataset.bg;
+    delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const t = el("span", "bb-fill-text is-one");
     t.textContent = String(text);
@@ -18375,7 +18393,7 @@
   function orbShowNudge(n) {
     const box = $("#orbMsg");
     if (!box || !n || BG_BUILD) return;
-    delete box.dataset.bg;
+    delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const text = el("span", "bb-fill-text is-one");
     text.textContent = n.text;
@@ -18401,6 +18419,261 @@
     clearTimeout(ORB.nudgeTimer);
     ORB.nudgeTimer = setTimeout(() => { orbHideMsg(); orbPush(); }, 45000);
   }
+  /* ---------------------------------------------------------------- "Add to your resume" (2026-12-16)
+     Kofi approved ("yes, use 'Add to your resume' and build it"). After a build Maud asks what only
+     the person can answer: the job's skills they may have used ("+ VS Code", a tap puts it on Skills,
+     the keyword ADD) and the projects offer ("Build 2 projects"). Those lived only in the chat, and
+     with the chat closed nobody saw them (0 of 5 in a first-click test). Now:
+       A  the resume page shows them in a panel (resume_workspace.js, askHTML)
+       B  elsewhere (the employer's site in the pane, another page) Maud's bubble names ONE of them,
+          with its answers in it, "All questions" and "Not now"; it stays until answered or dismissed
+       C  Apply asks once per resume, in the upgrade pop-up's card, and never blocks
+     The engine keeps ONE state per resume (ui/session.py asks_dict, st.asks): an answer in any
+     place (panel, bubble, pop-up, chat) answers it everywhere and survives a reload. The chat keeps
+     the same questions and never opens by itself for them: only "All questions" opens it. */
+  var ASKS = null;
+  var ASKS_QUIET = 0;             // adds started from Maud's bubble still running
+  function askLow(t) { return String(t || "").toLowerCase(); }
+  function asksStateOf(term) {
+    const s = ((ASKS && ASKS.skills) || []).find((x) => askLow(x.term) === askLow(term));
+    return s ? s.state : "";
+  }
+  function asksSet(a) {
+    ASKS = a || null;
+    asksSyncChat();
+    if (window.SJWorkspace && SJWorkspace.asksPaint) SJWorkspace.asksPaint();
+    if (typeof orbPush === "function") orbPush();
+  }
+  // the chat's own chips and buttons show the answers given anywhere
+  function asksSyncChat() {
+    const a = ASKS;
+    if (!a) return;
+    chat.querySelectorAll(".kw-chips .kw-chip[data-term]").forEach((b) => {
+      const st = asksStateOf(b.dataset.term);
+      if (st === "added") { b.textContent = `${unDash(b.dataset.term)} added`; b.disabled = true; }
+      else if (st === "declined") b.disabled = true;
+    });
+    const p = a.project;
+    if (p && p.token && p.state !== "open") {
+      chat.querySelectorAll(`.agent-act[data-token="${CSS.escape(p.token)}"]`).forEach((b) => {
+        b.disabled = true;
+        if (b.dataset.choice === "decline") { if (p.state === "declined") b.setAttribute("aria-pressed", "true"); }
+        else if (p.state === "done" && !/\(done\)$/.test(b.textContent || "")) b.textContent = (b.dataset.label || b.textContent) + " (done)";
+      });
+    }
+  }
+  // "None of these", the panel's x, the Apply check shown, the bubble's Not now
+  async function asksOp(op) {
+    let r = null;
+    try { r = await orbApi("/api/session/asks", { op }); } catch { r = null; }
+    if (r && Object.prototype.hasOwnProperty.call(r, "asks")) asksSet(r.asks);
+  }
+  // A skill: the keyword ADD (the chat chip's own path), queued; the state that comes back marks it
+  function asksAdd(term) {
+    if (KW_BUSY.has(askLow(term))) return KW_QUEUE;
+    kwAdd(term, null);
+    asksRepaint();
+    const done = KW_QUEUE.then(() => {
+      asksRepaint();
+      if (asksStateOf(term) === "open") toast(T("asks.addFail", "Couldn't add {term}. Try again.").replace("{term}", unDash(term)));
+    });
+    return done;
+  }
+  function asksRepaint() {
+    if (window.SJWorkspace && SJWorkspace.asksPaint) SJWorkspace.asksPaint();
+    if (typeof orbPush === "function") orbPush();
+  }
+  // The projects offer: its own button (Build 2 projects, Swap it in) or No thanks, spent through the
+  // chat card's single-use token, so the chat shows what happened in its own words.
+  async function asksProject(choice) {
+    const p = ASKS && ASKS.project;
+    if (!p || !p.token || p.state !== "open") return false;
+    let st = null;
+    try { st = await api("/api/session/action", { token: p.token, choice: choice === "decline" ? "decline" : p.choice }); }
+    catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); return false; }
+    if (st && st.action_ok === false) toast(chatText(st.action_error || T("asks.fail", "That did not work just now.")));
+    if (st) applyState(st);
+    return !!(st && st.action_ok);
+  }
+  // "All questions": the chat, at the questions' message (never opened by itself); without Maud's
+  // chat, the resume page with its panel
+  function asksAll() {
+    const card = [...chat.querySelectorAll(".kw-chips")].pop()
+      || ([...chat.querySelectorAll('.agent-act[data-choice="decline"]')].pop() || {}).parentNode || null;
+    if (orbChatOn()) { miniOpen("bubble", card ? miniKey(card) : true); return; }
+    if (LAST_WORK) openSessionWorkspace(LAST_WORK.id);
+  }
+  // B: Maud's bubble, while the person is not on the resume page. Drawn into #orbMsg like a nudge
+  // (orbSend sends it, orbAct plays a press back here); another line Maud is saying comes first.
+  function asksBubble() {
+    const box = $("#orbMsg"), C = window.AsksCore;
+    if (!box || !C) return;
+    const mine = !!box.dataset.ask;
+    const here = curViewName() === "resume" && !(window.Panel && Panel.applyOn && Panel.applyOn());
+    const pop = document.getElementById("askCheck");    // the Apply check asks the same, in full
+    const busy = !!BG_BUILD || (pop && !pop.hidden) || (!mine && !box.hidden && !!(box.textContent || "").trim());
+    const b = ORB.on ? C.bubble(ASKS, { here, chat: !!(MINI && MINI.open), busy }) : null;
+    if (!b) {
+      if (mine) { box.hidden = true; box.textContent = ""; delete box.dataset.ask; }
+      return;
+    }
+    const co = orbShortCompany((ASKS && ASKS.company) || "");
+    const adding = (b.terms || []).filter((t) => KW_BUSY.has(askLow(t)));
+    const key = JSON.stringify([b, co, adding, document.documentElement.lang || ""]);
+    if (mine && box.dataset.ask === key && !box.hidden) return;
+    box.textContent = "";
+    delete box.dataset.bg;
+    box.dataset.ask = key;
+    const t = el("span", "bb-fill-text is-whole");
+    if (b.kind === "skills") {
+      const names = C.orList(b.terms.map(unDash), T("asks.or", "or"));
+      t.textContent = (co ? T("asks.bubbleAt", "Have you used {skills}? Tap to add it to your {co} resume.").replace("{co}", co)
+        : T("asks.bubble", "Have you used {skills}? Tap to add it to your resume.")).replace("{skills}", names);
+    } else if (b.choice === "build_two") {
+      t.textContent = co ? T("asks.bubbleProjAt", "Build two small projects for your {co} resume?").replace("{co}", co)
+        : T("asks.bubbleProj", "Build two small projects for your resume?");
+    } else t.textContent = bgSentences(unDash(b.ask), 200);
+    box.appendChild(t);
+    const row = el("span", "bb-row");
+    if (b.kind === "skills") {
+      b.terms.forEach((term) => {
+        const on = KW_BUSY.has(askLow(term));
+        const x = el("button", "btn btn-sm btn-primary");
+        x.type = "button"; x.textContent = on ? kwT("kw.adding", "Adding") : "+ " + unDash(term);
+        x.disabled = on;
+        x.addEventListener("click", () => {
+          ASKS_QUIET += 1;
+          Promise.resolve(asksAdd(term)).finally(() => { ASKS_QUIET = Math.max(0, ASKS_QUIET - 1); });
+        });
+        row.appendChild(x);
+      });
+    } else {
+      const x = el("button", "btn btn-sm btn-primary");
+      x.type = "button"; x.textContent = unDash(b.label);
+      x.addEventListener("click", () => { x.disabled = true; asksProject(b.choice); });
+      row.appendChild(x);
+    }
+    box.appendChild(row);
+    const end = el("span", "bb-row is-end");
+    const all = el("button", "btn btn-sm btn-ghost");
+    all.type = "button"; all.textContent = T("asks.all", "All questions");
+    all.addEventListener("click", asksAll);
+    const later = el("button", "btn btn-sm btn-ghost");
+    later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
+    later.addEventListener("click", () => asksOp("bubble_off"));
+    end.appendChild(all); end.appendChild(later);
+    box.appendChild(end);
+    box.hidden = false;
+  }
+  // C: Apply's quick checks, once per resume (the engine remembers it was shown). Resolves "apply"
+  // (go on) or "cancel" (the x, Escape, a click outside: the person stays on the page).
+  const ACK = { pick: new Set(), proj: "", busy: false, resolve: null, opener: null };
+  const ackEl = $("#askCheck");
+  function askCheck() {
+    const C = window.AsksCore;
+    if (!ackEl || !C || !C.checkDue(ASKS)) return Promise.resolve("apply");
+    asksOp("check_seen");
+    ACK.pick = new Set(); ACK.proj = ""; ACK.busy = false; ACK.opener = document.activeElement;
+    const co = orbShortCompany(ASKS.company || "");
+    $("#askCheckH").textContent = T("asks.checkH", "Before you apply");
+    $("#askCheckSub").textContent = co ? T("asks.checkSubAt", "Quick checks on your {co} resume.").replace("{co}", co)
+      : T("asks.checkSub", "Quick checks on your resume.");
+    askCheckPaint();
+    ackEl.hidden = false;
+    orbPush();
+    // the dialog itself takes the focus on open: no button wears a ring until the keyboard moves
+    // (Tab then goes to the first button; rings show for keyboard focus only)
+    ackEl.querySelector(".welcome-pass")?.focus();
+    return new Promise((res) => { ACK.resolve = res; });
+  }
+  function askCheckPaint() {
+    const C = window.AsksCore, a = ASKS;
+    const open = C ? C.openSkills(a) : [];
+    const p = C && C.projectOpen(a) ? a.project : null;
+    let html = "";
+    if (open.length) {
+      html += `<div class="cf-row ack-row"><span class="ack-q">${esc(T("asks.checkSkills", "Have you used any of these? Tap to add."))}</span><div class="rw-chips">`
+        + open.map((t) => {
+          const on = ACK.pick.has(t);
+          return `<button type="button" class="rw-chip ${on ? "is-on" : "is-miss"}" data-ack-skill="${esc(t)}" aria-pressed="${on}">`
+            + (on ? ACK_TICK : "+ ") + `${esc(unDash(t))}</button>`;
+        }).join("") + `</div></div>`;
+    }
+    if (p) {
+      const no = T("asks.noThanks", "No thanks");
+      html += `<div class="cf-row ack-row"><span class="ack-q">${esc(unDash(p.ask || p.text || ""))}</span><div class="rw-chips">`
+        + [[p.choice, p.label], ["decline", no]].map(([c, l]) => {
+          const on = ACK.proj === c;
+          return `<button type="button" class="rw-chip ${on ? "is-on" : ""}" data-ack-proj="${esc(c)}" aria-pressed="${on}">${on ? ACK_TICK : ""}${esc(unDash(l))}</button>`;
+        }).join("") + `</div></div>`;
+    }
+    $("#askCheckLines").innerHTML = html;
+    askCheckSync();
+  }
+  const ACK_TICK = `<svg class="rw-ic" viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  function askCheckSync() {
+    const go = $("#askCheckGo"), picked = ACK.pick.size > 0 || !!ACK.proj;
+    ackEl?.querySelector(".cf")?.classList.toggle("is-busy", ACK.busy);
+    if (go) {
+      go.disabled = ACK.busy || !picked;
+      go.innerHTML = ACK.busy ? `<span class="cf-spin" aria-hidden="true"></span>${esc(T("asks.checkBusy", "Saving..."))}` : esc(T("asks.checkGo", "Save and apply"));
+      go.setAttribute("aria-busy", ACK.busy ? "true" : "false");
+    }
+    ["#askCheckSkip", "#askCheckX"].forEach((id) => { const b = $(id); if (b) b.disabled = ACK.busy; });
+    ackEl?.querySelectorAll("[data-ack-skill], [data-ack-proj]").forEach((b) => { b.disabled = ACK.busy; });
+  }
+  function askCheckClose(how) {
+    if (!ackEl || ackEl.hidden) return;
+    ackEl.hidden = true;
+    orbPush();
+    const res = ACK.resolve; ACK.resolve = null;
+    if (how === "cancel" && ACK.opener && document.contains(ACK.opener)) ACK.opener.focus();
+    ACK.opener = null;
+    if (res) res(how);
+  }
+  async function askCheckGo() {
+    if (ACK.busy) return;
+    ACK.busy = true; askCheckSync();
+    try {
+      // the skills ticked go on Skills (one rebuild at a time), then the projects answer
+      const terms = [...ACK.pick];
+      for (const t of terms) asksAdd(t);
+      if (terms.length) await KW_QUEUE;
+      if (ACK.proj) await asksProject(ACK.proj);
+    } finally {
+      ACK.busy = false;
+      askCheckClose("apply");
+    }
+  }
+  if (ackEl) {
+    ackEl.addEventListener("click", (e) => {
+      if (e.target === e.currentTarget) { if (!ACK.busy) askCheckClose("cancel"); return; }
+      const sk = e.target.closest("[data-ack-skill]");
+      if (sk && !sk.disabled) { const t = sk.dataset.ackSkill; if (ACK.pick.has(t)) ACK.pick.delete(t); else ACK.pick.add(t); askCheckPaint(); $(`#askCheckLines [data-ack-skill="${CSS.escape(t)}"]`)?.focus(); return; }
+      const pj = e.target.closest("[data-ack-proj]");
+      if (pj && !pj.disabled) { const c = pj.dataset.ackProj; ACK.proj = ACK.proj === c ? "" : c; askCheckPaint(); $(`#askCheckLines [data-ack-proj="${CSS.escape(c)}"]`)?.focus(); }
+    });
+    $("#askCheckGo")?.addEventListener("click", askCheckGo);
+    $("#askCheckSkip")?.addEventListener("click", () => { if (!ACK.busy) askCheckClose("apply"); });
+    $("#askCheckX")?.addEventListener("click", () => { if (!ACK.busy) askCheckClose("cancel"); });
+    // Esc closes this pop-up only; Tab stays inside it (as the upgrade pop-up)
+    document.addEventListener("keydown", (e) => {
+      if (ackEl.hidden) return;
+      if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); if (!ACK.busy) askCheckClose("cancel"); return; }
+      if (e.key === "Tab") {
+        const f = [...ackEl.querySelectorAll("button")].filter((n) => !n.disabled && n.getClientRects().length);
+        if (!f.length) return;
+        const i = f.indexOf(document.activeElement);
+        const next = e.shiftKey ? (i <= 0 ? f[f.length - 1] : f[i - 1]) : (i < 0 || i === f.length - 1 ? f[0] : f[i + 1]);
+        e.preventDefault(); next.focus();
+      }
+    }, true);
+  }
+  if (window.SJWsBridge) Object.assign(window.SJWsBridge, {
+    asks: () => ASKS, asksAdd, asksOp, asksProject, askCheck,
+    asksBusy: (t) => KW_BUSY.has(askLow(t)),
+  });
+
   // ---- a resume being written while the person stays where they are (2026-12-07, the owner:
   // "why not stay on the job board where I clicked tailor, till the resume is tailored, and just
   // use the bubble updates on top of her head"). The bubble over Maud is the build's one line:
@@ -18481,6 +18754,7 @@
     if (key === BG_BUILD.key && !box.hidden) return;
     BG_BUILD.key = key;
     orbHideMsgOnly(box);
+    delete box.dataset.ask;
     box.dataset.bg = "1";
     const t = el("span", "bb-fill-text " + (ask ? "is-whole" : "is-one"));   // a question shows whole
     if (spin) t.appendChild(el("span", "act-spin"));       // inline, before the step's words
@@ -18860,7 +19134,7 @@
     const msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
     const chips = C ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
     return {
-      open: true, at: MINI.at, focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
+      open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
       labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
@@ -18880,6 +19154,7 @@
     }
     MINI.open = true; MINI.back = "";
     if (at) MINI.at = Date.now();               // from the bubble: at its line
+    MINI.atKey = typeof at === "string" ? at : "";   // ("All questions") at that message, not the last
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
     orbApi("/api/orb/event", { kind: "mini_chat", ref: String(how || "click") }).catch(() => {});
     bgPaint();
@@ -18890,7 +19165,7 @@
   function miniTick() { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); }
   function miniClose(back) {
     if (!MINI.open) return;
-    MINI.open = false; MINI.back = back || "";  // back "app": the keys go to the app page, not the site
+    MINI.open = false; MINI.back = back || ""; MINI.atKey = "";  // back "app": the keys go to the app page, not the site
     bgPaint();
     orbPush();
     miniTick();
