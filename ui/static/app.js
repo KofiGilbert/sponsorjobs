@@ -14076,24 +14076,42 @@
     if (busy) return;
     window.__planPrompt?.(which === "cancelled" ? "cancelled_notice" : "trial_notice");
   }
+  // Short plan names for "Welcome to {plan}" (the badge names carry "plan"; the heading does not).
+  const PASS_SHORT = {
+    student_monthly: () => T("upg.studentShort", "Student"), student_quarterly: () => T("upg.studentShort", "Student"),
+    standard_monthly: () => T("upg.standardShort", "Standard"), standard_quarterly: () => T("upg.standardShort", "Standard"),
+    pro_monthly: () => T("upg.proShort", "Pro"),
+  };
   function showWelcomePass() {
     const s = ACCT_STATUS || {};
     if (!(s.plan && PASS_NAMES[s.plan])) return;
     const m = $("#welcomePass"); if (!m) return;
     const sub = s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
-    $("#welcomePassBadge").textContent = PASS_NAMES[s.plan]();
-    $("#welcomePassH").textContent = T("upg.welcomeH", "You're on the {plan}").replace("{plan}", PASS_NAMES[s.plan]());
+    const name = (PASS_SHORT[s.plan] || PASS_NAMES[s.plan])();
+    $("#welcomePassH").textContent = T("upg.welcomeTo", "Welcome to {plan}").replace("{plan}", name);
     $("#welcomePassSub").textContent = sub && sub.renews
-      ? T("upg.welcomeSubRenew", "Renews on {date}. Manage or cancel it from your account menu.").replace("{date}", fmtLongDate(sub.renews_at))
-      : T("upg.welcomeSub", "Active until {date}.").replace("{date}", fmtDate(s.pass_until));
-    $("#welcomePassList").innerHTML = [
-      T("upg.welcome1", "{i} live interviews with a real-time interviewer").replace("{i}", String(s.interviews_left ?? 0)),
-      T("upg.welcome2", "{p} tailored packages").replace("{p}", String(s.packages_left ?? 0)),
-      T("upg.welcome3", "Everything in Free, as before"),
-    ].map(x => `<li>${esc(x)}</li>`).join("");
+      ? T("upg.welcomeRenews", "Payment received. Renews {date}.").replace("{date}", fmtLongDate(sub.renews_at))
+      : T("upg.welcomeUntil", "Payment received. Active until {date}.").replace("{date}", fmtLongDate(s.pass_until));
+    // The allowance just bought, for the period it covers: a month, three months, or the pass.
+    const per = /_monthly$/.test(s.plan) ? T("upg.perMonth", "a month")
+      : /_quarterly$/.test(s.plan) ? T("upg.perQuarter", "every 3 months") : "";
+    const tile = (n, label) => `<div><b>${esc(String(n))}</b><span>${esc(label)}${per && n !== T("upg.daily", "Daily") ? `<br>${esc(per)}` : ""}</span></div>`;
+    $("#welcomePassStats").innerHTML =
+      tile(s.packages_left ?? 0, T("upg.statResumes", "tailored resumes")) +
+      tile(s.interviews_left ?? 0, T("upg.statInterviews", "live AI interviews")) +
+      tile(T("upg.daily", "Daily"), T("upg.statAlerts", "sponsor job alerts"));
     m.hidden = false;
+    $("#welcomePassGo")?.focus();
   }
-  $("#welcomePassGo")?.addEventListener("click", () => { $("#welcomePass").hidden = true; });
+  const closeWelcomePass = () => { const m = $("#welcomePass"); if (m) m.hidden = true; };
+  $("#welcomePassX")?.addEventListener("click", closeWelcomePass);
+  $("#welcomePass")?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeWelcomePass(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("#welcomePass")?.hidden) closeWelcomePass(); });
+  $("#welcomePassGo")?.addEventListener("click", () => {
+    closeWelcomePass();
+    $('[data-nav="dashboard"]')?.click();
+    setTimeout(() => $("#homePrompt")?.focus(), 60);
+  });
   window.tailorShell?.onReturned?.(() => loadAccount());
   const loadPlanBadge = loadAccount;
   document.addEventListener("i18n:changed", paintIdentity);

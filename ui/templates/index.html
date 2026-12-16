@@ -1694,15 +1694,22 @@
     </div>
   </div>
 
-  <!-- After a purchase: what you now have (like "Welcome to Claude Pro"). -->
+  <!-- After a purchase: what you now have (2026-12-15, Kofi picked "numbers": a check, the plan,
+       three numbers, one button; like Spotify's and Claude's welcome). No payment company is named. -->
   <div class="upg welcome-overlay" id="welcomePass" hidden>
     <div class="welcome-pass" role="dialog" aria-modal="true" aria-labelledby="welcomePassH">
-      <div class="welcome-pass-badge" id="welcomePassBadge">Standard plan</div>
-      <h2 class="welcome-pass-h" id="welcomePassH">You're all set</h2>
+      <button class="welcome-pass-x" id="welcomePassX" type="button" aria-label="Close" data-i18n-aria="signin.close">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <div class="welcome-pass-check" aria-hidden="true">
+        <svg width="30" height="30" viewBox="0 0 20 20" fill="none"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <h2 class="welcome-pass-h" id="welcomePassH">Welcome to Standard</h2>
       <p class="welcome-pass-sub" id="welcomePassSub"></p>
-      <ul class="welcome-pass-list" id="welcomePassList"></ul>
-      <p class="welcome-pass-foot" id="welcomePassFoot">Stripe has emailed your receipt.</p>
-      <button class="btn btn-primary welcome-pass-go" id="welcomePassGo" type="button">Start using it</button>
+      <div class="welcome-pass-stats" id="welcomePassStats"></div>
+      <p class="welcome-pass-also" id="welcomePassAlso" data-i18n="upg.welcomeAlso">Autofill fills job forms for you.</p>
+      <button class="btn btn-primary welcome-pass-go" id="welcomePassGo" type="button" data-i18n="upg.welcomeGo">Tailor a resume</button>
+      <p class="welcome-pass-foot" data-i18n="upg.welcomeFoot">Manage your plan from the account menu.</p>
     </div>
   </div>
 
