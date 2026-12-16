@@ -5367,7 +5367,12 @@
     if (KW_BUSY.has(key)) return;
     KW_BUSY.add(key);
     if (btn) { btn.disabled = true; btn.textContent = kwT("kw.adding", "Adding"); }
-    KW_QUEUE = KW_QUEUE.then(() => kwAddNow(term)).finally(() => {
+    // (2026-12-16, Kofi) Maud writes on the board while the resume is rewritten for the skill
+    // (from its turn in the queue, not while it waits)
+    KW_QUEUE = KW_QUEUE.then(async () => {
+      if (typeof orbWriting === "function") orbWriting(+1);
+      try { await kwAddNow(term); } finally { if (typeof orbWriting === "function") orbWriting(-1); }
+    }).finally(() => {
       KW_BUSY.delete(key);
       if (KW_LAST_COV) renderCovDetail(KW_LAST_COV);
     });
@@ -18489,8 +18494,12 @@
     const p = ASKS && ASKS.project;
     if (!p || !p.token || p.state !== "open") return false;
     let st = null;
+    // swapping or building rewrites the resume: Maud writes meanwhile (No thanks changes nothing)
+    const writes = choice !== "decline" && typeof orbWriting === "function";
+    if (writes) orbWriting(+1);
     try { st = await api("/api/session/action", { token: p.token, choice: choice === "decline" ? "decline" : p.choice }); }
     catch (err) { toast(err.message || T("asks.fail", "That did not work just now.")); return false; }
+    finally { if (writes) orbWriting(-1); }
     if (st && st.action_ok === false) toast(chatText(st.action_error || T("asks.fail", "That did not work just now.")));
     if (st) applyState(st);
     return !!(st && st.action_ok);

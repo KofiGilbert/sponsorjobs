@@ -108,3 +108,21 @@ def test_the_apply_check_opens_with_no_ring_on_a_button():
     css = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
     assert ".welcome-pass.ack:focus { outline: none; }" in css
     assert ".ack .cf-cancel:focus:not(:focus-visible) { box-shadow: none; }" in css
+
+
+def _fn(src: str, name: str) -> str:
+    i = src.index(f"function {name}(")
+    return src[i:src.index("\n  }\n", i)]
+
+
+def test_maud_writes_while_a_skill_or_project_goes_in():
+    # (2026-12-16, Kofi) adding a skill rewrites the resume: the writing scene plays from the add's
+    # turn in the queue to its end, failure included
+    add = _fn(APP, "kwAdd")
+    assert "orbWriting(+1);" in add
+    assert "try { await kwAddNow(term); } finally {" in add and "orbWriting(-1);" in add
+    assert add.index("orbWriting(+1)") > add.index("KW_QUEUE.then(")
+    # swapping or building projects rewrites it too; No thanks does not
+    proj = _fn(APP, "asksProject")
+    assert 'const writes = choice !== "decline"' in proj
+    assert "if (writes) orbWriting(+1);" in proj and "finally { if (writes) orbWriting(-1); }" in proj
