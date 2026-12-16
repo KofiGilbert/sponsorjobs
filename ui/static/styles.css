@@ -6227,6 +6227,11 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .is-legal { color: var(--ink-2); font-size: 13.5px; line-height: 20px; }
 
 .pz-line { display: block; } .pz-all { display: flex; font-size: 13px; } .pz-all[aria-expanded="true"] .pz-ic { transform: rotate(180deg); }
+/* Many places (2026-12-16): "your city" beside the first, three lines, then Show all N locations. */
+.pz-line[hidden] { display: none; }
+.pz-mine { margin-left: 6px; font-size: 12px; font-weight: 500; color: var(--good); white-space: nowrap; }
+.pz-line + .pz-all { margin-top: 4px; }
+.pz-all:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
 
 /* The At a glance sheet (2026-12-16, ui/static/job_pane.js glanceOpen): on a folded pane the side
    column slides in from the pane's right edge, inside the pane, over a scrim. The button is quiet

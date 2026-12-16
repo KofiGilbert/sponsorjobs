@@ -2518,5 +2518,10 @@
   "upg.welcomeFoot": "Verwalte deinen Plan über das Kontomenü.",
   "upg.studentShort": "Student",
   "upg.standardShort": "Standard",
-  "upg.proShort": "Pro"
+  "upg.proShort": "Pro",
+  "jobs.morePlaces": "+{n} weitere",
+  "jobs.locations": "Standorte",
+  "jobs.yourCity": "deine Stadt",
+  "jobs.showAllLocations": "Alle {n} Standorte anzeigen",
+  "jobs.showFewer": "Weniger anzeigen"
 }

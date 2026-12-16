@@ -2518,5 +2518,10 @@
   "upg.welcomeFoot": "Gérez votre forfait depuis le menu du compte.",
   "upg.studentShort": "Student",
   "upg.standardShort": "Standard",
-  "upg.proShort": "Pro"
+  "upg.proShort": "Pro",
+  "jobs.morePlaces": "+{n} autres",
+  "jobs.locations": "Lieux",
+  "jobs.yourCity": "votre ville",
+  "jobs.showAllLocations": "Voir les {n} lieux",
+  "jobs.showFewer": "Afficher moins"
 }

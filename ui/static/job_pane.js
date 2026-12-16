@@ -15,6 +15,7 @@
   "use strict";
 
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const PL = root.SJPlaces || require("./places.js");   // a job's places, shared with the cards (places.js)
 
   /* ================= 1. The ad's text -> sections with a kind (do / need / nice / ...) ================= */
 
@@ -142,8 +143,7 @@
     const t = String(p || "").replace(/,\s*([A-Za-z ]+(?: \(DC\))?)$/, (m, st) => (ST[st.trim()] ? ", " + ST[st.trim()] : m));
     return t.replace(/^[A-Z][A-Z .]{3,}(?=,)/, (c) => c.toLowerCase().replace(/\b[a-z]/g, (x) => x.toUpperCase()));
   };
-  const HOME = /work (?:at|from) home/i;
-  // every US place the ad lists, each once; "Work at Home - Ohio" reads "Ohio (remote)"
+  // the one-place line (job.place), as before; the list of many places comes from places.js
   function placesOf(location, usLocation) {
     const raw = String(location || "").split(";").map((p) => usLocation(p)).filter((p) => p && p !== "Not listed");
     return [...new Set(raw)];
@@ -162,13 +162,14 @@
     const sp = j.sponsor || (row || {}).sponsor || null, h = hist && hist.matched ? hist : null, w = wages && wages.found ? wages.wages : null;
     const codes = (j.visa || []).map((v) => v.code);
     const ps = placesOf(j.location, u.usLocation || ((x) => x));
+    const pl = PL.order(PL.list(j.location), { city: u.myCity, filter: u.locFilter });
     const exp = g.experience || null, ed = g.education || null, sk = g.skills || null;
     const type = String(u.type || "");
     return {
       id: j.source_id, sid: j.source_id, title: j.title || "", company: u.company || j.company || "", about: (sp && sp.industry) || "",
       logoHtml: u.logoHtml || "", url: j.url || "", category: u.category || "", posted: u.posted || "",
       type: type.startsWith("Internship") ? "Internship" : type, place: placeLine(ps) || (u.usLocation ? u.usLocation(j.location) : j.location || ""),
-      places: ps.map((p) => (HOME.test(p) ? tidyPlace(p.replace(/\s*-?\s*work (?:at|from) home\s*-?\s*/i, "")) + " (remote)" : tidyPlace(p))),
+      places: pl.places.length > 1 ? pl.places : [], placeMine: pl.how === "city",
       pay: String(j.salary || "").trim(), workplace: g.workplace != null ? g.workplace : (u.workplace || ""),
       level: g.level || "", experience: exp ? exp.text : "", experiencePreferred: !!(exp && exp.preferred),
       education: ed && { text: ed.text, preferred: !!ed.preferred, orExperience: !!ed.orExperience },
@@ -373,26 +374,37 @@
       + (also.length ? `<span class="pz-also">${also.join(", ")}</span>` : "");
   };
   const row = (k, v, cls) => v ? `<div class="pz-row ${cls || ""}"><dt>${k}</dt><dd>${v}</dd></div>` : "";
+  /* Place: one line per place, your city first. Four or more read as "Locations" at the bottom of
+     the list: three lines, then "Show all N locations" opens the rest in place (2026-12-16). */
+  const MANY = 4, placeShort = (job) => `${esc(job.places[0])} ${esc(PL.t("jobs.morePlaces", "+{n} more").replace("{n}", job.places.length - 1))}`;
+  const placeAll = (n, open) => `<span>${esc(open ? PL.t("jobs.showFewer", "Show fewer") : PL.t("jobs.showAllLocations", "Show all {n} locations").replace("{n}", n))}</span>${I.down(12)}`;
   const places = (job) => {
     const all = job.places || []; if (all.length < 2) return esc(job.place);
-    if (all.length <= 3) return all.map((x) => `<span class="pz-line">${esc(x)}</span>`).join("");
-    const plain = all.map((x) => x.replace(/\s*\(remote\)$/i, ""));
-    return `${esc(job.place)}<button class="pz-link pz-all" type="button" data-act="places" aria-expanded="false">See all ${all.length}${I.down(12)}</button><span class="pz-also pz-places" hidden>${plain.map(esc).join(", ")}</span>`;
+    const line = (x, i) => `<span class="pz-line"${i >= 3 ? " hidden data-px" : ""}>${esc(x)}${i === 0 && job.placeMine && all.length >= MANY ? ` <span class="pz-mine">${esc(PL.t("jobs.yourCity", "your city"))}</span>` : ""}</span>`;
+    if (all.length < MANY) return all.map(line).join("");
+    return all.map(line).join("") + `<button class="pz-link pz-all" type="button" data-act="places" aria-expanded="false" data-n="${all.length}">${placeAll(all.length, false)}</button>`;
+  };
+  const togglePlaces = (b) => {
+    const open = b.getAttribute("aria-expanded") !== "true";
+    b.closest("dd").querySelectorAll("[data-px]").forEach((x) => { x.hidden = !open; });
+    b.setAttribute("aria-expanded", String(open)); b.innerHTML = placeAll(b.dataset.n, open);
   };
   const same = (a, b) => a && b && a.toLowerCase() === b.toLowerCase();
   const facts = (job) => {
     const wp = job.workplace || "", ed = job.education;
     const type = [job.type, wp && !(/remote/i.test(wp) && /remote/i.test(job.place)) ? wp : ""].filter(Boolean).join(", ");
     const level = same(job.level, job.type) ? "" : job.level, exp = same(job.experience, job.level) || same(job.experience, job.type) ? "" : job.experience;
-    return [["Visa", visaHtml(job)], ["Pay", money(job.pay)], ["Place", places(job)], ["Type", esc(type)], ["Level", esc(level)],
+    const many = (job.places || []).length >= MANY;
+    return [["Visa", visaHtml(job)], ["Pay", money(job.pay)], ["Place", many ? "" : places(job)], ["Type", esc(type)], ["Level", esc(level)],
       ["Experience", exp ? esc(exp) + (job.experiencePreferred ? `<span class="pz-also">preferred</span>` : "") : ""],
-      ["Education", ed ? esc(ed.text) + (ed.orExperience ? `<span class="pz-also">or experience</span>` : ed.preferred ? `<span class="pz-also">preferred</span>` : "") : ""]].filter((x) => x[1]);
+      ["Education", ed ? esc(ed.text) + (ed.orExperience ? `<span class="pz-also">or experience</span>` : ed.preferred ? `<span class="pz-also">preferred</span>` : "") : ""],
+      [esc(PL.t("jobs.locations", "Locations")), many ? places(job) : ""]].filter((x) => x[1]);
   };
   const glance = (job) => `<section class="pz-sec"><h3 class="pz-h">At a glance</h3><dl class="pz-spec">${facts(job).map(([k, v]) => row(k, v)).join("")}</dl></section>`;
   /* Narrow panes: one compact row of three facts above the ad; the whole column waits in the sheet. */
   const BRIEF = ["Visa", "Pay", "Experience", "Level", "Type", "Place"];
   const briefKeys = (job) => { const f = new Map(facts(job)); return BRIEF.filter((k) => f.has(k) && !(k === "Place" && (job.places || []).length > 3)).slice(0, 3); };
-  const brief = (job) => { const f = new Map(facts(job)); return `<dl class="pz-spec pz-brief">${briefKeys(job).map((k) => row(k, f.get(k))).join("")}</dl>`; };
+  const brief = (job) => { const f = new Map(facts(job)); return `<dl class="pz-spec pz-brief">${briefKeys(job).map((k) => row(k, k === "Place" && (job.places || []).length > 1 ? placeShort(job) : f.get(k))).join("")}</dl>`; };
 
   const chip = (x, on) => `<span class="pz-sk${on ? " is-have" : ""}" data-ad>${on ? I.check(12) : ""}${esc(x)}</span>`;
   const group = (label, list, on) => list.length ? `<div class="pz-grp">${label ? `<div class="pz-gl">${label}</div>` : ""}<div class="pz-chips2" data-pack>${list.map((x) => chip(x, on)).join("")}</div></div>` : "";
@@ -582,7 +594,7 @@
       });
       else if (b.dataset.more === "in") { const sec = b.closest(".pz-sec"); sec.querySelectorAll("[data-x]").forEach((x) => { x.hidden = false; }); b.remove(); seat(); }
       else if (b.dataset.act === "menu") { pop.hidden = !pop.hidden; b.setAttribute("aria-expanded", String(!pop.hidden)); }
-      else if (b.dataset.act === "places") { const l = b.nextElementSibling; l.hidden = !l.hidden; b.setAttribute("aria-expanded", String(!l.hidden)); }
+      else if (b.dataset.act === "places") { togglePlaces(b); seat(); }
       else if (b.dataset.act === "glance") { if (gOpen(el)) glanceShut(el); else glanceOpen(el); }
       else if (b.dataset.act === "glance-close") glanceShut(el);
       else if (b.dataset.act && hooks.onAct) hooks.onAct(b.dataset.act, b, e);

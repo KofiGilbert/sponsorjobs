@@ -1273,3 +1273,20 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   high page), light and dark, Maud bottom right and dragged up-left: 23 zoom frames open, 19 close,
   no frame where Maud or the panel shows at a stale view size, Maud back on the same point. Tests:
   tests/js/test_orb_chat.js (the zoom, the reduced-motion path, Maud never moves).
+- 2026-12-16 (owner approved, mock R): a job with many places never prints the whole string. One
+  formatter (ui/static/places.js) splits on the feed's own separators (";", "|", new line, " / "),
+  writes US places as "City, ST" from every board spelling ("Atlanta, Georgia", "Illinois - Chicago",
+  "Denver, Colorado, USA"), remote entries as "Remote (US)" / "Remote (California only)", drops exact
+  repeats and keeps any part it cannot read as written. The person's own city (the saved profile's
+  address, /api/profile `city`) goes first, else the place the Jobs location filter names, else the
+  first US place listed. Cards (Jobs list, Home Today) read "Chicago, IL +12 more" in the SAME grey
+  as the place (testers clicked a darker "+N more"; it is not a button), one line with the ellipsis;
+  one place reads exactly as before. At a glance: 2 to 3 places one per line under Place; 4 or more
+  become "Locations" at the BOTTOM of the spec list, three lines (a 12px --good "your city" beside
+  the first only when it is the profile city), then a link-style "Show all N locations" that opens
+  the full list in place (remote last) and turns into "Show fewer", aria-expanded, keyboard
+  reachable, in the side column and inside the folded pane's At a glance sheet alike. The folded
+  fact row shows "<first> +N more" if it shows Place at all. A list written with commas only (the
+  Software Mind [8SO] job: ~46 countries) splits too when it has 4+ comma parts and nothing else
+  separates it, so "City, ST" and "City, ST, Country" stay whole; anything that reads as one
+  address (a number, a county, "Inc., City, ST, US", one place said twice) stays one string.

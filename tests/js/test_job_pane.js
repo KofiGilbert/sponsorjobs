@@ -36,7 +36,7 @@ const hist = { matched: true, h1b_window: "FY2020 to 2023", denial_rate_window: 
   years: [{ fy: 2021, approvals: 129, denials: 3, partial: false }, { fy: 2022, approvals: 163, denials: 4, partial: false }, { fy: 2023, approvals: 23, denials: 0, partial: true }] };
 const ui = { usLocation: (x) => x.trim(), type: "Full-time" };
 const j = P.build(row, det, hist, null, ui);
-eq([j.title, j.place, j.places, j.workplace, j.saved, j.loading], ["Data Engineer", "Austin, TX", ["Austin, TX", "Ohio (remote)"], "Hybrid", true, false], "basics");
+eq([j.title, j.place, j.places, j.workplace, j.saved, j.loading], ["Data Engineer", "Austin, TX", ["Austin, TX", "Remote (Ohio only)"], "Hybrid", true, false], "basics");
 eq([j.visa.h1b, j.visa.greenCard, j.visa.eVerify, j.skills.fit], [true, true, true, "Good fit"], "visa and fit");
 eq([j.employer.h1bApproved, j.employer.span, j.employer.denialPct, j.employer.greenCards, j.employer.greenSpan], [395, "2020 to 2023", 2.7, 23, "2024 to 2025"], "one window per figure");
 eq(j.employer.years.map((y) => y.year), [2021, 2022], "the partial year is not a bar");
