@@ -6220,9 +6220,12 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* Room for two columns only when the text column keeps a real reading width. */
 .pz-nar { display: none; }
 @media (max-width: 1560px) { #view-jobs .feed { grid-template-columns: 400px minmax(0, 1fr); } }
+@media (max-width: 1480px) { #view-jobs .feed { grid-template-columns: 344px minmax(0, 1fr); } }
 @media (max-width: 1300px) { #view-jobs .feed { grid-template-columns: 360px minmax(0, 1fr); } }
 @media (max-width: 1160px) { #view-jobs .feed { grid-template-columns: 330px minmax(0, 1fr); } }
-@container pane (max-width: 879px) {
+/* A laptop-width pane keeps the side column, a little narrower, rather than folding it under the ad. */
+@container pane (max-width: 879px) { .pz-cols { grid-template-columns: minmax(0, 1fr) 296px; } .pz-side .pz-row { grid-template-columns: 84px minmax(0, 1fr); } }
+@container pane (max-width: 759px) {
   .pz-cols { grid-template-columns: minmax(0, 1fr); }
   .pz-side { display: none; }
   .pz-nar { display: block; }
