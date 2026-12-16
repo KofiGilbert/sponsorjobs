@@ -719,6 +719,7 @@ class SponsorDB:
         # KEY). Reads need no lock (each thread has its own connection); this one only guards
         # clearing the lookup cache below.
         self._index_lock = threading.Lock()
+        self._partial_fys: set[int] | None = None    # see partial_h1b_fys()
         # Per-process cache of lookup() results (norm -> record|None). A feed build tags thousands
         # of jobs and many share a company, so this turns most lookups into a dict hit. Bounded,
         # and cleared whenever the sponsor data changes (see _invalidate_index).
@@ -962,6 +963,7 @@ class SponsorDB:
                 "initial_denials=excluded.initial_denials, "
                 "continuing_approvals=excluded.continuing_approvals, "
                 "continuing_denials=excluded.continuing_denials", batch)
+            self._partial_fys = None
             self._conn.commit()
         return len(batch)
 
@@ -1042,6 +1044,25 @@ class SponsorDB:
                     out.append(n)
         return out
 
+    def partial_h1b_fys(self) -> set[int]:
+        """The newest H-1B fiscal years the data holds only part of. The Data Hub publishes a year
+        quarter by quarter, so the latest year can hold a fraction of the filings (FY2023 in the
+        2026-10 seed: 181k approvals after 476k in FY2022). Judged on the whole country's total,
+        never on one employer's, so every employer's record treats the same years the same way:
+        a year under 60% of the one before it, at the end of the run, is partial."""
+        if self._partial_fys is None:
+            tot = [(int(r[0]), int(r[1] or 0)) for r in self._conn.execute(
+                "SELECT fy, SUM(initial_approvals + continuing_approvals + initial_denials + "
+                "continuing_denials) FROM sponsor_h1b_year GROUP BY fy ORDER BY fy")]
+            out: set[int] = set()
+            for k in range(len(tot) - 1, 0, -1):
+                if tot[k][1] < 0.6 * tot[k - 1][1]:
+                    out.add(tot[k][0])
+                else:
+                    break
+            self._partial_fys = out
+        return self._partial_fys
+
     def history(self, company: str, years: int = 10) -> dict | None:
         """Year-by-year record for an employer: H-1B approvals and denials per fiscal year
         (USCIS Data Hub), PERM certifications per fiscal year (DOL), E-Verify enrollment and
@@ -1075,6 +1096,9 @@ class SponsorDB:
             f"SELECT MAX(h1b_dependent), MAX(willful_violator), MAX(cap_exempt), MAX(e_verify) "
             f"FROM sponsor_employer WHERE norm_name IN ({marks})", norms).fetchone()
         rows = [by_fy[k] for k in sorted(by_fy)][-max(1, int(years)):]
+        partial = self.partial_h1b_fys()
+        for y in rows:
+            y["partial"] = y["fy"] in partial and bool(y["approvals"] or y["denials"])
         last5 = [y for y in rows if y["fy"] > (rows[-1]["fy"] - 5)] if rows else []
         appr5 = sum(y["approvals"] for y in last5)
         den5 = sum(y["denials"] for y in last5)
@@ -1085,6 +1109,9 @@ class SponsorDB:
             "h1b_total": rec.h1b_approvals if rec else sum(y["approvals"] for y in rows),
             "perm_total": rec.perm_certs if rec else sum(y["perm"] for y in rows),
             "approvals_5y": appr5, "denials_5y": den5, "denial_rate_5y": rate,
+            # The job page's record states ONE window for its H-1B figures: the record's own span
+            # (the approvals total's FY range), so "approved" and "turned down" count the same years.
+            **self._record_window(rec, rows),
             "fy_span": (f"FY{rows[0]['fy']}" if len(rows) == 1 else
                         f"FY{rows[0]['fy']} to {rows[-1]['fy']}") if rows else "",
             "flags": {"h1b_dependent": bool(flags_row[0]), "willful_violator": bool(flags_row[1]),
@@ -1369,12 +1396,32 @@ class SponsorDB:
         return [{"display_name": r[0], "h1b_approvals": r[1]} for r in rows]
 
     # -- lookup / tagging ---------------------------------------------- #
+    @staticmethod
+    def _record_window(rec, rows: list[dict]) -> dict:
+        """The H-1B and green-card figures of one employer's record, each over one stated window.
+        H-1B: the record's approvals span (h1b_first_fy to h1b_last_fy, the total the badges
+        show), with the denial rate over the same years. Green cards: the per-year PERM
+        certifications (the newer source; the totals table can lag it by a year), summed over
+        the years that have them."""
+        h1b = [y for y in rows if y["approvals"] or y["denials"]]
+        first = (rec.h1b_first_fy or rec.h1b_last_fy) if rec and rec.h1b_last_fy else (h1b[0]["fy"] if h1b else 0)
+        last = rec.h1b_last_fy if rec and rec.h1b_last_fy else (h1b[-1]["fy"] if h1b else 0)
+        win = [y for y in h1b if first <= y["fy"] <= last]
+        appr, den = sum(y["approvals"] for y in win), sum(y["denials"] for y in win)
+        perm = [y for y in rows if y["perm"]]
+        span = lambda a, b: (f"FY{a}" if a == b else f"FY{a} to {b}") if a else ""   # noqa: E731
+        return {"h1b_window": span(first, last), "approvals_window": appr, "denials_window": den,
+                "denial_rate_window": round(den / (appr + den), 3) if (appr + den) else None,
+                "perm_years_total": sum(y["perm"] for y in perm),
+                "perm_window": span(perm[0]["fy"], perm[-1]["fy"]) if perm else ""}
+
     def _invalidate_index(self) -> None:
         """Drop the lookup cache after an ingest/rebuild changes the sponsor data, so stale
         results aren't served. (There is no in-memory index anymore — lookup() reads SQLite —
         so the name is kept only for the existing call-sites and tests.)"""
         with self._index_lock:
             self._lookup_cache.clear()
+        self._partial_fys = None
 
     def lookup(self, company: str) -> SponsorRecord | None:
         """The employer's record for a posting's company name (see _lookup_record), with

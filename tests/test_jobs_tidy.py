@@ -11,6 +11,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+PANE = (ROOT / "ui" / "static" / "job_pane.js").read_text(encoding="utf-8")
 HTML = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
 LOCALES = ROOT / "ui" / "static" / "locales"
 
@@ -69,12 +70,14 @@ def test_one_upgrade_prompt_on_jobs():
     assert "FEED_PREVIEW" in handler and "__planPrompt(" in handler
 
 
-def test_the_job_header_has_logo_two_lines_title_meta_and_pills_in_order():
-    sel = _fn("selectJob")
-    head = sel.split('<div class="fd-head">', 1)[1].split('<div class="fd-actions">', 1)[0]
-    pos = [head.index(x) for x in ("companyAvatar(j)", "fd-coname", "fd-cosub", "fd-title", "fd-metaline", "fd-pills")]
+def test_the_job_header_has_logo_two_lines_title_and_meta_in_order():
+    # (2026-12-15) the job pane is drawn by ui/static/job_pane.js: logo, company and industry,
+    # the actions, then the title and its one grey meta line
+    head = PANE.split("function render(", 1)[1].split('<div class="pz-cols">', 1)[0]
+    pos = [head.index(x) for x in ("job.logoHtml", 'class="pz-co"', 'class="pz-ind"', 'data-act="menu"', 'data-act="save"',
+                                   "job.mainBtn", 'class="pz-title"', 'class="pz-meta"')]
     assert pos == sorted(pos)
-    assert "visaBadges(j" in head.split("fd-pills", 1)[1]                    # sponsorship sits in the pill row
+    assert "companyAvatar(j)" in _fn("paneJob") and "fdMainBtn(j)" in _fn("paneJob")
 
 
 def test_list_cards_carry_one_sponsorship_tag_and_no_category_pills():
@@ -84,9 +87,9 @@ def test_list_cards_carry_one_sponsorship_tag_and_no_category_pills():
     assert one.count("return") >= 3                      # stance, first visa, or nothing
 
 
-def test_prior_activity_sits_with_the_buttons():
-    acts = _fn("selectJob").split('<div class="fd-actions">', 1)[1].split("</div>", 1)[0]
-    assert "fdMineLine(j)" in acts
+def test_prior_activity_sits_on_the_meta_line():
+    assert "metaExtra: viaLink(j) + fdMineLine(j)" in _fn("paneJob")
+    assert "job.metaExtra" in PANE.split("function render(", 1)[1].split('class="pz-meta"', 1)[0]
 
 
 def test_new_words_are_in_every_locale():

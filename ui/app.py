@@ -466,7 +466,6 @@ def _kick_local_crawl() -> bool:
         _LOCAL_CRAWL["started"] = time.time()
         t.start()
         return True
-_LOCAL_BENCH: tuple[float, dict] | None = None   # (built_at, {family: (median, count)}) for pay insight
 
 
 _STATIC_FEEDS: dict = {}          # (base_url, data dir) -> StaticFeed, one per process (holds the list)
@@ -861,22 +860,6 @@ def _jobs_scope_state() -> dict:
     return {"scope": effective_scope(manual, answer), "manual": manual,
             "default": default_scope(answer), "answer": answer,
             "ask": not _wa.has_us_answers(wa) and not p.get("sponsor_q_skipped")}
-
-
-def _local_benchmarks() -> dict:
-    """Board-wide pay medians per role family for the LOCAL (no-kitchen) path, cached on a slow TTL
-    so a job-open never triggers a full-board scan more than once every few minutes."""
-    global _LOCAL_BENCH
-    now = time.time()
-    if _LOCAL_BENCH is None or (now - _LOCAL_BENCH[0]) >= 600:
-        from sourcing.filters import salary_benchmarks
-        w = _watchlist()
-        try:
-            jobs = w.list_jobs(order="recent", limit=15000)
-        finally:
-            w.close()
-        _LOCAL_BENCH = (now, salary_benchmarks(jobs))
-    return _LOCAL_BENCH[1]
 
 
 def _saved_ids() -> set:
@@ -5803,41 +5786,29 @@ def job_detail():
     # read-time net that surfaces it on rows stored before salary extraction ran at ingest.
     if not (job.get("salary") or "").strip():
         job["salary"] = salary_from_text(jd)
-    from sourcing.filters import salary_insight
-    return jsonify({"job": job, "jd": jd, "match": _job_match(jd, job.get("title", "")),
-                    "terms": _jd_terms(jd), "jd_preview": preview,
-                    "pay_insight": salary_insight(job, _local_benchmarks())})
+    match = _job_match(jd, job.get("title", ""))
+    return jsonify({"job": job, "jd": jd, "match": match, "glance": _job_glance(job, jd, match),
+                    "jd_preview": preview})
+
+
+def _job_glance(job: dict, jd: str, match: dict | None) -> dict:
+    """The job page's "At a glance" facts (workplace, level, experience, education, benefits,
+    and the skills split into have / must / nice), read from the ad's own words. A reader that
+    trips on an odd ad leaves its facts out; the page still shows the ad."""
+    from sourcing.glance import glance
+    try:
+        return glance(job, jd, match)
+    except Exception:                                # noqa: BLE001 - the ad still shows
+        traceback.print_exc()
+        return {}
 
 
 _SENIOR_RE = re.compile(
     r"\b(senior|sr\.?|staff|principal|lead|director|vp|vice[\s-]?president|head\s+of|distinguished)\b",
     re.I)
-_ENTRY_RE = re.compile(
-    r"\b(intern(?:ship)?|new[\s-]?grad(?:uate)?|entry[\s-]?level|junior|jr\.?|apprentice|trainee|"
-    r"early[\s-]?career|recent\s+graduate|no\s+experience\s+(?:required|necessary))\b", re.I)
-# Years of EXPERIENCE only. A bare "N years" counted "at least 18 years of age", "16 years old",
-# "a sabbatical after 10 years of service" and "for more than 140 years" as an experience bar, so
-# about one store or warehouse ad in twelve read "Senior-level role (asks for ~18+ years)". A
-# range counts by its low end ("2-6+ years" asks for 2).
-_YRS_N = (r"(?<![\d.,$])(\d{1,2})\s*\+?\s*"
-          r"(?:(?:to|or|" + "[-\\u2013\\u2014]" + r")\s*\d{1,2}\s*\+?\s*)?"
-          r"(?:years?|yrs?)(?:['" + "\\u2019" + r"]s?)?")
-_YRS_NOT = (r"(?!age\b|old\b|service\b|history\b|tradition\b|operations?\b|business\b|existence\b|"
-            r"innovation\b|excellence\b|growth\b|serving\b)")
-_YEARS_RE = re.compile(
-    # "5+ years of experience", "3 years' experience", "7+ years of hands-on software experience"
-    _YRS_N + r"\s+(?!(?:of\s+)?(?:age|old|service)\b)"
-    r"(?:of\s+)?(?:[\w/&,+.-]+\s+){0,6}?(?:experience|exp\b)"
-    # "10+ years in product management", "6 years of finance leadership", "5 years working with"
-    r"|" + _YRS_N + r"\s+(?:of\s+|in\s+(?:an?\s+|the\s+)?|working\s+(?:in|with|as|on)\s+|"
-    r"as\s+an?\s+|"
-    r"within\s+(?:an?\s+|the\s+)?)" + _YRS_NOT + r"(?=[a-z])"
-    # "7+ years building production systems"
-    r"|" + _YRS_N + r"\s+(?!serving\b)[a-z]{3,}ing\b"
-    # "Experience: 7 - 10 years", "experience in financial services, 10+ years preferred"
-    r"|(?:experience|exp\.?)\b[^.;" + "\\u2022" + r"\n]{0,60}?" + _YRS_N
-    + r"(?!\s+(?:of\s+age|old)\b)",
-    re.I)
+# Entry cues and years-of-experience figures: one reading for the seniority note and the job page's
+# "At a glance" facts (sourcing/glance.py, where the cases that shaped them are written down).
+from sourcing.glance import ENTRY_RE as _ENTRY_RE, YEARS_RE as _YEARS_RE  # noqa: E402
 
 
 def _experience_years(jd: str) -> list[int]:
@@ -5864,25 +5835,6 @@ def _jd_seniority(title: str, jd: str) -> dict | None:
         extra = f" (asks for ~{max_years}+ years)" if max_years >= 6 else ""
         return {"level": "senior", "note": f"Senior-level role{extra}."}
     return None
-
-
-def _jd_terms(jd: str) -> list[str]:
-    """The skills this ad asks for, profile or no profile: the description is underlined from
-    the first launch so it reads as a skills list, not a wall of text. Deterministic, no model.
-    Once a profile exists the same terms split into have / lack (see _job_match)."""
-    if not jd:
-        return []
-    import re as _re
-    from tailoring.keywords import vocab_skills
-    out = []
-    for t in vocab_skills(jd):
-        # The curated vocabulary only (no capitalised-word heuristic, which underlined NASDAQ,
-        # I-9 and U.S). A one- or two-letter skill (R, Go, C) must stand as its own token in
-        # the ad; "Go-to-market" and "R&D" are not the languages.
-        if len(t) <= 2 and not _re.search(r"(?<![\w&/+#-])" + _re.escape(t) + r"(?![\w&/+#-])", jd):
-            continue
-        out.append(t)
-    return out[:80]
 
 
 def _match_profile(snap: dict | None = None) -> dict:
@@ -15241,14 +15193,12 @@ def _feed_detail_response(job: dict):
     """The /api/jobs/detail payload for a static-feed row (same shape as the local-store path).
     The MATCH is computed locally from the user's private profile."""
     from sourcing.ats import salary_from_text
-    from sourcing.filters import salary_insight
     jd = job.get("jd_text") or ""
     limited = bool(job.pop("jd_limited", False))
     if not (job.get("salary") or "").strip():
         job["salary"] = salary_from_text(jd)
-    return jsonify({"job": job, "jd": jd, "match": _job_match(jd, job.get("title", "")),
-                    "terms": _jd_terms(jd),
-                    "pay_insight": salary_insight(job, _static_feed().benchmarks()),
+    match = _job_match(jd, job.get("title", ""))
+    return jsonify({"job": job, "jd": jd, "match": match, "glance": _job_glance(job, jd, match),
                     "jd_preview": False, **({"jd_limited": True} if limited else {})})
 
 

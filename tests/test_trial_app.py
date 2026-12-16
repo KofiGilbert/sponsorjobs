@@ -386,8 +386,9 @@ def test_the_preview_page_pieces_are_wired():
     assert "SJTrial.sideLink(st, T)" in APP_JS
     assert re.search(r"function pagerHtml\(\) \{\s+if \(FEED_PREVIEW", APP_JS)
     assert "pv-getall" in APP_JS and "fp-nav" in APP_JS
-    assert re.search(r"function fdMainBtn\(j, small\) \{[^}]*if \(FEED_PREVIEW\) return [^\n]*SJTrial\.applyLabel\(previewAcct\(\), T\)", APP_JS)
-    assert '${FEED_PREVIEW ? "" : `<a class="btn btn-ghost" href="${safeHref(j.url)}" target="_blank" rel="noopener">View posting' in APP_JS
+    assert re.search(r"function fdMainBtn\(j\) \{[^}]*if \(FEED_PREVIEW\) return [^\n]*SJTrial\.applyLabel\(previewAcct\(\), T\)", APP_JS)
+    # (2026-12-15, the glance pane) View posting sits on the pane's meta line, never in the preview
+    assert "showPosting: !FEED_PREVIEW" in APP_JS
     # (2026-12-09, one upgrade prompt) no locked alerts pill: Save search, pressed in the preview,
     # opens the plan prompt for alerts instead of its menu
     assert 'id="stratLocked"' not in INDEX and "Daily alerts for new sponsor jobs come with a plan" not in INDEX

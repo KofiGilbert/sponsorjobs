@@ -1209,3 +1209,20 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   right. It plays only while the screen shows (app.js follows the screen's `hidden`), never under
   reduced motion (first frame), and is decoration only (aria-hidden, no controls, not focusable).
   Below 900px wide the panel goes and the form is as before. Pinned by tests/test_signin_walker.py.
+- 2026-12-15, the job pane ("At a glance", owner approved the live mock): the Jobs page's right
+  pane is drawn by `ui/static/job_pane.js` (styles under `.pz` in styles.css). Header: logo,
+  company with its industry under it, then the "..." menu (Not interested), the bookmark and ONE
+  filled button (Tailor & apply); the title; one grey meta line (the feed's category, "Posted ...",
+  View posting, and any "Tailored ... sent ..." line). Body in two columns: the ad on the left,
+  split into What you'll do / What you need / Nice to have with a "Key parts | Full ad" switch
+  (the full ad keeps every section; nothing is rewritten, only spacing and sentence-case
+  headings), and a quiet facts column on the right: At a glance (Visa, Pay, Place, Type, Level,
+  Experience, Education: each row only when the ad plainly says it, never guessed), Skills (You
+  have / Missing from the resume match, "How do I close these gaps?" opens the plan in place;
+  without a resume the ad's skills and "Add your resume"), Benefits. The visa record and Past pay
+  wait closed at the bottom of the ad and open in the pane only; every visa figure carries its
+  window ("395, 2020 to 2023"; denial rate over the same years; green cards from the per-year
+  certifications), and a fiscal year the data holds only part of is left out of the bars. Under
+  ~880px of pane the columns fold: three facts in one row above the ad, the rest below it. The
+  facts come from `sourcing/glance.py` (in /api/jobs/detail `glance`), tested in
+  tests/test_glance.py; the pane's own logic in tests/js/test_job_pane.js.

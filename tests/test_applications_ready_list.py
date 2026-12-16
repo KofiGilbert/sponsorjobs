@@ -220,7 +220,9 @@ def test_junk_tokens_are_not_skills():
 
 def test_the_page_shows_the_thin_note_not_a_number():
     assert '"aa.matchThin", "Ad too short to score"' in APP_JS
-    assert 'm.verdict === "thin"' in APP_JS          # the Jobs detail says it too
+    # (2026-12-15) the Jobs pane shows no Skills block when the ad names none: nothing to score
+    pane = (Path(__file__).resolve().parents[1] / "ui" / "static" / "job_pane.js").read_text(encoding="utf-8")
+    assert 'if (!have.length && !miss.length) return "";' in pane
 
 
 # --------------------------------------------------------------------------- the label
