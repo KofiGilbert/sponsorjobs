@@ -12,8 +12,11 @@ assert.ok(!id.isGoogleSignIn("https://accounts.google.com.evil.example/"));
 
 // a stand-in page: what the browser does on each navigation
 function fakeWc() {
-  const h = {}; const w = { ua: "", loads: [], destroyed: false,
-    isDestroyed: () => false, setUserAgent: (u) => { w.ua = u; }, getUserAgent: () => w.ua,
+  const h = {}; const once = {}; const w = { ua: "", loads: [], destroyed: false, loading: false, url: "", sets: 0,
+    isDestroyed: () => false, setUserAgent: (u) => { w.ua = u; w.sets++; }, getUserAgent: () => w.ua,
+    isLoading: () => w.loading, getURL: () => w.url,
+    once: (ev, fn) => { (once[ev] = once[ev] || []).push(fn); },
+    stop: (url) => { w.url = url; w.loading = false; const fns = once["did-stop-loading"] || []; once["did-stop-loading"] = []; fns.forEach((f) => f()); },
     loadURL: (u, o) => { w.loads.push([u, o && o.userAgent]); }, on: (ev, fn) => { (h[ev] = h[ev] || []).push(fn); },
     fire: (ev, url) => { let prevented = false; for (const fn of h[ev] || []) fn({ url, isMainFrame: true, preventDefault: () => { prevented = true; } }); return prevented; } };
   return w;
@@ -33,6 +36,17 @@ assert.strictEqual(wc.fire("will-navigate", "https://accounts.google.com/challen
 // back to the site: Chrome again, the navigation is not restarted
 assert.strictEqual(wc.fire("will-redirect", "https://jobs.example.com/callback?code=1"), false);
 assert.strictEqual(wc.ua, CHROME);
+// (2026-12-16) the redirect out of Google's sign-in arrives MID-LOAD: changing the name then makes
+// Chromium reload Google's one-time approval page (Google: 400 "malformed"). It waits for the load.
+const g = fakeWc(); ident.apply(g, "https://accounts.google.com/signin/oauth/legacy/consent");
+g.url = "https://accounts.google.com/signin/oauth/legacy/approval"; g.loading = true; const before = g.sets;
+assert.strictEqual(g.fire("will-redirect", "https://us.experteer.com/career/api/google_sso/google_sign_in?code=1"), false);
+assert.strictEqual(g.ua, ELECTRON, "no change while the approval is loading");
+assert.strictEqual(g.sets, before, "the name is not touched mid-load");
+g.fire("will-redirect", "https://us.experteer.com/career/view-jobs/1");   // a second hop: still one wait
+g.stop("https://us.experteer.com/career/view-jobs/1");
+assert.strictEqual(g.ua, CHROME, "Chrome again once the site's page has loaded");
+assert.strictEqual(g.sets, before + 1);
 // a window the site opened straight onto Google's sign-in keeps the app's own name
 const pop = fakeWc(); ident.apply(pop, "https://accounts.google.com/o/oauth2/auth"); assert.strictEqual(pop.ua, ELECTRON);
 // the app's own load straight onto Google's page carries the app's own name, a site page Chrome's

@@ -38,6 +38,21 @@ function create({ electronUa, chromeVersion }) {
   function apply(wc, firstUrl) {
     if (!wc || wc.isDestroyed()) return;
     try { wc.setUserAgent(uaFor(firstUrl || "")); } catch (e) { return; }
+    // (2026-12-16, Google 400 "malformed ... should not be retried") Chromium RELOADS the page when
+    // the user agent changes while a load is in progress. Switching back to Chrome's name on the
+    // redirect out of Google's sign-in reloaded Google's one-time approval page, and Google refused
+    // the second copy. So leaving Google, the name changes only once nothing is loading: the
+    // site's callback still carries the app's own name, the person's next page Chrome's.
+    let waiting = false;
+    const settle = () => {
+      if (wc.isDestroyed()) return;
+      if (wc.isLoading()) {
+        if (!waiting) { waiting = true; wc.once("did-stop-loading", () => { waiting = false; settle(); }); }
+        return;
+      }
+      const want = uaFor(wc.getURL());
+      try { if (wc.getUserAgent() !== want && !isGoogleSignIn(wc.getURL())) wc.setUserAgent(want); } catch (e) { /* gone */ }
+    };
     const onNav = (e) => {
       const url = e && e.url;
       if (!url || e.isMainFrame === false) return;
@@ -48,8 +63,9 @@ function create({ electronUa, chromeVersion }) {
       if (isGoogleSignIn(url)) {
         // the request into Google's page must already carry the app's own name: start it again with it
         e.preventDefault();
-        wc.setUserAgent(want);
-        wc.loadURL(url, { userAgent: want });
+        wc.loadURL(url, { userAgent: want });  // the wrapper below sets the name, then loads
+      } else if (wc.isLoading()) {
+        settle();                             // leaving Google mid-load: once the page has loaded
       } else {
         wc.setUserAgent(want);               // leaving Google's page: the next requests report as Chrome
       }
