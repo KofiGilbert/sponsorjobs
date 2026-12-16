@@ -3846,6 +3846,7 @@
   async function loadPage(page) {
     JOBS_PAGE = Math.max(1, page || 1);
     const my = ++FEED_REQ;
+    if (LAST_SEARCH_READY) lastSearchSave();
     try {
       const city = cityWait();
       const r = await api("/api/jobs?" + feedParams(JOBS_PAGE));
@@ -4032,9 +4033,29 @@
 
   // Entering the Jobs view: paint stored roles instantly, then poll gently in the
   // background (official ATS feeds only) so the list stays fresh with no Refresh button.
+  // (2026-12-16) The board remembers the last search (role, place, filters, sort) on this
+  // computer, like Indeed and LinkedIn reopen your last search, so the person never retypes it.
+  // It comes back once per app start; a remembered search wins over a default saved search.
+  const LAST_SEARCH_KEY = "sj.jobs.lastSearch";
+  let LAST_SEARCH_READY = false;
+  function lastSearchSave() {
+    try { localStorage.setItem(LAST_SEARCH_KEY, JSON.stringify({ ...stratCurrentFilters(), sort: JF_SORT })); } catch {}
+  }
+  function lastSearchRestore() {
+    let f = null;
+    try { f = JSON.parse(localStorage.getItem(LAST_SEARCH_KEY) || "null"); } catch { f = null; }
+    if (!f || typeof f !== "object") return false;
+    stratApplyFilters(f);
+    if (typeof f.sort === "string") { JF_SORT = f.sort; const so = $("#jfSort"); if (so) so.value = JF_SORT; }
+    return !!(f.q || f.loc || f.days || f.remote || f.level || f.pay || f.sponsored || (f.visa || []).length);
+  }
   async function loadJobsFeed() {
     loadVisaStatus();
     await loadScopeState();       // Sponsors only or All jobs, before the first page is asked for
+    if (!LAST_SEARCH_READY) {
+      if (lastSearchRestore()) STRAT_DEFAULT_APPLIED = true;
+      LAST_SEARCH_READY = true;
+    }
     await stratOnJobsOpen();      // saved searches: paint the rail, apply the default one once
     await loadPage(1);
     startFeedPoll();
