@@ -1226,3 +1226,29 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   ~880px of pane the columns fold: three facts in one row above the ad, the rest below it. The
   facts come from `sourcing/glance.py` (in /api/jobs/detail `glance`), tested in
   tests/test_glance.py; the pane's own logic in tests/js/test_job_pane.js.
+- 2026-12-16: Sheets slide; they never just appear. Kofi: the Tracker drawer "just appears", and a
+  narrow job pane needs a button to slide At a glance in. Cause, measured per animation frame: the
+  Tracker panel (`#trkPanel`, `.trk-panel`) only flipped `hidden`, with no transform and no
+  transition, so it went from display:none to fully in place in one frame (open and close). Now
+  ONE helper, `ui/static/slide_sheet.js` (`SJSlide.slide(sheet, scrim, open, {now, onHidden})`),
+  times every right-edge sheet: unhide, add `.is-in` two frames later (adding it in the unhide
+  frame lets the browser skip the slide), drop `.is-in` and hide on the sheet's own transitionend
+  (or a timer), and a re-open mid-close re-targets from where it is. The CSS owns the look: the
+  sheet's rule is "out" (`translateX(100%)`), `.is-in` is "in", 340ms on `--ease`, the scrim fades
+  in step and lets clicks through while it fades out; under prefers-reduced-motion it is a 160ms
+  cross-fade. The Tracker panel, the Applications drawer and the job pane all use it.
+  Job pane, folded (under 760px of pane): the fact row stays above the ad; a quiet outline "At a
+  glance" button (panel icon plus label, the icon buttons' 36px height; the accent stays on
+  Tailor & apply) sits in the HEADER, left of the "..." menu, not at the end of the fact row: at
+  Kofi's 1214px window the pane is 601px and the three facts already take ~500px of its 545, so
+  the button would wrap onto a line of its own, and the sticky header keeps it reachable while
+  reading the ad. Under 560px of pane it drops its label (the name stays as aria-label). It slides
+  the whole side column in from the pane's right edge, INSIDE the pane (`min(320px, 90%)`), over a
+  scrim on the rest of the pane, with a close X, Esc, a scrim click, focus to the X and back to
+  the button, Tab kept inside, scrolling inside the sheet. The column node itself moves into the
+  sheet and back after it slides out, so the facts, skills, gaps plan and benefits exist once.
+  Skills and benefits no longer repeat under the ad (`.pz-nar-bot` removed): say a thing once.
+  A new job or a pane grown past the fold closes it at once. The sheet sits in a sticky
+  zero-height dock at the top of the pane's scroll whose inner box clips it, so a sheet waiting
+  off the edge never adds a sideways scroll. Wide panes are unchanged. tests/test_slide_sheet.py
+  and tests/js/test_slide_sheet.js.

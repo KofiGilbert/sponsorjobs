@@ -8273,12 +8273,20 @@
     }
   }
 
+  // The panel slides in from the right and out the same way (2026-12-16, ui/static/slide_sheet.js;
+  // it used to only flip `hidden`, so it appeared in one frame). Its content stays while it slides
+  // out and is cleared once it is hidden; focus goes back to the card that opened it.
+  let TRK_BACK = null;
   function closeTrackerPanel() {
+    const was = TRK_OPEN;
     TRK_OPEN = null;
     TRK_PANEL_SEQ++;                // a panel still loading must not open after this
     const panel = $("#trkPanel"), scrim = $("#trkScrim");
-    if (panel) { panel.hidden = true; panel.innerHTML = ""; }
-    if (scrim) scrim.hidden = true;
+    if (!panel) return;
+    SJSlide.slide(panel, scrim, false, { onHidden: () => { if (!TRK_OPEN) panel.innerHTML = ""; } });
+    const back = TRK_BACK; TRK_BACK = null;
+    const at = document.activeElement;   // inside the panel, or nowhere (a click on the scrim)
+    if (was && back && document.contains(back) && (!at || at === document.body || panel.contains(at))) back.focus({ preventScroll: true });
   }
 
   // The panel's ONE primary action, named for where the job is: Apply (a resume is ready: the
@@ -8439,9 +8447,10 @@
     try { j = await api("/api/tracker/job?source_id=" + encodeURIComponent(sid)); }
     catch { toast(trkT("tracker.loadFail", "Couldn't open that job.")); return; }
     if (seq !== TRK_PANEL_SEQ) return;     // closed, or another job opened, while this one loaded
-    TRK_OPEN = sid;
     const panel = $("#trkPanel"), scrim = $("#trkScrim");
     if (!panel) return;
+    if (!TRK_OPEN) TRK_BACK = panel.contains(document.activeElement) ? TRK_BACK : document.activeElement;
+    TRK_OPEN = sid;
     const sec = (k, f, body, extra) => `<section class="trk-p-sec"><div class="trk-p-h">${esc(trkT(k, f))}${extra || ""}</div>${body}</section>`;
     const none = (k, f) => `<p class="trk-p-none">${esc(trkT(k, f))}</p>`;
     const contacts = (j.contacts || []).map(c => `<div class="trk-contact">
@@ -8501,9 +8510,8 @@
         <div class="trk-tl">${timeline}</div>`,
         (j.history || []).length ? `<button class="link-btn trk-p-undo" id="trkPanelUndo" type="button">${esc(trkT("tracker.undoLast", "Undo last change"))}</button>` : "")}
       ${trkIsExpired(j) ? "" : `<div class="trk-p-foot"><button class="link-btn trk-p-remove" type="button" data-trk-remove>${esc(trkT("tracker.removeFromTracker", "Remove from tracker"))}</button></div>`}`;
-    panel.hidden = false;
+    SJSlide.slide(panel, scrim, true);
     panel.scrollTop = 0;
-    if (scrim) scrim.hidden = false;
     $("#trkPanelClose").addEventListener("click", closeTrackerPanel);
     panel.querySelectorAll("[data-trk-act]").forEach(b => b.addEventListener("click", (e) => {
       const act = b.dataset.trkAct;
@@ -8515,7 +8523,7 @@
     panel.querySelector("[data-trk-yes]")?.addEventListener("click", (e) => trkSubmittedYes(sid, e.currentTarget));
     panel.querySelector("[data-trk-notyet]")?.addEventListener("click", () => trkSubmittedNotYet(sid));
     trkBindLifecycle(sid, j, panel);
-    (panel.querySelector(".trk-p-main") || $("#trkPanelClose")).focus();
+    (panel.querySelector(".trk-p-main") || $("#trkPanelClose")).focus({ preventScroll: true });   // never scroll the sliding panel into place
     $("#trkPanelUndo")?.addEventListener("click", () => trkUndo(sid));
     trkBindMail(sid, j);
     $("#trkPanelStage").addEventListener("change", (e) => {
@@ -16420,23 +16428,13 @@
       if (sec) { sec.scrollIntoView({ block: "start", behavior: "smooth" }); sec.focus({ preventScroll: true }); }
     }
   }
-  // Show or hide the drawer and its scrim with their transitions (styles.css .aa-drawer): unhide,
-  // then add .is-in on the next frame so the slide plays; on close, drop .is-in and hide once the
-  // slide ends (or after its duration, whichever first). A reopen mid-close just re-targets.
-  let aaHideTimer = null;
+  // Show or hide the drawer and its scrim with their transitions (styles.css .aa-drawer). The timing
+  // (unhide, .is-in two frames later, hide once the slide ends, re-target mid-close) is the shared
+  // ui/static/slide_sheet.js, the same one the Tracker panel and the job pane's sheet use.
   function aaSheet(open) {
     const dr = $("#aaDrawer"), sc = $("#aaScrim");
     if (!dr || !sc) return;
-    clearTimeout(aaHideTimer);
-    if (open) {
-      sc.hidden = false; dr.hidden = false;
-      requestAnimationFrame(() => requestAnimationFrame(() => { dr.classList.add("is-in"); sc.classList.add("is-in"); }));
-      return;
-    }
-    dr.classList.remove("is-in"); sc.classList.remove("is-in");
-    const done = () => { if (!dr.classList.contains("is-in")) { dr.hidden = true; sc.hidden = true; } };
-    dr.addEventListener("transitionend", done, { once: true });
-    aaHideTimer = setTimeout(done, 400);
+    SJSlide.slide(dr, sc, open);
   }
   function aaClose() {
     aaSheet(false);
