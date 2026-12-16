@@ -10,10 +10,9 @@
 .orb-chat { box-sizing: border-box; width: 340px; margin: 14px 14px 0; display: flex; flex-direction: column;
   background: var(--surface); color: var(--ink-2); border: 1px solid var(--border-strong); border-radius: 14px;
   box-shadow: var(--shadow-md); font: 13px/1.45 var(--sans, system-ui); user-select: text; -webkit-user-select: text;
-  overflow: hidden; --oc-room: 900px; animation: oc-in 160ms cubic-bezier(.2, .8, .2, 1); }
+  overflow: hidden; --oc-room: 900px; }
 .orb-chat[hidden], .orb-chat [hidden] { display: none !important; }
 .orb-root[data-vert="down"] .orb-chat { margin: 0 14px 14px; }
-@keyframes oc-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
 /* the header: his face, his name (one line), the chat it is, close */
 .oc-head { display: flex; align-items: center; gap: 10px; padding: 9px 8px 9px 12px; border-bottom: 1px solid var(--border); }
@@ -156,3 +155,39 @@
 
 /* folded to one line over a form: no tall panel then */
 .orb-chat.is-compact { height: auto; width: 340px; border-radius: 16px; }
+
+/* (2026-12-16, Kofi, after OJO's Glim) The panel zooms out of Maud and back into Maud. Measured on
+   ojo.art: open .39s cubic-bezier(.2,.8,.2,1) from scale .075, opacity 0 and a round shape (opacity .9
+   by 22%), the panel's words held back until 24% then faded in; close .31s cubic-bezier(.4,0,.8,.2)
+   to the same small round shape (opacity .6 at 70%), with no clicks. The origin is Maud's centre
+   (orb_chat.js sets --oc-ox / --oc-oy). The panel takes Maud's spot while it is open and Maud is
+   hidden; Maud is never animated. Reduced motion: no zoom, the same hide and show. */
+.orb-chat { --oc-r: 24px; transform-origin: var(--oc-ox, 100%) var(--oc-oy, 100%); }
+.orb-chat.is-compact { --oc-r: 16px; }
+.orb-root.oc-away > .orb, .orb-root.oc-away > .orb-bubble, .orb-root.oc-away > .orb-menu { visibility: hidden !important; transition: none !important; }
+.orb-root.chat-open > .orb { position: absolute; visibility: hidden; pointer-events: none; }
+.orb-root.chat-open[data-side="right"] > .orb { right: 0; }
+.orb-root.chat-open[data-side="left"] > .orb { left: 0; }
+.orb-root.chat-open[data-vert="up"] > .orb { bottom: 0; }
+.orb-root.chat-open[data-vert="down"] > .orb { top: 0; }
+/* no fade on the panel's own visibility: it shows in the frame the zoom starts, and its box can take the keys */
+.orb-chat { transition: none !important; }
+.orb-chat.oc-prep { visibility: hidden; }
+.orb-chat.oc-zoom-in { animation: oc-expand .39s cubic-bezier(.2, .8, .2, 1) both; }
+.orb-chat.oc-zoom-in > * { animation: oc-content-in .39s ease-out both; }
+.orb-chat.oc-zoom-out { animation: oc-contract .31s cubic-bezier(.4, 0, .8, .2) both; pointer-events: none; }
+@keyframes oc-expand {
+  0% { transform: scale(.075); opacity: 0; border-radius: 50%; }
+  22% { opacity: .9; }
+  100% { transform: scale(1); opacity: 1; border-radius: var(--oc-r); }
+}
+@keyframes oc-content-in { 0%, 24% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes oc-contract {
+  0% { transform: scale(1); opacity: 1; border-radius: var(--oc-r); }
+  70% { opacity: .6; }
+  100% { transform: scale(.075); opacity: 0; border-radius: 50%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .orb-chat.oc-zoom-in, .orb-chat.oc-zoom-in > *, .orb-chat.oc-zoom-out { animation: none !important; }
+  .orb-chat * { transition: none !important; }   /* the app's 0.01 ms everywhere would hold the box unseen a frame */
+}

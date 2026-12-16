@@ -152,6 +152,18 @@ function e(tag, cls, kids, extra) {
       assert(!V.chatCompact({ anchor: pane, offset: null, win: WIN, zoom, avoid: [far] }, FULL), "a field elsewhere changes nothing");
     });
   }
+  await test("the page hears the view's bounds and Maud's box in its own pixels; opening the chat never moves Maud", () => {
+    for (const zoom of [1, 0.76]) for (const offset of [null, { r: 900, b: 420 }, { r: 1300, b: 700 }]) {
+      const ball = V.orbRect({ anchor: null, offset, content: { w: 148, h: 140 }, win: { width: 1440, height: 806 }, zoom });
+      const open = V.orbRect({ anchor: null, offset, content: { w: 388, h: 790 }, win: { width: 1440, height: 806 }, zoom });
+      eq(open.ball, ball.ball, "Maud's box is the same with the chat open");
+      eq([open.side, open.vert], [ball.side, ball.vert], "and the panel opens the same way");
+      const v = V.viewInfo(open, zoom);
+      assert(Math.abs(v.w * zoom - open.rect.width) < 0.02 && Math.abs(v.ball.x * zoom - open.ball.x) < 0.02, JSON.stringify(v));
+      // the open panel stays inside the window
+      assert(open.rect.x >= 0 && open.rect.y >= 0 && open.rect.x + open.rect.width <= 1440 && open.rect.y + open.rect.height <= 806, JSON.stringify(open.rect));
+    }
+  });
   await test("a click on the clear part lands in window points", () => {
     eq(V.windowPoint({ x: 1500, y: 560, width: 368, height: 600 }, { x: 20, y: 30 }, 1), { x: 1520, y: 590 });
     eq(V.windowPoint({ x: 1500, y: 560, width: 368, height: 600 }, { x: 20, y: 30 }, 0.76), { x: 1515, y: 583 });
@@ -277,7 +289,8 @@ function e(tag, cls, kids, extra) {
     await page.waitForTimeout(60);
     const r = await page.$eval("#orbChat", (x) => { const b = x.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height) }; });
     eq(r.w, 360);
-    assert(r.h >= 560 && r.h <= 700, "tall like Scout: " + r.h);
+    // (2026-12-16) the panel takes Maud's spot while open: 19 px from the window's top down to Maud's corner
+    eq(r.h, 806 - 19 - 12 - 16, "tall like Scout");
     eq(await page.$$eval("#ocBig, .oc-size", (x) => x.length), 0);
   });
   await test("page: an intake question with many chips: every one shows, wrapped, picked ones marked, each pressable", async () => {
@@ -371,6 +384,122 @@ function e(tag, cls, kids, extra) {
     assert(Math.abs(th[0].x - r.x) < 1 && Math.abs(th[0].y - r.y) < 1, JSON.stringify(th[0]));
     eq((await events()).filter((x) => x.kind !== "hover"), [], "and nothing in the Orb reacts");
   });
+  // ---- (2026-12-16, Kofi, after OJO's Glim) zoom in, zoom out. A stand-in shell sizes the "view" (the
+  // page's viewport) the way orb_view.js does, a beat after the page asks, and tells the page its
+  // bounds. Every animation frame is logged: Maud and the panel may show only once the view has the
+  // size the page asked for (no flash, no jump), and Maud comes back where it was.
+  const WINZ = { width: 1440, height: 806 };
+  for (const spot of [null, { r: 900, b: 420 }]) for (const reduce of [false, true]) {
+    await test(`page: the chat zooms out of Maud and back into Maud; Maud never moves (${spot ? "dragged up and left" : "bottom right"}${reduce ? ", reduced motion" : ""})`, async () => {
+      const zp = await browser.newPage({ viewport: { width: 148, height: 140 } });
+      if (reduce) await zp.emulateMedia({ reducedMotion: "reduce" });
+      let lastOut = null;
+      await zp.exposeFunction("__orbSize", async (w, h) => {
+        const content = { w: Math.max(72, Math.min(w, 520)), h: Math.max(72, Math.min(h, 1600)) };
+        lastOut = V.orbRect({ anchor: null, offset: spot, content, win: WINZ, zoom: 1 });
+        await new Promise((r) => setTimeout(r, 30));                     // a native resize lands late
+        await zp.setViewportSize({ width: lastOut.rect.width, height: lastOut.rect.height });
+        await zp.evaluate((v) => window.__view(v), V.viewInfo(lastOut, 1));
+      });
+      await zp.addInitScript(() => {
+        const cbs = [], vcbs = [];
+        window.__events = []; window.__log = [];
+        window.orbShell = {
+          onUpdate: (cb) => cbs.push(cb), onView: (cb) => vcbs.push(cb), onIdle() {}, onCursor() {},
+          size: (w, h) => window.__orbSize(w, h), drag() {}, dragEnd() {}, move() {}, reset() {}, through() {},
+          event: (d) => window.__events.push(JSON.parse(JSON.stringify(d))),
+        };
+        window.__push = (d) => cbs.forEach((cb) => cb(d));
+        window.__view = (v) => { window.__lastView = v; vcbs.forEach((cb) => cb(v)); };
+        const frame = () => {
+          const root = document.querySelector("#orbRoot"), ball = document.querySelector("#orb"), p = document.querySelector("#orbChat");
+          if (root && ball && p && window.__lastView) {
+            const r = root.getBoundingClientRect(), b = ball.getBoundingClientRect(), cs = getComputedStyle(p), v = window.__lastView;
+            window.__log.push({ phase: root.dataset.chat, fits: Math.abs(innerWidth - Math.ceil(r.width)) <= 2 && Math.abs(innerHeight - Math.ceil(r.height)) <= 2,
+              ball: getComputedStyle(ball).visibility === "visible" && b.width > 0, bx: v.x + b.left + b.width / 2, by: v.y + b.top + b.height / 2,
+              panel: !p.hidden && cs.display !== "none" && cs.visibility === "visible", t: cs.transform, o: Number(cs.opacity) });
+          }
+          requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+      });
+      await zp.goto(base + "/orb");
+      const first = V.orbRect({ anchor: null, offset: spot, content: { w: 148, h: 140 }, win: WINZ, zoom: 1 });
+      const place = { side: first.side, vert: first.vert, compact: false, room: { w: WINZ.width, h: WINZ.height } };
+      const zpush = (d) => zp.evaluate((x) => window.__push(x), Object.assign({ state: "idle", labels: {}, place }, d));
+      const phase = () => zp.evaluate(() => document.querySelector("#orbRoot").dataset.chat);
+      const settle = async (want) => { for (let i = 0; i < 100 && (await phase()) !== want; i++) await zp.waitForTimeout(20); eq(await phase(), want, "phase"); };
+      await zpush({ chat: { open: false } });
+      await zp.waitForTimeout(400);
+      const home = await zp.evaluate(() => { const b = document.querySelector("#orb").getBoundingClientRect(), v = window.__lastView;
+        return { x: Math.round(v.x + b.left + b.width / 2), y: Math.round(v.y + b.top + b.height / 2) }; });
+      await zp.evaluate(() => { window.__log.length = 0; });
+
+      // open: Maud hides at once, in place; the panel shows only once the view has grown
+      const openMsg = Object.assign({ state: "idle", labels: {}, place }, { chat: CHAT({ focus: 1, msgs: CHAT().msgs.concat(Array.from({ length: 14 }, (_, i) => ({ k: "x" + i, role: "agent", text: "Line " + i + " of a long answer", btns: [] }))) }) });
+      // in the same task as the open: Maud is hidden at once, nothing else has changed yet
+      eq(await zp.evaluate((x) => { window.__push(x); return [document.querySelector("#orbRoot").dataset.chat, getComputedStyle(document.querySelector("#orb")).visibility, document.querySelector("#orbChat").hidden]; }, openMsg),
+         ["hiding", "hidden", true], "Maud hides at once");
+      await settle(reduce ? "open" : "opening");
+      const o = await zp.evaluate(() => {
+        // the panel's own box (getBoundingClientRect would include the zoom's scale)
+        const p = document.querySelector("#orbChat"), rr = document.querySelector("#orbRoot").getBoundingClientRect();
+        const pr = { left: rr.left + p.offsetLeft, top: rr.top + p.offsetTop, right: rr.left + p.offsetLeft + p.offsetWidth, bottom: rr.top + p.offsetTop + p.offsetHeight };
+        const v = window.__lastView, b = document.querySelector("#orb");
+        const side = document.querySelector("#orbRoot").dataset.side, vert = document.querySelector("#orbRoot").dataset.vert;
+        const cx = (side === "left" ? v.ball.x + b.offsetWidth / 2 : v.ball.x + v.ball.w - b.offsetWidth / 2) - v.x;
+        const cy = (vert === "down" ? v.ball.y + b.offsetHeight / 2 : v.ball.y + v.ball.h - b.offsetHeight / 2) - v.y;
+        const a = p.getAnimations().filter((x) => x.animationName).map((x) => ({ n: x.animationName, d: x.effect.getTiming().duration, e: getComputedStyle(p).animationTimingFunction }));
+        return { ox: parseFloat(p.style.getPropertyValue("--oc-ox")), oy: parseFloat(p.style.getPropertyValue("--oc-oy")),
+                 want: { x: Math.round(cx - pr.left), y: Math.round(cy - pr.top) }, a,
+                 inWin: { l: v.x + pr.left, t: v.y + pr.top, r: v.x + pr.right, b: v.y + pr.bottom } };
+      });
+      eq([o.ox, o.oy], [o.want.x, o.want.y], "the zoom starts at Maud's centre");
+      if (reduce) eq(o.a, [], "no animation under reduced motion");
+      else eq(o.a.filter((x) => x.n === "oc-expand"), [{ n: "oc-expand", d: 390, e: "cubic-bezier(0.2, 0.8, 0.2, 1)" }], "OJO's expand");
+      assert(o.inWin.l >= 0 && o.inWin.t >= 0 && o.inWin.r <= WINZ.width && o.inWin.b <= WINZ.height, "on screen: " + JSON.stringify(o.inWin));
+      assert(o.inWin.l <= home.x && home.x <= o.inWin.r && o.inWin.t <= home.y && home.y <= o.inWin.b, "the panel covers Maud's spot");
+      await settle("open");
+      eq(await zp.evaluate(() => document.activeElement && document.activeElement.id), "ocIn", "the box has the keys");
+      await zp.evaluate(() => window.__events.splice(0));
+      await zp.keyboard.type("Hello Maud"); await zp.keyboard.press("Enter");
+      eq(await zp.evaluate(() => window.__events.splice(0)), [{ kind: "chat", op: "send", text: "Hello Maud" }], "typing and sending work");
+      const scrolled = await zp.evaluate(() => { const l = document.querySelector("#ocList"); l.scrollTop = 0; const a = l.scrollTop; l.scrollTop = 120; return [a, l.scrollTop]; });
+      assert(scrolled[0] === 0 && scrolled[1] > 0, "the list scrolls: " + scrolled);
+
+      // close: zoom back into Maud with no clicks, then Maud shows again in the same place
+      await zpush({ chat: { open: false } });
+      if (!reduce) {
+        eq(await phase(), "closing");
+        const c = await zp.evaluate(() => { const p = document.querySelector("#orbChat");
+          return { a: p.getAnimations().filter((x) => x.animationName === "oc-contract").map((x) => [x.effect.getTiming().duration, getComputedStyle(p).animationTimingFunction]),
+                   pe: getComputedStyle(p).pointerEvents }; });
+        eq(c.a, [[310, "cubic-bezier(0.4, 0, 0.8, 0.2)"]], "OJO's contract");
+        eq(c.pe, "none", "no clicks while it closes");
+      }
+      await settle("closed");
+      await zp.waitForTimeout(80);
+      const back = await zp.evaluate(() => { const b = document.querySelector("#orb").getBoundingClientRect(), v = window.__lastView;
+        return { x: Math.round(v.x + b.left + b.width / 2), y: Math.round(v.y + b.top + b.height / 2), vis: getComputedStyle(document.querySelector("#orb")).visibility }; });
+      eq(back, Object.assign({}, home, { vis: "visible" }), "Maud is back where it was");
+      const log = await zp.evaluate(() => window.__log);
+      assert(log.length > 10, "frames logged: " + log.length);
+      const bad = log.filter((f) => (f.ball || f.panel) && !f.fits);
+      eq(bad.length, 0, "nothing shows while the view changes size: " + JSON.stringify(bad.slice(0, 3)));
+      const moved = log.filter((f) => f.ball && (Math.abs(f.bx - home.x) > 1 || Math.abs(f.by - home.y) > 1));
+      eq(moved.length, 0, "Maud only ever shows at its spot: " + JSON.stringify(moved.slice(0, 3)));
+      assert(!log.some((f) => f.ball && f.panel), "Maud and the panel never show together");
+      if (!reduce) {
+        const opening = log.filter((f) => f.phase === "opening" && f.panel);
+        assert(opening.length >= 3, "the zoom ran over several frames: " + opening.length);
+        const sc = (t) => (t === "none" ? 1 : Number((t.match(/matrix\(([^,]+)/) || [])[1]));
+        assert(sc(opening[0].t) < 0.5, "it starts small: " + opening[0].t);
+      } else {
+        assert(!log.some((f) => f.panel && f.t !== "none"), "no zoom under reduced motion");
+      }
+      await zp.close();
+    });
+  }
   await browser.close(); srv.close();
   console.log(`${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

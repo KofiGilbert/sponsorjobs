@@ -1252,3 +1252,24 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   zero-height dock at the top of the pane's scroll whose inner box clips it, so a sheet waiting
   off the edge never adds a sideways scroll. Wide panes are unchanged. tests/test_slide_sheet.py
   and tests/js/test_slide_sheet.js.
+- 2026-12-16: Maud's chat zooms out of Maud and back into Maud (Kofi, after OJO's Glim on ojo.art).
+  Before, a click on Maud put the panel ABOVE Maud and it faded up 6 px; the panel took extra room
+  beside Maud. Now the panel takes Maud's spot: Maud is hidden while the chat is open and shows again,
+  at once and in the same place, after the close. Copied from OJO, measured: open `.39s
+  cubic-bezier(.2,.8,.2,1)` from `scale(.075)`, opacity 0 and a round shape (opacity .9 by 22%) to
+  the panel's own radius; the panel's words wait until 24% then fade in (`.39s ease-out`); close
+  `.31s cubic-bezier(.4,0,.8,.2)` back to the small round shape (opacity .6 at 70%) with no clicks.
+  The origin is Maud's centre relative to the panel (`--oc-ox` / `--oc-oy`), from the view's bounds
+  and Maud's box the shell sends after every resize (`orb:view`, `viewInfo` in orb_view.js). The
+  native view resize never lands mid-animation: open = hide Maud in place, one frame later lay the
+  panel out unseen so the view grows, start the zoom only when the page fills the new view; close =
+  zoom out, then hide the panel so the view shrinks, then show Maud. Phases sit on `#orbRoot`
+  `data-chat` (closed, hiding, sizing, opening, open, closing, returning). Reduced motion: the same
+  steps, no zoom. Maud is never drawn or animated, never moves: open and closed, the shell's ball box
+  is the same, and the open panel is clamped inside the window wherever Maud was dragged. The panel's
+  design is unchanged (Scout), except its height: with Maud no longer under it, it runs from 19 px
+  under the window's top to Maud's corner (`room.h - 47`, still 380 to 760). Verified in the real
+  app over CDP, every frame logged, at 1214x806, 1440x806 and Kofi's 76% (plus 68% for a 1184 px
+  high page), light and dark, Maud bottom right and dragged up-left: 23 zoom frames open, 19 close,
+  no frame where Maud or the panel shows at a stale view size, Maud back on the same point. Tests:
+  tests/js/test_orb_chat.js (the zoom, the reduced-motion path, Maud never moves).
