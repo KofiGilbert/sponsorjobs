@@ -200,6 +200,21 @@ describe("Pro: offered, bought and switched to and from", () => {
     expect(await usage(a.token)).toMatchObject({ tier: "standard_monthly", packages_left: 60, interviews_left: 3 });
   });
 
+  it("Pro to Standard and back to Pro in one month adds no second allowance (it was paid for once)", async () => {
+    const { a } = await onPlan("pro_monthly");
+    await env.DB.prepare("UPDATE users SET pass_packages = 80 WHERE user = ?").bind(a.id).run();   // 20 used
+    const seconds = async () => (await env.DB.prepare("SELECT pass_seconds FROM users WHERE user = ?")
+      .bind(a.id).first<{ pass_seconds: number }>())!.pass_seconds;
+    const before = await seconds();
+    expect((await sw(a.token, "standard")).status).toBe(200);
+    const up = await sw(a.token, "pro");
+    expect(up.status).toBe(200);
+    expect(up.data.subscription).toMatchObject({ plan: "pro_monthly", tier: "pro" });
+    // Still this month's Pro allowance, never Pro's extra added on top of it again.
+    expect(await usage(a.token)).toMatchObject({ tier: "pro_monthly", packages_left: 80, interviews_left: 5 });
+    expect(await seconds()).toBe(before);
+  });
+
   it("a plan on the every-3-months interval cannot move to Pro (monthly only)", async () => {
     const { a } = await onPlan("standard_quarterly");
     const r = await sw(a.token, "pro");
