@@ -551,7 +551,9 @@ describe("switching between Student and Standard", () => {
     expect(sent[1]!.form).toMatchObject({ "items[0][price]": "price_student_m", "metadata[plan]": "student_monthly",
                                           proration_behavior: "none" });
     expect(sent[1]!.form.payment_behavior).toBeUndefined();
-    expect(r.data.subscription).toMatchObject({ plan: "student_monthly", tier: "student" });
+    // Still Standard until the renewal (paid for), Student from then.
+    expect(r.data.subscription).toMatchObject({ plan: "standard_monthly", tier: "standard",
+                                                next_plan: "student_monthly", next_tier: "student" });
     // This month keeps what was paid for: still Standard's 60 applications.
     expect(await usage(a.token)).toMatchObject({ packages_left: 60 });
   });
