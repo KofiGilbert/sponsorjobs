@@ -3533,7 +3533,7 @@
     if (!det || !j) return;
     det.scrollTop = 0;
     const data = DETAIL_CACHE[sid] || null;
-    JobPane.render(det, paneJob(j, data), { onAct: (act, btn) => paneAct(act, btn, j) });
+    JobPane.render(det, paneJob(j, data), { onAct: (act, btn) => paneAct(act, btn, j), tab: $("#glanceTab") });
     det.querySelectorAll("[data-fd-tailor]").forEach(b => b.addEventListener("click", e => tailorJob(e.currentTarget.dataset.fdTailor)));
     det.querySelectorAll("[data-fd-signup]").forEach(b => b.addEventListener("click", () => trialGoFrom(SJTrial.wants(previewAcct()))));
     det.querySelectorAll("[data-fd-open]").forEach(b => b.addEventListener("click", async e => {

@@ -6136,7 +6136,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
    One shared surface for the list and the job, split by one hairline. The ad reads in the wide
    column, its facts sit in the narrow one beside it, the visa record and past pay wait closed at the
    bottom; under 760px of pane three facts stay above the ad and the side column waits in the At a
-   glance sheet (2026-12-16). Every class is pz-. */
+   glance sheet, opened by an edge tab on the pane's right edge (2026-12-16). Every class is pz-. */
 .view-jobs .page-head, #view-jobs .jobs-filters, #view-jobs .feed-head, #view-jobs .active-filters, #view-jobs .feed-note,
 #view-jobs .visa-bar, #view-jobs .first-banner, #view-jobs .sponsor-ask, #view-jobs .strat-new { max-width: 1480px; }
 #view-jobs .feed { max-width: 1480px; grid-template-columns: 464px minmax(0, 1fr); gap: 0; height: calc(100vh - 204px); margin-bottom: -30px;
@@ -6234,15 +6234,29 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 .pz-all:focus-visible { outline: 2px solid var(--accent-ring); outline-offset: 2px; border-radius: 4px; }
 
 /* The At a glance sheet (2026-12-16, ui/static/job_pane.js glanceOpen): on a folded pane the side
-   column slides in from the pane's right edge, inside the pane, over a scrim. The button is quiet
-   (outline, like the icon buttons beside it); the accent stays on Tailor & apply. The dock is a
+   column slides in from the pane's right edge, inside the pane, over a scrim. The dock is a
    sticky zero-height strip at the top of the pane's scroll; its inner box takes the pane's visible
-   height (set in JS) and clips the sheet, so the sheet waiting off the edge never widens the pane. */
-.pz-glb { display: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px 0 10px; border: 1px solid var(--border-strong); border-radius: 9px;
-  background: transparent; color: var(--ink-2); font-size: 13.5px; font-weight: 500; white-space: nowrap; margin-right: 4px;
-  transition: background var(--dur) var(--ease), color var(--dur) var(--ease), border-color var(--dur) var(--ease); }
-.pz-glb:hover, .pz-glb[aria-expanded="true"] { color: var(--ink); background: var(--surface-2); }
-.pz-glb .pz-ic { color: var(--muted); } .pz-glb:hover .pz-ic { color: var(--ink-2); }
+   height (set in JS) and clips the sheet, so the sheet waiting off the edge never widens the pane.
+   The way in is the edge tab (#glanceTab, Kofi's pick of 2026-12-16): a drawer handle in the
+   pane's surface colour on the pane's outer right edge, sticking out into the gutter, open on the
+   side that meets the pane. job_pane.js tabSync places it (left, top, and --gx, the distance to
+   the open sheet's left edge); it takes .is-in with the sheet and rides the same 340ms slide,
+   turned to face the other way, chevron pointing right. */
+.pz-tab { position: absolute; left: 0; top: 0; z-index: 12; width: 30px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 0;
+  border: 1px solid var(--border-strong); border-left-color: transparent; border-radius: 0 10px 10px 0; background: var(--surface); color: var(--ink);
+  font-size: 12.5px; line-height: 1; font-weight: 600; letter-spacing: .01em; white-space: nowrap; cursor: pointer;
+  box-shadow: 2px 2px 10px rgba(0, 0, 0, 0.07);
+  transition: transform 340ms var(--ease), border-radius 340ms var(--ease), border-color 340ms var(--ease), box-shadow 340ms var(--ease); }
+.pz-tab[hidden] { display: none; }
+.pz-tab span { writing-mode: vertical-rl; }
+.pz-tab .pz-ic { transition: transform 340ms var(--ease); }
+.pz-tab:hover { box-shadow: 2px 2px 14px rgba(0, 0, 0, 0.13); }
+.pz-tab:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.pz-tab.is-in { transform: translateX(var(--gx, 0px)); border-radius: 10px 0 0 10px; border-left-color: var(--border-strong); border-right-color: transparent;
+  box-shadow: -2px 2px 10px rgba(0, 0, 0, 0.07); }
+.pz-tab.is-in .pz-ic { transform: rotate(180deg); }
+:root:not([data-theme="light"]) .pz-tab { box-shadow: 2px 2px 12px rgba(0, 0, 0, 0.35); }
+:root:not([data-theme="light"]) .pz-tab.is-in { box-shadow: -2px 2px 12px rgba(0, 0, 0, 0.35); }
 .pz-dock { position: sticky; top: 0; height: 0; z-index: 9; }
 .pz-dock-in { position: absolute; left: 0; right: 0; top: 0; height: 0; overflow: hidden; pointer-events: none; }
 .pz-scrim { position: absolute; inset: 0; pointer-events: auto; background: rgba(15, 18, 24, 0.22); opacity: 0; transition: opacity 340ms var(--ease); }
@@ -6261,6 +6275,7 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   .pz-sheet { transform: none; opacity: 0; transition: opacity 160ms ease !important; }
   .pz-sheet.is-in { opacity: 1; }
   .pz-scrim { transition: opacity 160ms ease !important; }
+  .pz-tab, .pz-tab .pz-ic { transition: none !important; }   /* same states, no slide: the tab jumps to the sheet's edge */
 }
 
 /* Room for two columns only when the text column keeps a real reading width. */
@@ -6285,14 +6300,12 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   .pz-brief .pz-visa.is-good { padding-left: 20px; } .pz-brief .pz-visa .pz-ic { left: 0; }
   .pz-brief .is-good ~ .pz-also { padding-left: 20px; } .pz-brief .pz-also + .pz-also { display: none; }
   .pz-foot { margin-top: 36px; }
-  .pz-glb { display: inline-flex; }
 }
 @container pane (max-width: 560px) {
   #view-jobs .feed-detail, .pz { --pad: 20px; }
   .pz-title { font-size: 22px; line-height: 28px; }
   .pz-brief { gap: 12px 32px; }
   .pz-go { padding: 0 14px; margin-left: 4px; }
-  .pz-glb { width: 36px; padding: 0; justify-content: center; } .pz-glb span { display: none; }
 }
 @container pane (max-width: 440px) { .pz-brief .pz-row dd { white-space: normal; } }
 
