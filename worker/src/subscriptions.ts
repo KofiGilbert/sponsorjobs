@@ -400,13 +400,52 @@ async function itemOf(b: Billing, row: SubRow): Promise<string> {
   return item;
 }
 
+/** A card's brand and last 4 digits from a payment method or a legacy card source (expanded);
+ * null for anything else (an id that was not expanded, a bank account, a wallet without a card). */
+function cardOf(v: unknown): { brand: string; last4: string } | null {
+  const o = obj(v), c = obj(o.card);
+  if (typeof c.last4 === "string" && c.last4) return { brand: String(c.brand || ""), last4: c.last4 };
+  if (o.object === "card" && typeof o.last4 === "string" && o.last4) return { brand: String(o.brand || ""), last4: o.last4 };
+  return null;
+}
+
+/** One side of the proration: the new plan for the rest of the period, or the credit for the
+ * unused time of the old one. Several lines of one sign add up; the period spans them all. */
+function prorationPart(lines: Record<string, any>[], plan: string) {
+  if (!lines.length) return null;
+  const starts = lines.map(l => num(obj(l.period).start)).filter(n => n > 0);
+  const ends = lines.map(l => num(obj(l.period).end)).filter(n => n > 0);
+  return { plan, amount: lines.reduce((t, l) => t + num(l.amount), 0),
+           period_start: starts.length ? Math.min(...starts) : null, period_end: ends.length ? Math.max(...ends) : null };
+}
+
+/** The subscription with its default card expanded (its own, else the customer's), for the
+ * confirm pop-up's card row. */
+const SUB_EXPAND = ["default_payment_method", "default_source",
+                    "customer.invoice_settings.default_payment_method", "customer.default_source"]
+  .map(e => `expand%5B%5D=${encodeURIComponent(e)}`).join("&");
+
+/** The preview of a switch that charges nothing now (a move down, or back to the plan paid for):
+ * the same shape as previewSwitch, without asking Stripe. */
+export function freeSwitchPreview(row: SubRow, target: string, now: number, keep: boolean) {
+  return { amount_due: 0, currency: "usd", proration_date: now, keep, plan: target, from_plan: row.plan,
+           remaining: null, unused: null, next_amount: priceCents(PLANS[target]!),
+           next_date: row.current_period_end || null, card: null };
+}
+
 /** What a move to a dearer plan charges today, from Stripe's own invoice preview, so the app can
  * show the exact amount before the person confirms. `proration_date` is passed back on the switch
- * so Stripe charges exactly the previewed amount. */
+ * so Stripe charges exactly the previewed amount. With it, for the confirm pop-up (2026-12-16):
+ * the two proration lines (`remaining`: the new plan for the rest of the period; `unused`: the
+ * credit for the old plan's unused time, negative), what renews when (`next_amount` in cents,
+ * `next_date`), and the default card's brand and last 4 (`card`, null when there is none). */
 export async function previewSwitch(b: Billing, row: SubRow, target: string, now: number) {
   const price = b.planPrices[target];
   if (!price) throw new Error(`no price for ${target}`);
-  const item = await itemOf(b, row);
+  const cur = await stripeCall(b, "GET", `/subscriptions/${encodeURIComponent(row.id)}?${SUB_EXPAND}`);
+  const items = Array.isArray(obj(cur.items).data) ? obj(cur.items).data.map(obj) : [];
+  const item = idOf(items[0]);
+  if (!item) throw new Error(`subscription ${row.id} has no item`);
   const inv = await stripeCall(b, "POST", "/invoices/create_preview", {
     customer: row.customer || undefined,
     subscription: row.id,
@@ -416,7 +455,18 @@ export async function previewSwitch(b: Billing, row: SubRow, target: string, now
   const prorated = lines.filter((l: Record<string, any>) =>
     l.proration === true || obj(obj(l.parent).subscription_item_details).proration === true);
   const amount = prorated.length ? prorated.reduce((t: number, l: Record<string, any>) => t + num(l.amount), 0) : num(inv.amount_due);
-  return { amount_due: Math.max(0, amount), currency: String(inv.currency || "usd"), proration_date: now };
+  const customer = obj(cur.customer);
+  const card = cardOf(cur.default_payment_method) || cardOf(cur.default_source)
+    || cardOf(obj(customer.invoice_settings).default_payment_method) || cardOf(customer.default_source);
+  return {
+    amount_due: Math.max(0, amount), currency: String(inv.currency || "usd"), proration_date: now, keep: false,
+    plan: target, from_plan: row.plan,
+    remaining: prorationPart(prorated.filter((l: Record<string, any>) => num(l.amount) > 0), target),
+    unused: prorationPart(prorated.filter((l: Record<string, any>) => num(l.amount) < 0), row.plan),
+    next_amount: priceCents(PLANS[target]!),
+    next_date: subPeriodEnd(cur) || row.current_period_end || null,
+    card,
+  };
 }
 
 export async function switchPlan(env: Env, b: Billing, row: SubRow, target: string, now: number,

@@ -47,7 +47,7 @@ import { handleSearch } from "./search";
 import { FEED_ROUTE, handleFeed } from "./feed";
 import { studentEligible, studentGet, studentRow, studentStart, studentStatus, studentVerify } from "./student";
 import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
-import { applySubscriptionEvent, customerOf, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
+import { applySubscriptionEvent, customerOf, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 
@@ -811,7 +811,7 @@ const billingSwitch = withBilling(async ({ req, env, now, nowMs }, b) => {
   const keep = paidAbove(row, paid) === target;
   try {
     if (bd.preview === true) {
-      if (keep || !switchIsUp(row.plan, target)) return json({ preview: { amount_due: 0, currency: "usd", proration_date: now, keep } });
+      if (keep || !switchIsUp(row.plan, target)) return json({ preview: freeSwitchPreview(row, target, now, keep) });
       return json({ preview: await previewSwitch(b, row, target, now) });
     }
     const after = await switchPlan(env, b, row, target, now, prorationDate, keep);

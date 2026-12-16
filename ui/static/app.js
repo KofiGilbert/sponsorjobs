@@ -12407,10 +12407,10 @@
   const PLAN_PRICE_FALLBACK = { student_monthly: "$29", student_quarterly: "$69", standard_monthly: "$49", standard_quarterly: "$119", pro_monthly: "$119" };
   let OFFERS = null, UPG_INTERVAL = "monthly";
   const STU = { open: false, step: "form", email: "", err: "", busy: false, after: "" };
-  // Switching a running plan between Student and Standard (2026-12-09, as Claude's plan page does
-  // it): `tier` and `preview` hold the confirm step of a move to Standard, which shows Stripe's
-  // exact charge for the rest of this month before anything is paid.
-  const PSW = { tier: "", preview: null, busy: false };
+  // Switching a running plan between Student, Standard and Pro (2026-12-09, as Claude's plan page
+  // does it). `busy` while the broker is asked; a move up then confirms in its own pop-up
+  // (openUpgConfirm, 2026-12-16) with the exact charge before anything is paid.
+  const PSW = { busy: false };
   function fmtDate(sec) {
     try { return new Date(Number(sec) * 1000).toLocaleDateString(I18N.getLang ? I18N.getLang() : undefined, { month: "short", day: "numeric" }); }
     catch { return ""; }
@@ -12489,8 +12489,7 @@
   // The other card of a running plan. A move DOWN (to Student, or from Pro to Standard): an
   // outlined "Switch to ..." and the price it moves to at the next renewal (no charge now; a school
   // email check first for Student if there is none). A move UP (to Standard from Student, to Pro):
-  // "Switch to ...", then a confirm step with Stripe's exact charge for the rest of this month,
-  // "Confirm and pay" and Cancel.
+  // "Switch to ...", then the confirm pop-up (openUpgConfirm) with the exact charge, line by line.
   function switchHtml(tier, id, sub, btn, ctx) {
     const q = String(id).endsWith("_quarterly");
     const busy = PSW.busy ? " disabled" : "";
@@ -12502,18 +12501,6 @@
       const label = tier === "student" ? T("upg.switchStudent", "Switch to Student") : T("upg.switchStandard", "Switch to Standard");
       return btn(`data-switch="${tier}"${busy}`, label, "is-ghost") +
         `<p class="upg-note upg-sub-line">${esc(line)}</p>`;
-    }
-    if (PSW.tier === tier && PSW.preview) {
-      // Nothing to pay now (moving back up to a plan already paid for this month, 2026-12-16):
-      // "Confirm" and "No charge now", never "Confirm and pay" next to $0.
-      const free = !(Number(PSW.preview.amount_due) > 0);
-      const line = (free
-        ? (q ? T("upg.switchFreeQ", "No charge now, then {price} every 3 months") : T("upg.switchFree", "No charge now, then {price} a month"))
-        : (q ? T("upg.switchChargeQ", "{amount} now for this period, then {price} every 3 months") : T("upg.switchCharge", "{amount} now for this month, then {price} a month")))
-        .replace("{amount}", fmtMoney(PSW.preview.amount_due, PSW.preview.currency)).replace("{price}", planPrice(id));
-      return btn(`data-switch-confirm="${tier}"${busy}`, free ? T("upg.switchConfirm", "Confirm") : T("upg.switchPay", "Confirm and pay")) +
-        `<p class="upg-note upg-sub-line">${esc(line)}</p>` +
-        `<button class="upg-link upg-switch-cancel" type="button" data-switch-cancel>${esc(T("upg.switchCancel", "Cancel"))}</button>`;
     }
     return btn(`data-switch="${tier}"${busy}`, tier === "pro" ? T("upg.switchPro", "Switch to Pro") : T("upg.switchStandard", "Switch to Standard"));
   }
@@ -12784,8 +12771,6 @@
       const go = box.querySelector("[data-get]");
       go?.addEventListener("click", () => subscribe(go));
       box.querySelector("[data-switch]")?.addEventListener("click", (e) => switchClick(e.currentTarget.dataset.switch, e.currentTarget));
-      box.querySelector("[data-switch-confirm]")?.addEventListener("click", (e) => doSwitch(e.currentTarget.dataset.switchConfirm || "standard", e.currentTarget));
-      box.querySelector("[data-switch-cancel]")?.addEventListener("click", () => { PSW.tier = ""; PSW.preview = null; paintPlans(); });
       const manage = box.querySelector("[data-manage]");
       manage?.addEventListener("click", () => openPortal(manage));
       box.querySelector("[data-keep]")?.addEventListener("click", (e) => keepPlan(e.currentTarget.dataset.keep, e.currentTarget));
@@ -12858,7 +12843,7 @@
   // "Switch to Student" without a current school email check opens the student step first (then
   // the switch runs on its own); with one it switches at once. A move down from Pro to Standard
   // starts at the next renewal, like Student. A move up (to Standard from Student, or to Pro) asks
-  // Stripe what it charges today and shows the confirm step.
+  // the broker what it charges today and opens the confirm pop-up with it.
   async function switchClick(tier, btn) {
     if (PSW.busy) return;
     const sub = (OFFERS || {}).subscription || null;
@@ -12879,8 +12864,8 @@
     PSW.busy = true; paintPlans();
     try {
       const d = await api("/api/billing/switch", { tier, preview: true });
-      PSW.tier = tier; PSW.preview = d && d.preview ? d.preview : { amount_due: 0, currency: "usd" };
       PSW.busy = false; paintPlans();
+      openUpgConfirm(tier, d && d.preview ? d.preview : { amount_due: 0, currency: "usd" });
     } catch (e) {
       PSW.busy = false; paintPlans();
       buyError(upgModal.querySelector(`[data-buy="${tier}"] [data-switch]`), e);
@@ -12911,11 +12896,10 @@
     const before = (OFFERS || {}).subscription || null;
     const fromPro = !!(before && planTier(before.plan) === "pro");
     const body = { tier };
-    if (PSW.tier === tier && PSW.preview && Number.isInteger(PSW.preview.proration_date)) body.proration_date = PSW.preview.proration_date;
     try {
       const d = await api("/api/billing/switch", body);
       const sub = d && d.subscription;
-      PSW.tier = ""; PSW.preview = null; PSW.busy = false;
+      PSW.busy = false;
       const at = fmtDate((sub && sub.renews_at) || (before && before.renews_at));
       toast(tier === "pro" ? T("upg.switchedPro", "Switched to Pro.")
         : fromPro ? T("upg.switchedDown", "Switched to Standard. Your new price starts {date}.").replace("{date}", at)
@@ -12931,10 +12915,186 @@
       }
       paintPlans();
       const again = tier === "student" ? (upgModal.querySelector('[data-buy="student"] [data-switch]') || upgModal.querySelector('#upgStuStrip [data-switch]'))
-        : upgModal.querySelector(`[data-buy="${tier}"] [data-switch-confirm]`) || upgModal.querySelector(`[data-buy="${fromPro ? "standard" : tier}"] [data-switch]`);
+        : upgModal.querySelector(`[data-buy="${fromPro ? "standard" : tier}"] [data-switch]`);
       buyError(again, e);
     }
   }
+  // ---- The upgrade confirm pop-up (2026-12-16, Kofi picked "E2"). A move up (Student to
+  // Standard, Standard or Student to Pro, monthly or every 3 months) shows the welcome pop-up's
+  // card with the broker's preview line by line: the new plan until the renewal, the credit for
+  // the plan already paid, Due today, the card on file (Change opens the billing portal), a tick
+  // box with the terms, and Cancel / Upgrade. Upgrade stays off until the box is ticked; Cancel
+  // has the focus, so Enter on open never pays. A move down never comes here (it waits for the
+  // renewal, "Changes to X on date / Keep X"). Like Claude's and Google One's upgrade confirm.
+  const UC = { tier: "", id: "", preview: null, busy: false, opener: null };
+  const upgConfirm = $("#upgConfirm");
+  const CARD_ICON = '<svg width="22" height="16" viewBox="0 0 22 16" fill="none" aria-hidden="true"><rect x=".75" y=".75" width="20.5" height="14.5" rx="2.5" stroke="currentColor" stroke-width="1.5"/><path d="M1 5h20" stroke="currentColor" stroke-width="1.5"/><path d="M4 11h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>';
+  const CARD_BRANDS = { visa: "Visa", mastercard: "Mastercard", amex: "American Express", discover: "Discover",
+    diners: "Diners Club", jcb: "JCB", unionpay: "UnionPay", cartes_bancaires: "Cartes Bancaires", eftpos_au: "eftpos" };
+  // An invoice's money: always two decimals, a credit with its minus ("-$48.22").
+  function fmtMoneyExact(cents, cur) {
+    const n = (Number(cents) || 0) / 100;
+    try {
+      return new Intl.NumberFormat(I18N.getLang ? I18N.getLang() : undefined,
+        { style: "currency", currency: String(cur || "usd").toUpperCase(), minimumFractionDigits: 2 }).format(n);
+    } catch { return `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`; }
+  }
+  // The plan id a tier moves to: the same interval as the plan running now.
+  function upgTargetId(tier, pv) {
+    if (pv && pv.plan) return pv.plan;
+    const sub = (OFFERS || {}).subscription || {};
+    return `${tier}_${String(sub.plan || "").endsWith("_quarterly") ? "quarterly" : "monthly"}`;
+  }
+  function paintUpgConfirm() {
+    const pv = UC.preview || {}, cur = pv.currency || "usd", sub = (OFFERS || {}).subscription || {};
+    const id = UC.id, q = id.endsWith("_quarterly");
+    const name = tierName(UC.tier);
+    const fromName = tierName(String(pv.from_plan || sub.plan || "").split("_")[0]);   // Student, Standard
+    const due = Math.max(0, Number(pv.amount_due) || 0);
+    const rem = pv.remaining || null, unused = pv.unused || null;
+    const until = fmtDate((rem && rem.period_end) || pv.next_date || sub.renews_at);
+    const nextDate = fmtDate(pv.next_date || sub.renews_at);
+    $("#upgConfirmH").textContent = T("upg.cfTitle", "Upgrade to {plan}?").replace("{plan}", name);
+    $("#upgConfirmSub").textContent = T("upg.cfSub", "{plan} starts now and runs until {date}.").replace("{plan}", name).replace("{date}", until);
+    const row = (cls, label, amt, small) =>
+      `<div class="cf-row${cls ? " " + cls : ""}"><span>${esc(label)}${small ? `<small>${esc(small)}</small>` : ""}</span><span class="cf-amt">${esc(amt)}</span></div>`;
+    let lines = "";
+    if (rem) lines += row("", T("upg.cfLine", "{plan} until {date}").replace("{plan}", name).replace("{date}", until), fmtMoneyExact(rem.amount, cur));
+    if (unused) {
+      const period = unused.period_start && unused.period_end
+        ? T("upg.cfPeriod", "{start} to {end}").replace("{start}", fmtDate(unused.period_start)).replace("{end}", fmtDate(unused.period_end)) : "";
+      lines += row("cf-credit", T("upg.cfCredit", "Credit for {plan} you already paid").replace("{plan}", fromName), fmtMoneyExact(unused.amount, cur), period);
+    }
+    lines += row("cf-total", T("upg.cfDue", "Due today"), fmtMoneyExact(due, cur));
+    const card = pv.card && pv.card.last4 ? pv.card : null;
+    if (card) {
+      const b = String(card.brand || "").toLowerCase();
+      const brand = CARD_BRANDS[b] || (b ? b.charAt(0).toUpperCase() + b.slice(1) : "");
+      const label = brand ? T("upg.cfCard", "{brand} ending {last4}").replace("{brand}", brand).replace("{last4}", card.last4)
+        : T("upg.cfCardPlain", "Card ending {last4}").replace("{last4}", card.last4);
+      lines += `<div class="cf-row cf-card"><span class="cf-cardl">${CARD_ICON}<span>${esc(label)}</span></span>` +
+        `<button class="cf-change" type="button" data-cf-change${UC.busy ? " disabled" : ""}>${esc(T("upg.cfChange", "Change"))}</button></div>`;
+    }
+    $("#upgConfirmLines").innerHTML = lines;
+    $("#upgConfirmLines").querySelector("[data-cf-change]")?.addEventListener("click", (e) => upgConfirmChangeCard(e.currentTarget));
+    // The terms in bold: what renews, how much and from when. Nothing to pay today: no "pay $0.00 today".
+    const terms = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
+      .replace("{price}", Number(pv.next_amount) > 0 ? fmtMoney(pv.next_amount, cur) : planPrice(id)).replace("{date}", nextDate);
+    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Your plan.")
+      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Your plan.");
+    const [pre, post = ""] = tpl.replace("{amount}", fmtMoneyExact(due, cur)).split("{terms}");
+    $("#upgConfirmAgree").innerHTML = `${esc(pre)}<b>${esc(terms)}</b>${esc(post)}`;
+    upgConfirmSync();
+  }
+  // The tick, the busy state and the buttons, without repainting the lines.
+  function upgConfirmSync() {
+    const ck = $("#upgConfirmCk"), go = $("#upgConfirmGo"), card = upgConfirm?.querySelector(".cf");
+    const ticked = !!(ck && ck.checked);
+    card?.classList.toggle("is-ticked", ticked);
+    card?.classList.toggle("is-busy", UC.busy);
+    if (ck) ck.disabled = UC.busy;
+    const label = T("upg.cfGo", "Upgrade to {plan}").replace("{plan}", tierName(UC.tier));
+    if (go) {
+      go.disabled = UC.busy || !ticked;
+      go.innerHTML = UC.busy ? `<span class="cf-spin" aria-hidden="true"></span>${esc(T("upg.cfBusy", "Upgrading..."))}` : esc(label);
+      go.setAttribute("aria-busy", UC.busy ? "true" : "false");
+    }
+    const cancel = $("#upgConfirmCancel"), x = $("#upgConfirmX");
+    if (cancel) cancel.disabled = UC.busy;
+    if (x) x.disabled = UC.busy;
+    upgConfirm?.querySelectorAll("[data-cf-change]").forEach(b => { b.disabled = UC.busy; });
+  }
+  function upgConfirmErr(msg) {
+    const el = $("#upgConfirmErr"); if (!el) return;
+    el.textContent = msg || ""; el.hidden = !msg;
+  }
+  function openUpgConfirm(tier, preview) {
+    if (!upgConfirm) return;
+    UC.tier = tier; UC.preview = preview || { amount_due: 0, currency: "usd" }; UC.id = upgTargetId(tier, UC.preview);
+    UC.busy = false; UC.opener = document.activeElement;
+    const ck = $("#upgConfirmCk"); if (ck) ck.checked = false;
+    upgConfirmErr("");
+    paintUpgConfirm();
+    upgConfirm.hidden = false;
+    $("#upgConfirmCancel")?.focus();
+  }
+  function closeUpgConfirm(quiet) {
+    if (!upgConfirm || upgConfirm.hidden) return;
+    upgConfirm.hidden = true;
+    const tier = UC.tier;
+    UC.tier = ""; UC.preview = null; UC.busy = false;
+    // Back to "Switch to ..." (the plans page repaints its buttons, so look it up again).
+    const back = upgModal?.querySelector(`[data-buy="${tier}"] [data-switch]`) || (UC.opener && document.contains(UC.opener) ? UC.opener : null);
+    UC.opener = null;
+    if (!quiet && back) back.focus();
+  }
+  // "Change": the billing portal, where the card lives. Back in the app the preview is read again,
+  // so the row shows the new card (and the box is unticked if the amount moved meanwhile).
+  async function upgConfirmChangeCard(btn) {
+    await openPortal(btn);
+    window.addEventListener("focus", async () => {
+      if (!upgConfirm || upgConfirm.hidden || UC.busy) return;
+      try {
+        const d = await api("/api/billing/switch", { tier: UC.tier, preview: true });
+        if (!d || !d.preview || upgConfirm.hidden) return;
+        const was = UC.preview && UC.preview.amount_due;
+        UC.preview = d.preview;
+        if (d.preview.amount_due !== was) { const ck = $("#upgConfirmCk"); if (ck) ck.checked = false; }
+        paintUpgConfirm();
+      } catch { /* keep what is shown */ }
+    }, { once: true });
+  }
+  async function upgConfirmGo() {
+    const ck = $("#upgConfirmCk");
+    if (UC.busy || !ck || !ck.checked || !UC.tier) return;
+    UC.busy = true; upgConfirmErr(""); upgConfirmSync();
+    const tier = UC.tier, pv = UC.preview || {};
+    const body = { tier };
+    if (Number.isInteger(pv.proration_date)) body.proration_date = pv.proration_date;
+    try {
+      await api("/api/billing/switch", body);
+      UC.busy = false;
+      closeUpgConfirm(true);
+      closeUpgrade();
+      await loadAccount();
+      // The same welcome as after checkout; a toast if the account read has not caught up yet.
+      if (!showWelcomePass({ paid: Number(pv.amount_due) > 0 })) {
+        toast(tier === "pro" ? T("upg.switchedPro", "Switched to Pro.") : T("upg.switchedStandard", "Switched to Standard."));
+      }
+      loadOffers();
+    } catch (e) {
+      UC.busy = false;
+      upgConfirmSync();
+      upgConfirmErr(e && e.reason === "payment_failed"
+        ? T("upg.cfDeclined", "Your card was declined. Change the card, then try again.")
+        : e && e.reason === "canceling" ? T("upg.cfCanceling", "Renew your plan first, then upgrade.")
+        : T("upg.cfFailed", "Couldn't upgrade your plan. Try again in a moment."));
+      $("#upgConfirmCancel")?.focus();
+    }
+  }
+  $("#upgConfirmCk")?.addEventListener("change", () => { upgConfirmErr(""); upgConfirmSync(); });
+  $("#upgConfirmGo")?.addEventListener("click", upgConfirmGo);
+  $("#upgConfirmCancel")?.addEventListener("click", () => { if (!UC.busy) closeUpgConfirm(); });
+  $("#upgConfirmX")?.addEventListener("click", () => { if (!UC.busy) closeUpgConfirm(); });
+  upgConfirm?.addEventListener("click", (e) => { if (e.target === e.currentTarget && !UC.busy) closeUpgConfirm(); });
+  // Esc closes this pop-up only (never the plans page under it); Tab stays inside it.
+  document.addEventListener("keydown", (e) => {
+    if (!upgConfirm || upgConfirm.hidden) return;
+    if (e.key === "Escape") {
+      e.preventDefault(); e.stopImmediatePropagation();
+      if (!UC.busy) closeUpgConfirm();
+      return;
+    }
+    if (e.key === "Tab") {
+      const f = [...upgConfirm.querySelectorAll("button, input")].filter(n => !n.disabled && n.getClientRects().length);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      const next = e.shiftKey ? (i <= 0 ? f[f.length - 1] : f[i - 1]) : (i < 0 || i === f.length - 1 ? f[0] : f[i + 1]);
+      e.preventDefault(); next.focus();
+    }
+  }, true);
+  window.__upgConfirm = openUpgConfirm;
+
   // Buy pay-as-you-go credit (2026-12-09): the amount picked, then Stripe's checkout in the
   // person's browser. A signed-in email account is needed (a plan is not); the balance shows up
   // here on its own once the payment lands (watchCheckout).
@@ -13060,7 +13220,7 @@
   function closeUpgrade() {
     if (upgModal) upgModal.hidden = true;
     STU.open = false; STU.step = "form"; STU.err = ""; STU.after = "";      // next time: the button again, not the form
-    PSW.tier = ""; PSW.preview = null;
+    if (!UC.busy) closeUpgConfirm(true);
     r2Recheck();
   }
 
@@ -13752,15 +13912,16 @@
     standard_monthly: () => T("upg.standardShort", "Standard"), standard_quarterly: () => T("upg.standardShort", "Standard"),
     pro_monthly: () => T("upg.proShort", "Pro"),
   };
-  function showWelcomePass() {
+  function showWelcomePass(opts) {
     const s = ACCT_STATUS || {};
-    if (!(s.plan && PASS_NAMES[s.plan])) return;
-    const m = $("#welcomePass"); if (!m) return;
+    if (!(s.plan && PASS_NAMES[s.plan])) return false;
+    const m = $("#welcomePass"); if (!m) return false;
+    const paid = !(opts && opts.paid === false);
     const sub = s.subscription && s.subscription.plan === s.plan ? s.subscription : null;
     const name = (PASS_SHORT[s.plan] || PASS_NAMES[s.plan])();
     $("#welcomePassH").textContent = T("upg.welcomeTo", "Welcome to {plan}").replace("{plan}", name);
     $("#welcomePassSub").textContent = sub && sub.renews
-      ? T("upg.welcomeRenews", "Payment received. Renews {date}.").replace("{date}", fmtLongDate(sub.renews_at))
+      ? (paid ? T("upg.welcomeRenews", "Payment received. Renews {date}.") : T("upg.welcomeRenewsFree", "Renews {date}.")).replace("{date}", fmtLongDate(sub.renews_at))
       : T("upg.welcomeUntil", "Payment received. Active until {date}.").replace("{date}", fmtLongDate(s.pass_until));
     // The allowance just bought, for the period it covers: a month, three months, or the pass.
     const per = /_monthly$/.test(s.plan) ? T("upg.perMonth", "a month")
@@ -13772,6 +13933,7 @@
       tile(T("upg.daily", "Daily"), T("upg.statAlerts", "sponsor job alerts"));
     m.hidden = false;
     $("#welcomePassGo")?.focus();
+    return true;
   }
   const closeWelcomePass = () => { const m = $("#welcomePass"); if (m) m.hidden = true; };
   $("#welcomePassX")?.addEventListener("click", closeWelcomePass);
