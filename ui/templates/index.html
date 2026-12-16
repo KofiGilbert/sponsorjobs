@@ -428,6 +428,8 @@
                 </div>
               </div>
             </div>
+            <!-- "Add to your resume" when there is no room beside the page: a card above it -->
+            <section class="rw-askband" id="rwAskBand" aria-labelledby="rwAskBandH" hidden></section>
             <div class="rw-stage" id="rwStage">
               <div class="rw-page" id="rwPage">
                 <img class="rw-img" id="rwImg" alt="" hidden>
@@ -1738,6 +1740,24 @@
     </div>
   </div>
 
+  <!-- (2026-12-16, "Add to your resume") Apply's quick checks: Maud's open questions for this
+       resume, once per resume, built from the upgrade pop-up's card. Never blocks: "Apply without
+       answering" goes on. app.js fills it (askCheckOpen). -->
+  <div class="upg welcome-overlay cf-ov" id="askCheck" hidden>
+    <div class="welcome-pass cf ack" role="dialog" aria-modal="true" aria-labelledby="askCheckH" aria-describedby="askCheckSub">
+      <button class="welcome-pass-x" id="askCheckX" type="button" aria-label="Close" data-i18n-aria="signin.close">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <h2 class="welcome-pass-h" id="askCheckH" data-i18n="asks.checkH">Before you apply</h2>
+      <p class="welcome-pass-sub" id="askCheckSub"></p>
+      <div class="cf-lines" id="askCheckLines"></div>
+      <div class="cf-btns">
+        <button class="btn btn-ghost cf-cancel" id="askCheckSkip" type="button" data-i18n="asks.checkSkip">Apply without answering</button>
+        <button class="btn btn-primary cf-go" id="askCheckGo" type="button" disabled data-i18n="asks.checkGo">Save and apply</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Language picker popover, opened from the account menu's "Language" item. -->
   <div class="acct-menu lang-menu" id="langMenu" role="menu" hidden>
     <div class="acct-menu-head"><div class="acct-menu-name" data-i18n="lang.title">Language</div></div>
@@ -2312,6 +2332,8 @@
   <script src="{{ url_for('static', filename='fill_trail.js') }}"></script>
   <!-- The Orb's mini chat, its pure parts (which messages, which quick replies), node-tested. -->
   <script src="{{ url_for('static', filename='orb_chat_core.js') }}"></script>
+  <!-- "Add to your resume": Maud's questions after a build, one state for the panel, bubble, Apply check and chat -->
+  <script src="{{ url_for('static', filename='asks_core.js') }}"></script>
   <script src="{{ url_for('static', filename='slide_sheet.js') }}"></script>
   <script src="{{ url_for('static', filename='places.js') }}"></script>
   <script src="{{ url_for('static', filename='job_pane.js') }}"></script>

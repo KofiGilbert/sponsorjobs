@@ -103,6 +103,14 @@
 
   function nearBottom() { return list.scrollHeight - list.scrollTop - list.clientHeight < 40; }
   function toBottom() { list.scrollTop = list.scrollHeight; }
+  // (2026-12-16, "All questions" in Maud's bubble) opened at one message: that message at the top
+  let atKey = "";
+  function atMsg() { return atKey ? list.querySelector(`.oc-msg[data-k="${CSS.escape(atKey)}"]`) : null; }
+  function toPlace() {
+    const m = atMsg();
+    if (!m) { toBottom(); return; }
+    list.scrollTop = Math.max(0, m.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop - 12);
+  }
 
   function drawList(c) {
     const msgs = Array.isArray(c.msgs) ? c.msgs : [];
@@ -255,7 +263,7 @@
       panel.classList.add("oc-prep");   // laid out, unseen: the view grows to the panel
       panel.hidden = false;
       root.classList.add("chat-open");
-      toBottom();
+      toPlace();
       whenLanded(my, () => { setOrigin(); reveal(my); });
     });
   }
@@ -268,7 +276,7 @@
       panel.classList.add("oc-zoom-in");
       zoomTimer = setTimeout(() => { if (my === token && phase === "opening") { clearZoom(); setPhase("open"); } }, ZOOM_IN_MS + 150);
     }
-    toBottom();
+    toPlace();
     takeFocus(0);
   }
   function startClose() {
@@ -305,7 +313,7 @@
     ball.setAttribute("aria-keyshortcuts", mac ? "Meta+J" : "Control+J");
     if (!isOpen) {
       if (phase !== "closed" && phase !== "returning") startClose();
-      msgKey = ""; statusKey = ""; chipKey = ""; return;
+      msgKey = ""; statusKey = ""; chipKey = ""; atKey = ""; return;
     }
     if (!was || phase === "closed" || phase === "closing" || phase === "returning") startOpen();
     const compact = !!(data.place && data.place.compact);
@@ -330,12 +338,13 @@
     else { drawList(c); drawChips(c); }
     // opened, or opened again from the bubble: at the latest line
     if (!was || (c.at && c.at !== atSeen)) {
+      atKey = c.at && c.at !== atSeen ? String(c.atKey || "") : "";
       if (c.at && c.at !== atSeen) {
-        const st = list.querySelector(".oc-status") || list.lastElementChild;
+        const st = atMsg() || list.querySelector(".oc-status") || list.lastElementChild;
         if (st) { st.classList.remove("is-flash"); void st.offsetWidth; st.classList.add("is-flash"); }
       }
       atSeen = c.at || atSeen;
-      requestAnimationFrame(toBottom);
+      requestAnimationFrame(toPlace);
     }
     // the keys come here only when the person asked for the panel (a click on the Orb, the shortcut)
     if (c.focus && c.focus !== focusSeen) {

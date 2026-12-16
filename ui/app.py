@@ -4394,6 +4394,21 @@ def session_action():
     return jsonify(_session().apply_action(token, str(body.get("choice") or ""), args))
 
 
+@app.post("/api/session/asks")
+@_guard
+def session_asks():
+    """Body {op}. Maud's questions for this resume (WebIntake.asks_act): "None of these"
+    (skills_done), the panel's x (panel_close), the Apply check shown (check_seen) and the
+    bubble's Not now (bubble_off). A skill is answered through the keyword ADD route and the
+    projects offer through /api/session/action, so every place reads one state. Returns
+    {ok, asks}."""
+    _restore_latest_once()
+    s = _SESSION.get("s")
+    if s is None:
+        return jsonify({"ok": False, "asks": None})
+    return jsonify(s.asks_act(str((request.json or {}).get("op") or "")))
+
+
 @app.post("/api/session/github_connected")
 @_guard
 def session_github_connected():

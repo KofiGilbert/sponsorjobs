@@ -5976,6 +5976,31 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   .rw-lbox, .rw-chev, .rw-sw, .rw-sw-k { transition: none; }
 }
 
+/* ---- "Add to your resume" (2026-12-16): Maud's questions after a build, beside the page (the
+   right panel's place) or, without the room, a card above it. The right panel's own cards and
+   chips; one primary (the projects offer's), the rest outlined. */
+.rw-asks .rw-kw:first-child { margin-top: 2px; }
+.rw-ask .rw-kw-d { margin: 0; }
+.rw-ask .rw-chips { margin-top: 12px; }
+.rw-ask .rw-kw-a { gap: 8px; margin-top: 14px; }
+.rw-ask .rw-chip[data-ask-add]:hover, .rw-ask .rw-chip[data-ask-add]:focus-visible { border-style: solid; color: var(--ink); outline: none; }
+.rw-ask .rw-chip[aria-busy="true"] { cursor: default; color: var(--muted); }
+.rw-ask .rw-chip.is-have { cursor: default; color: var(--ink); }
+.rw-askband { flex: none; margin: 16px 16px 0; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.rw-askband[hidden] { display: none; }
+.rw-askband .rw-ph { padding: 10px 10px 8px 16px; }
+.rw-askband-b { display: grid; gap: 12px; padding: 0 16px 16px; }
+.rw-askband-b.is-two { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.rw-askband .rw-kw { margin-top: 0; display: flex; flex-direction: column; }
+.rw-askband .rw-kw-a { margin-top: auto; padding-top: 14px; }
+/* Apply's quick checks: the upgrade pop-up's card, each question a row with its chips under it */
+.welcome-pass.ack { max-height: calc(100vh - 32px); overflow-y: auto; }
+.cf-row.ack-row { flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px; }
+.ack-q { color: var(--ink); }
+.ack .rw-chip { padding: 6px 11px; font-size: 13px; }
+.ack .rw-chip.is-on .rw-ic { color: var(--ink); }
+.ack .rw-chip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-ring); }
+
 /* ---- The resume page while it is being written (no full-page chat, 2026-12-07) ---- */
 .view-resume[data-mode="build"] .rw-actions, .view-resume[data-mode="build"] .rw-stage, .view-resume[data-mode="build"] .rw-strip { display: none; }
 .rw-build { flex: 1 1 0; min-height: 0; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; padding: 28px 28px 0; }

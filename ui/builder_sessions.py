@@ -45,6 +45,8 @@ _FIELDS = (
     "_versions", "_version_cur", "_better_kept",
     # the person's own section headings, typed over the template's on the page
     "heading_overrides",
+    # Maud's questions at the end of a build and where each stands (WebIntake.asks)
+    "asks",
 )
 _SETS = ("kept_trims", "_born_rules")
 # What a restored page does not need and would only bloat the row.

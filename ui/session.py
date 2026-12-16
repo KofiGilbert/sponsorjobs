@@ -1271,6 +1271,11 @@ class WebIntake:
         # spends (POST /api/session/action); only the person's click uses one, never a tool.
         self.rank_state: dict = {"count": 0, "cache": {}}
         self.action_tokens: dict = {}
+        # (2026-12-16, "Add to your resume") the questions Maud asked at the end of a build (the
+        # job's skills only the person can claim, the projects offer), as ONE state for this
+        # resume: the resume page's panel, Maud's bubble, the Apply check and the chat all read it,
+        # so an answer given in any one of them answers it everywhere (asks_dict, asks_act).
+        self.asks: dict = {}
         # The app's hooks for project ideas aimed at THIS job (() -> ui/app._ideas_for's body) and
         # for starting an AI build from a chat card ((idea, for_resume) -> the project), set by
         # ui/app._session(). None in tests and bare sessions.
@@ -2059,6 +2064,102 @@ class WebIntake:
         st.update({"action_ok": True, "added": added})
         return st
 
+    # ------------------------------------------------------------------ Maud's questions
+    # (2026-12-16, Kofi approved "Add to your resume") After a build Maud asks two things only the
+    # person can answer: the job's skills they may have used (tap one and it goes on Skills) and
+    # the projects offer. They used to live only in the chat, which nobody saw closed (0 of 5 in a
+    # first-click test). Now the resume page shows them in a panel, Maud's bubble names one when
+    # the person is elsewhere, and Apply asks once. One state, here, for all of them and the chat.
+    ASK_DECLINABLE = ("build_two", "swap_project")
+    ASK_OPS = ("skills_done", "panel_close", "check_seen", "bubble_off")
+
+    def _asks_note(self, chips: dict | None, cards: list) -> None:
+        """A build ended: keep what it asked (the chips' terms, the projects offer's button)."""
+        a = dict(self.asks or {})
+        terms = [str(t) for t in (chips or {}).get("terms") or [] if str(t).strip()]
+        if terms:
+            seen = {t.lower() for t in a.get("terms") or []}
+            a["terms"] = list(a.get("terms") or []) + [t for t in terms if t.lower() not in seen]
+        for card in cards or []:
+            if not isinstance(card, dict) or card.get("offer") != self.PROJECT_OFFER:
+                continue
+            btn = next((b for b in card.get("buttons") or [] if isinstance(b, dict) and b.get("token")
+                        and b.get("choice") != "decline"), None)
+            # a question only: Build 2 projects, or Swap it in (not the auto-fill's own Swap note)
+            if not btn or (self.action_tokens.get(btn["token"]) or {}).get("kind") not in self.ASK_DECLINABLE:
+                continue
+            said = next((str(t.get("content") or "") for t in reversed(self.history or [])
+                         if isinstance(t, dict) and (t.get("card") is card or card in (t.get("cards") or []))), "")
+            a["project"] = {"token": btn["token"], "choice": str(btn.get("choice") or ""),
+                            "label": str(btn["label"]), "said": said, "gaps": self._project_gaps()}
+        if a != (self.asks or {}):
+            self.asks = a
+
+    def asks_dict(self) -> dict | None:
+        """Maud's questions for this resume and where each stands, or None when none was asked.
+        skills: [{term, state}] with state open, added (it is on the page: the person said yes, in
+        any place) or declined ("None of these"); project: the offer with its state (open, done,
+        declined) and its words for the panel (text) and the Apply check (ask)."""
+        a = self.asks or {}
+        if not a or self.assembled is None:
+            return None
+        added = {str(k.get("term") or "").lower() for k in self.keyword_actions or []}
+        declined = {str(t).lower() for t in a.get("declined") or []}
+        skills = []
+        for t in a.get("terms") or []:
+            low = str(t).lower()
+            state = "added" if low in added else "declined" if (a.get("skills_done") or low in declined) else "open"
+            skills.append({"term": str(t), "state": state})
+        proj = None
+        p = a.get("project")
+        if isinstance(p, dict) and p.get("token"):
+            rec = (self.action_tokens or {}).get(p["token"])
+            state = "declined" if p.get("declined") else "open" if (rec and not rec.get("used")) else "done"
+            said = str(p.get("said") or "").strip()
+            gaps = self._term_words(list(p.get("gaps") or []))
+            if p.get("choice") == "build_two":
+                lead = said.replace(" I can build two small projects for this role.", "").strip()
+                text = (lead + " " if lead and lead != said else "") + "Build two small projects for this role?"
+                ask = (f"Build two small projects that show {gaps}?" if gaps
+                       else "Build two small projects for this role?")
+            else:
+                text = ask = said
+            proj = {"token": p["token"], "choice": p.get("choice") or "", "label": p.get("label") or "",
+                    "text": text, "ask": ask, "state": state}
+        if not skills and not proj:
+            return None
+        return {"skills": skills, "project": proj, "company": str(self.company or ""),
+                "panel_closed": bool(a.get("panel_closed")), "check_shown": bool(a.get("check_shown")),
+                "bubble_off": bool(a.get("bubble_off"))}
+
+    def asks_act(self, op: str) -> dict:
+        """One answer that is not a skill or a project button: "None of these" (skills_done), the
+        panel's x (panel_close), the Apply check shown (check_seen, once per resume), the bubble's
+        Not now (bubble_off). Returns {ok, asks}."""
+        with self.lock:
+            op = str(op or "")
+            if op not in self.ASK_OPS or not self.asks:
+                return {"ok": False, "asks": self.asks_dict()}
+            a = dict(self.asks)
+            a[{"skills_done": "skills_done", "panel_close": "panel_closed", "check_seen": "check_shown",
+               "bubble_off": "bubble_off"}[op]] = True
+            self.asks = a
+            self._persist()
+            return {"ok": True, "asks": self.asks_dict()}
+
+    def _apply_decline(self, token: str, rec: dict) -> dict:
+        """No thanks on the projects offer (the chat card, the resume page panel or the Apply
+        check): nothing is built or swapped, and the offer is answered everywhere."""
+        rec["used"] = True
+        self._mark_card_used(token, declined=True)
+        p = (self.asks or {}).get("project")
+        if isinstance(p, dict) and p.get("token") == token:
+            self.asks = dict(self.asks, project=dict(p, declined=True))
+        self._persist()
+        st = self._state([])
+        st.update({"action_ok": True, "declined": True})
+        return st
+
     BUILD_TWO = 2
 
     def _apply_build_two(self, token: str, rec: dict) -> dict:
@@ -2193,6 +2294,8 @@ class WebIntake:
             return self._apply_swap_auto(token, rec)
         if choice == "build_two" and rec.get("kind") == "build_two":
             return self._apply_build_two(token, rec)
+        if choice == "decline" and rec.get("kind") in self.ASK_DECLINABLE:
+            return self._apply_decline(token, rec)
         if choice != "add" or rec.get("kind") != "add_projects":
             st = self._state([])
             st.update({"action_ok": False, "action_error": "I can't do that from this card."})
@@ -4691,6 +4794,12 @@ class WebIntake:
         if self.cv_selection and (self.cv_selection.get("selected")
                                   or self.cv_selection.get("excluded")):
             s["selection"] = self.cv_selection
+        # Maud's open questions for this resume (None when there are none): every state carries
+        # the key, so a state for another resume clears the last one's.
+        try:
+            s["asks"] = self.asks_dict()
+        except Exception:      # noqa: BLE001 - the page works without them
+            s["asks"] = None
         if self.assembled is not None:
             s["coverage"] = self.coverage_dict()
             s["review"] = self.review_dict()   # honest pre-send check (fabrication guard + fit)
@@ -6169,6 +6278,8 @@ class WebIntake:
             self._append("agent", line)
             self.history[-1]["card"] = chips
             cards = list(cards) + [chips]
+        if not e.get("unattended"):
+            self._asks_note(chips, cards)
         if not cards and not e.get("unattended"):
             # After a build the page speaks for itself: the person says in the chat what they
             # want changed (Kofi, 2026-11-16, "if the user feels they want to change, add or
@@ -6881,7 +6992,8 @@ class WebIntake:
                 tok = _secrets.token_urlsafe(18)
                 self.action_tokens[tok] = {"kind": "build_two", "used": False, "at": _time.time()}
                 card = {"type": "buttons", "offer": self.PROJECT_OFFER,
-                        "buttons": [{"label": "Build 2 projects", "token": tok, "choice": "build_two"}]}
+                        "buttons": [{"label": "Build 2 projects", "token": tok, "choice": "build_two"},
+                                    {"label": "No thanks", "token": tok, "choice": "decline"}]}
             verdict = {"text": text, "card": card}
         for old in list(self.action_tokens)[:-20]:
             self.action_tokens.pop(old, None)
