@@ -6300,3 +6300,10 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
   #view-jobs .feed { grid-template-columns: 1fr; height: auto; overflow: visible; margin-bottom: 0; }
   #view-jobs .feed-detail { border-left: 0; border-top: 1px solid var(--border); }
 }
+
+/* The plans page before its offers arrive (2026-12-16): the cards keep their space but stay
+   invisible, so the old two-card layout never flashes; they fade in once the real ones are painted. */
+.upg.is-loading .upg-head, .upg.is-loading .upg-plans, .upg.is-loading .upg-stu-strip, .upg.is-loading .upg-usage { visibility: hidden; }
+.upg .upg-head, .upg .upg-plans { transition: opacity 160ms ease; }
+.upg.is-loading .upg-head, .upg.is-loading .upg-plans { opacity: 0; }
+@media (prefers-reduced-motion: reduce) { .upg .upg-head, .upg .upg-plans { transition: none; } }

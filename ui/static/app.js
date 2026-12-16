@@ -12393,9 +12393,21 @@
     const p = ((OFFERS && OFFERS.plans) || []).find(x => x.id === id);
     return (p && p.price_label) || PLAN_PRICE_FALLBACK[id] || "";
   }
-  async function loadOffers() {
-    try { OFFERS = await api("/api/billing/offers"); } catch { return; }
-    paintPlans();
+  // The plans page never paints before the offers are known (Kofi, 2026-12-16: the old Student and
+  // Standard cards flashed for a moment on every open). The offers are fetched once when the app
+  // starts; if the page opens before they arrive, its cards stay invisible (same space, so nothing
+  // jumps) until they do, then fade in. A failed fetch still shows the cards rather than a blank.
+  async function loadOffers(quiet) {
+    let ok = true;
+    try {
+      if (quiet) {     // the start-up fetch: a failure here stays silent (the page asks again on open)
+        const r = await fetch("/api/billing/offers"); const d = await r.json();
+        if (!r.ok || d.error) throw new Error("offers");
+        OFFERS = d;
+      } else OFFERS = await api("/api/billing/offers");
+    } catch { ok = false; }
+    if (upgModal) upgModal.classList.remove("is-loading");
+    if (ok || !upgModal?.hidden) paintPlans();
   }
   // The one button of a plan card, with one tiny line under it. "Get Student" opens the school
   // email check in place of the button (nothing shows before the click), then the code, then
@@ -12452,9 +12464,14 @@
         `<p class="upg-note upg-sub-line">${esc(line)}</p>`;
     }
     if (PSW.tier === tier && PSW.preview) {
-      const line = (q ? T("upg.switchChargeQ", "{amount} now for this period, then {price} every 3 months") : T("upg.switchCharge", "{amount} now for this month, then {price} a month"))
+      // Nothing to pay now (moving back up to a plan already paid for this month, 2026-12-16):
+      // "Confirm" and "No charge now", never "Confirm and pay" next to $0.
+      const free = !(Number(PSW.preview.amount_due) > 0);
+      const line = (free
+        ? (q ? T("upg.switchFreeQ", "No charge now, then {price} every 3 months") : T("upg.switchFree", "No charge now, then {price} a month"))
+        : (q ? T("upg.switchChargeQ", "{amount} now for this period, then {price} every 3 months") : T("upg.switchCharge", "{amount} now for this month, then {price} a month")))
         .replace("{amount}", fmtMoney(PSW.preview.amount_due, PSW.preview.currency)).replace("{price}", planPrice(id));
-      return btn(`data-switch-confirm="${tier}"${busy}`, T("upg.switchPay", "Confirm and pay")) +
+      return btn(`data-switch-confirm="${tier}"${busy}`, free ? T("upg.switchConfirm", "Confirm") : T("upg.switchPay", "Confirm and pay")) +
         `<p class="upg-note upg-sub-line">${esc(line)}</p>` +
         `<button class="upg-link upg-switch-cancel" type="button" data-switch-cancel>${esc(T("upg.switchCancel", "Cancel"))}</button>`;
     }
@@ -12964,8 +12981,8 @@
   }
   function openUpgrade() {
     closeAcctMenu();
-    if (upgModal) upgModal.hidden = false;
-    paintPlans();
+    if (upgModal) { upgModal.classList.toggle("is-loading", !OFFERS); upgModal.hidden = false; }
+    if (OFFERS) paintPlans();
     loadOffers().then(loadPacks);
     paintPlan();
   }
@@ -13699,6 +13716,7 @@
   document.addEventListener("i18n:changed", paintIdentity);
   document.addEventListener("i18n:changed", paintTrialLines);
   loadAccount();
+  loadOffers(true);  // ready before the plans page is first opened, so it opens on the real cards
 
   // Returning from Stripe Checkout. Close the plans panel and confirm in THIS window (not inside
   // the pane). Two ways in: the desktop shell hands us the result after closing the pane, and the
