@@ -3734,6 +3734,7 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .cvs-link:hover { text-decoration: underline; }
 .cvs-templates { padding-bottom: 22px; border-bottom: 1px solid var(--border); }
 .cvs-tpl-strip { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 24px 20px; }
+.cvs-tpl[hidden] { display: none; }
 .cvs-tpl-name { font-size: 14px; color: var(--ink-2); }
 .cvs-tabs-row { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 12px; }
 .cvs-tab { padding: 8px 18px; border-radius: 8px; font-size: 17px; font-weight: 600; color: var(--ink-2); }

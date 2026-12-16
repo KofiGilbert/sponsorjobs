@@ -31,6 +31,7 @@ const { isSupportMailto, isSupportGmailCompose, isDraftMailto, isDraftGmailCompo
 const originGuard = require("./origin_guard");
 const jobIdentity = require("./job_identity");
 const popupPolicy = require("./popup_policy");
+const windowFit = require("./window_fit");
 const leavePolicy = require("./leave_policy");
 const browserIdentity = require("./browser_identity");
 const dropUpload = require("./drop_upload");
@@ -620,9 +621,15 @@ async function createWindow() {
   // the person can leave it. Remembered per machine: leaving full screen once sticks.
   const prefs = readPrefs();
   const startFullscreen = prefs.fullscreen !== false;
+  // (2026-12-16) the last size and place, fitted inside the screen's usable area (window_fit.js):
+  // a fixed 1560 x 980 put the window's bottom under the Dock on a 1440 x 900 screen.
+  const primary = screen.getPrimaryDisplay();
+  const areas = [primary, ...screen.getAllDisplays().filter((d) => d.id !== primary.id)].map((d) => d.workArea);
+  const startBounds = windowFit.fit(prefs.bounds, areas);
   win = new BrowserWindow({
-    width: 1560,
-    height: 980,
+    ...startBounds,
+    minWidth: windowFit.MIN.width,
+    minHeight: windowFit.MIN.height,
     fullscreen: startFullscreen,
     // No grey title bar, like Word: the traffic lights float over the top of the rail and the
     // page runs to the window's edge. In native full screen they hide altogether. The rail's
@@ -645,6 +652,18 @@ async function createWindow() {
   orbChatKeys(win.webContents);             // where the keys were, for the Orb's mini chat to give back
   win.on("leave-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: false }));
   win.on("enter-full-screen", () => writePrefs({ ...readPrefs(), fullscreen: true }));
+  if (prefs.maximized && !startFullscreen) win.maximize();
+  // remember the size and place the person leaves it at (not full screen's, which fills the display)
+  let boundsTimer = null;
+  const keepBounds = () => {
+    clearTimeout(boundsTimer);
+    boundsTimer = setTimeout(() => {
+      if (!win || win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return;
+      const maximized = win.isMaximized();
+      writePrefs({ ...readPrefs(), maximized, ...(maximized ? {} : { bounds: win.getBounds() }) });
+    }, 400);
+  };
+  for (const ev of ["resize", "move", "maximize", "unmaximize"]) win.on(ev, keepBounds);
 
   // Camera + mic: Round 1 (the recorded screen) and Round 2 (the live call engine) both run in
   // the app window on its own origin, and a Tavus frame there uses its exact host. In the pane,
