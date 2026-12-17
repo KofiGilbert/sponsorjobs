@@ -161,10 +161,37 @@
   }
 
   // ---------------------------------------------------------------- drawing
+  // (2026-12-17) Maud's words in their shape (OrbChatCore.blocks): paragraphs with a gap between
+  // them, numbered steps as a real list (the number hanging), bulleted lines as a list. One line of
+  // words stays a plain line. Everything is textContent: no HTML from a message is ever read.
+  function flowInto(t, text) {
+    const C = window.OrbChatCore;
+    const bs = C && C.blocks ? C.blocks(text) : [];
+    if (bs.length < 2 && !(bs[0] && bs[0].type !== "p")) { t.textContent = text || ""; return; }
+    t.classList.add("is-flow");
+    const lines = (host, ls) => ls.forEach((l, i) => {
+      if (i) host.appendChild(document.createElement("br"));
+      host.appendChild(document.createTextNode(l));
+    });
+    for (const b of bs) {
+      if (b.type === "p") { const p = document.createElement("p"); lines(p, b.lines); t.appendChild(p); continue; }
+      const list = document.createElement(b.type);
+      if (b.type === "ol" && b.start > 1) list.setAttribute("start", String(b.start));
+      for (const it of b.items) { const li = document.createElement("li"); lines(li, it); list.appendChild(li); }
+      t.appendChild(list);
+    }
+  }
+
   function msgEl(m) {
     const li = document.createElement("li");
-    li.className = "oc-msg is-" + (m.role === "user" ? "user" : m.role === "working" ? "working" : "agent");
+    li.className = "oc-msg is-" + (m.role === "user" ? "user" : m.role === "working" ? "working" : m.role === "sep" ? "sep" : "agent");
     li.dataset.k = m.k;
+    if (m.role === "sep") {               // "Talking with our team · SJ-4821" over the case's messages
+      const t = document.createElement("div");
+      t.className = "oc-sep"; t.textContent = m.text || "";
+      li.appendChild(t);
+      return li;
+    }
     if (m.by) {                            // a team reply: who wrote it, one quiet line above it
       const b = document.createElement("div");
       b.className = "oc-by"; b.textContent = m.by;
@@ -180,18 +207,14 @@
         const sp = document.createElement("span"); sp.className = "oc-spin"; sp.setAttribute("aria-hidden", "true");
         t.appendChild(sp);
         t.appendChild(document.createTextNode(m.text || L("thinking", "Thinking...")));
-      } else t.textContent = m.text;
+      } else if (m.role === "user") t.textContent = m.text;
+      else flowInto(t, m.text);
       li.appendChild(t);
     }
-    if (m.src || m.fb) {                   // a help answer: the article it came from, one quiet line,
-      const foot = document.createElement("div");   // and "Helpful" / "Not helpful" on the same row
+    if (m.fb) {                            // a help answer: "Helpful" / "Not helpful" under it
+      const foot = document.createElement("div");
       foot.className = "oc-foot";
-      if (m.src) {
-        const s = document.createElement("div");
-        s.className = "oc-src"; s.textContent = m.src;
-        foot.appendChild(s);
-      }
-      if (m.fb) foot.appendChild(fbEl(m));
+      foot.appendChild(fbEl(m));
       li.appendChild(foot);
     }
     if (Array.isArray(m.btns) && m.btns.length) {
