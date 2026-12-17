@@ -72,6 +72,16 @@ describe("help answers", () => {
     expect((await ask(a.token)).status).toBe(429);              // without the var: the limit again
   }, 20_000);
 
+  it("HELP_DAILY_LIMIT raises the daily limit (an eval run), and the answer reports it", async () => {
+    const a = await newAccount();
+    stubAnthropic(okReply("answer"));
+    const o = { env: { HELP_DAILY_LIMIT: "3" } };
+    for (let i = 1; i <= 3; i++) expect((await ask(a.token, {}, o)).data.help).toEqual({ used: i, limit: 3, left: 3 - i });
+    const over = await ask(a.token, {}, o);
+    expect(over.status).toBe(429);
+    expect(over.data).toMatchObject({ reason: "help_daily_limit", limit: 3, left: 0 });
+  });
+
   it("a failed call gives the question back", async () => {
     const a = await newAccount();
     stubAnthropic({ status: 400, body: { type: "error", error: { type: "invalid_request_error", message: "bad" } } });

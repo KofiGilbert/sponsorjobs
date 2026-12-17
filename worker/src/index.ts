@@ -348,9 +348,10 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   if (!env.ANTHROPIC_API_KEY) return json({ error: "the AI service is not configured" }, 503);
   const day = chicagoDayOf(nowMs);
   const unlimited = (env.HELP_UNLIMITED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).includes(user);
-  const used = await takeHelp(env.DB, user, day, unlimited ? Number.MAX_SAFE_INTEGER : HELP_DAILY_LIMIT);
+  const limit = intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT);
+  const used = await takeHelp(env.DB, user, day, unlimited ? Number.MAX_SAFE_INTEGER : limit);
   if (used === null) {
-    return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit: HELP_DAILY_LIMIT, used: HELP_DAILY_LIMIT,
+    return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit,
                   left: 0 }, 429);
   }
   const model = helpModel(env);
@@ -366,7 +367,7 @@ async function helpComplete(env: Env, user: string, b: Record<string, unknown>, 
   await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);
   return json({ text: out.text, model, stop_reason: out.stop_reason,
                 usage: { input_tokens: out.input_tokens, output_tokens: out.output_tokens },
-                help: { used, limit: HELP_DAILY_LIMIT, left: Math.max(0, HELP_DAILY_LIMIT - used) } });
+                help: { used, limit, left: Math.max(0, limit - used) } });
 }
 
 const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
