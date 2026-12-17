@@ -52,6 +52,10 @@ QUESTIONS: dict[str, str] = {
     # (2026-11-18) Aliases, a maiden or former name: asked once. "None" fills "N/A" (or what the
     # form asks for); unanswered, the form's question stays the person's.
     "other_names": "What other names have you used?",
+    # (2026-12-17, the first-run onboarding's quick answers) Asked once like relatives. "No"
+    # answers No on every form; unanswered ("Ask me on each form"), the question stays the person's.
+    "gov_official": "Is a relative of yours a public official?",
+    "military_spouse": "Are you a military spouse?",
     "clearance": "Do you have an active security clearance?",
     "license": "Do you have a valid driver's license?",
     "gpa": "What is your GPA?",
@@ -61,7 +65,8 @@ QUESTIONS: dict[str, str] = {
     "current_equity": "What is your current equity?",
 }
 KEYS: dict[str, str] = {f: normalize(q) for f, q in QUESTIONS.items()}
-YES_NO = ("over_18", "covenants", "criminal", "dismissed", "excluded", "marketing", "forced", "license", "related_degree")
+YES_NO = ("over_18", "covenants", "criminal", "dismissed", "excluded", "marketing", "forced", "license", "related_degree",
+          "military_spouse")
 CLEARANCES = ("None", "Public Trust", "Confidential", "Secret", "Top Secret", "TS/SCI")
 
 LEVELS = ("internship", "entry", "mid", "senior", "lead")

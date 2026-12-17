@@ -3144,6 +3144,10 @@ def _set_prefs(patch: dict) -> dict:
             a["done"] = bool(q["done"])
         cur["apply_setup"] = {"seen": bool(a.get("seen")), "step": a.get("step") if a.get("step") in STEPS else "contact",
                               "done": bool(a.get("done"))}
+    if isinstance(patch.get("onboarding"), dict):     # (2026-12-17) the first-run onboarding: seen, done
+        o = dict(cur.get("onboarding") or {})
+        o.update({k: bool(v) for k, v in patch["onboarding"].items() if k in ("seen", "done")})
+        cur["onboarding"] = {"seen": bool(o.get("seen")), "done": bool(o.get("done"))}
     if "apply_wants" in patch:
         from autoapply.setup import clean_wants
         cur["apply_wants"] = clean_wants(patch["apply_wants"])
@@ -8882,6 +8886,9 @@ def _setup_payload() -> dict:
             "excluded": S.yes_no(saved.get(S.KEYS["excluded"])),
             # "" (never answered), "No" (answered No everywhere) or "ask" (Yes, ask me each time)
             "relatives": {"No": "No", "Yes": "ask"}.get(S.yes_no(saved.get("@relatives_at_employer")), ""),
+            # (2026-12-17, the first-run onboarding) "No", or "" (never answered: ask on each form)
+            "gov_official": "No" if S.yes_no(saved.get(S.KEYS["gov_official"])) == "No" else "",
+            "military_spouse": S.yes_no(saved.get(S.KEYS["military_spouse"])),
             # "" (never answered: a form's alias question stays the person's), "None", or the names
             "other_names": saved.get("@other_names") or "",
             "marketing": S.yes_no(saved.get("@marketing_optin")) or "No",
@@ -8903,6 +8910,11 @@ def _setup_payload() -> dict:
                   "auto_sites": sorted({e.ats for e in _AUTO_REG if e.auto_eligible})},
         "countries": list(countries.NAMES),
         "count": S.coverage(snap),
+        # (2026-12-17) the first-run onboarding: where it is, and how many form answers are saved
+        # (the count above, plus the standing answers only the onboarding asks)
+        "onboarding": {k: bool((p.get("onboarding") or {}).get(k)) for k in ("seen", "done")},
+        "ready": S.coverage(snap)["answered"] + sum(1 for f in ("relatives", "gov_official", "military_spouse")
+                                                     if str(saved.get(S.KEYS[f]) or "").strip()),
         # what Auto would otherwise guess: the checklist shown where Auto is switched on
         "auto_checklist": S.auto_checklist(snap),
     }
@@ -9066,6 +9078,10 @@ def _setup_forms(f: dict) -> None:
             _setup_answer(lib, "other_names", " ".join(str(f.get("other_names") or "").split())[:120])
         if "relatives" in f:                     # "ask" is saved as Yes: some do, so ask each time
             _setup_answer(lib, "relatives", {"No": "No", "ask": "Yes"}.get(str(f.get("relatives") or ""), ""))
+        if "gov_official" in f:                  # (2026-12-17, onboarding) "No", or "" (ask me on each form)
+            _setup_answer(lib, "gov_official", "No" if S.yes_no(f.get("gov_official")) == "No" else "")
+        if "military_spouse" in f:
+            _setup_answer(lib, "military_spouse", S.yes_no(f.get("military_spouse")))
         if clearance is not None:
             _setup_answer(lib, "clearance", clearance)
         if gpa is not None:
@@ -9165,6 +9181,17 @@ def apply_setup_state():
     b = request.json or {}
     _set_prefs({"apply_setup": {k: b[k] for k in ("seen", "step", "done") if k in b}})
     return jsonify({"ok": True, "state": _prefs().get("apply_setup")})
+
+
+@app.post("/api/onboarding/state")
+@_guard
+def onboarding_state():
+    """(2026-12-17) The first-run onboarding's place {seen?, done?}: seen when it first opened (it
+    opens by itself only once, right after sign-in), done once the person reached the end. Its
+    answers are saved by the Apply setup savers (/api/apply-setup/save), never here."""
+    b = request.json or {}
+    _set_prefs({"onboarding": {k: bool(b[k]) for k in ("seen", "done") if k in b}})
+    return jsonify({"ok": True, "state": _prefs().get("onboarding")})
 
 
 @app.post("/api/apply-setup/preview")

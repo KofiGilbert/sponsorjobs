@@ -1,0 +1,288 @@
+"""The first-run onboarding (2026-12-17, the owner approved the mockups): a full-screen takeover
+(#onboard) that opens by itself once, right after sign-in, in place of the automatic Apply setup.
+Four questions (visa status, the jobs wanted, the resume, a few quick answers), a live preview, and
+a Done card with real numbers. Every step saves through the Apply setup savers and the sponsorship
+answer the Jobs banner asks, so these tests drive the same calls the page makes.
+
+All offline, no model: RESUME_AGENT_DEV + RESUME_AGENT_FAKE_LLM, a fresh data folder per test."""
+from __future__ import annotations
+
+import importlib
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from autoapply import setup as S
+from autoapply.answers import normalize
+
+ROOT = Path(__file__).resolve().parents[1]
+APP_JS = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+HTML = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+CSS = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
+LOCALES = ROOT / "ui" / "static" / "locales"
+
+
+@pytest.fixture()
+def app(tmp_path, monkeypatch):
+    monkeypatch.setenv("RESUME_AGENT_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("RESUME_AGENT_CRED_FILE", str(tmp_path / "credentials.env"))
+    monkeypatch.setenv("RESUME_AGENT_DEV", "1")
+    monkeypatch.setenv("RESUME_AGENT_FAKE_LLM", "1")
+    import ui.app as A
+    importlib.reload(A)
+    return A, A.app.test_client()
+
+
+def _save(c, step, fields):
+    r = c.post("/api/apply-setup/save", json={"step": step, "fields": fields})
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()
+
+
+def _block(start: str, end: str) -> str:
+    i = HTML.index(start)
+    return HTML[i:HTML.index(end, i)]
+
+
+ONBOARD = _block('<div class="ob2" id="onboard"', '<div class="ob2-done" id="onboardDone"')
+DONE = _block('<div class="ob2-done" id="onboardDone"', "<!-- After a purchase")
+
+
+def _fn(name: str) -> str:
+    i = APP_JS.index(f"function {name}(")
+    return APP_JS[i:APP_JS.index("\n  }\n", i)]
+
+
+# --------------------------------------------------------------------------- the markup
+def test_a_full_screen_takeover_with_four_steps_and_a_preview():
+    assert 'role="dialog" aria-modal="true"' in ONBOARD and " hidden>" in ONBOARD.split("\n")[0]
+    for t in ("What is your visa status?", "So the jobs that can hire you come first.", "What jobs do you want?",
+              "Add a few titles and cities. Change them any time.", "Add your resume",
+              "SponsorJobs reads it and fills in your details.", "Drop your resume here", "Choose file", "PDF or Word",
+              "Is this right?", "From your resume. Fix anything that is off.", "A few quick answers",
+              "Job forms ask these the most. SponsorJobs fills them in for you.", "Remote jobs too",
+              "Gender, race, veteran and disability questions", "Decline to answer for me", "Skip"):
+        assert t in ONBOARD, t
+    for opt in ("F-1 OPT", "F-1 STEM OPT", "F-1, still in school", "CPT or looking for an internship", "H-1B",
+                "Green card or US citizen", "Something else"):
+        assert f">{opt}<" in ONBOARD, opt
+    for t in ("You're all set", "visa sponsor jobs", "form answers ready", "resume to tailor",
+              "Anything else a form asks, SponsorJobs asks once and remembers.", "See my jobs"):
+        assert t in DONE, t
+    assert 'class="ob2-r"' in ONBOARD and 'id="obPv"' in ONBOARD       # the live preview
+    # above everything, like the sign-in screen; the preview drops below 900px
+    assert re.search(r"\.ob2 \{ position: fixed; inset: 0; z-index: 160;", CSS)
+    assert "@media (max-width: 900px) { .ob2 { grid-template-columns: minmax(0, 1fr); } .ob2-r { display: none; }" in CSS
+
+
+def test_nothing_is_preselected_and_continue_waits_for_a_pick():
+    visa = _block('<div class="ob-list" id="obVisa"', "</section>")
+    assert visa.count('class="ob-opt"') == 6 and ' on"' not in visa and 'aria-checked="true"' not in visa
+    assert '<button class="btn btn-primary ob2-go" id="obGo" type="button" disabled>' in ONBOARD
+    paint = _fn("obPaintStep")
+    assert '(OB.step === "visa" && !OB.visa)' in paint and 'OB.step === "resume"' in paint
+    assert 'visa: ""' in _fn("openOnboarding")                       # never a remembered pick either
+
+
+def test_no_is_always_first_on_every_yes_no_row():
+    rows = re.findall(r'<div class="ob-yn" role="group" data-ob-q="(\w+)">(.*?)</div>', ONBOARD)
+    assert [q for q, _ in rows] == ["over_18", "relatives", "gov_official", "military_spouse"]
+    for q, body in rows:
+        first = re.findall(r'data-v="(\w+)"', body)
+        assert first[0] == "No", q
+    assert ">Ask me on each form<" in ONBOARD and ">I am 18 or older<" in ONBOARD
+
+
+def test_the_citizenship_list_is_the_apply_setup_one_and_not_for_a_citizen():
+    assert 'id="obCit"' in ONBOARD and "d0.countries" in _fn("openOnboarding")
+    assert '$("#obCitWrap").hidden = !OB.visa || OB.visa === "gc";' in _fn("obPaintStep")
+
+
+def test_the_resume_uses_the_same_import_as_add_resume():
+    imp = _fn("resumeImport")
+    assert '"/api/profile/from_cv"' in imp
+    assert "await resumeImport(file)" in _fn("obUpload")
+    assert "from_cv" not in _fn("obUpload")                               # no upload path of its own
+    assert "await resumeImport(file)" in APP_JS[APP_JS.index('$("#wizCvFile")'):]   # Add resume's too
+
+
+def test_the_preview_uses_the_jobs_page_rows_and_api():
+    row = _fn("obJobRow")
+    assert 'class="feed-row"' in row and "companyAvatar(j)" in row and "visaBadges(j, { one: true })" in row
+    load = APP_JS[APP_JS.index("async function obJobsLoad"):APP_JS.index("// ---- the steps' answers")]
+    assert '"/api/jobs?"' in load and 'scope: "sponsors"' in load
+    assert "setTimeout(obJobsLoad, 400)" in _fn("obJobsSoon")             # debounced
+    pv = _fn("obPaintPv")
+    assert "OB_PERSON" in pv and "ACCT_HAS_PHOTO" in pv and "Sample person" not in APP_JS
+
+
+# --------------------------------------------------------------------------- first run
+def test_it_opens_once_after_sign_in_in_place_of_apply_setup():
+    assert "suMaybeFirstRun" not in APP_JS
+    assert APP_JS.count("obMaybeFirstRun();") == 2
+    first = _fn("obMaybeFirstRun")
+    assert "s.email" in first and "(d.onboarding || {}).seen || (d.onboarding || {}).done" in first
+    assert "openApplySetup" not in first
+    assert 'api("/api/onboarding/state", { seen: true })' in _fn("openOnboarding")
+
+
+def test_the_state_is_kept_in_prefs(app):
+    _, c = app
+    assert c.get("/api/apply-setup").get_json()["onboarding"] == {"seen": False, "done": False}
+    c.post("/api/onboarding/state", json={"seen": True})
+    assert c.get("/api/apply-setup").get_json()["onboarding"] == {"seen": True, "done": False}
+    c.post("/api/onboarding/state", json={"done": True})
+    assert c.get("/api/apply-setup").get_json()["onboarding"] == {"seen": True, "done": True}
+
+
+def test_maud_waits_while_it_shows():
+    assert re.search(r'const ORB_OVERLAYS = "[^"]*\.ob2, \.ob2-done', APP_JS)
+    markup = re.sub(r"<!--.*?-->", "", ONBOARD + DONE, flags=re.S)
+    assert "orb" not in markup.lower() and "Maud" not in markup            # Maud is not drawn here
+
+
+# --------------------------------------------------------------------------- the save mapping
+def _visa_status_fields(code: str) -> dict:
+    """What obSaveVisa posts for a status, mirrored from OB_VISA (pinned below)."""
+    wa = {"f1_opt": {"status": "f1_opt", "authorized": "Yes", "sponsor_now": "No", "sponsor_future": "Yes"},
+          "h1b": {"status": "h1b", "authorized": "Yes", "sponsor_now": "Yes", "sponsor_future": "Yes"},
+          "gc": {"status": "", "authorized": "Yes", "sponsor_now": "No", "sponsor_future": "No"}}[code]
+    return {"work_auth": {"countries": {"US": dict({"auth_end": ""}, **wa)}}}
+
+
+def test_the_visa_map_in_the_page():
+    m = APP_JS[APP_JS.index("const OB_VISA = {"):APP_JS.index("const OB_WHEN")]
+    assert 'f1_opt: { status: "f1_opt", wa: { authorized: "Yes", sponsor_now: "No", sponsor_future: "Yes" }, sponsor: "yes"' in m
+    assert 'f1_stem_opt: { status: "f1_stem_opt", wa: { authorized: "Yes", sponsor_now: "No", sponsor_future: "Yes" }, sponsor: "yes"' in m
+    assert 'f1_cpt: { status: "f1_cpt", wa: { sponsor_future: "Yes" }, sponsor: "yes"' in m
+    assert 'h1b: { status: "h1b", wa: { authorized: "Yes", sponsor_now: "Yes", sponsor_future: "Yes" }, sponsor: "yes"' in m
+    assert 'gc: { status: "", wa: { authorized: "Yes", sponsor_now: "No", sponsor_future: "No" }, sponsor: "no"' in m
+    assert 'other: { status: "", wa: null, sponsor: "unsure"' in m
+    save = _fn("obSaveVisa")
+    assert '"/api/apply-setup/save", { step: "workauth", fields }' in save and "saveSponsorAnswer(v.sponsor)" in save
+
+
+def test_step_one_saves_the_status_citizenship_and_hides_the_sponsor_banner(app):
+    _, c = app
+    assert c.get("/api/workauth/sponsorship").get_json()["ask"] is True       # the Jobs banner would show
+    d = _save(c, "workauth", dict(_visa_status_fields("f1_opt"), citizenship="Ghana"))
+    us = d["workauth"]["work_auth"]["countries"]["US"]
+    assert us["status"] == "f1_opt" and us["authorized"] == "Yes" and us["sponsor_now"] == "No" and us["sponsor_future"] == "Yes"
+    assert d["workauth"]["citizenship"] == "Ghana"
+    st = c.post("/api/workauth/sponsorship", json={"answer": "yes"}).get_json()
+    assert st["answer"] == "yes" and st["ask"] is False                         # #sponsorAsk stays hidden
+
+
+@pytest.mark.parametrize("code,answer", [("gc", "no"), ("h1b", "yes")])
+def test_other_statuses_answer_sponsorship_the_same_way(app, code, answer):
+    _, c = app
+    _save(c, "workauth", _visa_status_fields(code))
+    st = c.post("/api/workauth/sponsorship", json={"answer": answer}).get_json()
+    assert st["answer"] == answer and st["ask"] is False
+
+
+def test_something_else_is_not_sure_and_states_nothing(app):
+    _, c = app
+    st = c.post("/api/workauth/sponsorship", json={"answer": "unsure"}).get_json()
+    assert st["answer"] == "unsure" and st["ask"] is False
+    us = c.get("/api/apply-setup").get_json()["workauth"]["work_auth"]["countries"].get("US") or {}
+    assert not any(us.values())
+
+
+def test_step_two_saves_titles_cities_and_remote(app):
+    _, c = app
+    d = _save(c, "wants", {"titles": ["Data analyst", "Business analyst"], "locations": ["Chicago, IL", "New York, NY"],
+                           "work_style": ["remote", "hybrid", "onsite"]})
+    assert d["wants"]["titles"] == ["Data analyst", "Business analyst"]
+    assert d["wants"]["locations"] == ["Chicago, IL", "New York, NY"]
+    assert "remote" in d["wants"]["work_style"]
+    save = _fn("obSaveWants")
+    assert 'step: "wants", fields: { titles: OB.titles, locations: OB.cities, work_style: style }' in save
+
+
+def test_step_three_saves_the_checked_contact(app):
+    _, c = app
+    d = _save(c, "contact", {"name": "Daniel Osei", "email": "daniel.osei@example.com", "phone": "(312) 555 0148",
+                             "linkedin": "https://www.linkedin.com/in/daniel-osei"})
+    assert d["contact"]["name"] == "Daniel Osei" and d["contact"]["linkedin"].endswith("daniel-osei")
+    assert d["has_profile"] is True
+
+
+def test_step_four_saves_the_quick_answers_and_the_decline(app):
+    A, c = app
+    d = _save(c, "forms", {"over_18": "Yes", "relatives": "No", "gov_official": "No", "military_spouse": "No"})
+    assert d["forms"]["over_18"] == "Yes" and d["forms"]["relatives"] == "No"
+    assert d["forms"]["gov_official"] == "No" and d["forms"]["military_spouse"] == "No"
+    d = _save(c, "selfid", {"eeo_decline": True})
+    assert d["selfid"]["eeo_decline"] is True
+    lib = A._answer_lib()
+    try:
+        assert (lib.best("@gov_official_relative") or {}).get("answer") == "No"
+        assert (lib.best("@military_spouse") or {}).get("answer") == "No"
+        assert (lib.best("@over_18") or {}).get("answer") == "Yes"
+    finally:
+        lib.close()
+    # "Ask me on each form" on the official row leaves it unanswered; on relatives it is "ask"
+    d = _save(c, "forms", {"gov_official": "", "relatives": "ask"})
+    assert d["forms"]["gov_official"] == "" and d["forms"]["relatives"] == "ask"
+    quick = _fn("obSaveQuick")
+    assert 'forms.gov_official = q.gov_official === "No" ? "No" : ""' in quick
+    assert '{ step: "selfid", fields: { eeo_decline: true } }' in quick
+
+
+def test_the_done_count_is_real_saved_answers(app):
+    _, c = app
+    assert c.get("/api/apply-setup").get_json()["ready"] == 0
+    _save(c, "workauth", dict(_visa_status_fields("f1_opt"), citizenship="Ghana"))
+    n1 = c.get("/api/apply-setup").get_json()["ready"]
+    assert n1 == 3                                         # authorized, sponsorship, citizenship
+    d = _save(c, "forms", {"over_18": "Yes", "relatives": "No", "gov_official": "No", "military_spouse": "No"})
+    assert d["ready"] == n1 + 4
+
+
+def test_the_new_questions_have_their_own_keys():
+    assert S.KEYS["gov_official"] == "@gov_official_relative" and S.KEYS["military_spouse"] == "@military_spouse"
+    assert normalize("Is any member of your immediate family a government official?") == "@gov_official_relative"
+    assert normalize("Are you the spouse of an active duty service member?") == "@military_spouse"
+    # never a question about the person too, never a spouse-or-dependent question
+    assert normalize("Are you or a relative a government official?") != "@gov_official_relative"
+    assert normalize("Are you a military spouse or dependent?") != "@military_spouse"
+
+
+def test_see_my_jobs_opens_jobs_searched_for_the_first_title():
+    i = APP_JS.index('$("#obDoneGo")?.addEventListener')
+    go = APP_JS[i:APP_JS.index("// ---- the controls", i)]
+    assert 'JF_WANT_SEARCH = { q: OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() }' in go
+    assert 'navTo("jobs")' in go
+    feed = _fn("loadJobsFeed")
+    assert feed.index("takeWantedVisa()") < feed.index("takeWantedSearch()") < feed.index("loadPage(1)")
+
+
+# --------------------------------------------------------------------------- copy
+def _ob_keys():
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    return en, [k for k in en if k.startswith("ob.")]
+
+
+def test_every_string_is_in_all_five_languages():
+    en, keys = _ob_keys()
+    assert len(keys) >= 60
+    used = set(re.findall(r'data-i18n(?:-ph)?="(ob\.[\w.]+)"', ONBOARD + DONE))
+    used |= set(re.findall(r'obT\("(ob\.[\w.]+)"', APP_JS)) | set(re.findall(r'\["(ob\.[\w.]+)", "', APP_JS))
+    assert used <= set(keys), used - set(keys)
+    for code in ("de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{code}.json").read_text(encoding="utf-8"))
+        assert all(str(d.get(k) or "").strip() for k in keys), code
+
+
+def test_no_dashes_no_cv_no_sparkles():
+    _, keys = _ob_keys()
+    for code in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{code}.json").read_text(encoding="utf-8"))
+        assert not [k for k in keys if re.search("[–—]", d[k])], code
+    en, _ = _ob_keys()
+    assert not [k for k in keys if re.search(r"\bCV\b|résumé", en[k])]
+    assert not re.search("[–—]|&mdash;|&ndash;", ONBOARD + DONE)
+    assert "sparkle" not in (ONBOARD + DONE).lower() and "✨" not in ONBOARD + DONE

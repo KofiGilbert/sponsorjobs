@@ -71,7 +71,8 @@ _LEGAL_KEYS = frozenset({
     "@gender", "@sex", "@race", "@ethnicity", "@hispanic_latino", "@veteran", "@disability", "@transgender",
     "@sexual_orientation", "@first_gen", "@citizenship", "@citizenship2", "@restrictive_covenants",
     "@security_clearance", "@over_18", "@salary", "@start_date", "@notice_period", "@relatives_at_employer",
-    "@other_names", "@forced_consent", "@marketing_optin", "@criminal_record", "@dismissed", "@excluded_programs"})
+    "@other_names", "@forced_consent", "@marketing_optin", "@criminal_record", "@dismissed", "@excluded_programs",
+    "@gov_official_relative", "@military_spouse"})
 
 # How the person heard about the job (or who referred them, as a source); the kind of phone; a
 # follow-up that only applies to a Yes.

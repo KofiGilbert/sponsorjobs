@@ -85,7 +85,8 @@ def test_each_standing_answer_is_saved_under_its_canonical_key():
     assert S.KEYS == {"start_date": "@start_date", "notice": "@notice_period", "heard": "@heard_about",
                       "over_18": "@over_18", "covenants": "@restrictive_covenants", "marketing": "@marketing_optin",
                       "criminal": "@criminal_record", "dismissed": "@dismissed", "excluded": "@excluded_programs",   # Auto's checklist
-                      "forced": "@forced_consent", "relatives": "@relatives_at_employer", "other_names": "@other_names", "clearance": "@security_clearance", "license": "@drivers_license",
+                      "forced": "@forced_consent", "relatives": "@relatives_at_employer", "other_names": "@other_names",
+                      "gov_official": "@gov_official_relative", "military_spouse": "@military_spouse", "clearance": "@security_clearance", "license": "@drivers_license",
                       "gpa": "@gpa", "related_degree": "@related_degree", "current_salary": "@current_salary",
                       "current_bonus": "@current_bonus", "current_equity": "@current_equity"}
     from applicant import keys as K
@@ -351,13 +352,14 @@ def test_first_run_is_shown_once_and_resumes_at_its_step(app):
     assert c.get("/api/apply-setup").get_json()["state"]["done"] is True
 
 
-def test_the_ui_opens_it_once_after_sign_in_and_from_two_doors():
-    i = APP_JS.index("async function suMaybeFirstRun")
-    body = APP_JS[i:APP_JS.index("\n  }\n", i)]
-    assert "s.email" in body and "d.state.seen || d.state.done" in body
-    assert APP_JS.count("suMaybeFirstRun();") == 2            # boot, and right after sign-in
+def test_the_ui_no_longer_opens_it_by_itself_and_keeps_its_doors():
+    # (2026-12-17) The first-run onboarding (#onboard, obMaybeFirstRun) opens by itself instead;
+    # Apply setup stays reachable from My profile, Settings and Auto-apply.
+    assert "suMaybeFirstRun" not in APP_JS
+    assert APP_JS.count("obMaybeFirstRun();") == 2            # boot, and right after sign-in
     assert 'id="memSetup"' in HTML and 'id="aaSetup"' in HTML and 'id="view-setup"' in HTML
     assert 'openApplySetup({ origin: "profile" })' in APP_JS and 'openApplySetup({ origin: "autoapply" })' in APP_JS
+    assert 'openApplySetup({ origin: "settings" })' in APP_JS
 
 
 def test_unknown_step_is_refused(app):

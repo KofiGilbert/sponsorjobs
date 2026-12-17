@@ -135,6 +135,11 @@ REGISTRY: dict[str, Key] = {k.name: k for k in (
     # (2026-11-18) Aliases, a maiden or former name (autoapply/commonsense.py): "None" when there
     # are none. Asked once in Apply setup; never guessed.
     _k("@other_names", ask="What other names have you used?"),
+    # (2026-12-17, the first-run onboarding's quick answers) A relative who is a public official, and
+    # being a military spouse: asked once. A relative's No answers No on every form; "Ask me on
+    # each form" saves nothing. Never set from one form's answer.
+    _k("@gov_official_relative", "yes_no", LEGAL, choices=_YES_NO, ask="Is a relative of yours a public official?"),
+    _k("@military_spouse", "yes_no", LEGAL, choices=_YES_NO, ask="Are you a military spouse?"),
     # What the person is paid now: filled only when a form asks it.
     _k("@current_salary", "money", ask="What is your current annual salary?"),
     _k("@current_bonus", "money", ask="What is your current annual bonus?"),

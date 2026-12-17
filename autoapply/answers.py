@@ -294,6 +294,18 @@ _CANON: list[tuple[str, re.Pattern]] = [
     # (2026-11-18) Other names the person has used (autoapply/commonsense.py), saved by Apply
     # setup's own wording; the forms' wordings are matched by commonsense.other_names_question.
     ("other_names", re.compile(r"^what other names have you used$")),
+    # (2026-12-17, the first-run onboarding) A close relative who is a government or public
+    # official, asked once: one fact about the person's relatives. Never a question that also asks
+    # about the person ("Are you or a relative..."), never a follow-up ("If yes, ...").
+    ("gov_official_relative", re.compile(
+        r"^(?!\s*if (yes|so)\b)(?!.*\b(are|have) you (or|and)\b)"
+        r".*\b(relatives?|family members?|immediate family|household members?)\b"
+        r".*\b((government|public|elected|foreign) (official|office|officer)s?|politically exposed)")),
+    # A military spouse: the person's own status, asked once. Never a follow-up, never a question
+    # that also asks about a dependent or a veteran ("spouse or dependent").
+    ("military_spouse", re.compile(
+        r"^(?!\s*if (yes|so)\b)(?!.*\b(or|and|dependents?|child(ren)?|veterans?)\b)(are you |i am )?(an? |the )?(military spouse|spouse of (an? )?(active duty|military"
+        r"|service ?member|member of the (us |u s )?armed forces|armed forces))\b")),
 ]
 
 _EEO_KEYS = frozenset({"@gender", "@sex", "@race", "@ethnicity", "@hispanic_latino", "@veteran", "@disability",
