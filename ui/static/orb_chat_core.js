@@ -35,20 +35,32 @@
 
   function textOf(el) {
     const out = [];
-    function walk(n) {
+    // (2026-12-17) a list keeps its markers as text: "1. " for each step of a numbered list, "\u2022 "
+    // for a bullet, one item a line. The full chat draws steps as an <ol>, whose numbers are not text.
+    function walk(n, list) {
       if (!n) return;
       if (n.nodeType === 3) { out.push(String(n.nodeValue || "")); return; }
       if (n.nodeType !== 1 || isHidden(n) || (n !== el && isSrc(n))) return;
       const tag = tagOf(n);
       if (SKIP.has(tag)) return;
       if (tag === "BR") { out.push("\n"); return; }
+      const kids = n.childNodes || [];
+      if (tag === "LI" && n !== el) {
+        out.push("\n" + (list && list.ordered ? `${++list.n}. ` : "\u2022 "));
+        for (let i = 0; i < kids.length; i++) walk(kids[i], null);
+        return;
+      }
+      let inner = null;
+      if (tag === "OL" || tag === "UL") {
+        const start = parseInt((n.getAttribute && n.getAttribute("start")) || "1", 10);
+        inner = { ordered: tag === "OL", n: (Number.isFinite(start) ? start : 1) - 1 };
+      }
       const block = BLOCK.has(tag);
       if (block) out.push("\n");
-      const kids = n.childNodes || [];
-      for (let i = 0; i < kids.length; i++) walk(kids[i]);
+      for (let i = 0; i < kids.length; i++) walk(kids[i], inner);
       if (block) out.push("\n");
     }
-    walk(el);
+    walk(el, null);
     const lines = out.join("").split("\n").map((l) => l.replace(/[ \t\u00a0]+/g, " ").trim());
     // one blank line at most between paragraphs, none at the ends
     const kept = [];
