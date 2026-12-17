@@ -12,6 +12,12 @@ never trusts it: unknown article ids are dropped, an unknown handoff reason beco
 dashes become commas, and an answer that is not JSON at all becomes a plain safe line. An
 escalation carries the model's one paragraph summary for the team; the app then offers, in the
 chat, to send the conversation to a person (Part 2, orb/support.py), instead of an email address.
+
+Languages (2026-12-17, Part 3, after Annalisa, which answers in the player's language): Maud answers in
+the language the person writes in, else in the app's language, and says which ("language", an ISO
+639-1 code). The app's language rides in PERSON CONTEXT; when it is not English the user turn also
+carries APP WORDS, the app's own button and page names in that language (``glossary``), so the
+cached system prompt stays byte for byte the same. "resume, never CV" applies to English answers only.
 """
 
 from __future__ import annotations
@@ -24,6 +30,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 KB_DIR = ROOT / "kb"
 PROMPT_FILE = ROOT / "help_prompt.md"
+LOCALES_DIR = ROOT.parent / "ui" / "static" / "locales"   # the app's own words (ui/static/i18n.js)
+
+# The app's languages (ui/static/i18n.js LANGS), by code, in English for the prompt.
+LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
 
 MAX_OUTPUT_TOKENS = 800
 MAX_QUESTION_CHARS = 2000
@@ -89,8 +99,15 @@ def estimate_tokens(text: str | None = None) -> int:
 
 # ----------------------------------------------------------------------------- the request
 
-def person_context(access: dict | None = None, page: str = "") -> str:
-    """One short line of what the app already shows the person: trial or plan, the page open."""
+def app_language(code: str | None) -> str:
+    """The app's language code ("de"), or "" when it is not one the app ships."""
+    c = str(code or "").strip().lower()[:2]
+    return c if c in LANGUAGES else ""
+
+
+def person_context(access: dict | None = None, page: str = "", lang: str = "") -> str:
+    """One short line of what the app already shows the person: trial or plan, the page open, and
+    the app's language."""
     bits = []
     acc = (access or {}).get("access") if isinstance(access, dict) else None
     if acc == "paid":
@@ -103,12 +120,66 @@ def person_context(access: dict | None = None, page: str = "") -> str:
     page = re.sub(r"[^A-Za-z ]", "", str(page or ""))[:30].strip()
     if page:
         bits.append(f"Page open: {page}.")
+    code = app_language(lang)
+    if code:
+        bits.append(f"App language: {LANGUAGES[code]}.")
     return " ".join(bits) or "none"
 
 
-def messages_for(question: str, context: str = "none", history: list | None = None) -> list[dict]:
+# ----------------------------------------------------------------------------- the app's own words
+
+GLOSSARY_MIN = 3             # shorter strings ("OK", "No") are left out
+GLOSSARY_MAX_WORDS = 6       # button and page names, not sentences
+
+
+def _locale(code: str) -> dict:
+    try:
+        d = json.loads((LOCALES_DIR / f"{code}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return d if isinstance(d, dict) else {}
+
+
+@functools.lru_cache(maxsize=8)
+def glossary(code: str) -> tuple[tuple[str, str], ...]:
+    """The app's words the help articles use, in another app language: every English UI string
+    (ui/static/locales/en.json) that appears word for word in an article, with that language's string
+    for the same key. Built once per language. Strings under 3 characters, with a placeholder or
+    markup, or not translated, are left out, and so are sentences and plain words (a name starts
+    with a capital letter, has at most 6 words and no full stop or colon at the end); each English
+    string once."""
+    code = app_language(code)
+    if not code or code == "en":
+        return ()
+    en, other = _locale("en"), _locale(code)
+    kb = "\n".join(a["title"] + "\n" + a["body"] for a in articles())
+    out: dict[str, str] = {}
+    for key in sorted(en):
+        e, t = en.get(key), other.get(key)
+        if not isinstance(e, str) or not isinstance(t, str):
+            continue
+        e, t = " ".join(e.split()), " ".join(t.split())
+        if len(e) < GLOSSARY_MIN or not t or t == e or e in out or re.search(r"[{}<>]", e + t):
+            continue
+        if not e[0].isupper() or len(e.split()) > GLOSSARY_MAX_WORDS or e[-1] in ".:?!,;":
+            continue
+        if re.search(r"(?<![\w])" + re.escape(e) + r"(?![\w])", kb):
+            out[e] = t
+    return tuple(out.items())
+
+
+def glossary_line(code: str) -> str:
+    """APP WORDS for the user turn ("" in English or with none): "Home = Startseite; ..."."""
+    code = app_language(code)
+    pairs = glossary(code)
+    if not pairs:
+        return ""
+    return f"APP WORDS (English = {LANGUAGES[code]}): " + "; ".join(f"{e} = {t}" for e, t in pairs)
+
+
+def messages_for(question: str, context: str = "none", history: list | None = None, lang: str = "") -> list[dict]:
     """The conversation for one question: a few earlier turns (oldest first, first one a person's),
-    then the question with the person's context."""
+    then the question with the person's context (and, in another app language, its APP WORDS)."""
     out: list[dict] = []
     for h in (history or [])[-HISTORY_TURNS:]:
         if not isinstance(h, dict):
@@ -120,7 +191,9 @@ def messages_for(question: str, context: str = "none", history: list | None = No
     while out and out[0]["role"] != "user":
         out.pop(0)
     q = " ".join(str(question or "").split())[:MAX_QUESTION_CHARS]
-    out.append({"role": "user", "content": f"PERSON CONTEXT: {context}\n\nQUESTION: {q}"})
+    words = glossary_line(lang)
+    words = f"{words}\n\n" if words else ""
+    out.append({"role": "user", "content": f"PERSON CONTEXT: {context}\n\n{words}QUESTION: {q}"})
     return out
 
 
@@ -131,12 +204,20 @@ _DASHES = re.compile(r"\s*[" + chr(0x2013) + chr(0x2014) + r"]\s*|\s+--\s+")
 _CV = re.compile(r"\bCVs\b|\bCV\b")
 
 
-def clean_text(text: str) -> str:
-    """The copy rules on what the model wrote: no em or en dashes, "resume" never "CV"."""
+def clean_text(text: str, language: str | None = "en") -> str:
+    """The copy rules on what the model wrote: no em or en dashes (always), and in English "resume"
+    never "CV" or the accented spelling (a French "CV" or "r\u00e9sum\u00e9" is the right word there)."""
     t = _DASHES.sub(", ", str(text or ""))
-    t = _CV.sub(lambda m: "resumes" if m.group(0) == "CVs" else "resume", t)
-    t = re.sub("r" + chr(0xE9) + "sum" + chr(0xE9), "resume", t, flags=re.I)   # the accented spelling
+    if (language or "en") == "en":
+        t = _CV.sub(lambda m: "resumes" if m.group(0) == "CVs" else "resume", t)
+        t = re.sub("r" + chr(0xE9) + "sum" + chr(0xE9), "resume", t, flags=re.I)   # the accented spelling
     return t.strip()
+
+
+def _language(v) -> str | None:
+    """The answer's "language": a two letter ISO 639-1 code, else None."""
+    c = str(v or "").strip().lower()
+    return c if re.fullmatch(r"[a-z]{2}", c) else None
 
 
 def _json_object(raw: str):
@@ -156,7 +237,8 @@ def _json_object(raw: str):
 
 
 def parse_answer(raw: str) -> dict:
-    """{message, escalate, escalate_reason, summary, sources} from what the model wrote. Never trusts it:
+    """{message, escalate, escalate_reason, summary, sources, language} from what the model wrote
+    (language: the code the model says it answered in, None when it says none). Never trusts it:
     sources keep only real article ids (in order, once each), a reason outside the list becomes
     "no_answer", and a reply that is not the JSON object becomes a plain line (its words when it is
     plain prose, else the safe fallback)."""
@@ -166,7 +248,7 @@ def parse_answer(raw: str) -> dict:
         text = str(raw or "").strip()
         plain = text and "{" not in text and "}" not in text and len(text.split()) <= 200
         return {"message": clean_text(text) if plain else FALLBACK_TEXT, "escalate": False,
-                "escalate_reason": None, "summary": None, "sources": [], "parsed": False}
+                "escalate_reason": None, "summary": None, "sources": [], "language": None, "parsed": False}
     escalate = d.get("escalate") is True or str(d.get("escalate")).lower() == "true"
     reason = str(d.get("escalate_reason") or "").strip().lower() if escalate else ""
     if escalate and reason not in REASONS:
@@ -176,44 +258,61 @@ def parse_answer(raw: str) -> dict:
         s = str(s).strip().strip("[]")
         if s in known and s not in sources:
             sources.append(s)
+    language = _language(d.get("language"))
+    # the summary is for the team: English rules whatever the person wrote in
     summary = clean_text(d.get("summary"))[:MAX_SUMMARY] if escalate and isinstance(d.get("summary"), str) else ""
-    return {"message": clean_text(d.get("message")), "escalate": escalate,
-            "escalate_reason": reason or None, "summary": summary or None, "sources": sources, "parsed": True}
+    return {"message": clean_text(d.get("message"), language), "escalate": escalate,
+            "escalate_reason": reason or None, "summary": summary or None, "sources": sources,
+            "language": language, "parsed": True}
 
 
-def answer(llm, question: str, *, context: str = "none", history: list | None = None) -> dict:
+# Maud's fixed lines, by the key the app translates them with (ui/static/locales, "help.fixed.<key>")
+FIXED = {DAILY_LIMIT_TEXT: "daily_limit", OFF_TOPIC_TEXT: "off_topic", FALLBACK_TEXT: "fallback", EMPTY_TEXT: "empty"}
+
+
+def _with_fixed(out: dict) -> dict:
+    """``fixed``: which of Maud's fixed lines the message is (the app shows it in its language), else None."""
+    return {**out, "fixed": FIXED.get(out.get("message") or "")}
+
+
+def answer(llm, question: str, *, context: str = "none", history: list | None = None, lang: str = "") -> dict:
     """Maud's answer to one help question: {ok, message, escalate, escalate_reason, summary, sources,
-    source_titles, model, reason}. An escalated answer is the model's words only: the app offers the
-    handoff to a person under it (orb/support.py). ``ok`` is False when no answer came from the model (no model,
-    the day's 20 used, an outage); ``message`` then says so in plain words, and ``reason`` is
-    "unavailable" (no help model at all), "help_daily_limit", or the broker's reason."""
+    source_titles, model, reason, language, rateable, fixed}. An escalated answer is the model's words
+    only: the app offers the handoff to a person under it (orb/support.py). ``ok`` is False when no
+    answer came from the model (no model, the day's 20 used, an outage); ``message`` then says so in
+    plain words, and ``reason`` is "unavailable" (no help model at all), "help_daily_limit", or the
+    broker's reason. ``rateable``: a real answer from an article (not a handoff, not the off-topic
+    redirect or a fixed line), which the app asks "Was this helpful?" about. ``fixed``: see FIXED."""
     q = " ".join(str(question or "").split())
-    base = {"escalate": False, "escalate_reason": None, "summary": None, "sources": [], "source_titles": [], "model": None}
+    base = {"escalate": False, "escalate_reason": None, "summary": None, "sources": [], "source_titles": [], "model": None,
+            "language": None, "rateable": False}
     if not q:
-        return {**base, "ok": False, "message": EMPTY_TEXT, "reason": "empty"}
+        return _with_fixed({**base, "ok": False, "message": EMPTY_TEXT, "reason": "empty"})
     call = getattr(llm, "help_complete", None)
     if not callable(call):
-        return {**base, "ok": False, "message": FALLBACK_TEXT, "reason": "unavailable"}
+        return _with_fixed({**base, "ok": False, "message": FALLBACK_TEXT, "reason": "unavailable"})
     try:
-        out = call(system_prompt(), messages_for(q, context, history), max_tokens=MAX_OUTPUT_TOKENS)
+        out = call(system_prompt(), messages_for(q, context, history, lang), max_tokens=MAX_OUTPUT_TOKENS)
     except Exception as exc:             # noqa: BLE001 - the person gets a plain line, never a trace
         why = str(getattr(exc, "reason", "") or "")
         if why == "help_daily_limit":
-            return {**base, "ok": False, "message": DAILY_LIMIT_TEXT, "reason": why}
+            return _with_fixed({**base, "ok": False, "message": DAILY_LIMIT_TEXT, "reason": why})
         msg = str(exc).strip() if why else ""
-        return {**base, "ok": False, "message": msg or FALLBACK_TEXT, "reason": why or "error"}
+        return _with_fixed({**base, "ok": False, "message": msg or FALLBACK_TEXT, "reason": why or "error"})
     out = out if isinstance(out, dict) else {"text": str(out or "")}
     model = out.get("model")
     if out.get("stop_reason") == "refusal":
         # Claude Haiku 5.5 has no fallback model: a declined question gets the off-topic line.
-        return {**base, "ok": True, "message": OFF_TOPIC_TEXT, "model": model, "reason": "refusal"}
+        return _with_fixed({**base, "ok": True, "message": OFF_TOPIC_TEXT, "model": model, "reason": "refusal"})
     got = parse_answer(out.get("text") or "")
     if not got.get("parsed") and out.get("stop_reason") == "max_tokens":
         got["message"] = FALLBACK_TEXT
     names = titles()
-    return {"ok": True, "message": got["message"], "escalate": got["escalate"],
-            "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
-            "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None}
+    rateable = bool(got.get("parsed") and got["sources"] and not got["escalate"] and got["message"] not in FIXED)
+    return _with_fixed({"ok": True, "message": got["message"], "escalate": got["escalate"],
+                        "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
+                        "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None,
+                        "language": got.get("language"), "rateable": rateable})
 
 
 # ----------------------------------------------------------------------------- the fake

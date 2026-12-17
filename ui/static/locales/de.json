@@ -2611,5 +2611,14 @@
   "support.ratePh": "Noch etwas? (optional)",
   "support.rateSend": "Senden",
   "support.rateSkip": "Überspringen",
-  "support.rated": "Danke für deine Rückmeldung."
+  "support.rated": "Danke für deine Rückmeldung.",
+  "help.helpful": "Hilfreich",
+  "help.notHelpful": "Nicht hilfreich",
+  "help.thanks": "Danke",
+  "help.thanksAsk": "Danke. Soll sich das jemand aus dem Team ansehen?",
+  "help.askPerson": "Jemanden fragen",
+  "help.dailyLimit": "Du hast heute 20 Hilfefragen gestellt. Morgen kann ich mehr beantworten.",
+  "help.offTopic": "Ich helfe dir dabei, wie SponsorJobs funktioniert. Womit kann ich dir helfen?",
+  "help.fallback": "Das konnte ich gerade nicht beantworten. Frag gleich noch einmal.",
+  "help.empty": "Frag mich alles dazu, wie SponsorJobs funktioniert."
 }

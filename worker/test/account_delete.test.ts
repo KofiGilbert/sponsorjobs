@@ -57,6 +57,7 @@ async function fillEverything(id: string, email: string) {
     db.prepare("INSERT INTO autofill_events(account, at, day, type) VALUES(?, ?, '2026-12-16', 'run_finished')").bind(id, t),
     db.prepare("INSERT INTO trial_claims(key, account_id, at) VALUES(?, ?, ?)").bind(`e:${await sha256Hex(`trial:${email}`)}`, id, t),
     db.prepare("INSERT INTO preview_reads(account_id, day, n) VALUES(?, '2026-12-16', 1)").bind(id),
+    db.prepare("INSERT INTO help_usage(user, day, n, feedback) VALUES(?, '2026-12-16', 3, 2)").bind(id),
     db.prepare("INSERT INTO credit_lots(user, cents_granted, cents_left, granted_at, expires_at, source) VALUES(?, 100, 100, ?, ?, ?)")
       .bind(id, t, t + 1000, `checkout:${id}`),
     db.prepare("INSERT INTO paid_grants(payment_intent, user, kind, at) VALUES(?, ?, 'pack', ?)").bind(`pi_${id}`, id, t),

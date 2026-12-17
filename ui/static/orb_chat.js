@@ -146,6 +146,43 @@
     paint();
   }
 
+  // ---------------------------------------------------------------- was this helpful? (2026-12-17)
+  // Two small line thumbs under a help answer, drawn from the main chat's own row (orb_chat_core.js
+  // fb). A press goes to the app page, which picks it in the main chat; once picked, its Thanks line.
+  const SVG = "http://www.w3.org/2000/svg";
+  const THUMB = "M7 11v9H4v-9zM7 11l3.6-7.2c1.5 0 2.6 1.3 2.3 2.8L12.4 10H18a2 2 0 0 1 2 2.3l-1.1 6A2 2 0 0 1 16.9 20H7";
+  function thumb(down) {
+    const svg = document.createElementNS(SVG, "svg");
+    for (const [k, v] of [["viewBox", "0 0 24 24"], ["width", "14"], ["height", "14"], ["aria-hidden", "true"], ["fill", "none"],
+                          ["stroke", "currentColor"], ["stroke-width", "1.6"], ["stroke-linecap", "round"], ["stroke-linejoin", "round"]]) svg.setAttribute(k, v);
+    const path = document.createElementNS(SVG, "path");
+    path.setAttribute("d", THUMB);
+    if (down) path.setAttribute("transform", "rotate(180 12 12)");
+    svg.appendChild(path);
+    return svg;
+  }
+  function fbEl(m) {
+    const f = m.fb;
+    const row = document.createElement("span");
+    row.className = "oc-fb"; row.dataset.state = f.state || "open";
+    if ((f.state || "open") === "open") {
+      for (const r of ["up", "down"]) {
+        const b = document.createElement("button");
+        b.type = "button"; b.className = "oc-fb-btn"; b.dataset.r = r;
+        const label = (r === "up" ? f.up : f.down) || (r === "up" ? "Helpful" : "Not helpful");
+        b.setAttribute("aria-label", label); b.title = label;
+        b.appendChild(thumb(r === "down"));
+        b.addEventListener("click", () => ev("fb", { k: m.k, rating: r }));
+        row.appendChild(b);
+      }
+    } else {
+      const d = document.createElement("span");
+      d.className = "oc-fb-done"; d.textContent = f.done || "";
+      row.appendChild(d);
+    }
+    return row;
+  }
+
   // ---------------------------------------------------------------- drawing
   function msgEl(m) {
     const li = document.createElement("li");
@@ -170,10 +207,16 @@
       } else t.textContent = m.text;
       li.appendChild(t);
     }
-    if (m.src) {                           // a help answer: the article it came from, one quiet line
-      const s = document.createElement("div");
-      s.className = "oc-src"; s.textContent = m.src;
-      li.appendChild(s);
+    if (m.src || m.fb) {                   // a help answer: the article it came from, one quiet line,
+      const foot = document.createElement("div");   // and "Helpful" / "Not helpful" on the same row
+      foot.className = "oc-foot";
+      if (m.src) {
+        const s = document.createElement("div");
+        s.className = "oc-src"; s.textContent = m.src;
+        foot.appendChild(s);
+      }
+      if (m.fb) foot.appendChild(fbEl(m));
+      li.appendChild(foot);
     }
     if (Array.isArray(m.btns) && m.btns.length) {
       const row = document.createElement("div");

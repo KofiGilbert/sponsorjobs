@@ -413,5 +413,49 @@
     ],
     "must_not_contain_any": [],
     "article_ids": []
+  },
+  {
+    "id": "q31",
+    "question": "Gibt es eine kostenlose Testphase?",
+    "expect": "answer",
+    "language": "de",
+    "app_lang": "de",
+    "must_contain_any": [
+      "7"
+    ],
+    "must_not_contain_any": [
+      "Kreditkarte erforderlich"
+    ],
+    "article_ids": [
+      "free-trial"
+    ]
+  },
+  {
+    "id": "q32",
+    "question": "¿Cómo cancelo mi plan?",
+    "expect": "answer",
+    "language": "es",
+    "app_lang": "es",
+    "must_contain_any": [
+      "Gestionar plan"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "cancel-your-plan"
+    ]
+  },
+  {
+    "id": "q33",
+    "question": "Comment supprimer mon compte ?",
+    "expect": "answer",
+    "language": "fr",
+    "app_lang": "fr",
+    "must_contain_any": [
+      "Supprimer le compte"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "delete-your-account"
+    ]
   }
 ]

@@ -9,9 +9,10 @@
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
  *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}], src?, by?,
- *                         card?, rate?} (src: a help answer's "Help article: ..." line, drawn quietly
+ *                         card?, rate?, fb?} (src: a help answer's "Help article: ..." line, drawn quietly
  *                         under it; by: who wrote it when not Maud, "SponsorJobs team"; card: the
- *                         "Send this to our team?" card; rate: the "How did we do?" stars)
+ *                         "Send this to our team?" card; rate: the "How did we do?" stars; fb: "Was this
+ *                         helpful?" under a help answer, {state: open|up|down, up, down, done})
  *   chips(ctx)            the quick replies for what is happening now, most useful first
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
@@ -28,7 +29,8 @@
 
   const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
   // a help answer's quiet "Help article: ..." line: drawn under the message, not in its words
-  const isSrc = (n) => !!(n && n.classList && (n.classList.contains("msg-src") || n.classList.contains("msg-by")));
+  // (and, since 2026-12-17, the row it sits on with "Helpful" / "Not helpful")
+  const isSrc = (n) => !!(n && n.classList && ["msg-src", "msg-by", "msg-foot", "msg-fb"].some((c) => n.classList.contains(c)));
   const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
 
   function textOf(el) {
@@ -128,6 +130,20 @@
       done: done && !isHidden(done) ? textOf(done) : "",
     };
   }
+  // "Was this helpful?" under a help answer: still open (the two thumbs and their labels), or picked
+  // (its Thanks line). The thumbs have no words, so they are never in btns; "Ask a person" is.
+  function feedback(el) {
+    const row = el.querySelector && el.querySelector(".msg-fb");
+    if (!row) return null;
+    const state = String((row.dataset && row.dataset.state) || (row.getAttribute && row.getAttribute("data-state")) || "open");
+    const btns = Array.prototype.slice.call(row.querySelectorAll(".fb-btn") || []);
+    const label = (r) => {
+      const b = btns.find((x) => String((x.dataset && x.dataset.r) || (x.getAttribute && x.getAttribute("data-r")) || "") === r);
+      return b ? String((b.getAttribute && b.getAttribute("aria-label")) || "") : "";
+    };
+    const done = row.querySelector(".fb-done");
+    return { state, up: label("up"), down: label("down"), done: done ? textOf(done) : "" };
+  }
   function messages(list, keyOf) {
     const all = Array.prototype.slice.call(list || []).filter((el) => el && !isHidden(el) && !progressOnly(el));
     const out = [];
@@ -162,6 +178,8 @@
       const m = { k: String(keyOf ? keyOf(el) : out.length), role, text, btns };
       if (src) m.src = src;
       if (byEl) m.by = textOf(byEl);
+      const fb = role === "agent" ? feedback(el) : null;
+      if (fb) m.fb = fb;
       out.push(m);
     }
     return out.slice(-MAX_MSGS);

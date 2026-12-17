@@ -6057,11 +6057,16 @@
     supportRender();                              // an open case: the team's replies are in it
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
-  function agentReply(r) {
+  // ``question``: what the person asked, kept with a help answer for "Not helpful".
+  function agentReply(r, question) {
     // (2026-12-16) a help answer names the help article(s) it came from, in one quiet line
     const from = Array.isArray(r.source_titles) && r.source_titles.length
       ? `<div class="msg-src">${esc(agentT("agent.helpFrom", "Help article:") + " " + r.source_titles.join(", "))}</div>` : "";
-    bubble("agent", chatText(r.text || "") + from);
+    // (2026-12-17) and, under a real answer, "Helpful" / "Not helpful" on the same row
+    const fb = r.rate_id ? helpFbHtml() : "";
+    const m = bubble("agent", chatText(helpFixedText(r)) + (from || fb ? `<div class="msg-foot">${from}${fb}</div>` : ""));
+    if (fb && m) helpFbWire(m, { id: String(r.rate_id), q: String(question || ""), a: String(r.text || ""),
+                                 sources: Array.isArray(r.sources) ? r.sources : [] });
     if (Array.isArray(r.orb_items) && (r.orb_items.length || r.more)) orbItems(r.orb_items, r.more);
     // the Orb's own answers: the other suggested questions come back under it
     const orbQ = r.intent && /^orb_/.test(r.intent.intent || "") ? r.intent.intent.slice(4) : "";
@@ -6087,6 +6092,73 @@
       wrap.appendChild(btn);
     });
     chat.appendChild(wrap); chat.scrollTop = chat.scrollHeight;
+  }
+  /* ---------------------------------------------------------------- was this helpful? (2026-12-17)
+     Part 3 of the Annalisa port, after Intercom Fin's "That helped". Under a real help answer, two
+     small line icons: Helpful and Not helpful. One pick per answer: Helpful says Thanks; Not helpful
+     says Thanks and offers the same "Send this to our team?" card as a hand-off (none with a case
+     already open). The pick goes to the engine (/api/help/feedback), which keeps it with the answer
+     and passes it on; a failure is silent. The small chat draws the same row (orb_chat_core.js fb). */
+  // Maud's fixed lines (the day's limit, the off-topic line, an outage, an empty question) in the app's language
+  function helpFixedText(r) {
+    const t = String(r.text || "");
+    switch (r.help_fixed) {
+      case "daily_limit": return agentT("help.dailyLimit", t);
+      case "off_topic": return agentT("help.offTopic", t);
+      case "fallback": return agentT("help.fallback", t);
+      case "empty": return agentT("help.empty", t);
+      default: return t;
+    }
+  }
+  // a line thumb, drawn here (no icon set), and the same shape turned over for Not helpful
+  const FB_THUMB = '<path d="M7 11v9H4v-9zM7 11l3.6-7.2c1.5 0 2.6 1.3 2.3 2.8L12.4 10H18a2 2 0 0 1 2 2.3l-1.1 6A2 2 0 0 1 16.9 20H7"/>';
+  const fbIcon = (down) => `<svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">`
+    + (down ? `<g transform="rotate(180 12 12)">${FB_THUMB}</g>` : FB_THUMB) + `</svg>`;
+  function helpFbHtml() {
+    return `<span class="msg-fb" data-state="open">`
+      + `<button class="fb-btn" type="button" data-r="up" aria-label="${esc(agentT("help.helpful", "Helpful"))}" title="${esc(agentT("help.helpful", "Helpful"))}">${fbIcon(false)}</button>`
+      + `<button class="fb-btn" type="button" data-r="down" aria-label="${esc(agentT("help.notHelpful", "Not helpful"))}" title="${esc(agentT("help.notHelpful", "Not helpful"))}">${fbIcon(true)}</button>`
+      + `</span>`;
+  }
+  const HELP_FB = new WeakMap();                 // the answer's message -> {id, q, a, sources}
+  function helpFbWire(m, d) {
+    HELP_FB.set(m, d);
+    m.querySelectorAll(".msg-fb .fb-btn").forEach((b) => b.addEventListener("click", () => helpFbPick(m, b.dataset.r)));
+  }
+  function helpFbPick(m, rating) {
+    const d = HELP_FB.get(m);
+    const row = m && m.querySelector(".msg-fb");
+    if (!d || !row || row.dataset.state !== "open" || (rating !== "up" && rating !== "down")) return;
+    const caseOpen = !!(SUPPORT.st && SUPPORT.st.open);
+    row.dataset.state = rating;
+    row.innerHTML = `<span class="fb-done">${esc(rating === "down" && !caseOpen
+      ? agentT("help.thanksAsk", "Thanks. Want a person to look at it?") : agentT("help.thanks", "Thanks"))}</span>`;
+    if (rating === "down" && !caseOpen) {
+      const ask = el("button", "btn btn-sm btn-ghost fb-ask");
+      ask.type = "button"; ask.textContent = agentT("help.askPerson", "Ask a person");
+      ask.addEventListener("click", () => helpFbAsk(m, ask));
+      row.appendChild(ask);
+    }
+    fetch("/api/help/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: d.id, rating, question: d.q, answer: d.a, sources: d.sources }) }).catch(() => {});
+    if (typeof orbPush === "function") orbPush();
+  }
+  // "Ask a person": the same offer as a hand-off, about this question
+  async function helpFbAsk(m, btn) {
+    const d = HELP_FB.get(m);
+    if (!d || btn.disabled) return;
+    btn.remove();
+    const done = m.querySelector(".msg-fb .fb-done");
+    if (done) done.textContent = agentT("help.thanks", "Thanks");
+    const r = await supportApi("/api/support/offer", { question: d.q, answer: d.a });
+    if (r && r.ok) agentReply(r);
+    else bubble("agent", chatText((r && r.text) || supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
+    if (typeof orbPush === "function") orbPush();
+  }
+  // a thumb pressed in the small chat: the same answer in the main chat
+  function helpFbFromMini(d) {
+    const m = [...chat.children].find((x) => MINI.keys.get(x) === String(d.k));
+    if (m) helpFbPick(m, String(d.rating || ""));
   }
   async function agentRun() {
     await withWorking(async () => agentReply(await api("/api/agent/go", {})),
@@ -6221,8 +6293,10 @@
     try {
       await withWorking(async () => {
         const page = (document.querySelector(".view.is-active")?.id || "").replace(/^view-/, "");
-        out = await api("/api/agent/ask", { text, change, page, orb: !!(typeof ORB !== "undefined" && ORB.on) });
-        if (out.kind === "agent") agentReply(out);
+        // (2026-12-17) the app's language: Maud answers help questions in it, with its own button names
+        const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
+        out = await api("/api/agent/ask", { text, change, page, lang, orb: !!(typeof ORB !== "undefined" && ORB.on) });
+        if (out.kind === "agent") agentReply(out, text);
       }, agentT("agent.thinking", "Thinking..."));
     } finally { AGENT.busy = false; orbPush(); }
     return out;
@@ -19439,6 +19513,7 @@
     else if (d.op === "btn") miniBtn(d);
     else if (d.op === "upload" && !miniBusy()) miniUpload(d);
     else if (d.op === "rate") supportRateFromMini(d);
+    else if (d.op === "fb") helpFbFromMini(d);
     else if (d.op === "team_back") supportTalk(false);
   }
   function miniSend(text) {
