@@ -725,11 +725,14 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
 .help-more { margin-top: 64px; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
 .help-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
 .help-way { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; border: 1px solid var(--card-line); border-radius: var(--r); background: var(--bg); color: var(--text); text-decoration: none; }
-a.help-way { transition: border-color var(--dur) var(--ease); }
-a.help-way:hover { border-color: var(--ghost-line); }
 .help-way-h { font-weight: 500; }
 .help-way-p { font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
-a.help-way .help-way-p { color: var(--link); }
+a.help-way-p { color: var(--link); align-self: flex-start; }
+.help-way-note { margin-top: 6px; font-size: 14px; color: var(--text-3); }
+.help-side nav + nav { margin-top: 28px; }
+.help-side nav[hidden] { display: none; }
+.help-quick { margin-top: 8px; color: var(--text-2); font-size: 16px; }
+.help-group, .help-group details, .help-more { scroll-margin-top: 88px; }
 @media (max-width: 640px) {
   .help-ways { grid-template-columns: minmax(0, 1fr); }
   .help-more { padding: 24px 20px; }

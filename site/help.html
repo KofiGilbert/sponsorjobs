@@ -57,42 +57,49 @@
 
 <section class="inner">
   <div class="wrap legal-grid">
-    <nav class="toc" aria-label="Topics">
-      <span class="toc-h">Topics</span>
-      <ol>
-        <li><a href="#start">Getting started</a></li>
-        <li><a href="#jobs">Jobs and visa sponsors</a></li>
-        <li><a href="#resumes">Resumes</a></li>
-        <li><a href="#apply">Applying with Autofill</a></li>
-        <li><a href="#billing">Account and billing</a></li>
-        <li><a href="#data">Privacy and data</a></li>
-        <li><a href="#more">Still need help?</a></li>
-      </ol>
-    </nav>
+    <div class="toc help-side">
+      <nav class="help-popular" aria-label="Popular questions">
+        <span class="toc-h">Popular questions</span>
+        <ol>
+          <li><a href="#why-does-my-computer-warn-me-on-install">Why does my computer warn me on install?</a></li>
+          <li><a href="#is-there-a-free-trial">Is there a free trial?</a></li>
+          <li><a href="#how-do-i-cancel-my-plan">How do I cancel my plan?</a></li>
+          <li><a href="#can-i-get-a-refund">Can I get a refund?</a></li>
+          <li><a href="#does-a-sponsor-record-mean-this-job-sponsors">Does a sponsor record mean this job sponsors?</a></li>
+        </ol>
+      </nav>
+      <nav aria-label="Topics">
+        <span class="toc-h">Topics</span>
+        <ol>
+          <li><a href="#start">Getting started</a></li>
+          <li><a href="#jobs">Jobs and visa sponsors</a></li>
+          <li><a href="#resumes">Resumes</a></li>
+          <li><a href="#apply">Applying with Autofill</a></li>
+          <li><a href="#tracker">Tracker and interviews</a></li>
+          <li><a href="#billing">Account and billing</a></li>
+          <li><a href="#data">Privacy and data</a></li>
+          <li><a href="#fix">Fix a problem</a></li>
+          <li><a href="#more">Still need help?</a></li>
+        </ol>
+      </nav>
+    </div>
     <div class="help-body">
       <section class="faq help-group" id="start" aria-labelledby="start-h">
         <h2 id="start-h" class="h-m">Getting started</h2>
-        <details>
+        <p class="help-quick">New here? Follow the <a class="link" href="download.html#steps-h">three install steps</a>.</p>
+        <details id="what-is-sponsorjobs">
           <summary>What is SponsorJobs?</summary>
           <p>A desktop app for jobs at employers with a sponsorship record. It tailors your resume to each job, fills applications and helps you practice interviews.</p>
         </details>
-        <details>
+        <details id="which-computers-does-it-run-on">
           <summary>Which computers does it run on?</summary>
           <p>macOS on Apple Silicon, and Windows 10 or later. On Linux or an Intel Mac, <a class="link" href="https://github.com/KofiGilbert/sponsorjobs#install" rel="noopener">run it from source</a>.</p>
         </details>
-        <details>
-          <summary>Do I need anything else installed?</summary>
-          <p>Yes, LaTeX. The <a class="link" href="download.html">download page</a> shows how to install it on each system.</p>
-        </details>
-        <details>
-          <summary>Why does my computer warn me on install?</summary>
-          <p>The installers are not code-signed yet. On a Mac, go to System Settings, Privacy &amp; Security, Open Anyway. On Windows, click More info, then Run anyway.</p>
-        </details>
-        <details>
+        <details id="how-do-i-sign-in">
           <summary>How do I sign in?</summary>
           <p>Enter your email and we send you a 6-digit code, so there is no password. You can also choose Continue with Google.</p>
         </details>
-        <details>
+        <details id="is-there-a-free-trial">
           <summary>Is there a free trial?</summary>
           <p>Yes. It lasts 7 days or 3 tailored resumes, whichever comes first, and needs no card. <a class="link" href="pricing.html">See what it includes</a>.</p>
         </details>
@@ -100,27 +107,27 @@
 
       <section class="faq help-group" id="jobs" aria-labelledby="jobs-h">
         <h2 id="jobs-h" class="h-m">Jobs and visa sponsors</h2>
-        <details>
+        <details id="which-jobs-are-on-the-board">
           <summary>Which jobs are on the board?</summary>
           <p>Only jobs at employers with a sponsorship record. Each one shows the employer&rsquo;s H-1B and green card record.</p>
         </details>
-        <details>
+        <details id="where-does-the-sponsor-data-come-from">
           <summary>Where does the sponsor data come from?</summary>
           <p>Public records from the U.S. Department of Labor and USCIS.</p>
         </details>
-        <details>
+        <details id="does-a-sponsor-record-mean-this-job-sponsors">
           <summary>Does a sponsor record mean this job sponsors?</summary>
           <p>No. The records describe the employer, not a single role, and they run months behind. Use them as a guide, not a promise.</p>
         </details>
-        <details>
+        <details id="can-i-check-an-employer-without-the-app">
           <summary>Can I check an employer without the app?</summary>
           <p>Yes. Type the name into <a class="link" href="index.html#check">Check an employer</a> on the home page.</p>
         </details>
-        <details>
+        <details id="do-i-get-job-alerts">
           <summary>Do I get job alerts?</summary>
           <p>Daily job alerts come with the free trial, Standard and Pro.</p>
         </details>
-        <details>
+        <details id="is-this-immigration-advice">
           <summary>Is this immigration advice?</summary>
           <p>No. BlackOrigin is not a law firm, and nothing in SponsorJobs is legal or immigration advice.</p>
         </details>
@@ -128,19 +135,19 @@
 
       <section class="faq help-group" id="resumes" aria-labelledby="resumes-h">
         <h2 id="resumes-h" class="h-m">Resumes</h2>
-        <details>
+        <details id="how-does-tailoring-work">
           <summary>How does tailoring work?</summary>
           <p>Paste a job description or a link. Your history is rewritten in the posting&rsquo;s own words and compiled to one clean page.</p>
         </details>
-        <details>
+        <details id="where-does-the-content-come-from">
           <summary>Where does the content come from?</summary>
           <p>From the profile and resumes you add to the app. AI output can be wrong, so check each resume before you send it.</p>
         </details>
-        <details>
+        <details id="can-i-edit-a-tailored-resume">
           <summary>Can I edit a tailored resume?</summary>
           <p>Yes. Open it in Resumes, pick a line, then use Edit text, Rewrite or Shorten. Download the PDF when it looks right.</p>
         </details>
-        <details>
+        <details id="how-many-resumes-can-i-tailor">
           <summary>How many resumes can I tailor?</summary>
           <p>It depends on your plan or credit. The <a class="link" href="pricing.html">pricing page</a> lists each one.</p>
         </details>
@@ -148,47 +155,63 @@
 
       <section class="faq help-group" id="apply" aria-labelledby="apply-h">
         <h2 id="apply-h" class="h-m">Applying with Autofill</h2>
-        <details>
+        <details id="what-does-autofill-do">
           <summary>What does Autofill do?</summary>
           <p>Open an application and press Autofill. A blue pointer fills each field, and the Tracker marks the job Applied once you send it.</p>
         </details>
-        <details>
+        <details id="who-presses-submit">
           <summary>Who presses Submit?</summary>
           <p>You do. Autofill fills the form, then you check it and press Submit on the site.</p>
         </details>
-        <details>
+        <details id="what-if-it-guesses-an-answer">
           <summary>What if it guesses an answer?</summary>
           <p>It flags the answers it guessed. Check those before you submit.</p>
         </details>
-        <details>
-          <summary>What if a site asks me to sign in?</summary>
-          <p>Sign in yourself, then press Autofill this page again. Do the same for a captcha.</p>
-        </details>
-        <details>
+        <details id="does-autofill-accept-a-sites-terms">
           <summary>Does Autofill accept a site&rsquo;s terms?</summary>
           <p>It ticks the terms a site requires and names each one before you send. You can turn this off in the app.</p>
         </details>
-        <details>
+      </section>
+
+      <section class="faq help-group" id="tracker" aria-labelledby="tracker-h">
+        <h2 id="tracker-h" class="h-m">Tracker and interviews</h2>
+        <details id="where-do-i-see-my-applications">
           <summary>Where do I see my applications?</summary>
           <p>In the Tracker. It lists every job you saved, tailored or applied to.</p>
+        </details>
+        <details id="how-do-i-move-a-job-along">
+          <summary>How do I move a job along?</summary>
+          <p>Drag its card to the next stage as you hear back, such as Interviewing or Offer.</p>
+        </details>
+        <details id="can-i-export-my-applications">
+          <summary>Can I export my applications?</summary>
+          <p>Yes. In the Tracker, choose Download applications (CSV).</p>
+        </details>
+        <details id="what-is-a-practice-interview">
+          <summary>What is a practice interview?</summary>
+          <p>A recorded round, timed and on camera, then a live interviewer who talks back. Each one is built from the job you applied to.</p>
+        </details>
+        <details id="what-do-practice-interviews-use">
+          <summary>What do practice interviews use?</summary>
+          <p>Your camera and microphone. The recorded round works with the microphone alone; the live round needs both. <a class="link" href="privacy.html">Privacy policy</a>.</p>
         </details>
       </section>
 
       <section class="faq help-group" id="billing" aria-labelledby="billing-h">
         <h2 id="billing-h" class="h-m">Account and billing</h2>
-        <details>
+        <details id="how-much-does-it-cost">
           <summary>How much does it cost?</summary>
           <p>There is a free trial, pay as you go credit and monthly plans. The <a class="link" href="pricing.html">pricing page</a> has every price.</p>
         </details>
-        <details>
+        <details id="where-do-i-buy-a-plan-or-credit">
           <summary>Where do I buy a plan or credit?</summary>
           <p>Inside the app.</p>
         </details>
-        <details>
+        <details id="how-do-i-cancel-my-plan">
           <summary>How do I cancel my plan?</summary>
           <p>Open your account menu, then Your plan, then Cancel renewal. You can also email us to cancel.</p>
         </details>
-        <details>
+        <details id="can-i-get-a-refund">
           <summary>Can I get a refund?</summary>
           <p>A payment you have not used yet is refunded in full if you ask within 14 days. Email us from your account address with the receipt date. <a class="link" href="terms.html#refunds">Refund terms</a>.</p>
         </details>
@@ -196,39 +219,56 @@
 
       <section class="faq help-group" id="data" aria-labelledby="data-h">
         <h2 id="data-h" class="h-m">Privacy and data</h2>
-        <details>
+        <details id="where-is-my-information-kept">
           <summary>Where is my information kept?</summary>
           <p>The app keeps much of it, such as your profile, resumes and applications, in a folder on your computer. Some goes to our servers when a feature needs it, such as AI and billing.</p>
         </details>
-        <details>
+        <details id="how-do-i-see-what-the-app-knows-about-me">
           <summary>How do I see what the app knows about me?</summary>
           <p>Open Settings, then Data &amp; privacy, then Your memory. You can edit, forget, export or erase it there.</p>
         </details>
-        <details>
+        <details id="does-uninstalling-remove-my-data">
           <summary>Does uninstalling remove my data?</summary>
           <p>Not always. The data folder can stay on your computer. Settings, Data &amp; privacy shows where it is, so you can delete it.</p>
         </details>
-        <details>
+        <details id="how-do-i-delete-my-account">
           <summary>How do I delete my account?</summary>
           <p>Email <a class="link" href="mailto:support@sponsorjobs.ai">support@sponsorjobs.ai</a> from the address on your account.</p>
         </details>
-        <details>
+        <details id="can-i-lock-the-app">
           <summary>Can I lock the app?</summary>
           <p>Yes. Set a passcode in Settings, under App lock.</p>
         </details>
-        <details>
-          <summary>What do practice interviews use?</summary>
-          <p>Your camera and microphone. The recorded round works with the microphone alone; the live round needs both. <a class="link" href="privacy.html">Privacy policy</a>.</p>
+      </section>
+
+      <section class="faq help-group" id="fix" aria-labelledby="fix-h">
+        <h2 id="fix-h" class="h-m">Fix a problem</h2>
+        <details id="why-does-my-computer-warn-me-on-install">
+          <summary>Why does my computer warn me on install?</summary>
+          <p>The installers are not code-signed yet. On a Mac, go to System Settings, Privacy &amp; Security, Open Anyway. On Windows, click More info, then Run anyway.</p>
+        </details>
+        <details id="do-i-need-anything-else-installed">
+          <summary>Do I need anything else installed?</summary>
+          <p>Yes, LaTeX. The <a class="link" href="download.html">download page</a> shows how to install it on each system.</p>
+        </details>
+        <details id="what-if-a-site-asks-me-to-sign-in">
+          <summary>What if a site asks me to sign in?</summary>
+          <p>Sign in yourself, then press Autofill this page again. Do the same for a captcha.</p>
+        </details>
+        <details id="how-do-i-report-a-wrong-job-or-sponsor-record">
+          <summary>How do I report a wrong job or sponsor record?</summary>
+          <p>Email us the job link and what looks wrong.</p>
         </details>
       </section>
 
       <section class="help-more" id="more" aria-labelledby="more-h">
         <h2 id="more-h" class="h-m">Still need help?</h2>
         <div class="help-ways">
-          <a class="help-way" href="mailto:support@sponsorjobs.ai">
+          <div class="help-way">
             <span class="help-way-h">Email us</span>
-            <span class="help-way-p">support@sponsorjobs.ai</span>
-          </a>
+            <a class="help-way-p link" href="mailto:support@sponsorjobs.ai">support@sponsorjobs.ai</a>
+            <span class="help-way-note">Send your account email, Mac or Windows, and a screenshot.</span>
+          </div>
           <div class="help-way">
             <span class="help-way-h">In the app</span>
             <span class="help-way-p">Open your account menu, then Help.</span>

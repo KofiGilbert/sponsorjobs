@@ -1,9 +1,12 @@
-// The Help page's search: filters the questions as you type. Self-hosted, no inline script (CSP).
-// Without this script the box stays hidden and every question is still there to read.
+// The Help page: a search that filters the questions as you type, and deep links. Every question
+// is a <details> with an id, so /help#can-i-get-a-refund opens that answer and scrolls to it.
+// Self-hosted, no inline script (CSP). Without this script the box stays hidden, links still jump
+// to the question, and every answer is one click away.
 (function () {
   var find = document.getElementById("help-find");
   var box = document.getElementById("help-q");
   var status = document.getElementById("help-status");
+  var popular = document.querySelector(".help-popular");
   if (!find || !box || !status) return;
   find.hidden = false;
 
@@ -41,10 +44,32 @@
       if (g.toc) g.toc.hidden = shown === 0;
       total += shown;
     });
+    if (popular) popular.hidden = searching;
     if (!searching) status.textContent = "";
     else if (total === 0) status.textContent = "No questions match. Try other words, or email us.";
     else status.textContent = total === 1 ? "1 question matches." : total + " questions match.";
   }
+
+  // Open the question a link or the address names, clearing a search that hides it.
+  function openQuestion(id, scroll) {
+    var d = id ? document.getElementById(id) : null;
+    if (!d || d.tagName !== "DETAILS") return false;
+    if (box.value) { box.value = ""; run(); }
+    d.open = true;
+    if (scroll) d.scrollIntoView({ block: "start" });
+    return true;
+  }
+  function fromHash() {
+    var id = "";
+    try { id = decodeURIComponent(location.hash.slice(1)); } catch (_e) { return; }
+    openQuestion(id, true);
+  }
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest ? e.target.closest('a[href^="#"]') : null;
+    if (a) openQuestion(a.getAttribute("href").slice(1), false);
+  });
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
 
   box.addEventListener("input", run);
   box.addEventListener("keydown", function (e) {
