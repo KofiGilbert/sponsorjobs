@@ -254,7 +254,7 @@ def test_the_new_questions_have_their_own_keys():
 def test_see_my_jobs_opens_jobs_searched_for_the_first_title():
     i = APP_JS.index('$("#obDoneGo")?.addEventListener')
     go = APP_JS[i:APP_JS.index("// ---- the controls", i)]
-    assert 'JF_WANT_SEARCH = { q: OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() }' in go
+    assert 'JF_WANT_SEARCH = { q: OB.jobsQ || OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() }' in go
     assert 'navTo("jobs")' in go
     feed = _fn("loadJobsFeed")
     assert feed.index("takeWantedVisa()") < feed.index("takeWantedSearch()") < feed.index("loadPage(1)")
@@ -286,3 +286,19 @@ def test_no_dashes_no_cv_no_sparkles():
     assert not [k for k in keys if re.search(r"\bCV\b|résumé", en[k])]
     assert not re.search("[–—]|&mdash;|&ndash;", ONBOARD + DONE)
     assert "sparkle" not in (ONBOARD + DONE).lower() and "✨" not in ONBOARD + DONE
+
+
+def test_a_long_title_widens_until_jobs_are_found():
+    """(2026-12-17) "Senior AI Business Intelligence Manager" found 0 jobs in the preview and on
+    See my jobs: the board matches exact words, so the title widens (level words dropped, then its
+    last phrases) and See my jobs searches what worked; a zero count never shows."""
+    js = (ROOT / "ui/static/app.js").read_text(encoding="utf-8")
+    assert "function obQueries(t)" in js and "const widen = async t =>" in js
+    assert "q: OB.jobsQ || OB.titles[0]" in js
+    assert "OB.titles.length && OB.jobsN > 0" in js
+
+
+def test_the_profile_band_is_not_blue():
+    css = (ROOT / "ui/static/styles.css").read_text(encoding="utf-8")
+    band = css[css.index(".ob2 .pv-cover"):].split("}", 1)[0]
+    assert "#1E5BFF" not in band and "var(--ink)" in band
