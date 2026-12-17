@@ -18727,9 +18727,23 @@
      the page is for, with "How it works" (the small chat answers it) and "Got it". Once per page on
      this computer. Never over a nudge, a build, Autofill or the person's typing: then it waits for
      the next visit. It stays until answered, and steps back when the person leaves the page. */
+  // (2026-12-17) one sentence each, what the page is for and the first step, in the page's own
+  // words; Home, Plans, Settings and sign-in get none (research: no popup right after login or on a
+  // pricing page). The resume page waits for its build to finish; Jobs for its sponsorship question.
   const ORB_INTRO = {
     projects: { text: ["orb.intro.projects", "Search or pick a project. I build it, you learn it, and it goes on your resume."],
                 ask: ["orb.intro.projectsQ", "How do Projects work?"] },
+    jobs: { text: ["orb.intro.jobs", "Open a job and press Tailor & apply. The Sponsorship filter shows who sponsors visas."],
+            ask: ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?"],
+            wait: () => { const a = $("#sponsorAsk"); return !!(a && !a.hidden && a.getClientRects().length); } },
+    cvs: { text: ["orb.intro.cvs", "Every resume you build is kept here. Open one to edit it, or start from a template."],
+           ask: ["orbChat.chip.tailorHow", "How do I tailor my resume?"] },
+    resume: { text: ["orb.intro.resume", "This is your resume for this job. Click any line to change it, then press Apply."],
+              ask: ["orb.intro.resumeQ", "How do I edit my resume?"] },
+    tracker: { text: ["orb.intro.tracker", "Every job you tailor a resume for lands here. Drag a card along as things move."],
+               ask: ["orb.intro.trackerQ", "How does the Tracker work?"] },
+    prep: { text: ["orb.intro.prep", "Practice an interview built from a job you applied to. Round 1 is recorded, Round 2 is live."],
+            ask: ["orb.intro.prepQ", "Which interview should I choose?"] },
   };
   function orbIntroKey(page) { return "sj_orb_intro_" + page; }
   function orbPageIntro(page) {
@@ -18742,6 +18756,9 @@
       const box = $("#orbMsg");
       if (!box || !ORB.on || !$("#view-" + page)?.classList.contains("is-active")) return;
       if (BG_BUILD || ORB.nudge || ORB.intro || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
+      // one new page line a session, never over a pop-up or the page's own first question
+      if (ORB.introSaid || (it.wait && it.wait()) || [...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return;
+      ORB.introSaid = true;
       try { localStorage.setItem(orbIntroKey(page), "1"); } catch { /* shown, not remembered */ }
       delete box.dataset.bg; delete box.dataset.ask;
       box.textContent = "";
@@ -18764,7 +18781,7 @@
       orbFlash("attention", 900);
       clearTimeout(ORB.nudgeTimer);
       orbPush();
-    }, 1200);
+    }, 2500);
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");

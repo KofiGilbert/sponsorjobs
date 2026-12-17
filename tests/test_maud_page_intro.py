@@ -17,7 +17,12 @@ def test_shown_from_show_view_once_per_page():
     assert "orbPageIntro(name)" in show
     assert "localStorage.getItem(orbIntroKey(page))" in BODY
     assert 'localStorage.setItem(orbIntroKey(page), "1")' in BODY
-    assert re.search(r"projects: \{ text: \[\"orb\.intro\.projects\"", JS)
+    for page in ("projects", "jobs", "cvs", "resume", "tracker", "prep"):
+        assert re.search(page + r": \{ text: \[\"orb\.intro\." + page + r"\"", JS), page
+    # no line on Home, Plans or Settings (no popup right after sign-in or on a pricing page)
+    block = re.search(r"const ORB_INTRO = \{(.*?)\n  \};", JS, re.S).group(1)
+    for page in ("dashboard", "profile", "setup", "upgrade", "plans"):
+        assert not re.search(r"\n    " + page + r": \{", block), page
 
 
 def test_never_over_other_work():
@@ -27,6 +32,10 @@ def test_never_over_other_work():
     # a nudge waits while the intro shows, and leaving the page takes it away
     assert "ORB.intro || ORB.nudge || BG_BUILD) q.set(\"peek\", \"1\")" in JS
     assert "if (ORB.intro && ORB.intro !== page) { orbHideMsg(); orbPush(); }" in BODY
+    # one new line a session, never over a pop-up, and Jobs waits for its own sponsorship question
+    assert "ORB.introSaid ||" in BODY and "ORB.introSaid = true;" in BODY
+    assert "document.querySelectorAll(ORB_OVERLAYS)" in BODY
+    assert "it.wait && it.wait()" in BODY and '$("#sponsorAsk")' in JS
 
 
 def test_buttons():
