@@ -30,10 +30,6 @@ differ, the articles say what the code does:
 10. Maud's ready resume reminders exist, with limits: at most 3 reminders a day, 30 minutes apart,
     none 10 pm to 8 am, a resume's reminder again no sooner than 2 days, gone after 10 days, and a
     kind closed twice rests 7 days. Only for jobs still in To apply. [maud-reminders]
-11. Picking your own project: the AI builds only ideas from the gallery. Typing your own topic in
-    Search ideas gets ideas built around it. "New project" (your own title) is NOT built for the
-    person: it is a hand-built project with a step guide and a written defence, not the
-    20-question quiz. Should a typed project of your own be buildable too? [projects-your-own-idea]
 12. Project suggestions from a job compare the job's skills with the person's projects and repos.
     Nothing checks for "new graduate or student" wording in the job. In the resume chat Maud
     judges this once per resume, after the first build. [projects-how-ideas-are-picked]

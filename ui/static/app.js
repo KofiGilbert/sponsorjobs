@@ -9248,7 +9248,7 @@
   async function startLearn(p) {
     if (!p) return;
     LEARN = { id: p.id, title: p.title, steps: [], learned: new Set(), i: 0, pick: null, fb: {}, unfold: {}, codeOff: false };
-    ["#projList", "#projForm", "#projIdeas", "#projTest", "#projBuild", "#projQuiz"].forEach(s => { if ($(s)) $(s).hidden = true; });
+    ["#projList", "#projIdeas", "#projTest", "#projBuild", "#projQuiz"].forEach(s => { if ($(s)) $(s).hidden = true; });
     QUIZ = null;
     $("#projLearn").hidden = false;
     projPage(PT("projects.learnTitle", "Learn {t}").replace("{t}", p.title));
@@ -9580,7 +9580,7 @@
     if (!p) return;
     QUIZ = { id: p.id, title: p.title, attempt: null, qs: [], total: 0, pass: 0, answers: [], flags: [], i: 0, view: "q",
       result: null, fromReview: false, filter: "all", navOpen: false, codeOff: false, unfold: {}, sel: null, showAll: false };
-    ["#projList", "#projForm", "#projIdeas", "#projTest", "#projBuild", "#projLearn"].forEach(s => { if ($(s)) $(s).hidden = true; });
+    ["#projList", "#projIdeas", "#projTest", "#projBuild", "#projLearn"].forEach(s => { if ($(s)) $(s).hidden = true; });
     LEARN = null;
     $("#projQuiz").hidden = false;
     projPage(PT("projects.defendTitle", "Defend {t}").replace("{t}", p.title));
@@ -9836,7 +9836,7 @@
   }
   function renderProjList() {
     const root = $("#projList"); if (!root) return;
-    const formOpen = !$("#projForm")?.hidden || !$("#projIdeas")?.hidden;
+    const formOpen = !$("#projIdeas")?.hidden;
     const acts = $("#projHeadActs");
     // The ideas gallery is its own page: "Project ideas" under a back link, no header buttons.
     const ideasOpen = !$("#projIdeas")?.hidden;
@@ -9855,8 +9855,7 @@
       if (acts) acts.hidden = !formOpen;
       projHeadAccent(formOpen);
       root.innerHTML = formOpen ? "" : projEmptyHTML();
-      $("#projEmptyAdd")?.addEventListener("click", () => openProjForm("#projForm", "#projTitle"));
-      $("#projEmptySuggest")?.addEventListener("click", () => { MYPROJ = false; openIdeas(); });
+      $("#projEmptyAdd")?.addEventListener("click", newProject);
       return;
     }
     if (acts) acts.hidden = false;
@@ -9897,31 +9896,22 @@
       <h2 class="proj-empty-h" id="projEmptyH">Show what you can build</h2>
       <p class="proj-empty-sub">A project you can explain is proof employers trust.</p>
       <ol class="proj-flow" aria-label="${esc(PT("projects.howItWorks", "How it works"))}">
-        ${node(0, PROJ_ICO.plus, "Add")}${node(1, PROJ_ICO.steps, "Build")}${node(2, PROJ_ICO.talk, "Defend")}${node(3, PROJ_ICO.check, "Verified")}
+        ${node(0, PROJ_ICO.plus, "Pick")}${node(1, PROJ_ICO.steps, "Build")}${node(2, PROJ_ICO.talk, "Defend")}${node(3, PROJ_ICO.check, "Verified")}
       </ol>
       <div class="proj-empty-acts">
-        <button class="btn btn-primary" id="projEmptyAdd" type="button">${PROJ_ICO.plus}Add a project</button>
-        <button class="btn btn-quiet" id="projEmptySuggest" type="button">${PROJ_ICO.bulb}Suggest an idea</button>
+        <button class="btn btn-primary" id="projEmptyAdd" type="button">${PROJ_ICO.plus}New project</button>
       </div>
     </section>`;
   }
-  function openProjForm(formSel, focusSel) {
-    ["#projForm", "#projIdeas"].forEach(sel => { const f = $(sel); if (f) f.hidden = sel !== formSel; });
-    renderProjList();
-    $(focusSel)?.focus();
+  // New project leads into Search ideas (Kofi, 2026-12-17): the student types what they want to
+  // build and gets ideas with real GitHub examples, which Maud builds. There is no hand-built form:
+  // someone writing all the code themselves does not need the app for it.
+  function newProject() {
+    MYPROJ = false; openIdeas();
+    const q = $("#projIdeasQ"); if (!q) return;
+    q.scrollIntoView({ block: "nearest" }); q.focus(); q.select();
   }
-  $("#projNew")?.addEventListener("click", () => { MYPROJ = true; const f = $("#projForm"); if (f) { f.hidden = !f.hidden; if (!f.hidden) { $("#projIdeas") && ($("#projIdeas").hidden = true); $("#projTitle")?.focus(); } renderProjList(); } });
-  $("#projCancel")?.addEventListener("click", () => { const f = $("#projForm"); if (f) { f.reset(); f.hidden = true; } renderProjList(); });
-  $("#projForm")?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const msg = $("#projMsg"), setMsg = (t, cls) => { if (msg) { msg.textContent = t; msg.className = "proj-msg " + cls; msg.hidden = false; } };
-    const title = $("#projTitle")?.value.trim() || "", summary = $("#projSummary")?.value.trim() || "", tech = $("#projTech")?.value.trim() || "";
-    if (!title) return setMsg("Give the project a title.", "err");
-    try {
-      await api("/api/projects", { title, summary, tech });
-      $("#projForm").reset(); $("#projForm").hidden = true; loadProjects();
-    } catch (err) { setMsg(err.message || "Couldn't add the project.", "err"); }
-  });
+  $("#projNew")?.addEventListener("click", newProject);
 
   // Project ideas: one click, no typing. The target role comes from what the app already knows
   // (last tailored job, else the profile's latest title); the chip lets the person change it.
@@ -9947,7 +9937,6 @@
 
   function openIdeas() {
     const box = $("#projIdeas"); if (!box) return;
-    $("#projForm") && ($("#projForm").hidden = true);
     box.hidden = false; renderProjList();
     if (SAVED_IDEAS === null) loadSavedIdeas();
     if (!IDEAS.ideas.length) loadIdeas({}); else { renderIdeas(); refreshIdeasGitHub(); }
@@ -10392,7 +10381,7 @@
   $("#projSuggestBtn")?.addEventListener("click", () => { const box = $("#projIdeas"); if (box && !box.hidden) closeIdeas(); else openIdeas(); });
   $("#projIdeasBack")?.addEventListener("click", () => {
     if (QUIZ) leaveQuiz(); else if (LEARN) leaveLearn();
-    else { MYPROJ = false; const f = $("#projForm"); if (f) { f.reset(); f.hidden = true; } openIdeas(); }   // the list goes back to the ideas
+    else { MYPROJ = false; openIdeas(); }   // the list goes back to the ideas
   });
   $("#projMine")?.addEventListener("click", showMyProjects);
   // Esc goes back too, unless a field inside the gallery (the Target chip, an inline ask) took it.
@@ -10421,7 +10410,7 @@
     if (!p) return;
     BUILD = { id: p.id, title: p.title, milestones: p.plan?.milestones || [], done: new Set(p.done || []) };
     $("#projBuildTitle").textContent = PT("projects.buildTitle", "Build: {t}").replace("{t}", p.title);
-    $("#projList").hidden = true; $("#projForm").hidden = true; $("#projIdeas").hidden = true; $("#projBuild").hidden = false;
+    $("#projList").hidden = true; $("#projIdeas").hidden = true; $("#projBuild").hidden = false;
     $("#projBuildFoot").hidden = true;
     if (BUILD.milestones.length) { renderPlan(); }
     else {
@@ -10498,7 +10487,7 @@
     $("#projTestTitle").textContent = PT("projects.defendTitle", "Defend: {t}").replace("{t}", p.title);
     $("#projResult").hidden = true; $("#projSubmit").hidden = true;
     $("#projQuestions").innerHTML = `<div class="empty">Preparing your questions…</div>`;
-    $("#projList").hidden = true; $("#projForm").hidden = true; $("#projTest").hidden = false;
+    $("#projList").hidden = true; $("#projTest").hidden = false;
     try {
       const t = await api(`/api/projects/${p.id}/test`, {});   // {} body -> POST
       DEFEND_QS = t.questions || [];
