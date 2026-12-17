@@ -13060,8 +13060,8 @@
     // The terms in bold: what renews, how much and from when. Nothing to pay today: no "pay $0.00 today".
     const terms = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
       .replace("{price}", Number(pv.next_amount) > 0 ? fmtMoney(pv.next_amount, cur) : planPrice(id)).replace("{date}", nextDate);
-    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Your plan.")
-      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Your plan.");
+    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Manage plan.")
+      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Manage plan.");
     const [pre, post = ""] = tpl.replace("{amount}", fmtMoneyExact(due, cur)).split("{terms}");
     $("#upgConfirmAgree").innerHTML = `${esc(pre)}<b>${esc(terms)}</b>${esc(post)}`;
     upgConfirmSync();

@@ -413,7 +413,7 @@ describe("the renewal reminder", () => {
     expect(mails[0]!.json.to).toEqual([a.email]);
     expect(mails[0]!.json.subject).toContain("renews on");
     expect(mails[0]!.json.text).toContain("$49");
-    expect(mails[0]!.json.text).toContain("Cancel renewal");
+    expect(mails[0]!.json.text).toContain("Manage plan");
   });
 
   it("a student price whose school check has run out by the renewal moves to Standard first, and says so", async () => {
