@@ -17,6 +17,8 @@ const { chromium } = require(path.join(PW_DIR, "index.js"));
 const assert = (c, m) => { if (!c) throw new Error(m); };
 const SEL = "#homeToday";
 
+const PNG_1PX = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", "base64");
+
 const JOB = {
   source_id: "demo::analyst", title: "Data Analyst", company: "Acme Robotics",
   location: "Boston, MA", salary: "$120k", visa: [], tags: [],
@@ -26,7 +28,11 @@ const JOB = {
 async function run(browser, reply, { hold = 150, settle = 2600 } = {}) {
   const page = await browser.newPage({ viewport: { width: 1893, height: 1183 } });
   const seen = { skeletonWhileLoading: false, calls: 0 };
-  await page.route("**/api/jobs?home=1", async (route) => {
+  // Logos never touch the network here: "Logo Co" has one (a 1x1 PNG), everyone else 404s.
+  await page.route("**/api/logo*", (route) => /company=Logo%20Co/.test(route.request().url())
+    ? route.fulfill({ status: 200, contentType: "image/png", body: PNG_1PX })
+    : route.fulfill({ status: 404, body: "" }));
+  await page.route("**/api/jobs?home=1*", async (route) => {
     seen.calls++;
     // Hold the answer long enough to look at what is on screen meanwhile.
     await new Promise((r) => setTimeout(r, hold));
@@ -72,6 +78,20 @@ async function run(browser, reply, { hold = 150, settle = 2600 } = {}) {
     assert(r.skeletonWhileLoading, "no skeleton before the empty answer");
     assert(r.cards === 0 && r.skeleton === 0, "empty must clear both");
     assert(/No new roles today/i.test(r.text), `expected the empty line, got: ${r.text.slice(0, 120)}`);
+  }
+
+  // 2b. only employers whose logo loads are shown (Kofi, 2026-12-16), in rank order; with no
+  //     logo at all (case 1 above) the ranked list is kept so the strip is never emptied
+  {
+    const LOGO = { ...JOB, company: "Logo Co" };
+    const jobs = [{ ...JOB, source_id: "a" }, { ...LOGO, source_id: "b" }, { ...JOB, source_id: "c" },
+                  { ...LOGO, source_id: "d" }];
+    const r = await run(browser, (route) =>
+      route.fulfill({ status: 200, contentType: "application/json",
+                      body: JSON.stringify({ jobs, fit_ranked: true }) }));
+    assert(r.cards === 2, `expected only the 2 jobs with a logo, got ${r.cards}`);
+    assert(/data-sid="b"[\s\S]*data-sid="d"/.test(r.html), "logo jobs must keep their rank order");
+    assert(!/data-sid="a"|data-sid="c"/.test(r.html), "jobs without a logo must not show");
   }
 
   // 3. loading -> failed: it retries, then says so instead of going blank
