@@ -498,6 +498,9 @@ button { font-family: inherit; cursor: pointer; }
 .msg-flow p { margin: 0; }
 .msg-flow p + p, .msg-flow p + ul, .msg-flow p + ol, .msg-flow ul + p, .msg-flow ol + p { margin-top: 10px; }
 .msg-flow ul, .msg-flow ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+/* (2026-12-17, Kofi) filled bullets at every depth, never the nested hollow circle */
+.msg-flow ul { list-style: disc; }
+.msg-flow ol { list-style: decimal; }
 .msg-flow li { padding-left: 2px; }
 .msg-flow b { color: var(--ink); font-weight: 600; }
 /* a help answer's source (2026-12-16): one quiet line, muted ink, under the answer */

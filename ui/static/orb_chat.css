@@ -37,6 +37,10 @@
   max-height: max(96px, min(300px, calc(var(--oc-room) - 400px)));
   /* a message scrolled under the header fades out instead of being cut by a hard edge */
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+/* (2026-12-17, Kofi) a list inside a message has filled bullets: a ul inside this ol would take the
+   browser's nested hollow circle */
+.oc-list ul { list-style: disc; }
+.oc-list ol { list-style: decimal; }
 .oc-msg { min-width: 0; }
 .oc-text { white-space: pre-line; overflow-wrap: anywhere; }
 .oc-msg.is-user { align-self: flex-end; max-width: 85%; }
