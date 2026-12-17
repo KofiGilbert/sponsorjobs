@@ -314,13 +314,16 @@ def test_the_broker_client_narrates_at_low_effort(monkeypatch):
 # ------------------------------------------------------------------ the chat renders it safely
 
 def _chat_text_js():
-    """The chat's own renderer (esc, unDash, the markdown blocks, chatText) cut out of app.js."""
+    """The chat's own renderer (esc, unDash, chatText) cut out of app.js, with the shared block
+    reader (OrbChatCore.blocks, ui/static/orb_chat_core.js) it draws the shape from."""
     from pathlib import Path
-    js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "app.js").read_text(encoding="utf-8")
+    static = Path(__file__).resolve().parents[1] / "ui" / "static"
+    js = (static / "app.js").read_text(encoding="utf-8")
     esc = js[js.index("  const esc = (s)"):js.index("\n\n", js.index("  const esc = (s)"))]
     start = js.index("  const unDash = (s)")
-    end = js.index(".split(/\\n{2,}/).map(mdBlock).join(\"\");", start) + len(".split(/\\n{2,}/).map(mdBlock).join(\"\");")
-    return esc + "\n" + js[start:end]
+    end = js.index("};  // end chatText", start) + len("};")
+    core = "const OrbChatCore = require(" + json.dumps(str(static / "orb_chat_core.js")) + ");\n"
+    return core + esc + "\n" + js[start:end]
 
 
 @pytest.mark.parametrize("raw,want", [

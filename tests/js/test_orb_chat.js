@@ -98,14 +98,50 @@ function e(tag, cls, kids, extra) {
     const out = C.messages([e("div", "agent-acts orb-suggest", [e("button", "btn", [t("What's waiting on me?")])])], () => "x");
     eq(out.length, 1); eq(out[0].text, ""); eq(out[0].btns[0].label, "What's waiting on me?");
   });
-  await test("a help answer's source line is drawn quietly under it, not in its words", () => {
-    const src = e("div", "msg-src", [t("Help article: The free trial")], { classList: { contains: (c) => c === "msg-src" } });
-    const bub = e("div", "msg-bubble msg-flow", [e("p", "", [t("Yes, 7 days.")]), src]);
-    const msg = e("div", "msg agent", [bub], { querySelector: (s) => (s === ".msg-src" ? src : null) });
-    const out = C.messages([msg], () => "h");
-    eq(out[0].text, "Yes, 7 days."); eq(out[0].src, "Help article: The free trial");
-    const plain = C.messages([e("div", "msg agent", [e("div", "msg-bubble", [t("Hi.")])])], () => "p");
-    assert(!("src" in plain[0]), "no source line, no src");
+  await test("a help answer carries no \"Help article\" line (2026-12-17, removed)", () => {
+    const bub = e("div", "msg-bubble msg-flow", [e("p", "", [t("Yes, 7 days.")])]);
+    const out = C.messages([e("div", "msg agent", [bub])], () => "h");
+    eq(out[0].text, "Yes, 7 days."); assert(!("src" in out[0]), "no src");
+  });
+  await test("blocks: paragraphs, numbered steps (one list across blank lines), bullets, continuation lines", () => {
+    const text = "Projects shows ideas.\nPick one.\n\n1. Click Projects in the left bar.\n2. Check the Target.\n\n3. Browse the ideas.\n   Or type in Search ideas.\n\n- Save idea\n* Start this project\n\nAfter the build, Learn it walks you through the code.";
+    eq(C.blocks(text), [
+      { type: "p", lines: ["Projects shows ideas.", "Pick one."] },
+      { type: "ol", start: 1, items: [["Click Projects in the left bar."], ["Check the Target."], ["Browse the ideas.", "Or type in Search ideas."]] },
+      { type: "ul", items: [["Save idea"], ["Start this project"]] },
+      { type: "p", lines: ["After the build, Learn it walks you through the code."] }]);
+    eq(C.blocks("3) Third\n4) Fourth"), [{ type: "ol", start: 3, items: [["Third"], ["Fourth"]] }], "a list keeps its first number");
+    eq(C.blocks("One line."), [{ type: "p", lines: ["One line."] }]);
+    eq(C.blocks(""), []);
+    eq(C.blocks("2024. was a year"), [{ type: "p", lines: ["2024. was a year"] }], "a year is not a step");
+    eq(C.blocks("<b onclick=x>hi</b>"), [{ type: "p", lines: ["<b onclick=x>hi</b>"] }], "plain strings out, never markup");
+  });
+  await test("casePlace: an old case message goes above the question just sent, under Maud's opening line", () => {
+    // Kofi's chat (2026-12-17): "How it works" on Maud's Projects line sent the question as the chat
+    // opened; the case's message from yesterday landed between the question and its answer
+    const rows = [{ at: 1000, kind: "greet" }, { at: 1001, kind: "user" }, { at: 1002, kind: "agent" }];
+    eq(C.casePlace(rows, 500), 1, "before the question, after the greeting");
+    eq(C.casePlace(rows.slice(0, 2), 500), 1, "the answer still on its way: still before the question");
+    eq(C.casePlace([{ at: 1000, kind: "greet" }], 500), 1, "never above Maud's opening line");
+  });
+  await test("casePlace: never between a question and its answer; newer than both goes after the answer", () => {
+    const rows = [{ at: 1000, kind: "user" }, { at: 1100, kind: "agent" }, { at: 1200, kind: "agent" }];
+    eq(C.casePlace(rows, 1050), 3, "said while Maud answered: after her answer");
+    eq(C.casePlace(rows.slice(0, 1).concat([{ at: 1100, kind: "agent" }, { at: 2000, kind: "user" }, { at: 2100, kind: "agent" }]), 1050), 2,
+       "before the next question");
+    eq(C.casePlace([{ at: 1000, kind: "agent" }, { at: 1100, kind: "agent" }], 1050), 1, "Maud's own lines (no question): plain time order");
+  });
+  await test("casePlace: in time order with the case's own lines; a run keeps its \"Talking with our team\" line over it", () => {
+    const rows = [{ at: 900, kind: "greet" }, { at: 1000, kind: "sep" }, { at: 1000, kind: "case" }, { at: 3000, kind: "case" }, { at: 4000, kind: "user" }];
+    eq(C.casePlace(rows, 2000), 3, "between two case lines");
+    eq(C.casePlace(rows, 500), 1, "above the run's line, not between it and the run");
+    eq(C.casePlace(rows, 5000), 5, "the newest: at the end");
+    eq(C.casePlace([], 5), 0);
+  });
+  await test("a support case's \"Talking with our team\" line is its own quiet row (role sep)", () => {
+    const sep = e("div", "msg support-sep", [t("Talking with our team \u00b7 SJ-4821")]);
+    const out = C.messages([sep, e("div", "msg user", [e("div", "msg-bubble", [t("How do I turn on daily job alerts?")])])], (x) => (x === sep ? "s" : "u"));
+    eq(out.map((m) => [m.k, m.role, m.text]), [["s", "sep", "Talking with our team \u00b7 SJ-4821"], ["u", "user", "How do I turn on daily job alerts?"]]);
   });
 
   // (2026-12-16, talk to a person) a stand-in for querySelector(All) on ".cls" and ".cls > li"
@@ -169,10 +205,10 @@ function e(tag, cls, kids, extra) {
   const fbBtn = (r, label) => e("button", "fb-btn", [e("svg", "", [])], { attrs: { "aria-label": label, "data-r": r }, dataset: { r } });
   await test("a help answer's thumbs: open, with their labels, never as words or as buttons", () => {
     const msg = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Yes, 7 days."),
-      e("div", "msg-foot", [e("div", "msg-src", [t("Help article: The free trial")]),
+      e("div", "msg-foot", [
         e("span", "msg-fb", [fbBtn("up", "Helpful"), fbBtn("down", "Not helpful")], { dataset: { state: "open" } })])])]));
     const [m] = C.messages([msg], () => "h");
-    eq(m.text, "Yes, 7 days."); eq(m.src, "Help article: The free trial");
+    eq(m.text, "Yes, 7 days."); assert(!("src" in m), "no Help article line");
     eq(m.fb, { state: "open", up: "Helpful", down: "Not helpful", done: "" });
     eq(m.btns, [], "the thumbs are drawn by the small chat");
   });
@@ -458,37 +494,53 @@ function e(tag, cls, kids, extra) {
     await page.click("#ocList .oc-btn >> text=Swap it in");
     eq(await events(), [{ kind: "chat", op: "btn", k: "q1", i: 12, label: "Swap it in" }]);
   });
-  await test("page: a help answer's source is one quiet line under the bubble", async () => {
+  await test("page: a help answer in its shape: paragraphs 10px apart, numbered steps as a list, no article line", async () => {
+    const text = "Projects shows ideas that prove the skills a job asks for.\n\n1. Click Projects in the left bar.\n2. Check the Target at the top. Click Change the role to pick another.\n3. Browse the ideas, or type in Search ideas.\n4. Click Save idea to keep one for later, or Start this project.\n5. If GitHub is not connected, choose Connect.\n\nAfter the build, Learn it walks you through the code.\n\n<img src=x onerror=alert(1)>";
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [
-      { k: "u1", role: "user", text: "is there a free trial?", btns: [] },
-      { k: "h1", role: "agent", text: "Yes. It lasts 7 days or 3 tailored resumes, whichever comes first.", btns: [],
-        src: "Help article: The free trial" }] }) }));
+      { k: "u1", role: "user", text: "How do Projects work?", btns: [] },
+      { k: "h1", role: "agent", text, btns: [] }] }) }));
     await page.waitForTimeout(40);
-    const got = await page.$eval("#ocList .oc-msg[data-k=h1]", (li) => {
-      const t = li.querySelector(".oc-text"), s = li.querySelector(".oc-src");
-      return { text: t.textContent, src: s && s.textContent, below: s && s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom,
-               small: s && parseFloat(getComputedStyle(s).fontSize) < parseFloat(getComputedStyle(t).fontSize),
-               grey: s && getComputedStyle(s).color !== getComputedStyle(t).color };
+    const got = await page.$eval("#ocList .oc-msg[data-k=h1] .oc-text", (t) => {
+      const kids = [...t.children];
+      const ol = t.querySelector("ol"), lis = [...t.querySelectorAll("ol > li")];
+      const r = (x) => x.getBoundingClientRect();
+      return { shape: kids.map((x) => x.tagName), steps: lis.map((x) => x.textContent), img: !!t.querySelector("img"),
+               lastP: kids[kids.length - 1].textContent, gapP: Math.round(r(ol).top - r(kids[0]).bottom),
+               gapLi: Math.round(r(lis[1]).top - r(lis[0]).bottom), marker: getComputedStyle(ol).listStyleType,
+               hang: r(lis[0]).left > r(t).left + 12, src: !!t.parentNode.querySelector(".oc-src") };
     });
-    eq(got.src, "Help article: The free trial");
-    assert(got.below && got.small && got.grey, "under the bubble, smaller and muted: " + JSON.stringify(got));
+    eq(got.shape, ["P", "OL", "P", "P"]);
+    eq(got.steps.length, 5); eq(got.steps[0], "Click Projects in the left bar.");
+    assert(!got.img && got.lastP === "<img src=x onerror=alert(1)>", "a tag in the words stays words");
+    eq(got.gapP, 10, "a paragraph gap"); eq(got.gapLi, 6, "a step gap"); eq(got.marker, "decimal");
+    assert(got.hang && !got.src, JSON.stringify(got));
+    const one = await page.$eval("#ocList .oc-msg[data-k=u1] .oc-text", (t) => ({ flow: t.classList.contains("is-flow"), kids: t.children.length }));
+    eq(one, { flow: false, kids: 0 }, "the person's words stay plain");
     if (process.env.SJ_SHOT) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT });
-    eq(await page.$$eval("#ocList .oc-msg[data-k=u1] .oc-src", (x) => x.length), 0);
   });
-  await test("page: a help answer's thumbs sit on its source row; a press says which; once picked, its Thanks", async () => {
-    const help = (fb, btns) => ({ k: "h2", role: "agent", text: "Yes. It lasts 7 days.", btns: btns || [], src: "Help article: The free trial", fb });
+  await test("page: a support case's \"Talking with our team\" row is one quiet centred line", async () => {
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [
+      { k: "s1", role: "sep", text: "Talking with our team \u00b7 SJ-4821", btns: [] },
+      { k: "u1", role: "user", text: "How do I turn on daily job alerts?", btns: [] }] }) }));
+    await page.waitForTimeout(40);
+    const got = await page.$eval("#ocList .oc-msg[data-k=s1]", (li) => ({ cls: li.className, t: li.textContent,
+      small: parseFloat(getComputedStyle(li.querySelector(".oc-sep")).fontSize), bubble: !!li.querySelector(".oc-text") }));
+    eq(got, { cls: "oc-msg is-sep", t: "Talking with our team \u00b7 SJ-4821", small: 12, bubble: false });
+  });
+  await test("page: a help answer's thumbs sit under it; a press says which; once picked, its Thanks", async () => {
+    const help = (fb, btns) => ({ k: "h2", role: "agent", text: "Yes. It lasts 7 days.", btns: btns || [], fb });
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [{ k: "u2", role: "user", text: "free trial?", btns: [] },
       help({ state: "open", up: "Helpful", down: "Not helpful", done: "" })] }) }));
     await page.waitForTimeout(40);
     const got = await page.$eval("#ocList .oc-msg[data-k=h2]", (li) => {
-      const s = li.querySelector(".oc-src"), b = [...li.querySelectorAll(".oc-fb-btn")];
-      const sr = s.getBoundingClientRect(), br = b[0].getBoundingClientRect();
+      const t = li.querySelector(".oc-text"), b = [...li.querySelectorAll(".oc-fb-btn")];
+      const tr = t.getBoundingClientRect(), br = b[0].getBoundingClientRect();
       return { labels: b.map((x) => x.getAttribute("aria-label")), svgs: b.map((x) => !!x.querySelector("svg path")),
-               words: b.map((x) => x.textContent), sameRow: Math.abs((sr.top + sr.bottom) / 2 - (br.top + br.bottom) / 2) < 8,
-               right: br.left >= sr.right, grey: getComputedStyle(b[0]).color === getComputedStyle(s).color };
+               words: b.map((x) => x.textContent), below: br.top >= tr.bottom, src: !!li.querySelector(".oc-src"),
+               grey: getComputedStyle(b[0]).color !== getComputedStyle(t).color };
     });
     eq(got.labels, ["Helpful", "Not helpful"]); eq(got.svgs, [true, true]); eq(got.words, ["", ""], "icons, no words");
-    assert(got.sameRow && got.right, "on the source's row, after it: " + JSON.stringify(got));
+    assert(got.below && !got.src, "under the answer, no article line: " + JSON.stringify(got));
     assert(got.grey, "the panel's muted ink");
     await events();
     await page.click("#ocList .oc-msg[data-k=h2] .oc-fb-btn[data-r=down]");
