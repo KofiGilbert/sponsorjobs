@@ -114,7 +114,7 @@ def test_the_jobs_card_shows_the_tag_and_home_asks_the_filtered_list():
     row = APP_JS.split("list.innerHTML = jobs.map(", 1)[1].split("pagerHtml()", 1)[0]
     assert "j.my_applied" in row and 'jobs.appliedTag' in row                # the list card says Applied
     seg = APP_JS[APP_JS.index("async function loadHomeToday"):]
-    assert 'api("/api/jobs?home=1")' in seg[:400] and ".slice(0, 12)" in seg[:3000]
+    assert 'api("/api/jobs?home=1&per_page=60")' in seg[:400] and ".slice(0, 12)" in seg[:3000]
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
         for k in ("jobs.appliedTag", "tracker.movedAppliedCo", "tracker.movedApplied", "tracker.seePage"):

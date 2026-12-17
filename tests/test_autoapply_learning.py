@@ -338,7 +338,7 @@ def test_home_requests_the_filtered_board():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "ui" / "static" / "app.js").read_text(encoding="utf-8")
     seg = js[js.index("async function loadHomeToday"):]
-    assert 'api("/api/jobs?home=1")' in seg[:400]
+    assert 'api("/api/jobs?home=1&per_page=60")' in seg[:400]
 
 
 def test_auto_apply_never_picks_a_title_closed_to_a_visa_holder():

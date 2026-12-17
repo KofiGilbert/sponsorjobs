@@ -1034,6 +1034,40 @@
   // "not yet" (Kofi, 2026-11-16: the 12 cards appeared seconds later). So: paint the skeleton
   // first, retry a few times while the engine starts, and say so plainly if it never answers.
   const HOME_TODAY_BACKOFF = [600, 1200, 2400];     // ms, then give up with a line
+  // Home shows only employers whose real logo loads (Kofi, 2026-12-16): a letter tile makes the
+  // first screen look unfinished. Same ranked list, filtered, never reordered; Jobs still shows
+  // every role. Logos are probed together and the wait is capped, so the strip never hangs; it
+  // settles early once the top 12 are known. If no logo loads at all (offline, the logo lookup
+  // down) the ranked list is kept, so the strip is never emptied by this.
+  const HOME_LOGO_WAIT = 4000;      // ms
+  function withLogos(rows, want = 12) {
+    if (!rows.length) return Promise.resolve(rows);
+    return new Promise(resolve => {
+      const ok = rows.map(() => false), seen = rows.map(() => false);
+      let done = false;
+      const finish = () => {
+        if (done) return;
+        done = true;
+        const keep = rows.filter((_, i) => ok[i]);
+        resolve(keep.length ? keep : rows);
+      };
+      const check = () => {
+        let n = 0;
+        for (let i = 0; i < rows.length; i++) {
+          if (!seen[i]) return;                    // an earlier row is still loading: wait for it
+          if (ok[i] && ++n >= want) return finish();
+        }
+        finish();                                  // every row has answered
+      };
+      rows.forEach((j, i) => {
+        const im = new Image();
+        im.onload = () => { ok[i] = im.naturalWidth > 0; seen[i] = true; check(); };
+        im.onerror = () => { seen[i] = true; check(); };
+        im.src = logoSrc(j);
+      });
+      setTimeout(finish, HOME_LOGO_WAIT);
+    });
+  }
   async function loadHomeToday(attempt) {
     const el = $("#homeToday");
     if (!el) return;
@@ -1042,7 +1076,7 @@
     if (!tries) el.innerHTML = feedLoadingHtml();
     try {
       const city = cityWait();
-      const r = await api("/api/jobs?home=1");   // server leaves out roles closed to a visa holder
+      const r = await api("/api/jobs?home=1&per_page=60");   // server leaves out roles closed to a visa holder; 60 so 12 with a logo are left
       await city;
       noteVia(r);
       const foot = $(".home-roles-foot");
@@ -1058,7 +1092,8 @@
           : r.scope === "all" ? "Today \u00b7 new roles" : "Today \u00b7 new sponsor roles");
       }
       // The list scrolls under the fixed prompt, so it can hold more than a peek.
-      const jobs = (r.fit_ranked ? (r.jobs || []) : rankForReachability(r.jobs || [])).slice(0, 12);
+      const ranked = r.fit_ranked ? (r.jobs || []) : rankForReachability(r.jobs || []);
+      const jobs = (await withLogos(ranked)).slice(0, 12);    // only employers with a real logo
       if (foot) foot.hidden = jobs.length < 3;
       // The list could not be read (a failed download, or the preview unreadable): one plain line
       // with Retry. Read fine and nothing new for this person: say that, nothing about sources
@@ -2937,6 +2972,12 @@
   // ("Payward Inc"); the feed sends it as display_name (sourcing/brands.py). The legal name
   // stays in j.company for matching, skips and the sponsor lookups.
   function coName(j) { return (j && (j.display_name || j.company)) || ""; }
+  function logoSrc(j) {
+    const co = coName(j) || "?";
+    let host = "";
+    try { host = new URL((j && (j.url || j.posting_url || j.apply_url || j.job_url)) || "").hostname; } catch (e) { host = ""; }
+    return `/api/logo?v=2&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}`;
+  }
   function companyAvatar(j) {
     const co = coName(j) || "?";
     const hue = hashHue(co.toLowerCase());
@@ -2945,9 +2986,7 @@
     // posting's HOST only (never the full link): when the job lives on the employer's own site
     // (jobs.cisco.com) that is a confident domain; the server ignores ATS hosts. "v" retires
     // logos the browser cached under the old, looser matcher ("Umbrella Labs" showed Cisco's).
-    let host = "";
-    try { host = new URL((j && (j.url || j.posting_url || j.apply_url || j.job_url)) || "").hostname; } catch (e) { host = ""; }
-    const img = `<img class="av-img" src="/api/logo?v=2&company=${encodeURIComponent(co)}${host ? `&host=${encodeURIComponent(host)}` : ""}" alt=""`
+    const img = `<img class="av-img" src="${logoSrc(j)}" alt=""`
       + ` loading="lazy" data-img-fade data-img-gone />`;
     return `<div class="fr-logo">${mono}${img}</div>`;
   }
