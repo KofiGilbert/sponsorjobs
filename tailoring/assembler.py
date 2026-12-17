@@ -672,13 +672,15 @@ def ranked_roles(profile: dict) -> list:
 
 
 def _budget_trim(role: dict, fewest: int, jd_terms: set) -> dict:
-    """``role`` showing its ``fewest`` best bullets for the job; the rest wait in ``_reserve``
-    (best match first) for the recency fill. Ranked by job overlap but re-emitted in the
-    author's order: the bullets a person writes first are usually the ones they want read
-    first. ``_reserve`` is a private mark, stripped before the page leaves the assembler."""
+    """``role`` showing its ``fewest`` best distinct bullets for the job; the rest wait in
+    ``_reserve`` (best match first) for the recency fill. Duplicate claims are settled before
+    selection by job match, then recency. Distinct bullets are re-emitted in the author's order.
+    ``_reserve`` is a private mark, stripped before the page leaves the assembler."""
+    from .filler import dedupe_bullets
     role = dict(role)
     role.pop("_reserve", None)
-    bullets = list(role.get("bullets") or [])
+    bullets = dedupe_bullets(list(role.get("bullets") or []),
+                             score=lambda b: len(jd_terms & _terms(str(b))))
     if len(bullets) > fewest:
         ranked = sorted(range(len(bullets)), key=lambda i: len(jd_terms & _terms(bullets[i])),
                         reverse=True)
@@ -1377,12 +1379,13 @@ def _iter_bullet_slots_with_grounding(profile: dict, with_label: bool = False):
                     yield bl, i, grounding
 
 
-def _dedupe_entry_bullets(profile: dict) -> int:
-    """Drop, in place, any bullet that repeats an earlier bullet of the SAME entry (role,
-    project, or activity), so one fact never prints twice (tailoring/filler.same_fact).
-    Returns how many were dropped."""
+def _dedupe_entry_bullets(profile: dict, jd_terms: set | None = None) -> int:
+    """Drop, in place, duplicate claims within the SAME entry (role, project, or activity).
+    The bullet matching more job terms wins, or the later variant wins a tie. Returns how many
+    were dropped."""
     from .filler import dedupe_bullets
 
+    terms = set(jd_terms or ())
     dropped = 0
     lists = []
     for e in (profile.get("projects") or []) + (profile.get("experience") or []):
@@ -1392,7 +1395,8 @@ def _dedupe_entry_bullets(profile: dict) -> int:
     lists += [it for it in (profile.get("extracurricular") or [])
               if isinstance(it, dict) and isinstance(it.get("bullets"), list)]
     for holder in lists:
-        kept = dedupe_bullets(holder["bullets"])
+        kept = dedupe_bullets(holder["bullets"],
+                              score=lambda b: len(terms & _terms(str(b))))
         dropped += len(holder["bullets"]) - len(kept)
         holder["bullets"][:] = kept
     return dropped
@@ -3349,7 +3353,7 @@ def assemble_cv(
     import copy as _cp
     fact_anchor = normalize_profile(facts) if isinstance(facts, dict) else _cp.deepcopy(full_profile)
     fact_fixes: list = restore_facts(full_profile, fact_anchor, where="build") if facts else []
-    _dedupe_entry_bullets(full_profile)      # one fact, one bullet, per entry
+    _dedupe_entry_bullets(full_profile, _terms(jd_text))  # one claim, one bullet, per entry
     # ...and one claim, one bullet, across the person's whole material (a project that restates
     # a job's bullet, reworded or not, loses that bullet before anything is measured).
     _dedupe_page_bullets(full_profile, strict_jobs=True)
