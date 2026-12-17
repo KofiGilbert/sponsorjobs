@@ -20268,12 +20268,23 @@ def agent_ask():
         # never counted against the chat's hourly cap
         # (only from the Orb's chat: other callers keep the assistant's own status answers)
         question = "" if body.get("change") or not body.get("orb") else _orb_rules().orb_question(text)
+        # (2026-12-16) a question about how the app works: Maud's help answers, free for every
+        # account (20 a day, the broker counts them), never counted against the chat's hourly cap
+        help_first = not body.get("change") and question in ("", "how") and _home_help_question(text)
+        prior = orb.turns()
         if not question:
             mode = orb.chat_mode(now)
-            orb.log("chat", mode, now)
+            orb.log("help" if help_first else "chat", mode, now)
         orb.add_turn("user", text, now)
     finally:
         orb.close()
+    page = str(body.get("page") or "")
+    if help_first or question == "how":
+        out = _help_reply(text, page, prior)
+        if out is not None:
+            _orb_turn("assistant", out.get("text") or "")
+            intent = {"intent": "orb_how" if question == "how" else "help"}
+            return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": "help", **out})
     if question:
         out = _orb_answer(question)
         orb = _orb_store()
@@ -20283,16 +20294,27 @@ def agent_ask():
             orb.close()
         _orb_turn("assistant", out.get("text") or "")
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "orb_" + question}, "mode": "local", **out})
+    from agent.home import parse_request_rules
     if mode == "ai":
-        # Maud's chat: a plan, the trial, or credit (pay as you go, 2026-12-09)
+        # Maud's chat: a plan, the trial, or credit (pay as you go, 2026-12-09). Anything that is
+        # not a request to act goes to the help answers, which every account has.
         refused = _paid_only_refusal(credit_ok=True)
         if refused:
-            return refused
+            out = _help_reply(text, page, prior) if parse_request_rules(text)["intent"] == "other" else None
+            if out is None:
+                return refused
+            _orb_turn("assistant", out.get("text") or "")
+            return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "help"}, "mode": "help", **out})
         intent = _agent_parse(text)
         _orb_spend(now)
     else:
-        from agent.home import parse_request_rules
         intent = parse_request_rules(text)
+    if intent.get("intent") == "other" and not body.get("change"):
+        # (2026-12-16) "other" used to get a canned line: Maud's help answers it now
+        out = _help_reply(text, page, prior)
+        if out is not None:
+            _orb_turn("assistant", out.get("text") or "")
+            return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": "help", **out})
     _AGENT["pending"] = None              # a new request replaces one waiting on a connect
     if body.get("change") and _AGENT.get("intent"):
         prev = _AGENT["intent"]
@@ -20305,6 +20327,69 @@ def agent_ask():
     out = _agent_hold(text, intent, need) if need else _agent_answer(intent)
     _orb_turn("assistant", out.get("text") or "")
     return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": mode, **out})
+
+
+# ---------------------------------------------------------------- Maud's help answers (orb/help.py)
+# Questions about how the app works, answered from the help articles (orb/kb/) on the broker's
+# purpose "help": free for every account, 20 a Chicago day (2026-12-16, Part 1 of the Annalisa port).
+
+def _home_help_question(text: str) -> bool:
+    from agent.home import is_help_question
+    return is_help_question(text)
+
+
+def _help_llm():
+    """The model for help answers, or None when the app has none at all (no account yet, no
+    broker, no key): the caller then keeps its older answer."""
+    try:
+        return _llm_for("help")
+    except Exception:                  # noqa: BLE001 - Unavailable and friends: no help model
+        return None
+
+
+def _help_ask(question: str, page: str = "", history: list | None = None) -> dict:
+    """One help answer: orb.help.answer with the person's context (trial or plan, the page open)."""
+    from orb import help as H
+    llm = _help_llm()
+    if llm is None:
+        return {"ok": False, "message": H.FALLBACK_TEXT, "escalate": False, "escalate_reason": None,
+                "sources": [], "source_titles": [], "model": None, "reason": "unavailable"}
+    try:
+        access = _access_state()
+    except Exception:                  # noqa: BLE001 - the context is optional
+        access = None
+    return H.answer(llm, question, context=H.person_context(access, page), history=history)
+
+
+def _help_reply(text: str, page: str = "", history: list | None = None) -> dict | None:
+    """The help answer as one reply of the assistant ({text, buttons, sources, source_titles,
+    escalate, ...}), or None when there is no help model at all (the caller's older answer
+    stands). The day's 20 used, or an outage, is still a reply: it says so in plain words."""
+    got = _help_ask(text, page, history)
+    if not got.get("ok") and got.get("reason") in ("unavailable", "empty"):
+        return None
+    return {"text": got["message"], "buttons": [], "sources": got["sources"],
+            "source_titles": got["source_titles"], "escalate": got["escalate"],
+            "escalate_reason": got["escalate_reason"], "help_reason": got.get("reason")}
+
+
+@app.post("/api/help/ask")
+@_guard
+def help_ask():
+    """Maud's help answer to one question: {question, page?} -> {message, escalate,
+    escalate_reason, sources, source_titles, model}. The mini chat's help path and the eval
+    (orb/kb_eval/run_eval.py) use it. Always 200 with a message; ``reason`` says why there was no
+    model answer ("help_daily_limit", "unavailable", an outage's reason)."""
+    body = request.get_json(silent=True) or {}
+    question = str(body.get("question") or "").strip()
+    if not question:
+        return jsonify({"error": "Ask a question about SponsorJobs."}), 400
+    history = body.get("history") if isinstance(body.get("history"), list) else None
+    got = _help_ask(question, str(body.get("page") or ""), history)
+    return jsonify({"ok": bool(got.get("ok")), "message": got["message"], "escalate": got["escalate"],
+                    "escalate_reason": got["escalate_reason"], "sources": got["sources"],
+                    "source_titles": got["source_titles"], "model": got.get("model"),
+                    "reason": got.get("reason")})
 
 
 # ---------------------------------------------------------------- the Orb (orb/rules.py)

@@ -51,6 +51,7 @@ COPY_MODULES = [
     "interview/transcribe.py", "backend/tavus_client.py",
     "autoapply/brain.py",   # the apply agent's prompt: the model copies what it sees
     "applicant/rules.py", "applicant/scope.py",   # the resume choices' sentences and the company prompt
+    "orb/help.py",   # Maud's help answers: the fixed lines she says
 ]
 
 

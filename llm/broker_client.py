@@ -266,6 +266,21 @@ class BrokerLLM(AnthropicLLM):
                                     "model": (self.last_meta or {}).get("model")} if u else None)
         return text
 
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+        """One of Maud's help answers (orb/help.py) through the broker's purpose "help": free for
+        every account, 20 a Chicago day (a 429 help_daily_limit after, raised as BrokerUnavailable
+        with that reason). The broker picks the help model and the effort and sends no
+        temperature; the system prompt is one block marked for prompt caching.
+        {"text", "stop_reason", "model"}, the model being the one that wrote the answer."""
+        out = self._send({"purpose": "help", "max_tokens": max_tokens, "messages": messages,
+                          "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}]})
+        text = str(out.get("text") or "").strip()
+        self.last_meta = {"stop_reason": out.get("stop_reason"), "usage": out.get("usage"),
+                          "model": out.get("model"), "help": out.get("help")}
+        _no_fake(text)
+        return {"text": text, "stop_reason": out.get("stop_reason"), "model": out.get("model"),
+                "help": out.get("help")}
+
     # -- transport -------------------------------------------------------------------------- #
     def _post(self, payload: dict) -> str:
         data = self._send(payload)
@@ -357,6 +372,10 @@ class BrokerLLM(AnthropicLLM):
                 return AI_COMPANY_TEXT, "ai_company", None
             return AI_TRANSIENT_TEXT, "ai_transient", retry_after
         why = str(body.get("reason") or "")
+        if exc.code == 429 and why == "help_daily_limit":
+            # Maud's help answers: 20 a day for every account; the line is the broker's own.
+            return (detail or "You have asked 20 help questions today. I can answer more tomorrow.",
+                    "help_daily_limit", None)
         if exc.code in (402, 403) and why == "trial_not_started":
             return TRIAL_START_TEXT, "trial_not_started", None
         if exc.code in (402, 403) and why == "trial_ended":

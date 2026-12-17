@@ -34,7 +34,7 @@ datas = [
     # The AUTO-lane evidence log ships WITH the product (§7): it must never be something a
     # runtime path or a user config can edit.
     (str(ROOT / "submit"), "submit"),
-    # Maud's help knowledge base (orb/kb/*.md) and its draft answering prompt. PyInstaller only
+    # Maud's help knowledge base (orb/kb/*.md) and its answering prompt (orb/help.py reads both). PyInstaller only
     # collects .py files for the orb package, so without these the help answers would have no
     # articles in the installed app.
     (str(ROOT / "orb" / "kb"), "orb/kb"),
@@ -105,7 +105,7 @@ hiddenimports = [
     "applicant.redact", "applicant.facts", "applicant.mapper", "applicant.expiry", "applicant.rules",
     "applicant.scope", "applicant.page", "applicant.profile",
     # The Orb (orb/rules.py), imported inside functions in ui/app.py.
-    "orb", "orb.rules", "orb.store",
+    "orb", "orb.rules", "orb.store", "orb.help",
     # The OCR stack, imported lazily inside intake/cv_import.py.
     "intake.cv_import", "numpy", "cv2", "onnxruntime", "shapely", "shapely.geometry", "pyclipper", "yaml",
     "pypdfium2", *collect_submodules("rapidocr_onnxruntime"),

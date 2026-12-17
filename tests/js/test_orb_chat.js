@@ -92,6 +92,15 @@ function e(tag, cls, kids, extra) {
     const out = C.messages([e("div", "agent-acts orb-suggest", [e("button", "btn", [t("What's waiting on me?")])])], () => "x");
     eq(out.length, 1); eq(out[0].text, ""); eq(out[0].btns[0].label, "What's waiting on me?");
   });
+  await test("a help answer's source line is drawn quietly under it, not in its words", () => {
+    const src = e("div", "msg-src", [t("Help article: The free trial")], { classList: { contains: (c) => c === "msg-src" } });
+    const bub = e("div", "msg-bubble msg-flow", [e("p", "", [t("Yes, 7 days.")]), src]);
+    const msg = e("div", "msg agent", [bub], { querySelector: (s) => (s === ".msg-src" ? src : null) });
+    const out = C.messages([msg], () => "h");
+    eq(out[0].text, "Yes, 7 days."); eq(out[0].src, "Help article: The free trial");
+    const plain = C.messages([e("div", "msg agent", [e("div", "msg-bubble", [t("Hi.")])])], () => "p");
+    assert(!("src" in plain[0]), "no source line, no src");
+  });
 
   const ids = (ctx) => C.chips(ctx).map((c) => c.id);
   await test("chips while a form is filled: Pause (only with a Stop to press), Why (only once something is left)", () => {
@@ -312,6 +321,23 @@ function e(tag, cls, kids, extra) {
     await page.$eval("#ocList", (x) => { x.scrollTop = x.scrollHeight; });
     await page.click("#ocList .oc-btn >> text=Swap it in");
     eq(await events(), [{ kind: "chat", op: "btn", k: "q1", i: 12, label: "Swap it in" }]);
+  });
+  await test("page: a help answer's source is one quiet line under the bubble", async () => {
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [
+      { k: "u1", role: "user", text: "is there a free trial?", btns: [] },
+      { k: "h1", role: "agent", text: "Yes. It lasts 7 days or 3 tailored resumes, whichever comes first.", btns: [],
+        src: "Help article: The free trial" }] }) }));
+    await page.waitForTimeout(40);
+    const got = await page.$eval("#ocList .oc-msg[data-k=h1]", (li) => {
+      const t = li.querySelector(".oc-text"), s = li.querySelector(".oc-src");
+      return { text: t.textContent, src: s && s.textContent, below: s && s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom,
+               small: s && parseFloat(getComputedStyle(s).fontSize) < parseFloat(getComputedStyle(t).fontSize),
+               grey: s && getComputedStyle(s).color !== getComputedStyle(t).color };
+    });
+    eq(got.src, "Help article: The free trial");
+    assert(got.below && got.small && got.grey, "under the bubble, smaller and muted: " + JSON.stringify(got));
+    if (process.env.SJ_SHOT) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT });
+    eq(await page.$$eval("#ocList .oc-msg[data-k=u1] .oc-src", (x) => x.length), 0);
   });
   await test("page: words handed over land in the box once, never over typing", async () => {
     await page.fill("#ocIn", "");

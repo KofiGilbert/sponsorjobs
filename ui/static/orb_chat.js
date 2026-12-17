@@ -85,6 +85,11 @@
       } else t.textContent = m.text;
       li.appendChild(t);
     }
+    if (m.src) {                           // a help answer: the article it came from, one quiet line
+      const s = document.createElement("div");
+      s.className = "oc-src"; s.textContent = m.src;
+      li.appendChild(s);
+    }
     if (Array.isArray(m.btns) && m.btns.length) {
       const row = document.createElement("div");
       row.className = "oc-btns" + (m.btns.length > 4 ? " is-many" : "");
