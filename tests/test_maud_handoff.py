@@ -13,6 +13,7 @@ import pytest
 
 import ui.app as app
 from llm.base import FakeLLM
+from orb import help as H
 from orb import support as S
 
 DASH = re.compile("[–—]")
@@ -288,3 +289,22 @@ def test_an_open_case_shows_in_the_small_chat_after_a_restart():
     assert 'team: convo !== "resume" && supportTalking()' in js
     assert 'ask: convo !== "resume" && supportTalking()' in js
     assert 'convo === "assistant" && supportTalking()' not in js
+
+
+def test_the_days_limit_offers_a_person_with_no_ai_spent(eng, monkeypatch):
+    """(2026-12-17) After the day's 20 help questions, Maud says so and offers a person on the team.
+    The summary is the person's own question: no model is asked for it."""
+    from llm.broker_client import BrokerUnavailable
+    calls = []
+
+    def limited(*a, **k):
+        calls.append(1)
+        raise BrokerUnavailable("over", "help_daily_limit")
+    monkeypatch.setattr(eng.fake, "help_complete", limited, raising=False)
+    d = ask(eng, "How do I export my resume as a PDF?")
+    assert d["mode"] == "help" and d["text"] == H.DAILY_LIMIT_TEXT and "a person will answer you here" in d["text"]
+    o = d["offer"]
+    assert o["reason"] == "human_requested"
+    assert o["summary"] == 'The person used all 20 help questions for today and still needs help. Their last question: "How do I export my resume as a PDF?"'
+    assert len(calls) == 1                                       # the help question only, never a summary call
+    assert not [p for p, _ in eng.broker.sent if p.startswith("/support")]   # nothing sent until Send

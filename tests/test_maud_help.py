@@ -98,7 +98,7 @@ def test_a_handoff_is_the_models_words_and_its_summary_never_an_address():
 def test_the_days_limit_a_refusal_and_no_model_say_so_plainly():
     from llm.broker_client import BrokerUnavailable
     out = H.answer(_llm(BrokerUnavailable("x", "help_daily_limit")), "hi there")
-    assert out == {**out, "ok": False, "message": "You have asked 20 help questions today. I can answer more tomorrow.",
+    assert out == {**out, "ok": False, "message": H.DAILY_LIMIT_TEXT,
                    "reason": "help_daily_limit"}
     out = H.answer(_llm({"text": "", "stop_reason": "refusal", "model": "claude-haiku-5-5"}), "something")
     assert out["ok"] and out["message"] == H.OFF_TOPIC_TEXT and out["sources"] == [] and not out["escalate"]

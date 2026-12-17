@@ -2617,7 +2617,7 @@
   "help.thanks": "Thanks",
   "help.thanksAsk": "Thanks. Want a person to look at it?",
   "help.askPerson": "Ask a person",
-  "help.dailyLimit": "You have asked 20 help questions today. I can answer more tomorrow.",
+  "help.dailyLimit": "You've used all 20 help questions for today. They reset tomorrow. Need help now? Send your question to our support team, and a person will answer you here.",
   "help.offTopic": "I'm here to help with how SponsorJobs works. What can I help you with?",
   "help.fallback": "I couldn't answer that just now. Try asking again in a moment.",
   "help.empty": "Ask me anything about how SponsorJobs works."

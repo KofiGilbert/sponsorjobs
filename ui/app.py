@@ -20547,6 +20547,10 @@ def _help_reply(text: str, page: str = "", history: list | None = None, lang: st
     if got.get("ok") and got.get("escalate_reason") == "no_answer":
         _help_feedback_later({"rating": "no_answer", "question": text[:500], "answer": got["message"][:1000],
                               "sources": got["sources"], "model": got.get("model") or ""})
+    # (2026-12-17) the day's 20 help questions used: a person on the team can still help (no AI
+    # spent: the summary is the person's own question, never the model's)
+    if got.get("reason") == "help_daily_limit":
+        out.update(escalate=True, escalate_reason="human_requested", summary=_support().limit_summary(text))
     # (2026-12-16, Part 2) a hand-off offers to send it to the team, in the chat
     out = _support_after_help(out, text, history)
     out.pop("summary", None)
