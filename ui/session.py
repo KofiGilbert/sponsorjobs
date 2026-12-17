@@ -1399,12 +1399,83 @@ class WebIntake:
         over the one the person had saved since (2026-11-24)."""
         self._guard_facts(where="save")
         try:
-            self.memory.save(self.profile_name, self.profile or {}, self.essentials,
+            self.memory.save(self.profile_name, self._profile_for_store(), self.essentials,
                              self.prior_history + self.history)
             self._fact_edits = []          # saved: the stored profile holds them now
         except Exception:
             pass
         self._brain_contact()
+
+    def _own_skill_terms(self) -> set:
+        """Every skill the PERSON has given (lower case): their saved profile's Skills, their stated
+        skills (typed, answered, or added from a job's keyword with their own click), their
+        certifications and their own skill facts. A term the app put on a page by itself (a job's
+        inferred or supported term, a drafted line) is not in it."""
+        from tailoring.linefit import split_terms
+        own: set = set()
+        stored = {}
+        try:
+            stored = (self.memory.load(self.profile_name) or {}).get("profile") or {}
+        except Exception:      # noqa: BLE001
+            stored = {}
+        for prof in (getattr(self, "saved_profile", None) or {}, stored):
+            sk = prof.get("skills") if isinstance(prof, dict) else None
+            if isinstance(sk, dict):
+                for v in sk.values():
+                    own |= {t.strip().lower() for t in split_terms(v) if t.strip()}
+            elif isinstance(sk, list):
+                own |= {str(t).strip().lower() for t in sk}
+        e = self.essentials or {}
+        for k in ("skills_input", "certifications"):
+            own |= {str(t).strip().lower() for t in e.get(k) or [] if str(t).strip()}
+        own |= {str(a.get("term") or "").strip().lower() for a in getattr(self, "keyword_actions", None) or []
+                if a.get("kind") == "skill"}
+        try:
+            own |= {str(t).strip().lower() for t in self._brain_skills()}
+        except Exception:      # noqa: BLE001
+            pass
+        return own
+
+    def _profile_for_store(self) -> dict:
+        """The profile as it goes to the saved store: this page's profile, with its Skills lines
+        holding only the person's own skills (2026-12-17, owner decision). A job's term the app
+        placed on this resume by itself (``inferred_terms``, the job-terms pass, a drafted Skills
+        line) stays on this resume and never joins the main profile; a term the person added
+        (a keyword chip, a typed skill, a "yes" to "have you used X") does."""
+        import copy as _copy
+        from tailoring.linefit import split_terms
+        prof = _copy.deepcopy(self.profile or {})
+        sk = prof.get("skills")
+        if not isinstance(sk, dict) or not sk:
+            return prof
+        own = self._own_skill_terms()
+        # a term the person's own words show (their resume, their answers) is theirs too, unless the
+        # app only inferred it for this job
+        inferred = {str(i.get("term") or "").strip().lower() for i in getattr(self, "inferred_terms", None) or []
+                    if isinstance(i, dict)}
+        try:
+            from tailoring.keywords import term_present
+            genuine = self._genuine_text()
+        except Exception:      # noqa: BLE001
+            genuine, term_present = "", None
+
+        def mine(t: str) -> bool:
+            low = t.strip().lower()
+            if low in own:
+                return True
+            if low in inferred or not genuine or term_present is None:
+                return False
+            try:
+                return bool(term_present(t, genuine))
+            except Exception:      # noqa: BLE001
+                return False
+        out = {}
+        for label, line in sk.items():
+            keep = [t for t in split_terms(line) if mine(t)]
+            if keep:
+                out[label] = ", ".join(keep)
+        prof["skills"] = out
+        return prof
 
     # ------------------------------------------------------------------ facts
     def _fact_anchor(self) -> dict:
@@ -4418,6 +4489,53 @@ class WebIntake:
                 f"I read your resume and pulled in your details{read}.",
                 "I saved them to your profile, so the next resume starts from them too."]
         return self.draft(lead=lead)   # draft() applies the tiered gate
+
+    @_one_voice
+    @_locked
+    def add_from_upload(self, items: list, filename: str = ""):
+        """(2026-12-17) What the person ticked and saved from a file's review in Maud's chat, for
+        THIS resume (ui/uploads.py, "Use it for this job's resume"). Only the confirmed items,
+        only added: a blank contact field is filled, a new role, school, project or skill joins,
+        nothing is written over or removed. Then the resume is rebuilt, because the person asked
+        for it with their Save; a file arriving never does that by itself."""
+        e = self.essentials
+        added = []
+        for it in items or []:
+            f, d = it.get("field"), it.get("data") or {}
+            if f == "identity":
+                ident = e.setdefault("identity", {})
+                if not str(ident.get(d.get("key")) or "").strip():
+                    ident[d["key"]] = d["value"]
+                    added.append(it.get("label"))
+            elif f == "experience":
+                e.setdefault("experience", []).append(
+                    {"org": d.get("org", ""), "location": d.get("location", ""), "title": d.get("title", ""),
+                     "dates": d.get("dates", ""), "bullets": list(d.get("bullets") or [])})
+                added.append(it.get("label"))
+            elif f == "education":
+                e.setdefault("education", []).append({k: d.get(k, "") for k in ("school", "degree", "date", "location", "courses")})
+                added.append(it.get("label"))
+            elif f == "projects":
+                e.setdefault("projects", []).append(_upload_project(
+                    {"org": d.get("title"), "dates": d.get("dates"), "link": d.get("link"),
+                     "tools": d.get("tools"), "location": d.get("tools"), "bullets": d.get("bullets")}))
+                if "projects" in (e.get("declined") or []):
+                    e["declined"] = [x for x in e["declined"] if x != "projects"]
+                added.append(it.get("label"))
+            elif f == "skills":
+                si = e.setdefault("skills_input", [])
+                if str(d.get("term") or "").lower() not in {str(x).lower() for x in si}:
+                    si.append(d["term"])
+                    added.append(it.get("label"))
+        e["experience"] = _dedup_entries(e.get("experience", []), ("org", "title", "dates"))
+        e["education"] = _dedup_entries(e.get("education", []), ("school", "degree", "date"))
+        self._conform_essentials()
+        self._persist()
+        added = [str(a) for a in added if a]
+        if not added:
+            return self._state([])
+        src = f" from {filename}" if filename else ""
+        return self.draft(lead=[f"I added {_and_list(added)}{src} to this resume."])
 
     def _note_upload(self, name: str, kind: str, up: dict, found: dict | None = None) -> str:
         """Remember what this session's upload held (the chat answers "did you see my
@@ -10709,7 +10827,7 @@ class WebIntake:
         if self.assembled.pdf_path and Path(self.assembled.pdf_path).exists():
             shutil.copyfile(self.assembled.pdf_path, self.workdir / f"{job}.pdf")
         # Persist everything so nothing is re-asked next time.
-        self.memory.save(self.profile_name, self.profile, self.essentials,
+        self.memory.save(self.profile_name, self._profile_for_store(), self.essentials,
                          self.prior_history + self.history)
         self.stage = "done"
         result = {"ok": True, "record_id": rec_id, "coverage": cov,

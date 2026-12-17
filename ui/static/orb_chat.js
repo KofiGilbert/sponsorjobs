@@ -31,7 +31,7 @@
   const head = panel.querySelector(".oc-head"), list = $("#ocList"), chipsBox = $("#ocChips");
   const form = $("#ocAsk"), input = $("#ocIn"), sendBtn = $("#ocSend");
   const attach = $("#ocAttach"), fileIn = $("#ocFile");
-  const MAX_FILE = 25 * 1024 * 1024;           // the engine takes 32 MB a request; base64 adds a third
+  const MAX_FILE = 10 * 1024 * 1024;           // (2026-12-17) the most Maud reads (intake/doc_safety.py)
   const line = $("#ocLine"), lineT = $("#ocLineT");
   const mac = /Mac/i.test((navigator && (navigator.platform || navigator.userAgent)) || "");
 
@@ -218,12 +218,26 @@
       li.appendChild(foot);
     }
     if (Array.isArray(m.btns) && m.btns.length) {
-      const row = document.createElement("div");
+      let row = document.createElement("div");
       row.className = "oc-btns" + (m.btns.length > 4 ? " is-many" : "");
+      let g = null;
       for (const b of m.btns) {
+        // (2026-12-17) a file review: each field's items under its own heading, then Save and Cancel
+        if ((b.g || null) !== g) {
+          if (row.childNodes.length) li.appendChild(row);
+          g = b.g || null;
+          if (g) {
+            const h = document.createElement("div");
+            h.className = "oc-grp-h"; h.textContent = g;
+            li.appendChild(h);
+          }
+          row = document.createElement("div");
+          row.className = "oc-btns is-many";
+        }
         const x = document.createElement("button");
         x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "") + (b.link ? " is-link" : "");
         if (b.on) x.setAttribute("aria-pressed", "true");
+        if (b.g) { x.classList.add("is-item"); x.setAttribute("aria-pressed", b.on ? "true" : "false"); }
         x.textContent = b.label;
         x.addEventListener("click", () => ev("btn", { k: m.k, i: b.i, label: b.label }));
         row.appendChild(x);
@@ -547,7 +561,7 @@
     input.placeholder = L("ask", "Type your question"); input.setAttribute("aria-label", L("ask", "Type your question"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
     sendBtn.disabled = !!c.busy;
-    if (attach) { attach.disabled = !!c.busy; attach.setAttribute("aria-label", L("attach", "Upload a resume, transcript or certificate")); attach.title = L("attach", "Upload a resume, transcript or certificate"); }
+    if (attach) { attach.disabled = !!c.busy; attach.setAttribute("aria-label", L("attach", "Attach a file")); attach.title = L("attach", "Attach a file"); }
     // words the app page hands over to start from (the editor's "Write a new line"): put in the
     // box once, never over what the person is typing
     if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
@@ -589,14 +603,16 @@
     markSent();
   });
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
-  // ---------------------------------------------------------------- upload (a resume, a transcript, a certificate)
+  // ---------------------------------------------------------------- attach a file (any file; Maud asks what it is for)
   // The file is picked here (the person's own click; a picker can't be opened from another page)
   // and handed to the app page as data, which sends it to the same upload route as before.
+  // (2026-12-17) words typed in the box go with the file: they say what it is for (ui/uploads.py)
   function sendFile(f) {
     if (!f) return;
     if (f.size > MAX_FILE) { ev("upload", { name: f.name, tooBig: true }); return; }
+    const note = String(input.value || "").trim().slice(0, 1000);
     const r = new FileReader();
-    r.onload = () => ev("upload", { name: f.name, type: f.type || "", data: String(r.result || "") });
+    r.onload = () => { if (note) input.value = ""; ev("upload", { name: f.name, type: f.type || "", data: String(r.result || ""), note }); };
     r.onerror = () => ev("upload", { name: f.name, failed: true });
     r.readAsDataURL(f);
   }

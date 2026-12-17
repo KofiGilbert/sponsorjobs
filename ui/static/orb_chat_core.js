@@ -39,7 +39,8 @@
   const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
   // what is drawn beside a message, not in its words: the team's by-line, and the row under a help
   // answer with "Helpful" / "Not helpful" (2026-12-17)
-  const isSrc = (n) => !!(n && n.classList && ["msg-by", "msg-foot", "msg-fb"].some((c) => n.classList.contains(c)));
+  // (2026-12-17) a file review's field headings ("Experience") go with their buttons (btns[].g), not the words
+  const isSrc = (n) => !!(n && n.classList && ["msg-by", "msg-foot", "msg-fb", "upl-group-h"].some((c) => n.classList.contains(c)));
   const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
 
   function textOf(el) {
@@ -172,6 +173,10 @@
           // a chip or a choice that is picked shows as picked
           on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(bc) };
         if (/ btn-link /.test(bc)) x.link = true;       // a quiet text button (Cancel)
+        // a file review's item: the field it belongs to, so the small chat shows it under its heading
+        const grp = b.closest ? b.closest(".upl-group") : null;
+        const gh = grp && grp.querySelector ? grp.querySelector(".upl-group-h") : null;
+        if (gh) x.g = String(gh.textContent || "").trim();
         return x;
       }) : [];
       if (!text && !btns.length && role !== "working") continue;

@@ -5390,6 +5390,7 @@
   // (2026-12-01, the owner) the resume chat the person last worked in: clicking the Orb offers to
   // pick it up again, first, above what waits
   let LAST_WORK = null;
+  var UPLOAD_QUIET = false;   // applyState from a file's review Save: no page or pane opens
   let WS_LAST = null;     // the last state with a page, for the resume workspace (SJWsBridge)
   function applyState(st) {
     if (st && st.session_id && !AGENT.on && (st.role || st.company)) {
@@ -5401,13 +5402,15 @@
     // (2026-12-07) The resume workspace (ui/static/resume_workspace.js): a finished tailoring lands
     // on the clean real page ("Ready to send") instead of opening the side panel. An engine without
     // the page layout route keeps today's panel exactly.
-    let wsTake = !!(st && window.SJWorkspace && SJWorkspace.takesOver(st, AGENT.on));
+    // (2026-12-17) a resume rebuilt by the person's Save on a file's review stays where it is: Maud
+    // says it is ready, with "Open resume" (UPLOAD_QUIET, uplReview)
+    let wsTake = !UPLOAD_QUIET && !!(st && window.SJWorkspace && SJWorkspace.takesOver(st, AGENT.on));
     // Built while the person stayed on the page they clicked Tailor on: the resume page opens if
     // they are still there; if they moved on, Maud's bubble says it is ready, with Open.
     let bgHold = false;
     if (BG_BUILD && !BG_BUILD.opening && st && st.pdf && (st.phase === "review" || st.phase === "done")) {
       // still there: the page opens; the job's button keeps "Tailoring..." until it is on screen
-      if (wsTake && bgStillThere()) { BG_BUILD.opening = true; setTimeout(() => { if (BG_BUILD && BG_BUILD.opening) bgEnd(); }, 8000); }
+      if (wsTake && bgStillThere() && !BG_BUILD.quiet) { BG_BUILD.opening = true; setTimeout(() => { if (BG_BUILD && BG_BUILD.opening) bgEnd(); }, 8000); }
       else { bgHold = true; wsTake = false; bgReady(st); }
       // (2026-12-08, PG&E) the Tracker drawn while it was written still said "Tailoring": redraw it
       if (curViewName() === "tracker") trkReloadCards();
@@ -5415,7 +5418,7 @@
     if (st && st.pdf && window.Panel) {
       // a skill added from Maud's bubble on the job's site keeps the person on the site
       const onSite = ASKS_QUIET > 0 && Panel.applyOn && Panel.applyOn();
-      if ((wsTake || bgHold || onSite) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
+      if ((wsTake || bgHold || onSite || UPLOAD_QUIET) && Panel.noteQuiet) Panel.noteQuiet(st.pdf);
       else Panel.noteBuild(st.pdf);
     }
     if (!st) return;
@@ -6203,6 +6206,7 @@
     const sup = supportHere();
     if (sup && supportAsking()) { supportRequest(val); return; }   // "Write your request": the case
     if (sup && supportTalking()) { supportSend(val); return; }     // a case is open: to the team
+    if (uplTyped(val)) return;                     // about the file just attached (ui/uploads.py)
     // help mode, or Maud's chat locked (no plan, trial or credit): the free help answers (a posting
     // or a link pasted in the assistant's chat still starts its tailoring, below)
     if (helpRoute() && !(AGENT.on && looksLikeJd(val))) { helpAsk(val); return; }
@@ -6544,39 +6548,347 @@
     return out;
   }
 
-  /* ONE upload button, any document (CV, transcript, or certificate). Local
-     extraction + OCR; the server reads it and figures out what it is. */
+  /* Files in the chat (owner rules, 2026-12-17; ui/uploads.py). Any file may be attached. Maud says
+     what it is in one line and asks what to do with buttons that fit it; words sent with the file
+     are followed instead. Nothing is saved until the person presses Save on a review that lists
+     exactly what would be taken (each item a button they can untick). A file never rebuilds a
+     resume or opens a pane by itself. The file stays in the uploads folder on this computer until
+     "Delete file". Guard rails: intake/doc_safety.py. */
   $("#uploadBtn").addEventListener("click", () => $("#uploadFile").click());
   $("#uploadFile").addEventListener("change", (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";                 // allow re-uploading the same file
-    if (file) uploadDoc(file);
+    if (file) uploadDoc(file, ($("#composerInput") && $("#composerInput").value.trim()) || "");
   });
-  // (2026-12-07) Maud's small chat has the same upload: its file arrives here and goes the same way
-  async function uploadDoc(file) {
-    bubble("user", "📄 " + esc(file.name));
-    const form = new FormData();
-    form.append("file", file);
-    await withWorking(async () => {
-      const res = await fetch("/api/session/upload", { method: "POST", body: form });
-      const st = await res.json();
-      if (!res.ok) { bubble("agent", esc(st.error || "Couldn't read that file.")); return; }
-      applyState(st);
-    }, "Reading your document…");
+  // asking: the file waiting for a choice (what the person types next is their answer);
+  // qa: the file questions go to ("Just ask me about it")
+  const DOCS = { asking: null, qa: null, busy: false };
+  const UPL_MAX = 10 * 1024 * 1024;
+  const uplLang = () => (window.I18N && I18N.getLang ? I18N.getLang() : "en");
+  const UPL_CHOICE = {
+    profile: ["upl.c.profile", "Update my profile from it"],
+    job: ["upl.c.job", "Use it for this job's resume"],
+    ask: ["upl.c.ask", "Just ask me about it"],
+    courses: ["upl.c.courses", "Add my courses and GPA"],
+    tailor: ["upl.c.tailor", "Tailor a resume for this job"],
+    credential: ["upl.c.credential", "Add it to my credentials"],
+    project: ["upl.c.project", "Add it to my projects"],
+  };
+  const UPL_KIND = {
+    resume: ["upl.k.resume", "This looks like a resume."],
+    transcript: ["upl.k.transcript", "This looks like an academic transcript."],
+    cover_letter: ["upl.k.cover", "This looks like a cover letter."],
+    job_posting: ["upl.k.posting", "This looks like a job posting."],
+    project: ["upl.k.project", "This looks like a project write-up."],
+    offer_letter: ["upl.k.offer", "This looks like an offer letter."],
+    certificate: ["upl.k.cert", "This looks like a certificate."],
+    other: ["upl.k.other", "This doesn't look like a resume or anything for a job application."],
+  };
+  const UPL_PII = { ssn: ["upl.pii.ssn", "a Social Security number"], passport: ["upl.pii.passport", "a passport number"],
+                    account: ["upl.pii.account", "a bank account number"], routing: ["upl.pii.routing", "a routing number"],
+                    card: ["upl.pii.card", "a card number"] };
+  const UPL_REFUSE = {
+    too_big: ["upl.r.big", "{name} is over {mb} MB, the most I can read. Try a smaller copy."],
+    too_many_pages: ["upl.r.pages", "{name} has more than {pages} pages, the most I can read. Try a shorter copy."],
+    unsupported: ["upl.r.type", "I can't read {name}. I read PDF, Word (.docx), text files and images."],
+    old_office: ["upl.r.old", "I can't read {name}. Save it as a Word (.docx) file or a PDF and attach that."],
+    macro: ["upl.r.macro", "{name} has macros, so I didn't open it. Save it as a plain Word (.docx) file or a PDF."],
+    zip_bomb: ["upl.r.bomb", "{name} looks damaged or unsafe, so I didn't open it."],
+    locked: ["upl.r.locked", "{name} is password protected, so I can't read it."],
+    image_too_big: ["upl.r.image", "That image is too large for me to read. Try a smaller screenshot."],
+    no_images: ["upl.r.noimg", "I can't read images yet. Attach a PDF or Word file instead."],
+    timeout: ["upl.r.slow", "{name} took too long to read, so I stopped. Try a smaller copy."],
+    unreadable: ["upl.r.fail", "I couldn't read {name}."],
+  };
+  const uplT = (pair, vars) => {
+    let s = OT(pair[0], pair[1]);
+    for (const [k, v] of Object.entries(vars || {})) s = s.split("{" + k + "}").join(String(v));
+    return s;
+  };
+  function uplJoin(list) {
+    if (list.length < 2) return list.join("");
+    return list.slice(0, -1).join(", ") + " " + OT("upl.and", "and") + " " + list[list.length - 1];
   }
-  // a file from Maud's chat: {name, type, data (a data: URL)} or why it could not come
+  async function uplApi(path, body) {
+    const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    let r = {};
+    try { r = await res.json(); } catch { /* an empty answer */ }
+    if (res.status === 402) { planGate("chat"); return null; }
+    if (!res.ok && !r.refused) return { ok: false, error: r.error || "" };
+    return r;
+  }
+  function uplRefusal(r, name) {
+    const why = UPL_REFUSE[(r && r.refused) || "unreadable"] || UPL_REFUSE.unreadable;
+    return uplT(why, { name: (r && r.name) || name, mb: (r && r.limit_mb) || 10, pages: (r && r.limit) || 30 });
+  }
+  // the person's own file line: its name, and "(deleted)" once it is gone
+  function uplUserLine(name, note) {
+    const m = bubble("user", "📄 " + `<span class="upl-name">${esc(name)}</span>` + (note ? "<br>" + esc(note) : ""));
+    m.classList.add("msg-file");
+    return m;
+  }
+  async function uploadDoc(file, note) {
+    if (DOCS.busy) return;
+    const name = String(file.name || "file").slice(0, 200);
+    note = String(note || "").trim().slice(0, 1000);
+    if (note && $("#composerInput")) $("#composerInput").value = "";
+    const mine = uplUserLine(name, note);
+    if (file.size > UPL_MAX) { bubble("agent", esc(uplRefusal({ refused: "too_big", limit_mb: 10 }, name))); return; }
+    const form = new FormData();
+    form.append("file", file); form.append("note", note); form.append("lang", uplLang());
+    DOCS.busy = true;
+    let r = null;
+    try {
+      await withWorking(async () => {
+        const res = await fetch("/api/uploads", { method: "POST", body: form });
+        try { r = await res.json(); } catch { r = null; }
+        if (res.status === 402) { planGate("chat"); r = { gated: true }; }
+      }, OT("upl.reading", "Reading your file..."));
+    } finally { DOCS.busy = false; }
+    if (r && r.gated) return;
+    if (!r || !r.ok) { bubble("agent", esc(uplRefusal(r, name))); return; }
+    mine.dataset.upl = r.upload.id;
+    uplSaid(r, mine);
+  }
+  // Maud's reply to a new file: what it is, what she set apart, then the question (or what the
+  // person's own words asked for)
+  function uplSaid(r, mine) {
+    const s = r.said || {}, up = r.upload;
+    const lines = [];
+    if (s.empty) lines.push(OT("upl.empty", "I found nothing I can use in it: it has no text I can read."));
+    else lines.push(s.line || uplT(UPL_KIND[s.kind] || UPL_KIND.other));
+    if (s.hidden) lines.push(OT("upl.hidden", "This file has hidden text I ignored."));
+    if (s.instructions) lines.push(OT("upl.instr", "It also has lines written as orders to an AI, which I ignored."));
+    if (s.masked && s.masked.length) lines.push(uplT(["upl.masked", "I hid {what} in it before reading it, and I won't use it."],
+      { what: uplJoin(s.masked.map((k) => uplT(UPL_PII[k] || ["", k]))) }));
+    if (s.truncated) lines.push(OT("upl.long", "It is long, so I read the first part only."));
+    const asking = !r.then && (r.choices || []).length;
+    if (asking) lines.push(OT("upl.what", "What would you like me to do with it?"));
+    const m = bubble("agent", lines.map((l) => `<p>${esc(l)}</p>`).join(""));
+    m.dataset.upl = up.id;
+    const acts = el("div", "agent-acts upl-acts");
+    if (asking) {
+      for (const c of r.choices) {
+        const b = el("button", "btn btn-sm btn-ghost");
+        b.type = "button"; b.textContent = uplT(UPL_CHOICE[c]); b.dataset.choice = c;
+        b.addEventListener("click", () => uplChoose(up, c, b.textContent));
+        acts.appendChild(b);
+      }
+      DOCS.asking = { id: up.id, name: up.name };
+    }
+    const del = el("button", "btn-link upl-del");
+    del.type = "button"; del.textContent = OT("upl.delete", "Delete file");
+    del.addEventListener("click", () => uplDelete(up, mine));
+    acts.appendChild(del);
+    m.querySelector(".msg-bubble").appendChild(acts);
+    chat.scrollTop = chat.scrollHeight;
+    if (r.then) uplThen(up, r.then);
+  }
+  // the choice buttons go once one is picked; "Delete file" stays
+  function uplChoicesGone(id) {
+    chat.querySelectorAll(`.msg[data-upl="${id}"] .upl-acts button[data-choice]`).forEach((b) => b.remove());
+    if (DOCS.asking && DOCS.asking.id === id) DOCS.asking = null;
+  }
+  async function uplChoose(up, choice, label, question) {
+    if (DOCS.busy) return;
+    uplChoicesGone(up.id);
+    bubble("user", esc(label));
+    DOCS.busy = true;
+    let r = null;
+    try {
+      await withWorking(async () => {
+        r = await uplApi(`/api/uploads/${up.id}/act`, { choice, question: question || "", lang: uplLang() });
+      }, OT("upl.reading", "Reading your file..."));
+    } finally { DOCS.busy = false; }
+    if (r) uplThen(up, r);
+  }
+  function uplThen(up, r) {
+    if (r.gone) { bubble("agent", esc(OT("upl.gone", "That file is deleted, so I can't use it."))); return; }
+    if (!r.ok) {
+      bubble("agent", esc(r.error === "no_resume_open" ? OT("upl.noResume", "Open the resume first, then I can use the file for it.")
+        : uplFailLine(r)));
+      return;
+    }
+    if (r.choice === "ask") {
+      DOCS.qa = { id: up.id, name: up.name };
+      if (r.text) uplAnswer(r.text);
+      else bubble("agent", esc(OT("upl.askAway", "Ask me anything about it. I'll answer from the file only.")));
+      return;
+    }
+    if (r.choice === "tailor") { uplTailor(r.jd); return; }
+    if (r.review) uplReview(up, r.review);
+  }
+  // why a model call for a file did not run: the day's document budget (the broker), else a plain retry line
+  function uplFailLine(r) {
+    if (r && r.reason === "document_daily_limit") return OT("upl.daily", "You've reached today's limit for reading files. Try again tomorrow. Nothing was changed.");
+    if (r && r.reason === "document_too_long") return OT("upl.tooLong", "That file has too much text for me to read at once. Try a shorter copy. Nothing was changed.");
+    return OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment.");
+  }
+  function uplAnswer(text) {
+    chat.querySelectorAll(".upl-done").forEach((b) => b.remove());
+    const m = bubble("agent", chatText(text));
+    const acts = el("div", "agent-acts");
+    const done = el("button", "btn-link upl-done");
+    done.type = "button"; done.textContent = OT("upl.doneFile", "Done with this file");
+    done.addEventListener("click", () => { DOCS.qa = null; acts.remove(); bubble("agent", esc(OT("upl.back", "OK. Back to your other questions."))); });
+    acts.appendChild(done);
+    m.querySelector(".msg-bubble").appendChild(acts);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  // A posting the person asked a resume for: the same start as a posting pasted on Home. Written in
+  // the background; Maud says when it is ready, with Open (the page never jumps there by itself).
+  function uplTailor(jd) {
+    bubble("agent", esc(OT("upl.tailoring", "I'm tailoring a resume for this job. I'll tell you when it is ready.")));
+    openBuilder(undefined, undefined, true);
+    if (typeof BG_BUILD !== "undefined" && BG_BUILD) BG_BUILD.quiet = true;
+    $("#jdInput").value = String(jd || "");
+    $("#jdStart").click();
+  }
+  const UPL_FIELD = { identity: ["upl.f.identity", "Contact"], experience: ["upl.f.experience", "Experience"],
+                      education: ["upl.f.education", "Education"], projects: ["upl.f.projects", "Projects"],
+                      skills: ["upl.f.skills", "Skills"], courses: ["upl.f.courses", "Courses"],
+                      gpa: ["upl.f.gpa", "GPA"], certifications: ["upl.f.certs", "Certifications"] };
+  // The review: what would be taken, field by field, each item a button that is on until the person
+  // turns it off. Save saves only what is on; Cancel saves nothing.
+  function uplReview(up, rev) {
+    const job = rev.target === "job";
+    if (rev.empty) {
+      let t = OT("upl.nothing", "I found nothing I can use in it.");
+      if ((rev.already || []).length) t += " " + uplT(["upl.already", "Already in your profile: {list}."], { list: uplJoin(rev.already) });
+      bubble("agent", esc(t));
+      return;
+    }
+    const head = job ? OT("upl.revJob", "Here is exactly what I'd add to this job's resume. Turn off anything you don't want, then Save. Nothing changes until you do.")
+      : OT("upl.revProfile", "Here is exactly what I'd add to your profile. Turn off anything you don't want, then Save. Nothing changes until you do.");
+    const m = bubble("agent", `<p>${esc(head)}</p>`);
+    m.classList.add("upl-review");
+    const box = m.querySelector(".msg-bubble");
+    const order = ["identity", "experience", "education", "projects", "skills", "certifications", "gpa", "courses"];
+    const on = new Set(rev.items.map((i) => i.id));
+    for (const f of order) {
+      const its = rev.items.filter((i) => i.field === f);
+      if (!its.length) continue;
+      const g = el("div", "upl-group");
+      g.innerHTML = `<div class="upl-group-h">${esc(uplT(UPL_FIELD[f]))}</div>`;
+      const row = el("div", "agent-acts upl-items");
+      for (const it of its) {
+        const b = el("button", "btn btn-sm btn-ghost upl-item is-on");
+        b.type = "button"; b.textContent = it.label; b.setAttribute("aria-pressed", "true");
+        b.addEventListener("click", () => {
+          const now = !on.has(it.id);
+          if (now) on.add(it.id); else on.delete(it.id);
+          b.classList.toggle("is-on", now); b.setAttribute("aria-pressed", now ? "true" : "false");
+          save.disabled = !on.size;
+          if (typeof orbPush === "function") orbPush();
+        });
+        row.appendChild(b);
+      }
+      g.appendChild(row);
+      box.appendChild(g);
+    }
+    if ((rev.already || []).length) {
+      // already there (so not offered), one line each
+      const a = el("div", "upl-already");
+      a.innerHTML = `<p>${esc(OT(job ? "upl.alreadyJobH" : "upl.alreadyH", job ? "Already on this resume:" : "Already in your profile:"))}</p>`
+        + `<ul>${rev.already.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
+      box.insertBefore(a, box.querySelector(".upl-group"));
+    }
+    const acts = el("div", "agent-acts upl-save");
+    const save = el("button", "btn btn-sm btn-primary");
+    save.type = "button"; save.textContent = OT("upl.save", "Save");
+    const cancel = el("button", "btn-link upl-cancel");
+    cancel.type = "button"; cancel.textContent = OT("upl.cancel", "Cancel");
+    const close = () => { box.querySelectorAll(".upl-items button, .upl-save button").forEach((b) => { b.disabled = true; }); acts.remove(); };
+    cancel.addEventListener("click", () => { close(); bubble("agent", esc(OT("upl.cancelled", "OK, I saved nothing from it."))); });
+    save.addEventListener("click", async () => {
+      if (DOCS.busy || !on.size) return;
+      close();
+      DOCS.busy = true;
+      let r = null;
+      try {
+        await withWorking(async () => { r = await uplApi(`/api/uploads/${up.id}/save`, { keep: [...on] }); },
+          job ? OT("upl.updating", "Updating your resume...") : OT("upl.saving", "Saving..."));
+      } finally { DOCS.busy = false; }
+      if (!r) return;
+      if (!r.ok) { bubble("agent", esc(r.gone ? OT("upl.gone", "That file is deleted, so I can't use it.") : OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment."))); return; }
+      if (!(r.saved || []).length) { bubble("agent", esc(OT("upl.nothing", "I found nothing I can use in it."))); return; }
+      // what was used, one line each (never a run-on sentence)
+      const said = OT(job ? "upl.savedJobH" : "upl.savedProfileH", job ? "Added to this job's resume:" : "Saved to your profile:")
+        + "\n" + r.saved.map((x) => "- " + x).join("\n");
+      if (job && r.state) {
+        // the resume was rebuilt on their Save: shown quietly, never opened over the page they are on
+        UPLOAD_QUIET = true;
+        try { applyState(r.state); } finally { UPLOAD_QUIET = false; }
+        const msg = bubble("agent", chatText(said + "\n\n" + OT("upl.ready", "Your resume is ready.")));
+        const row = el("div", "agent-acts");
+        const open = el("button", "btn btn-sm btn-ghost");
+        open.type = "button"; open.textContent = OT("upl.openResume", "Open resume");
+        const sid = r.state.session_id;
+        open.addEventListener("click", () => { if (sid && typeof openSessionWorkspace === "function") openSessionWorkspace(sid); else resumeBuilder(); });
+        row.appendChild(open);
+        msg.querySelector(".msg-bubble").appendChild(row);
+      } else bubble("agent", chatText(said));
+    });
+    acts.appendChild(save); acts.appendChild(cancel);
+    box.appendChild(acts);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  async function uplDelete(up, mine) {
+    const r = await uplApi(`/api/uploads/${up.id}/delete`, {});
+    if (!r || !r.ok) { bubble("agent", esc(OT("upl.delFail", "I couldn't delete it just now. Try again."))); return; }
+    chat.querySelectorAll(`.msg[data-upl="${up.id}"] .upl-acts, .msg[data-upl="${up.id}"] .upl-review .agent-acts`).forEach((x) => x.remove());
+    if (mine) { const n = mine.querySelector(".upl-name"); if (n) n.textContent = uplT(["upl.deletedName", "{name} (deleted)"], { name: up.name }); }
+    if (DOCS.asking && DOCS.asking.id === up.id) DOCS.asking = null;
+    if (DOCS.qa && DOCS.qa.id === up.id) DOCS.qa = null;
+    bubble("agent", esc(uplT(["upl.deleted", "I deleted {name} from your computer."], { name: up.name })));
+  }
+  // What the person types while a file waits for a choice, or after "Just ask me about it": about
+  // the file, answered from the file alone. Returns true when it was taken here.
+  function uplTyped(val) {
+    if (DOCS.busy) return false;
+    if (DOCS.asking) {
+      const up = DOCS.asking;
+      uplChoicesGone(up.id);
+      (async () => {
+        bubble("user", esc(val).replace(/\n/g, "<br>"));
+        DOCS.busy = true;
+        let r = null;
+        try { await withWorking(async () => { r = await uplApi(`/api/uploads/${up.id}/act`, { choice: "", question: val, lang: uplLang() }); }, agentT("agent.thinking", "Thinking...")); }
+        finally { DOCS.busy = false; }
+        if (r) uplThen(up, r);
+      })();
+      return true;
+    }
+    if (DOCS.qa) {
+      const up = DOCS.qa;
+      (async () => {
+        bubble("user", esc(val).replace(/\n/g, "<br>"));
+        DOCS.busy = true;
+        let r = null;
+        try { await withWorking(async () => { r = await uplApi(`/api/uploads/${up.id}/ask`, { question: val, lang: uplLang() }); }, agentT("agent.thinking", "Thinking...")); }
+        finally { DOCS.busy = false; }
+        if (!r) return;
+        if (r.gone) { DOCS.qa = null; bubble("agent", esc(OT("upl.gone", "That file is deleted, so I can't use it."))); return; }
+        if (!r.ok) { bubble("agent", esc(uplFailLine(r))); return; }
+        uplAnswer(r.text);
+      })();
+      return true;
+    }
+    return false;
+  }
+  // a file from Maud's chat: {name, type, data (a data: URL), note} or why it could not come
   function miniUpload(d) {
     const name = String(d.name || "file").slice(0, 200);
-    if (d.tooBig) { toast(OT("orbChat.tooBig", "That file is over 25 MB. Try a smaller copy.").replace("{name}", name), null, 8000); return; }
+    if (d.tooBig) { uplUserLine(name, ""); bubble("agent", esc(uplRefusal({ refused: "too_big", limit_mb: 10 }, name))); return; }
     const m = /^data:([^;,]*)(;base64)?,(.*)$/s.exec(String(d.data || ""));
-    if (d.failed || !m) { toast(OT("orbChat.readFail", "Couldn't read that file."), null, 8000); return; }
+    if (d.failed || !m) { uplUserLine(name, ""); bubble("agent", esc(uplRefusal({ refused: "unreadable" }, name))); return; }
     let bytes;
     try {
       const raw = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
       bytes = new Uint8Array(raw.length);
       for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
-    } catch { toast(OT("orbChat.readFail", "Couldn't read that file."), null, 8000); return; }
-    uploadDoc(new File([bytes], name, { type: String(d.type || m[1] || "") }));
+    } catch { uplUserLine(name, ""); bubble("agent", esc(uplRefusal({ refused: "unreadable" }, name))); return; }
+    uploadDoc(new File([bytes], name, { type: String(d.type || m[1] || "") }), String(d.note || ""));
   }
 
   // Accept & Save, the same from the builder or from the pane over any other page (Kofi, test
@@ -20306,7 +20618,7 @@
                   : sup && supportAsking() ? OT("support.requestPh", "Write your request")
                   : OT("orbChat.ask", "Type your question"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
-                attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
+                attach: OT("orbChat.attach", "Attach a file") },
     };
   }
   // Only the person's own click (on the Orb or his bubble) or keys come here.
@@ -20671,6 +20983,9 @@
     else { try { composerInput.focus(); } catch { /* fine */ } }
   }
   // the request the person wrote after "Connect me to an agent": the case
+  // (2026-12-17) Nothing leaves without a click: before a case goes, Maud shows exactly what will
+  // be sent (the request, the recent chat lines, the app version and the computer's system) with
+  // Send, "Send without our chat" and Cancel. Only Send sends.
   async function supportRequest(val) {
     if (SUPPORT.busy) return;
     SUPPORT.busy = true;
@@ -20680,8 +20995,47 @@
     mine.dataset.case = "req";
     let version = "";
     try { if (window.tailorShell?.appVersion) version = (await window.tailorShell.appVersion()) || ""; } catch { /* left out */ }
+    let pv = null;
+    try { pv = await supportApi("/api/support/preview", { request: val, app_version: version }); }
+    finally { SUPPORT.busy = false; }
+    if (!pv || !pv.ok || !pv.send) {
+      bubble("agent", chatText(supLine(pv || {})));
+      return;
+    }
+    supportPreview(val, version, pv.send);
+  }
+  function supportPreview(val, version, send) {
+    const who = (m) => m.sender === "maud" ? OT("orb.name", "Maud") : supT("support.you", "You");
+    const lines = [supT("support.preview", "This is exactly what I'll send to our team:"),
+                   supT("support.pvRequest", "Your request: {text}").replace("{text}", send.summary)];
+    if ((send.messages || []).length) {
+      lines.push(supT("support.pvChat", "Our last messages:"));
+      for (const m of send.messages) lines.push(who(m) + ": " + m.text);
+    }
+    lines.push(supT("support.pvApp", "App version {v}, {os}").replace("{v}", send.app_version || "?").replace("{os}", send.os || ""));
+    const m = bubble("agent", lines.map((l) => `<p>${esc(l)}</p>`).join(""));
+    m.dataset.case = "line";
+    const row = el("div", "agent-acts sc-preview");
+    const go = (chatToo) => { row.remove(); supportSendNow(val, version, chatToo); };
+    const b1 = el("button", "btn btn-sm btn-primary"); b1.type = "button"; b1.textContent = supT("support.sendCase", "Send");
+    b1.addEventListener("click", () => go(true));
+    row.appendChild(b1);
+    if ((send.messages || []).length) {
+      const b2 = el("button", "btn btn-sm btn-ghost"); b2.type = "button"; b2.textContent = supT("support.sendNoChat", "Send without our chat");
+      b2.addEventListener("click", () => go(false));
+      row.appendChild(b2);
+    }
+    const c = el("button", "btn-link"); c.type = "button"; c.textContent = supT("support.cancel", "Cancel");
+    c.addEventListener("click", () => { row.remove(); bubble("agent", esc(supT("support.notSent", "OK, nothing was sent. Write your request again, or go back to Maud."))); });
+    row.appendChild(c);
+    m.querySelector(".msg-bubble").appendChild(row);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  async function supportSendNow(val, version, chatToo) {
+    if (SUPPORT.busy) return;
+    SUPPORT.busy = true;
     try {
-      const r = await supportApi("/api/support/send", { request: val, app_version: version });
+      const r = await supportApi("/api/support/send", { request: val, app_version: version, chat: !!chatToo });
       // sent (or no longer waiting on a request, as after the day's 3 cases): Cancel goes
       if (r && (r.ok || (r.support && !r.support.asking))) chat.querySelectorAll(".sc-cancel-row").forEach((x) => x.remove());
       const said = bubble("agent", chatText(supLine(r)));

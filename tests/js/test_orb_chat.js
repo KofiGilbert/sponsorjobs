@@ -584,15 +584,15 @@ function e(tag, cls, kids, extra) {
                accept: document.querySelector("#ocFile").getAttribute("accept") };
     });
     assert(r.left, "left of the input");
-    eq(r.label, "Upload a resume, transcript or certificate");
-    eq(r.accept, ".docx,.pdf,.pptx,.png,.jpg,.jpeg,.bmp,.tif,.tiff,.webp", "the same files as the old chat's button");
+    eq(r.label, "Attach a file");
+    eq(r.accept, ".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp", "the files Maud reads (intake/doc_safety.py), as the chat's own button");
     await events();
     const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.click("#ocAttach")]);
     await chooser.setFiles({ name: "transcript.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 hi") });
     await page.waitForTimeout(80);
     const ev = await events();
     eq(ev.length, 1);
-    eq([ev[0].op, ev[0].name, ev[0].type], ["upload", "transcript.pdf", "application/pdf"]);
+    eq([ev[0].op, ev[0].name, ev[0].type, ev[0].note], ["upload", "transcript.pdf", "application/pdf", ""]);
     eq(Buffer.from(ev[0].data.split(",")[1], "base64").toString(), "%PDF-1.4 hi", "the bytes arrive whole");
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, busy: true }) }));
     await page.waitForTimeout(20);

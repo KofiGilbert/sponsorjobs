@@ -17,6 +17,10 @@ export interface Env {
   HELP_UNLIMITED_ACCOUNTS?: string;
   /** Help questions per account per Chicago day; unset means HELP_DAILY_LIMIT (20). Raised only for an eval run. */
   HELP_DAILY_LIMIT?: string;
+  // Files in Maud's chat (src/documents.ts): the most document text one call and one account's
+  // day may carry, in characters. Plain vars; the defaults are in src/documents.ts.
+  DOC_MAX_CHARS?: string;
+  DOC_DAILY_CHARS?: string;
   // "1" lets an X-Tailor-User header stand in for a bearer token. Local dev only: in production
   // anyone could type any user id into that header and spend someone else's plan.
   DEV_HEADER_AUTH?: string;
