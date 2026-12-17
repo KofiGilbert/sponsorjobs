@@ -277,3 +277,14 @@ def test_the_page_wires_the_card_the_team_line_and_the_polls():
         data = json.loads((root / "ui" / "static" / "locales" / f"{loc}.json").read_text(encoding="utf-8"))
         flat = json.dumps(data)
         assert "support.send" in flat and "support.team" in flat, loc
+
+
+def test_an_open_case_shows_in_the_small_chat_after_a_restart():
+    """Live check 2026-12-17: after a restart the small chat had no conversation yet, so it hid the
+    "Talking with our team" line and said Ask anything, while what was typed still went to the team.
+    Only a resume conversation keeps its own line and words."""
+    js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8") if "ROOT" in globals() else \
+        __import__("pathlib").Path(__file__).resolve().parents[1].joinpath("ui", "static", "app.js").read_text(encoding="utf-8")
+    assert 'team: convo !== "resume" && supportTalking()' in js
+    assert 'ask: convo !== "resume" && supportTalking()' in js
+    assert 'convo === "assistant" && supportTalking()' not in js

@@ -19367,13 +19367,15 @@
       open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
       // (2026-12-16) talking with the team: one quiet line at the top, with "Back to Maud"
-      team: convo === "assistant" && supportTalking()
+      // (a case open after a restart: no chat on screen yet, but what is typed goes to the team,
+      // so the line and the box say so; only a resume conversation keeps its own words)
+      team: convo !== "resume" && supportTalking()
         ? { text: OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref),
             back: OT("support.back", "Back to Maud") } : null,
       labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"),
                 // while a case is open, the box says where the words go (as the main chat does)
-                ask: convo === "assistant" && supportTalking()
+                ask: convo !== "resume" && supportTalking()
                   ? OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref)
                   : OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
