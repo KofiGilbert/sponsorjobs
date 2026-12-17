@@ -312,6 +312,58 @@ def none_of_listed(question: str, option: str, group, library) -> str | None:
 
 _RESUME = re.compile(r"r[ée]sum[ée]|\bcv\b|curriculum", re.I)
 _LETTER = re.compile(r"cover\s*letter|letter of (interest|motivation)|motivation(al)? letter", re.I)
+# (2026-12-14, Turo on Workday) the documents a file box may ask for that are neither the resume nor
+# the cover letter: such a box never gets this application's resume (kept the same as
+# extension/autofill_core.js OTHER_DOC_RE)
+_OTHER_DOC = re.compile(
+    r"transcript|portfolio|writing sample|work sample|sample of (your )?work|code sample|design sample|case stud"
+    r"|\breferences?\b|recommendation|\bphoto(graph)?s?\b|headshot|passport|driver'?s? licen[cs]e|\bid\b"
+    r"|identification|identity document|certificat|diploma|licen[cs]e|\bvisa\b|work permit|\bi-?9\b|\bw-?2\b"
+    r"|dd-?214|publication|thesis|dissertation|research statement|teaching statement|statement of purpose"
+    r"|personal statement|proof of|\bessay\b|\bvideo\b", re.I)
+
+
+def _doc_kind(text: str, own: bool) -> str:
+    """The document some words name: "letter", "resume", "other" or "" (none). A box's OWN label
+    that names the cover letter is the letter's (the rule since 2026-11-16); a line of its section
+    that names the resume is the resume's, even beside a cover letter ("If you would like, please
+    upload a cover letter along with your resume" over Turo's one box)."""
+    t = str(text or "")
+    first, second = ((_LETTER, "letter"), (_RESUME, "resume")) if own else ((_RESUME, "resume"), (_LETTER, "letter"))
+    for rx, kind in (first, second):
+        if rx.search(t):
+            return kind
+    return "other" if _OTHER_DOC.search(t) else ""
+
+
+def file_kind(f: FormField) -> str:
+    """Which document a file box takes: by its own label, else by its section's words top to bottom
+    (the nearest heading first). "" when nothing says (Workday's "Upload a file (5MB max)" alone)."""
+    k = _doc_kind(f.label or "", True)
+    if k:
+        return k
+    for part in str(getattr(f, "context", "") or "").split("\n"):
+        k = _doc_kind(part, False)
+        if k:
+            return k
+    return ""
+
+
+def resume_box(fields: list[FormField]) -> str:
+    """(2026-12-14, the owner: "how can it not attach a resume !!!") The ref of the ONE file box that
+    gets this application's resume, or "": the first box that asks for the resume (its label or its
+    section), else the first required box that says nothing of what it takes, else the first such
+    box. Never a cover letter's or another document's box, and never a box that says nothing while
+    another box on the page already shows the resume (the resume is attached once)."""
+    files = [f for f in fields if (f.type or "").lower() == "file"]
+    kinds = {f.ref: file_kind(f) for f in files}
+    named = [f for f in files if kinds[f.ref] == "resume"]
+    if named:
+        return named[0].ref
+    blank = [f for f in files if kinds[f.ref] == "" and (getattr(f, "held", False) or not getattr(f, "held_elsewhere", 0))]
+    if not blank:
+        return ""
+    return ([f for f in blank if f.required] or blank)[0].ref
 
 # "Have you ever, or are you currently working at Gusto or Symmetry in any capacity?": a worked-here
 # question that names the company instead of saying "this company". Never one about someone else
@@ -1470,6 +1522,7 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     # (2026-12-03, Gartner on Workday) a form that asks for the city, state or postal code in boxes of
     # their own gets only the street in its address line
     parts_asked = {contact_key(x.label or "") for x in fields} & {"city", "state", "postal_code"}
+    resume_ref = resume_box(fields) if ctx.resume_path else ""
     for f in fields:
         label = f.label or ""
         t = (f.type or "text").lower()
@@ -1483,7 +1536,10 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
             continue
 
         if t == "file":                                    # the tailored resume, nothing else
-            if _LETTER.search(label):
+            # (2026-12-14, Turo on Workday) decided here, never by the model: a box that says nothing
+            # of what it takes ("Upload a file (5MB max)") under "Resume/CV" is the resume's
+            kind = file_kind(f)
+            if kind == "letter":
                 # (2026-11-16) a cover letter box gets the cover letter drafted for this job, never
                 # the resume; with none, an optional box stays empty (never asked), a required one
                 # is the person's.
@@ -1491,10 +1547,10 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
                     out.actions.append(FillAction(f.ref, "upload", origin="letter"))
                 elif f.required:
                     out.left.append(f)
-            elif _RESUME.search(label) and ctx.resume_path:
+            elif f.ref == resume_ref:
                 out.actions.append(FillAction(f.ref, "upload", origin="resume"))
-            else:
-                out.rest.append(f)
+            elif f.required and not getattr(f, "held", False):
+                out.left.append(f)                         # another document, or no resume: the person's
             continue
 
         # 0. EEO / demographics: the person's standing "decline" choice, else their own saved

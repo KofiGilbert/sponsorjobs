@@ -2093,7 +2093,17 @@
     return m ? [m[1].replace(/(\u2026|\.\.\.)$/, "").trim()].filter(Boolean) : [];
   }
   // The needs line with that note: for the one field, the note before "I've pointed to it"
+  // (2026-12-14, Turo on Workday) an empty file box left for the person: the document it takes, in
+  // the box's own words ("Please attach your resume in \u201cUpload a file (5MB max)\u201d")
+  function fileLine(kind, label) {
+    const b = String(label || "").replace(/[*\u2731]\s*$/, "").trim();
+    const [key, def] = kind === "letter" ? ["fill.attachLetter", "Please attach your cover letter in \u201c{b}\u201d"]
+      : kind === "other" ? ["fill.attachFile", "Please attach the file it asks for in \u201c{b}\u201d"]
+      : ["fill.attachResume", "Please attach your resume in \u201c{b}\u201d"];
+    return T(key, def).replace("{b}", b);
+  }
   function needsLineFor(n, label, i, d) {
+    if (d && d.file && !d.filled) return fileLine(d.file, label);
     if (d && d.why_code === "choice") return yourChoiceLine(label);
     // (2026-12-03, Gartner: "3 for you. First: From I couldn't fill this box. Please enter 03/2026
     // here.") the field first, with the entry it belongs to, no count: "Work Experience 1

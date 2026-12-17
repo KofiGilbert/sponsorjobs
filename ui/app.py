@@ -15998,11 +15998,18 @@ def autoapply_plan():
     fields = []
     for f in (b.get("fields") or [])[:120]:
         if isinstance(f, dict) and str(f.get("ref") or "").strip():
+            try:
+                elsewhere = max(0, int(f.get("held_elsewhere") or 0))
+            except (TypeError, ValueError):
+                elsewhere = 0
             fields.append(FormField(
                 ref=str(f["ref"]), label=str(f.get("label") or ""),
                 type=str(f.get("type") or "text"),
                 options=[str(o) for o in (f.get("options") or [])][:200],      # a long list read whole (Zillow, 2026-12-08)
-                required=bool(f.get("required"))))
+                required=bool(f.get("required")),
+                # (2026-12-14, Turo on Workday) a file box's section words and what the page shows
+                context=str(f.get("context") or "")[:400], held=bool(f.get("held")),
+                held_elsewhere=elsewhere))
     if not fields:
         return jsonify({"ok": False, "needs_assist": True, "reason": "No form fields found."})
     role = (rec.get("role") if rec else "") or ""
@@ -16108,9 +16115,10 @@ def autoapply_plan():
     plan = res.actions
     # A cover letter box (a file or a text box) and no letter for this application yet: the shell
     # asks /api/autoapply/agent/cover-letter to write one, then fills again (2026-11-16, Gusto).
-    from autoapply.planner import _LETTER
+    from autoapply.planner import _LETTER, file_kind
     wants_letter = bool(rec) and not str(data.get("cover_letter") or "").strip() and any(
-        _LETTER.search(f.label or "") and (f.type or "").lower() in ("file", "textarea", "text") for f in fields)
+        (file_kind(f) == "letter") if (f.type or "").lower() == "file"
+        else (_LETTER.search(f.label or "") and (f.type or "").lower() in ("textarea", "text")) for f in fields)
     if not plan:
         return jsonify({"ok": False, "needs_assist": True, "wants_letter": wants_letter, "cost": plan_cost,
                         "reason": "Could not plan this form confidently. Fill it in and I'll help.",

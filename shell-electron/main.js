@@ -3066,6 +3066,8 @@ async function guideEnd(r) {
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
   if (ok(g) && g.where === "needs" && g.reason) guide.reason = String(g.reason);
+  // (2026-12-14, Turo on Workday) an empty file box: the bar names the document it takes
+  if (ok(g) && g.where === "needs" && g.file) guide.file = String(g.file);
   // (2026-12-03, Intuit on Avature: "Username: this one's yours" on a page that also offers a first-time
   // way in) the sign-in box is never the person's question there: the first-time way is
   {

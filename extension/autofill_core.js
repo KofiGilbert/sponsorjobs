@@ -1644,8 +1644,13 @@ function qsaSafe(sel, root) {
     }).length;
     // a file box that already holds a file (the chooser gave it one)
     const held = qsaDeep("input[type='file']").some((f) => f.files && f.files.length > 0);
+    // (2026-12-14, Turo's Workday "My Experience": "First time here: press Upload a file (5MB max)*" on
+    // an application step) a page with no sign-in and no first-time words is a way-in chooser only
+    // when it also offers a way that takes no file now (Avature's "Without Resume", "Copy & Paste"):
+    // an application's own file box (its label, its "Select files") never is
+    const other = btns.some((b) => { const w = words(b); return w.length <= 60 && /\bwithout\b|\bpaste\b|\blater\b/i.test(w); });
     return { upload: !!(up || files.length), button: up ? words(up).slice(0, 60) : "", files: files.length, offers: said,
-             login: !!login, fields, held, choice: !!up && (!!login || fields < 2) };
+             login: !!login, fields, held, choice: !!up && (!!login || (fields < 2 && (said || other))) };
   }
   function uploadButtonPoint(label) {
     const want = canon(label || "").slice(0, 40);
@@ -1949,6 +1954,81 @@ function qsaSafe(sel, root) {
     }
     return "";
   }
+  // (2026-12-14, Turo on Workday: the heading "Resume/CV", the line "If you would like, please upload
+  // a cover letter along with your resume", then ONE required box labelled only "Upload a file (5MB
+  // max)") what a file box's own section says around it, top to bottom, one part per line: the
+  // group's name (aria-labelledby) and the headings and short lines above the box, up to the
+  // question before it. The plan reads it to tell which document the box takes
+  // (autoapply/planner.py file_kind); never sent to the model.
+  function fileContext(el) {
+    const own = cleanText(rawLabel(el) || "").replace(/[*\u2731]\s*$/, "").trim().toLowerCase();
+    const levels = [];
+    let node = el;
+    for (let up = 0; node && up < 7; up++) {
+      const par = node.parentElement;
+      if (!par || /^(FORM|BODY|HTML)$/.test(tagOf(par))) break;
+      const above = [];
+      let stop = false;
+      for (let p = node.previousElementSibling, k = 0; p && k < 6; p = p.previousElementSibling, k++) {
+        if (qsaSafe("input:not([type=hidden]), select, textarea", p).length) { stop = true; break; }   // the question before
+        if (!boxShown(p) || tagOf(p) === "BUTTON" || p.getAttribute("role") === "button") continue;
+        const t = cleanText(p.innerText || p.textContent || "");
+        if (!t || GENERIC_FILE_RE.test(t) || /^(drop|drag)\b/i.test(t)) continue;     // the drop zone's own words
+        if (t.length <= 200) above.unshift(t);
+      }
+      const named = cleanText(ariaLabelledText(par) || "");
+      levels.unshift(named ? [named].concat(above) : above);
+      if (stop) break;
+      node = par;
+    }
+    const parts = [];
+    for (const lvl of levels) {
+      for (const t of lvl) {
+        const k = t.replace(/[*\u2731]\s*$/, "").trim();
+        if (!k || k.toLowerCase() === own || parts.includes(k)) continue;
+        parts.push(k);
+      }
+    }
+    return parts.slice(-4).join("\n").slice(0, 400);
+  }
+  // Which document a file box takes, by its own words, then by its section's, top to bottom (kept the
+  // same as autoapply/planner.py file_kind): "letter", "resume", "other" (a transcript, a portfolio,
+  // references, an ID...) or "" (it says nothing: "Upload a file", "Attachments").
+  const OTHER_DOC_RE = /transcript|portfolio|writing sample|work sample|sample of (your )?work|code sample|design sample|case stud|\breferences?\b|recommendation|\bphoto(graph)?s?\b|headshot|passport|driver'?s? licen[cs]e|\bid\b|identification|identity document|certificat|diploma|licen[cs]e|\bvisa\b|work permit|\bi-?9\b|\bw-?2\b|dd-?214|publication|thesis|dissertation|research statement|teaching statement|statement of purpose|personal statement|proof of|\bessay\b|\bvideo\b/i;
+  function docKindOf(text, ownLabel) {
+    const t = String(text || "");
+    if (ownLabel) {
+      if (LETTER_BOX_RE.test(t)) return "letter";
+      if (RESUME_BOX_RE.test(t)) return "resume";
+    } else {
+      if (RESUME_BOX_RE.test(t)) return "resume";
+      if (LETTER_BOX_RE.test(t)) return "letter";
+    }
+    return OTHER_DOC_RE.test(t) ? "other" : "";
+  }
+  function fileKindOf(el) {
+    let own = "";
+    try { own = rawLabel(el) || ""; } catch (e) { own = ""; }
+    const k = docKindOf(own + " " + (el.name || "") + " " + (el.getAttribute("aria-label") || ""), true);
+    if (k) return k;
+    for (const part of fileContext(el).split("\n")) {
+      const c = docKindOf(part, false);
+      if (c) return c;
+    }
+    return "";
+  }
+  // a file box that shows a file now: its input holds one, or its area lists one (Workday empties its
+  // input after each upload and lists the file with a Delete button)
+  function fileHeld(el) {
+    try { return !!el && holdsAnswer(el, null); } catch (e) { return false; }
+  }
+  // how many OTHER boxes on the page that may take the resume (not a cover letter's or another
+  // document's) already show a file: the resume is never attached twice
+  function resumeHeldElsewhere(el) {
+    return qsaDeep('input[type="file"]').filter((x) => x !== el && !x.disabled && !siteParseBox(x)
+      && !/^(letter|other)$/.test(fileKindOf(x)) && fileHeld(x)).length;
+  }
+  function fileHeldRef(ref) { return fileHeld(elByRef(ref)); }
 
   function answerableTextareas() {
     const out = [];
@@ -2323,6 +2403,15 @@ function qsaSafe(sel, root) {
       if (el.tagName.toLowerCase() === "select") {
         f.options = [...el.options].map((o) => (o.textContent || o.value).trim())
           .filter((t) => t && !isPlaceholderText(t)).slice(0, MAX_CHOICES);              // keeps "Choose not to disclose"
+      }
+      // (2026-12-14, Turo on Workday) a file box: what its section says around it, whether it shows
+      // a file, and whether another box on the page already shows the resume (the plan's choice)
+      if (raw === "file") {
+        const near = fileContext(el);
+        if (near) f.context = near;
+        if (fileHeld(el)) f.held = true;
+        const elsewhere = resumeHeldElsewhere(el);
+        if (elsewhere) f.held_elsewhere = elsewhere;
       }
       fields.push(f);
     });
@@ -7506,6 +7595,12 @@ function qsaSafe(sel, root) {
       let has = false;
       try { has = !!filledNow(el); } catch (e) { has = false; }
       base = Object.assign({}, base, { marked: said.marked, filled: has }, said.error ? { site_error: said.error } : {});
+      // (2026-12-14, Turo on Workday) an empty file box left for the person: the bar names the document
+      // it takes ("Please attach your resume in ..."), never "I don't have an answer for this"
+      if (!has && tagOf(el) === "INPUT" && String(el.type || "").toLowerCase() === "file") {
+        const k = fileKindOf(el);
+        base.file = k === "letter" || k === "other" ? k : (k === "resume" || !resumeHeldElsewhere(el)) ? "resume" : "other";
+      }
     }
     const reason = d && d.ref ? needReason(d.ref) : "";
     if (reason) base = Object.assign({}, base, { reason });
@@ -9057,6 +9152,7 @@ function qsaSafe(sel, root) {
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdRowUnder, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,
     wdRowStable, wdNoItems, wdOpenAt, wdInputState, wdPillDel, degreeAbbr, assessmentStep, tickPoint, tickOn, groupTicked, untickExtra, pickSuggestion, suggestedFor, pageButtonKind, personActive, reviewReadOnly, pageProbe, stepNumber, staleAnswers, filledNow, dismissSideOverlays, dropEarlierFiles, guestPath, formUploadControl, registerAndApply, passwordStep,
+    fileContext, fileKindOf, fileHeldRef,
     dateInfo, dateFocus, dateCheck, dateSegs, setDate,
   };
 })();

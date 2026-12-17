@@ -146,7 +146,9 @@ def test_model_never_answers_facts():
     fields = _fields()
     res = plan_form(fields, KnownContext(work_auth={}, applicant={}), Eager())
     by = {a.ref: a for a in res.actions}
-    assert seen["refs"] == ["c", "l"]                   # never the fact or free-text fields
+    # never the fact or free-text fields, and never a file box: which document a box takes is
+    # decided in code (2026-12-14, Turo on Workday: the model planned no upload for the resume box)
+    assert seen["refs"] == ["l"]
     assert by["l"].value == "New York" and by["l"].origin == "ai"
     for ref in ("i", "j"):                              # (2026-12-11) the person's, never a model answer
         assert ref not in by

@@ -61,7 +61,10 @@ function planFor(fields) {
   const ops = [], left = [];
   for (const f of fields) {
     if (f.type === "file") {
-      if (/resume|cv/i.test(f.label || "") || /resume/i.test(f.name || "")) { ops.push({ ref: f.ref, op: "upload", path: RESUME, from: "resume" }); continue; }
+      // (2026-12-14, Turo on Workday) as autoapply/planner.py file_kind: the box's own words, else its
+      // section's ("Resume/CV" over a box labelled only "Upload a file (5MB max)")
+      const words = (f.label || "") + "\n" + (f.context || "");
+      if (!/cover.?letter/i.test(f.label || "") && (/resume|\bcv\b/i.test(words) || /resume/i.test(f.name || ""))) { ops.push({ ref: f.ref, op: "upload", path: RESUME, from: "resume" }); continue; }
       left.push({ ref: f.ref, label: f.label }); continue;
     }
     const v = answerFor(f.label);
@@ -97,7 +100,7 @@ const TRUTH_JS = `(() => {
     for (const c of ctrls) {
       const t = (c.type || "").toLowerCase();
       if (t === "checkbox" || t === "radio") { if (c.checked) filled = true; }
-      else if (t === "file") { if (c.files && c.files.length) filled = true; }
+      else if (t === "file") { if ((c.files && c.files.length) || b.querySelector("[data-automation-id='file-upload-item']")) filled = true; }   // Workday lists the file and empties its input
       else if (c.getAttribute("role") === "combobox") { const box = c.closest(".select__control, [class*='select-dropdown'], .select-shell") || b; if (box.querySelector(".select__single-value") || String(c.value || "").trim()) filled = true; }
       else if (c.getAttribute("role") === "radio" || c.getAttribute("role") === "checkbox") { if (c.getAttribute("aria-checked") === "true") filled = true; }
       else if (c.tagName === "SELECT") { if (c.selectedIndex > 0) filled = true; }
@@ -148,6 +151,11 @@ const SCENARIOS = [
   // (2026-11-26, audit case 9) a resume box with no file input that reads a dropped file, next to
   // a decoy box that takes no drop: found by the drag-and-drop contract, dropped in sight
   { name: "drop_only_upload", page: "replay/dropzone.html", drop: true },
+  // (2026-12-14, Turo on Workday) ONE required box labelled only "Upload a file (5MB max)" under the
+  // heading "Resume/CV": the resume goes in once and the page shows it, and the end is no "First time
+  // here" sign-in line; a site that takes no file: nothing claimed, the box named as the person's
+  { name: "workday_resume_box", page: "workday_resume_box.html", resumeBox: "attached" },
+  { name: "workday_resume_box_rejected", page: "workday_resume_box.html?reject=1", resumeBox: "rejected" },
   Object.assign({ name: "greenhouse_confirmation" }, GH("stripe", { confirm: true, page: "replay/greenhouse.html?q=stripe&confirm=1" })),
   // The checks themselves, proved on a planted bug: the Instacart Canada miss (a required box left
   // empty while the bubble said "check and submit") must be caught, never pass quietly.
@@ -187,11 +195,12 @@ async function runOne(browser, A, B, sc) {
     const js = (e) => frame.evaluate(`(async () => (${e}))()`);
     const upload = async (refs, pathOf) => {
       let n = 0;
+      const seen = [];
       for (const ref of refs) {
         const h = await frame.$(`[data-tailor-ref="${ref}"]`);
-        if (h && pathOf(ref)) { await h.setInputFiles(pathOf(ref)); n++; }
+        if (h && pathOf(ref)) { await h.setInputFiles(pathOf(ref)); n++; seen.push({ ref, path: pathOf(ref), how: "attached" }); }   // as cdpUploadFiles
       }
-      return { n, seen: [] };
+      return { n, seen };
     };
     const quick = { min: 0, move: 0, scroll: 0, needs: 0, perChar: 0 };
     const wait = (ms) => new Promise((r) => setTimeout(r, Math.min(ms, 20)));
@@ -213,6 +222,8 @@ async function runOne(browser, A, B, sc) {
     const res = { name: sc.name, out: { filled: out.filled, needs: out.needs.length, modal }, end, truth,
                   needsOn, outOfSight: moves.filter((m) => /^Filling/.test(m.label) && !m.inView).map((m) => m.label) };
     res.emailStep = emailStep;
+    if (sc.resumeBox) res.box = { uploaded: out.uploaded, files: (out.files || []).length, fx: await frame.evaluate("window.fxFiles"),
+                                  guest: await frame.evaluate("window.TailorAutofill.guestPath()") };
     if (sc.drop) res.drop = await dropRun(page, frame);
     if (sc.embedConfirm || sc.confirm) res.detector = await confirmRun(page, frame, A, sc, js, net);
     return res;
@@ -323,6 +334,18 @@ function check(r, bad) {
       else if (!d.ok || !d.inView || !d.pointer) bad("the drop was not made in sight: " + JSON.stringify(d));
       else if (!d.took || (d.dropped || []).length !== 1 || d.dropped[0].name !== path.basename(RESUME) || !d.dropped[0].trusted)
         bad("the box did not take the resume: " + JSON.stringify(d));
+    }
+    if (sc.resumeBox) {
+      const x = r.box || {};
+      if (x.guest && x.guest.choice) bad("an application's file box was read as a first-time sign-in way: " + JSON.stringify(x.guest));
+      if (r.end && r.end.where === "guest") bad("the end is a sign-in line on an application step");
+      if (sc.resumeBox === "attached") {
+        if ((x.fx || []).length !== 1 || x.fx[0] !== path.basename(RESUME)) bad("the resume did not go in once: " + JSON.stringify(x));
+        if (x.uploaded !== 1 || x.files !== 1) bad("the walk did not count the attached resume: " + JSON.stringify(x));
+      } else {
+        if (x.uploaded || x.files) bad("a file the page never showed was claimed as attached: " + JSON.stringify(x));
+        if (!(r.end && r.end.where === "needs" && r.end.file === "resume")) bad("the box was not named as the person's resume to attach: " + JSON.stringify(r.end));
+      }
     }
     if (r.detector) {
       if (r.detector.fired !== 1) bad("the sent detector fired " + r.detector.fired + " times: " + JSON.stringify(r.detector));

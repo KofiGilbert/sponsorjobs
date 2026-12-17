@@ -36,6 +36,15 @@ class FormField:
     type: str                                    # text|email|tel|textarea|select|radio|checkbox|file|date
     options: list[str] = field(default_factory=list)   # for select/radio/checkbox groups
     required: bool = False
+    # (2026-12-14, Turo on Workday) a file box's surroundings as the page shows them, top to
+    # bottom, one part per line (its section's heading "Resume/CV", then "If you would like, please
+    # upload a cover letter along with your resume"): its own label is often only "Upload a file
+    # (5MB max)". Read for file boxes only; never shown to the model.
+    context: str = ""
+    # a file box: it shows a file now; how many OTHER boxes on the page that may take the resume
+    # already show one (the resume is never attached twice)
+    held: bool = False
+    held_elsewhere: int = 0
 
     def public(self) -> dict:
         """Exactly what the MODEL is shown: structure only, never any value."""
