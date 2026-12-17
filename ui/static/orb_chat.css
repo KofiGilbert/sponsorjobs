@@ -152,6 +152,10 @@
 .oc-btn.is-primary { background: var(--sc-bg); color: var(--sc-ink); border-color: #1E5BFF; font-weight: 600; }
 .oc-btn.is-on { background: color-mix(in srgb, #1E5BFF 10%, var(--sc-bg)); border-color: #1E5BFF; font-weight: 600; }
 .oc-chips { flex: none; flex-direction: column; align-items: flex-start; gap: 11px; padding: 4px 18px 6px; }
+/* (2026-12-17) the typing box sits at the foot even when the list is empty or hidden, as in
+   Annalisa: the chips, when shown, ride just above it */
+.orb-chat:not(.is-compact) .oc-chips:not([hidden]), .orb-chat:not(.is-compact) .oc-ask { margin-top: auto; }
+.orb-chat:not(.is-compact) .oc-chips:not([hidden]) + .oc-ask { margin-top: 12px; }
 
 /* the foot: a floating input pill */
 .oc-ask { flex: none; height: 48px; box-sizing: border-box; margin: 12px 16px 18px; padding: 5px 6px 5px 16px; border: 0; border-radius: 16px;

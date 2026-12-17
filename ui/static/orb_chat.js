@@ -309,7 +309,7 @@
     if (t) return t;
     const msgs = Array.isArray(c.msgs) ? c.msgs : [];
     const m = msgs[msgs.length - 1];
-    return m ? String(m.text || "").split("\n")[0] : L("ask", "Ask anything");
+    return m ? String(m.text || "").split("\n")[0] : L("ask", "Type your question");
   }
 
   // Scout's height: from 19 px under the window's top down to Maud's spot. (2026-12-16) The panel
@@ -481,7 +481,7 @@
     const sub = $("#ocSub");
     sub.textContent = c.title || ""; sub.hidden = !c.title;
     for (const id of ["#ocClose", "#ocLineClose"]) { $(id).setAttribute("aria-label", L("close", "Close")); $(id).title = L("close", "Close"); }
-    input.placeholder = L("ask", "Ask anything"); input.setAttribute("aria-label", L("ask", "Ask anything"));
+    input.placeholder = L("ask", "Type your question"); input.setAttribute("aria-label", L("ask", "Type your question"));
     sendBtn.setAttribute("aria-label", L("send", "Send")); sendBtn.title = L("send", "Send");
     sendBtn.disabled = !!c.busy;
     if (attach) { attach.disabled = !!c.busy; attach.setAttribute("aria-label", L("attach", "Upload a resume, transcript or certificate")); attach.title = L("attach", "Upload a resume, transcript or certificate"); }

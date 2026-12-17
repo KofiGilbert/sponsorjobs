@@ -19462,7 +19462,7 @@
                 ask: convo !== "resume" && supportTalking()
                   ? OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref)
                   : convo !== "resume" && supportAsking() ? OT("support.requestPh", "Write your request")
-                  : OT("orbChat.ask", "Ask anything"),
+                  : OT("orbChat.ask", "Type your question"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
                 attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
     };
