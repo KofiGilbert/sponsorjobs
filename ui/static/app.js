@@ -6642,6 +6642,7 @@
      its api(), the same Apply run, the chat, the old edit page for names, dates and headings. */
   const CHAT_PANEL = document.querySelector("#view-builder .chat-panel");
   const CHAT_HOME = CHAT_PANEL ? CHAT_PANEL.parentNode : null;
+  let CHAT_DOCKED = false;                       // the chat sits in the resume page's panel
   // the building page's one line follows the chat (a step of the build, a question, an error)
   new MutationObserver(() => { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); bgPaint(); })
     .observe(chat, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["hidden", "class"] });
@@ -6665,6 +6666,9 @@
     // The chat is ONE node (its messages, its box, its upload). Without the Orb's small chat the
     // resume page shows it in its right panel: host, or null to send it home.
     chatDock: (host) => {
+      // the resume page's chat panel coming into view is opening Maud's chat too: her number clears
+      if (host && !CHAT_DOCKED && typeof orbSeen === "function") orbSeen();
+      CHAT_DOCKED = !!host;
       const to = host || CHAT_HOME;
       if (CHAT_PANEL && to && CHAT_PANEL.parentNode !== to) { to.appendChild(CHAT_PANEL); chat.scrollTop = chat.scrollHeight; }
     },
@@ -19098,7 +19102,8 @@
      Off: SJ_ORB=0, the Settings toggle, or the broker's remote switch (/api/orb/config). */
   const ORB_SHELL = window.tailorShell && window.tailorShell.orbSet ? window.tailorShell : null;
   const OrbCore = window.OrbCore || null;
-  const ORB = { on: false, ready: false, cfg: null, count: 0, waiting: [], nudge: null, nudgeTimer: null,
+  // badge: what started waiting since the chat was last opened (2026-12-17), seenAt/seenP: that look
+  const ORB = { on: false, ready: false, cfg: null, count: 0, badge: 0, seenAt: 0, seenP: null, waiting: [], nudge: null, nudgeTimer: null,
                 flash: "", flashUntil: 0, flashTimer: null, chime: 0, mood: "", typingAt: 0, queued: false,
                 src: null, turns: 0, lastDone: "",
                 // (2026-12-17) visit: up for a help visit with Maud switched off in Settings (the saved
@@ -20078,8 +20083,18 @@
     orbHideMsg(); orbPush();
     orbGo(n.action);
   }
+  // (2026-12-17, Kofi: a "3" sat on Maud for good) The person opened her chat: what waits now has
+  // been seen, so her number goes to 0 at once and counts only what starts waiting after this.
+  function orbSeen() {
+    ORB.badge = 0; ORB.seenAt = Date.now();
+    const p = orbApi("/api/orb/seen", {}).catch(() => {});
+    ORB.seenP = p; p.then(() => { if (ORB.seenP === p) ORB.seenP = null; });
+    orbPush();
+  }
   async function orbPoll(peek) {
     if (!ORB.on || !ORB.cfg) return;
+    if (ORB.seenP) await ORB.seenP;               // the look is saved before the count is asked for
+    const asked = Date.now();
     const autofill = !!orbAutofillBar() || !!(typeof AGENT !== "undefined" && AGENT.busy);
     const q = new URLSearchParams({ typing: orbTyping() ? "1" : "0", autofill: autofill ? "1" : "0" });
     if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD) q.set("peek", "1");
@@ -20088,7 +20103,8 @@
     if (!r) return;
     ORB.waiting = r.waiting || [];
     ORB.count = Number(r.count) || 0;
-    ORB.badge = Number(r.badge != null ? r.badge : Math.min(3, ORB.count)) || 0;
+    // (an answer asked for before the chat was opened is stale: the chat's look already cleared it)
+    if (asked >= ORB.seenAt) ORB.badge = Number(r.badge) || 0;
     if (r.nudge) {
       orbShowNudge(r.nudge);
       // out of sight: an OS notification too (the bubble is there when they come back)
@@ -20322,6 +20338,7 @@
       return;
     }
     MINI.open = true; MINI.back = "";
+    orbSeen();                                  // her number clears: they are looking now
     if (at) MINI.at = Date.now();               // from the bubble: at its line
     MINI.atKey = typeof at === "string" ? at : "";   // ("All questions") at that message, not the last
     MINI.focus = Date.now();                    // they asked for it: the keys go to its box
