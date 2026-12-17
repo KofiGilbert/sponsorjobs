@@ -1,0 +1,46 @@
+"""Maud explains Projects on a person's first visit (Kofi, 2026-12-17).
+
+One line in Maud's bubble, "How it works" (the small chat asks Maud's help) and "Got it". Once per
+page on this computer, never over a nudge, a build, Autofill or typing, gone when they leave.
+"""
+import json
+import re
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+JS = (ROOT / "ui/static/app.js").read_text()
+BODY = re.search(r"function orbPageIntro\(page\) \{(.*?)\n  \}\n", JS, re.S).group(1)
+
+
+def test_shown_from_show_view_once_per_page():
+    show = re.search(r"function showView\(name\) \{(.*?)\n  \}\n", JS, re.S).group(1)
+    assert "orbPageIntro(name)" in show
+    assert "localStorage.getItem(orbIntroKey(page))" in BODY
+    assert 'localStorage.setItem(orbIntroKey(page), "1")' in BODY
+    assert re.search(r"projects: \{ text: \[\"orb\.intro\.projects\"", JS)
+
+
+def test_never_over_other_work():
+    for guard in ("BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()", "!ORB.on",
+                  "classList.contains(\"is-active\")"):
+        assert guard in BODY, guard
+    # a nudge waits while the intro shows, and leaving the page takes it away
+    assert "ORB.intro || ORB.nudge || BG_BUILD) q.set(\"peek\", \"1\")" in JS
+    assert "if (ORB.intro && ORB.intro !== page) { orbHideMsg(); orbPush(); }" in BODY
+
+
+def test_buttons():
+    assert '"orb.intro.how", "How it works"' in BODY and '"orb.intro.ok", "Got it"' in BODY
+    assert "miniIntroAsk(OT(it.ask[0], it.ask[1]))" in BODY
+    ask = re.search(r"function miniIntroAsk\(q\) \{(.*?)\n  \}\n", JS, re.S).group(1)
+    assert 'miniOpen("bubble")' in ask and "if (MINI.open) miniSend(q)" in ask
+
+
+def test_every_language_has_the_words_and_they_are_short():
+    for lang in ("en", "de", "es", "fr", "pt"):
+        loc = json.loads((ROOT / f"ui/static/locales/{lang}.json").read_text())
+        for k in ("orb.intro.projects", "orb.intro.projectsQ", "orb.intro.how", "orb.intro.ok"):
+            assert loc.get(k), (lang, k)
+        # two lines in Maud's bubble
+        assert len(loc["orb.intro.projects"]) <= 95, lang
+        assert "—" not in loc["orb.intro.projects"] and "–" not in loc["orb.intro.projects"]

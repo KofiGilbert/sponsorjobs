@@ -57,7 +57,9 @@ def test_it_never_opens_by_itself():
     assert len(re.findall(r"MINI\.open\s*=\s*true", APP)) == 1 and "MINI.open = true" in _fn(APP, "miniOpen")
     callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
     # asksAll: the person's "All questions" in Maud's bubble (tests/test_add_to_resume_js.py)
-    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild", "miniAnswer", "asksAll")}
+    # miniIntroAsk: the person's "How it works" in Maud's first-visit bubble (tests/test_maud_page_intro.py)
+    bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild", "miniAnswer", "asksAll",
+                                       "miniIntroAsk")}
     defn = APP.index("function miniOpen(")
     for at in callers:
         if at == defn + len("function "):
