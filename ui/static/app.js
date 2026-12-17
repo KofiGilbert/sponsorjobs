@@ -19371,7 +19371,11 @@
         ? { text: OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref),
             back: OT("support.back", "Back to Maud") } : null,
       labels: { name: OT("orb.name", "Maud"),
-                close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
+                close: OT("orbChat.close", "Close"),
+                // while a case is open, the box says where the words go (as the main chat does)
+                ask: convo === "assistant" && supportTalking()
+                  ? OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref)
+                  : OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
                 attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
     };
