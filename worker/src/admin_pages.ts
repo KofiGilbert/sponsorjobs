@@ -136,7 +136,7 @@ export function overviewPage(o: {
     lineBlock({ tabs: tabs.map((t) => ({ label: t.label, href: link({ chart: t.key }), on: t.key === o.chart })), legend: ["This year", "Last year"],
       labels: o.series.labels, series: o.series.series, compare: o.series.compare, unit: o.chart === "users" ? "" : "$",
       aria: `${tabs.find((t) => t.key === o.chart)!.label} by month, this year and last year`, span: 3 }) +
-    card("Top AI Users", siteBars(o.spend.top.slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
+    card("Top AI Users", siteBars(o.spend.top.filter((t) => t.email).slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
       { span: 1 }) +
     card("Costs This Month", barChart([
       { label: "Revenue", value: revMonth, display: usd(revMonth) },
@@ -365,7 +365,7 @@ export function usagePage(o: { stats: Stats; pool: PoolSetting; poolDays: Array<
     kpi("Top User Cost", usd(o.spend.p95), { tone: "b" }) +
     card("Trial AI", barChart(o.poolDays.map((d) => ({ label: d.label.slice(5), value: d.value, display: shortNum(d.value) })),
       { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: 3, aside: pace }) +
-    card("Top AI Users", siteBars(o.spend.top.slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
+    card("Top AI Users", siteBars(o.spend.top.filter((t) => t.email).slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
       { span: 1, id: "top" }) +
     `<section class="block s2" id="free-ai"><div class="bhead"><div class="ltabs">${tabs}</div>${set}</div>${forms[o.act]}</section>` +
     card("New Installs Today", siteBars(o.networks.rows.map((r) => ({ label: r.net.slice(0, 6), value: r.n, display: `${num(r.n)} of ${num(o.networks.limit)}` })), "None yet"),

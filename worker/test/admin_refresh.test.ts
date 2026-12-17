@@ -205,3 +205,26 @@ describe("Maud's faces", () => {
     expect(html).toContain(".maud-hface img{position:absolute;left:-5px;top:-4.87px;width:34.67px;height:auto}");
   });
 });
+
+describe("leftovers after going live (2026-12-17)", () => {
+  it("an old give_pass row reads Give plan, and Top AI Users lists only people with an e-mail", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const period = new Date().toISOString().slice(0, 7);
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO accounts(account_id, email, created_at, email_at) VALUES('acct_topmail', 'top.person@example.com', ?, ?)").bind(now, now),
+      env.DB.prepare("INSERT INTO accounts(account_id, created_at) VALUES('acct_nomailspender', ?)").bind(now),
+      env.DB.prepare("INSERT INTO usage(user, period, llm_tokens) VALUES('acct_topmail', ?, 1000), ('acct_nomailspender', ?, 900000)").bind(period, period),
+      env.DB.prepare("INSERT INTO admin_actions(at, admin, action, target) VALUES(?, ?, 'give_pass', 'acct_topmail')").bind(now, ADMIN),
+    ]);
+    for (const path of ["/", "/usage"]) {
+      const r = await page(path);
+      expect(r.text, path).toContain("top.person@example.com");
+      expect(r.text, path).not.toContain("acct_nomailspender");
+    }
+    const home = await page("/");
+    expect(home.text).not.toContain("give_pass");
+    expect(home.text).toContain("Give plan");
+    const audit = await page("/audit");
+    expect(tbody(audit.text)).not.toContain("give_pass");
+  });
+});
