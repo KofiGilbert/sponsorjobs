@@ -2617,7 +2617,7 @@
   "help.thanks": "Obrigado",
   "help.thanksAsk": "Obrigado. Quer que uma pessoa veja isso?",
   "help.askPerson": "Falar com uma pessoa",
-  "help.dailyLimit": "Você fez 20 perguntas de ajuda hoje. Posso responder mais amanhã.",
+  "help.dailyLimit": "Você fez 20 perguntas de ajuda hoje. Posso responder mais amanhã, ou uma pessoa da equipe pode ajudar você agora.",
   "help.offTopic": "Estou aqui para ajudar com o funcionamento do SponsorJobs. Como posso ajudar?",
   "help.fallback": "Não consegui responder agora. Tente perguntar de novo em instantes.",
   "help.empty": "Pergunte qualquer coisa sobre como o SponsorJobs funciona."

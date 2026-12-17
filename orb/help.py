@@ -42,7 +42,8 @@ REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug
 
 SUPPORT_EMAIL = "support@sponsorjobs.ai"
 MAX_SUMMARY = 1200
-DAILY_LIMIT_TEXT = "You have asked 20 help questions today. I can answer more tomorrow."
+DAILY_LIMIT_TEXT = ("You have asked 20 help questions today. I can answer more tomorrow, "
+                    "or a person on the team can help you now.")
 OFF_TOPIC_TEXT = "I'm here to help with how SponsorJobs works. What can I help you with?"
 FALLBACK_TEXT = "I couldn't answer that just now. Try asking again in a moment."
 EMPTY_TEXT = "Ask me anything about how SponsorJobs works."

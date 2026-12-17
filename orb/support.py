@@ -121,6 +121,14 @@ def summarize(llm, lines: list[dict], reason: str = "") -> str:
     return text[:MAX_SUMMARY]
 
 
+def limit_summary(question: str) -> str:
+    """(2026-12-17) The summary when the day's 20 help questions are used and the person asks for a
+    person: their last question, in their words. Written without a model, so it costs no AI."""
+    q = " ".join(str(question or "").split())[:300]
+    lead = "The person used all 20 help questions for today and still needs help"
+    return H.clean_text(f'{lead}. Their last question: "{q}"' if q else f"{lead}.", None)[:MAX_SUMMARY]
+
+
 def not_helpful_summary(question: str) -> str:
     """The summary when the person pressed "Not helpful" and then "Ask a person" (Part 3): this
     question only, in their words."""
