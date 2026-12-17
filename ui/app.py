@@ -2525,8 +2525,10 @@ def index():
     # First launch (2026-12-08): the official app opens on "Start your free trial" from its first
     # paint, before Home, unless this computer is known to be signed in to an email account. The
     # page then asks /api/account/status (signup_first) and closes it when the account says so.
+    # Signed in here before (2026-12-17): the same screen opens as "Welcome back" with the last
+    # email filled in, never the trial pitch (_signin_back).
     return render_template("index.html", apply_agent=_apply_agent_enabled(), official=_official(),
-                           signup_first=_official() and not _cred(_ACCT_LINKED))
+                           signup_first=_official() and not _cred(_ACCT_LINKED), **_signin_back())
 
 
 @app.get("/api/health")
@@ -13740,7 +13742,10 @@ def account_status():
     if st == 200 and isinstance(data, dict):
         _note_email_linked(bool(email))
         _note_lock_account(str(data.get("account_id") or "") if email else "")
+        if email:
+            _note_signed_in_here(str(email))
     extra["signup_first"] = _signup_first(st == 200 and isinstance(data, dict), email, acc)
+    extra.update(_signin_back())
     if st != 200 or not data:
         return jsonify({"email": None, "reachable": st != 0, **extra})
     return jsonify({"email": email, "reachable": True, **extra})
@@ -13763,6 +13768,43 @@ def _note_email_linked(linked: bool) -> None:
             _revoke_cred(_ACCT_LINKED)
     except Exception:                             # noqa: BLE001 - only a hint for the next launch
         traceback.print_exc()
+
+
+# Signed in on this computer before (2026-12-17, the owner): after Sign out the sign-in screen
+# opens as "Welcome back" with the last email filled in, not "Start your free trial" (the Notion /
+# Slack / Linear desktop pattern). Kept in the git-ignored credentials file, never on the broker.
+# Sign out keeps both; Delete account clears both.
+_SIGNED_IN_HERE = "TAILOR_SIGNED_IN_HERE"
+_LAST_EMAIL = "TAILOR_LAST_EMAIL"
+
+
+def _note_signed_in_here(email: str | None = None) -> None:
+    """Remember that someone signed in on this computer, and the email when known (a Google
+    sign-in learns it from the next account read). Writes only when it changes. Never raises."""
+    try:
+        if not _cred(_SIGNED_IN_HERE):
+            _save_cred(_SIGNED_IN_HERE, "1")
+        e = str(email or "").strip()
+        if e and len(e) <= 254 and _EMAIL_RE.fullmatch(e) and _cred(_LAST_EMAIL) != e:
+            _save_cred(_LAST_EMAIL, e)
+    except Exception:                             # noqa: BLE001 - only a hint for the sign-in screen
+        traceback.print_exc()
+
+
+def _forget_signed_in_here() -> None:
+    """Delete account: this computer no longer remembers a sign-in or an email. Never raises."""
+    for name in (_SIGNED_IN_HERE, _LAST_EMAIL):
+        try:
+            _revoke_cred(name)
+        except Exception:                         # noqa: BLE001
+            traceback.print_exc()
+
+
+def _signin_back() -> dict:
+    """{signin_back, last_email} for the sign-in screen: whether it opens as "Welcome back" (the
+    official app, signed in on this computer before) and the email to fill in."""
+    back = _official() and bool(_cred(_SIGNED_IN_HERE))
+    return {"signin_back": back, "last_email": (_cred(_LAST_EMAIL) if back else "") or ""}
 
 
 def _account_marker(account_id: str) -> str:
@@ -13958,6 +14000,7 @@ def _adopt_account_token(token: str) -> None:
     _save_cred("TAILOR_ACCOUNT_TOKEN", token)
     _ACCOUNT_LOST.clear()
     _note_email_linked(True)
+    _note_signed_in_here()           # the email itself: below for a code, the next account read for Google
     if old and old != token:
         _broker_revoke_token(old)
 
@@ -14006,6 +14049,7 @@ def account_email_verify():
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
         _adopt_account_token(str(data["token"]))           # this device is now that account
+        _note_signed_in_here(str(data.get("email") or email))
         _note_lock_account(str(data.get("account_id") or ""))
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
@@ -14028,8 +14072,9 @@ def account_email_verify():
 @_guard
 def account_signout():
     """Sign out on this device: forget the email account's token and start a fresh anonymous one
-    (the free tier), exactly like a new install. The pass stays on the email account and comes
-    back on the next sign-in. The broker is asked to revoke the old token first (best effort:
+    (the free tier), like a new install, except that this computer still remembers it was signed in
+    here and the last email (_note_signed_in_here), so the sign-in screen says "Welcome back".
+    The pass stays on the email account and comes back on the next sign-in. The broker is asked to revoke the old token first (best effort:
     offline, the local copy is still forgotten and the token expires on its own after 180 days
     without use)."""
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
@@ -14071,9 +14116,11 @@ def account_delete():
             return jsonify({"error": "We couldn't cancel your plan just now, so nothing was deleted. Try again in a moment.",
                             "error_code": "billing"}), 502
         return jsonify({"error": "Couldn't delete your account. Try again in a moment.", "error_code": "failed"}), 502
-    # The account is gone on the broker, and its tokens with it: sign this device out.
+    # The account is gone on the broker, and its tokens with it: sign this device out, and forget
+    # that it was ever signed in here (the next screen is "Start your free trial" again).
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    _forget_signed_in_here()
     _note_lock_account("")
     _ACCOUNT_LOST.clear()
     erased = 0
