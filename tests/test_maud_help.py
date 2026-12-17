@@ -298,3 +298,18 @@ def test_the_eval_runner_writes_rows_grade_reads(monkeypatch, tmp_path):
     assert [r["id"] for r in rows] == ["q01", "q02"]
     assert set(rows[0]) >= {"id", "model", "answer", "escalate", "sources", "latency_ms"}
     assert rows[0]["model"] == "claude-haiku-5-5"
+
+
+def test_a_reply_with_unescaped_quotes_or_cut_off_is_still_read():
+    """(2026-12-17) Other languages quote button names, and the model sometimes leaves those quotes
+    unescaped, or a reply stops after "message": the fields are still read in the prompt's order."""
+    from orb import help as H
+    bad = ('{"message": "Klicke auf "Plan verwalten" im Kontomenü.", "escalate": false, "escalate_reason": null, '
+           '"summary": null, "sources": ["cancel-your-plan"], "language": "de"}')
+    got = H.parse_answer(bad)
+    assert got["parsed"] and got["message"] == 'Klicke auf "Plan verwalten" im Kontomenü.'
+    assert got["sources"] == ["cancel-your-plan"] and got["language"] == "de" and got["escalate"] is False
+    cut = '{"message": "Ja, 7 Tage kostenlos.", "escalate": false, "escalate_reason": null, "summary": null, "sources": ["free-trial"], "langu'
+    got = H.parse_answer(cut)
+    assert got["parsed"] and got["message"] == "Ja, 7 Tage kostenlos." and got["sources"] == ["free-trial"]
+    assert H.parse_answer('{"message": "no end')["message"] == H.FALLBACK_TEXT

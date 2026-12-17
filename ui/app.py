@@ -20644,7 +20644,8 @@ def help_ask():
     return jsonify({"ok": bool(got.get("ok")), "message": got["message"], "escalate": got["escalate"],
                     "escalate_reason": got["escalate_reason"], "sources": got["sources"],
                     "source_titles": got["source_titles"], "model": got.get("model"),
-                    "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed")})
+                    "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed"),
+                    "stop_reason": got.get("stop_reason"), "parsed": got.get("parsed")})
 
 
 # ---------------------------------------------------------------- talk to a person (orb/support.py)

@@ -236,6 +236,35 @@ def _json_object(raw: str):
     return d if isinstance(d, dict) else None
 
 
+def _lenient(raw: str):
+    """The answer's fields when the JSON does not parse (2026-12-17): a reply with quotation marks
+    left unescaped inside "message" (a button name in quotes, common in other languages), or one cut
+    off after "message". Reads the fields by the order the prompt gives them; None when "message"
+    cannot be found whole."""
+    text = str(raw or "")
+    m = re.search(r'"message"\s*:\s*"(.*?)"\s*,\s*"escalate"\s*:', text, re.S)
+    if not m:
+        return None
+    msg = m.group(1)
+    try:
+        msg = json.loads('"' + msg.replace('\\"', '\u0001').replace('"', '\\"').replace('\u0001', '\\"') + '"')
+    except json.JSONDecodeError:
+        msg = msg.replace('\\n', "\n").replace('\\"', '"')
+    rest = text[m.end():]
+    d = {"message": msg}
+    e = re.match(r"\s*(true|false)", rest)
+    d["escalate"] = bool(e and e.group(1) == "true")
+    r = re.search(r'"escalate_reason"\s*:\s*"([a-z_]+)"', rest)
+    d["escalate_reason"] = r.group(1) if r else None
+    srcs = re.search(r'"sources"\s*:\s*\[([^\]]*)\]', rest)
+    d["sources"] = re.findall(r'"([a-z0-9-]+)"', srcs.group(1)) if srcs else []
+    lang = re.search(r'"language"\s*:\s*"([A-Za-z]{2})"', rest)
+    d["language"] = lang.group(1) if lang else None
+    summ = re.search(r'"summary"\s*:\s*"(.*?)"\s*,\s*"sources"', rest, re.S)
+    d["summary"] = summ.group(1).replace('\\"', '"') if summ else None
+    return d
+
+
 def parse_answer(raw: str) -> dict:
     """{message, escalate, escalate_reason, summary, sources, language} from what the model wrote
     (language: the code the model says it answered in, None when it says none). Never trusts it:
@@ -244,6 +273,8 @@ def parse_answer(raw: str) -> dict:
     plain prose, else the safe fallback)."""
     known = titles()
     d = _json_object(raw)
+    if d is None:
+        d = _lenient(raw)
     if d is None or not str(d.get("message") or "").strip():
         text = str(raw or "").strip()
         plain = text and "{" not in text and "}" not in text and len(text.split()) <= 200
@@ -305,6 +336,9 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
         # Claude Haiku 5.5 has no fallback model: a declined question gets the off-topic line.
         return _with_fixed({**base, "ok": True, "message": OFF_TOPIC_TEXT, "model": model, "reason": "refusal"})
     got = parse_answer(out.get("text") or "")
+    if not got.get("parsed"):
+        # (2026-12-17) the local log says why, so an unreadable answer can be fixed (never the network)
+        print(f"[help] unreadable answer, stop_reason={out.get('stop_reason')!r}: {str(out.get('text') or '')[:800]!r}", flush=True)
     if not got.get("parsed") and out.get("stop_reason") == "max_tokens":
         got["message"] = FALLBACK_TEXT
     names = titles()
@@ -312,7 +346,8 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
     return _with_fixed({"ok": True, "message": got["message"], "escalate": got["escalate"],
                         "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
                         "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None,
-                        "language": got.get("language"), "rateable": rateable})
+                        "language": got.get("language"), "rateable": rateable,
+                        "stop_reason": out.get("stop_reason"), "parsed": bool(got.get("parsed"))})
 
 
 # ----------------------------------------------------------------------------- the fake
