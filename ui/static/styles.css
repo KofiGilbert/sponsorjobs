@@ -497,18 +497,16 @@ button { font-family: inherit; cursor: pointer; }
   background: none; box-shadow: none; color: var(--ink); font-size: 14px; line-height: 1.6; }
 .msg-flow p { margin: 0; }
 .msg-flow p + p, .msg-flow p + ul, .msg-flow p + ol, .msg-flow ul + p, .msg-flow ol + p { margin-top: 10px; }
-.msg-flow ul, .msg-flow ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
+/* (2026-12-17) 6px between steps: a help answer's numbered steps read one at a time */
+.msg-flow ul, .msg-flow ol { margin: 0; padding-left: 20px; display: grid; gap: 6px; }
 /* (2026-12-17, Kofi) filled bullets at every depth, never the nested hollow circle */
 .msg-flow ul { list-style: disc; }
 .msg-flow ol { list-style: decimal; }
 .msg-flow li { padding-left: 2px; }
 .msg-flow b { color: var(--ink); font-weight: 600; }
-/* a help answer's source (2026-12-16): one quiet line, muted ink, under the answer */
-.msg-src { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 /* (2026-12-17) "Helpful" / "Not helpful" on the same row: two small line thumbs in muted ink; once
    picked, a quiet Thanks (and, after Not helpful, Connect me to an agent) */
 .msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
-.msg-foot .msg-src { margin-top: 6px; }
 .msg-fb { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; }
 .msg-fb .fb-btn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
   background: none; color: var(--muted); cursor: pointer; }
@@ -2483,6 +2481,8 @@ body.panel-open .app {
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .sc-cancel:hover { color: var(--ink-2); }
 .msg-by { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+/* "Talking with our team · SJ-4821": one quiet line over a support case's messages in the chat */
+.msg.support-sep { align-self: stretch; max-width: 100%; justify-content: center; color: var(--muted); font-size: 12px; line-height: 1.35; text-align: center; }
 .support-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px;
   font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .support-line .sl-back { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--ink-2);
