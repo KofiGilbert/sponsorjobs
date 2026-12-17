@@ -200,7 +200,7 @@ export function renewalTerms(planId: string): string {
   const p = PLANS[planId]!;
   const every = p.months === 1 ? "every month" : `every ${p.months} months`;
   return `${p.priceLabel} ${every}. Renews automatically until you cancel. ` +
-         "Cancel anytime in SponsorJobs: open your account menu, then Your plan, then Cancel renewal.";
+         "Cancel anytime in SponsorJobs: open your account menu, then Manage plan, then Manage plan on your current plan.";
 }
 
 /** A Checkout Session for a renewing plan (mode=subscription); returns its URL. The caller has
