@@ -154,10 +154,12 @@ describe("support actions", () => {
     expect(plan.text).toContain(`action="/users/${a.id}/give-plan"`);
     expect(plan.text).toContain('<option value="standard_monthly">Standard, 30 days</option>');
     expect(plan.text).not.toContain("Pass");
-    expect(plan.text).not.toContain(`action="/users/${a.id}/suspend"`);
+    // Every action's form is in the page (the tabs switch in place); only the chosen one shows.
+    expect(plan.text).toContain(`<div data-pane="suspend" hidden><form class="act" method="post" action="/users/${a.id}/suspend"`);
+    expect(plan.text).toContain(`<div data-pane="plan"><form`);
     const sus = await get(`/users/${a.id}?act=suspend`);
-    expect(sus.text).toContain(`action="/users/${a.id}/suspend"`);
-    expect(sus.text).toContain('<a class="ltab on" href="/users/' + a.id + '?act=suspend">Suspend</a>');
+    expect(sus.text).toContain(`<div data-pane="suspend"><form class="act" method="post" action="/users/${a.id}/suspend"`);
+    expect(sus.text).toContain('<a class="ltab on" data-tab="suspend" href="/users/' + a.id + '?act=suspend">Suspend</a>');
   });
 
   it("give a plan: 30 days of it, says so, logs it, and is not counted as a Stripe purchase", async () => {
@@ -223,7 +225,7 @@ describe("support actions", () => {
     const a = await signedInAccount("gone.soon@example.com");
     const tab = await get(`/users/${a.id}?act=delete`);
     expect(tab.text).toContain(`action="/users/${a.id}/delete"`);
-    expect(tab.text).toContain('<a class="ltab on" href="/users/' + a.id + '?act=delete">Delete</a>');
+    expect(tab.text).toContain('<a class="ltab on" data-tab="delete" href="/users/' + a.id + '?act=delete">Delete</a>');
     const unconfirmed = await post(`/users/${a.id}/delete`, { reason: "asked by e-mail", confirm: "delete" });
     expect(flashOf(unconfirmed.location).err).toBe("Type DELETE to confirm.");
     expect((await call("/account/me", { token: a.token })).status).toBe(200);
@@ -453,7 +455,11 @@ describe("the kit's controls", () => {
   it("the overview's Today menu and chart tabs are links that change the page", async () => {
     const r = await get("/?range=7d&chart=revenue");
     expect(r.text).toContain('<summary class="tbtn">Last 7 days');
-    expect(r.text).toContain('<a class="ltab on" href="/?range=7d&amp;chart=revenue">Revenue</a>');
+    expect(r.text).toContain('<a class="ltab on" data-tab="revenue" href="/?range=7d&amp;chart=revenue">Revenue</a>');
+    // all three charts are in the page, the chosen one shown, so the tabs switch without a page load
+    expect(r.text).toContain('<div class="lchart" data-pane="revenue">');
+    expect(r.text).toContain('<div class="lchart" data-pane="users" hidden>');
+    expect(r.text).toContain('<div class="lchart" data-pane="ai" hidden>');
     expect(r.text).toContain("This year");
     expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
     expect(r.text.match(/<script>/g)).toHaveLength(2);                // the ⌘K shortcut and Maud's bubble

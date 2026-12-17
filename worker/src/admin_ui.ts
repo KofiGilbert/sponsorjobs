@@ -214,7 +214,13 @@ export const BRAND = { icon: "/brand/icon.svg", favicon: "/brand/icon-16.svg", t
 export const BRAND_LINKS = `<link rel="icon" href="${BRAND.favicon}" type="image/svg+xml"><link rel="apple-touch-icon" href="${BRAND.touch}">`;
 
 /** The kit's ⌘K: focus the search box. The CSP allows exactly this script, by hash. */
-export const KEY_SCRIPT = "document.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();var i=document.querySelector('.search input');if(i){i.focus();i.select();}}});";
+export const KEY_SCRIPT = "document.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();var i=document.querySelector('.search input');if(i){i.focus();i.select();}}});" +
+  // Tabs switch in place: show the chosen pane, mark the tab, keep the address so a reload lands on it.
+  "document.addEventListener('click',function(e){var a=e.target&&e.target.closest?e.target.closest('a[data-tab]'):null;if(!a||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey||e.button)return;" +
+  "var box=a.closest('[data-tabs]');if(!box)return;e.preventDefault();var k=a.getAttribute('data-tab');" +
+  "box.querySelectorAll('a[data-tab]').forEach(function(t){t.classList.toggle('on',t===a);});" +
+  "box.querySelectorAll('[data-pane]').forEach(function(p){p.hidden=p.getAttribute('data-pane')!==k;});" +
+  "try{history.replaceState(null,'',a.href);}catch(_){}});";
 
 // ---- components --------------------------------------------------------------------------------- //
 
@@ -297,10 +303,11 @@ function monotone(pts: Array<[number, number]>): string {
 
 /** The kit's "Total Users" block: tabs, a "|", the legend, then the 246-high chart (y labels in
  * four 62-high rows, x labels in equal columns, the fading line over a soft shading, the dashed
- * comparison). `tabs` are links; the first `on` one is drawn Semibold. */
-export function lineBlock(o: { tabs: Array<{ label: string; href: string; on: boolean }>; legend: [string, string];
-                               labels: string[]; series: number[]; compare: number[]; unit?: "" | "$"; aria: string;
-                               span?: 1 | 2 | 3 | 4; id?: string; cap?: number }): string {
+ * comparison). Each tab carries its own chart; KEY_SCRIPT switches between them in place (no page
+ * load), and the tab's href still works without script. The `on` tab is drawn Semibold. */
+export interface LineChart { key: string; label: string; href: string; on: boolean; labels: string[]; series: number[];
+                             compare: number[]; unit?: "" | "$"; aria: string; cap?: number }
+function lineChart(o: LineChart): string {
   const W = 575, H = 246, TOP = 31, ZERO = 216;
   const max = steps3(Math.max(1, o.cap ?? 0, ...o.series, ...o.compare));
   const y = (v: number) => ZERO - (v / max) * (ZERO - TOP);
@@ -311,16 +318,29 @@ export function lineBlock(o: { tabs: Array<{ label: string; href: string; on: bo
   const area = main ? `${main} L${W},${H} L0,${H} Z` : "";
   const cap = o.cap ? `<line class="cap" x1="0" x2="${W}" y1="${y(o.cap).toFixed(1)}" y2="${y(o.cap).toFixed(1)}"/>` : "";
   const ticks = [3, 2, 1, 0].map((k) => `<span>${fmtTick((k * max) / 3, o.unit ?? "")}</span>`).join("");
-  const head = `<div class="ltabs">${o.tabs.map((t) => `<a class="ltab${t.on ? " on" : ""}" href="${esc(t.href)}">${esc(t.label)}</a>`).join("")}` +
-    `<span class="lbar">|</span><span class="lgd"><span><span class="ld"></span>${esc(o.legend[0])}</span><span><span class="ld p1"></span>${esc(o.legend[1])}</span></span></div>`;
   const tips = o.labels.map((l, i) => `${l}: ${fmtTick(o.series[i] ?? 0, o.unit ?? "")}`).join("; ");
-  const chart = `<div class="lchart"><div class="ly">${ticks}</div><div class="lplot">` +
+  const g = esc(o.key);   // gradient ids per chart: a hidden chart's defs must not be the ones the shown chart uses
+  return `<div class="lchart" data-pane="${g}"${o.on ? "" : " hidden"}><div class="ly">${ticks}</div><div class="lplot">` +
     `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(o.aria)}"><title>${esc(tips)}</title><defs>` +
-    `<radialGradient id="lshade" cx="0.5" cy="0" r="1"><stop offset="0" class="sh0"/><stop offset="1" class="sh1"/></radialGradient>` +
-    `<linearGradient id="lfade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" class="lf0"/><stop offset="1" class="lf1"/></linearGradient></defs>` +
-    (area ? `<path class="area" d="${area}"/>` : "") + cap + (cmp ? `<path class="cmp" d="${cmp}"/>` : "") + (main ? `<path class="line" d="${main}"/>` : "") +
+    `<radialGradient id="lshade-${g}" cx="0.5" cy="0" r="1"><stop offset="0" class="sh0"/><stop offset="1" class="sh1"/></radialGradient>` +
+    `<linearGradient id="lfade-${g}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" class="lf0"/><stop offset="1" class="lf1"/></linearGradient></defs>` +
+    (area ? `<path class="area" d="${area}" fill="url(#lshade-${g})"/>` : "") + cap + (cmp ? `<path class="cmp" d="${cmp}"/>` : "") +
+    (main ? `<path class="line" d="${main}" stroke="url(#lfade-${g})"/>` : "") +
     `</svg><div class="lx">${o.labels.map((l) => `<span>${esc(l)}</span>`).join("")}</div></div></div>`;
-  return `<section class="block s${o.span ?? 3}"${o.id ? ` id="${o.id}"` : ""}>${head}${chart}</section>`;
+}
+export function lineBlock(o: { charts: LineChart[]; legend: [string, string]; span?: 1 | 2 | 3 | 4; id?: string }): string {
+  const head = `<div class="ltabs">${o.charts.map((t) => `<a class="ltab${t.on ? " on" : ""}" data-tab="${esc(t.key)}" href="${esc(t.href)}">${esc(t.label)}</a>`).join("")}` +
+    `<span class="lbar">|</span><span class="lgd"><span><span class="ld"></span>${esc(o.legend[0])}</span><span><span class="ld p1"></span>${esc(o.legend[1])}</span></span></div>`;
+  return `<section class="block s${o.span ?? 3}" data-tabs${o.id ? ` id="${o.id}"` : ""}>${head}${o.charts.map(lineChart).join("")}</section>`;
+}
+
+/** Action tabs (Give Plan, Add Interviews...) over their forms: every form is in the page, only the
+ * chosen one shows, and KEY_SCRIPT switches them in place. `href(k)` is the no-script fallback. */
+export function actionTabs(o: { tabs: ReadonlyArray<readonly [string, string]>; on: string; href: (k: string) => string;
+                                 panes: Record<string, string>; span?: 1 | 2 | 3 | 4 }): string {
+  const tabs = o.tabs.map(([k, l]) => `<a class="ltab${o.on === k ? " on" : ""}" data-tab="${esc(k)}" href="${esc(o.href(k))}">${esc(l)}</a>`).join("");
+  const panes = o.tabs.map(([k]) => `<div data-pane="${esc(k)}"${o.on === k ? "" : " hidden"}>${o.panes[k] ?? ""}</div>`).join("");
+  return `<section class="block s${o.span ?? 2}" data-tabs><div class="ltabs">${tabs}</div>${panes}</section>`;
 }
 
 const PALETTE = ["p1", "p2", "p3", "p4", "p5", "p6"];
@@ -496,6 +516,7 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .block h2{font-size:14px;line-height:20px;font-weight:600}
 .muted{color:var(--t2)}.small{font-size:12px;line-height:16px}
 .ltabs{display:flex;align-items:center;gap:16px;min-height:20px;flex-wrap:wrap}
+[data-pane][hidden]{display:none!important}
 .ltab{color:var(--t1);opacity:.4}.ltab.on{opacity:1;font-weight:600}.ltab:hover{opacity:1}
 .lbar{color:var(--t3)}
 .lgd{display:inline-flex;gap:16px;font-size:12px;line-height:16px;align-items:center}.lgd>span{display:inline-flex;align-items:center;gap:4px;padding:2px 8px 2px 4px}
@@ -505,10 +526,10 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .ly{width:23px;display:flex;flex-direction:column;flex:none}.ly span{height:62px;display:flex;align-items:center;justify-content:flex-end;font-size:12px;line-height:16px;color:var(--t2)}
 .ly span:last-child{height:60px}
 .lplot{position:relative;flex:1;min-width:0}.lplot svg{width:100%;height:100%;display:block;overflow:visible}
-.lplot .line{fill:none;stroke:url(#lfade);stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linecap:round}
+.lplot .line{fill:none;stroke-width:1.5;vector-effect:non-scaling-stroke;stroke-linecap:round}
 .lplot .cmp{fill:none;stroke:var(--p1);stroke-width:1.5;stroke-dasharray:2 4;vector-effect:non-scaling-stroke;stroke-linecap:round}
 .lplot .cap{stroke:var(--t3);stroke-dasharray:4 4;vector-effect:non-scaling-stroke}
-.lplot .area{fill:url(#lshade)}.sh0{stop-color:var(--sh)}.sh1{stop-color:var(--sh);stop-opacity:0}.lf0{stop-color:var(--l0)}.lf1{stop-color:var(--l1)}
+.sh0{stop-color:var(--sh)}.sh1{stop-color:var(--sh);stop-opacity:0}.lf0{stop-color:var(--l0)}.lf1{stop-color:var(--l1)}
 .lx{position:absolute;left:0;right:0;bottom:0;height:16px;display:flex}.lx span{flex:1;text-align:center;font-size:12px;line-height:16px;color:var(--t2)}
 .bchart{display:flex;gap:16px;height:196px}
 .by{width:23px;display:flex;flex-direction:column;flex:none}.by span{height:49px;display:flex;align-items:center;justify-content:flex-end;font-size:12px;line-height:16px;color:var(--t2)}

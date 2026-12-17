@@ -19,7 +19,7 @@
 
 import { STATUS_LABEL, userDetail, type UserStatus } from "./admin_data";
 import { personHtml, trialLine } from "./admin_pages";
-import { ago, badge, card, esc, facts, kpi, menu, num, pageTitle, table, when } from "./admin_ui";
+import { actionTabs, ago, badge, card, esc, facts, kpi, menu, num, pageTitle, table, when } from "./admin_ui";
 import type { Env } from "./env";
 import { gapGroups, type GapGroup, helpStats, type HelpStats, markFixed } from "./help_feedback";
 import {
@@ -160,10 +160,9 @@ export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; sta
       `<input type="text" name="note" maxlength="300" placeholder="Note (optional)" aria-label="Note">` +
       `<button class="btn primary" type="submit">Close case</button></div></form>`,
   };
-  const tabs = ([["reply", "Reply"], ["coach", "Tell Maud"], ["close", "Close"]] as const)
-    .map(([k, l]) => `<a class="ltab${o.act === k ? " on" : ""}" href="${href}?act=${k}">${l}</a>`).join("");
+  const tabs = [["reply", "Reply"], ["coach", "Tell Maud"], ["close", "Close"]] as const;
   return head + card("Conversation", thread, { span: 3 }) + card("Details", details, { span: 1 }) +
-    `<section class="block s3"><div class="ltabs">${tabs}</div>${forms[o.act]}</section>`;
+    actionTabs({ tabs, on: o.act, href: (k) => `${href}?act=${k}`, panes: forms, span: 3 });
 }
 
 // ---- the handler (admin.ts calls it for /support paths, after the Access check) ---------------- //

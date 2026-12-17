@@ -368,7 +368,7 @@ export async function auditLog(db: D1Database, o: { target?: string; limit?: num
 
 /** The audit log's four numbers for the last `days` days. */
 export async function auditCounts(db: D1Database, since: number): Promise<{ total: number; plans: number; suspends: number; last: number | null }> {
-  const r = await db.prepare("SELECT COUNT(*) AS total, SUM(action = 'give_plan') AS plans, SUM(action = 'suspend') AS suspends, " +
+  const r = await db.prepare("SELECT COUNT(*) AS total, SUM(action IN ('give_plan', 'give_pass')) AS plans, SUM(action = 'suspend') AS suspends, " +
     "(SELECT MAX(at) FROM admin_actions) AS last FROM admin_actions WHERE at >= ?").bind(since)
     .first<{ total: number; plans: number | null; suspends: number | null; last: number | null }>();
   return { total: Number(r?.total ?? 0), plans: Number(r?.plans ?? 0), suspends: Number(r?.suspends ?? 0), last: r?.last ?? null };
@@ -408,7 +408,7 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 }
 
 export const ACTION_LABEL: Record<string, string> = {
-  give_plan: "Give plan", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
+  give_plan: "Give plan", give_pass: "Give plan", reveal_email: "Showed e-mail", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
   set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
   support_reply: "Support reply", support_close: "Close case",
 };

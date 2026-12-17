@@ -14,7 +14,7 @@ import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
 import {
-  ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, menu, mini, num,
+  ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, num,
   PLAN_LABEL, pageTitle, railList, shortNum, siteBars, table, USER_FILTERS, usd, when,
 } from "./admin_ui";
 
@@ -99,7 +99,7 @@ export function overviewPage(o: {
   stats: Stats; pool: PoolSetting; revenue: Revenue; now: number; range: RangeKey;
   counts: { signups: readonly [number, number]; trials: readonly [number, number]; checkouts: readonly [number, number] };
   bounds: { start: number; prevStart: number };
-  chart: ChartKey; series: { labels: string[]; series: number[]; compare: number[] };
+  chart: ChartKey; series: Record<ChartKey, { labels: string[]; series: number[]; compare: number[] }>;
   spend: { top: Spender[] }; poolDays: Array<{ label: string; value: number }>;
 }): string {
   const { stats: s, now } = o;
@@ -133,10 +133,10 @@ export function overviewPage(o: {
     kpi("New Users", num(C.signups[0]), { tone: "b", delta: pct(C.signups[0], C.signups[1]) }) +
     kpi("Trials Started", num(C.trials[0]), { tone: "a", delta: pct(C.trials[0], C.trials[1]) }) +
     kpi("Purchases", num(C.checkouts[0]), { tone: "b", delta: pct(C.checkouts[0], C.checkouts[1]) }) +
-    lineBlock({ tabs: tabs.map((t) => ({ label: t.label, href: link({ chart: t.key }), on: t.key === o.chart })), legend: ["This year", "Last year"],
-      labels: o.series.labels, series: o.series.series, compare: o.series.compare, unit: o.chart === "users" ? "" : "$",
-      aria: `${tabs.find((t) => t.key === o.chart)!.label} by month, this year and last year`, span: 3 }) +
-    card("Top AI Users", siteBars(o.spend.top.slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
+    lineBlock({ charts: tabs.map((t) => ({ key: t.key, label: t.label, href: link({ chart: t.key }), on: t.key === o.chart,
+      ...o.series[t.key], unit: t.key === "users" ? "" as const : "$" as const, aria: `${t.label} by month, this year and last year` })),
+      legend: ["This year", "Last year"], span: 3 }) +
+    card("Top AI Users", siteBars(o.spend.top.filter((t) => t.email).slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
       { span: 1 }) +
     card("Costs This Month", barChart([
       { label: "Revenue", value: revMonth, display: usd(revMonth) },
@@ -260,8 +260,7 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
       `<button class="btn danger" type="submit">Delete user</button></div></form>` +
       `<p class="muted small">Cancels any plan now and removes the account and its data. It cannot be undone.</p>`,
   };
-  const tabs = ([["plan", "Give Plan"], ["interviews", "Add Interviews"], ["suspend", u.suspended_at ? "Restore" : "Suspend"], ["delete", "Delete"]] as const)
-    .map(([k, l]) => `<a class="ltab${o.act === k ? " on" : ""}" href="${id}?act=${k}">${l}</a>`).join("");
+  const tabs = [["plan", "Give Plan"], ["interviews", "Add Interviews"], ["suspend", u.suspended_at ? "Restore" : "Suspend"], ["delete", "Delete"]] as const;
 
   return head +
     kpi("Plan", STATUS_LABEL[u.status] ?? u.status, { tone: "a" }) +
@@ -273,7 +272,7 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
     card("AI Use", barChart(months.map((m) => ({ label: m.label, value: m.value, display: `${num(m.value)} tokens` })),
       { aria: "AI tokens per month, last 6 months", single: true }), { span: 3 }) +
     card("Details", details, { span: 1 }) +
-    `<section class="block s2"><div class="ltabs">${tabs}</div>${forms[o.act]}</section>` +
+    actionTabs({ tabs, on: o.act, href: (k) => `${id}?act=${k}`, panes: forms, span: 2 }) +
     card("Live Interviews", table(["Date", "Minutes", "Ended"],
       u.interviews.map((r) => [esc(when(r.started, now)), num(r.used / 60), r.ended ? badge("Yes", "ok") : badge("Open", "plain")]), "None yet"), { span: 2 }) +
     card("History", auditTable(o.history, false, now), { aside: `<a class="muted small" href="/audit">Audit log</a>` });
@@ -354,8 +353,7 @@ export function usagePage(o: { stats: Stats; pool: PoolSetting; poolDays: Array<
       `<input type="text" name="confirm" required placeholder="Type PAUSE" aria-label="Type PAUSE to confirm" style="flex:0 1 120px">` +
       `<button class="btn danger" type="submit">Pause</button></div></form>`,
   };
-  const tabs = ([["limit", "Set Limit"], ["default", "Default"], ["pause", "Pause"]] as const)
-    .map(([k, l]) => `<a class="ltab${o.act === k ? " on" : ""}" href="/usage?act=${k}#free-ai">${l}</a>`).join("");
+  const tabs = [["limit", "Set Limit"], ["default", "Default"], ["pause", "Pause"]] as const;
   const set = o.pool.override !== null ? `<span class="muted small">${o.pool.override === 0 ? "Paused" : `${shortNum(o.pool.override)} a day`}, ${esc(ago(o.pool.updated_at, o.now))}</span>` : "";
   const prev = o.months[o.months.length - 2], cur = o.months[o.months.length - 1];
   return title("Usage & costs") +
@@ -365,9 +363,11 @@ export function usagePage(o: { stats: Stats; pool: PoolSetting; poolDays: Array<
     kpi("Top User Cost", usd(o.spend.p95), { tone: "b" }) +
     card("Trial AI", barChart(o.poolDays.map((d) => ({ label: d.label.slice(5), value: d.value, display: shortNum(d.value) })),
       { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: 3, aside: pace }) +
-    card("Top AI Users", siteBars(o.spend.top.slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
+    card("Top AI Users", siteBars(o.spend.top.filter((t) => t.email).slice(0, 6).map((t) => ({ label: nameOf(t.email, t.account_id), value: t.cost, display: usd(t.cost), href: userHref(t.account_id) })), "None yet", { wide: true }),
       { span: 1, id: "top" }) +
-    `<section class="block s2" id="free-ai"><div class="bhead"><div class="ltabs">${tabs}</div>${set}</div>${forms[o.act]}</section>` +
+    `<section class="block s2" id="free-ai" data-tabs><div class="bhead"><div class="ltabs">` +
+      tabs.map(([k, l]) => `<a class="ltab${o.act === k ? " on" : ""}" data-tab="${k}" href="/usage?act=${k}#free-ai">${l}</a>`).join("") +
+      `</div>${set}</div>${tabs.map(([k]) => `<div data-pane="${k}"${o.act === k ? "" : " hidden"}>${forms[k]}</div>`).join("")}</section>` +
     card("New Installs Today", siteBars(o.networks.rows.map((r) => ({ label: r.net.slice(0, 6), value: r.n, display: `${num(r.n)} of ${num(o.networks.limit)}` })), "None yet"),
       { span: 1, id: "signups" }) +
     card("E-mail Domains", siteBars(o.domains.map((d) => ({ label: d.domain.split(".")[0]!, value: d.n, display: `${esc(d.domain)}: ${num(d.n)}` })), "None yet"), { span: 1 }) +
