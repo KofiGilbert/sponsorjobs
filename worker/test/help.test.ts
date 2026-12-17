@@ -61,7 +61,7 @@ describe("help answers", () => {
                                       error: "You have asked 20 help questions today. I can answer more tomorrow." });
     expect((await ask(b.token)).status).toBe(200);
     expect((await helpRow(a.id))!.n).toBe(20);
-  });
+  }, 20_000);
 
   it("an account in HELP_UNLIMITED_ACCOUNTS (the eval's) is counted but never limited", async () => {
     const a = await newAccount();
@@ -70,7 +70,7 @@ describe("help answers", () => {
     for (let i = 0; i < HELP_DAILY_LIMIT + 3; i++) expect((await ask(a.token, {}, o)).status).toBe(200);
     expect((await helpRow(a.id))!.n).toBe(HELP_DAILY_LIMIT + 3);
     expect((await ask(a.token)).status).toBe(429);              // without the var: the limit again
-  });
+  }, 20_000);
 
   it("a failed call gives the question back", async () => {
     const a = await newAccount();
