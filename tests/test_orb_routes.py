@@ -223,7 +223,8 @@ def test_the_opening_lists_three_concrete_things_one_action_each(orb):
     assert [w["text"] for w in r["waiting"]] == ["Follow up with Co0 (applied Nov 10)",
                                                  "Practice for your Barclays interview", "Resume ready for R7"]
     assert [w["action"]["label"] for w in r["waiting"]] == ["Draft email", "Practice", "Apply"]
-    assert r["count"] == 8 and r["more"] == 5 and r["badge"] == 3      # the badge: the few worth a look
+    # the badge: new since the chat was last opened; on the first run the backlog was already there
+    assert r["count"] == 8 and r["more"] == 5 and r["badge"] == 0
     assert not any("things wait" in w["text"] for w in r["waiting"])
 
 
