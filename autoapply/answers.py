@@ -319,11 +319,32 @@ def unusable(key: str, answer: str) -> bool:
     if not a:
         return True
     k = str(key or "")
+    if one_time_code(k):
+        return True
     if k.startswith("@") and a.endswith("?"):
         return True
     if k in _COUNTRY_KEYS and _NOT_A_COUNTRY.fullmatch(a):
         return True
     return k in _SHORT_KEYS and "\n" in a
+
+# (2026-12-17, careers.walmart.com: the six boxes of an emailed sign-in code, "Digit 2 of 6" ...
+# "Digit 6 of 6", were saved as answers and offered again) A one-time code is never an answer: one
+# box of it (its key is only "digit"/"character" and numbers) or a whole code field ("code" with a
+# verification word). Never saved, never used, whatever row an older version left behind.
+_CODE_BOX_WORDS = frozenset({"digit", "character", "char", "of", "code", "box", "enter", "the", "number"})
+_CODE_WORDS = frozenset({"verification", "verify", "otp", "passcode", "onetime", "one", "sms", "security",
+                         "access", "confirmation", "login", "signin", "sign", "auth", "authentication"})
+
+
+def one_time_code(key: str) -> bool:
+    """True for the key of a one-time-code box or field (normalize()'s sorted word bag)."""
+    words = set(str(key or "").lower().split())
+    if not words:
+        return False
+    rest = {w for w in words if not w.isdigit()}
+    if rest & {"digit", "character", "char"} and rest <= _CODE_BOX_WORDS:
+        return True
+    return "code" in words and bool(words & _CODE_WORDS)
 
 # Never saved: their answer belongs to ONE application.
 _PER_JOB = re.compile(r"why (do you want|are you interested|this|our|us|join|apply|would you like)"

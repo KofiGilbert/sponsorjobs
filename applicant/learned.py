@@ -51,7 +51,8 @@ NEVER = re.compile(
     r"|social security|\bssn\b|\bsin\b|social insurance|national insurance|\bnino?\b|national id|national identity"
     r"|government[- ]issued|government id|passport|driver'?s? licen[cs]e (number|no|#)|licen[cs]e number"
     r"|tax (id|identification|number|file number)|\btin\b|\bitin\b|\bein\b|\bnric\b|\bcurp\b|\baadhaa?r\b"
-    r"|\bpan (card|number)\b|identity (card|document) number|id number",
+    r"|\bpan (card|number)\b|identity (card|document) number|id number"
+    r"|\bdigit \d+\b|\bcharacter \d+ of \d+\b",
     re.I)
 NEVER_KINDS = frozenset({"password", "file", "hidden"})
 
@@ -290,7 +291,8 @@ def pending(st) -> list[dict]:
     """The learned answers waiting for the person's yes, newest first."""
     if st is None or not hasattr(st, "meta"):
         return []
-    return list(reversed(_pending_load(st)))
+    # A code box an older version held ("Digit 2 of 6") is never asked about.
+    return [h for h in reversed(_pending_load(st)) if not never(str(h.get("question") or ""))]
 
 
 def settle(st, lib, pid: str, save: bool) -> dict | None:

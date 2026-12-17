@@ -8370,7 +8370,7 @@ function qsaSafe(sel, root) {
   // as one console line only it reads ("__sj_learn__"), which saves them in the answer library
   // (/api/answers/learn). Never a password, a verification or one-time code, a card number or
   // security code, a government id, or a file. Mirrored in applicant/learned.py NEVER.
-  const LEARN_NEVER = /pass ?word|passcode|pass ?phrase|\bpin\b|verification|verify|one[- ]?time|\botp\b|security code|confirmation code|access code|sms code|\bcode sent\b|captcha|card ?number|credit card|debit card|\bcvv\b|\bcvc\b|\bcsc\b|expiry|expiration date|\biban\b|routing number|account number|sort code|social security|\bssn\b|\bsin\b|social insurance|national insurance|\bnino?\b|national id|national identity|government[- ]issued|government id|passport|driver'?s? licen[cs]e (number|no|#)|licen[cs]e number|tax (id|identification|number|file number)|\btin\b|\bitin\b|\bein\b|\bnric\b|\bcurp\b|\baadhaa?r\b|\bpan (card|number)\b|identity (card|document) number|id number/i;
+  const LEARN_NEVER = /pass ?word|passcode|pass ?phrase|\bpin\b|verification|verify|one[- ]?time|\botp\b|security code|confirmation code|access code|sms code|\bcode sent\b|captcha|card ?number|credit card|debit card|\bcvv\b|\bcvc\b|\bcsc\b|expiry|expiration date|\biban\b|routing number|account number|sort code|social security|\bssn\b|\bsin\b|social insurance|national insurance|\bnino?\b|national id|national identity|government[- ]issued|government id|passport|driver'?s? licen[cs]e (number|no|#)|licen[cs]e number|tax (id|identification|number|file number)|\btin\b|\bitin\b|\bein\b|\bnric\b|\bcurp\b|\baadhaa?r\b|\bpan (card|number)\b|identity (card|document) number|id number|\bdigit \d+\b|\bcharacter \d+ of \d+\b/i;
   const LEARN_NEVER_AC = /one-time-code|cc-|password|webauthn/i;
   const LEARN_NEXT_RE = /^(next|next step|next page|continue|save (and|&) continue|save (and|&) next|save (and|&) proceed|proceed|review|review (and|&) submit|save|done)\b/i;
   const _learnUnits = new Map();         // unit key -> { key, el, kind, base, app, options, at }
@@ -8499,6 +8499,23 @@ function qsaSafe(sel, root) {
     } catch (e) { /* none */ }
     return [];
   }
+  // (2026-12-17, careers.walmart.com: the six boxes of an emailed code were learned as "Digit 2 of
+  // 6" ... answers) One box of a split one-time code: a 1 or 2 character input among 4 to 8 alike
+  // siblings. Its digit is never an answer, whatever the box is called.
+  function codeBox(el) {
+    try {
+      const max = parseInt(el.getAttribute("maxlength") || "0", 10);
+      if (!(max >= 1 && max <= 2)) return false;
+      const box = el.parentElement && el.parentElement.parentElement;
+      const scope = (box && box.querySelectorAll("input").length <= 10) ? box : el.parentElement;
+      if (!scope) return false;
+      const alike = [...scope.querySelectorAll("input")].filter((x) => {
+        const m = parseInt(x.getAttribute("maxlength") || "0", 10);
+        return m >= 1 && m <= 2 && String(x.type || "text").toLowerCase() === String(el.type || "text").toLowerCase();
+      });
+      return alike.length >= 4 && alike.length <= 8;
+    } catch (e) { return false; }
+  }
   // A field whose answer is never kept, whatever it holds.
   function learnRefused(u, question) {
     const el = u.control || u.el;
@@ -8506,6 +8523,7 @@ function qsaSafe(sel, root) {
     if (u.kind !== "listbutton" && /^(password|file|hidden|submit|button|reset|image|search)$/.test(type)) return true;
     if (LEARN_NEVER_AC.test(String(el.getAttribute("autocomplete") || ""))) return true;
     if (LEARN_NEVER.test(question) || LEARN_NEVER.test(String(el.name || "") + " " + String(el.id || "") + " " + String(el.getAttribute("placeholder") || ""))) return true;
+    if (codeBox(el)) return true;
     try { if (siteSearch(el) || honeypot(el)) return true; } catch (e) { /* fine */ }
     // (2026-12-03, Tyson Foods: "School or University = DePaul University" and "Field of Study =
     // Business Analytics" were learned as answers to every form) a field of a repeating section
