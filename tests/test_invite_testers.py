@@ -95,7 +95,7 @@ def test_the_sign_in_screen_has_the_line_and_a_copy_button():
     assert m, "the invite block sits in the sign-in screen, hidden until needed"
     block = m.group(1)
     assert f'data-i18n="signin.inviteOnly">{INVITE_LINE}</p>' in block
-    assert '<span class="help-email">support@sponsorjobs.ai</span>' in block
+    assert '<span class="signin-invite-email">support@sponsorjobs.ai</span>' in block
     assert 'id="signinInviteCopy" type="button" data-i18n="help.copy">Copy</button>' in block
     assert ".signin-invite {" in CSS
     # it lives on the first step, under the error line
