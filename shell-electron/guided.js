@@ -399,6 +399,19 @@ async function walkRun(deps) {
       // a stale answer the profile's own answer cannot replace here (not one of the list's choices):
       // named to the person, never kept in silence
       if (o.stale && !(m && m.ok) && !grounded) { await staleOne(r, o); continue; }
+      // (2026-12-14, Capital One's Workday: the person had applied there before, so "How Did You Hear
+      // About Us?" held "Capital One Event", and it was kept because the plan's answer is on no row;
+      // the application went out with a false source) a pre-fill is kept only when it says the
+      // plan's answer, or the plan has none. When the plan has an answer (not a model's guess) that
+      // is on no row read, the list's own routine reads it for the answer's row, else the closest
+      // TRUE row (wd_input.js, the engine's pick); with no true row it is the person's, named with
+      // why (the hand-back below), never the stale value kept in silence.
+      if (!(m && m.ok) && !fits && want.trim() && !/^(ai|model|guess)$/i.test(String(o.from || "")) && ctxOf(r).top && deps.prompt
+          && ((await ctxOf(r).js(`window.TailorAutofill.wdInfo ? window.TailorAutofill.wdInfo(${q(r)}) : null`, 2000)) || {}).ok) {
+        keep.add(r);
+        dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d, not the plan's answer, which is on no row read: its list is read for the closest true row");
+        continue;
+      }
       if ((m && m.ok) || !grounded) {
         byRef.delete(r); done.add(r);
         dbg("pre-filled " + lab + " holds \u201c" + now.slice(0, 30) + "\u201d: kept (" + (m && m.ok ? "it matches the plan" : !fits ? "the plan's answer is not one of its choices" : "the plan's answer is from " + (o.from || "?") + ", not a profile fact") + ")");
