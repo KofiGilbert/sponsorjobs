@@ -42,6 +42,12 @@ function e(tag, cls, kids, extra) {
       e("span", "", [t("hidden words")], { hidden: true })])]);
     eq(C.textOf(m), "Your resume is ready.\nApply now?\nSecond paragraph");
   });
+  await test("a numbered list keeps its step numbers, a bullet list its bullets, one item a line", () => {
+    const m = e("div", "msg agent", [e("div", "msg-bubble", [e("p", "", [t("To save a search:")]),
+      e("ol", "", [e("li", "", [t("Click Jobs.")]), e("li", "", [t("Set the filters.")]), e("li", "", [t("Click "), e("b", "", [t("Save search")]), t(".")])]),
+      e("ul", "", [e("li", "", [t("one")]), e("li", "", [t("two")])]), e("p", "", [t("Done.")])])]);
+    eq(C.textOf(m), "To save a search:\n\n1. Click Jobs.\n2. Set the filters.\n3. Click Save search.\n\n\u2022 one\n\u2022 two\n\nDone.");
+  });
   await test("long words are cut at a word with an ellipsis", () => {
     // (2026-12-07) the small chat is the only chat: a long question shows in full (it scrolls in
     // the panel); only a runaway text is cut
