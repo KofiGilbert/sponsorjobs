@@ -167,6 +167,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
         _fn(APP, "  const ASK_SHORT = ["), _fn(APP, "  function askShort(q) {"),
         _fn(APP, "  function sentenceJoin(q, rest) {"), _fn(APP, "  function yoursWhy(d) {"), _fn(APP, "  function needsLine(n, label, i, d) {"), _fn(APP, "  function allFilledLine(button) {"),
         _fn(APP, "  function needsNote(d) {"), _fn(APP, "  function needsLineFor(n, label, i, d) {"),
+        APP[APP.index("  const REASON_WORDS = {"):APP.index("  // one item of Maud's needs list")],
         "const d = { why: \"I couldn't work this list\", why_code: 'list', suggest: 'Job Board \\u2192 LinkedIn' };",
         "console.log(JSON.stringify([needsLineFor(1, 'How Did You Hear About Us?', 0, d),",
         "  needsLineFor(3, 'Phone Number', 1, {}), allFilledLine('Save and Continue'),",
@@ -185,7 +186,7 @@ def test_the_merged_needs_line_names_the_field_says_why_and_suggests():
     assert out[0] == "How you found the job? I couldn't work this list. Please pick Job Board \u2192 LinkedIn here."
     # (2026-12-10, Walmart) never "this one's yours": why, and what to do
     assert out[1] == "Phone Number: I don't have an answer for this. Fill it in here."
-    assert out[2] == "All filled. Check it, then press Save and Continue"
+    assert out[2] == "I filled it all. Check it, then press Save and Continue"      # Maud's voice (2026-12-17)
     assert out[3] == "Postal Code: I couldn't fill this box. Please enter 60601 here."
     assert out[4] == ("Email address: the site says \u201cInvalid input. Please check your information and try again.\u201d "
                       "Fix it here, then carry on.")

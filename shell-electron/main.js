@@ -2128,6 +2128,9 @@ const learner = require("./learn_answers").create({
   post: (path, body) => postApp(path, body),
   said: (msg) => pageWorld.said("learn", msg),
   recordId: () => _learnRecord,
+  // (2026-12-17, the owner) what was saved reaches the app, so Maud can say ONCE that she will fill
+  // it from now on (app.js afLearned); counts only, never a question or an answer
+  onLearned: (r) => { if (win && !win.isDestroyed()) win.webContents.send("assist:learned", { learned: Number(r.learned) || 0 }); },
 });
 // while the app itself fills (a fill, the agent's finish) the page notes nothing
 function holdLearn(wc) {
@@ -2994,11 +2997,14 @@ const GATE_JS = "window.TailorAutofill && window.TailorAutofill.verifyAndMark ? 
 // the bubble go to it), duplicate uploads and multi-ticked one-answer groups too. Returns
 // {needs, filled, total, items} summed over the page and its frames.
 async function finalGate(wc) {
-  const sum = { needs: 0, filled: 0, total: 0, items: [], invalid: 0, dup_uploads: 0, multi_ticked: 0 };
+  const sum = { needs: 0, filled: 0, total: 0, items: [], reasons: [], invalid: 0, dup_uploads: 0, multi_ticked: 0 };
   const add = (g) => {
     if (!g || g === fillKeys.TIMED_OUT) return;
     for (const k of ["needs", "filled", "total", "invalid", "dup_uploads", "multi_ticked"]) sum[k] += Number(g[k]) || 0;
-    sum.items = sum.items.concat(g.items || []).slice(0, 20);
+    // (2026-12-17) each item's reason beside it (autofill_core needReason), "" when none is sure
+    const its = g.items || [];
+    sum.reasons = sum.reasons.concat(its.map((_x, i) => String((g.reasons || [])[i] || ""))).slice(0, 20);
+    sum.items = sum.items.concat(its).slice(0, 20);
   };
   // the frames: the walk's held ones, else opened now (and held, so Next can reach them)
   let gf = guideFramesFor(wc);
@@ -3055,6 +3061,7 @@ async function guideEnd(r) {
   // (2026-12-02) a field the fill handed over after two tries: why, and a likely answer (the needs line)
   if (ok(g) && g.where === "needs" && (g.why || g.suggest)) Object.assign(guide, { why: g.why || "", why_code: g.why_code || "", suggest: g.suggest || "" });
   if (ok(g) && g.where === "needs" && g.entry) guide.entry = String(g.entry);
+  if (ok(g) && g.where === "needs" && g.reason) guide.reason = String(g.reason);
   // (2026-12-03, Intuit on Avature: "Username: this one's yours" on a page that also offers a first-time
   // way in) the sign-in box is never the person's question there: the first-time way is
   {
@@ -3079,7 +3086,7 @@ async function guideEnd(r) {
   if (gate) {
     // the gate's numbers are the end message's: "Filled N" is N fields holding an answer now, and
     // never "check it, then submit" while a required field is empty or wrong
-    guide.verified = gate.filled; guide.total = gate.total; guide.items = gate.items;
+    guide.verified = gate.filled; guide.total = gate.total; guide.items = gate.items; guide.reasons = gate.reasons;
     guide.needs = Math.max(guide.needs, gate.needs);
     // (an assessment's step stays one: its own error is about the assessment, not a field)
     if (gate.needs && guide.where !== "needs" && guide.where !== "assessment") { guide.where = "needs"; guide.label = guide.label || gate.items[0] || ""; }
@@ -3116,7 +3123,8 @@ async function sayNeeds(wc, d) {
     const gate = await finalGate(wc).catch(() => null);
     if (!gate || !gate.needs) { send(d); return; }
     const step = await guideStepIn(wc, 0);
-    send({ n: gate.needs, i: 0, label: (step && step.label) || gate.items[0] || "" });
+    send(Object.assign({ n: gate.needs, i: 0, label: (step && step.label) || gate.items[0] || "" },
+                       step && step.label && step.reason ? { reason: step.reason } : !(step && step.label) && gate.reasons[0] ? { reason: gate.reasons[0] } : {}));
   } finally { _needsGateBusy = false; }
 }
 // Next / Previous / Done on the status line: the pointer and the page go to each field that needs

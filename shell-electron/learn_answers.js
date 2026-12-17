@@ -9,16 +9,19 @@
 //   __sj_learn__<key>{"commit": true, ...}   they pressed the site's Next / Save and Continue / Submit
 // When they move on (a commit line, or the pane's page changes with answers still held) the
 // answers go to the engine (/api/answers/learn), which saves them in the answer library as their
-// own, learned on that site. Silently (the owner, 2026-12-02: learning and reuse are never
-// announced); the answers show on the memory page with where they came from. Kept apart from
-// main.js so it is tested without Electron and merges cleanly with the needs and hand-over code.
+// own, learned on that site. The answers show on the memory page with where they came from.
+// (2026-12-17, the owner: Autofill should feel like Maud's own skill that gets quicker) the first
+// time an answer is really saved (learned > 0), deps.onLearned hears the counts and Maud says once
+// that she will fill it from now on; nothing else is announced. Kept apart from main.js so it is
+// tested without Electron and merges cleanly with the needs and hand-over code.
 "use strict";
 
 const PREFIX = "__sj_learn__";
 const MAX_AGE_MS = 30 * 60 * 1000;          // answers held longer than this are let go
 
 // deps: { post(path, body) -> Promise, recordId() -> id|null,
-//         said(msg) -> the line's JSON text when it is the engine's own line, else null }
+//         said(msg) -> the line's JSON text when it is the engine's own line, else null,
+//         onLearned?(response) -> the engine saved at least one answer (counts only) }
 function paneUrl(wc) {
   try {
     if (!wc || typeof wc.getURL !== "function") return "";
@@ -39,6 +42,9 @@ function create(deps) {
     const r = await Promise.resolve(deps.post("/api/answers/learn", { url: d.url || "", step: d.step || "",
                                                                        record_id: rid == null ? null : rid, items }))
       .catch(() => null);
+    if (r && Number(r.learned) > 0 && typeof deps.onLearned === "function") {
+      try { deps.onLearned(r); } catch (e) { /* the saving stands */ }
+    }
     return r;
   }
 

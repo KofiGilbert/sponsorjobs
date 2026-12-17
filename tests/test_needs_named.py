@@ -75,10 +75,10 @@ def test_the_bar_names_the_field_never_a_count_alone():
     assert got[0] == "How you found the job? I don't have an answer for this. Fill it in here."
     assert got[1] == "Phone Number: I don't have an answer for this. Fill it in here."
     assert got[2] == "Phone Number: I don't have an answer for this. Fill it in here."
-    assert got[3] == "All filled. Check it, then press Save and Continue"
-    assert got[4] == "All filled. Check it, then press Submit"
+    assert got[3] == "I filled it all. Check it, then press Save and Continue"     # Maud's voice (2026-12-17)
+    assert got[4] == "I filled it all. Check it, then press Submit"
     assert got[5] == "How you found the job? I don't have an answer for this. Fill it in here."
-    assert got[6] == "All filled. Check it, then press Save and Continue"
+    assert got[6] == "I filled it all. Check it, then press Save and Continue"
     for line in got:
         assert "need you" not in line and "Details" not in line and "for you" not in line and "?:" not in line
 

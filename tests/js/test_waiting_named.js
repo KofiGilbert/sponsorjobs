@@ -62,7 +62,7 @@ const base = (agent, guide) => ({ ok: true, filled: 3, did: [], agent,
   // nothing handed back: unchanged
   B.reset(); B.guideSay(base({ ok: true, ready: false, message: "", state: "done" }));
   m = B.said().pop();
-  assert(m && m.line === "All filled. Check it, then press Save and Continue", "unchanged without a hand-back " + JSON.stringify(m && m.line));
+  assert(m && m.line === "I filled it all. Check it, then press Save and Continue", "unchanged without a hand-back " + JSON.stringify(m && m.line));
   // a stop that is the person's keeps its own words
   B.reset(); B.guideSay(base(handover({ person: true, message: "Walmart emailed you a code. Type it in, then press Verify." , fields: [NAME] })));
   m = B.said().pop();

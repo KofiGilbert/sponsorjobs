@@ -16023,6 +16023,15 @@ def autoapply_plan():
             lib.mark_used(k)
         for q, a in res.drafted_used:                    # a generic drafted answer, kept to confirm
             lib.save(q, a, "drafted", company=company)
+        # (2026-12-17) why each field nothing answers is the person's (left for them, or one the model's
+        # plan gave no answer), for Maud's needs list (autoapply/left_reason.py); "" is never sent
+        from autoapply import left_reason as _LR
+        answered = {a.ref for a in res.actions}
+        reasons = {}
+        for f in res.left + [f for f in res.rest if f.ref not in answered]:
+            why = _LR.classify(f.label, f.type, f.options, company=company, library=lib, eeo_decline=ctx.eeo_decline)
+            if why:
+                reasons[f.ref] = why
     finally:
         lib.close()
     plan = res.actions
@@ -16036,7 +16045,8 @@ def autoapply_plan():
                         "reason": "Could not plan this form confidently. Fill it in and I'll help.",
                         "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
                               **({"hold": True} if f.ref in getattr(res, "hold", ()) else {}),
-                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left]})
+                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left],
+                        "reasons": reasons})
     ops = resolve_plan(plan, applicant, resume_path=resume, letter_path=letter)
     if rec:                                 # (Phase 6) the memory page's history: filled from memory
         from applicant import page as _Pg
@@ -16050,7 +16060,8 @@ def autoapply_plan():
                              **({"when": o.when} if o.when else {})} for o in ops],
                     "left": [{"ref": f.ref, "label": f.label, **({"suggest": res.suggest[f.ref]} if f.ref in res.suggest else {}),
                               **({"hold": True} if f.ref in getattr(res, "hold", ()) else {}),
-                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left]})
+                              **({"why": res.notes[f.ref]} if f.ref in getattr(res, "notes", {}) else {})} for f in res.left],
+                        "reasons": reasons})
 
 
 @app.route("/api/autoapply/country-note", methods=["GET", "POST"])
@@ -21090,6 +21101,26 @@ def orb_settings():
             orb.set_pref("muted", bool(body["muted"]), now)
             orb.log("mute" if body["muted"] else "unmute", str(body.get("from") or "")[:20], now)
         return jsonify(_orb_config(orb))
+    finally:
+        orb.close()
+
+
+@app.post("/api/orb/autofill-moment")
+@_guard
+def orb_autofill_moment():
+    """(2026-12-17, the owner) Maud's Autofill learning lines, each at its moment and once (orb/rules.py
+    autofill_moment): {event: "end", left: n} after an Autofill result, {event: "learned", learned: n}
+    after answers the person typed were saved. Returns {ok, say: {} | {intro} | {learned} |
+    {improved: {n, m}}}. Counts only, never a question or an answer."""
+    body = request.json or {}
+    R, orb, now = _orb_rules(), _orb_store(), _orb_now()
+    try:
+        state = orb.pref(R.AUTOFILL_LEARNING_KEY, {}) or {}
+        say, new = R.autofill_moment(state, str(body.get("event") or ""), left=body.get("left"),
+                                     learned=body.get("learned") or 0, now=now)
+        if new != state:
+            orb.set_pref(R.AUTOFILL_LEARNING_KEY, new, now)
+        return jsonify({"ok": True, "say": say})
     finally:
         orb.close()
 

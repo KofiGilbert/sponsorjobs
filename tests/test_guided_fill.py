@@ -77,7 +77,7 @@ def test_the_bar_says_one_short_line_and_keeps_the_rest_under_details():
         {"state": "ask", "message": "Are you willing to relocate to a city you have never lived in before for this role?"},
         {"state": "running", "message": "Reading the job page"},
     ])
-    assert ready == {"line": "Your turn: check and submit", "details": long_ready, "one": True}
+    assert ready == {"line": "I'm done. Check it, then submit.", "details": long_ready, "one": True}   # Maud's voice (2026-12-17)
     assert sent["line"] == "Submitted. Marked as applied" and not sent["details"]
     assert wall["line"] == "This site wants you to sign in first." and wall["details"].startswith("This site")
     assert ask["line"].startswith("Are you willing") and not ask["details"]          # a question is never cut
@@ -150,7 +150,8 @@ def test_the_status_line_stays_one_short_line_when_the_agent_stops():
     g = g[:g.index("\n  }\n")]
     # (2026-12-10) the agent's own stop line ("Walmart emailed you a code...") comes first
     # (2026-12-14, C.H. Robinson) then the person's own field the finish handed back, named
-    assert "const head = personSaid || stoppedWhy || waitLine || guideLine(r);" in g and "said" in g
+    # (2026-12-17) two or more fields left: Maud's "I filled 14 of 17. These 3 are yours:" and the list
+    assert "const head = personSaid || stoppedWhy || waitLine || (listed ? doneSomeLine(filledN, listed.length) : guideLine(r));" in g and "said" in g
     # (2026-12-01, NVIDIA) with nothing left for the person, a stop or pause says why on the line
     # itself, never "Nothing new to fill here"; with fields left, the counts stay
     assert "said && !needs && /^(stopped|parked|guide)$/" in g

@@ -123,8 +123,9 @@ def test_prompt_has_the_output_contract():
 
 def test_questions_point_at_real_articles():
     qs = json.loads((EVAL / "questions.json").read_text(encoding="utf-8"))
-    assert len(qs) == 43                     # 30, three in German, Spanish and French, and (2026-12-17) ten
-    #                                         on Projects, GitHub, the Tracker, interviews and reminders
+    assert len(qs) == 44                     # 30, three in German, Spanish and French, and (2026-12-17) ten
+    #                                         on Projects, GitHub, the Tracker, interviews and reminders,
+    #                                         and why Maud asks some questions
     ids = {p.stem for p in ARTICLES}
     assert len({q["id"] for q in qs}) == len(qs)
     for q in qs:

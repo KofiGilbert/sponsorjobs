@@ -52,6 +52,8 @@ contextBridge.exposeInMainWorld("tailorShell", {
   // closed the Browser, started another job): {recordId, url, reason, clicked}. Asked ONCE.
   onAskSent: (cb) => ipcRenderer.on("assist:ask-sent", (_e, info) => cb(info)),
   onNeeds: (cb) => ipcRenderer.on("assist:needs", (_e, info) => cb(info)),
+  // (2026-12-17) answers the person typed were saved for every later form: {learned: n}
+  onLearned: (cb) => ipcRenderer.on("assist:learned", (_e, info) => cb(info)),
   // (2026-11-26) what the site did that the bar must say: the person left the application's job
   // ("left") or came back to it ("back"), the site opened its own window ("popup"), did not take
   // the Submit ("rejected", "server", "error") or the job closed ("closed")

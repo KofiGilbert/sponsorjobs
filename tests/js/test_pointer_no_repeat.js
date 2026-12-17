@@ -76,7 +76,7 @@ const bare = (p, what) => assert(p.on && p.label === "" && !p.tagShown,
       assert(last && last.n === 0 && last.button === "Save and Continue", "the bar hears the page's own button " + JSON.stringify(told));
       // what Maud's bubble (or the bar) says now (app.js onNeeds: allFilledLine(d.button))
       const line = bar.allFilledLine(last.button);
-      assert(line === "All filled. Check it, then press Save and Continue", "the bubble keeps its sentence: " + line);
+      assert(line === "I filled it all. Check it, then press Save and Continue", "the bubble keeps its sentence: " + line);
       bare(await pointer(page), "after the last answer");
       assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
       await page.close();
@@ -89,7 +89,7 @@ const bare = (p, what) => assert(p.on && p.label === "" && !p.tagShown,
       await page.waitForTimeout(900);
       assert(gate.needs === 0 && end.where === kind && end.button === words, "the end is the page's own button " + JSON.stringify({ gate, end }));
       const line = bar.guideLine({ filled: 2, guide: Object.assign({ verified: 2, needs: 0 }, end) });
-      assert(line === "All filled. Check it, then press " + words, "the bubble keeps its sentence: " + line);
+      assert(line === "I filled it all. Check it, then press " + words, "the bubble keeps its sentence: " + line);
       bare(await pointer(page), "the end on " + words);
       assert((await page.evaluate("window.__clicks")) === 0, "never pressed");
       await page.close();

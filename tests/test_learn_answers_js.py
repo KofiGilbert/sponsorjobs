@@ -43,7 +43,9 @@ def test_the_shell_holds_the_page_while_the_app_fills_and_says_nothing():
     assert "armLearn(wc, recordId)" in run[run.rindex("finally {"):]             # the page is the person's after
     fin = main[main.index("async function finishAfterAutofill("):main.index("const _finishMsg = new Map()")]
     assert fin.index("await holdLearn(wc)") < fin.index("agent.run(") < fin.index("armLearn(wc, o.recordId)")
-    # silent: no bar line, no pointer words about learning (the owner, 2026-12-02)
+    # no pointer words or counts about learning (the owner, 2026-12-02); (2026-12-17, the owner) the
+    # first saved answer reaches the app once (assist:learned) so Maud says she will fill it from now on
     for f in ("shell-electron/main.js", "shell-electron/preload.js", "shell-electron/guided.js", "ui/static/app.js"):
         src = (ROOT / f).read_text(encoding="utf-8")
-        assert "assist:learned" not in src and "earlier answer" not in src and "Learned 1 answer" not in src, f
+        assert "earlier answer" not in src and "Learned 1 answer" not in src, f
+    assert "assist:learned" not in (ROOT / "shell-electron/guided.js").read_text(encoding="utf-8")
