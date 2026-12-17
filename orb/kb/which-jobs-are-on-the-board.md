@@ -9,7 +9,7 @@ The board is built from jobs at employers with a sponsorship record. Each one sh
 
 The first time you open Jobs, the app asks: Do you need visa sponsorship to work in the US? Your answer sets which jobs you see first. You can change it any time on My profile, under Work and visa.
 
-The Sponsorship filter at the top has two choices:
+The Sponsorship filter at the top has two choices. Sponsors only is the default.
 
 - Sponsors only: jobs at employers with a sponsorship record, or whose ad offers sponsorship.
 - All jobs: every job, with or without a sponsorship record.

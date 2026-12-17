@@ -13,7 +13,7 @@ In the app:
 2. Choose Help.
 3. Copy the address, or choose Use my mail app.
 
-You can also ask Maud to pass your question to a person on the team.
+The quickest way is to ask Maud: say you want to talk to a person. Maud shows what will be sent, and after you confirm, someone from our team answers right there in Maud, usually within a day.
 
 How do I report a wrong job or sponsor record? Email us the job link and what looks wrong. If the job is open in the app, click View posting to get its link.
 

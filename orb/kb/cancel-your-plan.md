@@ -5,13 +5,15 @@ section: Account and billing
 sources: [site/help.html#how-do-i-cancel-my-plan, site/pricing.html, site/terms.html]
 updated: 2026-12-16
 ---
-Open your account menu, then Your plan, then Cancel renewal. You can also email us to cancel.
+
+You cancel on the billing page, which opens from the app. You can also email us to cancel.
 
 Step by step:
 
 1. Click your name or picture at the bottom of the left bar.
-2. Choose Manage plan to open Your plan.
-3. Choose Cancel renewal.
+2. Choose Manage plan.
+3. On your current plan's card, click Manage plan. The billing page opens in your browser.
+4. Choose Cancel subscription and confirm.
 
 Or email support@sponsorjobs.ai from the address on your account.
 

@@ -16,6 +16,6 @@ Deleting your account is different from clearing what is on your computer. To er
 3. Scroll to Your data and choose Erase everything. Tick And my resumes and applications if you want those gone too.
 4. Confirm with Erase it all. This cannot be undone.
 
-If you have a paid plan, cancel its renewal first so you are not charged again.
+If you have a paid plan, cancel it first so you are not charged again. The Cancel your plan article shows how.
 
 Maud can also pass your request to a person on the team.

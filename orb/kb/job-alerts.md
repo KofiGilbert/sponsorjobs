@@ -20,4 +20,4 @@ Your saved searches sit above the list. Click one to apply it. Its menu has:
 - Set as default, so Jobs opens on it
 - Delete
 
-When new jobs match, a count shows on Jobs in the left bar, and the search shows New today. Click Mark all as seen when you have looked.
+When new jobs match, a count shows on Jobs in the left bar, the search shows New today, and your computer shows a notification (or Maud tells you, when Maud is on). Alerts are not sent by email. Click Mark all as seen when you have looked.

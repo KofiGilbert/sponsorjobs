@@ -9,13 +9,13 @@ Pay as you go is prepaid credit, with no monthly plan.
 
 How it works:
 
-- Buy credit in the app: 150, 300 or 600 credits. 150 credits cost $15.
+- Buy credit in the app: 150 credits for $15, 300 for $30 or 600 for $60.
 - A tailored resume uses 15 credits.
 - A live interview of 20 minutes uses 120 credits.
 - A project built for your resume uses 15 credits.
 - Use your credit within 12 months of buying it. What is left after that lapses.
 
-The full job board, daily alerts and Autofill come with a plan. With credit only, the board shows the first 10 jobs of any search.
+Recorded practice interviews, the full job board, daily alerts and Autofill come with a plan. With credit only, the board shows the first 10 jobs of any search.
 
 To add credit:
 

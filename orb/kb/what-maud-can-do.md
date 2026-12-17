@@ -21,4 +21,4 @@ To open the mini chat:
 
 The mini chat shows the last few messages of the same chat you are on, so nothing is lost when you switch. You can also upload a resume, transcript or certificate there.
 
-Chat with Maud is in the free trial and comes with a plan.
+Questions about how the app works are free for everyone, up to 20 a day. Other chat with Maud is in the free trial and comes with a plan.
