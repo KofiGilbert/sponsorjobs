@@ -296,10 +296,10 @@ export async function sendTrialReminders(env: Env, now: number): Promise<{ sent:
       if (!mine) continue;
       if (jobs === undefined) jobs = await sponsorJobCount(env);
       try {
-        await mailer.send(reminderMail(t.email, Number(t.used) || 0, Number(t.started) + TRIAL_SECONDS,
-                                       which, jobs));
+        const usage = await mailer.send(reminderMail(t.email, Number(t.used) || 0, Number(t.started) + TRIAL_SECONDS,
+                                                     which, jobs));
         sent++;
-        await countSend(env.DB, now);
+        await countSend(env, now, usage);
       } catch (err) {
         failed++;
         console.error(`trial reminder failed (${mailer.name}):`, err instanceof Error ? err.message : err);

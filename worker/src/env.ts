@@ -57,6 +57,7 @@ export interface Env {
   RESEND_API_KEY?: string;
   EMAIL?: import("./mailer").SendEmailBinding;
   EMAIL_FROM?: string;              // default "SponsorJobs <no-reply@sponsorjobs.ai>"
+  QUOTA_ALERT_TO?: string;          // who gets the "80 of 100 Resend e-mails today" alert (default support@)
   // "Continue with Google": both secrets, or /account/google/* answers "not configured".
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;

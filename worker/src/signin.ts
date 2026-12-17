@@ -20,7 +20,7 @@ import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countToday, networkKey, takeDaily, takeHourly } from "./limits";
-import { countSend, mailerFrom } from "./mailer";
+import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
@@ -133,8 +133,9 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
       "expires = excluded.expires, attempts = 0, created = excluded.created")
       .bind(email, netHash, await codeHash(salt, email, code), salt, now + CODE_TTL_SECONDS, now),
   ]);
+  let usage: SendUsage | void;
   try {
-    await mailer.send({
+    usage = await mailer.send({
       to: email,
       subject: `Your SponsorJobs code is ${code}`,
       text: `Your SponsorJobs code is ${code}. It expires in 10 minutes.\n\n` +
@@ -147,7 +148,7 @@ export async function emailStart(req: Request, env: Env, now: number): Promise<R
     console.error(`sign-in code e-mail failed (${mailer.name}):`, err instanceof Error ? err.message : err);
     return json({ error: "could not send the code; try again in a moment" }, 502);
   }
-  await countSend(env.DB, now);     // the admin dashboard's Resend quota line
+  await countSend(env, now, usage);     // the admin dashboard's Resend quota line and 80-a-day alert
   return json({ sent: true });
 }
 

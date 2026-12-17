@@ -59,7 +59,7 @@ export function attention(o: { stats: Stats; pool: PoolSetting; revenue: Revenue
   else if (s.free_pool_today.tokens >= o.pool.cap) out.push({ level: "bad", icon: "broadcast", text: "The free AI limit is used up today", href: "/usage#free-ai" });
   else if (s.free_pool_today.tokens >= 0.75 * o.pool.cap) out.push({ level: "warn", icon: "broadcast", text: "The free AI limit is 75% used", href: "/usage#free-ai" });
   if (s.sign_in_emails.level !== "ok") {
-    out.push({ level: s.sign_in_emails.level === "red" ? "bad" : "warn", icon: "broadcast", text: "Sign-in e-mails are near Resend's free limit",
+    out.push({ level: s.sign_in_emails.level === "red" ? "bad" : "warn", icon: "broadcast", text: "E-mails are near Resend's free limit",
                sub: `${s.sign_in_emails.today} of ${s.sign_in_emails.daily_cap} today`, href: "/alerts" });
   }
   const disputes = o.revenue.payments.filter((p) => p.disputed).length;
@@ -368,7 +368,7 @@ export function healthPage(o: { stats: Stats; revenue: Revenue; env: Env; now: n
     kpi("Interview Min", num(s.usage_month.interviews.minutes), { tone: "b" }) +
     card("Services", table(["Service", "Status"], rows, ""), { span: 2 }) +
     card("Sign-in E-mails", barChart(o.emailDays.map((d) => ({ label: d.label.slice(5), value: d.value })),
-      { aria: "Sign-in e-mails sent per day, last 14 days", single: true }), { span: 2, aside: `<span class="muted small">limit ${num(e.daily_cap)} a day</span>` }) +
+      { aria: "E-mails sent per day, last 14 days", single: true }), { span: 2, aside: `<span class="muted small">limit ${num(e.daily_cap)} a day</span>` }) +
     (o.cf ? cfCard(o.cf.usage, o.cf.verdict, o.now, o.stops) : "");
 }
 
