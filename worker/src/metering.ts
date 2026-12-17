@@ -439,7 +439,7 @@ export type LlmFunding = "plan" | "trial" | "credit";
  * lowered to this; an unknown purpose gets the default. */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 export const MAX_OUTPUT_TOKENS_DEFAULT = 32_000;
-const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000 };
+const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000, help: 800 };
 export const maxOutputTokens = (purpose: string): number => MAX_OUTPUT_TOKENS[purpose] ?? MAX_OUTPUT_TOKENS_DEFAULT;
 
 /** The tokens left in what pays for a call (the plan's month, the trial, or the credit tokens), as
@@ -589,4 +589,34 @@ export function periodOf(nowMs: number): string {
 /** UTC day key for the daily limits (free pool, registrations). */
 export function dayOf(nowMs: number): string {
   return new Date(nowMs).toISOString().slice(0, 10);
+}
+
+// ---- Maud's help answers (2026-12-16) ---- //
+// Questions about how the app works, answered from the help articles (orb/kb in the app). Free for
+// every account whatever its plan or trial state: never a paywall, never counted against the
+// trial's resumes, a plan's AI or credit. Capped per account per Chicago day instead.
+
+/** The help model. TAILOR_HELP_MODEL overrides it (to compare with claude-sonnet-5-5 for a while). */
+export const HELP_MODEL = "claude-haiku-5-5";
+export const HELP_DAILY_LIMIT = 20;
+export const HELP_MAX_OUTPUT_TOKENS = 800;
+/** The most input one help call may carry (~1 token / 4 chars): the articles are about 12k tokens,
+ * so this leaves room for a few turns of the conversation and keeps the free route from being a
+ * free model for anything else. */
+export const HELP_MAX_INPUT_CHARS = 160_000;
+export const HELP_PURPOSE = "help";
+export const HELP_LIMIT_MESSAGE = `You have asked ${HELP_DAILY_LIMIT} help questions today. I can answer more tomorrow.`;
+
+export function helpModel(env: { TAILOR_HELP_MODEL?: string }): string {
+  return (env.TAILOR_HELP_MODEL || "").trim() || HELP_MODEL;
+}
+
+/** The day on the Chicago clock (America/Chicago, so CST or CDT as the date says), "YYYY-MM-DD".
+ * The owner is in Chicago, so "20 a day" turns over at his midnight. */
+export function chicagoDayOf(nowMs: number): string {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit",
+  }).formatToParts(new Date(nowMs));
+  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
+  return `${get("year")}-${get("month")}-${get("day")}`;
 }

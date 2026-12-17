@@ -8,7 +8,8 @@
  *
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
- *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}]}
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}], src?}
+ *                         (src: a help answer's "Help article: ..." line, drawn quietly under it)
  *   chips(ctx)            the quick replies for what is happening now, most useful first
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
@@ -24,6 +25,8 @@
   const BLOCK = new Set(["DIV", "P", "LI", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "BLOCKQUOTE", "TABLE"]);
 
   const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
+  // a help answer's quiet "Help article: ..." line: drawn under the message, not in its words
+  const isSrc = (n) => !!(n && n.classList && n.classList.contains("msg-src"));
   const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
 
   function textOf(el) {
@@ -31,7 +34,7 @@
     function walk(n) {
       if (!n) return;
       if (n.nodeType === 3) { out.push(String(n.nodeValue || "")); return; }
-      if (n.nodeType !== 1 || isHidden(n)) return;
+      if (n.nodeType !== 1 || isHidden(n) || (n !== el && isSrc(n))) return;
       const tag = tagOf(n);
       if (SKIP.has(tag)) return;
       if (tag === "BR") { out.push("\n"); return; }
@@ -107,7 +110,10 @@
         // a chip or a choice that is picked shows as picked
         on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(" " + String(b.className || "") + " ") })) : [];
       if (!text && !btns.length && role !== "working") continue;
-      out.push({ k: String(keyOf ? keyOf(el) : out.length), role, text, btns });
+      const srcEl = role === "agent" && el.querySelector ? el.querySelector(".msg-src") : null;
+      const src = srcEl ? textOf(srcEl) : "";
+      out.push(src ? { k: String(keyOf ? keyOf(el) : out.length), role, text, btns, src }
+                   : { k: String(keyOf ? keyOf(el) : out.length), role, text, btns });
     }
     return out.slice(-MAX_MSGS);
   }

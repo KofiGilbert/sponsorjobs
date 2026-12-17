@@ -33,6 +33,7 @@ import {
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
   TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
+  chicagoDayOf, HELP_DAILY_LIMIT, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
@@ -40,6 +41,7 @@ import {
   grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
   loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   returnBuild, spendCredit, takeBuild, takeFinish, takeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
+  addHelpTokens, returnHelp, takeHelp,
 } from "./store";
 import { deviceFrom, sendTrialReminders, startTrialIfEligible } from "./trial";
 import { emailStart, emailVerify, googleCallback, googleStart } from "./signin";
@@ -154,6 +156,8 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
   const period = periodOf(nowMs);
   const day = dayOf(nowMs);
   const b = await body(req);
+  // Maud's help answers: free for every account, counted per Chicago day, never metered here.
+  if (String(b.purpose ?? "").trim().toLowerCase() === HELP_PURPOSE) return helpComplete(env, user, b, now, nowMs);
   const prompt = b.prompt == null ? "" : String(b.prompt);
   const messages = Array.isArray(b.messages) ? b.messages : null;
   // Tool use (src/tools.ts): the app's own tools, a tool_choice and a system prompt as cached
@@ -267,22 +271,7 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
     });
   } catch (err) {
     await settleLlm(env.DB, user, funding, period, poolDay, hold, 0);
-    // Log before flattening: the client never gets the upstream text (it can name the key's
-    // organization or its balance), and without this line the only way to find the cause is to
-    // rebuild the call by hand. The log never includes the key.
-    console.error(`llm/complete failed for model ${model}:`, err instanceof Error ? err.message : err);
-    const outage = classifyUpstream(err);
-    if (!outage) return json({ error: "the AI service is unavailable" }, 502);   // a bad request, not an outage
-    // OUR failure (no credit, a dead key) or a passing one: a distinct, structured answer, so the
-    // app never shows an upgrade for a problem that is not the person's, and the owner is told.
-    await recordOutage(env, outage, now);
-    const headers: Record<string, string> = {};
-    const payload: Record<string, unknown> = { error: "ai_unavailable", reason: outage.reason };
-    if (outage.retryAfter !== null) {
-      payload.retry_after = outage.retryAfter;
-      headers["Retry-After"] = String(outage.retryAfter);
-    }
-    return new Response(JSON.stringify(payload), { status: 503, headers: { "content-type": "application/json", ...headers } });
+    return upstreamFailure(env, err, model, now);
   }
   await recordOk(env, now);
   const spent = out.input_tokens + out.output_tokens;
@@ -301,6 +290,85 @@ const llmComplete: Handler = async ({ req, env, now, nowMs }) => {
                 usage: { input_tokens: out.input_tokens, output_tokens: out.output_tokens },
                 blocks: (out.content as any[]).map((b) => String(b?.type ?? "")) });
 };
+
+/** The answer to a failed model call. Logs before flattening: the client never gets the upstream
+ * text (it can name the key's organization or its balance), and without the log line the only way
+ * to find the cause is to rebuild the call by hand. The log never includes the key. */
+async function upstreamFailure(env: Env, err: unknown, model: string, now: number): Promise<Response> {
+  console.error(`llm/complete failed for model ${model}:`, err instanceof Error ? err.message : err);
+  const outage = classifyUpstream(err);
+  if (!outage) return json({ error: "the AI service is unavailable" }, 502);   // a bad request, not an outage
+  // OUR failure (no credit, a dead key) or a passing one: a distinct, structured answer, so the
+  // app never shows an upgrade for a problem that is not the person's, and the owner is told.
+  await recordOutage(env, outage, now);
+  const headers: Record<string, string> = {};
+  const payload: Record<string, unknown> = { error: "ai_unavailable", reason: outage.reason };
+  if (outage.retryAfter !== null) {
+    payload.retry_after = outage.retryAfter;
+    headers["Retry-After"] = String(outage.retryAfter);
+  }
+  return new Response(JSON.stringify(payload), { status: 503, headers: { "content-type": "application/json", ...headers } });
+}
+
+/** /llm/complete with purpose "help": Maud answers a question about how the app works from the
+ * help articles the app sends as its (cached) system prompt (2026-12-16). Any account may ask,
+ * whatever its plan or trial state: no paywall, and nothing is taken from the trial's resumes, a
+ * plan's AI or credit. HELP_DAILY_LIMIT questions per account per Chicago day, counted here in
+ * one guarded statement (429 help_daily_limit past it); a call that fails is given back. Always
+ * the help model (TAILOR_HELP_MODEL overrides it), at low effort, at most HELP_MAX_OUTPUT_TOKENS,
+ * and never a temperature (Claude Haiku 5.5 and Sonnet 5.5 refuse one). The answer names the model
+ * that wrote it, and a refusal comes back as stop_reason "refusal" with no text (Haiku 5.5 has no
+ * fallback model) for the app to answer in its own words. */
+async function helpComplete(env: Env, user: string, b: Record<string, unknown>, now: number,
+                            nowMs: number): Promise<Response> {
+  let ta: ToolArgs;
+  try {
+    ta = toolArgs(b);
+  } catch (e) {
+    if (e instanceof BadRequest) return json({ error: e.message }, 400);
+    throw e;
+  }
+  if (ta.tools) return json({ error: "help answers take no tools" }, 400);
+  const prompt = b.prompt == null ? "" : String(b.prompt);
+  const messages = Array.isArray(b.messages) ? b.messages : null;
+  let chars = prompt.length + ta.chars;
+  for (const m of messages ?? []) {
+    const c = m && typeof m === "object" && !Array.isArray(m) ? (m as Record<string, unknown>).content : null;
+    chars += typeof c === "string" ? c.length : c == null ? 0 : JSON.stringify(c).length;
+  }
+  if (!prompt.trim() && !(messages && messages.length)) return json({ error: "ask a question" }, 400);
+  if (chars > HELP_MAX_INPUT_CHARS) return json({ error: "the help question is too long" }, 413);
+  let wantOut: number;
+  try {
+    wantOut = pyInt(b.max_tokens) || HELP_MAX_OUTPUT_TOKENS;
+  } catch {
+    return json({ error: "max_tokens must be a whole number" }, 400);
+  }
+  wantOut = Math.max(1, Math.min(wantOut, HELP_MAX_OUTPUT_TOKENS));
+  if (!env.ANTHROPIC_API_KEY) return json({ error: "the AI service is not configured" }, 503);
+  const day = chicagoDayOf(nowMs);
+  const unlimited = (env.HELP_UNLIMITED_ACCOUNTS ?? "").split(",").map((x) => x.trim()).includes(user);
+  const limit = intVar(env.HELP_DAILY_LIMIT, HELP_DAILY_LIMIT);
+  const used = await takeHelp(env.DB, user, day, unlimited ? Number.MAX_SAFE_INTEGER : limit);
+  if (used === null) {
+    return json({ error: HELP_LIMIT_MESSAGE, reason: "help_daily_limit", limit, used: limit,
+                  left: 0 }, 429);
+  }
+  const model = helpModel(env);
+  let out;
+  try {
+    out = await complete(env.ANTHROPIC_API_KEY, { model, prompt, system: ta.system, messages, maxTokens: wantOut,
+                                                   effort: "low" });
+  } catch (err) {
+    await returnHelp(env.DB, user, day);
+    return upstreamFailure(env, err, model, now);
+  }
+  await recordOk(env, now);
+  await addHelpTokens(env.DB, user, day, out.input_tokens, out.output_tokens);
+  return json({ text: out.text, model, stop_reason: out.stop_reason,
+                usage: { input_tokens: out.input_tokens, output_tokens: out.output_tokens },
+                help: { used, limit, left: Math.max(0, limit - used) } });
+}
 
 const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
   // Called ONCE at the start of a tailoring run on the bundled AI; one run is one package. A paid

@@ -28,6 +28,7 @@
   "agent.addResume": "Add my resume",
   "agent.addDetails": "Add the details",
   "agent.changeQ": "What should I change? The titles, how many, or where.",
+  "agent.helpFrom": "Help article:",
   "home.newcv": "New Resume",
   "home.upgrade": "Upgrade",
   "home.today": "Today · fresh best-fit roles",

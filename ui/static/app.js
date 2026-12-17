@@ -6053,7 +6053,10 @@
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   function agentReply(r) {
-    bubble("agent", chatText(r.text || ""));
+    // (2026-12-16) a help answer names the help article(s) it came from, in one quiet line
+    const from = Array.isArray(r.source_titles) && r.source_titles.length
+      ? `<div class="msg-src">${esc(agentT("agent.helpFrom", "Help article:") + " " + r.source_titles.join(", "))}</div>` : "";
+    bubble("agent", chatText(r.text || "") + from);
     if (Array.isArray(r.orb_items) && (r.orb_items.length || r.more)) orbItems(r.orb_items, r.more);
     // the Orb's own answers: the other suggested questions come back under it
     const orbQ = r.intent && /^orb_/.test(r.intent.intent || "") ? r.intent.intent.slice(4) : "";
@@ -6210,7 +6213,8 @@
     let out = null;
     try {
       await withWorking(async () => {
-        out = await api("/api/agent/ask", { text, change, orb: !!(typeof ORB !== "undefined" && ORB.on) });
+        const page = (document.querySelector(".view.is-active")?.id || "").replace(/^view-/, "");
+        out = await api("/api/agent/ask", { text, change, page, orb: !!(typeof ORB !== "undefined" && ORB.on) });
         if (out.kind === "agent") agentReply(out);
       }, agentT("agent.thinking", "Thinking..."));
     } finally { AGENT.busy = false; orbPush(); }

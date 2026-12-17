@@ -245,6 +245,34 @@ def parse_request(llm, text: str) -> dict:
     return normalize_intent(_json_object(raw), rules)
 
 
+# ----------------------------------------------------------------------------- help questions
+# (2026-12-16) A question about how the app works goes to Maud's help answers (orb/help.py), which
+# are free for every account. A request to DO something (find roles, tailor, status) keeps its own
+# path, so "how do I find sponsor jobs?" is a help question and "find 5 analyst roles" is not.
+
+_HELP_START = re.compile(
+    r"^(how|what|what's|whats|where|why|when|which|who|is|are|does|do|did|can i|could i|should i|"
+    r"am i|will (it|my|the|i)|if i|i (can't|cant|cannot|can not|don't|dont|do not) (see|find|get|"
+    r"understand|know|sign|log)|help|explain|tell me (about|how|what|where|why))\b")
+# Asking the assistant to act ("can you find me 5 roles?") is a request, not a help question.
+_ASK_TO_ACT = re.compile(r"^(can|could|will|would) you\b|^please\b")
+
+
+def is_help_question(text: str) -> bool:
+    """A question about how SponsorJobs works (orb/help.py answers it), not a request to act."""
+    t = " ".join(str(text or "").lower().replace("\u2019", "'").split()).strip()
+    if not t or len(t) > 400:
+        return False
+    rules = parse_request_rules(t)
+    if rules["intent"] == "status":
+        return False
+    if _ASK_TO_ACT.match(t):
+        return rules["intent"] == "other"
+    if _HELP_START.match(t):
+        return True
+    return t.endswith("?") and rules["intent"] == "other"
+
+
 # ----------------------------------------------------------------------------- the texts
 
 EXAMPLES = ("Find 5 data analytics roles and apply for me",

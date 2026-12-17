@@ -500,6 +500,8 @@ button { font-family: inherit; cursor: pointer; }
 .msg-flow ul, .msg-flow ol { margin: 0; padding-left: 20px; display: grid; gap: 4px; }
 .msg-flow li { padding-left: 2px; }
 .msg-flow b { color: var(--ink); font-weight: 600; }
+/* a help answer's source (2026-12-16): one quiet line, muted ink, under the answer */
+.msg-src { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.35; }
 .msg.agent .msg-bubble.msg-wait { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
 .msg.user .msg-bubble p { margin: 0; }
 .msg.user .msg-bubble p + p { margin-top: 6px; }

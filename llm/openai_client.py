@@ -72,6 +72,13 @@ class OpenAILLM(AnthropicLLM):
         self.last_narrate_usage = None
         return self._complete(system, user, max_tokens=max_tokens, effort="low")
 
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+        """Maud's help answers on the person's own OpenAI model: the conversation as it is."""
+        history = [{"role": "agent" if m.get("role") == "assistant" else "user", "content": m.get("content", "")}
+                   for m in messages]
+        text = self._complete_history(system, history, max_tokens=max_tokens)
+        return {"text": text, "stop_reason": None, "model": self.model}
+
     def agent_step_blocks(self, blocks: list, user: str) -> str:
         # No cache marks on this API (it caches a repeated prefix by itself): one system text.
         return self.agent_step("\n\n".join(str(b) for b in blocks if str(b or "").strip()), user)
