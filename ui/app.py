@@ -614,6 +614,8 @@ def _access_from_usage(usage) -> dict | None:
              # "paid_before": a plan at some time, so no trial (the page says "Choose a plan", never
              # "your trial has ended"); "email" / "device": this email or computer had one already.
              "ended_reason": why if why in ("time", "resumes", "email", "device", "paid_before") else None}
+    if t.get("tester") is True:               # an invited tester's allowance (2026-12-17): the app says "Tester"
+        trial["tester"] = True
     size = usage.get("preview_size")
     size = size if isinstance(size, int) and not isinstance(size, bool) and 1 <= size <= 50 else PREVIEW_SIZE
     out = {"access": acc, "trial": trial, "preview_size": size}
@@ -13441,14 +13443,17 @@ TRIAL_GOODBYE = ("That brings us to the end of your trial interview. Thank you f
                  "ready for you now.")
 
 
-def _cvi_trial_timing() -> dict:
+def _cvi_trial_timing(total: int = TRIAL_INTERVIEW_SECONDS) -> dict:
     """The timekeeper's marks for the trial interview (seconds; see _cvi_timing for each name).
     ``close_at`` is when the goodbye is asked for (``total`` stays the length the pill counts down);
-    there is no ``candidate_questions`` mark, so that turn never comes."""
-    return {"total": TRIAL_INTERVIEW_SECONDS, "close_at": 270, "answer_nudge": 90,
-            "answer_step_in": 120, "pause_wait": 10, "last_question": 150, "close_wait": 40,
-            "close_patient": True, "hard_end": 325, "think_grace": 10, "answer_grace": 40,
-            "goodbye": TRIAL_GOODBYE, "minutes": TRIAL_INTERVIEW_SECONDS // 60, "trial": True}
+    there is no ``candidate_questions`` mark, so that turn never comes. ``total``: the room's length
+    from the broker (an invited tester's interview can be longer, 2026-12-17); the marks keep their
+    distance from the end, and the last main question comes at the halfway point."""
+    total = max(60, min(int(total or TRIAL_INTERVIEW_SECONDS), 1200))
+    return {"total": total, "close_at": total - 30, "answer_nudge": 90,
+            "answer_step_in": 120, "pause_wait": 10, "last_question": total // 2, "close_wait": 40,
+            "close_patient": True, "hard_end": total + 25, "think_grace": 10, "answer_grace": 40,
+            "goodbye": TRIAL_GOODBYE, "minutes": total // 60, "trial": True}
 # The transcript lands a few seconds after a conversation ends; how long to wait between the
 # (at most three) fetch attempts. Tests set it to 0.
 _TRANSCRIPT_WAIT_S = 2.0
@@ -13545,7 +13550,7 @@ def _round2_status() -> dict:
         return {"available": True, "reason": "ok", "source": "plan", "minutes_left": secs // 60, **extra}
     if trial_secs > 0 and not on_pass:
         return {"available": True, "reason": "ok", "source": "trial", "minutes_left": None,
-                "trial": True, "minutes": TRIAL_INTERVIEW_SECONDS // 60, **extra}
+                "trial": True, "minutes": max(1, trial_secs // 60), "trial_seconds": trial_secs, **extra}
     # Pay as you go (2026-12-09): no interview left on a plan (or no plan) but credit enough for
     # one: it runs on the credit. Not enough: "out_of_credit", which the page answers with the
     # small top-up pop-up (subscribers worded for their used-up month). A broker that does not sell
@@ -13773,6 +13778,9 @@ def account_status():
             _note_signed_in_here(str(email))
     extra["signup_first"] = _signup_first(st == 200 and isinstance(data, dict), email, acc)
     extra.update(_signin_back())
+    refused = _take_signin_refused()
+    if refused and not email:
+        extra["signin_refused"] = refused         # Google said who, the broker said not invited
     if st != 200 or not data:
         return jsonify({"email": None, "reachable": st != 0, **extra})
     return jsonify({"email": email, "reachable": True, **extra})
@@ -13906,6 +13914,35 @@ def _take_signin_nonce(nonce, now: float | None = None) -> bool:
         return _SIGNIN_NONCES.pop(match) > now
 
 
+# Invite-only (2026-12-17, worker/src/testers.ts): a Google sign-in in the person's own browser that
+# the broker refused (#error=invite_required) is told to this engine by the callback page, with the
+# one-time key of the sign-in this app started, so the waiting sign-in screen can say why. Kept a
+# few minutes, read once.
+_SIGNIN_REFUSED: dict = {}
+_SIGNIN_REFUSED_TTL = 600
+
+
+def _take_signin_refused(now: float | None = None) -> str:
+    """The reason of a refused Google sign-in from the last few minutes ("" for none), once."""
+    now = time.time() if now is None else now
+    with _SIGNIN_LOCK:
+        r = _SIGNIN_REFUSED.pop("google", None)
+    return r["reason"] if r and now - r["at"] < _SIGNIN_REFUSED_TTL else ""
+
+
+@app.post("/api/account/google/refused")
+@_guard
+def account_google_refused():
+    """The Google callback page's note that the broker refused the sign-in as not invited. Only for
+    a sign-in this app started (its one-time key, used up here)."""
+    b = request.get_json(silent=True) or {}
+    if b.get("reason") != "invite_required" or not _take_signin_nonce(b.get("nonce")):
+        return jsonify({"error": "That sign-in has expired."}), 400
+    with _SIGNIN_LOCK:
+        _SIGNIN_REFUSED["google"] = {"reason": "invite_required", "at": time.time()}
+    return jsonify({"ok": True})
+
+
 def _google_start_url(via: str) -> str:
     from urllib.parse import quote
     callback = (f"{request.host_url.rstrip('/')}/account/google/done?via={via}"
@@ -13960,14 +13997,25 @@ p{margin:6px 0 0;color:var(--muted)}
   var q = new URLSearchParams(location.search), h = new URLSearchParams(location.hash.slice(1));
   var via = q.get("via") === "tab" ? "tab" : "browser";
   var token = h.get("token") || "", nonce = q.get("n") || "";
-  var err = h.get("error") === "cancelled" ? "cancelled" : "error";
+  var err = h.get("error") === "cancelled" ? "cancelled"
+          : h.get("error") === "invite_required" ? "invite_required" : "error";
   history.replaceState(null, "", location.pathname + "?via=" + via);   // keep the token out of history
   function done(ok, msg) {
     if (via === "tab") { location.replace("/?signin=" + (ok ? "ok" : err)); return; }
     if (ok) setTimeout(function () { location.href = "sponsorjobs://signed-in"; }, 400);   // back to the app
     document.getElementById("h").textContent = ok ? "You're signed in"
-      : (err === "cancelled" ? "Sign-in cancelled" : "Sign-in didn't finish");
+      : (err === "cancelled" ? "Sign-in cancelled" : err === "invite_required" ? "SponsorJobs is invite-only"
+         : "Sign-in didn't finish");
     document.getElementById("p").textContent = msg;
+  }
+  if (err === "invite_required") {
+    // invite-only (2026-12-17): the app's waiting sign-in screen says it too
+    if (via !== "tab") {
+      fetch("/api/account/google/refused", {method: "POST", headers: {"Content-Type": "application/json"},
+                                            body: JSON.stringify({reason: err, nonce: nonce})}).catch(function () {});
+    }
+    done(false, "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai.");
+    return;
   }
   if (!token) {
     done(false, err === "cancelled" ? "Nothing changed. Go back to SponsorJobs to try again."
@@ -14033,6 +14081,8 @@ def _adopt_account_token(token: str) -> None:
 
 
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+# Invite-only (2026-12-17, worker/src/testers.ts): the line for a new email that is not invited.
+INVITE_ONLY_TEXT = "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai."
 
 
 @app.post("/api/account/email/start")
@@ -14082,6 +14132,9 @@ def account_email_verify():
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
     reason = (data or {}).get("reason")
+    if st == 403 and reason == "invite_required":
+        # invite-only (2026-12-17): a new email that is not on the invite list
+        return jsonify({"error": INVITE_ONLY_TEXT, "error_code": "invite_required"}), 403
     if st == 503:
         return jsonify({"error": "Email sign-in isn't available yet.", "error_code": "off"}), 503
     if st == 400 and reason == "expired":
@@ -14518,7 +14571,7 @@ def _round2_plan(prep: dict, facts: list[dict] | None = None) -> list[dict]:
 
 
 def _round2_briefing(prep: dict, profile: dict, facts: list[dict] | None = None,
-                     trial: bool = False) -> str:
+                     trial: bool = False, trial_minutes: int = TRIAL_INTERVIEW_SECONDS // 60) -> str:
     """The per-interview briefing (Tavus `conversational_context`): interviewer persona for this
     company/role, the interview's length and structure, the JD and the person's résumé/profile, and the
     questions to cover. Sent to Tavus to steer the interviewer; not stored by us. ``trial``: the
@@ -14530,7 +14583,7 @@ def _round2_briefing(prep: dict, profile: dict, facts: list[dict] | None = None,
     if trial:
         lines = [
             f"You are the hiring manager for {who}, interviewing this candidate in a "
-            f"{TRIAL_INTERVIEW_SECONDS // 60}-minute practice interview, a free trial. Introduce "
+            f"{trial_minutes}-minute practice interview, a free trial. Introduce "
             "yourself as the hiring manager for this team.",
             "Ask one question at a time and listen to the whole answer. Keep to: intro, about 2 "
             "questions, close. There is no segment for the candidate's questions.",
@@ -14598,7 +14651,8 @@ def interviews_cvi_start():
     facts = _verified_project_facts(prep)
     # The free trial's one interview (2026-12-08): 5 minutes, its own briefing and timing.
     trial = status.get("source") == "trial"
-    briefing = _round2_briefing(prep, profile, facts, trial=trial)
+    briefing = _round2_briefing(prep, profile, facts, trial=trial,
+                                trial_minutes=int(status.get("minutes") or TRIAL_INTERVIEW_SECONDS // 60))
     role = prep.get("role", "")
     source = "trial" if trial else "plan"
     system = f"{_PAL_SYSTEM_PROMPT}\n\n{_PAL_TRIAL_STRUCTURE}" if trial else _PAL_SYSTEM_PROMPT
@@ -14638,7 +14692,9 @@ def interviews_cvi_start():
         # the broker ran it as the trial's interview after all (the status was a moment old): the
         # call is 5 minutes, so the timekeeper must close it in 5 (the briefing already went)
         trial, source = True, "trial"
-    max_minutes = TRIAL_INTERVIEW_SECONDS // 60 if trial else ROUND2_MAX_MINUTES
+    # the trial's room length is the broker's (5 minutes; a tester's may differ, 2026-12-17)
+    trial_total = int(data.get("max_seconds") or TRIAL_INTERVIEW_SECONDS) if trial else 0
+    max_minutes = max(1, trial_total // 60) if trial else ROUND2_MAX_MINUTES
     iv = {"id": uuid.uuid4().hex[:12], "prep_id": prep.get("id"), "screen_id": screen_id or None,
           "skipped_screen": not screen_id, "role": role, "company": prep.get("company", ""),
           "source": source, "conversation_id": conversation_id,
@@ -14649,7 +14705,7 @@ def interviews_cvi_start():
     _save_interviews(interviews)
     return jsonify({"interview_id": iv["id"], "join_url": join_url, "conversation_id": conversation_id,
                     "max_minutes": max_minutes, "source": source,
-                    "timing": _cvi_trial_timing() if trial else _cvi_timing(), "trial": trial,
+                    "timing": _cvi_trial_timing(trial_total) if trial else _cvi_timing(), "trial": trial,
                     "role": role, "company": iv["company"], "disclaimer": SIMULATION_DISCLAIMER})
 
 

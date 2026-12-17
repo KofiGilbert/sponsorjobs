@@ -14,7 +14,10 @@ export default defineConfig(async () => {
         miniflare: {
           // A dummy key so the Worker believes a model is configured; every call to Anthropic
           // is stubbed in the tests, so this value never leaves the test runtime.
-          bindings: { TEST_MIGRATIONS: migrations, TEST_SEARCH_MIGRATIONS: searchMigrations, ANTHROPIC_API_KEY: "sk-test-not-real" },
+          // INVITE_ONLY "0": wrangler.jsonc ships it on, but most tests make new accounts freely; the
+          // invite tests (test/testers.test.ts) turn it on per call.
+          bindings: { TEST_MIGRATIONS: migrations, TEST_SEARCH_MIGRATIONS: searchMigrations, ANTHROPIC_API_KEY: "sk-test-not-real",
+                      INVITE_ONLY: "0" },
           // The search database and its rate limits are not in wrangler.jsonc until go-live
           // (docs/server-search-plan.md); the tests bind their own. The feed bucket comes from
           // wrangler.jsonc (a local, empty test bucket); its rate limits are repeated here.

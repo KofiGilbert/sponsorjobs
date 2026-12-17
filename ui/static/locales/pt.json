@@ -2716,5 +2716,12 @@
   "fill.learn.intro": "Eu preencho este formulário para você. O que eu ainda não sei, pergunto uma vez e lembro, assim cada formulário fica mais rápido.",
   "fill.learn.saved": "Entendido. A partir de agora eu preencho isso para você em todo formulário.",
   "fill.learn.fewer": "Este formulário precisou de {n} respostas suas. O primeiro precisou de {m}.",
-  "fill.learn.none": "Este formulário não precisou de nada seu. O primeiro precisou de {m}."
+  "fill.learn.none": "Este formulário não precisou de nada seu. O primeiro precisou de {m}.",
+  "signin.inviteOnly": "O SponsorJobs está disponível só por convite no momento. Peça um convite em support@sponsorjobs.ai.",
+  "plan.testerDoneH": "Seu teste terminou. Obrigado!",
+  "plan.testerDoneP": "Conte para nós o que você achou.",
+  "plan.testerFeedback": "Enviar feedback",
+  "tester.name": "Testador",
+  "tester.line": "Testador: {rest}",
+  "tester.endsTomorrow": "Seu teste termina amanhã"
 }

@@ -45,3 +45,6 @@ PHOSPHOR.stops = PHOSPHOR.alert!;
 // The Support page (src/admin_support.ts): Phosphor ChatCircle, duotone, the kit's 8% shading.
 PHOSPHOR.support = '<path d="M224,128A96,96,0,0,1,79.93,211.11h0L42.54,223.58a8,8,0,0,1-10.12-10.12l12.47-37.39h0A96,96,0,1,1,224,128Z" opacity="0.08"/>' +
   '<path d="M128,24A104,104,0,0,0,36.18,176.88L24.83,210.93a16,16,0,0,0,20.24,20.24l34.05-11.35A104,104,0,1,0,128,24Zm0,192a87.87,87.87,0,0,1-44.06-11.81,8,8,0,0,0-6.54-.67L40,216,52.47,178.6a8,8,0,0,0-.66-6.54A88,88,0,1,1,128,216Z"/>';
+// The Testers page (src/admin_testers.ts): Phosphor UserPlus, duotone (the Regular outline is the
+// "signup" mark above), the kit's 8% shading on the head.
+PHOSPHOR.testers = '<path d="M168,100a60,60,0,1,1-60-60A60,60,0,0,1,168,100Z" opacity="0.08"/>' + PHOSPHOR.signup!;

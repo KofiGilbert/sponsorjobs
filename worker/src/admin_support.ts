@@ -31,7 +31,7 @@ export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}|help))?(?:\/(reply|coach
 
 export const REASON_LABEL: Record<string, string> = {
   human_requested: "Asked for a person", no_answer: "Maud had no answer", billing: "Billing", account: "Account",
-  privacy: "Privacy", bug: "Something broke", frustrated: "Upset",
+  privacy: "Privacy", bug: "Something broke", frustrated: "Upset", tester_feedback: "Tester feedback",
 };
 export const CLOSE_LABEL: Record<string, string> = { solved: "Solved", no_reply: "No reply", duplicate: "Duplicate", other: "Other" };
 const STATUS: Record<CaseStatus, [string, "warn" | "ok" | "plain"]> = {

@@ -20,6 +20,9 @@ export interface Env {
   // "1" lets an X-Tailor-User header stand in for a bearer token. Local dev only: in production
   // anyone could type any user id into that header and spend someone else's plan.
   DEV_HEADER_AUTH?: string;
+  // "1": only e-mails on the Testers invite list can create an account (src/testers.ts); an account
+  // that already has its e-mail always signs in. Anything else: open sign-up.
+  INVITE_ONLY?: string;
   // Live interviews on the company Tavus account. The key is a secret (`wrangler secret put
   // TAVUS_API_KEY`); without it the avatar routes answer "not configured", as before.
   TAVUS_API_KEY?: string;

@@ -230,6 +230,70 @@ export const PREVIEW_SIZE = 10;
  * even when that start used the trial's last resume or the 7 days end meanwhile. */
 export const TRIAL_FINISH_GRACE = 2 * 3600;
 
+/** What one trial allows, over the whole trial: its length, tailored resumes, live interviews and
+ * each one's length, scored recorded interviews (a calendar month, like before), and the AI token
+ * safety net (a reserve per resume plus Maud's share: the trial's 3 x 100k + 100k = 400k). */
+export interface TrialCaps {
+  seconds: number; resumes: number; interviews: number; interviewSeconds: number; recorded: number; tokens: number;
+  tester: boolean;
+}
+
+// ---- invite-only testers (owner decision 2026-12-17, src/testers.ts) ------------------------- //
+//
+// An invited e-mail gets the Tester allowance instead of the free trial: the trial's rules and
+// counters with these caps, which the admin dashboard can change (admin_settings, applied to new
+// and existing testers). The defaults: 14 days, 10 tailored resumes, 1 live interview of 5 minutes
+// (with the trial's one-minute hard stop and give-backs), 3 scored recorded interviews; Maud and
+// Autofill as in the trial; help questions free as for everyone.
+export interface TesterSettings { days: number; resumes: number; interviews: number; interviewMinutes: number; recorded: number }
+export const TESTER_DEFAULTS: TesterSettings = { days: 14, resumes: 10, interviews: 1, interviewMinutes: 5, recorded: 3 };
+/** The range each setting may take (the dashboard refuses others). A live interview is at most 20
+ * minutes, a paid interview's length, so the room sweep's hard stop still covers it. */
+export const TESTER_LIMITS: Record<keyof TesterSettings, [number, number]> = {
+  days: [1, 90], resumes: [1, 100], interviews: [0, 10], interviewMinutes: [1, 20], recorded: [0, 50],
+};
+/** admin_settings keys of the five numbers. */
+export const TESTER_KEYS: Record<keyof TesterSettings, string> = {
+  days: "tester_days", resumes: "tester_resumes", interviews: "tester_interviews",
+  interviewMinutes: "tester_interview_minutes", recorded: "tester_recorded",
+};
+
+/** The tester settings from admin_settings rows ({key, value}); a missing or out-of-range value is
+ * the default. */
+export function testerSettingsOf(rows: ReadonlyArray<{ key: string; value: string }>): TesterSettings {
+  const out = { ...TESTER_DEFAULTS };
+  for (const k of Object.keys(TESTER_KEYS) as Array<keyof TesterSettings>) {
+    const raw = rows.find((r) => r.key === TESTER_KEYS[k])?.value;
+    const n = raw === undefined ? NaN : Number.parseInt(raw, 10);
+    const [lo, hi] = TESTER_LIMITS[k];
+    if (Number.isInteger(n) && n >= lo && n <= hi) out[k] = n;
+  }
+  return out;
+}
+
+const capsTokens = (resumes: number) => resumes * TRIAL_RESUME_RESERVE_TOKENS + TRIAL_CHAT_TOKENS;
+
+export function testerCaps(t: TesterSettings = TESTER_DEFAULTS): TrialCaps {
+  return { seconds: t.days * DAY_SECONDS, resumes: t.resumes, interviews: t.interviews,
+           interviewSeconds: t.interviewMinutes * 60, recorded: t.recorded, tokens: capsTokens(t.resumes), tester: true };
+}
+
+/** The caps of this account's trial: the Tester allowance's for a tester, else the free trial's. */
+export function trialCaps(s: AccountState): TrialCaps {
+  if (s.tester) return s.testerCaps ?? testerCaps();
+  return { seconds: TRIAL_SECONDS, resumes: TRIAL_RESUMES, interviews: 1, interviewSeconds: TRIAL_INTERVIEW_SECONDS,
+           recorded: PLANS[DEFAULT_PLAN]!.recordedInterviews ?? 0, tokens: PLANS[DEFAULT_PLAN]!.llmTokenCap ?? capsTokens(TRIAL_RESUMES),
+           tester: false };
+}
+
+/** Tavus's hard stop for a trial or test room made for `interviewSeconds`: one minute later. */
+export const trialCallSafety = (interviewSeconds: number): number =>
+  Math.max(0, interviewSeconds) + (TRIAL_CALL_SAFETY_SECONDS - TRIAL_INTERVIEW_SECONDS);
+
+/** Live interviews this trial has claimed (an account from before the count: 1 once it had one). */
+export const trialInterviewsUsed = (s: AccountState): number =>
+  Math.max(s.trialInterviews ?? 0, (s.trialInterviewAt ?? null) !== null ? 1 : 0);
+
 export type Access = "preview" | "trial" | "paid";
 export type TrialState = "none" | "active" | "ended";
 // "paid_before": the account has had a paid plan or pass at some time (trials are for new
@@ -257,6 +321,10 @@ export interface AccountState {
   trialEndedReason?: string | null; // "email" | "device" | "paid_before": this account can never start a trial
   trialInterviewAt?: number | null; // unix seconds the trial's one live interview started; null = unused
   trialInterviewRetries?: number; // times the trial's interview was given back (short calls)
+  trialInterviews?: number; // live interviews claimed in the trial or test (absent: 1 once trialInterviewAt is set)
+  // Invite-only testers (migrations/0035_testers.sql): the trial's columns with the Tester caps.
+  tester?: boolean;
+  testerCaps?: TrialCaps; // the caps in force (admin_settings), loaded with the state; absent = the defaults
   // Pay as you go (migrations/0023_credit_wallet.sql). Absent in an older caller's object = none.
   creditCents?: number; // the wallet: cents left over the lots that have not expired
   creditNextExpiry?: number | null; // unix seconds the soonest lot with cents left expires
@@ -270,7 +338,7 @@ export const EMPTY_STATE: AccountState = {
   plan: DEFAULT_PLAN, passUntil: 0, passSeconds: 0, passPackages: 0, creditSeconds: 0,
   llmTokens: 0, packagesUsed: 0, recordedUsed: 0, finishesUsed: 0, buildsUsed: 0,
   hasEmail: false, trialStartedAt: null, trialResumesUsed: 0, trialTokens: 0, trialLastPackage: null,
-  trialEndedReason: null, trialInterviewAt: null, trialInterviewRetries: 0,
+  trialEndedReason: null, trialInterviewAt: null, trialInterviewRetries: 0, trialInterviews: 0, tester: false,
   creditCents: 0, creditNextExpiry: null, creditTokens: 0,
 };
 
@@ -298,7 +366,8 @@ export function modelFor(plan: Plan, env: { TAILOR_FREE_MODEL?: string; TAILOR_P
 /** The trial is running: started, under 7 days old, and fewer than 3 resumes started. */
 export function trialActive(s: AccountState, now: number): boolean {
   const start = s.trialStartedAt ?? null;
-  return start !== null && now < start + TRIAL_SECONDS && (s.trialResumesUsed ?? 0) < TRIAL_RESUMES;
+  const c = trialCaps(s);
+  return start !== null && now < start + c.seconds && (s.trialResumesUsed ?? 0) < c.resumes;
 }
 
 /** paid, trial or preview (see above). */
@@ -307,27 +376,30 @@ export function accessOf(s: AccountState, now: number): Access {
   return trialActive(s, now) ? "trial" : "preview";
 }
 
-/** The trial as the app shows it (/me/usage `trial`). */
+/** The trial as the app shows it (/me/usage `trial`). `tester`: the Tester allowance (the app
+ * then says "Tester" and, at the end, thanks the person instead of offering plans). */
 export function trialView(s: AccountState, now: number): {
   state: TrialState; ends_at: number | null; resumes_left: number; resumes_total: number;
-  ended_reason: TrialEndedReason | null;
+  ended_reason: TrialEndedReason | null; tester?: true;
 } {
   const start = s.trialStartedAt ?? null;
   const used = s.trialResumesUsed ?? 0;
-  const base = { resumes_total: TRIAL_RESUMES };
+  const c = trialCaps(s);
+  // `tester` only for a tester, so the free trial's answer stays exactly as it was
+  const base = { resumes_total: c.resumes, ...(c.tester ? { tester: true as const } : {}) };
   if (start === null) {
     // A plan or pass at some time (the stored plan keeps its name after it ends) means no trial.
     const why: TrialEndedReason | null = PASSES.includes(s.plan) || s.trialEndedReason === "paid_before" ? "paid_before"
       : s.trialEndedReason === "email" || s.trialEndedReason === "device" ? s.trialEndedReason : null;
     if (why) return { ...base, state: "ended", ends_at: null, resumes_left: 0, ended_reason: why };
-    return { ...base, state: "none", ends_at: null, resumes_left: TRIAL_RESUMES, ended_reason: null };
+    return { ...base, state: "none", ends_at: null, resumes_left: c.resumes, ended_reason: null };
   }
-  const ends = start + TRIAL_SECONDS;
+  const ends = start + c.seconds;
   if (trialActive(s, now)) {
-    return { ...base, state: "active", ends_at: ends, resumes_left: Math.max(0, TRIAL_RESUMES - used), ended_reason: null };
+    return { ...base, state: "active", ends_at: ends, resumes_left: Math.max(0, c.resumes - used), ended_reason: null };
   }
   return { ...base, state: "ended", ends_at: ends, resumes_left: 0,
-           ended_reason: used >= TRIAL_RESUMES ? "resumes" : "time" };
+           ended_reason: used >= c.resumes ? "resumes" : "time" };
 }
 
 /** May this non-paid account still have AI calls served? The running trial, or a trial resume that
@@ -344,6 +416,9 @@ function trialAiOpen(s: AccountState, now: number): boolean {
 export function previewRefusal(s: AccountState, now: number): QuotaExceeded {
   const t = trialView(s, now);
   if (t.state === "none") return new QuotaExceeded("Start your free trial to tailor resumes.", "trial_not_started");
+  if (t.tester && t.state === "ended" && (t.ended_reason === "time" || t.ended_reason === "resumes")) {
+    return new QuotaExceeded("Your test is complete. Thank you!", "trial_ended");
+  }
   if (t.ended_reason === "paid_before") {
     return new QuotaExceeded("Your subscription was cancelled. Renew to keep going.", "trial_ended");
   }
@@ -366,7 +441,8 @@ export const PAID_ONLY_MESSAGE = "This comes with a paid plan.";
  * installs read avatar_seconds_left >= INTERVIEW_SECONDS as "on a paid plan". */
 export function trialInterviewSeconds(s: AccountState, now: number, last: TrialSession | null = null): number {
   if (passActive(s, now) || !trialActive(s, now)) return 0;
-  return (s.trialInterviewAt ?? null) === null || trialInterviewGiveBack(s, last, now) ? TRIAL_INTERVIEW_SECONDS : 0;
+  const c = trialCaps(s);
+  return trialInterviewsUsed(s) < c.interviews || trialInterviewGiveBack(s, last, now) ? c.interviewSeconds : 0;
 }
 
 /** May the trial's used interview be given back? Its latest room belongs to the current claim
@@ -393,7 +469,7 @@ export function avatarSecondsLeft(s: AccountState, now: number): number {
 /** Tailored resumes left: the paid period's balance, the trial's (3 in all, not a month), or none. */
 export function packagesLeft(s: AccountState, now: number): number {
   if (passActive(s, now)) return Math.max(0, s.passPackages);
-  if (trialActive(s, now)) return Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
+  if (trialActive(s, now)) return Math.max(0, trialCaps(s).resumes - (s.trialResumesUsed ?? 0));
   return 0;
 }
 
@@ -402,10 +478,17 @@ export function packagesLeft(s: AccountState, now: number): number {
  * 40, 2026-12-10); the trial 1 (counted in the calendar month, like before); the preview none
  * (scoring needs AI). */
 export function recordedLeft(s: AccountState, now: number): number | null {
-  const allowance = planFor(s, now).recordedInterviews;
+  const allowance = recordedAllowance(s, now);
   if (allowance === undefined) return null;
   if (!passActive(s, now) && !trialActive(s, now)) return 0;
   return Math.max(0, allowance - s.recordedUsed);
+}
+
+/** Scored recorded interviews a calendar month: the plan's, or the trial's (a tester's own number),
+ * or undefined for unlimited (only the retired one-time passes). */
+export function recordedAllowance(s: AccountState, now: number): number | undefined {
+  if (!passActive(s, now) && s.tester) return trialCaps(s).recorded;
+  return planFor(s, now).recordedInterviews;
 }
 
 /** Project builds left this calendar month on a paid plan (Student and Standard 3, Pro 6,
@@ -448,8 +531,8 @@ export const maxOutputTokens = (purpose: string): number => MAX_OUTPUT_TOKENS[pu
 export function llmRoom(s: AccountState, now: number, funding: LlmFunding): { left: number; cap: number | null } {
   if (funding === "credit") return { left: Math.max(0, s.creditTokens ?? 0), cap: null };
   if (funding === "trial") {
-    const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
-    return { left: cap === null ? Infinity : Math.max(0, cap - (s.trialTokens ?? 0)), cap };
+    const cap = trialCaps(s).tokens;
+    return { left: Math.max(0, cap - (s.trialTokens ?? 0)), cap };
   }
   const cap = planFor(s, now).llmTokenCap;
   return { left: cap === null ? Infinity : Math.max(0, cap - s.llmTokens), cap };
@@ -486,8 +569,8 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
   // the credit it bought, on the Standard model, not on the trial's pool.
   const trialPays = trialActive(s, now) || (!credit && trialAiOpen(s, now));
   if (!o.noTrial && trialPays) {
-    const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
-    if (cap !== null && (s.trialTokens ?? 0) + est > cap) {
+    const cap = trialCaps(s).tokens;
+    if ((s.trialTokens ?? 0) + est > cap) {
       if (credit) return "credit";
       throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
     }
@@ -517,6 +600,8 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
 // tokens, and a rebuild after a keyword or template change about 27k more, so one run plus one
 // rebuild is about 102k. 3 x 100k = 300k of the 400k pool, leaving Maud about 100k at the start.
 export const TRIAL_RESUME_RESERVE_TOKENS = 100_000;
+/** Maud's share of a trial's token safety net, on top of the resumes' reserve (400k - 3 x 100k). */
+export const TRIAL_CHAT_TOKENS = 100_000;
 /** Purposes that are Maud: during a trial they may not eat into the resumes' reserve. */
 export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
 
@@ -528,10 +613,9 @@ export const TRIAL_OTHER_USED_MESSAGE =
 
 export function requireTrialChat(s: AccountState, now: number, message?: string): void {
   if (passActive(s, now) || !trialActive(s, now)) return;
-  const cap = PLANS[DEFAULT_PLAN]!.llmTokenCap;
-  if (cap === null) return;
-  const tokensLeft = cap - (s.trialTokens ?? 0);
-  const resumesLeft = Math.max(0, TRIAL_RESUMES - (s.trialResumesUsed ?? 0));
+  const c = trialCaps(s);
+  const tokensLeft = c.tokens - (s.trialTokens ?? 0);
+  const resumesLeft = Math.max(0, c.resumes - (s.trialResumesUsed ?? 0));
   if (tokensLeft < resumesLeft * TRIAL_RESUME_RESERVE_TOKENS) {
     throw new QuotaExceeded(message ?? "Maud has used the chat your free trial includes. Your resumes still have their AI.",
                             "trial_chat_used");
@@ -549,7 +633,7 @@ export function status(s: AccountState, now: number, env: { TAILOR_FREE_MODEL?: 
     interviews_left: Math.floor(secs / INTERVIEW_SECONDS),
     packages_left: packagesLeft(s, now),
     recorded_left: recordedLeft(s, now),   // null = unlimited (only the retired passes)
-    recorded_total: planFor(s, now).recordedInterviews ?? null,
+    recorded_total: recordedAllowance(s, now) ?? null,
     // project builds this month on a paid plan or the trial (1); null = a build is one tailored resume (credit)
     builds_left: buildsLeft(s, now),
     builds_total: buildsLeft(s, now) === null ? null : planFor(s, now).projectBuilds ?? null,

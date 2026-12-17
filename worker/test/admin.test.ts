@@ -224,7 +224,7 @@ describe("stats", () => {
     expect(s.accounts.new_per_day.reduce((a: number, d: { count: number }) => a + d.count, 0)).toBe(2);   // c has no e-mail
     expect(s.accounts.new_per_day.at(-1)).toEqual({ day: today, count: 1 });
 
-    expect(s.plans.by_status).toEqual({ trial: 0, payg: 0, student: 0, standard: 1, pro: 1, old_pass: 0, cancelled: 1,
+    expect(s.plans.by_status).toEqual({ trial: 0, tester: 0, payg: 0, student: 0, standard: 1, pro: 1, old_pass: 0, cancelled: 1,
                                         trial_ended: 0, no_trial: 0 });
     expect(s.plans.checkout_purchases).toBe(3);
     expect(s.plans.extra_interview_credits).toEqual({ seconds: 3 * INTERVIEW_SECONDS, interviews: 3 });

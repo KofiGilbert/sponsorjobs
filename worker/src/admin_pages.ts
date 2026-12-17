@@ -12,6 +12,8 @@ import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
 import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
+import { minutesCard } from "./admin_testers";
+import type { InterviewMinutes } from "./testers";
 import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
 import {
   ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, num,
@@ -20,7 +22,7 @@ import {
 
 const userHref = (id: string) => `/users/${encodeURIComponent(id)}`;
 const STATUS_TONE: Record<UserStatus, "ok" | "warn" | "plain"> = {
-  student: "ok", standard: "ok", pro: "ok", old_pass: "ok", payg: "ok", trial: "warn", cancelled: "plain", trial_ended: "plain", no_trial: "plain",
+  student: "ok", standard: "ok", pro: "ok", old_pass: "ok", payg: "ok", trial: "warn", tester: "warn", cancelled: "plain", trial_ended: "plain", no_trial: "plain",
 };
 export const statusBadge = (s: UserStatus) => badge(STATUS_LABEL[s] ?? s, STATUS_TONE[s] ?? "plain");
 /** "student_monthly" -> "Student, monthly", "pack_3" -> "Old pack of 3 interviews". */
@@ -101,6 +103,7 @@ export function overviewPage(o: {
   bounds: { start: number; prevStart: number };
   chart: ChartKey; series: Record<ChartKey, { labels: string[]; series: number[]; compare: number[] }>;
   spend: { top: Spender[] }; poolDays: Array<{ label: string; value: number }>;
+  minutes?: InterviewMinutes;
 }): string {
   const { stats: s, now } = o;
   const m = s.usage_month;
@@ -122,7 +125,7 @@ export function overviewPage(o: {
   const tabs: Array<{ key: ChartKey; label: string }> = [{ key: "users", label: "Total Users" }, { key: "revenue", label: "Revenue" }, { key: "ai", label: "AI Cost" }];
   const by = s.plans.by_status;
   const plans = [
-    { label: "Trial", value: by.trial }, { label: "Student", value: by.student }, { label: "Standard", value: by.standard },
+    { label: "Trial", value: by.trial }, ...(by.tester ? [{ label: "Tester", value: by.tester }] : []), { label: "Student", value: by.student }, { label: "Standard", value: by.standard },
     { label: "Pro", value: by.pro }, { label: "Pay as you go", value: by.payg },
     { label: "Ended", value: by.trial_ended + by.cancelled + by.no_trial },
     ...(by.old_pass ? [{ label: "Old pass", value: by.old_pass }] : []),
@@ -148,7 +151,8 @@ export function overviewPage(o: {
     ], { aria: "Revenue, costs and margin this month, in dollars", unit: "$" }), { span: 2 }) +
     card("Users by Plan", donut(plans, { aria: "People by plan" }), { span: 2 }) +
     card("Trial AI", barChart(o.poolDays.map((d) => ({ label: d.label.slice(5), value: d.value, display: shortNum(d.value) })),
-      { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: 4 });
+      { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: o.minutes ? 3 : 4 }) +
+    (o.minutes ? minutesCard(o.minutes, { span: 1, link: true }) : "");
 }
 
 // ---- Users -------------------------------------------------------------------------------------- //

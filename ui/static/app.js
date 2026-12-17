@@ -13992,6 +13992,9 @@
     // a plan that was cancelled ("paid_before", 2026-12-09): its once-only dialog, and the broker's
     // refusal for it, in a subscription app's words
     cancelled_notice: ["plan.cancelledH", "Your subscription was cancelled", "plan.cancelledP", "Renew to keep using SponsorJobs."],
+    // an invited tester whose test is over (2026-12-17): thanks, and one button to tell us what
+    // they thought (Maud's "Connect me to an agent"), never the plans
+    tester_done: ["plan.testerDoneH", "Your test is complete. Thank you!", "plan.testerDoneP", "Tell us what you thought."],
   };
   // The same locked parts for a cancelled plan: the heading says renew, and it stands alone.
   const RENEW_HEADS = {
@@ -14010,10 +14013,12 @@
     return st ? SJTrial.signupGate(st, kind, T) : null;
   }
   window.__planPrompt = (kind) => {
-    const box = $("#planPrompt");
+    const box = $("#planPrompt"), asked = kind;
     const renew = !!(window.SJTrial && SJTrial.cancelled(SJ_ACCT));
     if (renew && (kind === "trial_ended" || kind === "trial_notice")) kind = "cancelled_notice";
     if (kind === "trial_ended" && window.SJTrial && SJTrial.neverEligible(SJ_ACCT)) kind = "never_trial";
+    // a tester whose test is over (never "cancelled" or never eligible): the thanks, whatever was locked
+    if (window.SJTrial && SJTrial.testerEnded(SJ_ACCT)) kind = "tester_done";
     let p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (renew && kind !== "cancelled_notice") {
       const h = RENEW_HEADS[kind] || RENEW_HEADS.paid_only;
@@ -14021,21 +14026,23 @@
     }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
-    PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
+    PLAN_PROMPT_GO = kind === "tester_done" ? "feedback" : sg || kind === "trial_not_started" ? "signin" : "plans";
     $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
     $("#planPromptP").textContent = sg || !p[2] ? "" : T(p[2], p[3]);
     $("#planPromptP").hidden = !!sg || !p[2];
     $("#planPromptGo").textContent = sg ? sg.button
+      : PLAN_PROMPT_GO === "feedback" ? T("plan.testerFeedback", "Send feedback")
       : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
       : renew ? T("home.renew", "Renew") : T("outage.upgrade.btn", "See plans");
     box.dataset.kind = kind || "";
+    box.dataset.notice = asked === "trial_notice" ? "1" : "";    // the once-only notice, whatever it says
     box.dataset.go = PLAN_PROMPT_GO;
     box.hidden = false;
     setTimeout(() => $("#planPromptGo")?.focus(), 30);
   };
   function closePlanPrompt() {
     const b = $("#planPrompt"); if (!b) return;
-    if (!b.hidden && b.dataset.kind === "trial_notice") markTrialNoticeSeen();
+    if (!b.hidden && (b.dataset.kind === "trial_notice" || b.dataset.notice === "1")) markTrialNoticeSeen();
     if (!b.hidden && b.dataset.kind === "cancelled_notice") markTrialNoticeSeen("cancelled");
     b.hidden = true;
   }
@@ -14048,6 +14055,7 @@
   // already but still no trial: read the account again (that starts it when it may), and only
   // then the plans.
   async function trialGo(go) {
+    if (go === "feedback") { window.__supportFeedback?.(); return; }   // a tester's test is over
     if (go === "signin" && !ACCT_EMAIL) { openSignin({ kind: "trial" }); return; }
     if (go === "signin") {
       await loadAccount();
@@ -14281,6 +14289,20 @@
     if (id !== "signinGoogleWait") stopGooglePoll();
   }
   function siErr(id, msg) { const el = $("#" + id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; }
+  // Invite-only (2026-12-17, worker/src/testers.ts): a new email that is not on the invite list is
+  // refused after the code or Google proves it. Back on the first step: one plain line, and our
+  // address with Copy.
+  function siInvite(show) {
+    const b = $("#signinInvite"); if (!b) return;
+    if (show) { siStep("signinStart"); siErr("signinErr", ""); }
+    b.hidden = !show;
+  }
+  $("#signinInviteCopy")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText("support@sponsorjobs.ai"); btn.textContent = T("help.copied", "Copied"); }
+    catch { return; }                              // the address is on screen to select
+    setTimeout(() => { btn.textContent = T("help.copy", "Copy"); }, 2000);
+  });
   // The art panel's walking character (2026-12-15): plays only while this screen shows, so it costs
   // nothing in the background; under reduced motion it stays on its first frame. The screen is
   // shown and hidden from several places, so this follows its `hidden` attribute rather than each
@@ -14338,7 +14360,7 @@
     signinBack();
     const why = $("#signinWhy");
     if (why) { why.textContent = buyLine(buy); why.hidden = !buy; }
-    siErr("signinErr", ""); siErr("signinCodeErr", "");
+    siErr("signinErr", ""); siErr("signinCodeErr", ""); siInvite(false);
     siStep("signinStart");
     if (signinEl) signinEl.hidden = false;
     setTimeout(() => $("#signinEmail")?.focus(), 30);
@@ -14389,7 +14411,7 @@
   $("#signinEmailForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = ($("#signinEmail")?.value || "").trim();
-    siErr("signinErr", "");
+    siErr("signinErr", ""); siInvite(false);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { siErr("signinErr", T("signin.badEmail", "Enter a valid email address.")); return; }
     const go = $("#signinEmailGo");
     go.disabled = true; go.textContent = T("signin.sending", "Sending code...");
@@ -14455,6 +14477,11 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) {
         st.hidden = true;
+        if (d.error_code === "invite_required") {    // not invited: the first step says so
+          digits().forEach(x => x.disabled = false); clearDigits(); clearInterval(siTimer);
+          siInvite(true);
+          return;
+        }
         otp?.classList.add("is-bad");
         siErr("signinCodeErr", d.error_code === "expired" ? T("signin.expired", "That code has expired. Send a new one.")
                               : d.error_code === "bad_code" ? T("signin.badCode", "That code isn't right. Check the email and try again.")
@@ -14509,7 +14536,7 @@
   // this screen notices by polling the account. Web build: the same tab, back to ?signin=ok.
   function stopGooglePoll() { clearInterval(siPoll); siPoll = null; }
   $("#signinGoogle")?.addEventListener("click", async () => {
-    siErr("signinErr", "");
+    siErr("signinErr", ""); siInvite(false);
     // Google opens in the person's own browser, which cannot carry this device's token, so a new
     // Google email would start a NEW account. A pass bought on this device before it had an email
     // would then be left behind: steer that case to the email code, which keeps it.
@@ -14529,6 +14556,7 @@
           try {
             const s = await fetch("/api/account/status").then(r => r.json());
             if (s && s.email) { stopGooglePoll(); await signedIn(); }
+            else if (s && s.signin_refused === "invite_required") { stopGooglePoll(); siInvite(true); }
           } catch { /* keep waiting */ }
         }, 2000);
       } else {
@@ -14545,8 +14573,13 @@
     return why === "cancelled" ? T("signin.googleCancelled", "Google sign-in was cancelled. Nothing changed.")
                                : T("signin.googleFailed", "Google sign-in didn't finish. Please try again.");
   }
+  // #error=invite_required: the invite-only line instead (siInvite)
+  function googleFailed(why) {
+    if (why === "invite_required") siInvite(true);
+    else siErr("signinErr", googleErrorText(why));
+  }
   window.tailorShell?.onSigninReturn?.((data) => {
-    openSignin(pendingBuy); siErr("signinErr", googleErrorText(data && data.error));
+    openSignin(pendingBuy); googleFailed(data && data.error);
   });
 
   // Sign out: this device forgets the email account and goes back to a fresh free account.
@@ -14579,6 +14612,7 @@
     // before any trial.
     const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
     const name = onPass ? PASS_NAMES[s.plan]()
+      : ms === "tester" ? T("tester.name", "Tester")
       : ms === "trial" ? T("trial.name", "Free trial")
       : ms === "cancelled" ? T("acct.subCancelled", "Subscription cancelled")
       : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
@@ -14749,7 +14783,7 @@
     const q = p.toString();
     history.replaceState(null, "", location.pathname + (q ? "?" + q : ""));
     if (v === "ok") signedIn();
-    else { openSignin(pendingBuy); siErr("signinErr", googleErrorText(v)); }
+    else { openSignin(pendingBuy); googleFailed(v); }
   })();
 
   const setModal = $("#setModal");
@@ -20442,6 +20476,12 @@
     if (r.support && r.support.asking) supportFocus();
     return true;
   }
+  // A tester whose test is over pressed "Send feedback" (2026-12-17): Maud's chat opens and the same
+  // "Connect me to an agent" step starts, so what they write reaches the team as a support case.
+  window.__supportFeedback = async () => {
+    try { openAgent(); } catch { /* the chat is already open */ }
+    await supportConnect("tester_feedback");
+  };
   // Cancel under "Write your request below": back to Maud, nothing sent
   async function supportCancel(row) {
     const r = await supportApi("/api/support/connect", { cancel: true });

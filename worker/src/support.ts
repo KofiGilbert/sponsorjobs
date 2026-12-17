@@ -35,7 +35,8 @@ import { countSend, mailerFrom } from "./mailer";
 /** The dashboard's host (src/admin.ts ADMIN_HOST_DEFAULT; repeated here so this file does not import the dashboard). */
 const ADMIN_HOST = "admin.sponsorjobs.ai";
 
-export const REASONS = ["human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated"] as const;
+// "tester_feedback": an invited tester whose test is over pressed "Tell us what you thought" (2026-12-17).
+export const REASONS = ["human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated", "tester_feedback"] as const;
 export const CLOSE_REASONS = ["solved", "no_reply", "duplicate", "other"] as const;
 export type CaseStatus = "waiting" | "answered" | "closed";
 
