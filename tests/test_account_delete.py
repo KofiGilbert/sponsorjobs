@@ -29,7 +29,7 @@ def A(tmp_path, monkeypatch):
     importlib.reload(A)
     A.app.config.update(TESTING=True)
     yield A
-    A._LOCK.lock()
+    A._LOCK.reset()          # later tests share the loaded module: leave no passcode behind
 
 
 class Broker:
