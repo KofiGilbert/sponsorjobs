@@ -303,6 +303,7 @@
     if (window.SJWorkspace && SJWorkspace.viewShown) SJWorkspace.viewShown(name);
     if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
+    if (typeof orbPageIntro === "function") orbPageIntro(name);   // a page's first visit: Maud says what it is for
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
@@ -18692,7 +18693,7 @@
   function orbHideMsg() {
     const box = $("#orbMsg");
     if (box) { box.hidden = true; box.textContent = ""; delete box.dataset.ask; }
-    ORB.nudge = null;
+    ORB.nudge = null; ORB.intro = "";
     clearTimeout(ORB.nudgeTimer);
   }
   // (2026-12-14) one plain line over Maud, no buttons (a link Home could not open); it steps back
@@ -18700,6 +18701,7 @@
   function orbSayLine(text) {
     const box = $("#orbMsg");
     if (!box || !text) return;
+    ORB.intro = "";
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const t = el("span", "bb-fill-text is-one");
@@ -18720,9 +18722,54 @@
     if (home) home.addEventListener("input", typed);
     orbPush();
   }
+  /* (2026-12-17, Kofi: "when Maud sees a new user has opened projects for the first time, she
+     explains what the user can do there") A page's first visit: Maud's bubble says in one line what
+     the page is for, with "How it works" (the small chat answers it) and "Got it". Once per page on
+     this computer. Never over a nudge, a build, Autofill or the person's typing: then it waits for
+     the next visit. It stays until answered, and steps back when the person leaves the page. */
+  const ORB_INTRO = {
+    projects: { text: ["orb.intro.projects", "Search or pick a project. I build it, you learn it, and it goes on your resume."],
+                ask: ["orb.intro.projectsQ", "How do Projects work?"] },
+  };
+  function orbIntroKey(page) { return "sj_orb_intro_" + page; }
+  function orbPageIntro(page) {
+    if (ORB.intro && ORB.intro !== page) { orbHideMsg(); orbPush(); }   // left the page it was about
+    const it = ORB_INTRO[page];
+    if (!it || ORB.intro === page) return;
+    try { if (localStorage.getItem(orbIntroKey(page))) return; } catch { return; }
+    clearTimeout(ORB.introTimer);
+    ORB.introTimer = setTimeout(() => {
+      const box = $("#orbMsg");
+      if (!box || !ORB.on || !$("#view-" + page)?.classList.contains("is-active")) return;
+      if (BG_BUILD || ORB.nudge || ORB.intro || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
+      try { localStorage.setItem(orbIntroKey(page), "1"); } catch { /* shown, not remembered */ }
+      delete box.dataset.bg; delete box.dataset.ask;
+      box.textContent = "";
+      const text = el("span", "bb-fill-text is-one");
+      text.textContent = OT(it.text[0], it.text[1]);
+      box.appendChild(text);
+      const how = el("button", "btn btn-sm btn-primary");
+      how.type = "button"; how.textContent = OT("orb.intro.how", "How it works");
+      how.addEventListener("click", () => {
+        orbHideMsg(); orbPush();
+        miniIntroAsk(OT(it.ask[0], it.ask[1]));
+      });
+      box.appendChild(how);
+      const ok = el("button", "btn btn-sm btn-ghost");
+      ok.type = "button"; ok.textContent = OT("orb.intro.ok", "Got it");
+      ok.addEventListener("click", () => { orbHideMsg(); orbPush(); });
+      box.appendChild(ok);
+      ORB.intro = page;
+      box.hidden = false;
+      orbFlash("attention", 900);
+      clearTimeout(ORB.nudgeTimer);
+      orbPush();
+    }, 1200);
+  }
   function orbShowNudge(n) {
     const box = $("#orbMsg");
     if (!box || !n || BG_BUILD) return;
+    ORB.intro = "";
     delete box.dataset.bg; delete box.dataset.ask;
     box.textContent = "";
     const text = el("span", "bb-fill-text is-one");
@@ -19291,7 +19338,7 @@
     if (!ORB.on || !ORB.cfg) return;
     const autofill = !!orbAutofillBar() || !!(typeof AGENT !== "undefined" && AGENT.busy);
     const q = new URLSearchParams({ typing: orbTyping() ? "1" : "0", autofill: autofill ? "1" : "0" });
-    if (peek || !ORB.cfg.nudges || ORB.nudge || BG_BUILD) q.set("peek", "1");
+    if (peek || !ORB.cfg.nudges || ORB.intro || ORB.nudge || BG_BUILD) q.set("peek", "1");
     let r = null;
     try { r = await orbApi("/api/orb/nudge?" + q.toString()); } catch { return; }
     if (!r) return;
@@ -19548,6 +19595,12 @@
     // without Maud's chat (the preview) the question waits in the resume page's chat panel
     if (chatLocked() && window.SJWorkspace && SJWorkspace.chatPanel) { SJWorkspace.chatPanel(""); return; }
     miniOpen("bubble", true);
+  }
+  // "How it works" in Maud's first-visit bubble (the person's click): the small chat opens and asks
+  // her help how the page works
+  function miniIntroAsk(q) {
+    miniOpen("bubble");
+    if (MINI.open) miniSend(q);
   }
   function miniToggle(how) { if (MINI.open) miniClose(); else miniOpen(how); }
   function miniEvent(d) {
