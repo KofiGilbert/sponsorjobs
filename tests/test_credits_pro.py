@@ -285,7 +285,7 @@ def test_chat_is_gated_by_chat_locked_and_autofill_by_paid_locked():
     assert "function chatLocked() { return paidLocked() && !creditOnly(); }" in APP_JS
     assert 'kind === "chat" ? chatLocked() : paidLocked()' in _fn("planGate", 400)
     assert "!chatLocked()" in _fn("orbChatOn", 200)
-    assert "if (chatLocked())" in _fn("miniOpen", 400)
+    assert "if (chatLocked() && !MINI.help)" in _fn("miniOpen", 700)   # (2026-12-17) Help is free
     assert 'planGate("autofill")' in APP_JS
 
 

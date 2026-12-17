@@ -39,7 +39,12 @@
   let isOpen = false;
   let focusSeen = 0, atSeen = 0, draftSeen = 0;
   let msgKey = "", chipKey = "", statusKey = "";
-  const ev = (op, extra) => S.event(Object.assign({ kind: "chat", op }, extra || {}));
+  // (2026-12-17) what the person sends or presses in the chat brings it to the latest line, where
+  // its answer shows ("Connect me to an agent" at the top of a long chat: the reply came below the fold)
+  const ev = (op, extra) => {
+    if (op === "send" || op === "chip" || op === "btn") pinned = true;
+    return S.event(Object.assign({ kind: "chat", op }, extra || {}));
+  };
   const L = (k, f) => { const c = data.chat || {}; return (c.labels && c.labels[k]) || f; };
 
   // ---------------------------------------------------------------- the status row (the bubble's copy)
@@ -207,6 +212,12 @@
 
   function nearBottom() { return list.scrollHeight - list.scrollTop - list.clientHeight < 40; }
   function toBottom() { list.scrollTop = list.scrollHeight; }
+  // (2026-12-17) at the latest line while the person is there, also when the list changes size under
+  // it (the chips, the team line and the address line come and go after it is drawn: the reply under
+  // "Connect me to an agent" stayed below the fold). A person who scrolled up stays where they are.
+  let pinned = true;
+  list.addEventListener("scroll", () => { pinned = nearBottom(); }, { passive: true });
+  if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (pinned && !list.hidden && !atKey) toBottom(); }).observe(list);
   // (2026-12-16, "All questions" in Maud's bubble) opened at one message: that message at the top
   let atKey = "";
   function atMsg() { return atKey ? list.querySelector(`.oc-msg[data-k="${CSS.escape(atKey)}"]`) : null; }
@@ -221,7 +232,7 @@
     const tree = data.bubble || null;
     const mk = JSON.stringify([msgs, (c.chips || []).map((x) => x.id)]), sk = tree ? JSON.stringify(tree) : "";
     if (mk === msgKey && sk === statusKey) return false;
-    const stay = nearBottom();
+    const stay = pinned || nearBottom();
     // keep the person's place in the status row's answer box (its words, caret and focus)
     const act = document.activeElement;
     const keep = act && list.contains(act) && act.dataset && act.tagName === "INPUT"
@@ -462,6 +473,33 @@
     teamBack.textContent = t.back || "";
   }
 
+  // (2026-12-17) help mode: "Or email support@sponsorjobs.ai" and Copy, under the box
+  const mail = $("#ocMail"), mailCopy = $("#ocMailCopy");
+  let mailCopied = 0;
+  function drawMail(c) {
+    if (!mail) return;
+    const h = c.help || null;
+    mail.hidden = !h;
+    if (!h) return;
+    $("#ocMailOr").textContent = h.or || "";
+    $("#ocMailAddr").textContent = h.email || "";
+    mailCopy.textContent = Date.now() - mailCopied < 1600 ? (h.copied || "") : (h.copy || "");
+  }
+  if (mailCopy) mailCopy.addEventListener("click", async () => {
+    const h = (data.chat || {}).help || {};
+    let ok = false;
+    try { await navigator.clipboard.writeText(String(h.email || "")); ok = true; } catch { /* select it below */ }
+    if (!ok) {                          // no clipboard: select the address so Cmd+C works
+      const r = document.createRange(); r.selectNodeContents($("#ocMailAddr"));
+      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+      try { ok = document.execCommand("copy"); } catch { /* the selection stays */ }
+    }
+    if (!ok) return;
+    mailCopied = Date.now();
+    mailCopy.textContent = h.copied || "";
+    setTimeout(() => drawMail(data.chat || {}), 1650);
+  });
+
   function render(d) {
     data = d || {};
     const c = data.chat || {};
@@ -492,9 +530,12 @@
     if (c.draft && c.draft.at && c.draft.at !== draftSeen) { draftSeen = c.draft.at; if (!input.value) input.value = String(c.draft.text || "").slice(0, 2000); }
     panel.setAttribute("aria-label", L("name", "Maud"));
     fitHeight(compact);
+    // the team line and the address line first: they take room from the list, which then scrolls
+    // to its last message (drawn after them, the reply under "Talking with our team" was cut off)
+    drawTeam(compact ? {} : c);
+    drawMail(compact ? {} : c);
     if (compact) { list.hidden = true; chipsBox.hidden = true; lineT.textContent = latestLine(c); msgKey = ""; statusKey = ""; chipKey = ""; }
     else { drawList(c); drawChips(c); }
-    drawTeam(compact ? {} : c);
     // opened, or opened again from the bubble: at the latest line
     if (!was || (c.at && c.at !== atSeen)) {
       atKey = c.at && c.at !== atSeen ? String(c.atKey || "") : "";

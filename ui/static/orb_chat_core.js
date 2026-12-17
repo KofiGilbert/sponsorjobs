@@ -14,7 +14,8 @@
  *                         did we do?" stars; fb: "Was this helpful?" under a help answer, {state:
  *                         open|up|down, up, down, done}; link: a quiet text button, as the Cancel under
  *                         "Write your request below")
- *   chips(ctx)            the quick replies for what is happening now, most useful first
+ *   chips(ctx)            the quick replies for what is happening now, most useful first (ctx.help: the
+ *                         four help questions Help in the account menu opens with)
  *   chipsShown(chips, box) the ones to draw now: none while the person types, no starter while they
  *                         are in the box or have just sent something
  *   greet(msgs, ctx)      the chat with Maud's opening line on top, while the person has said nothing
@@ -209,6 +210,8 @@
     stemOpt: ["orbChat.chip.stemOpt", "How do I find STEM OPT jobs?"],
     tailorHow: ["orbChat.chip.tailorHow", "How do I tailor my resume?"],
     practice: ["orbChat.chip.practice", "How do I practice for an interview?"],
+    autofillHow: ["help.q.autofill", "How does Autofill work?"],
+    plans: ["help.q.plans", "How do plans and billing work?"],
   };
   // (2026-12-17, Kofi: "are you trying to help them cancel?") Starters lead to the app's value, never
   // to the way out. Cancelling stays findable by asking, the help articles cover it.
@@ -220,9 +223,16 @@
   // practice (answered with a Practice button). "Which jobs should I apply to?" is no longer a
   // chip: the person knows the jobs they want; typed, it is still answered.
   const STARTER = ["sponsors", "stemOpt", "tailorHow", "practice"];
+  // (2026-12-17) Help in the account menu opens this chat in help mode: four common questions about
+  // the app, from the help articles (orb/kb autofill-how-it-works, search-and-filter-jobs,
+  // how-tailoring-works, plans-and-prices), until the person asks something.
+  const HELP_STARTER = ["autofillHow", "sponsors", "tailorHow", "plans"];
   function chips(ctx) {
     const c = ctx || {};
     const ids = [];
+    if (c.help && !c.filling) {
+      return c.asked ? [] : HELP_STARTER.map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1], starter: true }));
+    }
     if (c.filling) {
       if (c.stop) ids.push("pause");
       if (c.needs) ids.push("why");
@@ -276,7 +286,7 @@
     return s.slice(0, 80);
   }
 
-  const api = { textOf, buttonsOf, messages, chips, chipsShown, greet, isToggleKey, similarQuery, MAX_MSGS, CHIP, STARTER, GREET };
+  const api = { textOf, buttonsOf, messages, chips, chipsShown, greet, isToggleKey, similarQuery, MAX_MSGS, CHIP, STARTER, HELP_STARTER, GREET };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OrbChatCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

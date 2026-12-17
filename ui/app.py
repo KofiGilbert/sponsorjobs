@@ -20722,18 +20722,28 @@ def help_feedback():
 @app.post("/api/help/ask")
 @_guard
 def help_ask():
-    """Maud's help answer to one question: {question, page?, lang?} -> {message, escalate,
-    escalate_reason, sources, source_titles, model, language, fixed}. The mini chat's help path and the eval
-    (orb/kb_eval/run_eval.py) use it. Always 200 with a message; ``reason`` says why there was no
-    model answer ("help_daily_limit", "unavailable", an outage's reason)."""
+    """Maud's help answer to one question: {question, page?, lang?, keep?} -> {message, escalate,
+    escalate_reason, sources, source_titles, model, language, fixed, rate_id?}. Maud's chat in help
+    mode (Help in the account menu, or her chat while it is locked; keep: true) and the eval
+    (orb/kb_eval/run_eval.py) use it. Any account, no plan needed (the broker's purpose "help", 20 a
+    day). Always 200 with a message; ``reason`` says why there was no model answer
+    ("help_daily_limit", "unavailable", an outage's reason)."""
     body = request.get_json(silent=True) or {}
     question = str(body.get("question") or "").strip()
     if not question:
         return jsonify({"error": "Ask a question about SponsorJobs."}), 400
     history = body.get("history") if isinstance(body.get("history"), list) else None
     got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""))
+    # (2026-12-17) Maud's chat in help mode keeps its questions and answers with her turns, so a case
+    # opened next carries the last few, and a real answer gets "Helpful" / "Not helpful"
+    rate_id = None
+    if body.get("keep") is True:
+        _orb_turn("user", question[:2000])
+        _orb_turn("assistant", str(got.get("message") or ""))
+        if got.get("ok") and got.get("rateable"):
+            rate_id = _help_answer_kept(got)
     return jsonify({"ok": bool(got.get("ok")), "message": got["message"], "escalate": got["escalate"],
-                    "escalate_reason": got["escalate_reason"], "sources": got["sources"],
+                    "escalate_reason": got["escalate_reason"], "sources": got["sources"], "rate_id": rate_id,
                     "source_titles": got["source_titles"], "model": got.get("model"),
                     "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed"),
                     "stop_reason": got.get("stop_reason"), "parsed": got.get("parsed")})

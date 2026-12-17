@@ -340,8 +340,10 @@ def test_an_open_case_shows_in_the_small_chat_after_a_restart():
     Only a resume conversation keeps its own line and words."""
     js = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8") if "ROOT" in globals() else \
         __import__("pathlib").Path(__file__).resolve().parents[1].joinpath("ui", "static", "app.js").read_text(encoding="utf-8")
-    assert 'team: convo !== "resume" && supportTalking()' in js
-    assert 'ask: convo !== "resume" && supportTalking()' in js
+    # ((2026-12-17) help mode brings the case into a resume's chat too: tests/test_help_in_app.py)
+    assert 'const sup = convo !== "resume" || help;' in js
+    assert 'team: sup && supportTalking()' in js
+    assert 'ask: sup && supportTalking()' in js
     assert 'convo === "assistant" && supportTalking()' not in js
 
 
