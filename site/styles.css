@@ -702,6 +702,39 @@ table.compare { width: 100%; border-collapse: collapse; margin-top: 64px; font-s
 .toc a:hover { color: var(--text); }
 .inner { padding-bottom: 112px; }
 
+/* Help: a search box under the heading, the topics list on the left, the questions in the
+   pricing page's .faq style, then one card with the ways to reach support. */
+.help-page .page-head .lede { max-width: 60ch; }   /* the one-line intro stays on one line where it fits */
+.help-find { position: relative; max-width: 560px; margin-top: 28px; }
+.help-find[hidden] { display: none; }
+.help-find-icon { position: absolute; left: 16px; top: 50%; width: 20px; height: 20px; margin-top: -10px; color: var(--text-3); pointer-events: none; }
+.help-find input {
+  width: 100%; height: 48px; padding: 0 16px 0 46px; border-radius: 999px;
+  border: 1px solid var(--field-line); background: var(--bg); color: var(--text);
+  font: 400 16px var(--sans);
+}
+.help-find input::placeholder { color: var(--text-3); }
+.help-find input:focus-visible { outline-offset: 1px; }
+.help-status { margin-top: 12px; }
+.help-status:empty { margin-top: 0; }
+.help-body { max-width: 760px; min-width: 0; }
+.help-body .faq { margin: 0; }
+.help-group + .help-group { margin-top: 56px; }
+.help-group[hidden] { display: none; }
+.help-group h2 { margin-bottom: 4px; }
+.help-more { margin-top: 64px; background: var(--card); border: 1px solid var(--card-line); border-radius: var(--r-l); padding: 32px; }
+.help-ways { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+.help-way { display: flex; flex-direction: column; gap: 2px; padding: 16px 18px; border: 1px solid var(--card-line); border-radius: var(--r); background: var(--bg); color: var(--text); text-decoration: none; }
+a.help-way { transition: border-color var(--dur) var(--ease); }
+a.help-way:hover { border-color: var(--ghost-line); }
+.help-way-h { font-weight: 500; }
+.help-way-p { font-size: 15px; color: var(--text-2); overflow-wrap: anywhere; }
+a.help-way .help-way-p { color: var(--link); }
+@media (max-width: 640px) {
+  .help-ways { grid-template-columns: minmax(0, 1fr); }
+  .help-more { padding: 24px 20px; }
+}
+
 .nf { padding: 120px 0 160px; text-align: center; }
 .nf .lede { max-width: 36ch; margin: 16px auto 0; }
 .nf .cta { margin-top: 32px; display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
