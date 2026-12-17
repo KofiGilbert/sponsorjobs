@@ -40,6 +40,18 @@ def test_the_prompt_holds_every_article_and_nothing_that_changes():
     assert 8_000 <= H.estimate_tokens() <= 20_000                       # well over the 512 cache minimum
 
 
+def test_a_greeting_or_who_are_you_gets_the_standard_welcome():
+    """(2026-12-17, Kofi: "i don't think this is a standard customer service welcome message") a
+    hello or "who are you" gets the same short line as the small chat's opening, after Annalisa's;
+    asked whether it is a bot, Maud still says plainly it is automated, not a person."""
+    p = H.system_prompt()
+    assert "Hi! I'm Maud, your SponsorJobs\n  assistant. How can I help you today?" in p
+    assert "greets you or asks who you are" in p
+    assert "the helper in SponsorJobs" not in p and "pass things to a person on the team when you need one" not in p
+    assert "automated helper, not a person" in p and "talking to a bot, say so plainly" in p
+    assert not DASH.search(p)
+
+
 def test_the_question_carries_the_person_and_a_few_turns_before_it():
     ctx = H.person_context({"access": "trial", "trial": {"state": "active"}}, "jobs")
     assert ctx == "On the free trial. Page open: jobs."

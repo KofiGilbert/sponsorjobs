@@ -254,8 +254,23 @@
     return true;
   }
 
+  // (2026-12-17, after Annalisa) which chips show also follows the box: none while there are words
+  // in it, and the starter questions go while the person is in it (a click or a tap there; the focus
+  // the panel takes when it opens is not theirs) and once they sent something (orb_chat_core.js
+  // chipsShown). sent holds until the app page's next chips arrive.
+  let inBox = false, sent = false, sentFor = "", autoFocusing = false, tabAt = 0;
+  const Core = window.OrbChatCore;
+  function shownChips(chips) {
+    const box = { text: input.value, focused: inBox, sent };
+    if (Core && Core.chipsShown) return Core.chipsShown(chips, box);
+    if (String(box.text || "").length) return [];
+    return chips.filter((ch) => !(ch && ch.starter && (box.focused || box.sent)));
+  }
   function drawChips(c) {
-    const chips = Array.isArray(c.chips) ? c.chips : [];
+    const all = Array.isArray(c.chips) ? c.chips : [];
+    const allKey = JSON.stringify(all);
+    if (sent && allKey !== sentFor) sent = false;     // the app page has answered the send
+    const chips = shownChips(all);
     const key = JSON.stringify(chips);
     if (key === chipKey) return;
     chipKey = key;
@@ -263,11 +278,31 @@
     for (const ch of chips) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "oc-chip"; b.textContent = ch.label;
-      b.addEventListener("click", () => ev("chip", { id: ch.id, label: ch.label }));
+      b.addEventListener("click", () => {
+        if (ch.starter && !(data.chat && data.chat.busy)) markSent();
+        ev("chip", { id: ch.id, label: ch.label });
+      });
       chipsBox.appendChild(b);
     }
     chipsBox.hidden = !chips.length;
   }
+  function markSent() {
+    sent = true;
+    sentFor = JSON.stringify(((data.chat || {}).chips) || []);
+    redrawChips();
+  }
+  function redrawChips() {
+    if (!isOpen || panel.classList.contains("is-compact")) return;
+    drawChips(data.chat || {});
+  }
+  input.addEventListener("input", redrawChips);
+  input.addEventListener("pointerdown", () => { inBox = true; redrawChips(); });
+  window.addEventListener("keydown", (e) => { if (e.key === "Tab") tabAt = Date.now(); }, true);
+  input.addEventListener("focus", () => {
+    if (autoFocusing || Date.now() - tabAt > 600) return;   // only a Tab into it, not the panel's own focus
+    inBox = true; redrawChips();
+  });
+  input.addEventListener("blur", () => { if (!inBox) return; inBox = false; redrawChips(); });
 
   function latestLine(c) {
     const t = treeText(data.bubble).replace(/\s+/g, " ").trim();
@@ -346,7 +381,8 @@
   }
   function takeFocus(tries) {
     if (!wantFocus || panel.hidden || panel.classList.contains("is-compact")) return;
-    try { input.focus({ preventScroll: true }); } catch { input.focus(); }
+    autoFocusing = true;
+    try { input.focus({ preventScroll: true }); } catch { input.focus(); } finally { autoFocusing = false; }
     // a box still unseen this frame cannot take the keys: try again on the next ones
     if (document.activeElement === input || (tries || 0) >= 5) { wantFocus = false; return; }
     requestAnimationFrame(() => takeFocus((tries || 0) + 1));
@@ -433,7 +469,7 @@
     ball.setAttribute("aria-keyshortcuts", mac ? "Meta+J" : "Control+J");
     if (!isOpen) {
       if (phase !== "closed" && phase !== "returning") startClose();
-      msgKey = ""; statusKey = ""; chipKey = ""; atKey = ""; return;
+      msgKey = ""; statusKey = ""; chipKey = ""; atKey = ""; sent = false; inBox = false; return;
     }
     if (!was || phase === "closed" || phase === "closing" || phase === "returning") startOpen();
     const compact = !!(data.place && data.place.compact);
@@ -484,6 +520,7 @@
     if (!text || sendBtn.disabled) return;
     ev("send", { text: text.slice(0, 2000) });
     input.value = "";
+    markSent();
   });
   for (const id of ["#ocClose", "#ocLineClose"]) $(id).addEventListener("click", () => ev("close"));
   // ---------------------------------------------------------------- upload (a resume, a transcript, a certificate)

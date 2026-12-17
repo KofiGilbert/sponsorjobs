@@ -205,12 +205,52 @@ function e(tag, cls, kids, extra) {
     eq(ids({ job: true, convo: "none" }), ["tailor", "similar"]);
     eq(ids({ job: true, application: true, needs: true, convo: "resume" }), ["cont", "why", "tailor"]);
   });
-  await test("chips with nothing going on: What's waiting, never inside a resume chat", () => {
-    eq(ids({ convo: "none" }), ["waiting"]);
-    eq(ids({ convo: "assistant" }), ["waiting"]);
+  await test("chips with nothing going on: the three starter questions, never inside a resume chat", () => {
+    eq(ids({ convo: "none" }), ["waiting", "tailorHow", "cancel"]);
+    eq(ids({ convo: "assistant" }), ["waiting", "tailorHow", "cancel"]);
     eq(ids({ convo: "resume" }), []);
+    eq(C.chips({ convo: "none" }).map((x) => [x.k, x.f, x.starter]), [["orb.q.waiting", "What's waiting on me?", true],
+      ["orbChat.chip.tailorHow", "How do I tailor my resume?", true], ["orbChat.chip.cancel", "How do I cancel my plan?", true]]);
     const c = C.chips({ job: true });
     eq(c.map((x) => [x.k, x.f]), [["orbChat.chip.tailor", "Tailor for this job"], ["orbChat.chip.similar", "Similar jobs"]]);
+    assert(c.every((x) => !x.starter), "the action chips are not starters");
+  });
+  await test("(Annalisa) the starter chips go once the person has sent anything; the action chips keep their rules", () => {
+    eq(ids({ convo: "assistant", asked: true }), []);
+    eq(ids({ convo: "none", asked: true }), []);
+    eq(ids({ job: true, convo: "assistant", asked: true }), ["tailor", "similar"]);
+    eq(ids({ filling: true, stop: true, convo: "assistant", asked: false }), ["pause"]);
+  });
+  await test("(Annalisa) chips shown: none while there are words in the box; no starter while the person is in it or just sent", () => {
+    const st = C.chips({ convo: "none" }), act = C.chips({ filling: true, stop: true, needs: true });
+    const sh = (l, b) => C.chipsShown(l, b).map((x) => x.id);
+    eq(sh(st, {}), ["waiting", "tailorHow", "cancel"], "just opened (the panel's own focus does not count)");
+    eq(sh(st, { text: "How" }), [], "typing");
+    eq(sh(st, { text: " " }), [], "any text");
+    eq(sh(st, { focused: true }), [], "the person clicked into the box");
+    eq(sh(st, { sent: true }), [], "just sent");
+    eq(sh(act, { focused: true }), ["pause", "why"], "action chips stay while the box only has the caret");
+    eq(sh(act, { text: "wait" }), [], "and go while the person types");
+    eq(sh(act, { sent: true }), ["pause", "why"]);
+    eq(C.chipsShown(null, {}), []);
+  });
+  await test("(Annalisa) Maud's opening line tops a help conversation until the person says something, once", () => {
+    const G = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+    eq(C.GREET, ["orbChat.greet", G]);
+    eq(C.greet([], { convo: "none" }), [{ k: "greet", role: "agent", text: G, btns: [], greet: true }]);
+    eq(C.greet([], { convo: "assistant", text: "Hallo!" })[0].text, "Hallo!", "in the app's language");
+    const waits = [{ k: "a", role: "agent", text: "One thing waits on you:", btns: [] }];
+    eq(C.greet(waits, { convo: "assistant" }).map((m) => m.k), ["greet", "a"], "above what Maud said first");
+    eq(C.greet([], { convo: "resume" }), [], "never in a resume conversation");
+    eq(C.greet([], { convo: "assistant", team: true }), [], "never while a case is open");
+    const asked = [{ k: "u", role: "user", text: "hello", btns: [] }, { k: "b", role: "agent", text: "Hi!", btns: [] }];
+    eq(C.greet(asked, { convo: "assistant" }), asked, "a chat that already has the person's words: no greeting");
+    // kept in the chat (class msg-greet) once the person sent their first line: read back as the greeting, not added again
+    const kept = C.messages([e("div", "msg agent msg-greet", [e("div", "msg-bubble msg-flow", [t(G)])]),
+                             e("div", "msg user", [e("div", "msg-bubble", [t("hello")])])], (x) => (x.className.includes("user") ? "u" : "g"));
+    eq(kept.map((m) => [m.k, m.role, m.text, !!m.greet]), [["g", "agent", G, true], ["u", "user", "hello", false]]);
+    eq(C.greet(kept, { convo: "assistant" }).length, 2, "said once");
+    eq(C.greet(kept.slice(0, 1), { convo: "assistant" }).length, 1, "kept, the person's line not in yet: still once");
   });
   await test("Cmd+J on a Mac, Ctrl+J elsewhere; never with Shift or Alt", () => {
     assert(C.isToggleKey({ key: "j", metaKey: true }, true));
@@ -536,6 +576,71 @@ function e(tag, cls, kids, extra) {
     assert(Math.abs(th[0].x - r.x) < 1 && Math.abs(th[0].y - r.y) < 1, JSON.stringify(th[0]));
     eq((await events()).filter((x) => x.kind !== "hover"), [], "and nothing in the Orb reacts");
   });
+  // ---- (2026-12-17, Kofi: "Is this how we designed Annalisa?") the opening line and the starter chips
+  const GREET = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
+  const STARTERS = [{ id: "waiting", label: "What's waiting on me?", starter: true },
+                    { id: "tailorHow", label: "How do I tailor my resume?", starter: true },
+                    { id: "cancel", label: "How do I cancel my plan?", starter: true }];
+  const chipTexts = () => page.$$eval("#ocChips .oc-chip", (b) => b.filter((x) => x.getClientRects().length).map((x) => x.textContent));
+  await test("page: opened on an empty help chat: Maud's line and the three starter chips, the box has the keys", async () => {
+    await push(Object.assign({}, base0, { chat: { open: false } }));
+    await page.waitForTimeout(30);
+    await page.fill("#ocIn", "");
+    await push(Object.assign({}, base0, { place: { side: "right", vert: "up", compact: false, room: { w: 1440, h: 806 } },
+      chat: CHAT({ focus: 30, title: "", msgs: C.greet([], { convo: "none" }), chips: STARTERS }) }));
+    await page.waitForTimeout(120);
+    eq(await page.$$eval("#ocList .oc-msg", (ls) => ls.map((l) => [l.className, l.textContent])), [["oc-msg is-agent", GREET]]);
+    eq(await page.evaluate(() => document.activeElement && document.activeElement.id), "ocIn", "the panel's own focus");
+    eq(await chipTexts(), STARTERS.map((x) => x.label), "the panel's own focus does not hide them");
+    if (process.env.SJ_SHOT_GREET) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT_GREET + "-a.png" });
+  });
+  await test("page: words in the box hide the chips; an empty box brings them back", async () => {
+    await page.keyboard.type("How do I");
+    eq(await chipTexts(), [], "typing");
+    assert(await page.$eval("#ocChips", (x) => x.hidden), "the row is gone, not empty");
+    if (process.env.SJ_SHOT_GREET) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT_GREET + "-b.png" });
+    await page.fill("#ocIn", "");
+    eq(await chipTexts(), STARTERS.map((x) => x.label));
+  });
+  await test("page: a click into the box hides the starter chips; leaving it brings them back", async () => {
+    await page.click("#ocIn");
+    eq(await chipTexts(), [], "in the box");
+    await page.click(".oc-head");
+    eq(await chipTexts(), STARTERS.map((x) => x.label), "out of the box");
+  });
+  await test("page: a starter chip asks its question and the starters go at once, and stay gone", async () => {
+    await events();
+    await page.click("#ocChips .oc-chip >> text=How do I cancel my plan?");
+    eq(await events(), [{ kind: "chat", op: "chip", id: "cancel", label: "How do I cancel my plan?" }]);
+    eq(await chipTexts(), [], "gone on the press, before the app page answers");
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 30, title: "", msgs: C.greet([], { convo: "none" }), chips: STARTERS }) }));
+    await page.waitForTimeout(30);
+    eq(await chipTexts(), [], "an update from before the press changes nothing");
+    const after = C.greet([{ k: "u1", role: "user", text: "How do I cancel my plan?", btns: [] },
+      { k: "h1", role: "agent", text: "Open Settings, then Plan, then Cancel plan.", btns: [] }], { convo: "assistant" });
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 30, title: "", msgs: after, chips: [] }) }));
+    await page.waitForTimeout(30);
+    eq(await chipTexts(), []);
+  });
+  await test("page: a send by the box hides the starters too; action chips only go while the person types", async () => {
+    await push(Object.assign({}, base0, { chat: { open: false } }));
+    await page.waitForTimeout(30);
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 31, title: "", msgs: C.greet([], { convo: "none" }), chips: STARTERS }) }));
+    await page.waitForTimeout(60);
+    eq(await chipTexts(), STARTERS.map((x) => x.label), "a new opening: back");
+    await page.keyboard.type("hello"); await page.keyboard.press("Enter");
+    eq(await chipTexts(), [], "sent: gone");
+    const acts = [{ id: "pause", label: "Pause" }, { id: "why", label: "Why did you skip that?" }];
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 31, chips: acts }) }));
+    await page.waitForTimeout(30);
+    await page.click("#ocIn");
+    eq(await chipTexts(), ["Pause", "Why did you skip that?"], "the caret alone keeps the action chips");
+    await page.keyboard.type("wait");
+    eq(await chipTexts(), [], "typing hides them");
+    await page.fill("#ocIn", "");
+    eq(await chipTexts(), ["Pause", "Why did you skip that?"]);
+  });
+
   // ---- (2026-12-16, Kofi, after OJO's Glim) zoom in, zoom out. A stand-in shell sizes the "view" (the
   // page's viewport) the way orb_view.js does, a beat after the page asks, and tells the page its
   // bounds. Every animation frame is logged: Maud and the panel may show only once the view has the

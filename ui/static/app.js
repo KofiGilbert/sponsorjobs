@@ -19434,10 +19434,19 @@
     if (!MINI || !MINI.open) return { open: false, back: MINI ? MINI.back : "" };
     const C = window.OrbChatCore;
     const convo = miniConvo();
-    const msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
+    const talking = convo !== "resume" && supportTalking();
+    let msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
+    // (2026-12-17, after Annalisa) a help conversation the person has not said anything in yet opens
+    // with Maud's line, shown here only (no AI call, not a help question); miniGreetKeep puts it in
+    // the chat when they send their first line
+    if (C && C.greet) msgs = C.greet(msgs, { convo, team: talking, text: OT(C.GREET[0], C.GREET[1]) });
     // (2026-12-17) while what is typed goes to the team (the request, or an open case), no quick
-    // replies: a press would be sent to the team as a message
-    const chips = C && !(convo !== "resume" && (supportAsking() || supportTalking())) ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
+    // replies: a press would be sent to the team as a message. The starter questions only while the
+    // person has said nothing yet (orb_chat_core.js chips; orb_chat.js hides them while they type).
+    const asked = convo !== "none" && !!chat.querySelector(".msg.user");
+    const chips = C && !(convo !== "resume" && (supportAsking() || supportTalking()))
+      ? C.chips(Object.assign(miniCtx(convo), { asked })).map((c) => Object.assign({ id: c.id, label: OT(c.k, c.f) }, c.starter ? { starter: true } : {}))
+      : [];
     return {
       open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
@@ -19523,7 +19532,19 @@
     if (!val || miniBusy()) return;
     // no chat yet: the assistant takes it, in the main chat, without leaving the page they are on
     if (miniConvo() === "none") { resetBuilder(); setAgentMode(true); }
+    if (AGENT.on) miniGreetKeep();
     composerSend(val);
+  }
+  // (2026-12-17) Maud's opening line, which the small chat showed over an empty help conversation,
+  // goes into the chat itself as the person sends their first line: it stays on top, above their
+  // question, and is never said again in this conversation. Only words on the page: it is never
+  // sent to the model and never counts as one of the day's help questions.
+  function miniGreetKeep() {
+    if (supportTalking() || chat.querySelector(".msg.user, .msg-greet")) return;
+    const C = window.OrbChatCore;
+    const m = el("div", "msg agent msg-greet");
+    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(C ? OT(C.GREET[0], C.GREET[1]) : OT("orbChat.greet", "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"))}</div>`;
+    chat.prepend(m);
   }
   function miniChip(id, label) {
     if (id === "pause") {
