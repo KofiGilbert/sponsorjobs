@@ -131,7 +131,7 @@
     note.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!send.disabled) send.click(); } });
     box.appendChild(note);
     li.appendChild(box);
-    const acts = document.createElement("div"); acts.className = "oc-btns";
+    const acts = document.createElement("div"); acts.className = "oc-btns is-many";
     const send = document.createElement("button");
     send.type = "button"; send.className = "oc-btn is-primary"; send.textContent = r.send; send.disabled = !st.stars;
     send.addEventListener("click", () => ev("rate", { k: m.k, stars: st.stars, note: st.note.slice(0, 500) }));

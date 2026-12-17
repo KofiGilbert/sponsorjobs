@@ -2459,6 +2459,10 @@ body.panel-open .app {
 .support-card .sc-acts, .support-rate .sr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .support-card .sc-done, .support-rate .sr-done { margin-top: 8px; color: var(--muted); font-size: 13px; }
 .msg-by { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.support-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 20px;
+  font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
+.support-line .sl-back { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .support-rate .sr-stars { display: flex; gap: 2px; }
 .support-rate .sr-star { background: none; border: 0; padding: 0 2px; font-size: 22px; line-height: 1; color: var(--faint); cursor: pointer; }
 .support-rate .sr-star.is-on { color: var(--ink); }

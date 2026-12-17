@@ -6042,6 +6042,7 @@
                                                   : agentT("agent.placeholderA", "Paste a job description or a link."))
                                    : BUILDER_WORDS.placeholder;
     $("#uploadBtn").hidden = on;
+    supportHead();                                // talking with the team: its line and the box's words
   }
   function openAgent() {
     resetBuilder();
@@ -19512,7 +19513,10 @@
   // Maud's chat is on screen: the small chat, or the assistant's own chat page without the Orb
   function supportChatOpen() {
     if (typeof MINI !== "undefined" && MINI && MINI.open) return AGENT.on;
-    return AGENT.on && !!$("#view-builder")?.classList.contains("is-active") && !document.hidden;
+    // (without the Orb the chat sits in the resume page's right panel)
+    const res = $("#view-resume");
+    const panel = !!res && res.classList.contains("is-active") && res.dataset.panel === "chat";
+    return AGENT.on && (panel || !!$("#view-builder")?.classList.contains("is-active")) && !document.hidden;
   }
   function supportSet(s) {
     if (!s || typeof s !== "object") return;
@@ -19521,15 +19525,26 @@
     supportHead();
     if (typeof orbPush === "function") orbPush();
   }
-  // the assistant's chat head says so too, for the chat without the Orb
+  // the chat without the Orb (its panel on the resume page): the same quiet line over the chat,
+  // with "Back to Maud", and the box says where the words go (the small chat draws its own line)
   function supportHead() {
-    const sub = $("#view-builder .chat-head-sub");
-    if (!sub) return;
-    if (AGENT.on && supportTalking()) {
-      sub.dataset.support = "1";
-      sub.textContent = supT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref);
-    } else if (sub.dataset.support) {
-      delete sub.dataset.support;
+    const on = AGENT.on && supportTalking();
+    const talking = on ? supT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref) : "";
+    let line = $("#supportLine");
+    if (on && !orbChatOn() && chat.parentNode) {
+      if (!line) {
+        line = el("div", "support-line"); line.id = "supportLine";
+        line.innerHTML = `<span class="sl-t"></span><button class="sc-more sl-back" type="button"></button>`;
+        line.querySelector(".sl-back").addEventListener("click", () => supportTalk(false));
+        chat.parentNode.insertBefore(line, chat);
+      }
+      line.querySelector(".sl-t").textContent = talking;
+      line.querySelector(".sl-back").textContent = supT("support.back", "Back to Maud");
+      line.hidden = false;
+    } else if (line) line.hidden = true;
+    if (on) { composerInput.dataset.support = "1"; composerInput.placeholder = talking; }
+    else if (composerInput.dataset.support) {
+      delete composerInput.dataset.support;
       if (AGENT.on) setAgentMode(true);           // its own words again
     }
   }
