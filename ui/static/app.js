@@ -4943,29 +4943,22 @@
     .replace(/\s*\u2013\s*/g, ", ");
   //
   // The assistant writes in a little markdown (one voice, agent/narrate.py): short paragraphs,
-  // **bold**, "- " or "1. " lists, line breaks. Rendered here AFTER escaping, so the only tags
-  // that can appear are the ones made below (p, br, b, ul, ol, li), never raw HTML from a model.
-  const MD_BULLET = /^\s*[-*\u2022]\s+/, MD_NUM = /^\s*\d{1,2}[.)]\s+/;
-  function mdBlock(block) {
-    const out = []; let para = [], list = null, kind = "";
-    const flushPara = () => { if (para.length) out.push(`<p>${para.join("<br>")}</p>`); para = []; };
-    const flushList = () => { if (list) out.push(`<${kind}>${list.map(t => `<li>${t}</li>`).join("")}</${kind}>`); list = null; kind = ""; };
-    block.split("\n").forEach((line) => {
-      const k = MD_BULLET.test(line) ? "ul" : (MD_NUM.test(line) ? "ol" : "");
-      if (!k) { flushList(); if (line.trim()) para.push(line.trim()); return; }
-      flushPara();
-      if (kind !== k) { flushList(); list = []; kind = k; }
-      list.push(line.replace(k === "ul" ? MD_BULLET : MD_NUM, ""));
-    });
-    flushPara(); flushList();
-    return out.join("");
-  }
-  const chatText = (s) => esc(unDash(s))
+  // **bold**, "- " or "1. " lists, line breaks. The shape is read in ONE place, OrbChatCore.blocks
+  // (orb_chat_core.js, which Maud's small chat draws from too); each line is escaped here, so the
+  // only tags that can appear are the ones made below (p, br, b, ul, ol, li), never raw HTML from a
+  // model.
+  const chatInline = (s) => esc(s)
     .replace(/&lt;b&gt;/g, "<b>")
     .replace(/&lt;\/b&gt;/g, "</b>")
-    .replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>")
-    .replace(/\r\n?/g, "\n")
-    .split(/\n{2,}/).map(mdBlock).join("");
+    .replace(/\*\*([^*\n]+?)\*\*/g, "<b>$1</b>");
+  const chatLines = (ls) => ls.map(chatInline).join("<br>");
+  const chatText = (s) => {
+    const C = typeof OrbChatCore !== "undefined" ? OrbChatCore : null;
+    if (!C) return `<p>${chatLines(unDash(s).split(/\r\n?|\n/))}</p>`;
+    return C.blocks(unDash(s)).map((b) => b.type === "p" ? `<p>${chatLines(b.lines)}</p>`
+      : `<${b.type}${b.type === "ol" && b.start > 1 ? ` start="${b.start}"` : ""}>`
+        + b.items.map((it) => `<li>${chatLines(it)}</li>`).join("") + `</${b.type}>`).join("");
+  };  // end chatText
 
   // A chat card from the resume chat agent (agent/resume_chat.py), under its reply. "buttons"
   // is the first type: ghost buttons that go to a page or send a fixed turn, nothing else (no
@@ -6257,7 +6250,7 @@
   // (2026-12-17) Help: a question asked in help mode (page: Maud's chat in the page, with no Maud window)
   const HELPQ = { busy: false, page: false, history: [] };
   // (2026-12-16) talking with the team: the open case as the engine last said (see "talk to a person")
-  const SUPPORT = { st: null, timer: null, busy: false, last: 0, nudged: 0, closedNudge: "" };
+  const SUPPORT = { st: null, timer: null, held: null, busy: false, last: 0, nudged: 0, closedNudge: "" };
   const agentT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
   // The builder's own words, kept from the page so leaving assistant mode restores them exactly.
   const BUILDER_WORDS = {
@@ -6301,12 +6294,11 @@
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   // ``question``: what the person asked, kept with a help answer for "Not helpful".
   function agentReply(r, question) {
-    // (2026-12-16) a help answer names the help article(s) it came from, in one quiet line
-    const from = Array.isArray(r.source_titles) && r.source_titles.length
-      ? `<div class="msg-src">${esc(agentT("agent.helpFrom", "Help article:") + " " + r.source_titles.join(", "))}</div>` : "";
-    // (2026-12-17) and, under a real answer, "Helpful" / "Not helpful" on the same row
+    // (2026-12-17) under a real answer, "Helpful" / "Not helpful". (Kofi asked why the "Help article:
+    // ..." line was there: its titles could not be clicked, so it is gone; source_titles stay in the
+    // answer's data, never shown.)
     const fb = r.rate_id ? helpFbHtml() : "";
-    const m = bubble("agent", chatText(helpFixedText(r)) + (from || fb ? `<div class="msg-foot">${from}${fb}</div>` : ""));
+    const m = bubble("agent", chatText(helpFixedText(r)) + (fb ? `<div class="msg-foot">${fb}</div>` : ""));
     if (fb && m) helpFbWire(m, { id: String(r.rate_id), q: String(question || ""), a: String(r.text || ""),
                                  sources: Array.isArray(r.sources) ? r.sources : [] });
     if (Array.isArray(r.orb_items) && (r.orb_items.length || r.more)) orbItems(r.orb_items, r.more);
@@ -20637,6 +20629,7 @@
     chat.querySelectorAll(".sc-connect").forEach((x) => x.remove());
     chat.querySelectorAll('.msg-fb[data-state="down"] .fb-done').forEach((x) => { x.textContent = agentT("help.thanks", "Thanks"); });
     const m = bubble("agent", chatText(supLine(r)));
+    if (m) m.dataset.case = "line";               // the case's own lines: no "Talking with our team" over its replies
     if (r.support && r.support.asking && m) {
       const row = el("div", "sc-cancel-row");
       const c = el("button", "btn-link sc-cancel");
@@ -20671,14 +20664,18 @@
   async function supportRequest(val) {
     if (SUPPORT.busy) return;
     SUPPORT.busy = true;
-    bubble("user", esc(val).replace(/\n/g, "<br>"));
+    // the request: when it joins an open case, the poll brings it back as a case message, and this
+    // line becomes that message (supportRender), never a second copy
+    const mine = bubble("user", esc(val).replace(/\n/g, "<br>"));
+    mine.dataset.case = "req";
     let version = "";
     try { if (window.tailorShell?.appVersion) version = (await window.tailorShell.appVersion()) || ""; } catch { /* left out */ }
     try {
       const r = await supportApi("/api/support/send", { request: val, app_version: version });
       // sent (or no longer waiting on a request, as after the day's 3 cases): Cancel goes
       if (r && (r.ok || (r.support && !r.support.asking))) chat.querySelectorAll(".sc-cancel-row").forEach((x) => x.remove());
-      bubble("agent", chatText(supLine(r)));
+      const said = bubble("agent", chatText(supLine(r)));
+      if (said) said.dataset.case = "line";
       if (r && r.support) supportSet(r.support);
       if (r && r.ok) supportSchedule();
     } finally { SUPPORT.busy = false; if (typeof orbPush === "function") orbPush(); }
@@ -20688,6 +20685,7 @@
     if (SUPPORT.busy) return;
     SUPPORT.busy = true;
     const mine = bubble("user", esc(val).replace(/\n/g, "<br>"));
+    mine.dataset.case = "req";                    // a poll that comes first finds it (supportRender)
     try {
       const r = await supportApi("/api/support/message", { text: val });
       if (r && r.ok && r.message) mine.dataset.sid = String(r.message.id);
@@ -20698,35 +20696,107 @@
   async function supportTalk(on) {
     const r = await supportApi("/api/support/talk", { on: !!on });
     if (!r || !r.ok) return;
-    if (r.text && supportHere()) bubble("agent", chatText(r.text));
+    if (r.text && supportHere()) { const m = bubble("agent", chatText(r.text)); if (m) m.dataset.case = "line"; }
     supportSet(r.support);
   }
-  // the case's messages in the assistant's chat, each once; a closed case: one line and the stars
+  // (2026-12-17, Kofi: "why do i see 2 questions ... before the response") Every line in the chat
+  // carries the time it was said (data-at, ms): lines made on this page get it as they are added (the
+  // watcher below), a case's messages get the time the broker gave them. So the case's words land in
+  // time order with the rest of the conversation, never after a newer line: before, an old message of
+  // an open case was added at the bottom when the chat opened, between the question just sent and
+  // its answer.
+  const chatStampNow = (recs) => {
+    for (const r of recs || []) for (const n of r.addedNodes || []) {
+      if (n.nodeType === 1 && n.classList.contains("msg") && !n.dataset.at) n.dataset.at = String(Date.now());
+    }
+  };
+  const CHAT_STAMP = new MutationObserver(chatStampNow);
+  CHAT_STAMP.observe(chat, { childList: true });
+  const caseMsg = (n) => !!(n && n.dataset && (n.dataset.sid || n.dataset.case) && n.classList.contains("msg"));
+  // where a case message said at ``at`` (ms) goes (OrbChatCore.casePlace): in time order, Maud's
+  // opening line on top, never between a question and Maud's answer to it. The node to insert
+  // before, or null for the end.
+  function supportPlace(at) {
+    const rows = [...chat.children].filter((n) => n.classList.contains("msg"));
+    const kind = (n) => n.classList.contains("msg-greet") ? "greet" : n.classList.contains("support-sep") ? "sep"
+      : caseMsg(n) ? "case" : n.classList.contains("user") ? "user" : "agent";
+    const i = OrbChatCore.casePlace(rows.map((n) => ({ at: Number(n.dataset.at) || 0, kind: kind(n) })), at);
+    return rows[i] || null;
+  }
+  // "Talking with our team · SJ-4821" over each run of the case's messages that the case's own lines
+  // (the request, Maud's "An agent will be with you shortly") do not already introduce; one, never
+  // twice, and none left over a run that moved
+  function supportSeps(ref) {
+    const label = supT("support.talking", "Talking with our team · {ref}").replace("{ref}", ref);
+    let prev = null;
+    for (const n of [...chat.children]) {
+      if (!n.classList.contains("msg")) continue;
+      if (n.classList.contains("support-sep")) {
+        const next = n.nextElementSibling;
+        if (!next || !next.dataset.sid || caseMsg(prev)) n.remove();
+        else { n.textContent = label; prev = n; }
+        continue;
+      }
+      if (n.dataset.sid && !caseMsg(prev) && !(prev && prev.classList.contains("support-sep"))) {
+        const sep = el("div", "msg support-sep");
+        sep.textContent = label;
+        sep.dataset.at = n.dataset.at || "";
+        chat.insertBefore(sep, n);
+      }
+      prev = n;
+    }
+  }
+  // a question waiting on its answer: nothing newer goes between them
+  function supportAnswerWaits() { return !!chat.querySelector(".msg.is-working") || HELPQ.busy || AGENT.busy; }
+  // the case's messages in the assistant's chat, each once and in time order; a closed case: one
+  // line and the stars
   function supportRender() {
     const s = SUPPORT.st;
     if (!supportHere() || !s || !s.case) return;
-    let added = 0;
+    chatStampNow(CHAT_STAMP.takeRecords());
+    let added = 0, held = false;
+    const lastQ = [...chat.querySelectorAll(".msg.user")].pop() || null;
     for (const x of s.thread || []) {
-      if (!x || !x.id || chat.querySelector(`[data-sid="${Number(x.id)}"]`)) continue;
+      if (!x || !x.id || chat.querySelector(`.msg[data-sid="${Number(x.id)}"]`)) continue;
+      // the broker's time is in whole seconds: the end of that second, so a reply never lands above a
+      // line said earlier in the same second
+      const at = Number(x.at) > 0 ? Number(x.at) * 1000 + 999 : Date.now();
+      // the request the person just wrote (or typed to the team), already on screen: that line is it
+      if (x.sender !== "team") {
+        const mine = [...chat.querySelectorAll('.msg.user[data-case="req"]:not([data-sid])')]
+          .find((n) => (n.textContent || "").replace(/\s+/g, " ").trim() === String(x.text || "").replace(/\s+/g, " ").trim());
+        if (mine) { mine.dataset.sid = String(Number(x.id)); added++; continue; }
+      }
+      const ref = supportPlace(at);
+      // newer than the question still waiting on its answer: it comes once the answer is in
+      if (lastQ && supportAnswerWaits() && (!ref || (lastQ.compareDocumentPosition(ref) & Node.DOCUMENT_POSITION_FOLLOWING))) {
+        held = true;
+        continue;
+      }
       let m;
       if (x.sender === "team") {
         m = el("div", "msg agent support-team");
         m.innerHTML = `<div class="msg-bubble msg-flow"><div class="msg-by">${esc(supT("support.team", "SponsorJobs team"))}</div>${chatText(x.text)}</div>`;
-        chat.appendChild(m);
       } else {
-        m = bubble("user", esc(x.text).replace(/\n/g, "<br>"));
+        m = el("div", "msg user");
+        m.innerHTML = `<div class="msg-bubble">${esc(x.text).replace(/\n/g, "<br>")}</div>`;
       }
       m.dataset.sid = String(Number(x.id));
+      m.dataset.at = String(at);
+      chat.insertBefore(m, ref);
       added++;
     }
+    if (added) supportSeps(s.case.ref);
     const ref = s.case.ref;
-    if (s.rate && s.rate === ref && !chat.querySelector(`.support-rate[data-ref="${CSS.escape(ref)}"]`)) {
+    if (s.rate && s.rate === ref && !held && !supportAnswerWaits() && !chat.querySelector(`.support-rate[data-ref="${CSS.escape(ref)}"]`)) {
       bubble("agent", esc(supT("support.closed", "Our team closed case {ref}.").replace("{ref}", ref)));
       supportRateCard(ref);
       added++;
     }
     if (added) chat.scrollTop = chat.scrollHeight;
-    supportSeen();
+    clearTimeout(SUPPORT.held);
+    if (held || (s.rate && supportAnswerWaits())) SUPPORT.held = setTimeout(supportRender, 1200);   // after the answer
+    else supportSeen();
   }
   // the replies on screen: the unread count drops (and the badge with it)
   function supportSeen() {
