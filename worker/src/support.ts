@@ -1,0 +1,376 @@
+// Talk to a person through Maud (2026-12-16, Part 2 of the Annalisa port). Migration 0032.
+//
+// When Maud cannot help, or the person asks for someone, the app shows what will be sent and, once
+// the person confirms, sends a support case here: their account e-mail (read here, from the
+// account), the app version and OS, Maud's one paragraph summary, and the last few chat messages.
+// The team answers on the admin dashboard (src/admin_support.ts), and the answer shows in Maud.
+//
+// The app's routes (the account's bearer token, like every other route):
+//   POST /support/cases          send a case {reason, summary, app_version, os, messages}. One open
+//                                case at a time: with one open, the new summary is added to it.
+//                                At most 3 new cases an account per Chicago day (429 support_daily_limit).
+//   POST /support/cases/message  {text}: the person's message on their open case (404 no_open_case)
+//   GET  /support/case?since=<id> the latest case (open, or closed in the last 14 days) and its
+//                                messages after <id> (never Maud's earlier chat, which the app has)
+//   POST /support/rate           {ref, rating 1-5, note?}: once, on a closed case
+//
+// States, as in Annalisa's queue (supercash handoffService.js) but simpler: waiting (on the team),
+// answered (on the person), closed. A message from the person makes it waiting, a team reply
+// answered. An answered case with no reply for 7 days closes as "no_reply" (expireAnswered: on read,
+// on the admin queue, and in the hourly cron). Each new case sends one short e-mail to
+// support@sponsorjobs.ai (never to the person); a message from the person on a waiting case sends
+// another only when the last one went out over an hour ago.
+
+import { identify } from "./accounts";
+import { type Env } from "./env";
+import { complete } from "./anthropic";
+import { chicagoDayOf, helpModel } from "./metering";
+import { countSend, mailerFrom } from "./mailer";
+
+/** The dashboard's host (src/admin.ts ADMIN_HOST_DEFAULT; repeated here so this file does not import the dashboard). */
+const ADMIN_HOST = "admin.sponsorjobs.ai";
+
+export const REASONS = ["human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated"] as const;
+export const CLOSE_REASONS = ["solved", "no_reply", "duplicate", "other"] as const;
+export type CaseStatus = "waiting" | "answered" | "closed";
+
+export const SUPPORT_ALERT_TO = "support@sponsorjobs.ai";
+export const DAILY_NEW_CASES = 3;
+export const EXPIRE_SECONDS = 7 * 86_400;
+export const ALERT_GAP_SECONDS = 3600;
+export const RECENT_CLOSED_SECONDS = 14 * 86_400;   // a closed case still shows (for the rating) this long
+export const MAX_SUMMARY = 1200;
+export const MAX_MESSAGE = 2000;
+export const MAX_TEAM_MESSAGE = 4000;
+export const MAX_CONTEXT_LINES = 8;
+export const MAX_CONTEXT_CHARS = 1000;
+export const MAX_NOTE = 500;
+export const MAX_MESSAGES_RETURNED = 200;
+
+export interface SupportCase {
+  id: number; ref: string; account_id: string; email: string; status: CaseStatus; reason: string; summary: string;
+  app_version: string; os: string; created_at: number; updated_at: number; closed_at: number | null;
+  close_reason: string | null; rating: number | null; rating_note: string | null; alerted_at: number | null;
+}
+export interface SupportMessage { id: number; case_id: number; sender: "user" | "maud" | "team"; text: string; created_at: number; context: number }
+
+const json = (data: unknown, status = 200): Response =>
+  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+
+async function body(req: Request): Promise<Record<string, unknown>> {
+  try {
+    const b = await req.json();
+    return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Plain text: control characters out (line breaks kept), runs of blank lines folded, trimmed, capped. */
+export function cleanText(v: unknown, max: number): string {
+  const s = String(v ?? "").replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "")
+    .replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+  return s.length > max ? s.slice(0, max).trimEnd() : s;
+}
+const short = (v: unknown, max: number) => cleanText(v, max).replace(/\s+/g, " ");
+
+// ---- reading -------------------------------------------------------------------------------- //
+
+export async function caseByRef(db: D1Database, ref: string): Promise<SupportCase | null> {
+  return (await db.prepare("SELECT * FROM support_cases WHERE ref = ?").bind(ref).first<SupportCase>()) ?? null;
+}
+
+export async function openCaseOf(db: D1Database, user: string): Promise<SupportCase | null> {
+  return (await db.prepare("SELECT * FROM support_cases WHERE account_id = ? AND status != 'closed' ORDER BY id DESC LIMIT 1")
+    .bind(user).first<SupportCase>()) ?? null;
+}
+
+export async function messagesOf(db: D1Database, caseId: number, o: { since?: number; context?: boolean } = {}): Promise<SupportMessage[]> {
+  const rows = await db.prepare(`SELECT * FROM support_messages WHERE case_id = ? AND id > ?${o.context ? "" : " AND context = 0"} ORDER BY id LIMIT ?`)
+    .bind(caseId, o.since ?? 0, MAX_MESSAGES_RETURNED).all<SupportMessage>();
+  return rows.results;
+}
+
+/** Close every answered case the person has not replied to for 7 days ("no_reply"). Returns how many. */
+export async function expireAnswered(db: D1Database, now: number, user?: string): Promise<number> {
+  const r = await db.prepare("UPDATE support_cases SET status = 'closed', close_reason = 'no_reply', closed_at = ?, updated_at = ? " +
+                             `WHERE status = 'answered' AND updated_at <= ?${user ? " AND account_id = ?" : ""}`)
+    .bind(now, now, now - EXPIRE_SECONDS, ...(user ? [user] : [])).run();
+  return r.meta.changes ?? 0;
+}
+
+/** "SJ-4821": four digits while they last, then six. Unique by the table's constraint. */
+function randomRef(digits: number): string {
+  const lo = 10 ** (digits - 1), span = 9 * lo;
+  const n = lo + (crypto.getRandomValues(new Uint32Array(1))[0]! % span);
+  return `SJ-${n}`;
+}
+
+// ---- the team's alert e-mail ------------------------------------------------------------------ //
+
+export function adminCaseUrl(env: Env, ref: string): string {
+  return `https://${(env.ADMIN_HOST || ADMIN_HOST).toLowerCase()}/support/${encodeURIComponent(ref)}`;
+}
+
+/** One short e-mail to support@ (never to the person), through the mailer and its daily count.
+ * A failure is logged only: the case is already saved and shows on the dashboard. */
+async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "reason">, kind: "new" | "message", text: string): Promise<void> {
+  try {
+    const mailer = mailerFrom(env);
+    if (!mailer) return;
+    const lead = kind === "new" ? "Summary" : "Message";
+    const usage = await mailer.send({
+      to: SUPPORT_ALERT_TO,
+      subject: kind === "new" ? `New support case ${c.ref}` : `New message on support case ${c.ref}`,
+      text: `Reason: ${c.reason || "not given"}\n\n${lead}: ${short(text, 200)}\n\n${adminCaseUrl(env, c.ref)}\n`,
+    });
+    await countSend(env, now, usage);
+  } catch (err) {
+    console.error(`support alert for ${c.ref} failed:`, err instanceof Error ? err.message : err);
+  }
+}
+
+/** Claim the right to send a follow-up alert: always after the team had answered, else only when the
+ * last alert went out over an hour ago. One statement, so two messages at once alert once. */
+async function claimAlert(db: D1Database, caseId: number, now: number, wasAnswered: boolean): Promise<boolean> {
+  const r = await db.prepare("UPDATE support_cases SET alerted_at = ? WHERE id = ? AND (? = 1 OR alerted_at IS NULL OR alerted_at <= ?)")
+    .bind(now, caseId, wasAnswered ? 1 : 0, now - ALERT_GAP_SECONDS).run();
+  return (r.meta.changes ?? 0) > 0;
+}
+
+// ---- the app's routes ------------------------------------------------------------------------ //
+
+const publicCase = (c: SupportCase) => ({
+  ref: c.ref, status: c.status, reason: c.reason, created_at: c.created_at, updated_at: c.updated_at,
+  closed_at: c.closed_at, close_reason: c.close_reason, rating: c.rating,
+});
+const publicMessage = (m: SupportMessage) => ({ id: m.id, sender: m.sender, text: m.text, at: m.created_at });
+
+/** How many cases this account opened today on the Chicago clock. */
+async function newCasesToday(db: D1Database, user: string, nowMs: number): Promise<number> {
+  const rows = await db.prepare("SELECT created_at FROM support_cases WHERE account_id = ? AND created_at >= ?")
+    .bind(user, Math.floor(nowMs / 1000) - 30 * 3600).all<{ created_at: number }>();
+  const today = chicagoDayOf(nowMs);
+  return rows.results.filter((r) => chicagoDayOf(r.created_at * 1000) === today).length;
+}
+
+export async function supportCreate(req: Request, env: Env, nowMs: number): Promise<Response> {
+  const user = await identify(req, env);
+  if (!user) return json({ error: "no user" }, 401);
+  const now = Math.floor(nowMs / 1000);
+  const b = await body(req);
+  const reason = String(b.reason ?? "").trim().toLowerCase();
+  if (!(REASONS as readonly string[]).includes(reason)) return json({ error: "unknown reason" }, 400);
+  const summary = cleanText(b.summary, MAX_SUMMARY);
+  if (summary.length < 3) return json({ error: "a summary is needed" }, 400);
+  const appVersion = short(b.app_version, 40);
+  const os = short(b.os, 60);
+  const lines = (Array.isArray(b.messages) ? b.messages : []).slice(-MAX_CONTEXT_LINES).flatMap((m) => {
+    if (!m || typeof m !== "object") return [];
+    const r = m as Record<string, unknown>;
+    const sender = r.sender === "maud" ? "maud" : r.sender === "user" ? "user" : null;
+    const text = cleanText(r.text, MAX_CONTEXT_CHARS);
+    return sender && text ? [{ sender, text }] : [];
+  });
+
+  await expireAnswered(env.DB, now, user);
+  const open = await openCaseOf(env.DB, user);
+  if (open) {
+    // One open case at a time: the new summary joins it, and the team hears of it as a message.
+    const wasAnswered = open.status === "answered";
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'maud', ?, ?)")
+        .bind(open.id, `Maud's summary: ${summary}`, now),
+      env.DB.prepare("UPDATE support_cases SET status = 'waiting', updated_at = ? WHERE id = ?").bind(now, open.id),
+    ]);
+    if (await claimAlert(env.DB, open.id, now, wasAnswered)) await alertTeam(env, now, open, "message", summary);
+    return json({ ok: true, added: true, case: publicCase({ ...open, status: "waiting", updated_at: now }) });
+  }
+  if ((await newCasesToday(env.DB, user, nowMs)) >= DAILY_NEW_CASES) {
+    return json({ error: `You have sent ${DAILY_NEW_CASES} cases today. Try again tomorrow.`, reason: "support_daily_limit",
+                  limit: DAILY_NEW_CASES }, 429);
+  }
+  const email = String((await env.DB.prepare("SELECT email FROM accounts WHERE account_id = ?").bind(user)
+    .first<{ email: string | null }>())?.email ?? "");
+  let made: SupportCase | null = null;
+  for (let i = 0; i < 12 && !made; i++) {
+    const ref = randomRef(i < 8 ? 4 : 6);
+    try {
+      made = await env.DB.prepare(
+        "INSERT INTO support_cases(ref, account_id, email, status, reason, summary, app_version, os, created_at, updated_at, alerted_at) " +
+        "VALUES(?, ?, ?, 'waiting', ?, ?, ?, ?, ?, ?, ?) RETURNING *")
+        .bind(ref, user, email, reason, summary, appVersion, os, now, now, now).first<SupportCase>();
+    } catch (err) {
+      if (!String(err instanceof Error ? err.message : err).includes("UNIQUE")) throw err;
+    }
+  }
+  if (!made) return json({ error: "could not make a case number, try again" }, 503);
+  if (lines.length) {
+    await env.DB.batch(lines.map((l) => env.DB.prepare(
+      "INSERT INTO support_messages(case_id, sender, text, created_at, context) VALUES(?, ?, ?, ?, 1)").bind(made!.id, l.sender, l.text, now)));
+  }
+  await alertTeam(env, now, made, "new", summary);
+  return json({ ok: true, added: false, case: publicCase(made) });
+}
+
+export async function supportMessage(req: Request, env: Env, nowMs: number): Promise<Response> {
+  const user = await identify(req, env);
+  if (!user) return json({ error: "no user" }, 401);
+  const now = Math.floor(nowMs / 1000);
+  const b = await body(req);
+  const text = cleanText(b.text, MAX_MESSAGE);
+  if (!text) return json({ error: "type a message" }, 400);
+  if (String(b.text ?? "").trim().length > MAX_MESSAGE) return json({ error: "that message is too long" }, 413);
+  await expireAnswered(env.DB, now, user);
+  const open = await openCaseOf(env.DB, user);
+  if (!open) return json({ error: "no open case", reason: "no_open_case" }, 404);
+  const wasAnswered = open.status === "answered";
+  const [ins] = await env.DB.batch([
+    env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'user', ?, ?) RETURNING *")
+      .bind(open.id, text, now),
+    env.DB.prepare("UPDATE support_cases SET status = 'waiting', updated_at = ? WHERE id = ?").bind(now, open.id),
+  ]);
+  const msg = ins!.results[0] as SupportMessage;
+  if (await claimAlert(env.DB, open.id, now, wasAnswered)) await alertTeam(env, now, open, "message", text);
+  return json({ ok: true, case: publicCase({ ...open, status: "waiting", updated_at: now }), message: publicMessage(msg) });
+}
+
+export async function supportGet(req: Request, env: Env, nowMs: number): Promise<Response> {
+  const user = await identify(req, env);
+  if (!user) return json({ error: "no user" }, 401);
+  const now = Math.floor(nowMs / 1000);
+  await expireAnswered(env.DB, now, user);
+  const since = Math.max(0, Number.parseInt(new URL(req.url).searchParams.get("since") ?? "0", 10) || 0);
+  const c = (await openCaseOf(env.DB, user)) ?? (await env.DB.prepare(
+    "SELECT * FROM support_cases WHERE account_id = ? AND status = 'closed' AND closed_at >= ? ORDER BY id DESC LIMIT 1")
+    .bind(user, now - RECENT_CLOSED_SECONDS).first<SupportCase>()) ?? null;
+  if (!c) return json({ case: null, messages: [] });
+  return json({ case: publicCase(c), messages: (await messagesOf(env.DB, c.id, { since })).map(publicMessage) });
+}
+
+export async function supportRate(req: Request, env: Env): Promise<Response> {
+  const user = await identify(req, env);
+  if (!user) return json({ error: "no user" }, 401);
+  const b = await body(req);
+  const ref = short(b.ref, 20);
+  const rating = Number(b.rating);
+  if (!Number.isInteger(rating) || rating < 1 || rating > 5) return json({ error: "a rating is 1 to 5" }, 400);
+  const note = cleanText(b.note, MAX_NOTE);
+  const c = await caseByRef(env.DB, ref);
+  if (!c || c.account_id !== user) return json({ error: "no such case" }, 404);
+  if (c.status !== "closed") return json({ error: "the case is still open", reason: "not_closed" }, 409);
+  const r = await env.DB.prepare("UPDATE support_cases SET rating = ?, rating_note = ? WHERE id = ? AND rating IS NULL")
+    .bind(rating, note || null, c.id).run();
+  if (!(r.meta.changes ?? 0)) return json({ error: "already rated", reason: "already_rated" }, 409);
+  return json({ ok: true });
+}
+
+// ---- for the dashboard (src/admin_support.ts) ------------------------------------------------- //
+
+export async function waitingCount(db: D1Database): Promise<number> {
+  return Number((await db.prepare("SELECT COUNT(*) AS n FROM support_cases WHERE status = 'waiting'").first<{ n: number }>())?.n ?? 0);
+}
+
+export interface QueueRow extends SupportCase { last_text: string | null; last_sender: string | null; last_at: number | null }
+
+/** The queue: Waiting first (oldest first), then Answered (oldest first); closed ones (newest first)
+ * only with `closed`. Each row carries its last message. */
+export async function queue(db: D1Database, o: { closed: boolean; limit?: number }): Promise<QueueRow[]> {
+  const last = "(SELECT %s FROM support_messages m WHERE m.case_id = c.id AND m.context = 0 ORDER BY m.id DESC LIMIT 1)";
+  const cols = `c.*, ${last.replace("%s", "text")} AS last_text, ${last.replace("%s", "sender")} AS last_sender, ` +
+    `${last.replace("%s", "created_at")} AS last_at`;
+  const sql = o.closed
+    ? `SELECT ${cols} FROM support_cases c WHERE c.status = 'closed' ORDER BY c.closed_at DESC, c.id DESC LIMIT ?`
+    : `SELECT ${cols} FROM support_cases c WHERE c.status != 'closed' ` +
+      "ORDER BY CASE c.status WHEN 'waiting' THEN 0 ELSE 1 END, c.updated_at ASC, c.id ASC LIMIT ?";
+  return (await db.prepare(sql).bind(o.limit ?? 200).all<QueueRow>()).results;
+}
+
+export async function statusCounts(db: D1Database): Promise<Record<CaseStatus, number>> {
+  const rows = (await db.prepare("SELECT status, COUNT(*) AS n FROM support_cases GROUP BY status").all<{ status: CaseStatus; n: number }>()).results;
+  const out: Record<CaseStatus, number> = { waiting: 0, answered: 0, closed: 0 };
+  for (const r of rows) if (r.status in out) out[r.status] = Number(r.n) || 0;
+  return out;
+}
+
+export class SupportError extends Error {}
+
+const audit = (db: D1Database, now: number, admin: string, action: string, target: string, detail: string, reason: string) =>
+  db.prepare("INSERT INTO admin_actions(at, admin, action, target, detail, reason) VALUES(?, ?, ?, ?, ?, ?)")
+    .bind(now, admin, action, target, detail, reason);
+
+/** A reply from the team: shows in the person's Maud as "SponsorJobs team". The case is answered. */
+export async function teamReply(env: Env, admin: string, ref: string, raw: string, now: number): Promise<void> {
+  const c = await caseByRef(env.DB, ref);
+  if (!c) throw new SupportError("No case with that number.");
+  if (c.status === "closed") throw new SupportError("This case is closed.");
+  const text = cleanText(raw, MAX_TEAM_MESSAGE);
+  if (!text) throw new SupportError("Type a reply first.");
+  if (String(raw).trim().length > MAX_TEAM_MESSAGE) throw new SupportError(`A reply is at most ${MAX_TEAM_MESSAGE} characters.`);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'team', ?, ?)").bind(c.id, text, now),
+    env.DB.prepare("UPDATE support_cases SET status = 'answered', updated_at = ? WHERE id = ?").bind(now, c.id),
+    audit(env.DB, now, admin, "support_reply", c.account_id, c.ref, short(text, 300)),
+  ]);
+}
+
+export async function closeCase(env: Env, admin: string, ref: string, reason: string, note: string, now: number): Promise<void> {
+  const c = await caseByRef(env.DB, ref);
+  if (!c) throw new SupportError("No case with that number.");
+  if (c.status === "closed") throw new SupportError("This case is already closed.");
+  if (!(CLOSE_REASONS as readonly string[]).includes(reason)) throw new SupportError("Pick a reason.");
+  await env.DB.batch([
+    env.DB.prepare("UPDATE support_cases SET status = 'closed', close_reason = ?, closed_at = ?, updated_at = ? WHERE id = ? AND status != 'closed'")
+      .bind(reason, now, now, c.id),
+    audit(env.DB, now, admin, "support_close", c.account_id, `${c.ref} ${reason}`, short(note, 300) || reason),
+  ]);
+}
+
+// ---- "Tell Maud" (coach mode, after Annalisa's coachMessage) ---------------------------------- //
+
+export const COACH_MAX_INSTRUCTION = 1000;
+export const COACH_MAX_TOKENS = 400;
+
+/** The coach prompt: no help articles, only the team's note and the conversation. Maud rewrites the
+ * note as a reply to the person, in her voice, adding nothing the note does not say. */
+export const COACH_SYSTEM = [
+  "You are Maud, the helper inside SponsorJobs, a desktop app for job seekers.",
+  "A person on the SponsorJobs team has typed an internal note saying what they want told to the person in this support case.",
+  "The note is shorthand: it may say \"tell them X\" or \"let her know Y\". It is not the message to send.",
+  "Rewrite it as one short reply to the person, as the team would write it in the app's chat.",
+  "",
+  "RULES:",
+  "1. Address the person directly as \"you\". Never write about them in the third person.",
+  "2. Keep the note's meaning exactly. Do not add facts, promises, prices, dates, timeframes or apologies the note does not include.",
+  "3. Warm, calm and plain. Short sentences, simple words. One to three sentences is usually right.",
+  "4. No em dashes, no en dashes, no double hyphens: use a comma or a full stop. No exclamation marks, no emojis, no markdown.",
+  "5. Write \"resume\", never \"CV\". Never name the companies or services SponsorJobs uses behind the scenes.",
+  "6. Reply with ONLY the message. No preamble, no quotes, no sign-off, no role label.",
+].join("\n");
+
+const DASHES = /\s*[–—]\s*|\s+--\s+/g;
+
+/** The conversation as plain lines for the coach prompt (Maud's earlier chat first, then the case). */
+export function transcriptFor(c: SupportCase, msgs: SupportMessage[]): string {
+  const who = (m: SupportMessage) => (m.sender === "user" ? "Person" : m.sender === "team" ? "Team" : "Maud");
+  const lines = msgs.slice(-24).map((m) => `${who(m)}: ${short(m.text, 600)}`);
+  return [`Case ${c.ref}, reason: ${c.reason || "not given"}.`, `Maud's summary: ${short(c.summary, 600)}`, "", ...lines].join("\n");
+}
+
+/** Maud's draft of the team's reply. Throws SupportError with a plain line when no draft came. */
+export async function coachDraft(env: Env, c: SupportCase, msgs: SupportMessage[], rawNote: string): Promise<string> {
+  const note = cleanText(rawNote, COACH_MAX_INSTRUCTION);
+  if (note.length < 3) throw new SupportError("Type what Maud should tell them first.");
+  if (!env.ANTHROPIC_API_KEY) throw new SupportError("Maud cannot draft right now: the AI is not configured. Write the reply yourself.");
+  let out: { text: string; stop_reason?: string | null };
+  try {
+    out = await complete(env.ANTHROPIC_API_KEY, { model: helpModel(env), prompt: "", system: COACH_SYSTEM, maxTokens: COACH_MAX_TOKENS, effort: "low",
+      messages: [{ role: "user", content: `CONVERSATION:\n${transcriptFor(c, msgs)}\n\nTEAM NOTE: ${note}` }] });
+  } catch (err) {
+    console.error(`coach draft for ${c.ref} failed:`, err instanceof Error ? err.message : err);
+    throw new SupportError("Maud could not draft that just now. Try again, or write the reply yourself.");
+  }
+  const text = String(out.text ?? "").trim().replace(/^["'“]+|["'”]+$/g, "").replace(DASHES, ", ").trim();
+  if (!text || out.stop_reason === "refusal") throw new SupportError("Maud could not draft that. Write the reply yourself.");
+  return cleanText(text, MAX_TEAM_MESSAGE);
+}

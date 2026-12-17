@@ -8,8 +8,10 @@
  *
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
- *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}], src?}
- *                         (src: a help answer's "Help article: ..." line, drawn quietly under it)
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}], src?, by?,
+ *                         card?, rate?} (src: a help answer's "Help article: ..." line, drawn quietly
+ *                         under it; by: who wrote it when not Maud, "SponsorJobs team"; card: the
+ *                         "Send this to our team?" card; rate: the "How did we do?" stars)
  *   chips(ctx)            the quick replies for what is happening now, most useful first
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
@@ -26,7 +28,7 @@
 
   const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
   // a help answer's quiet "Help article: ..." line: drawn under the message, not in its words
-  const isSrc = (n) => !!(n && n.classList && n.classList.contains("msg-src"));
+  const isSrc = (n) => !!(n && n.classList && (n.classList.contains("msg-src") || n.classList.contains("msg-by")));
   const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
 
   function textOf(el) {
@@ -94,11 +96,55 @@
     const words = [head ? textOf(head) : "", now ? textOf(now) : ""].filter(Boolean);
     return words.length ? words.join("\n") : null;
   }
+  // (2026-12-16, talk to a person) the confirm card: its title, what would be sent, the messages
+  // behind "Show messages", and only its own action buttons (the toggle is the mini chat's own)
+  function supportCard(el) {
+    if (!/ support-card /.test(cls(el)) || !el.querySelector) return null;
+    const q = (s) => el.querySelector(s);
+    const all = (s) => Array.prototype.slice.call(el.querySelectorAll(s) || []);
+    const title = q(".sc-title") ? textOf(q(".sc-title")) : "";
+    const items = all(".sc-list > li").map((li) => textOf(li)).filter(Boolean);
+    const lines = all(".sc-msgs > li").map((li) => textOf(li)).filter(Boolean);
+    const more = q(".sc-more");
+    const acts = q(".sc-acts");
+    const done = q(".sc-done");
+    return { title, items, lines, more: more ? String(more.dataset && more.dataset.show || "Show messages") : "",
+             less: more ? String(more.dataset && more.dataset.hide || "Hide messages") : "",
+             done: done && !isHidden(done) ? textOf(done) : "", acts };
+  }
+  // the "How did we do?" row: its title, the stars picked, the note's placeholder and its two buttons
+  function rateCard(el) {
+    if (!/ support-rate /.test(cls(el)) || !el.querySelector) return null;
+    const q = (s) => el.querySelector(s);
+    const stars = Array.prototype.slice.call(el.querySelectorAll(".sr-star") || []);
+    const done = q(".sr-done");
+    return {
+      title: q(".sr-title") ? textOf(q(".sr-title")) : "",
+      n: stars.length, picked: stars.filter((b) => b.getAttribute && b.getAttribute("aria-pressed") === "true").length,
+      labels: stars.map((b) => String((b.getAttribute && b.getAttribute("aria-label")) || "")),
+      note: q(".sr-note") ? String(q(".sr-note").getAttribute("placeholder") || "") : "",
+      send: q(".sr-send") ? textOf(q(".sr-send")) || String(q(".sr-send").textContent || "").trim() : "",
+      skip: q(".sr-skip") ? String(q(".sr-skip").textContent || "").trim() : "",
+      done: done && !isHidden(done) ? textOf(done) : "",
+    };
+  }
   function messages(list, keyOf) {
     const all = Array.prototype.slice.call(list || []).filter((el) => el && !isHidden(el) && !progressOnly(el));
     const out = [];
     for (const el of all) {
       const role = roleOf(el);
+      const sc = role === "agent" ? supportCard(el) : null;
+      const sr = role === "agent" && !sc ? rateCard(el) : null;
+      if (sc || sr) {
+        const k = String(keyOf ? keyOf(el) : out.length);
+        if (sc) {
+          const btns = sc.acts ? buttonsOf(sc.acts).slice(0, 4).map((b, i) => ({
+            i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+            primary: / btn-primary /.test(" " + String(b.className || "") + " "), on: false })) : [];
+          out.push({ k, role, text: "", btns, card: { title: sc.title, items: sc.items, lines: sc.lines, more: sc.more, less: sc.less, done: sc.done } });
+        } else out.push({ k, role, text: "", btns: [], rate: sr });
+        continue;
+      }
       const card = runCard(el);
       const text = card != null ? card : textOf(el);
       // the same words twice in a row are one message
@@ -112,8 +158,11 @@
       if (!text && !btns.length && role !== "working") continue;
       const srcEl = role === "agent" && el.querySelector ? el.querySelector(".msg-src") : null;
       const src = srcEl ? textOf(srcEl) : "";
-      out.push(src ? { k: String(keyOf ? keyOf(el) : out.length), role, text, btns, src }
-                   : { k: String(keyOf ? keyOf(el) : out.length), role, text, btns });
+      const byEl = role === "agent" && el.querySelector ? el.querySelector(".msg-by") : null;
+      const m = { k: String(keyOf ? keyOf(el) : out.length), role, text, btns };
+      if (src) m.src = src;
+      if (byEl) m.by = textOf(byEl);
+      out.push(m);
     }
     return out.slice(-MAX_MSGS);
   }

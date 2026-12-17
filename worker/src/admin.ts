@@ -35,6 +35,8 @@ import { cfBanner, cfUsage, cfVerdict } from "./admin_cf";
 import { EVENT_TYPES, runOutcomes, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
 import { DEFAULT_FAVS, esc, KEY_SCRIPT, maskEmail, type PageId, type Prefs, type Shell, shell } from "./admin_ui";
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
+import { handleSupport, SUPPORT_PATH } from "./admin_support";
+import { waitingCount } from "./support";
 
 export const ADMIN_HOST_DEFAULT = "admin.sponsorjobs.ai";
 
@@ -386,13 +388,14 @@ const idOf = (raw: string) => { try { return decodeURIComponent(raw); } catch { 
 /** What every page's right sidebar and badges need. Stripe, the feed and GitHub are cached. */
 async function railData(env: Env, nowMs: number, stats?: Stats) {
   const now = Math.floor(nowMs / 1000);
-  const [st, pool, rev, fd, runs, activity, suspended, cfu, alerts] = await Promise.all([
+  const [st, pool, rev, fd, runs, activity, suspended, cfu, alerts, support] = await Promise.all([
     stats ? Promise.resolve(stats) : collectStats(env, nowMs), poolSetting(env), revenue(env, nowMs), feed(nowMs), githubRuns(env, nowMs),
-    recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs), recentAlerts(env.DB, now).catch(() => [] as AuditRowT[])]);
+    recentActivity(env.DB, 6), suspendedCount(env.DB), cfUsage(env, nowMs), recentAlerts(env.DB, now).catch(() => [] as AuditRowT[]),
+    waitingCount(env.DB).catch(() => 0)]);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
   const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts });
   const contacts = st.recent_sign_ins.map((r) => ({ account_id: r.account_id, email: r.email }));
-  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, notice: cfBanner(cf.verdict),
+  return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, notice: cfBanner(cf.verdict), support,
            rail: rail({ attention: att, activity, contacts, now }) };
 }
 
@@ -404,6 +407,22 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   const now = Math.floor(nowMs / 1000);
   const admin = who.email;
   const prefs = readPrefs(req);
+
+  const here = path + url.search.replace(/([?&])(ok|err)=[^&]*/g, "$1").replace(/[?&]+$/, "");
+  /** Render a page with the right sidebar, remember it in "Recently", and keep the flash. */
+  const page = async (id: PageId, ttl: string, body: string, o: Partial<Shell> & { stats?: Stats; rd?: Awaited<ReturnType<typeof railData>>; status?: number } = {}) => {
+    const { status: code, ...rest } = o;
+    const rd = o.rd ?? await railData(env, nowMs, o.stats);
+    const p2 = visited(prefs, here, ttl);
+    return html(shell({ page: id, title: ttl, body, viewer: admin, generatedAt: now, flash: flashOf(url), prefs: p2, here, rail: rd.rail,
+      badges: badgesFor(rd.att, rd.support), notice: rd.notice, ...rest }), code ?? 200, prefsCookie(p2));
+  };
+  // The Support page (src/admin_support.ts): its forms answer here too, after the same origin check.
+  if (SUPPORT_PATH.test(path) && (req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && sameOrigin(req)))) {
+    const r = await handleSupport(req, env, url, path, admin, now);
+    if (r && "redirect" in r) return back(r.flash ? withFlash(r.redirect, r.flash.kind === "bad" ? "err" : "ok", r.flash.text) : r.redirect);
+    if (r) return page("support", r.title, r.body, { crumbs: r.crumbs, sub: r.sub, status: r.status, ...(r.flash ? { flash: r.flash } : {}) });
+  }
 
   if (req.method === "POST") {
     if (!sameOrigin(req)) return text("Forbidden", 403);
@@ -442,14 +461,6 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   if (path === "/prefs") return prefsResponse(url, prefs);
 
-  const here = path + url.search.replace(/([?&])(ok|err)=[^&]*/g, "$1").replace(/[?&]+$/, "");
-  /** Render a page with the right sidebar, remember it in "Recently", and keep the flash. */
-  const page = async (id: PageId, ttl: string, body: string, o: Partial<Shell> & { stats?: Stats; rd?: Awaited<ReturnType<typeof railData>> } = {}) => {
-    const rd = o.rd ?? await railData(env, nowMs, o.stats);
-    const p2 = visited(prefs, here, ttl);
-    return html(shell({ page: id, title: ttl, body, viewer: admin, generatedAt: now, flash: flashOf(url), prefs: p2, here, rail: rd.rail,
-      badges: badgesFor(rd.att), notice: rd.notice, ...o }), 200, prefsCookie(p2));
-  };
 
   if (path === "/" || path === "/admin") {
     const range = (RANGES.find((r) => r.key === url.searchParams.get("range"))?.key ?? "30d") as RangeKey;
@@ -525,7 +536,7 @@ async function userResponse(env: Env, id: string, nowMs: number, admin: string, 
                             o: { revealed?: boolean; flash?: Shell["flash"]; act?: string | null }): Promise<Response> {
   const now = Math.floor(nowMs / 1000);
   const [u, history, rd] = await Promise.all([userDetail(env.DB, id, now), auditLog(env.DB, { target: id, limit: 20 }), railData(env, nowMs)]);
-  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att), notice: rd.notice, here };
+  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support), notice: rd.notice, here };
   if (!u) return html(shell({ ...base, prefs, page: "users", title: "Not found", crumbs: [{ label: "Users", href: "/users" }], body: notFound() }), 404);
   const masked = u.email ? maskEmail(u.email) : "Anonymous account";
   const p2 = visited(prefs, `/users/${encodeURIComponent(id)}`, masked);          // never the revealed e-mail
@@ -539,7 +550,7 @@ const suspendedCount = async (db: D1Database) =>
 const grantedSince = async (db: D1Database, since: number) =>
   Number((await db.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE (key LIKE 'checkout:%' OR key LIKE 'invoice:%') AND at >= ?").bind(since)
     .first<{ n: number }>())?.n ?? 0);
-const badgesFor = (att: Attention[]): Shell["badges"] => {
+const badgesFor = (att: Attention[], support = 0): Shell["badges"] => {
   const bad = att.filter((a) => a.level === "bad").length;
-  return bad ? { health: String(bad) } : {};
+  return { ...(bad ? { health: String(bad) } : {}), ...(support > 0 ? { support: String(support) } : {}) };
 };

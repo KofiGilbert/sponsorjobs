@@ -62,7 +62,11 @@ async function fillEverything(id: string, email: string) {
     db.prepare("INSERT INTO paid_grants(payment_intent, user, kind, at) VALUES(?, ?, 'pack', ?)").bind(`pi_${id}`, id, t),
     db.prepare("INSERT INTO build_claims(id, user, period, created) VALUES(?, ?, '2026-12', ?)").bind(`b_${id}`, id, t),
     db.prepare("INSERT INTO admin_actions(at, admin, action, target) VALUES(?, 'kofi@example.com', 'give_pass', ?)").bind(t, id),
+    db.prepare("INSERT INTO support_cases(ref, account_id, email, reason, summary, created_at, updated_at) VALUES(?, ?, ?, 'billing', ?, ?, ?)")
+      .bind(`SJ-${Math.floor(100000 + Math.random() * 899999)}`, id, email, `Charged twice, write to ${email}`, t, t),
   ]);
+  await db.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) SELECT id, 'user', ?, ? FROM support_cases WHERE account_id = ?")
+    .bind(`my address is ${email}`, t, id).run();
 }
 
 const SKIP = (name: string) => name.startsWith("sqlite_") || name.startsWith("_cf_") || name === "d1_migrations";

@@ -9,8 +9,9 @@ the user turn instead.
 
 The model answers with one JSON object (help_prompt.md, OUTPUT). ``parse_answer`` reads it and
 never trusts it: unknown article ids are dropped, an unknown handoff reason becomes "no_answer",
-dashes become commas, and an answer that is not JSON at all becomes a plain safe line. Part 1 has
-no in-app handoff yet, so an escalation ends with one line that gives the support address.
+dashes become commas, and an answer that is not JSON at all becomes a plain safe line. An
+escalation carries the model's one paragraph summary for the team; the app then offers, in the
+chat, to send the conversation to a person (Part 2, orb/support.py), instead of an email address.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ HISTORY_TURNS = 4            # earlier chat turns sent with a question, so a fol
 REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated")
 
 SUPPORT_EMAIL = "support@sponsorjobs.ai"
-SUPPORT_LINE = f"You can reach the team at {SUPPORT_EMAIL}."
+MAX_SUMMARY = 1200
 DAILY_LIMIT_TEXT = "You have asked 20 help questions today. I can answer more tomorrow."
 OFF_TOPIC_TEXT = "I'm here to help with how SponsorJobs works. What can I help you with?"
 FALLBACK_TEXT = "I couldn't answer that just now. Try asking again in a moment."
@@ -155,7 +156,7 @@ def _json_object(raw: str):
 
 
 def parse_answer(raw: str) -> dict:
-    """{message, escalate, escalate_reason, sources} from what the model wrote. Never trusts it:
+    """{message, escalate, escalate_reason, summary, sources} from what the model wrote. Never trusts it:
     sources keep only real article ids (in order, once each), a reason outside the list becomes
     "no_answer", and a reply that is not the JSON object becomes a plain line (its words when it is
     plain prose, else the safe fallback)."""
@@ -165,7 +166,7 @@ def parse_answer(raw: str) -> dict:
         text = str(raw or "").strip()
         plain = text and "{" not in text and "}" not in text and len(text.split()) <= 200
         return {"message": clean_text(text) if plain else FALLBACK_TEXT, "escalate": False,
-                "escalate_reason": None, "sources": [], "parsed": False}
+                "escalate_reason": None, "summary": None, "sources": [], "parsed": False}
     escalate = d.get("escalate") is True or str(d.get("escalate")).lower() == "true"
     reason = str(d.get("escalate_reason") or "").strip().lower() if escalate else ""
     if escalate and reason not in REASONS:
@@ -175,24 +176,19 @@ def parse_answer(raw: str) -> dict:
         s = str(s).strip().strip("[]")
         if s in known and s not in sources:
             sources.append(s)
+    summary = clean_text(d.get("summary"))[:MAX_SUMMARY] if escalate and isinstance(d.get("summary"), str) else ""
     return {"message": clean_text(d.get("message")), "escalate": escalate,
-            "escalate_reason": reason or None, "sources": sources, "parsed": True}
-
-
-def with_support_line(message: str) -> str:
-    """An escalated answer ends with how to reach the team (Part 1: no in-app handoff yet)."""
-    if SUPPORT_EMAIL in message:
-        return message
-    return (message.rstrip() + "\n\n" + SUPPORT_LINE).strip()
+            "escalate_reason": reason or None, "summary": summary or None, "sources": sources, "parsed": True}
 
 
 def answer(llm, question: str, *, context: str = "none", history: list | None = None) -> dict:
-    """Maud's answer to one help question: {ok, message, escalate, escalate_reason, sources,
-    source_titles, model, reason}. ``ok`` is False when no answer came from the model (no model,
+    """Maud's answer to one help question: {ok, message, escalate, escalate_reason, summary, sources,
+    source_titles, model, reason}. An escalated answer is the model's words only: the app offers the
+    handoff to a person under it (orb/support.py). ``ok`` is False when no answer came from the model (no model,
     the day's 20 used, an outage); ``message`` then says so in plain words, and ``reason`` is
     "unavailable" (no help model at all), "help_daily_limit", or the broker's reason."""
     q = " ".join(str(question or "").split())
-    base = {"escalate": False, "escalate_reason": None, "sources": [], "source_titles": [], "model": None}
+    base = {"escalate": False, "escalate_reason": None, "summary": None, "sources": [], "source_titles": [], "model": None}
     if not q:
         return {**base, "ok": False, "message": EMPTY_TEXT, "reason": "empty"}
     call = getattr(llm, "help_complete", None)
@@ -214,10 +210,9 @@ def answer(llm, question: str, *, context: str = "none", history: list | None = 
     got = parse_answer(out.get("text") or "")
     if not got.get("parsed") and out.get("stop_reason") == "max_tokens":
         got["message"] = FALLBACK_TEXT
-    message = with_support_line(got["message"]) if got["escalate"] else got["message"]
     names = titles()
-    return {"ok": True, "message": message, "escalate": got["escalate"],
-            "escalate_reason": got["escalate_reason"], "sources": got["sources"],
+    return {"ok": True, "message": got["message"], "escalate": got["escalate"],
+            "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "sources": got["sources"],
             "source_titles": [names[s] for s in got["sources"]], "model": model, "reason": None}
 
 
@@ -234,7 +229,8 @@ def fake_answer(system: str, messages: list[dict]) -> str:
         "where", "why", "when", "who", "use", "get", "about", "there", "your", "from"}
     if re.search(r"\b(human|real person|agent|talk to someone|manager)\b", q):
         return json.dumps({"message": "A person on the team can help with this.", "escalate": True,
-                           "escalate_reason": "human_requested", "sources": ["contact-support"]})
+                           "escalate_reason": "human_requested", "sources": ["contact-support"],
+                           "summary": "The person asked to talk to someone on the team."})
     best, score = None, 0
     for a in articles():
         title = set(re.findall(r"[a-z]{3,}", a["title"].lower()))
@@ -247,4 +243,5 @@ def fake_answer(system: str, messages: list[dict]) -> str:
     first = re.split(r"(?<=[.!?])\s", best["body"].replace("\n", " ").strip(), maxsplit=1)[0]
     money = bool(re.search(r"\b(refund|charged|charge|payment)\b", q))
     return json.dumps({"message": first, "escalate": money, "escalate_reason": "billing" if money else None,
+                       "summary": f"The person asked about a payment: {q.strip()[:200]}" if money else None,
                        "sources": [best["id"]]})

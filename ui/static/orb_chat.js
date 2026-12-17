@@ -68,11 +68,96 @@
     return (node.c || []).map(treeText).join("");
   }
 
+  // ---------------------------------------------------------------- talk to a person (2026-12-16)
+  // The "Send this to our team?" card and the "How did we do?" stars are drawn here from the main
+  // chat's own card (orb_chat_core.js card / rate). What the person does in them stays on this page
+  // until they press a button: the messages shown or not, the stars picked, the note typed.
+  const cardOpen = new Set();
+  const rateDraft = new Map();          // k -> {stars, note}
+  function cardEl(m, li) {
+    const c = m.card;
+    const box = document.createElement("div");
+    box.className = "oc-card";
+    if (c.title) { const t = document.createElement("div"); t.className = "oc-card-t"; t.textContent = c.title; box.appendChild(t); }
+    if (c.items && c.items.length) {
+      const ul = document.createElement("ul"); ul.className = "oc-card-list";
+      for (const it of c.items) { const x = document.createElement("li"); x.textContent = it; ul.appendChild(x); }
+      box.appendChild(ul);
+    }
+    if (c.lines && c.lines.length && c.more) {
+      const open = cardOpen.has(m.k);
+      const tog = document.createElement("button");
+      tog.type = "button"; tog.className = "oc-card-more"; tog.textContent = open ? c.less : c.more;
+      tog.setAttribute("aria-expanded", open ? "true" : "false");
+      const ol = document.createElement("ul"); ol.className = "oc-card-msgs"; ol.hidden = !open;
+      for (const l of c.lines) { const x = document.createElement("li"); x.textContent = l; ol.appendChild(x); }
+      tog.addEventListener("click", () => {
+        if (cardOpen.has(m.k)) cardOpen.delete(m.k); else cardOpen.add(m.k);
+        const now = cardOpen.has(m.k);
+        ol.hidden = !now; tog.textContent = now ? c.less : c.more; tog.setAttribute("aria-expanded", now ? "true" : "false");
+      });
+      box.appendChild(tog); box.appendChild(ol);
+    }
+    if (c.done) { const d = document.createElement("div"); d.className = "oc-card-done"; d.textContent = c.done; box.appendChild(d); }
+    li.appendChild(box);
+  }
+  function rateEl(m, li) {
+    const r = m.rate;
+    const box = document.createElement("div");
+    box.className = "oc-card oc-rate";
+    const t = document.createElement("div"); t.className = "oc-card-t"; t.textContent = r.title; box.appendChild(t);
+    if (r.done) {
+      const d = document.createElement("div"); d.className = "oc-card-done"; d.textContent = r.done; box.appendChild(d);
+      li.appendChild(box); return;
+    }
+    const st = rateDraft.get(m.k) || { stars: r.picked || 0, note: "" };
+    rateDraft.set(m.k, st);
+    const row = document.createElement("div"); row.className = "oc-stars"; row.setAttribute("role", "group"); row.setAttribute("aria-label", r.title);
+    const paint = () => row.querySelectorAll(".oc-star").forEach((b, i) => {
+      b.classList.toggle("is-on", i + 1 === st.stars); b.setAttribute("aria-pressed", i < st.stars ? "true" : "false");
+    });
+    for (let i = 0; i < (r.n || 5); i++) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "oc-star"; b.textContent = String(i + 1);
+      b.setAttribute("aria-label", (r.labels && r.labels[i]) || String(i + 1));
+      b.addEventListener("click", () => { st.stars = i + 1; paint(); send.disabled = false; });
+      row.appendChild(b);
+    }
+    box.appendChild(row);
+    const note = document.createElement("input");
+    note.type = "text"; note.className = "oc-rate-note"; note.maxLength = 500; note.placeholder = r.note || "";
+    note.setAttribute("aria-label", r.note || ""); note.dataset.k = m.k; note.value = st.note;
+    note.addEventListener("input", () => { st.note = note.value; });
+    note.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); if (!send.disabled) send.click(); } });
+    box.appendChild(note);
+    li.appendChild(box);
+    const acts = document.createElement("div"); acts.className = "oc-btns is-many";
+    const send = document.createElement("button");
+    send.type = "button"; send.className = "oc-btn is-primary"; send.textContent = r.send; send.disabled = !st.stars;
+    send.addEventListener("click", () => ev("rate", { k: m.k, stars: st.stars, note: st.note.slice(0, 500) }));
+    acts.appendChild(send);
+    if (r.skip) {
+      const skip = document.createElement("button");
+      skip.type = "button"; skip.className = "oc-btn"; skip.textContent = r.skip;
+      skip.addEventListener("click", () => ev("rate", { k: m.k, skip: true }));
+      acts.appendChild(skip);
+    }
+    li.appendChild(acts);
+    paint();
+  }
+
   // ---------------------------------------------------------------- drawing
   function msgEl(m) {
     const li = document.createElement("li");
     li.className = "oc-msg is-" + (m.role === "user" ? "user" : m.role === "working" ? "working" : "agent");
     li.dataset.k = m.k;
+    if (m.by) {                            // a team reply: who wrote it, one quiet line above it
+      const b = document.createElement("div");
+      b.className = "oc-by"; b.textContent = m.by;
+      li.appendChild(b);
+    }
+    if (m.card) cardEl(m, li);
+    if (m.rate) { rateEl(m, li); return li; }
     // A message of buttons only (the chat's suggestions) has no words: no text bubble, or it
     // draws as an empty pill above the buttons.
     if (m.role === "working" || (m.text || "").trim()) {
@@ -126,10 +211,14 @@
     // keep the person's place in the status row's answer box (its words, caret and focus)
     const act = document.activeElement;
     const keep = act && list.contains(act) && act.dataset && act.tagName === "INPUT"
-      ? { p: act.dataset.p, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+      ? { p: act.dataset.p, k: act.dataset.k, v: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
     msgKey = mk; statusKey = sk;
     list.textContent = "";
     for (const m of msgs) list.appendChild(msgEl(m));
+    if (keep && keep.k) {                 // the rating's note keeps its caret
+      const again = list.querySelector(`.oc-rate-note[data-k="${CSS.escape(keep.k)}"]`);
+      if (again) { again.focus(); try { again.setSelectionRange(keep.s, keep.e); } catch { /* fine */ } }
+    }
     if (tree) {
       const li = document.createElement("li");
       li.className = "oc-status orb-bubble";
@@ -309,6 +398,18 @@
     else if (e.animationName === "oc-contract" && phase === "closing") finishClose(token);
   });
 
+  // "Talking with our team · SJ-4821" and "Back to Maud": one quiet line at the top while a case is open
+  const team = $("#ocTeam"), teamT = $("#ocTeamT"), teamBack = $("#ocTeamBack");
+  if (teamBack) teamBack.addEventListener("click", () => ev("team_back"));
+  function drawTeam(c) {
+    if (!team) return;
+    const t = c.team || null;
+    team.hidden = !t;
+    if (!t) return;
+    teamT.textContent = t.text || "";
+    teamBack.textContent = t.back || "";
+  }
+
   function render(d) {
     data = d || {};
     const c = data.chat || {};
@@ -341,6 +442,7 @@
     fitHeight(compact);
     if (compact) { list.hidden = true; chipsBox.hidden = true; lineT.textContent = latestLine(c); msgKey = ""; statusKey = ""; chipKey = ""; }
     else { drawList(c); drawChips(c); }
+    drawTeam(compact ? {} : c);
     // opened, or opened again from the bubble: at the latest line
     if (!was || (c.at && c.at !== atSeen)) {
       atKey = c.at && c.at !== atSeen ? String(c.atKey || "") : "";

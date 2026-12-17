@@ -5995,6 +5995,7 @@
   // same chat, 2026-12-02), both come here, so a line typed in either shows in both.
   function composerSend(val) {
     if (AGENT.on && orbMuteCmd(val)) return;       // "mute" / "unmute": the Orb's sounds, no AI call
+    if (AGENT.on && supportTalking()) { supportSend(val); return; }   // a case is open: to the team
     if (AGENT.on) {                                // assistant mode: not a resume-session turn
       // A posting or a link pasted here starts its tailoring, as it does in the Home box (the
       // assistant says "Paste a job here"); before, the server's {kind: "jd"} answer was dropped.
@@ -6014,6 +6015,8 @@
      runs the one guarded Auto-apply run on the server. Back returns Home and restores the
      builder's own header (openBuilder/resumeBuilder call setAgentMode(false) first). */
   const AGENT = { on: false, change: false, busy: false };
+  // (2026-12-16) talking with the team: the open case as the engine last said (see "talk to a person")
+  const SUPPORT = { st: null, timer: null, busy: false, last: 0, nudged: 0, closedNudge: "" };
   const agentT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
   // The builder's own words, kept from the page so leaving assistant mode restores them exactly.
   const BUILDER_WORDS = {
@@ -6039,6 +6042,7 @@
                                                   : agentT("agent.placeholderA", "Paste a job description or a link."))
                                    : BUILDER_WORDS.placeholder;
     $("#uploadBtn").hidden = on;
+    supportHead();                                // talking with the team: its line and the box's words
   }
   function openAgent() {
     resetBuilder();
@@ -6050,6 +6054,7 @@
     // the assistant has no page of its own: its chat is the Orb's small chat, on the page the
     // person is on. Without the Orb it is the chat panel of the resume page.
     if (orbChatOn()) miniForBuild(); else window.SJWorkspace.build();
+    supportRender();                              // an open case: the team's replies are in it
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   function agentReply(r) {
@@ -6062,6 +6067,8 @@
     const orbQ = r.intent && /^orb_/.test(r.intent.intent || "") ? r.intent.intent.slice(4) : "";
     if (orbQ && ORB.on) orbSuggest(true, orbQ);
     if (r.connect) agentConnectCard(r.connect);
+    if (r.support) supportSet(r.support);             // a case already open: back to it
+    if (r.offer) supportCard(r.offer);                // "Send this to our team?"
     if (r.next === "go") { agentRun(); return; }      // carrying on by itself: no click, no turn
     const acts = (r.buttons || []).filter(b => b && b.id);
     if (!acts.length) return;
@@ -18501,7 +18508,7 @@
       }
     }
     const payload = {
-      visible, anchor, kind, state, bubble, count: ORB.badge || 0, avoid,
+      visible, anchor, kind, state, bubble, count: (ORB.badge || 0) + supportUnread(), avoid,
       // which work a busy state is: a form being filled (Autofill's bar says so) types, else writes
       work: orbFillingNow() || ORB.desk || mood === "working" ? "type" : "write",
       desk: !!ORB.desk,                          // (2026-12-14) at the computer between pages, not typing
@@ -18626,7 +18633,7 @@
     const later = el("button", "btn btn-sm btn-ghost");
     later.type = "button"; later.textContent = OT("orb.notNow", "Not now");
     later.addEventListener("click", () => {
-      orbApi(`/api/orb/nudge/${n.id}`, { status: "dismissed" }).catch(() => {});
+      if (n.id !== "support") orbApi(`/api/orb/nudge/${n.id}`, { status: "dismissed" }).catch(() => {});
       orbHideMsg(); orbPush();
     });
     box.appendChild(later);
@@ -19104,6 +19111,7 @@
       return;
     }
     if (act.do === "apply" && act.rid != null) { orbApplyRecord(act.rid); return; }
+    if (act.do === "support") { supportOpen(); return; }          // the team replied: the chat, at it
     if (act.do === "practice") { PREP_WANT_SID = act.sid || null; navTo("prep"); return; }
     if (act.nav === "profile") { openMemory({}); return; }
     if (act.nav) { navTo(act.nav); return; }
@@ -19169,7 +19177,7 @@
     chat.appendChild(box); chat.scrollTop = chat.scrollHeight;
   }
   function orbNudgeAct(n) {
-    orbApi(`/api/orb/nudge/${n.id}`, { status: "acted" }).catch(() => {});
+    if (n.id !== "support") orbApi(`/api/orb/nudge/${n.id}`, { status: "acted" }).catch(() => {});
     orbHideMsg(); orbPush();
     orbGo(n.action);
   }
@@ -19358,6 +19366,10 @@
     return {
       open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
+      // (2026-12-16) talking with the team: one quiet line at the top, with "Back to Maud"
+      team: convo === "assistant" && supportTalking()
+        ? { text: OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref),
+            back: OT("support.back", "Back to Maud") } : null,
       labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"), ask: OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
@@ -19382,6 +19394,7 @@
     bgPaint();
     orbPush();
     miniTick();
+    supportKick();                              // a team reply waiting shows now, then every 20 s
   }
   // the building page's Answer button shows only while the small chat is shut
   function miniTick() { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); }
@@ -19419,6 +19432,8 @@
     else if (d.op === "chip") miniChip(String(d.id || ""), String(d.label || ""));
     else if (d.op === "btn") miniBtn(d);
     else if (d.op === "upload" && !miniBusy()) miniUpload(d);
+    else if (d.op === "rate") supportRateFromMini(d);
+    else if (d.op === "team_back") supportTalk(false);
   }
   function miniSend(text) {
     const val = String(text || "").trim().slice(0, 2000);
@@ -19470,11 +19485,264 @@
   function miniBtn(d) {
     const el = [...chat.children].find((x) => MINI.keys.get(x) === String(d.k));
     if (!el || !window.OrbChatCore) return;
-    const b = OrbChatCore.buttonsOf(el)[Number(d.i)];
+    // (the send card's buttons are its Send and Not now; its "Show messages" is the mini chat's own)
+    const acts = el.classList.contains("support-card") ? el.querySelector(".sc-acts") : null;
+    const b = (acts ? OrbChatCore.buttonsOf(acts) : OrbChatCore.buttonsOf(el))[Number(d.i)];
     if (!b || b.disabled) return;
     if ((b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60) !== String(d.label || "")) return;   // a frame old
     b.click();
   }
+  /* ---------------------------------------------------------------- talk to a person (2026-12-16)
+     Part 2 of the Annalisa port (orb/support.py, worker/src/support.ts). When the person asks for
+     someone, or a help answer hands off, the reply carries an offer: Maud shows "Send this to our
+     team?" in the chat with what would be sent, and only "Send to the team" sends it. While the
+     case is open what they type goes to the team (until "Back to Maud"), the team's replies show
+     here as "SponsorJobs team", and a closed case asks "How did we do?" once. The page asks
+     /api/support/poll every 20 s while Maud's chat is open, else every 5 minutes, and once at start.
+     A new reply raises Maud's badge and nudge. Nothing here shows a vendor name. */
+  const supT = (k, f) => OT(k, f);
+  async function supportApi(url, body) {
+    try {
+      const r = await fetch(url, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" },
+                                                            body: JSON.stringify(body) });
+      return await r.json();
+    } catch { return null; }
+  }
+  function supportTalking() { return !!(SUPPORT.st && SUPPORT.st.talking && SUPPORT.st.case); }
+  function supportUnread() { return SUPPORT.st ? Number(SUPPORT.st.unread) || 0 : 0; }
+  // Maud's chat is on screen: the small chat, or the assistant's own chat page without the Orb
+  function supportChatOpen() {
+    if (typeof MINI !== "undefined" && MINI && MINI.open) return AGENT.on;
+    // (without the Orb the chat sits in the resume page's right panel)
+    const res = $("#view-resume");
+    const panel = !!res && res.classList.contains("is-active") && res.dataset.panel === "chat";
+    return AGENT.on && (panel || !!$("#view-builder")?.classList.contains("is-active")) && !document.hidden;
+  }
+  function supportSet(s) {
+    if (!s || typeof s !== "object") return;
+    SUPPORT.st = s;
+    supportRender();
+    supportHead();
+    if (typeof orbPush === "function") orbPush();
+  }
+  // the chat without the Orb (its panel on the resume page): the same quiet line over the chat,
+  // with "Back to Maud", and the box says where the words go (the small chat draws its own line)
+  function supportHead() {
+    const on = AGENT.on && supportTalking();
+    const talking = on ? supT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref) : "";
+    let line = $("#supportLine");
+    if (on && !orbChatOn() && chat.parentNode) {
+      if (!line) {
+        line = el("div", "support-line"); line.id = "supportLine";
+        line.innerHTML = `<span class="sl-t"></span><button class="sc-more sl-back" type="button"></button>`;
+        line.querySelector(".sl-back").addEventListener("click", () => supportTalk(false));
+        chat.parentNode.insertBefore(line, chat);
+      }
+      line.querySelector(".sl-t").textContent = talking;
+      line.querySelector(".sl-back").textContent = supT("support.back", "Back to Maud");
+      line.hidden = false;
+    } else if (line) line.hidden = true;
+    if (on) { composerInput.dataset.support = "1"; composerInput.placeholder = talking; }
+    else if (composerInput.dataset.support) {
+      delete composerInput.dataset.support;
+      if (AGENT.on) setAgentMode(true);           // its own words again
+    }
+  }
+  // "Send this to our team?": what would be sent, the last messages behind "Show messages", and
+  // the two buttons. One live card: an older one loses its buttons.
+  async function supportCard(o) {
+    chat.querySelectorAll(".support-card .sc-acts").forEach((x) => x.remove());
+    let version = "";
+    try { if (window.tailorShell?.appVersion) version = (await window.tailorShell.appVersion()) || ""; } catch { /* left out */ }
+    const lines = Array.isArray(o.messages) ? o.messages : [];
+    const who = (m) => (m.sender === "maud" ? supT("orb.name", "Maud") : supT("support.you", "You"));
+    const m = el("div", "msg agent support-card");
+    const sys = [version, o.os].filter(Boolean).join(", ");
+    m.innerHTML = `<div class="msg-bubble msg-flow">`
+      + `<div class="sc-title">${esc(supT("support.title", "Send this to our team?"))}</div>`
+      + `<ul class="sc-list">`
+      + `<li><span class="sc-k">${esc(supT("support.email", "Your email:"))}</span> ${esc(o.email || supT("support.noEmail", "Not signed in"))}</li>`
+      + (sys ? `<li><span class="sc-k">${esc(supT("support.version", "App and computer:"))}</span> ${esc(sys)}</li>` : "")
+      + `<li><span class="sc-k">${esc(supT("support.summary", "My summary:"))}</span> ${esc(unDash(o.summary || ""))}</li>`
+      // the last few messages, behind "Show messages" (the button is the main chat's own; the small
+      // chat draws its own toggle)
+      + (lines.length ? `<li><span class="sc-k">${esc(supT("support.lastMsgs", "The last few messages"))}</span> `
+        + `<button class="sc-more" type="button" aria-expanded="false" data-show="${esc(supT("support.showMsgs", "Show messages"))}"`
+        + ` data-hide="${esc(supT("support.hideMsgs", "Hide messages"))}">${esc(supT("support.showMsgs", "Show messages"))}</button></li>` : "")
+      + `</ul>`
+      + (lines.length ? `<ul class="sc-msgs" hidden>${lines.map((l) => `<li>${esc(who(l) + ": " + l.text)}</li>`).join("")}</ul>` : "")
+      + `<div class="sc-acts"><button class="btn btn-sm btn-primary sc-send" type="button">${esc(supT("support.send", "Send to the team"))}</button>`
+      + `<button class="btn btn-sm btn-ghost sc-no" type="button">${esc(supT("support.notNow", "Not now"))}</button></div>`
+      + `<div class="sc-done" hidden></div></div>`;
+    const more = m.querySelector(".sc-more"), list = m.querySelector(".sc-msgs");
+    if (more) more.addEventListener("click", () => {
+      list.hidden = !list.hidden;
+      more.textContent = list.hidden ? more.dataset.show : more.dataset.hide;
+      more.setAttribute("aria-expanded", list.hidden ? "false" : "true");
+    });
+    const done = (text) => {
+      m.querySelector(".sc-acts")?.remove();
+      const d = m.querySelector(".sc-done"); d.textContent = text; d.hidden = false;
+    };
+    m.querySelector(".sc-send").addEventListener("click", async (e) => {
+      const acts = m.querySelector(".sc-acts");
+      if (!acts || SUPPORT.busy) return;
+      SUPPORT.busy = true;
+      acts.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      e.target.textContent = supT("support.sending", "Sending...");
+      const r = await supportApi("/api/support/send", { reason: o.reason, summary: o.summary, messages: lines, app_version: version });
+      SUPPORT.busy = false;
+      if (r && r.ok) {
+        done(supT("support.sentShort", "Sent to the team"));
+        bubble("agent", chatText(r.text || ""));
+        supportSet(r.support);
+        supportSchedule();
+      } else {
+        bubble("agent", chatText((r && r.text) || supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
+        if (r && r.reason === "support_daily_limit") done(supT("support.notSent", "Not sent"));
+        else { acts.querySelectorAll("button").forEach((b) => { b.disabled = false; }); e.target.textContent = supT("support.send", "Send to the team"); }
+      }
+    });
+    m.querySelector(".sc-no").addEventListener("click", () => {
+      done(supT("support.notSent", "Not sent"));
+      bubble("agent", esc(supT("support.notNowLine", "Okay, nothing was sent. Ask me anytime.")));
+    });
+    chat.appendChild(m); chat.scrollTop = chat.scrollHeight;
+  }
+  // a line the person typed while talking with the team: to the case, not to Maud
+  async function supportSend(val) {
+    if (SUPPORT.busy) return;
+    SUPPORT.busy = true;
+    const mine = bubble("user", esc(val).replace(/\n/g, "<br>"));
+    try {
+      const r = await supportApi("/api/support/message", { text: val });
+      if (r && r.ok && r.message) mine.dataset.sid = String(r.message.id);
+      else bubble("agent", chatText((r && r.text) || supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
+      if (r && r.support) supportSet(r.support);
+    } finally { SUPPORT.busy = false; if (typeof orbPush === "function") orbPush(); }
+  }
+  async function supportTalk(on) {
+    const r = await supportApi("/api/support/talk", { on: !!on });
+    if (!r || !r.ok) return;
+    if (r.text && AGENT.on) bubble("agent", chatText(r.text));
+    supportSet(r.support);
+  }
+  // the case's messages in the assistant's chat, each once; a closed case: one line and the stars
+  function supportRender() {
+    const s = SUPPORT.st;
+    if (!AGENT.on || !s || !s.case) return;
+    let added = 0;
+    for (const x of s.thread || []) {
+      if (!x || !x.id || chat.querySelector(`[data-sid="${Number(x.id)}"]`)) continue;
+      let m;
+      if (x.sender === "team") {
+        m = el("div", "msg agent support-team");
+        m.innerHTML = `<div class="msg-bubble msg-flow"><div class="msg-by">${esc(supT("support.team", "SponsorJobs team"))}</div>${chatText(x.text)}</div>`;
+        chat.appendChild(m);
+      } else {
+        m = bubble("user", esc(x.text).replace(/\n/g, "<br>"));
+      }
+      m.dataset.sid = String(Number(x.id));
+      added++;
+    }
+    const ref = s.case.ref;
+    if (s.rate && s.rate === ref && !chat.querySelector(`.support-rate[data-ref="${CSS.escape(ref)}"]`)) {
+      bubble("agent", esc(supT("support.closed", "Our team closed case {ref}.").replace("{ref}", ref)));
+      supportRateCard(ref);
+      added++;
+    }
+    if (added) chat.scrollTop = chat.scrollHeight;
+    supportSeen();
+  }
+  // the replies on screen: the unread count drops (and the badge with it)
+  function supportSeen() {
+    const s = SUPPORT.st;
+    if (!s || !supportUnread() || !supportChatOpen()) return;
+    const top = Math.max(0, ...(s.thread || []).map((x) => Number(x.id) || 0));
+    s.unread = 0;
+    supportApi("/api/support/seen", { id: top }).then((r) => { if (r && r.support) { SUPPORT.st = r.support; orbPush(); } });
+  }
+  function supportRateCard(ref) {
+    const m = el("div", "msg agent support-rate");
+    m.dataset.ref = ref;
+    const stars = [1, 2, 3, 4, 5].map((n) => `<button class="sr-star" type="button" aria-pressed="false" aria-label="${esc(
+      supT("support.stars", "{n} out of 5").replace("{n}", n))}">${n}</button>`).join("");
+    m.innerHTML = `<div class="msg-bubble msg-flow"><div class="sr-title">${esc(supT("support.rateTitle", "How did we do?"))}</div>`
+      + `<div class="sr-stars" role="group">${stars}</div>`
+      + `<input class="sr-note" type="text" maxlength="500" placeholder="${esc(supT("support.ratePh", "Anything to add? (optional)"))}">`
+      + `<div class="sr-acts"><button class="btn btn-sm btn-primary sr-send" type="button" disabled>${esc(supT("support.rateSend", "Send"))}</button>`
+      + `<button class="btn btn-sm btn-ghost sr-skip" type="button">${esc(supT("support.rateSkip", "Skip"))}</button></div>`
+      + `<div class="sr-done" hidden></div></div>`;
+    m.querySelector(".sr-stars").setAttribute("aria-label", supT("support.rateTitle", "How did we do?"));
+    const btns = [...m.querySelectorAll(".sr-star")];
+    const pick = (n) => {
+      m.dataset.stars = String(n);
+      btns.forEach((b, i) => { b.setAttribute("aria-pressed", i < n ? "true" : "false"); b.classList.toggle("is-on", i + 1 === n); });
+      m.querySelector(".sr-send").disabled = !n;
+    };
+    btns.forEach((b, i) => b.addEventListener("click", () => pick(i + 1)));
+    m.querySelector(".sr-send").addEventListener("click", () => supportRate(m, Number(m.dataset.stars) || 0, m.querySelector(".sr-note").value));
+    m.querySelector(".sr-skip").addEventListener("click", () => supportRate(m, 0, "", true));
+    chat.appendChild(m);
+    return m;
+  }
+  async function supportRate(m, stars, note, skip) {
+    if (!m || m.dataset.busy || (!skip && !(stars >= 1 && stars <= 5))) return;
+    m.dataset.busy = "1";
+    const r = await supportApi("/api/support/rate", skip ? { ref: m.dataset.ref, skip: true }
+                                                          : { ref: m.dataset.ref, rating: stars, note: String(note || "").slice(0, 500) });
+    delete m.dataset.busy;
+    if (!r || !r.ok) { toast(supT("support.failed", "I couldn't send that just now. Try again in a moment."), null, 6000); return; }
+    if (skip) { m.remove(); } else {
+      m.querySelectorAll(".sr-stars, .sr-note, .sr-acts").forEach((x) => x.remove());
+      const d = m.querySelector(".sr-done"); d.textContent = r.text || supT("support.rated", "Thanks for telling us."); d.hidden = false;
+    }
+    supportSet(r.support);
+  }
+  // the stars and note picked in the small chat arrive here, for the same card in the main chat
+  function supportRateFromMini(d) {
+    const m = [...chat.children].find((x) => MINI.keys.get(x) === String(d.k));
+    if (!m || !m.classList.contains("support-rate")) return;
+    supportRate(m, Number(d.stars) || 0, String(d.note || ""), !!d.skip);
+  }
+  // the nudge's Open: the assistant's chat, with the case in it
+  function supportOpen() {
+    if (!AGENT.on) openAgent();
+    else if (orbChatOn() && !MINI.open) miniEvent({ op: "open", how: "bubble", at: true });   // their click on the nudge
+    supportRender();
+  }
+  async function supportPoll() {
+    SUPPORT.last = Date.now();
+    const r = await supportApi("/api/support/poll");
+    if (r && r.support) {
+      supportSet(r.support);
+      supportNudge(r.support);
+    }
+    supportSchedule();
+  }
+  // every 20 s while Maud's chat is open, else every 5 minutes
+  function supportSchedule() {
+    clearTimeout(SUPPORT.timer);
+    SUPPORT.timer = setTimeout(supportPoll, supportChatOpen() ? 20000 : 5 * 60000);
+  }
+  // the chat just opened: a reply that came in shows now (not more than once every few seconds)
+  function supportKick() {
+    if (Date.now() - SUPPORT.last > 4000) supportPoll(); else supportSchedule();
+  }
+  // a new team reply, or the case closed, while the chat is not on screen: Maud's nudge
+  function supportNudge(s) {
+    if (!s || !s.case || supportChatOpen() || typeof orbShowNudge !== "function" || !ORB.on) return;
+    const ref = s.case.ref;
+    const top = Math.max(0, ...(s.thread || []).filter((x) => x.sender === "team").map((x) => Number(x.id) || 0));
+    let text = "";
+    if (s.unread && top > SUPPORT.nudged) { SUPPORT.nudged = top; text = supT("support.replied", "Our team replied on case {ref}."); }
+    else if (s.rate && SUPPORT.closedNudge !== s.rate) { SUPPORT.closedNudge = s.rate; text = supT("support.closed", "Our team closed case {ref}."); }
+    if (!text) return;
+    orbShowNudge({ id: "support", text: text.replace("{ref}", ref), action: { do: "support", label: supT("support.open", "Open") } });
+  }
+  setTimeout(supportPoll, 3000);                  // once at start-up
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && supportChatOpen()) supportKick(); });
+
   // Cmd/Ctrl+J on the app page (the Orb's page and the site in the pane send their own)
   document.addEventListener("keydown", (e) => {
     if (!ORB.on || !window.OrbChatCore || !OrbChatCore.isToggleKey(e, MINI_MAC)) return;

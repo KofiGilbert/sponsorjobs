@@ -53,6 +53,7 @@ import { packGrant, passGrant, recordGrant, reverseGrant } from "./refunds";
 import { applySubscriptionEvent, customerOf, freeSwitchPreview, liveSub, paidAbove, portalUrl, previewSwitch, setCanceling, subView, switchIsUp, switchPlan } from "./subscriptions";
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
+import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
 
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -1141,6 +1142,12 @@ const ROUTES: Route[] = [
   // The locked job list (src/feed.ts, docs/feed.md "The locked route"): 302 to a short-lived
   // presigned R2 URL for SponsorJobs accounts, 401 no_account for anyone else.
   ["GET", FEED_ROUTE, ({ req, env, nowMs }) => handleFeed(req, env, nowMs)],
+  // Talk to a person through Maud (src/support.ts, migration 0032): send a case, add a message,
+  // read the latest case and its new messages, rate a closed case.
+  ["POST", /^\/support\/cases$/, ({ req, env, nowMs }) => supportCreate(req, env, nowMs)],
+  ["POST", /^\/support\/cases\/message$/, ({ req, env, nowMs }) => supportMessage(req, env, nowMs)],
+  ["GET", /^\/support\/case$/, ({ req, env, nowMs }) => supportGet(req, env, nowMs)],
+  ["POST", /^\/support\/rate$/, ({ req, env }) => supportRate(req, env)],
 ];
 
 export default {
@@ -1179,6 +1186,10 @@ export default {
     // Every run: end the live interview rooms whose heartbeats stopped, and settle what they held.
     const key = env.TAVUS_API_KEY;
     ctx.waitUntil(sweepAvatarRooms(env.DB, now, key ? (id) => endConversation(key, id) : null));
-    if (ctrl.cron === REMINDER_CRON) ctx.waitUntil(sendTrialReminders(env, now));
+    if (ctrl.cron === REMINDER_CRON) {
+      ctx.waitUntil(sendTrialReminders(env, now));
+      // answered support cases with no reply from the person for 7 days close as "no reply"
+      ctx.waitUntil(expireAnswered(env.DB, now).catch((err) => console.error("support expiry failed:", err)));
+    }
   },
 } satisfies ExportedHandler<Env>;
