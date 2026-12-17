@@ -195,8 +195,8 @@
   // (2026-12-17, Kofi: "Is this how we designed Annalisa?") The starter chips are Annalisa's quick
   // replies (supercash-site ChatWidget.jsx): a few common questions under the opening line, only
   // while the person has said nothing yet, gone once they send anything (a chip too) and hidden
-  // while they are in the box. "What's waiting on me?" keeps its own answer (orb/rules.py); the
-  // other two are asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
+  // while they are in the box. "Which jobs should I apply to?" and the practice question have their
+  // own answers (orb/rules.py); the tailoring one is asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
   // Similar) follow what is happening, as before.
   const CHIP = {
     pause: ["orbChat.chip.pause", "Pause"],
@@ -205,10 +205,15 @@
     tailor: ["orbChat.chip.tailor", "Tailor for this job"],
     similar: ["orbChat.chip.similar", "Similar jobs"],
     waiting: ["orb.q.waiting", "What's waiting on me?"],
+    applyTo: ["orbChat.chip.applyTo", "Which jobs should I apply to?"],
     tailorHow: ["orbChat.chip.tailorHow", "How do I tailor my resume?"],
-    cancel: ["orbChat.chip.cancel", "How do I cancel my plan?"],
+    practice: ["orbChat.chip.practice", "How do I practice for an interview?"],
   };
-  const STARTER = ["waiting", "tailorHow", "cancel"];
+  // (2026-12-17, Kofi: "are you trying to help them cancel?") Starters lead to the app's value, never
+  // to the way out: best-fit jobs (answered from their data, with a button to Jobs), tailoring (the
+  // core), and interview practice (the paid feature, answered with a Practice button). Cancelling
+  // stays findable by asking, the help articles cover it.
+  const STARTER = ["applyTo", "tailorHow", "practice"];
   function chips(ctx) {
     const c = ctx || {};
     const ids = [];

@@ -206,11 +206,11 @@ function e(tag, cls, kids, extra) {
     eq(ids({ job: true, application: true, needs: true, convo: "resume" }), ["cont", "why", "tailor"]);
   });
   await test("chips with nothing going on: the three starter questions, never inside a resume chat", () => {
-    eq(ids({ convo: "none" }), ["waiting", "tailorHow", "cancel"]);
-    eq(ids({ convo: "assistant" }), ["waiting", "tailorHow", "cancel"]);
+    eq(ids({ convo: "none" }), ["applyTo", "tailorHow", "practice"]);
+    eq(ids({ convo: "assistant" }), ["applyTo", "tailorHow", "practice"]);
     eq(ids({ convo: "resume" }), []);
-    eq(C.chips({ convo: "none" }).map((x) => [x.k, x.f, x.starter]), [["orb.q.waiting", "What's waiting on me?", true],
-      ["orbChat.chip.tailorHow", "How do I tailor my resume?", true], ["orbChat.chip.cancel", "How do I cancel my plan?", true]]);
+    eq(C.chips({ convo: "none" }).map((x) => [x.k, x.f, x.starter]), [["orbChat.chip.applyTo", "Which jobs should I apply to?", true],
+      ["orbChat.chip.tailorHow", "How do I tailor my resume?", true], ["orbChat.chip.practice", "How do I practice for an interview?", true]]);
     const c = C.chips({ job: true });
     eq(c.map((x) => [x.k, x.f]), [["orbChat.chip.tailor", "Tailor for this job"], ["orbChat.chip.similar", "Similar jobs"]]);
     assert(c.every((x) => !x.starter), "the action chips are not starters");
@@ -224,7 +224,7 @@ function e(tag, cls, kids, extra) {
   await test("(Annalisa) chips shown: none while there are words in the box; no starter while the person is in it or just sent", () => {
     const st = C.chips({ convo: "none" }), act = C.chips({ filling: true, stop: true, needs: true });
     const sh = (l, b) => C.chipsShown(l, b).map((x) => x.id);
-    eq(sh(st, {}), ["waiting", "tailorHow", "cancel"], "just opened (the panel's own focus does not count)");
+    eq(sh(st, {}), ["applyTo", "tailorHow", "practice"], "just opened (the panel's own focus does not count)");
     eq(sh(st, { text: "How" }), [], "typing");
     eq(sh(st, { text: " " }), [], "any text");
     eq(sh(st, { focused: true }), [], "the person clicked into the box");
@@ -581,9 +581,9 @@ function e(tag, cls, kids, extra) {
   });
   // ---- (2026-12-17, Kofi: "Is this how we designed Annalisa?") the opening line and the starter chips
   const GREET = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
-  const STARTERS = [{ id: "waiting", label: "What's waiting on me?", starter: true },
+  const STARTERS = [{ id: "applyTo", label: "Which jobs should I apply to?", starter: true },
                     { id: "tailorHow", label: "How do I tailor my resume?", starter: true },
-                    { id: "cancel", label: "How do I cancel my plan?", starter: true }];
+                    { id: "practice", label: "How do I practice for an interview?", starter: true }];
   const chipTexts = () => page.$$eval("#ocChips .oc-chip", (b) => b.filter((x) => x.getClientRects().length).map((x) => x.textContent));
   await test("page: opened on an empty help chat: Maud's line and the three starter chips, the box has the keys", async () => {
     await push(Object.assign({}, base0, { chat: { open: false } }));
@@ -613,14 +613,14 @@ function e(tag, cls, kids, extra) {
   });
   await test("page: a starter chip asks its question and the starters go at once, and stay gone", async () => {
     await events();
-    await page.click("#ocChips .oc-chip >> text=How do I cancel my plan?");
-    eq(await events(), [{ kind: "chat", op: "chip", id: "cancel", label: "How do I cancel my plan?" }]);
+    await page.click("#ocChips .oc-chip >> text=How do I tailor my resume?");
+    eq(await events(), [{ kind: "chat", op: "chip", id: "tailorHow", label: "How do I tailor my resume?" }]);
     eq(await chipTexts(), [], "gone on the press, before the app page answers");
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 30, title: "", msgs: C.greet([], { convo: "none" }), chips: STARTERS }) }));
     await page.waitForTimeout(30);
     eq(await chipTexts(), [], "an update from before the press changes nothing");
-    const after = C.greet([{ k: "u1", role: "user", text: "How do I cancel my plan?", btns: [] },
-      { k: "h1", role: "agent", text: "Open Settings, then Plan, then Cancel plan.", btns: [] }], { convo: "assistant" });
+    const after = C.greet([{ k: "u1", role: "user", text: "How do I tailor my resume?", btns: [] },
+      { k: "h1", role: "agent", text: "Paste a job on Home and press Tailor.", btns: [] }], { convo: "assistant" });
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 30, title: "", msgs: after, chips: [] }) }));
     await page.waitForTimeout(30);
     eq(await chipTexts(), []);

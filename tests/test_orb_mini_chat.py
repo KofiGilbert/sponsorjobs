@@ -129,7 +129,7 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
     assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
                     "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar",
-                    "orbChat.greet", "orbChat.chip.tailorHow", "orbChat.chip.cancel"}
+                    "orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"}
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
         missing = sorted(k for k in keys | {"orb.reset"} if not str(d.get(k, "")).strip())
@@ -217,11 +217,13 @@ def test_the_opening_line_and_starter_chips_follow_annalisa():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert en["orbChat.greet"] == "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
     assert en["orbChat.chip.tailorHow"] == "How do I tailor my resume?"
-    assert en["orbChat.chip.cancel"] == "How do I cancel my plan?"
+    assert en["orbChat.chip.applyTo"] == "Which jobs should I apply to?"
+    assert en["orbChat.chip.practice"] == "How do I practice for an interview?"
+    assert "orbChat.chip.cancel" not in en, "starters never point at the way out"
     assert en["orb.q.waiting"] == "What's waiting on me?"
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
-        for k in ("orbChat.greet", "orbChat.chip.tailorHow", "orbChat.chip.cancel"):
+        for k in ("orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"):
             assert d[k].strip() and not re.search("[\u2013\u2014]", d[k]), (code, k)
             assert "\u2728" not in d[k], (code, k)                              # no sparkle
         if code == "en":
