@@ -1199,16 +1199,27 @@
 
         <div class="proj-body">
 
+        <!-- New project: the person's own idea. Maud checks it (too big, paid services, logins,
+             sites that ban bots), fills it in as a normal idea, shows it once as the gallery's own
+             card, and Start builds it like any idea: Learn it, then the Defend it quiz before it
+             can go public or onto the resume (2026-12-17). "Build it myself" keeps the older
+             hand-built draft: the step guide and a written defence. -->
         <form class="proj-new proj-panel" id="projForm" hidden>
-          <h2 class="proj-panel-h">New project</h2>
-          <input class="fld" id="projTitle" type="text" placeholder="Title" aria-label="Title" autocomplete="off">
-          <textarea class="fld" id="projSummary" rows="3" placeholder="What it does, and how you built it" aria-label="What it does, and how you built it"></textarea>
-          <input class="fld" id="projTech" type="text" placeholder="Tech, e.g. Python, FastAPI" aria-label="Tech" autocomplete="off">
-          <div class="proj-form-foot">
-            <button class="btn btn-primary btn-sm" id="projSave" type="submit">Add project</button>
-            <button class="btn btn-quiet btn-sm" id="projCancel" type="button">Cancel</button>
+          <div class="proj-own-ask" id="projOwnAsk">
+            <h2 class="proj-panel-h" data-i18n="projects.newTitle">New project</h2>
+            <p class="proj-panel-sub" data-i18n="projects.ownSub">Maud builds it. You learn it and pass the quiz.</p>
+            <input class="fld" id="projTitle" type="text" placeholder="Title" data-i18n-ph="projects.ownTitlePh" aria-label="Title" data-i18n-aria="projects.ownTitlePh" autocomplete="off" maxlength="80">
+            <textarea class="fld" id="projSummary" rows="3" placeholder="What should it do? A few lines." data-i18n-ph="projects.ownAboutPh" aria-label="What should it do?" data-i18n-aria="projects.ownAboutLabel" maxlength="600"></textarea>
+            <input class="fld" id="projTech" type="text" placeholder="Tech you want, optional. e.g. Python, FastAPI" data-i18n-ph="projects.ownTechPh" aria-label="Tech" data-i18n-aria="projects.ownTechLabel" autocomplete="off" maxlength="160">
+            <p class="proj-msg" id="projMsg" role="status" hidden></p>
+            <div class="proj-form-foot">
+              <button class="btn btn-primary btn-sm" id="projSave" type="submit" data-i18n="projects.ownCheck">Check idea</button>
+              <button class="btn btn-quiet btn-sm" id="projCancel" type="button" data-i18n="projects.cancel">Cancel</button>
+              <button class="btn btn-quiet btn-sm proj-own-self" id="projSelf" type="button" data-i18n="projects.ownSelf">Build it myself</button>
+            </div>
           </div>
-          <p class="proj-msg" id="projMsg" hidden></p>
+          <!-- The checked idea, as the gallery card: Edit goes back to the text, Start builds it. -->
+          <div class="proj-own-confirm" id="projOwnConfirm" hidden></div>
         </form>
 
         <!-- Project ideas: one click, no typing. GitHub-shaped ideas aimed at the target role the

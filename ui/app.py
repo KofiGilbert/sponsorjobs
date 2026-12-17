@@ -11201,6 +11201,60 @@ def projects_ideas_unsave():
     return jsonify({"saved": _saved_ideas()})
 
 
+# ---- The person's own idea (owner, 2026-12-17: "make maud build their own project ideas too").
+# What they typed is checked (fixed rules, then the model) and turned into a normal gallery idea,
+# shown once to confirm, then started through /api/projects/start like any gallery idea: the same
+# build, the same plan limits, the same Learn it and Defend it gate. A check is one model call, so
+# it counts against the same local daily cap as a batch of ideas. Only the idea goes to the model.
+def _one_line(v, n: int = 120) -> str:
+    from tailoring.conform import strip_ai_dashes
+    return strip_ai_dashes(re.sub(r"\s+", " ", str(v or "")).strip())[:n]
+
+
+@app.post("/api/projects/own")
+@_guard
+def projects_own():
+    """{title, about, tech} -> {verdict: "ok"|"smaller", why, idea} to confirm and start, or
+    {verdict: "no", why, try}: one short line saying why, and one suggestion."""
+    from ui import project_builder as PB
+    b = request.json or {}
+    title = re.sub(r"\s+", " ", str(b.get("title") or "")).strip()[:PB.OWN_TITLE_MAX]
+    about = str(b.get("about") or "").strip()[:PB.OWN_ABOUT_MAX]
+    tech = re.sub(r"\s+", " ", str(b.get("tech") or "")).strip()[:PB.OWN_TECH_MAX]
+    if not title:
+        return jsonify({"error": "Give the project a title."}), 400
+    block = PB.own_idea_problem(" ".join((title, about, tech)))
+    if block:                                    # no model call, nothing counted
+        return jsonify({"verdict": "no", "why": block["why"], "try": block["try"], "code": block["code"]})
+    cap = _ideas_cap_state()
+    if not cap["left"]:
+        return jsonify({"error": "You've checked today's ideas. More tomorrow.", "code": "ideas_cap",
+                        "cap": cap}), 429
+    raw = _make_llm().shape_own_idea(title, about, tech) or {}
+    _ideas_count_batch()
+    verdict = str(raw.get("verdict") or "").strip().lower()
+    if verdict == "no":
+        return jsonify({"verdict": "no", "why": _one_line(raw.get("why")) or "Maud can't build this one.",
+                        "try": _one_line(raw.get("try")) or "Try one smaller part of it.", "code": "model"})
+    _role, terms, _src = _project_target()
+    saved = _memory().load("default") or {}
+    profile = saved.get("profile") or saved.get("essentials") or {}
+    idea = _clean_idea(raw.get("idea") if isinstance(raw.get("idea"), dict) else {}, terms,
+                       _profile_skill_text(profile))
+    if not idea or not idea.get("pitch") or len(idea.get("skills") or []) < 2:
+        return jsonify({"error": "Maud couldn't read that idea. Add a line on what it should do."}), 422
+    # The shaped idea meets the same fixed rules: the model can drift.
+    block = PB.own_idea_problem(" ".join((idea["title"], idea["pitch"], idea["tech"])))
+    if block:
+        return jsonify({"verdict": "no", "why": block["why"], "try": block["try"], "code": block["code"]})
+    idea["own"] = True
+    smaller = verdict == "smaller"
+    return jsonify({"verdict": "smaller" if smaller else "ok",
+                    "why": (_one_line(raw.get("why")) or "Made smaller so Maud can build it.") if smaller else "",
+                    "idea": idea,
+                    "cap": _ideas_cap_state()})
+
+
 @app.post("/api/projects/start")
 @_guard
 def projects_start():
@@ -11217,6 +11271,11 @@ def projects_start():
     title = str(idea.get("title") or "").strip()[:80]
     if not title:
         return jsonify({"error": "Pick an idea to start."}), 400
+    if idea.get("own"):                 # the person's own idea: the fixed rules once more
+        from ui import project_builder as PB
+        block = PB.own_idea_problem(" ".join(str(idea.get(k) or "") for k in ("title", "pitch", "summary", "tech")))
+        if block:
+            return jsonify({"error": f"{block['why']} {block['try']}", "code": block["code"]}), 400
     if body.get("build", True) is not False:
         # The AI builds it (one package). {local: true} builds without GitHub: files stay here.
         try:
@@ -11716,7 +11775,7 @@ def _start_ai_build(idea: dict, local: bool, for_resume: dict | None = None) -> 
          "tech": str(idea.get("tech") or "").strip()[:160],
          "skills": [str(k).strip()[:40] for k in (idea.get("skills") or []) if str(k).strip()][:5],
          "repo": slugify(idea.get("repo") or title), "status": "draft", "origin": "ai",
-         "target": target, "ai_credit": True,
+         "target": target, "ai_credit": True, **({"own": True} if idea.get("own") else {}),
          "package": {"counted_at": time.time(), "generations": 1, **({"claim": claim} if claim else {})},
          "build": {"state": "queued", "done": 0, "total": 0, "error": "", "started": time.time(), "rev": 1}}
     if isinstance(for_resume, dict) and for_resume.get("jobname"):

@@ -9906,21 +9906,67 @@
     </section>`;
   }
   function openProjForm(formSel, focusSel) {
+    if (formSel === "#projForm") ownStep("ask");
     ["#projForm", "#projIdeas"].forEach(sel => { const f = $(sel); if (f) f.hidden = sel !== formSel; });
     renderProjList();
     $(focusSel)?.focus();
   }
-  $("#projNew")?.addEventListener("click", () => { MYPROJ = true; const f = $("#projForm"); if (f) { f.hidden = !f.hidden; if (!f.hidden) { $("#projIdeas") && ($("#projIdeas").hidden = true); $("#projTitle")?.focus(); } renderProjList(); } });
-  $("#projCancel")?.addEventListener("click", () => { const f = $("#projForm"); if (f) { f.reset(); f.hidden = true; } renderProjList(); });
+  $("#projNew")?.addEventListener("click", () => { MYPROJ = true; const f = $("#projForm"); if (f) { f.hidden = !f.hidden; if (!f.hidden) { $("#projIdeas") && ($("#projIdeas").hidden = true); ownStep("ask"); $("#projTitle")?.focus(); } else resetOwnForm(); renderProjList(); } });
+  $("#projCancel")?.addEventListener("click", () => { resetOwnForm(); renderProjList(); });
+  // New project is the person's own idea (owner, 2026-12-17: "make maud build their own project
+  // ideas too"). Check idea sends what they typed to /api/projects/own: a no comes back as one
+  // line (why, and a suggestion) under the fields; otherwise the idea, filled in like a gallery
+  // idea, shows once as the gallery's own card, and its Start this project is the gallery's
+  // start (startIdea): the same build, limits, Learn it and Defend it. Edit goes back to the text.
+  const OWN = { idea: null, why: "", busy: false };
+  const ownMsg = (t, cls = "") => { const m = $("#projMsg"); if (!m) return; m.textContent = t || ""; m.className = "proj-msg" + (cls ? " " + cls : ""); m.hidden = !t; };
+  function ownStep(step) {
+    const ask = $("#projOwnAsk"), box = $("#projOwnConfirm"), f = $("#projForm");
+    if (ask) ask.hidden = step !== "ask";
+    if (box) box.hidden = step !== "confirm";
+    f?.classList.toggle("is-confirm", step === "confirm");
+    if (step === "ask" && box) box.innerHTML = "";
+  }
+  function resetOwnForm() {
+    const f = $("#projForm"); if (!f) return;
+    f.reset(); f.hidden = true; OWN.idea = null; OWN.why = ""; ownMsg(""); ownStep("ask");
+  }
+  function renderOwnConfirm() {
+    const box = $("#projOwnConfirm"); if (!box || !OWN.idea) return;
+    box.innerHTML = `<h2 class="proj-panel-h">${esc(PT("projects.newTitle", "New project"))}</h2>
+      <p class="proj-panel-sub${OWN.why ? " is-note" : ""}">${esc(OWN.why || PT("projects.ownSub", "Maud builds it. You learn it and pass the quiz."))}</p>
+      <div class="proj-ideas-grid proj-own-grid">${ideaCard(OWN.idea, 0, { span: 6, compact: true, still: true, edit: true, primary: true })}</div>`;
+    bindIdeaCards(box, [OWN.idea]);
+    box.querySelector("[data-edit]")?.addEventListener("click", () => { ownStep("ask"); renderProjList(); $("#projSummary")?.focus(); });
+    box.querySelector("[data-start]")?.focus();
+  }
   $("#projForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    const msg = $("#projMsg"), setMsg = (t, cls) => { if (msg) { msg.textContent = t; msg.className = "proj-msg " + cls; msg.hidden = false; } };
-    const title = $("#projTitle")?.value.trim() || "", summary = $("#projSummary")?.value.trim() || "", tech = $("#projTech")?.value.trim() || "";
-    if (!title) return setMsg("Give the project a title.", "err");
+    if (OWN.busy) return;
+    const title = $("#projTitle")?.value.trim() || "", about = $("#projSummary")?.value.trim() || "", tech = $("#projTech")?.value.trim() || "";
+    if (!title) { ownMsg(PT("projects.ownNeedTitle", "Give the project a title."), "err"); $("#projTitle")?.focus(); return; }
+    const btn = $("#projSave"), label = btn ? btn.textContent : "";
+    OWN.busy = true; ownMsg("");
+    if (btn) { btn.disabled = true; btn.textContent = PT("projects.ownChecking", "Checking…"); }
     try {
-      await api("/api/projects", { title, summary, tech });
-      $("#projForm").reset(); $("#projForm").hidden = true; loadProjects();
-    } catch (err) { setMsg(err.message || "Couldn't add the project.", "err"); }
+      const d = await api("/api/projects/own", { title, about, tech });
+      if (d.verdict === "no") { ownMsg(`${d.why || ""} ${d.try || ""}`.trim()); $("#projSummary")?.focus(); return; }
+      OWN.idea = d.idea; OWN.why = d.verdict === "smaller" ? (d.why || "") : "";
+      await refreshIdeasGitHub();          // Start asks to connect GitHub first, as in the gallery
+      ownStep("confirm"); renderOwnConfirm(); renderProjList();
+    } catch (err) {
+      ownMsg(err.message || PT("projects.ownFailed", "Couldn't check the idea. Try again."), "err");
+    } finally {
+      OWN.busy = false;
+      if (btn) { btn.disabled = false; btn.textContent = label; }
+    }
+  });
+  // Build it myself: the older hand-built draft (Start guide, then a written defence).
+  $("#projSelf")?.addEventListener("click", async () => {
+    const title = $("#projTitle")?.value.trim() || "", summary = $("#projSummary")?.value.trim() || "", tech = $("#projTech")?.value.trim() || "";
+    if (!title) { ownMsg(PT("projects.ownNeedTitle", "Give the project a title."), "err"); $("#projTitle")?.focus(); return; }
+    try { await api("/api/projects", { title, summary, tech }); resetOwnForm(); loadProjects(); }
+    catch (err) { ownMsg(err.message || PT("projects.ownAddFailed", "Couldn't add the project."), "err"); }
   });
 
   // Project ideas: one click, no typing. The target role comes from what the app already knows
@@ -10200,9 +10246,11 @@
           <h3 class="proj-idea-t">${esc(s.title)}</h3>
         </div>
       </div>`;
+    // opt.edit (the person's own idea, on New project): an Edit before Start, back to their text.
     const ft = `<div class="proj-idea-ft">
         <span class="proj-idea-repo" title="${esc(PT("projects.repoName", "Repo name"))}">${ICO_REPO}${esc(s.repo || "")}</span>
-        <button class="btn ${hero ? "btn-primary" : "btn-ghost"} btn-sm" data-start type="button">${esc(PT("projects.start", "Start this project"))}</button>
+        ${opt.edit ? `<span class="proj-idea-acts"><button class="btn btn-quiet btn-sm" data-edit type="button">${esc(PT("projects.ownEdit", "Edit"))}</button>` : ""}
+        <button class="btn ${hero || opt.primary ? "btn-primary" : "btn-ghost"} btn-sm" data-start type="button">${esc(PT("projects.start", "Start this project"))}</button>${opt.edit ? "</span>" : ""}
       </div>`;
     if (hero) {
       return `<article class="proj-idea is-hero${opt.still ? " is-still" : ""}" data-i="${i}" data-key="${esc(ideaKey(s))}" data-cat="${cat}" style="--i:0">
@@ -10383,6 +10431,7 @@
       toast(d.project?.target === "github" ? PT("projects.buildingRepo", "Building it. It goes to a private repo on GitHub.")
         : PT("projects.buildingLocal", "Building it here. Download the files any time."));
       const box = $("#projIdeas"); if (box) box.hidden = true;
+      resetOwnForm();                           // an own idea's form closes once it is building
       MYPROJ = true; loadProjects();            // the new project, building, on Your projects
     } catch (err) {
       if (!window.__buildLimitToast?.(err)) toast(err.message || PT("projects.startFailed", "Couldn't start the project."));
@@ -10392,7 +10441,7 @@
   $("#projSuggestBtn")?.addEventListener("click", () => { const box = $("#projIdeas"); if (box && !box.hidden) closeIdeas(); else openIdeas(); });
   $("#projIdeasBack")?.addEventListener("click", () => {
     if (QUIZ) leaveQuiz(); else if (LEARN) leaveLearn();
-    else { MYPROJ = false; const f = $("#projForm"); if (f) { f.reset(); f.hidden = true; } openIdeas(); }   // the list goes back to the ideas
+    else { MYPROJ = false; resetOwnForm(); openIdeas(); }   // the list goes back to the ideas
   });
   $("#projMine")?.addEventListener("click", showMyProjects);
   // Esc goes back too, unless a field inside the gallery (the Target chip, an inline ask) took it.

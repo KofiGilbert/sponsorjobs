@@ -4169,8 +4169,18 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .proj-panel .fld { width: 100%; padding: 9px 11px; font-size: 13.5px; line-height: 1.45; resize: vertical; }
 .proj-panel .fld::placeholder { color: var(--faint); }
 .proj-form-foot { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
-.proj-msg { font-size: 12px; margin: 0; }
+.proj-msg { font-size: 12.5px; line-height: 1.45; margin: 0; color: var(--ink-2); }
 .proj-msg.err { color: var(--danger, #d9534f); }
+/* New project, the person's own idea (2026-12-17): the ask is the panel; the checked idea drops
+   the panel frame and shows the gallery's own card, so it is never a card inside a card. */
+.proj-own-ask { display: flex; flex-direction: column; gap: 10px; }
+.proj-own-ask[hidden], .proj-own-confirm[hidden] { display: none; }
+.proj-panel-sub { font-size: 13px; color: var(--muted); margin: -4px 0 6px; }
+.proj-panel-sub.is-note { color: var(--ink-2); }
+.proj-own-self { margin-left: auto; }
+.proj-panel.is-confirm { padding: 0; background: none; border: 0; box-shadow: none; }
+.proj-own-grid { margin-top: 4px; }
+.proj-idea-acts { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 /* ---- project ideas: one click, a gallery of GitHub-shaped ideas (2026-10-13)
    A head row (title, the target chip, two icon tools), one quiet GitHub line when it is not
    connected, then a two-column grid of idea cards. No card spends the accent: Start is an

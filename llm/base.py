@@ -1538,6 +1538,35 @@ class FakeLLM:
                           "why": f"Proves {skills[0]} for {r}."})
         return {"ideas": ideas}
 
+    def shape_own_idea(self, title: str, about: str = "", tech: str = "") -> dict:
+        # Deterministic stand-in for checking an idea the person typed: an idea that cannot work
+        # without what the builder cannot do is a no with a suggestion; one that is too big or
+        # needs a paid service or a login comes back smaller; anything else fits as typed.
+        text = f"{title} {about} {tech}".lower()
+        t = " ".join(str(title or "").split()[:4]) or "My project"
+        if any(k in text for k in ("operating system", "self-driving", "game engine", "trade with my",
+                                   "real money")):
+            return {"verdict": "no", "why": "This can't work without hardware, real money or years of work.",
+                    "try": "Pick one part of it, such as a simulator that runs on sample data.", "idea": {}}
+        smaller, why = False, ""
+        if any(k in text for k in ("stripe", "openai", "gpt", "twilio", "my bank", "plaid", "google maps",
+                                   "my gmail", "log in to my")):
+            smaller, why = True, "Runs on sample data, with no paid services or logins."
+        elif any(k in text for k in ("social network", "netflix", "uber", "marketplace", "clone", "full platform")):
+            smaller, why = True, "Made smaller so it can be finished: one core feature on sample data."
+        stack = [x.strip() for x in str(tech or "").split(",") if x.strip()] or ["Python", "pytest"]
+        first = re.split(r"(?<=[.!?])\s", str(about or "").strip())[0] if str(about or "").strip() else ""
+        pitch = (f"A small {t.lower()}: one core feature, on sample data." if smaller
+                 else (first or f"A small working {t.lower()} with tests."))[:88]
+        skills = []
+        for k in stack + ["Testing", "Git", "REST APIs"]:
+            if k.lower() not in {s.lower() for s in skills}:
+                skills.append(k)
+        return {"verdict": "smaller" if smaller else "ok", "why": why, "try": "",
+                "idea": {"title": t, "pitch": pitch, "skills": skills[:5], "tech": ", ".join(stack),
+                         "repo": "-".join(re.findall(r"[a-z0-9]+", t.lower())) or "my-project",
+                         "search": t.lower()}}
+
     def generate_build_plan(self, project: dict) -> dict:
         # Deterministic stand-in: a fixed 4-step plan so the guided-build flow is testable offline.
         title = (project.get("title") if isinstance(project, dict) else "") or "the project"

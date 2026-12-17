@@ -206,6 +206,44 @@ def _is_test(path: str) -> bool:
             or n.startswith("test_") or re.search(r"(_test\.(py|go)|\.(test|spec)\.[jt]sx?|Test\.java)$", path) is not None)
 
 
+# ---- A person's own idea --------------------------------------------------------------------
+# The builder writes a small project in one go from the idea alone: no accounts, no keys, no paid
+# services, and no data from a site that does not allow bots. An own idea is checked twice: these
+# fixed rules first (no model call, and again on the shaped idea and at start), then the model's
+# own judgement (llm.shape_own_idea), which can make it smaller or say no with a suggestion.
+OWN_TITLE_MAX = 80
+OWN_ABOUT_MAX = 600
+OWN_TECH_MAX = 160
+
+_BOT_SITES = (r"linked\s?in|indeed|glassdoor|handshake|ziprecruiter|monster\.com|instagram|facebook|tiktok|"
+              r"twitter|threads|snapchat|whatsapp|ticketmaster|stubhub|craigslist|zillow")
+_AUTOMATE = (r"scrap\w*|crawl\w*|bots?|auto[- ]?appl\w*|auto[- ]?post\w*|auto[- ]?message\w*|"
+             r"automat\w*|mass[- ]?(?:messag\w*|dms?|connect\w*)")
+_SITE_RULES = re.compile(rf"(?is)\b(?:{_AUTOMATE})\b.{{0,60}}\b(?:{_BOT_SITES})\b|"
+                         rf"\b(?:{_BOT_SITES})\b.{{0,60}}\b(?:{_AUTOMATE})\b")
+_HARMFUL = re.compile(
+    r"(?is)\b(?:solv\w*|bypass\w*|break\w*|crack\w*|beat\w*|skip\w*|get\w* (?:past|around))\b.{0,30}\b(?:re)?captchas?\b|"
+    r"\b(?:re)?captchas? (?:solv|bypass|break|crack)\w*|anti[- ]?detect\w*|undetectable|stealth browser|"
+    r"keylog\w*|ransomware|spyware|malware (?:that|to|which)|ddos (?:attack|tool)\w*|"
+    r"phishing (?:kit|page|site|campaign|emails? to)\w*|credential stuffing|"
+    r"brute[- ]?forc\w* (?:a |the |their |someone'?s )?(?:logins?|passwords?|accounts?)|"
+    r"crack\w* (?:a |the |their )?passwords?|aimbot|cheat engine")
+
+
+def own_idea_problem(text: str) -> dict | None:
+    """Fixed rules for an idea the person typed: None when the builder may try it, else
+    {"code", "why", "try"}, one short plain line each. The model judges size, paid services and
+    logins (it can make an idea smaller); these two the builder never does, whatever it says."""
+    t = re.sub(r"\s+", " ", str(text or ""))
+    if _HARMFUL.search(t):
+        return {"code": "harmful", "why": "Maud doesn't build tools that get past security or harm others.",
+                "try": "Try the defending side, such as a tool that flags suspicious logins."}
+    if _SITE_RULES.search(t):
+        return {"code": "site_rules", "why": "Maud doesn't build bots for sites that don't allow them.",
+                "try": "Build it on a public dataset or an official API instead."}
+    return None
+
+
 # ---- README ---------------------------------------------------------------------------------
 def with_ai_line(readme: str, on: bool = True) -> str:
     """The README with the AI credit line just under the title (on), or without it (off)."""
