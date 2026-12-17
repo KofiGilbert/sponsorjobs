@@ -12,7 +12,9 @@
 // Actions (POST, src/admin_actions.ts): give a pass, add interviews, suspend or restore an account,
 // reveal a person's full e-mail, change or pause the free AI limit, send a test alert. Each needs
 // this host's own origin (Origin, or Sec-Fetch-Site: same-origin), a typed reason, and writes an
-// admin_actions row; nothing else on this host writes data. Every request is checked by
+// admin_actions row. Maud's bubble on every page (src/admin_maud.ts) answers support cases with the
+// same functions and rows as the Support page, keeps messages between admins (admin_messages), and
+// notes who has the dashboard open (admin_seen, at most every 5 minutes). Every request is checked by
 // src/access.ts first. Output never contains a token, a token hash, a code hash, a salt, or a
 // forwarded mail's code or link: the queries select only the columns they show.
 
@@ -37,6 +39,7 @@ import { DEFAULT_FAVS, esc, KEY_SCRIPT, maskEmail, type PageId, type Prefs, type
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
 import { handleSupport, SUPPORT_PATH } from "./admin_support";
 import { waitingCount } from "./support";
+import { handleMaud, MAUD_PATH, MAUD_SCRIPT, maudBubble, touchSeen } from "./admin_maud";
 
 export const ADMIN_HOST_DEFAULT = "admin.sponsorjobs.ai";
 
@@ -286,16 +289,15 @@ const security = {
   "x-robots-tag": "noindex, nofollow",
 };
 
-// Inter comes from Google Fonts (the kit's typeface); the one script is the kit's ⌘K shortcut,
-// allowed by its hash. Nothing else loads from anywhere.
-let scriptHash = "";
+// Inter comes from Google Fonts (the kit's typeface); the two scripts are the kit's ⌘K shortcut and
+// Maud's bubble (src/admin_maud.ts), each allowed by its hash. The bubble's polls and forms go to this
+// host only (connect-src 'self'). Nothing else loads from anywhere.
+let scriptHashes = "";
+const sha256 = async (s: string) => btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))));
 async function pageCsp(): Promise<string> {
-  if (!scriptHash) {
-    const d = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(KEY_SCRIPT));
-    scriptHash = btoa(String.fromCharCode(...new Uint8Array(d)));
-  }
+  if (!scriptHashes) scriptHashes = `'sha256-${await sha256(KEY_SCRIPT)}' 'sha256-${await sha256(MAUD_SCRIPT)}'`;
   return "default-src 'none'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; " +
-    `script-src 'sha256-${scriptHash}'; img-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
+    `script-src ${scriptHashes}; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`;
 }
 
 const text = (body: string, status: number) =>
@@ -407,6 +409,7 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   const now = Math.floor(nowMs / 1000);
   const admin = who.email;
   const prefs = readPrefs(req);
+  await touchSeen(env.DB, admin, now);          // at most one write every 5 minutes an admin (src/admin_maud.ts)
 
   const here = path + url.search.replace(/([?&])(ok|err)=[^&]*/g, "$1").replace(/[?&]+$/, "");
   /** Render a page with the right sidebar, remember it in "Recently", and keep the flash. */
@@ -415,8 +418,13 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     const rd = o.rd ?? await railData(env, nowMs, o.stats);
     const p2 = visited(prefs, here, ttl);
     return html(shell({ page: id, title: ttl, body, viewer: admin, generatedAt: now, flash: flashOf(url), prefs: p2, here, rail: rd.rail,
-      badges: badgesFor(rd.att, rd.support), notice: rd.notice, ...rest }), code ?? 200, prefsCookie(p2));
+      badges: badgesFor(rd.att, rd.support), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }), ...rest }), code ?? 200, prefsCookie(p2));
   };
+  // Maud's bubble (src/admin_maud.ts): its polls and its forms, JSON; a POST needs this host's origin.
+  if (MAUD_PATH.test(path)) {
+    const r = await handleMaud(req, env, url, path, admin, now, sameOrigin(req));
+    if (r) return r;
+  }
   // The Support page (src/admin_support.ts): its forms answer here too, after the same origin check.
   if (SUPPORT_PATH.test(path) && (req.method === "GET" || req.method === "HEAD" || (req.method === "POST" && sameOrigin(req)))) {
     const r = await handleSupport(req, env, url, path, admin, now);
@@ -527,7 +535,8 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     return page("audit", "Audit log", auditPage({ rows: rows.slice(0, 50), more: rows.length > 50, now, counts }));
   }
   const rd = await railData(env, nowMs);
-  return html(shell({ page: "overview", title: "Not found", body: notFound(), viewer: admin, generatedAt: now, prefs, here, rail: rd.rail }), 404);
+  return html(shell({ page: "overview", title: "Not found", body: notFound(), viewer: admin, generatedAt: now, prefs, here, rail: rd.rail,
+    maud: maudBubble({ me: admin, waiting: rd.support }) }), 404);
 }
 
 type AuditRowT = { id: number; at: number; admin: string; action: string; target: string; detail: string; reason: string };
@@ -536,7 +545,8 @@ async function userResponse(env: Env, id: string, nowMs: number, admin: string, 
                             o: { revealed?: boolean; flash?: Shell["flash"]; act?: string | null }): Promise<Response> {
   const now = Math.floor(nowMs / 1000);
   const [u, history, rd] = await Promise.all([userDetail(env.DB, id, now), auditLog(env.DB, { target: id, limit: 20 }), railData(env, nowMs)]);
-  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support), notice: rd.notice, here };
+  const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support), notice: rd.notice, here,
+                 maud: maudBubble({ me: admin, waiting: rd.support }) };
   if (!u) return html(shell({ ...base, prefs, page: "users", title: "Not found", crumbs: [{ label: "Users", href: "/users" }], body: notFound() }), 404);
   const masked = u.email ? maskEmail(u.email) : "Anonymous account";
   const p2 = visited(prefs, `/users/${encodeURIComponent(id)}`, masked);          // never the revealed e-mail

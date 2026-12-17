@@ -142,6 +142,7 @@ export interface Shell {
   here: string;                // this page's path and query (for the star and the return links)
   sub?: string;                // the open sub-item's key (e.g. the Users filter)
   scriptHash?: string;         // unused by the markup; admin.ts puts it in the CSP
+  maud?: string;               // Maud's bubble (src/admin_maud.ts maudBubble), on every page
 }
 
 const pref = (s: Shell, q: string) => `/prefs?${q}&back=${encodeURIComponent(s.here)}`;
@@ -200,7 +201,7 @@ export function shell(s: Shell): string {
 <footer class="foot">Design: ByeWind SnowUI (CC BY 4.0). Icons: Phosphor.</footer>
 </main></div>
 ${showRail ? `<aside class="rail"><div class="railin">${s.rail}</div></aside>` : ""}
-</div><script>${KEY_SCRIPT}</script></body></html>`;
+</div>${s.maud ?? ""}<script>${KEY_SCRIPT}</script></body></html>`;
 }
 
 /** The kit's ⌘K: focus the search box. The CSP allows exactly this script, by hash. */

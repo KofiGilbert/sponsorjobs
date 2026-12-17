@@ -451,7 +451,8 @@ describe("the kit's controls", () => {
     expect(r.text).toContain('<a class="ltab on" href="/?range=7d&amp;chart=revenue">Revenue</a>');
     expect(r.text).toContain("This year");
     expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+'/);
-    expect(r.text.match(/<script>/g)).toHaveLength(1);                // only the ⌘K shortcut
+    expect(r.text.match(/<script>/g)).toHaveLength(2);                // the ⌘K shortcut and Maud's bubble
+    expect(r.headers.get("content-security-policy")).toMatch(/script-src 'sha256-[A-Za-z0-9+/=]+' 'sha256-[A-Za-z0-9+/=]+';/);
   });
 });
 
