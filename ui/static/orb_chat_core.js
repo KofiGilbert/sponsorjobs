@@ -15,6 +15,9 @@
  *                         open|up|down, up, down, done}; link: a quiet text button, as the Cancel under
  *                         "Write your request below")
  *   chips(ctx)            the quick replies for what is happening now, most useful first
+ *   chipsShown(chips, box) the ones to draw now: none while the person types, no starter while they
+ *                         are in the box or have just sent something
+ *   greet(msgs, ctx)      the chat with Maud's opening line on top, while the person has said nothing
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
  */
@@ -170,6 +173,7 @@
       const src = srcEl ? textOf(srcEl) : "";
       const byEl = role === "agent" && el.querySelector ? el.querySelector(".msg-by") : null;
       const m = { k: String(keyOf ? keyOf(el) : out.length), role, text, btns };
+      if (/ msg-greet /.test(cls(el))) m.greet = true;   // Maud's opening line, kept in the chat
       if (src) m.src = src;
       if (byEl) m.by = textOf(byEl);
       const fb = role === "agent" ? feedback(el) : null;
@@ -179,13 +183,21 @@
     return out.slice(-MAX_MSGS);
   }
 
-  // ctx: { filling, stop, needs, application, job, convo: "resume" | "assistant" | "none" }
+  // ctx: { filling, stop, needs, application, job, asked, convo: "resume" | "assistant" | "none" }
   //   filling      Autofill or the agent is filling a form right now
   //   stop         the run shows a Stop the person could press (Pause presses it)
   //   needs        the fill left something for the person, or names what it skipped
   //   application  an application is open in the Browser (or was, in the resume chat they left)
   //   job          a job is open on the Jobs page
-  // Each chip: {id, k: i18n key, f: English}. Three at most.
+  //   asked        the person has sent something in this conversation (a line or a chip)
+  // Each chip: {id, k: i18n key, f: English, starter?}. Three at most.
+  //
+  // (2026-12-17, Kofi: "Is this how we designed Annalisa?") The starter chips are Annalisa's quick
+  // replies (supercash-site ChatWidget.jsx): a few common questions under the opening line, only
+  // while the person has said nothing yet, gone once they send anything (a chip too) and hidden
+  // while they are in the box. "Which jobs should I apply to?" and the practice question have their
+  // own answers (orb/rules.py); the tailoring one is asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
+  // Similar) follow what is happening, as before.
   const CHIP = {
     pause: ["orbChat.chip.pause", "Pause"],
     why: ["orbChat.chip.why", "Why did you skip that?"],
@@ -193,7 +205,15 @@
     tailor: ["orbChat.chip.tailor", "Tailor for this job"],
     similar: ["orbChat.chip.similar", "Similar jobs"],
     waiting: ["orb.q.waiting", "What's waiting on me?"],
+    applyTo: ["orbChat.chip.applyTo", "Which jobs should I apply to?"],
+    tailorHow: ["orbChat.chip.tailorHow", "How do I tailor my resume?"],
+    practice: ["orbChat.chip.practice", "How do I practice for an interview?"],
   };
+  // (2026-12-17, Kofi: "are you trying to help them cancel?") Starters lead to the app's value, never
+  // to the way out: best-fit jobs (answered from their data, with a button to Jobs), tailoring (the
+  // core), and interview practice (the paid feature, answered with a Practice button). Cancelling
+  // stays findable by asking, the help articles cover it.
+  const STARTER = ["applyTo", "tailorHow", "practice"];
   function chips(ctx) {
     const c = ctx || {};
     const ids = [];
@@ -205,8 +225,36 @@
       if (c.application && c.needs) ids.push("why");
       if (c.job) ids.push("tailor", "similar");
     }
-    if (!ids.length && !c.filling && c.convo !== "resume") ids.push("waiting");
-    return ids.slice(0, 3).map((id) => ({ id, k: CHIP[id][0], f: CHIP[id][1] }));
+    if (!ids.length && !c.filling && c.convo !== "resume" && !c.asked) ids.push(...STARTER);
+    return ids.slice(0, 3).map((id) => {
+      const x = { id, k: CHIP[id][0], f: CHIP[id][1] };
+      if (STARTER.includes(id)) x.starter = true;
+      return x;
+    });
+  }
+  // box: { text: what is in the "Ask anything" box, focused: the person put the caret there (a click
+  // or a tap; the focus the panel takes when it opens does not count), sent: they just sent something }
+  // While there are words in the box no chip shows (they would cover what is being written); the
+  // starter chips also go while the person is in the box, as Annalisa's do, and once they sent.
+  function chipsShown(list, box) {
+    const b = box || {};
+    if (String(b.text || "").length) return [];
+    return (Array.isArray(list) ? list : []).filter((ch) => !(ch && ch.starter && (b.focused || b.sent)));
+  }
+
+  // Maud's opening line (2026-12-17, after Annalisa's "Hi! I'm Annalisa, your online support agent
+  // here at SuperCash. How can I help you today?"): shown at the top of a help conversation while the
+  // person has said nothing yet. It is never sent to the model and never counts as a help question.
+  // Once the person sends their first line the app page keeps it in the chat (class msg-greet), so
+  // it stays above their question and is never said twice. Never in a resume conversation, and
+  // never while what is typed goes to the team (an open case shows the team's words instead).
+  const GREET = ["orbChat.greet", "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"];
+  function greet(msgs, ctx) {
+    const list = Array.isArray(msgs) ? msgs : [];
+    const c = ctx || {};
+    if (c.convo === "resume" || c.team) return list;
+    if (list.some((m) => m && (m.greet || m.role === "user"))) return list;
+    return [{ k: "greet", role: "agent", text: String(c.text || GREET[1]), btns: [], greet: true }].concat(list);
   }
 
   function isToggleKey(e, mac) {
@@ -221,7 +269,7 @@
     return s.slice(0, 80);
   }
 
-  const api = { textOf, buttonsOf, messages, chips, isToggleKey, similarQuery, MAX_MSGS, CHIP };
+  const api = { textOf, buttonsOf, messages, chips, chipsShown, greet, isToggleKey, similarQuery, MAX_MSGS, CHIP, STARTER, GREET };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OrbChatCore = api;
 })(typeof window !== "undefined" ? window : globalThis);

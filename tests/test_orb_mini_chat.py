@@ -128,7 +128,8 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
     assert en["orb.off"] == "Hide Maud" and en["orb.reset"] == "Put back in the corner"
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
     assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
-                    "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar"}
+                    "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar",
+                    "orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"}
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
         missing = sorted(k for k in keys | {"orb.reset"} if not str(d.get(k, "")).strip())
@@ -204,3 +205,40 @@ def test_the_orb_only_dodges_what_is_on_show():
     still has a size. Dodging it folded the small chat to one line during a build (2026-12-07)."""
     send = _fn(APP, "orbSend")
     assert "n.checkVisibility({ visibilityProperty: true })" in send
+
+
+def test_the_opening_line_and_starter_chips_follow_annalisa():
+    """(2026-12-17, Kofi: "i don't think 'what's waiting on me' should be showing when a user has typed
+    something! Is this how we designed Annalisa?") Annalisa (supercash-site ChatWidget.jsx) opens on a
+    fixed greeting with no AI call, and shows its quick replies only while the chat holds just that
+    greeting and the box is not in use. Maud's small chat does the same: the line is shown by the page
+    (never sent to the model, never a help question) and kept in the chat once the person sends their
+    first line, so it is said once; the starter chips only while the person has said nothing."""
+    en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
+    assert en["orbChat.greet"] == "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
+    assert en["orbChat.chip.tailorHow"] == "How do I tailor my resume?"
+    assert en["orbChat.chip.applyTo"] == "Which jobs should I apply to?"
+    assert en["orbChat.chip.practice"] == "How do I practice for an interview?"
+    assert "orbChat.chip.cancel" not in en, "starters never point at the way out"
+    assert en["orb.q.waiting"] == "What's waiting on me?"
+    for code in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
+        for k in ("orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"):
+            assert d[k].strip() and not re.search("[\u2013\u2014]", d[k]), (code, k)
+            assert "\u2728" not in d[k], (code, k)                              # no sparkle
+        if code == "en":
+            assert " CV" not in d["orbChat.chip.tailorHow"] and "r\u00e9sum\u00e9" not in d["orbChat.chip.tailorHow"]
+    payload = _fn(APP, "miniPayload")
+    assert "C.greet(msgs, { convo, team: talking" in payload, "the opening line comes with the chat's messages"
+    assert 'chat.querySelector(".msg.user")' in payload and "{ asked }" in payload, "starters only before the first line"
+    assert "starter: true" in payload, "the page is told which chips are starters"
+    send = _fn(APP, "miniSend")
+    assert send.index("miniGreetKeep()") < send.index("composerSend(val)"), "kept in the chat before the first line goes"
+    keep = _fn(APP, "miniGreetKeep")
+    assert '"msg agent msg-greet"' in keep and "chat.prepend(m)" in keep and ".msg.user, .msg-greet" in keep
+    assert "api(" not in keep and "fetch(" not in keep, "never sent to the model"
+    # the Orb's page reads the pure rules (chipsShown) before its own script runs
+    assert HTML.index("filename='orb_chat_core.js'") < HTML.index("filename='orb_chat.js'")
+    chat = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
+    assert "Core.chipsShown(chips, box)" in chat and 'input.addEventListener("input", redrawChips)' in chat
+    assert "autoFocusing = true" in chat, "the panel's own focus is not the person's"
