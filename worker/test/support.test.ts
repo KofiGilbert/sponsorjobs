@@ -384,7 +384,7 @@ describe("the Support page", () => {
     const log = await env.DB.prepare("SELECT reason FROM admin_actions WHERE action = 'support_close' AND detail = ?").bind(`${ref} solved`).first();
     expect(log).toEqual({ reason: "refund done" });
     const p = await admin(`/support/${ref}`);
-    expect(p.text).not.toContain("Tell Maud");                            // nothing to do on a closed case
+    expect(p.text).not.toContain(`${ref}?act=coach`);                     // nothing to do on a closed case
     expect((await admin(`/support/${ref}/reply`, { method: "POST", form: { text: "late" } })).location).toContain("err=");
   });
 });
