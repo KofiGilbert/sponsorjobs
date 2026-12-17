@@ -1329,3 +1329,4 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   card to Settings, Applying (same consent.terms setting). The lock screen offers "Forgot your
   passcode?" only when it can help: email code for a signed-in account, support address otherwise;
   in that mode the passcode sub-line hides so one instruction shows. Tests: tests/test_account_delete.py.
+- 2026-12-17: Colour rule for the app AND the website (the owner): black and white everywhere. The logo blue (#1E5BFF) is for the logo, Maud and Maud's Autofill pointer and bubble only, never a band, card or button elsewhere (the onboarding profile band went neutral). Main buttons are black. Green (--good) only for visa signals and "ready" states. 60-30-10: neutral base, text and panels, a rationed accent.
