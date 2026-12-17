@@ -129,7 +129,8 @@ def test_hide_the_assistant_and_every_new_string_in_every_language():
     keys = set(re.findall(r'"(orbChat\.[A-Za-z.]+)"', (ROOT / "ui" / "static" / "orb_chat_core.js").read_text() + APP))
     assert keys >= {"orbChat.close", "orbChat.ask", "orbChat.send", "orbChat.whyA", "orbChat.chip.pause",
                     "orbChat.chip.why", "orbChat.chip.continue", "orbChat.chip.tailor", "orbChat.chip.similar",
-                    "orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"}
+                    "orbChat.greet", "orbChat.chip.sponsors", "orbChat.chip.stemOpt", "orbChat.chip.tailorHow",
+                    "orbChat.chip.practice"}
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
         missing = sorted(k for k in keys | {"orb.reset"} if not str(d.get(k, "")).strip())
@@ -217,13 +218,21 @@ def test_the_opening_line_and_starter_chips_follow_annalisa():
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert en["orbChat.greet"] == "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?"
     assert en["orbChat.chip.tailorHow"] == "How do I tailor my resume?"
-    assert en["orbChat.chip.applyTo"] == "Which jobs should I apply to?"
+    # (2026-12-17, Kofi: "they will probably ask, How do I know which jobs offer sponsorship, or how do
+    # i know which jobs i can work on stem-opt") the two visa questions lead; "Which jobs should I
+    # apply to?" is no chip any more, in any language
+    assert en["orbChat.chip.sponsors"] == "How do I find jobs that sponsor visas?"
+    assert en["orbChat.chip.stemOpt"] == "How do I find STEM OPT jobs?"
     assert en["orbChat.chip.practice"] == "How do I practice for an interview?"
     assert "orbChat.chip.cancel" not in en, "starters never point at the way out"
     assert en["orb.q.waiting"] == "What's waiting on me?"
     for code in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{code}.json").read_text(encoding="utf-8"))
-        for k in ("orbChat.greet", "orbChat.chip.applyTo", "orbChat.chip.tailorHow", "orbChat.chip.practice"):
+        assert "orbChat.chip.applyTo" not in d, code
+        if code == "fr":                                    # the same space before "?" as the other chips
+            assert d["orbChat.chip.sponsors"].endswith(" ?") and d["orbChat.chip.stemOpt"].endswith(" ?")
+        for k in ("orbChat.greet", "orbChat.chip.sponsors", "orbChat.chip.stemOpt", "orbChat.chip.tailorHow",
+                  "orbChat.chip.practice"):
             assert d[k].strip() and not re.search("[\u2013\u2014]", d[k]), (code, k)
             assert "\u2728" not in d[k], (code, k)                              # no sparkle
         if code == "en":
@@ -242,3 +251,25 @@ def test_the_opening_line_and_starter_chips_follow_annalisa():
     chat = (ROOT / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
     assert "Core.chipsShown(chips, box)" in chat and 'input.addEventListener("input", redrawChips)' in chat
     assert "autoFocusing = true" in chat, "the panel's own focus is not the person's"
+
+
+def test_show_stem_opt_jobs_ticks_that_box_the_way_the_filter_bar_does():
+    """(2026-12-17, Kofi) Maud's "Show jobs that sponsor" / "Show STEM OPT jobs" open Jobs with only
+    that box ticked under Sponsorship, through the bar's own state and repaint (VISA_SET,
+    syncFilterControls), never a second filter path; on a Jobs page not opened yet the box is taken
+    after the last search is restored, so the restore never undoes it. Driven live in a real page by
+    the PR's screenshot run (the box ticked, the others cleared, "Sponsorship (1)")."""
+    go = _fn(APP, "orbGo")
+    assert 'act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa)' in go
+    assert go.index("jobsShowVisa") < go.index("if (act.nav) { navTo(act.nav)")
+    take = _fn(APP, "takeWantedVisa")
+    assert "VISA_SET.clear(); VISA_SET.add(code);" in take and "syncFilterControls();" in take
+    show = _fn(APP, "jobsShowVisa")
+    assert 'curViewName() === "jobs"' in show and "applyFilters()" in show and 'navTo("jobs")' in show
+    feed = _fn(APP, "loadJobsFeed")
+    assert feed.index("lastSearchRestore()") < feed.index("stratOnJobsOpen()") < feed.index("takeWantedVisa()") < feed.index("loadPage(1)")
+    sync = _fn(APP, "syncFilterControls")
+    assert "cb.checked = VISA_SET.has(cb.dataset.visa)" in sync and "updateVisaSummary()" in sync
+    # the follow-up questions under an answer: the visa questions, never "Which jobs should I apply to today?"
+    sug = _fn(APP, "orbSuggest")
+    assert '"orbChat.chip.sponsors"' in sug and '"orbChat.chip.stemOpt"' in sug and "orb.q.today" not in sug

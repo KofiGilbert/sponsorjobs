@@ -21318,6 +21318,12 @@ def _orb_answer(kind: str) -> dict:
     now = _orb_now()
     if kind == "how":
         return {"text": R.HOW_TEXT, "buttons": []}
+    if kind in R.FIND_ANSWERS:
+        # (2026-12-17) "how do I find jobs that sponsor / STEM OPT jobs": the steps, and one button
+        # that takes the steps for them (Jobs, with only that Sponsorship box ticked)
+        a = R.FIND_ANSWERS[kind]
+        return {"text": a["text"], "orb_items": [{"type": "nav", "text": "", "action": dict(a["action"])}],
+                "more": 0, "buttons": []}
     if kind == "waiting":
         orb = _orb_store()
         try:

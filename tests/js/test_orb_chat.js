@@ -205,12 +205,16 @@ function e(tag, cls, kids, extra) {
     eq(ids({ job: true, convo: "none" }), ["tailor", "similar"]);
     eq(ids({ job: true, application: true, needs: true, convo: "resume" }), ["cont", "why", "tailor"]);
   });
-  await test("chips with nothing going on: the three starter questions, never inside a resume chat", () => {
-    eq(ids({ convo: "none" }), ["applyTo", "tailorHow", "practice"]);
-    eq(ids({ convo: "assistant" }), ["applyTo", "tailorHow", "practice"]);
+  await test("chips with nothing going on: the four starter questions, sponsorship first, never inside a resume chat", () => {
+    eq(ids({ convo: "none" }), ["sponsors", "stemOpt", "tailorHow", "practice"]);
+    eq(ids({ convo: "assistant" }), ["sponsors", "stemOpt", "tailorHow", "practice"]);
     eq(ids({ convo: "resume" }), []);
-    eq(C.chips({ convo: "none" }).map((x) => [x.k, x.f, x.starter]), [["orbChat.chip.applyTo", "Which jobs should I apply to?", true],
+    eq(C.chips({ convo: "none" }).map((x) => [x.k, x.f, x.starter]), [
+      ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?", true],
+      ["orbChat.chip.stemOpt", "How do I find STEM OPT jobs?", true],
       ["orbChat.chip.tailorHow", "How do I tailor my resume?", true], ["orbChat.chip.practice", "How do I practice for an interview?", true]]);
+    // (2026-12-17, Kofi) "Which jobs should I apply to?" is not a starter any more
+    assert(!C.STARTER.includes("applyTo") && !("applyTo" in C.CHIP), "no apply-to chip");
     const c = C.chips({ job: true });
     eq(c.map((x) => [x.k, x.f]), [["orbChat.chip.tailor", "Tailor for this job"], ["orbChat.chip.similar", "Similar jobs"]]);
     assert(c.every((x) => !x.starter), "the action chips are not starters");
@@ -224,7 +228,7 @@ function e(tag, cls, kids, extra) {
   await test("(Annalisa) chips shown: none while there are words in the box; no starter while the person is in it or just sent", () => {
     const st = C.chips({ convo: "none" }), act = C.chips({ filling: true, stop: true, needs: true });
     const sh = (l, b) => C.chipsShown(l, b).map((x) => x.id);
-    eq(sh(st, {}), ["applyTo", "tailorHow", "practice"], "just opened (the panel's own focus does not count)");
+    eq(sh(st, {}), ["sponsors", "stemOpt", "tailorHow", "practice"], "just opened (the panel's own focus does not count)");
     eq(sh(st, { text: "How" }), [], "typing");
     eq(sh(st, { text: " " }), [], "any text");
     eq(sh(st, { focused: true }), [], "the person clicked into the box");
@@ -581,11 +585,12 @@ function e(tag, cls, kids, extra) {
   });
   // ---- (2026-12-17, Kofi: "Is this how we designed Annalisa?") the opening line and the starter chips
   const GREET = "Hi! I'm Maud, your SponsorJobs assistant. How can I help you today?";
-  const STARTERS = [{ id: "applyTo", label: "Which jobs should I apply to?", starter: true },
+  const STARTERS = [{ id: "sponsors", label: "How do I find jobs that sponsor visas?", starter: true },
+                    { id: "stemOpt", label: "How do I find STEM OPT jobs?", starter: true },
                     { id: "tailorHow", label: "How do I tailor my resume?", starter: true },
                     { id: "practice", label: "How do I practice for an interview?", starter: true }];
   const chipTexts = () => page.$$eval("#ocChips .oc-chip", (b) => b.filter((x) => x.getClientRects().length).map((x) => x.textContent));
-  await test("page: opened on an empty help chat: Maud's line and the three starter chips, the box has the keys", async () => {
+  await test("page: opened on an empty help chat: Maud's line and the four starter chips, the box has the keys", async () => {
     await push(Object.assign({}, base0, { chat: { open: false } }));
     await page.waitForTimeout(30);
     await page.fill("#ocIn", "");

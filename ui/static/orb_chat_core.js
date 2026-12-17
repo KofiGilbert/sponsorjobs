@@ -190,13 +190,13 @@
   //   application  an application is open in the Browser (or was, in the resume chat they left)
   //   job          a job is open on the Jobs page
   //   asked        the person has sent something in this conversation (a line or a chip)
-  // Each chip: {id, k: i18n key, f: English, starter?}. Three at most.
+  // Each chip: {id, k: i18n key, f: English, starter?}. Three at most (the four starters excepted).
   //
   // (2026-12-17, Kofi: "Is this how we designed Annalisa?") The starter chips are Annalisa's quick
   // replies (supercash-site ChatWidget.jsx): a few common questions under the opening line, only
   // while the person has said nothing yet, gone once they send anything (a chip too) and hidden
-  // while they are in the box. "Which jobs should I apply to?" and the practice question have their
-  // own answers (orb/rules.py); the tailoring one is asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
+  // while they are in the box. The sponsorship, STEM OPT and practice questions have their own
+  // answers (orb/rules.py); the tailoring one is asked like any typed question. The action chips (Pause, Why, Continue, Tailor,
   // Similar) follow what is happening, as before.
   const CHIP = {
     pause: ["orbChat.chip.pause", "Pause"],
@@ -205,15 +205,21 @@
     tailor: ["orbChat.chip.tailor", "Tailor for this job"],
     similar: ["orbChat.chip.similar", "Similar jobs"],
     waiting: ["orb.q.waiting", "What's waiting on me?"],
-    applyTo: ["orbChat.chip.applyTo", "Which jobs should I apply to?"],
+    sponsors: ["orbChat.chip.sponsors", "How do I find jobs that sponsor visas?"],
+    stemOpt: ["orbChat.chip.stemOpt", "How do I find STEM OPT jobs?"],
     tailorHow: ["orbChat.chip.tailorHow", "How do I tailor my resume?"],
     practice: ["orbChat.chip.practice", "How do I practice for an interview?"],
   };
   // (2026-12-17, Kofi: "are you trying to help them cancel?") Starters lead to the app's value, never
-  // to the way out: best-fit jobs (answered from their data, with a button to Jobs), tailoring (the
-  // core), and interview practice (the paid feature, answered with a Practice button). Cancelling
-  // stays findable by asking, the help articles cover it.
-  const STARTER = ["applyTo", "tailorHow", "practice"];
+  // to the way out. Cancelling stays findable by asking, the help articles cover it.
+  // (2026-12-17, Kofi: "they know their fields and the jobs they want, they will probably ask, How do
+  // I know which jobs offer sponsorship, or how do i know which jobs i can work on stem-opt") The
+  // first two are the questions an international student comes with: how to find jobs that sponsor,
+  // and STEM OPT jobs. Each is answered with the steps and a button that ticks that box under
+  // Sponsorship on Jobs (orb/rules.py FIND_ANSWERS). Then tailoring (the core) and interview
+  // practice (answered with a Practice button). "Which jobs should I apply to?" is no longer a
+  // chip: the person knows the jobs they want; typed, it is still answered.
+  const STARTER = ["sponsors", "stemOpt", "tailorHow", "practice"];
   function chips(ctx) {
     const c = ctx || {};
     const ids = [];
@@ -226,7 +232,8 @@
       if (c.job) ids.push("tailor", "similar");
     }
     if (!ids.length && !c.filling && c.convo !== "resume" && !c.asked) ids.push(...STARTER);
-    return ids.slice(0, 3).map((id) => {
+    // three action chips at most; the starters are four, one a row in the 600 px panel
+    return ids.slice(0, ids.some((id) => STARTER.includes(id)) ? STARTER.length : 3).map((id) => {
       const x = { id, k: CHIP[id][0], f: CHIP[id][1] };
       if (STARTER.includes(id)) x.starter = true;
       return x;
