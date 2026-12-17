@@ -2723,5 +2723,11 @@
   "plan.testerFeedback": "Enviar comentarios",
   "tester.name": "Tester",
   "tester.line": "Tester: {rest}",
-  "tester.endsTomorrow": "Tu prueba termina mañana"
+  "tester.endsTomorrow": "Tu prueba termina mañana",
+  "trial.chatUsedTester": "El chat de esta prueba se ha agotado y tus currículums siguen funcionando.",
+  "r2.tileTesterUsed": "Entrevista en vivo usada",
+  "r2.testerUsed": "Ya usaste tu entrevista en vivo de esta prueba.",
+  "upg.buildsUsedTester": "Ya usaste tu proyecto de esta prueba.",
+  "upg.recordedUsedTester": "Ya usaste tus entrevistas grabadas de esta prueba.",
+  "plan.testerResumesH": "Ya usaste tus currículums adaptados de esta prueba."
 }

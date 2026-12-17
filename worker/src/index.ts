@@ -460,12 +460,20 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
   }
   const wallet = await walletOf(env.DB, user, now);
   const price = what === "resume" ? CREDIT_RESUME_CENTS : CREDIT_INTERVIEW_CENTS;
-  // A tester whose test is over (its days or its resumes, src/testers.ts) is thanked, not offered
-  // credit: the app shows "Your test is complete" with a way to tell us what they thought.
+  // An invited tester (src/testers.ts) is never offered credit or a plan. A test that is over (its
+  // days or its resumes) is thanked ("Your test is complete"); a running test says what it has used
+  // up (reason "tester_limit"). The app offers "Send feedback" for both.
   const tv = trialView(s, now);
-  if (tv.tester && !passActive(s, now) && (tv.ended_reason === "time" || tv.ended_reason === "resumes")) {
-    const e = previewRefusal(s, now);
-    return json({ error: e.message, reason: e.reason, cause, access, tester: true, ...extra }, 402);
+  if (tv.tester && !passActive(s, now)) {
+    if (tv.state === "ended" && (tv.ended_reason === "time" || tv.ended_reason === "resumes")) {
+      const e = previewRefusal(s, now);
+      return json({ error: e.message, reason: e.reason, cause, access, tester: true, ...extra }, 402);
+    }
+    if (tv.state === "active") {
+      const used = what === "resume" ? "You've used your tailored resumes for this test."
+                                     : "You've used your live interview for this test.";
+      return json({ error: used, reason: TESTER_LIMIT, what, cause, access, tester: true, ...extra }, 402);
+    }
   }
   const paid = passActive(s, now);
   const ended = trialView(s, now).ended_reason;
@@ -481,6 +489,9 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
   return json({ error, reason: "out_of_credit", what, balance_cents: wallet.cents, price_cents: price, cause, access,
                 ...extra, credit: creditView({ ...s, creditCents: wallet.cents, creditNextExpiry: wallet.next }) }, 402);
 }
+
+/** A running tester's allowance for this is used (outOfCredit): no credit, no plans. */
+export const TESTER_LIMIT = "tester_limit";
 
 /** The hourly cron (wrangler.jsonc) that also sends the trial reminders; the other runs only sweep. */
 const REMINDER_CRON = "17 * * * *";

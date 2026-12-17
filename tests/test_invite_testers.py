@@ -145,7 +145,6 @@ def test_the_test_complete_prompt_opens_maud_connect_not_plans():
             '"Tell us what you thought."]') in APP_JS
     pp = APP_JS.split("window.__planPrompt = (kind) => {", 1)[1][:1200]
     assert 'if (window.SJTrial && SJTrial.testerEnded(SJ_ACCT)) kind = "tester_done";' in pp
-    assert 'PLAN_PROMPT_GO = kind === "tester_done" ? "feedback"' in APP_JS
     assert 'T("plan.testerFeedback", "Send feedback")' in APP_JS
     assert 'if (go === "feedback") { window.__supportFeedback?.(); return; }' in APP_JS
     assert 'await supportConnect("tester_feedback");' in APP_JS
@@ -216,3 +215,64 @@ def test_every_language_has_the_new_words_and_no_dashes():
         assert "{rest}" in d["tester.line"]
     for text in (INVITE_LINE, "Your test is complete. Thank you!", "Tell us what you thought.", "Send feedback"):
         assert not DASH.search(text)
+
+
+# --------------------------------------------------------------------------- no offers for testers
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_testers_never_see_the_header_upgrade():
+    active = "{access:'trial',trial:{state:'active',resumes_left:8,tester:true}}"
+    ended = "{access:'preview',trial:{state:'ended',ended_reason:'time',tester:true}}"
+    trial = "{access:'trial',trial:{state:'active',resumes_left:2}}"
+    assert _node(f"[S.upgradeShown({active}), S.upgradeShown({ended}), S.upgradeShown({trial})]") == [False, False, True]
+
+
+def test_no_credit_or_plan_offer_for_a_tester_in_app_js():
+    assert "function testerOn()" in APP_JS
+    top = APP_JS.split("async function openTopup(info) {", 1)[1][:400]
+    assert 'if (testerOn()) { window.__planPrompt?.(info && info.what === "interview" ? "tester_interview" : "tester_resume"); return; }' in top
+    assert 'tester_interview: ["r2.testerUsed", "You\'ve used your live interview for this test.", "plan.testerDoneP"' in APP_JS
+    assert "PLAN_PROMPT_GO = /^tester_/.test(kind) ? \"feedback\"" in APP_JS
+    assert 'up.hidden = !paid && testerOn();' in APP_JS
+    assert 'T("upg.recordedUsedTester", "You\'ve used your recorded interviews for this test.")' in APP_JS
+    assert 'if (err.data.upgrade && testerOn()) toast(text, testerFeedback(), 12000);' in APP_JS
+    assert 'T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")' in APP_JS
+    assert 'if (kind === "trial_resumes_used" && testerOn()) return;' in APP_JS
+    assert 'primary("r2Feedback", "plan.testerFeedback", "Send feedback")' in APP_JS
+    assert 'if (data.reason === "tester_used" || data.reason === "tester_done") {' in APP_JS
+
+
+def _usage(trial, access="trial", tis=0):
+    return {"tier": "free", "access": access, "preview_size": 10, "avatar_seconds_left": 0,
+            "trial_interview_seconds": tis, "trial": trial,
+            "credit": {"balance_cents": 0, "next_expiry": None, "resume_cents": 150, "interview_cents": 1200}}
+
+
+@pytest.mark.parametrize("access,reason", [("trial", "tester_used"), ("preview", "tester_done")])
+def test_a_testers_used_live_interview_offers_feedback_not_credit(A, monkeypatch, access, reason):
+    trial = {"state": "active" if access == "trial" else "ended", "resumes_left": 5, "resumes_total": 10, "tester": True,
+             "ended_reason": None if access == "trial" else "time"}
+    monkeypatch.setattr(A, "_broker_reachable", lambda: True)
+    monkeypatch.setattr(A, "_broker_get", lambda path: (200, _usage(trial, access)))
+    st = A._round2_status()
+    assert st["available"] is False and st["reason"] == reason and st["tester"] is True
+    assert st["can_buy"] is False and st["packs"] == [] and st["offer"] is None
+    assert "price_cents" not in st and "balance_cents" not in st
+
+
+def test_a_tester_with_an_interview_left_can_start_it(A, monkeypatch):
+    trial = {"state": "active", "resumes_left": 5, "resumes_total": 10, "tester": True, "ended_reason": None}
+    monkeypatch.setattr(A, "_broker_reachable", lambda: True)
+    monkeypatch.setattr(A, "_broker_get", lambda path: (200, _usage(trial, tis=600)))
+    st = A._round2_status()
+    assert st["available"] is True and st["source"] == "trial" and st["minutes"] == 10
+
+
+def test_the_new_tester_words_are_in_every_language():
+    keys = ("trial.chatUsedTester", "r2.tileTesterUsed", "r2.testerUsed", "upg.buildsUsedTester",
+            "upg.recordedUsedTester", "plan.testerResumesH")
+    for lang in ("en", "de", "es", "fr", "pt"):
+        d = json.loads((LOCALES / f"{lang}.json").read_text(encoding="utf-8"))
+        for k in keys:
+            assert d.get(k) and not DASH.search(d[k]), (lang, k)
+    en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
+    assert en["r2.testerUsed"] == "You've used your live interview for this test."

@@ -14,7 +14,7 @@ import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
 import { minutesCard } from "./admin_testers";
 import type { InterviewMinutes } from "./testers";
-import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
+import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, testerCaps, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
 import {
   ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, num,
   PLAN_LABEL, pageTitle, railList, shortNum, siteBars, table, USER_FILTERS, usd, when,
@@ -204,10 +204,13 @@ export function usersPage(o: { rows: UserRow[]; total: number; q: string; filter
 // ---- one person --------------------------------------------------------------------------------- //
 
 /** The free trial in one line: "None", "Active, 1 of 3 resumes, ends 12-15", "Ended (time)". */
-type TrialCols = Pick<UserDetail, "trial_started_at" | "trial_resumes_used" | "trial_ended_reason">;
+type TrialCols = Pick<UserDetail, "trial_started_at" | "trial_resumes_used" | "trial_ended_reason"> &
+  Partial<Pick<UserDetail, "tester" | "tester_settings">>;
+/** The trial (or, for an invited tester, the Tester allowance with the caps in force). */
 const trialOf = (u: TrialCols, now: number) =>
   trialView({ ...EMPTY_STATE, trialStartedAt: u.trial_started_at ?? null, trialResumesUsed: u.trial_resumes_used ?? 0,
-              trialEndedReason: u.trial_ended_reason ?? null }, now);
+              trialEndedReason: u.trial_ended_reason ?? null, tester: u.tester === 1,
+              ...(u.tester === 1 ? { testerCaps: testerCaps(u.tester_settings ?? TESTER_DEFAULTS) } : {}) }, now);
 
 export function trialLine(u: TrialCols, now: number): string {
   const t = trialOf(u, now);
@@ -230,6 +233,8 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
   // Pay as you go credit buys.
   const trialUsed = u.trial_resumes_used ?? 0;
   const trialLeft = trialOf(u, now).resumes_left;
+  // An invited tester: the Tester caps in force (admin_settings), not the trial's.
+  const ts = u.tester === 1 ? (u.tester_settings ?? TESTER_DEFAULTS) : null;
   const resumesLeft = paid ? u.pass_packages : u.status === "payg" ? Math.floor(u.credit_cents / CREDIT_RESUME_CENTS) : trialLeft;
   const head = title(nameOf(u.email, u.account_id),
     `<span class="filters">${statusBadge(u.status)}<span class="fsep"></span>${u.suspended_at ? badge("Suspended", "bad") : badge("Active", "ok")}</span>`);
@@ -241,7 +246,9 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
     ...(paid ? [[u.canceling === 0 ? "Renews" : "Ends", esc(day(u.pass_until))] as [string, string]] : []),
     ...(u.credit_cents > 0 ? [["Credit", esc(usd(u.credit_cents / 100))] as [string, string]] : []),
     ["Devices", num(u.sessions)],
-    ["Trial", esc(trialLine(u, now))],
+    [ts ? "Tester" : "Trial", esc(trialLine(u, now))],
+    ...(ts ? [["Live interviews", esc(`${num(u.trial_interviews)} of ${num(ts.interviews)}, ${num(ts.interviewMinutes)} min each`)] as [string, string],
+              ["Recorded", esc(`${num(u.tester_recorded ?? 0)} of ${num(ts.recorded)}`)] as [string, string]] : []),
   ]);
 
   const reason = `<input type="text" name="reason" required minlength="3" maxlength="300" placeholder="Reason" aria-label="Reason">`;
@@ -270,9 +277,10 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
     kpi("Plan", STATUS_LABEL[u.status] ?? u.status, { tone: "a" }) +
     (paid ? kpi("Days Left", num(daysLeftN), { tone: "b" })
       : u.status === "payg" ? kpi("Credit", usd(u.credit_cents / 100), { tone: "b" })
+      : ts ? kpi("Tester Resumes", `${num(trialUsed)} / ${num(ts.resumes)}`, { tone: "b" })
       : kpi("Trial Resumes", `${num(trialUsed)} / ${num(TRIAL_RESUMES)}`, { tone: "b" })) +
     kpi("Resumes Left", num(resumesLeft), { tone: "a" }) +
-    kpi("Interviews Left", num(interviewsLeft), { tone: "b" }) +
+    kpi("Interviews Left", num(ts && !paid ? Math.max(0, ts.interviews - u.trial_interviews) : interviewsLeft), { tone: "b" }) +
     card("AI Use", barChart(months.map((m) => ({ label: m.label, value: m.value, display: `${num(m.value)} tokens` })),
       { aria: "AI tokens per month, last 6 months", single: true }), { span: 3 }) +
     card("Details", details, { span: 1 }) +

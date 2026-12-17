@@ -2723,5 +2723,11 @@
   "plan.testerFeedback": "Envoyer un avis",
   "tester.name": "Testeur",
   "tester.line": "Testeur : {rest}",
-  "tester.endsTomorrow": "Votre test se termine demain"
+  "tester.endsTomorrow": "Votre test se termine demain",
+  "trial.chatUsedTester": "Le chat de ce test est épuisé, vos CV fonctionnent toujours.",
+  "r2.tileTesterUsed": "Entretien en direct utilisé",
+  "r2.testerUsed": "Vous avez utilisé votre entretien en direct pour ce test.",
+  "upg.buildsUsedTester": "Vous avez utilisé votre projet pour ce test.",
+  "upg.recordedUsedTester": "Vous avez utilisé vos entretiens enregistrés pour ce test.",
+  "plan.testerResumesH": "Vous avez utilisé vos CV adaptés pour ce test."
 }

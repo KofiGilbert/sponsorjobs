@@ -2723,5 +2723,11 @@
   "plan.testerFeedback": "Send feedback",
   "tester.name": "Tester",
   "tester.line": "Tester: {rest}",
-  "tester.endsTomorrow": "Your test ends tomorrow"
+  "tester.endsTomorrow": "Your test ends tomorrow",
+  "trial.chatUsedTester": "Chat is used up for this test, and your resumes still work.",
+  "r2.tileTesterUsed": "Live interview used",
+  "r2.testerUsed": "You've used your live interview for this test.",
+  "upg.buildsUsedTester": "You've used your project build for this test.",
+  "upg.recordedUsedTester": "You've used your recorded interviews for this test.",
+  "plan.testerResumesH": "You've used your tailored resumes for this test."
 }

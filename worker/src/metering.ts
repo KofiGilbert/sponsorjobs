@@ -572,7 +572,8 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
     const cap = trialCaps(s).tokens;
     if ((s.trialTokens ?? 0) + est > cap) {
       if (credit) return "credit";
-      throw new QuotaExceeded("Your free trial's AI limit is reached. Choose a plan to keep going.", "token_cap");
+      throw new QuotaExceeded(s.tester ? "This test's AI limit is reached." : "Your free trial's AI limit is reached. Choose a plan to keep going.",
+                              "token_cap");
     }
     // Maud, and a call with no named part outside a trial resume being made (the last resume the
     // server counted started within TRIAL_FINISH_GRACE), may not eat into the reserve the resumes
@@ -580,7 +581,7 @@ export function requireLlm(s: AccountState, now: number, estTokens: number,
     const inResume = (s.trialLastPackage ?? null) !== null && now - (s.trialLastPackage ?? 0) < TRIAL_FINISH_GRACE;
     if (o.chat || (o.tailoring && !inResume)) {
       try {
-        requireTrialChat(s, now, o.chat ? undefined : TRIAL_OTHER_USED_MESSAGE);
+        requireTrialChat(s, now, o.chat ? undefined : s.tester ? TESTER_OTHER_USED_MESSAGE : TRIAL_OTHER_USED_MESSAGE);
       } catch (e) {
         if (credit) return "credit";
         throw e;
@@ -610,6 +611,8 @@ export const CHAT_PURPOSES: ReadonlySet<string> = new Set(["orb", "chat"]);
  * is never checked here (its monthly safety net is requireLlm's). */
 export const TRIAL_OTHER_USED_MESSAGE =
   "Your free trial's AI for this is used. Your resumes still have their AI. Choose a plan to keep going.";
+/** The same for an invited tester: no plan offered. */
+export const TESTER_OTHER_USED_MESSAGE = "This test's AI for this is used. Your resumes still have their AI.";
 
 export function requireTrialChat(s: AccountState, now: number, message?: string): void {
   if (passActive(s, now) || !trialActive(s, now)) return;
@@ -617,7 +620,8 @@ export function requireTrialChat(s: AccountState, now: number, message?: string)
   const tokensLeft = c.tokens - (s.trialTokens ?? 0);
   const resumesLeft = Math.max(0, c.resumes - (s.trialResumesUsed ?? 0));
   if (tokensLeft < resumesLeft * TRIAL_RESUME_RESERVE_TOKENS) {
-    throw new QuotaExceeded(message ?? "Maud has used the chat your free trial includes. Your resumes still have their AI.",
+    throw new QuotaExceeded(message ?? (s.tester ? "Maud has used the chat this test includes. Your resumes still have their AI."
+                                       : "Maud has used the chat your free trial includes. Your resumes still have their AI."),
                             "trial_chat_used");
   }
 }

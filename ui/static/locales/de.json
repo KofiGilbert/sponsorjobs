@@ -2723,5 +2723,11 @@
   "plan.testerFeedback": "Feedback senden",
   "tester.name": "Tester",
   "tester.line": "Tester: {rest}",
-  "tester.endsTomorrow": "Dein Test endet morgen"
+  "tester.endsTomorrow": "Dein Test endet morgen",
+  "trial.chatUsedTester": "Der Chat für diesen Test ist aufgebraucht. Deine Lebensläufe funktionieren weiter.",
+  "r2.tileTesterUsed": "Live-Interview genutzt",
+  "r2.testerUsed": "Du hast dein Live-Interview für diesen Test genutzt.",
+  "upg.buildsUsedTester": "Du hast deinen Projekt-Build für diesen Test genutzt.",
+  "upg.recordedUsedTester": "Du hast deine aufgezeichneten Interviews für diesen Test genutzt.",
+  "plan.testerResumesH": "Du hast deine angepassten Lebensläufe für diesen Test genutzt."
 }

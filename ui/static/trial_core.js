@@ -168,6 +168,7 @@
   // preview and a running trial alike. Never on a plan, nor from a broker that does not report
   // access (nothing is locked there).
   function upgradeShown(st) {
+    if (tester(st)) return false;                 // an invited tester is never offered a plan (2026-12-17)
     const a = access(st);
     return a === "preview" || a === "trial";
   }

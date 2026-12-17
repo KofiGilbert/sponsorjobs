@@ -144,6 +144,10 @@
      (no AI) stays for everyone. Rules and words: trial_core.js. */
   var SJ_ACCT = null;          // the last /api/account/status, set by loadAccount
   function paidLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.paidLocked(SJ_ACCT)); }
+  // An invited tester without a plan (2026-12-17): never a plan, credit or buy offer; where those
+  // would be, the line says what is used and "Send feedback" opens Maud's connect step.
+  function testerOn() { return !!(window.SJTrial && SJ_ACCT && SJTrial.tester(SJ_ACCT) && SJ_ACCT.access !== "paid"); }
+  const testerFeedback = () => ({ label: T("plan.testerFeedback", "Send feedback"), run: () => window.__trialGo?.("feedback") });
   // Pay as you go (2026-12-09): no plan and no trial running, but credit to spend. Tailoring and
   // live interviews run on it (the broker charges each); the board, alerts, Autofill and recorded
   // practice stay a plan's.
@@ -4872,12 +4876,14 @@
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
   // The button sits inside the message, so Maud's small chat shows it too.
   function chatUsedBubble() {
-    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
+    const tst = testerOn();
+    const m = bubble("agent", esc(tst ? T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")
+                                      : T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
     const b = el("button", "btn btn-ghost btn-sm chat-plans");
-    b.type = "button"; b.textContent = T("outage.upgrade.btn", "See plans");
-    b.addEventListener("click", () => { if (window.__trialGo) window.__trialGo("plans"); });
+    b.type = "button"; b.textContent = tst ? T("plan.testerFeedback", "Send feedback") : T("outage.upgrade.btn", "See plans");
+    b.addEventListener("click", () => { if (!window.__trialGo) return; if (tst) window.__trialGo("feedback"); else window.__trialGo("plans"); });
     box.appendChild(b);
   }
 
@@ -11364,6 +11370,7 @@
     }
     el.hidden = !st || st.available || st.reason === "unreachable";
     el.textContent = st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
+      : st && (st.reason === "tester_used" || st.reason === "tester_done") ? T("r2.tileTesterUsed", "Live interview used")
       : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up")
       : st && st.reason === "out_of_credit" ? (st.on_plan ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileCredit", "Plan or credit"))
       : T("r2.tileNoPass", "Included with a paid plan");
@@ -12311,12 +12318,19 @@
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
     else if (window.SJTrial && SJTrial.cancelled(SJ_ACCT)) { line = T("r2.renewLine", "Renew to use live interviews."); acts = primary("r2Plans", "home.renew", "Renew") + notNow(); }
+    else if (st.reason === "tester_used" || st.reason === "tester_done") {
+      // an invited tester (2026-12-17): what is used, and "Send feedback", never plans or credit
+      line = st.reason === "tester_done" ? T("plan.testerDoneH", "Your test is complete. Thank you!")
+        : T("r2.testerUsed", "You've used your live interview for this test.");
+      acts = primary("r2Feedback", "plan.testerFeedback", "Send feedback") + notNow();
+    }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
     $("#r2Plans")?.addEventListener("click", () => openUpgrade());
     $("#r2Credit")?.addEventListener("click", () => openTopup({ what: "interview", cause: st.cause, balance_cents: st.balance_cents, price_cents: st.price_cents, on_plan: !!st.on_plan }));
     $("#r2Signup")?.addEventListener("click", () => trialGoFrom("signin"));
+    $("#r2Feedback")?.addEventListener("click", () => trialGoFrom("feedback"));
     $("#r2NotNow")?.addEventListener("click", quitLive);
     $("#r2Retry")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; if (b.classList.contains("is-busy")) return;
@@ -12377,6 +12391,11 @@
       // the trial's one live interview is done (2026-12-08): the page says so once, inline (no
       // modal on top), whether the engine's own check saw it (trial_used) or the broker refused
       // the start (trial_interview_used)
+      if (data.reason === "tester_used" || data.reason === "tester_done") {
+        renderR2Act({ available: false, reason: data.reason, tester: true });
+        paintRound2Tile();
+        return;
+      }
       if (data.reason === "trial_interview_used" || data.reason === "trial_used") {
         renderR2Act({ available: false, reason: "trial_used", trial: true });
         paintRound2Tile();
@@ -13900,6 +13919,8 @@
     $("#topupBuy").textContent = creditBuyLabel();
   }
   async function openTopup(info) {
+    // an invited tester is never offered credit: the used-up line and "Send feedback" instead
+    if (testerOn()) { window.__planPrompt?.(info && info.what === "interview" ? "tester_interview" : "tester_resume"); return; }
     TOPUP.info = Object.assign({ what: "resume" }, info || {});
     if (!creditPacks().length) await loadOffers();
     // A server that refused with out_of_credit but sells no credit here: the plans panel instead.
@@ -13995,6 +14016,9 @@
     // an invited tester whose test is over (2026-12-17): thanks, and one button to tell us what
     // they thought (Maud's "Connect me to an agent"), never the plans
     tester_done: ["plan.testerDoneH", "Your test is complete. Thank you!", "plan.testerDoneP", "Tell us what you thought."],
+    // a running test whose live interview or resumes are used (2026-12-17): no credit, no plans
+    tester_interview: ["r2.testerUsed", "You've used your live interview for this test.", "plan.testerDoneP", "Tell us what you thought."],
+    tester_resume: ["plan.testerResumesH", "You've used your tailored resumes for this test.", "plan.testerDoneP", "Tell us what you thought."],
   };
   // The same locked parts for a cancelled plan: the heading says renew, and it stands alone.
   const RENEW_HEADS = {
@@ -14026,7 +14050,7 @@
     }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
-    PLAN_PROMPT_GO = kind === "tester_done" ? "feedback" : sg || kind === "trial_not_started" ? "signin" : "plans";
+    PLAN_PROMPT_GO = /^tester_/.test(kind) ? "feedback" : sg || kind === "trial_not_started" ? "signin" : "plans";
     $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
     $("#planPromptP").textContent = sg || !p[2] ? "" : T(p[2], p[3]);
     $("#planPromptP").hidden = !!sg || !p[2];
@@ -14086,6 +14110,7 @@
     // a tailored resume was paid from the credit (2026-12-09): the shown balance is read again
     if (kind === "credit_spent") { loadAccount(); loadOffers(); return; }
     // (2026-12-08) the free trial's last resume was just used: no "this month" about it
+    if (kind === "trial_resumes_used" && testerOn()) return;   // the test-complete prompt says it
     if (kind === "trial_resumes_used") {
       toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
             { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
@@ -14101,6 +14126,19 @@
   // it goes into `actsEl`. A paid plan (its 20 or 40, 2026-12-10, `data.total`): what ran out and
   // when it resets, and no plans; Get started steps aside all the same.
   window.__recordedLimit = (lineEl, actsEl, swapBtn, data) => {
+    if (testerOn()) {
+      // an invited tester (2026-12-17): what is used, and "Send feedback", never plans
+      lineEl.textContent = T("upg.recordedUsedTester", "You've used your recorded interviews for this test.");
+      lineEl.classList.add("is-plain"); lineEl.hidden = false;
+      document.querySelector(".upg-moment-btn")?.remove();
+      const f = testerFeedback(), b = document.createElement("button");
+      b.type = "button"; b.className = "r1-btn r1-btn-primary upg-moment-btn"; b.textContent = f.label;
+      b.addEventListener("click", f.run);
+      if (swapBtn) { swapBtn.hidden = true; swapBtn.insertAdjacentElement("beforebegin", b); return; }
+      const row = document.createElement("div"); row.className = "r1-solo-acts"; row.appendChild(b);
+      (actsEl || lineEl.parentElement)?.appendChild(row);
+      return;
+    }
     const plan = !!(data && data.total && !data.upgrade);
     lineEl.textContent = plan
       ? T("upg.recordedUsedPlan", "You've used this month's {n} practice interviews. They reset on {date}.")
@@ -14126,6 +14164,7 @@
   window.__buildLimitText = (err) => {
     const d = err && err.data;
     if (!d || d.error_code !== "build_limit") return "";
+    if (d.upgrade && testerOn()) return T("upg.buildsUsedTester", "You've used your project build for this test.");
     if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build. Plans include 3 or 6 a month.");
     return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
       .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
@@ -14135,7 +14174,8 @@
   window.__buildLimitToast = (err) => {
     const text = window.__buildLimitText(err);
     if (!text) return false;
-    if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+    if (err.data.upgrade && testerOn()) toast(text, testerFeedback(), 12000);
+    else if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
     else toast(text);
     return true;
   };
@@ -14627,6 +14667,7 @@
     // open the plans and billing, where the renewal date and Cancel live.
     const paid = onPass || s.access === "paid";
     const up = $("#menuUpgrade");
+    if (up) up.hidden = !paid && testerOn();      // an invited tester is never offered a plan (2026-12-17)
     if (up) { up.classList.toggle("is-manage", paid); up.classList.toggle("is-renew", !paid && !!(window.SJTrial && SJTrial.cancelled(s))); }
     const lbl = $("#menuUpgradeLbl");
     if (lbl) lbl.textContent = window.SJTrial ? SJTrial.menuItem(s, paid, T)

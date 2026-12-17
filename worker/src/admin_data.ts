@@ -11,9 +11,10 @@ import type { Env } from "./env";
 import { intVar } from "./env";
 import {
   centsLabel, CREDIT_PACKS, DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL,
-  PASSES, PLANS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, TESTER_KEYS, type Tier, TRIAL_RESUMES, TRIAL_SECONDS,
+  PASSES, PLANS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, TESTER_KEYS, type TesterSettings, testerSettingsOf, type Tier, TRIAL_RESUMES,
+  TRIAL_SECONDS,
 } from "./metering";
-import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
+import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride, testerSettingsStmt } from "./store";
 import type { UserFilter } from "./admin_ui";
 
 // Anthropic list prices, $ per 1M tokens (checked 2026-10-10), blended at 80% input.
@@ -167,23 +168,32 @@ export interface UserDetail {
   trial_started_at: number | null;
   trial_resumes_used: number;
   trial_ended_reason: string | null;
+  // An invited tester (src/testers.ts): the trial's columns with the Tester caps (admin_settings).
+  tester: number;
+  trial_interviews: number;             // live interviews claimed in the trial or test
+  tester_settings?: TesterSettings;     // the caps in force, for a tester only
+  tester_recorded?: number;             // scored recorded interviews since the test started
 }
 
 export async function userDetail(db: D1Database, id: string, now: number): Promise<UserDetail | null> {
-  const [acct, user, toks, months, iv] = await db.batch([
+  const [acct, user, toks, months, iv, tset, rec] = await db.batch([
     db.prepare(`SELECT a.account_id, a.email, a.created_at, a.email_at, a.suspended_at, a.trial_started_at, a.trial_resumes_used, ` +
-               `a.trial_ended_reason, ${statusSql(now)} AS status, ${cancelingSql(now)} AS canceling, ${creditSql(now)} AS credit_cents ` +
+               `a.trial_ended_reason, a.tester, MAX(a.trial_interviews, CASE WHEN a.trial_interview_at IS NULL THEN 0 ELSE 1 END) AS trial_interviews, ` +
+               `${statusSql(now)} AS status, ${cancelingSql(now)} AS canceling, ${creditSql(now)} AS credit_cents ` +
                `FROM accounts a LEFT JOIN users u ON u.user = a.account_id WHERE a.account_id = ?`).bind(id),
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?").bind(id),
     db.prepare("SELECT COUNT(*) AS n FROM tokens WHERE account_id = ?").bind(id),
     db.prepare("SELECT period, llm_tokens AS tokens, packages, pass_packages FROM usage WHERE user = ? " +
                "AND length(period) = 7 ORDER BY period DESC LIMIT 6").bind(id),
     db.prepare("SELECT started, used, ended FROM avatar_sessions WHERE user = ? ORDER BY started DESC LIMIT 10").bind(id),
+    testerSettingsStmt(db),
+    db.prepare("SELECT COALESCE(SUM(g.recorded_interviews), 0) AS n FROM usage g JOIN accounts a ON a.account_id = g.user " +
+               "WHERE g.user = ? AND length(g.period) = 7 AND g.period >= strftime('%Y-%m', a.trial_started_at, 'unixepoch')").bind(id),
   ]);
   const a = acct!.results[0] as { account_id: string; email: string | null; created_at: number | null; email_at: number | null;
                                   suspended_at: number | null; trial_started_at: number | null; trial_resumes_used: number;
                                   trial_ended_reason: string | null; status: UserStatus; canceling: number | null;
-                                  credit_cents: number } | undefined;
+                                  credit_cents: number; tester: number; trial_interviews: number } | undefined;
   if (!a) return null;
   const u = user!.results[0] as { plan: string; pass_until: number; pass_seconds: number; pass_packages: number;
                                   credit_seconds: number } | undefined;
@@ -199,6 +209,12 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
     sessions: Number((toks!.results[0] as { n: number } | undefined)?.n ?? 0),
     months: months!.results as UserDetail["months"],
     interviews: iv!.results as UserDetail["interviews"],
+    tester: Number(a.tester) || 0,
+    trial_interviews: Number(a.trial_interviews) || 0,
+    ...(Number(a.tester) === 1 ? {
+      tester_settings: testerSettingsOf((tset!.results ?? []) as Array<{ key: string; value: string }>),
+      tester_recorded: Number((rec!.results[0] as { n: number } | undefined)?.n ?? 0),
+    } : {}),
   };
 }
 

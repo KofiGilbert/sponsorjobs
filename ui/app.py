@@ -13526,7 +13526,7 @@ def _round2_status() -> dict:
     reachable = _broker_reachable()
     st, usage = _broker_get("/me/usage") if reachable else (0, None)
     tier, secs, pass_until, trial_secs, trial_known, acc = None, 0, None, 0, False, None
-    credit = None
+    credit, tester = None, False
     if st == 200 and isinstance(usage, dict):
         credit = _credit_of(usage)
         tier = str(usage.get("tier") or usage.get("plan") or "")
@@ -13541,6 +13541,8 @@ def _round2_status() -> dict:
         trial_known = "trial_interview_seconds" in usage
         v = usage.get("trial_interview_seconds")
         trial_secs = v if isinstance(v, int) and not isinstance(v, bool) and v > 0 else 0
+        tr = usage.get("trial") if isinstance(usage.get("trial"), dict) else {}
+        tester = tr.get("tester") is True
     on_pass = tier in _PASS_TIERS
     packs = _round2_packs() if reachable and st == 200 and on_pass else []
     extra = {"can_buy": bool(packs), "packs": packs, "tier": tier or None,
@@ -13551,6 +13553,11 @@ def _round2_status() -> dict:
     if trial_secs > 0 and not on_pass:
         return {"available": True, "reason": "ok", "source": "trial", "minutes_left": None,
                 "trial": True, "minutes": max(1, trial_secs // 60), "trial_seconds": trial_secs, **extra}
+    if tester and not on_pass:
+        # An invited tester (2026-12-17) is never offered credit or plans: their live interview is
+        # used ("tester_used") or their test is over ("tester_done"); the page offers "Send feedback".
+        return {"available": False, "reason": "tester_used" if acc == "trial" else "tester_done", "source": None,
+                "minutes_left": None, "tester": True, **{**extra, "can_buy": False, "packs": [], "offer": None}}
     # Pay as you go (2026-12-09): no interview left on a plan (or no plan) but credit enough for
     # one: it runs on the credit. Not enough: "out_of_credit", which the page answers with the
     # small top-up pop-up (subscribers worded for their used-up month). A broker that does not sell
@@ -14083,6 +14090,7 @@ def _adopt_account_token(token: str) -> None:
 _EMAIL_RE = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
 # Invite-only (2026-12-17, worker/src/testers.ts): the line for a new email that is not invited.
 INVITE_ONLY_TEXT = "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai."
+TESTER_INTERVIEW_USED_TEXT = "You've used your live interview for this test."
 
 
 @app.post("/api/account/email/start")
@@ -14663,6 +14671,13 @@ def interviews_cvi_start():
     if st == 0:
         return jsonify({"error": "service_unavailable",
                         "message": "The interview service isn't reachable right now."}), 503
+    if st == 402 and (data or {}).get("tester") and (data or {}).get("reason") in ("tester_limit", "trial_ended"):
+        # An invited tester (2026-12-17, worker/src/testers.ts): never credit or plans. Used up in a
+        # running test, or the test is over; the page offers "Send feedback".
+        ended = (data or {}).get("reason") == "trial_ended"
+        return jsonify({"error": "round2_unavailable", "reason": "tester_done" if ended else "tester_used",
+                        "source": None, "tester": True, "can_buy": False, "packs": [], "offer": None,
+                        "message": (data or {}).get("error") or TESTER_INTERVIEW_USED_TEXT}), 402
     if st == 402 and (data or {}).get("reason") == "trial_interview_used":
         # The trial's one live interview is done (a second start, or a stale status): the page
         # shows the plan prompt saying so.

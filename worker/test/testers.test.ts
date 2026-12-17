@@ -246,7 +246,20 @@ describe("the Tester allowance", () => {
     expect((await call("/me/usage", { token: a.token })).data.trial_interview_seconds).toBe(0);
     const third = await call("/avatar/session/start", { token: a.token, body: {}, env: TAVUS });
     expect(third.status).toBe(402);
-    expect(third.data.cause).toBe("trial_interview_used");
+    expect(third.data).toMatchObject({ reason: "tester_limit", what: "interview", cause: "trial_interview_used", tester: true,
+                                       error: "You've used your live interview for this test." });
+    // never credit or a plan: no price, no wallet
+    expect(third.data.price_cents).toBeUndefined();
+    expect(third.data.balance_cents).toBeUndefined();
+  });
+
+  it("an ended tester's start is thanked, never offered credit", async () => {
+    const a = await tester({ ago: 15 * DAY_SECONDS });
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => { throw new Error("Tavus must not be called"); });
+    const r = await call("/avatar/session/start", { token: a.token, body: {}, env: { TAVUS_API_KEY: "tvs-test-not-real" } });
+    expect(r.status).toBe(402);
+    expect(r.data).toMatchObject({ reason: "trial_ended", tester: true, error: "Your test is complete. Thank you!" });
+    expect(r.data.price_cents).toBeUndefined();
   });
 
   it("gets no free trial reminder e-mails", async () => {
@@ -430,6 +443,21 @@ describe("the Testers page", () => {
     const page = await get("/testers");
     expect(page.text).toContain('name="resumes" value="12"');
     expect(page.text).toContain("of 250 min used");
+  });
+
+  it("a tester's own page shows the Tester caps from the settings, not the trial's", async () => {
+    stubWorld();
+    await setting("tester_resumes", 12);
+    await setting("tester_interviews", 2);
+    const t = await tester({ used: 4 });
+    const page = await get(`/users/${encodeURIComponent(t.id)}`);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain("Tester Resumes");
+    expect(page.text).toContain("4 / 12");
+    expect(page.text).not.toContain("Trial Resumes");
+    expect(page.text).toContain("0 of 2, 5 min each");
+    expect(page.text).toContain("0 of 3");
+    expect(page.text).toContain("Active, 4 of 12 resumes");
   });
 
   it("the overview shows the live interview minutes card, and testers count as Tester", async () => {
