@@ -58,7 +58,7 @@ ARTICLES = _articles()
 
 
 def test_article_count():
-    assert 35 <= len(ARTICLES) <= 50, len(ARTICLES)
+    assert 35 <= len(ARTICLES) <= 70, len(ARTICLES)   # 57 since 2026-12-17 (Projects, Tracker, Interview how-tos)
 
 
 @pytest.mark.parametrize("path", ARTICLES, ids=lambda p: p.stem)
@@ -123,7 +123,8 @@ def test_prompt_has_the_output_contract():
 
 def test_questions_point_at_real_articles():
     qs = json.loads((EVAL / "questions.json").read_text(encoding="utf-8"))
-    assert len(qs) == 33                     # 30, and since 2026-12-17 three in German, Spanish and French
+    assert len(qs) == 43                     # 30, three in German, Spanish and French, and (2026-12-17) ten
+    #                                         on Projects, GitHub, the Tracker, interviews and reminders
     ids = {p.stem for p in ARTICLES}
     assert len({q["id"] for q in qs}) == len(qs)
     for q in qs:

@@ -2,24 +2,27 @@
 id: interview-report
 title: Your interview report
 section: Interview practice
-sources: [ui/static/locales/en.json]
-updated: 2026-12-16
+sources: [ui/static/locales/en.json, ui/static/app.js]
+updated: 2026-12-17
 ---
-After each round you get a report card. It is practice feedback, not a hiring decision.
+After each round you get a report. It is practice feedback, not a hiring decision. Round 1 and Round 2 reports look the same.
 
-The Round 1 report shows:
+At the top:
 
-- your score, and whether it passed the bar of 70
-- Do this next: the most useful thing to work on
-- By competency: how each skill scored
-- each answer, with filler and hedging highlighted
-- See a stronger version: a model answer built from your real profile. Use it as a model, then say it in your own words.
+- Overall: your score out of 100, and Passed or Below the bar. The bar is 70.
+- Pace: your words a minute. Aim for 140 to 160.
+- Fillers: words like "um" and "like" a minute.
+- Complete stories: how many answers had all four STAR parts: Situation, Task, Action, Result.
 
-The report card also shows your average pace (the guideline is 140 to 160 words a minute), fillers a minute, and how each answer covered the STAR parts: Situation, Task, Action, Result.
+Then:
 
-What you can do next:
+- Fix these first: the few things that would help you most.
+- By skill: how each skill the job needs scored. Strong is 70 or more, Getting there is 50 or more, below that is Needs work.
 
-- Re-drill these questions to practice the weak ones again.
-- Download report (.docx).
-- Delete recordings to remove the interview and its recordings. This cannot be undone.
-- Past report cards for this job show if you are going up.
+The tabs below:
+
+- Questions: each answer, What you said with fillers marked, the STAR letters you hit, and Feedback. See a stronger version shows a model answer from your real profile. Use it as a guide and say it in your own words.
+- Transcript: the whole live conversation (Round 2).
+- What to cover next time, and Progress: your past scores for this job.
+
+Round 1 reports also offer Download report (.docx) and Delete recordings.

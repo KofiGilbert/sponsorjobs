@@ -25,7 +25,7 @@ DASH = re.compile("[\u2013\u2014]")
 def test_the_prompt_holds_every_article_and_nothing_that_changes():
     p = H.system_prompt()
     arts = H.articles()
-    assert 35 <= len(arts) <= 50
+    assert 35 <= len(arts) <= 70                                        # 57 since 2026-12-17
     assert [a["id"] for a in arts] == sorted(a["id"] for a in arts)     # file name order
     for a in arts:
         assert f"[{a['id']}] {a['title']}\n" in p

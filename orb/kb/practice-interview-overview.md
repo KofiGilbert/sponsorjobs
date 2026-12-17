@@ -3,11 +3,14 @@ id: practice-interview-overview
 title: Practice interviews: what they are and what they use
 section: Interview practice
 sources: [site/help.html#what-is-a-practice-interview, site/help.html#what-do-practice-interviews-use, ui/static/locales/en.json]
-updated: 2026-12-16
+updated: 2026-12-17
 ---
-What is a practice interview? A recorded round, timed and on camera, then a live interviewer who talks back. Each one is built from the job you applied to.
+What is a practice interview? There are two kinds, both built from the job you are interviewing for:
 
-What do practice interviews use? Your camera and microphone. The recorded round works with the microphone alone; the live round needs both.
+- Recorded interview (Round 1): five timed questions on camera, recorded and scored.
+- Live interview (Round 2): an interviewer on screen who talks with you and asks follow-ups.
+
+What do practice interviews use? Your camera and microphone. Both rounds work with the microphone alone if you have no camera.
 
 To set one up:
 
@@ -16,4 +19,4 @@ To set one up:
 3. Type the Role, paste the Job description, and attach the resume you used if you like (PDF, DOCX or an image).
 4. Click Start interview.
 
-Past interviews, at the top of the page, opens your earlier attempts. How many interviews you get depends on your plan. The pricing page lists each one.
+Past interviews, at the top of the page, opens your earlier reports. How many interviews you get depends on your plan. The pricing page lists each one. Not sure which to pick? See "Which practice interview should I do".

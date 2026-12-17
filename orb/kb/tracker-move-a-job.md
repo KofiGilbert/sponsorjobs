@@ -1,21 +1,25 @@
 ---
 id: tracker-move-a-job
-title: Move a job along, and closed jobs
+title: Move a job along after you apply, and closed jobs
 section: Tracker
-sources: [site/help.html#how-do-i-move-a-job-along, ui/static/app.js, ui/static/locales/en.json]
-updated: 2026-12-16
+sources: [site/help.html#how-do-i-move-a-job-along, ui/static/app.js, ui/static/locales/en.json, sourcing/board.py]
+updated: 2026-12-17
 ---
-Drag its card to the next stage as you hear back, such as Interviewing or Offer.
+The app moves a job to Applied for you. After that, only you know how it is going, so you move the card as you hear back.
+
+How do I move a job to Interviewing?
 
 1. Click Tracker in the left bar.
-2. Drag the card to the new column. In Table view, use Move to.
+2. Drag the card to the new column, such as Interviewing or Offer.
+3. Or click the card and pick the new stage under Status. In Table view, this is the only way.
 
 If you move a card by mistake, Undo puts it back.
 
+When a job is in Interviewing, Maud may offer Practice for that interview.
+
 Closed jobs:
 
-- Drag a card to Closed when you pass on a job or hear no. The card can say why, such as Passed or No response.
-- When a job closes before you applied, the app moves it to Closed and says so.
+- Move a card to Closed when you hear no or pass on a job. Under Status, pick why: Not selected, No response, Passed or Job closed.
 - Closed shows the last 14 days. Click Show older to see the rest.
-- After a while with no news, a card may ask Still interested? Choose Keep or Close.
+- On an offer, click Mark as accepted when you say yes.
 - To take a job off the board for good, open it and choose Remove from tracker.
