@@ -114,11 +114,11 @@
     rateDraft.set(m.k, st);
     const row = document.createElement("div"); row.className = "oc-stars"; row.setAttribute("role", "group"); row.setAttribute("aria-label", r.title);
     const paint = () => row.querySelectorAll(".oc-star").forEach((b, i) => {
-      b.classList.toggle("is-on", i < st.stars); b.setAttribute("aria-pressed", i < st.stars ? "true" : "false");
+      b.classList.toggle("is-on", i + 1 === st.stars); b.setAttribute("aria-pressed", i < st.stars ? "true" : "false");
     });
     for (let i = 0; i < (r.n || 5); i++) {
       const b = document.createElement("button");
-      b.type = "button"; b.className = "oc-star"; b.textContent = "\u2605";
+      b.type = "button"; b.className = "oc-star"; b.textContent = String(i + 1);
       b.setAttribute("aria-label", (r.labels && r.labels[i]) || String(i + 1));
       b.addEventListener("click", () => { st.stars = i + 1; paint(); send.disabled = false; });
       row.appendChild(b);

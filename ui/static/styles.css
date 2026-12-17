@@ -2463,9 +2463,10 @@ body.panel-open .app {
   font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--border); }
 .support-line .sl-back { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--ink-2);
   text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.support-rate .sr-stars { display: flex; gap: 2px; }
-.support-rate .sr-star { background: none; border: 0; padding: 0 2px; font-size: 22px; line-height: 1; color: var(--faint); cursor: pointer; }
-.support-rate .sr-star.is-on { color: var(--ink); }
+.support-rate .sr-stars { display: flex; gap: 6px; }
+.support-rate .sr-star { min-width: 36px; height: 32px; padding: 0 10px; border: 1px solid var(--border); border-radius: 8px; background: none; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: var(--ink); cursor: pointer; }
+.support-rate .sr-star:hover { background: var(--surface-2, var(--surface)); }
+.support-rate .sr-star.is-on { background: var(--ink); border-color: var(--ink); color: var(--bg); }
 .support-rate .sr-star:focus-visible { outline: 2px solid var(--accent-ring); border-radius: 4px; }
 .support-rate .sr-note { display: block; width: 100%; max-width: 420px; margin-top: 8px; padding: 7px 10px; font: inherit; font-size: 13.5px;
   color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }

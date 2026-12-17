@@ -19666,7 +19666,7 @@
     const m = el("div", "msg agent support-rate");
     m.dataset.ref = ref;
     const stars = [1, 2, 3, 4, 5].map((n) => `<button class="sr-star" type="button" aria-pressed="false" aria-label="${esc(
-      (n === 1 ? supT("support.star1", "1 star") : supT("support.stars", "{n} stars")).replace("{n}", n))}">★</button>`).join("");
+      supT("support.stars", "{n} out of 5").replace("{n}", n))}">${n}</button>`).join("");
     m.innerHTML = `<div class="msg-bubble msg-flow"><div class="sr-title">${esc(supT("support.rateTitle", "How did we do?"))}</div>`
       + `<div class="sr-stars" role="group">${stars}</div>`
       + `<input class="sr-note" type="text" maxlength="500" placeholder="${esc(supT("support.ratePh", "Anything to add? (optional)"))}">`
@@ -19677,7 +19677,7 @@
     const btns = [...m.querySelectorAll(".sr-star")];
     const pick = (n) => {
       m.dataset.stars = String(n);
-      btns.forEach((b, i) => { b.setAttribute("aria-pressed", i < n ? "true" : "false"); b.classList.toggle("is-on", i < n); });
+      btns.forEach((b, i) => { b.setAttribute("aria-pressed", i < n ? "true" : "false"); b.classList.toggle("is-on", i + 1 === n); });
       m.querySelector(".sr-send").disabled = !n;
     };
     btns.forEach((b, i) => b.addEventListener("click", () => pick(i + 1)));

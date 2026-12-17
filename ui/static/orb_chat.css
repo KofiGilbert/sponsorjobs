@@ -218,10 +218,10 @@
   color: var(--sc-muted); font-size: 12px; line-height: 16px; }
 .oc-card-msgs li { overflow-wrap: anywhere; }
 .oc-card-done { margin-top: 6px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
-.oc-stars { display: flex; gap: 2px; margin-top: 6px; }
-.oc-star { border: 0; background: none; padding: 0 2px; font-size: 22px; line-height: 26px; color: var(--sc-pill-line); cursor: pointer; }
-.oc-star.is-on { color: #1E5BFF; }
-.oc-star:hover { color: #1E5BFF; }
+.oc-stars { display: flex; gap: 6px; margin-top: 6px; }
+.oc-star { min-width: 34px; height: 30px; padding: 0 8px; border: 1px solid var(--sc-pill-line); border-radius: 8px; background: none; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: inherit; cursor: pointer; }
+.oc-star:hover { border-color: #1E5BFF; }
+.oc-star.is-on { background: #1E5BFF; border-color: #1E5BFF; color: #fff; }
 .oc-rate-note { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; height: 34px; padding: 0 12px; border-radius: 10px;
   border: 1px solid var(--sc-me-line); background: var(--sc-bg); color: var(--sc-ink); font: 14px/20px var(--sans, system-ui); }
 .oc-rate-note::placeholder { color: var(--sc-muted); }

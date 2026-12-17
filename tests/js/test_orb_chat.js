@@ -149,10 +149,10 @@ function e(tag, cls, kids, extra) {
     eq(m.card.done, "");
   });
   await test("the stars: title, how many picked, the note's placeholder, Send and Skip", () => {
-    const star = (on, n) => e("button", "sr-star", [t("★")], { attrs: { "aria-pressed": on ? "true" : "false", "aria-label": n } });
+    const star = (on, n) => e("button", "sr-star", [t(n.split(" ")[0])], { attrs: { "aria-pressed": on ? "true" : "false", "aria-label": n } });
     const rate = dom(e("div", "msg agent support-rate", [e("div", "msg-bubble msg-flow", [
       e("div", "sr-title", [t("How did we do?")]),
-      e("div", "sr-stars", [star(true, "1 star"), star(true, "2 stars"), star(false, "3 stars"), star(false, "4 stars"), star(false, "5 stars")]),
+      e("div", "sr-stars", [star(true, "1 out of 5"), star(true, "2 out of 5"), star(false, "3 out of 5"), star(false, "4 out of 5"), star(false, "5 out of 5")]),
       e("input", "sr-note", [], { attrs: { placeholder: "Anything to add? (optional)" } }),
       e("div", "sr-acts", [e("button", "btn sr-send", [t("Send")]), e("button", "btn sr-skip", [t("Skip")])]),
       e("div", "sr-done", [], { hidden: true })])]));
