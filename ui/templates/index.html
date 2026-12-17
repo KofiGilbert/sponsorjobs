@@ -753,17 +753,16 @@
             <div class="ans-list" id="ansList"></div>
           </section>
 
-          <!-- What I may do for you: what the Terms of Use cover when Auto-apply applies (accepting
-               the notices a site requires, creating a site account), a switch each, changeable any
-               time. Each saves the moment it changes (/api/autoapply/consent). -->
+          <!-- What I may do for you: what the Terms of Use cover when Auto-apply applies (creating a
+               site account), changeable any time. Saves the moment it changes
+               (/api/autoapply/consent). Accepting a site's terms is in Settings, Applying. -->
           <section class="ans-card mem-card mem-may" id="memMay" data-jump="may" aria-labelledby="memMayH" data-agent-only>
             <div class="ans-card-h">
               <h2 class="ans-h" id="memMayH" data-i18n="consent.mayH">What I may do for you</h2>
             </div>
             <p class="mem-note" data-i18n="consent.mayNote">Covered by the Terms of Use. Turn off any you want to do yourself.</p>
-            <label class="ans-check mem-may-row"><input type="checkbox" id="memTerms" />
-              <span data-i18n="consent.terms">Accept the privacy notices and terms a site requires to apply</span></label>
-            <p class="ans-eeo-note" data-i18n="consent.termsS">Off, I ask you on each site. Each one I accept is named before you send.</p>
+            <!-- (2026-12-16) The site-terms switch moved to Settings, Applying (#setTerms): it is
+                 Autofill's too, and this card only shows with the apply agent on. -->
             <label class="ans-check mem-may-row"><input type="checkbox" id="memAccounts" />
               <span data-i18n="consent.accounts">Create an account on a job site that needs one</span></label>
             <p class="ans-eeo-note" id="memAccountsS">With your SponsorJobs email.</p>
@@ -1534,12 +1533,33 @@
         <svg viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>
       </div>
       <h1 class="lockscreen-h">SponsorJobs is locked</h1>
-      <p class="lockscreen-p">Enter your passcode to unlock.</p>
+      <p class="lockscreen-p" id="lockSub">Enter your passcode to unlock.</p>
       <form id="lockForm" autocomplete="off">
         <input class="fld lockscreen-input" id="lockInput" type="password" inputmode="numeric" autocomplete="off" placeholder="Passcode" aria-label="Passcode" />
         <button class="btn btn-primary lockscreen-btn" id="lockUnlock" type="submit">Unlock</button>
       </form>
       <p class="lockscreen-err" id="lockErr" hidden></p>
+      <!-- (2026-12-16) A forgotten passcode: signed in to a SponsorJobs account, the email code
+           sign-in clears it (/api/lock/forgot/*); without one known here, support. The community
+           edition without an account shows nothing here (its Settings hint says what to do). -->
+      <div class="signin-links" id="lockForgotWrap" hidden>
+        <button class="signin-link" id="lockForgot" type="button" data-i18n="lock.forgot">Forgot your passcode?</button>
+      </div>
+      <div id="lockReset" hidden>
+        <p class="lockscreen-p" id="lockResetP"></p>
+        <form id="lockResetEmailForm" autocomplete="off">
+          <input class="fld lockscreen-input lockscreen-plain" id="lockResetEmail" type="email" autocomplete="email" spellcheck="false" placeholder="Email" aria-label="Email" data-i18n-ph="lock.email" data-i18n-aria="lock.email" />
+          <button class="btn btn-primary lockscreen-btn" id="lockResetSend" type="submit" data-i18n="lock.sendCode">Send code</button>
+        </form>
+        <form id="lockResetCodeForm" autocomplete="off" hidden>
+          <input class="fld lockscreen-input" id="lockResetCode" type="text" inputmode="numeric" maxlength="7" autocomplete="one-time-code" placeholder="6-digit code" aria-label="6-digit code" data-i18n-ph="lock.code" data-i18n-aria="lock.code" />
+          <button class="btn btn-primary lockscreen-btn" id="lockResetGo" type="submit" data-i18n="lock.resetGo">Clear passcode</button>
+        </form>
+        <p class="lockscreen-err" id="lockResetErr" hidden></p>
+        <div class="signin-links">
+          <button class="signin-link" id="lockResetBack" type="button" data-i18n="lock.back">Back to passcode</button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -1740,6 +1760,30 @@
     </div>
   </div>
 
+  <!-- Delete account (2026-12-16): the upgrade confirm's card, title, x, lines box, tick box and
+       Cancel / Delete side by side. The account's email typed in the box turns Delete on. app.js
+       (openDelAcct). -->
+  <div class="upg welcome-overlay cf-ov" id="delAcct" hidden>
+    <div class="welcome-pass cf" role="dialog" aria-modal="true" aria-labelledby="delAcctH" aria-describedby="delAcctSub">
+      <button class="welcome-pass-x" id="delAcctX" type="button" aria-label="Close" data-i18n-aria="signin.close">
+        <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M2 2l10 10M12 2L2 12" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </button>
+      <h2 class="welcome-pass-h" id="delAcctH" data-i18n="del.h">Delete your account?</h2>
+      <p class="welcome-pass-sub" id="delAcctSub" data-i18n="del.sub">A paid plan is cancelled now. Your account can't be recovered.</p>
+      <div class="cf-lines">
+        <label class="cf-row ack-row"><span class="ack-q" id="delAcctAsk">Type your email to confirm</span>
+          <input class="fld del-email" id="delAcctEmail" type="email" autocomplete="off" spellcheck="false"></label>
+      </div>
+      <label class="cf-agree"><input type="checkbox" class="cf-ck" id="delAcctLocal" checked><span data-i18n="del.local">Also erase everything on this computer</span></label>
+      <p class="cf-err" id="delAcctErr" role="alert" hidden></p>
+      <div class="cf-btns">
+        <button class="btn btn-ghost cf-cancel" id="delAcctCancel" type="button" data-i18n="upg.switchCancel">Cancel</button>
+        <button class="btn btn-primary cf-go" id="delAcctGo" type="button" disabled data-i18n="del.go">Delete account</button>
+      </div>
+      <p class="welcome-pass-foot cf-hint" data-i18n="del.hint">Type your email to continue</p>
+    </div>
+  </div>
+
   <!-- (2026-12-16, "Add to your resume") Apply's quick checks: Maud's open questions for this
        resume, once per resume, built from the upgrade pop-up's card. Never blocks: "Apply without
        answering" goes on. app.js fills it (askCheckOpen). -->
@@ -1883,7 +1927,7 @@
             </div>
             <!-- The irreversibility caveat lives HERE, at the moment you set the secret (where
                  password managers / BitLocker surface it), not as always-on description text. -->
-            <p class="lock-form-hint">Forget the passcode and you re-enter your AI key to reset it. Your resumes and profile aren't lost.</p>
+            <p class="lock-form-hint" id="lockHint">Forget the passcode and you re-enter your AI key to reset it. Your resumes and profile aren't lost.</p>
             <p class="lock-form-msg" id="lockMsg" hidden></p>
           </form>
           <p class="set-note lock-note">Locks SponsorJobs and encrypts your saved AI key, so a passerby can't use it or open your resumes and profile through the app.</p>
@@ -1976,6 +2020,15 @@
             </div>
             <button class="btn btn-ghost btn-sm" id="setSetupOpen" type="button" data-i18n="aa.open">Open</button>
           </div>
+          <!-- (2026-12-16) Accepting the terms a site requires: on by default (PR #533), Autofill
+               and the agent both read it (/api/autoapply/consent, accept_required_terms). -->
+          <div class="set-row">
+            <div class="set-row-t">
+              <div class="set-row-n" data-i18n="consent.terms">Accept the privacy notices and terms a site requires to apply</div>
+              <div class="set-row-d" data-i18n="set.termsDesc">Autofill ticks them for you. Turn off to tick them yourself.</div>
+            </div>
+            <label class="sw"><input type="checkbox" id="setTerms" aria-label="Accept the privacy notices and terms a site requires to apply" data-i18n-aria="consent.terms"><span></span></label>
+          </div>
           <!-- (2026-12-02) Job-site sign-ins, desktop app only: the ones saved for Autofill to use
                (site, username, last used, Remove; never a password), and one way to end every
                job-site sign-in in the Browser. -->
@@ -2029,6 +2082,16 @@
               <div class="set-row-d"><span data-i18n="mem.setBody">Everything SponsorJobs knows about you, with where it came from. Edit, forget, export or erase it.</span> <span id="memCount"></span></div>
             </div>
             <button class="btn btn-ghost btn-sm" id="memOpenSettings" type="button" data-i18n="aa.open">Open</button>
+          </div>
+
+          <!-- (2026-12-16) Delete account: shown while signed in to an email account. Opens the
+               #delAcct pop-up (the upgrade confirm's card). -->
+          <div class="set-row" id="setDeleteRow" hidden>
+            <div class="set-row-t">
+              <div class="set-row-n" data-i18n="del.title">Delete account</div>
+              <div class="set-row-d" data-i18n="del.desc">Delete your SponsorJobs account and cancel any plan.</div>
+            </div>
+            <button class="btn btn-danger-ghost btn-sm" id="setDeleteBtn" type="button" data-i18n="del.title">Delete account</button>
           </div>
         </section>
       </div>

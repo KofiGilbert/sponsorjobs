@@ -3853,6 +3853,10 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .cf-go .cf-spin { display: inline-block; width: 14px; height: 14px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent;
   border-radius: 50%; animation: spin .7s linear infinite; opacity: .85; }
 .cf.is-busy .cf-go:disabled { opacity: 1; }
+/* Delete account (2026-12-16): the same card; its email box is the app's .fld at the pop-up's size. */
+.del-email { width: 100%; height: 40px; font-size: 14px; }
+/* The lock screen's email box (a forgotten passcode): no code spacing. */
+.lockscreen-plain { letter-spacing: 0; font-size: 14px; }
 /* The pass dot sits on the avatar's edge: the avatar clips its photo by rounding the photo
    itself, so the dot is not cut off. */
 .acct-ava { overflow: visible !important; }

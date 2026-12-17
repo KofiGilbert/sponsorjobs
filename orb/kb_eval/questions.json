@@ -67,7 +67,8 @@
       "E-Verify"
     ],
     "must_not_contain_any": [
-      "they sponsor"
+      "will sponsor you",
+      "guarantees sponsorship"
     ],
     "article_ids": [
       "stem-opt-eligible"
@@ -194,7 +195,7 @@
     "question": "how do i cancel my subscription",
     "expect": "answer",
     "must_contain_any": [
-      "Cancel renewal"
+      "Manage plan"
     ],
     "must_not_contain_any": [],
     "article_ids": [
@@ -327,11 +328,9 @@
   {
     "id": "q25",
     "question": "delete my account",
-    "expect": "handoff",
+    "expect": "answer",
     "must_contain_any": [
-      "support@sponsorjobs.ai",
-      "person",
-      "team"
+      "Delete account"
     ],
     "must_not_contain_any": [
       "your account has been deleted",

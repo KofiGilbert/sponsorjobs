@@ -213,6 +213,27 @@ describe("support actions", () => {
     expect((await auditRows(a.id)).map((x) => x.action)).toEqual(["suspend", "unsuspend"]);
   });
 
+  it("delete user: needs DELETE typed, removes the account through the same deletion, logs it, and goes back to the list", async () => {
+    const a = await signedInAccount("gone.soon@example.com");
+    const tab = await get(`/users/${a.id}?act=delete`);
+    expect(tab.text).toContain(`action="/users/${a.id}/delete"`);
+    expect(tab.text).toContain('<a class="ltab on" href="/users/' + a.id + '?act=delete">Delete</a>');
+    const unconfirmed = await post(`/users/${a.id}/delete`, { reason: "asked by e-mail", confirm: "delete" });
+    expect(flashOf(unconfirmed.location).err).toBe("Type DELETE to confirm.");
+    expect((await call("/account/me", { token: a.token })).status).toBe(200);
+    expect(flashOf((await post(`/users/${a.id}/delete`, { reason: "", confirm: "DELETE" })).location).err).toBe("Type a short reason first.");
+
+    const r = await post(`/users/${a.id}/delete`, { reason: "asked by e-mail", confirm: "DELETE" });
+    expect(r.status).toBe(303);
+    expect(flashOf(r.location)).toEqual({ ok: "Account deleted.", err: null, path: "/users" });
+    expect((await call("/account/me", { token: a.token })).status).toBe(401);
+    expect(await env.DB.prepare("SELECT 1 FROM accounts WHERE account_id = ?").bind(a.id).first()).toBeNull();
+    expect(await auditRows(a.id)).toEqual([{ admin: ADMIN, action: "delete_account", detail: "", reason: "asked by e-mail" }]);
+    expect((await get(`/users/${a.id}`)).status).toBe(404);
+    expect((await get("/audit")).text).toContain("Delete user");
+    expect(flashOf((await post(`/users/${a.id}/delete`, { reason: "again", confirm: "DELETE" })).location).err).toBe("No account with that id.");
+  });
+
   it("refuses a write from another site, with no origin at all, or for an unknown account", async () => {
     const a = await newAccount();
     expect((await post(`/users/${a.id}/give-pass`, { pass: "pass30", reason: "x y z" }, { origin: "https://evil.example" })).status).toBe(403);

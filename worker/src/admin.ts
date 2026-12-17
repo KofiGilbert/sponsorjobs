@@ -379,7 +379,7 @@ export function isAdminHost(req: Request, env: Env): boolean {
   return new URL(req.url).hostname.toLowerCase() === want;
 }
 
-const USER_PATH = /^\/users\/([^/]{1,200})(?:\/(give-pass|add-interviews|suspend|unsuspend|reveal))?$/;
+const USER_PATH = /^\/users\/([^/]{1,200})(?:\/(give-pass|add-interviews|suspend|unsuspend|delete|reveal))?$/;
 /** The account id in a /users/<id> path, or "" when the escape is malformed (then nothing matches). */
 const idOf = (raw: string) => { try { return decodeURIComponent(raw); } catch { return ""; } };
 
@@ -425,7 +425,9 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
           await logReveal(env, admin, id, now);
           return userResponse(env, id, nowMs, admin, prefs, home, { revealed: true });
         }
-        return back(withFlash(home, "ok", await accountAction(env, admin, id, m[2], await formOf(req), now)));
+        const done = await accountAction(env, admin, id, m[2], await formOf(req), now);
+        // A deleted account has no page any more: back to the list.
+        return back(withFlash(m[2] === "delete" ? "/users" : home, "ok", done));
       } catch (e) {
         if (e instanceof ActionError) return back(withFlash(home, "err", e.message));
         throw e;
@@ -529,7 +531,7 @@ async function userResponse(env: Env, id: string, nowMs: number, admin: string, 
   const p2 = visited(prefs, `/users/${encodeURIComponent(id)}`, masked);          // never the revealed e-mail
   return html(shell({ ...base, prefs: p2, page: "users", title: u.email && o.revealed ? u.email : masked,
     crumbs: [{ label: "Users", href: "/users" }], body: userPage({ u, history, revealed: Boolean(o.revealed), now,
-      act: (["pass", "interviews", "suspend"] as const).find((k) => k === o.act) ?? "pass" }) }), 200, prefsCookie(p2));
+      act: (["pass", "interviews", "suspend", "delete"] as const).find((k) => k === o.act) ?? "pass" }) }), 200, prefsCookie(p2));
 }
 
 const suspendedCount = async (db: D1Database) =>

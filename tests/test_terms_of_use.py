@@ -207,7 +207,10 @@ def test_the_notice_is_one_line_on_auto_apply_and_never_a_modal():
 def test_the_memory_page_card_holds_the_switches():
     i = INDEX.index('id="memMay"')
     card = INDEX[i:INDEX.index("</section>", i)]
-    assert "What I may do for you" in card and 'id="memTerms"' in card and 'id="memAccounts"' in card
+    assert "What I may do for you" in card and 'id="memAccounts"' in card
+    # (2026-12-16) the site-terms switch moved to Settings, Applying, where it is always visible
+    i = INDEX.index('data-pane="applying"')
+    assert 'id="setTerms"' in INDEX[i:INDEX.index("</section>", i)] and 'id="memTerms"' not in INDEX
     assert 'id="aaMayBtn"' in INDEX
 
 

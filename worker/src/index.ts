@@ -14,6 +14,7 @@
 
 import { allowRegistration, emailOf, identify, register, revokeAccountTokens, revokeToken } from "./accounts";
 import { networkKey } from "./limits";
+import { DeleteBlocked, deleteAccount, wasDeleted } from "./account_delete";
 import { handleAdmin, isAdminHost } from "./admin";
 import { classifyUpstream, complete } from "./anthropic";
 import { BadRequest, type ToolArgs, toolArgs } from "./tools";
@@ -129,6 +130,33 @@ const accountRevoke: Handler = async ({ req, env }) => {
     return json({ ok: true, revoked: user ? await revokeAccountTokens(env.DB, user) : 0 });
   }
   return json({ ok: true, revoked: await revokeToken(env.DB, token) });
+};
+
+/** Delete the caller's account (Settings, Data & privacy, "Delete account"): {email} must be the
+ * account's e-mail when it has one, the same word the app asks the person to type. Any running plan
+ * is cancelled at once, then every row keyed to the account goes and its tokens end
+ * (src/account_delete.ts). 502 billing_unavailable, with nothing deleted, when the plan could not
+ * be cancelled. */
+const accountDelete: Handler = async ({ req, env, now }) => {
+  const user = await identify(req, env);
+  if (!user) return noUser();
+  const b = await body(req);
+  const email = await emailOf(env.DB, user);
+  const typed = typeof b.email === "string" ? b.email.trim().toLowerCase() : "";
+  if (email ? typed !== email.toLowerCase() : b.confirm !== true) {
+    return json({ error: "type your account email to confirm", reason: "confirm_mismatch" }, 400);
+  }
+  try {
+    const r = await deleteAccount(env, user, now, { who: "self" });
+    if (!r) return noUser();
+    return json({ ok: true, deleted: true, ...r });
+  } catch (err) {
+    if (err instanceof DeleteBlocked) {
+      return json({ error: "your plan could not be cancelled just now, so nothing was deleted; try again in a moment",
+                    reason: "billing_unavailable" }, 502);
+    }
+    throw err;
+  }
 };
 
 const meUsage: Handler = async ({ req, env, now, nowMs }) => {
@@ -985,6 +1013,11 @@ const billingWebhook = withBilling(async ({ req, env, now }, b) => {
     return json({ error: "invalid signature" }, 400);   // spoofed, tampered, stale or unparseable
   }
   const g = grantFor(event);
+  // A payment that lands after its account was deleted grants nothing here (Stripe still has it).
+  if (g && await wasDeleted(env.DB, g.user)) {
+    console.log("billing webhook: a grant for a deleted account; ignored");
+    return json({ received: true });
+  }
   if (g?.kind === "pass") {
     await grantPassOnce(env.DB, g.key, g.user, g.pass, now);
     if (g.paymentIntent) await recordGrant(env.DB, passGrant(g.paymentIntent, g.user, g.pass), now);
@@ -1050,6 +1083,7 @@ const ROUTES: Route[] = [
   ["POST", /^\/account\/register$/, accountRegister],
   ["GET", /^\/account\/me$/, accountMe],
   ["POST", /^\/account\/revoke$/, accountRevoke],
+  ["POST", /^\/account\/delete$/, accountDelete],
   ["POST", /^\/llm\/complete$/, llmComplete],
   ["POST", /^\/llm\/package$/, llmPackage],
   ["POST", /^\/interview\/recorded$/, interviewRecorded],
