@@ -1,6 +1,9 @@
 // The founder's private admin dashboard at https://admin.sponsorjobs.ai, built to ByeWind's
 // Dashboard UI Kit (see src/admin_ui.ts).
 //
+// People are accounts with an e-mail (src/admin_data.ts statusSql): an install that never signed in is
+// neither listed nor counted, and every page shows a person's whole e-mail.
+//
 // Pages (GET): / overview (range and chart tabs in the query), /revenue, /usage, /users (filters,
 // search, sort), /users/<id>, /health, /feed (job feed and GitHub jobs), /audit, /alerts, and
 // /admin/api/stats (the overview numbers as JSON). /prefs sets the dashboard's own cookie (theme,
@@ -9,8 +12,8 @@
 // Cloudflare account is to the free plan (the Health card, and the "Time to switch to Workers Paid"
 // banner on every page) is src/admin_cf.ts.
 //
-// Actions (POST, src/admin_actions.ts): give a pass, add interviews, suspend or restore an account,
-// reveal a person's full e-mail, change or pause the free AI limit, send a test alert. Each needs
+// Actions (POST, src/admin_actions.ts): give a month of a plan, add interviews, suspend or restore an
+// account, delete it, change or pause the trial AI limit, send a test alert. Each needs
 // this host's own origin (Origin, or Sec-Fetch-Site: same-origin), a typed reason, and writes an
 // admin_actions row. Maud's bubble on every page (src/admin_maud.ts) answers support cases with the
 // same functions and rows as the Support page, keeps messages between admins (admin_messages), and
@@ -21,13 +24,13 @@
 import { verifyAccess } from "./access";
 import { type Env, intVar } from "./env";
 import { type AiState, aiStatus, describeAi } from "./outage";
-import { dayOf, FREE_MODEL, INTERVIEW_SECONDS, PASS_MODEL, PASSES, periodOf, PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
+import { dayOf, INTERVIEW_SECONDS, PASSES, periodOf, PLANS, priceCents, SUBSCRIPTION_PLANS } from "./metering";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
-import { ActionError, accountAction, formOf, logReveal, sameOrigin, setFreePool, testAlert } from "./admin_actions";
+import { ActionError, accountAction, formOf, sameOrigin, setFreePool, testAlert } from "./admin_actions";
 import {
-  aiCostSeries, aiStatusRow, auditCounts, auditLog, recentAlerts, emailDays, emailDomains, expiredPasses, feed, githubRuns, listUsers, monthly, poolDays, poolSetting,
-  RANGES, type RangeKey, rangeBounds, rangeCounts, recentActivity, revenue, revenueSeries, signupNetworks, spend, totalUsersSeries,
-  userDetail,
+  aiCostSeries, aiStatusRow, auditCounts, auditLog, recentAlerts, emailDays, emailDomains, feed, githubRuns, HAS_EMAIL, listUsers, monthly, poolDays, poolSetting,
+  RANGES, type RangeKey, rangeBounds, rangeCounts, recentActivity, revenue, revenueSeries, signupNetworks, spend, statusSql, totalUsersSeries,
+  userDetail, type UserFilter, USER_STATUSES, type UserStatus,
 } from "./admin_data";
 import {
   type Attention, alertsPage, attention, auditPage, type ChartKey, feedPage, healthPage, notFound, overviewPage, rail, revenuePage, stopsPage,
@@ -35,7 +38,8 @@ import {
 } from "./admin_pages";
 import { cfBanner, cfUsage, cfVerdict } from "./admin_cf";
 import { EVENT_TYPES, runOutcomes, stopGroups, stopHosts, stopTypes, stopWrites } from "./stoplog";
-import { DEFAULT_FAVS, esc, KEY_SCRIPT, maskEmail, type PageId, type Prefs, type Shell, shell } from "./admin_ui";
+import { BRAND, BRAND_LINKS, DEFAULT_FAVS, esc, KEY_SCRIPT, type PageId, type Prefs, type Shell, shell, USER_FILTERS } from "./admin_ui";
+import { ICON_16_SVG, ICON_PNG_B64, ICON_SVG } from "./admin_brand";
 import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from "./admin_data";
 import { handleSupport, SUPPORT_PATH } from "./admin_support";
 import { waitingCount } from "./support";
@@ -56,12 +60,12 @@ export const RESEND_RED = 90;
 export const RESEND_ADVICE = "Resend free plan: 100 a day. Upgrade to Pro ($20/month, no daily cap) before this fills.";
 
 
-export interface RecentSignIn {
+/** A person who arrived lately (the right sidebar's Contacts). */
+export interface RecentUser {
   email: string;
   account_id: string;
-  created_at: number | null;   // unix seconds; null = before created_at was recorded
-  email_at: number | null;     // unix seconds the e-mail was attached; null = before it was recorded
-  plan: string;                // "free" or the active pass or plan name
+  email_at: number | null;     // unix seconds the account got its e-mail
+  status: UserStatus;          // src/admin_data.ts statusSql
 }
 
 /** The renewing plans (src/subscriptions.ts), from our own table: how many are running and the
@@ -105,19 +109,15 @@ export interface Stats {
     last_alert_at: number | null;          // unix seconds the owner was last messaged
     note: string;                          // the short upstream cause (empty when ok)
   };
+  // People: accounts with an e-mail. An install that never signed in is not counted.
   accounts: {
     total: number;
-    with_email: number;
-    created_unknown: number;               // accounts from before created_at existed
-    new_this_week: number;                 // last 7 days, accounts with a known created_at only
-    new_per_day: Array<{ day: string; count: number }>;   // last 30 UTC days, oldest first
+    new_this_week: number;                 // got their e-mail in the last 7 days
+    new_per_day: Array<{ day: string; count: number }>;   // last 30 UTC days, oldest first, by e-mail date
   };
   plans: {
-    free: number;
-    active_pass30: number;
-    active_pass90: number;
-    accounts_ever_on_pass: Record<string, number>;
-    checkout_purchases: number;            // Stripe payments granted: plan periods, passes and packs together
+    by_status: Record<UserStatus, number>; // where each person is now (Trial, Student, ..., Cancelled)
+    checkout_purchases: number;            // Stripe payments granted: plan periods, credit and old passes together
     extra_interview_credits: { seconds: number; interviews: number };
     active_by_plan: Record<string, number>; // every paid plan with access right now, by name
     subscriptions: SubscriptionStats;
@@ -137,7 +137,7 @@ export interface Stats {
     level: "ok" | "amber" | "red";         // amber from 70 a day, red from 90 (or the month at 90%)
     advice: string;
   };
-  recent_sign_ins: RecentSignIn[];
+  recent_users: RecentUser[];
   assumptions: {
     rates_per_million: typeof RATES;
     input_share: number;
@@ -159,42 +159,40 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
   const passList = PASSES.map(() => "?").join(", ");
 
   const res = await db.batch([
-    /* 0 */ db.prepare("SELECT COUNT(*) AS n FROM accounts"),
-    /* 1 */ db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE email IS NOT NULL AND email != ''"),
-    /* 2 */ db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE created_at IS NULL"),
-    /* 3 */ db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ?").bind(now - 7 * 86_400),
-    /* 4 */ db.prepare("SELECT date(created_at, 'unixepoch') AS day, COUNT(*) AS n FROM accounts " +
-                       "WHERE created_at >= ? GROUP BY day").bind(chartStart),
-    /* 5 */ db.prepare(`SELECT plan, COUNT(*) AS n FROM users WHERE user != ? AND plan IN (${passList}) ` +
+    /* 0 */ db.prepare(`SELECT COUNT(*) AS n FROM accounts a WHERE ${HAS_EMAIL} AND a.account_id != ?`).bind(FREE_POOL_USER),
+    /* 1 */ db.prepare(`SELECT ${statusSql(now)} AS status, COUNT(*) AS n FROM accounts a LEFT JOIN users u ON u.user = a.account_id ` +
+                       `WHERE ${HAS_EMAIL} AND a.account_id != ? GROUP BY status`).bind(FREE_POOL_USER),
+    /* 2 */ db.prepare(`SELECT COUNT(*) AS n FROM accounts a WHERE ${HAS_EMAIL} AND a.email_at >= ?`).bind(now - 7 * 86_400),
+    /* 3 */ db.prepare(`SELECT date(a.email_at, 'unixepoch') AS day, COUNT(*) AS n FROM accounts a ` +
+                       `WHERE ${HAS_EMAIL} AND a.email_at >= ? GROUP BY day`).bind(chartStart),
+    /* 4 */ db.prepare(`SELECT plan, COUNT(*) AS n FROM users WHERE user != ? AND plan IN (${passList}) ` +
                        "AND pass_until > ? GROUP BY plan").bind(FREE_POOL_USER, ...PASSES, now),
-    /* 6 */ db.prepare(`SELECT plan, COUNT(*) AS n FROM users WHERE user != ? AND plan IN (${passList}) ` +
-                       "AND pass_until > 0 GROUP BY plan").bind(FREE_POOL_USER, ...PASSES),
-    /* 7 */ db.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE key LIKE 'checkout:%' OR key LIKE 'invoice:%'"),
-    /* 8 */ db.prepare("SELECT COALESCE(SUM(MAX(credit_seconds, 0)), 0) AS n FROM users WHERE user != ?")
+    /* 5 */ db.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE key LIKE 'checkout:%' OR key LIKE 'invoice:%'"),
+    /* 6 */ db.prepare("SELECT COALESCE(SUM(MAX(credit_seconds, 0)), 0) AS n FROM users WHERE user != ?")
                 .bind(FREE_POOL_USER),
-    /* 9 */ db.prepare("SELECT COUNT(*) AS n FROM (SELECT user FROM usage WHERE period = ? AND user != ? " +
+    /* 7 */ db.prepare("SELECT COUNT(*) AS n FROM (SELECT user FROM usage WHERE period = ? AND user != ? " +
                        "UNION SELECT user FROM avatar_sessions WHERE started >= ?)")
                 .bind(period, FREE_POOL_USER, monthStart),
-    /* 10 */ db.prepare("SELECT COALESCE(SUM(packages), 0) AS free, COALESCE(SUM(pass_packages), 0) AS pass, " +
+    /* 8 */ db.prepare("SELECT COALESCE(SUM(packages), 0) AS free, COALESCE(SUM(pass_packages), 0) AS pass, " +
                         "COALESCE(SUM(llm_tokens), 0) AS tokens FROM usage WHERE period = ? AND user != ?")
                  .bind(period, FREE_POOL_USER),
-    /* 11 */ db.prepare("SELECT COALESCE(SUM(llm_tokens), 0) AS n FROM usage WHERE user = ? AND period LIKE ?")
+    /* 9 */ db.prepare("SELECT COALESCE(SUM(llm_tokens), 0) AS n FROM usage WHERE user = ? AND period LIKE ?")
                  .bind(FREE_POOL_USER, `${period}-%`),
-    /* 12 */ db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(used), 0) AS used FROM avatar_sessions " +
+    /* 10 */ db.prepare("SELECT COUNT(*) AS count, COALESCE(SUM(used), 0) AS used FROM avatar_sessions " +
                         "WHERE started >= ?").bind(monthStart),
-    /* 13 */ db.prepare("SELECT COALESCE(SUM(llm_tokens), 0) AS n FROM usage WHERE user = ? AND period = ?")
+    /* 11 */ db.prepare("SELECT COALESCE(SUM(llm_tokens), 0) AS n FROM usage WHERE user = ? AND period = ?")
                  .bind(FREE_POOL_USER, today),
-    /* 14 */ db.prepare(
-      "SELECT a.account_id, a.email, a.created_at, a.email_at, u.plan, u.pass_until " +
+    /* 12 */ db.prepare(
+      `SELECT a.account_id, a.email, a.email_at, ${statusSql(now)} AS status ` +
       "FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
-      "WHERE a.email IS NOT NULL AND a.email != '' " +
+      `WHERE ${HAS_EMAIL} ` +
       "ORDER BY COALESCE(a.email_at, a.created_at, 0) DESC, a.rowid DESC LIMIT 20"),
     // Resend's own count (team_n, team_month) includes support replies sent from Gmail, so the
     // higher of it and the broker's count is the real usage.
-    /* 15 */ db.prepare("SELECT COALESCE(MAX(n, team_n), 0) AS n FROM email_sends WHERE day = ?").bind(today),
-    /* 16 */ db.prepare("SELECT MAX(COALESCE(SUM(n), 0), COALESCE(MAX(team_month), 0)) AS n FROM email_sends WHERE day LIKE ?").bind(`${period}-%`),
-    /* 17 */ db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
-    /* 18 */ db.prepare("SELECT plan, status, cancel_at_period_end AS canceling, COUNT(*) AS n FROM subscriptions " +
+    /* 13 */ db.prepare("SELECT COALESCE(MAX(n, team_n), 0) AS n FROM email_sends WHERE day = ?").bind(today),
+    /* 14 */ db.prepare("SELECT MAX(COALESCE(SUM(n), 0), COALESCE(MAX(team_month), 0)) AS n FROM email_sends WHERE day LIKE ?").bind(`${period}-%`),
+    /* 15 */ db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
+    /* 16 */ db.prepare("SELECT plan, status, cancel_at_period_end AS canceling, COUNT(*) AS n FROM subscriptions " +
                         "WHERE status IN ('active', 'trialing', 'past_due') AND current_period_end > ? " +
                         "GROUP BY plan, status, cancel_at_period_end").bind(now),
   ]);
@@ -202,42 +200,38 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
   const rows = <T>(i: number) => res[i]!.results as T[];
 
   const total = one(0);
-  const perDay = new Map(rows<{ day: string; n: number }>(4).map((r) => [r.day, r.n]));
+  const perDay = new Map(rows<{ day: string; n: number }>(3).map((r) => [r.day, r.n]));
   const new_per_day = Array.from({ length: 30 }, (_, i) => {
     const day = new Date((chartStart + i * 86_400) * 1000).toISOString().slice(0, 10);
     return { day, count: perDay.get(day) ?? 0 };
   });
 
-  const active = Object.fromEntries(rows<{ plan: string; n: number }>(5).map((r) => [r.plan, r.n]));
-  const ever = Object.fromEntries(rows<{ plan: string; n: number }>(6).map((r) => [r.plan, r.n]));
-  const activePasses = Object.values(active).reduce((a, b) => a + b, 0);
-  const creditSeconds = one(8);
+  const active = Object.fromEntries(rows<{ plan: string; n: number }>(4).map((r) => [r.plan, r.n]));
+  const byStatus = Object.fromEntries(USER_STATUSES.map((k) => [k, 0])) as Record<UserStatus, number>;
+  for (const r of rows<{ status: UserStatus; n: number }>(1)) if (r.status in byStatus) byStatus[r.status] = Number(r.n) || 0;
+  const creditSeconds = one(6);
 
-  const u = rows<{ free: number; pass: number; tokens: number }>(10)[0] ?? { free: 0, pass: 0, tokens: 0 };
-  // Every free-plan completion is also charged to the shared pool, so the pool's days this month
-  // ARE the free tokens; whatever else was spent was on a pass.
-  const freeTokens = Math.min(one(11), u.tokens);
+  const u = rows<{ free: number; pass: number; tokens: number }>(8)[0] ?? { free: 0, pass: 0, tokens: 0 };
+  // Every trial completion is also charged to the shared pool, so the pool's days this month ARE the
+  // trial's tokens; whatever else was spent was on a plan or credit.
+  const freeTokens = Math.min(one(9), u.tokens);
   const passTokens = Math.max(0, u.tokens - freeTokens);
   const freeCost = freeTokens * blendedPerToken(RATES.free);
   const passCost = passTokens * blendedPerToken(RATES.pass);
-  const av = rows<{ count: number; used: number }>(12)[0] ?? { count: 0, used: 0 };
+  const av = rows<{ count: number; used: number }>(10)[0] ?? { count: 0, used: 0 };
   const minutes = av.used / 60;
 
-  const cap = poolCapOverride((res[17]!.results[0] as { value: string } | undefined)?.value)
+  const cap = poolCapOverride((res[15]!.results[0] as { value: string } | undefined)?.value)
     ?? intVar(env.FREE_POOL_DAILY_TOKENS, 5_000_000);
-  const poolToday = one(13);
+  const poolToday = one(11);
 
-  const mailsToday = one(15);
-  const mailsMonth = one(16);
+  const mailsToday = one(13);
+  const mailsMonth = one(14);
   const mailLevel = mailsToday >= RESEND_RED || mailsMonth >= 0.9 * RESEND_MONTHLY_CAP ? "red"
     : mailsToday >= RESEND_AMBER || mailsMonth >= 0.7 * RESEND_MONTHLY_CAP ? "amber" : "ok";
 
-  const recent = rows<{ account_id: string; email: string; created_at: number | null; email_at: number | null;
-                        plan: string | null; pass_until: number | null }>(14)
-    .map((r): RecentSignIn => ({
-      email: r.email, account_id: r.account_id, created_at: r.created_at ?? null, email_at: r.email_at ?? null,
-      plan: r.plan && PASSES.includes(r.plan) && (r.pass_until ?? 0) > now ? r.plan : "free",
-    }));
+  const recent = rows<{ account_id: string; email: string; email_at: number | null; status: UserStatus }>(12)
+    .map((r): RecentUser => ({ email: r.email, account_id: r.account_id, email_at: r.email_at ?? null, status: r.status }));
 
   const ai = await aiStatus(db);
 
@@ -245,20 +239,17 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
     generated_at: now,
     ai: { state: ai.state, summary: describeAi(ai), since: ai.state === "ok" ? null : ai.since,
           last_alert_at: ai.last_alert_at, note: ai.note },
-    accounts: { total, with_email: one(1), created_unknown: one(2), new_this_week: one(3), new_per_day },
+    accounts: { total, new_this_week: one(2), new_per_day },
     plans: {
-      free: Math.max(0, total - activePasses),
-      active_pass30: active.pass30 ?? 0,
-      active_pass90: active.pass90 ?? 0,
-      accounts_ever_on_pass: ever,
-      checkout_purchases: one(7),
+      by_status: byStatus,
+      checkout_purchases: one(5),
       extra_interview_credits: { seconds: creditSeconds, interviews: round2(creditSeconds / INTERVIEW_SECONDS) },
       active_by_plan: Object.fromEntries(PASSES.map((p) => [p, active[p] ?? 0])),
-      subscriptions: subscriptionStats(rows<{ plan: string; status: string; canceling: number; n: number }>(18)),
+      subscriptions: subscriptionStats(rows<{ plan: string; status: string; canceling: number; n: number }>(16)),
     },
     usage_month: {
       period,
-      active_accounts: one(9),
+      active_accounts: one(7),
       packages: { free: u.free, pass: u.pass, total: u.free + u.pass },
       ai_tokens: { free: freeTokens, pass: passTokens, total: u.tokens },
       ai_cost_usd: { free: round2(freeCost), pass: round2(passCost), total: round2(freeCost + passCost) },
@@ -268,12 +259,11 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
                        percent: cap > 0 ? round2((100 * poolToday) / cap) : 0 },
     sign_in_emails: { day: today, today: mailsToday, daily_cap: RESEND_DAILY_CAP, month: mailsMonth,
                       monthly_cap: RESEND_MONTHLY_CAP, level: mailLevel, advice: RESEND_ADVICE },
-    recent_sign_ins: recent,
+    recent_users: recent,
     assumptions: {
       rates_per_million: RATES, input_share: INPUT_SHARE, tavus_per_minute: TAVUS_PER_MINUTE,
-      note: "Costs are estimates from token counts at list prices. Pass packages are counted only " +
-            "and sign-in e-mails are counted from the dashboard's release on; accounts and sign-ins " +
-            "created before it have no date.",
+      note: "Costs are estimates from token counts at list prices. People are accounts with an e-mail, " +
+            "dated from when they got it.",
     },
   };
 }
@@ -346,7 +336,7 @@ function prefsCookie(p: Prefs): string {
   const v = btoa(encodeURIComponent(j)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   return `${PREFS_COOKIE}=${v}; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Lax`;
 }
-/** Remember a page in "Recently" (newest first, six at most). Labels are the masked titles. */
+/** Remember a page in "Recently" (newest first, six at most), by its title. */
 function visited(p: Prefs, href: string, label: string): Prefs {
   return { ...p, recent: [{ href, label: label.slice(0, 40) }, ...p.recent.filter((r) => r.href !== href)].slice(0, 6) };
 }
@@ -371,7 +361,7 @@ function prefsResponse(url: URL, p: Prefs): Response {
 function renderTestResult(result: string): string {
   const ok = result === "noted";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Test alert</title><style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}</style></head><body>
+<title>Test alert</title>${BRAND_LINKS}<style>body{font:15px/1.5 system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px}</style></head><body>
 <h1>${ok ? "Test alert sent" : "Test alert not sent"}</h1>
 <p>${ok ? "It shows under Notifications for ten minutes, and on the Alerts page." : `Reason: ${esc(result)}`}</p>
 <p><a href="/alerts">Back to the dashboard</a></p></body></html>`;
@@ -383,7 +373,7 @@ export function isAdminHost(req: Request, env: Env): boolean {
   return new URL(req.url).hostname.toLowerCase() === want;
 }
 
-const USER_PATH = /^\/users\/([^/]{1,200})(?:\/(give-pass|add-interviews|suspend|unsuspend|delete|reveal))?$/;
+const USER_PATH = /^\/users\/([^/]{1,200})(?:\/(give-plan|add-interviews|suspend|unsuspend|delete))?$/;
 /** The account id in a /users/<id> path, or "" when the escape is malformed (then nothing matches). */
 const idOf = (raw: string) => { try { return decodeURIComponent(raw); } catch { return ""; } };
 
@@ -396,7 +386,7 @@ async function railData(env: Env, nowMs: number, stats?: Stats) {
     waitingCount(env.DB).catch(() => 0)]);
   const cf = { usage: cfu, verdict: cfVerdict(cfu) };
   const att = attention({ stats: st, pool, revenue: rev, feed: fd, runs, env, now, suspended, cf: cf.verdict, alerts });
-  const contacts = st.recent_sign_ins.map((r) => ({ account_id: r.account_id, email: r.email }));
+  const contacts = st.recent_users.map((r) => ({ account_id: r.account_id, email: r.email }));
   return { stats: st, pool, revenue: rev, feed: fd, runs, att, cf, alerts, notice: cfBanner(cf.verdict), support,
            rail: rail({ attention: att, activity, contacts, now }) };
 }
@@ -420,6 +410,11 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     return html(shell({ page: id, title: ttl, body, viewer: admin, generatedAt: now, flash: flashOf(url), prefs: p2, here, rail: rd.rail,
       badges: badgesFor(rd.att, rd.support), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }), ...rest }), code ?? 200, prefsCookie(p2));
   };
+  // The logo (src/admin_brand.ts): the sidebar's icon, the tab's icon, the apple-touch-icon.
+  if (req.method === "GET" || req.method === "HEAD") {
+    const brand = brandResponse(path);
+    if (brand) return brand;
+  }
   // Maud's bubble (src/admin_maud.ts): its polls and its forms, JSON; a POST needs this host's origin.
   if (MAUD_PATH.test(path)) {
     const r = await handleMaud(req, env, url, path, admin, now, sameOrigin(req));
@@ -448,10 +443,6 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
       const id = idOf(m[1]!);
       const home = `/users/${encodeURIComponent(id)}`;
       try {
-        if (m[2] === "reveal") {
-          await logReveal(env, admin, id, now);
-          return userResponse(env, id, nowMs, admin, prefs, home, { revealed: true });
-        }
         const done = await accountAction(env, admin, id, m[2], await formOf(req), now);
         // A deleted account has no page any more: back to the list.
         return back(withFlash(m[2] === "delete" ? "/users" : home, "ok", done));
@@ -477,15 +468,15 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     const todayStart = Math.floor(Date.parse(`${today}T00:00:00Z`) / 1000);
     const bounds = rangeBounds(range, nowMs);
     const rd = await railData(env, nowMs);
-    const [counts, sp, pDays, expired, series] = await Promise.all([
-      rangeCounts(env.DB, bounds), spend(env.DB, periodOf(nowMs), now, 6), poolDays(env.DB, todayStart, 12), expiredPasses(env.DB, now),
+    const [counts, sp, pDays, series] = await Promise.all([
+      rangeCounts(env.DB, bounds), spend(env.DB, periodOf(nowMs), now, 6), poolDays(env.DB, todayStart, 12),
       chart === "users" ? totalUsersSeries(env.DB, nowMs) : chart === "ai" ? aiCostSeries(env.DB, nowMs) : Promise.resolve(revenueSeries(rd.revenue, nowMs))]);
     const body = overviewPage({ stats: rd.stats, pool: rd.pool, revenue: rd.revenue, now, range, counts, bounds, chart, series,
-      spend: sp, poolDays: pDays, expired });
+      spend: sp, poolDays: pDays });
     return page("overview", "Overview", body, { rd });
   }
   if (path === "/users") {
-    const filter = (["all", "free", "pass", "email", "suspended"] as const).find((f) => f === url.searchParams.get("filter")) ?? "all";
+    const filter: UserFilter = USER_FILTERS.find((f) => f.key === url.searchParams.get("filter"))?.key ?? "all";
     const sort = (["newest", "oldest", "tokens"] as const).find((s) => s === url.searchParams.get("sort")) ?? "newest";
     const pg = Math.max(1, Math.min(10_000, Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1));
     const q = (url.searchParams.get("q") ?? "").slice(0, 120);
@@ -536,24 +527,35 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   const rd = await railData(env, nowMs);
   return html(shell({ page: "overview", title: "Not found", body: notFound(), viewer: admin, generatedAt: now, prefs, here, rail: rd.rail,
-    maud: maudBubble({ me: admin, waiting: rd.support }) }), 404);
+    badges: badgesFor(rd.att, rd.support), notice: rd.notice, maud: maudBubble({ me: admin, waiting: rd.support }) }), 404);
 }
 
 type AuditRowT = { id: number; at: number; admin: string; action: string; target: string; detail: string; reason: string };
 
 async function userResponse(env: Env, id: string, nowMs: number, admin: string, prefs: Prefs, here: string,
-                            o: { revealed?: boolean; flash?: Shell["flash"]; act?: string | null }): Promise<Response> {
+                            o: { flash?: Shell["flash"]; act?: string | null }): Promise<Response> {
   const now = Math.floor(nowMs / 1000);
   const [u, history, rd] = await Promise.all([userDetail(env.DB, id, now), auditLog(env.DB, { target: id, limit: 20 }), railData(env, nowMs)]);
   const base = { viewer: admin, generatedAt: now, flash: o.flash ?? null, rail: rd.rail, badges: badgesFor(rd.att, rd.support), notice: rd.notice, here,
                  maud: maudBubble({ me: admin, waiting: rd.support }) };
   if (!u) return html(shell({ ...base, prefs, page: "users", title: "Not found", crumbs: [{ label: "Users", href: "/users" }], body: notFound() }), 404);
-  const masked = u.email ? maskEmail(u.email) : "Anonymous account";
-  const p2 = visited(prefs, `/users/${encodeURIComponent(id)}`, masked);          // never the revealed e-mail
-  return html(shell({ ...base, prefs: p2, page: "users", title: u.email && o.revealed ? u.email : masked,
-    crumbs: [{ label: "Users", href: "/users" }], body: userPage({ u, history, revealed: Boolean(o.revealed), now,
-      act: (["pass", "interviews", "suspend", "delete"] as const).find((k) => k === o.act) ?? "pass" }) }), 200, prefsCookie(p2));
+  const name = u.email || u.account_id;
+  const p2 = visited(prefs, `/users/${encodeURIComponent(id)}`, name);
+  return html(shell({ ...base, prefs: p2, page: "users", title: name,
+    crumbs: [{ label: "Users", href: "/users" }], body: userPage({ u, history, now,
+      act: (["plan", "interviews", "suspend", "delete"] as const).find((k) => k === o.act) ?? "plan" }) }), 200, prefsCookie(p2));
 }
+
+/** The logo's three routes. They sit behind Access like every page; the browser may keep them a day. */
+function brandResponse(path: string): Response | null {
+  const svg = path === BRAND.icon ? ICON_SVG : path === BRAND.favicon ? ICON_16_SVG : null;
+  const head = { ...security, "cache-control": "private, max-age=86400" };
+  if (svg) return new Response(svg, { headers: { ...head, "content-type": "image/svg+xml" } });
+  if (path === BRAND.touch) return new Response(pngBytes(), { headers: { ...head, "content-type": "image/png" } });
+  return null;
+}
+let png: Uint8Array | null = null;
+const pngBytes = () => (png ??= Uint8Array.from(atob(ICON_PNG_B64), (c) => c.charCodeAt(0)));
 
 const suspendedCount = async (db: D1Database) =>
   Number((await db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE suspended_at IS NOT NULL").first<{ n: number }>())?.n ?? 0);

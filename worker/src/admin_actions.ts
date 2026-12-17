@@ -3,30 +3,34 @@
 // Every action is a POST from the dashboard's own pages (same origin, checked), carries a typed
 // reason, and writes one admin_actions row in the same batch as the change, so nothing changes
 // without a record of who, what, to whom and why. The two that hurt if pressed by mistake
-// (suspending an account, pausing the free AI) also need a typed confirmation word.
+// (suspending an account, pausing the trial AI) also need a typed confirmation word.
 //
-//   give_pass        start or extend a Job Hunt / Season Pass (the purchase path's grantPassOnce)
+//   give_plan        a month of Student, Standard or Pro, free: the plan's allowances for 30 days
+//                    (grantPassOnce, the same grant a one-time purchase used). It never renews and
+//                    nothing is charged; a running period is extended by 30 days.
 //   add_interviews   add 1 to 10 live interviews as never-expiring credit (addCreditOnce)
 //   suspend          the account's tokens stop resolving (signed out everywhere) until restored
 //   unsuspend        restore it; the same tokens work again
 //   delete           delete the account for good (src/account_delete.ts, the same function the
 //                    person's own "Delete account" uses): any plan is cancelled on Stripe at once,
 //                    every row keyed to it goes, signed out everywhere. Needs DELETE typed.
-//   set_free_pool    the free tier's shared daily token limit: the deploy's value, a number, or 0 (paused)
+//   set_free_pool    the free trial's shared daily token limit: the deploy's value, a number, or 0 (paused)
 //   test_alert       a test row the Notifications column shows for ten minutes (src/outage.ts)
-//   reveal_email     showing a person's full e-mail on their page is logged too
 //
 // Refunds and disputes stay in Stripe: the dashboard links there and never moves money.
 
 import type { Env } from "./env";
 import { DeleteBlocked, deleteAccount } from "./account_delete";
-import { INTERVIEW_SECONDS, ONE_TIME_PASSES } from "./metering";
+import { INTERVIEW_SECONDS, PLANS, SUBSCRIPTION_PLANS } from "./metering";
 import { sendTestAlert } from "./outage";
 import { addCreditOnce, FREE_POOL_CAP_KEY, grantPassOnce } from "./store";
 
 export const REASON_MAX = 300;
 export const MAX_INTERVIEWS = 10;
 export const MAX_POOL_TOKENS = 100_000_000;
+/** The plans a month can be given of: the monthly ones on sale (Student, Standard, Pro). */
+export const GIFT_PLANS: readonly string[] = SUBSCRIPTION_PLANS.filter((p) => PLANS[p]!.interval === "monthly");
+export const GIFT_LABEL: Record<string, string> = { student_monthly: "Student", standard_monthly: "Standard", pro_monthly: "Pro" };
 
 /** A POST counts only when the browser says it came from this host (see admin.ts). */
 export function sameOrigin(req: Request): boolean {
@@ -66,14 +70,14 @@ export async function accountAction(env: Env, admin: string, id: string, action:
                                     now: number): Promise<string> {
   const db = env.DB;
   await mustExist(db, id);
-  if (action === "give-pass") {
-    const pass = f.get("pass") ?? "";
-    if (!ONE_TIME_PASSES.includes(pass)) throw new ActionError("Pick a pass.");
+  if (action === "give-plan") {
+    const plan = f.get("plan") ?? "";
+    if (!GIFT_PLANS.includes(plan)) throw new ActionError("Pick a plan.");
     const reason = reasonOf(f);
-    const ok = await grantPassOnce(db, `admin:${crypto.randomUUID()}`, id, pass, now);
-    if (!ok) throw new ActionError("The pass was not applied. Try again.");
-    await audit(db, now, admin, "give_pass", id, pass, reason).run();
-    return pass === "pass90" ? "Season Pass given." : "Job Hunt Pass given.";
+    const ok = await grantPassOnce(db, `admin:${crypto.randomUUID()}`, id, plan, now);
+    if (!ok) throw new ActionError("The plan was not given. Try again.");
+    await audit(db, now, admin, "give_plan", id, plan, reason).run();
+    return `${GIFT_LABEL[plan] ?? plan} given for 30 days.`;
   }
   if (action === "add-interviews") {
     const n = Number.parseInt(f.get("interviews") ?? "", 10);
@@ -119,13 +123,7 @@ export async function accountAction(env: Env, admin: string, id: string, action:
   throw new ActionError("Unknown action.");
 }
 
-/** Log that the admin chose to see a person's full e-mail. */
-export async function logReveal(env: Env, admin: string, id: string, now: number): Promise<void> {
-  await mustExist(env.DB, id);
-  await audit(env.DB, now, admin, "reveal_email", id, "", "").run();
-}
-
-/** The free AI's shared daily limit: mode "default" (the deploy's value), "custom" (a number) or
+/** The trial AI's shared daily limit: mode "default" (the deploy's value), "custom" (a number) or
  * "paused" (0, needs PAUSE typed). */
 export async function setFreePool(env: Env, admin: string, f: URLSearchParams, now: number): Promise<string> {
   const db = env.DB;
@@ -136,7 +134,7 @@ export async function setFreePool(env: Env, admin: string, f: URLSearchParams, n
       db.prepare("DELETE FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
       audit(db, now, admin, "set_free_pool", "", "default", reason),
     ]);
-    return "The free AI limit is back to the deploy's value.";
+    return "The trial AI limit is back to the deploy's value.";
   }
   let value: number;
   if (mode === "paused") {
@@ -156,7 +154,7 @@ export async function setFreePool(env: Env, admin: string, f: URLSearchParams, n
       .bind(FREE_POOL_CAP_KEY, String(value), now, admin),
     audit(db, now, admin, "set_free_pool", "", value === 0 ? "paused" : String(value), reason),
   ]);
-  return value === 0 ? "The free AI is paused. Pass holders are not affected." : "The free AI limit is changed.";
+  return value === 0 ? "The trial AI is paused. Paid plans are not affected." : "The trial AI limit is changed.";
 }
 
 /** The Health page's test alert, logged with what happened. */

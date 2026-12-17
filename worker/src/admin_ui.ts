@@ -30,6 +30,15 @@
 
 import { KIT, PHOSPHOR, TREND_DOWN, TREND_UP } from "./admin_icons";
 
+/** The Users page's filters, in the sidebar's order: where a person is now (src/admin_data.ts
+ * statusSql), then Suspended. Every account listed has an e-mail. */
+export const USER_FILTERS = [
+  { key: "trial", label: "Trial" }, { key: "trial_ended", label: "Trial ended" }, { key: "payg", label: "Pay as you go" },
+  { key: "student", label: "Student" }, { key: "standard", label: "Standard" }, { key: "pro", label: "Pro" },
+  { key: "cancelled", label: "Cancelled" }, { key: "suspended", label: "Suspended" },
+] as const;
+export type UserFilter = "all" | (typeof USER_FILTERS)[number]["key"];
+
 export const esc = (v: unknown): string => String(v ?? "").replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
 export const num = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -38,14 +47,6 @@ export const usd = (n: number) =>
 export const date = (s: number | null | undefined) =>
   s ? new Date(s * 1000).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "unknown";
 export const day = (s: number | null | undefined) => (s ? new Date(s * 1000).toISOString().slice(0, 10) : "unknown");
-
-/** "kofi.gilbert@gmail.com" -> "ko***@gmail.com": lists show this; a person's own page shows it all. */
-export function maskEmail(email: string | null | undefined): string {
-  if (!email) return "";
-  const at = email.lastIndexOf("@");
-  if (at <= 0) return "***";
-  return `${email.slice(0, Math.min(2, at))}***${email.slice(at)}`;
-}
 
 /** "Just now", "59 minutes ago", "3 days ago" (the kit's wording): how long before `now`. */
 export function ago(s: number | null | undefined, now: number): string {
@@ -65,11 +66,13 @@ export function when(s: number | null | undefined, now: number): string {
   return new Date(s * 1000).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
-export const PASS_LABEL: Record<string, string> = {
-  free: "Free", pass30: "Job Hunt Pass", pass90: "Season Pass",
+/** What a stored plan or a Stripe payment was. The 3-month plans stay defined (src/metering.ts,
+ * SELL_QUARTERLY) and Stripe's history can still hold the retired passes, so those keep a plain name. */
+export const PLAN_LABEL: Record<string, string> = {
   student_monthly: "Student, monthly", student_quarterly: "Student, 3 months",
   standard_monthly: "Standard, monthly", standard_quarterly: "Standard, 3 months", pro_monthly: "Pro, monthly",
-  plan_other: "Plan, other amount", credit_15: "Credit, $15", credit_30: "Credit, $30", credit_60: "Credit, $60",
+  plan_other: "Plan, other amount", credit_15: "Pay as you go, $15", credit_30: "Pay as you go, $30", credit_60: "Pay as you go, $60",
+  pass30: "Old pass, 30 days", pass90: "Old pass, 90 days",
 };
 
 // ---- icons -------------------------------------------------------------------------------------- //
@@ -109,14 +112,13 @@ export const NAV: Array<{ group: string; items: NavItem[] }> = [
       { label: "Payments", href: "/revenue#payments", key: "payments" }, { label: "Products", href: "/revenue#products", key: "products" },
       { label: "Checks", href: "/revenue#checks", key: "checks" }] },
     { id: "usage", label: "Usage & costs", href: "/usage", children: [
-      { label: "Free AI", href: "/usage#free-ai", key: "free-ai" }, { label: "Top users", href: "/usage#top", key: "top" },
-      { label: "Sign-ups", href: "/usage#signups", key: "signups" }] },
+      { label: "Trial AI", href: "/usage#free-ai", key: "free-ai" }, { label: "Top users", href: "/usage#top", key: "top" },
+      { label: "Installs", href: "/usage#signups", key: "signups" }] },
   ] },
   { group: "Pages", items: [
     { id: "users", label: "Users", href: "/users", children: [
-      { label: "Overview", href: "/users", key: "all" }, { label: "On a pass", href: "/users?filter=pass", key: "pass" },
-      { label: "Free", href: "/users?filter=free", key: "free" }, { label: "E-mail sign-in", href: "/users?filter=email", key: "email" },
-      { label: "Suspended", href: "/users?filter=suspended", key: "suspended" }] },
+      { label: "Overview", href: "/users", key: "all" },
+      ...USER_FILTERS.map((f) => ({ label: f.label, href: `/users?filter=${f.key}`, key: f.key }))] },
     { id: "support", label: "Support", href: "/support" },
     { id: "health", label: "Health", href: "/health" },
     { id: "feed", label: "Job feed", href: "/feed" },
@@ -179,11 +181,12 @@ export function shell(s: Shell): string {
   return `<!doctype html>
 <html lang="en"${p.theme ? ` data-theme="${p.theme}"` : ""}><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${esc(s.title)} · SponsorJobs Admin</title>
+${BRAND_LINKS}
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&display=swap">
 <style>${CSS}</style></head><body>
 <div class="app${showRail ? " withrail" : ""}${p.sideHidden ? " noside" : ""}">
-<aside class="side"><div class="sidein"><a class="brand" href="/"><span class="logo">S</span><span>SponsorJobs</span></a>${favs}${nav}
+<aside class="side"><div class="sidein"><a class="brand" href="/"><img class="logo" src="${BRAND.icon}" alt="" width="24" height="24"><span>SponsorJobs</span></a>${favs}${nav}
 <div class="who">${esc(s.viewer)}</div></div></aside>
 <div class="main">
 <header class="top"><div class="hl">
@@ -203,6 +206,12 @@ export function shell(s: Shell): string {
 ${showRail ? `<aside class="rail"><div class="railin">${s.rail}</div></aside>` : ""}
 </div>${s.maud ?? ""}<script>${KEY_SCRIPT}</script></body></html>`;
 }
+
+/** The logo's routes (src/admin_brand.ts, served by admin.ts): the sidebar's icon, the browser tab's
+ * icon and the apple-touch-icon. */
+export const BRAND = { icon: "/brand/icon.svg", favicon: "/brand/icon-16.svg", touch: "/brand/apple-touch-icon.png" } as const;
+/** The head's icon links, on every page (the CSP's img-src 'self' allows them). */
+export const BRAND_LINKS = `<link rel="icon" href="${BRAND.favicon}" type="image/svg+xml"><link rel="apple-touch-icon" href="${BRAND.touch}">`;
 
 /** The kit's ⌘K: focus the search box. The CSP allows exactly this script, by hash. */
 export const KEY_SCRIPT = "document.addEventListener('keydown',function(e){if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='k'){e.preventDefault();var i=document.querySelector('.search input');if(i){i.focus();i.select();}}});";
@@ -363,13 +372,17 @@ export function donut(parts: Array<{ label: string; value: number }>, o: { aria:
 
 /** The kit's "Traffic by Website" list: a 57 label, then three 2-high segments (100%, 40%, 10%) whose
  * width follows the value. Rows 43 apart. The value shows on hover. */
-export function siteBars(rows: Array<{ label: string; value: number; display?: string; href?: string }>, empty: string): string {
+export function siteBars(rows: Array<{ label: string; value: number; display?: string; href?: string }>, empty: string,
+                         o: { wide?: boolean } = {}): string {
   if (!rows.length) return `<p class="muted small">${esc(empty)}</p>`;
   const max = Math.max(1, ...rows.map((r) => r.value));
-  return `<ul class="sbars">${rows.map((r) => {
+  // `wide`: the label takes the room the bars leave (a person's whole e-mail, not the kit's 57).
+  return `<ul class="sbars${o.wide ? " wide" : ""}">${rows.map((r) => {
     const w = Math.max(8, Math.round((25 * r.value) / max));
     const seg = (cls: string) => `<span class="${cls}" style="width:${w}px"></span>`;
-    return `<li title="${esc(r.label)}: ${esc(r.display ?? num(r.value))}"><span class="sl">${r.href ? `<a href="${r.href}">${esc(r.label)}</a>` : esc(r.label)}</span>` +
+    // A wide label (an e-mail) may wrap, and only at its "@", so the whole address shows.
+    const text = o.wide ? esc(r.label).replace(/@/g, "<wbr>@") : esc(r.label);
+    return `<li title="${esc(r.label)}: ${esc(r.display ?? num(r.value))}"><span class="sl">${r.href ? `<a href="${r.href}">${text}</a>` : text}</span>` +
       `<span class="st">${seg("s1")}${seg("s2")}${seg("s3")}</span></li>`;
   }).join("")}</ul>`;
 }
@@ -394,6 +407,9 @@ export const mini = (rows: Array<[string, string]>) =>
 export const facts = (rows: Array<[string, string]>) =>
   `<dl class="facts">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join("")}</dl>`;
 
+/** Escaped, with a soft break before an e-mail's "@" so a long address wraps there, not mid-word. */
+const brk = (t: string) => esc(t).replace(/@/g, "<wbr>@");
+
 /** The right sidebar's three lists, as in the kit: "Notifications" (a 24 icon tile), "Activities"
  * (round avatars joined by a line) and "Contacts" (round avatars). */
 export function railList(title: string, items: Array<{ icon?: string; initial?: string; text: string; sub?: string; href?: string; tone?: "a" | "b" | "bad" | "warn" }>,
@@ -403,7 +419,7 @@ export function railList(title: string, items: Array<{ icon?: string; initial?: 
       ? `<span class="rt ${it.tone ?? (i % 2 ? "b" : "a")}">${icon(it.icon ?? "bug")}</span>`
       : `<span class="av ${PALETTE[(i + 1) % PALETTE.length]}">${it.initial ? esc(it.initial) : icon(it.icon ?? "user")}</span>`;
     return `<li class="ri ${o.kind}${o.kind === "activities" && i < items.length - 1 ? " tl" : ""}">${av}` +
-      `<span class="rx"><span class="r1">${it.href ? `<a href="${it.href}">${esc(it.text)}</a>` : esc(it.text)}</span>` +
+      `<span class="rx"><span class="r1">${it.href ? `<a href="${it.href}">${brk(it.text)}</a>` : brk(it.text)}</span>` +
       (it.sub ? `<span class="r2">${esc(it.sub)}</span>` : "") + `</span></li>`;
   }).join("") : `<li class="ri"><span class="rx"><span class="r2">${esc(o.empty ?? "Nothing yet")}</span></span></li>`;
   return `<section class="rsec"${o.id ? ` id="${o.id}"` : ""}><h2>${esc(title)}</h2><ul>${list}</ul></section>`;
@@ -433,7 +449,7 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .side{border-right:1px solid var(--ln)}.sidein{padding:16px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;height:100vh;overflow-y:auto}
 .group{display:flex;flex-direction:column;gap:4px;padding-bottom:12px}
 .brand{display:flex;align-items:center;gap:8px;height:40px;padding:8px;border-radius:8px;margin-bottom:4px}
-.logo{width:24px;height:24px;border-radius:80px;background:var(--t1);color:var(--bg);display:grid;place-items:center;font-size:12px;font-weight:600}
+.logo{width:24px;height:24px;flex:none;display:block}
 .ftabs{display:flex;gap:8px;height:24px}
 .ftab{padding:4px 12px;border-radius:12px;font-size:12px;line-height:16px;color:var(--t3)}.ftab.on{color:var(--t2)}.ftab:hover{background:var(--fill)}
 .glabel{height:28px;padding:4px 12px;color:var(--t2)}
@@ -511,6 +527,7 @@ ul{list-style:none;margin:0;padding:0}h1,h2,h3{margin:0}
 .ll{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.dleg .lv{margin-left:12px}
 .sbars{display:flex;flex-direction:column;gap:27px;padding-top:8px}
 .sbars li{display:grid;grid-template-columns:57px minmax(0,1fr);align-items:center;gap:16px;font-size:12px;line-height:16px}
+.sbars.wide li{grid-template-columns:minmax(0,1fr) 79px}.sbars.wide .sl{white-space:normal}
 .sl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sl a:hover{text-decoration:underline}
 .st{display:flex;gap:2px;align-items:center;height:2px;min-width:0}.st span{height:2px;border-radius:80px;display:block;flex:none}
 .st .s1{background:var(--t1)}.st .s2{background:var(--t2)}.st .s3{background:var(--ln)}

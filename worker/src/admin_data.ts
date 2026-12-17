@@ -9,8 +9,12 @@
 
 import type { Env } from "./env";
 import { intVar } from "./env";
-import { centsLabel, CREDIT_PACKS, DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL, PASSES, PLANS, SUBSCRIPTION_PLANS } from "./metering";
+import {
+  centsLabel, CREDIT_PACKS, DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL,
+  PASSES, PLANS, SUBSCRIPTION_PLANS, type Tier, TRIAL_RESUMES, TRIAL_SECONDS,
+} from "./metering";
 import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
+import type { UserFilter } from "./admin_ui";
 
 // Anthropic list prices, $ per 1M tokens (checked 2026-10-10), blended at 80% input.
 export const RATES = {
@@ -23,9 +27,53 @@ export const blendedPerToken = (r: { inPerM: number; outPerM: number }) =>
   (INPUT_SHARE * r.inPerM + (1 - INPUT_SHARE) * r.outPerM) / 1_000_000;
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-/** Plan in force for a users row at `now` ("free" once a pass has lapsed). */
+/** Plan in force for a users row at `now` ("free" once a plan or pass has lapsed). */
 export const planNow = (plan: string | null | undefined, passUntil: number | null | undefined, now: number) =>
   plan && PASSES.includes(plan) && (passUntil ?? 0) > now ? plan : "free";
+
+// ---- where a person is now (2026-12-17) --------------------------------------------------------- //
+//
+// A person is an account with an e-mail. The app registers an account on first launch, before anyone
+// signs in (src/accounts.ts register); the free trial starts with the e-mail code, so a row without an
+// e-mail is an install that never signed in, and the dashboard neither lists nor counts it.
+//
+// One status per person, first match wins: a paid plan running now (Student, Standard, Pro, or a
+// retired pass), the free trial running, Pay as you go (credit left that has not expired), Cancelled
+// (had a plan or pass, now over), Trial ended (or never allowed: that e-mail or computer had one), and
+// No trial (signed in but no trial started, e.g. a staff address).
+
+export type UserStatus = "student" | "standard" | "pro" | "old_pass" | "trial" | "payg" | "cancelled" | "trial_ended" | "no_trial";
+export const USER_STATUSES: readonly UserStatus[] = ["trial", "payg", "student", "standard", "pro", "old_pass", "cancelled", "trial_ended", "no_trial"];
+export const STATUS_LABEL: Record<UserStatus, string> = {
+  student: "Student", standard: "Standard", pro: "Pro", old_pass: "Old pass", trial: "Trial", payg: "Pay as you go",
+  cancelled: "Cancelled", trial_ended: "Trial ended", no_trial: "No trial",
+};
+/** A plan someone pays for that is running now (Pay as you go is not a plan: it has no period). */
+export const PAID_STATUSES: readonly UserStatus[] = ["student", "standard", "pro", "old_pass"];
+export const isPaid = (s: UserStatus) => PAID_STATUSES.includes(s);
+
+/** The SQL that holds an account with an e-mail (alias a). */
+export const HAS_EMAIL = "a.email IS NOT NULL AND a.email != ''";
+const names = (list: readonly string[]) => list.map((n) => `'${n}'`).join(", ");   // our own constants, not input
+const tierPlans = (t: Tier) => SUBSCRIPTION_PLANS.filter((p) => PLANS[p]!.tier === t);
+/** Unexpired Pay as you go credit in cents (alias a), as src/store.ts walletOf counts it. */
+export const creditSql = (now: number) =>
+  `COALESCE((SELECT SUM(c.cents_left) FROM credit_lots c WHERE c.user = a.account_id AND c.expires_at > ${Math.floor(now)}), 0)`;
+/** The status of an account (aliases a = accounts, u = users LEFT JOINed), as a CASE expression. */
+export function statusSql(now: number): string {
+  const n = Math.floor(now);
+  const running = (list: readonly string[]) => `(u.plan IN (${names(list)}) AND u.pass_until > ${n})`;
+  return `(CASE WHEN ${running(tierPlans("student"))} THEN 'student' WHEN ${running(tierPlans("standard"))} THEN 'standard' ` +
+    `WHEN ${running(tierPlans("pro"))} THEN 'pro' WHEN ${running(ONE_TIME_PASSES)} THEN 'old_pass' ` +
+    `WHEN a.trial_started_at IS NOT NULL AND a.trial_started_at > ${n - TRIAL_SECONDS} AND COALESCE(a.trial_resumes_used, 0) < ${TRIAL_RESUMES} THEN 'trial' ` +
+    `WHEN ${creditSql(n)} > 0 THEN 'payg' WHEN u.plan IN (${names(PASSES)}) THEN 'cancelled' ` +
+    `WHEN a.trial_started_at IS NOT NULL OR a.trial_ended_reason IS NOT NULL THEN 'trial_ended' ELSE 'no_trial' END)`;
+}
+/** 1 when the account's running Stripe subscription is set to end, 0 when it renews, NULL with none
+ * (e.g. a month given from this dashboard, which never renews). */
+const cancelingSql = (now: number) =>
+  `(SELECT s.cancel_at_period_end FROM subscriptions s WHERE s.user = a.account_id AND s.status IN ('active', 'trialing', 'past_due') ` +
+  `AND s.current_period_end > ${Math.floor(now)} ORDER BY s.current_period_end DESC LIMIT 1)`;
 
 // ---- settings ----------------------------------------------------------------------------------- //
 
@@ -41,66 +89,71 @@ export async function poolSetting(env: Env): Promise<PoolSetting> {
 
 // ---- users -------------------------------------------------------------------------------------- //
 
-export type UserFilter = "all" | "free" | "pass" | "email" | "suspended";
+export type { UserFilter };
 export type UserSort = "newest" | "tokens" | "oldest";
 export const USERS_PER_PAGE = 50;
 
 export interface UserRow {
   account_id: string;
-  email: string | null;
-  created_at: number | null;
-  plan: string;                // in force now
-  pass_until: number;
+  email: string;
+  joined: number | null;          // when the account got its e-mail (else when it was made)
+  status: UserStatus;
+  pass_until: number;              // the plan's period end (a lapsed plan keeps its end)
+  canceling: number | null;        // the running subscription: 1 ends, 0 renews, null none
+  trial_started_at: number | null;
+  trial_resumes_used: number;
   tokens_month: number;
-  packages_month: number;
-  credit_seconds: number;
+  resumes_month: number;           // tailored resumes taken from a plan this month
+  interview_seconds: number;       // live interview time left: the plan's (while it runs) and bought
+  credit_cents: number;
   suspended_at: number | null;
 }
 
-/** One page of accounts. `q` matches an e-mail (substring, case-insensitive) or an account id
- * (prefix). The free-pool bookkeeping row is never an account. */
+/** One page of people (accounts with an e-mail). `q` matches an e-mail (substring,
+ * case-insensitive) or an account id (prefix). The free-pool bookkeeping row is never an account. */
 export async function listUsers(db: D1Database, o: { q: string; filter: UserFilter; sort: UserSort; page: number;
                                  period: string; now: number }): Promise<{ rows: UserRow[]; total: number }> {
-  const where: string[] = ["a.account_id != ?"];
+  const where: string[] = ["a.account_id != ?", HAS_EMAIL];
   const args: unknown[] = [FREE_POOL_USER];
+  const status = statusSql(o.now);
   const q = o.q.trim().toLowerCase();
-  if (q) { where.push("(lower(COALESCE(a.email, '')) LIKE ? OR a.account_id LIKE ?)"); args.push(`%${q}%`, `${q}%`); }
-  const passList = PASSES.map(() => "?").join(", ");
-  if (o.filter === "pass") { where.push(`u.plan IN (${passList}) AND u.pass_until > ?`); args.push(...PASSES, o.now); }
-  if (o.filter === "free") { where.push(`NOT (COALESCE(u.plan, 'free') IN (${passList}) AND COALESCE(u.pass_until, 0) > ?)`); args.push(...PASSES, o.now); }
-  if (o.filter === "email") where.push("a.email IS NOT NULL AND a.email != ''");
+  if (q) { where.push("(lower(a.email) LIKE ? OR a.account_id LIKE ?)"); args.push(`%${q}%`, `${q}%`); }
   if (o.filter === "suspended") where.push("a.suspended_at IS NOT NULL");
+  else if (o.filter !== "all") { where.push(`${status} = ?`); args.push(o.filter); }
+  const joined = "COALESCE(a.email_at, a.created_at, 0)";
   const order = o.sort === "tokens" ? "tokens_month DESC, a.rowid DESC"
-    : o.sort === "oldest" ? "COALESCE(a.created_at, 0) ASC, a.rowid ASC" : "COALESCE(a.created_at, 0) DESC, a.rowid DESC";
+    : o.sort === "oldest" ? `${joined} ASC, a.rowid ASC` : `${joined} DESC, a.rowid DESC`;
   const from = "FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
                "LEFT JOIN usage g ON g.user = a.account_id AND g.period = ? WHERE " + where.join(" AND ");
+  const running = `(u.plan IN (${names(PASSES)}) AND u.pass_until > ${Math.floor(o.now)})`;
   const [rows, count] = await db.batch([
-    db.prepare(`SELECT a.account_id, a.email, a.created_at, a.suspended_at, u.plan, COALESCE(u.pass_until, 0) AS pass_until, ` +
-               `COALESCE(u.credit_seconds, 0) AS credit_seconds, COALESCE(g.llm_tokens, 0) AS tokens_month, ` +
-               `COALESCE(g.packages, 0) + COALESCE(g.pass_packages, 0) AS packages_month ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
+    db.prepare(`SELECT a.account_id, a.email, COALESCE(a.email_at, a.created_at) AS joined, a.suspended_at, ${status} AS status, ` +
+               `COALESCE(u.pass_until, 0) AS pass_until, ${cancelingSql(o.now)} AS canceling, a.trial_started_at, ` +
+               `COALESCE(a.trial_resumes_used, 0) AS trial_resumes_used, COALESCE(g.llm_tokens, 0) AS tokens_month, ` +
+               `COALESCE(g.packages, 0) + COALESCE(g.pass_packages, 0) AS resumes_month, ` +
+               `(CASE WHEN ${running} THEN COALESCE(u.pass_seconds, 0) ELSE 0 END) + COALESCE(u.credit_seconds, 0) AS interview_seconds, ` +
+               `${creditSql(o.now)} AS credit_cents ${from} ORDER BY ${order} LIMIT ? OFFSET ?`)
       .bind(o.period, ...args, USERS_PER_PAGE, Math.max(0, o.page - 1) * USERS_PER_PAGE),
     db.prepare(`SELECT COUNT(*) AS n ${from}`).bind(o.period, ...args),
   ]);
-  const total = Number((count!.results[0] as { n: number } | undefined)?.n ?? 0);
-  return {
-    total,
-    rows: (rows!.results as Array<Omit<UserRow, "plan"> & { plan: string | null }>).map((r) => ({
-      ...r, plan: planNow(r.plan, r.pass_until, o.now) })),
-  };
+  return { total: Number((count!.results[0] as { n: number } | undefined)?.n ?? 0), rows: rows!.results as UserRow[] };
 }
 
 export interface UserDetail {
   account_id: string;
-  email: string | null;
+  email: string | null;                 // every person has one; null only for an install that never signed in
   created_at: number | null;
   email_at: number | null;
   suspended_at: number | null;
-  plan: string;                         // in force now
-  stored_plan: string | null;           // as stored (a lapsed pass keeps its name)
+  status: UserStatus;
+  plan: string;                         // in force now ("free" without one)
+  stored_plan: string | null;           // as stored (a lapsed plan keeps its name)
   pass_until: number;
-  pass_seconds: number;                 // live-interview seconds left on the pass
-  pass_packages: number;                // tailored packages left on the pass
-  credit_seconds: number;               // bought interview seconds (packs), never expire
+  canceling: number | null;             // the running subscription: 1 ends, 0 renews, null none
+  pass_seconds: number;                 // live-interview seconds left in the plan's period
+  pass_packages: number;                // tailored resumes left in the plan's period
+  credit_seconds: number;               // live-interview seconds given or bought, never expire
+  credit_cents: number;                 // Pay as you go credit left (unexpired)
   sessions: number;                     // signed-in devices (tokens), a count only
   months: Array<{ period: string; tokens: number; packages: number; pass_packages: number }>;
   interviews: Array<{ started: number; used: number; ended: number }>;
@@ -112,8 +165,9 @@ export interface UserDetail {
 
 export async function userDetail(db: D1Database, id: string, now: number): Promise<UserDetail | null> {
   const [acct, user, toks, months, iv] = await db.batch([
-    db.prepare("SELECT account_id, email, created_at, email_at, suspended_at, trial_started_at, trial_resumes_used, " +
-               "trial_ended_reason FROM accounts WHERE account_id = ?").bind(id),
+    db.prepare(`SELECT a.account_id, a.email, a.created_at, a.email_at, a.suspended_at, a.trial_started_at, a.trial_resumes_used, ` +
+               `a.trial_ended_reason, ${statusSql(now)} AS status, ${cancelingSql(now)} AS canceling, ${creditSql(now)} AS credit_cents ` +
+               `FROM accounts a LEFT JOIN users u ON u.user = a.account_id WHERE a.account_id = ?`).bind(id),
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?").bind(id),
     db.prepare("SELECT COUNT(*) AS n FROM tokens WHERE account_id = ?").bind(id),
     db.prepare("SELECT period, llm_tokens AS tokens, packages, pass_packages FROM usage WHERE user = ? " +
@@ -122,12 +176,14 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
   ]);
   const a = acct!.results[0] as { account_id: string; email: string | null; created_at: number | null; email_at: number | null;
                                   suspended_at: number | null; trial_started_at: number | null; trial_resumes_used: number;
-                                  trial_ended_reason: string | null } | undefined;
+                                  trial_ended_reason: string | null; status: UserStatus; canceling: number | null;
+                                  credit_cents: number } | undefined;
   if (!a) return null;
   const u = user!.results[0] as { plan: string; pass_until: number; pass_seconds: number; pass_packages: number;
                                   credit_seconds: number } | undefined;
   return {
     ...a,
+    credit_cents: Number(a.credit_cents) || 0,
     plan: planNow(u?.plan, u?.pass_until, now),
     stored_plan: u?.plan ?? null,
     pass_until: u?.pass_until ?? 0,
@@ -197,16 +253,6 @@ export async function monthly(db: D1Database, nowMs: number, n = 6): Promise<Arr
   return periods.map((p) => ({ period: p, tokens: u.get(p)?.tokens ?? 0, packages: u.get(p)?.packages ?? 0, minutes: (v.get(p) ?? 0) / 60 }));
 }
 
-/** New accounts per UTC day for `days` days ending the day before `endStart` (exclusive), oldest
- * first: the overview's comparison line (the 30 days before the chart's 30). */
-export async function accountsPerDay(db: D1Database, endStart: number, days: number): Promise<number[]> {
-  const start = endStart - days * DAY_SECONDS;
-  const rows = (await db.prepare("SELECT date(created_at, 'unixepoch') AS day, COUNT(*) AS n FROM accounts " +
-    "WHERE created_at >= ? AND created_at < ? GROUP BY day").bind(start, endStart).all<{ day: string; n: number }>()).results;
-  const by = new Map(rows.map((r) => [r.day, r.n]));
-  return Array.from({ length: days }, (_, i) => by.get(new Date((start + i * DAY_SECONDS) * 1000).toISOString().slice(0, 10)) ?? 0);
-}
-
 // ---- the overview's ranges and monthly series ---------------------------------------------------- //
 
 export type RangeKey = "today" | "7d" | "30d" | "year";
@@ -223,19 +269,21 @@ export function rangeBounds(key: RangeKey, nowMs: number): { start: number; end:
   return { start, end: now, prevStart: start - (now - start) };
 }
 
-/** New accounts, e-mail sign-ins and paid checkouts in [start, end) and in [prevStart, start). */
+/** New people (an account getting its e-mail), free trials started and paid checkouts in
+ * [start, end) and in [prevStart, start). */
 export async function rangeCounts(db: D1Database, r: { start: number; end: number; prevStart: number }) {
   const q = (sql: string) => db.prepare(sql);
+  const people = `SELECT COUNT(*) AS n FROM accounts a WHERE ${HAS_EMAIL} AND a.email_at >= ? AND a.email_at < ?`;
   const res = await db.batch([
-    q("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ? AND created_at < ?").bind(r.start, r.end),
-    q("SELECT COUNT(*) AS n FROM accounts WHERE created_at >= ? AND created_at < ?").bind(r.prevStart, r.start),
-    q("SELECT COUNT(*) AS n FROM accounts WHERE email_at >= ? AND email_at < ?").bind(r.start, r.end),
-    q("SELECT COUNT(*) AS n FROM accounts WHERE email_at >= ? AND email_at < ?").bind(r.prevStart, r.start),
+    q(people).bind(r.start, r.end),
+    q(people).bind(r.prevStart, r.start),
+    q("SELECT COUNT(*) AS n FROM accounts WHERE trial_started_at >= ? AND trial_started_at < ?").bind(r.start, r.end),
+    q("SELECT COUNT(*) AS n FROM accounts WHERE trial_started_at >= ? AND trial_started_at < ?").bind(r.prevStart, r.start),
     q("SELECT COUNT(*) AS n FROM processed_events WHERE (key LIKE 'checkout:%' OR key LIKE 'invoice:%') AND at >= ? AND at < ?").bind(r.start, r.end),
     q("SELECT COUNT(*) AS n FROM processed_events WHERE (key LIKE 'checkout:%' OR key LIKE 'invoice:%') AND at >= ? AND at < ?").bind(r.prevStart, r.start),
   ]);
   const n = (i: number) => Number((res[i]!.results[0] as { n: number } | undefined)?.n ?? 0);
-  return { signups: [n(0), n(1)] as const, signins: [n(2), n(3)] as const, checkouts: [n(4), n(5)] as const };
+  return { signups: [n(0), n(1)] as const, trials: [n(2), n(3)] as const, checkouts: [n(4), n(5)] as const };
 }
 
 /** The last `n` calendar months (UTC), oldest first, as "YYYY-MM", with the kit's short labels. */
@@ -248,15 +296,14 @@ export function lastMonths(nowMs: number, n = 7, yearsBack = 0): Array<{ period:
   });
 }
 
-/** Accounts that existed at the end of each month (the kit's "Total Users"), for the last 7
- * months and the same months a year earlier. */
+/** People (accounts with an e-mail) at the end of each month (the kit's "Total Users"), counted
+ * from when each got its e-mail, for the last 7 months and the same months a year earlier. */
 export async function totalUsersSeries(db: D1Database, nowMs: number): Promise<{ labels: string[]; series: number[]; compare: number[] }> {
   const a = lastMonths(nowMs), b = lastMonths(nowMs, 7, 1);
-  const stmts = [...a, ...b].map((m) => db.prepare("SELECT COUNT(*) AS n FROM accounts WHERE account_id != ? AND COALESCE(created_at, 0) < ?").bind(FREE_POOL_USER, m.end));
+  const stmts = [...a, ...b].map((m) => db.prepare(`SELECT COUNT(*) AS n FROM accounts a WHERE a.account_id != ? AND ${HAS_EMAIL} AND COALESCE(a.email_at, a.created_at, 0) < ?`)
+    .bind(FREE_POOL_USER, m.end));
   const res = await db.batch(stmts);
   const n = res.map((r) => Number((r.results[0] as { n: number } | undefined)?.n ?? 0));
-  // Accounts from before dates were recorded have created_at NULL: they count as always there,
-  // which is the truth for every month this dashboard can show.
   return { labels: a.map((m) => m.label), series: n.slice(0, 7), compare: n.slice(7) };
 }
 
@@ -283,13 +330,6 @@ export function revenueSeries(r: Revenue, nowMs: number): { labels: string[]; se
   return { labels: a.map((m) => m.label), series: a.map((m) => round2(by.get(m.period) ?? 0)), compare: b.map((m) => round2(by.get(m.period) ?? 0)) };
 }
 
-/** Accounts whose pass or plan has ended (the donut's last slice). */
-export async function expiredPasses(db: D1Database, now: number): Promise<number> {
-  const list = PASSES.map(() => "?").join(", ");
-  return Number((await db.prepare(`SELECT COUNT(*) AS n FROM users WHERE user != ? AND plan IN (${list}) AND pass_until > 0 AND pass_until <= ?`)
-    .bind(FREE_POOL_USER, ...PASSES, now).first<{ n: number }>())?.n ?? 0);
-}
-
 /** The company AI key's stored state, for the Alerts page. */
 export async function aiStatusRow(db: D1Database): Promise<{ state: string; since: number; last_seen: number; last_alert_at: number | null; note: string } | null> {
   return db.prepare("SELECT state, since, last_seen, last_alert_at, note FROM ai_status WHERE key = 'ai'")
@@ -306,7 +346,7 @@ export async function signupNetworks(db: D1Database, today: string, env: Env): P
   return { rows: rows.map((r) => ({ net: r.ip_hash.slice(0, 8), n: r.n })), limit: intVar(env.REGISTER_PER_IP_PER_DAY, 50) };
 }
 
-/** E-mail domains of signed-in accounts, most common first (the domain only). */
+/** E-mail domains of people, most common first (the domain only). */
 export async function emailDomains(db: D1Database, limit = 6): Promise<Array<{ domain: string; n: number }>> {
   return (await db.prepare("SELECT lower(substr(email, instr(email, '@') + 1)) AS domain, COUNT(*) AS n FROM accounts " +
     "WHERE email LIKE '%@%' GROUP BY domain ORDER BY n DESC LIMIT ?").bind(limit).all<{ domain: string; n: number }>()).results;
@@ -327,11 +367,11 @@ export async function auditLog(db: D1Database, o: { target?: string; limit?: num
 }
 
 /** The audit log's four numbers for the last `days` days. */
-export async function auditCounts(db: D1Database, since: number): Promise<{ total: number; passes: number; suspends: number; last: number | null }> {
-  const r = await db.prepare("SELECT COUNT(*) AS total, SUM(action = 'give_pass') AS passes, SUM(action = 'suspend') AS suspends, " +
+export async function auditCounts(db: D1Database, since: number): Promise<{ total: number; plans: number; suspends: number; last: number | null }> {
+  const r = await db.prepare("SELECT COUNT(*) AS total, SUM(action = 'give_plan') AS plans, SUM(action = 'suspend') AS suspends, " +
     "(SELECT MAX(at) FROM admin_actions) AS last FROM admin_actions WHERE at >= ?").bind(since)
-    .first<{ total: number; passes: number | null; suspends: number | null; last: number | null }>();
-  return { total: Number(r?.total ?? 0), passes: Number(r?.passes ?? 0), suspends: Number(r?.suspends ?? 0), last: r?.last ?? null };
+    .first<{ total: number; plans: number | null; suspends: number | null; last: number | null }>();
+  return { total: Number(r?.total ?? 0), plans: Number(r?.plans ?? 0), suspends: Number(r?.suspends ?? 0), last: r?.last ?? null };
 }
 
 /** E-mails sent per UTC day for the last `days` days, oldest first (email_sends): the higher of the
@@ -346,21 +386,20 @@ export async function emailDays(db: D1Database, todayStart: number, days = 14): 
 
 // ---- recent activity (the overview's right rail) ------------------------------------------------- //
 
-export interface Activity { at: number; kind: "signup" | "signin" | "purchase" | "admin"; text: string; href?: string }
-export const ACTIVITY_ICON: Record<Activity["kind"], string> = { signup: "users", signin: "users", purchase: "revenue", admin: "audit" };
+export interface Activity { at: number; kind: "signup" | "purchase" | "admin"; text: string; href?: string }
 
+/** "New account" is a person arriving: the time the account got its e-mail (an install that never
+ * signs in is not one). */
 export async function recentActivity(db: D1Database, limit = 8): Promise<Activity[]> {
-  const [signups, signins, buys, admin] = await db.batch([
-    db.prepare("SELECT account_id, created_at AS at FROM accounts WHERE created_at IS NOT NULL ORDER BY created_at DESC LIMIT ?").bind(limit),
-    db.prepare("SELECT account_id, email, email_at AS at FROM accounts WHERE email_at IS NOT NULL ORDER BY email_at DESC LIMIT ?").bind(limit),
+  const [signups, buys, admin] = await db.batch([
+    db.prepare(`SELECT a.account_id, a.email, a.email_at AS at FROM accounts a WHERE ${HAS_EMAIL} AND a.email_at IS NOT NULL ` +
+               "ORDER BY a.email_at DESC LIMIT ?").bind(limit),
     db.prepare("SELECT at FROM processed_events WHERE key LIKE 'checkout:%' OR key LIKE 'invoice:%' ORDER BY at DESC LIMIT ?").bind(limit),
     db.prepare("SELECT at, action, target FROM admin_actions ORDER BY id DESC LIMIT ?").bind(limit),
   ]);
   const out: Activity[] = [
-    ...(signups!.results as Array<{ account_id: string; at: number }>).map((r): Activity =>
-      ({ at: r.at, kind: "signup", text: "New account", href: `/users/${encodeURIComponent(r.account_id)}` })),
-    ...(signins!.results as Array<{ account_id: string; email: string; at: number }>).map((r): Activity =>
-      ({ at: r.at, kind: "signin", text: "Added an e-mail sign-in", href: `/users/${encodeURIComponent(r.account_id)}` })),
+    ...(signups!.results as Array<{ account_id: string; email: string; at: number }>).map((r): Activity =>
+      ({ at: r.at, kind: "signup", text: `New account: ${r.email}`, href: `/users/${encodeURIComponent(r.account_id)}` })),
     ...(buys!.results as Array<{ at: number }>).map((r): Activity => ({ at: r.at, kind: "purchase", text: "Stripe checkout paid", href: "/revenue" })),
     ...(admin!.results as Array<{ at: number; action: string; target: string }>).map((r): Activity =>
       ({ at: r.at, kind: "admin", text: ACTION_LABEL[r.action] ?? r.action, href: r.target ? `/users/${encodeURIComponent(r.target)}` : "/audit" })),
@@ -369,8 +408,8 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 }
 
 export const ACTION_LABEL: Record<string, string> = {
-  give_pass: "Give pass", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
-  set_free_pool: "Free AI limit", reveal_email: "Reveal e-mail", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
+  give_plan: "Give plan", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
+  set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
   support_reply: "Support reply", support_close: "Close case",
 };
 

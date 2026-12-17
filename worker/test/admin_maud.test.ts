@@ -145,14 +145,14 @@ describe("the poll", () => {
     expect(closed.data.cases).toBeUndefined();                        // closed panel: counts only
     const list = await req("/maud/poll?view=cases");
     expect(list.data.cases.map((c: any) => [c.ref, c.status])).toEqual([[b.ref, "waiting"], [a.ref, "answered"]]);
-    expect(list.data.cases[0].person).toBe("bo***@example.com");
+    expect(list.data.cases[0].person).toBe(b.account.email);           // the whole e-mail
     expect(list.data.cases[1]).toMatchObject({ last: "We are on it.", last_team: true });
   });
 
-  it("opens a case: Maud's summary, the earlier chat, the person masked and their plan; then only what is new", async () => {
-    const { ref } = await newCase("ada");
+  it("opens a case: the request, the earlier chat, the person's whole e-mail and their plan; then only what is new", async () => {
+    const { ref, account } = await newCase("ada");
     const first = await req(`/maud/poll?view=case&ref=${ref}&since=0`);
-    expect(first.data.case).toMatchObject({ ref, status: "waiting", person: "ad***@example.com", plan: "Free", reason: "Billing",
+    expect(first.data.case).toMatchObject({ ref, status: "waiting", person: account.email, plan: "Trial", reason: "Billing",
                                             app: "0.4.2, macOS 15.2", href: `/support/${ref}` });
     expect(first.data.case.summary).toContain("charged twice");
     expect(first.data.messages.map((m: any) => [m.sender, m.context])).toEqual([["user", 1], ["maud", 1]]);

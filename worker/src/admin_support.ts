@@ -15,11 +15,11 @@
 //   POST /support/help/fixed       {key}: "Mark fixed", every open report of that question is handled
 //
 // Replies and closes are written to admin_actions like every other admin action. The page shows the
-// person's e-mail masked, as the user lists do; their own page (a link) can reveal it.
+// person's whole e-mail, as every admin page does.
 
-import { userDetail } from "./admin_data";
-import { trialLine } from "./admin_pages";
-import { ago, badge, card, esc, facts, kpi, maskEmail, menu, num, PASS_LABEL, pageTitle, table, when } from "./admin_ui";
+import { STATUS_LABEL, userDetail, type UserStatus } from "./admin_data";
+import { personHtml, trialLine } from "./admin_pages";
+import { ago, badge, card, esc, facts, kpi, menu, num, pageTitle, table, when } from "./admin_ui";
 import type { Env } from "./env";
 import { gapGroups, type GapGroup, helpStats, type HelpStats, markFixed } from "./help_feedback";
 import {
@@ -60,7 +60,7 @@ export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatu
   const filter = menu(o.closed ? "Closed" : "Open", [{ label: "Open", href: "/support" }, { label: "Closed", href: "/support?filter=closed" }]);
   const rows = o.rows.map((r) => [
     `<a class="mono" href="${caseHref(r.ref)}">${esc(r.ref)}</a>`,
-    r.email ? esc(maskEmail(r.email)) : `<span class="muted">Anonymous</span>`,
+    personHtml(r.email, r.account_id),
     esc(REASON_LABEL[r.reason] ?? r.reason),
     statusBadge(r.status),
     esc(o.closed ? when(r.closed_at, o.now) : ago(r.created_at, o.now)),
@@ -119,7 +119,10 @@ function bubble(m: SupportMessage, now: number): string {
   return `<div class="${cls}"><span class="tw">${esc(who)} · ${esc(when(m.created_at, now))}</span><div class="tb">${esc(m.text)}</div></div>`;
 }
 
-export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; plan: string; trial: string; act: SupportAct;
+/** Where the free trial is worth a line beside the plan: no paid plan and no credit. */
+export const showsTrial = (s: UserStatus) => s === "trial" || s === "trial_ended" || s === "no_trial";
+
+export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; status: UserStatus; trial: string; act: SupportAct;
                                      draft?: string; note?: string; now: number }): string {
   const { c, now } = o;
   const href = caseHref(c.ref);
@@ -127,14 +130,13 @@ export function supportCasePage(o: { c: SupportCase; msgs: SupportMessage[]; pla
   const live = o.msgs.filter((m) => !m.context);
   const thread = `<div class="thread">` +
     (ctx.length ? ctx.map((m) => bubble(m, now)).join("") + `<div class="tsep">Sent to the team ${esc(when(c.created_at, now))}</div>` : "") +
-    `<div class="tm maud"><span class="tw">Maud's summary</span><div class="tb">${esc(c.summary)}</div></div>` +
+    `<div class="tm maud"><span class="tw">Request</span><div class="tb">${esc(c.summary)}</div></div>` +
     live.map((m) => bubble(m, now)).join("") + `</div>`;
-  const person = c.email ? `<a href="${userHref(c.account_id)}">${esc(maskEmail(c.email))}</a>`
-    : `<a href="${userHref(c.account_id)}">Anonymous</a>`;
+  const person = `<a href="${userHref(c.account_id)}">${personHtml(c.email, c.account_id)}</a>`;
   const details = facts([
     ["Person", person],
-    ["Plan", esc(PASS_LABEL[o.plan] ?? o.plan)],
-    ...(o.plan === "free" ? [["Trial", esc(o.trial)] as [string, string]] : []),
+    ["Plan", esc(STATUS_LABEL[o.status] ?? o.status)],
+    ...(showsTrial(o.status) ? [["Trial", esc(o.trial)] as [string, string]] : []),
     ["App", esc([c.app_version, c.os].filter(Boolean).join(", ") || "unknown")],
     ["Reason", esc(REASON_LABEL[c.reason] ?? c.reason)],
     ["Opened", esc(when(c.created_at, now))],
@@ -175,7 +177,7 @@ async function caseView(env: Env, ref: string, now: number, o: { act: SupportAct
   if (!c) return { title: "Not found", body: pageTitle("Not found") + `<p><a href="/support">Support</a></p>`, status: 404, crumbs: [{ label: "Support", href: "/support" }] };
   const [msgs, u] = await Promise.all([messagesOf(env.DB, c.id, { context: true }), userDetail(env.DB, c.account_id, now)]);
   return { title: c.ref, crumbs: [{ label: "Support", href: "/support" }], flash: o.flash ?? null,
-           body: supportCasePage({ c, msgs, plan: u?.plan ?? "free", trial: u ? trialLine(u, now) : "None", act: o.act, draft: o.draft, note: o.note, now }) };
+           body: supportCasePage({ c, msgs, status: u?.status ?? "no_trial", trial: u ? trialLine(u, now) : "None", act: o.act, draft: o.draft, note: o.note, now }) };
 }
 
 export async function handleSupport(req: Request, env: Env, url: URL, path: string, admin: string, now: number): Promise<SupportResult | null> {

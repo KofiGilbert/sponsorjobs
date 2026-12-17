@@ -311,15 +311,17 @@ describe("the Support page", () => {
     expect(order[0]).toBeLessThan(order[1]!);
     expect(order[1]).toBeLessThan(order[2]!);
     expect(q.text).not.toContain(cd.data.case.ref);
-    expect(q.text).toContain("fi***@example.com");                      // masked, as the user lists are
-    expect(q.text).not.toContain("first@example.com");
+    expect(q.text).toContain("first@example.com");                      // the whole e-mail, as every admin page shows it
+    // b, c and d never signed in (no e-mail): the account id, muted, and never "Anonymous"
+    expect(q.text).toContain(`<span class="muted mono">${b.id}</span>`);
+    expect(q.text).not.toContain("Anonymous");
     expect(q.text).toMatch(/href="\/support"[^>]*>.*?Support<\/span><\/span><span class="nbadge">2<\/span>/s);
     const closed = await admin("/support?filter=closed");
     expect(closed.text).toContain(cd.data.case.ref);
     expect(closed.text).not.toContain(ca.data.case.ref);
   });
 
-  it("the case page shows Maud's earlier chat, the summary, the messages, the plan and the app version", async () => {
+  it("the case page shows Maud's earlier chat, the request, the messages, the plan and the app version", async () => {
     const a = await signedInAccount("grace@example.com");
     const c = await send(a.token);
     await say(a.token, "It happened again <script>alert(1)</script>");
@@ -327,7 +329,9 @@ describe("the Support page", () => {
     expect(p.status).toBe(200);
     expect(p.text).toContain("I was charged twice");
     expect(p.text).toContain('class="tm user ctx"');
-    expect(p.text).toContain("Maud's summary</span>");
+    expect(p.text).toContain(">Request</span>");
+    expect(p.text).toContain("grace@example.com");                       // the whole e-mail
+    expect(p.text).toContain("<dt>Plan</dt><dd>Trial</dd>");
     expect(p.text).toContain("It happened again &lt;script&gt;");
     expect(p.text).not.toContain("<script>alert(1)");
     expect(p.text).toContain("0.4.2, macOS 15.2");
