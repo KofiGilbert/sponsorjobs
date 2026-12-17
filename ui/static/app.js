@@ -14123,11 +14123,13 @@
       : T("upg.welcomeUntil", "Payment received. Active until {date}.").replace("{date}", fmtLongDate(s.pass_until));
     // The allowance just bought, for the period it covers: a month, three months, or the pass.
     const per = /_monthly$/.test(s.plan) ? T("upg.perMonth", "a month")
-      : /_quarterly$/.test(s.plan) ? T("upg.perQuarter", "every 3 months") : "";
-    const tile = (n, label) => `<div><b>${esc(String(n))}</b><span>${esc(label)}${per && n !== T("upg.daily", "Daily") ? `<br>${esc(per)}` : ""}</span></div>`;
+      : /_quarterly$/.test(s.plan) ? T("upg.perQuarter", "a quarter") : "";
+    // One line per label: "resumes a month", never a second line for the period (2026-12-17).
+    const tile = (n, label) => `<div><b>${esc(String(n))}</b><span>${esc(label)}</span></div>`;
+    const each = (label) => per ? `${label} ${per}` : label;
     $("#welcomePassStats").innerHTML =
-      tile(s.packages_left ?? 0, T("upg.statResumes", "tailored resumes")) +
-      tile(s.interviews_left ?? 0, T("upg.statInterviews", "live AI interviews")) +
+      tile(s.packages_left ?? 0, each(T("upg.statResumes", "resumes"))) +
+      tile(s.interviews_left ?? 0, each(T("upg.statInterviews", "interviews"))) +
       tile(T("upg.daily", "Daily"), T("upg.statAlerts", "sponsor job alerts"));
     m.hidden = false;
     $("#welcomePassGo")?.focus();

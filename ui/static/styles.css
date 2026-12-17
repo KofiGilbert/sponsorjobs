@@ -3856,11 +3856,14 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
   color: var(--good); background: var(--good-soft); }
 .welcome-pass-h { margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; letter-spacing: -.02em; }
 .welcome-pass-sub { margin: 8px 0 0; color: var(--muted); font-size: 15px; line-height: 22px; }
-.welcome-pass-stats { display: grid; grid-template-columns: repeat(3, 1fr); margin: 26px 0 0; border: 1px solid var(--border); border-radius: 14px; }
-.welcome-pass-stats > div { padding: 16px 8px 14px; }
+.welcome-pass-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 26px 0 0; border: 1px solid var(--border); border-radius: 14px; }
+.welcome-pass-stats > div { padding: 16px 6px 14px; }
+/* One line per label (the owner, 2026-12-17): the plan pop-up is 560 wide so the longest label in
+   every language ("entrevistas por trimestre") fits on one line in three equal boxes. */
+#welcomePass .welcome-pass { width: min(560px, calc(100vw - 32px)); }
 .welcome-pass-stats > div + div { border-left: 1px solid var(--border); }
 .welcome-pass-stats b { display: block; font-size: 26px; line-height: 30px; font-weight: 700; letter-spacing: -.02em; }
-.welcome-pass-stats span { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 17px; }
+.welcome-pass-stats span { display: block; margin-top: 4px; color: var(--muted); font-size: 12.5px; line-height: 17px; white-space: nowrap; }
 .welcome-pass-also { margin: 14px 0 24px; color: var(--muted); font-size: 13.5px; }
 .welcome-pass-go { width: 100%; height: 44px; justify-content: center; font-size: 15px; }
 .welcome-pass-foot { margin: 14px 0 0; color: var(--faint); font-size: 12.5px; }
