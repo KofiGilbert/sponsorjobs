@@ -996,7 +996,7 @@ class AnthropicLLM:
             return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
         return ""
 
-    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> dict:
         """One of Maud's help answers on the person's own key (the community edition): the help
         model (HELP_MODEL, overridable with RESUME_AGENT_HELP_MODEL), low effort, the prompt with
         every article cached, and no temperature (Claude Haiku 5.5 refuses one). A key that cannot

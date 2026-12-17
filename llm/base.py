@@ -139,7 +139,7 @@ class LLMBackend(Protocol):
         so far (agent/narrate.py builds both). Sets ``last_narrate_usage``."""
         ...
 
-    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> dict:
         """One of Maud's help answers (orb/help.py builds the prompt and reads the answer):
         ``system`` is the help prompt with every article, sent for prompt caching; ``messages``
         the question and a few turns before it. {"text", "stop_reason", "model"}; never a
@@ -949,7 +949,7 @@ class FakeLLM:
             return script
         return fallback(items)
 
-    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 2000) -> dict:
         """Deterministic stand-in for a help answer: ``help_script`` when a test sets one (a
         string, a dict answer, a list popped in order, a callable ``(system, messages)`` or an
         exception to raise), else orb.help.fake_answer: the JSON contract from the article that

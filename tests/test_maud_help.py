@@ -112,7 +112,7 @@ def test_the_fake_answers_from_the_right_article_offline():
     f = FakeLLM()
     out = H.answer(f, "is there a free trial??")
     assert out["ok"] and out["sources"] == ["free-trial"] and out["model"] == "fake"
-    assert f.help_calls == 1 and f.last_help["max_tokens"] == 800
+    assert f.help_calls == 1 and f.last_help["max_tokens"] == 2000
     assert f.last_help["system"] == H.system_prompt()
     human = H.answer(FakeLLM(), "can I talk to a real person")
     assert human["escalate"] and human["escalate_reason"] == "human_requested"
