@@ -106,8 +106,10 @@
   --sc-me: #27272A; --sc-me-line: #3F3F46; --sc-pill-line: #71717A; --sc-bg: #18181B; --sc-icon: #A1A1AA; --sc-send: #71717A;
   box-shadow: 0 1px 15px 2px rgba(0, 0, 0, .5); }
 .oc-head { flex: none; height: 69px; box-sizing: border-box; gap: 12px; padding: 16px 14px 16px 18px; border-bottom: 1px solid color-mix(in srgb, var(--sc-ink) 8%, transparent); }
-.oc-av { width: 36px; height: 36px; background: #1E5BFF; }
-.oc-av img { left: -18px; top: -16px; width: 74px; height: 70px; }
+.oc-av { width: 36px; height: 36px; background: var(--sc-bot-line); }
+/* the whole head (ears and pencil too, 416 x 372 px of the 778 x 740 still) at about 28 px wide,
+   centred, so there is room around it inside the circle */
+.oc-av img { left: -7.5px; top: -7.3px; width: 52px; height: auto; }
 .oc-name { color: var(--sc-ink); font-size: 18px; font-weight: 600; line-height: 22px; }
 .oc-sub { color: var(--sc-muted); font-size: 12px; line-height: 16px; }
 .oc-x { width: 30px; height: 30px; color: var(--sc-icon); border-radius: 8px; }
