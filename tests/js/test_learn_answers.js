@@ -59,6 +59,8 @@ async function main() {
     await page.click("#pw"); await page.keyboard.type("made-up-secret-1");
     await page.click("#code"); await page.keyboard.type("123456");
     await page.click("#acct"); await page.keyboard.type("000123456789");
+    for (let i = 1; i <= 6; i++) { await page.click("#d" + i); await page.keyboard.type(String(i)); }
+    for (let i = 1; i <= 6; i++) { await page.click("#b" + i); await page.keyboard.type(String(9 - i)); }
     await page.click("#school"); await page.keyboard.type("Made-up State University");
     await page.waitForTimeout(400);
     const pending = lines.filter((l) => !l.commit);
@@ -85,6 +87,7 @@ async function main() {
     for (const bad of ["Made-up State University", "made-up-secret-1", "123456", "000123456789", "Create a password", "verification code", "Account number", "app typing"]) {
       assert(!all.includes(bad), "never captured: " + bad);
     }
+    assert(!c.items.some((x) => /digit|box \d/i.test(x.question)), "no box of a one-time code is learned: " + JSON.stringify(c.items.map((x) => x.question)));
     assert(c.items.length === 4, "four answers: " + JSON.stringify(c.items.map((x) => x.question)));
 
     // Next again with nothing new: nothing is said twice
