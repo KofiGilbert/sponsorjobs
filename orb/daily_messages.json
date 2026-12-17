@@ -1,0 +1,2052 @@
+[
+  {
+    "id": "d001",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "A no stings, and setbacks tend to weigh more than wins. That is how minds work, not proof that you are failing.",
+      "de": "Ein Nein tut weh, und Rückschläge wiegen meist schwerer als Erfolge. So funktioniert der Kopf, es ist kein Beweis, dass du scheiterst.",
+      "es": "Un no duele, y los reveses suelen pesar más que los logros. Así funciona la mente; no es prueba de que estés fallando.",
+      "fr": "Un refus fait mal, et les revers pèsent souvent plus que les réussites. C'est ainsi que fonctionne l'esprit, pas la preuve d'un échec de votre part.",
+      "pt": "Um não dói, e os reveses costumam pesar mais que as vitórias. É assim que a mente funciona, não uma prova de que você está falhando."
+    },
+    "action": null,
+    "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d002",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Talk to yourself like a friend who got this email. In one study, people who were kind to themselves after failing prepared longer for the next try.",
+      "de": "Sprich mit dir wie mit einem Freund, der diese Mail bekommen hat. In einer Studie bereiteten sich Menschen, die nach einem Misserfolg freundlich zu sich waren, länger auf den nächsten Versuch vor.",
+      "es": "Háblate como le hablarías a un amigo que recibió este correo. En un estudio, quienes se trataron con amabilidad tras fallar se prepararon más para el siguiente intento.",
+      "fr": "Parlez-vous comme à un ami qui aurait reçu ce message. Dans une étude, les personnes bienveillantes envers elles-mêmes après un échec se préparaient plus longtemps pour l'essai suivant.",
+      "pt": "Fale com você como falaria com um amigo que recebeu este e-mail. Em um estudo, quem foi gentil consigo após um fracasso se preparou por mais tempo para a próxima tentativa."
+    },
+    "action": null,
+    "source": "Breines & Chen 2012, PSPB: self-compassion after failure led to longer study for a retest. https://pubmed.ncbi.nlm.nih.gov/22645164/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d003",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Most applications end in a no or silence, even for strong people. In one large dataset, about 4 in 100 tailored applications led to an interview.",
+      "de": "Die meisten Bewerbungen enden mit einem Nein oder ohne Antwort, auch bei starken Leuten. In einem großen Datensatz führten etwa 4 von 100 angepassten Bewerbungen zu einem Interview.",
+      "es": "La mayoría de las postulaciones terminan en un no o en silencio, incluso para gente muy preparada. En un gran conjunto de datos, unas 4 de cada 100 postulaciones adaptadas llevaron a una entrevista.",
+      "fr": "La plupart des candidatures finissent par un refus ou un silence, même pour de bons profils. Dans un grand jeu de données, environ 4 candidatures adaptées sur 100 ont mené à un entretien.",
+      "pt": "A maioria das candidaturas termina em um não ou em silêncio, mesmo para pessoas fortes. Em um grande conjunto de dados, cerca de 4 em cada 100 candidaturas adaptadas levaram a uma entrevista."
+    },
+    "action": null,
+    "source": "One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026 Tailored resumes: 4.23% interview rate. Also Michigan JOBS inoculation against setbacks.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d004",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Rough day? Write for ten minutes about how this search feels. In one study, laid-off workers who did this found jobs sooner.",
+      "de": "Harter Tag? Schreib zehn Minuten lang auf, wie sich diese Suche anfühlt. In einer Studie fanden entlassene Beschäftigte, die das taten, schneller eine Stelle.",
+      "es": "¿Día difícil? Escribe diez minutos sobre cómo te hace sentir esta búsqueda. En un estudio, personas despedidas que lo hicieron encontraron trabajo antes.",
+      "fr": "Journée difficile ? Écrivez dix minutes sur ce que cette recherche vous fait ressentir. Dans une étude, des salariés licenciés qui l'ont fait ont retrouvé un emploi plus vite.",
+      "pt": "Dia difícil? Escreva por dez minutos sobre como esta busca está sendo para você. Em um estudo, pessoas demitidas que fizeram isso conseguiram emprego mais rápido."
+    },
+    "action": null,
+    "source": "Spera, Buhrfeind & Pennebaker 1994, Academy of Management Journal: expressive writing, faster reemployment. https://www.apa.org/research/action/writing",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d005",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "You don't have to feel fine about this. Letting a hard feeling be there, instead of fighting it, is linked to better well-being under stress.",
+      "de": "Du musst dich damit nicht gut fühlen. Ein schweres Gefühl zuzulassen, statt dagegen anzukämpfen, hängt mit mehr Wohlbefinden unter Stress zusammen.",
+      "es": "No tienes que sentirte bien con esto. Dejar estar un sentimiento difícil, en vez de pelear con él, se asocia con más bienestar bajo estrés.",
+      "fr": "Vous n'avez pas à bien le vivre. Accueillir un sentiment difficile, plutôt que de le combattre, est lié à un meilleur bien-être face au stress.",
+      "pt": "Você não precisa se sentir bem com isso. Deixar um sentimento difícil existir, em vez de lutar contra ele, está ligado a mais bem-estar sob estresse."
+    },
+    "action": null,
+    "source": "Ford, Lam, John & Mauss 2018, JPSP: habitually accepting negative feelings predicted better psychological health. https://pmc.ncbi.nlm.nih.gov/articles/PMC5767148",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d006",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Employers saw an average of 257.6 applications per job in one benchmark. A no is often about those numbers, not about you.",
+      "de": "Arbeitgeber erhielten in einer Erhebung im Schnitt 257,6 Bewerbungen pro Stelle. Ein Nein liegt oft an diesen Zahlen, nicht an dir.",
+      "es": "En un estudio comparativo, las empresas recibieron en promedio 257,6 postulaciones por puesto. Un no suele deberse a esas cifras, no a ti.",
+      "fr": "Dans une étude de référence, les employeurs recevaient en moyenne 257,6 candidatures par poste. Un refus tient souvent à ces chiffres, pas à vous.",
+      "pt": "Em um levantamento, empresas receberam em média 257,6 candidaturas por vaga. Um não costuma ter a ver com esses números, não com você."
+    },
+    "action": null,
+    "source": "Hiring benchmarks report 2025 via HR Dive: average 257.6 applications per job. https://hrdive.com/news/hiring-benchmarks-report-employ-2025-more-applicants/809604",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d007",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Have a plan for days like this, such as tailoring one new application tomorrow. Tested job programs prepare people for setbacks this way.",
+      "de": "Leg dir einen Plan für solche Tage zurecht, etwa morgen eine neue Bewerbung anzupassen. Erprobte Jobprogramme bereiten so auf Rückschläge vor.",
+      "es": "Ten un plan para días así, como adaptar una nueva postulación mañana. Programas de empleo evaluados preparan así para los reveses.",
+      "fr": "Prévoyez un plan pour ces jours-là, par exemple adapter une nouvelle candidature demain. Des programmes d'emploi évalués préparent ainsi aux revers.",
+      "pt": "Tenha um plano para dias assim, como adaptar uma nova candidatura amanhã. Programas de emprego testados preparam as pessoas para reveses assim."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Pick a job",
+        "de": "Job auswählen",
+        "es": "Elegir un empleo",
+        "fr": "Choisir une offre",
+        "pt": "Escolher uma vaga"
+      }
+    },
+    "source": "Michigan JOBS program (Caplan, Vinokur, Price): inoculation against setbacks. https://mprc.isr.umich.edu/projects/jobs/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d008",
+    "kind": "tip",
+    "when": "rejection",
+    "text": {
+      "en": "That one is closed, and others are still open. Pick one card in To apply on your Tracker and move it forward today.",
+      "de": "Diese Stelle ist zu, andere sind noch offen. Nimm dir in der Übersicht eine Karte unter Zu bewerben vor und bring sie heute weiter.",
+      "es": "Esa ya cerró, pero otras siguen abiertas. Elige una tarjeta en Por postular en tu Seguimiento y avánzala hoy.",
+      "fr": "Celle-ci est close, d'autres restent ouvertes. Choisissez une carte dans À postuler de votre Suivi et faites-la avancer aujourd'hui.",
+      "pt": "Essa fechou, mas outras continuam abertas. Escolha um cartão em Para candidatar no seu Acompanhamento e avance com ele hoje."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Open Tracker",
+        "de": "Übersicht öffnen",
+        "es": "Abrir Seguimiento",
+        "fr": "Ouvrir le Suivi",
+        "pt": "Abrir Acompanhamento"
+      }
+    },
+    "source": "Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm Proactivity OR 5.88. App help article orb/kb/tracker-overview.md",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d009",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Tell one friend who is also searching about this no. Support from others was one of the strongest parts of job programs that worked.",
+      "de": "Erzähl jemandem, der auch sucht, von diesem Nein. Unterstützung durch andere gehörte zu den stärksten Bausteinen wirksamer Jobprogramme.",
+      "es": "Cuéntale este no a alguien que también esté buscando. El apoyo de otros fue una de las partes más fuertes de los programas de empleo que funcionaron.",
+      "fr": "Parlez de ce refus à quelqu'un qui cherche aussi. Le soutien des autres comptait parmi les éléments les plus forts des programmes d'emploi efficaces.",
+      "pt": "Conte sobre esse não para alguém que também está buscando. O apoio de outras pessoas foi uma das partes mais fortes dos programas de emprego que funcionaram."
+    },
+    "action": null,
+    "source": "Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm Social support OR 4.27.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d010",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "One no is about one role on one day. Your degree, your skills and your projects are exactly what they were yesterday.",
+      "de": "Ein Nein betrifft eine Stelle an einem Tag. Dein Abschluss, deine Fähigkeiten und deine Projekte sind genau die von gestern.",
+      "es": "Un no habla de un puesto en un día concreto. Tu título, tus habilidades y tus proyectos siguen siendo los de ayer.",
+      "fr": "Un refus concerne un poste, un jour donné. Votre diplôme, vos compétences et vos projets sont exactement ceux d'hier.",
+      "pt": "Um não é sobre uma vaga em um dia. Seu diploma, suas habilidades e seus projetos são exatamente os mesmos de ontem."
+    },
+    "action": null,
+    "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html Also Neff (mindfulness: see pain without exaggerating it).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d011",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "In one diary study, job seekers often worked harder the day after a bad day. Rest today if you need it; tomorrow can be that day.",
+      "de": "In einer Tagebuchstudie arbeiteten Jobsuchende am Tag nach einem schlechten Tag oft härter. Lass heute ruhig sein, wenn nötig; morgen kann dieser Tag sein.",
+      "es": "En un estudio diario, quienes buscaban empleo solían esforzarse más tras un mal día. Si lo necesitas, deja que hoy sea tranquilo; mañana puede ser ese día.",
+      "fr": "Dans une étude par journal quotidien, les candidats travaillaient souvent plus le lendemain d'un mauvais jour. Si besoin, faites une pause aujourd'hui ; demain peut être ce jour-là.",
+      "pt": "Em um estudo com diários, quem buscava emprego muitas vezes se esforçava mais no dia seguinte a um dia ruim. Se precisar, deixe hoje calmo; amanhã pode ser esse dia."
+    },
+    "action": null,
+    "source": "Wanberg, Zhu & Van Hooft 2010, 'The job search grind' (3-week daily diary study). https://bm.hkust.edu.hk/bizinsight/2011/01/insights-job-search-grind People worked harder after bad days.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d012",
+    "kind": "morale",
+    "when": "rejection",
+    "text": {
+      "en": "Turned down after an interview? Your resume got you into the room. Note the hardest question and practice it before the next one.",
+      "de": "Nach einem Interview abgelehnt? Dein Lebenslauf hat dich bis ins Gespräch gebracht. Notier die schwierigste Frage und übe sie vor dem nächsten.",
+      "es": "¿Un no después de una entrevista? Tu CV te llevó hasta ahí. Anota la pregunta más difícil y practícala antes de la próxima.",
+      "fr": "Un refus après un entretien ? Votre CV vous a ouvert la porte. Notez la question la plus difficile et entraînez-vous avant le prochain.",
+      "pt": "Um não depois de uma entrevista? Seu currículo levou você até lá. Anote a pergunta mais difícil e pratique antes da próxima."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "van Hooft & Noordzij 2009 field experiment: learning-goal orientation in job search. https://repub.eur.nl/pub/73001 Also Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm (job-search skills).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d013",
+    "kind": "morale",
+    "when": "interview",
+    "text": {
+      "en": "Interview booked? Enjoy it, then send one more application today. Good news is exactly when searches tend to slow down.",
+      "de": "Interview steht? Freu dich, und schick heute trotzdem noch eine Bewerbung los. Gerade nach guten Nachrichten wird die Suche oft langsamer.",
+      "es": "¿Entrevista agendada? Disfrútalo y envía hoy una postulación más. Justo tras una buena noticia es cuando la búsqueda suele frenarse.",
+      "fr": "Entretien prévu ? Savourez-le, puis envoyez une candidature de plus aujourd'hui. C'est après une bonne nouvelle que la recherche ralentit souvent.",
+      "pt": "Entrevista marcada? Aproveite e mande mais uma candidatura hoje. É justamente depois de uma boa notícia que a busca costuma desacelerar."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Find a job",
+        "de": "Job finden",
+        "es": "Buscar un empleo",
+        "fr": "Trouver une offre",
+        "pt": "Encontrar uma vaga"
+      }
+    },
+    "source": "Wanberg, Zhu & Van Hooft 2010, 'The job search grind' (3-week daily diary study). https://bm.hkust.edu.hk/bizinsight/2011/01/insights-job-search-grind People coasted after good days.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d014",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "Shape your stories as Situation, Task, Action, Result. One large employer tells candidates to have 8 or 9 such stories ready.",
+      "de": "Bau deine Beispiele nach Situation, Aufgabe, Handlung, Ergebnis (STAR) auf. Ein großer Arbeitgeber rät, 8 oder 9 solcher Geschichten parat zu haben.",
+      "es": "Arma tus historias con Situación, Tarea, Acción, Resultado (STAR). Una gran empresa aconseja tener listas 8 o 9 historias así.",
+      "fr": "Construisez vos exemples en Situation, Tâche, Action, Résultat (STAR). Un grand employeur conseille d'en avoir 8 ou 9 prêts.",
+      "pt": "Monte suas histórias como Situação, Tarefa, Ação, Resultado (STAR). Uma grande empresa recomenda ter 8 ou 9 histórias assim prontas."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "A large employer's published interview guide: STAR answers, prepare 8-9 stories. https://aboutamazon.com/news/workplace/amazon-interview-guide",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d015",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "Send a short thank-you within a day. In one survey, 68% of hiring managers said it affects their decision.",
+      "de": "Schick innerhalb eines Tages ein kurzes Dankeschön. In einer Umfrage sagten 68 % der Entscheider, dass es ihre Entscheidung beeinflusst.",
+      "es": "Envía un breve agradecimiento en menos de un día. En una encuesta, el 68 % de los responsables de contratación dijo que influye en su decisión.",
+      "fr": "Envoyez un court remerciement dans la journée. Dans une enquête, 68 % des recruteurs disaient que cela compte dans leur décision.",
+      "pt": "Envie um breve agradecimento em até um dia. Em uma pesquisa, 68% dos gestores de contratação disseram que isso influencia a decisão."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Draft a thank-you",
+        "de": "Dankesmail entwerfen",
+        "es": "Redactar un agradecimiento",
+        "fr": "Rédiger un remerciement",
+        "pt": "Escrever um agradecimento"
+      }
+    },
+    "source": "2017 survey of 358 recruiters and hiring managers: 68% say a thank-you note affects their decision (vendor survey, moderate). https://topresume.com/press/press-2017-11-14 Tracker card has Draft an email (App help article orb/kb/tracker-overview.md).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d016",
+    "kind": "morale",
+    "when": "interview",
+    "text": {
+      "en": "Treat this interview as something to learn from, not a verdict. Afterwards, write down one thing to try differently next time.",
+      "de": "Sieh dieses Interview als Gelegenheit zu lernen, nicht als Urteil. Schreib danach eine Sache auf, die du nächstes Mal anders machst.",
+      "es": "Toma esta entrevista como algo de lo que aprender, no como un veredicto. Después, anota una cosa que harás distinto la próxima vez.",
+      "fr": "Voyez cet entretien comme une occasion d'apprendre, pas comme un verdict. Ensuite, notez une chose à faire autrement la prochaine fois.",
+      "pt": "Encare esta entrevista como aprendizado, não como veredito. Depois, anote uma coisa para fazer diferente da próxima vez."
+    },
+    "action": null,
+    "source": "van Hooft & Noordzij 2009 field experiment: learning-goal orientation in job search. https://repub.eur.nl/pub/73001",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d017",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "Hiring managers want to see you can do the actual work. Pick one result from similar work and be ready to tell it with a number.",
+      "de": "Entscheider wollen sehen, dass du die eigentliche Arbeit kannst. Wähl ein Ergebnis aus ähnlicher Arbeit und erzähl es mit einer Zahl.",
+      "es": "Quien contrata quiere ver que puedes hacer el trabajo real. Elige un resultado de un trabajo parecido y cuéntalo con una cifra.",
+      "fr": "Les recruteurs veulent voir que vous savez faire le vrai travail. Choisissez un résultat d'un travail similaire et racontez-le avec un chiffre.",
+      "pt": "Quem contrata quer ver que você consegue fazer o trabalho de verdade. Escolha um resultado de um trabalho parecido e conte com um número."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "Lou Adler, Hire With Your Head (performance-based hiring: ability plus motivation for the real work). https://www.weforum.org/stories/2014/11/9-steps-to-hiring-top-performers/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d018",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "Write three questions to ask them about the team's real work. It shows you want this job, not just any job.",
+      "de": "Schreib drei Fragen zur echten Arbeit des Teams auf. Das zeigt, dass du genau diesen Job willst, nicht irgendeinen.",
+      "es": "Escribe tres preguntas sobre el trabajo real del equipo. Muestra que quieres este empleo, no uno cualquiera.",
+      "fr": "Préparez trois questions sur le travail réel de l'équipe. Cela montre que vous voulez ce poste, pas n'importe lequel.",
+      "pt": "Escreva três perguntas sobre o trabalho real da equipe. Isso mostra que você quer esta vaga, não qualquer uma."
+    },
+    "action": null,
+    "source": "Lou Adler, Hire With Your Head (performance-based hiring: ability plus motivation for the real work). https://www.weforum.org/stories/2014/11/9-steps-to-hiring-top-performers/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d019",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "If an offer comes, ask politely for more. In one field experiment, people who countered got about 12% more; pulled offers were rarer than feared.",
+      "de": "Kommt ein Angebot, darfst du höflich nach mehr fragen. In einem Feldexperiment bekamen Leute mit Gegenangebot etwa 12 % mehr, und Rücknahmen waren seltener als befürchtet.",
+      "es": "Si llega una oferta, puedes pedir más con cortesía. En un experimento de campo, quienes contraofertaron obtuvieron cerca de un 12 % más, y las retiradas fueron más raras de lo temido.",
+      "fr": "Si une offre arrive, vous pouvez poliment demander plus. Dans une expérience de terrain, une contre-proposition rapportait environ 12 % de plus, et les retraits d'offre étaient plus rares que redouté.",
+      "pt": "Se vier uma oferta, você pode pedir mais com educação. Em um experimento de campo, quem fez contraproposta ganhou cerca de 12% a mais, e ofertas retiradas foram mais raras do que se temia."
+    },
+    "action": null,
+    "source": "Cullen, Pakzad-Hurson & Perez-Truglia, UCLA Anderson field experiment: counters averaged about 12.45% more; rescinds rarer than feared. https://anderson-review.ucla.edu/most-job-seekers-skip-negotiation-and-pay-a-high-price/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d020",
+    "kind": "tip",
+    "when": "interview",
+    "text": {
+      "en": "Before the real interview, do the recorded round for this job: five questions from the posting, scored on pace, fillers and complete stories.",
+      "de": "Mach vor dem echten Interview die aufgezeichnete Runde für diesen Job: fünf Fragen aus der Anzeige, bewertet nach Tempo, Füllwörtern und vollständigen Antworten.",
+      "es": "Antes de la entrevista real, haz la ronda grabada para este empleo: cinco preguntas de la oferta, con nota de ritmo, muletillas e historias completas.",
+      "fr": "Avant le vrai entretien, faites l'entretien enregistré pour ce poste : cinq questions tirées de l'offre, notées sur le rythme, les mots parasites et les récits complets.",
+      "pt": "Antes da entrevista real, faça a rodada gravada para esta vaga: cinco perguntas do anúncio, com nota de ritmo, vícios de linguagem e histórias completas."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice this interview",
+        "de": "Dieses Interview üben",
+        "es": "Practicar esta entrevista",
+        "fr": "Préparer cet entretien",
+        "pt": "Praticar esta entrevista"
+      }
+    },
+    "source": "App help article orb/kb/recorded-interview-round.md and interview-report.md; Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm (job-search skills OR 3.32).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d021",
+    "kind": "tip",
+    "when": "quiet",
+    "text": {
+      "en": "Pick a when and a where: 'After lunch, at my desk, I'll tailor one resume.' Plans that specific get done more often.",
+      "de": "Leg ein Wann und Wo fest: 'Nach dem Mittagessen, am Schreibtisch, passe ich einen Lebenslauf an.' So konkrete Pläne werden öfter umgesetzt.",
+      "es": "Elige un cuándo y un dónde: 'Después de comer, en mi escritorio, adaptaré un CV.' Los planes así de concretos se cumplen más a menudo.",
+      "fr": "Choisissez un moment et un lieu : « Après le déjeuner, à mon bureau, j'adapte un CV. » Des plans aussi précis sont plus souvent tenus.",
+      "pt": "Escolha um quando e um onde: 'Depois do almoço, na minha mesa, vou adaptar um currículo.' Planos assim concretos são cumpridos com mais frequência."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Pick a job",
+        "de": "Job auswählen",
+        "es": "Elegir un empleo",
+        "fr": "Choisir une offre",
+        "pt": "Escolher uma vaga"
+      }
+    },
+    "source": "Gollwitzer & Sheeran 2006 meta-analysis: if-then plans raised goal attainment, d = .65. https://www.socmot.uni-konstanz.de/publications/implementation-intentions-and-goal-achievement-meta-analysis-effects-and-processes Also van Hooft et al. 2005 (job seekers).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d022",
+    "kind": "morale",
+    "when": "quiet",
+    "text": {
+      "en": "Some weeks are slow, and that's normal in a long search. In habit research, a missed day did not undo progress. Start again small.",
+      "de": "Manche Wochen sind langsam, das ist normal bei einer langen Suche. In der Gewohnheitsforschung machte ein verpasster Tag keinen Fortschritt zunichte. Fang klein wieder an.",
+      "es": "Algunas semanas son lentas, y es normal en una búsqueda larga. En estudios sobre hábitos, saltarse un día no deshizo el progreso. Vuelve a empezar en pequeño.",
+      "fr": "Certaines semaines sont lentes, c'est normal dans une longue recherche. Dans les études sur les habitudes, un jour manqué n'effaçait pas les progrès. Reprenez petit.",
+      "pt": "Algumas semanas são lentas, e isso é normal em uma busca longa. Em pesquisas sobre hábitos, um dia perdido não desfez o progresso. Recomece pequeno."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Pick a job",
+        "de": "Job auswählen",
+        "es": "Elegir un empleo",
+        "fr": "Choisir une offre",
+        "pt": "Escolher uma vaga"
+      }
+    },
+    "source": "Lally et al. 2010: missing one day did not materially hurt habit formation. https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d023",
+    "kind": "morale",
+    "when": "quiet",
+    "text": {
+      "en": "Feeling stuck? Picture the job you want, then the main thing in your way, then one move around it.",
+      "de": "Festgefahren? Stell dir den Job vor, den du willst, dann das größte Hindernis, dann einen Schritt daran vorbei.",
+      "es": "¿Sientes que no avanzas? Imagina el empleo que quieres, luego el principal obstáculo y luego una forma de rodearlo.",
+      "fr": "L'impression de tourner en rond ? Imaginez le poste voulu, puis le principal obstacle, puis un moyen de le contourner.",
+      "pt": "Sente que empacou? Imagine a vaga que você quer, depois o principal obstáculo e depois um jeito de contorná-lo."
+    },
+    "action": null,
+    "source": "Oettingen & Mayer 2002, JPSP; mental contrasting (goal, obstacle, plan). https://www.psy.uni-hamburg.de/arbeitsbereiche/paedagogische-psychologie-und-motivation/personen/oettingen-gabriele/dokumente/oettingen-mayer-2002.pdf",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d024",
+    "kind": "morale",
+    "when": "quiet",
+    "text": {
+      "en": "Make the first step tiny: open one posting and read it closely. Small wins are one of the biggest boosts to motivation at work.",
+      "de": "Mach den ersten Schritt winzig: Öffne eine Anzeige und lies sie genau. Kleine Erfolge gehören zu den stärksten Motivationsschüben bei der Arbeit.",
+      "es": "Haz que el primer paso sea mínimo: abre una oferta y léela con calma. Los pequeños logros están entre los mayores impulsos de motivación en el trabajo.",
+      "fr": "Faites un tout premier pas : ouvrez une offre et lisez-la attentivement. Les petites victoires comptent parmi les plus grands moteurs de motivation au travail.",
+      "pt": "Faça o primeiro passo ser mínimo: abra uma vaga e leia com atenção. Pequenas vitórias estão entre os maiores impulsos de motivação no trabalho."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Open Jobs",
+        "de": "Jobs öffnen",
+        "es": "Abrir Empleos",
+        "fr": "Ouvrir Emplois",
+        "pt": "Abrir Vagas"
+      }
+    },
+    "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d025",
+    "kind": "morale",
+    "when": "quiet",
+    "text": {
+      "en": "Worry about your visa timeline is a normal reaction to a real deadline. You don't need to feel calm to do one small thing.",
+      "de": "Sorgen wegen deiner Visumsfristen sind eine normale Reaktion auf eine echte Frist. Du musst nicht ruhig sein, um eine kleine Sache zu tun.",
+      "es": "Preocuparte por los plazos de tu visa es una reacción normal ante una fecha real. No necesitas sentir calma para hacer una cosa pequeña.",
+      "fr": "S'inquiéter des délais de votre visa est une réaction normale face à une vraie échéance. Pas besoin de vous sentir calme pour faire une petite chose.",
+      "pt": "Preocupar-se com os prazos do seu visto é uma reação normal a um prazo real. Você não precisa de calma para fazer uma coisa pequena."
+    },
+    "action": null,
+    "source": "Ford, Lam, John & Mauss 2018, JPSP: habitually accepting negative feelings predicted better psychological health. https://pmc.ncbi.nlm.nih.gov/articles/PMC5767148 Also Bastian et al. 2012, Emotion. https://www.psy.uq.edu.au/~uqbbast1/Bastian%20et%20al%20Emotion%202012.pdf",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d026",
+    "kind": "tip",
+    "when": "quiet",
+    "text": {
+      "en": "Write down five companies you'd like to work for. A short target list makes every next step easier to start.",
+      "de": "Schreib fünf Firmen auf, bei denen du gern arbeiten würdest. Eine kurze Zielliste macht jeden nächsten Schritt leichter.",
+      "es": "Anota cinco empresas en las que te gustaría trabajar. Una lista corta de objetivos facilita empezar cada paso siguiente.",
+      "fr": "Notez cinq entreprises où vous aimeriez travailler. Une courte liste cible facilite chaque étape suivante.",
+      "pt": "Anote cinco empresas onde você gostaria de trabalhar. Uma lista curta de alvos facilita começar cada próximo passo."
+    },
+    "action": {
+      "go": "jobs_sponsors",
+      "label": {
+        "en": "See sponsors",
+        "de": "Sponsoren ansehen",
+        "es": "Ver patrocinadores",
+        "fr": "Voir les sponsors",
+        "pt": "Ver patrocinadores"
+      }
+    },
+    "source": "Steve Dalton, The 2-Hour Job Search (target list, short alumni emails, 3B7 follow-up). https://www.chicagobooth.edu/careercast/the-streamlined-job-search-steve-dalton (LAMP target list first).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d027",
+    "kind": "tip",
+    "when": "quiet",
+    "text": {
+      "en": "A slow week is a good time to build proof. A real project you can explain strengthens a thin resume.",
+      "de": "Eine ruhige Woche eignet sich gut, um Belege zu schaffen. Ein echtes Projekt, das du erklären kannst, stärkt einen dünnen Lebenslauf.",
+      "es": "Una semana tranquila es buen momento para crear pruebas. Un proyecto real que sepas explicar refuerza un CV con poca experiencia.",
+      "fr": "Une semaine calme est le bon moment pour créer des preuves. Un vrai projet que vous savez expliquer renforce un CV encore mince.",
+      "pt": "Uma semana parada é um bom momento para criar provas. Um projeto real que você saiba explicar fortalece um currículo curto."
+    },
+    "action": {
+      "go": "projects",
+      "label": {
+        "en": "Browse project ideas",
+        "de": "Projektideen ansehen",
+        "es": "Ver ideas de proyectos",
+        "fr": "Voir des idées de projets",
+        "pt": "Ver ideias de projetos"
+      }
+    },
+    "source": "Gayle Laakmann McDowell: one page for new grads; projects strengthen a thin resume. https://fortune.com/2014/10/02/how-can-i-get-my-resume-shortlisted-by-google-for-a-software-engineer-job",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d028",
+    "kind": "tip",
+    "when": "quiet",
+    "text": {
+      "en": "Save a search on Jobs, and new matches can come to you each day. Less hunting, more choosing.",
+      "de": "Speichere auf Jobs eine Suche, dann können neue Treffer täglich zu dir kommen. Weniger suchen, mehr auswählen.",
+      "es": "Guarda una búsqueda en Empleos y los nuevos resultados pueden llegarte cada día. Menos buscar, más elegir.",
+      "fr": "Enregistrez une recherche dans Emplois, et les nouvelles offres peuvent venir à vous chaque jour. Moins chercher, plus choisir.",
+      "pt": "Salve uma busca em Vagas, e novas vagas podem chegar até você todo dia. Menos procurar, mais escolher."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Save a search",
+        "de": "Suche speichern",
+        "es": "Guardar una búsqueda",
+        "fr": "Enregistrer une recherche",
+        "pt": "Salvar uma busca"
+      }
+    },
+    "source": "App help article orb/kb/job-alerts.md (daily alerts follow saved searches on the trial, Standard and Pro). van Hooft, Kammeyer-Mueller, Wanberg, Kanfer & Basbug 2021, JAP meta-analysis (378 samples): search quality and self-regulation predicted getting a good job; intensity had small effects. https://experts.umn.edu/en/publications/job-search-and-employment-success-a-quantitative-review-and-futur/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d029",
+    "kind": "morale",
+    "when": "quiet",
+    "text": {
+      "en": "Searching alone is harder. Ask a friend who is also looking to check in with you once a week.",
+      "de": "Allein suchen ist schwerer. Frag jemanden, der auch sucht, ob ihr euch einmal pro Woche austauscht.",
+      "es": "Buscar en solitario es más difícil. Pídele a alguien que también esté buscando que se pongan al día una vez por semana.",
+      "fr": "Chercher en solo est plus difficile. Proposez à quelqu'un qui cherche aussi de faire le point une fois par semaine.",
+      "pt": "Buscar emprego sem companhia é mais difícil. Combine com alguém que também está procurando de conversarem uma vez por semana."
+    },
+    "action": null,
+    "source": "Phyl Terry, Never Search Alone (peer job-search council). https://pivotwithpurpose.georgetown.edu/news/never-search-alone-re-energizing-your-job-search-strategy-with-phyl-terry/ Also Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm (social support OR 4.27).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d030",
+    "kind": "tip",
+    "when": "quiet",
+    "text": {
+      "en": "Set one goal for this week, such as two tailored applications. Goal setting was one of the strongest parts of job programs that worked.",
+      "de": "Setz dir ein Ziel für diese Woche, etwa zwei angepasste Bewerbungen. Ziele setzen gehörte zu den stärksten Bausteinen wirksamer Jobprogramme.",
+      "es": "Ponte una meta para esta semana, como dos postulaciones adaptadas. Fijar metas fue una de las partes más fuertes de los programas de empleo que funcionaron.",
+      "fr": "Fixez-vous un objectif pour la semaine, par exemple deux candidatures adaptées. Se fixer des objectifs était l'un des points forts des programmes d'emploi efficaces.",
+      "pt": "Defina uma meta para esta semana, como duas candidaturas adaptadas. Definir metas foi uma das partes mais fortes dos programas de emprego que funcionaram."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Find a job",
+        "de": "Job finden",
+        "es": "Buscar un empleo",
+        "fr": "Trouver une offre",
+        "pt": "Encontrar uma vaga"
+      }
+    },
+    "source": "Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm Goal setting OR 4.67.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d031",
+    "kind": "morale",
+    "when": "progress",
+    "text": {
+      "en": "Resumes tailored this week: {tailored}. That is real work done, whatever the replies turn out to be.",
+      "de": "Diese Woche angepasste Lebensläufe: {tailored}. Das ist echte Arbeit, egal wie die Antworten ausfallen.",
+      "es": "CV adaptados esta semana: {tailored}. Es trabajo real hecho, sean cuales sean las respuestas.",
+      "fr": "CV adaptés cette semaine : {tailored}. C'est du vrai travail accompli, quelles que soient les réponses.",
+      "pt": "Currículos adaptados nesta semana: {tailored}. É trabalho real feito, sejam quais forem as respostas."
+    },
+    "action": null,
+    "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity Also Wanberg 2010 (perceived progress drives mood) and Bandura (mastery).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d032",
+    "kind": "morale",
+    "when": "progress",
+    "text": {
+      "en": "This week: {tailored} tailored. In one large dataset, tailored resumes got about twice the interview rate of untailored ones.",
+      "de": "Diese Woche: {tailored} angepasst. In einem großen Datensatz bekamen angepasste Lebensläufe etwa doppelt so oft ein Interview wie nicht angepasste.",
+      "es": "Esta semana: {tailored} adaptados. En un gran conjunto de datos, los CV adaptados lograron cerca del doble de entrevistas que los no adaptados.",
+      "fr": "Cette semaine : {tailored} adaptés. Dans un grand jeu de données, les CV adaptés obtenaient environ deux fois plus d'entretiens que les autres.",
+      "pt": "Nesta semana: {tailored} adaptados. Em um grande conjunto de dados, currículos adaptados tiveram cerca do dobro da taxa de entrevistas dos não adaptados."
+    },
+    "action": null,
+    "source": "One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026 Tailored 4.23% vs untailored 2.07% interview rate.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d033",
+    "kind": "morale",
+    "when": "progress",
+    "text": {
+      "en": "{tailored} tailored this week. Compare that only with your own past weeks, never with other people's posts.",
+      "de": "{tailored} angepasst in dieser Woche. Vergleich das nur mit deinen eigenen früheren Wochen, nie mit den Posts anderer.",
+      "es": "{tailored} adaptados esta semana. Compáralo solo con tus semanas anteriores, nunca con lo que otros publican.",
+      "fr": "{tailored} adaptés cette semaine. Comparez-vous seulement à vos semaines passées, jamais aux publications des autres.",
+      "pt": "{tailored} adaptados nesta semana. Compare só com as suas semanas anteriores, nunca com as postagens dos outros."
+    },
+    "action": null,
+    "source": "Upward social comparison on professional social media linked to job-search stress and anxiety (mostly cross-sectional). https://pmc.ncbi.nlm.nih.gov/articles/PMC8554093",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d034",
+    "kind": "tip",
+    "when": "progress",
+    "text": {
+      "en": "Resumes ready? Send them while the postings are fresh. Resume ready on your Tracker shows what you can apply to now.",
+      "de": "Lebensläufe fertig? Schick sie ab, solange die Anzeigen frisch sind. Lebenslauf fertig in der Übersicht zeigt, wofür du dich jetzt bewerben kannst.",
+      "es": "¿CV listos? Envíalos mientras las ofertas son recientes. Currículum listo en tu Seguimiento muestra a qué puedes postular ya.",
+      "fr": "CV prêts ? Envoyez-les tant que les offres sont récentes. CV prêt dans votre Suivi montre où postuler dès maintenant.",
+      "pt": "Currículos prontos? Envie enquanto as vagas são recentes. Currículo pronto no seu Acompanhamento mostra onde você pode se candidatar agora."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "See ready resumes",
+        "de": "Fertige Lebensläufe ansehen",
+        "es": "Ver CV listos",
+        "fr": "Voir les CV prêts",
+        "pt": "Ver currículos prontos"
+      }
+    },
+    "source": "Davis & Samaniego de la Parra, 'Application Flows' (66M applications to ~8M tech postings): ~39% within 48 h, ~54% within 96 h, ~9 days open on average. https://news.uchicago.edu/story/looking-job-you-may-have-only-nine-days-apply App help article orb/kb/tracker-overview.md (Resume ready).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d035",
+    "kind": "morale",
+    "when": "progress",
+    "text": {
+      "en": "You put care into this week. In a large review, the quality of a search, not its volume, predicted landing a good job.",
+      "de": "Du hast diese Woche sorgfältig gearbeitet. In einer großen Übersichtsstudie sagte die Qualität der Suche, nicht die Menge, einen guten Job voraus.",
+      "es": "Esta semana trabajaste con cuidado. En una gran revisión, la calidad de la búsqueda, no la cantidad, predijo conseguir un buen empleo.",
+      "fr": "Vous avez travaillé avec soin cette semaine. Dans une vaste revue d'études, la qualité de la recherche, pas le volume, prédisait un bon emploi.",
+      "pt": "Você trabalhou com cuidado nesta semana. Em uma grande revisão, a qualidade da busca, não o volume, previu conseguir um bom emprego."
+    },
+    "action": null,
+    "source": "van Hooft, Kammeyer-Mueller, Wanberg, Kanfer & Basbug 2021, JAP meta-analysis (378 samples): search quality and self-regulation predicted getting a good job; intensity had small effects. https://experts.umn.edu/en/publications/job-search-and-employment-success-a-quantitative-review-and-futur/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d036",
+    "kind": "tip",
+    "when": "progress",
+    "text": {
+      "en": "Strong week. Add one recorded practice round, so you're ready when a call comes.",
+      "de": "Starke Woche. Häng eine aufgezeichnete Übungsrunde dran, dann bist du bereit, wenn ein Anruf kommt.",
+      "es": "Buena semana. Suma una ronda de práctica grabada para tener todo listo cuando llegue una llamada.",
+      "fr": "Belle semaine. Ajoutez un entretien enregistré d'entraînement, pour que tout soit prêt quand un appel arrivera.",
+      "pt": "Ótima semana. Faça uma rodada gravada de treino, para ter tudo pronto quando vier uma ligação."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm Job-search skills OR 3.32; skill plus motivation together. App help article orb/kb/recorded-interview-round.md",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d037",
+    "kind": "morale",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. Time away can help: job seekers who switched off each week had more energy, and later more interviews.",
+      "de": "Willkommen zurück. Abstand kann helfen: Jobsuchende, die jede Woche abschalteten, hatten mehr Energie und später mehr Interviews.",
+      "es": "Qué bueno verte de nuevo. El tiempo fuera puede ayudar: quienes desconectaban cada semana tenían más energía y, después, más entrevistas.",
+      "fr": "Bon retour. Prendre du recul peut aider : les candidats qui décrochaient chaque semaine avaient plus d'énergie, puis plus d'entretiens.",
+      "pt": "Que bom ver você de volta. Dar um tempo pode ajudar: quem se desligava toda semana tinha mais energia e, depois, mais entrevistas."
+    },
+    "action": null,
+    "source": "MacGowan, Gabriel, da Motta Veiga & Chawla 2022, JAP: weekly detachment led to more vigor, effort and later interviews. https://experts.arizona.edu/en/publications/does-psychological-detachment-benefit-job-seekers-a-two-study-wee/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d038",
+    "kind": "morale",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. Your jobs and resumes are where you left them. The Tracker shows what is waiting, so you don't have to remember.",
+      "de": "Willkommen zurück. Deine Jobs und Lebensläufe sind da, wo du sie gelassen hast. Die Übersicht zeigt, was wartet, du musst es dir nicht merken.",
+      "es": "Qué bueno verte. Tus empleos y CV están donde los dejaste. El Seguimiento muestra lo pendiente, así no tienes que recordarlo.",
+      "fr": "Bon retour. Vos offres et vos CV sont là où vous les aviez laissés. Le Suivi montre ce qui attend, inutile de tout retenir.",
+      "pt": "Que bom ter você de volta. Suas vagas e currículos estão onde você deixou. O Acompanhamento mostra o que está pendente, sem precisar lembrar."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Open Tracker",
+        "de": "Übersicht öffnen",
+        "es": "Abrir Seguimiento",
+        "fr": "Ouvrir le Suivi",
+        "pt": "Abrir Acompanhamento"
+      }
+    },
+    "source": "App help article orb/kb/tracker-overview.md. Plain welcome back, no guilt: Silverman & Barasch 2023; Lally 2010.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d039",
+    "kind": "tip",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. Postings move fast, so start with what's new: set Date posted to Past week on Jobs.",
+      "de": "Willkommen zurück. Anzeigen sind schnell weg, also fang mit dem Neuen an: Filter auf Jobs nach Datum, etwa die letzte Woche.",
+      "es": "Hola de nuevo. Las ofertas se mueven rápido, así que empieza por lo nuevo: en Empleos, filtra por fecha a la última semana.",
+      "fr": "Bon retour. Les offres passent vite, commencez par les nouvelles : dans Emplois, filtrez par date sur la dernière semaine.",
+      "pt": "Bom ter você de volta. As vagas andam rápido, então comece pelas novas: em Vagas, filtre por data para a última semana."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "See new jobs",
+        "de": "Neue Jobs ansehen",
+        "es": "Ver empleos nuevos",
+        "fr": "Voir les nouvelles offres",
+        "pt": "Ver vagas novas"
+      }
+    },
+    "source": "Davis & Samaniego de la Parra, 'Application Flows' (66M applications to ~8M tech postings): ~39% within 48 h, ~54% within 96 h, ~9 days open on average. https://news.uchicago.edu/story/looking-job-you-may-have-only-nine-days-apply App help article orb/kb/search-and-filter-jobs.md (Date posted).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d040",
+    "kind": "morale",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. Time away doesn't erase what you built: resumes, practice, skills. Start with one task you can finish in 20 minutes.",
+      "de": "Willkommen zurück. Eine Pause löscht nicht, was du aufgebaut hast: Lebensläufe, Übung, Können. Fang mit einer Aufgabe an, die in 20 Minuten fertig ist.",
+      "es": "Hola de nuevo. Una pausa no borra lo que construiste: CV, práctica, habilidades. Empieza con una tarea que puedas terminar en 20 minutos.",
+      "fr": "Bon retour. Une pause n'efface pas ce que vous avez bâti : CV, entraînement, compétences. Commencez par une tâche faisable en 20 minutes.",
+      "pt": "Bom ter você de volta. Uma pausa não apaga o que você construiu: currículos, prática, habilidades. Comece por uma tarefa de 20 minutos."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Pick a job",
+        "de": "Job auswählen",
+        "es": "Elegir un empleo",
+        "fr": "Choisir une offre",
+        "pt": "Escolher uma vaga"
+      }
+    },
+    "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html Also Lally et al. 2010: missing one day did not materially hurt habit formation. https://www.ucl.ac.uk/news/2009/aug/how-long-does-it-take-form-habit",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d041",
+    "kind": "morale",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. An easy restart: answer one practice question out loud. Doing, not reading about it, is what builds confidence.",
+      "de": "Willkommen zurück. Ein leichter Neustart: Beantworte eine Übungsfrage laut. Selbst tun, nicht darüber lesen, baut Selbstvertrauen auf.",
+      "es": "Hola de nuevo. Un reinicio fácil: responde en voz alta una pregunta de práctica. Hacer, no leer sobre ello, es lo que da confianza.",
+      "fr": "Bon retour. Une reprise facile : répondez à voix haute à une question d'entraînement. C'est en faisant, pas en lisant, qu'on gagne en assurance.",
+      "pt": "Bom ter você de volta. Um recomeço fácil: responda em voz alta a uma pergunta de treino. Fazer, e não ler sobre isso, é o que gera confiança."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d042",
+    "kind": "morale",
+    "when": "returning",
+    "text": {
+      "en": "Welcome back. If this got heavy, you're not alone: research shows long searches take a real toll. One small step is enough for today.",
+      "de": "Willkommen zurück. Wenn es dir zu schwer wurde, bist du nicht allein: Lange Suchen belasten nachweislich. Ein kleiner Schritt reicht für heute.",
+      "es": "Hola de nuevo. Si esto se volvió pesado, no eres la única persona: las búsquedas largas pasan factura, y está medido. Un paso pequeño basta por hoy.",
+      "fr": "Bon retour. Si c'est devenu lourd, c'est fréquent : les longues recherches pèsent, c'est mesuré. Un petit pas suffit pour aujourd'hui.",
+      "pt": "Bom ter você de volta. Se ficou pesado, você não está só: buscas longas cobram um preço real, e isso é medido. Um passo pequeno basta por hoje."
+    },
+    "action": null,
+    "source": "Wanberg 2012, Annual Review of Psychology: unemployment harms psychological and physical health. https://carlsonschool-d8.prd.umn.edu/sites/carlsonschool.umn.edu/files/2018-10/annurev-psych-Wanberg%202012.pdf Also Neff, self-compassion model (common humanity). https://pmc.ncbi.nlm.nih.gov/articles/PMC9095813",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d043",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Pick one job you really want and tailor your resume for it. A careful application usually goes further than a rushed one.",
+      "de": "Such dir einen Job aus, den du wirklich willst, und pass deinen Lebenslauf dafür an. Eine sorgfältige Bewerbung bringt meist mehr als eine hastige.",
+      "es": "Elige un empleo que de verdad quieras y adapta tu CV a él. Una postulación cuidada suele llegar más lejos que una apresurada.",
+      "fr": "Choisissez une offre qui vous tient à cœur et adaptez votre CV pour elle. Une candidature soignée va souvent plus loin qu'une candidature bâclée.",
+      "pt": "Escolha uma vaga que você quer de verdade e adapte seu currículo para ela. Uma candidatura cuidadosa costuma ir mais longe que uma apressada."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Pick a job",
+        "de": "Job auswählen",
+        "es": "Elegir un empleo",
+        "fr": "Choisir une offre",
+        "pt": "Escolher uma vaga"
+      }
+    },
+    "source": "van Hooft, Kammeyer-Mueller, Wanberg, Kanfer & Basbug 2021, JAP meta-analysis (378 samples): search quality and self-regulation predicted getting a good job; intensity had small effects. https://experts.umn.edu/en/publications/job-search-and-employment-success-a-quantitative-review-and-futur/ Also One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d044",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Open a resume and check Job words. It shows which of the posting's key terms are already on your page, and lets you add one.",
+      "de": "Öffne einen Lebenslauf und schau in Job-Begriffe. Dort siehst du, welche Schlüsselbegriffe der Anzeige schon drinstehen, und kannst einen ergänzen.",
+      "es": "Abre un CV y revisa Palabras del empleo. Muestra qué términos clave de la oferta ya están en tu página y te deja añadir uno.",
+      "fr": "Ouvrez un CV et regardez Mots de l'offre. Vous y voyez quels mots-clés de l'annonce figurent déjà sur votre page, et pouvez en ajouter un.",
+      "pt": "Abra um currículo e confira Palavras da vaga. Mostra quais termos-chave do anúncio já estão na sua página e permite adicionar um."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Check job words",
+        "de": "Job-Begriffe prüfen",
+        "es": "Revisar palabras del empleo",
+        "fr": "Vérifier les mots de l'offre",
+        "pt": "Conferir palavras da vaga"
+      }
+    },
+    "source": "App help article orb/kb/edit-a-tailored-resume.md (Job words panel). Recruiters search and sort by the posting's terms (us_hiring.md sec. 1b, consensus).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d045",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "In one large survey, 88% of employers agreed qualified people get screened out for not matching a job's exact terms. Use the posting's words.",
+      "de": "In einer großen Umfrage stimmten 88 % der Arbeitgeber zu, dass Qualifizierte aussortiert werden, weil sie nicht exakt zur Beschreibung passen. Nutz die Worte der Anzeige.",
+      "es": "En una gran encuesta, el 88 % de las empresas admitió que se descarta a gente cualificada por no coincidir con los términos exactos. Usa las palabras de la oferta.",
+      "fr": "Dans une vaste enquête, 88 % des employeurs reconnaissaient écarter des candidats qualifiés faute de correspondre aux termes exacts. Reprenez les mots de l'offre.",
+      "pt": "Em uma grande pesquisa, 88% das empresas concordaram que pessoas qualificadas são descartadas por não baterem com os termos exatos. Use as palavras do anúncio."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Edit a resume",
+        "de": "Lebenslauf bearbeiten",
+        "es": "Editar un CV",
+        "fr": "Modifier un CV",
+        "pt": "Editar um currículo"
+      }
+    },
+    "source": "Harvard Business School 'Hidden Workers: Untapped Talent' 2021 (2,275 executives): 88% agree qualified candidates are screened out for not matching exact criteria. https://www.library.hbs.edu/working-knowledge/how-to-tap-the-talent-automated-hr-platforms-miss",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d046",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "A recruiter's first look is a quick skim. Put your strongest result for this role in the first bullet of each job.",
+      "de": "Der erste Blick eines Recruiters ist ein schnelles Überfliegen. Setz dein stärkstes Ergebnis für diese Stelle in den ersten Punkt jeder Station.",
+      "es": "La primera mirada de un reclutador es rápida. Pon tu mejor resultado para este puesto en el primer punto de cada empleo.",
+      "fr": "Le premier regard d'un recruteur est un survol rapide. Placez votre meilleur résultat pour ce poste en première ligne de chaque expérience.",
+      "pt": "O primeiro olhar de um recrutador é rápido. Coloque seu resultado mais forte para esta vaga no primeiro item de cada experiência."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Edit a resume",
+        "de": "Lebenslauf bearbeiten",
+        "es": "Editar un CV",
+        "fr": "Modifier un CV",
+        "pt": "Editar um currículo"
+      }
+    },
+    "source": "Eye-tracking studies of resume screening (number disputed; consensus that the top lines and titles carry the story). https://www.hrdive.com/news/eye-tracking-study-shows-recruiters-look-at-resumes-for-74-seconds/541582/ App help article orb/kb/edit-a-tailored-resume.md (Move up).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d047",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Show a skill with proof: did X, measured by Y, by doing Z. More than half of employers in one survey want skills shown with examples.",
+      "de": "Zeig eine Fähigkeit mit Beleg: X erreicht, gemessen an Y, durch Z. Mehr als die Hälfte der Arbeitgeber in einer Umfrage will Fähigkeiten an Beispielen sehen.",
+      "es": "Demuestra una habilidad con pruebas: logré X, medido por Y, haciendo Z. Más de la mitad de las empresas de una encuesta quiere ver habilidades con ejemplos.",
+      "fr": "Prouvez une compétence : j'ai obtenu X, mesuré par Y, en faisant Z. Plus de la moitié des employeurs d'une enquête veulent des exemples, pas une liste.",
+      "pt": "Mostre uma habilidade com prova: fiz X, medido por Y, fazendo Z. Mais da metade das empresas em uma pesquisa quer ver habilidades com exemplos."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Open my resumes",
+        "de": "Lebensläufe öffnen",
+        "es": "Abrir mis CV",
+        "fr": "Ouvrir mes CV",
+        "pt": "Abrir meus currículos"
+      }
+    },
+    "source": "NACE Job Outlook 2026 employer survey. https://naceweb.org/about-us/press/2026/the-high-impact-skills-college-students-should-showcase-on-their-resumes X-Y-Z formula: Laszlo Bock. https://www.inc.com/peter-economy/a-google-executive-reviewed-more-than-20000-resumes-heres-his-surprising-secret-for-writing-a-winning-one.html",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d048",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Only 42% of employers in one survey still screen by GPA, down from 73% in 2019. What you can show you've done carries more weight.",
+      "de": "Nur noch 42 % der Arbeitgeber in einer Umfrage filtern nach Notenschnitt, 2019 waren es 73 %. Was du nachweislich getan hast, zählt mehr.",
+      "es": "Solo el 42 % de las empresas de una encuesta filtra aún por promedio de notas, frente al 73 % en 2019. Lo que puedes demostrar que hiciste pesa más.",
+      "fr": "Seuls 42 % des employeurs d'une enquête trient encore selon la moyenne (GPA), contre 73 % en 2019. Ce que vous pouvez montrer compte davantage.",
+      "pt": "Só 42% das empresas em uma pesquisa ainda filtram por média (GPA), contra 73% em 2019. O que você consegue mostrar que fez pesa mais."
+    },
+    "action": null,
+    "source": "NACE Job Outlook 2026: 42% screen by GPA (73% in 2019). https://naceweb.org/about-us/press/2026/skills-based-hiring-grows-but-college-students-dont-fully-understand-it 70% use skills-based hiring for entry level.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d049",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Problem-solving topped one employer survey, at about 88%. Make sure one bullet shows a problem you solved and what changed.",
+      "de": "Problemlösen stand in einer Arbeitgeberumfrage ganz oben, bei etwa 88 %. Sorg dafür, dass ein Punkt ein gelöstes Problem und dessen Wirkung zeigt.",
+      "es": "La resolución de problemas encabezó una encuesta a empresas, con cerca del 88 %. Asegúrate de que un punto muestre un problema que resolviste y qué cambió.",
+      "fr": "La résolution de problèmes arrivait en tête d'une enquête employeurs, à environ 88 %. Qu'une ligne montre un problème résolu et ce qui a changé.",
+      "pt": "Resolver problemas liderou uma pesquisa com empresas, com cerca de 88%. Garanta que um item mostre um problema que você resolveu e o que mudou."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Edit a resume",
+        "de": "Lebenslauf bearbeiten",
+        "es": "Editar un CV",
+        "fr": "Modifier un CV",
+        "pt": "Editar um currículo"
+      }
+    },
+    "source": "NACE Job Outlook 2026 attribute percentages (via Iowa State career page): problem-solving ~88%, teamwork ~81%, written communication ~77%. https://careers.las.iastate.edu/career-resources/what-employers-want/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d050",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Employers in one survey rated written communication highly, about 77%. Every email you send is a writing sample: keep it short and clear.",
+      "de": "Arbeitgeber bewerteten in einer Umfrage schriftliche Kommunikation hoch, etwa 77 %. Jede Mail von dir ist eine Schreibprobe: kurz und klar.",
+      "es": "En una encuesta, las empresas valoraron mucho la comunicación escrita, cerca del 77 %. Cada correo que envías es una muestra de escritura: breve y claro.",
+      "fr": "Dans une enquête, les employeurs plaçaient l'écrit très haut, à environ 77 %. Chaque e-mail que vous envoyez est un échantillon d'écriture : court et clair.",
+      "pt": "Em uma pesquisa, empresas valorizaram muito a comunicação escrita, cerca de 77%. Cada e-mail que você envia é uma amostra de escrita: curto e claro."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Draft an email",
+        "de": "E-Mail entwerfen",
+        "es": "Redactar un correo",
+        "fr": "Rédiger un e-mail",
+        "pt": "Escrever um e-mail"
+      }
+    },
+    "source": "NACE Job Outlook 2026 attribute percentages (via Iowa State career page): problem-solving ~88%, teamwork ~81%, written communication ~77%. https://careers.las.iastate.edu/career-resources/what-employers-want/ Tracker card has Draft an email (App help article orb/kb/tracker-overview.md).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d051",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "In one large hiring dataset, referred applicants reached an interview about 40% of the time; cold applications about 3%. Ask one contact today.",
+      "de": "In einem großen Recruiting-Datensatz kamen Empfohlene in etwa 40 % der Fälle ins Interview, Bewerbungen ohne Kontakt in etwa 3 %. Frag heute einen Kontakt.",
+      "es": "En un gran conjunto de datos de contratación, quienes llegaban recomendados pasaban a entrevista cerca del 40 % de las veces; sin contacto, cerca del 3 %. Escribe hoy a un contacto.",
+      "fr": "Dans un grand jeu de données de recrutement, les candidats recommandés obtenaient un entretien environ 40 % du temps, contre 3 % sans contact. Sollicitez un contact aujourd'hui.",
+      "pt": "Em um grande conjunto de dados de contratação, indicados chegaram à entrevista cerca de 40% das vezes; sem contato, cerca de 3%. Fale hoje com um contato."
+    },
+    "action": null,
+    "source": "Large ATS dataset (38M applications, 2021-2024): application-to-interview ~40% referred vs ~3% inbound. https://www.ashbyhq.com/talent-trends-report/reports/referrals?read=full",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d052",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Applying without a contact still works: such applicants made 43 to 52% of hires in one large dataset. A contact just makes each one count more.",
+      "de": "Bewerben ohne Kontakt funktioniert trotzdem: In einem großen Datensatz stellten solche Bewerber 43 bis 52 % der Einstellungen. Ein Kontakt macht jede Bewerbung nur wirksamer.",
+      "es": "Postular sin contactos también funciona: en un gran conjunto de datos, esas postulaciones sumaron del 43 al 52 % de las contrataciones. Un contacto solo hace que cada una rinda más.",
+      "fr": "Postuler sans contact fonctionne aussi : dans un grand jeu de données, ces candidats représentaient 43 à 52 % des embauches. Un contact rend juste chaque candidature plus efficace.",
+      "pt": "Candidatar-se sem contato também funciona: em um grande conjunto de dados, essas candidaturas somaram de 43 a 52% das contratações. Um contato só faz cada uma render mais."
+    },
+    "action": null,
+    "source": "Large ATS dataset (~250K hires, 2021-H1 2025): inbound applicants made 43-52% of hires. https://www.ashbyhq.com/talent-trends-report/reports/inbound",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d053",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Alumni you barely know can help more than close friends. In a 20-million-person study, moderately weak ties led to the most job moves.",
+      "de": "Alumni, die du kaum kennst, können mehr helfen als enge Freunde. In einer Studie mit 20 Millionen Menschen führten lose Kontakte zu den meisten Jobwechseln.",
+      "es": "Exalumnos que apenas conoces pueden ayudarte más que tus amigos cercanos. En un estudio con 20 millones de personas, los lazos moderadamente débiles generaron más cambios de empleo.",
+      "fr": "Des anciens élèves que vous connaissez à peine peuvent aider plus que des amis proches. Dans une étude sur 20 millions de personnes, les liens assez faibles menaient au plus de changements d'emploi.",
+      "pt": "Ex-alunos que você mal conhece podem ajudar mais que amigos próximos. Em um estudo com 20 milhões de pessoas, laços moderadamente fracos geraram mais mudanças de emprego."
+    },
+    "action": null,
+    "source": "Rajkumar et al. 2022, Science (~20M users, randomized): moderately weak ties produced the most job mobility. https://pubmed.ncbi.nlm.nih.gov/36107999/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d054",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Email one alum at a company you like. Keep it short, and ask about their path rather than for a job.",
+      "de": "Schreib jemandem aus deiner Uni, der bei einer Firma arbeitet, die dich interessiert. Kurz halten und nach dem Werdegang fragen, nicht nach einem Job.",
+      "es": "Escribe a un exalumno de tu universidad en una empresa que te guste. Sé breve y pregunta por su trayectoria, no por un empleo.",
+      "fr": "Écrivez à un ancien de votre école dans une entreprise qui vous plaît. Faites court et interrogez-le sur son parcours plutôt que de demander un poste.",
+      "pt": "Mande um e-mail para um ex-aluno da sua faculdade em uma empresa de que você gosta. Seja breve e pergunte sobre a trajetória, não por uma vaga."
+    },
+    "action": null,
+    "source": "Steve Dalton, The 2-Hour Job Search (target list, short alumni emails, 3B7 follow-up). https://www.chicagobooth.edu/careercast/the-streamlined-job-search-steve-dalton Also Burnett & Evans, Designing Your Life (prototype conversations: ask for a story, not a job). https://www.chicagobooth.edu/careercast/designing-your-life-dave-evans",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d055",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "No reply after a few business days is normal, however good your email was. Send one friendly nudge, and write to someone new as well.",
+      "de": "Keine Antwort nach ein paar Werktagen ist normal, egal wie gut deine Mail war. Schick eine freundliche Erinnerung und schreib zusätzlich jemand Neuem.",
+      "es": "No recibir respuesta en unos días hábiles es normal, por bueno que fuera tu correo. Envía un recordatorio amable y escribe también a alguien nuevo.",
+      "fr": "Pas de réponse après quelques jours ouvrés, c'est normal, même avec un bon e-mail. Envoyez une relance aimable, et écrivez aussi à quelqu'un d'autre.",
+      "pt": "Ficar sem resposta depois de alguns dias úteis é normal, por melhor que fosse seu e-mail. Mande um lembrete gentil e escreva também para outra pessoa."
+    },
+    "action": null,
+    "source": "Steve Dalton, The 2-Hour Job Search, 3B7 routine: silence is expected, follow up after about 3 business days. https://careerhub.students.duke.edu/blog/2023/09/07/following-up-is-the-most-critical-part-of-your-outreach/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d056",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Applied about a week ago? One short, polite follow-up is normal. The Tracker marks it Follow up due and can draft it for you.",
+      "de": "Vor etwa einer Woche beworben? Eine kurze, höfliche Nachfrage ist normal. Die Übersicht zeigt Nachfassen fällig und hilft dir beim Entwurf.",
+      "es": "¿Postulaste hace una semana? Un seguimiento breve y amable es normal. El Seguimiento lo marca como pendiente y te ayuda a redactarlo.",
+      "fr": "Candidature envoyée il y a une semaine ? Une relance courte et polie est normale. Le Suivi affiche Relance à faire et vous aide à la rédiger.",
+      "pt": "Candidatou-se há cerca de uma semana? Um acompanhamento curto e educado é normal. O Acompanhamento avisa quando chega a hora e ajuda a escrever."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "See follow-ups",
+        "de": "Nachfassungen ansehen",
+        "es": "Ver seguimientos",
+        "fr": "Voir les relances",
+        "pt": "Ver acompanhamentos"
+      }
+    },
+    "source": "App help article orb/kb/tracker-follow-ups.md (follow-up date 6 days after Applied; Draft an email). Also Steve Dalton, The 2-Hour Job Search (target list, short alumni emails, 3B7 follow-up). https://www.chicagobooth.edu/careercast/the-streamlined-job-search-steve-dalton",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d057",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "About 39% of applications arrive in a posting's first 48 hours, in one large study. Check what's new on Jobs and apply early.",
+      "de": "Etwa 39 % der Bewerbungen kommen laut einer großen Studie in den ersten 48 Stunden einer Anzeige. Schau auf Jobs nach Neuem und bewirb dich früh.",
+      "es": "Cerca del 39 % de las postulaciones llega en las primeras 48 horas de una oferta, según un gran estudio. Revisa lo nuevo en Empleos y postula pronto.",
+      "fr": "Environ 39 % des candidatures arrivent dans les 48 premières heures d'une offre, selon une grande étude. Regardez les nouveautés dans Emplois et postulez tôt.",
+      "pt": "Cerca de 39% das candidaturas chegam nas primeiras 48 horas de uma vaga, segundo um grande estudo. Veja as novidades em Vagas e candidate-se cedo."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "See new jobs",
+        "de": "Neue Jobs ansehen",
+        "es": "Ver empleos nuevos",
+        "fr": "Voir les nouvelles offres",
+        "pt": "Ver vagas novas"
+      }
+    },
+    "source": "Davis & Samaniego de la Parra, 'Application Flows' (66M applications to ~8M tech postings): ~39% within 48 h, ~54% within 96 h, ~9 days open on average. https://news.uchicago.edu/story/looking-job-you-may-have-only-nine-days-apply",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d058",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Silence after applying is normal. Filling a role took about 44 days on average in one benchmark, and screening often happens in batches.",
+      "de": "Funkstille nach der Bewerbung ist normal. Eine Stelle zu besetzen dauerte laut einer Erhebung im Schnitt etwa 44 Tage, und gesichtet wird oft in Schüben.",
+      "es": "El silencio tras postular es normal. Cubrir un puesto llevó unos 44 días de media en un estudio comparativo, y la revisión suele hacerse por tandas.",
+      "fr": "Le silence après une candidature est normal. Pourvoir un poste prenait environ 44 jours en moyenne selon une étude, et le tri se fait souvent par lots.",
+      "pt": "O silêncio depois de se candidatar é normal. Preencher uma vaga levou cerca de 44 dias em média em um levantamento, e a triagem costuma ser em lotes."
+    },
+    "action": null,
+    "source": "SHRM 2025 Recruiting Benchmarking: ~44 days to fill (non-exec); batch screening is consensus. https://www.shrm.org/topics-tools/research/2025-recruiting-benchmarking",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d059",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "In one large dataset, the median time to a first offer was 108 days. A long search is a normal search, not a sign something is wrong.",
+      "de": "In einem großen Datensatz dauerte es im Median 108 Tage bis zum ersten Angebot. Eine lange Suche ist eine normale Suche, kein Zeichen, dass etwas falsch läuft.",
+      "es": "En un gran conjunto de datos, la mediana hasta la primera oferta fue de 108 días. Una búsqueda larga es una búsqueda normal, no señal de que algo va mal.",
+      "fr": "Dans un grand jeu de données, il fallait en médiane 108 jours pour une première offre. Une longue recherche est une recherche normale, pas le signe d'un problème.",
+      "pt": "Em um grande conjunto de dados, a mediana até a primeira oferta foi de 108 dias. Uma busca longa é uma busca normal, não sinal de que algo está errado."
+    },
+    "action": null,
+    "source": "One large job-tracking dataset, Q1 2026 (139,927 self-reported applications, 25,635 people; outcomes likely under-reported). https://huntr.co/research/job-search-trends-q1-2026 Median 108 days to first offer.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d060",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Some application forms reject automatically on yes/no questions, such as work authorization. Read each one slowly and answer truthfully.",
+      "de": "Manche Bewerbungsformulare sortieren bei Ja/Nein-Fragen automatisch aus, etwa zur Arbeitserlaubnis. Lies jede langsam und antworte wahrheitsgemäß.",
+      "es": "Algunos formularios descartan automáticamente según preguntas de sí o no, como la autorización de trabajo. Lee cada una con calma y responde con la verdad.",
+      "fr": "Certains formulaires écartent automatiquement selon des questions oui/non, comme l'autorisation de travail. Lisez chacune lentement et répondez honnêtement.",
+      "pt": "Alguns formulários eliminam automaticamente com base em perguntas de sim ou não, como a autorização de trabalho. Leia cada uma com calma e responda com a verdade."
+    },
+    "action": null,
+    "source": "ATS vendor documentation: auto-reject is employer-set and runs only on custom yes/no or select questions (knockout questions). https://support.greenhouse.io/hc/en-us/articles/203105595-Application-Rules-Overview",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d061",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Employers rank an internship in their industry as the top tie-breaker. A real project you can explain is the next best proof.",
+      "de": "Arbeitgeber nennen ein Praktikum in ihrer Branche als wichtigsten Ausschlag bei Gleichstand. Ein echtes Projekt, das du erklären kannst, ist der nächstbeste Beleg.",
+      "es": "Las empresas consideran una práctica en su sector el mejor desempate. Un proyecto real que sepas explicar es la siguiente mejor prueba.",
+      "fr": "Les employeurs placent un stage dans leur secteur en tête pour départager deux candidats. Un vrai projet que vous savez expliquer est la meilleure preuve suivante.",
+      "pt": "Empresas apontam um estágio no setor delas como o principal critério de desempate. Um projeto real que você saiba explicar é a melhor prova seguinte."
+    },
+    "action": {
+      "go": "projects",
+      "label": {
+        "en": "Browse project ideas",
+        "de": "Projektideen ansehen",
+        "es": "Ver ideas de proyectos",
+        "fr": "Voir des idées de projets",
+        "pt": "Ver ideias de projetos"
+      }
+    },
+    "source": "NACE: internship with the employer or in its industry is the top tie-breaker between equal candidates. https://naceweb.org/talent-acquisition/candidate-selection/internship-experience-often-the-deciding-factor-between-equal-candidates Projects: Gayle Laakmann McDowell: one page for new grads; projects strengthen a thin resume. https://fortune.com/2014/10/02/how-can-i-get-my-resume-shortlisted-by-google-for-a-software-engineer-job",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d062",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "A project helps only if you can explain it in an interview. Defend it, on Projects, quizzes you on your code the way an interviewer would.",
+      "de": "Ein Projekt hilft nur, wenn du es im Interview erklären kannst. Verteidigen, unter Projekte, fragt dich zu deinem Code wie ein Interviewer.",
+      "es": "Un proyecto solo ayuda si sabes explicarlo en una entrevista. Defiéndelo, en Proyectos, te pregunta sobre tu código como lo haría un entrevistador.",
+      "fr": "Un projet n'aide que si vous savez l'expliquer en entretien. Défendre, dans Projets, vous interroge sur votre code comme un recruteur.",
+      "pt": "Um projeto só ajuda se você souber explicá-lo numa entrevista. Defenda, em Projetos, faz perguntas sobre seu código como um entrevistador faria."
+    },
+    "action": {
+      "go": "projects",
+      "label": {
+        "en": "Open Projects",
+        "de": "Projekte öffnen",
+        "es": "Abrir Proyectos",
+        "fr": "Ouvrir Projets",
+        "pt": "Abrir Projetos"
+      }
+    },
+    "source": "App help article orb/kb/projects-learn-and-defend.md. Also Lou Adler, Hire With Your Head (performance-based hiring: ability plus motivation for the real work). https://www.weforum.org/stories/2014/11/9-steps-to-hiring-top-performers/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d063",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Publish a verified project so its link reaches your resume. A recruiter can click straight through to real code.",
+      "de": "Veröffentliche ein verifiziertes Projekt, dann steht der Link in deinem Lebenslauf. Recruiter kommen mit einem Klick zu echtem Code.",
+      "es": "Publica un proyecto verificado y su enlace llegará a tu CV. Quien recluta puede ir con un clic al código real.",
+      "fr": "Publiez un projet vérifié pour que son lien figure sur votre CV. Un recruteur accède en un clic à du vrai code.",
+      "pt": "Publique um projeto verificado para o link ir para o seu currículo. Recrutadores chegam com um clique ao código de verdade."
+    },
+    "action": {
+      "go": "projects",
+      "label": {
+        "en": "Open Projects",
+        "de": "Projekte öffnen",
+        "es": "Abrir Proyectos",
+        "fr": "Ouvrir Projets",
+        "pt": "Abrir Projetos"
+      }
+    },
+    "source": "App help article orb/kb/projects-publish-and-resume.md. Also Gayle Laakmann McDowell: one page for new grads; projects strengthen a thin resume. https://fortune.com/2014/10/02/how-can-i-get-my-resume-shortlisted-by-google-for-a-software-engineer-job",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d064",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Visa questions, little US experience, bias: F-1 job seekers in one study named these barriers. They are real, and they are not a measure of you.",
+      "de": "Visumsfragen, wenig US-Erfahrung, Vorurteile: F-1-Jobsuchende nannten in einer Studie diese Hürden. Sie sind real und kein Maßstab für dich.",
+      "es": "Preguntas de visa, poca experiencia en EE. UU., discriminación: estudiantes F-1 nombraron estas barreras en un estudio. Son reales y no te definen.",
+      "fr": "Questions de visa, peu d'expérience aux États-Unis, discrimination : des étudiants F-1 citaient ces obstacles dans une étude. Ils sont réels et ne vous mesurent pas.",
+      "pt": "Questões de visto, pouca experiência nos EUA, discriminação: estudantes F-1 citaram essas barreiras em um estudo. São reais e não medem o seu valor."
+    },
+    "action": null,
+    "source": "NAFSA poster (East-West Center): F-1 job seekers named visa issues, lack of US experience and discrimination as barriers; F-1 peers supported their search. https://www.eastwestcenter.org/sites/default/files/2023-11/NAFSA%20Poster.pdf",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d065",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Structured interviews, the same questions scored the same way for everyone, are among the best predictors of performance. Practice common ones.",
+      "de": "Strukturierte Interviews, also gleiche Fragen mit gleicher Bewertung für alle, sagen Leistung besonders gut voraus. Übe die gängigen Fragen.",
+      "es": "Las entrevistas estructuradas, con las mismas preguntas y la misma puntuación para todos, están entre los mejores predictores del desempeño. Practica las habituales.",
+      "fr": "Les entretiens structurés, mêmes questions et même notation pour tous, sont parmi les meilleurs prédicteurs de performance. Entraînez-vous sur les questions courantes.",
+      "pt": "Entrevistas estruturadas, com as mesmas perguntas e a mesma nota para todos, estão entre os melhores preditores de desempenho. Pratique as perguntas comuns."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "Sackett et al. 2022 via SIOP: structured interviews among the most valid predictors (r about .42). https://www.siop.org/tip-article/is-cognitive-ability-the-best-predictor-of-job-performance Big employers use structured interviews (us_hiring.md sec. 2).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d066",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "In practice interviews, aim for 140 to 160 words a minute. Your report shows your pace, so you can see if nerves speed you up.",
+      "de": "Peil in Übungsinterviews 140 bis 160 Wörter pro Minute an. Dein Bericht zeigt dein Tempo, so siehst du, ob Nervosität dich schneller macht.",
+      "es": "En las entrevistas de práctica, apunta a 140 a 160 palabras por minuto. Tu informe muestra tu ritmo, así ves si los nervios te aceleran.",
+      "fr": "En entretien d'entraînement, visez 140 à 160 mots par minute. Votre rapport affiche votre rythme : vous verrez si le stress vous fait accélérer.",
+      "pt": "Nas entrevistas de treino, mire em 140 a 160 palavras por minuto. Seu relatório mostra seu ritmo, assim você vê se o nervosismo acelera sua fala."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "App help article orb/kb/interview-report.md (Pace: aim for 140 to 160 words a minute).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d067",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "After a practice round, open See a stronger version for one answer. Then say it again in your own words, out loud.",
+      "de": "Öffne nach einer Übungsrunde bei einer Antwort Eine stärkere Version ansehen. Sag sie dann noch einmal laut, in deinen eigenen Worten.",
+      "es": "Tras una ronda de práctica, abre Ver una versión más sólida en una respuesta. Luego dila otra vez en voz alta, con tus palabras.",
+      "fr": "Après un entraînement, ouvrez Voir une version plus forte pour une réponse. Puis redites-la à voix haute, avec vos mots.",
+      "pt": "Depois de uma rodada de treino, abra Ver uma versão mais forte em uma resposta. Depois repita em voz alta, com suas palavras."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "See past interviews",
+        "de": "Frühere Interviews ansehen",
+        "es": "Ver entrevistas anteriores",
+        "fr": "Voir les entretiens passés",
+        "pt": "Ver entrevistas anteriores"
+      }
+    },
+    "source": "App help article orb/kb/interview-report.md (See a stronger version). Also Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d068",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "You already did something hard: you moved far from home to study. That is real evidence of what you can handle.",
+      "de": "Du hast schon etwas Schweres geschafft: Du bist zum Studieren weit weg von zu Hause gezogen. Das ist ein echter Beleg dafür, was du bewältigen kannst.",
+      "es": "Ya hiciste algo difícil: te fuiste lejos de casa para estudiar. Es una prueba real de lo que eres capaz de afrontar.",
+      "fr": "Vous avez déjà fait quelque chose de difficile : partir loin de chez vous pour étudier. C'est une vraie preuve de ce dont vous êtes capable.",
+      "pt": "Você já fez algo difícil: foi para longe de casa para estudar. Isso é uma prova real do que você consegue enfrentar."
+    },
+    "action": null,
+    "source": "Bandura 1977: mastery experiences are the strongest source of self-efficacy. https://www.simplypsychology.org/self-efficacy.html",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d069",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Studying abroad built real strengths: adapting fast, working across cultures, often more than one language. Name one in your next interview.",
+      "de": "Das Studium im Ausland hat echte Stärken aufgebaut: schnelle Anpassung, Arbeit über Kulturen hinweg, oft mehr als eine Sprache. Nenn eine im nächsten Interview.",
+      "es": "Estudiar en el extranjero te dio fortalezas reales: adaptarte rápido, trabajar entre culturas, a menudo más de un idioma. Menciona una en tu próxima entrevista.",
+      "fr": "Étudier à l'étranger vous a donné de vrais atouts : vous adapter vite, travailler entre cultures, souvent plusieurs langues. Citez-en un au prochain entretien.",
+      "pt": "Estudar no exterior criou forças reais: adaptar-se rápido, trabalhar entre culturas, muitas vezes mais de um idioma. Cite uma na próxima entrevista."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "Marcelo Barros, The International Advantage: lead with strengths; international students are not automatically underdogs. https://careerservices.upenn.edu/blog/2021/10/01/3-essential-job-search-strategies-for-international-students-in-2021/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d070",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "294,253 international students were on OPT in 2024/25. You are on a well-traveled road, even on days it feels lonely.",
+      "de": "294.253 internationale Studierende waren 2024/25 im OPT. Du gehst einen viel begangenen Weg, auch an Tagen, an denen er sich einsam anfühlt.",
+      "es": "294.253 estudiantes internacionales estaban en OPT en 2024/25. Vas por un camino muy recorrido, aunque haya días en que se sienta solitario.",
+      "fr": "294 253 étudiants internationaux étaient en OPT en 2024/25. Vous suivez un chemin très fréquenté, même les jours où il semble solitaire.",
+      "pt": "294.253 estudantes internacionais estavam no OPT em 2024/25. Você está em um caminho muito percorrido, mesmo nos dias em que ele parece solitário."
+    },
+    "action": null,
+    "source": "IIE Open Doors 2025: 294,253 on OPT in 2024/25. https://www.iie.org/news/open-doors-2025-press-release/ Common humanity: Neff, self-compassion model (common humanity). https://pmc.ncbi.nlm.nih.gov/articles/PMC9095813",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d071",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Feeling isolated is common: in one study, about two-thirds of international students reported loneliness. Message one person today.",
+      "de": "Sich isoliert zu fühlen ist verbreitet: In einer Studie berichteten etwa zwei Drittel der internationalen Studierenden von Einsamkeit. Schreib heute einer Person.",
+      "es": "Sentirse aislado es común: en un estudio, cerca de dos tercios de los estudiantes internacionales hablaron de soledad. Escribe hoy a una persona.",
+      "fr": "Se sentir isolé est courant : dans une étude, environ deux tiers des étudiants internationaux disaient souffrir de solitude. Écrivez à une personne aujourd'hui.",
+      "pt": "Sentir-se isolado é comum: em um estudo, cerca de dois terços dos estudantes internacionais relataram solidão. Mande mensagem para uma pessoa hoje."
+    },
+    "action": null,
+    "source": "Sawir, Marginson et al. 2008 (200 interviews, international students in Australia): about two-thirds reported loneliness or isolation. https://findanexpert.unimelb.edu.au/scholarlywork/299502-loneliness-and-international-students--an-australian-study",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d072",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Swap resumes with a friend who is also searching. Fresh eyes catch what yours skip, and you help each other.",
+      "de": "Tausch Lebensläufe mit jemandem, der auch sucht. Ein frischer Blick sieht, was dir entgeht, und ihr helft euch gegenseitig.",
+      "es": "Intercambia CV con alguien que también esté buscando. Unos ojos nuevos ven lo que a ti se te escapa, y se ayudan mutuamente.",
+      "fr": "Échangez vos CV avec quelqu'un qui cherche aussi. Un regard neuf voit ce qui vous échappe, et vous vous aidez mutuellement.",
+      "pt": "Troque currículos com alguém que também está buscando. Olhos novos veem o que escapa aos seus, e vocês se ajudam."
+    },
+    "action": null,
+    "source": "NAFSA poster (East-West Center): F-1 job seekers named visa issues, lack of US experience and discrimination as barriers; F-1 peers supported their search. https://www.eastwestcenter.org/sites/default/files/2023-11/NAFSA%20Poster.pdf Also Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm (social support).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d073",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Plan one evening fully off this week: no job boards, no email. Rest is part of a long search, not a break from it.",
+      "de": "Plan diese Woche einen Abend ganz frei: keine Jobbörsen, keine Mails. Erholung gehört zu einer langen Suche dazu.",
+      "es": "Planea una tarde libre por completo esta semana: sin portales de empleo ni correo. Descansar es parte de una búsqueda larga.",
+      "fr": "Prévoyez une soirée totalement libre cette semaine : ni offres, ni e-mails. Le repos fait partie d'une longue recherche.",
+      "pt": "Planeje uma noite totalmente livre nesta semana: sem sites de vagas, sem e-mail. Descansar faz parte de uma busca longa."
+    },
+    "action": null,
+    "source": "MacGowan, Gabriel, da Motta Veiga & Chawla 2022, JAP: weekly detachment led to more vigor, effort and later interviews. https://experts.arizona.edu/en/publications/does-psychological-detachment-benefit-job-seekers-a-two-study-wee/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d074",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "You don't need to feel hopeful to take a step. In one large review, optimism wasn't linked to how much people searched.",
+      "de": "Du musst nicht zuversichtlich sein, um einen Schritt zu machen. In einer großen Übersichtsstudie hing Optimismus nicht damit zusammen, wie viel Menschen suchten.",
+      "es": "No necesitas sentir esperanza para dar un paso. En una gran revisión, el optimismo no se relacionó con cuánto buscaba la gente.",
+      "fr": "Pas besoin d'espoir pour faire un pas. Dans une vaste revue d'études, l'optimisme n'était pas lié à l'intensité de la recherche.",
+      "pt": "Você não precisa sentir esperança para dar um passo. Em uma grande revisão, o otimismo não teve relação com o quanto as pessoas buscavam."
+    },
+    "action": null,
+    "source": "Kanfer, Wanberg & Kantrowitz 2001, JAP meta-analysis: optimism was not significantly related to job-search behaviour. https://carlsonschool-d8.prd.umn.edu/sites/carlsonschool.umn.edu/files/2018-10/kanfer_wanberg_kantrowitz_2001.pdf",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d075",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Proactivity, acting before anyone asks, was the strongest part of job programs that worked in one review. Take one step today nobody asked for.",
+      "de": "Eigeninitiative, also handeln, bevor jemand fragt, war in einer Übersichtsstudie der stärkste Baustein wirksamer Jobprogramme. Tu heute einen Schritt, um den keiner gebeten hat.",
+      "es": "La proactividad, actuar antes de que nadie lo pida, fue lo más fuerte de los programas de empleo eficaces en una revisión. Da hoy un paso que nadie te pidió.",
+      "fr": "La proactivité, agir avant qu'on vous le demande, était l'élément le plus fort des programmes d'emploi efficaces dans une revue. Faites aujourd'hui un pas que personne n'a demandé.",
+      "pt": "Proatividade, agir antes que alguém peça, foi a parte mais forte dos programas de emprego eficazes em uma revisão. Dê hoje um passo que ninguém pediu."
+    },
+    "action": null,
+    "source": "Liu, Huang & Wang 2014, Psychological Bulletin meta-analysis of 47 studies. https://www.sciencedaily.com/releases/2014/05/140512124110.htm Proactivity OR 5.88, the largest component reported.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d076",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "After tailoring, read Gaps to consider. Add a skill only if it's true; if not, it's a good thing to learn or build next.",
+      "de": "Lies nach dem Anpassen Lücken zum Bedenken. Ergänze eine Fähigkeit nur, wenn sie stimmt; sonst ist sie ein gutes nächstes Lern- oder Projektziel.",
+      "es": "Tras adaptar, lee Carencias a considerar. Añade una habilidad solo si es cierta; si no, es algo bueno para aprender o construir después.",
+      "fr": "Après l'adaptation, lisez Manques à considérer. N'ajoutez une compétence que si elle est vraie ; sinon, c'est une bonne piste à apprendre ou à construire.",
+      "pt": "Depois de adaptar, leia Lacunas a considerar. Só adicione uma habilidade se for verdade; se não, é algo bom para aprender ou construir depois."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Open my resumes",
+        "de": "Lebensläufe öffnen",
+        "es": "Abrir mis CV",
+        "fr": "Ouvrir mes CV",
+        "pt": "Abrir meus currículos"
+      }
+    },
+    "source": "App help article orb/kb/how-tailoring-works.md (Gaps to consider; add only if true). NACE: skills shown with examples.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d077",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Once a week, look at your Tracker: which applications got replies, and what did they share? Do more of that.",
+      "de": "Schau einmal pro Woche in deine Übersicht: Welche Bewerbungen bekamen Antworten, und was hatten sie gemeinsam? Mach mehr davon.",
+      "es": "Una vez por semana, mira tu Seguimiento: ¿qué postulaciones tuvieron respuesta y qué tenían en común? Haz más de eso.",
+      "fr": "Une fois par semaine, regardez votre Suivi : quelles candidatures ont eu une réponse, et qu'avaient-elles en commun ? Faites-en plus.",
+      "pt": "Uma vez por semana, olhe seu Acompanhamento: quais candidaturas tiveram resposta e o que tinham em comum? Faça mais disso."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Open Tracker",
+        "de": "Übersicht öffnen",
+        "es": "Abrir Seguimiento",
+        "fr": "Ouvrir le Suivi",
+        "pt": "Abrir Acompanhamento"
+      }
+    },
+    "source": "van Hooft, Kammeyer-Mueller, Wanberg, Kanfer & Basbug 2021, JAP meta-analysis (378 samples): search quality and self-regulation predicted getting a good job; intensity had small effects. https://experts.umn.edu/en/publications/job-search-and-employment-success-a-quantitative-review-and-futur/ (job-search self-regulation).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d078",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Count what you control: resumes tailored, notes sent, answers practiced. Replies and offers depend on things you can't see.",
+      "de": "Zähl, was du in der Hand hast: angepasste Lebensläufe, gesendete Nachrichten, geübte Antworten. Antworten und Angebote hängen an Dingen, die du nicht siehst.",
+      "es": "Cuenta lo que controlas: CV adaptados, mensajes enviados, respuestas practicadas. Las respuestas y ofertas dependen de cosas que no ves.",
+      "fr": "Comptez ce qui dépend de vous : CV adaptés, messages envoyés, réponses travaillées. Réponses et offres dépendent de choses que vous ne voyez pas.",
+      "pt": "Conte o que está sob seu controle: currículos adaptados, mensagens enviadas, respostas praticadas. Retornos e ofertas dependem de coisas que você não vê."
+    },
+    "action": null,
+    "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity Process over outcome (motivation.md sec. 8, rule 5).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d079",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "In one field test of 7,287 applications, a tailored cover letter drew more callbacks (16.4%) than a generic one (12.5%) or none (10.7%).",
+      "de": "In einem Feldtest mit 7.287 Bewerbungen brachte ein angepasstes Anschreiben mehr Rückmeldungen (16,4 %) als ein allgemeines (12,5 %) oder keines (10,7 %).",
+      "es": "En una prueba de campo con 7.287 postulaciones, una carta adaptada logró más respuestas (16,4 %) que una genérica (12,5 %) o ninguna (10,7 %).",
+      "fr": "Dans un test de terrain sur 7 287 candidatures, une lettre adaptée obtenait plus de rappels (16,4 %) qu'une lettre générique (12,5 %) ou aucune (10,7 %).",
+      "pt": "Em um teste de campo com 7.287 candidaturas, uma carta adaptada teve mais retornos (16,4%) que uma genérica (12,5%) ou nenhuma (10,7%)."
+    },
+    "action": null,
+    "source": "Field experiment of 7,287 applications (2019-20, run by a resume service; moderate evidence): callbacks 10.7% no letter, 12.5% generic, 16.4% tailored. https://resumego.net/research/cover-letters",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d080",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "If the search feels harder than it used to, it is: in one large dataset, applications per opening rose from 116 to 244 between 2022 and 2025.",
+      "de": "Wenn sich die Suche härter anfühlt als früher, stimmt das: In einem großen Datensatz stiegen die Bewerbungen pro Stelle von 2022 bis 2025 von 116 auf 244.",
+      "es": "Si la búsqueda parece más dura que antes, lo es: en un gran conjunto de datos, las postulaciones por vacante pasaron de 116 a 244 entre 2022 y 2025.",
+      "fr": "Si la recherche vous semble plus dure qu'avant, c'est vrai : dans un grand jeu de données, les candidatures par poste sont passées de 116 à 244 entre 2022 et 2025.",
+      "pt": "Se a busca parece mais difícil do que antes, ela é: em um grande conjunto de dados, as candidaturas por vaga subiram de 116 para 244 entre 2022 e 2025."
+    },
+    "action": null,
+    "source": "Large ATS 2025 workforce report: applications per opening 116 to 244, 2022-2025 (as reported secondhand). https://www.blackenterprise.com/ai-generated-resumes-hurt-job-search/amp/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d081",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Spend most of your time on employers with a record of sponsoring. Sponsors only on Jobs puts them in front of you.",
+      "de": "Verbring die meiste Zeit mit Arbeitgebern, die schon Visa gesponsert haben. Nur Sponsoren auf Jobs zeigt dir genau diese.",
+      "es": "Dedica la mayor parte de tu tiempo a empresas con historial de patrocinio. Solo patrocinadores en Empleos te las muestra.",
+      "fr": "Consacrez l'essentiel de votre temps aux employeurs qui ont déjà parrainé des visas. Sponsors uniquement, dans Emplois, vous les montre.",
+      "pt": "Dedique a maior parte do tempo a empresas com histórico de patrocínio. Só patrocinadores em Vagas mostra essas empresas."
+    },
+    "action": {
+      "go": "jobs_sponsors",
+      "label": {
+        "en": "See sponsors",
+        "de": "Sponsoren ansehen",
+        "es": "Ver patrocinadores",
+        "fr": "Voir les sponsors",
+        "pt": "Ver patrocinadores"
+      }
+    },
+    "source": "Barros and Beaudry (Power Ties): target employers with a sponsorship history. https://careers.kogod.american.edu/resources/power-ties-the-international-students-guide-to-finding-a-job-in-the-united-states/ App help article orb/kb/search-and-filter-jobs.md (Sponsors only).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d082",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Raise your work authorization by the recruiter call at the latest, and lead with what you'll deliver.",
+      "de": "Sprich deine Arbeitserlaubnis spätestens im Recruiter-Gespräch an, und stell zuerst heraus, was du leisten wirst.",
+      "es": "Menciona tu autorización de trabajo a más tardar en la llamada con el reclutador, y empieza por lo que vas a aportar.",
+      "fr": "Abordez votre autorisation de travail au plus tard lors de l'appel avec le recruteur, en commençant par ce que vous apporterez.",
+      "pt": "Fale da sua autorização de trabalho no máximo na conversa com o recrutador, e comece pelo que você vai entregar."
+    },
+    "action": null,
+    "source": "Johns Hopkins career center and Beaudry: raise work authorization by the recruiter screen at the latest, lead with value. https://imagine.jhu.edu/resources/discussing-your-immigration-status-with-employers/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d083",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "No sponsorship record doesn't mean no. Smaller employers may never have filed. If the ad doesn't say, it's worth asking.",
+      "de": "Kein Sponsoring-Eintrag heißt nicht Nein. Kleinere Arbeitgeber haben vielleicht nie einen Antrag gestellt. Wenn die Anzeige nichts sagt, lohnt sich die Frage.",
+      "es": "Sin historial de patrocinio no significa que no. Puede que empresas pequeñas nunca hayan presentado una solicitud. Si el anuncio no lo dice, vale la pena preguntar.",
+      "fr": "Aucun historique de parrainage ne veut pas dire non. Les petites entreprises n'ont peut-être jamais déposé de demande. Si l'annonce ne dit rien, demandez.",
+      "pt": "Sem histórico de patrocínio não quer dizer não. Empresas menores talvez nunca tenham feito um pedido. Se o anúncio não diz nada, vale perguntar."
+    },
+    "action": null,
+    "source": "App help article orb/kb/visa-badges.md ('No sponsorship record ... They still might, so it is worth asking'). Startups often never filed H-1B (us_hiring.md sec. 2).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d084",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Hover over a job's sponsorship badge to see the ad's own sentence about it. Read it before you tailor.",
+      "de": "Fahr mit der Maus über das Sponsoring-Abzeichen eines Jobs, um den Satz aus der Anzeige zu sehen. Lies ihn, bevor du anpasst.",
+      "es": "Pasa el cursor por la insignia de patrocinio de un empleo para ver la frase del propio anuncio. Léela antes de adaptar tu CV.",
+      "fr": "Survolez le badge de parrainage d'une offre pour voir la phrase de l'annonce elle-même. Lisez-la avant d'adapter votre CV.",
+      "pt": "Passe o mouse sobre o selo de patrocínio de uma vaga para ver a frase do próprio anúncio. Leia antes de adaptar o currículo."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Browse jobs",
+        "de": "Jobs durchsehen",
+        "es": "Explorar empleos",
+        "fr": "Parcourir les offres",
+        "pt": "Explorar vagas"
+      }
+    },
+    "source": "App help article orb/kb/sponsor-records-explained.md and visa-badges.md (hover shows the ad's own sentence).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d085",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Post-completion OPT allows 90 days of unemployment in total; STEM OPT adds 60, for 150. Work in your field, 20+ hours a week, counts.",
+      "de": "Beim OPT nach dem Abschluss sind insgesamt 90 Tage ohne Job erlaubt; STEM OPT fügt 60 hinzu, also 150. Arbeit im Fachgebiet mit 20+ Wochenstunden zählt.",
+      "es": "El OPT posterior a los estudios permite 90 días de desempleo en total; el STEM OPT suma 60, hasta 150. Cuenta el trabajo en tu campo de 20 o más horas semanales.",
+      "fr": "L'OPT après les études autorise 90 jours de chômage au total ; le STEM OPT en ajoute 60, soit 150. Un emploi lié à vos études, 20 h ou plus par semaine, compte.",
+      "pt": "O OPT pós-curso permite 90 dias de desemprego no total; o STEM OPT soma mais 60, chegando a 150. Trabalho na sua área, com 20 horas ou mais por semana, conta."
+    },
+    "action": null,
+    "source": "Study in the States, F-1 OPT (90 days unemployment; related to major; 20+ hours/week) and USCIS STEM OPT page (+60, 150 total). https://studyinthestates.dhs.gov/sevis-help-hub/student-records/fm-student-employment/f-1-optional-practical-training-opt ; https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d086",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "STEM OPT needs an employer enrolled in E-Verify. The STEM OPT filter on Jobs shows employers on record with it; confirm with them too.",
+      "de": "STEM OPT braucht einen Arbeitgeber, der bei E-Verify registriert ist. Der STEM-OPT-Filter auf Jobs zeigt eingetragene Arbeitgeber; frag trotzdem nach.",
+      "es": "El STEM OPT exige una empresa inscrita en E-Verify. El filtro STEM OPT de Empleos muestra las que constan como inscritas; confírmalo también con ellas.",
+      "fr": "Le STEM OPT exige un employeur inscrit à E-Verify. Le filtre STEM OPT dans Emplois montre ceux qui le sont officiellement ; vérifiez aussi auprès d'eux.",
+      "pt": "O STEM OPT exige uma empresa inscrita no E-Verify. O filtro STEM OPT em Vagas mostra as que constam como inscritas; confirme também com elas."
+    },
+    "action": {
+      "go": "jobs_stemopt",
+      "label": {
+        "en": "See STEM OPT jobs",
+        "de": "STEM-OPT-Jobs ansehen",
+        "es": "Ver empleos STEM OPT",
+        "fr": "Voir les offres STEM OPT",
+        "pt": "Ver vagas STEM OPT"
+      }
+    },
+    "source": "USCIS STEM OPT page (employer must be enrolled in E-Verify) and the public E-Verify Employer Search; app help stem-opt-eligible. https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt ; https://e-verify.gov/e-verify-employer-search",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d087",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "On STEM OPT, the job must be paid, and the employer signs a training plan, Form I-983, with you. A new employer means a new I-983.",
+      "de": "Bei STEM OPT muss der Job bezahlt sein, und der Arbeitgeber unterschreibt mit dir einen Ausbildungsplan, Formular I-983. Neuer Arbeitgeber, neues I-983.",
+      "es": "En el STEM OPT, el trabajo debe ser pagado y la empresa firma contigo un plan de formación, el formulario I-983. Nueva empresa, nuevo I-983.",
+      "fr": "En STEM OPT, l'emploi doit être rémunéré et l'employeur signe avec vous un plan de formation, le formulaire I-983. Nouvel employeur, nouvel I-983.",
+      "pt": "No STEM OPT, o trabalho precisa ser pago e a empresa assina com você um plano de treinamento, o formulário I-983. Nova empresa, novo I-983."
+    },
+    "action": null,
+    "source": "USCIS STEM OPT page: paid work, Form I-983 training plan, new I-983 for each new employer. https://www.uscis.gov/working-in-the-united-states/students-and-exchange-visitors/optional-practical-training-extension-for-stem-students-stem-opt",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d088",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Universities, their affiliated nonprofits and nonprofit research groups are H-1B cap-exempt: no lottery, and they can file any time of year.",
+      "de": "Hochschulen, angeschlossene gemeinnützige Organisationen und gemeinnützige Forschungseinrichtungen sind von der H-1B-Quote ausgenommen: keine Lotterie, Antrag jederzeit.",
+      "es": "Las universidades, sus entidades sin fines de lucro afiliadas y los centros de investigación sin fines de lucro están exentos del cupo H-1B: sin lotería y todo el año.",
+      "fr": "Les universités, leurs organismes à but non lucratif affiliés et les organismes de recherche à but non lucratif sont exemptés du quota H-1B : pas de loterie, dépôt toute l'année.",
+      "pt": "Universidades, suas organizações sem fins lucrativos afiliadas e centros de pesquisa sem fins lucrativos são isentos da cota H-1B: sem sorteio e o ano todo."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Browse jobs",
+        "de": "Jobs durchsehen",
+        "es": "Explorar empleos",
+        "fr": "Parcourir les offres",
+        "pt": "Explorar vagas"
+      }
+    },
+    "source": "USCIS H-1B page and 2006 AC21 memo: cap-exempt employers (higher education, affiliated nonprofits, nonprofit and governmental research orgs), no lottery, any time of year. https://www.uscis.gov/working-in-the-united-states/h-1b-specialty-occupations ; https://www.uscis.gov/sites/default/files/document/memos/ac21c060606.pdf App shows a Cap-exempt badge (App help article orb/kb/visa-badges.md).",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d089",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "See whether an employer has sponsored before: open a job's Visa record, or search the free USCIS H-1B Employer Data Hub.",
+      "de": "Prüf, ob ein Arbeitgeber schon gesponsert hat: Öffne die Visumsdaten eines Jobs oder such im kostenlosen USCIS H-1B Employer Data Hub.",
+      "es": "Comprueba si una empresa ya patrocinó: abre los datos de visa de un empleo o busca en el H-1B Employer Data Hub gratuito de USCIS.",
+      "fr": "Vérifiez si un employeur a déjà parrainé : ouvrez les données visa d'une offre, ou cherchez dans le H-1B Employer Data Hub gratuit de l'USCIS.",
+      "pt": "Veja se uma empresa já patrocinou: abra os dados de visto de uma vaga ou pesquise no H-1B Employer Data Hub gratuito do USCIS."
+    },
+    "action": {
+      "go": "jobs_sponsors",
+      "label": {
+        "en": "See sponsors",
+        "de": "Sponsoren ansehen",
+        "es": "Ver patrocinadores",
+        "fr": "Voir les sponsors",
+        "pt": "Ver patrocinadores"
+      }
+    },
+    "source": "USCIS H-1B Employer Data Hub (search any employer, FY2009 on); app help visa-badges (Visa record). https://uscis.gov/news/alerts/uscis-launches-h-1b-employer-data-hub",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d090",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Asked if you'll now or in the future need sponsorship? Employers may lawfully ask. If you'll need H-1B later, the honest answer is yes.",
+      "de": "Gefragt, ob du jetzt oder künftig ein Sponsoring brauchst? Das dürfen Arbeitgeber fragen. Brauchst du später H-1B, ist die ehrliche Antwort Ja.",
+      "es": "¿Te preguntan si necesitarás patrocinio ahora o en el futuro? Pueden preguntarlo legalmente. Si más adelante necesitarás la H-1B, la respuesta honesta es sí.",
+      "fr": "On vous demande si vous aurez besoin d'un parrainage, maintenant ou plus tard ? C'est une question légale. S'il vous faudra un H-1B, la réponse honnête est oui.",
+      "pt": "Perguntaram se você vai precisar de patrocínio agora ou no futuro? A empresa pode perguntar. Se você vai precisar do H-1B depois, a resposta honesta é sim."
+    },
+    "action": null,
+    "source": "DOJ IER technical-assistance letter (employers may lawfully ask about sponsorship) and CU Boulder ISSS (answer truthfully; F-1 needing H-1B later answers yes). https://www.justice.gov/media/1248166/dl ; https://www.colorado.edu/isss/2021/07/21/how-answer-work-authorization-questions",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d091",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Explain your status in one line: you can work now on OPT, which you file for yourself, and would need H-1B sponsorship later.",
+      "de": "Erklär deinen Status in einem Satz: Du kannst jetzt mit OPT arbeiten, das du selbst beantragst, und brauchst später ein H-1B-Sponsoring.",
+      "es": "Explica tu situación en una frase: puedes trabajar ya con el OPT, que tramitas tú, y más adelante necesitarías patrocinio H-1B.",
+      "fr": "Résumez votre statut en une phrase : vous pouvez travailler dès maintenant avec l'OPT, que vous demandez vous-même, et il faudrait un parrainage H-1B plus tard.",
+      "pt": "Explique sua situação em uma frase: você pode trabalhar agora com o OPT, que você solicita por conta própria, e precisaria de patrocínio H-1B mais tarde."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "Practice an answer",
+        "de": "Antwort üben",
+        "es": "Practicar una respuesta",
+        "fr": "Répéter une réponse",
+        "pt": "Praticar uma resposta"
+      }
+    },
+    "source": "University ISSS guidance: OPT needs no employer sponsorship (the student files); H-1B later. https://masterscareers.brown.edu/blog/2026/04/15/answering-the-sponsorship-question/ ; https://imagine.jhu.edu/resources/discussing-your-immigration-status-with-employers/",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d092",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Clearance jobs and federal competitive-service jobs generally require US citizenship. A badge on Jobs flags them, so you can skip ahead.",
+      "de": "Jobs mit Sicherheitsfreigabe und Bundesstellen im Competitive Service verlangen meist die US-Staatsbürgerschaft. Das Abzeichen auf Jobs zeigt es, so nutzt du deine Zeit gezielt.",
+      "es": "Los empleos con habilitación de seguridad y los federales del servicio competitivo suelen exigir ciudadanía estadounidense. La insignia en Empleos lo indica, así no pierdes tiempo.",
+      "fr": "Les postes avec habilitation de sécurité et les emplois fédéraux du service compétitif exigent en général la citoyenneté américaine. Le badge dans Emplois le signale.",
+      "pt": "Vagas com credencial de segurança e cargos federais do serviço competitivo em geral exigem cidadania americana. O selo em Vagas indica isso, para você não perder tempo."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Browse jobs",
+        "de": "Jobs durchsehen",
+        "es": "Explorar empleos",
+        "fr": "Parcourir les offres",
+        "pt": "Explorar vagas"
+      }
+    },
+    "source": "OPM (federal competitive service: citizens only; 'All sources' does not mean non-citizens) and DCSA (clearances require US citizenship); app help visa-badges. https://www.opm.gov/faq/employment/Do-I-have-to-be-a-US-citizen-to-apply.ashx ; https://www.dcsa.mil/mc/isd/int/security App help article orb/kb/visa-badges.md (Citizenship or clearance required).",
+    "visa": true,
+    "review_by": "2027-06-30"
+  },
+  {
+    "id": "d093",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "At the end of today, write down what you did, however small. Seeing your own progress is one of the strongest lifts to motivation.",
+      "de": "Schreib heute Abend auf, was du geschafft hast, egal wie klein. Den eigenen Fortschritt zu sehen, motiviert besonders stark.",
+      "es": "Al final del día, anota lo que hiciste, por pequeño que sea. Ver tu propio progreso es de lo que más motiva.",
+      "fr": "Ce soir, notez ce que vous avez fait, même petit. Voir ses propres progrès est l'un des plus puissants moteurs de motivation.",
+      "pt": "No fim do dia, anote o que você fez, por menor que seja. Ver o próprio progresso é uma das coisas que mais motivam."
+    },
+    "action": null,
+    "source": "Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity Also Bandura (mastery).",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d094",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Some days feel hopeful and some don't. In one diary study, job seekers' mood rose and fell with how much progress they felt that day.",
+      "de": "Manche Tage fühlen sich hoffnungsvoll an, andere nicht. In einer Tagebuchstudie stieg und fiel die Stimmung von Jobsuchenden mit dem gefühlten Fortschritt des Tages.",
+      "es": "Hay días con esperanza y días sin ella. En un estudio diario, el ánimo de quienes buscaban empleo subía y bajaba con el progreso que sentían ese día.",
+      "fr": "Certains jours donnent de l'espoir, d'autres non. Dans une étude par journal quotidien, l'humeur des candidats suivait le progrès ressenti chaque jour.",
+      "pt": "Há dias de esperança e dias sem. Em um estudo com diários, o humor de quem buscava emprego subia e descia com o progresso que sentia naquele dia."
+    },
+    "action": null,
+    "source": "Wanberg, Zhu & Van Hooft 2010, 'The job search grind' (3-week daily diary study). https://bm.hkust.edu.hk/bizinsight/2011/01/insights-job-search-grind Mood tracked perceived daily progress.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d095",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Just graduated or about to? Turn on Entry-level under Filters on Jobs to see junior, new-grad and internship roles.",
+      "de": "Frisch vom Studium oder bald fertig? Schalte auf Jobs unter Filter Berufseinstieg ein, dann siehst du Junior-, Absolventen- und Praktikumsstellen.",
+      "es": "¿Te acabas de graduar o estás por hacerlo? En Empleos, activa Nivel inicial en Filtros para ver puestos junior, para recién graduados y prácticas.",
+      "fr": "Vous sortez d'études ou presque ? Dans Emplois, activez Débutant sous Filtres pour voir les postes junior, jeunes diplômés et stages.",
+      "pt": "Acabou de se formar ou está quase? Em Vagas, ative Nível inicial em Filtros para ver vagas júnior, para recém-formados e estágios."
+    },
+    "action": {
+      "go": "jobs",
+      "label": {
+        "en": "Open Jobs",
+        "de": "Jobs öffnen",
+        "es": "Abrir Empleos",
+        "fr": "Ouvrir Emplois",
+        "pt": "Abrir Vagas"
+      }
+    },
+    "source": "App help article orb/kb/search-and-filter-jobs.md (Entry-level filter). Candidate-market fit: Phyl Terry, Never Search Alone (peer job-search council). https://pivotwithpurpose.georgetown.edu/news/never-search-alone-re-energizing-your-job-search-strategy-with-phyl-terry/",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d096",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Add the recruiter or alum you talked to as a contact on the job's Tracker card. Your next note is easier when the name is right there.",
+      "de": "Trag die Person, mit der du gesprochen hast, als Kontakt in die Jobkarte der Übersicht ein. Die nächste Nachricht fällt leichter, wenn der Name gleich da ist.",
+      "es": "Añade al reclutador o exalumno con quien hablaste como contacto en la tarjeta del empleo en Seguimiento. Así tu próximo mensaje será más fácil.",
+      "fr": "Ajoutez le recruteur ou l'ancien élève à qui vous avez parlé comme contact sur la carte de l'offre dans le Suivi. Votre prochain message sera plus simple.",
+      "pt": "Adicione o recrutador ou ex-aluno com quem você falou como contato no cartão da vaga no Acompanhamento. Assim a próxima mensagem fica mais fácil."
+    },
+    "action": {
+      "go": "tracker",
+      "label": {
+        "en": "Add a contact",
+        "de": "Kontakt hinzufügen",
+        "es": "Añadir un contacto",
+        "fr": "Ajouter un contact",
+        "pt": "Adicionar um contato"
+      }
+    },
+    "source": "App help article orb/kb/tracker-overview.md (contacts on each card). Dalton: track who replies.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d097",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Read every line of a tailored resume before you send it. AI can get things wrong, and you're the one who knows what's true.",
+      "de": "Lies jede Zeile eines angepassten Lebenslaufs, bevor du ihn abschickst. KI kann sich irren, und nur du weißt, was stimmt.",
+      "es": "Lee cada línea de un CV adaptado antes de enviarlo. La IA puede equivocarse, y tú eres quien sabe qué es cierto.",
+      "fr": "Relisez chaque ligne d'un CV adapté avant de l'envoyer. L'IA peut se tromper, et c'est vous qui savez ce qui est vrai.",
+      "pt": "Leia cada linha de um currículo adaptado antes de enviar. A IA pode errar, e é você quem sabe o que é verdade."
+    },
+    "action": {
+      "go": "resumes",
+      "label": {
+        "en": "Review a resume",
+        "de": "Lebenslauf prüfen",
+        "es": "Revisar un CV",
+        "fr": "Relire un CV",
+        "pt": "Revisar um currículo"
+      }
+    },
+    "source": "App help article orb/kb/how-tailoring-works.md ('AI output can be wrong, so check each resume before you send it').",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d098",
+    "kind": "morale",
+    "when": "any",
+    "text": {
+      "en": "Money worries make hard days harder; job-search research has measured that. If today is heavy, do one small thing and let that be enough.",
+      "de": "Geldsorgen machen schwere Tage schwerer, das hat die Forschung zur Jobsuche gemessen. Wenn heute viel ist, tu eine kleine Sache und lass es gut sein.",
+      "es": "Las preocupaciones de dinero hacen más duros los días difíciles; la investigación lo ha medido. Si hoy pesa, haz una cosa pequeña y que eso baste.",
+      "fr": "Les soucis d'argent rendent les jours durs encore plus durs, la recherche l'a mesuré. Si aujourd'hui pèse, faites une petite chose et que cela suffise.",
+      "pt": "Preocupações com dinheiro deixam os dias difíceis mais pesados; a pesquisa mediu isso. Se hoje está pesado, faça uma coisa pequena e deixe isso bastar."
+    },
+    "action": null,
+    "source": "Wanberg, Zhu & Van Hooft 2010, 'The job search grind' (3-week daily diary study). https://bm.hkust.edu.hk/bizinsight/2011/01/insights-job-search-grind Financial hardship amplified the hit of low-progress days.",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d099",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "Your practice report lists Fix these first. Work on only those before your next round, not everything at once.",
+      "de": "Dein Übungsbericht listet Zuerst verbessern. Arbeite vor der nächsten Runde nur daran, nicht an allem gleichzeitig.",
+      "es": "Tu informe de práctica incluye Corrige esto primero. Trabaja solo en eso antes de la próxima ronda, no en todo a la vez.",
+      "fr": "Votre rapport d'entraînement contient À corriger d'abord. Travaillez seulement ces points avant la prochaine séance, pas tout à la fois.",
+      "pt": "Seu relatório de treino traz Corrija isto primeiro. Trabalhe só nisso antes da próxima rodada, não em tudo de uma vez."
+    },
+    "action": {
+      "go": "prep",
+      "label": {
+        "en": "See past interviews",
+        "de": "Frühere Interviews ansehen",
+        "es": "Ver entrevistas anteriores",
+        "fr": "Voir les entretiens passés",
+        "pt": "Ver entrevistas anteriores"
+      }
+    },
+    "source": "App help article orb/kb/interview-report.md (Fix these first). Also Amabile & Kramer, progress principle (diary research; small wins; setbacks weigh about 2-3x more). https://www.library.hbs.edu/working-knowledge/how-small-wins-unleash-creativity",
+    "visa": false,
+    "review_by": null
+  },
+  {
+    "id": "d100",
+    "kind": "tip",
+    "when": "any",
+    "text": {
+      "en": "At one firm, referrals and campus recruiting were 8% of applications but 38% of offers. Your school's career fairs are worth the trip.",
+      "de": "Bei einer Firma kamen 8 % der Bewerbungen, aber 38 % der Angebote über Empfehlungen und Campus-Recruiting. Karrieremessen deiner Uni lohnen sich.",
+      "es": "En una empresa, las recomendaciones y el reclutamiento en campus fueron el 8 % de las postulaciones, pero el 38 % de las ofertas. Las ferias de empleo de tu universidad valen la pena.",
+      "fr": "Dans une entreprise, recommandations et recrutement sur campus pesaient 8 % des candidatures mais 38 % des offres. Les forums emploi de votre école valent le détour.",
+      "pt": "Em uma empresa, indicações e recrutamento no campus foram 8% das candidaturas, mas 38% das ofertas. As feiras de carreira da sua faculdade valem a pena."
+    },
+    "action": null,
+    "source": "Brown, Setren & Topa, NY Fed (one firm's data): referrals plus campus recruiting 8% of applications, 38% of offers. https://www.newyorkfed.org/research/staff_reports/sr568.html",
+    "visa": false,
+    "review_by": null
+  }
+]

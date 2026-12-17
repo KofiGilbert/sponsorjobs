@@ -304,6 +304,7 @@
     if (typeof bgPaint === "function") bgPaint();      // Maud's build bubble steps aside on the resume page
     if (typeof orbPush === "function") orbPush();      // her questions' bubble too ("Add to your resume")
     if (typeof orbPageIntro === "function") orbPageIntro(name);   // a page's first visit: Maud says what it is for
+    if (name === "dashboard" && typeof orbDaily === "function") orbDaily();   // her daily message, on Home
   }
 
   /* ---------------------------------------------------------------- live CV in the nav */
@@ -18659,6 +18660,7 @@
     const on = !!(ORB_SHELL && OrbCore && cfg.enabled);
     ORB.on = on && ORB.ready;
     document.documentElement.classList.toggle("orb-on", ORB.on);
+    if (ORB.on) orbDaily();
     if (!on) { orbHideMsg(); if (MINI) MINI.open = false; }
     if (on && !ORB.ready) orbSendBoot();
     orbPaintSettings();
@@ -18678,6 +18680,9 @@
     const cel = $("#setCelebrateRow");
     if (cel) cel.hidden = !(window.tailorShell && window.tailorShell.celebrate) || !ORB.cfg;
     document.querySelectorAll("[data-celebrate]").forEach((b) => b.classList.toggle("is-on", (b.dataset.celebrate === "on") === (cfg.celebrations !== false)));
+    const daily = $("#setDailyRow");
+    if (daily) daily.hidden = !ORB_SHELL || !ORB.cfg || !!cfg.env_off;
+    document.querySelectorAll("[data-daily]").forEach((b) => b.classList.toggle("is-on", (b.dataset.daily === "on") === (cfg.daily !== false)));
     $("#setOrbDesc").textContent = cfg.off_reason === "remote"
       ? OT("orb.setPaused", "Paused by SponsorJobs for now.")
       : OT("orb.setDesc", "The blue helper in the corner. It guides Autofill and tells you what is waiting.");
@@ -18688,6 +18693,8 @@
     orbSettings({ muted: b.dataset.orbSound !== "on", from: "settings" })));
   document.querySelectorAll("[data-celebrate]").forEach((b) => b.addEventListener("click", () =>
     orbSettings({ celebrations: b.dataset.celebrate === "on", from: "settings" })));
+  document.querySelectorAll("[data-daily]").forEach((b) => b.addEventListener("click", () =>
+    orbSettings({ daily: b.dataset.daily === "on", from: "settings" })));
 
   // ---- nudges: a line, the one button for it, and Not now
   function orbHideMsg() {
@@ -18782,6 +18789,58 @@
       clearTimeout(ORB.nudgeTimer);
       orbPush();
     }, 2500);
+  }
+  /* (2026-12-17, Kofi: "a small motivational message to help them keep going") Maud's daily
+     message (orb/daily.py): once a day, at the first app open, on Home, after the page settles. A
+     bubble, not a pop-up (research: a dialog at startup is the part people close unread). One tip or
+     word of encouragement, its one button into the app, Not today, and Turn off right there. Never
+     on a session that already had a page line, never over a nudge, a build, Autofill, typing or a
+     pop-up. Asking the engine counts as shown, so it asks only when it can show. */
+  function orbDaily() {
+    if (ORB.dailyAsked || !ORB.on || (ORB.cfg && ORB.cfg.daily === false)) return;
+    clearTimeout(ORB.dailyTimer);
+    const home = () => !!$("#view-dashboard")?.classList.contains("is-active");
+    ORB.dailyTimer = setTimeout(async () => {
+      const box = $("#orbMsg");
+      if (ORB.dailyAsked || !box || !ORB.on || !home()) return;
+      if (BG_BUILD || ORB.nudge || ORB.intro || ORB.introSaid || !box.hidden || orbAutofillBar() || orbFillingNow() || orbTyping()) return;
+      if ([...document.querySelectorAll(ORB_OVERLAYS)].some((x) => x.getClientRects().length > 0)) return;
+      ORB.dailyAsked = true;
+      let r = null;
+      try { r = await orbApi("/api/orb/daily", { lang: document.documentElement.lang || "en" }); } catch { return; }
+      const m = r && r.message;
+      if (!m || !m.text || !box.hidden || ORB.nudge || ORB.intro || !home()) return;
+      delete box.dataset.bg; delete box.dataset.ask;
+      box.textContent = "";
+      const text = el("span", "bb-fill-text is-whole");
+      text.textContent = m.text;
+      box.appendChild(text);
+      const done = () => { orbHideMsg(); orbPush(); };
+      if (m.action && m.action.label) {
+        const go = el("button", "btn btn-sm btn-primary");
+        go.type = "button"; go.textContent = m.action.label;
+        go.addEventListener("click", () => { done(); orbGo(m.action); });
+        box.appendChild(go);
+      }
+      const later = el("button", "btn btn-sm btn-ghost");
+      later.type = "button"; later.textContent = OT("orb.dailyLater", "Not today");
+      later.addEventListener("click", done);
+      box.appendChild(later);
+      const off = el("button", "btn btn-sm btn-ghost");
+      off.type = "button"; off.textContent = OT("orb.dailyOff", "Turn off");
+      off.addEventListener("click", () => {
+        done();
+        orbSettings({ daily: false, from: "bubble" });
+        toast(OT("orb.dailyOffToast", "Daily messages are off. Turn them back on in Settings."));
+      });
+      box.appendChild(off);
+      ORB.intro = "dashboard";            // leaving Home takes it away, like a page line
+      ORB.introSaid = true;               // and no page line on top of it this session
+      box.hidden = false;
+      orbFlash("attention", 900);
+      clearTimeout(ORB.nudgeTimer);
+      orbPush();
+    }, 4000);
   }
   function orbShowNudge(n) {
     const box = $("#orbMsg");

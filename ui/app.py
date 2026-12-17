@@ -21008,13 +21008,14 @@ def _orb_config(orb=None) -> dict:
         setting = orb.pref("enabled", True) is not False
         muted = bool(orb.pref("muted", False))
         celebrations = orb.pref("celebrations", True) is not False
+        daily = orb.pref("daily", True) is not False
     finally:
         if own:
             orb.close()
     on, why = R.enabled(env_on=R.flag("SJ_ORB"), setting_on=setting, remote_on=_orb_remote_on())
     now = _orb_now()
     return {"ok": True, "enabled": on, "off_reason": why, "setting": setting, "muted": muted, "celebrations": celebrations,
-            "nudges": on and R.flag("SJ_ORB_NUDGES"), "quiet": _orb_quiet(now),
+            "daily": daily, "nudges": on and R.flag("SJ_ORB_NUDGES"), "quiet": _orb_quiet(now),
             "env_off": not R.flag("SJ_ORB")}
 
 
@@ -21055,6 +21056,9 @@ def orb_settings():
             orb.log("enabled" if body["enabled"] else "disabled", str(body.get("from") or "")[:20], now)
         if "celebrations" in body:
             orb.set_pref("celebrations", bool(body["celebrations"]), now)
+        if "daily" in body:
+            orb.set_pref("daily", bool(body["daily"]), now)
+            orb.log("daily_on" if body["daily"] else "daily_off", str(body.get("from") or "")[:20], now)
         if "muted" in body:
             orb.set_pref("muted", bool(body["muted"]), now)
             orb.log("mute" if body["muted"] else "unmute", str(body.get("from") or "")[:20], now)
@@ -21392,6 +21396,72 @@ def orb_celebrate():
         return jsonify({"ok": True, "size": size, "applied_total": total})
     finally:
         orb.close()
+
+
+@app.post("/api/orb/daily")
+@_guard
+def orb_daily():
+    """Maud's daily message (orb/daily.py): {message: {id, text, action} | null}. The page asks once,
+    at the first app open of a session, when it can show it; asking counts as shown. Nothing on the
+    first day, nothing twice in a day, nothing with Daily messages off in Settings."""
+    from datetime import timedelta
+    from orb import daily as D
+    body = request.json or {}
+    lang = str(body.get("lang") or "en")[:5]
+    orb, now = _orb_store(), _orb_now()
+    today = now.date()
+    try:
+        last_open = orb.pref("daily_last_open")
+        orb.set_pref("daily_last_open", today.isoformat(), now)
+        if orb.pref("daily", True) is False:
+            return jsonify({"ok": True, "message": None})
+        first = orb.pref("daily_first")
+        if not first:
+            orb.set_pref("daily_first", today.isoformat(), now)      # from the second day on
+            return jsonify({"ok": True, "message": None})
+        if first == today.isoformat() or orb.pref("daily_last") == today.isoformat():
+            return jsonify({"ok": True, "message": None})
+        seen = orb.pref("daily_seen", {}) or {}
+    finally:
+        orb.close()
+    tailored, rejected, interviews, moves = [], [], [], []
+    try:
+        recs = _records()
+        try:
+            tailored = [r.get("created_at") for r in recs.list(limit=2000)]
+        finally:
+            recs.close()
+        w = _watchlist()
+        try:
+            since = (today - timedelta(days=30)).isoformat()
+            for stage, at in w._conn.execute("SELECT to_stage, at FROM tracker_activity WHERE at >= ?", (since,)):
+                moves.append(at)
+                if stage == "rejected":
+                    rejected.append(at)
+                elif stage == "interviewing":
+                    interviews.append(at)
+        finally:
+            w.close()
+    except Exception:  # noqa: BLE001 -- a quiet day's message is still a message
+        pass
+    week = sum(1 for t in tailored if (d := D._day(t)) and 0 <= (today - d).days < 7)
+    sit = D.situation(today, rejected=rejected, interviews=interviews, tailored=tailored, moves=moves,
+                      last_open=last_open)
+    try:
+        m = D.pick(D.load(), sit, seen, today, salt=str(len(seen)), tailored_week=week)
+    except (OSError, ValueError, KeyError):
+        m = None
+    if not m:
+        return jsonify({"ok": True, "message": None})
+    orb = _orb_store()
+    try:
+        seen[m["id"]] = today.isoformat()
+        orb.set_pref("daily_seen", seen, now)
+        orb.set_pref("daily_last", today.isoformat(), now)
+        orb.log("daily", m["id"], now)
+    finally:
+        orb.close()
+    return jsonify({"ok": True, "message": D.render(m, lang, week)})
 
 
 @app.get("/api/orb/today")
