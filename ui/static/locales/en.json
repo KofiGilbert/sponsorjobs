@@ -2130,7 +2130,7 @@
   "ans.learnedTip": "You answered this on an application. Forms that ask the same use it.",
   "aa.sum.needsOne": "1 needs you",
   "fill.startHereBtn": "This is the job page. Click {b} to start your application",
-  "fill.doneSomeOne": "I filled {f} of {t}. This one is yours:",
+  "fill.doneSomeOne": "I filled {f} of {t}. One is left for you:",
   "fill.allFilled": "I filled it all. Check it, then press {b}",
   "trail.read": "Reading the page",
   "trail.readDone": "Read the page",

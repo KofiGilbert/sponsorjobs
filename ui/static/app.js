@@ -1943,7 +1943,7 @@
   }
   // "I filled 14 of 17. These 3 are yours:" (the named fields follow, each with why)
   function doneSomeLine(filled, needs) {
-    return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "I filled {f} of {t}. This one is yours:" : "I filled {f} of {t}. These {n} are yours:")
+    return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "I filled {f} of {t}. One is left for you:" : "I filled {f} of {t}. These {n} are yours:")
       .replace("{f}", filled).replace("{t}", filled + needs).replace("{n}", needs);
   }
   // (2026-12-17, the owner: every field Maud leaves comes with a short reason, so people know what to

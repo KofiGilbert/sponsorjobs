@@ -2130,7 +2130,7 @@
   "ans.learnedTip": "Você respondeu isto numa candidatura. Formulários que perguntam o mesmo usam a resposta.",
   "aa.sum.needsOne": "1 precisa de você",
   "fill.startHereBtn": "Esta é a página da vaga. Clique em {b} para começar sua candidatura",
-  "fill.doneSomeOne": "Preenchi {f} de {t}. Este é seu:",
+  "fill.doneSomeOne": "Preenchi {f} de {t}. Falta um para você:",
   "fill.allFilled": "Preenchi tudo. Confira e toque em {b}",
   "trail.read": "Lendo a página",
   "trail.readDone": "Página lida",

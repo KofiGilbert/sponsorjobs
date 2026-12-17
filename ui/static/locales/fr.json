@@ -2130,7 +2130,7 @@
   "ans.learnedTip": "Vous l'avez donnée sur une candidature. Les formulaires qui posent la même question l'utilisent.",
   "aa.sum.needsOne": "1 demande une action",
   "fill.startHereBtn": "C'est la page de l'offre. Clique sur {b} pour commencer ta candidature",
-  "fill.doneSomeOne": "J'ai rempli {f} sur {t}. Celui-ci est pour toi :",
+  "fill.doneSomeOne": "J'ai rempli {f} sur {t}. Il en reste un pour toi :",
   "fill.allFilled": "J'ai tout rempli. Vérifie, puis appuie sur {b}",
   "trail.read": "Lecture de la page",
   "trail.readDone": "Page lue",
