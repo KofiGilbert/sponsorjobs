@@ -468,9 +468,11 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     const todayStart = Math.floor(Date.parse(`${today}T00:00:00Z`) / 1000);
     const bounds = rangeBounds(range, nowMs);
     const rd = await railData(env, nowMs);
-    const [counts, sp, pDays, series] = await Promise.all([
+    // All three charts are in the page so the tabs switch in place (no page load).
+    const [counts, sp, pDays, users, ai] = await Promise.all([
       rangeCounts(env.DB, bounds), spend(env.DB, periodOf(nowMs), now, 6), poolDays(env.DB, todayStart, 12),
-      chart === "users" ? totalUsersSeries(env.DB, nowMs) : chart === "ai" ? aiCostSeries(env.DB, nowMs) : Promise.resolve(revenueSeries(rd.revenue, nowMs))]);
+      totalUsersSeries(env.DB, nowMs), aiCostSeries(env.DB, nowMs)]);
+    const series = { users, ai, revenue: revenueSeries(rd.revenue, nowMs) };
     const body = overviewPage({ stats: rd.stats, pool: rd.pool, revenue: rd.revenue, now, range, counts, bounds, chart, series,
       spend: sp, poolDays: pDays });
     return page("overview", "Overview", body, { rd });

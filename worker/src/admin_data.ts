@@ -408,7 +408,7 @@ export async function recentActivity(db: D1Database, limit = 8): Promise<Activit
 }
 
 export const ACTION_LABEL: Record<string, string> = {
-  give_plan: "Give plan", give_pass: "Give plan", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
+  give_plan: "Give plan", give_pass: "Give plan", reveal_email: "Showed e-mail", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
   set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
   support_reply: "Support reply", support_close: "Close case",
 };
