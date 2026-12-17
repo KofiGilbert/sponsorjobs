@@ -5995,6 +5995,7 @@
   // same chat, 2026-12-02), both come here, so a line typed in either shows in both.
   function composerSend(val) {
     if (AGENT.on && orbMuteCmd(val)) return;       // "mute" / "unmute": the Orb's sounds, no AI call
+    if (AGENT.on && supportAsking()) { supportRequest(val); return; } // "Write your request": the case
     if (AGENT.on && supportTalking()) { supportSend(val); return; }   // a case is open: to the team
     if (AGENT.on) {                                // assistant mode: not a resume-session turn
       // A posting or a link pasted here starts its tailoring, as it does in the Home box (the
@@ -6073,7 +6074,7 @@
     if (orbQ && ORB.on) orbSuggest(true, orbQ);
     if (r.connect) agentConnectCard(r.connect);
     if (r.support) supportSet(r.support);             // a case already open: back to it
-    if (r.offer) supportCard(r.offer);                // "Send this to our team?"
+    if (r.handoff) supportConnectBtn(m, r.handoff.reason);   // "Connect me to an agent"
     if (r.next === "go") { agentRun(); return; }      // carrying on by itself: no click, no turn
     const acts = (r.buttons || []).filter(b => b && b.id);
     if (!acts.length) return;
@@ -6096,12 +6097,13 @@
   /* ---------------------------------------------------------------- was this helpful? (2026-12-17)
      Part 3 of the Annalisa port, after Intercom Fin's "That helped". Under a real help answer, two
      small line icons: Helpful and Not helpful. One pick per answer: Helpful says Thanks; Not helpful
-     says Thanks and offers the same "Send this to our team?" card as a hand-off (none with a case
-     already open). The pick goes to the engine (/api/help/feedback), which keeps it with the answer
+     says "Thanks. Want a person to look at it?" with the same "Connect me to an agent" button as a
+     hand-off (only Thanks with a case already open). The pick goes to the engine (/api/help/feedback), which keeps it with the answer
      and passes it on; a failure is silent. The small chat draws the same row (orb_chat_core.js fb). */
   // Maud's fixed lines (the day's limit, the off-topic line, an outage, an empty question) in the app's language
   function helpFixedText(r) {
     const t = String(r.text || "");
+    if (r.line) return supLine(r);                    // talk to a person: its fixed lines
     switch (r.help_fixed) {
       case "daily_limit": return agentT("help.dailyLimit", t);
       case "off_topic": return agentT("help.offTopic", t);
@@ -6134,8 +6136,8 @@
     row.innerHTML = `<span class="fb-done">${esc(rating === "down" && !caseOpen
       ? agentT("help.thanksAsk", "Thanks. Want a person to look at it?") : agentT("help.thanks", "Thanks"))}</span>`;
     if (rating === "down" && !caseOpen) {
-      const ask = el("button", "btn btn-sm btn-ghost fb-ask");
-      ask.type = "button"; ask.textContent = agentT("help.askPerson", "Ask a person");
+      const ask = el("button", "btn btn-sm btn-primary fb-ask sc-connect");
+      ask.type = "button"; ask.textContent = supT("support.connect", "Connect me to an agent");
       ask.addEventListener("click", () => helpFbAsk(m, ask));
       row.appendChild(ask);
     }
@@ -6143,17 +6145,14 @@
       body: JSON.stringify({ id: d.id, rating, question: d.q, answer: d.a, sources: d.sources }) }).catch(() => {});
     if (typeof orbPush === "function") orbPush();
   }
-  // "Ask a person": the same offer as a hand-off, about this question
+  // "Connect me to an agent" after Not helpful: the same as a hand-off's button (this question and
+  // Maud's answer are in the last few messages the case carries)
   async function helpFbAsk(m, btn) {
-    const d = HELP_FB.get(m);
-    if (!d || btn.disabled) return;
-    btn.remove();
-    const done = m.querySelector(".msg-fb .fb-done");
-    if (done) done.textContent = agentT("help.thanks", "Thanks");
-    const r = await supportApi("/api/support/offer", { question: d.q, answer: d.a });
-    if (r && r.ok) agentReply(r);
-    else bubble("agent", chatText((r && r.text) || supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
-    if (typeof orbPush === "function") orbPush();
+    if (!HELP_FB.get(m) || btn.disabled) return;
+    if (await supportConnect("no_answer", btn)) {
+      const done = m.querySelector(".msg-fb .fb-done");
+      if (done) done.textContent = agentT("help.thanks", "Thanks");
+    }
   }
   // a thumb pressed in the small chat: the same answer in the main chat
   function helpFbFromMini(d) {
@@ -19436,7 +19435,9 @@
     const C = window.OrbChatCore;
     const convo = miniConvo();
     const msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
-    const chips = C ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
+    // (2026-12-17) while what is typed goes to the team (the request, or an open case), no quick
+    // replies: a press would be sent to the team as a message
+    const chips = C && !(convo !== "resume" && (supportAsking() || supportTalking())) ? C.chips(miniCtx(convo)).map((c) => ({ id: c.id, label: OT(c.k, c.f) })) : [];
     return {
       open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
       draft: MINI.draft || null,
@@ -19451,6 +19452,7 @@
                 // while a case is open, the box says where the words go (as the main chat does)
                 ask: convo !== "resume" && supportTalking()
                   ? OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref)
+                  : convo !== "resume" && supportAsking() ? OT("support.requestPh", "Write your request")
                   : OT("orbChat.ask", "Ask anything"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
                 attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
@@ -19566,19 +19568,21 @@
   function miniBtn(d) {
     const el = [...chat.children].find((x) => MINI.keys.get(x) === String(d.k));
     if (!el || !window.OrbChatCore) return;
-    // (the send card's buttons are its Send and Not now; its "Show messages" is the mini chat's own)
-    const acts = el.classList.contains("support-card") ? el.querySelector(".sc-acts") : null;
-    const b = (acts ? OrbChatCore.buttonsOf(acts) : OrbChatCore.buttonsOf(el))[Number(d.i)];
+    const b = OrbChatCore.buttonsOf(el)[Number(d.i)];
     if (!b || b.disabled) return;
     if ((b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60) !== String(d.label || "")) return;   // a frame old
     b.click();
   }
   /* ---------------------------------------------------------------- talk to a person (2026-12-16)
-     Part 2 of the Annalisa port (orb/support.py, worker/src/support.ts). When the person asks for
-     someone, or a help answer hands off, the reply carries an offer: Maud shows "Send this to our
-     team?" in the chat with what would be sent, and only "Send to the team" sends it. While the
-     case is open what they type goes to the team (until "Back to Maud"), the team's replies show
-     here as "SponsorJobs team", and a closed case asks "How did we do?" once. The page asks
+     Part 2 of the Annalisa port (orb/support.py, worker/src/support.ts). (2026-12-17, Kofi, after
+     Annalisa) Every hand-off (the person asks for someone, a help answer hands off, the day's 20
+     help questions are used, Not helpful) puts ONE button under Maud's reply: "Connect me to an
+     agent". A click: "Write your request below and press Send.", the box says "Write your request"
+     and a quiet Cancel sits under the line. What they send next is the case (the app version, the
+     OS, the reason and the last few messages go with it; no AI is spent). Then "An agent will be
+     with you shortly, right here" (someone on the team is in the admin) or "usually within a day".
+     While the case is open what they type goes to the team (until "Back to Maud"), the team's
+     replies show here as "SponsorJobs team", and a closed case asks "How did we do?" once. The page asks
      /api/support/poll every 20 s while Maud's chat is open, else every 5 minutes, and once at start.
      A new reply raises Maud's badge and nudge. Nothing here shows a vendor name. */
   const supT = (k, f) => OT(k, f);
@@ -19590,6 +19594,13 @@
     } catch { return null; }
   }
   function supportTalking() { return !!(SUPPORT.st && SUPPORT.st.talking && SUPPORT.st.case); }
+  function supportAsking() { return !!(SUPPORT.st && SUPPORT.st.asking); }
+  // one of Maud's fixed lines from the engine ({line, ref, text}), in the app's language
+  function supLine(r) {
+    if (!r) return supT("support.failed", "I couldn't send that just now. Try again in a moment.");
+    if (!r.line) return String(r.text || supT("support.failed", "I couldn't send that just now. Try again in a moment."));
+    return supT("support.line." + r.line, String(r.text || "")).replace("{ref}", String(r.ref || ""));
+  }
   function supportUnread() { return SUPPORT.st ? Number(SUPPORT.st.unread) || 0 : 0; }
   // Maud's chat is on screen: the small chat, or the assistant's own chat page without the Orb
   function supportChatOpen() {
@@ -19624,71 +19635,85 @@
       line.hidden = false;
     } else if (line) line.hidden = true;
     if (on) { composerInput.dataset.support = "1"; composerInput.placeholder = talking; }
-    else if (composerInput.dataset.support) {
+    else if (AGENT.on && supportAsking()) {
+      composerInput.dataset.support = "ask";
+      composerInput.placeholder = supT("support.requestPh", "Write your request");
+    } else if (composerInput.dataset.support) {
       delete composerInput.dataset.support;
       if (AGENT.on) setAgentMode(true);           // its own words again
     }
   }
-  // "Send this to our team?": what would be sent, the last messages behind "Show messages", and
-  // the two buttons. One live card: an older one loses its buttons.
-  async function supportCard(o) {
-    chat.querySelectorAll(".support-card .sc-acts").forEach((x) => x.remove());
+  // "Connect me to an agent": one button inside Maud's reply (the small chat draws it as its pill)
+  function supportConnectBtn(m, reason) {
+    const host = m && (m.querySelector(".msg-bubble") || m);
+    if (!host) return;
+    const row = el("div", "agent-acts sc-connect-row");
+    const b = el("button", "btn btn-sm btn-primary sc-connect");
+    b.type = "button"; b.textContent = supT("support.connect", "Connect me to an agent");
+    b.addEventListener("click", () => supportConnect(reason, b));
+    row.appendChild(b); host.appendChild(row);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  // The click: with a case open, back to it ("Your case SJ-1234 is open..."); else Maud asks for the
+  // request, the box says "Write your request" and takes the keys, and a quiet Cancel sits under the
+  // line. No AI call: nothing is counted against the day's help questions. True when it went through.
+  async function supportConnect(reason, btn) {
+    if (SUPPORT.busy || (btn && btn.disabled)) return false;
+    SUPPORT.busy = true;
+    if (btn) btn.disabled = true;
+    let r = null;
+    try { r = await supportApi("/api/support/connect", { reason: String(reason || "human_requested") }); }
+    finally { SUPPORT.busy = false; }
+    if (!r || !r.ok) {
+      if (btn) btn.disabled = false;
+      bubble("agent", chatText(supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
+      if (typeof orbPush === "function") orbPush();
+      return false;
+    }
+    // one way in at a time: every other "Connect me to an agent" (and an older Cancel) goes
+    chat.querySelectorAll(".sc-connect-row, .sc-cancel-row").forEach((x) => x.remove());
+    chat.querySelectorAll(".sc-connect").forEach((x) => x.remove());
+    chat.querySelectorAll('.msg-fb[data-state="down"] .fb-done').forEach((x) => { x.textContent = agentT("help.thanks", "Thanks"); });
+    const m = bubble("agent", chatText(supLine(r)));
+    if (r.support && r.support.asking && m) {
+      const row = el("div", "sc-cancel-row");
+      const c = el("button", "btn-link sc-cancel");
+      c.type = "button"; c.textContent = supT("support.cancel", "Cancel");
+      c.addEventListener("click", () => supportCancel(row));
+      row.appendChild(c);
+      (m.querySelector(".msg-bubble") || m).appendChild(row);
+    }
+    supportSet(r.support);
+    if (r.support && r.support.asking) supportFocus();
+    return true;
+  }
+  // Cancel under "Write your request below": back to Maud, nothing sent
+  async function supportCancel(row) {
+    const r = await supportApi("/api/support/connect", { cancel: true });
+    if (!r || !r.ok) return;
+    if (row) row.innerHTML = `<span class="sc-done">${esc(supT("support.cancelled", "Cancelled"))}</span>`;
+    supportSet(r.support);
+  }
+  // the keys go to the box the person writes in: the small chat's when it is open
+  function supportFocus() {
+    if (typeof MINI !== "undefined" && MINI && MINI.open) { MINI.focus = Date.now(); if (typeof orbPush === "function") orbPush(); }
+    else { try { composerInput.focus(); } catch { /* fine */ } }
+  }
+  // the request the person wrote after "Connect me to an agent": the case
+  async function supportRequest(val) {
+    if (SUPPORT.busy) return;
+    SUPPORT.busy = true;
+    bubble("user", esc(val).replace(/\n/g, "<br>"));
     let version = "";
     try { if (window.tailorShell?.appVersion) version = (await window.tailorShell.appVersion()) || ""; } catch { /* left out */ }
-    const lines = Array.isArray(o.messages) ? o.messages : [];
-    const who = (m) => (m.sender === "maud" ? supT("orb.name", "Maud") : supT("support.you", "You"));
-    const m = el("div", "msg agent support-card");
-    const sys = [version, o.os].filter(Boolean).join(", ");
-    m.innerHTML = `<div class="msg-bubble msg-flow">`
-      + `<div class="sc-title">${esc(supT("support.title", "Send this to our team?"))}</div>`
-      + `<ul class="sc-list">`
-      + `<li><span class="sc-k">${esc(supT("support.email", "Your email:"))}</span> ${esc(o.email || supT("support.noEmail", "Not signed in"))}</li>`
-      + (sys ? `<li><span class="sc-k">${esc(supT("support.version", "App and computer:"))}</span> ${esc(sys)}</li>` : "")
-      + `<li><span class="sc-k">${esc(supT("support.summary", "My summary:"))}</span> ${esc(unDash(o.summary || ""))}</li>`
-      // the last few messages, behind "Show messages" (the button is the main chat's own; the small
-      // chat draws its own toggle)
-      + (lines.length ? `<li><span class="sc-k">${esc(supT("support.lastMsgs", "The last few messages"))}</span> `
-        + `<button class="sc-more" type="button" aria-expanded="false" data-show="${esc(supT("support.showMsgs", "Show messages"))}"`
-        + ` data-hide="${esc(supT("support.hideMsgs", "Hide messages"))}">${esc(supT("support.showMsgs", "Show messages"))}</button></li>` : "")
-      + `</ul>`
-      + (lines.length ? `<ul class="sc-msgs" hidden>${lines.map((l) => `<li>${esc(who(l) + ": " + l.text)}</li>`).join("")}</ul>` : "")
-      + `<div class="sc-acts"><button class="btn btn-sm btn-primary sc-send" type="button">${esc(supT("support.send", "Send to the team"))}</button>`
-      + `<button class="btn btn-sm btn-ghost sc-no" type="button">${esc(supT("support.notNow", "Not now"))}</button></div>`
-      + `<div class="sc-done" hidden></div></div>`;
-    const more = m.querySelector(".sc-more"), list = m.querySelector(".sc-msgs");
-    if (more) more.addEventListener("click", () => {
-      list.hidden = !list.hidden;
-      more.textContent = list.hidden ? more.dataset.show : more.dataset.hide;
-      more.setAttribute("aria-expanded", list.hidden ? "false" : "true");
-    });
-    const done = (text) => {
-      m.querySelector(".sc-acts")?.remove();
-      const d = m.querySelector(".sc-done"); d.textContent = text; d.hidden = false;
-    };
-    m.querySelector(".sc-send").addEventListener("click", async (e) => {
-      const acts = m.querySelector(".sc-acts");
-      if (!acts || SUPPORT.busy) return;
-      SUPPORT.busy = true;
-      acts.querySelectorAll("button").forEach((b) => { b.disabled = true; });
-      e.target.textContent = supT("support.sending", "Sending...");
-      const r = await supportApi("/api/support/send", { reason: o.reason, summary: o.summary, messages: lines, app_version: version });
-      SUPPORT.busy = false;
-      if (r && r.ok) {
-        done(supT("support.sentShort", "Sent to the team"));
-        bubble("agent", chatText(r.text || ""));
-        supportSet(r.support);
-        supportSchedule();
-      } else {
-        bubble("agent", chatText((r && r.text) || supT("support.failed", "I couldn't send that just now. Try again in a moment.")));
-        if (r && r.reason === "support_daily_limit") done(supT("support.notSent", "Not sent"));
-        else { acts.querySelectorAll("button").forEach((b) => { b.disabled = false; }); e.target.textContent = supT("support.send", "Send to the team"); }
-      }
-    });
-    m.querySelector(".sc-no").addEventListener("click", () => {
-      done(supT("support.notSent", "Not sent"));
-      bubble("agent", esc(supT("support.notNowLine", "Okay, nothing was sent. Ask me anytime.")));
-    });
-    chat.appendChild(m); chat.scrollTop = chat.scrollHeight;
+    try {
+      const r = await supportApi("/api/support/send", { request: val, app_version: version });
+      // sent (or no longer waiting on a request, as after the day's 3 cases): Cancel goes
+      if (r && (r.ok || (r.support && !r.support.asking))) chat.querySelectorAll(".sc-cancel-row").forEach((x) => x.remove());
+      bubble("agent", chatText(supLine(r)));
+      if (r && r.support) supportSet(r.support);
+      if (r && r.ok) supportSchedule();
+    } finally { SUPPORT.busy = false; if (typeof orbPush === "function") orbPush(); }
   }
   // a line the person typed while talking with the team: to the case, not to Maud
   async function supportSend(val) {

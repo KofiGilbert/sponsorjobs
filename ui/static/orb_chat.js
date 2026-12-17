@@ -69,38 +69,10 @@
   }
 
   // ---------------------------------------------------------------- talk to a person (2026-12-16)
-  // The "Send this to our team?" card and the "How did we do?" stars are drawn here from the main
-  // chat's own card (orb_chat_core.js card / rate). What the person does in them stays on this page
-  // until they press a button: the messages shown or not, the stars picked, the note typed.
-  const cardOpen = new Set();
+  // The "How did we do?" stars are drawn here from the main chat's own row (orb_chat_core.js rate).
+  // What the person does in them stays on this page until they press a button: the stars picked,
+  // the note typed. (2026-12-17) "Connect me to an agent" and its Cancel are plain message buttons.
   const rateDraft = new Map();          // k -> {stars, note}
-  function cardEl(m, li) {
-    const c = m.card;
-    const box = document.createElement("div");
-    box.className = "oc-card";
-    if (c.title) { const t = document.createElement("div"); t.className = "oc-card-t"; t.textContent = c.title; box.appendChild(t); }
-    if (c.items && c.items.length) {
-      const ul = document.createElement("ul"); ul.className = "oc-card-list";
-      for (const it of c.items) { const x = document.createElement("li"); x.textContent = it; ul.appendChild(x); }
-      box.appendChild(ul);
-    }
-    if (c.lines && c.lines.length && c.more) {
-      const open = cardOpen.has(m.k);
-      const tog = document.createElement("button");
-      tog.type = "button"; tog.className = "oc-card-more"; tog.textContent = open ? c.less : c.more;
-      tog.setAttribute("aria-expanded", open ? "true" : "false");
-      const ol = document.createElement("ul"); ol.className = "oc-card-msgs"; ol.hidden = !open;
-      for (const l of c.lines) { const x = document.createElement("li"); x.textContent = l; ol.appendChild(x); }
-      tog.addEventListener("click", () => {
-        if (cardOpen.has(m.k)) cardOpen.delete(m.k); else cardOpen.add(m.k);
-        const now = cardOpen.has(m.k);
-        ol.hidden = !now; tog.textContent = now ? c.less : c.more; tog.setAttribute("aria-expanded", now ? "true" : "false");
-      });
-      box.appendChild(tog); box.appendChild(ol);
-    }
-    if (c.done) { const d = document.createElement("div"); d.className = "oc-card-done"; d.textContent = c.done; box.appendChild(d); }
-    li.appendChild(box);
-  }
   function rateEl(m, li) {
     const r = m.rate;
     const box = document.createElement("div");
@@ -193,7 +165,6 @@
       b.className = "oc-by"; b.textContent = m.by;
       li.appendChild(b);
     }
-    if (m.card) cardEl(m, li);
     if (m.rate) { rateEl(m, li); return li; }
     // A message of buttons only (the chat's suggestions) has no words: no text bubble, or it
     // draws as an empty pill above the buttons.
@@ -223,7 +194,7 @@
       row.className = "oc-btns" + (m.btns.length > 4 ? " is-many" : "");
       for (const b of m.btns) {
         const x = document.createElement("button");
-        x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "");
+        x.type = "button"; x.className = "oc-btn" + (b.primary ? " is-primary" : "") + (b.on ? " is-on" : "") + (b.link ? " is-link" : "");
         if (b.on) x.setAttribute("aria-pressed", "true");
         x.textContent = b.label;
         x.addEventListener("click", () => ev("btn", { k: m.k, i: b.i, label: b.label }));

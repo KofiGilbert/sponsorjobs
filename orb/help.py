@@ -10,8 +10,8 @@ the user turn instead.
 The model answers with one JSON object (help_prompt.md, OUTPUT). ``parse_answer`` reads it and
 never trusts it: unknown article ids are dropped, an unknown handoff reason becomes "no_answer",
 dashes become commas, and an answer that is not JSON at all becomes a plain safe line. An
-escalation carries the model's one paragraph summary for the team; the app then offers, in the
-chat, to send the conversation to a person (Part 2, orb/support.py), instead of an email address.
+escalation puts "Connect me to an agent" under Maud's words (orb/support.py), instead of an email
+address; the case's summary is the person's own request, so the model's "summary" is no longer used.
 
 Languages (2026-12-17, Part 3, after Annalisa, which answers in the player's language): Maud answers in
 the language the person writes in, else in the app's language, and says which ("language", an ISO
@@ -43,7 +43,7 @@ REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug
 SUPPORT_EMAIL = "support@sponsorjobs.ai"
 MAX_SUMMARY = 1200
 DAILY_LIMIT_TEXT = ("You've used all 20 help questions for today. They reset tomorrow. Need help now? "
-                    "Send your question to our support team, and a person will answer you here.")
+                    "Connect to an agent and a person will answer you here.")
 OFF_TOPIC_TEXT = "I'm here to help with how SponsorJobs works. What can I help you with?"
 FALLBACK_TEXT = "I couldn't answer that just now. Try asking again in a moment."
 EMPTY_TEXT = "Ask me anything about how SponsorJobs works."

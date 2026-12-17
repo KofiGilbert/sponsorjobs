@@ -1,44 +1,55 @@
-"""Talk to a person through Maud (2026-12-16, Part 2 of the Annalisa port).
+"""Talk to a person through Maud (2026-12-16, Part 2 of the Annalisa port; 2026-12-17 "Connect me to
+an agent", after Annalisa's escalation).
 
-When the person asks for someone (``wants_person``, deterministic, no AI call), or a help answer
-hands off (orb/help.py, escalate true), Maud shows a card in the chat with what would be sent: the
-account email, the app version and OS, Maud's one paragraph summary, and the last few messages.
-Nothing leaves until the person presses "Send to the team". The broker keeps the case
-(worker/src/support.ts); the team answers on the admin dashboard, and the answer shows in Maud as
-"SponsorJobs team".
+Every hand-off (the person asks for someone, ``wants_person``, deterministic, no AI call; a help
+answer hands off, orb/help.py escalate true; the day's 20 help questions are used; "Not helpful")
+puts ONE button under Maud's reply: "Connect me to an agent". A click asks the person to write their
+request; what they send next is the case. The app attaches, as Annalisa does, the account email
+(the broker reads it), the app version and OS, the reason, and the last few chat messages. No AI is
+spent: the case's summary is the person's own request. The broker keeps the case
+(worker/src/support.ts) and says whether someone on the team is in the admin now (``team_online``),
+which picks Maud's next line. The team answers on the admin dashboard, and the answer shows in Maud
+as "SponsorJobs team".
 
-This module holds the pure parts: the request detector, the summary, the chat lines sent with a
-case, the OS label, the local state kept in the Orb's preferences, and the fixed lines. The engine
-routes are in ui/app.py ("talk to a person").
+This module holds the pure parts: the request detector, the chat lines sent with a case, the OS
+label, the local state kept in the Orb's preferences, and the fixed lines. The engine routes are in
+ui/app.py ("talk to a person").
 """
 
 from __future__ import annotations
 
 import platform
 import re
+import time
 
 from orb import help as H
 
 REASONS = H.REASONS
 CONTEXT_LINES = 6            # the last few chat messages sent with a case
 MAX_LINE = 1000
-MAX_SUMMARY = 400
+MAX_SUMMARY = 1200          # the broker's own cap on a case's summary (worker/src/support.ts)
 MAX_MESSAGE = 2000
 THREAD_KEEP = 200            # the case messages kept on this computer
 
 STATE_KEY = "support"        # the Orb's preference holding the case state
 
-OFFER_TEXT = "A person on our team can help with this. Here is what I would send."
-SENT_TEXT = "Sent. Your case is {ref}. Someone from our team will answer here, usually within a day."
+# Maud's fixed lines. Each has a key the page translates it with (ui/static/locales, "support.line.<key>").
+PERSON_TEXT = "A person on our team can help with this."
+ASK_TEXT = "Write your request below and press Send."
+SENT_ONLINE_TEXT = "Thanks. Your request is with our team (case {ref}). An agent will be with you shortly, right here."
+SENT_AWAY_TEXT = ("Thanks. Your request is with our team (case {ref}). Everyone is away right now, so an agent will "
+                  "answer you here, usually within a day.")
 ADDED_TEXT = "Added to your case {ref}. Someone from our team will answer here."
-OPEN_TEXT = "Your case {ref} is open. What you type now goes to our team."
+OPEN_TEXT = "Your case {ref} is open. Write here and the team will see it."
 BACK_TEXT = "Back to Maud. Your case {ref} stays open, and team replies still show here."
-NOT_NOW_TEXT = "Okay, nothing was sent. Ask me anytime."
+SHORT_TEXT = "Write a few words about what you need, then press Send."
 LIMIT_TEXT = "You have sent 3 cases today. Email support@sponsorjobs.ai, or try again tomorrow."
 FAILED_TEXT = "I couldn't send that just now. Try again in a moment."
 CLOSED_TEXT = "Our team closed case {ref}."
 RATED_TEXT = "Thanks for telling us."
-NO_EMAIL = "Not signed in"
+LINES = {"person": PERSON_TEXT, "ask": ASK_TEXT, "sent_online": SENT_ONLINE_TEXT, "sent_away": SENT_AWAY_TEXT,
+         "added": ADDED_TEXT, "open": OPEN_TEXT, "back": BACK_TEXT, "short": SHORT_TEXT, "limit": LIMIT_TEXT}
+ASK_KEEP_SECONDS = 3600      # "Write your request" waits this long, then typing goes to Maud again
 
 
 # ----------------------------------------------------------------------------- asking for a person
@@ -85,56 +96,12 @@ def context_lines(history: list | None, n: int = CONTEXT_LINES) -> list[dict]:
     return out
 
 
-SUMMARY_SYSTEM = (
-    "You write a short note for the SponsorJobs support team about a person who asked for help in "
-    "the app's chat. Say only what they need help with now, and anything already tried for it, in "
-    "one or two short sentences in the third person (\"The person ...\"). At most 40 words. Leave "
-    "out earlier questions in the chat that are not part of this request. Only facts from the chat: "
-    "never guess. No em or en dashes. Reply with the note only, no preamble.")
-
-
-def fallback_summary(lines: list[dict], reason: str = "") -> str:
-    """A summary without a model: the person's own last words."""
-    said = [x["text"] for x in lines if x.get("sender") == "user"]
-    if not said:
-        return "The person asked to talk to someone on the team."
-    tail = " ".join(said[-2:])
-    lead = "The person asked for a person on the team" if reason == "human_requested" else "The person needs help"
-    return H.clean_text(f"{lead}. They wrote: \"{tail[:300]}\"")
-
-
-def summarize(llm, lines: list[dict], reason: str = "") -> str:
-    """Maud's one paragraph for the team, written by the help model from the chat. With nothing
-    said before the request (or no model, or a failure) it is a plain line from the chat itself."""
-    said = [x for x in lines if x.get("sender") == "user"]
-    call = getattr(llm, "help_complete", None)
-    if len(said) < 2 or not callable(call):
-        return fallback_summary(lines, reason)
-    convo = "\n".join(f"{'Person' if x['sender'] == 'user' else 'Maud'}: {x['text']}" for x in lines[-6:])
-    try:
-        out = call(SUMMARY_SYSTEM, [{"role": "user", "content": f"CHAT:\n{convo}"}], max_tokens=160)
-    except Exception:                  # noqa: BLE001 - the plain line stands
-        return fallback_summary(lines, reason)
-    text = H.clean_text((out or {}).get("text") if isinstance(out, dict) else str(out or ""))
-    if not text or (isinstance(out, dict) and out.get("stop_reason") == "refusal") or "{" in text:
-        return fallback_summary(lines, reason)
-    return text[:MAX_SUMMARY]
-
-
-def limit_summary(question: str) -> str:
-    """(2026-12-17) The summary when the day's 20 help questions are used and the person asks for a
-    person: their last question, in their words. Written without a model, so it costs no AI."""
-    q = " ".join(str(question or "").split())[:300]
-    lead = "The person used all 20 help questions for today and still needs help"
-    return H.clean_text(f'{lead}. Their last question: "{q}"' if q else f"{lead}.", None)[:MAX_SUMMARY]
-
-
-def not_helpful_summary(question: str) -> str:
-    """The summary when the person pressed "Not helpful" and then "Ask a person" (Part 3): this
-    question only, in their words."""
-    q = " ".join(str(question or "").split())[:300]
-    lead = "The person said Maud's help answer did not help"
-    return H.clean_text(f'{lead}. They asked: "{q}"' if q else f"{lead}.", None)[:MAX_SUMMARY]
+def request_summary(text: str) -> str:
+    """The case's summary: the person's own request, in their words (no model writes it). Line
+    breaks are kept (one blank line at most); spaces inside a line are folded."""
+    lines = [" ".join(line.split()) for line in str(text or "").splitlines()]
+    out = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return out[:MAX_SUMMARY].rstrip()
 
 
 def os_label() -> str:
@@ -152,17 +119,26 @@ def os_label() -> str:
     return sysname or "unknown"
 
 
-def offer(*, reason: str, summary: str, lines: list[dict], email: str | None) -> dict:
-    """The confirm card's data: what would be sent, in the person's words. The app adds its version."""
-    return {"reason": reason if reason in REASONS else "human_requested", "summary": summary[:MAX_SUMMARY],
-            "email": email or "", "os": os_label(), "messages": lines}
-
-
 # ----------------------------------------------------------------------------- the local state
 
 def empty_state() -> dict:
     return {"ref": None, "status": None, "talking": False, "last": 0, "seen": 0, "thread": [],
-            "rate": None, "rated": []}
+            "rate": None, "rated": [], "asking": None}
+
+
+def asking(state: dict, now: float) -> str | None:
+    """The reason Maud is waiting on the person's request for ("Write your request below"), or None:
+    never with a case open, and never past ASK_KEEP_SECONDS (a restart a day later types to Maud)."""
+    a = state.get("asking") if isinstance(state, dict) else None
+    if not isinstance(a, dict) or a.get("reason") not in REASONS:
+        return None
+    if bool(state.get("ref")) and state.get("status") in ("waiting", "answered"):
+        return None
+    try:
+        fresh = 0 <= now - float(a.get("at") or 0) <= ASK_KEEP_SECONDS
+    except (TypeError, ValueError):
+        fresh = False
+    return a["reason"] if fresh else None
 
 
 def merge(state: dict | None, got: dict) -> dict:
@@ -200,10 +176,12 @@ def unread(state: dict) -> int:
     return sum(1 for m in state.get("thread") or [] if m.get("sender") == "team" and int(m.get("id") or 0) > seen)
 
 
-def public(state: dict) -> dict:
-    """What the page gets: the case, whether typing goes to the team, the messages and unread count."""
+def public(state: dict, now: float | None = None) -> dict:
+    """What the page gets: the case, whether typing goes to the team, the messages and unread count,
+    and ``asking``: Maud is waiting on the person's request (what they type next becomes the case)."""
     open_ = bool(state.get("ref")) and state.get("status") in ("waiting", "answered")
     return {"case": {"ref": state.get("ref"), "status": state.get("status")} if state.get("ref") else None,
             "open": open_, "talking": bool(open_ and state.get("talking")),
+            "asking": bool(asking(state, time.time() if now is None else now)),
             "thread": [m for m in state.get("thread") or [] if m.get("sender") in ("user", "team")],
             "unread": unread(state), "seen": int(state.get("seen") or 0), "rate": state.get("rate")}

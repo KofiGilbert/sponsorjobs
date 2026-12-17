@@ -1,8 +1,9 @@
 # Maud help answers: system prompt (DRAFT)
 
 Status: wired in (orb/help.py, 2026-12-16, Part 1). Since Part 2 (orb/support.py) a handoff is
-in the app: under Maud's answer a card offers to send the conversation to the team, and the
-team answers in Maud. The model writes the summary that card shows. Ported
+in the app: under Maud's answer a "Connect me to an agent" button, and the team answers in Maud.
+Since 2026-12-17 the case's summary is the person's own request; the "summary" field below is
+no longer shown to anyone. Ported
 from the structure of the Annalisa prompt
 (supercash-api src/services/chatbot/llmService.js), its writing rules (writingStyle.js) and its
 tone guide (knowledgeBase/support/tone-guide.md). The tone rules are written into the prompt

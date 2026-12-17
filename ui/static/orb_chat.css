@@ -37,6 +37,10 @@
   max-height: max(96px, min(300px, calc(var(--oc-room) - 400px)));
   /* a message scrolled under the header fades out instead of being cut by a hard edge */
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 14px); mask-image: linear-gradient(to bottom, transparent 0, #000 14px); }
+/* (2026-12-17, Kofi) a list inside a message has filled bullets: a ul inside this ol would take the
+   browser's nested hollow circle */
+.oc-list ul { list-style: disc; }
+.oc-list ol { list-style: decimal; }
 .oc-msg { min-width: 0; }
 .oc-text { white-space: pre-line; overflow-wrap: anywhere; }
 .oc-msg.is-user { align-self: flex-end; max-width: 85%; }
@@ -217,17 +221,10 @@
 .oc-team-back:hover { text-decoration: underline; }
 /* who wrote a message when it is not Maud ("SponsorJobs team") */
 .oc-by { margin: 0 0 4px 2px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
-/* the "Send this to our team?" card and the "How did we do?" row: Maud's bubble, with a title */
+/* the "How did we do?" row: Maud's bubble, with a title */
 .oc-card { max-width: 290px; box-sizing: border-box; padding: 10px 16px 12px; border-radius: 12px; background: var(--sc-bot);
   border: 1px solid var(--sc-bot-line); color: var(--sc-ink); }
 .oc-card-t { font-weight: 600; }
-.oc-card-list { margin: 6px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 4px; }
-.oc-card-list li { overflow-wrap: anywhere; }
-.oc-card-more { margin-top: 8px; border: 0; background: none; padding: 0; color: #1E5BFF; font: inherit; cursor: pointer; }
-.oc-card-more:hover { text-decoration: underline; }
-.oc-card-msgs { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;
-  color: var(--sc-muted); font-size: 12px; line-height: 16px; }
-.oc-card-msgs li { overflow-wrap: anywhere; }
 .oc-card-done { margin-top: 6px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
 .oc-stars { display: flex; gap: 6px; margin-top: 6px; }
 .oc-star { min-width: 34px; height: 30px; padding: 0 8px; border: 1px solid var(--sc-pill-line); border-radius: 8px; background: none; font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1; color: inherit; cursor: pointer; }
@@ -238,3 +235,7 @@
 .oc-rate-note::placeholder { color: var(--sc-muted); }
 .oc-rate-note:focus { outline: none; border-color: #1E5BFF; }
 .oc-btn:disabled { opacity: .5; cursor: default; }
+/* (2026-12-17) a quiet text button under a line: the Cancel under "Write your request below" */
+.oc-btn.is-link { border: 0; border-radius: 0; background: none; padding: 0; min-height: 0; height: auto; color: var(--sc-muted);
+  font-size: 12px; line-height: 16px; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; }
+.oc-btn.is-link:hover { background: none; color: var(--sc-ink); }

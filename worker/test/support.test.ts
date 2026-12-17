@@ -7,7 +7,7 @@ import type { Env } from "../src/env";
 import { resetAccessCertCache } from "../src/access";
 import { RESEND_API } from "../src/mailer";
 import { chicagoDayOf } from "../src/metering";
-import { ALERT_GAP_SECONDS, EXPIRE_SECONDS, MAX_MESSAGE, MAX_SUMMARY, SUPPORT_ALERT_TO } from "../src/support";
+import { ALERT_GAP_SECONDS, EXPIRE_SECONDS, MAX_MESSAGE, MAX_SUMMARY, SUPPORT_ALERT_TO, TEAM_ONLINE_SECONDS, teamOnline } from "../src/support";
 import { call, env, newAccount, signedInAccount } from "./helpers";
 
 // ---- a fetch stub for Resend, Anthropic and the Access certs ------------------------------------ //
@@ -124,7 +124,7 @@ describe("sending a case", () => {
     const a = await newAccount();
     const long = "word ".repeat(200).trim();
     expect((await send(a.token, { summary: long })).status).toBe(200);
-    const body = mails[0]!.text.split("Summary: ")[1]!.split("\n")[0]!;
+    const body = mails[0]!.text.split("Request: ")[1]!.split("\n")[0]!;
     expect(body.length).toBeLessThanOrEqual(200);
   });
 
@@ -154,7 +154,7 @@ describe("sending a case", () => {
     expect(ctx.results.every((m: any) => m.n <= 1000 && m.sender !== "team")).toBe(true);
   });
 
-  it("one open case at a time: a second send joins the open one", async () => {
+  it("one open case at a time: a second request joins the open one as the person's message", async () => {
     const a = await newAccount();
     const first = await send(a.token);
     const again = await send(a.token, { reason: "bug", summary: "Now the app also crashes on open." });
@@ -162,7 +162,25 @@ describe("sending a case", () => {
     expect(again.data).toMatchObject({ added: true, case: { ref: first.data.case.ref } });
     expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM support_cases WHERE account_id = ?").bind(a.id).first<{ n: number }>())!.n).toBe(1);
     const msgs = (await read(a.token)).data.messages;
-    expect(msgs.at(-1)).toMatchObject({ sender: "maud", text: "Maud's summary: Now the app also crashes on open." });
+    expect(msgs.at(-1)).toMatchObject({ sender: "user", text: "Now the app also crashes on open." });
+  });
+
+  it("says whether someone on the team opened the admin in the last 10 minutes (team_online)", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare("DELETE FROM admin_seen").run();
+    const a = await newAccount();
+    const away = await send(a.token);
+    expect(away.status).toBe(200);
+    expect(away.data.team_online).toBe(false);                       // nobody has ever opened it
+    await env.DB.prepare("INSERT INTO admin_seen(email, last_seen) VALUES(?, ?)").bind("old@example.com", now - TEAM_ONLINE_SECONDS - 60).run();
+    expect((await send(a.token, { summary: "Still broken." })).data).toMatchObject({ added: true, team_online: false });
+    expect(await teamOnline(env.DB, now)).toBe(false);
+    await env.DB.prepare("INSERT INTO admin_seen(email, last_seen) VALUES(?, ?)").bind(ADMIN, now - 120).run();
+    expect(await teamOnline(env.DB, now)).toBe(true);
+    const b = await newAccount();
+    const here = await send(b.token);
+    expect(here.data).toMatchObject({ added: false, team_online: true });
+    expect((await send(b.token, { summary: "One more thing." })).data).toMatchObject({ added: true, team_online: true });
   });
 
   it("at most 3 new cases an account per Chicago day", async () => {

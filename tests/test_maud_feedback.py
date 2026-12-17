@@ -2,9 +2,9 @@
 answer reported to the team, and answers in the person's language (after Annalisa).
 
 The engine side: orb/help.py (the "language" field, the CV rule in English only, the app's own words
-for another language, which answers are rateable, the fixed lines named for the page), orb/support.py
-(the summary after "Not helpful"), and ui/app.py (/api/help/feedback forwarding to the broker, one
-pick per answer kept across a restart, the no-click no_answer report, /api/support/offer). The page
+for another language, which answers are rateable, the fixed lines named for the page), and ui/app.py
+(/api/help/feedback forwarding to the broker, one pick per answer kept across a restart, the no-click
+no_answer report; since 2026-12-17 "Not helpful" offers "Connect me to an agent", /api/support/connect). The page
 side is checked by its wiring here and by tests/js/test_orb_chat.js. Offline: FakeLLM and a stub broker."""
 
 from __future__ import annotations
@@ -105,7 +105,7 @@ def test_only_a_real_answer_from_an_article_is_rateable_and_fixed_lines_are_name
     assert not off["rateable"]                                          # the off-topic redirect: no sources
     hand, _ = _answer(json.dumps({"message": "A person can help.", "escalate": True, "escalate_reason": "no_answer",
                                   "summary": "x", "sources": ["contact-support"]}))
-    assert not hand["rateable"]                                         # a hand-off has its own card
+    assert not hand["rateable"]                                         # a hand-off has its own button
     ref, _ = _answer({"text": "", "stop_reason": "refusal", "model": "fake"})
     assert ref["fixed"] == "off_topic" and not ref["rateable"]
     bad, _ = _answer("{ broken")
@@ -114,13 +114,6 @@ def test_only_a_real_answer_from_an_article_is_rateable_and_fixed_lines_are_name
         type("E", (Exception,), {"reason": "help_daily_limit"})())})(), "q")
     assert limit["fixed"] == "daily_limit"
     assert H.answer(FakeLLM(), "  ")["fixed"] == "empty"
-
-
-def test_the_not_helpful_summary_is_about_this_question():
-    s = S.not_helpful_summary("How do I export   my tracker — as CSV?")
-    assert s == 'The person said Maud\'s help answer did not help. They asked: "How do I export my tracker, as CSV?"'
-    assert S.not_helpful_summary("") == "The person said Maud's help answer did not help."
-    assert len(S.not_helpful_summary("x" * 2000)) <= S.MAX_SUMMARY
 
 
 # ----------------------------------------------------------------------------- the engine routes
@@ -240,7 +233,7 @@ def test_an_answer_handed_off_for_no_article_is_reported_without_a_click(eng):
                                        "escalate": True, "escalate_reason": "no_answer", "summary": "The person asked about exports.",
                                        "sources": [], "language": "en"})
     d = ask(eng, "Can I export my tracker to Excel?")
-    assert d["offer"]["reason"] == "no_answer" and "rate_id" not in d
+    assert d["handoff"] == {"reason": "no_answer"} and "rate_id" not in d
     assert eng.broker.feedback() == [{"rating": "no_answer", "question": "Can I export my tracker to Excel?",
                                       "answer": "I don't have that answer. A person on the team can help.",
                                       "sources": [], "model": "fake"}]
@@ -250,21 +243,22 @@ def test_an_answer_handed_off_for_no_article_is_reported_without_a_click(eng):
     assert len(eng.broker.feedback()) == 1                               # other hand-offs are not gaps
 
 
-def test_ask_a_person_after_not_helpful_offers_the_same_card_about_this_question(eng):
-    r = eng.post("/api/support/offer", json={"question": "How do I export my tracker?",
-                                             "answer": "Open the Tracker and click Export."}).get_json()
-    assert r["ok"] and r["text"] == S.OFFER_TEXT
-    o = r["offer"]
-    assert o["reason"] == "no_answer" and o["email"] == "ada@example.com"
-    assert o["summary"] == 'The person said Maud\'s help answer did not help. They asked: "How do I export my tracker?"'
-    assert o["messages"] == [{"sender": "user", "text": "How do I export my tracker?"},
-                             {"sender": "maud", "text": "Open the Tracker and click Export."}]
+def test_connect_after_not_helpful_asks_for_the_request_and_sends_this_question_with_it(eng):
+    eng.fake.help_script = json.dumps(ANSWER)
+    ask(eng, "Is there a free trial?")
+    r = eng.post("/api/support/connect", json={"reason": "no_answer"}).get_json()
+    assert r["ok"] and r["text"] == S.ASK_TEXT and r["support"]["asking"]
     assert not [p for p, _ in eng.broker.sent if p.startswith("/support")]          # nothing sent yet
-    # with a case open: back to it, no second card
-    sent = eng.post("/api/support/send", json={**o, "app_version": "1.0"}).get_json()
+    sent = eng.post("/api/support/send", json={"request": "The trial answer did not match my account.",
+                                               "app_version": "1.0"}).get_json()
     assert sent["ok"]
-    again = eng.post("/api/support/offer", json={"question": "Another thing"}).get_json()
-    assert "offer" not in again and again["support"]["open"] and "SJ-4821" in again["text"]
+    body = [b for p, b in eng.broker.sent if p == "/support/cases"][0]
+    assert body["reason"] == "no_answer" and body["summary"] == "The trial answer did not match my account."
+    assert [m["sender"] for m in body["messages"]][:2] == ["user", "maud"]
+    assert body["messages"][0]["text"] == "Is there a free trial?"
+    # with a case open: back to it, no second case
+    again = eng.post("/api/support/connect", json={"reason": "no_answer"}).get_json()
+    assert again["line"] == "open" and again["support"]["open"] and "SJ-4821" in again["text"]
 
 
 # ----------------------------------------------------------------------------- the page's wiring
@@ -289,9 +283,9 @@ def test_the_page_draws_the_thumbs_once_per_answer_and_sends_the_pick():
     assert 'row.dataset.state !== "open"' in pick                       # one pick per answer
     assert '"/api/help/feedback"' in pick and "SUPPORT.st && SUPPORT.st.open" in pick
     assert 'agentT("help.thanksAsk", "Thanks. Want a person to look at it?")' in pick
-    assert 'agentT("help.askPerson", "Ask a person")' in pick
+    assert 'supT("support.connect", "Connect me to an agent")' in pick
     ask = _fn(APP, "helpFbAsk", 900)
-    assert '"/api/support/offer"' in ask and "agentReply(r)" in ask      # the Part 2 card's own path
+    assert 'supportConnect("no_answer", btn)' in ask                    # the same button as every hand-off
     assert 'else if (d.op === "fb") helpFbFromMini(d);' in APP
     assert "lang, orb:" in APP and "I18N.getLang()" in APP
     for key in ("help.dailyLimit", "help.offTopic", "help.fallback", "help.empty"):
@@ -301,7 +295,7 @@ def test_the_page_draws_the_thumbs_once_per_answer_and_sends_the_pick():
 
 
 def test_every_new_string_is_in_every_language_and_follows_the_copy_rules():
-    keys = ("help.helpful", "help.notHelpful", "help.thanks", "help.thanksAsk", "help.askPerson",
+    keys = ("help.helpful", "help.notHelpful", "help.thanks", "help.thanksAsk", "support.connect",
             "help.dailyLimit", "help.offTopic", "help.fallback", "help.empty")
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert [en["help.dailyLimit"], en["help.offTopic"], en["help.fallback"], en["help.empty"]] == \
