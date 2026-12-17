@@ -44,6 +44,8 @@ export const ACCOUNT_TABLES: ReadonlyArray<readonly [table: string, column: stri
   ["telegram_links", "account"], ["telegram_chats", "account"], ["telegram_events", "account"],
   ["telegram_sends", "account"], ["telegram_files", "account"], ["autofill_events", "account"],
   ["oauth_states", "account_id"], ["preview_reads", "account_id"], ["support_cases", "account_id"],
+  // Maud's help questions and feedback reports counted a day (0030, 0033); help_gaps holds no account id
+  ["help_usage", "user"],
   ["tokens", "account_id"], ["accounts", "account_id"],
 ];
 

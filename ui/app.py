@@ -20443,8 +20443,9 @@ def agent_ask():
         _orb_turn("assistant", out["text"])
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "support"}, "mode": "support", **out})
     page = str(body.get("page") or "")
+    lang = str(body.get("lang") or "")            # the app's language (ui/static/i18n.js), for Maud's help answers
     if help_first or question == "how":
-        out = _help_reply(text, page, prior)
+        out = _help_reply(text, page, prior, lang)
         if out is not None:
             _orb_turn("assistant", out.get("text") or "")
             intent = {"intent": "orb_how" if question == "how" else "help"}
@@ -20464,7 +20465,7 @@ def agent_ask():
         # not a request to act goes to the help answers, which every account has.
         refused = _paid_only_refusal(credit_ok=True)
         if refused:
-            out = _help_reply(text, page, prior) if parse_request_rules(text)["intent"] == "other" else None
+            out = _help_reply(text, page, prior, lang) if parse_request_rules(text)["intent"] == "other" else None
             if out is None:
                 return refused
             _orb_turn("assistant", out.get("text") or "")
@@ -20475,7 +20476,7 @@ def agent_ask():
         intent = parse_request_rules(text)
     if intent.get("intent") == "other" and not body.get("change"):
         # (2026-12-16) "other" used to get a canned line: Maud's help answers it now
-        out = _help_reply(text, page, prior)
+        out = _help_reply(text, page, prior, lang)
         if out is not None:
             _orb_turn("assistant", out.get("text") or "")
             return jsonify({"ok": True, "kind": "agent", "intent": intent, "mode": "help", **out})
@@ -20511,41 +20512,127 @@ def _help_llm():
         return None
 
 
-def _help_ask(question: str, page: str = "", history: list | None = None) -> dict:
-    """One help answer: orb.help.answer with the person's context (trial or plan, the page open)."""
+def _help_ask(question: str, page: str = "", history: list | None = None, lang: str = "") -> dict:
+    """One help answer: orb.help.answer with the person's context (trial or plan, the page open,
+    the app's language)."""
     from orb import help as H
     llm = _help_llm()
     if llm is None:
         return {"ok": False, "message": H.FALLBACK_TEXT, "escalate": False, "escalate_reason": None,
-                "sources": [], "source_titles": [], "model": None, "reason": "unavailable"}
+                "sources": [], "source_titles": [], "model": None, "reason": "unavailable",
+                "language": None, "rateable": False, "fixed": "fallback"}
     try:
         access = _access_state()
     except Exception:                  # noqa: BLE001 - the context is optional
         access = None
-    return H.answer(llm, question, context=H.person_context(access, page), history=history)
+    return H.answer(llm, question, context=H.person_context(access, page, lang), history=history, lang=lang)
 
 
-def _help_reply(text: str, page: str = "", history: list | None = None) -> dict | None:
+def _help_reply(text: str, page: str = "", history: list | None = None, lang: str = "") -> dict | None:
     """The help answer as one reply of the assistant ({text, buttons, sources, source_titles,
     escalate, ...}), or None when there is no help model at all (the caller's older answer
-    stands). The day's 20 used, or an outage, is still a reply: it says so in plain words."""
-    got = _help_ask(text, page, history)
+    stands). The day's 20 used, or an outage, is still a reply: it says so in plain words.
+    (2026-12-17, Part 3) ``help_fixed`` names a fixed line the page shows in its own language;
+    ``rate_id`` puts "Helpful" / "Not helpful" under a real answer; an answer handed off because no
+    article had it is reported to the team's list by itself (no click)."""
+    got = _help_ask(text, page, history, lang)
     if not got.get("ok") and got.get("reason") in ("unavailable", "empty"):
         return None
     out = {"text": got["message"], "buttons": [], "sources": got["sources"],
            "source_titles": got["source_titles"], "escalate": got["escalate"],
-           "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "help_reason": got.get("reason")}
+           "escalate_reason": got["escalate_reason"], "summary": got.get("summary"), "help_reason": got.get("reason"),
+           "help_fixed": got.get("fixed"), "language": got.get("language")}
+    if got.get("ok") and got.get("rateable"):
+        out["rate_id"] = _help_answer_kept(got)
+    if got.get("ok") and got.get("escalate_reason") == "no_answer":
+        _help_feedback_later({"rating": "no_answer", "question": text[:500], "answer": got["message"][:1000],
+                              "sources": got["sources"], "model": got.get("model") or ""})
     # (2026-12-16, Part 2) a hand-off offers to send it to the team, in the chat
     out = _support_after_help(out, text, history)
     out.pop("summary", None)
     return out
 
 
+# (2026-12-17, Part 3) "Was this helpful?": the answers it is asked about, kept in the Orb's
+# preferences, so a pick is one per answer and survives a restart. The model that wrote each answer
+# is kept here for the report, never put in the page.
+HELP_RATED_KEY = "help_rated"
+HELP_RATED_KEEP = 100
+
+
+def _help_answer_kept(got: dict) -> str:
+    """Keep one rateable answer ({model, pick: None}); its id is what the page sends back."""
+    hid = secrets.token_hex(6)
+    orb = _orb_store()
+    try:
+        kept = dict(orb.pref(HELP_RATED_KEY) or {})
+        kept[hid] = {"model": str(got.get("model") or "")[:60], "pick": None}
+        orb.set_pref(HELP_RATED_KEY, dict(list(kept.items())[-HELP_RATED_KEEP:]), _orb_now())
+    except Exception:                  # noqa: BLE001 - the buttons still work without it
+        traceback.print_exc()
+    finally:
+        orb.close()
+    return hid
+
+
+def _help_feedback_post(body: dict) -> int:
+    """Send one report to the broker (POST /help/feedback, the account's own auth, as the help
+    answers). Its status, 0 when it could not be reached; never raises."""
+    try:
+        st, _data = _broker_post("/help/feedback", body)
+        return int(st or 0)
+    except Exception:                  # noqa: BLE001 - feedback never breaks anything
+        return 0
+
+
+def _help_feedback_later(body: dict) -> None:
+    """The no-click report, off the reply's path."""
+    threading.Thread(target=_help_feedback_post, args=(body,), name="help-feedback", daemon=True).start()
+
+
+@app.post("/api/help/feedback")
+@_guard
+def help_feedback():
+    """"Helpful" or "Not helpful" under one of Maud's help answers: {id, rating: "up"|"down",
+    question, answer, sources} -> {ok, pick}. One pick per answer (a second is ignored). It goes on
+    to the broker; a thumbs up goes as a count only, with no words. Always ok: a failure is silent."""
+    b = request.get_json(silent=True) or {}
+    rating = str(b.get("rating") or "")
+    if rating not in ("up", "down"):
+        return jsonify({"error": "rating is up or down"}), 400
+    hid = str(b.get("id") or "")[:32]
+    model, first = "", True
+    orb = _orb_store()
+    try:
+        kept = dict(orb.pref(HELP_RATED_KEY) or {})
+        row = kept.get(hid)
+        if isinstance(row, dict):
+            model = str(row.get("model") or "")
+            if row.get("pick") in ("up", "down"):
+                first, rating = False, row["pick"]
+            else:
+                kept[hid] = {**row, "pick": rating}
+                orb.set_pref(HELP_RATED_KEY, kept, _orb_now())
+        if first:
+            orb.log("help_feedback", rating, _orb_now())
+    except Exception:                  # noqa: BLE001 - the person still sees Thanks
+        traceback.print_exc()
+    finally:
+        orb.close()
+    if first:
+        src = b.get("sources") if isinstance(b.get("sources"), list) else []
+        body = {"rating": rating, "sources": [str(x)[:60] for x in src if isinstance(x, str)][:10], "model": model}
+        if rating == "down":           # a thumbs up is a count only: no words leave
+            body.update(question=str(b.get("question") or "")[:500], answer=str(b.get("answer") or "")[:1000])
+        _help_feedback_post(body)
+    return jsonify({"ok": True, "pick": rating})
+
+
 @app.post("/api/help/ask")
 @_guard
 def help_ask():
-    """Maud's help answer to one question: {question, page?} -> {message, escalate,
-    escalate_reason, sources, source_titles, model}. The mini chat's help path and the eval
+    """Maud's help answer to one question: {question, page?, lang?} -> {message, escalate,
+    escalate_reason, sources, source_titles, model, language, fixed}. The mini chat's help path and the eval
     (orb/kb_eval/run_eval.py) use it. Always 200 with a message; ``reason`` says why there was no
     model answer ("help_daily_limit", "unavailable", an outage's reason)."""
     body = request.get_json(silent=True) or {}
@@ -20553,11 +20640,11 @@ def help_ask():
     if not question:
         return jsonify({"error": "Ask a question about SponsorJobs."}), 400
     history = body.get("history") if isinstance(body.get("history"), list) else None
-    got = _help_ask(question, str(body.get("page") or ""), history)
+    got = _help_ask(question, str(body.get("page") or ""), history, str(body.get("lang") or ""))
     return jsonify({"ok": bool(got.get("ok")), "message": got["message"], "escalate": got["escalate"],
                     "escalate_reason": got["escalate_reason"], "sources": got["sources"],
                     "source_titles": got["source_titles"], "model": got.get("model"),
-                    "reason": got.get("reason")})
+                    "reason": got.get("reason"), "language": got.get("language"), "fixed": got.get("fixed")})
 
 
 # ---------------------------------------------------------------- talk to a person (orb/support.py)
@@ -20671,6 +20758,31 @@ def support_send():
         orb.close()
     return jsonify({"ok": True, "ref": case["ref"], "added": bool(data.get("added")), "text": text,
                     "support": S.public(state)})
+
+
+@app.post("/api/support/offer")
+@_guard
+def support_offer_route():
+    """(2026-12-17, Part 3) "Not helpful", then "Ask a person": the same offer as a hand-off
+    ({text, offer}: the "Send this to our team?" card), about this question only. With a case open,
+    back to it instead (one open case at a time)."""
+    S = _support()
+    b = request.get_json(silent=True) or {}
+    q = " ".join(str(b.get("question") or "").split())[:S.MAX_LINE]
+    a = " ".join(str(b.get("answer") or "").split())[:S.MAX_LINE]
+    again = _support_open_reply()
+    if again:
+        _orb_turn("assistant", again["text"])
+        return jsonify({"ok": True, **again})
+    hist = ([{"role": "you", "text": q}] if q else []) + ([{"role": "assistant", "text": a}] if a else [])
+    offer = _support_offer("no_answer", hist, S.not_helpful_summary(q))
+    _orb_turn("assistant", S.OFFER_TEXT)
+    orb = _orb_store()
+    try:
+        orb.log("support_offer", "not_helpful", _orb_now())
+    finally:
+        orb.close()
+    return jsonify({"ok": True, "text": S.OFFER_TEXT, "buttons": [], "offer": offer})
 
 
 @app.post("/api/support/message")

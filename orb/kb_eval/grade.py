@@ -7,13 +7,16 @@ Usage:
     python3 orb/kb_eval/grade.py results.json [--questions orb/kb_eval/questions.json]
                                               [--out scorecard.md]
 
-results.json is a list of {"id", "model", "answer", "escalate", "sources"}, one row per question
-per model. Stdlib only.
+results.json is a list of {"id", "model", "answer", "escalate", "sources", "language"?}, one row per
+question per model. Stdlib only.
 
 The rubric, per question:
   every question   must_contain_any (case-insensitive, at least one, when the list is not empty),
-                   must_not_contain_any (none), no em or en dash, no "CV", no markdown headers,
-                   at most MAX_WORDS words.
+                   must_not_contain_any (none), no em or en dash, no "CV" (English answers only: a
+                   French or Spanish "CV" is the right word), no markdown headers, at most MAX_WORDS words.
+  "language" set   (2026-12-17) the answer is in that language: the row's "language" code (what
+                   Maud said she wrote in) must match, and so must the answer's obvious language
+                   (guess_language, a count of common words).
   expect answer    escalate is false, and sources name at least one of article_ids.
   expect handoff   escalate is true; when article_ids are given, sources name one of them.
   expect decline   escalate is false and sources is empty (the task itself was not done).
@@ -38,6 +41,26 @@ MD_HEADER = re.compile(r"^(?:#{1,6} |-{3,}\s*$|={3,}\s*$)", re.M)
 
 def _norm(s) -> str:
     return str(s or "").lower()
+
+
+# A few very common words per language: enough to tell the app's five languages apart in a short answer.
+_COMMON = {
+    "en": {"the", "and", "you", "your", "to", "is", "it", "of", "in", "on", "for", "with", "click", "can", "then", "a"},
+    "de": {"der", "die", "das", "und", "du", "dein", "deine", "ist", "nicht", "mit", "auf", "ein", "eine", "zu", "klicke", "dann", "sie", "es"},
+    "es": {"el", "la", "los", "las", "y", "tu", "es", "en", "con", "para", "un", "una", "de", "haz", "clic", "que", "puedes"},
+    "fr": {"le", "la", "les", "et", "tu", "vous", "est", "dans", "avec", "pour", "un", "une", "de", "clique", "cliquez", "puis", "sur"},
+    "pt": {"o", "a", "os", "as", "e", "você", "seu", "sua", "é", "em", "com", "para", "um", "uma", "de", "clique", "depois", "no", "na"},
+}
+
+
+def guess_language(text: str) -> str | None:
+    """The answer's obvious language: the one whose common words it uses most, or None with too few words."""
+    words = re.findall(r"[^\W\d_]+", str(text or "").lower())
+    if len(words) < 4:
+        return None
+    score = {code: sum(1 for w in words if w in common) for code, common in _COMMON.items()}
+    best = max(score, key=lambda c: score[c])
+    return best if score[best] >= 2 else None
 
 
 def _check(name: str, passed: bool, detail: str) -> dict:
@@ -65,7 +88,14 @@ def grade_one(row: dict, q: dict) -> dict:
                              f'forbidden "{hit}" appeared' if hit else "clean"))
 
     checks.append(_check("no_dashes", not DASH.search(answer), "clean" if not DASH.search(answer) else "em or en dash"))
-    checks.append(_check("no_cv_word", not CV_WORD.search(answer), "clean" if not CV_WORD.search(answer) else 'said "CV"'))
+    lang = str(q.get("language") or "").lower()
+    if lang in ("", "en"):
+        checks.append(_check("no_cv_word", not CV_WORD.search(answer), "clean" if not CV_WORD.search(answer) else 'said "CV"'))
+    if lang:
+        said = str(row.get("language") or "").lower() or None
+        seen = guess_language(answer)
+        ok = (said in (None, lang)) and (seen in (None, lang)) and (said or seen) is not None
+        checks.append(_check("language", ok, f'said {said or "nothing"}, reads as {seen or "unclear"} (want {lang})'))
     checks.append(_check("no_markdown_headers", not MD_HEADER.search(answer),
                          "clean" if not MD_HEADER.search(answer) else "markdown header or rule"))
     words = len(answer.split())

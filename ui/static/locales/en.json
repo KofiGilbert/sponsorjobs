@@ -2611,5 +2611,14 @@
   "support.ratePh": "Anything to add? (optional)",
   "support.rateSend": "Send",
   "support.rateSkip": "Skip",
-  "support.rated": "Thanks for telling us."
+  "support.rated": "Thanks for telling us.",
+  "help.helpful": "Helpful",
+  "help.notHelpful": "Not helpful",
+  "help.thanks": "Thanks",
+  "help.thanksAsk": "Thanks. Want a person to look at it?",
+  "help.askPerson": "Ask a person",
+  "help.dailyLimit": "You have asked 20 help questions today. I can answer more tomorrow.",
+  "help.offTopic": "I'm here to help with how SponsorJobs works. What can I help you with?",
+  "help.fallback": "I couldn't answer that just now. Try asking again in a moment.",
+  "help.empty": "Ask me anything about how SponsorJobs works."
 }

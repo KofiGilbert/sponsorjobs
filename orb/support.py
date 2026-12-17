@@ -121,6 +121,14 @@ def summarize(llm, lines: list[dict], reason: str = "") -> str:
     return text[:MAX_SUMMARY]
 
 
+def not_helpful_summary(question: str) -> str:
+    """The summary when the person pressed "Not helpful" and then "Ask a person" (Part 3): this
+    question only, in their words."""
+    q = " ".join(str(question or "").split())[:300]
+    lead = "The person said Maud's help answer did not help"
+    return H.clean_text(f'{lead}. They asked: "{q}"' if q else f"{lead}.", None)[:MAX_SUMMARY]
+
+
 def os_label() -> str:
     """"macOS 15.2", "Windows 11", "Linux"."""
     sysname = platform.system()

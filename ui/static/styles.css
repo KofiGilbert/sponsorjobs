@@ -502,6 +502,17 @@ button { font-family: inherit; cursor: pointer; }
 .msg-flow b { color: var(--ink); font-weight: 600; }
 /* a help answer's source (2026-12-16): one quiet line, muted ink, under the answer */
 .msg-src { margin-top: 6px; color: var(--muted); font-size: 12px; line-height: 1.35; }
+/* (2026-12-17) "Helpful" / "Not helpful" on the same row: two small line thumbs in muted ink; once
+   picked, a quiet Thanks (and, after Not helpful, Ask a person) */
+.msg-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.msg-foot .msg-src { margin-top: 6px; }
+.msg-fb { display: inline-flex; align-items: center; gap: 2px; margin-top: 6px; }
+.msg-fb .fb-btn { display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: none; color: var(--muted); cursor: pointer; }
+.msg-fb .fb-btn:hover { color: var(--ink); background: var(--surface-2, var(--surface)); }
+.msg-fb .fb-btn:focus-visible { outline: 2px solid var(--accent-ring); }
+.msg-fb .fb-done { color: var(--muted); font-size: 12px; line-height: 1.35; }
+.msg-fb .fb-ask { margin-left: 8px; }
 .msg.agent .msg-bubble.msg-wait { color: var(--muted); font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
 .msg.user .msg-bubble p { margin: 0; }
 .msg.user .msg-bubble p + p { margin-top: 6px; }

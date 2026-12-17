@@ -2611,5 +2611,14 @@
   "support.ratePh": "Autre chose ? (facultatif)",
   "support.rateSend": "Envoyer",
   "support.rateSkip": "Passer",
-  "support.rated": "Merci de nous l'avoir dit."
+  "support.rated": "Merci de nous l'avoir dit.",
+  "help.helpful": "Utile",
+  "help.notHelpful": "Pas utile",
+  "help.thanks": "Merci",
+  "help.thanksAsk": "Merci. Tu veux qu'une personne regarde ?",
+  "help.askPerson": "Demander à une personne",
+  "help.dailyLimit": "Tu as posé 20 questions d'aide aujourd'hui. Je pourrai répondre à d'autres demain.",
+  "help.offTopic": "Je suis là pour t'aider à utiliser SponsorJobs. Comment puis-je t'aider ?",
+  "help.fallback": "Je n'ai pas pu répondre pour l'instant. Repose ta question dans un instant.",
+  "help.empty": "Pose-moi tes questions sur le fonctionnement de SponsorJobs."
 }

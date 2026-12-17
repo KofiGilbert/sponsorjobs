@@ -3,7 +3,8 @@ grade.py.
 
 Each question is POSTed to http://127.0.0.1:<port>/api/help/ask (the engine's help answers, which
 call the broker's purpose "help"). One row per question: {id, model, answer, escalate,
-escalate_reason, sources, latency_ms, reason}. ``model`` is the model the broker says wrote the
+escalate_reason, sources, language, latency_ms, reason}. A question with "app_lang" is asked with that
+app language (Maud's PERSON CONTEXT and APP WORDS). ``model`` is the model the broker says wrote the
 answer, so a run with TAILOR_HELP_MODEL set to another model grades as that model; --label
 overrides it.
 
@@ -51,9 +52,9 @@ def sign_in(launch: str = "", session: str = "") -> None:
             resp.read()
 
 
-def ask(port: int, question: str, timeout: float = 90.0) -> tuple[dict, int]:
+def ask(port: int, question: str, timeout: float = 90.0, lang: str = "") -> tuple[dict, int]:
     """POST one question; (the engine's answer, latency in ms). An HTTP error is an answer too."""
-    data = json.dumps({"question": question}).encode()
+    data = json.dumps({"question": question, **({"lang": lang} if lang else {})}).encode()
     req = urllib.request.Request(f"http://127.0.0.1:{port}/api/help/ask", data=data, method="POST",
                                  headers={"Content-Type": "application/json", **_HEADERS})
     t0 = time.monotonic()
@@ -74,11 +75,11 @@ def ask(port: int, question: str, timeout: float = 90.0) -> tuple[dict, int]:
 def run(port: int, questions: list, label: str = "", delay: float = 0.0, log=print) -> list[dict]:
     rows = []
     for i, q in enumerate(questions):
-        body, ms = ask(port, q["question"])
+        body, ms = ask(port, q["question"], lang=str(q.get("app_lang") or ""))
         row = {"id": q["id"], "model": label or body.get("model") or "unknown",
                "answer": body.get("message") or "", "escalate": bool(body.get("escalate")),
                "escalate_reason": body.get("escalate_reason"), "sources": body.get("sources") or [],
-               "latency_ms": ms, "reason": body.get("reason")}
+               "language": body.get("language"), "latency_ms": ms, "reason": body.get("reason")}
         rows.append(row)
         log(f"{q['id']}  {ms:>6} ms  {row['model']}  escalate={row['escalate']}  sources={row['sources']}"
             + (f"  reason={row['reason']}" if row["reason"] else ""))

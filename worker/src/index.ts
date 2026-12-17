@@ -54,6 +54,7 @@ import { applySubscriptionEvent, customerOf, freeSwitchPreview, liveSub, paidAbo
 import { githubAvailable, githubCallback, githubClaim, githubConnect, githubRefresh, githubRevoke } from "./github";
 import { createConversation, endConversation, transcript } from "./tavus";
 import { expireAnswered, supportCreate, supportGet, supportMessage, supportRate } from "./support";
+import { helpFeedback } from "./help_feedback";
 
 const json = (data: unknown, status = 200): Response =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
@@ -1148,6 +1149,9 @@ const ROUTES: Route[] = [
   ["POST", /^\/support\/cases\/message$/, ({ req, env, nowMs }) => supportMessage(req, env, nowMs)],
   ["GET", /^\/support\/case$/, ({ req, env, nowMs }) => supportGet(req, env, nowMs)],
   ["POST", /^\/support\/rate$/, ({ req, env }) => supportRate(req, env)],
+  // Was Maud's help answer helpful? (src/help_feedback.ts, migration 0033): thumbs up / down, and
+  // an answer handed off because no article had it.
+  ["POST", /^\/help\/feedback$/, ({ req, env, nowMs }) => helpFeedback(req, env, nowMs)],
 ];
 
 export default {

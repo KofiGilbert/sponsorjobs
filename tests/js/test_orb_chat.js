@@ -162,6 +162,32 @@ function e(tag, cls, kids, extra) {
     eq(m.btns, [], "the stars are drawn by the small chat, not as buttons");
   });
 
+  // (2026-12-17, Part 3) "Was this helpful?" under a help answer
+  const fbBtn = (r, label) => e("button", "fb-btn", [e("svg", "", [])], { attrs: { "aria-label": label, "data-r": r }, dataset: { r } });
+  await test("a help answer's thumbs: open, with their labels, never as words or as buttons", () => {
+    const msg = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Yes, 7 days."),
+      e("div", "msg-foot", [e("div", "msg-src", [t("Help article: The free trial")]),
+        e("span", "msg-fb", [fbBtn("up", "Helpful"), fbBtn("down", "Not helpful")], { dataset: { state: "open" } })])])]));
+    const [m] = C.messages([msg], () => "h");
+    eq(m.text, "Yes, 7 days."); eq(m.src, "Help article: The free trial");
+    eq(m.fb, { state: "open", up: "Helpful", down: "Not helpful", done: "" });
+    eq(m.btns, [], "the thumbs are drawn by the small chat");
+  });
+  await test("a help answer's thumbs once picked: the Thanks line, and Ask a person as the message's button", () => {
+    const down = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Open the Tracker."),
+      e("div", "msg-foot", [e("span", "msg-fb", [e("span", "fb-done", [t("Thanks. Want a person to look at it?")]),
+        e("button", "btn btn-sm btn-ghost fb-ask", [t("Ask a person")])], { dataset: { state: "down" } })])])]));
+    const [m] = C.messages([down], () => "d");
+    eq(m.text, "Open the Tracker.", "the Thanks line is not in the words");
+    eq(m.fb, { state: "down", up: "", down: "", done: "Thanks. Want a person to look at it?" });
+    eq(m.btns.map((b) => b.label), ["Ask a person"]);
+    const up = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Yes."),
+      e("div", "msg-foot", [e("span", "msg-fb", [e("span", "fb-done", [t("Thanks")])], { dataset: { state: "up" } })])])]));
+    eq(C.messages([up], () => "u")[0].fb, { state: "up", up: "", down: "", done: "Thanks" });
+    const plain = C.messages([dom(e("div", "msg agent", [e("div", "msg-bubble", [t("Hi.")])]))], () => "p");
+    assert(!("fb" in plain[0]), "no thumbs, no fb");
+  });
+
   const ids = (ctx) => C.chips(ctx).map((c) => c.id);
   await test("chips while a form is filled: Pause (only with a Stop to press), Why (only once something is left)", () => {
     eq(ids({ filling: true, stop: true, needs: true, convo: "resume" }), ["pause", "why"]);
@@ -398,6 +424,32 @@ function e(tag, cls, kids, extra) {
     assert(got.below && got.small && got.grey, "under the bubble, smaller and muted: " + JSON.stringify(got));
     if (process.env.SJ_SHOT) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT });
     eq(await page.$$eval("#ocList .oc-msg[data-k=u1] .oc-src", (x) => x.length), 0);
+  });
+  await test("page: a help answer's thumbs sit on its source row; a press says which; once picked, its Thanks", async () => {
+    const help = (fb, btns) => ({ k: "h2", role: "agent", text: "Yes. It lasts 7 days.", btns: btns || [], src: "Help article: The free trial", fb });
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [{ k: "u2", role: "user", text: "free trial?", btns: [] },
+      help({ state: "open", up: "Helpful", down: "Not helpful", done: "" })] }) }));
+    await page.waitForTimeout(40);
+    const got = await page.$eval("#ocList .oc-msg[data-k=h2]", (li) => {
+      const s = li.querySelector(".oc-src"), b = [...li.querySelectorAll(".oc-fb-btn")];
+      const sr = s.getBoundingClientRect(), br = b[0].getBoundingClientRect();
+      return { labels: b.map((x) => x.getAttribute("aria-label")), svgs: b.map((x) => !!x.querySelector("svg path")),
+               words: b.map((x) => x.textContent), sameRow: Math.abs((sr.top + sr.bottom) / 2 - (br.top + br.bottom) / 2) < 8,
+               right: br.left >= sr.right, grey: getComputedStyle(b[0]).color === getComputedStyle(s).color };
+    });
+    eq(got.labels, ["Helpful", "Not helpful"]); eq(got.svgs, [true, true]); eq(got.words, ["", ""], "icons, no words");
+    assert(got.sameRow && got.right, "on the source's row, after it: " + JSON.stringify(got));
+    assert(got.grey, "the panel's muted ink");
+    await events();
+    await page.click("#ocList .oc-msg[data-k=h2] .oc-fb-btn[data-r=down]");
+    eq(await events(), [{ kind: "chat", op: "fb", k: "h2", rating: "down" }]);
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [help({ state: "down", up: "", down: "", done: "Thanks. Want a person to look at it?" },
+      [{ i: 0, label: "Ask a person", primary: false }])] }) }));
+    await page.waitForTimeout(40);
+    const after = await page.$eval("#ocList .oc-msg[data-k=h2]", (li) => ({ thumbs: li.querySelectorAll(".oc-fb-btn").length,
+      done: (li.querySelector(".oc-fb-done") || {}).textContent, btns: [...li.querySelectorAll(".oc-btn")].map((x) => x.textContent) }));
+    eq(after, { thumbs: 0, done: "Thanks. Want a person to look at it?", btns: ["Ask a person"] });
+    if (process.env.SJ_SHOT_FB) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT_FB });
   });
   await test("page: words handed over land in the box once, never over typing", async () => {
     await page.fill("#ocIn", "");

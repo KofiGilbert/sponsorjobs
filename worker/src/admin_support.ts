@@ -9,6 +9,10 @@
 //                                  the note and the conversation (no help articles). The draft fills the
 //                                  reply box to edit and send; it is never sent by itself.
 //   POST /support/<ref>/close      {reason, note?}: solved, no reply, duplicate, other
+//   GET  /support/help             the "Help answers" tab (2026-12-17, Part 3): the last 7 days' help
+//                                  answers and how they were rated, then the questions Maud could not
+//                                  answer (src/help_feedback.ts), grouped by question, newest first
+//   POST /support/help/fixed       {key}: "Mark fixed", every open report of that question is handled
 //
 // Replies and closes are written to admin_actions like every other admin action. The page shows the
 // person's e-mail masked, as the user lists do; their own page (a link) can reveal it.
@@ -17,12 +21,13 @@ import { userDetail } from "./admin_data";
 import { trialLine } from "./admin_pages";
 import { ago, badge, card, esc, facts, kpi, maskEmail, menu, num, PASS_LABEL, pageTitle, table, when } from "./admin_ui";
 import type { Env } from "./env";
+import { gapGroups, type GapGroup, helpStats, type HelpStats, markFixed } from "./help_feedback";
 import {
   CLOSE_REASONS, type CaseStatus, caseByRef, closeCase, coachDraft, COACH_MAX_INSTRUCTION, expireAnswered, MAX_TEAM_MESSAGE, messagesOf,
   queue, type QueueRow, statusCounts, type SupportCase, SupportError, type SupportMessage, teamReply,
 } from "./support";
 
-export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}))?(?:\/(reply|coach|close))?$/;
+export const SUPPORT_PATH = /^\/support(?:\/(SJ-\d{4,6}|help))?(?:\/(reply|coach|close|fixed))?$/;
 
 export const REASON_LABEL: Record<string, string> = {
   human_requested: "Asked for a person", no_answer: "Maud had no answer", billing: "Billing", account: "Account",
@@ -42,6 +47,12 @@ export async function supportForm(req: Request): Promise<URLSearchParams> {
   const text = await req.text();
   return new URLSearchParams(text.length > 40_000 ? "" : text);
 }
+
+// ---- the two tabs: Cases | Help answers (the kit's line tabs, as on Usage) ---------------------- //
+
+const supportTabs = (on: "cases" | "help") => `<div class="ltabs">` +
+  ([["cases", "Cases", "/support"], ["help", "Help answers", "/support/help"]] as const)
+    .map(([k, l, h]) => `<a class="ltab${on === k ? " on" : ""}" href="${h}">${l}</a>`).join("") + `</div>`;
 
 // ---- the queue --------------------------------------------------------------------------------- //
 
@@ -63,7 +74,39 @@ export function supportQueuePage(o: { rows: QueueRow[]; counts: Record<CaseStatu
     kpi("Rating", o.rated.avg === null ? "None yet" : `${o.rated.avg.toFixed(1)} / 5`, { tone: "b" }) +
     card(o.closed ? "Closed cases" : "Open cases",
       table(["Case", "Person", "Reason", "Status", o.closed ? "Closed" : "Age", "Last message"], rows, o.closed ? "None yet" : "No open cases"),
-      { aside: o.closed ? `<a class="muted small" href="/support">Open cases</a>` : `<span class="muted small">Waiting first, oldest first</span>` });
+      { head: supportTabs("cases"),
+        aside: o.closed ? `<a class="muted small" href="/support">Open cases</a>` : `<span class="muted small">Waiting first, oldest first</span>` });
+}
+
+// ---- Help answers (2026-12-17): was Maud's help answer helpful, and what she could not answer --- //
+
+export const GAP_LABEL: Record<string, string> = { down: "Not helpful", no_answer: "No article" };
+
+/** Helpful as a share of the rated answers (up and down), or null with none rated. */
+export const helpfulPercent = (s: HelpStats): number | null => (s.up + s.down ? Math.round((100 * s.up) / (s.up + s.down)) : null);
+
+export function helpAnswersPage(o: { stats: HelpStats; groups: GapGroup[]; now: number }): string {
+  const s = o.stats;
+  const pc = helpfulPercent(s);
+  const rows = o.groups.map((g) => [
+    `<span class="wrapc">${esc(g.question || "(no question)")}</span>` +
+      (g.answer ? `<details class="ans"><summary class="muted small">Show answer</summary><div class="wrapc muted small">${esc(g.answer)}</div></details>` : ""),
+    esc(num(g.count)),
+    esc(g.kinds.map((k) => GAP_LABEL[k] ?? k).join(", ")),
+    g.sources.length ? `<span class="mono wrapc">${esc(g.sources.join(", "))}</span>` : `<span class="muted">None</span>`,
+    esc(when(g.last, o.now)),
+    `<form method="post" action="/support/help/fixed"><input type="hidden" name="key" value="${esc(g.key)}">` +
+      `<button class="btn" type="submit">Mark fixed</button></form>`,
+  ]);
+  const body = rows.length ? table(["Question", "Times", "Reason", "Articles", "Last", ""], rows, "")
+    : `<p class="muted">Nothing to look at. Maud answered every rated question.</p>`;
+  return pageTitle("Help answers") +
+    kpi("Answers, 7 Days", num(s.answers), { tone: "a" }) +
+    kpi("Helpful", pc === null ? num(s.up) : `${num(s.up)} (${pc}%)`, { tone: "b" }) +
+    kpi("Not Helpful", num(s.down), { tone: "a" }) +
+    kpi("No Article", num(s.no_answer), { tone: "b" }) +
+    card("Questions Maud couldn't answer", body,
+      { head: supportTabs("help"), aside: `<span class="muted small">Questions Maud couldn't answer, newest first</span>` });
 }
 
 // ---- one case ---------------------------------------------------------------------------------- //
@@ -140,6 +183,19 @@ export async function handleSupport(req: Request, env: Env, url: URL, path: stri
   if (!m) return null;
   const ref = m[1] ?? "";
   const verb = m[2] ?? "";
+  if (ref === "help" || verb === "fixed") {
+    if (ref !== "help") return null;
+    if (req.method === "POST") {
+      if (verb !== "fixed") return null;
+      const f = await supportForm(req);
+      const n = await markFixed(env.DB, admin, f.get("key") ?? "", now);
+      return { redirect: "/support/help", flash: n ? { kind: "ok", text: `Marked fixed (${n} ${n === 1 ? "report" : "reports"}).` }
+                                                   : { kind: "bad", text: "That question is already handled." } };
+    }
+    if (verb) return null;
+    const [stats, groups] = await Promise.all([helpStats(env.DB, now * 1000), gapGroups(env.DB)]);
+    return { title: "Help answers", crumbs: [{ label: "Support", href: "/support" }], body: helpAnswersPage({ stats, groups, now }) };
+  }
   if (req.method === "POST") {
     if (!ref || !verb) return null;
     const f = await supportForm(req);
