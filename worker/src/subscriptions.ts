@@ -25,7 +25,7 @@ import { emailOf } from "./accounts";
 import { emailHtml } from "./email_layout";
 import { type Billing, planForPrice, stripeCall } from "./billing";
 import type { Env } from "./env";
-import { countSend, mailerFrom } from "./mailer";
+import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { PLANS, priceCents, SUBSCRIPTION_PLANS, subscriptionPlan } from "./metering";
 import { studentEligible, studentRow } from "./student";
 import { periodGrant, recordGrant } from "./refunds";
@@ -339,8 +339,9 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
   const date = new Date(renewAt * 1000).toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
   const every = p.months === 1 ? "every month" : `every ${p.months} months`;
   const name = `${p.tier === "student" ? "Student" : p.tier === "pro" ? "Pro" : "Standard"} plan`;
+  let usage: SendUsage | void;
   try {
-    await mailer.send({
+    usage = await mailer.send({
       to: email,
       subject: `Your SponsorJobs plan renews on ${date}`,
       text: (note ? `${note}\n\n` : "") +
@@ -361,7 +362,7 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
     await env.DB.prepare("DELETE FROM processed_events WHERE key = ?").bind(key).run();
     throw err;
   }
-  await countSend(env.DB, now);
+  await countSend(env, now, usage);
 }
 
 // ---- cancel, resume, portal ------------------------------------------------------------------ //

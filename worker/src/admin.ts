@@ -184,8 +184,10 @@ export async function collectStats(env: Env, nowMs: number): Promise<Stats> {
       "FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
       "WHERE a.email IS NOT NULL AND a.email != '' " +
       "ORDER BY COALESCE(a.email_at, a.created_at, 0) DESC, a.rowid DESC LIMIT 20"),
-    /* 15 */ db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM email_sends WHERE day = ?").bind(today),
-    /* 16 */ db.prepare("SELECT COALESCE(SUM(n), 0) AS n FROM email_sends WHERE day LIKE ?").bind(`${period}-%`),
+    // Resend's own count (team_n, team_month) includes support replies sent from Gmail, so the
+    // higher of it and the broker's count is the real usage.
+    /* 15 */ db.prepare("SELECT COALESCE(MAX(n, team_n), 0) AS n FROM email_sends WHERE day = ?").bind(today),
+    /* 16 */ db.prepare("SELECT MAX(COALESCE(SUM(n), 0), COALESCE(MAX(team_month), 0)) AS n FROM email_sends WHERE day LIKE ?").bind(`${period}-%`),
     /* 17 */ db.prepare("SELECT value FROM admin_settings WHERE key = ?").bind(FREE_POOL_CAP_KEY),
     /* 18 */ db.prepare("SELECT plan, status, cancel_at_period_end AS canceling, COUNT(*) AS n FROM subscriptions " +
                         "WHERE status IN ('active', 'trialing', 'past_due') AND current_period_end > ? " +

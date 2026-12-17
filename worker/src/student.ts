@@ -18,7 +18,7 @@
 
 import { identify, sha256Hex, tokenUrlsafe } from "./accounts";
 import type { Env } from "./env";
-import { countSend, mailerFrom } from "./mailer";
+import { countSend, mailerFrom, type SendUsage } from "./mailer";
 import { newCode, normaliseEmail } from "./signin";
 
 const json = (data: unknown, status = 200): Response =>
@@ -209,8 +209,9 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
     "school_domain = excluded.school_domain, grad_month = excluded.grad_month, code_hash = excluded.code_hash, " +
     "salt = excluded.salt, expires = excluded.expires, attempts = 0")
     .bind(user, emailHash, domain, "", await codeHash(salt, user, code), salt, now + CODE_TTL_SECONDS).run();
+  let usage: SendUsage | void;
   try {
-    await mailer.send({
+    usage = await mailer.send({
       to: email,
       subject: `Your SponsorJobs student code is ${code}`,
       text: `Your SponsorJobs student code is ${code}. It expires in 10 minutes.\n\n` +
@@ -220,7 +221,7 @@ export async function studentStart(req: Request, env: Env, now: number): Promise
     console.error(`student code e-mail failed (${mailer.name}):`, err instanceof Error ? err.message : err);
     return json({ error: "could not send the code; try again in a moment" }, 502);
   }
-  await countSend(env.DB, now);
+  await countSend(env, now, usage);
   return json({ sent: true, school_domain: domain });
 }
 

@@ -334,10 +334,11 @@ export async function auditCounts(db: D1Database, since: number): Promise<{ tota
   return { total: Number(r?.total ?? 0), passes: Number(r?.passes ?? 0), suspends: Number(r?.suspends ?? 0), last: r?.last ?? null };
 }
 
-/** Sign-in e-mails sent per UTC day for the last `days` days, oldest first (email_sends). */
+/** E-mails sent per UTC day for the last `days` days, oldest first (email_sends): the higher of the
+ * broker's own count and Resend's team count, which includes support replies sent from Gmail. */
 export async function emailDays(db: D1Database, todayStart: number, days = 14): Promise<Array<{ label: string; value: number }>> {
   const keys = Array.from({ length: days }, (_, i) => new Date((todayStart - (days - 1 - i) * DAY_SECONDS) * 1000).toISOString().slice(0, 10));
-  const rows = (await db.prepare(`SELECT day, n FROM email_sends WHERE day IN (${keys.map(() => "?").join(", ")})`).bind(...keys)
+  const rows = (await db.prepare(`SELECT day, MAX(n, team_n) AS n FROM email_sends WHERE day IN (${keys.map(() => "?").join(", ")})`).bind(...keys)
     .all<{ day: string; n: number }>()).results;
   const by = new Map(rows.map((r) => [r.day, r.n]));
   return keys.map((k) => ({ label: k, value: by.get(k) ?? 0 }));

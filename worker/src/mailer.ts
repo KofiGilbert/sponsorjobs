@@ -21,10 +21,18 @@ export interface Mail {
   from?: string;
 }
 
+/** What the provider reports about the team's usage after a send (Resend only; others say nothing).
+ * Resend's free plan counts every e-mail the team sends, by API or by SMTP (support replies from
+ * Gmail), so these can be higher than the broker's own count. */
+export interface SendUsage {
+  dailyUsed?: number;     // x-resend-daily-quota: used today (UTC day); "only sent to free plan users"
+  monthlyUsed?: number;   // x-resend-monthly-quota: used this month
+}
+
 export interface Mailer {
   readonly name: string;
   /** Deliver one e-mail; throws on any failure (the route turns that into a clean 502). */
-  send(mail: Mail): Promise<void>;
+  send(mail: Mail): Promise<SendUsage | void>;
 }
 
 export const RESEND_API = "https://api.resend.com/emails";
@@ -33,7 +41,7 @@ export const DEFAULT_FROM = "SponsorJobs <no-reply@sponsorjobs.ai>";
 class ResendMailer implements Mailer {
   readonly name = "resend";
   constructor(private key: string, private from: string) {}
-  async send(m: Mail): Promise<void> {
+  async send(m: Mail): Promise<SendUsage> {
     const res = await fetch(RESEND_API, {
       method: "POST",
       headers: { Authorization: `Bearer ${this.key}`, "Content-Type": "application/json" },
@@ -43,7 +51,14 @@ class ResendMailer implements Mailer {
       }),
     });
     if (!res.ok) throw new Error(`resend ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    return { dailyUsed: headerCount(res.headers.get("x-resend-daily-quota")),
+             monthlyUsed: headerCount(res.headers.get("x-resend-monthly-quota")) };
   }
+}
+
+function headerCount(v: string | null): number | undefined {
+  const n = v === null ? NaN : Number(v.trim());
+  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : undefined;
 }
 
 class CloudflareMailer implements Mailer {
@@ -78,14 +93,54 @@ export function senderAddress(env: Env): string {
   return m ? m[1]!.trim() : from;
 }
 
-/** One more e-mail sent today, for the admin dashboard's Resend quota line (the free plan allows
- * 100 a day). A counting hiccup must never fail a send that has already gone out, so this only
- * logs. */
-export async function countSend(db: D1Database, now: number): Promise<void> {
+/** Resend's free plan: 100 e-mails a UTC day for the whole team (resend.com/docs, account quotas). */
+export const RESEND_DAILY_LIMIT = 100;
+/** At this many e-mails in a UTC day, one alert e-mail goes to QUOTA_ALERT_TO (once a day). */
+export const QUOTA_ALERT_AT = 80;
+export const QUOTA_ALERT_TO = "support@sponsorjobs.ai";
+
+/** One more e-mail sent today, for the admin dashboard's Resend quota line and the 80-a-day alert.
+ * `usage` is what Resend reported on that send (the whole team's count, Gmail support replies
+ * included); the day keeps the highest it has seen. A counting or alert hiccup must never fail a
+ * send that has already gone out, so this only logs. */
+export async function countSend(env: Env, now: number, usage?: SendUsage | void): Promise<void> {
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  let row: { n: number; team_n: number; alerted: number } | null;
   try {
-    await db.prepare("INSERT INTO email_sends(day, n) VALUES(?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1")
-      .bind(new Date(now * 1000).toISOString().slice(0, 10)).run();
+    row = await env.DB.prepare(
+      "INSERT INTO email_sends(day, n, team_n, team_month) VALUES(?, 1, ?, ?) ON CONFLICT(day) DO UPDATE SET " +
+      "n = n + 1, team_n = MAX(team_n, excluded.team_n), team_month = MAX(team_month, excluded.team_month) " +
+      "RETURNING n, team_n, alerted")
+      .bind(day, usage?.dailyUsed ?? 0, usage?.monthlyUsed ?? 0).first();
   } catch (err) {
     console.error("email_sends count failed:", err instanceof Error ? err.message : err);
+    return;
+  }
+  const used = Math.max(Number(row?.n ?? 0), Number(row?.team_n ?? 0));
+  if (!row || Number(row.alerted) || used < QUOTA_ALERT_AT) return;
+  await sendQuotaAlert(env, now, day, used);
+}
+
+/** The once-a-day "Resend is nearly full" e-mail. The day's row is claimed first, so two sends
+ * crossing 80 together still alert once. */
+async function sendQuotaAlert(env: Env, now: number, day: string, used: number): Promise<void> {
+  try {
+    const claim = await env.DB.prepare("UPDATE email_sends SET alerted = 1 WHERE day = ? AND alerted = 0").bind(day).run();
+    if ((claim.meta.changes ?? 0) === 0) return;
+    const mailer = mailerFrom(env);
+    if (!mailer) return;
+    const left = Math.max(0, RESEND_DAILY_LIMIT - used);
+    await mailer.send({
+      to: (env.QUOTA_ALERT_TO || QUOTA_ALERT_TO).trim(),
+      subject: `Resend: ${used} of ${RESEND_DAILY_LIMIT} e-mails used today`,
+      text: `SponsorJobs has sent ${used} of the ${RESEND_DAILY_LIMIT} e-mails Resend's free plan allows today, ` +
+            `so ${left} are left. Sign-in codes, trial and billing mail and support replies all share this limit. ` +
+            "At the limit, Resend stops sending until midnight UTC (6 PM Chicago time in winter, 7 PM in summer), " +
+            "and people cannot get sign-in codes.\n\n" +
+            "To remove the daily limit: Resend Pro, $20 a month (resend.com, Settings, Billing).\n",
+    });
+    await env.DB.prepare("UPDATE email_sends SET n = n + 1 WHERE day = ?").bind(day).run();   // the alert itself
+  } catch (err) {
+    console.error("Resend quota alert failed:", err instanceof Error ? err.message : err);
   }
 }
