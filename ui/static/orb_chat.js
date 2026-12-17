@@ -319,7 +319,9 @@
     const room = data.place && data.place.room;
     if (!room || !(room.h > 0)) return;
     // above the panel 19 px, under it 12 px, and the view's 16 px margin from the window's edge
-    const h = Math.round(Math.min(760, Math.max(380, room.h - 19 - 12 - 16)));
+    // (2026-12-17, Kofi: "too long, all the way to the top") a set height like other help widgets
+    // (Intercom at most 704, Annalisa 520): 600 px, shorter only when the window has less room
+    const h = Math.round(Math.min(600, Math.max(380, room.h - 19 - 12 - 16)));
     panel.style.setProperty("--oc-h", h + "px");
     panel.dataset.fit = room.h + "," + h;   // for the e2e: what it measured
   }

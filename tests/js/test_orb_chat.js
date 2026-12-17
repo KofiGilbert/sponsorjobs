@@ -422,13 +422,16 @@ function e(tag, cls, kids, extra) {
     eq(await events(), [{ kind: "chat", op: "close" }, { kind: "chat", op: "close" }]);
     eq(await page.$$eval("#ocFull, #ocLineFull, .oc-full", (x) => x.length), 0);
   });
-  await test("page: Scout's panel: 360 wide, as tall as the window allows, no size switch", async () => {
+  await test("page: Scout's panel: 360 wide, 600 tall at most, shorter in a short window, no size switch", async () => {
     await push(Object.assign({}, base0, { place: { side: "right", vert: "up", compact: false, room: { w: 1440, h: 806 } }, chat: CHAT({ focus: 1 }) }));
     await page.waitForTimeout(60);
     const r = await page.$eval("#orbChat", (x) => { const b = x.getBoundingClientRect(); return { w: Math.round(b.width), h: Math.round(b.height) }; });
     eq(r.w, 360);
     // (2026-12-16) the panel takes Maud's spot while open: 19 px from the window's top down to Maud's corner
-    eq(r.h, 806 - 19 - 12 - 16, "tall like Scout");
+    eq(r.h, 600, "a set height, not the whole window");
+    await push(Object.assign({}, base0, { place: { side: "right", vert: "up", compact: false, room: { w: 1440, h: 520 } }, chat: CHAT({ focus: 1 }) }));
+    await page.waitForTimeout(60);
+    eq(await page.$eval("#orbChat", (x) => Math.round(x.getBoundingClientRect().height)), 520 - 19 - 12 - 16, "fits a short window");
     eq(await page.$$eval("#ocBig, .oc-size", (x) => x.length), 0);
   });
   await test("page: an intake question with many chips: every one shows, wrapped, picked ones marked, each pressable", async () => {
