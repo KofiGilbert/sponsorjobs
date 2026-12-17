@@ -273,17 +273,24 @@ def test_without_any_model_the_older_answers_stand(eng, monkeypatch):
     assert not d["ok"] and d["reason"] == "unavailable" and d["message"] == H.FALLBACK_TEXT
 
 
-def test_the_page_shows_the_source_line_quietly():
+def test_the_page_shows_no_help_article_line():
+    """(2026-12-17, Kofi asked why it was there) The "Help article: ..." line under a help answer is
+    gone from both chats: its titles could not be clicked. source_titles stay in the answer's data."""
     from pathlib import Path
     root = Path(__file__).resolve().parents[1]
     js = (root / "ui" / "static" / "app.js").read_text(encoding="utf-8")
-    assert 'class="msg-src"' in js and '"agent.helpFrom"' in js and "/api/agent/ask" in js
+    assert "msg-src" not in js and "agent.helpFrom" not in js and "/api/agent/ask" in js
+    assert "source_titles: r.source_titles" in js       # still carried with the answer, never shown
     core = (root / "ui" / "static" / "orb_chat_core.js").read_text(encoding="utf-8")
-    assert "msg-src" in core
+    assert "msg-src" not in core and "m.src" not in core
     chat = (root / "ui" / "static" / "orb_chat.js").read_text(encoding="utf-8")
-    assert '"oc-src"' in chat
-    css = (root / "ui" / "static" / "orb_chat.css").read_text(encoding="utf-8")
-    assert ".oc-src" in css and "var(--sc-muted)" in css.split(".oc-src", 1)[1].split("}", 1)[0]
+    assert "oc-src" not in chat and "m.src" not in chat
+    for css in ("orb_chat.css", "styles.css"):
+        text = (root / "ui" / "static" / css).read_text(encoding="utf-8")
+        assert ".oc-src" not in text and ".msg-src" not in text, css
+    for lang in ("en", "de", "es", "fr", "pt"):
+        loc = (root / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8")
+        assert "agent.helpFrom" not in loc, lang
 
 
 # ----------------------------------------------------------------------------- the eval runner

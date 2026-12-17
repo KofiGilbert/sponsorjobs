@@ -8,12 +8,16 @@
  *
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
- *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on, link?}], src?,
- *                         by?, rate?, fb?} (src: a help answer's "Help article: ..." line, drawn quietly
- *                         under it; by: who wrote it when not Maud, "SponsorJobs team"; rate: the "How
- *                         did we do?" stars; fb: "Was this helpful?" under a help answer, {state:
- *                         open|up|down, up, down, done}; link: a quiet text button, as the Cancel under
- *                         "Write your request below")
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on, link?}],
+ *                         by?, rate?, fb?, sep?} (by: who wrote it when not Maud, "SponsorJobs team";
+ *                         rate: the "How did we do?" stars; fb: "Was this helpful?" under a help answer,
+ *                         {state: open|up|down, up, down, done}; link: a quiet text button, as the Cancel
+ *                         under "Write your request below"; sep: the quiet "Talking with our team" line
+ *                         over a support case's messages, role "sep")
+ *   blocks(text)          a message's words as paragraphs, numbered steps and bulleted lines, for both
+ *                         chats to draw (the one place the shape of an answer is read)
+ *   casePlace(rows, at)   where a support case's message goes in the chat: in time order, never
+ *                         between a question and its answer
  *   chips(ctx)            the quick replies for what is happening now, most useful first (ctx.help: the
  *                         four help questions Help in the account menu opens with)
  *   chipsShown(chips, box) the ones to draw now: none while the person types, no starter while they
@@ -33,9 +37,9 @@
   const BLOCK = new Set(["DIV", "P", "LI", "UL", "OL", "H1", "H2", "H3", "H4", "H5", "H6", "TR", "PRE", "SECTION", "ARTICLE", "HEADER", "FOOTER", "BLOCKQUOTE", "TABLE"]);
 
   const tagOf = (n) => String((n && n.tagName) || "").toUpperCase();
-  // a help answer's quiet "Help article: ..." line: drawn under the message, not in its words
-  // (and, since 2026-12-17, the row it sits on with "Helpful" / "Not helpful")
-  const isSrc = (n) => !!(n && n.classList && ["msg-src", "msg-by", "msg-foot", "msg-fb"].some((c) => n.classList.contains(c)));
+  // what is drawn beside a message, not in its words: the team's by-line, and the row under a help
+  // answer with "Helpful" / "Not helpful" (2026-12-17)
+  const isSrc = (n) => !!(n && n.classList && ["msg-by", "msg-foot", "msg-fb"].some((c) => n.classList.contains(c)));
   const isHidden = (n) => !!(n && (n.hidden || (n.getAttribute && n.getAttribute("aria-hidden") === "true")));
 
   function textOf(el) {
@@ -91,6 +95,7 @@
 
   function roleOf(el) {
     const c = " " + String((el && el.className) || "") + " ";
+    if (/ support-sep /.test(c)) return "sep";
     if (/ is-working /.test(c)) return "working";
     if (/ user /.test(c)) return "user";
     return "agent";
@@ -170,12 +175,9 @@
         return x;
       }) : [];
       if (!text && !btns.length && role !== "working") continue;
-      const srcEl = role === "agent" && el.querySelector ? el.querySelector(".msg-src") : null;
-      const src = srcEl ? textOf(srcEl) : "";
       const byEl = role === "agent" && el.querySelector ? el.querySelector(".msg-by") : null;
       const m = { k: String(keyOf ? keyOf(el) : out.length), role, text, btns };
       if (/ msg-greet /.test(cls(el))) m.greet = true;   // Maud's opening line, kept in the chat
-      if (src) m.src = src;
       if (byEl) m.by = textOf(byEl);
       const fb = role === "agent" ? feedback(el) : null;
       if (fb) m.fb = fb;
@@ -274,6 +276,68 @@
     return [{ k: "greet", role: "agent", text: String(c.text || GREET[1]), btns: [], greet: true }].concat(list);
   }
 
+  // (2026-12-17, Kofi: "i feel like we can organize the text well for easy reading") A message's words
+  // as blocks, for the full chat (app.js chatText) and Maud's small chat (orb_chat.js) alike:
+  //   {type: "p", lines}            a paragraph (a blank line ends it), its lines kept
+  //   {type: "ol", start, items}    numbered steps ("1. " or "1) "), each item its lines
+  //   {type: "ul", items}           bulleted lines ("- ", "* ", "\u2022 ")
+  // A blank line between two steps of the same list keeps them one list; an indented line under a
+  // step is more of that step. Only plain strings come out: the full chat escapes each line and the
+  // small chat sets textContent, so nothing a model writes is ever read as HTML.
+  const BULLET = /^\s*[-*\u2022]\s+/, NUM = /^\s*(\d{1,2})[.)]\s+/;
+  function blocks(text) {
+    const out = [];
+    let para = null, list = null, gap = false;
+    const flushPara = () => { if (para) out.push({ type: "p", lines: para }); para = null; };
+    const flushList = () => { if (list) out.push(list); list = null; };
+    for (const raw of String(text == null ? "" : text).replace(/\r\n?/g, "\n").split("\n")) {
+      const line = raw.replace(/\s+$/, "");
+      if (!line.trim()) { flushPara(); gap = true; continue; }
+      const num = NUM.exec(line);
+      const kind = num ? "ol" : BULLET.test(line) ? "ul" : "";
+      if (kind) {
+        flushPara();
+        if (!list || list.type !== kind) {
+          flushList();
+          list = kind === "ol" ? { type: "ol", start: Number(num[1]) || 1, items: [] } : { type: "ul", items: [] };
+        }
+        list.items.push([line.replace(kind === "ol" ? NUM : BULLET, "").trim()]);
+      } else if (list && !gap && /^\s/.test(line)) {
+        list.items[list.items.length - 1].push(line.trim());   // more of the step above
+      } else {
+        flushList();
+        if (!para) para = [];
+        para.push(line.trim());
+      }
+      gap = false;
+    }
+    flushPara(); flushList();
+    return out;
+  }
+
+  // (2026-12-17, Kofi: "why do i see 2 questions ... before the response") Where a support case's
+  // message said at ``at`` (ms) goes in the chat: rows are the chat's lines in order, each {at, kind}
+  // (kind: "greet" Maud's opening line, "sep" the "Talking with our team" line, "case" a case's own
+  // line, "user" the person's, "agent" Maud's). Before the first line said after it, so the case's
+  // words sit in time order with the rest; Maud's opening line stays on top; a question and Maud's
+  // answer to it are one turn, so nothing goes between them (it goes after the answer instead); and
+  // a run's "Talking with our team" line stays over its run. The index to insert before
+  // (rows.length: at the end).
+  function casePlace(rows, at) {
+    const list = Array.isArray(rows) ? rows : [];
+    let turn = false;                             // inside a question's turn (its answer follows)
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i] || {}, kind = r.kind;
+      if (kind === "greet") continue;
+      if (kind !== "sep" && Number(r.at) > at && (kind === "user" || kind === "case" || !turn)) {
+        return i > 0 && list[i - 1] && list[i - 1].kind === "sep" ? i - 1 : i;
+      }
+      if (kind === "sep" || kind === "case") turn = false;
+      else if (kind === "user") turn = true;
+    }
+    return list.length;
+  }
+
   function isToggleKey(e, mac) {
     if (!e || String(e.key || "").toLowerCase() !== "j" || e.shiftKey || e.altKey) return false;
     return mac ? !!e.metaKey && !e.ctrlKey : !!e.ctrlKey && !e.metaKey;
@@ -286,7 +350,7 @@
     return s.slice(0, 80);
   }
 
-  const api = { textOf, buttonsOf, messages, chips, chipsShown, greet, isToggleKey, similarQuery, MAX_MSGS, CHIP, STARTER, HELP_STARTER, GREET };
+  const api = { textOf, buttonsOf, messages, blocks, casePlace, chips, chipsShown, greet, isToggleKey, similarQuery, MAX_MSGS, CHIP, STARTER, HELP_STARTER, GREET };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OrbChatCore = api;
 })(typeof window !== "undefined" ? window : globalThis);
