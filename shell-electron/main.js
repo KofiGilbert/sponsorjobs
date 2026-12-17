@@ -631,6 +631,10 @@ async function createWindow() {
     minWidth: windowFit.MIN.width,
     minHeight: windowFit.MIN.height,
     fullscreen: startFullscreen,
+    // (2026-12-17, Kofi: the green button showed "+" and never went full screen) an explicit
+    // `fullscreen: false` makes Electron disable the full-screen button on macOS, so after leaving
+    // full screen once the window could never return. Keep the button working either way.
+    fullscreenable: true,
     // No grey title bar, like Word: the traffic lights float over the top of the rail and the
     // page runs to the window's edge. In native full screen they hide altogether. The rail's
     // top strip is marked draggable in CSS (`-webkit-app-region: drag`) so the window can
