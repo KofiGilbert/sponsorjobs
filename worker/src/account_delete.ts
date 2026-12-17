@@ -43,7 +43,7 @@ export const ACCOUNT_TABLES: ReadonlyArray<readonly [table: string, column: stri
   ["credit_lots", "user"], ["paid_grants", "user"], ["build_claims", "user"],
   ["telegram_links", "account"], ["telegram_chats", "account"], ["telegram_events", "account"],
   ["telegram_sends", "account"], ["telegram_files", "account"], ["autofill_events", "account"],
-  ["oauth_states", "account_id"], ["preview_reads", "account_id"],
+  ["oauth_states", "account_id"], ["preview_reads", "account_id"], ["support_cases", "account_id"],
   ["tokens", "account_id"], ["accounts", "account_id"],
 ];
 
@@ -114,6 +114,8 @@ export async function deleteAccount(env: Env, accountId: string, now: number,
     .first<{ n: number }>();
 
   const stmts: D1PreparedStatement[] = [
+    // a support case's messages go with it (they are keyed by the case, not the account)
+    db.prepare("DELETE FROM support_messages WHERE case_id IN (SELECT id FROM support_cases WHERE account_id = ?)").bind(accountId),
     ...ACCOUNT_TABLES.map(([t, c]) => db.prepare(`DELETE FROM ${t} WHERE ${c} = ?`).bind(accountId)),
     // Counters keyed by the id ("u:" signatures a day, "r:" apply runs a day) or its hash.
     db.prepare("DELETE FROM sign_daily WHERE key IN (?, ?)").bind(`u:${accountId}`, `r:${accountId}`),

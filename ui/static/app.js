@@ -19693,7 +19693,7 @@
   // the nudge's Open: the assistant's chat, with the case in it
   function supportOpen() {
     if (!AGENT.on) openAgent();
-    else if (orbChatOn() && !MINI.open) miniAnswer();    // their click on the nudge: at the reply
+    else if (orbChatOn() && !MINI.open) miniEvent({ op: "open", how: "bubble", at: true });   // their click on the nudge
     supportRender();
   }
   async function supportPoll() {
