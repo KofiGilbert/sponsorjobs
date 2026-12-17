@@ -7600,7 +7600,7 @@
     const ready = Number(OB.d.ready) || 0;
     const row = (k, f, val) => `<div class="pv-row"><span>${esc(obT(k, f))}</span><span class="pv-v">${val}</span></div>`;
     let jobs = "";
-    if (OB.titles.length && OB.jobsN != null) {
+    if (OB.titles.length && OB.jobsN > 0) {
       const n = obT("ob.pv.jobsN", "{n} jobs").replace("{n}", Number(OB.jobsN).toLocaleString());
       jobs = `<div class="pv-jobs"><div class="pv-jh">${esc(obT("ob.pv.jobs", "{b} that sponsor visas match so far")).replace("{b}", `<b>${esc(n)}</b>`)}</div>
         <div class="pv-feed">${OB.jobs.map(obJobRow).join("")}</div></div>`;
@@ -7639,6 +7639,17 @@
     im.onerror = () => done(false);
     im.src = logoSrc(j);
   });
+  // The searches a wanted title tries, broadest last (lowercase, no repeats, at most 6).
+  const OB_LEVEL = /\b(senior|sr|junior|jr|lead|principal|staff|head|chief|associate|entry[- ]level|intern|ii|iii|iv)\b\.?/gi;
+  function obQueries(t) {
+    const out = [String(t || "").trim()];
+    const bare = out[0].replace(OB_LEVEL, " ").replace(/[^\w&+#/ ]+/g, " ").replace(/\s+/g, " ").trim();
+    if (bare) out.push(bare);
+    const w = bare.split(" ").filter(Boolean);
+    for (let k = Math.min(3, w.length - 1); k >= 2; k--)
+      for (let i = w.length - k; i >= 0; i--) out.push(w.slice(i, i + k).join(" "));
+    return [...new Set(out.map(x => x.toLowerCase()).filter(Boolean))].slice(0, 6);
+  }
   async function obJobsLoad() {
     const my = ++OB.jobsReq;
     const titles = OB.titles.slice(0, 5);
@@ -7648,9 +7659,20 @@
       const r = await fetch("/api/jobs?" + p.toString()).then(x => x.json()).catch(() => ({}));
       return r && !r.loading && !r.error ? r : { jobs: [], count: 0 };
     };
+    // (2026-12-17, "Senior AI Business Intelligence Manager" found 0 jobs) The board matches the
+    // exact words, so a long title widens until it finds jobs: the title, then without its level
+    // words, then its last phrases ("Business Intelligence Manager", "Business Intelligence").
+    const widen = async t => {
+      for (const q of obQueries(t)) {
+        const r = await ask(q);
+        if (Number(r.count != null ? r.count : (r.jobs || []).length) > 0) return Object.assign(r, { q });
+      }
+      return { jobs: [], count: 0, q: "" };
+    };
     let pool = [], n = 0;
     try {
-      const got = titles.length ? await Promise.all(titles.map(ask)) : [await ask("")];
+      const got = titles.length ? await Promise.all(titles.map(widen)) : [await ask("")];
+      if (my === OB.jobsReq) OB.jobsQ = (got.find(r => r.q) || {}).q || "";
       for (const r of got) {
         n += Number(r.count != null ? r.count : (r.jobs || []).length) || 0;
         for (const j of r.jobs || []) if (!pool.some(x => x.source_id === j.source_id)) pool.push(j);
@@ -7783,7 +7805,7 @@
   }
   $("#obDoneGo")?.addEventListener("click", () => {
     obClose();
-    JF_WANT_SEARCH = { q: OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() };
+    JF_WANT_SEARCH = { q: OB.jobsQ || OB.titles[0] || "", loc: (OB.cities[0] || "").split(",")[0].trim() };
     if (curViewName() === "jobs") { takeWantedSearch(); applyFilters(); }
     else navTo("jobs");            // its nav click runs loadJobsFeed, which takes the wanted search
   });

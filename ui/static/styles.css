@@ -6518,7 +6518,9 @@ button.rw-org-b:hover, button.rw-org-b:focus-visible { background: color-mix(in 
 /* the live preview: the profile card the answers build, then real sponsor jobs */
 .ob2 .pv { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px; }
 .ob2 .pv-card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 22px 22px 8px; box-shadow: 0 12px 40px rgba(0,0,0,.06); }
-.ob2 .pv-cover { height: 64px; margin: -22px -22px 0; border-radius: 16px 16px 0 0; background: linear-gradient(120deg, #1E5BFF, #6E8BFF 60%, #9FB6FF); }
+.ob2 .pv-cover { height: 64px; margin: -22px -22px 0; border-radius: 16px 16px 0 0; background: linear-gradient(120deg, color-mix(in srgb, var(--ink) 9%, var(--surface)), color-mix(in srgb, var(--ink) 3%, var(--surface))); }
+/* (2026-12-17, the owner) The app is black and white; blue stays for the logo and Maud, so the
+   profile band is a soft neutral in the app tokens. */
 .ob2 .pv-who { display: flex; align-items: flex-end; gap: 14px; padding: 0 0 16px; border-bottom: 1px solid var(--border); }
 .ob2 .pv-ava { flex: none; margin-top: -30px; width: 68px; height: 68px; border: 3px solid var(--surface); border-radius: 50%; overflow: hidden;
   background: var(--surface-2); display: grid; place-items: center; color: var(--faint); }
