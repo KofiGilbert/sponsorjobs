@@ -13738,10 +13738,20 @@
     return !!(signinEl && signinEl.classList.contains("is-first") && !signinEl.hidden);
   }
   const signinFirst = () => !!(signinEl && !signinEl.hidden && signinEl.classList.contains("is-first"));
+  // Signed in on this computer before (2026-12-17, the owner): the first-launch screen reads
+  // "Welcome back" instead of the trial lines, with the last email filled in (still editable).
+  function signinBack() {
+    if (!signinEl) return;
+    const back = SJ_ACCT ? !!SJ_ACCT.signin_back : signinEl.classList.contains("is-back");
+    signinEl.classList.toggle("is-back", back);
+    const em = $("#signinEmail"), last = (SJ_ACCT && SJ_ACCT.last_email) || "";
+    if (back && em && !em.value && last) em.value = last;
+  }
   function openSignin(buy) {
     closeAcctMenu();
     rememberBuy(buy || null);
     signinEl?.classList.toggle("is-first", signupFirstDue());
+    signinBack();
     const why = $("#signinWhy");
     if (why) { why.textContent = buyLine(buy); why.hidden = !buy; }
     siErr("signinErr", ""); siErr("signinCodeErr", "");
@@ -13760,7 +13770,7 @@
     if (!signinEl) return;
     if (signupFirstDue()) {
       if (signinEl.hidden) openSignin(null);
-      else signinEl.classList.add("is-first");
+      else { signinEl.classList.add("is-first"); signinBack(); }
     } else if (signinFirst()) {
       closeSignin();
     }
