@@ -94,6 +94,63 @@ def test_the_orbs_own_questions_need_no_ai(text, kind):
     assert rules.orb_question(text) == kind
 
 
+# (2026-12-17, Kofi: "they will probably ask, How do I know which jobs offer sponsorship, or how do i
+# know which jobs i can work on stem-opt") the two FIND questions are answered here with the steps
+@pytest.mark.parametrize("text", [
+    "How do I find jobs that sponsor visas?", "How do I know which jobs offer sponsorship",
+    "how do i know which jobs offer visa sponsorship?", "Which companies sponsor H-1B?",
+    "where can I see jobs that offer visa sponsorship", "visa sponsorship jobs", "jobs that sponsor",
+    "How do I find H1B jobs", "show me jobs that sponsor visas", "Which jobs sponsor a green card?",
+    "Which jobs should I apply to that sponsor visas?",
+])
+def test_finding_jobs_that_sponsor_is_answered_here(text):
+    assert rules.orb_question(text) == "sponsors"
+
+
+@pytest.mark.parametrize("text", [
+    "How do I find STEM OPT jobs?", "how do i know which jobs i can work on stem-opt", "stem-opt jobs",
+    "STEM OPT jobs", "Which jobs can I work on STEM OPT?", "what jobs can I do on stem opt",
+    "Which employers use E-Verify?", "how do I find stem opt jobs that sponsor",
+    "Which jobs can I apply to on STEM OPT?",
+])
+def test_finding_stem_opt_jobs_is_answered_here(text):
+    assert rules.orb_question(text) == "stemopt"
+
+
+@pytest.mark.parametrize("text", [
+    # what a word means: the help articles answer (orb/kb/stem-opt-eligible.md, sponsor-records-explained.md)
+    "What does STEM OPT eligible mean?", "what is a sponsor record", "What's STEM OPT?",
+    "Does a sponsor record mean this job sponsors?", "What are E-Verify employers?",
+    "Explain the H-1B badge on jobs", "how long is stem opt", "Is STEM OPT eligible the same as sponsorship?",
+    # one job, the person's own employer, asking someone: the help answers too
+    "Is this job STEM OPT eligible?", "Does the company sponsor visas?", "how do I ask my employer to sponsor me",
+    "how do I tell a recruiter I need sponsorship for this job",
+    # a search with its own details stays a request
+    "Find me 5 data analyst jobs in Chicago that sponsor H-1B",
+    "How do I tailor my resume?",
+])
+def test_definitions_and_one_job_questions_still_go_to_help(text):
+    assert rules.orb_question(text) == ""
+
+
+def test_the_find_answers_teach_the_steps_and_carry_one_button():
+    a, b = rules.FIND_ANSWERS["sponsors"], rules.FIND_ANSWERS["stemopt"]
+    assert a["action"] == {"nav": "jobs", "visa": "SPONSORED", "label": "Show jobs that sponsor"}
+    assert b["action"] == {"nav": "jobs", "visa": "STEM-OPT", "label": "Show STEM OPT jobs"}
+    assert "1. Open Jobs." in a["text"] and "Sponsors a visa" in a["text"] and "Hover a badge" in a["text"]
+    assert "Sponsorship available" in a["text"] and "H-1B or Green Card" in a["text"]
+    assert "E-Verify" in b["text"] and "pick STEM OPT" in b["text"] and "STEM OPT eligible badge" in b["text"]
+    assert "confirm with the employer" in b["text"]
+    for t in (a["text"], b["text"]):
+        assert "\u2014" not in t and "\u2013" not in t and " - " not in t and " CV" not in t
+        assert len(t.split()) <= 60
+    # the codes are the Jobs page's own Sponsorship boxes
+    from pathlib import Path
+    html = (Path(__file__).resolve().parents[1] / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+    for code in ("SPONSORED", "STEM-OPT"):
+        assert f'data-visa="{code}"' in html
+
+
 def test_the_how_text_is_short_plain_and_true():
     t = rules.HOW_TEXT
     assert "\u2014" not in t and "\u2013" not in t and " - " not in t

@@ -173,7 +173,40 @@ def mute_command(text: str) -> str:
 # (2026-11-27, QA) The Orb's own questions, typed or pressed, answered from the person's data on
 # this computer with no AI call: what waits, which jobs to apply to, interview practice, and how
 # the assistant works. Anything else goes to the assistant as before.
+#
+# (2026-12-17, Kofi: "they will probably ask, How do I know which jobs offer sponsorship, or how do
+# i know which jobs i can work on stem-opt") Two "how do I find" questions are taught here too, with
+# a button that sets the Jobs page's Sponsorship filter for them: jobs that sponsor a visa, and
+# STEM OPT jobs. Only FIND questions: one that asks what a word means ("what does STEM OPT eligible
+# mean", "what is a sponsor record"), or about one job or the person's own employer, still goes to
+# the help answers, which carry the details.
+_JOBS = r"\b(jobs?|roles?|positions?|openings?|employers?|companies|company|firms?)\b"
+_FIND = re.compile(r"\b(how|where|which|find|show|search|filter|list|see|look|spot|identify|get)\b|"
+                   r"\bwhat (jobs?|roles?|positions?|companies|employers)\b|"
+                   r"^(visa |h-?1b |stem[- ]?opt |e-?verify )?(sponsor\w*|visa|h-?1b|stem[- ]?opt|e-?verify)"
+                   r"( visa)? (jobs?|roles?|employers|companies)$|"
+                   r"^(jobs?|roles?|companies|employers) (that|which|who) ")
+_NOT_FIND = re.compile(r"\bmean(s|ing|t)?\b|\bwhat(?:'s| is| are| does| do)\b|\bexplain\b|\bdefin|"
+                       r"\b(this|that|the) (job|role|company|employer|position)\b|"
+                       r"\bmy (employer|company|job|boss|manager|current)\b|"
+                       r"\b(ask|tell|negotiate|convince|request)\b|\b\d+\b")
+
+
+class _Finds:
+    """A question about FINDING jobs on one topic: the topic, jobs or employers, a find word, and
+    not a question about what a word means, about one job, or a search with numbers in it."""
+
+    def __init__(self, topic: str):
+        self.topic = re.compile(topic)
+
+    def search(self, t: str) -> bool:
+        return bool(self.topic.search(t) and re.search(_JOBS, t) and _FIND.search(t) and not _NOT_FIND.search(t))
+
+
 _Q = (
+    # first: "which jobs can I apply to on STEM OPT" is a STEM OPT question, not "today"
+    ("stemopt", _Finds(r"\bstem[- ]?opt\b|\be-?verify\b")),
+    ("sponsors", _Finds(r"\bsponsor\w*|\bvisas?\b|\bh-?1b\b|\bgreen ?cards?\b")),
     ("today", re.compile(r"\b(which|what) (jobs?|roles?|applications?)\b.*\bapply\b|\bapply (to|for) today\b|"
                          r"\bwhere should i apply\b|\bwhat should i apply\b")),
     ("practice", re.compile(r"\bpractic[es]\b.*\binterview|\binterview (practice|prep)\b|\bmock interview\b|"
@@ -187,7 +220,8 @@ _Q = (
 
 
 def orb_question(text: str) -> str:
-    """"waiting" | "today" | "practice" | "how" for one of the Orb's own questions, else ""."""
+    """"stemopt" | "sponsors" | "waiting" | "today" | "practice" | "how" for one of the Orb's own
+    questions, else ""."""
     t = " ".join(str(text or "").lower().replace("\u2019", "'").split()).strip(" ?.!")
     if not t or len(t) > 120:
         return ""
@@ -201,6 +235,30 @@ HOW_TEXT = ("I am your job search helper. I work from what is in SponsorJobs on 
             "resumes, your Tracker and your profile. When you press Autofill, I fill the form and point "
             "at anything I am not sure of. I never press Submit, you do. I nudge you at most 3 times a "
             "day, and only about real things. Right click me to mute me or turn me off.")
+
+
+# (2026-12-17) The two "how do I find" answers: the steps in the app's own words (the filter and
+# badge names on the Jobs page), short, and a button that takes them: Jobs, with only that box
+# ticked under Sponsorship. "visa" is the box's code (ui/templates/index.html, #jfVisaDD).
+FIND_ANSWERS = {
+    "sponsors": {
+        "text": ("Here is how:\n"
+                 "1. Open Jobs.\n"
+                 "2. Open the Sponsorship filter and pick Sponsors a visa, or a visa type such as H-1B "
+                 "or Green Card.\n\n"
+                 "Each job shows a badge. Sponsorship available means the ad says so. H-1B or Green Card "
+                 "means the employer has sponsored before. Hover a badge to see why."),
+        "action": {"nav": "jobs", "visa": "SPONSORED", "label": "Show jobs that sponsor"},
+    },
+    "stemopt": {
+        "text": ("STEM OPT needs an employer enrolled in E-Verify. Here is how to find them:\n"
+                 "1. Open Jobs.\n"
+                 "2. Open the Sponsorship filter and pick STEM OPT.\n\n"
+                 "Those jobs carry a STEM OPT eligible badge. Enrollment can lapse, so confirm with "
+                 "the employer before you rely on it."),
+        "action": {"nav": "jobs", "visa": "STEM-OPT", "label": "Show STEM OPT jobs"},
+    },
+}
 
 
 # (2026-11-27, owner's idea) A short confetti burst over the window when something good happens:

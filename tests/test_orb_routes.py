@@ -248,6 +248,39 @@ def test_the_orbs_questions_are_answered_here_short_and_true(orb, monkeypatch, q
         st.close()
 
 
+@pytest.mark.parametrize("q,kind,visa,label", [
+    ("How do I find jobs that sponsor visas?", "sponsors", "SPONSORED", "Show jobs that sponsor"),
+    ("How do I find STEM OPT jobs?", "stemopt", "STEM-OPT", "Show STEM OPT jobs"),
+    ("how do i know which jobs i can work on stem-opt", "stemopt", "STEM-OPT", "Show STEM OPT jobs"),
+])
+def test_the_visa_questions_teach_the_filter_with_one_button(orb, monkeypatch, q, kind, visa, label):
+    """(2026-12-17, Kofi) "How do I know which jobs offer sponsorship" / "which jobs I can work on
+    STEM OPT": the steps to the Sponsorship filter, and a button that ticks it, with no AI call,
+    free, and never counted as chat or as a help question."""
+    monkeypatch.setattr(app, "_agent_parse", lambda text: (_ for _ in ()).throw(AssertionError("no AI")))
+    monkeypatch.setattr(app, "_help_reply", lambda *a, **k: (_ for _ in ()).throw(AssertionError("no help model")))
+    r = orb.post("/api/agent/ask", json={"text": q, "orb": True}).get_json()
+    assert r["kind"] == "agent" and r["mode"] == "local" and r["intent"]["intent"] == "orb_" + kind
+    assert r["text"] == rules.FIND_ANSWERS[kind]["text"] and _plain(r["text"])
+    assert r["orb_items"] == [{"type": "nav", "text": "", "action": {"nav": "jobs", "visa": visa, "label": label}}]
+    assert r["more"] == 0 and r["buttons"] == []
+    st = OrbStore(app.DB_PATH)
+    try:
+        since = app._orb_now().replace(year=2000)
+        assert st.count_events("chat", since) == 0 and st.count_events("help", since) == 0
+        assert st.count_events("orb_question", since) == 1
+    finally:
+        st.close()
+
+
+def test_a_definition_question_still_goes_to_the_help_answers(orb, monkeypatch):
+    seen = []
+    monkeypatch.setattr(app, "_home_help_question", lambda text: True)
+    monkeypatch.setattr(app, "_help_reply", lambda text, *a, **k: seen.append(text) or {"text": "From the article.", "buttons": []})
+    r = orb.post("/api/agent/ask", json={"text": "What does STEM OPT eligible mean?", "orb": True}).get_json()
+    assert r["mode"] == "help" and seen == ["What does STEM OPT eligible mean?"]
+
+
 def test_how_and_the_empty_answers(orb, monkeypatch):
     monkeypatch.setattr(app, "_agent_parse", lambda text: (_ for _ in ()).throw(AssertionError("no AI")))
     r = orb.post("/api/agent/ask", json={"text": "How do you work?", "orb": True}).get_json()

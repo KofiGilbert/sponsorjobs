@@ -4115,8 +4115,30 @@
       LAST_SEARCH_READY = true;
     }
     await stratOnJobsOpen();      // saved searches: paint the rail, apply the default one once
+    takeWantedVisa();             // Maud's "Show STEM OPT jobs": after the restored search, so it wins
     await loadPage(1);
     startFeedPoll();
+  }
+  // (2026-12-17) Maud's "Show jobs that sponsor" / "Show STEM OPT jobs": Jobs with only that box
+  // ticked under Sponsorship, the others cleared, as if the person had ticked it. The same state
+  // and the same repaint the filter bar uses (VISA_SET, syncFilterControls: the boxes and the
+  // "Sponsorship (1)" label). On a Jobs page not opened yet, loadJobsFeed takes the wanted box
+  // after it restores the last search, so the restore never undoes it; on the open page the list
+  // reloads at once, the same way a tick does (applyFilters).
+  let JF_WANT_VISA = "";
+  function takeWantedVisa() {
+    const code = JF_WANT_VISA;
+    JF_WANT_VISA = "";
+    if (!code) return false;
+    VISA_SET.clear(); VISA_SET.add(code);
+    syncFilterControls();
+    return true;
+  }
+  function jobsShowVisa(code) {
+    if (![...document.querySelectorAll("#jfVisaDD input[data-visa]")].some(cb => cb.dataset.visa === code)) { navTo("jobs"); return; }
+    JF_WANT_VISA = code;
+    if (curViewName() === "jobs") { if (takeWantedVisa()) applyFilters(); return; }
+    navTo("jobs");                // its nav click runs loadJobsFeed, which takes the wanted box
   }
   // Gently refresh the current page on a timer so the board stays fresh with no button; preserve
   // the reader's scroll position across the refresh so it never yanks them.
@@ -19197,6 +19219,7 @@
     if (act.do === "support") { supportOpen(); return; }          // the team replied: the chat, at it
     if (act.do === "practice") { PREP_WANT_SID = act.sid || null; navTo("prep"); return; }
     if (act.nav === "profile") { openMemory({}); return; }
+    if (act.nav === "jobs" && act.visa) { jobsShowVisa(act.visa); return; }   // "Show STEM OPT jobs"
     if (act.nav) { navTo(act.nav); return; }
     if (act.chat === "waiting") { orbOpenChat(); agentAsk(OT("orb.q.waiting", "What's waiting on me?")); }
   }
@@ -19291,10 +19314,13 @@
   // ---- the chat: the existing assistant, with what is waiting first and suggested questions
   function orbSuggest(listed, skip) {
     chat.querySelectorAll(".orb-suggest").forEach((x) => x.remove());     // one row of them, the newest
+    // (2026-12-17, Kofi: "'which jobs should I apply to' is not a smart question") the follow-ups
+    // are the questions a student comes with: jobs that sponsor, STEM OPT jobs, practice; three at most
     const qs = [...(listed ? [] : [["waiting", OT("orb.q.waiting", "What's waiting on me?")]]),
-                ["today", OT("orb.q.today", "Which jobs should I apply to today?")],
+                ["sponsors", OT("orbChat.chip.sponsors", "How do I find jobs that sponsor visas?")],
+                ["stemopt", OT("orbChat.chip.stemOpt", "How do I find STEM OPT jobs?")],
                 ["practice", OT("orb.q.practice", "Practice for my next interview")],
-                ["how", OT("orb.q.how", "How do you work?")]].filter(([id]) => id !== skip);
+                ["how", OT("orb.q.how", "How do you work?")]].filter(([id]) => id !== skip).slice(0, 3);
     if (orbAutofillBar()) qs.unshift(["why", OT("orb.q.why", "Why did you fill this?")]);
     const wrap = el("div", "agent-acts orb-suggest");
     qs.forEach(([id, label]) => {
