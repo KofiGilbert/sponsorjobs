@@ -315,6 +315,11 @@ async function walkRun(deps) {
     if (deps.notePlanned) deps.notePlanned(fields);
     out.cost += (plan && Number(plan.cost)) || 0;
     const ops = plan && plan.ok ? (plan.ops || []) : [];
+    // (2026-12-17) why each field the plan leaves is the person's (autoapply/left_reason.py), kept on
+    // the page so Maud's needs list says it beside the field's name
+    for (const [ref, why] of Object.entries((plan && plan.reasons) || {})) {
+      if (ref && why) await ctxOf(ref).js(`window.TailorAutofill.noteReason && window.TailorAutofill.noteReason(${q(ref)}, ${q(String(why))})`, 1500);
+    }
     if (planLeft) {
       const answered = new Set(ops.map((o) => o && o.ref));
       for (const f of fields) if (!answered.has(f.ref)) planLeft.add(sigOf(f));
@@ -494,6 +499,8 @@ async function walkRun(deps) {
         const u0 = out.uploaded;
         await upload(op, uploadPath, c);
         if (out.uploaded > u0) secFilled(here);
+        // (2026-12-17) the site did not take the file: if the box stays empty, Maud says so
+        else await cjs(`window.TailorAutofill.noteReason && window.TailorAutofill.noteReason(${q(ref)}, "file_refused")`, 1500);
       } else if (op.op === "date") {
         // (2026-12-03, Tyson Foods) a date: its month and year typed together with real keys
         // (deps.typeDate: a press on the segment, Backspace only in a segment that holds digits,
@@ -737,7 +744,7 @@ async function walkRun(deps) {
             if (n >= MAX_TRIES) {
               // the person's now: outlined, with why and what the plan would have picked
               const note = handNote(op, answer);
-              if (notListed) Object.assign(note, { why: String(wdr.why || "It isn't on their list") + ": pick the closest", why_code: "list", suggest: "" });
+              if (notListed) Object.assign(note, { why: String(wdr.why || "It isn't on their list") + ": pick the closest", why_code: "list", suggest: "", reason: "not_listed" });
               // (2026-12-03, Mass General Brigham: "Please pick Other Job Board here", and there was no
               // such choice) a Workday list's note suggests only a choice the list really showed
               if (wd && note.suggest) {

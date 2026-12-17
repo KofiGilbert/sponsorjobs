@@ -2055,6 +2055,17 @@ html.orb-on #bbFill, #orbMsg { display: none !important; }
 .bb-fill .bb-did-more { margin: 6px 0 0; color: var(--ink-3, #8a8a8a); }
 .bb-fill.bb-stack { flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
 .bb-fill.bb-stack .bb-fill-text { flex-basis: 100%; }
+/* (2026-12-17) Maud's learning line above her result, and the fields left for the person below it,
+   each by name with why on one line */
+.bb-fill.bb-list { flex-wrap: wrap; row-gap: 6px; padding-top: 8px; padding-bottom: 8px; }
+.bb-fill.bb-list .bb-fill-text { flex-basis: 100%; }
+.bb-fill .bb-learn { flex-basis: 100%; margin: 0; color: var(--muted, #9a9a9a); }
+.bb-fill .bb-needs { flex-basis: 100%; margin: 0; padding: 0; list-style: none; display: grid; gap: 3px;
+  max-height: 168px; overflow: auto; }
+.bb-fill .bb-needs li { line-height: 1.4; }
+.bb-fill .bb-need-q { font-weight: 600; }
+.bb-fill .bb-need-why { color: var(--muted, #9a9a9a); }
+.bb-fill .bb-need-q + .bb-need-why::before { content: " "; }
 /* Several questions: ONE at a time. "Question 2 of 4" muted over the question, the engine's note
    when it took nothing, the choices and the box, then the answers so far as quiet links to change
    them. No new colour: the picked choice is outlined in ink, the bar's one primary stays Answer. */

@@ -61,5 +61,8 @@ def test_never_learned_and_never_asked_about():
 def test_the_page_refuses_code_boxes_by_shape_too():
     from pathlib import Path
     js = (Path(__file__).resolve().parents[1] / "extension/autofill_core.js").read_text(encoding="utf-8")
-    assert "function codeBox(el)" in js and "if (codeBox(el)) return true;" in js
+    # (2026-12-17) the split-box test has its own name, so it no longer hides the one-box code test
+    assert "function codeBox(el)" in js and "function splitCodeBox(el)" in js
+    assert "if (codeBox(el) || splitCodeBox(el)) return true;" in js
+    assert js.count("function codeBox(el)") == 1
     assert "\\bdigit \\d+\\b" in js

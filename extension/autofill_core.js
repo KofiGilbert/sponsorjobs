@@ -7338,7 +7338,37 @@ function qsaSafe(sel, root) {
     if (!ref || !note) return false;
     _needsNote.set(ref, { why: String(note.why || "").slice(0, 80), why_code: String(note.why_code || "").slice(0, 20),
                           suggest: String(note.suggest || "").slice(0, 80) });
+    if (note.reason) noteReason(ref, note.reason);
     return true;
+  }
+  // (2026-12-17, the owner: Maud says why she leaves a field, so people know what to expect) why a
+  // field left for the person is theirs, in one class (autoapply/left_reason.py): the plan's class
+  // (per_job, new, eeo_ask, file, code), the walk's (an upload the site refused, an answer missing
+  // from the site's list), and what only the page shows (a code box, a captcha). No class when none
+  // is sure: Maud never invents a reason.
+  const REASONS = ["code", "captcha", "file", "file_refused", "per_job", "new", "not_listed", "eeo_ask"];
+  const _needsReason = new Map();        // ref -> one of REASONS
+  function noteReason(ref, reason) {
+    const r = String(reason || "");
+    if (!ref || !REASONS.includes(r)) return false;
+    // an upload the site refused stays refused; a later plain "file" never undoes it
+    if (r === "file" && _needsReason.get(ref) === "file_refused") return true;
+    _needsReason.set(ref, r);
+    return true;
+  }
+  const CAPTCHA_SEL = "[class*='captcha' i], [id*='captcha' i], [name*='captcha' i], iframe[src*='captcha' i], iframe[title*='captcha' i], .cf-turnstile";
+  function needReason(ref) {
+    const el = ref ? elByRef(ref) : null;
+    const said = ref ? _needsReason.get(ref) || "" : "";
+    if (el) {
+      try { if (codeBox(el) || splitCodeBox(el)) return "code"; } catch (e) { /* the next test */ }
+      try { if (el.matches && (el.matches(CAPTCHA_SEL) || (el.closest && el.closest(CAPTCHA_SEL)))) return "captcha"; } catch (e) { /* fine */ }
+    }
+    const n = ref ? _needsNote.get(ref) : null;
+    if (n && n.why_code === "list" && (/\b(isn'?t|is not|not) (on|in) (their|the) list\b/i.test(n.why || "") || /^other$/i.test(n.suggest || ""))) return "not_listed";
+    if (said) return said;
+    if (el && tagOf(el) === "INPUT" && /^file$/i.test(el.type || "")) return "file";
+    return "";
   }
   // (2026-12-02, U.S. Bank's Workday) Every list left open on the page is closed (the run that
   // hands the page back to the person never leaves one open over the form): the lists' own close
@@ -7436,6 +7466,8 @@ function qsaSafe(sel, root) {
       try { has = !!filledNow(el); } catch (e) { has = false; }
       base = Object.assign({}, base, { marked: said.marked, filled: has }, said.error ? { site_error: said.error } : {});
     }
+    const reason = d && d.ref ? needReason(d.ref) : "";
+    if (reason) base = Object.assign({}, base, { reason });
     if (!n) return base;
     return Object.assign({}, base, { why: n.why, why_code: n.why_code }, n.suggest && !d.suggest ? { suggest: n.suggest } : {});
   }
@@ -8502,7 +8534,9 @@ function qsaSafe(sel, root) {
   // (2026-12-17, careers.walmart.com: the six boxes of an emailed code were learned as "Digit 2 of
   // 6" ... answers) One box of a split one-time code: a 1 or 2 character input among 4 to 8 alike
   // siblings. Its digit is never an answer, whatever the box is called.
-  function codeBox(el) {
+  // (2026-12-17) its own name: as a second ``codeBox`` it replaced the code-box test above for every
+  // caller, so a one-box "Verification code" (autocomplete one-time-code) was walked and filled again
+  function splitCodeBox(el) {
     try {
       const max = parseInt(el.getAttribute("maxlength") || "0", 10);
       if (!(max >= 1 && max <= 2)) return false;
@@ -8523,7 +8557,7 @@ function qsaSafe(sel, root) {
     if (u.kind !== "listbutton" && /^(password|file|hidden|submit|button|reset|image|search)$/.test(type)) return true;
     if (LEARN_NEVER_AC.test(String(el.getAttribute("autocomplete") || ""))) return true;
     if (LEARN_NEVER.test(question) || LEARN_NEVER.test(String(el.name || "") + " " + String(el.id || "") + " " + String(el.getAttribute("placeholder") || ""))) return true;
-    if (codeBox(el)) return true;
+    if (codeBox(el) || splitCodeBox(el)) return true;
     try { if (siteSearch(el) || honeypot(el)) return true; } catch (e) { /* fine */ }
     // (2026-12-03, Tyson Foods: "School or University = DePaul University" and "Field of Study =
     // Business Analytics" were learned as answers to every form) a field of a repeating section
@@ -8829,7 +8863,10 @@ function qsaSafe(sel, root) {
       }
     }
     const items = v.needs.concat(v.invalid, v.dup_uploads).map((x) => x.label).concat(v.multi_ticked.map((x) => x.label));
-    return { needs: items.length, filled: v.filled, total: v.total, items: items.slice(0, 20),
+    // (2026-12-17) each item's reason beside it (one class or ""): a field the site marks wrong or
+    // that holds two files has the site's own words, never a class
+    const reasons = v.needs.map((x) => needReason(x.ref)).concat(v.invalid.concat(v.dup_uploads, v.multi_ticked).map(() => ""));
+    return { needs: items.length, filled: v.filled, total: v.total, items: items.slice(0, 20), reasons: reasons.slice(0, 20),
              invalid: v.invalid.length, dup_uploads: v.dup_uploads.length, multi_ticked: v.multi_ticked.length };
   }
 
@@ -8974,7 +9011,7 @@ function qsaSafe(sel, root) {
     // (2026-12-02) learn from your answers: what the person answers on the page, kept when they move on
     armLearn, learnPending, learnSay, learnHold, setChannel, personOn,
     // (2026-12-02) a field's second and last try, its hand-over note, and the form's sections (the trail)
-    pickAnotherWay, noteNeeds, isHanded, handedOpen, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
+    pickAnotherWay, noteNeeds, noteReason, needReason, isHanded, handedOpen, closeLists, formSections, pageName, stepName, findRef: (ref) => elByRef(ref),
     readAnswer, answerMatches, undoAnswer, personChose, sameMeaning, correctChoice, textMatches, setText, fillBusy, readyBox, doneBox, siteAccepts,
     textCheck, historyPlan,
     wdInfo, wdMark, wdRows, wdScroll, wdScanLevel, wdReveal, wdRowAt, wdRowUnder, wdPicked, wdSearchBox, wdCloseOthers, wdNeutral, wdKeepOnly, wdChoose, degreeLevelOf, refOf,

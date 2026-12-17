@@ -1537,8 +1537,8 @@
     const resumeLeft = (r.left || []).some((l) => /\b(resume|cv)\b/i.test(String(l)));
     const attached = !!r.resume_attached && !resumeLeft;
     const fields = r.filled ? r.filled + " field" + (r.filled === 1 ? "" : "s") : "";
-    let msg = fields ? "Filled " + fields + (attached ? ", resume attached." : ".")
-      : attached ? "Resume attached." : "Nothing new to fill on this page.";
+    let msg = fields ? "I filled " + fields + (attached ? " and attached your resume." : ".")
+      : attached ? "I attached your resume." : "I found nothing new to fill on this page.";
     if (r.reason === "captcha") msg += " This form has a captcha. Solve it before you submit.";
     else if (r.reason === "login") msg += " " + I18N.t("fill.againLogin", "The site wants a sign-in. Sign in, then press Autofill this page again.");
     else if (r.reason === "submit-covered") {
@@ -1582,7 +1582,7 @@
     aaFeedHide();
     const before = [...bar.querySelectorAll(".bb-tr:not(.is-out) .bb-tr-tx")].map((x) => x.textContent);
     bar.innerHTML = "";
-    bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack", "is-trail");
+    bar.classList.remove("is-wall", "is-live", "is-ready", "bb-stack", "is-trail", "bb-list");
     if (m.agentInfo) { AGENT_BAR_AT = Date.now(); aaAgentBar(m.agentInfo); return; }   // the agent's own line, in its turn
     if (Array.isArray(m.trail) && m.trail.length) { trailDraw(bar, m.trail, before, m.actions); return; }
     if (!m.line) { bar.hidden = true; return; }
@@ -1595,9 +1595,34 @@
       const cut = /^(.{8,}?[.!?])\s+\S/.exec(line);
       if (cut && cut[1].length <= 90) { m.details = [line, m.details].filter(Boolean).join("\n"); line = cut[1]; }
     }
+    // (2026-12-17) Maud's learning line, said once, above what she did
+    if (m.note || (Array.isArray(m.needs) && m.needs.length)) bar.classList.add("bb-list");
+    if (m.note) {
+      const note = document.createElement("p");
+      note.className = "bb-learn"; note.textContent = String(m.note);
+      bar.appendChild(note);
+    }
     const text = document.createElement("span");
     text.className = "bb-fill-text " + (m.whole ? "is-whole" : "is-one"); text.textContent = line;
     bar.appendChild(text);
+    // (2026-12-17) the fields left for the person, each by name with why (one line each)
+    if (Array.isArray(m.needs) && m.needs.length) {
+      const ul = document.createElement("ul");
+      ul.className = "bb-needs";
+      for (const it of m.needs.slice(0, 20)) {
+        const li = document.createElement("li");
+        const q = document.createElement("strong");
+        q.className = "bb-need-q"; q.textContent = it.name;
+        li.appendChild(q);
+        if (it.why) {
+          const w = document.createElement("span");
+          w.className = "bb-need-why"; w.textContent = it.why;
+          li.appendChild(w);
+        }
+        ul.appendChild(li);
+      }
+      bar.appendChild(ul);
+    }
     for (const a of m.actions || []) {
       const b = document.createElement("button");
       b.type = "button"; b.className = "btn btn-sm " + (a.primary ? "btn-primary" : "btn-ghost");
@@ -1862,7 +1887,7 @@
     for (const x of FILL_CHAT.steps) { if (!x.done && x.key.startsWith("check:")) x.text = T("trail.checkDone", "Checked your answers"); x.done = true; }
     trailChatDraw(m);
     const head = m.querySelector(".bm-head");
-    if (head) head.innerHTML = `<span class="bm-ok" aria-hidden="true">\u2713</span><span class="bm-head-t">${esc(T("trail.headDone", "Filled the page"))}</span>`;
+    if (head) head.innerHTML = `<span class="bm-ok" aria-hidden="true">\u2713</span><span class="bm-head-t">${esc(T("trail.headDone", "I filled the page"))}</span>`;
   }
   // The person's pointer on the bubble (the Orb's, or the bar itself): the trail waits.
   $("#bbFill")?.addEventListener("mouseenter", () => { if (FILL_TRAIL) FILL_TRAIL.hover(true); });
@@ -1910,11 +1935,72 @@
     if (!needs && filled && g && g.button && /^(next|submit)$/.test(g.where || "")) return allFilledLine(g.button);
     // (2026-12-02) "submit" only when the page's button is its Submit (or nothing is known of the
     // page); a page whose button was not found is never called the last one
-    if (!needs && filled && g && g.where !== "submit") return T("fill.doneAllGo", "Filled {f}. Check it, then carry on with the site's own button").replace("{f}", filled);
-    if (!needs) return filled ? T("fill.doneAll", "Filled {f}. Check it, then submit on the site").replace("{f}", filled)
-                              : T("fill.doneNone", "Nothing new to fill here");
-    return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "Filled {f} of {t}. One is left for you" : "Filled {f} of {t}. {n} are left for you")
+    // (2026-12-17, the owner) Maud speaks for herself: "I filled everything I could"
+    if (!needs && filled && g && g.where !== "submit") return T("fill.doneAllGo", "I filled everything I could. Check it, then carry on with the site's own button.");
+    if (!needs) return filled ? T("fill.doneAll", "I filled everything I could. Check it, then submit on the site.")
+                              : T("fill.doneNone", "I found nothing new to fill here.");
+    return doneSomeLine(filled, needs);
+  }
+  // "I filled 14 of 17. These 3 are yours:" (the named fields follow, each with why)
+  function doneSomeLine(filled, needs) {
+    return T(needs === 1 ? "fill.doneSomeOne" : "fill.doneSome", needs === 1 ? "I filled {f} of {t}. One is left for you:" : "I filled {f} of {t}. These {n} are yours:")
       .replace("{f}", filled).replace("{t}", filled + needs).replace("{n}", needs);
+  }
+  // (2026-12-17, the owner: every field Maud leaves comes with a short reason, so people know what to
+  // expect; Google PAIR, Microsoft HAX 1, 2 and 11) why a field is the person's, from its class
+  // (autoapply/left_reason.py, autofill_core needReason). No class, no line: never an invented reason.
+  const REASON_WORDS = {
+    code: ["fill.reason.code", "Only you get this code."],
+    captcha: ["fill.reason.captcha", "Sites want a person for this one."],
+    file: ["fill.reason.file", "Pick the file here."],
+    file_refused: ["fill.reason.fileRefused", "Pick the file here; this site won't take my upload."],
+    per_job: ["fill.reason.perJob", "This one is about this job, so it's yours to write."],
+    new: ["fill.reason.new", "First time I've seen this. Answer it once and I'll remember."],
+    not_listed: ["fill.reason.notListed", "Your answer isn't in their list. Pick the closest, or Other."],
+    eeo_ask: ["fill.reason.eeoAsk", "You asked me to leave these to you."],
+  };
+  // a field's name for the person: its own words for a code, a check or a file (the plain-words
+  // shortcuts are about questions: "SMS code" is never "messages from the recruiter?")
+  function needName(label, reason) {
+    const raw = String(label || "").replace(/\s*\*\s*$/, "").replace(/\s+/g, " ").trim();
+    if (/^(code|captcha|file|file_refused)$/.test(String(reason || ""))) return raw.length <= 48 ? raw : raw.slice(0, 45).replace(/\s+\S*$/, "") + "...";
+    return askShort(raw) || raw;
+  }
+  function reasonWords(code) {
+    const w = Object.prototype.hasOwnProperty.call(REASON_WORDS, String(code || "")) ? REASON_WORDS[code] : null;
+    return w ? T(w[0], w[1]) : "";
+  }
+  // the reason class wins over the generic words; the site's own words about the field, a pick that
+  // would not take, or the answer meant stay first (they say exactly what to do)
+  function reasonFirst(d) {
+    const x = d || {};
+    if (!reasonWords(x.reason) || x.site_error || x.marked || x.filled || x.why_code === "choice") return "";
+    if (x.reason !== "not_listed" && (x.suggest || /^(wrong|stale|fix)$/.test(x.why_code || ""))) return "";
+    return reasonWords(x.reason);
+  }
+  // one item of Maud's needs list: its name and why (the site's words, the note, or its class)
+  function needsItemWhy(d) {
+    const x = d || {};
+    if (x.site_error || x.marked) return yoursWhy(x);
+    const rw = reasonFirst(x);
+    if (rw) return rw;
+    return needsNote(x).trim() || reasonWords(x.reason);
+  }
+  // the fields left, by name, each with its reason, the pointer's own first: [{ name, why }]
+  function needsItems(g) {
+    const labels = Array.isArray(g && g.items) ? g.items : [];
+    const reasons = Array.isArray(g && g.reasons) ? g.reasons : [];
+    const out = [], seen = new Set();
+    labels.forEach((l, i) => {
+      const label = String(l || "").trim();
+      const mine = g.label && String(g.label).trim() === label;
+      const name = needName(label, mine ? g.reason : reasons[i]);
+      if (!name || seen.has(name.toLowerCase())) return;
+      seen.add(name.toLowerCase());
+      out.push({ name, why: mine ? needsItemWhy(g) : reasonWords(reasons[i]), first: mine });
+    });
+    out.sort((a, b) => (b.first ? 1 : 0) - (a.first ? 1 : 0));
+    return out.map(({ name, why }) => ({ name, why }));
   }
   // (2026-12-02, the owner: "just tell the user which one they need to fill") the field by name,
   // the way the Orb would say it; ``i``: the one the pointer is on now (Previous / Next), 0 first
@@ -1948,8 +2034,8 @@
   // nothing left on the page: the pointer is on the page's own button; never pressed for them
   function allFilledLine(button) {
     // (2026-12-03) never "Press Submit" unless the page's own button IS Submit (then it is named)
-    return button ? T("fill.allFilled", "All filled. Check it, then press {b}").replace("{b}", button)
-                  : T("fill.allDoneGo", "All filled. Check it, then carry on with the site's own button");
+    return button ? T("fill.allFilled", "I filled it all. Check it, then press {b}").replace("{b}", button)
+                  : T("fill.allDoneGo", "I filled it all. Check it, then carry on with the site's own button");
   }
   // (2026-12-02) a field handed over after two tries: why, and the likely answer, after its name
   // (2026-12-02, the owner) said honestly: what the app could not work, and the answer it meant
@@ -1999,11 +2085,16 @@
       if (d.suggest) return sentenceJoin(where, (d.why_code === "box" ? T("fill.whyEnter", "Please enter {s} here") : T("fill.whyPick", "Please pick {s} here")).replace("{s}", d.suggest));
       return sentenceJoin(where, yoursWhy(d));
     }
+    // (2026-12-17) why the field is the person's, by its class, when nothing more exact is known
+    const rw = reasonFirst(d);
+    if (rw) return sentenceJoin(needName(label, d.reason), rw);
     const note = needsNote(d);
     if (!note) return needsLine(n, label, i, d);
     const q = askShort(label) || label;
     return sentenceJoin(q, note.trim());
   }
+  // a line that says why (a note or a reason) is never cut
+  function needsWhole(d) { return !!(needsNote(d) || reasonFirst(d)); }
   // (2026-11-26, the owner) A question in plain words for the status line: the common ones by
   // meaning ("If this role offers the option to work from a remote location, do you plan to work
   // remotely?" is "remote or office?"), anything else its own words cut at a word.
@@ -2046,8 +2137,7 @@
       if (!d.going) NEEDS_N = Number(d.n || 0);
       if (fewer && FILL_TRAIL) FILL_TRAIL.hold({ line: T("trail.gotIt", "Got it. Carrying on.") });
       if (!d.n) { say(Object.assign(GUIDE_MSG(), { line: allFilledLine(d.button || ""), actions: [] })); return; }
-      const note = needsNote(d);
-      say(Object.assign(GUIDE_MSG(), { line: needsLineFor(d.n, d.label || "", d.i, d) }, note ? { whole: true } : {}));
+      say(Object.assign(GUIDE_MSG(), { line: needsLineFor(d.n, d.label || "", d.i, d), needs: null, note: "" }, needsWhole(d) ? { whole: true } : {}));
     });
   }
   // (2026-12-02, U.S. Bank) a new Autofill run: a new trail, the last run's line goes, and a late
@@ -2117,15 +2207,23 @@
     // person's own field and the needs line has none to name: the bar names it and says what to do
     const handed = !needs && !personSaid && !stoppedWhy ? handedFields(r.agent) : [];
     const waitLine = handed.length ? yourChoiceLine(handed[0]) : "";
-    const head = personSaid || stoppedWhy || waitLine || guideLine(r);
+    // (2026-12-17, the owner) two or more fields left: "I filled 14 of 17. These 3 are yours:" and
+    // each one named with why; one field keeps its own line (its name and why)
+    const plain = !personSaid && !stoppedWhy && !waitLine;
+    const items = plain && r.guide && r.guide.where === "needs" && !r.guide.entry && r.guide.why_code !== "choice" ? needsItems(r.guide) : [];
+    const listed = items.length >= 2 ? items : null;
+    const filledN = r.guide && r.guide.verified != null ? Number(r.guide.verified) : Number(r.filled || 0) + (r.resume_attached ? 1 : 0);
+    const head = personSaid || stoppedWhy || waitLine || (listed ? doneSomeLine(filledN, listed.length) : guideLine(r));
+    let learnNote = "";
     const step = async (dir) => {
       let s2 = null;
       try { s2 = await window.tailorShell.guideStep(dir); } catch { s2 = null; }
-      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLineFor(s2.n, s2.label || "", s2.i, s2) }, needsNote(s2) ? { whole: true } : {}));
+      if (s2 && s2.n) say(Object.assign(msg(), { line: needsLineFor(s2.n, s2.label || "", s2.i, s2), needs: null, note: "" }, needsWhole(s2) ? { whole: true } : {}));
     };
     NEEDS_N = needs;
     const msg = () => ({
-      line: head, whole: !!personSaid || !!stoppedWhy || !!waitLine || !!needsNote(r.guide), did: r.did,
+      line: head, whole: !!personSaid || !!stoppedWhy || !!waitLine || !!listed || needsWhole(r.guide), did: r.did,
+      needs: listed, note: learnNote,
       actions: (needs && window.tailorShell && window.tailorShell.guideStep ? [
         { label: T("fill.prev", "Previous"), fn: () => step(-1) },
         { label: T("fill.next", "Next"), fn: () => step(1), primary: true },
@@ -2135,6 +2233,43 @@
     });
     GUIDE_MSG = msg;
     say(msg());
+    // (2026-12-17) Maud's learning lines at their moment, once (orb/rules.py autofill_moment): the
+    // first result ever, and a page that needed fewer answers than the first one
+    if (plain && r.guide && /^(needs|next|submit|none)$/.test(r.guide.where || "") && (filledN || needs)) {
+      afMoment({ event: "end", left: needs }).then((line) => {
+        if (!line || GUIDE_MSG !== msg) return;
+        learnNote = line;
+        say(msg());
+      });
+    }
+  }
+  // (2026-12-17, the owner: Autofill is Maud's own skill, and people should know it gets quicker)
+  // what Maud says about learning, from the engine's once-only rule: "" when nothing is due
+  async function afMoment(body) {
+    let r = null;
+    try { r = await api("/api/orb/autofill-moment", body); } catch { r = null; }
+    const s = (r && r.say) || {};
+    if (s.intro) return T("fill.learn.intro", "I fill this form for you. Anything I don't know yet, I ask you once and remember it, so every form gets quicker.");
+    if (s.learned) return T("fill.learn.saved", "Got it. I'll fill that in for you on every form from now on.");
+    if (s.improved) {
+      const n = Number(s.improved.n) || 0, m = Number(s.improved.m) || 0;
+      return (n ? T("fill.learn.fewer", "This form needed {n} answers from you. Your first one needed {m}.")
+                : T("fill.learn.none", "This form needed nothing from you. Your first one needed {m}.")).replace("{n}", n).replace("{m}", m);
+    }
+    return "";
+  }
+  // (2026-12-17) an answer the person typed was saved for every later form: said once, beside what
+  // the bar says now (a fill running holds it a moment; a needs line keeps it above its words)
+  if (window.tailorShell && window.tailorShell.onLearned) {
+    window.tailorShell.onLearned(async (d) => {
+      if (!d || !(Number(d.learned) > 0)) return;
+      const line = await afMoment({ event: "learned", learned: Number(d.learned) });
+      if (!line) return;
+      if (FILL_TRAIL && FILL_TRAIL.busy()) { FILL_TRAIL.hold({ line, whole: true }); return; }
+      if (GUIDE_MSG) { say(Object.assign(GUIDE_MSG(), { note: line })); return; }
+      say({ line, whole: true });
+      setTimeout(() => { const b = $("#bbFill"); if (b && (b.textContent || "").trim() === line) say(null); }, 8000);
+    });
   }
 
   async function pkgFill(here) {
@@ -2512,7 +2647,7 @@
       // (2026-11-26) a page's fill: one short line; a field left is named, never only counted
       if (!info.wall && typeof info.filled === "number") {
         const left = info.left || [];
-        const page = T("fill.pageAll", "Page {p}: filled {f}").replace("{p}", info.page || 1).replace("{f}", info.filled);
+        const page = T("fill.pageAll", "Page {p}: I filled {f}").replace("{p}", info.page || 1).replace("{f}", info.filled);
         say(left.length ? { line: needsLine(left.length, left[0]), details: [page, left.join(", ")].join("\n") } : { line: page });
         return;
       }
@@ -16833,7 +16968,7 @@
     if (/^(ask|parked|guide|basics)$/.test(st)) return { line: full, details: "", one: false };
     if (st === "submitted") return { line: T("fill.submitted", "Submitted. Marked as applied"), details: "", one: true };
     if (st === "ready") {
-      const line = info.finish || info.record_id == null ? T("fill.yourTurn", "Your turn: check and submit")
+      const line = info.finish || info.record_id == null ? T("fill.yourTurn", "I'm done. Check it, then submit.")
                                                          : T("fill.readySend", "Ready to send. Check it, then press Send");
       return { line, details: full && full !== line ? full : "", one: true };
     }
@@ -16869,7 +17004,7 @@
       // (2026-11-26, the owner) the line names the item in plain words, the way the guided
       // Autofill's does ("1 needs you: remote or office?"); the page's own question is the tooltip
       if (g.done) {
-        text.textContent = info.message || T("fill.allDoneGo", "All filled. Check it, then carry on with the site's own button");
+        text.textContent = info.message || T("fill.allDoneGo", "I filled it all. Check it, then carry on with the site's own button");
       } else {
         const what = askShort(g.question);
         text.textContent = what ? needsLineFor(g.n - g.i + 1, what, 0, g)

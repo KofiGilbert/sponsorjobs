@@ -25,7 +25,7 @@ import contextvars
 import re
 from dataclasses import dataclass, field
 
-from autoapply import commonsense, consents, eeo, qclass, workauth
+from autoapply import commonsense, consents, eeo, left_reason, qclass, workauth
 from autoapply.answers import clean_label, normalize
 from autoapply import countries
 from autoapply.countries import country_option
@@ -1473,6 +1473,14 @@ def _plan_known(fields: list[FormField], ctx: KnownContext) -> KnownResult:
     for f in fields:
         label = f.label or ""
         t = (f.type or "text").lower()
+
+        # (2026-12-17) a one-time code the site sent is the person's: never filled, not even with the
+        # phone number its words name ("SMS code sent to your phone" got the phone number), and held
+        # so nothing else answers it (Maud's needs list says "Only you get this code.")
+        if t != "file" and left_reason.is_code(label):
+            out.left.append(f)
+            out.hold.add(f.ref)
+            continue
 
         if t == "file":                                    # the tailored resume, nothing else
             if _LETTER.search(label):

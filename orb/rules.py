@@ -276,3 +276,53 @@ def celebration(event: str, *, applied_total: int = 0, enabled: bool = True, red
         return "big"
     n = int(applied_total or 0)
     return "big" if n == 1 or (n > 0 and n % 10 == 0) else "light"
+
+
+# (2026-12-17, the owner) Maud explains Autofill as her own skill that gets quicker with use (Google
+# PAIR "set the right expectations"; Microsoft HAX guidelines 1, 2 and 11). Three lines, each at its
+# moment and never repeated, kept in the orb_pref "autofill_learning":
+#   intro     the first Autofill result ever: she asks once and remembers, so every form gets quicker
+#   learned   the first time an answer the person typed is really saved (learned > 0)
+#   improved  a page needed fewer answers than their first one (at least 2 fewer), at most once a week
+AUTOFILL_LEARNING_KEY = "autofill_learning"
+IMPROVE_EVERY = timedelta(days=7)
+IMPROVE_MIN = 2
+
+
+def autofill_moment(state: dict | None, event: str, *, left=None, learned=0, now: datetime) -> tuple[dict, dict]:
+    """(what Maud says, the new state). ``event``: "end" (an Autofill result, ``left`` fields left
+    for the person) or "learned" (``learned`` answers saved). What she says is {} or one of
+    {"intro": True}, {"learned": True}, {"improved": {"n": n, "m": m}}. The state is
+    {intro_at, first_left, learned_at, improved_at}; only the keys this moment sets change."""
+    st = dict(state) if isinstance(state, dict) else {}
+    if event == "learned":
+        try:
+            k = int(learned or 0)
+        except (TypeError, ValueError):
+            k = 0
+        if k > 0 and not st.get("learned_at"):
+            st["learned_at"] = iso(now)
+            return {"learned": True}, st
+        return {}, st
+    if event != "end":
+        return {}, st
+    try:
+        n = None if left is None else max(0, int(left))
+    except (TypeError, ValueError):
+        n = None
+    if not st.get("intro_at"):
+        st["intro_at"] = iso(now)
+        if n is not None:
+            st["first_left"] = n
+        return {"intro": True}, st
+    if n is not None and st.get("first_left") is None:
+        st["first_left"] = n               # the first run had no count: the first one that has
+        return {}, st
+    m = st.get("first_left")
+    if n is None or not isinstance(m, int) or not (n < m and m - n >= IMPROVE_MIN):
+        return {}, st
+    last = parse(st.get("improved_at"))
+    if last and now - last < IMPROVE_EVERY:
+        return {}, st
+    st["improved_at"] = iso(now)
+    return {"improved": {"n": n, "m": m}}, st

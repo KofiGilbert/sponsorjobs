@@ -149,6 +149,17 @@ body.orb-page { margin: 0; font-size: 12.5px; user-select: none; -webkit-user-se
 .orb-bubble .bb-fill .btn:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
 .orb-bubble .bb-fill .bb-details { color: rgba(255, 255, 255, .82); margin-right: auto; }
 .orb-bubble .bb-fill .bb-details-box { color: rgba(255, 255, 255, .9); white-space: pre-line; max-height: 140px; overflow: auto; }
+/* (2026-12-17) Maud's learning line above her result, and the fields left for the person: each by
+   name, its reason right after it */
+.orb-bubble .bb-fill .bb-learn { flex: 1 1 100%; margin: 0; text-align: left; color: rgba(255, 255, 255, .86); }
+.orb-bubble .bb-fill .bb-needs { flex: 1 1 100%; margin: 0; padding: 0; list-style: none; text-align: left;
+  display: grid; gap: 5px; max-height: 260px; overflow: auto; }
+.orb-bubble .bb-fill .bb-needs li { display: block; padding-left: 10px; position: relative; }
+.orb-bubble .bb-fill .bb-needs li::before { content: ""; position: absolute; left: 0; top: .55em; width: 4px; height: 4px;
+  border-radius: 50%; background: rgba(255, 255, 255, .8); }
+.orb-bubble .bb-fill .bb-need-q { font-weight: 650; }
+.orb-bubble .bb-fill .bb-need-why { color: rgba(255, 255, 255, .84); }
+.orb-bubble .bb-fill .bb-need-q + .bb-need-why::before { content: " "; }
 .orb-bubble .fld, .orb-bubble input[type="text"] { box-sizing: border-box; height: 28px; padding: 0 9px; border-radius: 7px;
   border: 1px solid rgba(255, 255, 255, .42); background: rgba(255, 255, 255, .14); color: #ffffff; font: inherit; }
 .orb-bubble .fld::placeholder { color: rgba(255, 255, 255, .72); }

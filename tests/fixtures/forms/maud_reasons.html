@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Apply: Operations Analyst (Maud reasons fixture)</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  /* (2026-12-17) A made-up job form (no person's values) for Maud's reasons: the contact boxes Maud
+     fills, and one field for each reason she leaves one: a code sent by text, the resume upload,
+     a question about this job, a question she has never seen, and a self-identification question. */
+  :root { color-scheme: light dark; --bg: #f6f7f9; --card: #ffffff; --ink: #1d2433; --muted: #5d6678; --line: #d5dae3; --accent: #2557d6; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #121417; --card: #1b1e23; --ink: #e8eaee; --muted: #9aa3b2; --line: #343a44; --accent: #7aa2ff; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 22px 40px; border-bottom: 1px solid var(--line); background: var(--card); }
+  header b { color: var(--accent); font-size: 18px; }
+  main { max-width: 760px; margin: 28px auto 80px; padding: 28px 36px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+  h1 { font-size: 24px; margin: 0 0 4px; } p.sub { margin: 0 0 22px; color: var(--muted); }
+  .field { margin: 0 0 16px; } label { display: block; font-weight: 600; margin-bottom: 6px; }
+  input[type=text], input[type=email], input[type=tel], select, textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line);
+    border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+  textarea { min-height: 84px; } .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+  button { padding: 10px 18px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: #fff; font: inherit; font-weight: 600; }
+</style></head>
+<body>
+<header><b>Northwind Logistics</b> Careers</header>
+<main>
+  <h1>Operations Analyst</h1>
+  <p class="sub">Chicago, IL. Full time.</p>
+  <form id="application-form" onsubmit="return false">
+    <div class="row">
+      <div class="field"><label for="first_name">First Name *</label><input type="text" id="first_name" name="first_name" required></div>
+      <div class="field"><label for="last_name">Last Name *</label><input type="text" id="last_name" name="last_name" required></div>
+    </div>
+    <div class="row">
+      <div class="field"><label for="email">Email *</label><input type="email" id="email" name="email" required></div>
+      <div class="field"><label for="phone">Phone *</label><input type="tel" id="phone" name="phone" required></div>
+    </div>
+    <div class="field"><label for="sms">SMS code sent to your phone *</label><input type="text" id="sms" name="sms_code" maxlength="6" required></div>
+    <div class="field"><label for="resume">Resume *</label><input type="file" id="resume" name="resume" accept=".pdf,.docx" required></div>
+    <div class="field"><label for="why">Why do you want to work at Northwind Logistics? *</label><textarea id="why" name="why" required></textarea></div>
+    <div class="field"><label for="forklift">Do you hold a current forklift certification? *</label>
+      <select id="forklift" name="forklift" required><option value="">Select one</option><option>Yes</option><option>No</option></select></div>
+    <div class="field"><label for="shift">Which shift do you prefer? *</label>
+      <select id="shift" name="shift" required><option value="">Select one</option><option>Day</option><option>Night</option><option>Either</option></select></div>
+    <div class="field"><label for="gender">Gender *</label>
+      <select id="gender" name="gender" required><option value="">Select one</option><option>Female</option><option>Male</option><option>Non-binary</option><option>I don't wish to answer</option></select></div>
+    <div class="actions"><button type="button" id="next">Save and Continue</button></div>
+  </form>
+</main>
+<script>
+  document.getElementById("next").addEventListener("click", () => {
+    document.querySelector("main").innerHTML = "<h1>Operations Analyst</h1><p class='sub'>Step 2 of 3: Review</p>";
+  });
+</script>
+</body></html>

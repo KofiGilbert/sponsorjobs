@@ -61,7 +61,7 @@
   }
 
   // The Browser bar's words and controls, read the way a person would.
-  const NEEDS = /\b(need(s)? you|your turn|your answer|ready to send|check it|press submit|click submit|sign in|log in|captcha|verify|left for you|answer)\b/i;
+  const NEEDS = /\b(need(s)? you|your turn|your answer|ready to send|check it|press submit|click submit|sign in|log in|captcha|verify|left for you|(is|are) yours|answer)\b/i;
   const WORKING = /^(filling|reading|opening|working|looking|checking|uploading|attaching|page \d+:? ?filling|carrying on|thanks\. carrying on)/i;
   const DONE = /^(submitted|sent)\b/i;
   function mood(bar) {
