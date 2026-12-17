@@ -35,7 +35,7 @@ LOCALES_DIR = ROOT.parent / "ui" / "static" / "locales"   # the app's own words 
 # The app's languages (ui/static/i18n.js LANGS), by code, in English for the prompt.
 LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "pt": "Portuguese"}
 
-MAX_OUTPUT_TOKENS = 800
+MAX_OUTPUT_TOKENS = 2000       # 2026-12-17: 800 cut off non-English answers (the model's thinking counts too)
 MAX_QUESTION_CHARS = 2000
 HISTORY_TURNS = 4            # earlier chat turns sent with a question, so a follow-up makes sense
 REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated")

@@ -439,7 +439,7 @@ export type LlmFunding = "plan" | "trial" | "credit";
  * lowered to this; an unknown purpose gets the default. */
 export const DEFAULT_MAX_OUTPUT_TOKENS = 1024;
 export const MAX_OUTPUT_TOKENS_DEFAULT = 32_000;
-const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000, help: 800 };
+const MAX_OUTPUT_TOKENS: Record<string, number> = { orb: 8_000, chat: 8_000, help: 2_000 };
 export const maxOutputTokens = (purpose: string): number => MAX_OUTPUT_TOKENS[purpose] ?? MAX_OUTPUT_TOKENS_DEFAULT;
 
 /** The tokens left in what pays for a call (the plan's month, the trial, or the credit tokens), as
@@ -599,7 +599,7 @@ export function dayOf(nowMs: number): string {
 /** The help model. TAILOR_HELP_MODEL overrides it (to compare with claude-sonnet-5-5 for a while). */
 export const HELP_MODEL = "claude-haiku-5-5";
 export const HELP_DAILY_LIMIT = 20;
-export const HELP_MAX_OUTPUT_TOKENS = 800;
+export const HELP_MAX_OUTPUT_TOKENS = 2_000;   // 2026-12-17: 800 cut off answers in other languages (thinking counts)
 /** The most input one help call may carry (~1 token / 4 chars): the articles are about 12k tokens,
  * so this leaves room for a few turns of the conversation and keeps the free route from being a
  * free model for anything else. */

@@ -11,7 +11,7 @@ const SYSTEM = [{ type: "text", text: "You are Maud. ARTICLES ...", cache_contro
 const ask = (token: string, extra: Record<string, unknown> = {}, o: { env?: Record<string, string> } = {}) =>
   call("/llm/complete", { token, env: o.env, body: {
     purpose: "help", system: SYSTEM, messages: [{ role: "user", content: "QUESTION: is there a free trial?" }],
-    max_tokens: 800, ...extra } });
+    max_tokens: 2000, ...extra } });
 
 const helpRow = (id: string) => env.DB.prepare("SELECT n, input_tokens, output_tokens FROM help_usage WHERE user = ? AND day = ?")
   .bind(id, chicagoDayOf(Date.now())).first<{ n: number; input_tokens: number; output_tokens: number }>();
@@ -89,7 +89,7 @@ describe("help answers", () => {
     expect((await helpRow(a.id))!.n).toBe(0);
   });
 
-  it("sends no temperature, top_p or top_k; low effort; at most 800 tokens; the cached system blocks", async () => {
+  it("sends no temperature, top_p or top_k; low effort; at most 2000 tokens; the cached system blocks", async () => {
     const a = await newAccount();
     const { sent } = stubAnthropic(okReply("answer"));
     expect((await ask(a.token, { max_tokens: 5000, temperature: 0.2, top_p: 0.5, top_k: 3, effort: "high" })).status).toBe(200);
@@ -100,7 +100,7 @@ describe("help answers", () => {
     expect(body).not.toHaveProperty("thinking");
     expect(body.model).toBe("claude-haiku-5-5");
     expect(body.output_config).toEqual({ effort: "low" });
-    expect(body.max_tokens).toBe(800);
+    expect(body.max_tokens).toBe(2000);
     expect(body.system).toEqual(SYSTEM);
     expect(body.messages).toEqual([{ role: "user", content: "QUESTION: is there a free trial?" }]);
   });
