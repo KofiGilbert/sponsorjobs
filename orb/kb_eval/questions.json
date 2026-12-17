@@ -457,5 +457,137 @@
     "article_ids": [
       "delete-your-account"
     ]
+  },
+  {
+    "id": "q34",
+    "question": "how do I connect my github",
+    "expect": "answer",
+    "must_contain_any": [
+      "Connections",
+      "Connect GitHub"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "github-connect"
+    ]
+  },
+  {
+    "id": "q35",
+    "question": "I don't have a github account",
+    "expect": "answer",
+    "must_contain_any": [
+      "Sign up",
+      "github.com"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "github-create-account"
+    ]
+  },
+  {
+    "id": "q36",
+    "question": "how does maud pick projects for me",
+    "expect": "answer",
+    "must_contain_any": [
+      "Target",
+      "job description",
+      "skills"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "projects-how-ideas-are-picked"
+    ]
+  },
+  {
+    "id": "q37",
+    "question": "do I have to pass the quiz before the project goes on my resume",
+    "expect": "answer",
+    "must_contain_any": [
+      "14"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "projects-why-defend-first",
+      "projects-learn-and-defend"
+    ]
+  },
+  {
+    "id": "q38",
+    "question": "why is my job in ready to apply",
+    "expect": "answer",
+    "must_contain_any": [
+      "To apply",
+      "Resume ready"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "tracker-what-moves-itself"
+    ]
+  },
+  {
+    "id": "q39",
+    "question": "how do I move a job to interviewing",
+    "expect": "answer",
+    "must_contain_any": [
+      "Drag",
+      "Status"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "tracker-move-a-job"
+    ]
+  },
+  {
+    "id": "q40",
+    "question": "which interview should I do",
+    "expect": "answer",
+    "must_contain_any": [
+      "Recorded",
+      "Round 1"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "interview-which-to-choose"
+    ]
+  },
+  {
+    "id": "q41",
+    "question": "how do I read my interview report",
+    "expect": "answer",
+    "must_contain_any": [
+      "Fix these first",
+      "Overall"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "interview-report",
+      "interview-practice-next"
+    ]
+  },
+  {
+    "id": "q42",
+    "question": "can I choose my own project instead of the suggested ones",
+    "expect": "answer",
+    "must_contain_any": [
+      "Search ideas",
+      "New project"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "projects-your-own-idea"
+    ]
+  },
+  {
+    "id": "q43",
+    "question": "will maud remind me to apply for jobs with a ready resume",
+    "expect": "answer",
+    "must_contain_any": [
+      "Resume ready",
+      "Apply"
+    ],
+    "must_not_contain_any": [],
+    "article_ids": [
+      "maud-reminders"
+    ]
   }
 ]
