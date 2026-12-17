@@ -256,7 +256,7 @@ def test_the_upgrade_lines_are_the_decided_words_and_carry_no_price():
 
 
 def test_the_terms_page_describes_the_subscription_and_cancelling():
-    assert "renews automatically" in TERMS and "Cancel renewal" in TERMS
+    assert "renews automatically" in TERMS and "Manage plan" in TERMS and "Cancel renewal" not in TERMS
     # The student price is a school email check (2026-12-09); the 24-month graduate window is gone.
     assert "confirm a school email" in TERMS and "24 months" not in TERMS
 

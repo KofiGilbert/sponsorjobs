@@ -798,3 +798,29 @@ export async function spendCredit(db: D1Database, user: string, cents: number, n
   // "out of credit" the wallet does not show.
   throw new Error(`credit spend for ${user} lost ${attempts} races`);
 }
+
+// ---- Maud's help answers (2026-12-16) ---- //
+
+/** Count one help question for this account on this (Chicago) day, unless `limit` are already
+ * counted: one guarded statement, so questions asked at the same moment cannot pass the limit
+ * together. Returns the day's count after this one, or null when the limit was already reached. */
+export async function takeHelp(db: D1Database, user: string, day: string, limit: number): Promise<number | null> {
+  if (limit <= 0) return null;
+  const row = await db.prepare(
+    "INSERT INTO help_usage(user, day, n) VALUES(?, ?, 1) " +
+    "ON CONFLICT(user, day) DO UPDATE SET n = n + 1 WHERE n < ? RETURNING n")
+    .bind(user, day, limit).first<{ n: number }>();
+  return row ? row.n : null;
+}
+
+/** Give a counted help question back (the model call failed, so nothing was answered). */
+export async function returnHelp(db: D1Database, user: string, day: string): Promise<void> {
+  await db.prepare("UPDATE help_usage SET n = MAX(0, n - 1) WHERE user = ? AND day = ?").bind(user, day).run();
+}
+
+/** Add what one answered help question used, for the owner's cost view (counts only). */
+export async function addHelpTokens(db: D1Database, user: string, day: string,
+                                    input: number, output: number): Promise<void> {
+  await db.prepare("UPDATE help_usage SET input_tokens = input_tokens + ?, output_tokens = output_tokens + ? " +
+                   "WHERE user = ? AND day = ?").bind(input, output, user, day).run();
+}

@@ -122,6 +122,8 @@
 .oc-msg.is-user { max-width: 260px; }
 .oc-msg.is-user .oc-text { padding: 8px 16px; border-radius: 12px; background: var(--sc-me); color: var(--sc-ink); border: 1px solid var(--sc-me-line); }
 .oc-msg.is-working { color: var(--sc-muted); padding-left: 2px; }
+/* a help answer's source: one quiet line under the bubble, the panel's own muted ink */
+.oc-src { margin-top: 4px; padding-left: 2px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
 
 /* the offered answers: Scout's pills, one per row; a long list (skills) wraps */
 .oc-btns { flex-direction: column; align-items: flex-start; gap: 11px; margin-top: 12px; }

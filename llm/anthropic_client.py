@@ -42,6 +42,8 @@ _EFFORT_CAPABLE_PREFIXES = (
 # runs on the cheapest current model: Claude Haiku 5.5 ($0.10 / $0.50 per Mtok), low effort,
 # extended thinking off (Haiku 5.5 accepts "disabled" at effort high or below).
 NARRATE_MODEL = "claude-haiku-5-5"
+# Maud's help answers (orb/help.py): the same small model, low effort, thinking left adaptive.
+HELP_MODEL = "claude-haiku-5-5"
 _THINKING_OFF_PREFIXES = ("claude-haiku-5",)
 
 
@@ -993,6 +995,31 @@ class AnthropicLLM:
                  "output": int(getattr(u, "output_tokens", 0) or 0), "model": m} if u else None)
             return "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
         return ""
+
+    def help_complete(self, system: str, messages: list[dict], max_tokens: int = 800) -> dict:
+        """One of Maud's help answers on the person's own key (the community edition): the help
+        model (HELP_MODEL, overridable with RESUME_AGENT_HELP_MODEL), low effort, the prompt with
+        every article cached, and no temperature (Claude Haiku 5.5 refuses one). A key that cannot
+        reach that model falls back to the main one. {"text", "stop_reason", "model"}."""
+        model = os.environ.get("RESUME_AGENT_HELP_MODEL") or HELP_MODEL
+        for m in dict.fromkeys((model, self.model)):
+            create = {"model": m, "max_tokens": max_tokens,
+                      "system": [{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
+                      "messages": messages}
+            if supports_effort(m):
+                create["output_config"] = {"effort": "low"}
+            try:
+                msg = self._client.messages.create(**create)
+            except Exception as exc:      # noqa: BLE001 - an unknown model: the main one
+                if m == self.model or "model" not in str(exc).lower():
+                    raise
+                continue
+            u = getattr(msg, "usage", None)
+            self.last_usage = ({"input": int(getattr(u, "input_tokens", 0) or 0),
+                                "output": int(getattr(u, "output_tokens", 0) or 0), "model": m} if u else None)
+            text = "".join(b.text for b in msg.content if getattr(b, "type", "") == "text").strip()
+            return {"text": text, "stop_reason": getattr(msg, "stop_reason", None), "model": m}
+        return {"text": "", "stop_reason": None, "model": None}
 
     def extract_intake(self, jd_text: str, known: dict, history: list[dict],
                        with_projects: bool = False) -> dict:

@@ -9,6 +9,14 @@ export interface Env {
   FREE_POOL_DAILY_TOKENS?: string;
   TAILOR_FREE_MODEL?: string;
   TAILOR_PASS_MODEL?: string;
+  // Maud's help answers (purpose "help"): the model, default claude-haiku-5-5. A plain var, so the
+  // owner can compare with claude-sonnet-5-5 for a while without a code change.
+  TAILOR_HELP_MODEL?: string;
+  // Account ids (comma-separated) whose help questions are counted but never limited: the owner's
+  // eval account, so orb/kb_eval/run_eval.py can ask all 30 questions (twice, to compare models).
+  HELP_UNLIMITED_ACCOUNTS?: string;
+  /** Help questions per account per Chicago day; unset means HELP_DAILY_LIMIT (20). Raised only for an eval run. */
+  HELP_DAILY_LIMIT?: string;
   // "1" lets an X-Tailor-User header stand in for a bearer token. Local dev only: in production
   // anyone could type any user id into that header and spend someone else's plan.
   DEV_HEADER_AUTH?: string;

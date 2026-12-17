@@ -116,6 +116,10 @@
     "FREE_POOL_DAILY_TOKENS": "5000000",
     "TAILOR_FREE_MODEL": "",
     "TAILOR_PASS_MODEL": "",
+    // Maud's help answers (purpose "help"): "" = claude-haiku-5-5. Set "claude-sonnet-5-5" to compare.
+    "TAILOR_HELP_MODEL": "",
+    // Account ids (comma-separated) whose help questions are never limited to 20 a day: the eval's.
+    "HELP_UNLIMITED_ACCOUNTS": "",
     // "1" accepts the X-Tailor-User dev header in place of a token. Never in production.
     "DEV_HEADER_AUTH": "0",
     // What is on sale (src/metering.ts, owner decision 2026-11-25). "0" = only the two monthly

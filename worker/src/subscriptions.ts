@@ -349,14 +349,14 @@ async function sendRenewalReminder(env: Env, row: SubRow | null, user: string, p
       subject: `Your SponsorJobs plan renews on ${date}`,
       text: (note ? `${note}\n\n` : "") +
             `Your SponsorJobs ${name} renews on ${date}. You will be charged ${price}, and it renews ${every} until you cancel.\n\n` +
-            "Nothing to do if you want to keep it. To cancel, open SponsorJobs, click your account, then Your plan, " +
-            "then Cancel renewal. You keep the plan until the end of the period you paid for.\n",
+            "Nothing to do if you want to keep it. To cancel, open SponsorJobs, click your account, then Manage plan, " +
+            "then Manage plan on your current plan. You keep the plan until the end of the period you paid for.\n",
       html: emailHtml({
         preheader: `You will be charged ${price} on ${date}.`,
         heading: `Your plan renews on ${date}`,
         lines: [...(note ? [note] : []),
                 `Your ${name} renews for ${price}, then ${every} until you cancel. Nothing to do if you want to keep it.`,
-                "To cancel, open SponsorJobs, click your account, then Your plan, then Cancel renewal. " +
+                "To cancel, open SponsorJobs, click your account, then Manage plan, then Manage plan on your current plan. " +
                 "You keep the plan until the end of the period you paid for."],
       }),
     });

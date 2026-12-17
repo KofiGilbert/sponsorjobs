@@ -6053,7 +6053,10 @@
   }
   // A reply: the text as a bubble (plain text, escaped), then its buttons underneath.
   function agentReply(r) {
-    bubble("agent", chatText(r.text || ""));
+    // (2026-12-16) a help answer names the help article(s) it came from, in one quiet line
+    const from = Array.isArray(r.source_titles) && r.source_titles.length
+      ? `<div class="msg-src">${esc(agentT("agent.helpFrom", "Help article:") + " " + r.source_titles.join(", "))}</div>` : "";
+    bubble("agent", chatText(r.text || "") + from);
     if (Array.isArray(r.orb_items) && (r.orb_items.length || r.more)) orbItems(r.orb_items, r.more);
     // the Orb's own answers: the other suggested questions come back under it
     const orbQ = r.intent && /^orb_/.test(r.intent.intent || "") ? r.intent.intent.slice(4) : "";
@@ -6210,7 +6213,8 @@
     let out = null;
     try {
       await withWorking(async () => {
-        out = await api("/api/agent/ask", { text, change, orb: !!(typeof ORB !== "undefined" && ORB.on) });
+        const page = (document.querySelector(".view.is-active")?.id || "").replace(/^view-/, "");
+        out = await api("/api/agent/ask", { text, change, page, orb: !!(typeof ORB !== "undefined" && ORB.on) });
         if (out.kind === "agent") agentReply(out);
       }, agentT("agent.thinking", "Thinking..."));
     } finally { AGENT.busy = false; orbPush(); }
@@ -13060,8 +13064,8 @@
     // The terms in bold: what renews, how much and from when. Nothing to pay today: no "pay $0.00 today".
     const terms = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
       .replace("{price}", Number(pv.next_amount) > 0 ? fmtMoney(pv.next_amount, cur) : planPrice(id)).replace("{date}", nextDate);
-    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Your plan.")
-      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Your plan.");
+    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Manage plan.")
+      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Manage plan.");
     const [pre, post = ""] = tpl.replace("{amount}", fmtMoneyExact(due, cur)).split("{terms}");
     $("#upgConfirmAgree").innerHTML = `${esc(pre)}<b>${esc(terms)}</b>${esc(post)}`;
     upgConfirmSync();
