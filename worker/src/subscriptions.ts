@@ -21,6 +21,7 @@
 // answer it with our own e-mail through the existing mailer, once per subscription and period, so
 // the reminder does not depend on which customer e-mails are switched on in Stripe.
 
+import { wasDeleted } from "./account_delete";
 import { emailOf } from "./accounts";
 import { emailHtml } from "./email_layout";
 import { type Billing, planForPrice, stripeCall } from "./billing";
@@ -210,7 +211,7 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
     const user = typeof o.client_reference_id === "string" ? o.client_reference_id : "";
     const plan = validPlan(meta.plan);
     const subId = idOf(o.subscription);
-    if (!user || !plan || !subId) return;
+    if (!user || !plan || !subId || await wasDeleted(db, user)) return;
     // Remember who the subscription belongs to and the consent time; the period itself is granted
     // by invoice.paid (which may arrive before or after this event).
     await db.prepare(
@@ -233,6 +234,7 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
       console.error(`subscription ${inv.sub}: ${type} with no known account or plan; ignored`);
       return;
     }
+    if (await wasDeleted(db, user)) return;                    // the account was deleted (src/account_delete.ts)
     if (type === "invoice.paid") {
       const invId = idOf(o);
       if (!invId || inv.periodEnd <= 0) return;
@@ -281,6 +283,7 @@ export async function applySubscriptionEvent(env: Env, b: Billing, event: unknow
     console.error(`subscription ${subId}: ${type} with no known account or plan; ignored`);
     return;
   }
+  if (await wasDeleted(db, user)) return;                      // the account was deleted (src/account_delete.ts)
   const status = type === "customer.subscription.deleted" ? "canceled" : String(o.status ?? "active");
   await upsertFromSub(db, { ...o, status }, user, plan, eventAt, now);
   if (ENDED_STATUSES.has(status)) await endSubscriptionAccess(db, user, subId, now);

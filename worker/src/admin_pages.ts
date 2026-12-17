@@ -192,7 +192,7 @@ export function trialLine(u: TrialCols, now: number): string {
   return `Active, ${t.resumes_total - t.resumes_left} of ${t.resumes_total} resumes, ends ${day(t.ends_at!).slice(5)}`;
 }
 
-export type UserAct = "pass" | "interviews" | "suspend";
+export type UserAct = "pass" | "interviews" | "suspend" | "delete";
 
 /** One person, in the kit's grammar: four number cards, a chart, a short details list, one action
  * at a time behind the kit's tabs, then tables. */
@@ -231,8 +231,13 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; revealed: bool
       : `<form class="act" method="post" action="${id}/suspend"><div class="row">${reason}` +
         `<input type="text" name="confirm" required placeholder="Type SUSPEND" aria-label="Type SUSPEND to confirm" style="flex:0 1 130px">` +
         `<button class="btn danger" type="submit">Suspend</button></div></form>`,
+    // The same deletion as the person's own "Delete account" (src/account_delete.ts).
+    delete: `<form class="act" method="post" action="${id}/delete"><div class="row">${reason}` +
+      `<input type="text" name="confirm" required placeholder="Type DELETE" aria-label="Type DELETE to confirm" style="flex:0 1 130px">` +
+      `<button class="btn danger" type="submit">Delete user</button></div></form>` +
+      `<p class="muted small">Cancels any plan now and removes the account and its data. It cannot be undone.</p>`,
   };
-  const tabs = ([["pass", "Give Pass"], ["interviews", "Add Interviews"], ["suspend", u.suspended_at ? "Restore" : "Suspend"]] as const)
+  const tabs = ([["pass", "Give Pass"], ["interviews", "Add Interviews"], ["suspend", u.suspended_at ? "Restore" : "Suspend"], ["delete", "Delete"]] as const)
     .map(([k, l]) => `<a class="ltab${o.act === k ? " on" : ""}" href="${id}?act=${k}">${l}</a>`).join("");
 
   return head +

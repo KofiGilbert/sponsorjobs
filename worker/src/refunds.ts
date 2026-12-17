@@ -11,6 +11,7 @@
 // nothing goes below zero. Each step is recorded on the grant's row, so a redelivered event takes
 // nothing twice.
 
+import { wasDeleted } from "./account_delete";
 import type { Billing } from "./billing";
 import { stripeCall } from "./billing";
 import type { Reversal } from "./billing";
@@ -31,6 +32,7 @@ const idOf = (v: unknown): string => typeof v === "string" ? v : typeof obj(v).i
 /** Remember what a payment granted, so a later refund or dispute can find it. Idempotent. */
 export async function recordGrant(db: D1Database, g: Omit<PaidGrant, "taken_ppm" | "dispute_ppm">, now: number): Promise<void> {
   if (!g.payment_intent || !g.user) return;
+  if (await wasDeleted(db, g.user)) return;                 // a late event for a deleted account
   await db.prepare(
     "INSERT INTO paid_grants(payment_intent, user, kind, plan, seconds, packages, days, period_end, at) " +
     "VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(payment_intent) DO NOTHING")

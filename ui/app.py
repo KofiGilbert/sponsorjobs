@@ -2293,7 +2293,76 @@ def autofill_finish_end():
 # (you must be able to unlock); the sensitive ones verify the passcode inside. ----
 @app.get("/api/lock/status")
 def lock_status():
-    return jsonify(_LOCK.status())
+    """{enabled, unlocked, recover}: `recover` is how a forgotten passcode is cleared. "email":
+    this computer is signed in to a SponsorJobs account, so signing in to it again with an email
+    code clears it (lock_forgot_verify). "key": the community edition with no account, which
+    re-enters its own AI key. "support": the official app with no account known to the lock."""
+    recover = "email" if _LOCK.account() else ("support" if _official() else "key")
+    return jsonify({**_LOCK.status(), "recover": recover})
+
+
+# ---- A forgotten passcode, for a signed-in SponsorJobs account (2026-12-16) ---------------------
+# The lock screen's "Forgot your passcode?" runs the ordinary email-code sign-in (the broker sends
+# a code to the account's email). A right code for the SAME account (its id's hash matches the
+# lock's account marker) clears the passcode: the secrets sealed under it are lost, never opened,
+# and the fresh token from the sign-in becomes this device's token. A right code for ANOTHER
+# account changes nothing here, and its new token is revoked at once. Reachable while locked
+# (/api/lock/), like unlock; the broker limits the codes and the wrong guesses.
+def _forgot_ready():
+    if not (_LOCK.enabled() and _LOCK.account()):
+        return jsonify({"error": "Sign-in can't reset this passcode.", "error_code": "unavailable"}), 400
+    return None
+
+
+@app.post("/api/lock/forgot/start")
+@_guard
+def lock_forgot_start():
+    """Step 1: {email} -> the broker emails a 6-digit code (the same route as sign-in)."""
+    refused = _forgot_ready()
+    if refused is not None:
+        return refused
+    return account_email_start()
+
+
+@app.post("/api/lock/forgot/verify")
+@_guard
+def lock_forgot_verify():
+    """Step 2: {email, code}. Clears the passcode only when the code signs in to the account this
+    computer is signed in to."""
+    refused = _forgot_ready()
+    if refused is not None:
+        return refused
+    b = request.json or {}
+    email = str(b.get("email", "")).strip()
+    code = re.sub(r"\D", "", str(b.get("code", "")))
+    if not email or len(code) != 6:
+        return jsonify({"error": "Enter the 6-digit code from the email.", "error_code": "bad_code"}), 400
+    st, data = _broker_post("/account/email/verify", {"email": email, "code": code})
+    if st == 200 and isinstance(data, dict) and data.get("token"):
+        tok = str(data["token"])
+        if _account_marker(str(data.get("account_id") or "")) != _LOCK.account():
+            _broker_revoke_token(tok)
+            return jsonify({"error": "That email isn't the account on this computer.",
+                            "error_code": "other_account"}), 403
+        _LOCK.reset()
+        _lock_record(True)                   # the wrong-passcode wait starts over
+        _save_cred("TAILOR_ACCOUNT_TOKEN", tok)
+        _ACCOUNT_LOST.clear()
+        _note_email_linked(True)
+        return jsonify({"ok": True, **_LOCK.status()})
+    reason = (data or {}).get("reason") if isinstance(data, dict) else None
+    if st == 0:
+        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+                        "error_code": "unreachable"}), 503
+    if st == 400 and reason == "expired":
+        return jsonify({"error": "That code has expired. Send a new one.", "error_code": "expired"}), 400
+    if st == 400:
+        return jsonify({"error": "That code isn't right. Check the email and try again.",
+                        "error_code": "bad_code"}), 400
+    if st == 429:
+        return jsonify({"error": "Too many tries. Wait a few minutes and try again.",
+                        "error_code": "rate_limited"}), 429
+    return jsonify({"error": "Couldn't check the code. Try again.", "error_code": "failed"}), 502
 
 
 # Wrong-passcode limit (2026-11-23). Every route that checks the passcode (unlock, change, remove)
@@ -2391,7 +2460,16 @@ def lock_set():
         return jsonify({"error": str(exc)}), 400
     for name in creds:
         _remove_cred(name)   # plaintext gone; only the sealed copy remains
+    if _cred(_ACCT_LINKED):  # signed in: remember which account, for a forgotten passcode
+        threading.Thread(target=_note_lock_account_now, daemon=True).start()
     return jsonify(_LOCK.status())
+
+
+def _note_lock_account_now() -> None:
+    """Ask the broker who this computer is signed in to and note it on the lock (lock_set)."""
+    st, me = _broker_get("/account/me")
+    if st == 200 and isinstance(me, dict) and me.get("email"):
+        _note_lock_account(str(me.get("account_id") or ""))
 
 
 @app.post("/api/lock/change")
@@ -10480,8 +10558,14 @@ def memory_erase():
     stages, dates, notes, contacts and full stage history). Local and
     irreversible; the person chose it. (Phase 6) The resume file is vacuumed afterwards, so no
     erased row survives in a free page of it."""
-    import shutil
     resumes = bool((request.json or {}).get("resumes")) if request.is_json else False
+    return jsonify({"ok": True, "erased": _erase_local(resumes), "resumes": resumes})
+
+
+def _erase_local(resumes: bool) -> int:
+    """The work of "Erase everything" (/api/memory/erase), shared with Delete account's "Also
+    erase everything on this computer". Returns how many stores were erased."""
+    import shutil
     _SESSION.pop("s", None)   # drop any live in-memory session so it can't re-save the old state
     _SESSION_RESTORE["tried"] = True
     _SESSION_SIG.clear()
@@ -10530,7 +10614,7 @@ def memory_erase():
     except Exception:          # noqa: BLE001 - the rest of the erase already happened
         traceback.print_exc()
     _vacuum_db(DB_PATH)
-    return jsonify({"ok": True, "erased": len(gone), "resumes": resumes})
+    return len(gone)
 
 
 def _vacuum_db(path) -> None:
@@ -13655,6 +13739,7 @@ def account_status():
     email = data.get("email") if st == 200 and isinstance(data, dict) else None
     if st == 200 and isinstance(data, dict):
         _note_email_linked(bool(email))
+        _note_lock_account(str(data.get("account_id") or "") if email else "")
     extra["signup_first"] = _signup_first(st == 200 and isinstance(data, dict), email, acc)
     if st != 200 or not data:
         return jsonify({"email": None, "reachable": st != 0, **extra})
@@ -13677,6 +13762,23 @@ def _note_email_linked(linked: bool) -> None:
         elif not linked and _cred(_ACCT_LINKED):
             _revoke_cred(_ACCT_LINKED)
     except Exception:                             # noqa: BLE001 - only a hint for the next launch
+        traceback.print_exc()
+
+
+def _account_marker(account_id: str) -> str:
+    """The App Lock's account marker (ui/lock.py): sha256 of the random account id, "" for none."""
+    import hashlib
+    return hashlib.sha256(account_id.encode("utf-8")).hexdigest() if account_id else ""
+
+
+def _note_lock_account(account_id: str) -> None:
+    """With a passcode set and the app unlocked, remember which email account this computer is
+    signed in to (or forget it with ""), so a forgotten passcode can be cleared by signing in to
+    the SAME account again with an email code. Never raises."""
+    try:
+        if _LOCK.enabled() and _LOCK.unlocked():
+            _LOCK.note_account(_account_marker(account_id))
+    except Exception:                             # noqa: BLE001 - only a recovery hint
         traceback.print_exc()
 
 
@@ -13904,6 +14006,7 @@ def account_email_verify():
                         "error_code": "unreachable"}), 503
     if st == 200 and data and data.get("token"):
         _adopt_account_token(str(data["token"]))           # this device is now that account
+        _note_lock_account(str(data.get("account_id") or ""))
         _tou_accept("signin")                               # "By continuing, you agree to ..."
         return jsonify({"ok": True, "email": data.get("email") or email,
                         "account_id": data.get("account_id")})
@@ -13932,9 +14035,55 @@ def account_signout():
     _broker_revoke_token(_cred("TAILOR_ACCOUNT_TOKEN"))
     _revoke_cred("TAILOR_ACCOUNT_TOKEN")
     _note_email_linked(False)
+    _note_lock_account("")
     _ACCOUNT_LOST.clear()     # the person signed out on purpose: a fresh account is what they asked for
     _account_token()          # registers a fresh anonymous account; None if offline (retried later)
     return jsonify({"ok": True, "email": None})
+
+
+@app.post("/api/account/delete")
+@_guard
+def account_delete():
+    """Delete account (Settings, Data & privacy): {email, erase_local?}. The email typed must be
+    this account's. The broker cancels any paid plan at once, deletes the account and everything
+    kept for it, and ends its tokens (worker/src/account_delete.ts); then this device is signed
+    out like Sign out does. erase_local (on unless false) also erases everything on this computer
+    (the same erase as "Erase everything", with the resumes and applications). Nothing local
+    changes when the broker refuses or cannot be reached."""
+    b = request.json or {}
+    typed = str(b.get("email", "")).strip()
+    erase_local = b.get("erase_local") is not False
+    st, me = _broker_get("/account/me")
+    if st == 0:
+        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+                        "error_code": "unreachable"}), 503
+    email = (me or {}).get("email") if st == 200 and isinstance(me, dict) else None
+    if not email:
+        return jsonify({"error": "Sign in to delete your account.", "error_code": "no_account"}), 400
+    if typed.lower() != str(email).lower():
+        return jsonify({"error": "That isn't this account's email.", "error_code": "mismatch"}), 400
+    st, data = _broker_post("/account/delete", {"email": typed})
+    if st == 0:
+        return jsonify({"error": "The account service isn't reachable. Try again in a moment.",
+                        "error_code": "unreachable"}), 503
+    if st != 200:
+        if (data or {}).get("reason") == "billing_unavailable":
+            return jsonify({"error": "We couldn't cancel your plan just now, so nothing was deleted. Try again in a moment.",
+                            "error_code": "billing"}), 502
+        return jsonify({"error": "Couldn't delete your account. Try again in a moment.", "error_code": "failed"}), 502
+    # The account is gone on the broker, and its tokens with it: sign this device out.
+    _revoke_cred("TAILOR_ACCOUNT_TOKEN")
+    _note_email_linked(False)
+    _note_lock_account("")
+    _ACCOUNT_LOST.clear()
+    erased = 0
+    if erase_local:
+        try:
+            erased = _erase_local(resumes=True)
+        except Exception:      # noqa: BLE001 - the account is already deleted; say so either way
+            traceback.print_exc()
+    _account_token()          # a fresh anonymous account, as after Sign out
+    return jsonify({"ok": True, "deleted": True, "erased_local": erase_local, "erased": erased})
 
 
 def _broker_revoke_token(tok: str | None) -> bool:
