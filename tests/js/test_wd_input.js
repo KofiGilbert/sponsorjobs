@@ -715,6 +715,23 @@ test("The Nature Conservancy's Degree: a degree named with its field ('Bachelor 
   await p.close();
 });
 
+test("the saved My Experience capture with Cisco's and The Nature Conservancy's Degree lists (scrolled, pressed by pointer): the MBA and the Bachelor of Arts each land on their own row", async () => {
+  for (const [q, mba, ba] of [["cisco", "Master of Business Administration", "Bachelor of Arts"],
+                              ["tnc", "Masters of Business Administration (MBA)", "Bachelor of Arts (B.A.)"]]) {
+    const p = await open("?degrees=" + q);
+    const logs = [];
+    const ref = await refOf(p, `${E1} button[aria-haspopup='listbox']`);
+    const r = await wd.fillWorkdayPrompt(drvOf(p, logs), ref, { want: "MBA - Business Analytics (STEM), With Distinction", question: "Degree", kind: "degree" });
+    assert(r.ok, q + " " + JSON.stringify(r) + "\n" + logs.join("\n"));
+    eq((await state(p)).edus[0].degree, mba, q + ": the MBA");
+    const r2 = await wd.fillWorkdayPrompt(drvOf(p, logs), ref, { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
+    assert(r2.ok, q + " " + JSON.stringify(r2) + "\n" + logs.join("\n"));
+    eq((await state(p)).edus[0].degree, ba, q + ": the Bachelor of Arts");
+    eq((await p.evaluate("fx.degreePresses")).map(([a, b]) => a === b), [true, true], q + ": every press landed on the row meant");
+    await p.close();
+  }
+});
+
 test("a field the plan holds for the person (where they live) is handed over with a note: the finishing agent's held list has it", async () => {
   const L = "Do you live in, or plan to live in, any of these places while working for Mass General Brigham: Chicago, Illinois; North Dakota; Wyoming; Puerto Rico; or the U.S. Virgin Islands?";
   const p = await blank(`<label for="rs">${L}</label><select id="rs" aria-required="true"><option value="">Select One</option><option>Yes</option><option>No</option></select>`);
