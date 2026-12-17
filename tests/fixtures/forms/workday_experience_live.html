@@ -515,6 +515,21 @@
   // Tyson's own list, as read live (in its order, abridged)
   const DEGREES = ["High School", "GED", "Certificate/ Diploma", "DCS", "Associate's Degree", "Bachelor's Degree", "Masters", "Doctorate",
     "A.A.", "A.S.", "B.A.", "B.S.", "M.A.", "M.S.", "MBA", "JD", "PHD", "BBA", "MD", "LLM", "MFA", "MPH", "EdD", "Other"];
+  // ?degrees=cisco / ?degrees=tnc: the Degree lists as read live on Cisco's and The Nature Conservancy's
+  // Workday (2026-12-14): the degrees written out in full, TNC's with the abbreviation in brackets
+  if (qs.get("degrees") === "cisco") DEGREES.splice(0, DEGREES.length, "Doctor of Medicine (MD)", "Associate of Science", "Bachelor of Science",
+    "Doctor of Medicine", "Juris Doctorate", "Doctor of Education", "Doctor of Philosophy", "Master of Education", "Associate of Business Administration",
+    "Master of Laws", "Doctor of Philosophy (PhD)", "Educational Certificate (NOT certification or license)", "Master of Engineering",
+    "Doctoral equivalent (international or other)", "Master of Arts", "Bachelor of Education", "Master of Library Science", "Bachelor of Arts",
+    "Master of Business Administration", "Associate of Arts", "Associate of Engineering", "Associate's equivalent (international or other)",
+    "Bachelor of Engineering", "Doctor of Science", "General Equivalency Diploma (GED)", "Doctor of Arts", "Doctor of Business Administration",
+    "Bachelor of Business Administration", "Doctor of Engineering", "High School Diploma", "Master of Science",
+    "Bachelor's equivalent (international or other)", "Master's equivalent (international or other)");
+  if (qs.get("degrees") === "tnc") DEGREES.splice(0, DEGREES.length, "Elementary School completed (ELEM)", "Non-Graduate (NG)",
+    "High School Diploma (HS)", "General Equivalency Diploma (GED)", "Ordinary Level (O)", "Trade School Degree (TS)", "Associate of Arts (A.A.)",
+    "Associate of Science (A.S.)", "Bachelor of Arts (B.A.)", "Bachelor of Science (B.S.)", "Graduate Certificate", "Master of Professional Studies (MPS)",
+    "Masters of Science (M.S.)", "Masters of Business Administration (MBA)", "Masters of Arts (M.A.)", "Doctor of Business Administration (DBA)",
+    "Doctor of Medicine (MD)", "Juris Doctor (JD)", "Doctor of Philosophy (PhD)", "Professional Doctorate (D)");
   function eduSection() {
     const n = edus.length + 1;
     const g = h("div", { role: "group", "aria-labelledby": "e" + n, "data-automation-id": "education-" + (70 + n) }, [h("h4", { id: "e" + n, text: "Education " + n })]);

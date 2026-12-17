@@ -624,6 +624,114 @@ test("Mass General Brigham's Degree: a Bachelor of Arts is Bachelor's Degree (no
   await p.close();
 });
 
+// (2026-12-14, Cisco's Workday, live) Education 1's Degree was handed over with "no choice on this list
+// means the answer" though the list has "Master of Business Administration": the answer is written by
+// its abbreviation, with a specialisation and honours ("MBA - Business Analytics (STEM), With
+// Distinction"). The other entry's "Bachelor of Arts in Economics and Sociology" was right.
+const CISCO_DEGREES = ["Select One", "Doctor of Medicine (MD)", "Associate of Science", "Bachelor of Science", "Doctor of Medicine",
+  "Juris Doctorate", "Doctor of Education", "Doctor of Philosophy", "Master of Education", "Associate of Business Administration",
+  "Master of Laws", "Doctor of Philosophy (PhD)", "Educational Certificate (NOT certification or license)", "Master of Engineering",
+  "Doctoral equivalent (international or other)", "Master of Arts", "Bachelor of Education", "Master of Library Science",
+  "Bachelor of Arts", "Master of Business Administration", "Associate of Arts", "Associate of Engineering",
+  "Associate's equivalent (international or other)", "Bachelor of Engineering", "Doctor of Science", "General Equivalency Diploma (GED)",
+  "Doctor of Arts", "Doctor of Business Administration", "Bachelor of Business Administration", "Doctor of Engineering",
+  "High School Diploma", "Master of Science", "Bachelor's equivalent (international or other)", "Master's equivalent (international or other)"];
+test("Cisco's Degree: 'MBA - Business Analytics (STEM), With Distinction' is Master of Business Administration (its abbreviation, read from the row's own words), the Bachelor of Arts stays Bachelor of Arts", async () => {
+  const L = CISCO_DEGREES;
+  // the School field's chosen pills (role=option, drawn before the Degree's list) are never the Degree's rows
+  const p = await blank(`<div data-automation-id="formField-school"><label>School or University*</label>
+      <div data-automation-id="multiSelectContainer"><ul data-automation-id="selectedItemList" role="listbox" aria-label="items selected">
+        <li role="option" data-automation-id="selectedItem">DePaul University</li></ul></div></div>
+    <div data-automation-id="formField-school2"><label>School or University*</label>
+      <div data-automation-id="multiSelectContainer"><ul data-automation-id="selectedItemList" role="listbox" aria-label="items selected">
+        <li role="option" data-automation-id="selectedItem">University of Cape Coast</li></ul></div></div>
+    <div data-automation-id="formField-degree"><label for="dg">Degree*</label><button type="button" id="dg" aria-haspopup="listbox">Select One</button></div>
+    <div data-automation-id="formField-degree2"><label for="dg2">Degree*</label><button type="button" id="dg2" aria-haspopup="listbox">Select One</button></div>
+    <script>let o=null; for (const id of ["dg", "dg2"]) { const b=document.getElementById(id); b.addEventListener("click",()=>{ if(o){o.remove();o=null;return;}
+      o=document.createElement("div"); o.setAttribute("data-automation-widget","wd-popup");
+      const ul=document.createElement("ul"); ul.setAttribute("role","listbox"); ul.style.cssText="max-height:5000px"; o.appendChild(ul);
+      ${JSON.stringify(L)}.forEach((t, i) => { const li=document.createElement("li"); li.setAttribute("role","option"); li.setAttribute("aria-posinset", i + 1);
+        li.setAttribute("aria-setsize", ${L.length}); li.textContent=t; li.style.cssText="height:18px;font-size:12px";
+        li.addEventListener("click",()=>{ b.textContent=t; o.remove(); o=null; }); ul.appendChild(li); });
+      document.body.appendChild(o); }); }</script>`, 1100);
+  const pick = (w) => p.evaluate(([L, w]) => window.TailorAutofill.wdChoose(L, w, {}), [L, w]);
+  eq(await pick("MBA - Business Analytics (STEM), With Distinction"), "Master of Business Administration", "the MBA, by its abbreviation");
+  eq(await pick("MBA - Business Analytics (STEM)"), "Master of Business Administration", "without the honours");
+  eq(await pick("Bachelor of Arts in Economics and Sociology"), "Bachelor of Arts", "the Bachelor of Arts");
+  eq(await pick("MS in Computer Science"), "Master of Science", "an MS (not Master of Library Science)");
+  // never a row of another level, never a guess between two that both read as the abbreviation
+  eq(await pick("MD"), "", "two Doctor of Medicine rows: not decided by this");
+  eq(await p.evaluate(([L]) => window.TailorAutofill.wdChoose(L, "BBA", {}), [L.filter((x) => x !== "Bachelor of Business Administration")]), "", "no BBA row: never the MBA or the DBA");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, "#dg"), { want: "MBA - Business Analytics (STEM), With Distinction", question: "Degree", kind: "degree" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(await p.evaluate(() => document.getElementById("dg").textContent), "Master of Business Administration", "the MBA pressed");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, "#dg2"), { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
+  assert(r2.ok, JSON.stringify(r2) + "\n" + logs.join("\n"));
+  eq(await p.evaluate(() => document.getElementById("dg2").textContent), "Bachelor of Arts", "the Bachelor of Arts pressed");
+  await p.close();
+});
+
+// (2026-12-14, The Nature Conservancy's Workday, live) Education 2's Degree was handed over with "no
+// choice on this list means the answer" for "Bachelor of Arts in Economics and Sociology" though the
+// list has "Bachelor of Arts (B.A.)": a row that carries its abbreviation in brackets is not a prefix
+// of the answer, and the bachelor's level holds two rows. A degree named with its field of study is
+// the row of the same degree type and level, the field ignored; a tie is never decided.
+const TNC_DEGREES = ["Elementary School completed (ELEM)", "Non-Graduate (NG)", "High School Diploma (HS)", "General Equivalency Diploma (GED)",
+  "Ordinary Level (O)", "Trade School Degree (TS)", "Associate of Arts (A.A.)", "Associate of Science (A.S.)", "Bachelor of Arts (B.A.)",
+  "Bachelor of Science (B.S.)", "Graduate Certificate", "Master of Professional Studies (MPS)", "Masters of Science (M.S.)",
+  "Masters of Business Administration (MBA)", "Masters of Arts (M.A.)", "Doctor of Business Administration (DBA)", "Doctor of Medicine (MD)",
+  "Juris Doctor (JD)", "Doctor of Philosophy (PhD)", "Professional Doctorate (D)"];
+test("The Nature Conservancy's Degree: a degree named with its field ('Bachelor of Arts in Economics and Sociology') is its row 'Bachelor of Arts (B.A.)'; a tie or a bare 'Arts' is not decided", async () => {
+  const L = TNC_DEGREES;
+  const p = await blank(`<div data-automation-id="formField-degree"><label for="dg">Degree*</label><button type="button" id="dg" aria-haspopup="listbox">Select One</button></div>
+    <div data-automation-id="formField-degree2"><label for="dg2">Degree*</label><button type="button" id="dg2" aria-haspopup="listbox">Select One</button></div>
+    <script>let o=null; for (const id of ["dg", "dg2"]) { const b=document.getElementById(id); b.addEventListener("click",()=>{ if(o){o.remove();o=null;return;}
+      o=document.createElement("div"); o.setAttribute("data-automation-widget","wd-popup");
+      const ul=document.createElement("ul"); ul.setAttribute("role","listbox"); ul.style.cssText="max-height:5000px"; o.appendChild(ul);
+      ${JSON.stringify(L)}.forEach((t, i) => { const li=document.createElement("li"); li.setAttribute("role","option"); li.setAttribute("aria-posinset", i + 1);
+        li.setAttribute("aria-setsize", ${L.length}); li.textContent=t; li.style.cssText="height:18px;font-size:12px";
+        li.addEventListener("click",()=>{ b.textContent=t; o.remove(); o=null; }); ul.appendChild(li); });
+      document.body.appendChild(o); }); }</script>`, 1100);
+  const pick = (w) => p.evaluate(([L, w]) => window.TailorAutofill.wdChoose(L, w, {}), [L, w]);
+  eq(await pick("MBA - Business Analytics (STEM), With Distinction"), "Masters of Business Administration (MBA)", "the MBA");
+  eq(await pick("Bachelor of Arts in Economics and Sociology"), "Bachelor of Arts (B.A.)", "the Bachelor of Arts, its field ignored");
+  eq(await pick("Bachelor of Science in Computer Science"), "Bachelor of Science (B.S.)", "a Bachelor of Science");
+  eq(await pick("BSc Economics"), "Bachelor of Science (B.S.)", "a BSc is the B.S.");
+  eq(await pick("B.A. History"), "Bachelor of Arts (B.A.)", "a B.A. with its field");
+  eq(await pick("Master of Science in Finance"), "Masters of Science (M.S.)", "a Master of Science is the Masters of Science");
+  // never a guess: two bachelor's rows, three Arts rows of three levels
+  eq(await pick("Bachelor's degree"), "", "B.A. or B.S.: a tie");
+  eq(await pick("Bachelor"), "", "Bachelor alone: a tie");
+  eq(await pick("Arts"), "", "a bare Arts: A.A., B.A. or M.A.");
+  eq(await p.evaluate(([L]) => window.TailorAutofill.wdChoose(L, "Bachelor of Arts in Economics", {}), [L.filter((x) => !/^Bachelor/.test(x))]), "", "no bachelor's row: never the A.A. or M.A.");
+  const logs = [];
+  const r = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, "#dg"), { want: "MBA - Business Analytics (STEM), With Distinction", question: "Degree", kind: "degree" });
+  assert(r.ok, JSON.stringify(r) + "\n" + logs.join("\n"));
+  eq(await p.evaluate(() => document.getElementById("dg").textContent), "Masters of Business Administration (MBA)", "the MBA pressed");
+  const r2 = await wd.fillWorkdayPrompt(drvOf(p, logs), await refOf(p, "#dg2"), { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
+  assert(r2.ok, JSON.stringify(r2) + "\n" + logs.join("\n"));
+  eq(await p.evaluate(() => document.getElementById("dg2").textContent), "Bachelor of Arts (B.A.)", "the Bachelor of Arts pressed");
+  await p.close();
+});
+
+test("the saved My Experience capture with Cisco's and The Nature Conservancy's Degree lists (scrolled, pressed by pointer): the MBA and the Bachelor of Arts each land on their own row", async () => {
+  for (const [q, mba, ba] of [["cisco", "Master of Business Administration", "Bachelor of Arts"],
+                              ["tnc", "Masters of Business Administration (MBA)", "Bachelor of Arts (B.A.)"]]) {
+    const p = await open("?degrees=" + q);
+    const logs = [];
+    const ref = await refOf(p, `${E1} button[aria-haspopup='listbox']`);
+    const r = await wd.fillWorkdayPrompt(drvOf(p, logs), ref, { want: "MBA - Business Analytics (STEM), With Distinction", question: "Degree", kind: "degree" });
+    assert(r.ok, q + " " + JSON.stringify(r) + "\n" + logs.join("\n"));
+    eq((await state(p)).edus[0].degree, mba, q + ": the MBA");
+    const r2 = await wd.fillWorkdayPrompt(drvOf(p, logs), ref, { want: "Bachelor of Arts in Economics and Sociology", question: "Degree", kind: "degree" });
+    assert(r2.ok, q + " " + JSON.stringify(r2) + "\n" + logs.join("\n"));
+    eq((await state(p)).edus[0].degree, ba, q + ": the Bachelor of Arts");
+    eq((await p.evaluate("fx.degreePresses")).map(([a, b]) => a === b), [true, true], q + ": every press landed on the row meant");
+    await p.close();
+  }
+});
+
 test("a field the plan holds for the person (where they live) is handed over with a note: the finishing agent's held list has it", async () => {
   const L = "Do you live in, or plan to live in, any of these places while working for Mass General Brigham: Chicago, Illinois; North Dakota; Wyoming; Puerto Rico; or the U.S. Virgin Islands?";
   const p = await blank(`<label for="rs">${L}</label><select id="rs" aria-required="true"><option value="">Select One</option><option>Yes</option><option>No</option></select>`);
