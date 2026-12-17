@@ -5247,15 +5247,11 @@ body:not(.panel-open):has(#view-prep.is-active :is(#prepScreen, #prepLive):not([
 .chat-ideas .proj-idea[hidden] { display: none; }
 .chat-ideas .ci-more { align-self: flex-start; }
 
-/* Help and support: a small panel on the .upg modal shell. The address is selectable text with a
-   quiet Copy; one primary action (Open in Gmail); the mail app is a quiet link below it. */
-.help-card { max-width: 400px; }
-.help-addr { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; padding: 10px 10px 10px 14px;
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-md); }
-.help-email { flex: 1; min-width: 0; font-size: 13.5px; color: var(--ink); user-select: text;
-  -webkit-user-select: text; cursor: text; overflow-wrap: anywhere; }
-.help-gmail { width: 100%; justify-content: center; }
-.help-mailapp { display: block; margin: 12px auto 0; font-size: 12.5px; }
+/* Help (2026-12-17): Help always opens Maud's chat. With no Maud window (paused, or no desktop
+   shell) her chat is in the page, and the support address is one small line in her help line. */
+.help-mail { margin-top: 10px; font-size: 12.5px; color: var(--muted); }
+.help-mail-addr { color: var(--ink); user-select: text; -webkit-user-select: text; }
+.help-mail-copy { margin-left: 4px; font-size: 12.5px; }
 
 /* ---- The job workspace (2026-11-10): every resume session belongs to a job; Home, Jobs, Resumes
    and Tracker open the same builder with that session. Quiet: grey text, one --good dot or chip. */

@@ -243,3 +243,12 @@
 .oc-btn.is-link { border: 0; border-radius: 0; background: none; padding: 0; min-height: 0; height: auto; color: var(--sc-muted);
   font-size: 12px; line-height: 16px; font-weight: 400; text-decoration: underline; text-underline-offset: 2px; }
 .oc-btn.is-link:hover { background: none; color: var(--sc-ink); }
+
+/* (2026-12-17) help mode: "Or email support@sponsorjobs.ai  Copy", one small line under the box */
+.orb-chat .oc-ask:has(+ .oc-mail:not([hidden])) { margin-bottom: 8px; }
+.oc-mail { flex: none; display: flex; align-items: baseline; justify-content: center; flex-wrap: wrap; gap: 4px; padding: 0 18px 14px;
+  color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+.oc-mail[hidden] { display: none; }
+.oc-mail-addr { color: var(--sc-ink); user-select: text; -webkit-user-select: text; }
+.oc-mail-copy { border: 0; background: none; padding: 0 0 0 4px; color: #1E5BFF; font: inherit; cursor: pointer; }
+.oc-mail-copy:hover { text-decoration: underline; }

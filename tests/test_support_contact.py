@@ -1,9 +1,10 @@
 """Support contact: support@sponsorjobs.ai is the one public contact address.
 
 The website links only the support inbox (never a personal or company mailbox), the app's
-account menu has a "Help and support" item that opens a small in-app panel (copy the address,
-Gmail's compose screen in the person's own browser, or their mail app), and the desktop shell
-hands exactly those two links to the operating system and nothing else (shell-electron/links.js).
+account menu has a "Help" item that opens Maud's small chat in help mode (tests/test_help_in_app.py)
+with the address as one small line to copy, and the desktop
+shell hands only the support mailto and Gmail compose links to the operating system
+(shell-electron/links.js, kept for other features).
 """
 
 from __future__ import annotations
@@ -46,11 +47,11 @@ def test_app_menu_has_help_item_in_every_locale():
     group = menu[menu.index('id="menuSettings"'):menu.index('id="menuSignin"')]
     assert 'id="menuHelp"' in group and "acct-menu-sep" not in group.split('id="menuHelp"')[0], "Help sits with Settings"
     js = (ROOT / "ui" / "static" / "app.js").read_text("utf-8")
-    assert "mailto:" in js and "openSupportMail" in js
+    # (2026-12-17) Help no longer opens a mail app or Gmail (tests/test_help_in_app.py)
+    assert "openSupportMail" not in js and "openSupportGmail" not in js
     for loc in sorted((ROOT / "ui" / "static" / "locales").glob("*.json")):
         d = json.loads(loc.read_text("utf-8"))
-        assert d.get("acct.helpItem"), loc.name          # the menu item ("Help"); acct.help heads the panel
-        val = d.get("acct.help")
+        val = d.get("acct.helpItem")                  # the menu item ("Help"); it opens Maud's chat
         assert val and not re.search(r"[—–-]", val) and not re.search(r"\bCV\b", val), loc.name
 
 
@@ -86,34 +87,16 @@ def test_shell_allows_only_the_support_mailto():
     assert any(fnmatch.fnmatch("links.js", f) for f in files if not f.startswith("!"))
 
 
-def _menu_help_handler(js: str) -> str:
-    i = js.index('$("#menuHelp")')
-    return js[i:js.index("\n", i)]
-
-
-def test_help_opens_a_panel_not_the_mail_handler():
+def test_help_opens_maud_not_the_mail_handler():
+    """(2026-12-17) Help opens Maud's chat in help mode: no pop-up of its own, no "Open in Gmail" or
+    "Use my mail app"; the address is one small line in her chat with Copy (tests/test_help_in_app.py)."""
     html = (ROOT / "ui" / "templates" / "index.html").read_text("utf-8")
-    panel = html[html.index('id="helpModal"'):]
-    panel = panel[:panel.index("<!-- Settings.")]
-    for el in ('id="helpClose"', 'id="helpEmail"', 'id="helpCopy"', 'id="helpGmail"', 'id="helpMailApp"',
-               'role="dialog"', 'aria-modal="true"'):
-        assert el in panel, el
-    assert f'<span class="help-email" id="helpEmail">{SUPPORT}</span>' in panel
-    assert panel.count("btn-primary") == 1, "one primary action: Open in Gmail"
-    assert not re.search(r"\bCV\b", panel)
+    assert 'id="helpModal"' not in html and 'id="helpGmail"' not in html and 'id="helpMailApp"' not in html
     js = (ROOT / "ui" / "static" / "app.js").read_text("utf-8")
-    handler = _menu_help_handler(js)
-    assert "openHelp" in handler and "openSupportMail" not in handler and "mailto" not in handler
-    body = js[js.index("function openHelp()"):js.index('$("#helpMailApp")')]
-    assert "openSupportMail" not in body and "location.href" not in body
-    # Gmail goes through the shell's own-browser route; the mail app stays a second choice.
-    assert "openSupportGmail" in js and "https://mail.google.com/mail/?view=cm&fs=1&to=" in js
+    i = js.index('$("#menuHelp")')
+    handler = js[i:js.index("\n", i)]
+    assert "openHelp" in handler
     assert "navigator.clipboard.writeText(SUPPORT_EMAIL)" in js and 'execCommand("copy")' in js
-    assert "closeHelp()" in js[js.index('if (e.key !== "Escape") return;'):]
-    for loc in sorted((ROOT / "ui" / "static" / "locales").glob("*.json")):
-        d = json.loads(loc.read_text("utf-8"))
-        for k in ("help.sub", "help.copy", "help.copied", "help.gmail", "help.mailApp"):
-            assert d.get(k) and not re.search(r"[\u2014\u2013]", d[k]), (loc.name, k)
 
 
 GMAIL = "https://mail.google.com/mail/?"

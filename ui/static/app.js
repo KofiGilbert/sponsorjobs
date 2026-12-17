@@ -6173,8 +6173,12 @@
   // same chat, 2026-12-02), both come here, so a line typed in either shows in both.
   function composerSend(val) {
     if (AGENT.on && orbMuteCmd(val)) return;       // "mute" / "unmute": the Orb's sounds, no AI call
-    if (AGENT.on && supportAsking()) { supportRequest(val); return; } // "Write your request": the case
-    if (AGENT.on && supportTalking()) { supportSend(val); return; }   // a case is open: to the team
+    const sup = supportHere();
+    if (sup && supportAsking()) { supportRequest(val); return; }   // "Write your request": the case
+    if (sup && supportTalking()) { supportSend(val); return; }     // a case is open: to the team
+    // help mode, or Maud's chat locked (no plan, trial or credit): the free help answers (a posting
+    // or a link pasted in the assistant's chat still starts its tailoring, below)
+    if (helpRoute() && !(AGENT.on && looksLikeJd(val))) { helpAsk(val); return; }
     if (AGENT.on) {                                // assistant mode: not a resume-session turn
       // A posting or a link pasted here starts its tailoring, as it does in the Home box (the
       // assistant says "Paste a job here"); before, the server's {kind: "jd"} answer was dropped.
@@ -6188,12 +6192,46 @@
     sendTurn(val, esc(val).replace(/\n/g, "<br>"));
   }
 
+  // Maud's chat in help mode (Help in the account menu), or the assistant's chat while it is
+  // locked: what is typed, and the common questions, go to the help answers, never the paid chat
+  function helpRoute() {
+    if (typeof MINI !== "undefined" && MINI && MINI.open) return !!MINI.help || (AGENT.on && chatLocked());
+    return AGENT.on && (HELPQ.page || chatLocked());
+  }
+  // the case's words belong in this chat: the assistant's, or any chat in help mode
+  function supportHere() { return AGENT.on || !!(typeof MINI !== "undefined" && MINI && MINI.help); }
+  function helpBusy() { return HELPQ.busy || SUPPORT.busy; }
+  // One help question: the help articles on the broker's purpose "help" (any account, no plan, 20 a
+  // day). keep: the turns are kept with Maud's, so a case opened next carries them.
+  async function helpAsk(val) {
+    if (HELPQ.busy) return;
+    HELPQ.busy = true;
+    bubble("user", esc(val).replace(/\n/g, "<br>"));
+    const w = working(agentT("agent.thinking", "Thinking..."));
+    if (typeof orbPush === "function") orbPush();
+    let r = null;
+    try {
+      const lang = window.I18N && I18N.getLang ? I18N.getLang() : "en";
+      r = await supportApi("/api/help/ask", { question: val, page: curViewName(), lang, history: HELPQ.history.slice(-6), keep: true });
+    } finally { w.remove(); HELPQ.busy = false; }
+    if (!r || !r.message) bubble("agent", chatText(agentT("help.fallback", "I couldn't answer that just now. Try asking again in a moment.")));
+    else {
+      HELPQ.history.push({ role: "user", text: val }, { role: "assistant", text: r.message });
+      const handoff = r.escalate || r.reason === "help_daily_limit";
+      agentReply({ text: r.message, help_fixed: r.fixed, sources: r.sources, source_titles: r.source_titles, rate_id: r.rate_id,
+                   handoff: handoff && !supportAsking() && !supportTalking() ? { reason: r.escalate_reason || "human_requested" } : null }, val);
+    }
+    if (typeof orbPush === "function") orbPush();
+  }
+
   /* ---------------------------------------------------------------- assistant (Home agent)
      The same chat surface as the resume builder, with the header and composer relabelled.
      Nothing here touches the resume session: a reply is a bubble plus buttons, and Go ahead
      runs the one guarded Auto-apply run on the server. Back returns Home and restores the
      builder's own header (openBuilder/resumeBuilder call setAgentMode(false) first). */
   const AGENT = { on: false, change: false, busy: false };
+  // (2026-12-17) Help: a question asked in help mode (page: Maud's chat in the page, with no Maud window)
+  const HELPQ = { busy: false, page: false, history: [] };
   // (2026-12-16) talking with the team: the open case as the engine last said (see "talk to a person")
   const SUPPORT = { st: null, timer: null, busy: false, last: 0, nudged: 0, closedNudge: "" };
   const agentT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
@@ -6205,6 +6243,7 @@
   };
   function setAgentMode(on) {
     AGENT.on = on; AGENT.change = false;
+    if (!on) HELPQ.page = false;
     const view = $("#view-builder");
     view.classList.toggle("agent-mode", on);
     const kicker = view.querySelector(".builder-kicker");
@@ -15296,61 +15335,18 @@
     setTimeout(() => { e.target.textContent = "Copy"; }, 1500);
   });
   $("#menuSettings")?.addEventListener("click", openSettings);
-  // Help and support: a small panel, never the OS mail handler alone (a browser set as the mailto
-  // handler with no mail in it just flashes open and shut). It offers the address to copy, Gmail's
-  // compose screen in the person's own browser, and their mail app as a quiet second choice. Drafts
-  // carry only the app version, never profile data. The desktop shell accepts exactly these two
-  // URLs (shell-electron/links.js); a plain browser opens them itself.
+  // Help (2026-12-17, Kofi: "what is the purpose of having Maud!"). Account menu > Help ALWAYS
+  // opens Maud's small chat in help mode (miniHelp): never a panel, a pop-up or a page of its own.
+  // Help is free for everyone (no plan needed), and with Maud switched off in Settings she comes
+  // up for this help visit only. The support address is one small line at the bottom of her chat,
+  // with Copy, for anyone who would rather write (no mail app or Gmail).
   const SUPPORT_EMAIL = "support@sponsorjobs.ai";
-  const helpModal = $("#helpModal");
   const helpT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
-  async function supportDraft() {
-    let version = "web";
-    try { if (window.tailorShell?.appVersion) version = (await window.tailorShell.appVersion()) || version; } catch (e) { /* keep "web" */ }
-    return { su: "SponsorJobs help", body: "\n\nApp version: " + version };
-  }
   function openHelp() {
     closeAcctMenu();
-    if (!helpModal) return;
-    const b = $("#helpCopy"); if (b) b.textContent = helpT("help.copy", "Copy");
-    helpModal.hidden = false;
-    $("#helpGmail")?.focus();
+    miniHelp();
   }
-  function closeHelp() { if (helpModal) helpModal.hidden = true; }
   $("#menuHelp")?.addEventListener("click", openHelp);
-  $("#helpClose")?.addEventListener("click", closeHelp);
-  helpModal?.addEventListener("click", (e) => { if (e.target === helpModal) closeHelp(); });
-  $("#helpCopy")?.addEventListener("click", async (e) => {
-    const btn = e.currentTarget;
-    let ok = false;
-    try { await navigator.clipboard.writeText(SUPPORT_EMAIL); ok = true; } catch (err) { /* fall back below */ }
-    if (!ok) {   // no clipboard permission: select the address so Cmd+C works
-      const el = $("#helpEmail"), r = document.createRange();
-      r.selectNodeContents(el);
-      const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
-      try { ok = document.execCommand("copy"); } catch (err) { /* the selection stays */ }
-    }
-    btn.textContent = ok ? helpT("help.copied", "Copied") : helpT("help.copy", "Copy");
-    if (ok) setTimeout(() => { btn.textContent = helpT("help.copy", "Copy"); }, 1600);
-  });
-  $("#helpGmail")?.addEventListener("click", async () => {
-    const d = await supportDraft();
-    const url = "https://mail.google.com/mail/?view=cm&fs=1&to=" + encodeURIComponent(SUPPORT_EMAIL)
-      + "&su=" + encodeURIComponent(d.su) + "&body=" + encodeURIComponent(d.body);
-    const shell = window.tailorShell;
-    if (shell?.openSupportGmail) shell.openSupportGmail(url);
-    else window.open(url, "_blank", "noopener");
-    closeHelp();
-  });
-  $("#helpMailApp")?.addEventListener("click", async () => {
-    const d = await supportDraft();
-    const url = "mailto:" + SUPPORT_EMAIL + "?subject=" + encodeURIComponent(d.su)
-      + "&body=" + encodeURIComponent(d.body);
-    const shell = window.tailorShell;
-    if (shell?.openSupportMail) shell.openSupportMail(url);
-    else window.location.href = url;
-    closeHelp();
-  });
   $("#setClose")?.addEventListener("click", closeSettings);
   setModal?.addEventListener("click", (e) => { if (e.target === setModal) closeSettings(); });
   document.addEventListener("keydown", (e) => {
@@ -15359,7 +15355,6 @@
     closeLangMenu();
     if (setModal && !setModal.hidden) closeSettings();
     if (upgModal && !upgModal.hidden) closeUpgrade();
-    if (helpModal && !helpModal.hidden) closeHelp();
   });
 
   // ---------------------------------------------------------------- App Lock
@@ -19079,7 +19074,10 @@
   const OrbCore = window.OrbCore || null;
   const ORB = { on: false, ready: false, cfg: null, count: 0, waiting: [], nudge: null, nudgeTimer: null,
                 flash: "", flashUntil: 0, flashTimer: null, chime: 0, mood: "", typingAt: 0, queued: false,
-                src: null, turns: 0, lastDone: "" };
+                src: null, turns: 0, lastDone: "",
+                // (2026-12-17) visit: up for a help visit with Maud switched off in Settings (the saved
+                // setting unchanged); visitHelp: help opens once her window says ready
+                visit: false, visitHelp: false };
   const OT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
   const ORB_OVERLAYS = ".ai-modal, .wiz, .tpl-modal, .ob2, .ob2-done, [aria-modal=true]";   // .ob2: the onboarding
 
@@ -19301,10 +19299,10 @@
   }
   function orbApplyConfig() {
     const cfg = ORB.cfg || {};
-    const on = !!(ORB_SHELL && OrbCore && cfg.enabled);
+    const on = !!(ORB_SHELL && OrbCore && (cfg.enabled || ORB.visit));
     ORB.on = on && ORB.ready;
     document.documentElement.classList.toggle("orb-on", ORB.on);
-    if (ORB.on) orbDaily();
+    if (ORB.on && !ORB.visit) orbDaily();
     if (!on) { orbHideMsg(); if (MINI) MINI.open = false; }
     if (on && !ORB.ready) orbSendBoot();
     orbPaintSettings();
@@ -20161,7 +20159,11 @@
   if (window.tailorShell && window.tailorShell.onOrbEvent) {
     window.tailorShell.onOrbEvent((d) => {
       if (!d || !ORB_SHELL) return;
-      if (d.kind === "ready") { ORB.ready = true; ORB.lastKey = ""; orbApplyConfig(); return; }
+      if (d.kind === "ready") {
+        ORB.ready = true; ORB.lastKey = ""; orbApplyConfig();
+        if (ORB.visitHelp && ORB.on) miniHelp();   // Help was pressed while her window loaded
+        return;
+      }
       if (!ORB.on) return;
       if (d.kind === "open") {
         // (2026-12-02) one click on the Orb opens (or closes) his mini chat, at once
@@ -20174,6 +20176,7 @@
         if (FILL_TRAIL) FILL_TRAIL.hover(!!d.on);       // the trail waits while the pointer rests on it
       } else if (d.kind === "menu") {
         if (d.id === "off") {
+          ORB.visit = false;
           orbSettings({ enabled: false, from: "orb" });
           toast(OT("orb.offToast", "Maud is hidden. Bring Maud back in Settings, Appearance."));
         } else orbSettings({ muted: d.id === "mute", from: "orb" });
@@ -20196,7 +20199,7 @@
      (ChatGPT's companion window); Clippy: never pop up uninvited. So it never opens by itself
      (miniOpen runs only for the person's own click or keys), and it takes the keyboard only then. */
   // var: orbSend may run before these lines are reached (hoisted as undefined, never a TDZ error)
-  var MINI = { open: false, at: 0, focus: 0, back: "", seq: 0, keys: new WeakMap() };
+  var MINI = { open: false, at: 0, focus: 0, back: "", seq: 0, keys: new WeakMap(), help: false };
   var MINI_MAC = /Mac/i.test(navigator.platform || navigator.userAgent || "");
   // a key per chat element that stays with it, so a press on a copy finds its original
   function miniKey(el) {
@@ -20237,7 +20240,10 @@
     if (!MINI || !MINI.open) return { open: false, back: MINI ? MINI.back : "" };
     const C = window.OrbChatCore;
     const convo = miniConvo();
-    const talking = convo !== "resume" && supportTalking();
+    // (2026-12-17) help mode (Help in the account menu), in any conversation: the team's case is here too
+    const help = !!MINI.help;
+    const sup = convo !== "resume" || help;
+    const talking = sup && supportTalking();
     let msgs = C && convo !== "none" ? C.messages([...chat.children], miniKey) : [];
     // (2026-12-17, after Annalisa) a help conversation the person has not said anything in yet opens
     // with Maud's line, shown here only (no AI call, not a help question); miniGreetKeep puts it in
@@ -20246,25 +20252,32 @@
     // (2026-12-17) while what is typed goes to the team (the request, or an open case), no quick
     // replies: a press would be sent to the team as a message. The starter questions only while the
     // person has said nothing yet (orb_chat_core.js chips; orb_chat.js hides them while they type).
-    const asked = convo !== "none" && !!chat.querySelector(".msg.user");
-    const chips = C && !(convo !== "resume" && (supportAsking() || supportTalking()))
-      ? C.chips(Object.assign(miniCtx(convo), { asked })).map((c) => Object.assign({ id: c.id, label: OT(c.k, c.f) }, c.starter ? { starter: true } : {}))
+    // (2026-12-17) help mode: the four help questions until the person asks something after Maud's
+    // "What can I help with?"
+    const asked = help ? miniHelpAsked() : convo !== "none" && !!chat.querySelector(".msg.user");
+    const chips = C && !(sup && (supportAsking() || supportTalking()))
+      ? C.chips(Object.assign(miniCtx(convo), { asked, help })).map((c) => Object.assign({ id: c.id, label: OT(c.k, c.f) }, c.starter ? { starter: true } : {}))
       : [];
     return {
-      open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus, title: miniTitle(convo), msgs, chips, busy: miniBusy(),
+      open: true, at: MINI.at, atKey: MINI.atKey || "", focus: MINI.focus,
+      // (help mode: only its own answer or the case being sent holds the box, never a resume being written)
+      title: help ? OT("help.title", "Help") : miniTitle(convo), msgs, chips, busy: help ? helpBusy() : miniBusy(),
+      // help mode: the support address, one small line at the bottom with Copy (no mail app needed)
+      help: help ? { or: OT("help.orEmail", "Or email"), email: SUPPORT_EMAIL,
+                     copy: OT("help.copy", "Copy"), copied: OT("help.copied", "Copied") } : null,
       draft: MINI.draft || null,
       // (2026-12-16) talking with the team: one quiet line at the top, with "Back to Maud"
       // (a case open after a restart: no chat on screen yet, but what is typed goes to the team,
       // so the line and the box say so; only a resume conversation keeps its own words)
-      team: convo !== "resume" && supportTalking()
+      team: sup && supportTalking()
         ? { text: OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref),
             back: OT("support.back", "Back to Maud") } : null,
       labels: { name: OT("orb.name", "Maud"),
                 close: OT("orbChat.close", "Close"),
                 // while a case is open, the box says where the words go (as the main chat does)
-                ask: convo !== "resume" && supportTalking()
+                ask: sup && supportTalking()
                   ? OT("support.talking", "Talking with our team · {ref}").replace("{ref}", SUPPORT.st.case.ref)
-                  : convo !== "resume" && supportAsking() ? OT("support.requestPh", "Write your request")
+                  : sup && supportAsking() ? OT("support.requestPh", "Write your request")
                   : OT("orbChat.ask", "Type your question"),
                 send: OT("orbChat.send", "Send"), thinking: OT("agent.thinking", "Thinking..."),
                 attach: OT("orbChat.attach", "Upload a resume, transcript or certificate") },
@@ -20275,7 +20288,9 @@
     if (!ORB.on) return;
     // Maud's chat needs a plan or a running trial (2026-12-08). A build or an answer the person
     // started goes on in the resume page's own chat panel; their click on Maud shows the prompt.
-    if (chatLocked()) {
+    // (2026-12-17) Help is free for everyone: help mode opens with no plan, its questions go to the
+    // free help answers (helpRoute), and any paid action from it keeps its own gate
+    if (chatLocked() && !MINI.help) {
       if (how === "build" || how === "editor") return;
       planGate("chat");
       return;
@@ -20290,11 +20305,104 @@
     miniTick();
     supportKick();                              // a team reply waiting shows now, then every 20 s
   }
+  // (2026-12-17, Kofi: "what is the purpose of having Maud!") Help in the account menu (the person's
+  // click) ALWAYS opens Maud's small chat in help mode, never a panel of its own. Maud says "What can
+  // I help with? Ask anything about the app, or talk to a person on our team." with "Connect me to an
+  // agent" under it from the start (the same button and case as every hand-off, supportConnectBtn),
+  // the four common questions show as chips, and the support address with Copy sits at the bottom.
+  //  * No plan, trial or credit (chatLocked): it still opens; its questions go to the free help
+  //    answers (helpRoute), never the paid assistant or the plan prompt.
+  //  * Maud switched off in Settings: she comes up for this help visit only (ORB.visit; the saved
+  //    setting is not changed) and goes away again when the person closes her chat (miniClose).
+  //  * A resume being written or worked on in her chat: help opens in that same chat (the help line
+  //    and its buttons at the end), so the build is left alone.
+  //  * No Maud window at all (paused by SponsorJobs, or no desktop shell): her chat in the page.
+  function miniHelp() {
+    if (!ORB.on) {
+      const cfg = ORB.cfg || {};
+      if (!ORB_SHELL || !OrbCore || !(cfg.enabled || cfg.off_reason === "setting")) { helpInPage(); return; }
+      if (!cfg.enabled) ORB.visit = true;        // switched off in Settings: this visit only
+      ORB.visitHelp = true;                      // help opens as soon as she is up ("ready" below)
+      orbApplyConfig();
+      if (!ORB.on) return;                       // her window is loading
+    }
+    ORB.visitHelp = false;
+    const view = curViewName();
+    const resumeHere = !AGENT.on && miniConvo() === "resume" && (BG_BUILD || miniBusy() || view === "resume" || view === "builder");
+    if (!AGENT.on && !resumeHere) { resetBuilder(); setAgentMode(true); }   // else help is the assistant's chat
+    helpGreet();
+    MINI.help = true;
+    miniOpen("help");
+  }
+  // Maud's help line with "Connect me to an agent" under it, at the end of the chat (once; not while
+  // the words already go to the team)
+  function helpGreet(page) {
+    if (supportTalking() || supportAsking()) return;
+    const last = chat.lastElementChild;
+    if (last && last.classList.contains("msg-help")) return;
+    const m = el("div", "msg agent msg-greet msg-help");
+    m.innerHTML = `<div class="msg-bubble msg-flow">${esc(OT("help.greet", "What can I help with? Ask anything about the app, or talk to a person on our team."))}</div>`;
+    chat.appendChild(m);
+    HELPQ.history = [];
+    supportConnectBtn(m, "human_requested");
+    // her chat in the page (no small chat): the common questions and the address are in her line
+    if (page) helpPageExtras(m);
+    chat.scrollTop = chat.scrollHeight;
+  }
+  // No Maud window (paused by SponsorJobs, or no desktop shell): her chat in the page, in help mode
+  // (a resume being written or worked on keeps its chat: the help line goes at its end)
+  function helpInPage() {
+    const view = curViewName();
+    const resumeHere = !AGENT.on && miniConvo() === "resume" && (BG_BUILD || miniBusy() || view === "resume" || view === "builder");
+    if (resumeHere) { if (window.SJWorkspace && SJWorkspace.chatPanel) SJWorkspace.chatPanel(""); }
+    else if (AGENT.on && window.SJWorkspace) SJWorkspace.build();
+    else openAgent();
+    HELPQ.page = AGENT.on;
+    helpGreet(true);
+  }
+  function helpPageExtras(m) {
+    const host = m.querySelector(".msg-bubble") || m;
+    const qs = el("div", "agent-acts help-chat-qs");
+    for (const id of (window.OrbChatCore ? OrbChatCore.HELP_STARTER : [])) {
+      const c = OrbChatCore.CHIP[id];
+      const b = el("button", "btn btn-sm btn-ghost");
+      b.type = "button"; b.textContent = OT(c[0], c[1]);
+      b.addEventListener("click", () => { if (HELPQ.busy) return; qs.remove(); helpAsk(b.textContent); });
+      qs.appendChild(b);
+    }
+    host.appendChild(qs);
+    const line = el("div", "help-mail");
+    line.innerHTML = `${esc(OT("help.orEmail", "Or email"))} <span class="help-mail-addr">${esc(SUPPORT_EMAIL)}</span> `
+      + `<button class="link-btn help-mail-copy" type="button">${esc(OT("help.copy", "Copy"))}</button>`;
+    const copy = line.querySelector(".help-mail-copy");
+    copy.addEventListener("click", async () => {
+      let ok = false;
+      try { await navigator.clipboard.writeText(SUPPORT_EMAIL); ok = true; } catch { /* select it below */ }
+      if (!ok) {
+        const r = document.createRange(); r.selectNodeContents(line.querySelector(".help-mail-addr"));
+        const sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        try { ok = document.execCommand("copy"); } catch { /* the selection stays */ }
+      }
+      if (!ok) return;
+      copy.textContent = OT("help.copied", "Copied");
+      setTimeout(() => { copy.textContent = OT("help.copy", "Copy"); }, 1600);
+    });
+    host.appendChild(line);
+  }
+  // help mode: has the person said anything since Maud's "What can I help with?"
+  function miniHelpAsked() {
+    const all = [...chat.querySelectorAll(".msg-help")];
+    let n = all.length ? all[all.length - 1].nextElementSibling : null;
+    for (; n; n = n.nextElementSibling) if (n.classList.contains("user")) return true;
+    return false;
+  }
   // the building page's Answer button shows only while the small chat is shut
   function miniTick() { if (window.SJWorkspace && SJWorkspace.buildTick) SJWorkspace.buildTick(); }
   function miniClose(back) {
     if (!MINI.open) return;
-    MINI.open = false; MINI.back = back || ""; MINI.atKey = "";  // back "app": the keys go to the app page, not the site
+    MINI.open = false; MINI.back = back || ""; MINI.atKey = ""; MINI.help = false;  // back "app": the keys go to the app page, not the site
+    // (2026-12-17) a help visit with Maud switched off in Settings: she goes away again
+    if (ORB.visit) { ORB.visit = false; orbApplyConfig(); }
     bgPaint();
     orbPush();
     miniTick();
@@ -20338,7 +20446,7 @@
   }
   function miniSend(text) {
     const val = String(text || "").trim().slice(0, 2000);
-    if (!val || miniBusy()) return;
+    if (!val || (MINI.help ? helpBusy() : miniBusy())) return;
     // no chat yet: the assistant takes it, in the main chat, without leaving the page they are on
     if (miniConvo() === "none") { resetBuilder(); setAgentMode(true); }
     if (AGENT.on) miniGreetKeep();
@@ -20434,7 +20542,7 @@
   function supportUnread() { return SUPPORT.st ? Number(SUPPORT.st.unread) || 0 : 0; }
   // Maud's chat is on screen: the small chat, or the assistant's own chat page without the Orb
   function supportChatOpen() {
-    if (typeof MINI !== "undefined" && MINI && MINI.open) return AGENT.on;
+    if (typeof MINI !== "undefined" && MINI && MINI.open) return supportHere();
     // (without the Orb the chat sits in the resume page's right panel)
     const res = $("#view-resume");
     const panel = !!res && res.classList.contains("is-active") && res.dataset.panel === "chat";
@@ -20566,13 +20674,13 @@
   async function supportTalk(on) {
     const r = await supportApi("/api/support/talk", { on: !!on });
     if (!r || !r.ok) return;
-    if (r.text && AGENT.on) bubble("agent", chatText(r.text));
+    if (r.text && supportHere()) bubble("agent", chatText(r.text));
     supportSet(r.support);
   }
   // the case's messages in the assistant's chat, each once; a closed case: one line and the stars
   function supportRender() {
     const s = SUPPORT.st;
-    if (!AGENT.on || !s || !s.case) return;
+    if (!supportHere() || !s || !s.case) return;
     let added = 0;
     for (const x of s.thread || []) {
       if (!x || !x.id || chat.querySelector(`[data-sid="${Number(x.id)}"]`)) continue;
@@ -20706,7 +20814,7 @@
     if (!ORB_SHELL || !OrbCore) return;
     try { ORB.cfg = await orbApi("/api/orb/config"); } catch { ORB.cfg = null; }
     orbPaintSettings();
-    if (!ORB.cfg || !ORB.cfg.enabled) { ORB_SHELL.orbSet({ visible: false }); return; }
+    if (!ORB.cfg || !ORB.cfg.enabled) { if (!ORB.visit) ORB_SHELL.orbSet({ visible: false }); return; }
     // The Orb's page says "ready" once it has loaded; until then the bar stays where it is.
     ORB.on = false;
     orbSendBoot();

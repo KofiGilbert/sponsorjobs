@@ -58,8 +58,9 @@ def test_it_never_opens_by_itself():
     callers = [m.start() for m in re.finditer(r"\bminiOpen\(", APP)]
     # asksAll: the person's "All questions" in Maud's bubble (tests/test_add_to_resume_js.py)
     # miniIntroAsk: the person's "How it works" in Maud's first-visit bubble (tests/test_maud_page_intro.py)
+    # miniHelp: the person's click on Help in the account menu (tests/test_help_in_app.py)
     bodies = {n: _fn(APP, n) for n in ("miniToggle", "miniEvent", "miniFromEditor", "miniForBuild", "miniAnswer", "asksAll",
-                                       "miniIntroAsk")}
+                                       "miniIntroAsk", "miniHelp")}
     defn = APP.index("function miniOpen(")
     for at in callers:
         if at == defn + len("function "):
@@ -241,7 +242,8 @@ def test_the_opening_line_and_starter_chips_follow_annalisa():
             assert " CV" not in d["orbChat.chip.tailorHow"] and "r\u00e9sum\u00e9" not in d["orbChat.chip.tailorHow"]
     payload = _fn(APP, "miniPayload")
     assert "C.greet(msgs, { convo, team: talking" in payload, "the opening line comes with the chat's messages"
-    assert 'chat.querySelector(".msg.user")' in payload and "{ asked }" in payload, "starters only before the first line"
+    # ((2026-12-17) help mode passes its own asked: tests/test_help_in_app.py)
+    assert 'chat.querySelector(".msg.user")' in payload and "{ asked, help }" in payload, "starters only before the first line"
     assert "starter: true" in payload, "the page is told which chips are starters"
     send = _fn(APP, "miniSend")
     assert send.index("miniGreetKeep()") < send.index("composerSend(val)"), "kept in the chat before the first line goes"
