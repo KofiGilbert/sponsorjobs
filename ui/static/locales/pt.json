@@ -2716,5 +2716,18 @@
   "fill.learn.intro": "Eu preencho este formulário para você. O que eu ainda não sei, pergunto uma vez e lembro, assim cada formulário fica mais rápido.",
   "fill.learn.saved": "Entendido. A partir de agora eu preencho isso para você em todo formulário.",
   "fill.learn.fewer": "Este formulário precisou de {n} respostas suas. O primeiro precisou de {m}.",
-  "fill.learn.none": "Este formulário não precisou de nada seu. O primeiro precisou de {m}."
+  "fill.learn.none": "Este formulário não precisou de nada seu. O primeiro precisou de {m}.",
+  "signin.inviteOnly": "O SponsorJobs está disponível só por convite no momento. Peça um convite em support@sponsorjobs.ai.",
+  "plan.testerDoneH": "Seu teste terminou. Obrigado!",
+  "plan.testerDoneP": "Conte para nós o que você achou.",
+  "plan.testerFeedback": "Enviar feedback",
+  "tester.name": "Testador",
+  "tester.line": "Testador: {rest}",
+  "tester.endsTomorrow": "Seu teste termina amanhã",
+  "trial.chatUsedTester": "O chat deste teste acabou, e seus currículos continuam funcionando.",
+  "r2.tileTesterUsed": "Entrevista ao vivo usada",
+  "r2.testerUsed": "Você já usou sua entrevista ao vivo deste teste.",
+  "upg.buildsUsedTester": "Você já usou seu projeto deste teste.",
+  "upg.recordedUsedTester": "Você já usou suas entrevistas gravadas deste teste.",
+  "plan.testerResumesH": "Você já usou seus currículos adaptados deste teste."
 }

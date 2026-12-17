@@ -11,9 +11,10 @@ import type { Env } from "./env";
 import { intVar } from "./env";
 import {
   centsLabel, CREDIT_PACKS, DAY_SECONDS, FREE_MODEL, INTERVIEW_SECONDS, OLD_PACK_PRICE_LABEL, ONE_TIME_PASSES, PACK_PRICE_LABEL, PASS_MODEL,
-  PASSES, PLANS, SUBSCRIPTION_PLANS, type Tier, TRIAL_RESUMES, TRIAL_SECONDS,
+  PASSES, PLANS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, TESTER_KEYS, type TesterSettings, testerSettingsOf, type Tier, TRIAL_RESUMES,
+  TRIAL_SECONDS,
 } from "./metering";
-import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride } from "./store";
+import { FREE_POOL_CAP_KEY, FREE_POOL_USER, poolCapOverride, testerSettingsStmt } from "./store";
 import type { UserFilter } from "./admin_ui";
 
 // Anthropic list prices, $ per 1M tokens (checked 2026-10-10), blended at 80% input.
@@ -40,12 +41,13 @@ export const planNow = (plan: string | null | undefined, passUntil: number | nul
 // One status per person, first match wins: a paid plan running now (Student, Standard, Pro, or a
 // retired pass), the free trial running, Pay as you go (credit left that has not expired), Cancelled
 // (had a plan or pass, now over), Trial ended (or never allowed: that e-mail or computer had one), and
-// No trial (signed in but no trial started, e.g. a staff address).
+// No trial (signed in but no trial started, e.g. a staff address). An invited tester's running
+// allowance (src/testers.ts) is Tester; when it is over, Trial ended.
 
-export type UserStatus = "student" | "standard" | "pro" | "old_pass" | "trial" | "payg" | "cancelled" | "trial_ended" | "no_trial";
-export const USER_STATUSES: readonly UserStatus[] = ["trial", "payg", "student", "standard", "pro", "old_pass", "cancelled", "trial_ended", "no_trial"];
+export type UserStatus = "student" | "standard" | "pro" | "old_pass" | "tester" | "trial" | "payg" | "cancelled" | "trial_ended" | "no_trial";
+export const USER_STATUSES: readonly UserStatus[] = ["trial", "tester", "payg", "student", "standard", "pro", "old_pass", "cancelled", "trial_ended", "no_trial"];
 export const STATUS_LABEL: Record<UserStatus, string> = {
-  student: "Student", standard: "Standard", pro: "Pro", old_pass: "Old pass", trial: "Trial", payg: "Pay as you go",
+  student: "Student", standard: "Standard", pro: "Pro", old_pass: "Old pass", tester: "Tester", trial: "Trial", payg: "Pay as you go",
   cancelled: "Cancelled", trial_ended: "Trial ended", no_trial: "No trial",
 };
 /** A plan someone pays for that is running now (Pay as you go is not a plan: it has no period). */
@@ -59,13 +61,18 @@ const tierPlans = (t: Tier) => SUBSCRIPTION_PLANS.filter((p) => PLANS[p]!.tier =
 /** Unexpired Pay as you go credit in cents (alias a), as src/store.ts walletOf counts it. */
 export const creditSql = (now: number) =>
   `COALESCE((SELECT SUM(c.cents_left) FROM credit_lots c WHERE c.user = a.account_id AND c.expires_at > ${Math.floor(now)}), 0)`;
+/** A tester setting as SQL: the admin_settings value, or the default (src/metering.ts). */
+const testerSettingSql = (k: keyof typeof TESTER_KEYS) =>
+  `COALESCE((SELECT CAST(value AS INTEGER) FROM admin_settings WHERE key = '${TESTER_KEYS[k]}'), ${TESTER_DEFAULTS[k]})`;
 /** The status of an account (aliases a = accounts, u = users LEFT JOINed), as a CASE expression. */
 export function statusSql(now: number): string {
   const n = Math.floor(now);
   const running = (list: readonly string[]) => `(u.plan IN (${names(list)}) AND u.pass_until > ${n})`;
   return `(CASE WHEN ${running(tierPlans("student"))} THEN 'student' WHEN ${running(tierPlans("standard"))} THEN 'standard' ` +
     `WHEN ${running(tierPlans("pro"))} THEN 'pro' WHEN ${running(ONE_TIME_PASSES)} THEN 'old_pass' ` +
-    `WHEN a.trial_started_at IS NOT NULL AND a.trial_started_at > ${n - TRIAL_SECONDS} AND COALESCE(a.trial_resumes_used, 0) < ${TRIAL_RESUMES} THEN 'trial' ` +
+    `WHEN a.tester = 1 AND a.trial_started_at IS NOT NULL AND a.trial_started_at > ${n} - ${testerSettingSql("days")} * ${DAY_SECONDS} ` +
+    `AND COALESCE(a.trial_resumes_used, 0) < ${testerSettingSql("resumes")} THEN 'tester' ` +
+    `WHEN a.tester = 0 AND a.trial_started_at IS NOT NULL AND a.trial_started_at > ${n - TRIAL_SECONDS} AND COALESCE(a.trial_resumes_used, 0) < ${TRIAL_RESUMES} THEN 'trial' ` +
     `WHEN ${creditSql(n)} > 0 THEN 'payg' WHEN u.plan IN (${names(PASSES)}) THEN 'cancelled' ` +
     `WHEN a.trial_started_at IS NOT NULL OR a.trial_ended_reason IS NOT NULL THEN 'trial_ended' ELSE 'no_trial' END)`;
 }
@@ -161,23 +168,32 @@ export interface UserDetail {
   trial_started_at: number | null;
   trial_resumes_used: number;
   trial_ended_reason: string | null;
+  // An invited tester (src/testers.ts): the trial's columns with the Tester caps (admin_settings).
+  tester: number;
+  trial_interviews: number;             // live interviews claimed in the trial or test
+  tester_settings?: TesterSettings;     // the caps in force, for a tester only
+  tester_recorded?: number;             // scored recorded interviews since the test started
 }
 
 export async function userDetail(db: D1Database, id: string, now: number): Promise<UserDetail | null> {
-  const [acct, user, toks, months, iv] = await db.batch([
+  const [acct, user, toks, months, iv, tset, rec] = await db.batch([
     db.prepare(`SELECT a.account_id, a.email, a.created_at, a.email_at, a.suspended_at, a.trial_started_at, a.trial_resumes_used, ` +
-               `a.trial_ended_reason, ${statusSql(now)} AS status, ${cancelingSql(now)} AS canceling, ${creditSql(now)} AS credit_cents ` +
+               `a.trial_ended_reason, a.tester, MAX(a.trial_interviews, CASE WHEN a.trial_interview_at IS NULL THEN 0 ELSE 1 END) AS trial_interviews, ` +
+               `${statusSql(now)} AS status, ${cancelingSql(now)} AS canceling, ${creditSql(now)} AS credit_cents ` +
                `FROM accounts a LEFT JOIN users u ON u.user = a.account_id WHERE a.account_id = ?`).bind(id),
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds FROM users WHERE user = ?").bind(id),
     db.prepare("SELECT COUNT(*) AS n FROM tokens WHERE account_id = ?").bind(id),
     db.prepare("SELECT period, llm_tokens AS tokens, packages, pass_packages FROM usage WHERE user = ? " +
                "AND length(period) = 7 ORDER BY period DESC LIMIT 6").bind(id),
     db.prepare("SELECT started, used, ended FROM avatar_sessions WHERE user = ? ORDER BY started DESC LIMIT 10").bind(id),
+    testerSettingsStmt(db),
+    db.prepare("SELECT COALESCE(SUM(g.recorded_interviews), 0) AS n FROM usage g JOIN accounts a ON a.account_id = g.user " +
+               "WHERE g.user = ? AND length(g.period) = 7 AND g.period >= strftime('%Y-%m', a.trial_started_at, 'unixepoch')").bind(id),
   ]);
   const a = acct!.results[0] as { account_id: string; email: string | null; created_at: number | null; email_at: number | null;
                                   suspended_at: number | null; trial_started_at: number | null; trial_resumes_used: number;
                                   trial_ended_reason: string | null; status: UserStatus; canceling: number | null;
-                                  credit_cents: number } | undefined;
+                                  credit_cents: number; tester: number; trial_interviews: number } | undefined;
   if (!a) return null;
   const u = user!.results[0] as { plan: string; pass_until: number; pass_seconds: number; pass_packages: number;
                                   credit_seconds: number } | undefined;
@@ -193,6 +209,12 @@ export async function userDetail(db: D1Database, id: string, now: number): Promi
     sessions: Number((toks!.results[0] as { n: number } | undefined)?.n ?? 0),
     months: months!.results as UserDetail["months"],
     interviews: iv!.results as UserDetail["interviews"],
+    tester: Number(a.tester) || 0,
+    trial_interviews: Number(a.trial_interviews) || 0,
+    ...(Number(a.tester) === 1 ? {
+      tester_settings: testerSettingsOf((tset!.results ?? []) as Array<{ key: string; value: string }>),
+      tester_recorded: Number((rec!.results[0] as { n: number } | undefined)?.n ?? 0),
+    } : {}),
   };
 }
 
@@ -411,6 +433,7 @@ export const ACTION_LABEL: Record<string, string> = {
   give_plan: "Give plan", give_pass: "Give plan", reveal_email: "Showed e-mail", add_interviews: "Add interviews", suspend: "Suspend", unsuspend: "Restore", test_alert: "Test alert",
   set_free_pool: "Trial AI limit", delete_account: "Delete user", ai_outage: "AI outage", ai_recovered: "AI back",
   support_reply: "Support reply", support_close: "Close case",
+  invite_add: "Invite testers", invite_remove: "Remove invite", tester_settings: "Tester settings",
 };
 
 /** (2026-12-10) The outage alerts of the last 7 days, newest first (src/outage.ts writes them). */

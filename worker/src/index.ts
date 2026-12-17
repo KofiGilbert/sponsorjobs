@@ -33,13 +33,13 @@ import {
   CREDIT_RESUME_CENTS, CREDIT_RESUME_TOKENS, creditView, dayOf, type Interval, INTERVALS, INTERVIEW_SECONDS, modelFor,
   packagesLeft, monthResets, PAID_ONLY_MESSAGE, PASS_MODEL, passActive, periodOf, planFor, PLANS, previewRefusal, QuotaExceeded,
   buildsLeft, recordedLeft, requireLlm, soldIntervals, status, subscriptionPlan, type Tier, TIERS, tierFor, trialActive,
-  TRIAL_CALL_SAFETY_SECONDS, trialInterviewGiveBack, TRIAL_INTERVIEW_SECONDS, trialView,
+  trialCallSafety, trialCaps, trialInterviewGiveBack, trialInterviewsUsed, trialView, recordedAllowance,
   chicagoDayOf, HELP_DAILY_LIMIT, HELP_LIMIT_MESSAGE, HELP_MAX_INPUT_CHARS, HELP_MAX_OUTPUT_TOKENS, HELP_PURPOSE, helpModel,
 } from "./metering";
 import {
   addCreditLotOnce, addCreditOnce, avatarBalance, type AvatarHold, avatarSessionOwner, chargeableSeconds, consumeAvatar,
   holdAvatar, releaseAvatarHold, sessionHold, settleAvatar, sweepAvatarRooms, creditLotByPayment, disputeCreditLot,
-  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionIsTrial, setLotPayment,
+  grantPassOnce, hasLotsWithoutPayment, refundCreditLot, sessionTrial, setLotPayment,
   loadState, latestTrialSession, recordAvatarSession, releaseTrialInterview, reserveLlm, settleLlm, retakeTrialInterview,
   returnBuild, spendCredit, takeBuild, takeFinish, takeRecorded, takePassPackage, takeTrialInterview, takeTrialPackage, walletOf,
   addHelpTokens, returnHelp, takeHelp,
@@ -421,18 +421,18 @@ const llmPackage: Handler = async ({ req, env, now, nowMs }) => {
     }
     cause = "package_limit";
   } else {
-    const used = access === "trial" ? await takeTrialPackage(env.DB, user, now) : null;
+    const used = access === "trial" ? await takeTrialPackage(env.DB, user, now, trialCaps(state)) : null;
     if (used !== null) {
       const after = { ...state, trialResumesUsed: used, trialLastPackage: now };
       return json({ model: modelFor(planFor(state, now), env), packages_left: packagesLeft(after, now), tier,
                     access: accessOf(after, now), trial: trialView(after, now), credit: creditView(state) });
     }
-    const after = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, 3) } : state;
+    const after = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, trialCaps(state).resumes) } : state;
     cause = previewRefusal(after, now).reason;
   }
   // None left from a plan or the trial: credit pays, if the wallet holds enough.
   const left = await spendCredit(env.DB, user, CREDIT_RESUME_CENTS, now, { tokens: CREDIT_RESUME_TOKENS });
-  const after: AccountState = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, 3) } : state;
+  const after: AccountState = access === "trial" ? { ...state, trialResumesUsed: Math.max(state.trialResumesUsed ?? 0, trialCaps(state).resumes) } : state;
   if (left !== null) {
     const paidState = { ...after, creditCents: left, creditTokens: (state.creditTokens ?? 0) + CREDIT_RESUME_TOKENS };
     return json({ model: env.TAILOR_PASS_MODEL || PASS_MODEL, packages_left: 0, tier, access: accessOf(after, now),
@@ -460,6 +460,21 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
   }
   const wallet = await walletOf(env.DB, user, now);
   const price = what === "resume" ? CREDIT_RESUME_CENTS : CREDIT_INTERVIEW_CENTS;
+  // An invited tester (src/testers.ts) is never offered credit or a plan. A test that is over (its
+  // days or its resumes) is thanked ("Your test is complete"); a running test says what it has used
+  // up (reason "tester_limit"). The app offers "Send feedback" for both.
+  const tv = trialView(s, now);
+  if (tv.tester && !passActive(s, now)) {
+    if (tv.state === "ended" && (tv.ended_reason === "time" || tv.ended_reason === "resumes")) {
+      const e = previewRefusal(s, now);
+      return json({ error: e.message, reason: e.reason, cause, access, tester: true, ...extra }, 402);
+    }
+    if (tv.state === "active") {
+      const used = what === "resume" ? "You've used your tailored resumes for this test."
+                                     : "You've used your live interview for this test.";
+      return json({ error: used, reason: TESTER_LIMIT, what, cause, access, tester: true, ...extra }, 402);
+    }
+  }
   const paid = passActive(s, now);
   const ended = trialView(s, now).ended_reason;
   const error = what === "resume"
@@ -474,6 +489,9 @@ async function outOfCredit(env: Env, user: string, s: AccountState, now: number,
   return json({ error, reason: "out_of_credit", what, balance_cents: wallet.cents, price_cents: price, cause, access,
                 ...extra, credit: creditView({ ...s, creditCents: wallet.cents, creditNextExpiry: wallet.next }) }, 402);
 }
+
+/** A running tester's allowance for this is used (outOfCredit): no credit, no plans. */
+export const TESTER_LIMIT = "tester_limit";
 
 /** The hourly cron (wrangler.jsonc) that also sends the trial reminders; the other runs only sweep. */
 const REMINDER_CRON = "17 * * * *";
@@ -500,7 +518,7 @@ const interviewRecorded: Handler = async ({ req, env, now, nowMs }) => {
     const e = previewRefusal(state, now);
     return json({ error: e.message, reason: e.reason, tier, recorded_left: 0 }, 402);
   }
-  const allowance = planFor(state, now).recordedInterviews ?? 0;
+  const allowance = recordedAllowance(state, now) ?? 0;
   const used = await takeRecorded(env.DB, user, period, allowance);
   if (used === null) {
     if (!passActive(state, now)) {
@@ -615,22 +633,27 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
   const who = { tier: tierFor(state, now), access: accessOf(state, now) };
   let trial = false;
   let paidWithCredit = false;
-  let prevClaim: { at: number; retries: number } | null = null;   // set when this start is a give-back
+  // What a failed room gives back: the claim before this one (a give-back's, or a new one's).
+  let prevClaim: { at: number | null; retries: number; fresh?: boolean } | null = null;
+  const caps = trialCaps(state);                  // the free trial's, or a tester's (src/testers.ts)
   if (left < INTERVIEW_SECONDS) {
     const active = passActive(state, now);
     let cause = active ? "no_interviews" : "pass_required";
     if (!active && trialActive(state, now)) {
-      // The trial's one interview. The claim is the check: a second start, even at the same moment,
-      // finds it taken. A used one comes back when its call counted under a minute and is over (at
-      // most twice): that also covers an app that crashed and never called end.
+      // The trial's interview (a tester's: as many as the settings allow). The claim is the check: a
+      // second start, even at the same moment, finds it taken. A used one comes back when its call
+      // counted under a minute and is over (at most twice): that also covers an app that crashed and
+      // never called end. A give-back is used before a new interview.
       const at = state.trialInterviewAt ?? null;
+      const retries = state.trialInterviewRetries ?? 0;
       let claimed = false;
-      if (at === null) {
-        claimed = await takeTrialInterview(env.DB, user, now);
-      } else if (trialInterviewGiveBack(state, await latestTrialSession(env.DB, user), now)) {
-        const retries = state.trialInterviewRetries ?? 0;
-        claimed = await retakeTrialInterview(env.DB, user, now, at, retries);
+      if (at !== null && trialInterviewGiveBack(state, await latestTrialSession(env.DB, user), now)) {
+        claimed = await retakeTrialInterview(env.DB, user, now, at, retries, caps);
         if (claimed) prevClaim = { at, retries };
+      }
+      if (!claimed && trialInterviewsUsed(state) < caps.interviews) {
+        claimed = await takeTrialInterview(env.DB, user, now, caps);
+        if (claimed) prevClaim = { at, retries, fresh: true };
       }
       if (claimed) trial = true;
       else cause = "trial_interview_used";
@@ -662,12 +685,12 @@ const avatarStart: Handler = async ({ req, env, now, nowMs }) => {
       faceId: env.TAVUS_FACE_ID, palId: env.TAVUS_PAL_ID,
       context: String(c.prompt ?? "").slice(0, 20_000), greeting: String(c.greeting ?? "").slice(0, 600),
       name: `SponsorJobs mock interview (${user})`,
-      maxCallSeconds: trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS,
+      maxCallSeconds: trial ? trialCallSafety(caps.interviewSeconds) : CALL_SAFETY_SECONDS,
     });
     if (!conv.conversationId || !conv.url) throw new Error("tavus returned no room");
-    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial, hold);
+    await recordAvatarSession(env.DB, conv.conversationId, user, now, trial, hold, caps.interviewSeconds);
     const room = { session_url: conv.url, token: conv.token, provider_session_id: conv.conversationId };
-    if (trial) return json({ remaining: TRIAL_INTERVIEW_SECONDS, ...room, trial: true, max_seconds: TRIAL_INTERVIEW_SECONDS });
+    if (trial) return json({ remaining: caps.interviewSeconds, ...room, trial: true, max_seconds: caps.interviewSeconds });
     return json(paidWithCredit ? { remaining: left, ...room, paid_with: "credit" } : { remaining: left, ...room });
   } catch (err) {
     console.error("avatar start failed:", err instanceof Error ? err.message : err);
@@ -691,12 +714,14 @@ const avatarHeartbeat: Handler = async ({ req, env, now }) => {
   // With the interview named, charge it at most 20 minutes in total: the polite wrap-up after
   // 20:00 is on us, and the person is never told to stop mid-answer because of it.
   const id = String(b.conversation_id ?? "").trim();
-  if (id && (await sessionIsTrial(env.DB, id, user))) {
-    // The free trial's interview: no balance is drawn down. Its seconds are counted on the session
-    // only, and the app is told to stop once they pass Tavus's own hard stop (6 minutes).
-    const used = await chargeableSeconds(env.DB, id, user, seconds, TRIAL_CALL_SAFETY_SECONDS);
-    return json({ remaining: Math.max(0, TRIAL_INTERVIEW_SECONDS - used), stop: used >= TRIAL_CALL_SAFETY_SECONDS,
-                  charged: 0, trial: true });
+  const tr = id ? await sessionTrial(env.DB, id, user) : null;
+  if (tr?.trial) {
+    // The free trial's (or a tester's) interview: no balance is drawn down. Its seconds are counted
+    // on the session only, and the app is told to stop once they pass Tavus's own hard stop (the
+    // room's length plus a minute: 6 minutes for the trial's 5).
+    const stopAt = trialCallSafety(tr.maxSeconds);
+    const used = await chargeableSeconds(env.DB, id, user, seconds, stopAt);
+    return json({ remaining: Math.max(0, tr.maxSeconds - used), stop: used >= stopAt, charged: 0, trial: true });
   }
   if (id) {
     const h = await sessionHold(env.DB, id, user);

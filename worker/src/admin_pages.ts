@@ -12,7 +12,9 @@ import { type CfUsage, type CfVerdict, cfCard } from "./admin_cf";
 import type { Env } from "./env";
 import { BILLING_URL } from "./outage";
 import type { RunOutcomes, StopGroup } from "./stoplog";
-import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
+import { minutesCard } from "./admin_testers";
+import type { InterviewMinutes } from "./testers";
+import { CREDIT_RESUME_CENTS, EMPTY_STATE, INTERVIEW_SECONDS, SUBSCRIPTION_PLANS, TESTER_DEFAULTS, testerCaps, TRIAL_RESUMES, TRIAL_SECONDS, trialView } from "./metering";
 import {
   ago, badge, barChart, card, day, donut, esc, kpi, lineBlock, actionTabs, menu, mini, num,
   PLAN_LABEL, pageTitle, railList, shortNum, siteBars, table, USER_FILTERS, usd, when,
@@ -20,7 +22,7 @@ import {
 
 const userHref = (id: string) => `/users/${encodeURIComponent(id)}`;
 const STATUS_TONE: Record<UserStatus, "ok" | "warn" | "plain"> = {
-  student: "ok", standard: "ok", pro: "ok", old_pass: "ok", payg: "ok", trial: "warn", cancelled: "plain", trial_ended: "plain", no_trial: "plain",
+  student: "ok", standard: "ok", pro: "ok", old_pass: "ok", payg: "ok", trial: "warn", tester: "warn", cancelled: "plain", trial_ended: "plain", no_trial: "plain",
 };
 export const statusBadge = (s: UserStatus) => badge(STATUS_LABEL[s] ?? s, STATUS_TONE[s] ?? "plain");
 /** "student_monthly" -> "Student, monthly", "pack_3" -> "Old pack of 3 interviews". */
@@ -101,6 +103,7 @@ export function overviewPage(o: {
   bounds: { start: number; prevStart: number };
   chart: ChartKey; series: Record<ChartKey, { labels: string[]; series: number[]; compare: number[] }>;
   spend: { top: Spender[] }; poolDays: Array<{ label: string; value: number }>;
+  minutes?: InterviewMinutes;
 }): string {
   const { stats: s, now } = o;
   const m = s.usage_month;
@@ -122,7 +125,7 @@ export function overviewPage(o: {
   const tabs: Array<{ key: ChartKey; label: string }> = [{ key: "users", label: "Total Users" }, { key: "revenue", label: "Revenue" }, { key: "ai", label: "AI Cost" }];
   const by = s.plans.by_status;
   const plans = [
-    { label: "Trial", value: by.trial }, { label: "Student", value: by.student }, { label: "Standard", value: by.standard },
+    { label: "Trial", value: by.trial }, ...(by.tester ? [{ label: "Tester", value: by.tester }] : []), { label: "Student", value: by.student }, { label: "Standard", value: by.standard },
     { label: "Pro", value: by.pro }, { label: "Pay as you go", value: by.payg },
     { label: "Ended", value: by.trial_ended + by.cancelled + by.no_trial },
     ...(by.old_pass ? [{ label: "Old pass", value: by.old_pass }] : []),
@@ -148,7 +151,8 @@ export function overviewPage(o: {
     ], { aria: "Revenue, costs and margin this month, in dollars", unit: "$" }), { span: 2 }) +
     card("Users by Plan", donut(plans, { aria: "People by plan" }), { span: 2 }) +
     card("Trial AI", barChart(o.poolDays.map((d) => ({ label: d.label.slice(5), value: d.value, display: shortNum(d.value) })),
-      { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: 4 });
+      { aria: "Trial AI tokens per day, last 14 days", single: true }), { span: o.minutes ? 3 : 4 }) +
+    (o.minutes ? minutesCard(o.minutes, { span: 1, link: true }) : "");
 }
 
 // ---- Users -------------------------------------------------------------------------------------- //
@@ -200,10 +204,13 @@ export function usersPage(o: { rows: UserRow[]; total: number; q: string; filter
 // ---- one person --------------------------------------------------------------------------------- //
 
 /** The free trial in one line: "None", "Active, 1 of 3 resumes, ends 12-15", "Ended (time)". */
-type TrialCols = Pick<UserDetail, "trial_started_at" | "trial_resumes_used" | "trial_ended_reason">;
+type TrialCols = Pick<UserDetail, "trial_started_at" | "trial_resumes_used" | "trial_ended_reason"> &
+  Partial<Pick<UserDetail, "tester" | "tester_settings">>;
+/** The trial (or, for an invited tester, the Tester allowance with the caps in force). */
 const trialOf = (u: TrialCols, now: number) =>
   trialView({ ...EMPTY_STATE, trialStartedAt: u.trial_started_at ?? null, trialResumesUsed: u.trial_resumes_used ?? 0,
-              trialEndedReason: u.trial_ended_reason ?? null }, now);
+              trialEndedReason: u.trial_ended_reason ?? null, tester: u.tester === 1,
+              ...(u.tester === 1 ? { testerCaps: testerCaps(u.tester_settings ?? TESTER_DEFAULTS) } : {}) }, now);
 
 export function trialLine(u: TrialCols, now: number): string {
   const t = trialOf(u, now);
@@ -226,6 +233,8 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
   // Pay as you go credit buys.
   const trialUsed = u.trial_resumes_used ?? 0;
   const trialLeft = trialOf(u, now).resumes_left;
+  // An invited tester: the Tester caps in force (admin_settings), not the trial's.
+  const ts = u.tester === 1 ? (u.tester_settings ?? TESTER_DEFAULTS) : null;
   const resumesLeft = paid ? u.pass_packages : u.status === "payg" ? Math.floor(u.credit_cents / CREDIT_RESUME_CENTS) : trialLeft;
   const head = title(nameOf(u.email, u.account_id),
     `<span class="filters">${statusBadge(u.status)}<span class="fsep"></span>${u.suspended_at ? badge("Suspended", "bad") : badge("Active", "ok")}</span>`);
@@ -237,7 +246,9 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
     ...(paid ? [[u.canceling === 0 ? "Renews" : "Ends", esc(day(u.pass_until))] as [string, string]] : []),
     ...(u.credit_cents > 0 ? [["Credit", esc(usd(u.credit_cents / 100))] as [string, string]] : []),
     ["Devices", num(u.sessions)],
-    ["Trial", esc(trialLine(u, now))],
+    [ts ? "Tester" : "Trial", esc(trialLine(u, now))],
+    ...(ts ? [["Live interviews", esc(`${num(u.trial_interviews)} of ${num(ts.interviews)}, ${num(ts.interviewMinutes)} min each`)] as [string, string],
+              ["Recorded", esc(`${num(u.tester_recorded ?? 0)} of ${num(ts.recorded)}`)] as [string, string]] : []),
   ]);
 
   const reason = `<input type="text" name="reason" required minlength="3" maxlength="300" placeholder="Reason" aria-label="Reason">`;
@@ -266,9 +277,10 @@ export function userPage(o: { u: UserDetail; history: AuditRow[]; now: number; a
     kpi("Plan", STATUS_LABEL[u.status] ?? u.status, { tone: "a" }) +
     (paid ? kpi("Days Left", num(daysLeftN), { tone: "b" })
       : u.status === "payg" ? kpi("Credit", usd(u.credit_cents / 100), { tone: "b" })
+      : ts ? kpi("Tester Resumes", `${num(trialUsed)} / ${num(ts.resumes)}`, { tone: "b" })
       : kpi("Trial Resumes", `${num(trialUsed)} / ${num(TRIAL_RESUMES)}`, { tone: "b" })) +
     kpi("Resumes Left", num(resumesLeft), { tone: "a" }) +
-    kpi("Interviews Left", num(interviewsLeft), { tone: "b" }) +
+    kpi("Interviews Left", num(ts && !paid ? Math.max(0, ts.interviews - u.trial_interviews) : interviewsLeft), { tone: "b" }) +
     card("AI Use", barChart(months.map((m) => ({ label: m.label, value: m.value, display: `${num(m.value)} tokens` })),
       { aria: "AI tokens per month, last 6 months", single: true }), { span: 3 }) +
     card("Details", details, { span: 1 }) +

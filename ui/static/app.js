@@ -144,6 +144,10 @@
      (no AI) stays for everyone. Rules and words: trial_core.js. */
   var SJ_ACCT = null;          // the last /api/account/status, set by loadAccount
   function paidLocked() { return !!(window.SJTrial && SJ_ACCT && SJTrial.paidLocked(SJ_ACCT)); }
+  // An invited tester without a plan (2026-12-17): never a plan, credit or buy offer; where those
+  // would be, the line says what is used and "Send feedback" opens Maud's connect step.
+  function testerOn() { return !!(window.SJTrial && SJ_ACCT && SJTrial.tester(SJ_ACCT) && SJ_ACCT.access !== "paid"); }
+  const testerFeedback = () => ({ label: T("plan.testerFeedback", "Send feedback"), run: () => window.__trialGo?.("feedback") });
   // Pay as you go (2026-12-09): no plan and no trial running, but credit to spend. Tailoring and
   // live interviews run on it (the broker charges each); the board, alerts, Autofill and recorded
   // practice stay a plan's.
@@ -4872,12 +4876,14 @@
   // keeps the AI the trial's 3 resumes need). One line in her chat and "See plans", never a wall.
   // The button sits inside the message, so Maud's small chat shows it too.
   function chatUsedBubble() {
-    const m = bubble("agent", esc(T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
+    const tst = testerOn();
+    const m = bubble("agent", esc(tst ? T("trial.chatUsedTester", "Chat is used up for this test, and your resumes still work.")
+                                      : T("trial.chatUsed", "Chat is used up for this trial, and your resumes still work. Choose a plan to keep chatting.")));
     const box = m && m.querySelector(".msg-bubble");
     if (!box || box.querySelector(".chat-plans")) return;
     const b = el("button", "btn btn-ghost btn-sm chat-plans");
-    b.type = "button"; b.textContent = T("outage.upgrade.btn", "See plans");
-    b.addEventListener("click", () => { if (window.__trialGo) window.__trialGo("plans"); });
+    b.type = "button"; b.textContent = tst ? T("plan.testerFeedback", "Send feedback") : T("outage.upgrade.btn", "See plans");
+    b.addEventListener("click", () => { if (!window.__trialGo) return; if (tst) window.__trialGo("feedback"); else window.__trialGo("plans"); });
     box.appendChild(b);
   }
 
@@ -11364,6 +11370,7 @@
     }
     el.hidden = !st || st.available || st.reason === "unreachable";
     el.textContent = st && st.reason === "trial_used" ? T("r2.tileTrialUsed", "Trial interview used")
+      : st && (st.reason === "tester_used" || st.reason === "tester_done") ? T("r2.tileTesterUsed", "Live interview used")
       : st && st.reason === "no_minutes" ? T("r2.tileNoMinutes", "Interviews used up")
       : st && st.reason === "out_of_credit" ? (st.on_plan ? T("r2.tileNoMinutes", "Interviews used up") : T("r2.tileCredit", "Plan or credit"))
       : T("r2.tileNoPass", "Included with a paid plan");
@@ -12311,12 +12318,19 @@
     else if (st.reason === "trial_used") { line = T("r2.trialUsed", "You've used your trial interview. Full interviews come with a plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     else if (r2SignupGate()) { const sg = r2SignupGate(); line = sg.line; acts = `<button class="r1-btn r1-btn-primary" id="r2Signup" type="button"><span>${esc(sg.button)}</span></button>` + notNow(); }
     else if (window.SJTrial && SJTrial.cancelled(SJ_ACCT)) { line = T("r2.renewLine", "Renew to use live interviews."); acts = primary("r2Plans", "home.renew", "Renew") + notNow(); }
+    else if (st.reason === "tester_used" || st.reason === "tester_done") {
+      // an invited tester (2026-12-17): what is used, and "Send feedback", never plans or credit
+      line = st.reason === "tester_done" ? T("plan.testerDoneH", "Your test is complete. Thank you!")
+        : T("r2.testerUsed", "You've used your live interview for this test.");
+      acts = primary("r2Feedback", "plan.testerFeedback", "Send feedback") + notNow();
+    }
     else { line = T("r2.planLine", "Live interviews are part of every plan."); acts = primary("r2Plans", "r2.seePasses", "See plans") + notNow(); }
     box.innerHTML = `${line ? `<p class="r2-act-line">${esc(line)}</p>` : ""}<div class="r1-solo-acts">${acts}</div>`;
     $("#r2Begin")?.addEventListener("click", r2GoDevices);
     $("#r2Plans")?.addEventListener("click", () => openUpgrade());
     $("#r2Credit")?.addEventListener("click", () => openTopup({ what: "interview", cause: st.cause, balance_cents: st.balance_cents, price_cents: st.price_cents, on_plan: !!st.on_plan }));
     $("#r2Signup")?.addEventListener("click", () => trialGoFrom("signin"));
+    $("#r2Feedback")?.addEventListener("click", () => trialGoFrom("feedback"));
     $("#r2NotNow")?.addEventListener("click", quitLive);
     $("#r2Retry")?.addEventListener("click", async (e) => {
       const b = e.currentTarget; if (b.classList.contains("is-busy")) return;
@@ -12377,6 +12391,11 @@
       // the trial's one live interview is done (2026-12-08): the page says so once, inline (no
       // modal on top), whether the engine's own check saw it (trial_used) or the broker refused
       // the start (trial_interview_used)
+      if (data.reason === "tester_used" || data.reason === "tester_done") {
+        renderR2Act({ available: false, reason: data.reason, tester: true });
+        paintRound2Tile();
+        return;
+      }
       if (data.reason === "trial_interview_used" || data.reason === "trial_used") {
         renderR2Act({ available: false, reason: "trial_used", trial: true });
         paintRound2Tile();
@@ -13900,6 +13919,8 @@
     $("#topupBuy").textContent = creditBuyLabel();
   }
   async function openTopup(info) {
+    // an invited tester is never offered credit: the used-up line and "Send feedback" instead
+    if (testerOn()) { window.__planPrompt?.(info && info.what === "interview" ? "tester_interview" : "tester_resume"); return; }
     TOPUP.info = Object.assign({ what: "resume" }, info || {});
     if (!creditPacks().length) await loadOffers();
     // A server that refused with out_of_credit but sells no credit here: the plans panel instead.
@@ -13992,6 +14013,12 @@
     // a plan that was cancelled ("paid_before", 2026-12-09): its once-only dialog, and the broker's
     // refusal for it, in a subscription app's words
     cancelled_notice: ["plan.cancelledH", "Your subscription was cancelled", "plan.cancelledP", "Renew to keep using SponsorJobs."],
+    // an invited tester whose test is over (2026-12-17): thanks, and one button to tell us what
+    // they thought (Maud's "Connect me to an agent"), never the plans
+    tester_done: ["plan.testerDoneH", "Your test is complete. Thank you!", "plan.testerDoneP", "Tell us what you thought."],
+    // a running test whose live interview or resumes are used (2026-12-17): no credit, no plans
+    tester_interview: ["r2.testerUsed", "You've used your live interview for this test.", "plan.testerDoneP", "Tell us what you thought."],
+    tester_resume: ["plan.testerResumesH", "You've used your tailored resumes for this test.", "plan.testerDoneP", "Tell us what you thought."],
   };
   // The same locked parts for a cancelled plan: the heading says renew, and it stands alone.
   const RENEW_HEADS = {
@@ -14010,10 +14037,12 @@
     return st ? SJTrial.signupGate(st, kind, T) : null;
   }
   window.__planPrompt = (kind) => {
-    const box = $("#planPrompt");
+    const box = $("#planPrompt"), asked = kind;
     const renew = !!(window.SJTrial && SJTrial.cancelled(SJ_ACCT));
     if (renew && (kind === "trial_ended" || kind === "trial_notice")) kind = "cancelled_notice";
     if (kind === "trial_ended" && window.SJTrial && SJTrial.neverEligible(SJ_ACCT)) kind = "never_trial";
+    // a tester whose test is over (never "cancelled" or never eligible): the thanks, whatever was locked
+    if (window.SJTrial && SJTrial.testerEnded(SJ_ACCT)) kind = "tester_done";
     let p = PLAN_PROMPTS[kind] || PLAN_PROMPTS.paid_only;
     if (renew && kind !== "cancelled_notice") {
       const h = RENEW_HEADS[kind] || RENEW_HEADS.paid_only;
@@ -14021,21 +14050,23 @@
     }
     if (!box) { openUpgrade(); return; }
     const sg = signupGateFor(kind);
-    PLAN_PROMPT_GO = sg || kind === "trial_not_started" ? "signin" : "plans";
+    PLAN_PROMPT_GO = /^tester_/.test(kind) ? "feedback" : sg || kind === "trial_not_started" ? "signin" : "plans";
     $("#planPromptH").textContent = sg ? sg.line : T(p[0], p[1]);
     $("#planPromptP").textContent = sg || !p[2] ? "" : T(p[2], p[3]);
     $("#planPromptP").hidden = !!sg || !p[2];
     $("#planPromptGo").textContent = sg ? sg.button
+      : PLAN_PROMPT_GO === "feedback" ? T("plan.testerFeedback", "Send feedback")
       : PLAN_PROMPT_GO === "signin" ? T("preview.startTrial", "Start your free trial")
       : renew ? T("home.renew", "Renew") : T("outage.upgrade.btn", "See plans");
     box.dataset.kind = kind || "";
+    box.dataset.notice = asked === "trial_notice" ? "1" : "";    // the once-only notice, whatever it says
     box.dataset.go = PLAN_PROMPT_GO;
     box.hidden = false;
     setTimeout(() => $("#planPromptGo")?.focus(), 30);
   };
   function closePlanPrompt() {
     const b = $("#planPrompt"); if (!b) return;
-    if (!b.hidden && b.dataset.kind === "trial_notice") markTrialNoticeSeen();
+    if (!b.hidden && (b.dataset.kind === "trial_notice" || b.dataset.notice === "1")) markTrialNoticeSeen();
     if (!b.hidden && b.dataset.kind === "cancelled_notice") markTrialNoticeSeen("cancelled");
     b.hidden = true;
   }
@@ -14048,6 +14079,7 @@
   // already but still no trial: read the account again (that starts it when it may), and only
   // then the plans.
   async function trialGo(go) {
+    if (go === "feedback") { window.__supportFeedback?.(); return; }   // a tester's test is over
     if (go === "signin" && !ACCT_EMAIL) { openSignin({ kind: "trial" }); return; }
     if (go === "signin") {
       await loadAccount();
@@ -14078,6 +14110,7 @@
     // a tailored resume was paid from the credit (2026-12-09): the shown balance is read again
     if (kind === "credit_spent") { loadAccount(); loadOffers(); return; }
     // (2026-12-08) the free trial's last resume was just used: no "this month" about it
+    if (kind === "trial_resumes_used" && testerOn()) return;   // the test-complete prompt says it
     if (kind === "trial_resumes_used") {
       toast(T("upg.trialResumesUsed", "That was your last free trial resume. Plans include 40 or 60 a month."),
             { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
@@ -14093,6 +14126,19 @@
   // it goes into `actsEl`. A paid plan (its 20 or 40, 2026-12-10, `data.total`): what ran out and
   // when it resets, and no plans; Get started steps aside all the same.
   window.__recordedLimit = (lineEl, actsEl, swapBtn, data) => {
+    if (testerOn()) {
+      // an invited tester (2026-12-17): what is used, and "Send feedback", never plans
+      lineEl.textContent = T("upg.recordedUsedTester", "You've used your recorded interviews for this test.");
+      lineEl.classList.add("is-plain"); lineEl.hidden = false;
+      document.querySelector(".upg-moment-btn")?.remove();
+      const f = testerFeedback(), b = document.createElement("button");
+      b.type = "button"; b.className = "r1-btn r1-btn-primary upg-moment-btn"; b.textContent = f.label;
+      b.addEventListener("click", f.run);
+      if (swapBtn) { swapBtn.hidden = true; swapBtn.insertAdjacentElement("beforebegin", b); return; }
+      const row = document.createElement("div"); row.className = "r1-solo-acts"; row.appendChild(b);
+      (actsEl || lineEl.parentElement)?.appendChild(row);
+      return;
+    }
     const plan = !!(data && data.total && !data.upgrade);
     lineEl.textContent = plan
       ? T("upg.recordedUsedPlan", "You've used this month's {n} practice interviews. They reset on {date}.")
@@ -14118,6 +14164,7 @@
   window.__buildLimitText = (err) => {
     const d = err && err.data;
     if (!d || d.error_code !== "build_limit") return "";
+    if (d.upgrade && testerOn()) return T("upg.buildsUsedTester", "You've used your project build for this test.");
     if (d.upgrade) return T("upg.buildsUsedTrial", "You've used your trial project build. Plans include 3 or 6 a month.");
     return T("upg.buildsUsedPlan", "You've used this month's {n} project builds. They reset on {date}.")
       .replace("{n}", String(d.total || "")).replace("{date}", resetDay(d.resets));
@@ -14127,7 +14174,8 @@
   window.__buildLimitToast = (err) => {
     const text = window.__buildLimitText(err);
     if (!text) return false;
-    if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
+    if (err.data.upgrade && testerOn()) toast(text, testerFeedback(), 12000);
+    else if (err.data.upgrade) toast(text, { label: T("outage.upgrade.btn", "See plans"), run: openUpgrade }, 12000);
     else toast(text);
     return true;
   };
@@ -14281,6 +14329,20 @@
     if (id !== "signinGoogleWait") stopGooglePoll();
   }
   function siErr(id, msg) { const el = $("#" + id); if (!el) return; el.textContent = msg || ""; el.hidden = !msg; }
+  // Invite-only (2026-12-17, worker/src/testers.ts): a new email that is not on the invite list is
+  // refused after the code or Google proves it. Back on the first step: one plain line, and our
+  // address with Copy.
+  function siInvite(show) {
+    const b = $("#signinInvite"); if (!b) return;
+    if (show) { siStep("signinStart"); siErr("signinErr", ""); }
+    b.hidden = !show;
+  }
+  $("#signinInviteCopy")?.addEventListener("click", async (e) => {
+    const btn = e.currentTarget;
+    try { await navigator.clipboard.writeText("support@sponsorjobs.ai"); btn.textContent = T("help.copied", "Copied"); }
+    catch { return; }                              // the address is on screen to select
+    setTimeout(() => { btn.textContent = T("help.copy", "Copy"); }, 2000);
+  });
   // The art panel's walking character (2026-12-15): plays only while this screen shows, so it costs
   // nothing in the background; under reduced motion it stays on its first frame. The screen is
   // shown and hidden from several places, so this follows its `hidden` attribute rather than each
@@ -14338,7 +14400,7 @@
     signinBack();
     const why = $("#signinWhy");
     if (why) { why.textContent = buyLine(buy); why.hidden = !buy; }
-    siErr("signinErr", ""); siErr("signinCodeErr", "");
+    siErr("signinErr", ""); siErr("signinCodeErr", ""); siInvite(false);
     siStep("signinStart");
     if (signinEl) signinEl.hidden = false;
     setTimeout(() => $("#signinEmail")?.focus(), 30);
@@ -14389,7 +14451,7 @@
   $("#signinEmailForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     const email = ($("#signinEmail")?.value || "").trim();
-    siErr("signinErr", "");
+    siErr("signinErr", ""); siInvite(false);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { siErr("signinErr", T("signin.badEmail", "Enter a valid email address.")); return; }
     const go = $("#signinEmailGo");
     go.disabled = true; go.textContent = T("signin.sending", "Sending code...");
@@ -14455,6 +14517,11 @@
       const d = await r.json().catch(() => ({}));
       if (!r.ok || d.error) {
         st.hidden = true;
+        if (d.error_code === "invite_required") {    // not invited: the first step says so
+          digits().forEach(x => x.disabled = false); clearDigits(); clearInterval(siTimer);
+          siInvite(true);
+          return;
+        }
         otp?.classList.add("is-bad");
         siErr("signinCodeErr", d.error_code === "expired" ? T("signin.expired", "That code has expired. Send a new one.")
                               : d.error_code === "bad_code" ? T("signin.badCode", "That code isn't right. Check the email and try again.")
@@ -14509,7 +14576,7 @@
   // this screen notices by polling the account. Web build: the same tab, back to ?signin=ok.
   function stopGooglePoll() { clearInterval(siPoll); siPoll = null; }
   $("#signinGoogle")?.addEventListener("click", async () => {
-    siErr("signinErr", "");
+    siErr("signinErr", ""); siInvite(false);
     // Google opens in the person's own browser, which cannot carry this device's token, so a new
     // Google email would start a NEW account. A pass bought on this device before it had an email
     // would then be left behind: steer that case to the email code, which keeps it.
@@ -14529,6 +14596,7 @@
           try {
             const s = await fetch("/api/account/status").then(r => r.json());
             if (s && s.email) { stopGooglePoll(); await signedIn(); }
+            else if (s && s.signin_refused === "invite_required") { stopGooglePoll(); siInvite(true); }
           } catch { /* keep waiting */ }
         }, 2000);
       } else {
@@ -14545,8 +14613,13 @@
     return why === "cancelled" ? T("signin.googleCancelled", "Google sign-in was cancelled. Nothing changed.")
                                : T("signin.googleFailed", "Google sign-in didn't finish. Please try again.");
   }
+  // #error=invite_required: the invite-only line instead (siInvite)
+  function googleFailed(why) {
+    if (why === "invite_required") siInvite(true);
+    else siErr("signinErr", googleErrorText(why));
+  }
   window.tailorShell?.onSigninReturn?.((data) => {
-    openSignin(pendingBuy); siErr("signinErr", googleErrorText(data && data.error));
+    openSignin(pendingBuy); googleFailed(data && data.error);
   });
 
   // Sign out: this device forgets the email account and goes back to a fresh free account.
@@ -14579,6 +14652,7 @@
     // before any trial.
     const ms = !onPass && window.SJTrial ? SJTrial.menuStatus(s) : null;
     const name = onPass ? PASS_NAMES[s.plan]()
+      : ms === "tester" ? T("tester.name", "Tester")
       : ms === "trial" ? T("trial.name", "Free trial")
       : ms === "cancelled" ? T("acct.subCancelled", "Subscription cancelled")
       : ms === "trial_ended" ? T("side.trialEnded", "Trial ended")
@@ -14593,6 +14667,7 @@
     // open the plans and billing, where the renewal date and Cancel live.
     const paid = onPass || s.access === "paid";
     const up = $("#menuUpgrade");
+    if (up) up.hidden = !paid && testerOn();      // an invited tester is never offered a plan (2026-12-17)
     if (up) { up.classList.toggle("is-manage", paid); up.classList.toggle("is-renew", !paid && !!(window.SJTrial && SJTrial.cancelled(s))); }
     const lbl = $("#menuUpgradeLbl");
     if (lbl) lbl.textContent = window.SJTrial ? SJTrial.menuItem(s, paid, T)
@@ -14749,7 +14824,7 @@
     const q = p.toString();
     history.replaceState(null, "", location.pathname + (q ? "?" + q : ""));
     if (v === "ok") signedIn();
-    else { openSignin(pendingBuy); siErr("signinErr", googleErrorText(v)); }
+    else { openSignin(pendingBuy); googleFailed(v); }
   })();
 
   const setModal = $("#setModal");
@@ -20442,6 +20517,12 @@
     if (r.support && r.support.asking) supportFocus();
     return true;
   }
+  // A tester whose test is over pressed "Send feedback" (2026-12-17): Maud's chat opens and the same
+  // "Connect me to an agent" step starts, so what they write reaches the team as a support case.
+  window.__supportFeedback = async () => {
+    try { openAgent(); } catch { /* the chat is already open */ }
+    await supportConnect("tester_feedback");
+  };
   // Cancel under "Write your request below": back to Maud, nothing sent
   async function supportCancel(row) {
     const r = await supportApi("/api/support/connect", { cancel: true });

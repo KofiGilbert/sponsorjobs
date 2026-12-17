@@ -100,7 +100,7 @@ export const DEFAULT_FAVS = [{ href: "/", label: "Overview" }, { href: "/usage",
 
 // ---- the shell ---------------------------------------------------------------------------------- //
 
-export type PageId = "overview" | "revenue" | "usage" | "users" | "support" | "health" | "feed" | "audit" | "alerts" | "stops";
+export type PageId = "overview" | "revenue" | "usage" | "users" | "testers" | "support" | "health" | "feed" | "audit" | "alerts" | "stops";
 
 interface NavItem { id: PageId; label: string; href: string; children?: Array<{ label: string; href: string; key: string }> }
 /** The kit's sidebar, item for item: three dashboards and five pages, the first page expandable
@@ -119,6 +119,7 @@ export const NAV: Array<{ group: string; items: NavItem[] }> = [
     { id: "users", label: "Users", href: "/users", children: [
       { label: "Overview", href: "/users", key: "all" },
       ...USER_FILTERS.map((f) => ({ label: f.label, href: `/users?filter=${f.key}`, key: f.key }))] },
+    { id: "testers", label: "Testers", href: "/testers" },
     { id: "support", label: "Support", href: "/support" },
     { id: "health", label: "Health", href: "/health" },
     { id: "feed", label: "Job feed", href: "/feed" },
@@ -583,6 +584,9 @@ td:first-child{overflow-wrap:anywhere}
 .act h3{font-size:12px;line-height:16px;font-weight:400;color:var(--t2)}.act .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .act select,.act input[type=text]{font:inherit;color:var(--t1);background:var(--fill);border:0;border-radius:8px;height:28px;padding:4px 8px}
 .act input[type=text]{flex:1;min-width:160px}.act input::placeholder{color:var(--t3)}
+.act label.fld{display:flex;flex-direction:column;gap:4px;font-size:12px;line-height:16px;color:var(--t2)}.act label.fld input[type=text]{flex:none;width:96px;min-width:0}
+.act .row.fl{align-items:flex-end}
+.mline{display:flex;align-items:baseline;gap:8px}.mbig{font-size:24px;line-height:36px;font-weight:600}
 .act textarea{font:inherit;color:var(--t1);background:var(--fill);border:0;border-radius:8px;padding:8px;width:100%;min-height:96px;resize:vertical}.act textarea::placeholder{color:var(--t3)}
 .thread{display:flex;flex-direction:column;gap:12px}.tm{display:flex;flex-direction:column;gap:4px;max-width:80%;align-self:flex-start}
 .tm.user{align-self:flex-end;align-items:flex-end}.tm .tb{background:var(--bg);border-radius:12px;padding:8px 12px;white-space:pre-wrap;overflow-wrap:anywhere}

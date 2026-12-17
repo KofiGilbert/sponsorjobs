@@ -38,7 +38,8 @@ LANGUAGES = {"en": "English", "es": "Spanish", "fr": "French", "de": "German", "
 MAX_OUTPUT_TOKENS = 2000       # 2026-12-17: 800 cut off non-English answers (the model's thinking counts too)
 MAX_QUESTION_CHARS = 2000
 HISTORY_TURNS = 4            # earlier chat turns sent with a question, so a follow-up makes sense
-REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated")
+# "tester_feedback": an invited tester whose test is over pressed "Tell us what you thought" (2026-12-17)
+REASONS = ("human_requested", "no_answer", "billing", "account", "privacy", "bug", "frustrated", "tester_feedback")
 
 SUPPORT_EMAIL = "support@sponsorjobs.ai"
 MAX_SUMMARY = 1200

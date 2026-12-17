@@ -15,12 +15,18 @@
 // someone else cannot be finished in your browser). The client secret stays here; the app never
 // sees it. The final redirect goes only to the app's own loopback address (127.0.0.1 / localhost),
 // carrying the bearer token in the URL FRAGMENT (#token=...), which browsers never send to a server.
+//
+// Invite-only (src/testers.ts, 2026-12-17): while INVITE_ONLY is "1", a proven e-mail that no account
+// has yet, and that is not on the invite list, is refused with reason "invite_required" (403 for the
+// code, #error=invite_required for Google) and no account is made or changed. Asking for a code
+// answers the same for every address, so nobody can learn who is invited without the inbox.
 
 import { identify, sha256Hex, signInWithEmail, tokenUrlsafe } from "./accounts";
 import { emailHtml } from "./email_layout";
 import type { Env } from "./env";
 import { countToday, networkKey, takeDaily, takeHourly } from "./limits";
 import { countSend, mailerFrom, type SendUsage } from "./mailer";
+import { INVITE_MESSAGE, INVITE_REQUIRED, maySignIn } from "./testers";
 import { deviceFrom, deviceFromQuery, startTrialAfterSignIn } from "./trial";
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
@@ -189,6 +195,7 @@ export async function emailVerify(req: Request, env: Env, now: number): Promise<
     .bind(email, target.net, row.code_hash).first();
   if (!used) return json({ error: "this code has expired; ask for a new one", reason: "expired" }, 400);
   await db.prepare("DELETE FROM signin_codes WHERE email = ?").bind(email).run();
+  if (!(await maySignIn(env, email))) return json({ error: INVITE_MESSAGE, reason: INVITE_REQUIRED }, 403);
   const { account_id, token } = await signInWithEmail(db, email, await identify(req, env));
   // The confirmed e-mail starts the free trial (src/trial.ts), once per e-mail and per computer.
   await startTrialAfterSignIn(db, account_id, now, deviceFrom(req));
@@ -353,6 +360,7 @@ export async function googleCallback(req: Request, env: Env, now: number): Promi
     console.error("google code exchange failed:", err instanceof Error ? err.message : err);
   }
   if (!email) return fail("signin_failed");
+  if (!(await maySignIn(env, email))) return fail(INVITE_REQUIRED);
   const { account_id, token } = await signInWithEmail(env.DB, email, row.account_id);
   await startTrialAfterSignIn(env.DB, account_id, now, row.device_hash);
   return redirect(`${row.redirect}#token=${encodeURIComponent(token)}`, clear);

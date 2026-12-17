@@ -8,7 +8,8 @@ import {
   AccountState, CREDIT_DAYS, DAY_SECONDS, DEFAULT_PLAN, EMPTY_STATE, ONE_TIME_PASSES, PASSES, PLANS, SUBSCRIPTION_PLANS,
   AVATAR_FIRST_BEAT_SECONDS, AVATAR_JOIN_SECONDS, AVATAR_QUIET_SECONDS, CALL_SAFETY_SECONDS, TRIAL_CALL_SAFETY_SECONDS,
   TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_RESUMES,
-  TRIAL_SECONDS, type TrialSession,
+  TRIAL_SECONDS, type TrialCaps, trialCallSafety, TRIAL_INTERVIEW_SECONDS, type TrialSession, testerCaps, TESTER_KEYS,
+  testerSettingsOf,
 } from "./metering";
 
 export const FREE_POOL_USER = "__free_pool__"; // the free tier's shared daily budget lives here
@@ -21,7 +22,7 @@ interface UsageRow { llm_tokens: number; packages: number; recorded_interviews?:
 interface TrialRow {
   email: string | null; trial_started_at: number | null; trial_resumes_used: number; trial_tokens: number;
   trial_last_package: number | null; trial_ended_reason: string | null; trial_interview_at?: number | null;
-  trial_interview_retries?: number;
+  trial_interview_retries?: number; tester?: number; trial_interviews?: number;
 }
 
 /** The admin dashboard's free-pool override (admin_settings "free_pool_cap"): a token count, or
@@ -40,12 +41,20 @@ export function trialFields(tr: TrialRow | undefined): Partial<AccountState> {
     trialResumesUsed: tr?.trial_resumes_used ?? 0, trialTokens: tr?.trial_tokens ?? 0,
     trialLastPackage: tr?.trial_last_package ?? null, trialEndedReason: tr?.trial_ended_reason ?? null,
     trialInterviewAt: tr?.trial_interview_at ?? null, trialInterviewRetries: tr?.trial_interview_retries ?? 0,
+    trialInterviews: tr?.trial_interviews ?? 0, tester: (tr?.tester ?? 0) === 1,
   };
 }
 
+/** The tester settings rows (admin_settings "tester_*"), for testerCapsFrom. */
+export const testerSettingsStmt = (db: D1Database) =>
+  db.prepare(`SELECT key, value FROM admin_settings WHERE key IN (${Object.values(TESTER_KEYS).map((k) => `'${k}'`).join(", ")})`);
+/** The Tester caps from those rows (the defaults for a missing one). */
+export const testerCapsFrom = (rows: unknown[] | undefined): TrialCaps =>
+  testerCaps(testerSettingsOf((rows ?? []) as Array<{ key: string; value: string }>));
+
 export const TRIAL_COLUMNS =
   "email, trial_started_at, trial_resumes_used, trial_tokens, trial_last_package, trial_ended_reason, trial_interview_at, " +
-  "trial_interview_retries";
+  "trial_interview_retries, tester, trial_interviews";
 
 /** Everything one request needs about an account, plus today's free-pool spend and the pool's
  * override, in one batch (one round trip to D1 instead of six). `now` decides which credit lots
@@ -53,7 +62,7 @@ export const TRIAL_COLUMNS =
 export async function loadState(db: D1Database, user: string, period: string, day: string,
                                 now: number = Math.floor(Date.now() / 1000)):
     Promise<{ state: AccountState; freePoolTokens: number; freePoolCap: number | null }> {
-  const [u, use, pool, cap, acct, wallet] = await db.batch([
+  const [u, use, pool, cap, acct, wallet, tset] = await db.batch([
     db.prepare("SELECT plan, pass_until, pass_seconds, pass_packages, credit_seconds, credit_tokens FROM users WHERE user = ?")
       .bind(user),
     db.prepare("SELECT llm_tokens, packages, recorded_interviews, agent_finishes, project_builds FROM usage WHERE user = ? AND period = ?")
@@ -63,11 +72,13 @@ export async function loadState(db: D1Database, user: string, period: string, da
     db.prepare(`SELECT ${TRIAL_COLUMNS} FROM accounts WHERE account_id = ?`).bind(user),
     db.prepare("SELECT SUM(cents_left) AS cents, MIN(expires_at) AS next FROM credit_lots " +
                "WHERE user = ? AND expires_at > ? AND cents_left > 0").bind(user, now),
+    testerSettingsStmt(db),
   ]);
   const ur = (u!.results[0] as UserRow | undefined);
   const us = (use!.results[0] as UsageRow | undefined);
   const pr = (pool!.results[0] as UsageRow | undefined);
   const trial = trialFields(acct!.results[0] as TrialRow | undefined);
+  if (trial.tester) trial.testerCaps = testerCapsFrom(tset!.results);
   const w = (wallet!.results[0] as WalletRow | undefined);
   const credit = { creditCents: w?.cents ?? 0, creditNextExpiry: w?.next ?? null, creditTokens: ur?.credit_tokens ?? 0 };
   const state: AccountState = ur
@@ -203,24 +214,31 @@ export async function settleLlm(db: D1Database, user: string, bucket: LlmBucket,
  * under 3 resumes) and the count are one atomic step and two starts at once cannot both take the
  * last one. Also notes when it started (TRIAL_FINISH_GRACE). Returns the resumes used now, or null
  * when the trial had none left (or is over). */
-export async function takeTrialPackage(db: D1Database, user: string, now: number): Promise<number | null> {
+export async function takeTrialPackage(db: D1Database, user: string, now: number,
+                                       caps: Pick<TrialCaps, "seconds" | "resumes"> = { seconds: TRIAL_SECONDS, resumes: TRIAL_RESUMES }):
+    Promise<number | null> {
   const row = await db.prepare(
     "UPDATE accounts SET trial_resumes_used = trial_resumes_used + 1, trial_last_package = ?1 " +
     "WHERE account_id = ?2 AND trial_started_at IS NOT NULL AND trial_started_at > ?1 - ?3 " +
     "AND trial_resumes_used < ?4 RETURNING trial_resumes_used")
-    .bind(now, user, TRIAL_SECONDS, TRIAL_RESUMES).first<{ trial_resumes_used: number }>();
+    .bind(now, user, caps.seconds, caps.resumes).first<{ trial_resumes_used: number }>();
   return row ? row.trial_resumes_used : null;
 }
 
-/** Claim the free trial's one live interview: one guarded UPDATE, so the check (trial running, its
- * interview unused) and the claim are one atomic step and two starts at once cannot both get a
- * room. True when this call claimed it. */
-export async function takeTrialInterview(db: D1Database, user: string, now: number): Promise<boolean> {
+/** Claim one of the trial's live interviews (the free trial has 1; a tester the settings' number):
+ * one guarded UPDATE, so the check (trial running, an interview left) and the claim are one atomic
+ * step and two starts at once cannot both get the last room. An account from before the count
+ * (trial_interview_at set, trial_interviews 0) has used its one. True when this call claimed one. */
+export async function takeTrialInterview(db: D1Database, user: string, now: number,
+                                         caps: Pick<TrialCaps, "seconds" | "resumes" | "interviews"> =
+                                           { seconds: TRIAL_SECONDS, resumes: TRIAL_RESUMES, interviews: 1 }): Promise<boolean> {
   const row = await db.prepare(
-    "UPDATE accounts SET trial_interview_at = ?1 " +
-    "WHERE account_id = ?2 AND trial_interview_at IS NULL AND trial_started_at IS NOT NULL " +
+    "UPDATE accounts SET trial_interview_at = ?1, " +
+    "trial_interviews = MAX(trial_interviews, CASE WHEN trial_interview_at IS NULL THEN 0 ELSE 1 END) + 1 " +
+    "WHERE account_id = ?2 AND trial_started_at IS NOT NULL " +
+    "AND MAX(trial_interviews, CASE WHEN trial_interview_at IS NULL THEN 0 ELSE 1 END) < ?5 " +
     "AND trial_started_at > ?1 - ?3 AND trial_resumes_used < ?4 RETURNING trial_interview_at")
-    .bind(now, user, TRIAL_SECONDS, TRIAL_RESUMES).first<{ trial_interview_at: number }>();
+    .bind(now, user, caps.seconds, caps.resumes, caps.interviews).first<{ trial_interview_at: number }>();
   return Boolean(row);
 }
 
@@ -238,7 +256,9 @@ export async function latestTrialSession(db: D1Database, user: string): Promise<
  * re-claims at once: the first moves trial_interview_at, so the second matches nothing. True when
  * this call re-claimed it. */
 export async function retakeTrialInterview(db: D1Database, user: string, now: number, prevAt: number,
-                                           prevRetries: number): Promise<boolean> {
+                                           prevRetries: number,
+                                           caps: Pick<TrialCaps, "seconds" | "resumes"> = { seconds: TRIAL_SECONDS, resumes: TRIAL_RESUMES }):
+    Promise<boolean> {
   const row = await db.prepare(
     `UPDATE accounts SET trial_interview_at = ?1, trial_interview_retries = trial_interview_retries + 1
      WHERE account_id = ?2 AND trial_interview_at = ?3 AND trial_interview_retries = ?4
@@ -249,20 +269,29 @@ export async function retakeTrialInterview(db: D1Database, user: string, now: nu
             FROM avatar_sessions s WHERE s.user = ?2 AND s.trial = 1
             ORDER BY s.started DESC, s.rowid DESC LIMIT 1) = 1
      RETURNING trial_interview_at`,
-  ).bind(now, user, prevAt, prevRetries, TRIAL_INTERVIEW_GIVE_BACKS, TRIAL_SECONDS, TRIAL_RESUMES,
+  ).bind(now, user, prevAt, prevRetries, TRIAL_INTERVIEW_GIVE_BACKS, caps.seconds, caps.resumes,
          TRIAL_INTERVIEW_GIVE_BACK_SECONDS, TRIAL_INTERVIEW_GIVE_BACK_ROOM_SECONDS).first<{ trial_interview_at: number }>();
   return Boolean(row);
 }
 
 /** Undo a claim when its room could not be made (Tavus failed): only the claim made at `at`, so a
- * later successful claim is never undone. A first claim goes back to unused; a re-claim goes back
- * to the previous claim and gives its give-back back too. */
+ * later successful claim is never undone. A new claim (`fresh`) goes back to the claim before it
+ * (none: unused) and gives its interview back to the count; a re-claim goes back to the previous
+ * claim and gives its give-back back too. */
 export async function releaseTrialInterview(db: D1Database, user: string, at: number,
-                                            prev: { at: number; retries: number } | null = null): Promise<void> {
+                                            prev: { at: number | null; retries: number; fresh?: boolean } | null = null):
+    Promise<void> {
+  if (!prev || prev.fresh) {
+    await db.prepare(
+      "UPDATE accounts SET trial_interview_at = ?, trial_interviews = MAX(0, trial_interviews - 1) " +
+      "WHERE account_id = ? AND trial_interview_at = ?")
+      .bind(prev ? prev.at : null, user, at).run();
+    return;
+  }
   await db.prepare(
-    "UPDATE accounts SET trial_interview_at = ?, trial_interview_retries = COALESCE(?, trial_interview_retries) " +
+    "UPDATE accounts SET trial_interview_at = ?, trial_interview_retries = ? " +
     "WHERE account_id = ? AND trial_interview_at = ?")
-    .bind(prev ? prev.at : null, prev ? prev.retries : null, user, at).run();
+    .bind(prev.at, prev.retries, user, at).run();
 }
 
 /** Take one package from the active pass's balance. The WHERE clause is the allowance check, so
@@ -444,11 +473,12 @@ export async function releaseAvatarHold(db: D1Database, user: string, h: AvatarH
 /** Remember which account started a conversation, so only that account can end it and read it,
  * and what was held for it. */
 export async function recordAvatarSession(db: D1Database, id: string, user: string, now: number, trial = false,
-                                          hold: AvatarHold | null = null) {
+                                          hold: AvatarHold | null = null, maxSeconds = 0) {
   await db.prepare(
-    "INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started, trial, held, held_pass, held_until) " +
-    "VALUES(?, ?, ?, ?, ?, ?, ?)")
-    .bind(id, user, now, trial ? 1 : 0, hold?.held ?? 0, hold?.fromPass ?? 0, hold?.until ?? 0).run();
+    "INSERT OR REPLACE INTO avatar_sessions(conversation_id, user, started, trial, held, held_pass, held_until, max_seconds) " +
+    "VALUES(?, ?, ?, ?, ?, ?, ?, ?)")
+    .bind(id, user, now, trial ? 1 : 0, hold?.held ?? 0, hold?.fromPass ?? 0, hold?.until ?? 0,
+          trial ? Math.max(0, Math.floor(maxSeconds)) : 0).run();
 }
 
 /** Whether a conversation's seconds were held at the start (rooms made since holds exist). null
@@ -495,15 +525,15 @@ export async function settleAvatar(db: D1Database, id: string, endAt: number, by
 export async function sweepAvatarRooms(db: D1Database, now: number,
                                        end: ((id: string) => Promise<void>) | null, limit = 50): Promise<number> {
   const { results } = await db.prepare(
-    "SELECT conversation_id, started, last_beat, trial FROM avatar_sessions " +
+    "SELECT conversation_id, started, last_beat, trial, max_seconds FROM avatar_sessions " +
     "WHERE settled = 0 AND ended = 0 AND (held > 0 OR trial = 1) AND (" +
     " (last_beat > 0 AND last_beat < ?1 - ?2) OR (last_beat = 0 AND started < ?1 - ?3) OR started < ?1 - ?4) " +
     "ORDER BY started LIMIT ?5")
     .bind(now, AVATAR_QUIET_SECONDS, AVATAR_FIRST_BEAT_SECONDS, CALL_SAFETY_SECONDS, limit)
-    .all<{ conversation_id: string; started: number; last_beat: number; trial: number }>();
+    .all<{ conversation_id: string; started: number; last_beat: number; trial: number; max_seconds: number }>();
   let n = 0;
   for (const r of results) {
-    const stop = r.started + (r.trial ? TRIAL_CALL_SAFETY_SECONDS : CALL_SAFETY_SECONDS);
+    const stop = r.started + (r.trial ? trialCallSafety(r.max_seconds || TRIAL_INTERVIEW_SECONDS) : CALL_SAFETY_SECONDS);
     const quiet = r.last_beat > 0 ? r.last_beat + AVATAR_QUIET_SECONDS : r.started + AVATAR_FIRST_BEAT_SECONDS;
     if (end && now < stop) {
       try { await end(r.conversation_id); } catch { /* already over */ }
@@ -516,9 +546,16 @@ export async function sweepAvatarRooms(db: D1Database, now: number,
 /** Whether a conversation is the free trial's interview (its heartbeats draw down no balance).
  * null when the conversation is not this account's. */
 export async function sessionIsTrial(db: D1Database, id: string, user: string): Promise<boolean | null> {
-  const r = await db.prepare("SELECT trial FROM avatar_sessions WHERE conversation_id = ? AND user = ?")
-    .bind(id, user).first<{ trial: number }>();
-  return r ? r.trial === 1 : null;
+  const r = await sessionTrial(db, id, user);
+  return r ? r.trial : null;
+}
+
+/** The same, with the length a trial or test room was made for (seconds; 300 for an older row). */
+export async function sessionTrial(db: D1Database, id: string, user: string):
+    Promise<{ trial: boolean; maxSeconds: number } | null> {
+  const r = await db.prepare("SELECT trial, max_seconds FROM avatar_sessions WHERE conversation_id = ? AND user = ?")
+    .bind(id, user).first<{ trial: number; max_seconds: number }>();
+  return r ? { trial: r.trial === 1, maxSeconds: r.max_seconds || TRIAL_INTERVIEW_SECONDS } : null;
 }
 
 export async function avatarSessionOwner(db: D1Database, id: string): Promise<string | null> {

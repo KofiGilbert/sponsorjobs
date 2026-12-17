@@ -13,7 +13,8 @@
 // banner on every page) is src/admin_cf.ts.
 //
 // Actions (POST, src/admin_actions.ts): give a month of a plan, add interviews, suspend or restore an
-// account, delete it, change or pause the trial AI limit, send a test alert. Each needs
+// account, delete it, change or pause the trial AI limit, send a test alert; on /testers (src/testers.ts)
+// invite testers, remove an invite, and change the Tester allowance and the live interview budget. Each needs
 // this host's own origin (Origin, or Sec-Fetch-Site: same-origin), a typed reason, and writes an
 // admin_actions row. Maud's bubble on every page (src/admin_maud.ts) answers support cases with the
 // same functions and rows as the Support page, keeps messages between admins (admin_messages), and
@@ -44,6 +45,8 @@ import { blendedPerToken, INPUT_SHARE, RATES, round2, TAVUS_PER_MINUTE } from ".
 import { handleSupport, SUPPORT_PATH } from "./admin_support";
 import { waitingCount } from "./support";
 import { handleMaud, MAUD_PATH, MAUD_SCRIPT, maudBubble, touchSeen } from "./admin_maud";
+import { addInvites, interviewMinutes, inviteOnly, listTesters, removeInvite, saveTesterSettings, TesterError, testerConfig } from "./testers";
+import { testersPage } from "./admin_testers";
 
 export const ADMIN_HOST_DEFAULT = "admin.sponsorjobs.ai";
 
@@ -430,6 +433,19 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   if (req.method === "POST") {
     if (!sameOrigin(req)) return text("Forbidden", 403);
     if (path === "/admin/test-alert") return html(renderTestResult(await testAlert(env, admin, now)));
+    if (path === "/testers/add" || path === "/testers/remove" || path === "/testers/settings") {
+      const f = await formOf(req, 24_000);
+      const hash = path === "/testers/settings" ? "#settings" : "";
+      try {
+        const done = path === "/testers/add" ? await addInvites(env.DB, admin, f.get("emails") ?? "", f.get("note") ?? "", now)
+          : path === "/testers/remove" ? await removeInvite(env.DB, admin, f.get("email") ?? "", now)
+          : await saveTesterSettings(env.DB, admin, f, now);
+        return back(withFlash("/testers", "ok", done) + hash);
+      } catch (e) {
+        if (e instanceof TesterError) return back(withFlash("/testers", "err", e.message) + hash);
+        throw e;
+      }
+    }
     if (path === "/settings/free-pool") {
       try {
         return back(withFlash("/usage", "ok", await setFreePool(env, admin, await formOf(req), now)));
@@ -469,12 +485,12 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
     const bounds = rangeBounds(range, nowMs);
     const rd = await railData(env, nowMs);
     // All three charts are in the page so the tabs switch in place (no page load).
-    const [counts, sp, pDays, users, ai] = await Promise.all([
+    const [counts, sp, pDays, users, ai, minutes] = await Promise.all([
       rangeCounts(env.DB, bounds), spend(env.DB, periodOf(nowMs), now, 6), poolDays(env.DB, todayStart, 12),
-      totalUsersSeries(env.DB, nowMs), aiCostSeries(env.DB, nowMs)]);
+      totalUsersSeries(env.DB, nowMs), aiCostSeries(env.DB, nowMs), interviewMinutes(env.DB, nowMs)]);
     const series = { users, ai, revenue: revenueSeries(rd.revenue, nowMs) };
     const body = overviewPage({ stats: rd.stats, pool: rd.pool, revenue: rd.revenue, now, range, counts, bounds, chart, series,
-      spend: sp, poolDays: pDays });
+      spend: sp, poolDays: pDays, minutes });
     return page("overview", "Overview", body, { rd });
   }
   if (path === "/users") {
@@ -487,6 +503,11 @@ export async function handleAdmin(req: Request, env: Env, nowMs: number): Promis
   }
   const um = USER_PATH.exec(path);
   if (um && !um[2]) return userResponse(env, idOf(um[1]!), nowMs, admin, prefs, here, { flash: flashOf(url), act: url.searchParams.get("act") });
+  if (path === "/testers") {
+    const [rd, list, config, minutes] = await Promise.all([railData(env, nowMs), listTesters(env.DB, nowMs), testerConfig(env.DB),
+      interviewMinutes(env.DB, nowMs)]);
+    return page("testers", "Testers", testersPage({ rows: list.rows, config, minutes, inviteOnly: inviteOnly(env), now }), { rd });
+  }
   if (path === "/revenue") {
     const [rd, granted30] = await Promise.all([railData(env, nowMs), grantedSince(env.DB, now - 30 * 86_400)]);
     return page("revenue", "Revenue", revenuePage({ revenue: rd.revenue, granted30, now, subs: rd.stats.plans.subscriptions }), { rd });

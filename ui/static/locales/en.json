@@ -2716,5 +2716,18 @@
   "fill.learn.intro": "I fill this form for you. Anything I don't know yet, I ask you once and remember it, so every form gets quicker.",
   "fill.learn.saved": "Got it. I'll fill that in for you on every form from now on.",
   "fill.learn.fewer": "This form needed {n} answers from you. Your first one needed {m}.",
-  "fill.learn.none": "This form needed nothing from you. Your first one needed {m}."
+  "fill.learn.none": "This form needed nothing from you. Your first one needed {m}.",
+  "signin.inviteOnly": "SponsorJobs is invite-only right now. Ask us for an invite at support@sponsorjobs.ai.",
+  "plan.testerDoneH": "Your test is complete. Thank you!",
+  "plan.testerDoneP": "Tell us what you thought.",
+  "plan.testerFeedback": "Send feedback",
+  "tester.name": "Tester",
+  "tester.line": "Tester: {rest}",
+  "tester.endsTomorrow": "Your test ends tomorrow",
+  "trial.chatUsedTester": "Chat is used up for this test, and your resumes still work.",
+  "r2.tileTesterUsed": "Live interview used",
+  "r2.testerUsed": "You've used your live interview for this test.",
+  "upg.buildsUsedTester": "You've used your project build for this test.",
+  "upg.recordedUsedTester": "You've used your recorded interviews for this test.",
+  "plan.testerResumesH": "You've used your tailored resumes for this test."
 }

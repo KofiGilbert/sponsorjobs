@@ -19,7 +19,11 @@
    * Who the words are for (2026-12-09, the owner: words like real subscription apps): only someone
      with no account yet hears "Sign up". A trial that ended (or none allowed here) says "Upgrade";
      a plan that was cancelled ("paid_before") says "Renew" everywhere and gets its own once-only
-     dialog, "Your subscription was cancelled" (cancelledNotice). */
+     dialog, "Your subscription was cancelled" (cancelledNotice).
+   * Invited testers (2026-12-17, worker/src/testers.ts): the broker marks their allowance
+     `trial.tester`. The menu says "Tester", the Jobs line "Tester: ...", and when the test is over
+     (its days or its resumes) every prompt thanks them and asks what they thought (testerEnded),
+     never the plans. */
 (function (root) {
   "use strict";
   const DAY = 24 * 3600 * 1000;
@@ -32,6 +36,16 @@
   function trialState(st) {
     const t = st && st.trial;
     return t && (t.state === "active" || t.state === "ended") ? t.state : "none";
+  }
+  // An invited tester's allowance (the broker's trial.tester), running or over.
+  function tester(st) {
+    return !!(st && st.trial && st.trial.tester === true);
+  }
+  // A tester whose test is over by its days or its resumes, with no plan since.
+  function testerEnded(st) {
+    const tr = st && st.trial;
+    return tester(st) && access(st) !== "paid" && trialState(st) === "ended"
+      && (tr.ended_reason === "time" || tr.ended_reason === "resumes");
   }
   // Maud's chat, Autofill and assisted apply: locked only when there is no plan and no trial
   // running (the preview, or a trial the broker still calls "trial" after it ended).
@@ -62,7 +76,10 @@
     if (!tr || tr.state !== "active") return "";
     const end = Date.parse(tr.ends_at || "");
     const at = typeof now === "number" ? now : Date.now();
-    if (!isNaN(end) && end - at <= DAY) return t("trial.endsTomorrow", "Your free trial ends tomorrow");
+    const tst = tester(st);
+    if (!isNaN(end) && end - at <= DAY) {
+      return tst ? t("tester.endsTomorrow", "Your test ends tomorrow") : t("trial.endsTomorrow", "Your free trial ends tomorrow");
+    }
     const parts = [];
     const left = tr.resumes_left;
     if (Number.isInteger(left)) {
@@ -70,8 +87,8 @@
                             : t("trial.nLeft", "{n} resumes left").replace("{n}", String(left)));
     }
     if (!isNaN(end)) parts.push(t("trial.endsOn", "ends {date}").replace("{date}", fmtDay(end, lang)));
-    if (!parts.length) return t("trial.on", "Free trial");
-    return t("trial.line", "Free trial: {rest}").replace("{rest}", parts.join(", "));
+    if (!parts.length) return tst ? t("tester.name", "Tester") : t("trial.on", "Free trial");
+    return (tst ? t("tester.line", "Tester: {rest}") : t("trial.line", "Free trial: {rest}")).replace("{rest}", parts.join(", "));
   }
   const num = (n) => Number(n || 0).toLocaleString("en-US");
   // "Showing 10 of 254,813 jobs that sponsor visas" (the board's real size from the manifest).
@@ -137,6 +154,10 @@
   // The right end of the count line, and the button under the 10th card.
   function sideLink(st, t) {
     t = t || plain;
+    if (testerEnded(st)) {
+      return { text: t("plan.testerDoneH", "Your test is complete. Thank you!"), link: t("plan.testerFeedback", "Send feedback"),
+               go: "feedback" };
+    }
     if (cancelled(st)) return { text: "", link: t("acct.renewPlan", "Renew plan"), go: "plans" };
     if (neverEligible(st)) return { text: "", link: t("plan.choose", "Choose a plan"), go: "plans" };
     return trialState(st) === "ended" || wants(st) === "plans"
@@ -147,6 +168,7 @@
   // preview and a running trial alike. Never on a plan, nor from a broker that does not report
   // access (nothing is locked there).
   function upgradeShown(st) {
+    if (tester(st)) return false;                 // an invited tester is never offered a plan (2026-12-17)
     const a = access(st);
     return a === "preview" || a === "trial";
   }
@@ -158,6 +180,7 @@
   function menuStatus(st) {
     const a = access(st);
     if (a === null || a === "paid") return null;
+    if (tester(st) && trialState(st) !== "none") return "tester";
     const ts = trialState(st);
     if (ts === "active" && a === "trial") return "trial";
     if (ts !== "ended") return null;
@@ -172,6 +195,7 @@
     const a = access(st);
     if (a === null || a === "paid") return null;
     const tr = (st && st.trial) || {};
+    if (testerEnded(st)) return { top: t("tester.name", "Tester"), link: t("plan.testerFeedback", "Send feedback"), go: "feedback" };
     if (trialState(st) === "active" && a === "trial") {
       const end = Date.parse(tr.ends_at || "");
       const at = typeof now === "number" ? now : Date.now();
@@ -181,7 +205,7 @@
                                                : t("trial.nLeft", "{n} resumes left").replace("{n}", String(left)))
         : !isNaN(end) ? t("side.endsOn", "Ends {date}").replace("{date}", fmtDay(end, lang))
         : t("preview.seePlans", "See plans");
-      return { top: t("trial.name", "Free trial"), link, go: "plans" };
+      return { top: tester(st) ? t("tester.name", "Tester") : t("trial.name", "Free trial"), link, go: "plans" };
     }
     if (cancelled(st)) return { top: t("acct.subCancelled", "Subscription cancelled"), link: t("acct.renewPlan", "Renew plan"), go: "plans" };
     if (neverEligible(st)) return { top: "", link: t("plan.choose", "Choose a plan"), go: "plans" };
@@ -216,7 +240,7 @@
   }
   const api = { access, paidLocked, agentLocked, trialState, wants, signupGate, trialLine, countLine, sideLink,
                 getAllLabel, neverEligible, endedNotice, sideStatus, upgradeShown, menuStatus, who, cancelled,
-                cancelledNotice, applyLabel, headerLabel, menuItem, DAY };
+                cancelledNotice, applyLabel, headerLabel, menuItem, tester, testerEnded, DAY };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.SJTrial = api;
 })(typeof window !== "undefined" ? window : this);

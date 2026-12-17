@@ -38,9 +38,11 @@ export function sameOrigin(req: Request): boolean {
   return req.headers.get("origin") === url.origin || req.headers.get("sec-fetch-site") === "same-origin";
 }
 
-export async function formOf(req: Request): Promise<URLSearchParams> {
+/** The posted form; a body over `max` characters reads as empty (4,000; the Testers page's pasted
+ * e-mail list may be longer). */
+export async function formOf(req: Request, max = 4000): Promise<URLSearchParams> {
   const text = await req.text();
-  return new URLSearchParams(text.length > 4000 ? "" : text);
+  return new URLSearchParams(text.length > max ? "" : text);
 }
 
 export class ActionError extends Error {}

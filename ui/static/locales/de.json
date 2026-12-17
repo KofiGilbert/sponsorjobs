@@ -2716,5 +2716,18 @@
   "fill.learn.intro": "Ich fülle dieses Formular für dich aus. Was ich noch nicht weiß, frage ich dich einmal und merke es mir, so geht jedes Formular schneller.",
   "fill.learn.saved": "Verstanden. Das fülle ich ab jetzt in jedem Formular für dich aus.",
   "fill.learn.fewer": "Dieses Formular brauchte {n} Antworten von dir. Dein erstes brauchte {m}.",
-  "fill.learn.none": "Dieses Formular brauchte nichts von dir. Dein erstes brauchte {m}."
+  "fill.learn.none": "Dieses Formular brauchte nichts von dir. Dein erstes brauchte {m}.",
+  "signin.inviteOnly": "SponsorJobs ist gerade nur mit Einladung nutzbar. Frag uns nach einer Einladung unter support@sponsorjobs.ai.",
+  "plan.testerDoneH": "Dein Test ist abgeschlossen. Danke!",
+  "plan.testerDoneP": "Sag uns, wie es dir gefallen hat.",
+  "plan.testerFeedback": "Feedback senden",
+  "tester.name": "Tester",
+  "tester.line": "Tester: {rest}",
+  "tester.endsTomorrow": "Dein Test endet morgen",
+  "trial.chatUsedTester": "Der Chat für diesen Test ist aufgebraucht. Deine Lebensläufe funktionieren weiter.",
+  "r2.tileTesterUsed": "Live-Interview genutzt",
+  "r2.testerUsed": "Du hast dein Live-Interview für diesen Test genutzt.",
+  "upg.buildsUsedTester": "Du hast deinen Projekt-Build für diesen Test genutzt.",
+  "upg.recordedUsedTester": "Du hast deine aufgezeichneten Interviews für diesen Test genutzt.",
+  "plan.testerResumesH": "Du hast deine angepassten Lebensläufe für diesen Test genutzt."
 }

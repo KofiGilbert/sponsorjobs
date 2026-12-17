@@ -18,7 +18,8 @@ import { intVar } from "./env";
 import { emailHtml } from "./email_layout";
 import { countSend, type Mail, mailerFrom } from "./mailer";
 import { type Access, accessOf, DAY_SECONDS, EMPTY_STATE, PASSES, TRIAL_RESUMES, TRIAL_SECONDS } from "./metering";
-import { TRIAL_COLUMNS, trialFields } from "./store";
+import { TRIAL_COLUMNS, testerCapsFrom, testerSettingsStmt, trialFields } from "./store";
+import { isInvited } from "./testers";
 
 export const DEVICE_HEADER = "X-SJ-Device";
 
@@ -78,13 +79,24 @@ export async function startTrialIfEligible(db: D1Database, accountId: string, no
     .bind(accountId).first<{ email: string | null; trial_started_at: number | null; trial_ended_reason: string | null;
                              plan: string | null; pass_until: number | null }>();
   if (!row || !row.email || row.trial_started_at !== null || row.trial_ended_reason) return "skipped";
+  const e = `e:${await sha256Hex(canonicalTrialEmail(row.email))}`;
+  // An invited tester (src/testers.ts, 2026-12-17) gets the Tester allowance instead of the trial,
+  // whatever this computer or a company address would say: the owner chose them by e-mail. Not on a
+  // plan or after one. The e-mail is claimed, so it never gets a free trial afterwards.
+  if (!(row.plan && PASSES.includes(row.plan)) && await isInvited(db, row.email)) {
+    const [, started] = await db.batch([
+      db.prepare("INSERT OR IGNORE INTO trial_claims(key, account_id, at) VALUES(?, ?, ?)").bind(e, accountId, now),
+      db.prepare("UPDATE accounts SET trial_started_at = ?, tester = 1 WHERE account_id = ? " +
+                 "AND trial_started_at IS NULL AND trial_ended_reason IS NULL").bind(now, accountId),
+    ]);
+    return (started!.meta.changes ?? 0) > 0 ? "started" : "skipped";
+  }
   if (onCompanyDomain(row.email)) {
     // A company address is staff, not a person trying the app.
     await db.prepare("UPDATE accounts SET trial_ended_reason = 'email' WHERE account_id = ? " +
                      "AND trial_started_at IS NULL AND trial_ended_reason IS NULL").bind(accountId).run();
     return "email";
   }
-  const e = `e:${await sha256Hex(canonicalTrialEmail(row.email))}`;
   if (row.plan && PASSES.includes(row.plan)) {           // a plan or pass, running or ended
     await db.batch([
       db.prepare("INSERT OR IGNORE INTO trial_claims(key, account_id, at) VALUES(?, ?, ?)").bind(e, accountId, now),
@@ -148,13 +160,15 @@ export async function accessFor(db: D1Database, accountId: string, nowMs: number
   const hit = accessCache.get(accountId);
   if (hit && hit.until > nowMs) return hit.access;
   if (hit) accessCache.delete(accountId);
-  const [u, a] = await db.batch([
+  const [u, a, t] = await db.batch([
     db.prepare("SELECT plan, pass_until FROM users WHERE user = ?").bind(accountId),
     db.prepare(`SELECT ${TRIAL_COLUMNS} FROM accounts WHERE account_id = ?`).bind(accountId),
+    testerSettingsStmt(db),
   ]);
   const ur = u!.results[0] as { plan: string; pass_until: number } | undefined;
-  const state = { ...EMPTY_STATE, plan: ur?.plan ?? EMPTY_STATE.plan, passUntil: ur?.pass_until ?? 0,
-                  ...trialFields(a!.results[0] as Parameters<typeof trialFields>[0]) };
+  const trial = trialFields(a!.results[0] as Parameters<typeof trialFields>[0]);
+  if (trial.tester) trial.testerCaps = testerCapsFrom(t!.results);
+  const state = { ...EMPTY_STATE, plan: ur?.plan ?? EMPTY_STATE.plan, passUntil: ur?.pass_until ?? 0, ...trial };
   const access = accessOf(state, Math.floor(nowMs / 1000));
   if (access !== "preview") {
     if (accessCache.size >= ACCESS_CACHE_MAX) {
@@ -259,7 +273,8 @@ export function reminderMail(to: string, used: number, endsAt: number, which: Re
 }
 
 /** The trials due a reminder now: ending within the day after `lead` (early: 2 to 3 days left;
- * last: under a day left), not yet sent that one, resumes left, an e-mail, and no paid plan. */
+ * last: under a day left), not yet sent that one, resumes left, an e-mail, and no paid plan. A
+ * tester's allowance is not a trial and gets no "choose a plan" reminders. */
 export async function trialsToRemind(db: D1Database, now: number, which: Reminder = "last",
                                      limit = REMINDERS_PER_RUN):
     Promise<Array<{ account_id: string; email: string; used: number; started: number }>> {
@@ -267,7 +282,7 @@ export async function trialsToRemind(db: D1Database, now: number, which: Reminde
   const r = await db.prepare(
     "SELECT a.account_id, a.email, a.trial_resumes_used AS used, a.trial_started_at AS started " +
     "FROM accounts a LEFT JOIN users u ON u.user = a.account_id " +
-    `WHERE a.trial_started_at IS NOT NULL AND a.${column} IS NULL AND a.email IS NOT NULL ` +
+    `WHERE a.trial_started_at IS NOT NULL AND a.${column} IS NULL AND a.email IS NOT NULL AND a.tester = 0 ` +
     "AND a.trial_started_at > ?1 - ?2 + (?3 - ?6) AND a.trial_started_at <= ?1 - ?2 + ?3 " +
     "AND a.trial_resumes_used < ?4 " +
     `AND NOT (COALESCE(u.plan, 'free') IN (${passList()}) AND COALESCE(u.pass_until, 0) > ?1) ` +
