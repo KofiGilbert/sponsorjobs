@@ -9,14 +9,18 @@ magenta eyelids) is compressed into the blue family around the logo hue 224
 (target = 224 + (h - 262) * K), so nothing is left at violet. The pink tongue (bright, 325 to 345), the
 mouth's dark inside and the clipboard (brown, and its dark violet-brown shading above 300) are left
 alone; eye whites and other near-greys are protected by a saturation ramp. Magenta sheen is lightened
-toward a pale blue sheen and over-vivid pixels (the eyelids) are brought down to her body's saturation."""
+toward a pale blue sheen and over-vivid pixels (the eyelids) are brought down to her body's saturation.
+
+v3 (2026-12-16): saturation raised to the logo (smax 0.62 -> 0.92, slift 0.3 -> 1.35). Before, her body
+median sat ~0.61 (#5F89FB) and read lighter than the logo #1E5BFF (sat 0.88); now median #1F57FC, sat 0.87.
+Owner picked this ("Option 2, logo blue")."""
 import numpy as np
 
 def smoothstep(e0, e1, x):
     t = np.clip((x - e0) / (e1 - e0), 0.0, 1.0)
     return t * t * (3 - 2 * t)
 
-def recolor(rgba_u8, K=0.20, CENTER=262.0, TARGET=224.0, sheen=0.45, smax=0.62, slift=0.3):
+def recolor(rgba_u8, K=0.20, CENTER=262.0, TARGET=224.0, sheen=0.45, smax=0.92, slift=1.35):
     im = rgba_u8.astype(np.float64) / 255.0
     rgb = im[..., :3]
     r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
