@@ -76,21 +76,23 @@ def _llm(script):
     return f
 
 
-def test_a_handoff_ends_with_the_support_address_once():
+def test_a_handoff_is_the_models_words_and_its_summary_never_an_address():
+    # (Part 2) the app offers to send it to the team in the chat; no support address is added
     out = H.answer(_llm({"text": json.dumps({"message": "A person on the team can look into this for you.",
                                              "escalate": True, "escalate_reason": "billing",
+                                             "summary": "The person was charged twice \u2014 and wants a refund.",
                                              "sources": ["refunds"]}), "model": "claude-haiku-5-5"}),
                    "I want a refund")
     assert out["ok"] and out["escalate"] and out["escalate_reason"] == "billing"
-    assert out["message"].endswith("You can reach the team at support@sponsorjobs.ai.")
-    assert out["message"].count("support@sponsorjobs.ai") == 1
+    assert out["message"] == "A person on the team can look into this for you."
+    assert "support@" not in out["message"]
+    assert out["summary"] == "The person was charged twice, and wants a refund."
     assert out["sources"] == ["refunds"] and out["source_titles"] == [H.titles()["refunds"]]
     assert out["model"] == "claude-haiku-5-5"
-    again = H.answer(_llm(json.dumps({"message": "Email support@sponsorjobs.ai.", "escalate": True,
-                                      "escalate_reason": "bug", "sources": []})), "it crashed")
-    assert again["message"].count("support@sponsorjobs.ai") == 1
-    plain = H.answer(_llm(json.dumps({"message": "Yes.", "escalate": False, "sources": ["free-trial"]})), "trial?")
-    assert "support@" not in plain["message"]
+    plain = H.answer(_llm(json.dumps({"message": "Yes.", "escalate": False, "summary": "x", "sources": ["free-trial"]})), "trial?")
+    assert "support@" not in plain["message"] and plain["summary"] is None
+    nosum = H.answer(_llm(json.dumps({"message": "A person can help.", "escalate": True, "escalate_reason": "bug"})), "it crashed")
+    assert nosum["escalate"] and nosum["summary"] is None
 
 
 def test_the_days_limit_a_refusal_and_no_model_say_so_plainly():
@@ -119,7 +121,7 @@ def test_the_fake_answers_from_the_right_article_offline():
 
 
 def test_every_fixed_line_follows_the_copy_rules():
-    for t in (H.SUPPORT_LINE, H.DAILY_LIMIT_TEXT, H.OFF_TOPIC_TEXT, H.FALLBACK_TEXT, H.EMPTY_TEXT):
+    for t in (H.DAILY_LIMIT_TEXT, H.OFF_TOPIC_TEXT, H.FALLBACK_TEXT, H.EMPTY_TEXT):
         assert not DASH.search(t) and "CV" not in t
     for v in ("anthropic", "claude", "haiku"):
         assert v not in (H.DAILY_LIMIT_TEXT + H.OFF_TOPIC_TEXT + H.FALLBACK_TEXT).lower()

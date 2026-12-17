@@ -102,6 +102,66 @@ function e(tag, cls, kids, extra) {
     assert(!("src" in plain[0]), "no source line, no src");
   });
 
+  // (2026-12-16, talk to a person) a stand-in for querySelector(All) on ".cls" and ".cls > li"
+  const hasCls = (n, c) => n && n.nodeType === 1 && (" " + n.className + " ").includes(" " + c + " ");
+  function qsa(root, sel) {
+    const m = /^\.([\w-]+)(?: > (\w+))?$/.exec(sel), out = [];
+    (function walk(n) {
+      for (const k of n.childNodes || []) {
+        if (k.nodeType !== 1) continue;
+        if (hasCls(k, m[1])) {
+          if (m[2]) out.push(...k.childNodes.filter((x) => x.nodeType === 1 && x.tagName === m[2].toUpperCase())); else out.push(k);
+        }
+        walk(k);
+      }
+    })(root);
+    return out;
+  }
+  function dom(n) {
+    if (!n || n.nodeType !== 1) return n;
+    n.classList = { contains: (c) => hasCls(n, c) };
+    n.querySelector = (s) => qsa(n, s)[0] || null;
+    n.querySelectorAll = (s) => qsa(n, s);
+    n.dataset = n.dataset || {};
+    n.childNodes.forEach(dom);
+    return n;
+  }
+  await test("a team reply carries who wrote it, out of its words", () => {
+    const msg = dom(e("div", "msg agent support-team", [e("div", "msg-bubble msg-flow",
+      [e("div", "msg-by", [t("SponsorJobs team")]), t("We fixed your trial.")])]));
+    const out = C.messages([msg], () => "t");
+    eq(out[0].text, "We fixed your trial."); eq(out[0].by, "SponsorJobs team");
+  });
+  await test("the send card: its list, the messages behind the toggle, and only Send and Not now as buttons", () => {
+    const more = e("button", "sc-more", [t("Show messages")], { dataset: { show: "Show messages", hide: "Hide messages" } });
+    const card = dom(e("div", "msg agent support-card", [e("div", "msg-bubble msg-flow", [
+      e("div", "sc-title", [t("Send this to our team?")]),
+      e("ul", "sc-list", [e("li", "", [t("Your email: a@b.co")]), e("li", "", [t("My summary: Billing is wrong.")])]),
+      more, e("ul", "sc-msgs", [e("li", "", [t("You: I was charged twice")])], { hidden: true }),
+      e("div", "sc-acts", [e("button", "btn btn-sm btn-primary", [t("Send to the team")]), e("button", "btn btn-sm btn-ghost", [t("Not now")])]),
+      e("div", "sc-done", [], { hidden: true })])]));
+    const [m] = C.messages([card], () => "c");
+    eq(m.card.title, "Send this to our team?");
+    eq(m.card.items, ["Your email: a@b.co", "My summary: Billing is wrong."]);
+    eq(m.card.lines, ["You: I was charged twice"]);
+    eq([m.card.more, m.card.less], ["Show messages", "Hide messages"]);
+    eq(m.btns.map((b) => [b.label, b.primary]), [["Send to the team", true], ["Not now", false]]);
+    eq(m.card.done, "");
+  });
+  await test("the stars: title, how many picked, the note's placeholder, Send and Skip", () => {
+    const star = (on, n) => e("button", "sr-star", [t("★")], { attrs: { "aria-pressed": on ? "true" : "false", "aria-label": n } });
+    const rate = dom(e("div", "msg agent support-rate", [e("div", "msg-bubble msg-flow", [
+      e("div", "sr-title", [t("How did we do?")]),
+      e("div", "sr-stars", [star(true, "1 star"), star(true, "2 stars"), star(false, "3 stars"), star(false, "4 stars"), star(false, "5 stars")]),
+      e("input", "sr-note", [], { attrs: { placeholder: "Anything to add? (optional)" } }),
+      e("div", "sr-acts", [e("button", "btn sr-send", [t("Send")]), e("button", "btn sr-skip", [t("Skip")])]),
+      e("div", "sr-done", [], { hidden: true })])]));
+    const [m] = C.messages([rate], () => "r");
+    eq([m.rate.title, m.rate.n, m.rate.picked, m.rate.note, m.rate.send, m.rate.skip],
+       ["How did we do?", 5, 2, "Anything to add? (optional)", "Send", "Skip"]);
+    eq(m.btns, [], "the stars are drawn by the small chat, not as buttons");
+  });
+
   const ids = (ctx) => C.chips(ctx).map((c) => c.id);
   await test("chips while a form is filled: Pause (only with a Stop to press), Why (only once something is left)", () => {
     eq(ids({ filling: true, stop: true, needs: true, convo: "resume" }), ["pause", "why"]);

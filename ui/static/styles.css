@@ -2446,6 +2446,25 @@ body.panel-open .app {
 .home-suggest-row.is-active { background: var(--surface-2); color: var(--ink); }
 /* The chat in assistant mode: a reply's buttons sit under the bubble, like the autobuild action. */
 .agent-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: -2px 0 6px; }
+/* (2026-12-16) talk to a person: "Send this to our team?" (what would be sent, then Send / Not now),
+   a team reply's quiet "SponsorJobs team" line, and the "How did we do?" stars. Existing tokens only. */
+.support-card .sc-title, .support-rate .sr-title { font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+.support-card .sc-list { margin: 0 0 6px; padding-left: 18px; }
+.support-card .sc-list li { margin: 2px 0; overflow-wrap: anywhere; }
+.support-card .sc-k { color: var(--muted); }
+.support-card .sc-more { background: none; border: 0; padding: 0; font: inherit; font-size: 13px; color: var(--ink-2);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.support-card .sc-msgs { margin: 6px 0 0; padding-left: 18px; color: var(--muted); font-size: 13px; }
+.support-card .sc-msgs li { margin: 2px 0; overflow-wrap: anywhere; }
+.support-card .sc-acts, .support-rate .sr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.support-card .sc-done, .support-rate .sr-done { margin-top: 8px; color: var(--muted); font-size: 13px; }
+.msg-by { color: var(--muted); font-size: 12px; font-weight: 600; margin-bottom: 4px; }
+.support-rate .sr-stars { display: flex; gap: 2px; }
+.support-rate .sr-star { background: none; border: 0; padding: 0 2px; font-size: 22px; line-height: 1; color: var(--faint); cursor: pointer; }
+.support-rate .sr-star.is-on { color: var(--ink); }
+.support-rate .sr-star:focus-visible { outline: 2px solid var(--accent-ring); border-radius: 4px; }
+.support-rate .sr-note { display: block; width: 100%; max-width: 420px; margin-top: 8px; padding: 7px 10px; font: inherit; font-size: 13.5px;
+  color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r-md); }
 @media (max-width: 560px) { .agent-acts { margin-left: 0; } }
 /* (2026-11-27) The Orb's list in the chat: one concrete thing a row, its one button on the right,
    then "and N more on your Tracker" as a quiet link. */

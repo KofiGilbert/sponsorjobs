@@ -195,3 +195,35 @@
   .orb-chat.oc-zoom-in, .orb-chat.oc-zoom-in > *, .orb-chat.oc-zoom-out { animation: none !important; }
   .orb-chat * { transition: none !important; }   /* the app's 0.01 ms everywhere would hold the box unseen a frame */
 }
+
+/* (2026-12-16) Talk to a person through Maud. Nothing new in colour: the bot bubble's tint and line,
+   the panel's muted ink, the Orb's blue for what is picked. */
+/* "Talking with our team · SJ-4821" and "Back to Maud": one quiet line under the header */
+.oc-team { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 18px;
+  border-bottom: 1px solid color-mix(in srgb, var(--sc-ink) 8%, transparent); color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+.oc-team-t { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oc-team-back { flex: none; border: 0; background: none; padding: 0; color: #1E5BFF; font: inherit; cursor: pointer; }
+.oc-team-back:hover { text-decoration: underline; }
+/* who wrote a message when it is not Maud ("SponsorJobs team") */
+.oc-by { margin: 0 0 4px 2px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+/* the "Send this to our team?" card and the "How did we do?" row: Maud's bubble, with a title */
+.oc-card { max-width: 290px; box-sizing: border-box; padding: 10px 16px 12px; border-radius: 12px; background: var(--sc-bot);
+  border: 1px solid var(--sc-bot-line); color: var(--sc-ink); }
+.oc-card-t { font-weight: 600; }
+.oc-card-list { margin: 6px 0 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 4px; }
+.oc-card-list li { overflow-wrap: anywhere; }
+.oc-card-more { margin-top: 8px; border: 0; background: none; padding: 0; color: #1E5BFF; font: inherit; cursor: pointer; }
+.oc-card-more:hover { text-decoration: underline; }
+.oc-card-msgs { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px;
+  color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+.oc-card-msgs li { overflow-wrap: anywhere; }
+.oc-card-done { margin-top: 6px; color: var(--sc-muted); font-size: 12px; line-height: 16px; }
+.oc-stars { display: flex; gap: 2px; margin-top: 6px; }
+.oc-star { border: 0; background: none; padding: 0 2px; font-size: 22px; line-height: 26px; color: var(--sc-pill-line); cursor: pointer; }
+.oc-star.is-on { color: #1E5BFF; }
+.oc-star:hover { color: #1E5BFF; }
+.oc-rate-note { display: block; width: 100%; box-sizing: border-box; margin-top: 8px; height: 34px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--sc-me-line); background: var(--sc-bg); color: var(--sc-ink); font: 14px/20px var(--sans, system-ui); }
+.oc-rate-note::placeholder { color: var(--sc-muted); }
+.oc-rate-note:focus { outline: none; border-color: #1E5BFF; }
+.oc-btn:disabled { opacity: .5; cursor: default; }
