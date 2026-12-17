@@ -34,6 +34,11 @@ datas = [
     # The AUTO-lane evidence log ships WITH the product (§7): it must never be something a
     # runtime path or a user config can edit.
     (str(ROOT / "submit"), "submit"),
+    # Maud's help knowledge base (orb/kb/*.md) and its draft answering prompt. PyInstaller only
+    # collects .py files for the orb package, so without these the help answers would have no
+    # articles in the installed app.
+    (str(ROOT / "orb" / "kb"), "orb/kb"),
+    (str(ROOT / "orb" / "help_prompt.md"), "orb"),
 ]
 
 # The visa-sponsor snapshot (public government data, vetted and staged by
