@@ -5,7 +5,7 @@
 // Every admin page carries Maud's face, fixed bottom-right (the admin may drag it; the place is kept
 // in the browser's localStorage and it never moves by itself). A click opens a panel with two views:
 //   Cases  the open support cases (src/support.ts queue: waiting first, oldest first). A case opens in
-//          the panel: Maud's summary, the messages, the person (masked e-mail, plan), Reply, Tell Maud
+//          the panel: the request, the messages, the person (whole e-mail, plan), Reply, Tell Maud
 //          (the draft fills the box, never sent by itself) and Close, the same functions and the same
 //          admin_actions rows as the Support page (src/admin_support.ts). "Open full page" links there.
 //   Team   1:1 messages between admins (migration 0034 admin_messages), each known by their Access
@@ -24,10 +24,10 @@
 // The bubble polls every 10 s while the panel is open, every 60 s while it is closed, and not at all
 // while the tab is hidden.
 
-import { userDetail } from "./admin_data";
+import { STATUS_LABEL, userDetail } from "./admin_data";
 import { trialLine } from "./admin_pages";
-import { CLOSE_LABEL, REASON_LABEL } from "./admin_support";
-import { esc, maskEmail, PASS_LABEL } from "./admin_ui";
+import { CLOSE_LABEL, REASON_LABEL, showsTrial } from "./admin_support";
+import { esc } from "./admin_ui";
 import { MAUD_AVATAR_WEBP_B64 } from "./admin_maud_avatar";
 import type { Env } from "./env";
 import {
@@ -96,7 +96,7 @@ const clip = (t: string | null | undefined, n: number) => {
 async function casesView(db: D1Database) {
   const rows = await queue(db, { closed: false, limit: CASES_IN_PANEL });
   return rows.map((r) => ({
-    ref: r.ref, status: r.status, person: r.email ? maskEmail(r.email) : "Anonymous", reason: REASON_LABEL[r.reason] ?? r.reason,
+    ref: r.ref, status: r.status, person: r.email || r.account_id, reason: REASON_LABEL[r.reason] ?? r.reason,
     created_at: r.created_at, updated_at: r.updated_at,
     last: clip(r.last_text ?? r.summary, 90), last_team: r.last_sender === "team",
   }));
@@ -113,10 +113,10 @@ async function caseView(env: Env, ref: string, since: number, now: number) {
   if (!since) {
     // The person, once, when the case first opens in the panel (as on the case page).
     const u = await userDetail(env.DB, c.account_id, now);
-    const plan = u?.plan ?? "free";
+    const status = u?.status ?? "no_trial";
     Object.assign(out, {
-      person: c.email ? maskEmail(c.email) : "Anonymous", user_href: `/users/${encodeURIComponent(c.account_id)}`,
-      plan: PASS_LABEL[plan] ?? plan, trial: plan === "free" && u ? trialLine(u, now) : null,
+      person: c.email || c.account_id, user_href: `/users/${encodeURIComponent(c.account_id)}`,
+      plan: STATUS_LABEL[status] ?? status, trial: showsTrial(status) && u ? trialLine(u, now) : null,
       app: [c.app_version, c.os].filter(Boolean).join(", ") || "unknown", reason: REASON_LABEL[c.reason] ?? c.reason,
     });
   }
@@ -283,20 +283,26 @@ export function maudBubble(o: { me: string; waiting: number }): string {
 }
 
 // The panel: about 400x580, the dashboard's tokens (light and dark follow the page). The face is
-// cropped like the app's small Maud chat (ui/static/orb_chat.css .oc-av): the still's frame is
-// 778x740 with the ball about 316 px across.
+// fitted like the app's Maud chat header (2026-12-17): the whole head (ears, pencil, arms) with room
+// around it, on a light blue tint. The still is 778x740 and the head's opaque box is x 174..590,
+// y 192..564; the app draws it 52 px wide at -7.5, -7.3 in a 36 px circle (head about 78% of the
+// circle, centred). Both faces here use the same fit scaled to their circle: the bubble's 54 px
+// (56 less its border) and the header's 24 px.
 const MAUD_CSS = `
 .maud-root{position:fixed;right:24px;bottom:24px;z-index:40;font-size:14px;line-height:20px}
 .maud-av{display:block;position:relative;width:56px;height:56px;padding:0;border:1px solid var(--ln);border-radius:50%;background:var(--bg);cursor:pointer;touch-action:none;box-shadow:0 8px 24px rgba(0,0,0,.08)}
 .maud-av:hover{background:var(--fill)}.maud-root.dragging .maud-av{cursor:grabbing}
-.maud-face,.maud-hface{position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none}
-.maud-face img{position:absolute;left:-41px;top:-37px;width:138px;height:131px;pointer-events:none;user-select:none}
+.maud-root{--maud-tint:#DCE5FF}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .maud-root{--maud-tint:#324066}}
+:root[data-theme="dark"] .maud-root{--maud-tint:#324066}
+.maud-face,.maud-hface{position:absolute;inset:0;border-radius:50%;overflow:hidden;pointer-events:none;background:var(--maud-tint)}
+.maud-face img{position:absolute;left:-11.25px;top:-10.95px;width:78px;height:auto;pointer-events:none;user-select:none}
 .maud-n{position:absolute;top:-2px;right:-2px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--bad);color:#fff;font-size:12px;line-height:18px;font-weight:600;text-align:center}
 .maud-panel{position:fixed;width:400px;height:580px;max-height:calc(100vh - 32px);display:flex;flex-direction:column;background:var(--menu);color:var(--t1);border:1px solid var(--ln);border-radius:20px;box-shadow:0 8px 24px rgba(0,0,0,.08);overflow:hidden;z-index:41}
 .maud-panel[hidden],.maud-root [hidden]{display:none !important}
 .maud-head{display:flex;align-items:center;gap:8px;padding:12px 12px 12px 16px;border-bottom:1px solid var(--ln)}
 .maud-hface{position:relative;display:block;width:24px;height:24px;flex:none}
-.maud-hface img{position:absolute;left:-18px;top:-16px;width:59px;height:56px}
+.maud-hface img{position:absolute;left:-5px;top:-4.87px;width:34.67px;height:auto}
 .maud-name{flex:1;font-weight:600}
 .maud-head .hbtn{border:0;background:none;color:var(--t1);cursor:pointer;font:inherit}
 .maud-head .maud-tab.on{background:var(--fill)}
@@ -307,7 +313,7 @@ const MAUD_CSS = `
 .maud-body{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:0 16px 16px;display:flex;flex-direction:column;gap:4px}
 .maud-row{display:flex;flex-direction:column;gap:2px;width:100%;text-align:left;border:0;background:none;color:var(--t1);font:inherit;padding:8px;border-radius:12px;cursor:pointer}
 .maud-row:hover{background:var(--fill)}.maud-row .r{display:flex;align-items:center;gap:8px;min-width:0}
-.maud-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.maud-row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.maud-row .who{white-space:normal}
 .maud-row .last{color:var(--t2);font-size:12px;line-height:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .maud-un{min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:var(--bad);color:#fff;font-size:11px;line-height:16px;font-weight:600;text-align:center}
 .maud-empty{color:var(--t2);padding:8px}
@@ -401,11 +407,13 @@ for(var i=0;i<tabs.length;i++)tabs[i].addEventListener('click',function(e){show(
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&st.open)toggle(false);});
 var STATUS={waiting:['Waiting','warn'],answered:['Answered','ok'],closed:['Closed','plain']};
 function status(s){var x=STATUS[s]||[s,'plain'],w=el('span','status');w.appendChild(el('span','dot '+x[1]));w.appendChild(document.createTextNode(x[0]));return w;}
+// The whole e-mail shows: it may wrap, and only at its "@".
+function who(t){var w=el('span','grow who muted small'),i=t.indexOf('@');if(i<1){w.textContent=t;return w;}w.appendChild(document.createTextNode(t.slice(0,i)));w.appendChild(document.createElement('wbr'));w.appendChild(document.createTextNode(t.slice(i)));return w;}
 function render(d){
  if(st.view==='cases'){body.textContent='';var cs=d.cases||[];aside.textContent=cs.length?'Waiting first, oldest first':'';
   if(!cs.length)body.appendChild(el('div','maud-empty','No open cases'));
   cs.forEach(function(c){var b=el('button','maud-row');b.type='button';var r=el('span','r');r.appendChild(el('span','mono',c.ref));r.appendChild(status(c.status));
-   r.appendChild(el('span','grow muted small',c.person));r.appendChild(el('span','muted small',ago(c.created_at,d.now)));b.appendChild(r);
+   r.appendChild(who(c.person));r.appendChild(el('span','muted small',ago(c.created_at,d.now)));b.appendChild(r);
    b.appendChild(el('span','last',(c.last_team?'Team: ':'')+c.last));b.title=c.reason;
    b.addEventListener('click',function(){show('case',{ref:c.ref});});body.appendChild(b);});return;}
  if(st.view==='team'){body.textContent='';var a=d.admins||[];
@@ -425,7 +433,7 @@ function render(d){
   var ctx=ms.filter(function(m){return m.context;}),live=ms.filter(function(m){return !m.context;});
   ctx.forEach(function(m){t.appendChild(msg(m.sender==='team'?'SponsorJobs team':m.sender==='maud'?'Maud':'Person',m.sender+' ctx',m.text,m.at,d.now));});
   if(!st.since){if(ctx.length)t.appendChild(el('div','tsep','Sent to the team '+agoL(c.created_at,d.now)));
-   t.appendChild(msg("Maud's summary",'maud',c.summary,0,d.now));}
+   t.appendChild(msg("Request",'maud',c.summary,0,d.now));}
   live.forEach(function(m){t.appendChild(msg(m.sender==='team'?'SponsorJobs team':m.sender==='maud'?'Maud':'Person',m.sender,m.text,m.at,d.now));});
   if(ms.length){st.since=ms[ms.length-1].id;body.scrollTop=body.scrollHeight;}
   caseBox.hidden=c.status==='closed';foot.hidden=c.status==='closed';return;}

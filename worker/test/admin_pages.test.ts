@@ -1,5 +1,5 @@
-// The admin dashboard's pages and its few write actions: give a pass, add interviews, suspend and
-// restore, reveal an e-mail, change or pause the free AI limit. Each action needs the admin host's
+// The admin dashboard's pages and its few write actions: give a month of a plan, add interviews,
+// suspend and restore, delete, change or pause the trial AI limit. Each action needs the admin host's
 // own origin and a reason, and leaves an audit row; the pages read Stripe, the feed manifest and
 // GitHub through stubbed fetches and keep rendering when those fail. No network.
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -119,59 +119,65 @@ describe("every page renders behind Access", () => {
 });
 
 describe("users", () => {
-  it("lists accounts with masked e-mails, searches, filters and never shows the pool row", async () => {
+  it("lists people with their whole e-mail, searches, filters and never shows the pool row or an install", async () => {
     const a = await signedInAccount("zoe.findme@example.com");
-    await newAccount();
+    const install = await newAccount();                             // never signed in: not a person
     const all = await get("/users");
-    expect(all.text).toContain("zo***@example.com");
-    expect(all.text).not.toContain("zoe.findme@example.com");
+    expect(all.text).toContain("zoe.findme@example.com");
     expect(all.text).not.toContain(FREE_POOL_USER);
+    expect(all.text).not.toContain(`/users/${install.id}`);
     const found = await get("/users?q=findme");
     expect(found.text).toContain(`/users/${a.id}`);
     expect(found.text).toContain("All users: &quot;findme&quot;");
     const byId = await get(`/users?q=${a.id.slice(0, 10)}`);
     expect(byId.text).toContain(`/users/${a.id}`);
-    expect(tbody((await get("/users?filter=email")).text)).toContain(`/users/${a.id}`);
+    expect(tbody((await get("/users?filter=trial")).text)).toContain(`/users/${a.id}`);
+    expect(tbody((await get("/users?filter=standard")).text)).not.toContain(`/users/${a.id}`);
     expect(tbody((await get("/users?filter=suspended")).text)).not.toContain(`/users/${a.id}`);
+    expect(tbody((await get("/users?filter=email")).text)).toContain(`/users/${a.id}`);   // an old link: All users
   });
 
-  it("a person's page masks the e-mail until 'Show full e-mail', which is logged", async () => {
-    const a = await signedInAccount("reveal.me@example.com");
+  it("a person's page shows the whole e-mail at once; there is no reveal step", async () => {
+    const a = await signedInAccount("show.me@example.com");
     const page = await get(`/users/${a.id}`);
-    expect(page.text).toContain("re***@example.com");
-    expect(page.text).not.toContain("reveal.me@example.com");
-    const shown = await post(`/users/${a.id}/reveal`, {});
-    expect(shown.status).toBe(200);
-    expect(shown.text).toContain("reveal.me@example.com");
-    expect(await auditRows(a.id)).toEqual([{ admin: ADMIN, action: "reveal_email", detail: "", reason: "" }]);
+    expect(page.text).toContain("<h1>show.me@example.com</h1>");
+    expect(page.text).not.toContain("Show full e-mail");
+    expect((await post(`/users/${a.id}/reveal`, {})).status).toBe(405);
+    expect(await auditRows(a.id)).toEqual([]);
   });
 });
 
 describe("support actions", () => {
   it("shows one action at a time behind the kit's tabs", async () => {
     const a = await newAccount();
-    const pass = await get(`/users/${a.id}`);
-    expect(pass.text).toContain(`action="/users/${a.id}/give-pass"`);
-    expect(pass.text).not.toContain(`action="/users/${a.id}/suspend"`);
+    const plan = await get(`/users/${a.id}`);
+    expect(plan.text).toContain(`action="/users/${a.id}/give-plan"`);
+    expect(plan.text).toContain('<option value="standard_monthly">Standard, 30 days</option>');
+    expect(plan.text).not.toContain("Pass");
+    expect(plan.text).not.toContain(`action="/users/${a.id}/suspend"`);
     const sus = await get(`/users/${a.id}?act=suspend`);
     expect(sus.text).toContain(`action="/users/${a.id}/suspend"`);
     expect(sus.text).toContain('<a class="ltab on" href="/users/' + a.id + '?act=suspend">Suspend</a>');
   });
 
-  it("give a pass: starts it, says so, logs it, and is not counted as a Stripe purchase", async () => {
+  it("give a plan: 30 days of it, says so, logs it, and is not counted as a Stripe purchase", async () => {
     const a = await signedInAccount();
-    const r = await post(`/users/${a.id}/give-pass`, { pass: "pass90", reason: "beta tester" });
+    expect(flashOf((await post(`/users/${a.id}/give-plan`, { plan: "pass90", reason: "old pass" })).location).err).toBe("Pick a plan.");
+    const r = await post(`/users/${a.id}/give-plan`, { plan: "pro_monthly", reason: "beta tester" });
     expect(r.status).toBe(303);
-    expect(flashOf(r.location)).toEqual({ ok: "Season Pass given.", err: null, path: `/users/${a.id}` });
+    expect(flashOf(r.location)).toEqual({ ok: "Pro given for 30 days.", err: null, path: `/users/${a.id}` });
     const u = await env.DB.prepare("SELECT plan, pass_until FROM users WHERE user = ?").bind(a.id).first<{ plan: string; pass_until: number }>();
-    expect(u!.plan).toBe("pass90");
-    expect(u!.pass_until).toBeGreaterThan(Math.floor(Date.now() / 1000) + 89 * 86_400);
-    expect(await auditRows(a.id)).toEqual([{ admin: ADMIN, action: "give_pass", detail: "pass90", reason: "beta tester" }]);
+    expect(u!.plan).toBe("pro_monthly");
+    expect(u!.pass_until).toBeGreaterThan(Math.floor(Date.now() / 1000) + 29 * 86_400);
+    expect(await auditRows(a.id)).toEqual([{ admin: ADMIN, action: "give_plan", detail: "pro_monthly", reason: "beta tester" }]);
     const n = await env.DB.prepare("SELECT COUNT(*) AS n FROM processed_events WHERE key LIKE 'checkout:%' AND key LIKE '%' || ? || '%'").bind(a.id).first<{ n: number }>();
     expect(n!.n).toBe(0);
     const page = await get(r.location);
-    expect(page.text).toContain("Season Pass given.");
+    expect(page.text).toContain("Pro given for 30 days.");
     expect(page.text).toContain("beta tester");                    // in the person's admin history
+    expect(page.text).toContain('<span class="dot ok"></span>Pro</span>');
+    expect(tbody((await get("/users?filter=pro")).text)).toContain(`/users/${a.id}`);
+    expect((await get("/audit")).text).toContain("Give plan");
   });
 
   it("add interviews: 1 to 10, as never-expiring credit", async () => {
@@ -186,7 +192,7 @@ describe("support actions", () => {
 
   it("every action needs a reason, and nothing changes without one", async () => {
     const a = await newAccount();
-    const r = await post(`/users/${a.id}/give-pass`, { pass: "pass30", reason: " " });
+    const r = await post(`/users/${a.id}/give-plan`, { plan: "standard_monthly", reason: " " });
     expect(flashOf(r.location).err).toBe("Type a short reason first.");
     expect(await env.DB.prepare("SELECT plan FROM users WHERE user = ?").bind(a.id).first()).toBeNull();
     expect(await auditRows(a.id)).toEqual([]);
@@ -236,14 +242,14 @@ describe("support actions", () => {
 
   it("refuses a write from another site, with no origin at all, or for an unknown account", async () => {
     const a = await newAccount();
-    expect((await post(`/users/${a.id}/give-pass`, { pass: "pass30", reason: "x y z" }, { origin: "https://evil.example" })).status).toBe(403);
-    expect((await post(`/users/${a.id}/give-pass`, { pass: "pass30", reason: "x y z" }, { origin: null })).status).toBe(403);
-    expect(flashOf((await post("/users/acct_nobody/give-pass", { pass: "pass30", reason: "x y z" })).location).err).toBe("No account with that id.");
+    expect((await post(`/users/${a.id}/give-plan`, { plan: "standard_monthly", reason: "x y z" }, { origin: "https://evil.example" })).status).toBe(403);
+    expect((await post(`/users/${a.id}/give-plan`, { plan: "standard_monthly", reason: "x y z" }, { origin: null })).status).toBe(403);
+    expect(flashOf((await post("/users/acct_nobody/give-plan", { plan: "standard_monthly", reason: "x y z" })).location).err).toBe("No account with that id.");
     expect(await env.DB.prepare("SELECT plan FROM users WHERE user = ?").bind(a.id).first()).toBeNull();
   });
 });
 
-describe("the free AI limit (kill switch)", () => {
+describe("the trial AI limit (kill switch)", () => {
   async function freeCall() {
     const a = await newAccount();
     return call("/llm/complete", { token: a.token, body: { prompt: "hi" } });
@@ -254,11 +260,11 @@ describe("the free AI limit (kill switch)", () => {
     expect((await freeCall()).status).toBe(200);
     expect(flashOf((await post("/settings/free-pool", { mode: "paused", reason: "bill spike" })).location).err).toBe("Type PAUSE to confirm.");
     const r = await post("/settings/free-pool", { mode: "paused", reason: "bill spike", confirm: "PAUSE" });
-    expect(flashOf(r.location)).toEqual({ ok: "The free AI is paused. Pass holders are not affected.", err: null, path: "/usage" });
+    expect(flashOf(r.location)).toEqual({ ok: "The trial AI is paused. Paid plans are not affected.", err: null, path: "/usage" });
     const busy = await freeCall();
     expect(busy.status).toBe(503);
     expect(busy.data.reason).toBe("free_busy");
-    expect((await get("/")).text).toContain("The free AI is paused");
+    expect((await get("/")).text).toContain("The trial AI is paused");
     expect((await get("/usage")).text).toContain("Paused, Just now");
     await post("/settings/free-pool", { mode: "default", reason: "back to normal" });
     expect((await freeCall()).status).toBe(200);
@@ -282,7 +288,7 @@ describe("the free AI limit (kill switch)", () => {
 });
 
 describe("revenue (Stripe)", () => {
-  it("nets out refunds, labels products by price, masks buyers, flags disputes, and checks the webhook count", async () => {
+  it("nets out refunds, labels products by price, shows buyers' e-mails, flags disputes, and checks the webhook count", async () => {
     const now = Math.floor(Date.now() / 1000);
     stripeCharges = [
       { id: "ch_1", created: now - 3600, amount: 2900, amount_refunded: 0, currency: "usd", paid: true, status: "succeeded", billing_details: { email: "buyer.one@example.com" } },
@@ -291,10 +297,10 @@ describe("revenue (Stripe)", () => {
     ];
     const r = await get("/revenue", { STRIPE_TEST_SECRET_KEY: "sk_test_x" });
     expect(r.text).toContain("$53.00");                            // 30 days: 29 + (69 - 69) + 24
-    expect(r.text).toContain("Job Hunt Pass");
-    expect(r.text).toContain("Pack of 3");
-    expect(r.text).toContain("bu***@example.com");
-    expect(r.text).not.toContain("buyer.one@example.com");
+    expect(r.text).toContain("Old pass, 30 days");
+    expect(r.text).toContain("Old pack of 3 interviews");
+    expect(r.text).toContain("buyer.one@example.com");
+    expect(r.text).not.toContain("Job Hunt Pass");
     expect(r.text).toContain("Disputed");
     expect(r.text).toContain("Test mode");
     expect(r.text).toContain("https://dashboard.stripe.com/test/payments/ch_1");
@@ -431,7 +437,7 @@ describe("the kit's controls", () => {
     expect(page.text).toContain('<a class="nav fav" href="/feed">');
   });
 
-  it("never sends you to another site, and Recently remembers masked names only", async () => {
+  it("never sends you to another site, and Recently remembers a person by their e-mail", async () => {
     const evil = await getWith("/prefs?theme=dark&back=%2F%2Fevil.example", "");
     expect(evil.headers.get("location")).toBe("/");
     for (const bad of ["%2F%5Cevil.example", "%2F%5C%5Cevil.example", "%2Fa%01b"]) {
@@ -441,8 +447,7 @@ describe("the kit's controls", () => {
     const visit = await getWith(`/users/${a.id}`, "");
     const tabbed = await getWith("/prefs?tab=recently&back=%2F", cookieOf(visit.headers));
     const home = await getWith("/", cookieOf(tabbed.headers));
-    expect(home.text).toContain("re***@example.com");
-    expect(home.text).not.toContain("recent.person@example.com");
+    expect(home.text).toContain('<a class="nav fav" href="/users/' + a.id + '"><span class="slot"><span class="fdot"></span></span><span>recent.person@example.com</span></a>');
   });
 
   it("the overview's Today menu and chart tabs are links that change the page", async () => {

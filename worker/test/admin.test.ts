@@ -187,6 +187,7 @@ describe("stats", () => {
     const today = dayOf(nowMs);
     const day = 86_400;
     // 5 accounts: 2 legacy (no created_at), 3 dated (today, 3 days ago, 20 days ago); 3 with e-mail.
+    // old1 and c never signed in: installs, not people, so nothing counts or lists them.
     await DB().batch([
       DB().prepare("INSERT INTO accounts(account_id, email) VALUES('acct_old1', NULL)"),
       DB().prepare("INSERT INTO accounts(account_id, email) VALUES('acct_old2', 'old@example.com')"),
@@ -195,10 +196,10 @@ describe("stats", () => {
       DB().prepare("INSERT INTO accounts(account_id, created_at) VALUES('acct_c', ?)").bind(now - 20 * day),
       DB().prepare("INSERT INTO tokens(token_hash, account_id) VALUES('deadbeefhash', 'acct_a')"),
       DB().prepare("INSERT INTO email_codes(email, code_hash, salt, expires) VALUES('a@example.com', 'codehashvalue', 'saltvalue', ?)").bind(now + 600),
-      // Plans: a on an active Job Hunt Pass, b on an active Season Pass, old2 on an expired pass.
-      DB().prepare("INSERT INTO users(user, plan, pass_until, credit_seconds) VALUES('acct_a', 'pass30', ?, ?)").bind(now + 10 * day, 2 * INTERVIEW_SECONDS),
-      DB().prepare("INSERT INTO users(user, plan, pass_until, credit_seconds) VALUES('acct_b', 'pass90', ?, ?)").bind(now + 80 * day, INTERVIEW_SECONDS),
-      DB().prepare("INSERT INTO users(user, plan, pass_until) VALUES('acct_old2', 'pass30', ?)").bind(now - day),
+      // Plans: a on Standard, b on Pro, old2's Standard ended yesterday (Cancelled).
+      DB().prepare("INSERT INTO users(user, plan, pass_until, credit_seconds) VALUES('acct_a', 'standard_monthly', ?, ?)").bind(now + 10 * day, 2 * INTERVIEW_SECONDS),
+      DB().prepare("INSERT INTO users(user, plan, pass_until, credit_seconds) VALUES('acct_b', 'pro_monthly', ?, ?)").bind(now + 20 * day, INTERVIEW_SECONDS),
+      DB().prepare("INSERT INTO users(user, plan, pass_until) VALUES('acct_old2', 'standard_monthly', ?)").bind(now - day),
       DB().prepare("INSERT INTO processed_events(key, at) VALUES('checkout:cs_1', ?), ('checkout:cs_2', ?), ('checkout:cs_3', ?)").bind(now, now, now),
       // Usage this month: c is free (100k tokens, 2 packages); a on the pass (900k tokens, 4 packages).
       DB().prepare("INSERT INTO usage(user, period, llm_tokens, packages) VALUES('acct_c', ?, 100000, 2)").bind(period),
@@ -216,18 +217,15 @@ describe("stats", () => {
     const r = await admin("/admin/api/stats", await jwt({}));
     expect(r.status).toBe(200);
     const s = JSON.parse(r.text);
-    expect(s.accounts.total).toBe(5);
-    expect(s.accounts.with_email).toBe(3);
-    expect(s.accounts.created_unknown).toBe(2);
-    expect(s.accounts.new_this_week).toBe(2);
+    expect(s.accounts.total).toBe(3);                              // people: the accounts with an e-mail
+    expect(s.accounts.with_email).toBeUndefined();
+    expect(s.accounts.new_this_week).toBe(2);                      // a and b got their e-mail this week
     expect(s.accounts.new_per_day).toHaveLength(30);
-    expect(s.accounts.new_per_day.reduce((a: number, d: { count: number }) => a + d.count, 0)).toBe(3);
+    expect(s.accounts.new_per_day.reduce((a: number, d: { count: number }) => a + d.count, 0)).toBe(2);   // c has no e-mail
     expect(s.accounts.new_per_day.at(-1)).toEqual({ day: today, count: 1 });
 
-    expect(s.plans.free).toBe(3);
-    expect(s.plans.active_pass30).toBe(1);
-    expect(s.plans.active_pass90).toBe(1);
-    expect(s.plans.accounts_ever_on_pass).toEqual({ pass30: 2, pass90: 1 });
+    expect(s.plans.by_status).toEqual({ trial: 0, payg: 0, student: 0, standard: 1, pro: 1, old_pass: 0, cancelled: 1,
+                                        trial_ended: 0, no_trial: 0 });
     expect(s.plans.checkout_purchases).toBe(3);
     expect(s.plans.extra_interview_credits).toEqual({ seconds: 3 * INTERVIEW_SECONDS, interviews: 3 });
 
@@ -245,10 +243,9 @@ describe("stats", () => {
     expect(s.sign_in_emails).toEqual({ day: today, today: 12, daily_cap: 100, month: 12, monthly_cap: 3000,
       level: "ok", advice: "Resend free plan: 100 a day. Upgrade to Pro ($20/month, no daily cap) before this fills." });
 
-    expect(s.recent_sign_ins.map((x: { email: string }) => x.email)).toEqual(["a@example.com", "b@example.com", "old@example.com"]);
-    expect(s.recent_sign_ins[0]).toEqual({ email: "a@example.com", account_id: "acct_a", created_at: now - 60,
-                                           email_at: now - 30, plan: "pass30" });
-    expect(s.recent_sign_ins[2]).toMatchObject({ created_at: null, email_at: null, plan: "free" });   // expired pass
+    expect(s.recent_users.map((x: { email: string }) => x.email)).toEqual(["a@example.com", "b@example.com", "old@example.com"]);
+    expect(s.recent_users[0]).toEqual({ email: "a@example.com", account_id: "acct_a", email_at: now - 30, status: "standard" });
+    expect(s.recent_users[2]).toMatchObject({ email_at: null, status: "cancelled" });   // the plan ended
 
     // Neither the JSON nor the page carries a token, a hash or a salt, or the pool's id.
     const page = await admin("/", await jwt({}));
@@ -257,9 +254,11 @@ describe("stats", () => {
         expect(out).not.toContain(secret);
       }
     }
-    expect(page.text).toContain("ol***@example.com");              // masked on the overview
-    expect(page.text).not.toContain("old@example.com");
-    expect((await admin("/users", await jwt({}))).text).toContain("unknown");   // legacy rows are labelled, not invented
+    expect(page.text).toContain("old<wbr>@example.com");           // the whole e-mail on the overview (it may wrap at the @)
+    const users = (await admin("/users", await jwt({}))).text;
+    expect(users).toContain("unknown");                             // legacy rows are labelled, not invented
+    for (const install of ["acct_old1", "acct_c"]) expect(users).not.toContain(`/users/${install}`);
+    expect(users).not.toContain("Anonymous");
     const health = await admin("/health", await jwt({}));
     expect(health.text).toContain("12 / 100");
     expect(page.headers.get("cache-control")).toBe("no-store");
@@ -276,7 +275,7 @@ describe("stats", () => {
       expect(page.text).not.toContain("<b>");
     }
     expect((await admin("/users?q=%3Cb%3E", await jwt({}))).text).toContain("&lt;b&gt;");
-    expect((await admin("/", await jwt({}))).text).toContain("&lt;s***@e.com");
+    expect((await admin("/", await jwt({}))).text).toContain("&lt;script&gt;x&lt;/script&gt;<wbr>@e.com");
   });
 
   it("new accounts and e-mail sign-ins are dated from now on", async () => {
