@@ -8,11 +8,12 @@
  *
  *   textOf(el)            the words of one chat message, line breaks kept, buttons left out
  *   buttonsOf(el)         the message's own buttons (shown under it in the mini chat), in order
- *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on}], src?, by?,
- *                         card?, rate?, fb?} (src: a help answer's "Help article: ..." line, drawn quietly
- *                         under it; by: who wrote it when not Maud, "SponsorJobs team"; card: the
- *                         "Send this to our team?" card; rate: the "How did we do?" stars; fb: "Was this
- *                         helpful?" under a help answer, {state: open|up|down, up, down, done})
+ *   messages(list, keyOf) the last messages as {k, role, text, btns: [{i, label, primary, on, link?}], src?,
+ *                         by?, rate?, fb?} (src: a help answer's "Help article: ..." line, drawn quietly
+ *                         under it; by: who wrote it when not Maud, "SponsorJobs team"; rate: the "How
+ *                         did we do?" stars; fb: "Was this helpful?" under a help answer, {state:
+ *                         open|up|down, up, down, done}; link: a quiet text button, as the Cancel under
+ *                         "Write your request below")
  *   chips(ctx)            the quick replies for what is happening now, most useful first
  *   isToggleKey(e, mac)   Cmd+J (Mac) / Ctrl+J (elsewhere): open or close the mini chat
  *   similarQuery(title)   "Senior Data Analyst, Payments (Remote)" -> "Data Analyst"
@@ -110,22 +111,6 @@
     const words = [head ? textOf(head) : "", now ? textOf(now) : ""].filter(Boolean);
     return words.length ? words.join("\n") : null;
   }
-  // (2026-12-16, talk to a person) the confirm card: its title, what would be sent, the messages
-  // behind "Show messages", and only its own action buttons (the toggle is the mini chat's own)
-  function supportCard(el) {
-    if (!/ support-card /.test(cls(el)) || !el.querySelector) return null;
-    const q = (s) => el.querySelector(s);
-    const all = (s) => Array.prototype.slice.call(el.querySelectorAll(s) || []);
-    const title = q(".sc-title") ? textOf(q(".sc-title")) : "";
-    const items = all(".sc-list > li").map((li) => textOf(li)).filter(Boolean);
-    const lines = all(".sc-msgs > li").map((li) => textOf(li)).filter(Boolean);
-    const more = q(".sc-more");
-    const acts = q(".sc-acts");
-    const done = q(".sc-done");
-    return { title, items, lines, more: more ? String(more.dataset && more.dataset.show || "Show messages") : "",
-             less: more ? String(more.dataset && more.dataset.hide || "Hide messages") : "",
-             done: done && !isHidden(done) ? textOf(done) : "", acts };
-  }
   // the "How did we do?" row: its title, the stars picked, the note's placeholder and its two buttons
   function rateCard(el) {
     if (!/ support-rate /.test(cls(el)) || !el.querySelector) return null;
@@ -143,7 +128,7 @@
     };
   }
   // "Was this helpful?" under a help answer: still open (the two thumbs and their labels), or picked
-  // (its Thanks line). The thumbs have no words, so they are never in btns; "Ask a person" is.
+  // (its Thanks line). The thumbs have no words, so they are never in btns; "Connect me to an agent" is.
   function feedback(el) {
     const row = el.querySelector && el.querySelector(".msg-fb");
     if (!row) return null;
@@ -161,16 +146,9 @@
     const out = [];
     for (const el of all) {
       const role = roleOf(el);
-      const sc = role === "agent" ? supportCard(el) : null;
-      const sr = role === "agent" && !sc ? rateCard(el) : null;
-      if (sc || sr) {
-        const k = String(keyOf ? keyOf(el) : out.length);
-        if (sc) {
-          const btns = sc.acts ? buttonsOf(sc.acts).slice(0, 4).map((b, i) => ({
-            i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
-            primary: / btn-primary /.test(" " + String(b.className || "") + " "), on: false })) : [];
-          out.push({ k, role, text: "", btns, card: { title: sc.title, items: sc.items, lines: sc.lines, more: sc.more, less: sc.less, done: sc.done } });
-        } else out.push({ k, role, text: "", btns: [], rate: sr });
+      const sr = role === "agent" ? rateCard(el) : null;
+      if (sr) {
+        out.push({ k: String(keyOf ? keyOf(el) : out.length), role, text: "", btns: [], rate: sr });
         continue;
       }
       const card = runCard(el);
@@ -178,11 +156,15 @@
       // the same words twice in a row are one message
       const prev = out[out.length - 1];
       if (prev && prev.role === role && prev.text === text && text) continue;
-      const btns = role === "agent" ? buttonsOf(el).slice(0, MAX_BTNS).map((b, i) => ({
-        i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
-        primary: / btn-primary /.test(" " + String(b.className || "") + " "),
-        // a chip or a choice that is picked shows as picked
-        on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(" " + String(b.className || "") + " ") })) : [];
+      const btns = role === "agent" ? buttonsOf(el).slice(0, MAX_BTNS).map((b, i) => {
+        const bc = " " + String(b.className || "") + " ";
+        const x = { i, label: String(b.textContent || "").replace(/\s+/g, " ").trim().slice(0, 60),
+          primary: / btn-primary /.test(bc),
+          // a chip or a choice that is picked shows as picked
+          on: (b.getAttribute && b.getAttribute("aria-pressed") === "true") || / (is-on|is-picked|is-sel|is-active) /.test(bc) };
+        if (/ btn-link /.test(bc)) x.link = true;       // a quiet text button (Cancel)
+        return x;
+      }) : [];
       if (!text && !btns.length && role !== "working") continue;
       const srcEl = role === "agent" && el.querySelector ? el.querySelector(".msg-src") : null;
       const src = srcEl ? textOf(srcEl) : "";

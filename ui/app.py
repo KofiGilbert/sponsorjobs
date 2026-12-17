@@ -20413,7 +20413,7 @@ def agent_ask():
             orb.log("mute" if cmd == "mute" else "unmute", "chat", now)
             return jsonify({"ok": True, "kind": "agent", "orb": {"muted": cmd == "mute"}, "buttons": [],
                             "text": "Sounds off." if cmd == "mute" else "Sounds on."})
-        # (2026-12-16) asking for a person: the offer to send it to the team, no help answer first
+        # (2026-12-16) asking for a person: "Connect me to an agent", no help answer first (no AI)
         if not body.get("change") and _support().wants_person(text):
             prior = orb.turns()
             orb.log("support_offer", "asked", now)
@@ -20438,8 +20438,8 @@ def agent_ask():
         orb.close()
     if person:
         S = _support()
-        out = _support_open_reply() or {"text": S.OFFER_TEXT, "buttons": [],
-                                         "offer": _support_offer("human_requested", prior + [{"role": "you", "text": text}])}
+        out = _support_open_reply() or {"text": S.PERSON_TEXT, "line": "person", "buttons": [],
+                                         "handoff": {"reason": "human_requested"}}
         _orb_turn("assistant", out["text"])
         return jsonify({"ok": True, "kind": "agent", "intent": {"intent": "support"}, "mode": "support", **out})
     page = str(body.get("page") or "")
@@ -20548,12 +20548,14 @@ def _help_reply(text: str, page: str = "", history: list | None = None, lang: st
         _help_feedback_later({"rating": "no_answer", "question": text[:500], "answer": got["message"][:1000],
                               "sources": got["sources"], "model": got.get("model") or ""})
     # (2026-12-17) the day's 20 help questions used: a person on the team can still help (no AI
-    # spent: the summary is the person's own question, never the model's)
+    # spent on the way: the case is the person's own request)
     if got.get("reason") == "help_daily_limit":
-        out.update(escalate=True, escalate_reason="human_requested", summary=_support().limit_summary(text))
-    # (2026-12-16, Part 2) a hand-off offers to send it to the team, in the chat
-    out = _support_after_help(out, text, history)
+        out.update(escalate=True, escalate_reason="human_requested")
+    # (2026-12-17) a hand-off: "Connect me to an agent" under Maud's words. The model's summary is
+    # never shown or sent (the case's summary is the person's own request).
     out.pop("summary", None)
+    if out.get("escalate"):
+        out["handoff"] = {"reason": out.get("escalate_reason") or "no_answer"}
     return out
 
 
@@ -20653,12 +20655,15 @@ def help_ask():
 
 
 # ---------------------------------------------------------------- talk to a person (orb/support.py)
-# (2026-12-16, Part 2 of the Annalisa port) When the person asks for someone, or a help answer hands
-# off, Maud shows a card with what would be sent; only "Send to the team" sends it, as a case on the
-# broker (worker/src/support.ts). While the case is open, what the person types goes to the team
-# (until "Back to Maud"), and team replies show in Maud as "SponsorJobs team". The page asks
+# (2026-12-16, Part 2 of the Annalisa port; 2026-12-17 "Connect me to an agent") Every hand-off puts
+# one button under Maud's reply. Its click (/api/support/connect) asks the person to write their
+# request; the next thing they send (/api/support/send) is the case on the broker
+# (worker/src/support.ts), with the app version, the OS, the reason and the last few chat messages
+# attached. No AI is spent on any of it. While the case is open, what the person types goes to the
+# team (until "Back to Maud"), and team replies show in Maud as "SponsorJobs team". The page asks
 # /api/support/poll every 20 s while Maud's chat is open, else every 5 minutes, and once at start.
 # The case's state is kept in the Orb's preferences (orb/store.py), so a restart keeps it.
+# Each fixed line comes with ``line`` (and ``ref``): the page shows it in the app's language.
 
 def _support():
     from orb import support
@@ -20684,21 +20689,10 @@ def _support_save(state: dict) -> dict:
     return state
 
 
-def _support_email() -> str | None:
-    """The account's email for the card (the broker reads it again itself when the case is sent)."""
-    try:
-        st, data = _broker_get("/account/me")
-    except Exception:                  # noqa: BLE001 - the card says "Not signed in"
-        return None
-    return (data or {}).get("email") if st == 200 and isinstance(data, dict) else None
-
-
-def _support_offer(reason: str, history: list, summary: str | None = None) -> dict:
-    """The confirm card's data, from the chat so far (the last few messages)."""
-    S = _support()
-    lines = S.context_lines(history)
-    text = summary or S.summarize(_help_llm(), lines, reason)
-    return S.offer(reason=reason, summary=text, lines=lines, email=_support_email())
+def _support_line(key: str, ref: str = "") -> dict:
+    """One of Maud's fixed lines: its English words, and the key and case number the page uses to
+    show it in the app's language."""
+    return {"text": _support().LINES[key].format(ref=ref), "line": key, "ref": ref}
 
 
 def _support_open_reply() -> dict | None:
@@ -20708,86 +20702,84 @@ def _support_open_reply() -> dict | None:
     if not (st.get("ref") and st.get("status") in ("waiting", "answered")):
         return None
     st["talking"] = True
+    st["asking"] = None
     _support_save(st)
-    return {"text": S.OPEN_TEXT.format(ref=st["ref"]), "buttons": [], "support": S.public(st)}
+    return {**_support_line("open", st["ref"]), "buttons": [], "support": S.public(st)}
 
 
-def _support_after_help(out: dict, text: str, history: list | None) -> dict:
-    """A help answer that hands off gets the offer under it (or, with a case open, goes back to it)."""
-    if not out.get("escalate"):
-        return out
+@app.post("/api/support/connect")
+@_guard
+def support_connect():
+    """"Connect me to an agent": {reason} -> {ok, text, line, support}. With a case open, back to it
+    ("Your case SJ-1234 is open..."); else Maud asks for the request, and what the person sends next
+    is the case. {cancel: true}: back to Maud, nothing sent. No AI call, nothing counted."""
+    S = _support()
+    b = request.get_json(silent=True) or {}
+    state = _support_state()
+    if b.get("cancel"):
+        state["asking"] = None
+        _support_save(state)
+        return jsonify({"ok": True, "support": S.public(state)})
     again = _support_open_reply()
     if again:
-        return {**out, "support": again["support"]}
-    hist = list(history or []) + [{"role": "you", "text": text}, {"role": "assistant", "text": out.get("text") or ""}]
+        _orb_turn("assistant", again["text"])
+        return jsonify({"ok": True, **again})
+    reason = str(b.get("reason") or "")
+    state["asking"] = {"reason": reason if reason in S.REASONS else "human_requested", "at": time.time()}
+    state["talking"] = False
+    _support_save(state)
+    orb = _orb_store()
     try:
-        out["offer"] = _support_offer(out.get("escalate_reason") or "no_answer", hist, out.pop("summary", None))
-    except Exception:                  # noqa: BLE001 - the answer stands without the card
-        traceback.print_exc()
-    return out
+        orb.log("support_connect", state["asking"]["reason"], _orb_now())
+    finally:
+        orb.close()
+    return jsonify({"ok": True, **_support_line("ask"), "support": S.public(state)})
 
 
 @app.post("/api/support/send")
 @_guard
 def support_send():
-    """The person pressed "Send to the team": {reason, summary, messages, app_version}, the card they
-    saw. -> {ok, ref, text, support} or {ok: false, text, reason}."""
+    """The person's request, after "Connect me to an agent": {request, app_version} -> {ok, ref,
+    text, line, team_online, support} or {ok: false, text, line?, reason}. The case's summary is the
+    request in the person's words; the last few chat messages go with it. A case already open (sent
+    from another window) gets the request as a message instead."""
     S = _support()
     b = request.get_json(silent=True) or {}
-    reason = str(b.get("reason") or "")
-    if reason not in S.REASONS:
-        reason = "human_requested"
-    summary = " ".join(str(b.get("summary") or "").split())[:S.MAX_SUMMARY]
-    if len(summary) < 3:
-        return jsonify({"ok": False, "text": S.FAILED_TEXT, "reason": "no_summary"}), 400
-    lines = [x for x in (b.get("messages") or []) if isinstance(x, dict)][-S.CONTEXT_LINES:]
-    lines = [{"sender": "maud" if x.get("sender") == "maud" else "user", "text": str(x.get("text") or "")[:S.MAX_LINE]}
-             for x in lines if str(x.get("text") or "").strip()]
+    req = S.request_summary(b.get("request"))
+    state = _support_state()
+    if len(req) < 3:
+        return jsonify({"ok": False, **_support_line("short"), "reason": "too_short", "support": S.public(state)}), 400
+    reason = S.asking(state, time.time()) or (b.get("reason") if b.get("reason") in S.REASONS else "human_requested")
+    orb = _orb_store()
+    try:
+        lines = S.context_lines(orb.turns())
+    finally:
+        orb.close()
     st, data = _broker_post("/support/cases", {
-        "reason": reason, "summary": summary, "messages": lines, "os": S.os_label(),
+        "reason": reason, "summary": req, "messages": lines, "os": S.os_label(),
         "app_version": str(b.get("app_version") or "")[:40]})
     if st == 429:
-        return jsonify({"ok": False, "text": S.LIMIT_TEXT, "reason": "support_daily_limit"})
+        state["asking"] = None             # the day's 3 cases: typing goes to Maud again
+        _support_save(state)
+        return jsonify({"ok": False, **_support_line("limit"), "reason": "support_daily_limit", "support": S.public(state)})
     if st != 200 or not isinstance(data, dict) or not (data.get("case") or {}).get("ref"):
-        return jsonify({"ok": False, "text": S.FAILED_TEXT, "reason": "unreachable" if st == 0 else "error"})
+        return jsonify({"ok": False, "text": S.FAILED_TEXT, "reason": "unreachable" if st == 0 else "error",
+                        "support": S.public(state)})
     case = data["case"]
-    state = S.merge(_support_state(), {"case": case, "messages": []})
+    state = S.merge(state, {"case": case, "messages": []})
     state["talking"] = True
+    state["asking"] = None
     _support_save(state)
-    text = (S.ADDED_TEXT if data.get("added") else S.SENT_TEXT).format(ref=case["ref"])
-    _orb_turn("assistant", text)
+    online = data.get("team_online") is True
+    said = _support_line("added" if data.get("added") else "sent_online" if online else "sent_away", case["ref"])
+    _orb_turn("assistant", said["text"])
     orb = _orb_store()
     try:
         orb.log("support_sent", reason, _orb_now())
     finally:
         orb.close()
-    return jsonify({"ok": True, "ref": case["ref"], "added": bool(data.get("added")), "text": text,
+    return jsonify({"ok": True, "ref": case["ref"], "added": bool(data.get("added")), "team_online": online, **said,
                     "support": S.public(state)})
-
-
-@app.post("/api/support/offer")
-@_guard
-def support_offer_route():
-    """(2026-12-17, Part 3) "Not helpful", then "Ask a person": the same offer as a hand-off
-    ({text, offer}: the "Send this to our team?" card), about this question only. With a case open,
-    back to it instead (one open case at a time)."""
-    S = _support()
-    b = request.get_json(silent=True) or {}
-    q = " ".join(str(b.get("question") or "").split())[:S.MAX_LINE]
-    a = " ".join(str(b.get("answer") or "").split())[:S.MAX_LINE]
-    again = _support_open_reply()
-    if again:
-        _orb_turn("assistant", again["text"])
-        return jsonify({"ok": True, **again})
-    hist = ([{"role": "you", "text": q}] if q else []) + ([{"role": "assistant", "text": a}] if a else [])
-    offer = _support_offer("no_answer", hist, S.not_helpful_summary(q))
-    _orb_turn("assistant", S.OFFER_TEXT)
-    orb = _orb_store()
-    try:
-        orb.log("support_offer", "not_helpful", _orb_now())
-    finally:
-        orb.close()
-    return jsonify({"ok": True, "text": S.OFFER_TEXT, "buttons": [], "offer": offer})
 
 
 @app.post("/api/support/message")
@@ -20853,10 +20845,11 @@ def support_talk():
     state = _support_state()
     on = bool((request.get_json(silent=True) or {}).get("on"))
     state["talking"] = on and state.get("status") in ("waiting", "answered")
+    state["asking"] = None
     _support_save(state)
     ref = state.get("ref") or ""
-    return jsonify({"ok": True, "support": S.public(state),
-                    "text": (S.OPEN_TEXT if state["talking"] else S.BACK_TEXT).format(ref=ref) if ref else ""})
+    said = _support_line("open" if state["talking"] else "back", ref) if ref else {"text": ""}
+    return jsonify({"ok": True, "support": S.public(state), **said})
 
 
 @app.post("/api/support/rate")

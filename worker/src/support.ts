@@ -1,14 +1,19 @@
 // Talk to a person through Maud (2026-12-16, Part 2 of the Annalisa port). Migration 0032.
 //
-// When Maud cannot help, or the person asks for someone, the app shows what will be sent and, once
-// the person confirms, sends a support case here: their account e-mail (read here, from the
-// account), the app version and OS, Maud's one paragraph summary, and the last few chat messages.
-// The team answers on the admin dashboard (src/admin_support.ts), and the answer shows in Maud.
+// When Maud cannot help, or the person asks for someone, Maud offers "Connect me to an agent"; the
+// person writes their request and the app sends it here as a support case (2026-12-17, after
+// Annalisa: no confirm card, no AI summary). With it: their account e-mail (read here, from the
+// account), the app version and OS, the reason, the request in their own words (the summary), and
+// the last few chat messages. The team answers on the admin dashboard (src/admin_support.ts), and
+// the answer shows in Maud.
 //
 // The app's routes (the account's bearer token, like every other route):
 //   POST /support/cases          send a case {reason, summary, app_version, os, messages}. One open
-//                                case at a time: with one open, the new summary is added to it.
-//                                At most 3 new cases an account per Chicago day (429 support_daily_limit).
+//                                case at a time: with one open, the request joins it as the person's
+//                                message. At most 3 new cases an account per Chicago day (429
+//                                support_daily_limit). The answer says `team_online`: someone opened
+//                                the admin in the last 10 minutes (admin_seen, migration 0034), so
+//                                Maud can say "an agent will be with you shortly".
 //   POST /support/cases/message  {text}: the person's message on their open case (404 no_open_case)
 //   GET  /support/case?since=<id> the latest case (open, or closed in the last 14 days) and its
 //                                messages after <id> (never Maud's earlier chat, which the app has)
@@ -46,6 +51,8 @@ export const MAX_CONTEXT_LINES = 8;
 export const MAX_CONTEXT_CHARS = 1000;
 export const MAX_NOTE = 500;
 export const MAX_MESSAGES_RETURNED = 200;
+/** "Online": someone on the team opened the admin this recently (admin_seen moves at most every 5 minutes). */
+export const TEAM_ONLINE_SECONDS = 600;
 
 export interface SupportCase {
   id: number; ref: string; account_id: string; email: string; status: CaseStatus; reason: string; summary: string;
@@ -118,7 +125,7 @@ async function alertTeam(env: Env, now: number, c: Pick<SupportCase, "ref" | "re
   try {
     const mailer = mailerFrom(env);
     if (!mailer) return;
-    const lead = kind === "new" ? "Summary" : "Message";
+    const lead = kind === "new" ? "Request" : "Message";
     const usage = await mailer.send({
       to: SUPPORT_ALERT_TO,
       subject: kind === "new" ? `New support case ${c.ref}` : `New message on support case ${c.ref}`,
@@ -136,6 +143,22 @@ async function claimAlert(db: D1Database, caseId: number, now: number, wasAnswer
   const r = await db.prepare("UPDATE support_cases SET alerted_at = ? WHERE id = ? AND (? = 1 OR alerted_at IS NULL OR alerted_at <= ?)")
     .bind(now, caseId, wasAnswered ? 1 : 0, now - ALERT_GAP_SECONDS).run();
   return (r.meta.changes ?? 0) > 0;
+}
+
+// ---- is anyone on the team here? ------------------------------------------------------------- //
+
+/** True when someone opened the admin dashboard in the last TEAM_ONLINE_SECONDS (admin_seen, written
+ * by the dashboard at most every 5 minutes an admin). A read failure counts as away: Maud then says
+ * "usually within a day", never a promise nobody is there to keep. */
+export async function teamOnline(db: D1Database, now: number): Promise<boolean> {
+  try {
+    const row = await db.prepare("SELECT 1 AS on_ FROM admin_seen WHERE last_seen >= ? LIMIT 1").bind(now - TEAM_ONLINE_SECONDS)
+      .first<{ on_: number }>();
+    return !!row;
+  } catch (err) {
+    console.error("admin_seen read:", err instanceof Error ? err.message : err);
+    return false;
+  }
 }
 
 // ---- the app's routes ------------------------------------------------------------------------ //
@@ -176,15 +199,16 @@ export async function supportCreate(req: Request, env: Env, nowMs: number): Prom
   await expireAnswered(env.DB, now, user);
   const open = await openCaseOf(env.DB, user);
   if (open) {
-    // One open case at a time: the new summary joins it, and the team hears of it as a message.
+    // One open case at a time: the new request joins it as the person's message, and the team hears of it.
     const wasAnswered = open.status === "answered";
     await env.DB.batch([
-      env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'maud', ?, ?)")
-        .bind(open.id, `Maud's summary: ${summary}`, now),
+      env.DB.prepare("INSERT INTO support_messages(case_id, sender, text, created_at) VALUES(?, 'user', ?, ?)")
+        .bind(open.id, cleanText(summary, MAX_MESSAGE), now),
       env.DB.prepare("UPDATE support_cases SET status = 'waiting', updated_at = ? WHERE id = ?").bind(now, open.id),
     ]);
     if (await claimAlert(env.DB, open.id, now, wasAnswered)) await alertTeam(env, now, open, "message", summary);
-    return json({ ok: true, added: true, case: publicCase({ ...open, status: "waiting", updated_at: now }) });
+    return json({ ok: true, added: true, case: publicCase({ ...open, status: "waiting", updated_at: now }),
+                  team_online: await teamOnline(env.DB, now) });
   }
   if ((await newCasesToday(env.DB, user, nowMs)) >= DAILY_NEW_CASES) {
     return json({ error: `You have sent ${DAILY_NEW_CASES} cases today. Try again tomorrow.`, reason: "support_daily_limit",
@@ -210,7 +234,7 @@ export async function supportCreate(req: Request, env: Env, nowMs: number): Prom
       "INSERT INTO support_messages(case_id, sender, text, created_at, context) VALUES(?, ?, ?, ?, 1)").bind(made!.id, l.sender, l.text, now)));
   }
   await alertTeam(env, now, made, "new", summary);
-  return json({ ok: true, added: false, case: publicCase(made) });
+  return json({ ok: true, added: false, case: publicCase(made), team_online: await teamOnline(env.DB, now) });
 }
 
 export async function supportMessage(req: Request, env: Env, nowMs: number): Promise<Response> {
@@ -354,7 +378,7 @@ const DASHES = /\s*[–—]\s*|\s+--\s+/g;
 export function transcriptFor(c: SupportCase, msgs: SupportMessage[]): string {
   const who = (m: SupportMessage) => (m.sender === "user" ? "Person" : m.sender === "team" ? "Team" : "Maud");
   const lines = msgs.slice(-24).map((m) => `${who(m)}: ${short(m.text, 600)}`);
-  return [`Case ${c.ref}, reason: ${c.reason || "not given"}.`, `Maud's summary: ${short(c.summary, 600)}`, "", ...lines].join("\n");
+  return [`Case ${c.ref}, reason: ${c.reason || "not given"}.`, `Their request: ${short(c.summary, 600)}`, "", ...lines].join("\n");
 }
 
 /** Maud's draft of the team's reply. Throws SupportError with a plain line when no draft came. */

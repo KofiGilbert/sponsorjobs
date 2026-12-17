@@ -72,7 +72,10 @@ def test_it_never_opens_by_itself():
         assert "miniOpen(" not in _fn(APP, name) and "miniToggle(" not in _fn(APP, name), name
     # the keys move only on the person's ask (a new focus token from miniOpen), never with new messages
     assert "MINI.focus = Date.now();" in _fn(APP, "miniOpen")
-    assert len(re.findall(r"MINI\.focus\s*=", APP)) == 1
+    # (2026-12-17) and on the person's own click on "Connect me to an agent": the box they write in
+    assert "MINI.focus = Date.now();" in _fn(APP, "supportFocus")
+    assert "supportFocus()" in _fn(APP, "supportConnect")
+    assert len(re.findall(r"MINI\.focus\s*=", APP)) == 2
     assert "c.focus && c.focus !== chat.focus" in VIEW
 
 

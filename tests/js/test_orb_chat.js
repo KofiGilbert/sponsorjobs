@@ -138,21 +138,18 @@ function e(tag, cls, kids, extra) {
     const out = C.messages([msg], () => "t");
     eq(out[0].text, "We fixed your trial."); eq(out[0].by, "SponsorJobs team");
   });
-  await test("the send card: its list, the messages behind the toggle, and only Send and Not now as buttons", () => {
-    const more = e("button", "sc-more", [t("Show messages")], { dataset: { show: "Show messages", hide: "Hide messages" } });
-    const card = dom(e("div", "msg agent support-card", [e("div", "msg-bubble msg-flow", [
-      e("div", "sc-title", [t("Send this to our team?")]),
-      e("ul", "sc-list", [e("li", "", [t("Your email: a@b.co")]), e("li", "", [t("My summary: Billing is wrong.")])]),
-      more, e("ul", "sc-msgs", [e("li", "", [t("You: I was charged twice")])], { hidden: true }),
-      e("div", "sc-acts", [e("button", "btn btn-sm btn-primary", [t("Send to the team")]), e("button", "btn btn-sm btn-ghost", [t("Not now")])]),
-      e("div", "sc-done", [], { hidden: true })])]));
-    const [m] = C.messages([card], () => "c");
-    eq(m.card.title, "Send this to our team?");
-    eq(m.card.items, ["Your email: a@b.co", "My summary: Billing is wrong."]);
-    eq(m.card.lines, ["You: I was charged twice"]);
-    eq([m.card.more, m.card.less], ["Show messages", "Hide messages"]);
-    eq(m.btns.map((b) => [b.label, b.primary]), [["Send to the team", true], ["Not now", false]]);
-    eq(m.card.done, "");
+  await test("Connect me to an agent: one button inside Maud's reply; Cancel under the request line is a quiet link", () => {
+    const reply = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("A person on our team can help with this."),
+      e("div", "agent-acts sc-connect-row", [e("button", "btn btn-sm btn-primary sc-connect", [t("Connect me to an agent")])])])]));
+    const [m] = C.messages([reply], () => "c");
+    eq(m.text, "A person on our team can help with this.");
+    eq(m.btns, [{ i: 0, label: "Connect me to an agent", primary: true, on: false }]);
+    const asking = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Write your request below and press Send."),
+      e("div", "sc-cancel-row", [e("button", "btn-link sc-cancel", [t("Cancel")])])])]));
+    const [n] = C.messages([asking], () => "a");
+    eq(n.text, "Write your request below and press Send.");
+    eq(n.btns, [{ i: 0, label: "Cancel", primary: false, on: false, link: true }]);
+    assert(!("card" in n) && !("card" in m), "no send card any more");
   });
   await test("the stars: title, how many picked, the note's placeholder, Send and Skip", () => {
     const star = (on, n) => e("button", "sr-star", [t(n.split(" ")[0])], { attrs: { "aria-pressed": on ? "true" : "false", "aria-label": n } });
@@ -179,14 +176,14 @@ function e(tag, cls, kids, extra) {
     eq(m.fb, { state: "open", up: "Helpful", down: "Not helpful", done: "" });
     eq(m.btns, [], "the thumbs are drawn by the small chat");
   });
-  await test("a help answer's thumbs once picked: the Thanks line, and Ask a person as the message's button", () => {
+  await test("a help answer's thumbs once picked: the Thanks line, and Connect me to an agent as the message's button", () => {
     const down = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Open the Tracker."),
       e("div", "msg-foot", [e("span", "msg-fb", [e("span", "fb-done", [t("Thanks. Want a person to look at it?")]),
-        e("button", "btn btn-sm btn-ghost fb-ask", [t("Ask a person")])], { dataset: { state: "down" } })])])]));
+        e("button", "btn btn-sm btn-primary fb-ask sc-connect", [t("Connect me to an agent")])], { dataset: { state: "down" } })])])]));
     const [m] = C.messages([down], () => "d");
     eq(m.text, "Open the Tracker.", "the Thanks line is not in the words");
     eq(m.fb, { state: "down", up: "", down: "", done: "Thanks. Want a person to look at it?" });
-    eq(m.btns.map((b) => b.label), ["Ask a person"]);
+    eq(m.btns.map((b) => b.label), ["Connect me to an agent"]);
     const up = dom(e("div", "msg agent", [e("div", "msg-bubble msg-flow", [t("Yes."),
       e("div", "msg-foot", [e("span", "msg-fb", [e("span", "fb-done", [t("Thanks")])], { dataset: { state: "up" } })])])]));
     eq(C.messages([up], () => "u")[0].fb, { state: "up", up: "", down: "", done: "Thanks" });
@@ -450,12 +447,23 @@ function e(tag, cls, kids, extra) {
     await page.click("#ocList .oc-msg[data-k=h2] .oc-fb-btn[data-r=down]");
     eq(await events(), [{ kind: "chat", op: "fb", k: "h2", rating: "down" }]);
     await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [help({ state: "down", up: "", down: "", done: "Thanks. Want a person to look at it?" },
-      [{ i: 0, label: "Ask a person", primary: false }])] }) }));
+      [{ i: 0, label: "Connect me to an agent", primary: true }])] }) }));
     await page.waitForTimeout(40);
     const after = await page.$eval("#ocList .oc-msg[data-k=h2]", (li) => ({ thumbs: li.querySelectorAll(".oc-fb-btn").length,
       done: (li.querySelector(".oc-fb-done") || {}).textContent, btns: [...li.querySelectorAll(".oc-btn")].map((x) => x.textContent) }));
-    eq(after, { thumbs: 0, done: "Thanks. Want a person to look at it?", btns: ["Ask a person"] });
+    eq(after, { thumbs: 0, done: "Thanks. Want a person to look at it?", btns: ["Connect me to an agent"] });
     if (process.env.SJ_SHOT_FB) await page.locator("#orbChat").screenshot({ path: process.env.SJ_SHOT_FB });
+  });
+  await test("page: the Cancel under \"Write your request below\" is a quiet link, and a press says which", async () => {
+    await push(Object.assign({}, base0, { chat: CHAT({ focus: 1, msgs: [{ k: "w1", role: "agent", text: "Write your request below and press Send.",
+      btns: [{ i: 0, label: "Cancel", primary: false, on: false, link: true }] }] }) }));
+    await page.waitForTimeout(40);
+    const got = await page.$eval("#ocList .oc-msg[data-k=w1] .oc-btn", (b) => ({ cls: b.className, border: getComputedStyle(b).borderTopWidth,
+      line: getComputedStyle(b).textDecorationLine }));
+    assert(/\bis-link\b/.test(got.cls) && got.border === "0px" && got.line === "underline", JSON.stringify(got));
+    await events();
+    await page.click("#ocList .oc-msg[data-k=w1] .oc-btn");
+    eq(await events(), [{ kind: "chat", op: "btn", k: "w1", i: 0, label: "Cancel" }]);
   });
   await test("page: words handed over land in the box once, never over typing", async () => {
     await page.fill("#ocIn", "");
