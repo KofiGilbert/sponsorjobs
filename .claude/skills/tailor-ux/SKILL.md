@@ -1321,3 +1321,11 @@ Sources: hirevue.com/candidates, HireVue Candidate Help Center (Zendesk), platfo
   does (it keeps "Changes to X on date / Keep X"). Tests: tests/test_upgrade_confirm.py.
 - 2026-12-16: The At a glance edge tab steps away while its sheet is open (Kofi): the sheet closes on a press anywhere outside it, Esc or its X, and the tab fades back after the slide. A handle that stays on screen beside an open drawer is one more thing to read.
 - 2026-12-16: Maud's questions after tailoring (skills to add, the two-projects offer) are shown where people look, not only in the chat (Kofi: "Add to your resume"). One shared state per resume in the engine (ui/session.py `asks`, POST /api/session/asks), so an answer anywhere answers everywhere and survives a reload. (A) the resume page: a side panel titled "Add to your resume" when the page fits beside it, else a card above the page; "+ X" chips add to Skills, "None of these" / "No thanks" are real outlined buttons, "Build 2 projects" the one primary; answered items leave, the panel closes when none are left. (B) elsewhere: Maud's own bubble names the question ("Have you used VS Code or Bitbucket? Tap to add it to your <Company> resume.") with the answers, "All questions" and "Not now"; it stands aside while the Apply check is open, and an add from it never flips the job's site to the Resume tab. (C) Apply: "Before you apply" in the upgrade pop-up's card, once per resume, "Apply without answering" always there. The chat never opens by itself (only "All questions" opens it). Never "Questions from Maud".
+- 2026-12-16: Delete account lives in Settings, Data & privacy as a quiet danger-ghost row; its
+  pop-up is the upgrade confirm card (welcome-pass cf, 500px, cf-lines box, cf-agree checkbox,
+  Cancel + primary pair) with the email typed to confirm and "Also erase everything on this
+  computer" ticked by default. The sub-line says a paid plan is cancelled now and the account can't
+  be recovered; never name the payment company. The site-terms switch moved from the hidden agent
+  card to Settings, Applying (same consent.terms setting). The lock screen offers "Forgot your
+  passcode?" only when it can help: email code for a signed-in account, support address otherwise;
+  in that mode the passcode sub-line hides so one instruction shows. Tests: tests/test_account_delete.py.

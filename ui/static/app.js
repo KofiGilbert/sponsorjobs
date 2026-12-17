@@ -13070,8 +13070,8 @@
     // The terms in bold: what renews, how much and from when. Nothing to pay today: no "pay $0.00 today".
     const terms = (q ? T("upg.switchFromQ", "{price} every 3 months from {date}") : T("upg.switchFrom", "{price} a month from {date}"))
       .replace("{price}", Number(pv.next_amount) > 0 ? fmtMoney(pv.next_amount, cur) : planPrice(id)).replace("{date}", nextDate);
-    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Your plan.")
-      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Your plan.");
+    const tpl = due > 0 ? T("upg.cfAgree", "I agree to pay {amount} today, then {terms} until I cancel. I can cancel any time in Manage plan.")
+      : T("upg.cfAgreeFree", "I agree to pay {terms} until I cancel. I can cancel any time in Manage plan.");
     const [pre, post = ""] = tpl.replace("{amount}", fmtMoneyExact(due, cur)).split("{terms}");
     $("#upgConfirmAgree").innerHTML = `${esc(pre)}<b>${esc(terms)}</b>${esc(post)}`;
     upgConfirmSync();
@@ -14108,8 +14108,95 @@
     renderConnections();
     renderMemory();
     renderSignins();
+    window.__memLoadMay?.();
+    paintDeleteRow();
   }
   function closeSettings() { if (setModal) setModal.hidden = true; }
+
+  // ---- Delete account (2026-12-16): Data & privacy's row, while signed in to an email account,
+  // opens a pop-up built from the upgrade confirm's parts (#delAcct). The account's email typed
+  // in the box turns Delete on; "Also erase everything on this computer" is ticked by default.
+  // The engine asks the broker to cancel any plan and delete the account, then signs this device
+  // out (POST /api/account/delete). ----
+  const DA = { busy: false, opener: null };
+  const delAcct = $("#delAcct");
+  function paintDeleteRow() {
+    const row = $("#setDeleteRow");
+    if (row) row.hidden = !ACCT_EMAIL;
+  }
+  function delAcctMatch() {
+    const v = ($("#delAcctEmail")?.value || "").trim().toLowerCase();
+    return !!ACCT_EMAIL && v === String(ACCT_EMAIL).toLowerCase();
+  }
+  function delAcctSync() {
+    const card = delAcct?.querySelector(".cf"), go = $("#delAcctGo"), ok = delAcctMatch();
+    card?.classList.toggle("is-ticked", ok);
+    card?.classList.toggle("is-busy", DA.busy);
+    if (go) {
+      go.disabled = DA.busy || !ok;
+      go.innerHTML = DA.busy ? `<span class="cf-spin" aria-hidden="true"></span>${esc(T("del.busy", "Deleting..."))}`
+        : esc(T("del.go", "Delete account"));
+      go.setAttribute("aria-busy", DA.busy ? "true" : "false");
+    }
+    for (const id of ["#delAcctCancel", "#delAcctX", "#delAcctEmail", "#delAcctLocal"]) { const n = $(id); if (n) n.disabled = DA.busy; }
+  }
+  function delAcctErr(msg) { const el = $("#delAcctErr"); if (el) { el.textContent = msg || ""; el.hidden = !msg; } }
+  function openDelAcct() {
+    if (!delAcct || !ACCT_EMAIL) return;
+    DA.busy = false; DA.opener = document.activeElement;
+    $("#delAcctAsk").textContent = T("del.ask", "Type {email} to confirm").replace("{email}", ACCT_EMAIL);
+    $("#delAcctEmail").value = "";
+    $("#delAcctEmail").placeholder = ACCT_EMAIL;
+    $("#delAcctLocal").checked = true;
+    delAcctErr("");
+    delAcctSync();
+    delAcct.hidden = false;
+    $("#delAcctEmail").focus();
+  }
+  function closeDelAcct() {
+    if (!delAcct || delAcct.hidden || DA.busy) return;
+    delAcct.hidden = true;
+    if (DA.opener && document.contains(DA.opener)) DA.opener.focus();
+    DA.opener = null;
+  }
+  async function delAcctGo() {
+    if (DA.busy || !delAcctMatch()) return;
+    DA.busy = true; delAcctErr(""); delAcctSync();
+    try {
+      await api("/api/account/delete", { email: $("#delAcctEmail").value.trim(), erase_local: $("#delAcctLocal").checked });
+      DA.busy = false;
+      delAcct.hidden = true;
+      closeSettings();
+      toast(T("del.done", "Your account is deleted."));
+      await loadAccount();
+      if ($("#delAcctLocal").checked) location.reload();   // nothing on screen may still show the erased data
+    } catch (e) {
+      DA.busy = false;
+      delAcctSync();
+      delAcctErr((e && e.message) || T("del.failed", "Couldn't delete your account. Try again in a moment."));
+      $("#delAcctEmail")?.focus();
+    }
+  }
+  $("#setDeleteBtn")?.addEventListener("click", openDelAcct);
+  $("#delAcctEmail")?.addEventListener("input", () => { delAcctErr(""); delAcctSync(); });
+  $("#delAcctEmail")?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); delAcctGo(); } });
+  $("#delAcctGo")?.addEventListener("click", delAcctGo);
+  $("#delAcctCancel")?.addEventListener("click", closeDelAcct);
+  $("#delAcctX")?.addEventListener("click", closeDelAcct);
+  delAcct?.addEventListener("click", (e) => { if (e.target === e.currentTarget) closeDelAcct(); });
+  // Esc closes this pop-up only (never Settings under it); Tab stays inside it.
+  document.addEventListener("keydown", (e) => {
+    if (!delAcct || delAcct.hidden) return;
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); closeDelAcct(); return; }
+    if (e.key === "Tab") {
+      const f = [...delAcct.querySelectorAll("button, input")].filter(n => !n.disabled && n.getClientRects().length);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      const next = e.shiftKey ? (i <= 0 ? f[f.length - 1] : f[i - 1]) : (i < 0 || i === f.length - 1 ? f[0] : f[i + 1]);
+      e.preventDefault(); next.focus();
+    }
+  }, true);
+  window.__delAcct = openDelAcct;
 
   // ---- Memory: Settings keeps a door to the memory page (Phase 6), where every fact is seen,
   // edited, forgotten, exported and erased. ----
@@ -14532,14 +14619,86 @@
   // ---------------------------------------------------------------- App Lock
   // A passcode for a shared machine. showLock() covers the app; the engine also refuses data
   // routes while locked, so this is a real gate. boot() runs once the app is unlocked.
-  let LOCK_ENABLED = false, LOCK_BOOTED = false;
+  let LOCK_ENABLED = false, LOCK_BOOTED = false, LOCK_RECOVER = "";
   function showLock() {
     const scr = $("#lockScreen"); if (!scr) return;
     LOCK_ENABLED = true;
     scr.hidden = false;
+    lockResetShow(false);
     const inp = $("#lockInput"); if (inp) { inp.value = ""; setTimeout(() => inp.focus(), 40); }
     const err = $("#lockErr"); if (err) err.hidden = true;
+    lockPaintForgot();
   }
+  // A forgotten passcode (2026-12-16). Signed in to a SponsorJobs account: "Forgot your
+  // passcode?" signs in again with an email code, and a code for the same account clears the
+  // passcode (the engine checks the account). No account known on this computer, in the official
+  // app: support. The community edition with no account shows nothing here.
+  async function lockPaintForgot() {
+    const wrap = $("#lockForgotWrap");
+    try { LOCK_RECOVER = (await fetch("/api/lock/status").then(r => r.json())).recover || ""; } catch { LOCK_RECOVER = ""; }
+    if (wrap) wrap.hidden = !(LOCK_RECOVER === "email" || LOCK_RECOVER === "support");
+  }
+  function lockResetErr(msg) { const el = $("#lockResetErr"); if (el) { el.textContent = msg || ""; el.hidden = !msg; } }
+  function lockResetShow(on) {
+    const reset = $("#lockReset"), form = $("#lockForm"), wrap = $("#lockForgotWrap");
+    if (!reset) return;
+    reset.hidden = !on;
+    if (form) form.hidden = on;
+    const sub = $("#lockSub"); if (sub) sub.hidden = on;
+    if (on) { if (wrap) wrap.hidden = true; const e = $("#lockErr"); if (e) e.hidden = true; }
+    else if (wrap) wrap.hidden = !(LOCK_RECOVER === "email" || LOCK_RECOVER === "support");
+    lockResetErr("");
+    const support = LOCK_RECOVER !== "email";
+    $("#lockResetP").textContent = support ? helpT("lock.support", "Email support@sponsorjobs.ai and we'll help you get back in.")
+      : helpT("lock.resetEmail", "Sign in again with your email code.");
+    $("#lockResetEmailForm").hidden = support;
+    $("#lockResetCodeForm").hidden = true;
+    if (on && !support) { $("#lockResetEmail").value = ""; setTimeout(() => $("#lockResetEmail")?.focus(), 40); }
+    if (!on) setTimeout(() => $("#lockInput")?.focus(), 40);
+  }
+  async function lockPost(url, body) {
+    const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || helpT("lock.failed", "Couldn't check that. Try again."));
+    return d;
+  }
+  $("#lockForgot")?.addEventListener("click", () => lockResetShow(true));
+  $("#lockResetBack")?.addEventListener("click", () => lockResetShow(false));
+  $("#lockResetEmailForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = ($("#lockResetEmail")?.value || "").trim(), btn = $("#lockResetSend");
+    if (!email) return;
+    if (btn) btn.disabled = true;
+    lockResetErr("");
+    try {
+      await lockPost("/api/lock/forgot/start", { email });
+      $("#lockResetP").textContent = helpT("lock.resetSent", "Enter the code we sent to {email}.").replace("{email}", email);
+      $("#lockResetEmailForm").hidden = true;
+      $("#lockResetCodeForm").hidden = false;
+      $("#lockResetCode").value = "";
+      setTimeout(() => $("#lockResetCode")?.focus(), 40);
+    } catch (err) { lockResetErr(err.message); }
+    finally { if (btn) btn.disabled = false; }
+  });
+  $("#lockResetCodeForm")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const email = ($("#lockResetEmail")?.value || "").trim(), code = ($("#lockResetCode")?.value || "").replace(/\D/g, "");
+    const btn = $("#lockResetGo");
+    if (code.length !== 6) return;
+    if (btn) btn.disabled = true;
+    lockResetErr("");
+    try {
+      await lockPost("/api/lock/forgot/verify", { email, code });
+      LOCK_ENABLED = false;
+      paintLockItem(false);
+      hideLock();
+      toast(helpT("lock.cleared", "Passcode cleared. Set a new one in Settings, App lock."));
+      loadAccount();
+      if (!LOCK_BOOTED) { LOCK_BOOTED = true; boot(); }
+      else { loadDashboard(); api("/api/profile").then(paintAccount).catch(() => {}); }
+    } catch (err) { lockResetErr(err.message); if ($("#lockResetCode")) { $("#lockResetCode").value = ""; $("#lockResetCode").focus(); } }
+    finally { if (btn) btn.disabled = false; }
+  });
   function hideLock() { const scr = $("#lockScreen"); if (scr) scr.hidden = true; }
 
   $("#lockForm")?.addEventListener("submit", async (e) => {
@@ -14603,6 +14762,14 @@
       // Primary/filled when it's the pane's main action (off); recede to ghost once set.
       btn.classList.toggle("btn-primary", !st.enabled);
       btn.classList.toggle("btn-ghost", st.enabled);
+    }
+    const hint = $("#lockHint");
+    if (hint) {
+      const how = st.recover === "email" || ACCT_EMAIL ? "email" : st.recover === "support" || document.documentElement.dataset.edition === "official" ? "support" : "key";
+      hint.textContent = how === "email"
+        ? helpT("lock.hintEmail", "Forgot your passcode? Sign in again with your email code. Your resumes and profile aren't lost.")
+        : how === "support" ? helpT("lock.hintSupport", "Forgot your passcode? Email support@sponsorjobs.ai. Your resumes and profile aren't lost.")
+        : helpT("lock.hintKey", "Forget the passcode and you re-enter your AI key to reset it. Your resumes and profile aren't lost.");
     }
     if ($("#lockCurrent")) $("#lockCurrent").hidden = !st.enabled;
     if ($("#lockRemove")) $("#lockRemove").hidden = !st.enabled;
@@ -15520,15 +15687,18 @@
   }
   $("#aaMayBtn")?.addEventListener("click", () => openMemory({ origin: "autoapply", focus: "may" }));
   // The memory page's card: each switch saves the moment it changes, and counts as decided.
+  // (2026-12-16) Accepting a site's terms is Settings, Applying's switch (#setTerms), visible in
+  // both modes: Autofill reads it too. The memory page's card keeps only the agent's accounts switch.
   function memPaintMay() {
     const d = CS.data;
-    if (!d || !$("#memTerms")) return;
-    $("#memTerms").checked = !!d.terms.on;
-    $("#memAccounts").checked = !!d.accounts.on;
+    if (!d) return;
+    if ($("#setTerms")) $("#setTerms").checked = !!d.terms.on;
+    if ($("#memAccounts")) $("#memAccounts").checked = !!d.accounts.on;
     csAccountsLine(d, $("#memAccountsS"));
   }
   async function memLoadMay() { await aaConsentState(); memPaintMay(); }
-  for (const [sel, key] of [["#memTerms", "terms"], ["#memAccounts", "accounts"]]) {
+  window.__memLoadMay = memLoadMay;
+  for (const [sel, key] of [["#setTerms", "terms"], ["#memAccounts", "accounts"]]) {
     $(sel)?.addEventListener("change", async e => {
       const box = e.target, want = box.checked;
       box.disabled = true;

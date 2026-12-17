@@ -9,6 +9,9 @@
 //   add_interviews   add 1 to 10 live interviews as never-expiring credit (addCreditOnce)
 //   suspend          the account's tokens stop resolving (signed out everywhere) until restored
 //   unsuspend        restore it; the same tokens work again
+//   delete           delete the account for good (src/account_delete.ts, the same function the
+//                    person's own "Delete account" uses): any plan is cancelled on Stripe at once,
+//                    every row keyed to it goes, signed out everywhere. Needs DELETE typed.
 //   set_free_pool    the free tier's shared daily token limit: the deploy's value, a number, or 0 (paused)
 //   test_alert       a test row the Notifications column shows for ten minutes (src/outage.ts)
 //   reveal_email     showing a person's full e-mail on their page is logged too
@@ -16,6 +19,7 @@
 // Refunds and disputes stay in Stripe: the dashboard links there and never moves money.
 
 import type { Env } from "./env";
+import { DeleteBlocked, deleteAccount } from "./account_delete";
 import { INTERVIEW_SECONDS, ONE_TIME_PASSES } from "./metering";
 import { sendTestAlert } from "./outage";
 import { addCreditOnce, FREE_POOL_CAP_KEY, grantPassOnce } from "./store";
@@ -98,6 +102,19 @@ export async function accountAction(env: Env, admin: string, id: string, action:
     ]);
     if (!(upd!.meta.changes ?? 0)) throw new ActionError("That account is not suspended.");
     return "Account restored.";
+  }
+  if (action === "delete") {
+    const reason = reasonOf(f);
+    if ((f.get("confirm") ?? "").trim() !== "DELETE") throw new ActionError("Type DELETE to confirm.");
+    let r;
+    try {
+      r = await deleteAccount(env, id, now, { who: admin, reason });
+    } catch (e) {
+      if (e instanceof DeleteBlocked) throw new ActionError("The plan could not be cancelled, so nothing was deleted. Try again.");
+      throw e;
+    }
+    if (!r) throw new ActionError("No account with that id.");
+    return r.subscriptions_cancelled ? "Account deleted. Its plan was cancelled." : "Account deleted.";
   }
   throw new ActionError("Unknown action.");
 }

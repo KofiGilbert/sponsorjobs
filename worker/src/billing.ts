@@ -164,16 +164,21 @@ function form(params: Record<string, unknown>, prefix = "", out = new URLSearchP
   return out;
 }
 
+/** A failed Stripe call, with Stripe's HTTP status (404: no such object). */
+export class StripeError extends Error {
+  constructor(message: string, readonly status: number) { super(message); }
+}
+
 /** One call to Stripe's API with a form body (or none); the parsed JSON, or a thrown error with
  * Stripe's status (the routes turn that into a plain 502 without the detail). */
-export async function stripeCall(b: Billing, method: "GET" | "POST", path: string,
+export async function stripeCall(b: Billing, method: "GET" | "POST" | "DELETE", path: string,
                                  params?: Record<string, unknown>): Promise<Record<string, any>> {
   const res = await fetch(`${STRIPE_API}${path}`, {
     method,
     headers: { Authorization: `Bearer ${b.key}`, "Content-Type": "application/x-www-form-urlencoded" },
     body: params ? form(params) : undefined,
   });
-  if (!res.ok) throw new Error(`stripe ${path} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  if (!res.ok) throw new StripeError(`stripe ${path} ${res.status}: ${(await res.text()).slice(0, 300)}`, res.status);
   return (await res.json()) as Record<string, any>;
 }
 
@@ -200,7 +205,7 @@ export function renewalTerms(planId: string): string {
   const p = PLANS[planId]!;
   const every = p.months === 1 ? "every month" : `every ${p.months} months`;
   return `${p.priceLabel} ${every}. Renews automatically until you cancel. ` +
-         "Cancel anytime in SponsorJobs: open your account menu, then Your plan, then Cancel renewal.";
+         "Cancel anytime in SponsorJobs: open your account menu, then Manage plan, then Manage plan on your current plan.";
 }
 
 /** A Checkout Session for a renewing plan (mode=subscription); returns its URL. The caller has

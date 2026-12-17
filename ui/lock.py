@@ -123,12 +123,15 @@ class Lock:
         salt = os.urandom(16)
         kek = self._derive(passcode, salt, _N, _R, _P)
         clean = {k: v for k, v in (creds or {}).items() if v}
+        account = self.account()                 # a changed passcode keeps the account marker
         data = {
             "version": 1,
             "kdf": {"name": "scrypt", "n": _N, "r": _R, "p": _P, "salt": _b64e(salt)},
             "verifier": self._seal(kek, _VERIFIER),
             "creds": {k: self._seal(kek, v.encode("utf-8")) for k, v in clean.items()},
         }
+        if account:
+            data["account"] = account
         write_private(self.path, json.dumps(data, indent=2))
         global _UNLOCKED, _CREDS, _KEK
         _CREDS = dict(clean)
@@ -201,6 +204,42 @@ class Lock:
             pass
         self.lock()
         return creds
+
+    # ---- a forgotten passcode (2026-12-16) ----------------------------------
+    # The SponsorJobs account this computer is signed in to, as the sha256 of its random account
+    # id: plaintext on purpose (it is no secret and opens nothing), so the lock screen can offer
+    # "Sign in again with your email code" and the engine can check, while locked, that the code
+    # was for THIS account before it clears the passcode (ui/app.py lock_forgot_verify).
+    def account(self) -> str:
+        """The account marker, or "" when none is known (or no passcode is set)."""
+        if not self.enabled():
+            return ""
+        try:
+            return str(self._load().get("account") or "")
+        except (OSError, ValueError, AttributeError):
+            return ""
+
+    def note_account(self, marker: str) -> None:
+        """Remember (or, with "", forget) the account marker. Works locked or unlocked: it touches
+        only the plaintext field, never a sealed value."""
+        if not self.enabled() or self.account() == (marker or ""):
+            return
+        data = self._load()
+        if marker:
+            data["account"] = marker
+        else:
+            data.pop("account", None)
+        write_private(self.path, json.dumps(data, indent=2))
+
+    def reset(self) -> None:
+        """Clear a forgotten passcode: the lock file goes, with every secret sealed in it (they
+        cannot be opened without the passcode, so they are lost, never revealed), and the app is
+        open again. The caller has proved who the person is first."""
+        try:
+            self.path.unlink()
+        except OSError:
+            pass
+        self.lock()
 
     # ---- credential access -------------------------------------------------
     def cred(self, name: str) -> str:
