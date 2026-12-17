@@ -22,7 +22,7 @@ from orb import help as H
 REASONS = H.REASONS
 CONTEXT_LINES = 6            # the last few chat messages sent with a case
 MAX_LINE = 1000
-MAX_SUMMARY = 1200
+MAX_SUMMARY = 400
 MAX_MESSAGE = 2000
 THREAD_KEEP = 200            # the case messages kept on this computer
 
@@ -86,10 +86,11 @@ def context_lines(history: list | None, n: int = CONTEXT_LINES) -> list[dict]:
 
 
 SUMMARY_SYSTEM = (
-    "You write one short paragraph for the SponsorJobs support team about a person who asked for help "
-    "in the app's chat. Say what they need and what has been tried, in plain words, in the third "
-    "person (\"The person ...\"). At most 80 words. Only facts from the chat: never guess. No em or en "
-    "dashes. Reply with the paragraph only, no preamble.")
+    "You write a short note for the SponsorJobs support team about a person who asked for help in "
+    "the app's chat. Say only what they need help with now, and anything already tried for it, in "
+    "one or two short sentences in the third person (\"The person ...\"). At most 40 words. Leave "
+    "out earlier questions in the chat that are not part of this request. Only facts from the chat: "
+    "never guess. No em or en dashes. Reply with the note only, no preamble.")
 
 
 def fallback_summary(lines: list[dict], reason: str = "") -> str:
@@ -99,7 +100,7 @@ def fallback_summary(lines: list[dict], reason: str = "") -> str:
         return "The person asked to talk to someone on the team."
     tail = " ".join(said[-2:])
     lead = "The person asked for a person on the team" if reason == "human_requested" else "The person needs help"
-    return H.clean_text(f"{lead}. They wrote: \"{tail[:600]}\"")
+    return H.clean_text(f"{lead}. They wrote: \"{tail[:300]}\"")
 
 
 def summarize(llm, lines: list[dict], reason: str = "") -> str:
@@ -109,9 +110,9 @@ def summarize(llm, lines: list[dict], reason: str = "") -> str:
     call = getattr(llm, "help_complete", None)
     if len(said) < 2 or not callable(call):
         return fallback_summary(lines, reason)
-    convo = "\n".join(f"{'Person' if x['sender'] == 'user' else 'Maud'}: {x['text']}" for x in lines)
+    convo = "\n".join(f"{'Person' if x['sender'] == 'user' else 'Maud'}: {x['text']}" for x in lines[-6:])
     try:
-        out = call(SUMMARY_SYSTEM, [{"role": "user", "content": f"CHAT:\n{convo}"}], max_tokens=300)
+        out = call(SUMMARY_SYSTEM, [{"role": "user", "content": f"CHAT:\n{convo}"}], max_tokens=160)
     except Exception:                  # noqa: BLE001 - the plain line stands
         return fallback_summary(lines, reason)
     text = H.clean_text((out or {}).get("text") if isinstance(out, dict) else str(out or ""))

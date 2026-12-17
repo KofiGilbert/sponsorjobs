@@ -66,6 +66,21 @@ def test_the_summary_comes_from_the_help_model_and_falls_back_to_the_chat():
     assert "still blank" in S.summarize(bad, lines, "bug")
 
 
+def test_the_summary_is_short_and_only_about_this_request():
+    """Live check 2026-12-17: the summary retold every earlier help question in the chat (a text
+    wall on the confirm card). It now asks for one or two sentences about this request, sends only
+    the last six lines, and is capped."""
+    assert "At most 40 words" in S.SUMMARY_SYSTEM and "not part of this request" in S.SUMMARY_SYSTEM
+    hist = [{"role": "you" if i % 2 == 0 else "assistant", "text": f"line {i}"} for i in range(12)]
+    f = FakeLLM()
+    f.help_script = {"text": "x " * 400, "model": "fake"}
+    out = S.summarize(f, S.context_lines(hist), "human_requested")
+    sent = f.last_help["messages"][0]["content"]
+    assert "line 5" not in sent and "line 6" in sent and "line 11" in sent
+    assert len(out) <= S.MAX_SUMMARY == 400
+    assert len(S.fallback_summary([{"sender": "user", "text": "y" * 2000}])) < 400
+
+
 def test_merge_follows_the_case_and_asks_for_one_rating():
     st = S.merge(None, {"case": {"ref": "SJ-1000", "status": "waiting"}, "messages": []})
     assert st["ref"] == "SJ-1000" and st["talking"] and S.public(st)["open"]
