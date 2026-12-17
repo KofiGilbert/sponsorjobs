@@ -39,6 +39,8 @@ datas = [
     # articles in the installed app.
     (str(ROOT / "orb" / "kb"), "orb/kb"),
     (str(ROOT / "orb" / "help_prompt.md"), "orb"),
+    # Maud's daily message lines (orb/daily.py reads them; 2026-12-17)
+    (str(ROOT / "orb" / "daily_messages.json"), "orb"),
 ]
 
 # The visa-sponsor snapshot (public government data, vetted and staged by
@@ -105,7 +107,7 @@ hiddenimports = [
     "applicant.redact", "applicant.facts", "applicant.mapper", "applicant.expiry", "applicant.rules",
     "applicant.scope", "applicant.page", "applicant.profile",
     # The Orb (orb/rules.py), imported inside functions in ui/app.py.
-    "orb", "orb.rules", "orb.store", "orb.help",
+    "orb", "orb.rules", "orb.store", "orb.help", "orb.daily",
     # The OCR stack, imported lazily inside intake/cv_import.py.
     "intake.cv_import", "numpy", "cv2", "onnxruntime", "shapely", "shapely.geometry", "pyclipper", "yaml",
     "pypdfium2", *collect_submodules("rapidocr_onnxruntime"),
