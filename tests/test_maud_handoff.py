@@ -302,7 +302,7 @@ def test_the_days_limit_offers_a_person_with_no_ai_spent(eng, monkeypatch):
         raise BrokerUnavailable("over", "help_daily_limit")
     monkeypatch.setattr(eng.fake, "help_complete", limited, raising=False)
     d = ask(eng, "How do I export my resume as a PDF?")
-    assert d["mode"] == "help" and d["text"] == H.DAILY_LIMIT_TEXT and "a person on the team can help you now" in d["text"]
+    assert d["mode"] == "help" and d["text"] == H.DAILY_LIMIT_TEXT and "a person will answer you here" in d["text"]
     o = d["offer"]
     assert o["reason"] == "human_requested"
     assert o["summary"] == 'The person used all 20 help questions for today and still needs help. Their last question: "How do I export my resume as a PDF?"'
