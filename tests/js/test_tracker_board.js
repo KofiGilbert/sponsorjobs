@@ -59,13 +59,14 @@ const prelude = `
   let TRK_CARDS = [];
   const TRK_FILTER = { q: "", due: false, ready: false };
   let TRK_OPEN = null;
+  let TRK_LOADED = false, TRK_SAMPLES = null;
   const MOVES = [];
   const trkMove = (sid, stage) => MOVES.push([sid, stage]);
   const $ = (sel) => HOSTS[sel] || null;
   const HOSTS = {};
 `;
 const body = [konst("TRK_IC", "}"), konst("TRK_COLS", "]"), konst("TRK_REASON", "}")].concat(["trkRenderDueChip", "trkIcon", "trkColOf", "trkColName", "trkDropStage", "trkDropOn", "trkState",
-  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkPanelActions",
+  "trkCloseReason", "trkLozHtml", "trkBuilt", "trkAction", "trkDay", "trkVisible", "trkChip", "trkCardDate", "trkDateHtml", "trkCardHtml", "trkAvatar", "trkSampleLoz", "trkEmptyCard", "trkPanelActions",
   "trkLinkForm", "trkIsExpired", "trkPanelAsk", "trkStatusSelect", "trkClosedRecently", "renderTrackerBoard", "renderTrackerTable"].map(fn)).join("\n");
 const api = new Function(`${prelude}\n${body}\n
   return { TRK_COLS, trkColOf, trkDropStage, trkDropOn, trkState, trkAction, trkVisible, trkCardDate, trkCardHtml, trkPanelActions, trkPanelAsk,
@@ -138,7 +139,9 @@ const rhtml = api.trkCardHtml(ready);
 assert(/data-loz="ready">Resume ready</.test(rhtml) && /class="vbadge">H1B</.test(rhtml), "status lozenge and one sponsorship tag");
 assert(rhtml.indexOf("trk-loz") < rhtml.indexOf("vbadge"), "the status lozenge comes before the tag");
 assert(/data-loz="ask">Did you submit\?</.test(api.trkCardHtml(asked)), "the asked card shows the amber lozenge");
-assert(!/trk-card-loz/.test(api.trkCardHtml(applied)), "no lozenge row when there is nothing to say");
+// (2026-12-18, the owner: "they are suppose to be the same size") the lozenge row is always there,
+// empty when there is nothing to say, so every card is one height
+assert(/<div class="trk-card-loz"><\/div>/.test(api.trkCardHtml(applied)), "an empty lozenge row when there is nothing to say");
 assert(/<svg class="trk-ic"/.test(rhtml) && !/[\u{1F300}-\u{1FAFF}☀-➿]/u.test(ALL.map(api.trkCardHtml).join("")), "icons are inline SVG, never emoji");
 
 // ---- one date per card, chosen by stage; a due follow-up takes its place with a flag

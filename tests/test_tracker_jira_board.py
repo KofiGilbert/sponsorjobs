@@ -131,7 +131,8 @@ def test_a_card_has_no_action_and_a_click_is_always_the_panel():
     assert "<button" not in card and "<a " not in card and "trk-new" not in card
     assert card.index("trk-card-t") < card.index("trk-card-loz") < card.index("trk-card-foot")
     board = _fn("renderTrackerBoard")
-    assert 'card.addEventListener("click", () => openTrackerPanel(sid));' in board
+    assert 'const open = () => (sid.startsWith("sample:") ? trkSampleOpen(sid) : openTrackerPanel(sid));' in board
+    assert 'card.addEventListener("click", open);' in board
     assert "trkApply(" not in board and "openJobWorkspace" not in board
     assert "TRK_COLS.map(col =>" in board             # always all five: no optional column
     assert "trkDropOn(e.dataTransfer.getData(\"text/plain\"), col.dataset.col)" in board
@@ -165,7 +166,7 @@ def test_the_side_panel_is_the_one_place_that_acts():
     assert order == sorted(order)                     # header, lozenges, the question, ONE action row, then the sections
     assert "trkStatusSelect(j)" in panel and "[data-trk-yes]" in panel and "[data-trk-notyet]" in panel
     assert 'e.key === "Escape" && TRK_OPEN' in JS      # Escape closes it
-    assert 'if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTrackerPanel(sid); }' in _fn("renderTrackerBoard")
+    assert 'if (e.key === "Enter" || e.key === " ") { e.preventDefault(); open(); }' in _fn("renderTrackerBoard")
 
 
 def test_one_toolbar_and_one_quiet_numbers_line():
@@ -206,7 +207,10 @@ def test_five_columns_fit_and_the_last_card_clears_the_fixed_footer():
     cards = re.search(r"\.trk-col-cards \{[^}]*\}", block).group(0)
     assert "min-height: 0; overflow-y: auto;" in cards
     assert int(re.search(r"padding: \d+px \d+px (\d+)px;", cards).group(1)) >= 8
-    assert "-webkit-line-clamp: 2" in block              # titles stop at two lines
+    # (2026-12-18) every card the same size: a one-line title with "...", a fixed chip row
+    title = re.search(r"\.trk-card-t \{[^}]*\}", block).group(0)
+    assert "white-space: nowrap" in title and "text-overflow: ellipsis" in title and "height: 20px" in title
+    assert ".trk-card-loz { height: 18px; flex: none;" in block
     # raised cards on a sunken column, a hover state, lifted while dragged, a focus ring; both themes
     for bit in ("--trk-col-bg:", "--trk-card-shadow:", "--trk-card-shadow-hover:", "--trk-card-shadow-lift:",
                 ".trk-card:hover {", ".trk-card:focus-visible {", ".trk-card.is-lifted {", ".trk-card.is-dragging {",

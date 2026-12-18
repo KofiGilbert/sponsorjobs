@@ -532,6 +532,10 @@
     if ($("#orbReset")) $("#orbReset").textContent = L("reset", "Put back in the corner");
     menu.setAttribute("aria-label", name);
     renderBubble(data.bubble || null);
+    // (2026-12-18) the app asks for the bubble to open further left (the tour's side panel demo):
+    // Maud stays put, the clear gap between them lets clicks through to the app
+    const shift = root.dataset.side === "right" ? Math.max(0, Math.min(1200, Number(data.shift) || 0)) : 0;
+    bubble.style.marginRight = shift ? shift + "px" : "";
     if (data.chime && data.chime !== chimeSeen) { chimeSeen = data.chime; chime(); }
     report();
   }

@@ -70,8 +70,13 @@ def test_the_welcome_comes_once_after_the_onboarding():
     for guard in ("!ORB.on", "orbGated()", "BG_BUILD", "ORB.nudge", "orbAutofillBar()", "orbFillingNow()", "orbTyping()",
                   "ORB_OVERLAYS", "MINI.open"):
         assert guard in show, guard
-    assert '"orb.welcomeGo", "Show me around"' in show and '"orb.notNow", "Not now"' in show
+    # (2026-12-18, the owner) the tour is required: one button, no "Not now"
+    assert '"orb.welcomeGo", "Start the tour"' in show and '"orb.notNow"' not in show
     assert "orbTourStart()" in show
+    # it is not remembered as seen until the tour is Done: a closed app shows it again
+    assert "localStorage.setItem(ORB_TOUR_DUE, \"1\")" in show
+    assert "localStorage.removeItem(ORB_TOUR_DUE)" in _fn("orbTourClear")
+    assert "!orbTourDue()" in q
 
 
 def test_nothing_else_takes_the_bubble_while_the_welcome_or_tour_is_on():
@@ -88,17 +93,19 @@ def test_the_tour_is_one_step_per_sidebar_tab():
     assert navs == ["dashboard", "cvs", "jobs", "tracker", "projects", "prep"]
     for nav in navs:
         assert f'class="nav-item' in HTML and f'data-nav="{nav}"' in HTML, nav
-    # every highlight target exists on that page
-    for nav, hl in re.findall(r'nav: "(\w+)".*?hl: \[([^\]]*)\]', block, re.S):
-        sels = re.findall(r'"([^"]+)"', hl)
-        assert sels, nav
-        assert all((f'id="{s[1:]}"' if s.startswith("#") else s[1:]) in HTML for s in sels), (nav, sels)
+    # every page shows one real thing being done, by its own demo
+    demos = re.findall(r'demo: (\w+)', block)
+    assert demos == ["tourHome", "tourCvs", "tourJobs", "tourTracker", "tourProjects", "tourPrep"]
+    for d in demos:
+        assert f"async function {d}(d)" in JS, d
     paint = _fn("orbTourPaint")
-    for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.skip", "Skip tour"', '"orb.tour.back", "Back"',
+    for words in ('"orb.tour.count", "{n} of {m}"', '"orb.tour.back", "Back"',
                   '"orb.tour.next", "Next"', '"orb.tour.done", "Done"'):
         assert words in paint, words
+    assert "orb.tour.skip" not in JS and "Skip tour" not in JS      # required: no way to skip it
     assert "if (t.i > 0)" in paint                 # no Back on the first step
     assert "navTo(step.nav)" in paint
+    assert paint.index("orbDemoStop();") < paint.index("navTo(step.nav)")    # the last demo is undone first
 
 
 def test_the_tour_never_moves_or_draws_maud():
@@ -108,12 +115,17 @@ def test_the_tour_never_moves_or_draws_maud():
     # the ring is in the app page: an outline in Maud's blue, nothing moved
     assert ".tour-ring { outline: 2px solid #1E5BFF" in CSS
     assert "orbPoint(" in _fn("orbTourRing")
+    # the demos move the Autofill pointer only, never Maud, and say "stop" on every way out
+    demo = JS[JS.index("  const TOUR_STOP"):JS.index("  function orbShowNudge(n) {")]
+    assert "window.TailorPointer" in demo and "data-sj-pointer" in demo
+    stop = _fn("orbDemoStop")
+    assert "u.pop()" in stop or "undo.pop()" in stop or ".reverse()" in stop
 
 
 def test_the_words_in_every_language():
     keys = ("orb.welcome", "orb.welcomeGo", "orb.tour.homeN", "orb.tour.prepN", "orb.tour.home", "orb.tour.cvs",
             "orb.tour.jobs", "orb.tour.tracker", "orb.tour.projects", "orb.tour.prep", "orb.tour.count",
-            "orb.tour.skip", "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
+            "orb.tour.back", "orb.tour.next", "orb.tour.done", "orb.intro.cvsQ")
     en = json.loads((LOCALES / "en.json").read_text(encoding="utf-8"))
     assert en["orb.welcome"].startswith("Thank you for choosing SponsorJobs. I'm Maud")
     for k in keys:
@@ -193,15 +205,15 @@ def test_maud_points_with_the_autofill_pointer():
     assert "orbPointClear();" in _fn("orbHideMsg")
 
 
-def test_the_tour_points_at_each_tab_and_esc_ends_it():
+def test_the_tour_points_at_each_tab_and_esc_does_not_end_it():
     ring = _fn("orbTourRing")
     assert 'document.querySelector(`.nav-item[data-nav="${step.nav}"]`)' in ring
-    assert "orbPoint([[tab, step.name[0], step.name[1]], [main, null]], true)" in ring
-    assert 'if (e.key !== "Escape" || !ORB.tour) return;' in JS
-    # after a click in the bubble the keys belong to Maud's own view: it hands Esc back
+    assert "orbPoint([[tab, step.name[0], step.name[1]]], true)" in ring
+    # (2026-12-18, the owner) the tour is required: Esc neither skips nor ends it
+    assert 'if (e.key !== "Escape" || !ORB.tour) return;' not in JS
     orb = (ROOT / "ui/static/orb.js").read_text(encoding="utf-8")
     assert 'S.event({ kind: "act", op: "esc" })' in orb
-    assert 'if (d.op === "esc") { if (ORB.tour) { orbHideMsg(); orbPush(); } return; }' in _fn("orbAct")
+    assert 'if (d.op === "esc") return;' in _fn("orbAct")
 
 
 def test_every_page_line_points_at_what_it_names():
@@ -273,7 +285,7 @@ def test_tour_steps_read_label_colon_sentence():
 
 
 def test_no_chat_while_the_tour_runs():
-    assert "if (ORB.tour) return;" in _fn("miniOpen")
+    assert "if (ORB.tour || ORB.welcomeOn) return;" in _fn("miniOpen")
 
 
 def test_the_tour_follows_the_page_on_screen():
@@ -285,6 +297,8 @@ def test_the_tour_follows_the_page_on_screen():
 def test_the_tour_counts_as_each_pages_first_visit():
     clear = _fn("orbTourClear")
     assert "localStorage.setItem(orbIntroKey(step.nav)" in clear and "for (const step of ORB_TOUR)" in clear
+    # only a finished tour counts; one cut short comes back
+    assert clear.index("if (!done) return;") < clear.index("for (const step of ORB_TOUR)")
 
 
 def test_maud_setting_says_what_off_means():
