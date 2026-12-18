@@ -74,9 +74,9 @@
   --demo-btn-ink: #FFFFFF;
   --demo-shadow: 0 1px 2px rgba(17, 18, 22, .06), 0 10px 28px -14px rgba(17, 18, 22, .3);
   --orb-shadow: rgba(18, 43, 110, .32);
-  /* The footer is a light band, like the rest of the page. */
-  --foot-bg: #F5F6F8;
-  --foot-text: #4A4D55;
+  /* The footer is white, like the rest of the page; links turn the logo blue on hover. */
+  --foot-bg: #FFFFFF;
+  --foot-text: #5A5E67;
   --foot-strong: #111114;
   --foot-muted: #6B6F78;
   --foot-line: #E4E5E9;
@@ -648,19 +648,14 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
 /* ---------- footer (a light band, like the rest of the page) ---------- */
 .footer { background: var(--foot-bg); color: var(--foot-text); font-size: 14px; letter-spacing: .005em; padding: 64px 0 32px; border-top: 1px solid var(--foot-line); }
 .footer a { color: var(--foot-text); text-decoration: none; transition: color var(--dur) var(--ease); }
-.footer a:hover { color: var(--foot-strong); }
+.footer a:hover, .footer a:focus-visible { color: #1E5BFF; }
 .footer .cols { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); gap: 32px; }
 .footer .brand .wordmark { color: var(--foot-strong); }
 .footer .brand p { margin-top: 12px; max-width: 30ch; }
 /* The parent lockup, the way devin.ai names Cognition: small, under the tagline, linking out. */
-.footer .brand .parent { display: inline-block; margin-top: 16px; padding: 5px 10px; border: 1px solid var(--foot-line); border-radius: 6px; font-size: 12px; color: var(--foot-muted); }
-.footer .brand .parent:hover { color: var(--foot-strong); border-color: var(--foot-line-2); }
-.footer .fine .legal-line { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 12px; }
 .footer h2 { font-size: 14px; font-weight: 600; color: var(--foot-strong); margin-bottom: 12px; }
 .footer ul { list-style: none; margin: 0; padding: 0; }
 .footer li { margin: 8px 0; }
-.footer .fine { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--foot-line); display: flex; flex-direction: column; gap: 10px; color: var(--foot-muted); font-size: 13px; }
-.footer .fine p { max-width: 96ch; margin: 0; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 960px) {
@@ -749,3 +744,17 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   background: repeating-radial-gradient(circle at 92% 55%, rgba(255,255,255,0) 0 14px, rgba(255,255,255,.55) 14px 15.5px);
   -webkit-mask-image: radial-gradient(70% 110% at 92% 55%, #000 30%, transparent 75%); mask-image: radial-gradient(70% 110% at 92% 55%, #000 30%, transparent 75%); }
 @media (max-width: 900px) { .band-app { padding: 28px 20px 32px; } }
+
+/* ---------- footer end: who makes it, and Maud ----------
+   SponsorJobs is the product; BlackOrigin the company. The maker line reads as a small signature
+   (after devin.ai's "built by the team at Cognition") and turns the logo blue on hover. */
+.foot-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-top: 56px; }
+.foot-maker { display: flex; flex-direction: column; gap: 14px; }
+.footer .built { display: inline-flex; flex-direction: column; font-size: 13px; line-height: 1.4; letter-spacing: .02em; color: var(--foot-muted); }
+.footer .built span:nth-child(2) { padding-left: 1em; }
+.footer .legal-line { margin: 0; font-size: 13px; color: var(--foot-muted); }
+.foot-maud { width: 240px; height: auto; flex: none; margin-bottom: -32px; }
+@media (max-width: 720px) {
+  .foot-end { margin-top: 40px; }
+  .foot-maud { width: 120px; margin-bottom: -20px; }
+}
