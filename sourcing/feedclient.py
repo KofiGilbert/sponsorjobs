@@ -137,15 +137,29 @@ PREVIEW_RETRY = 20                 # seconds after a failed preview read before 
 TOTAL_TTL = CHECK_EVERY            # seconds the manifest's board size is reused
 
 
+def _plain_body(body) -> bytes:
+    """An error body as plain bytes. The app asks for gzip (_request), and the broker's edge
+    compresses its JSON refusals too, so a 403 preview_only arrives gzipped: read as it came, the
+    word was never found, a preview account's refused list looked like a "part gone" failure and
+    the board waited on a download that could not succeed (2026-12-18)."""
+    raw = bytes(body) if isinstance(body, (bytes, bytearray)) else str(body or "").encode()
+    if raw[:2] == b"\x1f\x8b":
+        try:
+            return gzip.decompress(raw)
+        except Exception:                                 # noqa: BLE001 - a broken body: as it came
+            return raw
+    return raw
+
+
 def is_preview_refusal(body) -> bool:
-    """True when a 403 body is the broker's {"reason": "preview_only"} answer."""
+    """True when a 403 body (plain or gzipped) is the broker's {"reason": "preview_only"} answer."""
     if not body:
         return False
+    raw = _plain_body(body)
     try:
-        raw = body if isinstance(body, (bytes, bytearray)) else str(body).encode()
         data = json.loads(raw.decode("utf-8", "replace") or "{}")
     except Exception:                                     # noqa: BLE001 - not JSON: look for the word
-        return b"preview_only" in (body if isinstance(body, (bytes, bytearray)) else str(body).encode())
+        return b"preview_only" in raw
     return isinstance(data, dict) and (data.get("reason") == "preview_only"
                                        or data.get("error") == "preview_only")
 
@@ -159,6 +173,7 @@ def _is_preview_limit(exc) -> bool:
             body = exc.read() or b""
         except Exception:                                 # noqa: BLE001 - no body: not ours
             return False
+    body = _plain_body(body)
     try:
         data = json.loads(body.decode("utf-8", "replace") or "{}")
     except Exception:                                     # noqa: BLE001
@@ -911,6 +926,9 @@ class StaticFeed:
             f = files[i]
             dest = path_of(f)
             last: Exception | None = None
+            if self._preview_only:
+                # another part was just refused with preview_only: the rest would be refused too
+                raise FeedPreviewOnly("this account sees the job preview (HTTP 403 preview_only)")
             for t in range(self._part_tries):
                 fd, tmp = tempfile.mkstemp(dir=str(vdir), prefix=dest.name + ".", suffix=".part")
                 try:
