@@ -387,3 +387,12 @@ def test_the_broker_serves_it_on_the_locked_route():
 def test_no_map_no_block(tmp_path, companies):
     m = write_feed(tmp_path, _rows(), {}, companies=companies)
     assert "companies" not in m
+
+
+def test_shared_job_hosts_load_from_the_seed_file():
+    """The job-board list is a packaged data file (seed/), so sourcing/ holds no board names
+    (tests/test_sourcing.py's RED-lane guard) and a job board is still never a company's site."""
+    from sourcing.employer_domain import SHARED_JOB_HOSTS
+    for host in ("myworkdayjobs.com", "greenhouse.io", "linkedin.com", "indeed.com", "glassdoor.com"):
+        assert host in SHARED_JOB_HOSTS
+    assert not any(h.startswith("#") for h in SHARED_JOB_HOSTS)

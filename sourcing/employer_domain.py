@@ -9,6 +9,7 @@ No network here.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from urllib.parse import urlsplit
 
 # Trailing words of a LEGAL filing name (sourcing/brands.py keeps the same idea for display).
@@ -17,16 +18,12 @@ inc incorporated llc corp corporation co company ltd limited lp llp pllc plc pbc
 nv bv srl sas
 """.split())
 
-# Hosts that carry MANY employers' jobs: their domain is never one employer's own.
-SHARED_JOB_HOSTS = frozenset("""
-myworkdayjobs.com myworkdaysite.com workday.com greenhouse.io lever.co ashbyhq.com workable.com
-smartrecruiters.com recruitee.com icims.com taleo.net oraclecloud.com successfactors.com
-successfactors.eu jobvite.com bamboohr.com breezy.hr applytojob.com jazzhr.com eightfold.ai
-phenompeople.com dayforcehcm.com ultipro.com paylocity.com rippling.com rippling-ats.com gem.com
-teamtailor.com personio.de personio.com pinpointhq.com linkedin.com indeed.com glassdoor.com
-ziprecruiter.com monster.com dice.com remotive.com remoteok.com remoteok.io adzuna.com
-weworkremotely.com wellfound.com angel.co builtin.com ycombinator.com workatastartup.com
-""".split())
+# Hosts that carry MANY employers' jobs: their domain is never one employer's own. The list lives
+# in seed/shared_job_hosts.txt (packaged with seed/), so this module holds no job-board names.
+_HOSTS_FILE = Path(__file__).resolve().parents[1] / "seed" / "shared_job_hosts.txt"
+SHARED_JOB_HOSTS = frozenset(
+    line.strip().lower() for line in _HOSTS_FILE.read_text(encoding="utf-8").splitlines()
+    if line.strip() and not line.lstrip().startswith("#"))
 
 # A "website" on these is usually a profile page or a site builder's shared domain, not the
 # employer's own domain: a logo for it would be the platform's logo. Kept only for the platform

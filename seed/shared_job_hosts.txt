@@ -1,0 +1,51 @@
+# Hosts that carry MANY employers' jobs (hiring systems and job boards): their domain is never
+# one employer's own website. Read by sourcing/employer_domain.py (SHARED_JOB_HOSTS) for the logo
+# lookup and the feed build's company-website step. One host per line; # starts a comment.
+# A data file, not code: these are hosts we REFUSE as a company's site, never hosts we fetch.
+myworkdayjobs.com
+myworkdaysite.com
+workday.com
+greenhouse.io
+lever.co
+ashbyhq.com
+workable.com
+smartrecruiters.com
+recruitee.com
+icims.com
+taleo.net
+oraclecloud.com
+successfactors.com
+successfactors.eu
+jobvite.com
+bamboohr.com
+breezy.hr
+applytojob.com
+jazzhr.com
+eightfold.ai
+phenompeople.com
+dayforcehcm.com
+ultipro.com
+paylocity.com
+rippling.com
+rippling-ats.com
+gem.com
+teamtailor.com
+personio.de
+personio.com
+pinpointhq.com
+linkedin.com
+indeed.com
+glassdoor.com
+ziprecruiter.com
+monster.com
+dice.com
+remotive.com
+remoteok.com
+remoteok.io
+adzuna.com
+weworkremotely.com
+wellfound.com
+angel.co
+builtin.com
+ycombinator.com
+workatastartup.com
