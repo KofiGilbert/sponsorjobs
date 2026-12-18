@@ -1098,6 +1098,7 @@ button { font-family: inherit; cursor: pointer; }
    a row of outlined category pills; then a facts row with thin dividers and the sponsorship
    chips as soft tiles on the right. 16px radius, 20px padding, soft shadow, 12px gaps. */
 .today-list { display: flex; flex-direction: column; gap: 12px; }
+.home-loading-line { margin: 0; font-size: 13px; color: var(--muted); }
 .today-list .feed-row { min-height: 0; flex-direction: column; align-items: stretch; gap: 14px;
   padding: 20px 22px; border-radius: 16px; box-shadow: var(--shadow-sm); }
 .today-list .feed-row + .feed-row { margin-top: 0; }

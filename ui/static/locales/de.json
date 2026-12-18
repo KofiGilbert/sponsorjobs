@@ -78,6 +78,7 @@
   "jobs.crawling": "weitere Stellen werden geladen",
   "jobs.crawlingFirst": "Stellen werden zum ersten Mal geladen, das dauert ein paar Minuten",
   "jobs.loading": "Jobs werden geladen",
+  "home.gettingReady": "Deine Jobs werden vorbereitet",
   "jobs.crawlError": "Stellen konnten nicht geladen werden, neuer Versuch in ein paar Minuten",
   "nav.prep": "Interviewvorbereitung",
   "prep.title": "Interviewvorbereitung",

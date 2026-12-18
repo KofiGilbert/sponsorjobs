@@ -986,6 +986,9 @@
   // list shows grey placeholder cards; where one line is needed it just says Loading jobs.
   function feedDownloadText() { return "Loading jobs\u2026"; }
   const feedFailed = (st) => !!(st && st.configured && !st.downloading && !st.has_cache && st.failing);
+  function homeLoadingLineHtml() {
+    return `<p class="home-loading-line" data-i18n="home.gettingReady">${esc(I18N.t("home.gettingReady", "Getting your jobs ready"))}</p>`;
+  }
   function feedLoadingHtml() {
     return `<div role="status" aria-label="${esc(I18N.t("jobs.loading", "Loading jobs"))}">${jobSkeleton()}</div>`;
   }
@@ -1089,7 +1092,9 @@
       await city;
       noteVia(r);
       const foot = $(".home-roles-foot");
-      if (r.loading) { if (foot) foot.hidden = true; el.innerHTML = feedLoadingHtml(r.feed); watchFeedDownload(loadHomeToday); return; }
+      // The first download after sign-in takes about a minute: say so above the grey cards
+      // (Kofi picked this 2026-12-18 over showing the 10-job preview while it loads).
+      if (r.loading) { if (foot) foot.hidden = true; el.innerHTML = homeLoadingLineHtml() + feedLoadingHtml(r.feed); watchFeedDownload(loadHomeToday); return; }
       // Ranked by fit to the saved profile on the server (ui/home_fit.py). With no profile to rank
       // against, the strip says what it is instead of "best-fit", and reachability orders it.
       const lbl = $("#homeTodayLbl");
