@@ -10,6 +10,7 @@ between two marker comments:
 
     <!-- partial:nav -->  ...  <!-- /partial:nav -->
     <!-- partial:footer -->  ...  <!-- /partial:footer -->
+    <!-- partial:faq -->  ...  <!-- /partial:faq -->     (the Questions block on Home and Pricing)
 
 The committed pages are the OUTPUT: the Cloudflare Worker serves site/ as-is and nothing
 runs at deploy time. Run this after editing a partial, then commit the pages too.
@@ -25,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SITE = ROOT / "site"
 PARTIALS = ROOT / "scripts" / "site_partials"
-NAMES = ("nav", "footer")
+NAMES = ("nav", "footer", "faq")
 
 
 def _marker(name: str) -> re.Pattern[str]:

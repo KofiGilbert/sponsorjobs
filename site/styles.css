@@ -777,3 +777,9 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
   box-shadow: 0 20px 60px rgba(30, 60, 140, .25); transform: perspective(1600px) rotateY(-14deg) rotateX(6deg); }
 @media (max-width: 1100px) { .get-peek img { width: 520px; right: -140px; } }
 @media (max-width: 900px) { .get-peek { display: none; } .get-card { min-height: 0; } }
+
+/* Home ends: who it is for, the questions, then the download card (12-18) */
+.get-aud { padding-bottom: 0; }
+.get-aud .aud { margin-bottom: 0; }
+.get-end { padding-top: 96px; }
+@media (max-width: 720px) { .get-end { padding-top: 64px; } }
