@@ -204,9 +204,19 @@ class _HomeWords(HTMLParser):
 
 
 def _home_word_count() -> int:
+    # (2026-12-18) the shared Questions block (Kofi approved it on Home) is left out: its answers stay
+    # folded until opened, so it does not add to what a visitor reads at a glance. It must start closed.
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    html = re.sub(r"<!-- partial:faq -->.*?<!-- /partial:faq -->", "", html, flags=re.S)
     p = _HomeWords()
-    p.feed((SITE / "index.html").read_text(encoding="utf-8"))
+    p.feed(html)
     return len(p.words)
+
+
+def test_home_questions_start_folded():
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    block = re.search(r"<!-- partial:faq -->(.*?)<!-- /partial:faq -->", html, re.S).group(1)
+    assert block.count("<details>") >= 8 and "<details open" not in block
 
 
 def test_home_page_word_budget():
