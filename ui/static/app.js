@@ -3434,12 +3434,13 @@
     if (JF_REMOTE) chips.push({ k: "remote", label: REMOTE_LABELS[JF_REMOTE] || JF_REMOTE });
     if (JF_LEVEL === "entry") chips.push({ k: "level", label: "Entry-level" });
     if (JF_SPONSORED) chips.push({ k: "sponsored", label: "Ad offers sponsorship" });
-    const narrowing = chips.length + VISA_SET.size + (JF_PAY ? 1 : 0) + (JF_LOC ? 1 : 0);
+    const narrowing = chips.length + VISA_SET.size + (JF_PAY ? 1 : 0);
     // (2026-12-09) The scope is no chip: the Sponsorship button names it ("Sponsors only"), so the
     // chips row shows only while a passing filter narrows the board, and the bar stays one row.
     [...VISA_SET].forEach(v => chips.push({ k: "visa:" + v, label: VISA_LABELS[v] || v }));
     if (JF_PAY) chips.push({ k: "pay", label: "$" + Math.round(JF_PAY / 1000) + "k+ pay" });
-    if (JF_LOC) chips.push({ k: "loc", label: `"${JF_LOC}"` });
+    // (2026-12-18) the location is no chip: it stays in its own box and is remembered with the
+    // role (lastSearchSave), so a chip under it only repeated it. Clear all leaves it, like the role.
     if (!chips.length) { box.hidden = true; box.innerHTML = ""; return; }
     box.hidden = false;
     box.innerHTML = chips.map(c =>
@@ -3452,7 +3453,7 @@
   // Reset one filter (or all) and re-sync the matching control, then repaint.
   function clearFilter(key) {
     if (key === "all") {
-      VISA_SET.clear(); JF_LEVEL = ""; JF_DATE = 0; JF_REMOTE = ""; JF_LOC = ""; JF_PAY = 0; JF_SAVED = false; JF_SPONSORED = false;
+      VISA_SET.clear(); JF_LEVEL = ""; JF_DATE = 0; JF_REMOTE = ""; JF_PAY = 0; JF_SAVED = false; JF_SPONSORED = false;
     } else if (key === "date") { JF_DATE = 0; }
     else if (key === "remote") { JF_REMOTE = ""; }
     else if (key === "level") { JF_LEVEL = ""; }
