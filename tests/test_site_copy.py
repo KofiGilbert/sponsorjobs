@@ -288,12 +288,14 @@ def test_employer_lookup_is_wired():
     assert '<script src="sponsor_core.js" defer></script>' in html and '<script src="script.js" defer></script>' in html
 
 
-def test_theme_toggle_has_no_inline_script():
+def test_site_is_light_only_and_has_no_inline_script():
+    """The site is light only (Kofi, 2026-12-18): no theme switch, no dark styles, no theme.js."""
+    assert not (SITE / "theme.js").exists()
+    css = (SITE / "styles.css").read_text(encoding="utf-8")
+    assert "prefers-color-scheme: dark" not in css and 'data-theme="dark"' not in css
     for page in PAGES:
         html = page.read_text(encoding="utf-8")
-        assert '<script src="theme.js"></script>' in html, page.name
+        assert "theme.js" not in html and "theme-toggle" not in html, page.name
         for body in re.findall(r"<script(?![^>]*\bsrc=)(?![^>]*application/ld\+json)[^>]*>(.*?)</script>", html, re.S):
             assert not body.strip(), f"{page.name}: inline script breaks the CSP"
         assert "style=" not in html, f"{page.name}: inline style breaks the CSP"
-    js = (SITE / "theme.js").read_text(encoding="utf-8")
-    assert "localStorage" in js and "try" in js
