@@ -5,7 +5,9 @@ hidden text and instruction lines out, private numbers masked, the text sent as 
 saved until the person confirms a review. Kofi then extended it to the other resume imports: the
 Add resume box (every "Add resume" button opens it), the onboarding's resume step and My profile's
 upload. They ask nothing (the button says what the file is for), but a file that is clearly not a
-resume is said in one line with the action that fits it, "Use it anyway" or "Cancel".
+resume is said in one line with the action that fits it and "Use it anyway". One way out: the
+box's Not now and the onboarding's Skip drop a file still waiting on its review (no second Cancel),
+and the buttons are the surface's own normal ones, never mini ones.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ui import uploads as U  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 APP = (ROOT / "ui" / "static" / "app.js").read_text(encoding="utf-8")
 HTML = (ROOT / "ui" / "templates" / "index.html").read_text(encoding="utf-8")
+CSS = (ROOT / "ui" / "static" / "styles.css").read_text(encoding="utf-8")
 
 LEASE = ["Residential Lease Agreement", "Monthly rent: 1,450 dollars.",
          "The Tenant may not sublet without consent.", "Security deposit: one month."]
@@ -230,9 +233,30 @@ def test_only_save_saves_and_messages_say_what_was_saved():
     assert "/api/resume_import/${up.id}/save" in save and "upl.savedProfileH" in save and "upl.nothing" in save
     assert APP.count("/api/resume_import/${up.id}/save") == 1
     rev = _fn("impReview")
-    assert "impSave(up, [...on])" in rev and "upl.cancelled" in rev and "upl.nothing" in rev
+    assert "impSave(up, [...on])" in rev and "upl.nothing" in rev and "impHold(up, ui)" in rev
     nr = _fn("impNotResume")
-    assert "imp.anyway" in nr and "upl.cancel" in nr and 'go("profile")' in nr and "r.offer" in nr
+    assert "imp.anyway" in nr and 'go("profile")' in nr and "r.offer" in nr and "impHold(up, ui)" in nr
+
+
+def test_one_way_out_and_normal_size_buttons():
+    """Kofi's review of #635: no Cancel link beside Not now or Skip, and no mini buttons."""
+    block = APP[APP.index("const IMP = {"):APP.index("const WIZ_IMP = {")]
+    assert "upl.cancel" not in block and "imp-cancel" not in block
+    for name in ("impNotResume", "impReview"):
+        assert "btn-sm" not in _fn(name).replace("btn btn-sm btn-ghost upl-item", "")   # the item toggles stay
+    # each surface's own button classes: the box and My profile the app's pop-up buttons, the
+    # onboarding Continue's size
+    assert 'cls: { main: "btn btn-primary", other: "btn btn-ghost" }' in APP
+    assert 'cls: { main: "btn btn-primary ob2-go", other: "btn btn-ghost ob2-go" }' in APP
+    # the exits drop the waiting file: Not now (closeResumeBox), Skip on the resume step, and
+    # My profile's own Not now (it has no other way out)
+    assert "impDiscard(WIZ_IMP)" in _fn("closeResumeBox")
+    assert "impDiscard(OB_IMP)" in APP[APP.index("async function obNext("):APP.index("function obFillCheck(")]
+    assert "if (!ui.exit) add(" in _fn("impActs") and "impDiscard(ui)" in _fn("impActs")
+    assert "impDrop(p.up)" in _fn("impDiscard")
+    # the box's buttons sit beside Not now in its own footer
+    assert 'id="wizImpActs"' in HTML and 'acts: $("#wizImpActs")' in APP
+    assert ".imp-cancel" not in CSS
 
 
 def test_the_onboarding_check_screen_is_the_review_on_a_brand_new_profile():

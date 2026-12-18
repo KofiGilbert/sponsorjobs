@@ -8286,6 +8286,7 @@
       OB.busy = false;
     }
     if (!save && from === "check" && OB.imp) { impDrop(OB.imp); OB.imp = null; OB.file = ""; }   // Skip saves nothing
+    if (!save && from === "resume") impDiscard(OB_IMP);   // nor does Skip with a review or a choice up
     const to = OB_NEXT[from];
     if (to === "done") { obDone(); return; }
     // A resume already on the profile: step 3 opens on "Is this right?"
@@ -8305,7 +8306,10 @@
   // review shows on this step and Save saves; then "Is this right?" as before.
   const OB_IMP = {
     box: $("#obImp"),
+    cls: { main: "btn btn-primary ob2-go", other: "btn btn-ghost ob2-go" },   // Continue's size
+    exit: true,                        // Skip
     say: (lines, cls) => impMsg($("#obResumeErr"), lines, cls),
+    hush: () => { $("#obResumeErr").hidden = true; },
     busy: (on) => {
       OB.busy = on;
       $("#obRead").hidden = !on;
@@ -8702,7 +8706,10 @@
   // same safe import and review as Add resume (impUpload), shown under the page's own line.
   const PROF_IMP = {
     box: $("#profImp"),
+    cls: { main: "btn btn-primary", other: "btn btn-ghost" },
+    exit: false,                       // the page has no exit of its own: Not now leads the row
     say: (lines, cls) => impMsg($("#profImportMsg"), lines, cls),
+    hush: () => { $("#profImportMsg").hidden = true; },
     busy: (on) => { const b = $("#profUploadBtn"); if (b) b.textContent = on ? MT("mem.readingBtn", "Reading...") : MT("mem.upload", "Upload resume"); },
     reviewing: () => {},
     close: () => {},
@@ -18980,10 +18987,11 @@
   let WIZ_SETUP = false;
   function openResumeBox() {
     $("#wizCvMsg").hidden = true; WIZ_SETUP = true;
-    if (!IMP.busy) { const b = $("#wizImp"); if (b) { b.innerHTML = ""; b.hidden = true; } $("#wizDrop").hidden = false; $("#wizCvP").hidden = false; }
+    if (!IMP.busy) { impDiscard(WIZ_IMP); impClear(WIZ_IMP); }
     showWizPanel("resume");
   }
-  function closeResumeBox() { wizBasicsReturn(); WIZ_SETUP = false; $("#wizard").hidden = true; }
+  // Not now (and any other close) drops a file still waiting on its review: nothing is saved.
+  function closeResumeBox() { wizBasicsReturn(); impDiscard(WIZ_IMP); WIZ_SETUP = false; $("#wizard").hidden = true; }
   // After the details step in setup: the answers every form asks, when any is still missing.
   function wizAfterDetails() { if (WIZ_SETUP) openBasicsStep(); else closeResumeBox(); }
 
@@ -19119,17 +19127,23 @@
      My profile's upload all read the file the same safe way as Maud's chat (POST /api/resume_import,
      ui/uploads.py import_resume, guard rails in intake/doc_safety.py). The button already says what
      the file is for, so nothing is asked; a file that is clearly not a resume is said in one line,
-     with the action that fits it, "Use it anyway" or "Cancel". Nothing is saved until Save on the
-     review (each item on until turned off); then one line per thing saved, or "I found nothing I
-     can use in it." Each surface keeps its look: ``ui`` is where it shows.
+     with the action that fits it and "Use it anyway". Nothing is saved until Save on the review
+     (each item on until turned off); then one line per thing saved, or "I found nothing I can use
+     in it." One way out: the surface's own exit (the box's Not now, the onboarding's Skip) drops
+     the waiting file; My profile, which has none, gets a Not now in the row. Each surface keeps its
+     look: ``ui`` is where it shows.
        ui.say(lines, cls)      the surface's own message line (cls: working | ok | err | note)
-       ui.box                  where the review or the choice buttons go
+       ui.hush()               hides that line again
+       ui.box                  where the review or the choice goes
+       ui.acts                 (optional) where the buttons go, else a row at the end of ui.box
+       ui.cls                  {main, other}: the surface's own primary and outline button classes
+       ui.exit                 true where the surface has its own way out (Not now, Skip)
        ui.busy(on)             the surface's upload control while a call runs
        ui.reviewing(on)        the drop zone hides while a review or a choice is up
        ui.first(up, rev, said) (onboarding) a brand-new profile's review: its own check screen
        ui.saved(r)             after a profile save {saved, missing}
        ui.tailor               false where tailoring would leave a setup flow */
-  const IMP = { busy: false };
+  const IMP = { busy: false, pending: null };
   const impT = (k, f, vars) => uplT([k, f], vars);
   function impNotes(s) {
     const out = [];
@@ -19154,10 +19168,37 @@
     if (r && (r.reason === "document_daily_limit" || r.reason === "document_too_long")) return uplFailLine(r);
     return OT("upl.failed", "I couldn't do that just now. Nothing was changed. Try again in a moment.");
   }
-  function impClear(ui) { if (ui.box) { ui.box.innerHTML = ""; ui.box.hidden = true; } ui.reviewing && ui.reviewing(false); }
+  function impClear(ui) {
+    if (ui.box) { ui.box.innerHTML = ""; ui.box.hidden = true; }
+    if (ui.acts) { ui.acts.innerHTML = ""; ui.acts.hidden = true; }
+    ui.reviewing && ui.reviewing(false);
+    if (IMP.pending && IMP.pending.ui === ui) IMP.pending = null;
+  }
   async function impDrop(up) { if (up && up.id) impPost(`/api/uploads/${up.id}/delete`, {}); }
+  // The file waiting on the person (a review, or the choice for a file that is not a resume).
+  // Leaving by the surface's exit, or picking another file, deletes it and saves nothing.
+  function impHold(up, ui) { IMP.pending = up && up.id ? { up, ui } : null; }
+  function impDiscard(ui) {
+    const p = IMP.pending;
+    if (!p || p.ui !== ui) return;
+    impDrop(p.up); impClear(ui); ui.hush && ui.hush();
+  }
+  // The row of buttons under a review or a choice, at the surface's normal size. Where the surface
+  // has no exit of its own (My profile), Not now leads the row; the primary is always last.
+  function impActs(ui) {
+    let row = ui.acts;
+    if (!row) { row = el("div", "imp-acts"); ui.box.appendChild(row); }
+    row.innerHTML = ""; row.hidden = false;
+    const add = (label, main, fn) => {
+      const b = el("button", main ? ui.cls.main : ui.cls.other); b.type = "button"; b.textContent = label;
+      b.addEventListener("click", fn); row.appendChild(b); return b;
+    };
+    if (!ui.exit) add(T("wiz.details.later", "Not now"), false, () => impDiscard(ui));
+    return { row, add };
+  }
   async function impUpload(file, ui) {
     if (!file || IMP.busy) return;
+    impDiscard(ui);
     impClear(ui);
     if (file.size > UPL_MAX) { ui.say(uplRefusal({ refused: "too_big", limit_mb: 10 }, file.name), "err"); return; }
     ui.say(OT("imp.reading", "Reading your resume..."), "working");
@@ -19190,12 +19231,10 @@
       : uplT(UPL_KIND[s.kind] || UPL_KIND.other).replace(/\.$/, "") + OT("imp.notResumeTail", ", not a resume.");
     ui.say([line].concat(notes), "note");
     ui.reviewing && ui.reviewing(true);
-    const acts = el("div", "imp-acts");
+    ui.box.innerHTML = ""; ui.box.hidden = !!ui.acts;
+    impHold(up, ui);
     const offer = r.offer && (r.offer !== "tailor" || ui.tailor !== false) ? r.offer : "";
-    const add = (label, cls, fn) => {
-      const b = el("button", cls); b.type = "button"; b.textContent = label;
-      b.addEventListener("click", fn); acts.appendChild(b); return b;
-    };
+    const { row: acts, add } = impActs(ui);
     const go = async (choice) => {
       if (IMP.busy) return;
       acts.querySelectorAll("button").forEach((b) => { b.disabled = true; });
@@ -19208,12 +19247,8 @@
       if (a.choice === "tailor") { impClear(ui); ui.close && ui.close(); uplTailorFromImport(a.jd); return; }
       impReview(up, a.review || {}, ui, [], !!a.first && choice === "profile");
     };
-    if (offer) add(uplT(UPL_CHOICE[offer]), "btn btn-primary btn-sm", () => go(offer));
-    add(OT("imp.anyway", "Use it anyway"), "btn btn-ghost btn-sm", () => go("profile"));
-    add(OT("upl.cancel", "Cancel"), "btn-link imp-cancel", () => {
-      impDrop(up); impClear(ui); ui.say(OT("upl.cancelled", "OK, I saved nothing from it."), "ok");
-    });
-    ui.box.innerHTML = ""; ui.box.appendChild(acts); ui.box.hidden = false;
+    add(OT("imp.anyway", "Use it anyway"), !offer, () => go("profile"));
+    if (offer) add(uplT(UPL_CHOICE[offer]), true, () => go(offer));
   }
   // A posting picked from "this is not a resume": the same start as a posting pasted on Home.
   function uplTailorFromImport(jd) {
@@ -19221,7 +19256,7 @@
     $("#jdInput").value = String(jd || "");
     $("#jdStart").click();
   }
-  // The review, field by field (Maud's markup): Save saves only what is on, Cancel saves nothing.
+  // The review, field by field (Maud's markup): Save saves only what is on; the exit saves nothing.
   function impReview(up, rev, ui, notes, first) {
     if (rev.empty || !(rev.items || []).length) {
       const lines = [OT("upl.nothing", "I found nothing I can use in it.")];
@@ -19230,18 +19265,19 @@
       ui.say(lines.concat(notes), "err");
       return;
     }
-    if (first && ui.first) { ui.first(up, rev, notes); return; }
+    if (first && ui.first) { impClear(ui); ui.first(up, rev, notes); return; }
     ui.say([OT("upl.revProfile", "Here is exactly what I'd add to your profile. Turn off anything you don't want, then Save. Nothing changes until you do.")].concat(notes), "note");
     ui.reviewing && ui.reviewing(true);
     const box = ui.box;
     box.innerHTML = ""; box.hidden = false;
+    impHold(up, ui);
     const on = new Set(rev.items.map((i) => i.id));
     if ((rev.already || []).length) {
       const a = el("div", "upl-already");
       a.innerHTML = `<p>${esc(OT("upl.alreadyH", "Already in your profile:"))}</p><ul>${rev.already.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`;
       box.appendChild(a);
     }
-    const save = el("button", "btn btn-primary btn-sm");
+    let save = null;
     for (const f of ["identity", "experience", "education", "projects", "skills", "certifications", "gpa", "courses"]) {
       const its = rev.items.filter((i) => i.field === f);
       if (!its.length) continue;
@@ -19255,32 +19291,25 @@
           const now = !on.has(it.id);
           if (now) on.add(it.id); else on.delete(it.id);
           b.classList.toggle("is-on", now); b.setAttribute("aria-pressed", now ? "true" : "false");
-          save.disabled = !on.size;
+          if (save) save.disabled = !on.size;
         });
         row.appendChild(b);
       }
       g.appendChild(row);
       box.appendChild(g);
     }
-    const acts = el("div", "imp-acts");
-    save.type = "button"; save.textContent = OT("upl.save", "Save");
-    const cancel = el("button", "btn-link imp-cancel");
-    cancel.type = "button"; cancel.textContent = OT("upl.cancel", "Cancel");
-    cancel.addEventListener("click", () => {
-      impDrop(up); impClear(ui); ui.say(OT("upl.cancelled", "OK, I saved nothing from it."), "ok");
-    });
-    save.addEventListener("click", async () => {
+    const { row: acts, add } = impActs(ui);
+    const all = () => [...box.querySelectorAll("button"), ...acts.querySelectorAll("button")];
+    save = add(OT("upl.save", "Save"), true, async () => {
       if (IMP.busy || !on.size) return;
-      box.querySelectorAll("button").forEach((b) => { b.disabled = true; });
+      all().forEach((b) => { b.disabled = true; });
       ui.say(OT("upl.saving", "Saving..."), "working");
       const r = await impSave(up, [...on]);
-      if (!r.ok) { box.querySelectorAll("button").forEach((b) => { b.disabled = false; }); ui.say(r.line, "err"); return; }
+      if (!r.ok) { all().forEach((b) => { b.disabled = false; }); ui.say(r.line, "err"); return; }
       impClear(ui);
       ui.say(r.lines, r.saved.length ? "ok" : "err");
       if (r.saved.length && ui.saved) ui.saved(r);
     });
-    acts.appendChild(save); acts.appendChild(cancel);
-    box.appendChild(acts);
   }
   // Save the items left on: {ok, saved, missing, lines (what to say)} or {ok: false, line}.
   async function impSave(up, keep) {
@@ -19304,7 +19333,11 @@
   // Add resume (the box every "Add resume" button opens)
   const WIZ_IMP = {
     box: $("#wizImp"),
+    acts: $("#wizImpActs"),            // beside Not now in the box's own footer
+    cls: { main: "btn btn-primary", other: "btn btn-ghost" },
+    exit: true,                        // Not now
     say: (lines, cls) => impMsg($("#wizCvMsg"), lines, cls),
+    hush: () => { $("#wizCvMsg").hidden = true; },
     busy: (on) => $("#wizDrop")?.classList.toggle("is-busy", on),
     reviewing: (on) => {
       $("#wizDrop").hidden = on; $("#wizCvP").hidden = on;
@@ -19314,12 +19347,8 @@
     saved: (r) => {
       // Gaps the import could not read (a project's dates) are asked next, after the person has
       // read what was saved.
-      const acts = el("div", "imp-acts");
-      const b = el("button", "btn btn-primary btn-sm"); b.type = "button";
-      b.textContent = OT("imp.continue", "Continue");
-      b.addEventListener("click", () => { if ((r.missing || []).length) openProfileDetails(r.missing); else wizAfterDetails(); });
-      acts.appendChild(b);
-      WIZ_IMP.box.innerHTML = ""; WIZ_IMP.box.appendChild(acts); WIZ_IMP.box.hidden = false;
+      const b = impActs(WIZ_IMP).add(OT("imp.continue", "Continue"), true,
+        () => { if ((r.missing || []).length) openProfileDetails(r.missing); else wizAfterDetails(); });
       b.focus();
     },
   };
