@@ -750,7 +750,7 @@ a.help-way-p { color: var(--link); align-self: flex-start; }
    (after devin.ai's "built by the team at Cognition") and turns the logo blue on hover. */
 .foot-end { display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; margin-top: 56px; }
 .foot-maker { display: flex; flex-direction: column; gap: 14px; }
-.footer .built { display: inline-flex; flex-direction: column; font-size: 13px; line-height: 1.35; letter-spacing: .08em; text-transform: uppercase; color: var(--foot-muted); }
+.footer .built { display: inline-flex; flex-direction: column; font-size: 13px; line-height: 1.4; letter-spacing: .02em; color: var(--foot-muted); }
 .footer .built span:nth-child(2) { padding-left: 1em; }
 .footer .legal-line { margin: 0; font-size: 13px; color: var(--foot-muted); }
 .foot-maud { width: 240px; height: auto; flex: none; margin-bottom: -32px; }
