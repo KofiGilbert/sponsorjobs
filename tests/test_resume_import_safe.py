@@ -138,7 +138,7 @@ def test_unsafe_files_are_refused_before_anything_reads_them(tmp_path):
 
 def test_a_file_with_no_text_says_nothing_found_and_is_not_kept(tmp_path):
     out = _imp(tmp_path, _pdf(tmp_path / "blank.pdf", []), Ctx(llm=Naive()))
-    assert out["ok"] and out["said"]["empty"] and out["review"]["empty"]
+    assert out["ok"] and out["said"]["empty"] and out["review"]["empty"], out
     assert not list((tmp_path / "uploads" / "chat").iterdir())
 
 
@@ -280,3 +280,18 @@ def test_new_words_are_in_every_language():
             assert "\u2014" not in d[k] and "\u2013" not in d[k]
     en = json.loads((ROOT / "ui" / "static" / "locales" / "en.json").read_text(encoding="utf-8"))
     assert not any(re.search(r"\bCV\b", en[k]) for k in keys)
+
+
+def test_text_recognition_that_fails_reads_as_no_text(tmp_path, monkeypatch):
+    # (2026-12-17) On Linux CI the reader's memory cap made the recognition engine fail on a blank
+    # PDF and the import came back as an error. A failing engine now means "nothing found".
+    import sys
+    import types
+    import intake.doc_worker as W
+
+    class Boom:
+        def __init__(self, *a, **k):
+            raise MemoryError("no room")
+    monkeypatch.setitem(sys.modules, "rapidocr_onnxruntime", types.SimpleNamespace(RapidOCR=Boom))
+    pdf = _pdf(tmp_path / "blank.pdf", [])
+    assert W._ocr_pdf(str(pdf), 1) == ""
