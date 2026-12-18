@@ -1219,7 +1219,10 @@ function acquireDebugger(wc) {
 // Inside every cross-origin frame (read only, nothing is filled): the "application received"
 // marker, and the same click and blank-form probe as the top page, handed to the detector.
 // {hit, url}.
-async function frameSuccess(wc) {
+// ``o.probe`` false: only the thank-you markers are read (Autofill's check before it fills,
+// paneSentPage), never the click and blank-form probe the success watch feeds its detector
+async function frameSuccess(wc, o) {
+  const probe = !(o && o.probe === false);
   let count = 0;
   try { count = await wc.executeJavaScript("window.TailorAutofill ? window.TailorAutofill.crossOriginFrames() : 0", true); } catch (e) { count = 0; }
   if (!count) return { hit: false, url: "" };
@@ -1229,8 +1232,10 @@ async function frameSuccess(wc) {
   try {
     for (const ctx of await frames.crossOriginFrames(cdp)) {
       try {
-        const p = await frames.evalIn(cdp, ctx, sentDetect.CLICK_PROBE_JS);
-        if (p) sentDetect.signal(Object.assign({ kind: "probe", frame: true, frameUrl: ctx.url }, p));
+        if (probe) {
+          const p = await frames.evalIn(cdp, ctx, sentDetect.CLICK_PROBE_JS);
+          if (p) sentDetect.signal(Object.assign({ kind: "probe", frame: true, frameUrl: ctx.url }, p));
+        }
         await frames.injectEngine(cdp, ctx, autofillCore());
         if (await frames.evalIn(cdp, ctx, "window.TailorAutofill.detectSuccess()")) return { hit: true, url: ctx.url };
       } catch (e) { /* frame gone */ }
@@ -1243,6 +1248,48 @@ async function frameSuccess(wc) {
     release();
   }
 }
+// (2026-12-17, Kofi: Autofill on Appian's "Thank you for applying!" page showed "Filling..." and
+// then "You applied to this job on Dec 17. Fill it again?") Is the page open in the Browser the
+// site's confirmation page? The same detection the Tracker's auto Applied uses: the page where
+// the success watch saw the site's confirmation (applied_watch.js onSubmitted, by the markers or
+// the model), while it has no form left on it, or the site's own thank-you markers
+// (autofill_core.js detectSuccess) on the page or in a cross-origin frame. Autofill never fills
+// there: Maud says "This one is already sent." (app.js fillOnSentPage).
+const SENT_PAGES = new Map();            // confirmation page address (no #) -> when it was seen
+const sentPageKey = (u) => String(u || "").split("#")[0];
+appliedWatch.onSubmitted((ev) => {
+  const k = sentPageKey(ev && ev.pageUrl);
+  if (!/^https?:/i.test(k)) return;
+  SENT_PAGES.delete(k);
+  SENT_PAGES.set(k, Date.now());
+  while (SENT_PAGES.size > 50) SENT_PAGES.delete(SENT_PAGES.keys().next().value);
+});
+// visible fields a person could still fill (a confirmation page keeps at most a search box)
+const OPEN_FIELDS_JS = `(() => { let n = 0;
+  for (const el of document.querySelectorAll("input:not([type='hidden']):not([type='submit']):not([type='button']), textarea, select")) {
+    const r = el.getBoundingClientRect(); if (r.width > 0 && r.height > 0) n++;
+  }
+  return n; })()`;
+async function paneSentPage() {
+  if (!pane || pane.webContents.isDestroyed()) return { sent: false };
+  const wc = pane.webContents;
+  const url = wc.getURL() || "";
+  if (!/^https?:/i.test(url)) return { sent: false };
+  if (SENT_PAGES.has(sentPageKey(url))) {
+    let fields = 99;
+    try { fields = Number(await wc.executeJavaScript(OPEN_FIELDS_JS, true)) || 0; } catch (e) { fields = 99; }
+    if (fields < 3) return { sent: true, how: "seen", url };
+  }
+  let hit = false;
+  try {
+    const has = await wc.executeJavaScript("!!window.TailorAutofill", true);
+    if (!has) await wc.executeJavaScript(autofillCore(), true);
+    hit = !!(await wc.executeJavaScript("window.TailorAutofill.detectSuccess()", true));
+  } catch (e) { hit = false; }
+  if (!hit) { try { hit = !!(await frameSuccess(wc, { probe: false })).hit; } catch (e) { hit = false; } }
+  return { sent: hit, how: hit ? "marker" : "", url };
+}
+ipcMain.handle("assist:page-sent", () => paneSentPage());
 // ``reason`` says why the watch ends: "left-site" / "closed" (the person moved on: with no
 // evidence the detector asks once, "Did you send it?"), "timeout" / "agent" (it lets go; the
 // Tracker's own ask covers a quiet ending). No reason: only this watch stops (a new fill re-arms

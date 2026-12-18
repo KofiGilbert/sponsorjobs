@@ -4311,7 +4311,47 @@ def _session_payload(s) -> dict:
         state["expired"] = True
         state["expired_note"] = _expired_note(s)
     state["job_id"] = _session_job_id(s)
+    # (2026-12-17) the application this resume was sent with: the chat retires every offer it made
+    # for the job (Swap it in, the "+ skill" chips, Continue my application) and ends on one line
+    sent = _session_sent(s)
+    state["sent"] = sent
+    if sent:
+        state["asks"] = None
     return state
+
+
+def _session_sent(s) -> dict | None:
+    """Was the application this resume chat belongs to sent? From the record's own applied state
+    (the site's confirmation, the person's "Yes, I sent it", the Tracker at Applied or later) or,
+    with no record yet, the job's Tracker card. {record_id, company, applied_at} or None. A
+    reposted job's earlier send does not count: this chat's job was not sent."""
+    company = str(getattr(s, "company", "") or "")
+    rid = getattr(s, "_last_record_id", None)
+    try:
+        rec = _get_record(rid) if rid else None
+    except Exception:      # noqa: BLE001 - no record store: nothing is known as sent
+        rec = None
+    if rec:
+        st = _sent_state(rec)
+        if not st.get("applied") or st.get("repost"):
+            return None
+        return {"record_id": rec["id"], "company": str(st.get("company") or company),
+                "applied_at": str(st.get("applied_at") or "")}
+    sid = _session_job_id(s)
+    if not sid:
+        return None
+    try:
+        w = _watchlist()
+        try:
+            job = w.board_job(sid) if w.stage_of(sid) else None
+        finally:
+            w.close()
+    except Exception:      # noqa: BLE001 - no board: not known as sent
+        return None
+    if not job or job.get("stage") not in ("applied", "interviewing", "offer", "rejected"):
+        return None
+    return {"record_id": None, "company": company or str(job.get("company") or ""),
+            "applied_at": str(job.get("applied_at") or "")}
 
 
 def _expired_note(s) -> dict:
@@ -4457,6 +4497,17 @@ def session_state():
     if s is None:
         return jsonify({"active": False})
     return jsonify(_session_payload(s))
+
+
+@app.get("/api/session/sent")
+def session_sent():
+    """Is the open resume chat's application sent? {session_id, sent: {record_id, company,
+    applied_at} | null}. Asked after the site confirms an application and when Maud's chat opens,
+    so the chat drops the offers it made for a job already sent (the full state is not rebuilt)."""
+    s = _SESSION.get("s")
+    if s is None:
+        return _nostore(jsonify({"session_id": "", "sent": None}))
+    return _nostore(jsonify({"session_id": str(s.jobname), "sent": _session_sent(s)}))
 
 
 @app.post("/api/session/answer")
