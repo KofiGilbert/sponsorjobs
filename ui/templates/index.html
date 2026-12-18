@@ -1732,7 +1732,8 @@
   <div class="ob2 ob2-wait" id="obWait" aria-hidden="true" hidden><div class="ob2-l"></div><div class="ob2-r"></div></div>
   <!-- The first-run onboarding (2026-12-17, the owner approved the mockups): a full-screen
        takeover right after sign-in on a first launch, in place of the automatic Apply setup. Left,
-       one question at a time with Skip and a progress bar; right, a live preview of what the
+       one question at a time with Skip and a progress bar (2026-12-18 redesign, seven steps: visa,
+       jobs, resume, details, address, background, the questions job forms ask); right, a live preview of what the
        answers build (a profile card and real sponsor jobs). Every step saves when the person moves
        on, through the Apply setup savers. Below 900px wide the preview is dropped. Maud is not
        drawn here, and her bubbles wait while it shows (ORB_OVERLAYS). -->
@@ -1749,14 +1750,15 @@
           <h1 class="ob2-h" id="obH1" data-i18n="ob.visa.h">What is your visa status?</h1>
           <p class="ob2-sub" data-i18n="ob.visa.sub">So the jobs that can hire you come first.</p>
           <div class="ob-list" id="obVisa" role="radiogroup" aria-labelledby="obH1">
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_opt"><span><span data-i18n="ob.visa.opt">F-1 OPT</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_stem_opt"><span><span data-i18n="ob.visa.stem">F-1 STEM OPT</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_cpt"><span><span data-i18n="ob.visa.school">F-1, still in school</span><small data-i18n="ob.visa.schoolSub">CPT or looking for an internship</small></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="h1b"><span><span data-i18n="ob.visa.h1b">H-1B</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="gc"><span><span data-i18n="ob.visa.gc">Green card or US citizen</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="other"><span><span data-i18n="ob.visa.other">Something else</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_opt"><span><span data-i18n="ob.visa.opt">F-1 OPT</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_stem_opt"><span><span data-i18n="ob.visa.stem">F-1 STEM OPT</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="f1_cpt"><span><span data-i18n="ob.visa.school">F-1, still in school</span><small data-i18n="ob.visa.schoolSub">CPT or looking for an internship</small></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="h1b"><span><span data-i18n="ob.visa.h1b">H-1B</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="gc"><span><span data-i18n="ob.visa.gc">Green card or US citizen</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
+          <div class="ob-optbox"><button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-visa="other"><span><span data-i18n="ob.visa.other">Something else</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button></div>
           </div>
-          <label class="ob-field ob-cit" id="obCitWrap" hidden><span data-i18n="ans.citizenship">Country of citizenship</span><select class="fld" id="obCit"></select></label>
+          <!-- the chosen status carries its own citizenship question (moved into its box by obPaintStep) -->
+          <label class="ob-in ob-cit" id="obCitWrap" hidden><span data-i18n="ans.citizenship">Country of citizenship</span><select class="fld" id="obCit"></select></label>
         </section>
         <section class="ob-step" data-ob-step="wants" hidden>
           <h1 class="ob2-h" id="obH2" data-i18n="ob.wants.h">What jobs do you want?</h1>
@@ -1776,44 +1778,94 @@
             <div class="ob-read" id="obRead" hidden><div class="ob-read-bar"><i></i></div><span id="obReadT" data-i18n="ob.resume.reading">Reading your resume</span></div>
             <input type="file" id="obFile" accept=".pdf,.docx" hidden>
           </div>
+          <p class="ob-alt" id="obTypeWrap"><span data-i18n="ob.resume.noFile">No resume handy?</span> <button class="ob-link" type="button" id="obTypeIn" data-i18n="ob.resume.typeIn">Type it in instead.</button></p>
           <p class="ob-err" id="obResumeErr" data-base="ob-err" role="alert" hidden></p>
+          <div class="imp-acts ob-alt-acts" id="obResumeAlt" hidden>
+            <button class="btn btn-ghost ob2-go" type="button" data-ob-alt="file" data-i18n="ob.resume.another">Try another file</button>
+            <button class="btn btn-ghost ob2-go" type="button" data-ob-alt="type" data-i18n="ob.resume.typeBtn">Type it in</button>
+          </div>
           <div class="imp" id="obImp" hidden></div>
         </section>
-        <section class="ob-step" data-ob-step="check" hidden>
-          <h1 class="ob2-h" id="obH3b" data-i18n="ob.check.h">Is this right?</h1>
-          <p class="ob2-sub" data-i18n="ob.check.sub">From your resume. Fix anything that is off.</p>
-          <label class="ob-field"><span data-i18n="mem.f.name">Name</span><input class="fld" id="obName" type="text" maxlength="200" autocomplete="off" spellcheck="false"></label>
-          <label class="ob-field"><span data-i18n="mem.f.email">Email</span><input class="fld" id="obEmail" type="email" maxlength="200" autocomplete="off" spellcheck="false"></label>
-          <label class="ob-field"><span data-i18n="mem.f.phone">Phone</span><input class="fld" id="obPhone" type="tel" maxlength="200" autocomplete="off" spellcheck="false"></label>
-          <label class="ob-field"><span>LinkedIn</span><input class="fld" id="obLinkedin" type="url" maxlength="200" autocomplete="off" spellcheck="false"></label>
-          <div class="ob-also" id="obCheckAlso" hidden></div>
+        <section class="ob-step" data-ob-step="details" hidden>
+          <h1 class="ob2-h" id="obH4" data-i18n="ob.details.h">Confirm your details</h1>
+          <p class="ob2-sub" id="obDetSub" data-i18n="ob.details.sub">We pulled these from your resume. Fix anything that is off.</p>
+          <div class="ob-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span data-i18n="ob.once">Do this once. We reuse it for every application.</span></div>
+          <div class="ob-card">
+            <div class="ob-photo" id="obPhoto"><svg width="38" height="38" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" fill="currentColor"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z" fill="currentColor"/></svg></div>
+            <button class="ob-photo-a" type="button" id="obPhotoBtn" data-i18n="ob.details.photo">Add photo</button>
+            <input type="file" id="obPhotoFile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+            <input class="ob-name" id="obName" type="text" maxlength="200" autocomplete="off" spellcheck="false" aria-label="Name" data-i18n-aria="mem.f.name" placeholder="Your name" data-i18n-ph="ob.details.namePh">
+            <div class="ob-grid">
+              <label class="ob-uf"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 7l9 6 9-6"/></svg><span data-i18n="mem.f.email">Email</span></span><input id="obEmail" type="email" maxlength="200" autocomplete="off" spellcheck="false"></label>
+              <label class="ob-uf"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/></svg><span data-i18n="mem.f.phone">Phone</span></span><input id="obPhone" type="tel" maxlength="200" autocomplete="off" spellcheck="false"></label>
+              <label class="ob-uf ob-mid"><span><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 11v5M8 8h.01M12 16v-5M16 16v-3a2 2 0 00-4 0"/></svg>LinkedIn <em data-i18n="ob.optional">Optional</em></span><input id="obLinkedin" type="url" maxlength="200" autocomplete="off" spellcheck="false"></label>
+            </div>
+          </div>
+          <p class="ob-note" id="obDetNote" hidden></p>
           <p class="ob-err" id="obCheckErr" role="alert" hidden></p>
         </section>
-        <section class="ob-step" data-ob-step="quick" hidden>
-          <h1 class="ob2-h" id="obH4" data-i18n="ob.quick.h">A few quick answers</h1>
-          <p class="ob2-sub" data-i18n="ob.quick.sub">Job forms ask these the most. SponsorJobs fills them in for you.</p>
+        <section class="ob-step" data-ob-step="address" hidden>
+          <h1 class="ob2-h" id="obH5" data-i18n="ob.addr.h">Confirm where you live</h1>
+          <p class="ob2-sub" data-i18n="ob.addr.sub">Job forms ask for your address.</p>
+          <div class="ob-pill"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span data-i18n="ob.once">Do this once. We reuse it for every application.</span></div>
+          <div class="ob-card">
+            <div class="ob-grid ob-grid-top">
+              <label class="ob-uf ob-wide"><span data-i18n="ob.addr.street">Street address</span><input id="obStreet" type="text" maxlength="200" autocomplete="off" spellcheck="false" placeholder="123 Main St" data-i18n-ph="ob.addr.streetPh"></label>
+              <label class="ob-uf ob-wide"><span><span data-i18n="ob.addr.apt">Apartment, suite or unit</span> <em data-i18n="ob.optional">Optional</em></span><input id="obApt" type="text" maxlength="80" autocomplete="off" spellcheck="false" placeholder="Apt 4B" data-i18n-ph="ob.addr.aptPh"></label>
+              <label class="ob-uf"><span data-i18n="ob.addr.city">City</span><input id="obCity" type="text" maxlength="120" autocomplete="off" spellcheck="false"></label>
+              <label class="ob-uf"><span data-i18n="ob.addr.state">State</span><input id="obState" type="text" maxlength="120" autocomplete="off" spellcheck="false"></label>
+              <label class="ob-uf"><span data-i18n="ob.addr.zip">ZIP code</span><input id="obZip" type="text" maxlength="20" autocomplete="off" spellcheck="false" placeholder="60601"></label>
+              <label class="ob-uf"><span data-i18n="ob.addr.country">Country</span><select id="obCountry"></select></label>
+            </div>
+          </div>
+          <p class="ob-err" id="obAddrErr" role="alert" hidden></p>
+        </section>
+        <section class="ob-step" data-ob-step="background" hidden>
+          <h1 class="ob2-h" id="obH6" data-i18n="ob.bg.h">Review your background</h1>
+          <p class="ob2-sub" id="obBgSub" data-i18n="ob.bg.sub">Your resume as we read it. Fix anything that is off.</p>
+          <div id="obBgRead">
+            <div class="ob-found" id="obFound"></div>
+            <button class="btn btn-ghost ob-edit" type="button" id="obEditBg"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M14 6l4 4"/></svg><span data-i18n="ob.bg.edit">Edit resume</span></button>
+          </div>
+          <div class="ob-bgform" id="obBgForm" hidden>
+            <div class="ob-bg-h" data-i18n="ob.bg.jobs">Work experience</div>
+            <div id="obJobs"></div>
+            <button class="ob-add" type="button" data-ob-add="job" data-i18n="ob.bg.addJob">Add another job</button>
+            <div class="ob-bg-h" data-i18n="ob.bg.schools">Education</div>
+            <div id="obSchools"></div>
+            <button class="ob-add" type="button" data-ob-add="school" data-i18n="ob.bg.addSchool">Add another school</button>
+            <div class="ob-bg-h" id="obSkillsL" data-i18n="ob.bg.skills">Skills</div>
+            <div class="ob-tags" id="obSkills" data-ob-tags="skills"><input type="text" maxlength="60" autocomplete="off" spellcheck="false" aria-labelledby="obSkillsL" placeholder="Add another" data-i18n-ph="ob.wants.addTitle"></div>
+          </div>
+          <p class="ob-err" id="obBgErr" role="alert" hidden></p>
+        </section>
+        <section class="ob-step" data-ob-step="questions" hidden>
+          <h1 class="ob2-h" id="obH7" data-i18n="ob.qs.h">Questions job forms ask</h1>
+          <p class="ob2-sub" data-i18n="ob.qs.sub">All optional. Only used for voluntary questions on forms.</p>
           <div class="ob-qs">
           <div class="ob-q"><span class="ob-q-t" data-i18n="ob.quick.adult">I am 18 or older</span><div class="ob-yn" role="group" data-ob-q="over_18"><button type="button" data-v="No" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="Yes" aria-pressed="false" data-i18n="ob.yes">Yes</button></div></div>
-          <div class="ob-q"><span class="ob-q-t" data-i18n="ob.quick.relative">A relative works at the company</span><div class="ob-yn" role="group" data-ob-q="relatives"><button type="button" data-v="No" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="ask" aria-pressed="false" data-i18n="ob.askEach">Ask me on each form</button></div></div>
-          <div class="ob-q"><span class="ob-q-t" data-i18n="ob.quick.official">A relative is a public official</span><div class="ob-yn" role="group" data-ob-q="gov_official"><button type="button" data-v="No" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="ask" aria-pressed="false" data-i18n="ob.askEach">Ask me on each form</button></div></div>
+          <div class="ob-q"><span class="ob-q-t" data-i18n="ob.qs.gender">Gender</span><div class="ob-yn" role="group" data-ob-q="gender"><button type="button" data-v="male" aria-pressed="false" data-i18n="ob.qs.male">Male</button><button type="button" data-v="female" aria-pressed="false" data-i18n="ob.qs.female">Female</button><button type="button" data-v="nonbinary" aria-pressed="false" data-i18n="ob.qs.nonbinary">Non-binary</button><button type="button" data-v="decline" aria-pressed="false" data-i18n="ob.qs.decline">Decline to answer</button></div></div>
+          <div class="ob-eq"><div class="ob-eq-t" id="obRaceL" data-i18n="ob.qs.race">Race or ethnicity</div>
+            <div class="ob-yn" role="group" aria-labelledby="obRaceL" data-ob-q="race"><button type="button" data-v="hispanic" aria-pressed="false" data-i18n="ob.qs.hispanic">Hispanic or Latino</button><button type="button" data-v="white" aria-pressed="false" data-i18n="ob.qs.white">White</button><button type="button" data-v="black" aria-pressed="false" data-i18n="ob.qs.black">Black or African American</button><button type="button" data-v="asian" aria-pressed="false" data-i18n="ob.qs.asian">Asian</button></div>
+            <div class="ob-yn" role="group" aria-labelledby="obRaceL" data-ob-q="race"><button type="button" data-v="pacific" aria-pressed="false" data-i18n="ob.qs.pacific">Native Hawaiian or Other Pacific Islander</button><button type="button" data-v="two_or_more" aria-pressed="false" data-i18n="ob.qs.two">Two or more races</button></div>
+            <div class="ob-yn" role="group" aria-labelledby="obRaceL" data-ob-q="race"><button type="button" data-v="american_indian" aria-pressed="false" data-i18n="ob.qs.native">American Indian or Alaska Native</button><button type="button" data-v="decline" aria-pressed="false" data-i18n="ob.qs.decline">Decline to answer</button></div>
+          </div>
+          <div class="ob-q"><span class="ob-q-t" data-i18n="ob.qs.veteran">I am a protected veteran</span><div class="ob-yn" role="group" data-ob-q="veteran"><button type="button" data-v="not" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="protected" aria-pressed="false" data-i18n="ob.yes">Yes</button><button type="button" data-v="decline" aria-pressed="false" data-i18n="ob.qs.decline">Decline to answer</button></div></div>
           <div class="ob-q"><span class="ob-q-t" data-i18n="ob.quick.spouse">I am a military spouse</span><div class="ob-yn" role="group" data-ob-q="military_spouse"><button type="button" data-v="No" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="Yes" aria-pressed="false" data-i18n="ob.yes">Yes</button></div></div>
+          <div class="ob-q"><span class="ob-q-t" data-i18n="ob.qs.disability">I have or had a disability</span><div class="ob-yn" role="group" data-ob-q="disability"><button type="button" data-v="no" aria-pressed="false" data-i18n="ob.no">No</button><button type="button" data-v="yes" aria-pressed="false" data-i18n="ob.yes">Yes</button><button type="button" data-v="decline" aria-pressed="false" data-i18n="ob.qs.decline">Decline to answer</button></div></div>
           </div>
-          <div class="ob-h3" id="obEeoH" data-i18n="ob.quick.eeo">Gender, race, veteran and disability questions</div>
-          <div class="ob-list ob-list-eeo" id="obEeo" role="radiogroup" aria-labelledby="obEeoH">
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-eeo="decline"><span><span data-i18n="ob.quick.decline">Decline to answer for me</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          <button class="ob-opt" type="button" role="radio" aria-checked="false" data-ob-eeo="ask"><span><span data-i18n="ob.askEach">Ask me on each form</span></span><span class="ob-tick"><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></span></button>
-          </div>
+          <p class="ob-err" id="obQsErr" role="alert" hidden></p>
         </section>
       </div>
       <div class="ob2-foot">
         <div class="ob2-bar" aria-hidden="true"><i id="obBar"></i></div>
-        <span class="ob2-step" id="obStepN">Step 1 of 4</span>
+        <span class="ob2-step" id="obStepN">Step 1 of 7</span>
         <span class="ob2-sp"></span>
         <button class="ob2-skip" id="obSkip" type="button" data-i18n="ob.skip">Skip</button>
         <button class="btn btn-primary ob2-go" id="obGo" type="button" disabled>Continue</button>
       </div>
     </div>
-    <div class="ob2-r" aria-hidden="true"><div class="pv" id="obPv"></div></div>
+    <div class="ob2-r" aria-hidden="true"><div class="pv" id="obPv"></div><div class="ob-docwrap" id="obDoc" hidden></div></div>
   </div>
   <!-- The onboarding's end: the welcome pop-up's card on the page background, three real numbers -->
   <div class="ob2-done" id="onboardDone" role="dialog" aria-modal="true" aria-labelledby="obDoneH" hidden>

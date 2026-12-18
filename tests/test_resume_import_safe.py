@@ -253,7 +253,7 @@ def test_one_way_out_and_normal_size_buttons():
     # the exits drop the waiting file: Not now (closeResumeBox), Skip on the resume step, and
     # My profile's own Not now (it has no other way out)
     assert "impDiscard(WIZ_IMP)" in _fn("closeResumeBox")
-    assert "impDiscard(OB_IMP)" in APP[APP.index("async function obNext("):APP.index("function obFillCheck(")]
+    assert "impDiscard(OB_IMP)" in APP[APP.index("async function obNext("):APP.index("const OB_IMP = {")]
     assert "if (!ui.exit) add(" in _fn("impActs") and "impDiscard(ui)" in _fn("impActs")
     assert "impDrop(p.up)" in _fn("impDiscard")
     # the box's buttons sit beside Not now in its own footer
@@ -261,18 +261,18 @@ def test_one_way_out_and_normal_size_buttons():
     assert ".imp-cancel" not in CSS
 
 
-def test_the_onboarding_check_screen_is_the_review_on_a_brand_new_profile():
-    assert "OB.imp ? obImpContact() : (OB.d.contact || {})" in _fn("obFillCheck")
-    chk = _fn("obSaveCheck")
-    assert chk.index("impSave(OB.imp, keep)") < chk.index('step: "contact"')
-    assert "impDrop(OB.imp)" in APP[APP.index("async function obNext("):APP.index("function obFillCheck(")]
-    assert 'id="obCheckAlso"' in HTML and 'id="obImp"' in HTML
-    assert "ob.check.also" in _fn("obPaintAlso")
+def test_a_brand_new_profile_is_saved_at_upload_and_confirmed_in_the_next_steps():
+    """(2026-12-18, the approved redesign) a brand-new resume is saved whole when it is read, then
+    steps 4 to 6 (details, address, background) show it to confirm; no separate check screen."""
+    ob = APP[APP.index("const OB_IMP = {"):APP.index("function obAnother(")]
+    assert "impSave(up, rev.items.map(i => i.id))" in ob and 'obShow("details")' in ob
+    assert "impDrop(OB.imp)" not in APP and "obFillCheck" not in APP
+    assert 'id="obImp"' in HTML and 'id="obCheckAlso"' not in HTML
 
 
 def test_new_words_are_in_every_language():
     keys = ["imp.reading", "imp.notResume", "imp.notResumeOther", "imp.notResumeTail", "imp.anyway",
-            "imp.continue", "ob.check.also"]
+            "imp.continue", "ob.resume.picture", "ob.resume.another", "ob.resume.typeBtn"]
     for lang in ("en", "de", "es", "fr", "pt"):
         d = json.loads((ROOT / "ui" / "static" / "locales" / f"{lang}.json").read_text(encoding="utf-8"))
         for k in keys:

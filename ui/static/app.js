@@ -8163,9 +8163,12 @@
   /* ---------------------------------------------------------------- first-run onboarding
      (2026-12-17, the owner approved the mockups) A full-screen takeover (#onboard) that opens by
      itself ONCE, right after sign-in on a first launch, in place of the automatic Apply setup.
-     Four questions, one at a time: the visa status (and the country of citizenship), the jobs
-     wanted, the resume (read by the same import as Add resume, then "Is this right?"), and a few
-     quick answers forms ask the most. Every step saves when the person moves on, through the Apply
+     (2026-12-18, the approved redesign) Seven steps, one at a time: the visa status (the country
+     of citizenship inside the chosen status), the jobs wanted, the resume (read by the same import
+     as Add resume, or "Type it in"), "Confirm your details", "Confirm where you live", "Review your
+     background" (the resume as a page; typed in, "Add your background"), and the questions job
+     forms ask (age, gender, race, veteran, military spouse, disability; all optional, each saved
+     where Autofill reads it). Every step saves when the person moves on, through the Apply
      setup savers (POST /api/apply-setup/save) and the sponsorship answer the Jobs banner asks
      (POST /api/workauth/sponsorship), so quitting midway keeps what was answered. Skip moves on
      without saving. Nothing is preselected. The right side is a live preview: the profile card the
@@ -8173,9 +8176,10 @@
      on My profile and Settings for everything else. Maud is not drawn here and waits (ORB_OVERLAYS). */
   const obT = (k, f) => (window.I18N ? I18N.t(k, f) : f);
   const OB = { d: null, step: "visa", visa: "", cit: "", titles: [], cities: [], remote: true, file: "",
-               quick: {}, eeo: "", jobs: [], jobsN: null, jobsTimer: 0, jobsReq: 0, busy: false };
-  const OB_N = { visa: 1, wants: 2, resume: 3, check: 3, quick: 4 };
-  const OB_NEXT = { visa: "wants", wants: "resume", resume: "quick", check: "quick", quick: "done" };
+               q: {}, skills: [], bg: null, bgEdit: false, prof: null, jobs: [], jobsN: null, jobsTimer: 0, jobsReq: 0, busy: false };
+  // (2026-12-18, the approved redesign) seven steps, one at a time
+  const OB_STEPS = ["visa", "wants", "resume", "details", "address", "background", "questions"];
+  const OB_N = Object.fromEntries(OB_STEPS.map((s, i) => [s, i + 1]));
   // Each visa status: what the work-authorization profile states (only what the status itself
   // says, never a guess), the sign-up sponsorship answer it means (the Jobs banner's question),
   // and the preview's two chips. Green card or US citizen states no status (which one is not
@@ -8190,27 +8194,49 @@
   };
   const OB_WHEN = { later: ["ob.chip.later", "Sponsorship later"], now: ["ob.chip.now", "Sponsorship now"],
                     none: ["ob.chip.none", "No sponsorship needed"] };
+  // The questions job forms ask (step 7): each answer's codes, the self-identification ones as
+  // autoapply/basics.py CHOICES names them (saved by the selfid step, read by Autofill's EEO
+  // matching; "decline" is saved as the decline words, so Autofill picks the form's decline choice).
+  const OB_QS = {
+    over_18: ["No", "Yes"], military_spouse: ["No", "Yes"],
+    gender: ["male", "female", "nonbinary", "decline"],
+    race: ["hispanic", "white", "black", "asian", "pacific", "two_or_more", "american_indian", "decline"],
+    veteran: ["not", "protected", "decline"], disability: ["no", "yes", "decline"],
+  };
   const OB_PERSON = `<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8.5" r="4" fill="currentColor"/><path d="M4 20.5c0-3.9 3.6-6.5 8-6.5s8 2.6 8 6.5z" fill="currentColor"/></svg>`;
   const OB_PDF = `<svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2 0h8l6 6v10a2 2 0 01-2 2H2a2 2 0 01-2-2V2a2 2 0 012-2z" fill="#E5322D"/><path d="M10 0v4a2 2 0 002 2h4z" fill="#FF8A80"/><text x="8" y="14" font-size="5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Arial">PDF</text></svg>`;
   const OB_DOC = `<svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true"><path d="M2 0h8l6 6v10a2 2 0 01-2 2H2a2 2 0 01-2-2V2a2 2 0 012-2z" fill="#2B5797"/><path d="M10 0v4a2 2 0 002 2h4z" fill="#8FB0E6"/><text x="8" y="14" font-size="5" font-weight="700" fill="#fff" text-anchor="middle" font-family="Arial">DOC</text></svg>`;
   const obSk = w => `<span class="sk" style="width:${w}px"></span>`;
   const obChip = (t, green) => `<span class="pv-chip${green ? " pv-green" : ""}">${esc(t)}</span>`;
+  const obFileIcon = n => (/\.docx?$/i.test(n) ? OB_DOC : OB_PDF);
+  // US states by code, for the address step's State (a resume or the jobs step says "IL")
+  const OB_US = { AL: "Alabama", AK: "Alaska", AZ: "Arizona", AR: "Arkansas", CA: "California", CO: "Colorado", CT: "Connecticut",
+    DE: "Delaware", DC: "District of Columbia", FL: "Florida", GA: "Georgia", HI: "Hawaii", ID: "Idaho", IL: "Illinois", IN: "Indiana",
+    IA: "Iowa", KS: "Kansas", KY: "Kentucky", LA: "Louisiana", ME: "Maine", MD: "Maryland", MA: "Massachusetts", MI: "Michigan",
+    MN: "Minnesota", MS: "Mississippi", MO: "Missouri", MT: "Montana", NE: "Nebraska", NV: "Nevada", NH: "New Hampshire",
+    NJ: "New Jersey", NM: "New Mexico", NY: "New York", NC: "North Carolina", ND: "North Dakota", OH: "Ohio", OK: "Oklahoma",
+    OR: "Oregon", PA: "Pennsylvania", RI: "Rhode Island", SC: "South Carolina", SD: "South Dakota", TN: "Tennessee", TX: "Texas",
+    UT: "Utah", VT: "Vermont", VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming" };
 
   function obShown() { return !!($("#onboard") && !$("#onboard").hidden) || !!($("#onboardDone") && !$("#onboardDone").hidden); }
   async function openOnboarding(d) {
     try { OB.d = d || await api("/api/apply-setup"); }
     catch { return; }
-    const d0 = OB.d, w = d0.wants || {}, f = d0.forms || {};
+    const d0 = OB.d, w = d0.wants || {}, f = d0.forms || {}, sv = (d0.selfid || {}).values || {};
+    const pick = (k, v) => (OB_QS[k].includes(v) ? v : "");
     Object.assign(OB, { step: "visa", visa: "", cit: (d0.workauth || {}).citizenship || "", file: "", jobs: [], jobsN: null,
-                        imp: null, saved: null, pendingName: "",
+                        pendingName: "", bg: null, bgEdit: false, prof: null, skills: [],
                         titles: (w.titles || []).slice(0, 8), cities: (w.locations || []).slice(0, 8),
                         remote: !(w.work_style || []).length || (w.work_style || []).includes("remote"),
-                        quick: { over_18: f.over_18 || "", relatives: f.relatives || "", gov_official: f.gov_official ? "No" : "",
-                                 military_spouse: f.military_spouse || "" },
-                        eeo: (d0.selfid || {}).eeo_decline ? "decline" : "" });
+                        q: { over_18: pick("over_18", f.over_18), military_spouse: pick("military_spouse", f.military_spouse),
+                             gender: pick("gender", sv.gender), veteran: pick("veteran", sv.veteran), disability: pick("disability", sv.disability),
+                             race: sv.hispanic === "yes" ? "hispanic" : pick("race", sv.race) } });
+    const opts = (cur) => `<option value=""></option>` + (d0.countries || []).map(n =>
+      `<option value="${esc(n)}"${n === cur ? " selected" : ""}>${esc(n)}</option>`).join("");
     const sel = $("#obCit");
-    if (sel) sel.innerHTML = `<option value=""></option>` + (d0.countries || []).map(n =>
-      `<option value="${esc(n)}"${n === OB.cit ? " selected" : ""}>${esc(n)}</option>`).join("");
+    if (sel) sel.innerHTML = opts(OB.cit);
+    const cty = $("#obCountry");
+    if (cty) cty.innerHTML = opts("");
     $("#obRemote").checked = OB.remote;
     $("#obFile").value = "";
     $("#onboardDone").hidden = true;
@@ -8256,17 +8282,22 @@
     if (!opened && first === true && typeof orbWelcomeQueue === "function") orbWelcomeQueue();
     return opened;
   }
-  function obShow(step) {
+  async function obShow(step) {
     OB.step = step;
     document.querySelectorAll("#onboard [data-ob-step]").forEach(s => { s.hidden = s.dataset.obStep !== step; });
     const sec = document.querySelector(`#onboard [data-ob-step="${step}"]`);
     $("#onboard").setAttribute("aria-labelledby", sec?.querySelector(".ob2-h")?.id || "obH1");
-    $("#obBar").style.width = (OB_N[step] * 25) + "%";
-    $("#obStepN").textContent = obT("ob.stepN", "Step {n} of 4").replace("{n}", OB_N[step]);
-    if (step === "check") obFillCheck();
+    $("#obBar").style.width = Math.round(OB_N[step] / OB_STEPS.length * 100) + "%";
+    obPaintStepN();
+    if (step === "details") obFillDetails();
+    if (step === "address") obFillAddress();
+    if (step === "background") await obOpenBg();
     obPaintStep();
-    obPaintPv();
+    obPaintRight();
     $("#onboard .ob2-l").scrollTop = 0;
+  }
+  function obPaintStepN() {
+    $("#obStepN").textContent = obT("ob.stepN", "Step {n} of {of}").replace("{n}", OB_N[OB.step]).replace("{of}", OB_STEPS.length);
   }
   // The step's controls from OB, and the primary button's words and state.
   function obPaintStep() {
@@ -8274,31 +8305,30 @@
       const on = b.dataset.obVisa === OB.visa;
       b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on));
     });
+    // the chosen status carries the citizenship question inside its own box (not a citizen's)
     const citW = $("#obCitWrap"), citWas = citW.hidden;
-    $("#obCitWrap").hidden = !OB.visa || OB.visa === "gc";
+    const box = OB.visa && OB.visa !== "gc" ? $(`#obVisa [data-ob-visa="${OB.visa}"]`)?.closest(".ob-optbox") : null;
+    document.querySelectorAll("#obVisa .ob-optbox").forEach(b => b.classList.toggle("has-in", b === box));
+    if (box && citW.parentElement !== box) box.appendChild(citW);
+    $("#obCitWrap").hidden = !box;
     // (2026-12-18, Kofi: "it is easy to miss the question about citizenship") when it appears it
     // scrolls into view and takes the focus, so the next thing to answer is where the eye is
     if (citWas && !citW.hidden && OB.step === "visa") {
       try { citW.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); } catch { /* old engines */ }
       $("#obCit").focus({ preventScroll: true });
     }
-    obPaintTags("titles"); obPaintTags("cities");
+    obPaintTags("titles"); obPaintTags("cities"); obPaintTags("skills");
     document.querySelectorAll("#onboard [data-ob-q]").forEach(g => g.querySelectorAll("button").forEach(b => {
-      const on = OB.quick[g.dataset.obQ] === b.dataset.v;
+      const on = OB.q[g.dataset.obQ] === b.dataset.v;
       b.classList.toggle("on", on); b.setAttribute("aria-pressed", String(on));
     }));
-    document.querySelectorAll("#obEeo [data-ob-eeo]").forEach(b => {
-      const on = b.dataset.obEeo === OB.eeo;
-      b.classList.toggle("on", on); b.setAttribute("aria-checked", String(on));
-    });
     const go = $("#obGo");
-    go.textContent = OB.step === "check" ? obT("ob.saveContinue", "Save and continue")
-      : OB.step === "quick" ? obT("ob.finish", "Finish") : obT("ob.continue", "Continue");
+    go.textContent = OB.step === "questions" ? obT("ob.finish", "Finish") : obT("ob.continue", "Continue");
     go.disabled = OB.busy || (OB.step === "visa" && !OB.visa) || OB.step === "resume";
     $("#obSkip").disabled = OB.busy;
   }
   function obPaintTags(which) {
-    const box = $(which === "titles" ? "#obTitles" : "#obCities");
+    const box = $({ titles: "#obTitles", cities: "#obCities", skills: "#obSkills" }[which]);
     if (!box) return;
     box.querySelectorAll(".ob-tag").forEach(t => t.remove());
     const inp = box.querySelector("input");
@@ -8314,45 +8344,56 @@
   }
   function obAddTag(which, text) {
     const v = String(text || "").replace(/\s+/g, " ").trim().slice(0, 80);
-    if (!v || OB[which].some(x => x.toLowerCase() === v.toLowerCase()) || OB[which].length >= 20) return false;
+    const cap = which === "skills" ? 60 : 20;
+    if (!v || OB[which].some(x => x.toLowerCase() === v.toLowerCase()) || OB[which].length >= cap) return false;
     OB[which].push(v);
     return true;
   }
   // What is typed but not added yet counts too (a title typed, then Continue).
   function obFlushTags() {
     let changed = false;
-    for (const [which, sel] of [["titles", "#obTitles input"], ["cities", "#obCities input"]]) {
+    for (const [which, sel] of [["titles", "#obTitles input"], ["cities", "#obCities input"], ["skills", "#obSkills input"]]) {
       const inp = $(sel);
       if (inp && inp.value.trim()) { inp.value.split(/[,;]/).forEach(p => { changed = obAddTag(which, p) || changed; }); inp.value = ""; }
     }
-    if (changed) { obPaintStep(); obPaintPv(); obJobsSoon(); }
+    if (changed) { obPaintStep(); obPaintRight(); obJobsSoon(); }
   }
 
-  // ---- the live preview
+  // ---- the right side: the live preview card, or (background) the resume as a page
+  function obPaintRight() {
+    const doc = OB.step === "background";
+    $("#onboard .ob2-r").classList.toggle("ob-doc", doc);
+    $("#obPv").hidden = doc;
+    $("#obDoc").hidden = !doc;
+    if (doc) obPaintDoc(); else obPaintPv();
+  }
+  function obPhotoHTML(size) {
+    return ACCT_HAS_PHOTO && $("#acctPhoto")?.src ? `<img src="${esc($("#acctPhoto").src)}" alt="">`
+      : size ? OB_PERSON.replace(/width="22" height="22"/, `width="${size}" height="${size}"`) : OB_PERSON;
+  }
   function obPaintPv() {
     const box = $("#obPv");
     if (!box || !OB.d) return;
     const c = OB.d.contact || {}, v = OB_VISA[OB.visa];
-    const known = !!(OB.d.has_profile && (c.name || c.email));
-    const photo = ACCT_HAS_PHOTO && $("#acctPhoto")?.src ? `<img src="${esc($("#acctPhoto").src)}" alt="">` : OB_PERSON;
+    const known = !!(c.name || c.email);
     const visa = v ? obChip(obT(v.chip[0], v.chip[1]), true) + (OB_WHEN[v.when] ? obChip(obT(OB_WHEN[v.when][0], OB_WHEN[v.when][1])) : "") : obSk(120);
     const more = n => n > 0 ? obChip("+" + n) : "";
     const titles = OB.titles.length ? OB.titles.slice(0, 2).map(t => obChip(t)).join("") + more(OB.titles.length - 2) : obSk(150);
     const cities = OB.cities.slice(0, 2).map(t => obChip(t)).join("") + more(OB.cities.length - 2);
     const where = (OB.cities.length || (OB.remote && OB.titles.length)) ? cities + (OB.remote ? obChip(obT("ob.pv.remote", "Remote")) : "") : obSk(110);
     const fname = OB.file || "";
-    const resume = fname ? `<span class="pv-file">${/\.docx?$/i.test(fname) ? OB_DOC : OB_PDF}${esc(fname)}</span>`
+    const resume = fname ? `<span class="pv-file">${obFileIcon(fname)}${esc(fname)}</span>`
       : OB.d.has_profile ? obChip(obT("ob.pv.onFile", "Added"), true) : obSk(130);
     const ready = Number(OB.d.ready) || 0;
     const row = (k, f, val) => `<div class="pv-row"><span>${esc(obT(k, f))}</span><span class="pv-v">${val}</span></div>`;
     let jobs = "";
-    if (OB.titles.length && OB.jobsN > 0) {
+    if (OB.titles.length && OB.jobsN > 0 && OB_N[OB.step] <= OB_N.wants) {
       const n = obT("ob.pv.jobsN", "{n} jobs").replace("{n}", Number(OB.jobsN).toLocaleString());
       jobs = `<div class="pv-jobs"><div class="pv-jh">${esc(obT("ob.pv.jobs", "{b} that sponsor visas match so far")).replace("{b}", `<b>${esc(n)}</b>`)}</div>
         <div class="pv-feed">${OB.jobs.map(obJobRow).join("")}</div></div>`;
     }
     box.innerHTML = `<div class="pv-card"><div class="pv-cover"></div>
-        <div class="pv-who"><div class="pv-ava">${photo}</div><div class="pv-id">${known
+        <div class="pv-who"><div class="pv-ava">${obPhotoHTML()}</div><div class="pv-id">${known
           ? `<div class="pv-name">${esc(c.name || "")}</div><div class="pv-mail">${esc(c.email || "")}</div>`
           : `<div>${obSk(140)}</div><div style="margin-top:8px">${obSk(180)}</div>`}</div></div>
         ${row("ob.pv.visa", "Visa", visa)}
@@ -8426,7 +8467,7 @@
     } catch { return; }
     if (my !== OB.jobsReq) return;
     OB.jobsN = n; OB.jobs = titles.length ? pool.slice(0, 3) : [];
-    if (obShown()) obPaintPv();
+    if (obShown() && OB.step !== "background") obPaintPv();
     if (!titles.length) return;
     // then, once, the first three whose logo loads (the rows' own images come from the same cache)
     pool = pool.slice(0, 8);
@@ -8436,7 +8477,180 @@
     const rows = pool.filter((_, i) => ok[i]).concat(pool.filter((_, i) => !ok[i])).slice(0, 3);
     if (my !== OB.jobsReq || rows.every((j, i) => OB.jobs[i] === j)) return;
     OB.jobs = rows;
-    if (obShown()) obPaintPv();
+    if (obShown() && OB.step !== "background") obPaintPv();
+  }
+
+  // ---- step 4: "Confirm your details" (from the resume, or empty when it is typed in)
+  function obFillDetails() {
+    const c = OB.d.contact || {};
+    $("#obName").value = c.name || ""; $("#obEmail").value = c.email || "";
+    $("#obPhone").value = c.phone || ""; $("#obLinkedin").value = c.linkedin || "";
+    $("#obDetSub").textContent = OB.file ? obT("ob.details.sub", "We pulled these from your resume. Fix anything that is off.")
+      : obT("ob.details.subTyped", "Job forms ask for these first.");
+    $("#obCheckErr").hidden = true;
+    obPaintPhoto();
+  }
+  function obPaintPhoto() {
+    const ph = $("#obPhoto");
+    if (ph) ph.innerHTML = obPhotoHTML(38);
+    const b = $("#obPhotoBtn");
+    if (b) b.textContent = ACCT_HAS_PHOTO ? obT("ob.details.photoChange", "Change photo") : obT("ob.details.photo", "Add photo");
+  }
+  // ---- step 5: "Confirm where you live", the city and state from the resume or the jobs step
+  function obFillAddress() {
+    const c = OB.d.contact || {};
+    let city = c.city || "", state = c.state || "";
+    if (!city && OB.cities.length) {
+      const [a, b] = String(OB.cities[0]).split(",").map(x => x.trim());
+      if (b && (OB_US[b.toUpperCase()] || Object.values(OB_US).includes(b))) { city = a; state = state || b; }
+    }
+    state = OB_US[String(state).toUpperCase()] || state;
+    $("#obStreet").value = c.street || ""; $("#obApt").value = c.street2 || "";
+    $("#obCity").value = city; $("#obState").value = state; $("#obZip").value = c.postal_code || "";
+    const cty = c.country || (state && Object.values(OB_US).includes(state) || OB.visa ? "United States" : "");
+    const sel = $("#obCountry");
+    if (sel && cty && ![...sel.options].some(o => o.value === cty)) sel.insertAdjacentHTML("beforeend", `<option value="${esc(cty)}">${esc(cty)}</option>`);
+    if (sel) sel.value = cty;
+    $("#obAddrErr").hidden = true;
+  }
+
+  // ---- step 6: "Review your background" (what the resume gave, the page on the right), or "Add
+  // your background" (no resume: one job, one school, the skills), or the same form to edit it
+  async function obOpenBg() {
+    try { OB.prof = await api("/api/profile"); } catch { OB.prof = OB.prof || {}; }
+    if (!obHasBg(OB.prof) && !OB.bg) OB.bg = { jobs: [obJob()], schools: [obSchool()] };
+    obPaintBg();
+  }
+  const obHasBg = p => !!(p && ((p.experience || []).length || (p.education || []).length || obProfSkills(p).length));
+  const obJob = (x = {}) => Object.assign({ title: "", company: "", start: "", end: "", current: false, location: "", bullets: [], dates: "" }, x);
+  const obSchool = (x = {}) => Object.assign({ school: "", degree: "", field: "", date: "", location: "", courses: "" }, x);
+  function obProfSkills(p) {
+    const out = [];
+    // split on the commas between skills, not the ones inside "Python (pandas, scikit-learn)"
+    for (const v of Object.values((p && p.skills) || {})) String(v || "").split(/,(?![^()]*\))/).forEach(t => { t = t.trim(); if (t) out.push(t); });
+    for (const t of (p && p.skills_input) || []) if (String(t).trim()) out.push(String(t).trim());
+    return [...new Map(out.map(t => [t.toLowerCase(), t])).values()];
+  }
+  // "Jul 2024" / "2024" -> "2024-07" for a month box ("" when it is no such date)
+  function obMonthOf(s) {
+    const m = String(s || "").match(/([A-Za-z]{3,9})\.?\s*((?:19|20)\d\d)/);
+    if (!m) return "";
+    const i = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(m[1].slice(0, 3).toLowerCase());
+    return i < 0 ? "" : `${m[2]}-${String(i + 1).padStart(2, "0")}`;
+  }
+  const obMonthText = v => {
+    const m = String(v || "").match(/^((?:19|20)\d\d)-(\d\d)$/);
+    return m ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][Number(m[2]) - 1] + " " + m[1] : String(v || "");
+  };
+  // The saved profile as the form's rows (Edit resume): each role keeps its bullets and place
+  function obBgFromProf(p) {
+    const jobs = [];
+    for (const e of (p.experience || [])) {
+      const roles = Array.isArray(e.roles) ? e.roles : [e];
+      for (const r of roles) {
+        const parts = String(r.dates || "").split(/\s*(?:[-\u2013\u2014]|\bto\b)\s*/);
+        const cur = /present|current|now/i.test(parts[1] || "");
+        const start = obMonthOf(parts[0]), end = cur ? "" : obMonthOf(parts[1]);
+        jobs.push(obJob({ title: r.title || "", company: e.org || e.company || "", start, end, current: cur,
+                          location: e.location || "", bullets: r.bullets || [], dates: start ? "" : String(r.dates || "") }));
+      }
+    }
+    const schools = (p.education || []).map(e => obSchool({ school: e.school || "", degree: e.degree || "", date: obMonthOf(e.date),
+                                                            location: e.location || "", courses: e.courses || "" }));
+    return { jobs: jobs.length ? jobs : [obJob()], schools: schools.length ? schools : [obSchool()] };
+  }
+  function obPaintBg() {
+    const p = OB.prof || {}, form = OB.bgEdit || !obHasBg(p);
+    $("#obBgRead").hidden = form;
+    $("#obBgForm").hidden = !form;
+    $("#obBgErr").hidden = true;
+    $("#obH6").textContent = !form ? obT("ob.bg.h", "Review your background")
+      : OB.bgEdit ? obT("ob.bg.hEdit", "Edit your background") : obT("ob.bg.hAdd", "Add your background");
+    $("#obBgSub").textContent = !form ? obT("ob.bg.sub", "Your resume as we read it. Fix anything that is off.")
+      : OB.bgEdit ? obT("ob.bg.subEdit", "Fix anything that is off.") : obT("ob.bg.subAdd", "Your latest job, school and skills. Add more any time.");
+    if (!form) {
+      const orgs = [...new Set((p.experience || []).map(e => e.org || e.company).filter(Boolean))];
+      const schools = [...new Set((p.education || []).map(e => e.school).filter(Boolean))];
+      const skills = obProfSkills(p);
+      const row = (k, f, v) => v ? `<div><b>${esc(obT(k, f))}</b><span>${esc(v)}</span></div>` : "";
+      $("#obFound").innerHTML = row("ob.bg.rowExp", "Experience", orgs.join(", "))
+        + row("ob.bg.rowEdu", "Education", schools.join(", "))
+        + row("ob.bg.rowSkills", "Skills", skills.slice(0, 6).join(", ") + (skills.length > 6 ? ", +" + (skills.length - 6) : ""));
+      return;
+    }
+    obPaintBgRows();
+  }
+  function obPaintBgRows() {
+    const bg = OB.bg, x = (k, i, n) => n > 1 ? `<button class="ob-x" type="button" data-ob-del="${k}:${i}" aria-label="${esc(obT("ob.remove", "Remove"))}">×</button>` : "";
+    // a month box shows a plain "Month and year" while empty (a native month box shows dashes) and
+    // becomes the month picker when it has the focus or a date
+    const f = (key, label, val, o = {}) => {
+      const month = o.type === "month", ph = month ? obT("ob.bg.monthPh", "Month and year") : o.ph;
+      return `<label class="ob-uf${o.cls ? " " + o.cls : ""}"${o.off ? " hidden" : ""}><span>${esc(label)}</span>`
+        + `<input type="${month ? (val ? "month" : "text") : (o.type || "text")}"${month ? " data-ob-month" : ""} data-ob-f="${key}" value="${esc(val || "")}"${ph ? ` placeholder="${esc(ph)}"` : ""} maxlength="120" autocomplete="off" spellcheck="false"></label>`;
+    };
+    $("#obJobs").innerHTML = bg.jobs.map((j, i) => `<div class="ob-card" data-ob-row="jobs:${i}">${x("jobs", i, bg.jobs.length)}<div class="ob-grid">
+        ${f("title", obT("ob.bg.title", "Job title"), j.title)}${f("company", obT("ob.bg.company", "Company"), j.company)}
+        ${f("start", obT("ob.bg.start", "Start date"), j.start, { type: "month" })}${f("end", obT("ob.bg.end", "End date"), j.end, { type: "month", off: j.current })}
+      </div><label class="ob-check"><input type="checkbox" data-ob-f="current"${j.current ? " checked" : ""}><i><svg width="10" height="10" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/></svg></i><span>${esc(obT("ob.bg.now", "I work here now"))}</span></label></div>`).join("");
+    $("#obSchools").innerHTML = bg.schools.map((s, i) => `<div class="ob-card" data-ob-row="schools:${i}">${x("schools", i, bg.schools.length)}<div class="ob-grid">
+        ${f("school", obT("ob.bg.school", "School"), s.school, { cls: "ob-wide" })}
+        ${f("degree", obT("ob.bg.degree", "Degree"), s.degree)}${f("field", obT("ob.bg.field", "Field of study"), s.field)}
+        ${f("date", obT("ob.bg.grad", "Graduation date"), s.date, { type: "month" })}
+      </div></div>`).join("");
+  }
+  // The form's rows as the profile's sections, for the page on the right and for saving
+  function obBgPayload() {
+    const bg = OB.bg || { jobs: [], schools: [] };
+    return {
+      experience: bg.jobs.filter(j => j.title.trim() || j.company.trim()).map(j => ({ title: j.title.trim(), company: j.company.trim(),
+        start: j.start, end: j.current ? "" : j.end, current: !!j.current, location: j.location, bullets: j.bullets, dates: j.dates })),
+      education: bg.schools.filter(s => s.school.trim() || s.degree.trim()).map(s => ({ school: s.school.trim(), degree: s.degree.trim(),
+        field: s.field.trim(), date: s.date, location: s.location, courses: s.courses })),
+      skills: OB.skills.slice(),
+    };
+  }
+  // The resume as one page, in the app's own paper styles (the builder's sheet, read only)
+  function obPaintDoc() {
+    const box = $("#obDoc");
+    if (!box || !OB.d) return;
+    const p = OB.prof || {}, c = OB.d.contact || {}, form = OB.bgEdit || !obHasBg(p);
+    let exp = [], edu = [], skills = [];
+    if (form) {
+      const b = obBgPayload();
+      const by = new Map();
+      for (const j of b.experience) {
+        const k = j.company.toLowerCase();
+        if (!by.has(k)) by.set(k, { org: j.company, location: j.location, roles: [] });
+        const dates = j.start ? [obMonthText(j.start), j.current ? "Present" : obMonthText(j.end)].filter(Boolean).join(" - ") : j.dates;
+        by.get(k).roles.push({ title: j.title, dates, bullets: j.bullets });
+      }
+      exp = [...by.values()];
+      edu = b.education.map(e => ({ school: e.school, date: obMonthText(e.date), location: e.location,
+                                    degree: e.field && !e.degree.toLowerCase().includes(e.field.toLowerCase()) ? (e.degree ? `${e.degree} in ${e.field}` : e.field) : e.degree }));
+      skills = b.skills.length ? [["Skills", b.skills.join(", ")]] : [];
+    } else {
+      exp = (p.experience || []).map(e => ({ org: e.org || e.company || "", location: e.location || "", roles: Array.isArray(e.roles) ? e.roles : [e] }));
+      edu = p.education || [];
+      skills = Object.entries(p.skills || {}).filter(([, v]) => String(v || "").trim());
+      if (!skills.length && (p.skills_input || []).length) skills = [["Skills", p.skills_input.join(", ")]];
+    }
+    const loc = [c.city, c.state].filter(Boolean).join(", ");
+    const contact = [loc, c.email, c.phone, c.linkedin].filter(Boolean).map(x => `<span>${esc(String(x).replace(/^https?:\/\/(www\.)?/, ""))}</span>`).join("");
+    const sec = (t, inner) => inner ? `<div class="cv-sec"><div class="cv-sec-h">${esc(t)}</div><hr class="cv-rule">${inner}</div>` : "";
+    const expH = exp.map(e => e.roles.map((r, i) => `<div class="cv-block">
+        ${i === 0 ? `<div class="cv-row"><span class="cv-org">${esc(e.org)}</span><span class="cv-loc">${esc(e.location || "")}</span></div>` : ""}
+        <div class="cv-row"><span class="cv-role">${esc(r.title || "")}</span><span class="cv-dates">${esc(r.dates || "")}</span></div>
+        ${(r.bullets || []).length ? `<ul class="cv-ul">${r.bullets.map(b => `<li>${esc(b)}</li>`).join("")}</ul>` : ""}</div>`).join("")).join("");
+    const eduH = edu.map(e => `<div class="cv-block"><div class="cv-row"><span class="cv-org">${esc(e.school || "")}</span><span class="cv-dates">${esc(e.date || "")}</span></div>
+        ${e.degree ? `<div class="cv-degree">${esc(e.degree)}</div>` : ""}</div>`).join("");
+    const skH = skills.map(([k, v]) => `<div class="cv-inline"><b>${esc(k)}:</b> ${esc(v)}</div>`).join("");
+    const fname = OB.file || "";
+    box.innerHTML = `<div class="ob-dochd">${fname ? `<span class="pv-file">${obFileIcon(fname)}${esc(fname)}</span>` : ""}</div>
+      <div class="paper"><div class="cv-head"><div class="cv-name"${c.name ? "" : " data-empty"}>${esc(c.name || obT("ob.details.namePh", "Your name"))}</div>
+        <div class="cv-contact">${contact}</div></div>
+        ${sec(obT("ob.bg.rowExp", "Experience"), expH)}${sec(obT("ob.bg.rowEdu", "Education"), eduH)}${sec(obT("ob.bg.skills", "Skills"), skH)}
+      </div>`;
   }
 
   // ---- the steps' answers, saved when the person moves on
@@ -8461,137 +8675,138 @@
     const style = (OB.remote ? ["remote"] : []).concat(OB.cities.length ? ["hybrid", "onsite"] : []);
     OB.d = await api("/api/apply-setup/save", { step: "wants", fields: { titles: OB.titles, locations: OB.cities, work_style: style } });
   }
-  async function obSaveCheck() {
-    if (OB.imp) {
-      // a brand-new profile: this screen was the review. Everything it listed is saved now; the
-      // contact fields as the person left them (next).
-      const keep = OB.imp.items.filter(i => !(i.field === "identity" && OB_CHECK_KEYS.has(i.key))).map(i => i.id);
-      if (keep.length) {
-        const r = await impSave(OB.imp, keep);
-        if (!r.ok) throw new Error(r.line);
-      }
-      OB.imp = null;
-    }
+  async function obSaveDetails() {
     const fields = { name: $("#obName").value.trim(), email: $("#obEmail").value.trim(), phone: $("#obPhone").value.trim() };
     const li = $("#obLinkedin").value.trim();
     if (li || (OB.d.contact || {}).linkedin) fields.linkedin = li;
+    if (!Object.values(fields).some(Boolean) && !(OB.d.contact || {}).name) return;     // nothing typed: nothing to save
     OB.d = await api("/api/apply-setup/save", { step: "contact", fields });
     try { paintAccount(await api("/api/profile")); } catch { /* the sidebar catches up later */ }
   }
-  async function obSaveQuick() {
-    const q = OB.quick, forms = {};
+  // The address, part by part, into the profile's contact (where Autofill reads street, city,
+  // state, ZIP and country)
+  async function obSaveAddress() {
+    const fields = { street: $("#obStreet").value.trim(), street2: $("#obApt").value.trim(), city: $("#obCity").value.trim(),
+                     state: $("#obState").value.trim(), postal_code: $("#obZip").value.trim(), country: $("#obCountry").value.trim() };
+    const c = OB.d.contact || {};
+    if (!Object.keys(fields).some(k => fields[k] !== String(c[k] || ""))) return;          // unchanged
+    OB.d = await api("/api/apply-setup/save", { step: "contact", fields });
+  }
+  // Typed (or edited) background: the same profile the resume import fills
+  async function obSaveBg() {
+    if (!(OB.bgEdit || !obHasBg(OB.prof))) return;                 // what was read stays as it is
+    obFlushTags();
+    const b = obBgPayload();
+    if (!b.experience.length && !b.education.length && !b.skills.length) return;
+    OB.d = await api("/api/onboarding/background", b);
+    try { await impAfterSave(); } catch { /* the pages catch up later */ }
+    OB.bgEdit = false; OB.bg = null;
+  }
+  async function obSaveQuestions() {
+    const q = OB.q, forms = {}, sel = {};
     if (q.over_18) forms.over_18 = q.over_18;
-    if (q.relatives) forms.relatives = q.relatives;                  // "No", or "ask": ask me on each form
-    if (q.gov_official) forms.gov_official = q.gov_official === "No" ? "No" : "";
     if (q.military_spouse) forms.military_spouse = q.military_spouse;
     if (Object.keys(forms).length) OB.d = await api("/api/apply-setup/save", { step: "forms", fields: forms });
-    if (OB.eeo === "decline") OB.d = await api("/api/apply-setup/save", { step: "selfid", fields: { eeo_decline: true } });
-    else if (OB.eeo === "ask" && (OB.d.selfid || {}).eeo_decline) OB.d = await api("/api/apply-setup/save", { step: "selfid", fields: { eeo_decline: false } });
+    for (const k of ["gender", "veteran", "disability"]) if (q[k]) sel[k] = q[k];
+    // one list, as most US forms ask it: Hispanic or Latino, else the race (and not Hispanic)
+    if (q.race === "hispanic") Object.assign(sel, { hispanic: "yes", race: "" });
+    else if (q.race === "decline") Object.assign(sel, { hispanic: "decline", race: "decline" });
+    else if (q.race) Object.assign(sel, { hispanic: "no", race: q.race });
+    if (Object.keys(sel).length) OB.d = await api("/api/apply-setup/save", { step: "selfid", fields: sel });
   }
-  const OB_SAVE = { visa: obSaveVisa, wants: obSaveWants, check: obSaveCheck, quick: obSaveQuick };
+  const OB_SAVE = { visa: obSaveVisa, wants: obSaveWants, details: obSaveDetails, address: obSaveAddress, background: obSaveBg,
+                    questions: obSaveQuestions };
+  const OB_ERR = { details: "#obCheckErr", address: "#obAddrErr", background: "#obBgErr", questions: "#obQsErr" };
   async function obNext(save) {
     if (OB.busy) return;
-    if (OB.step === "wants") obFlushTags();
+    if (OB.step === "wants" || OB.step === "background") obFlushTags();
     const from = OB.step;
     if (save && OB_SAVE[from]) {
       OB.busy = true; obPaintStep();
-      $("#obCheckErr").hidden = true;
+      const m = OB_ERR[from] ? $(OB_ERR[from]) : null;
+      if (m) m.hidden = true;
       try { await OB_SAVE[from](); }
       catch (e) {
         OB.busy = false; obPaintStep();
-        const m = from === "check" ? $("#obCheckErr") : null;
         if (m) { m.textContent = e.message || obT("ob.saveFail", "Couldn't save that. Try again."); m.hidden = false; }
         else toast(e.message || obT("ob.saveFail", "Couldn't save that. Try again."));
         return;
       }
       OB.busy = false;
     }
-    if (!save && from === "check" && OB.imp) { impDrop(OB.imp); OB.imp = null; OB.file = ""; }   // Skip saves nothing
-    if (!save && from === "resume") impDiscard(OB_IMP);   // nor does Skip with a review or a choice up
-    const to = OB_NEXT[from];
-    if (to === "done") { obDone(); return; }
-    // A resume already on the profile: step 3 opens on "Is this right?"
-    obShow(to === "resume" && OB.d.has_profile ? "check" : to);
+    if (!save && from === "resume") { impDiscard(OB_IMP); OB_IMP.hush(); }   // Skip with a choice up saves nothing
+    if (!save && from === "background") { OB.bgEdit = false; }
+    const to = OB_STEPS[OB_STEPS.indexOf(from) + 1];
+    if (!to) { obDone(); return; }
+    // A resume already on the profile: the resume step is passed
+    await obShow(to === "resume" && OB.d.has_profile ? "details" : to);
   }
-  function obFillCheck() {
-    const c = OB.imp ? obImpContact() : (OB.d.contact || {});
-    obPaintAlso();
-    $("#obName").value = c.name || ""; $("#obEmail").value = c.email || "";
-    $("#obPhone").value = c.phone || ""; $("#obLinkedin").value = c.linkedin || "";
-    $("#obCheckErr").hidden = true;
+  // "Type it in": the details and the address empty, then the background as a form
+  function obTypeIn() {
+    if (OB.busy) return;
+    impDiscard(OB_IMP); OB_IMP.hush();
+    OB.file = ""; OB.bgEdit = false;
+    obShow("details");
   }
 
   // ---- the resume: the same safe import as Add resume (impUpload, POST /api/resume_import). On a
-  // brand-new profile the "Is this right?" screen is the review: it shows only what the file
-  // visibly holds and saves on "Save and continue". With a profile already saved, the field-by-field
-  // review shows on this step and Save saves; then "Is this right?" as before.
+  // brand-new profile everything the file visibly holds is saved at once (the person chose to add
+  // it) and the next three steps confirm it; with a profile already saved, the field-by-field
+  // review shows on this step and Save saves. A file that can't be used offers another file or
+  // typing it in.
   const OB_IMP = {
     box: $("#obImp"),
     cls: { main: "btn btn-primary ob2-go", other: "btn btn-ghost ob2-go" },   // Continue's size
     exit: true,                        // Skip
-    say: (lines, cls) => impMsg($("#obResumeErr"), lines, cls),
-    hush: () => { $("#obResumeErr").hidden = true; },
+    say: (lines, cls) => { impMsg($("#obResumeErr"), lines, cls); $("#obResumeAlt").hidden = cls !== "err"; },
+    hush: () => { $("#obResumeErr").hidden = true; $("#obResumeAlt").hidden = true; },
     busy: (on) => {
       OB.busy = on;
       $("#obRead").hidden = !on;
       ["#obDropT", "#obChoose", "#obDropS"].forEach(s => { $(s).hidden = on; });
       obPaintStep();
     },
-    reviewing: (on) => { $("#obDrop").hidden = on; },
+    reviewing: (on) => { $("#obDrop").hidden = on; $("#obTypeWrap").hidden = on; },
     tailor: false,
-    first: (up, rev, notes) => {
-      OB.imp = { id: up.id, name: up.name, items: rev.items, notes };
-      OB.saved = null;
+    // (2026-12-18) a file with no words (a scan, a picture saved as a PDF)
+    emptyLine: (up) => /pdf|image|png|jpe?g/i.test(String((up && (up.type || up.name)) || ""))
+      ? obT("ob.resume.picture", "This file is a picture, so we can't read the words. Upload the Word or PDF version, or type it in.")
+      : obT("ob.resume.noWords", "We can't read any words in this file. Upload another file, or type it in."),
+    // the file is not a resume: another file, or type it in, beside "Use it anyway"
+    extra: (add) => {
+      add(obT("ob.resume.another", "Try another file"), false, obAnother);
+      add(obT("ob.resume.typeBtn", "Type it in"), false, obTypeIn);
+    },
+    first: async (up, rev) => {
       OB.file = OB.pendingName || up.name;
-      $("#obResumeErr").hidden = true;
-      obShow("check");
+      OB_IMP.busy(true);
+      const r = await impSave(up, rev.items.map(i => i.id));
+      if (r.ok) { try { OB.d = await api("/api/apply-setup"); } catch { /* the steps still show */ } }
+      OB_IMP.busy(false);
+      if (!r.ok) { OB.file = ""; OB_IMP.say(r.line, "err"); return; }
+      OB_IMP.hush();
+      obShow("details");
     },
     saved: async (r) => {
       OB.file = OB.pendingName || "resume";
-      OB.saved = r.saved || [];
-      try { OB.d = await api("/api/apply-setup"); } catch { /* the check screen still shows */ }
-      $("#obResumeErr").hidden = true;
-      obShow("check");
+      try { OB.d = await api("/api/apply-setup"); } catch { /* the steps still show */ }
+      OB_IMP.hush();
+      $("#obDrop").hidden = false; $("#obTypeWrap").hidden = false;
+      obShow("details");
     },
   };
+  function obAnother() {
+    impDiscard(OB_IMP); OB_IMP.hush();
+    $("#obDrop").hidden = false; $("#obTypeWrap").hidden = false;
+    $("#obFile").click();
+  }
   async function obUpload(file) {
     if (!file || OB.busy) return;
-    OB.imp = null;
     OB.file = "";
     OB.pendingName = file.name;
+    $("#obResumeAlt").hidden = true;
     await impUpload(file, OB_IMP);
     $("#obFile").value = "";
-  }
-  // The check screen's contact fields, from the file's own review items (a brand-new profile)
-  function obImpContact() {
-    const c = {};
-    for (const it of (OB.imp && OB.imp.items) || []) if (it.field === "identity" && it.key) c[it.key] = it.value || "";
-    return c;
-  }
-  const OB_CHECK_KEYS = new Set(["name", "email", "phone", "linkedin"]);
-  // Under the fields: everything else "Save and continue" saves from the file (a brand-new
-  // profile), or what the review on the resume step saved, named one by one.
-  function obPaintAlso() {
-    const box = $("#obCheckAlso");
-    if (!box) return;
-    let head = "", groups = [], notes = [];
-    if (OB.imp) {
-      const rest = OB.imp.items.filter(i => !(i.field === "identity" && OB_CHECK_KEYS.has(i.key)));
-      for (const f of ["identity", "experience", "education", "projects", "skills", "certifications"]) {
-        const its = rest.filter(i => i.field === f).map(i => i.label);
-        if (its.length) groups.push([uplT(UPL_FIELD[f]), its]);
-      }
-      head = obT("ob.check.also", "Also from your resume, saved with Save and continue:");
-      notes = OB.imp.notes || [];
-    } else if ((OB.saved || []).length) {
-      head = OT("upl.savedProfileH", "Saved to your profile:");
-      groups = [["", OB.saved]];
-    }
-    if (!head || (!groups.length && !notes.length)) { box.hidden = true; box.innerHTML = ""; return; }
-    box.innerHTML = notes.map(n => `<p class="ob-also-note">${esc(n)}</p>`).join("")
-      + (groups.length ? `<p class="ob-also-h">${esc(head)}</p><ul>${groups.map(([h, its]) =>
-        `<li>${h ? `<b>${esc(h)}</b> ` : ""}${esc(its.join("; "))}</li>`).join("")}</ul>` : "");
-    box.hidden = false;
   }
 
   // ---- the end: three real numbers, then Jobs searched for the first title in the first city
@@ -8629,7 +8844,7 @@
     if (x) {
       const [which, i] = x.dataset.obUntag.split(":");
       OB[which].splice(Number(i), 1);
-      obPaintStep(); obPaintPv(); if (which === "titles") obJobsSoon();
+      obPaintStep(); obPaintRight(); if (which === "titles") obJobsSoon();
       return;
     }
     const tags = e.target.closest(".ob-tags");
@@ -8637,12 +8852,58 @@
     const yn = e.target.closest("[data-ob-q] button");
     if (yn) {
       const q = yn.closest("[data-ob-q]").dataset.obQ;
-      OB.quick[q] = OB.quick[q] === yn.dataset.v ? "" : yn.dataset.v;   // a second tap clears it
+      OB.q[q] = OB.q[q] === yn.dataset.v ? "" : yn.dataset.v;   // a second tap clears it
       obPaintStep(); return;
     }
-    const eeo = e.target.closest("[data-ob-eeo]");
-    if (eeo) { OB.eeo = eeo.dataset.obEeo; obPaintStep(); return; }
-    if (e.target.closest("#obChoose")) $("#obFile").click();
+    if (e.target.closest("#obChoose")) { $("#obFile").click(); return; }
+    if (e.target.closest("#obTypeIn")) { obTypeIn(); return; }
+    const alt = e.target.closest("[data-ob-alt]");
+    if (alt) { if (alt.dataset.obAlt === "type") obTypeIn(); else obAnother(); return; }
+    if (e.target.closest("#obPhotoBtn")) { $("#obPhotoFile").click(); return; }
+    if (e.target.closest("#obEditBg")) {
+      OB.bgEdit = true; OB.bg = obBgFromProf(OB.prof || {}); OB.skills = obProfSkills(OB.prof || {});
+      obPaintBg(); obPaintStep(); obPaintDoc(); return;
+    }
+    const add = e.target.closest("[data-ob-add]");
+    if (add && OB.bg) {
+      if (add.dataset.obAdd === "job") OB.bg.jobs.push(obJob()); else OB.bg.schools.push(obSchool());
+      obPaintBgRows();
+      const rows = add.dataset.obAdd === "job" ? "#obJobs" : "#obSchools";
+      $(rows + " .ob-card:last-child input")?.focus();
+      return;
+    }
+    const del = e.target.closest("[data-ob-del]");
+    if (del && OB.bg) {
+      const [k, i] = del.dataset.obDel.split(":");
+      OB.bg[k].splice(Number(i), 1);
+      obPaintBgRows(); obPaintDoc();
+    }
+  });
+  // the background form: every box writes its row, and the page on the right follows
+  $("#onboard")?.addEventListener("input", e => {
+    const inp = e.target.closest("[data-ob-f]"), row = e.target.closest("[data-ob-row]");
+    if (inp && row && OB.bg) {
+      const [k, i] = row.dataset.obRow.split(":"), r = OB.bg[k][Number(i)];
+      if (!r) return;
+      if (inp.type === "checkbox") {
+        r.current = inp.checked;
+        // working there now: no end date, so its box goes away
+        const end = row.querySelector('[data-ob-f="end"]');
+        if (end) { end.closest("label").hidden = inp.checked; if (inp.checked) { end.value = ""; end.type = "text"; r.end = ""; } }
+      } else {
+        r[inp.dataset.obF] = inp.value;
+        if (inp.dataset.obF === "start" || inp.dataset.obF === "end") r.dates = "";
+      }
+      obPaintDoc();
+    }
+  });
+  $("#onboard")?.addEventListener("focusin", e => {
+    const m = e.target.closest("[data-ob-month]");
+    if (m && m.type !== "month") m.type = "month";
+  });
+  $("#onboard")?.addEventListener("focusout", e => {
+    const m = e.target.closest("[data-ob-month]");
+    if (m && !m.value) m.type = "text";
   });
   $("#onboard")?.addEventListener("keydown", e => {
     const inp = e.target.closest(".ob-tags input");
@@ -8650,16 +8911,29 @@
     const which = inp.closest("[data-ob-tags]").dataset.obTags;
     if ((e.key === "Enter" || e.key === ",") && inp.value.trim()) {
       e.preventDefault();
-      if (obAddTag(which, inp.value)) { obPaintStep(); obPaintPv(); if (which === "titles") obJobsSoon(); }
+      if (obAddTag(which, inp.value)) { obPaintStep(); obPaintRight(); if (which === "titles") obJobsSoon(); }
       inp.value = "";
     } else if (e.key === "Backspace" && !inp.value && OB[which].length) {
-      OB[which].pop(); obPaintStep(); obPaintPv(); if (which === "titles") obJobsSoon();
+      OB[which].pop(); obPaintStep(); obPaintRight(); if (which === "titles") obJobsSoon();
     }
   });
   $("#onboard")?.addEventListener("focusout", e => { if (e.target.closest(".ob-tags input")) obFlushTags(); });
   $("#obCit")?.addEventListener("change", e => { OB.cit = e.target.value; });
   $("#obRemote")?.addEventListener("change", e => { OB.remote = e.target.checked; obPaintPv(); });
   $("#obFile")?.addEventListener("change", e => obUpload(e.target.files[0]));
+  // "Add photo": the same picture as My profile's (POST /api/profile/photo), shown here and in the preview
+  $("#obPhotoFile")?.addEventListener("change", async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const fd = new FormData(); fd.append("file", file);
+      const res = await fetch("/api/profile/photo", { method: "POST", body: fd });
+      const r = await res.json().catch(() => ({}));
+      if (!res.ok || r.error) throw new Error(r.error || ("HTTP " + res.status));
+      loadPhoto();
+    } catch (err) { const m = $("#obCheckErr"); m.textContent = err.message || obT("ob.saveFail", "Couldn't save that. Try again."); m.hidden = false; }
+    finally { e.target.value = ""; }
+  });
+  document.addEventListener("sj:photo", () => { if (obShown()) { obPaintPhoto(); obPaintPv(); } });
   ["#obName", "#obEmail"].forEach(s => $(s)?.addEventListener("input", () => {
     if (!OB.d) return;
     OB.d.contact = Object.assign({}, OB.d.contact, { name: $("#obName").value.trim(), email: $("#obEmail").value.trim() });
@@ -8675,8 +8949,9 @@
   });
   document.addEventListener("i18n:changed", () => {
     if (!obShown() || !OB.d) return;
-    $("#obStepN").textContent = obT("ob.stepN", "Step {n} of 4").replace("{n}", OB_N[OB.step]);
-    obPaintStep(); obPaintPv();
+    obPaintStepN();
+    if (OB.step === "background") obPaintBg();
+    obPaintStep(); obPaintRight();
   });
 
   // The answers every form asks that are still open: the one card (also setup's last step),
@@ -9028,7 +9303,7 @@
     // the same picture beside "Change photo" on My profile, and in the menu's account card
     const more = [$("#memPhotoImg"), $("#acctMenuPhoto")].filter(Boolean);
     probe.onload = () => { for (const el of [img, ...more]) { el.src = probe.src; } ACCT_HAS_PHOTO = true; paintAvatars();
-      const mem = $("#memPhotoImg"); if (mem) mem.hidden = false; };
+      const mem = $("#memPhotoImg"); if (mem) mem.hidden = false; document.dispatchEvent(new Event("sj:photo")); };
     probe.onerror = () => { for (const el of [img, ...more]) el.removeAttribute("src"); ACCT_HAS_PHOTO = false; paintAvatars();
       const mem = $("#memPhotoImg"); if (mem) mem.hidden = true; };
     probe.src = "/api/profile/photo?v=" + Date.now();
@@ -19509,7 +19784,7 @@
   }
   function impThen(up, r, ui, notes) {
     const s = r.said || {};
-    if (s.empty) { ui.say([OT("upl.empty", "I found nothing I can use in it: it has no text I can read.")], "err"); return; }
+    if (s.empty) { ui.say([ui.emptyLine ? ui.emptyLine(up) : OT("upl.empty", "I found nothing I can use in it: it has no text I can read.")], "err"); return; }
     if (r.not_resume) { impNotResume(up, r, ui, notes); return; }
     impReview(up, r.review || {}, ui, notes, !!r.first);
   }
@@ -19538,6 +19813,7 @@
       if (a.choice === "tailor") { impClear(ui); ui.close && ui.close(); uplTailorFromImport(a.jd); return; }
       impReview(up, a.review || {}, ui, [], !!a.first && choice === "profile");
     };
+    if (ui.extra) ui.extra(add);        // the onboarding: another file, or type it in
     add(OT("imp.anyway", "Use it anyway"), !offer, () => go("profile"));
     if (offer) add(uplT(UPL_CHOICE[offer]), true, () => go(offer));
   }
