@@ -1089,7 +1089,10 @@
       await city;
       noteVia(r);
       const foot = $(".home-roles-foot");
-      if (r.loading) { if (foot) foot.hidden = true; el.innerHTML = feedLoadingHtml(r.feed); watchFeedDownload(loadHomeToday); return; }
+      // The whole list is still downloading: the server sends the preview's real jobs meanwhile
+      // (shown below), and the strip reloads when the list lands. Grey cards only with none.
+      if (r.loading) watchFeedDownload(loadHomeToday);
+      if (r.loading && !(r.jobs || []).length) { if (foot) foot.hidden = true; el.innerHTML = feedLoadingHtml(r.feed); return; }
       // Ranked by fit to the saved profile on the server (ui/home_fit.py). With no profile to rank
       // against, the strip says what it is instead of "best-fit", and reachability orders it.
       const lbl = $("#homeTodayLbl");
@@ -1104,6 +1107,8 @@
       const ranked = r.fit_ranked ? (r.jobs || []) : rankForReachability(r.jobs || []);
       const jobs = (await withLogos(ranked)).slice(0, 12);    // only employers with a real logo
       if (foot) foot.hidden = jobs.length < 3;
+      // Still downloading and none of the preview's employers has a logo: not "no new roles"
+      if (!jobs.length && r.loading) { el.innerHTML = feedLoadingHtml(r.feed); return; }
       // The list could not be read (a failed download, or the preview unreadable): one plain line
       // with Retry. Read fine and nothing new for this person: say that, nothing about sources
       // (nobody adds sources any more, 2026-12-08).

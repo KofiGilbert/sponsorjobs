@@ -6137,6 +6137,17 @@ def jobs_list():
             # Say so at once instead of holding the request or flashing an empty local board;
             # the client shows the progress and polls /api/jobs/feed-status until it lands.
             a = request.args
+            if a.get("home") == "1":
+                # Home never waits on the whole list (right after sign-in it is tens of MB, minutes
+                # on a slow link, and the strip sat on grey cards all that time, 2026-12-18): the
+                # small preview list answers now, marked loading, so the page shows real jobs at
+                # once and swaps in the full ranked list when it lands.
+                try:
+                    out = _jobs_preview_view().get_json()
+                    out.update(loading=True, feed=_feed_status())
+                    return jsonify(out)
+                except Exception:                    # noqa: BLE001 - the plain loading answer below
+                    traceback.print_exc()
             return jsonify({"jobs": [], "count": 0, "total": 0, "page": 1,
                             "per_page": int(a.get("per_page", 30) or 30), "refreshed_at": None,
                             "newest_at": None, "stale": False, "source": "central",
